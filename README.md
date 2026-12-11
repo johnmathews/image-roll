@@ -38,6 +38,9 @@ This README records the design discussion and the decisions made so far (Decembe
 | 11 | **The unit of work is a shot, not a file.** A shot is a group of files from one capture: RAW+JPEG, RAW only, JPEG only, HEIC, or a Live Photo (HEIC + MOV). Culling decisions apply to the whole shot. | Decided |
 | 12 | **Videos are stored and tracked, but not analysed or edited** for now. They're catalogued at ingest and passed through to Immich. | Decided |
 | 13 | How iPhone photos get in (Immich app, USB/Image Capture export, or iCloud export). | Open |
+| 14 | **Built agentically**, with a Claude Fable agent overseeing the build and handing work to subagents. See [How to build it](#how-to-build-it). | Decided |
+| 15 | Use the **design-system** and **engineering** skills wherever they apply. | Decided |
+| 16 | **Linear (linear.app) is the UI/UX reference**: keyboard-first, fast and dense. It's a reference for how the app behaves, not a visual clone. | Decided |
 
 ---
 
@@ -236,6 +239,95 @@ The same RAW files are used to check each converted preset. The web app shows Li
 3. **Phase 2: composition scoring.** Saliency, detection, depth bands, IQA models, weight-tuning UI.
 4. **Phase 3: edits.** Edit lists, WebGL preview, exposure, contrast, crop, dodge and burn, server-side render.
 5. **Phase 4: presets.** HALD → LUT conversion, matching LUT, validation set with ΔE comparison.
+
+## How to build it
+
+This project is built by agents. A **Claude Fable** agent oversees the build: it owns the plan, splits work into tasks, hands them to subagents, reviews what comes back, and keeps this README and the decision log current. John approves each phase before the next one starts.
+
+### Roles
+
+| Role | Who | Responsibilities |
+|------|-----|------------------|
+| Product owner | John | Sets priorities, answers open questions, approves phase gates, tests the work on real photos |
+| Overseer | Fable agent | Plans each phase, writes task briefs, assigns subagents, reviews and merges, guards the architecture and the rules below |
+| Builders | Subagents | Carry out one well-defined task each (a module, a migration, a UI view), with tests, on a branch |
+| Reviewer | A separate subagent | Reviews every change without having seen it being built, so work never grades itself |
+
+### Skills to use
+
+| Skill | Used for |
+|-------|----------|
+| `engineering:system-design` / `engineering:architecture` | Module boundaries, data model, ADRs for each significant decision (stored in `docs/adr/`) |
+| `engineering:testing-strategy` | Test plan for each phase, the fixture library, golden-image tests for rendering |
+| `engineering:code-review` | Every change before merge |
+| `engineering:debug` | Structured investigation when something fails |
+| `engineering:documentation` | README, runbooks, operator notes |
+| `engineering:deploy-checklist` | Before each deployment to the homelab |
+| `engineering:tech-debt` | A short review at the end of each phase |
+| `design:design-system` | Tokens, components and patterns, defined **before** any screens are built |
+| `design:design-critique` / `design:accessibility-review` | Reviewing each screen against the Linear reference and WCAG AA |
+| `design:ux-copy` | Labels, empty states, error messages, reasons shown on the contact sheet |
+| `design:design-handoff` | Specs for each screen before a builder implements it |
+
+### UI and UX reference: Linear
+
+What we take from Linear is how it **feels to use**, not its brand, logo or exact visuals:
+
+- **Keyboard-first:** every action has a shortcut. A command palette (`⌘K`) reaches everything. Moving through a contact sheet should need no mouse (`J`/`K` to move, `P` keep, `X` reject, `E` edit, `⏎` open).
+- **Fast:** actions update the screen at once and sync in the background. No page reloads, no spinners for local actions.
+- **Dense but calm:** lots of information, little chrome. A muted palette, one accent colour, and the photos as the main thing on screen.
+- **Lists and detail views:** a roll list → contact sheet → shot detail/darkroom, with the same layout patterns throughout.
+- **Dark mode first**, which also suits judging photos. Light mode second.
+- **Undo, not "are you sure?":** reversible actions happen immediately with an undo toast. Confirmation is only for actions that can't be undone.
+
+The design system (tokens, typography, spacing, components) is the first design deliverable, and every screen is built from it.
+
+### Rules for every agent
+
+1. **Originals are sacred.** Nothing writes to, moves or deletes files in `00_inbox` or on a card. Code that touches original files is mounted read-only in tests and in production.
+2. **No silent loss.** A file only changes stage through an explicit, logged state change in the catalogue. Rejects are moved, never deleted.
+3. **Camera-agnostic.** No hard-coded camera models, formats or "every shot has a RAW and a JPEG" assumptions. Camera-specific behaviour is keyed by EXIF make and model.
+4. **Shots, not files.** Every feature works on shots (see above), including single-file shots and Live Photos.
+5. **Small, reviewed changes.** One task per branch, tests included, independently reviewed before merge.
+6. **Decisions are written down.** Significant choices get an ADR; this README's decision table stays current.
+7. **Ask, don't guess, on open questions.** The overseer escalates anything marked *Open* to John rather than deciding it.
+
+### Repository layout (proposed)
+
+```
+image-roll/
+  README.md
+  CLAUDE.md               ← agent instructions: these rules, commands, conventions
+  docs/
+    adr/                  ← architecture decision records
+    design-system/        ← tokens, components, patterns, Linear-reference notes
+    phases/               ← one brief per phase: scope, tasks, acceptance criteria
+  ingest/                 ← udev rules, systemd units, ingest adapters per source
+  catalogue/              ← SQLite schema, migrations, shot grouping
+  analysis/               ← models, scoring, grouping (CPU / ONNX Runtime)
+  render/                 ← RAW development, LUTs, edit pipeline
+  web/                    ← FastAPI backend + front end
+  deploy/                 ← compose files, Proxmox/TrueNAS notes
+  tests/
+    fixtures/             ← small sample rolls: Fuji RAW+JPEG, RAW only, JPEG only, iPhone HEIC, Live Photo, video
+```
+
+### How each phase runs
+
+1. **Brief:** the overseer writes `docs/phases/phase-N.md` with goals, tasks, acceptance criteria and open questions, and John approves it.
+2. **Design** (UI phases): design-system updates and screen specs, then a critique against the Linear reference.
+3. **Build:** subagents take tasks in parallel where they don't depend on each other.
+4. **Review:** an independent code review for every change, an accessibility review for every screen.
+5. **Verify:** run the full test suite plus an end-to-end run of a fixture roll from ingest to Immich (on a test Immich instance or user).
+6. **Gate:** John tests on a real roll and approves. Then a tech-debt pass, and the README and ADRs are updated before the next phase.
+
+### Definition of done (every task)
+
+- Tests pass, including the fixture rolls that cover every shot shape.
+- Independent review completed and comments resolved.
+- No writes outside the task's allowed paths; originals untouched (checked by a test).
+- Docs and ADRs updated where behaviour or decisions changed.
+- For UI work: matches the design system, fully keyboard-operable, passes the accessibility review.
 
 ## Homelab context
 
