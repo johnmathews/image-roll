@@ -47,8 +47,9 @@ This README records the design discussion and the decisions made so far (Decembe
 | 20 | Rejected files stay in the inbox and are marked in the catalogue, until an inbox retention rule exists ([ADR-0004](docs/adr/0004-rejected-files-stay-in-the-inbox.md)). | Proposed |
 | 21 | File metadata comes from exiftool 12.88 or later ([ADR-0005](docs/adr/0005-metadata-comes-from-exiftool.md)). | Decided |
 | 22 | An upload counts only when immich-go exits 0 with a clean log ([ADR-0006](docs/adr/0006-an-upload-succeeds-only-with-a-clean-log.md)). | Decided |
-| 23 | Front-end framework. The stack below proposes htmx or Svelte. John's other projects use Vue 3, Vite and Tailwind v4. | Open |
+| 23 | Front-end framework: Vue 3, Vite and Tailwind v4 ([ADR-0007](docs/adr/0007-the-review-front-end-is-vue-3.md)). | Decided |
 | 24 | **Brand direction: Safelight** (warm near-black, safelight amber accent, groups as film strips with frame numbers, IBM Plex Sans and Mono), with grease-pencil marks for keep (loop) and reject (cross). Picked from the [brand directions mockup](brand/design-system/mockups/261212-brand-directions/README.md). | Decided |
+| 25 | Voice: plain words. The screen says group, shot, Edit and Retry preview. Strips and frame numbers are drawn and never named. Picked from round 2 of the same mockup. | Decided |
 
 ---
 
@@ -153,7 +154,7 @@ Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime at
 
 ## Web app
 
-**Stack (proposed):** FastAPI + SQLite + htmx or Svelte.
+**Stack:** FastAPI + SQLite, with a Vue 3 front end (Vite, Tailwind v4).
 
 ### Review
 

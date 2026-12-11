@@ -6,7 +6,7 @@ with plain verbs. It also shows the chosen mix for the owner to confirm. Stays a
 contact sheet's layout, the data on it, the keyboard shortcuts, and everything the README already
 decides.
 
-**Status:** direction decided (2026-12-12): B. Safelight, with C's grease-pencil marks. Round 2 shows the mix and asks about the voice.
+**Status:** decided (2026-12-12): B. Safelight with C's grease-pencil marks, and the plain voice.
 
 **Link:** https://claude.ai/artifact/6t5xD7KEKuwcf83Mi1SNYz
 
@@ -70,7 +70,9 @@ pick answers it: on the photo, with the state repeated in the caption's words.
 
 **2026-12-12, direction:** B. Safelight for colour and style, with the grease-pencil loop (keep) and cross (reject) from C. Proof sheet. The owner's words: "Lets do safelight colors and styles, with the grease-pencil loop and cross from option C." Recorded as row 24 of the README's decision table.
 
-Still open: the voice (Safelight's darkroom words, or plain), and a look at the mix itself, which round 2 draws.
+**2026-12-12, the mix and the voice (round 2):** the owner confirmed the drawn mix ("1. yes.") and chose option B for the voice ("2. plain words (b)"): group, shot, Edit, Retry preview. The strips and frame numbers stay drawn and are never named in copy. Recorded as row 25 of the README's decision table. The same reply set the framework: "3. vue 3, vite, tailwind v4." ([ADR-0007](../../../../docs/adr/0007-the-review-front-end-is-vue-3.md)).
+
+Nothing is open on this page.
 
 ## Rounds
 
