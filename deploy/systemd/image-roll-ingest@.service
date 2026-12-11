@@ -1,0 +1,15 @@
+# image-roll: ingest the card partition /dev/%I.
+# Started by deploy/udev/99-image-roll.rules when a card partition appears.
+[Unit]
+Description=image-roll: ingest card %I
+Documentation=https://github.com/johnmathews/image-roll/blob/main/docs/runbook.md
+After=local-fs.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/image-roll/image-roll.env
+ExecStart=/usr/local/sbin/image-roll-ingest-card %I
+# A large card takes a while to copy and verify.
+TimeoutStartSec=4h
+# The script unmounts on every exit path. This is the backstop if it is killed.
+ExecStopPost=-/usr/bin/umount /run/image-roll/card-%I

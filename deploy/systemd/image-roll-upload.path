@@ -1,0 +1,21 @@
+# image-roll: start an upload when an approved roll appears in the outbox.
+#
+# Edit the path below to match IMAGE_ROLL_PHOTOS_ROOT. A path unit cannot read an
+# environment file.
+#
+# PathExistsGlob is checked again as soon as the service exits. image-roll renames
+# READY before it starts immich-go, so a failed upload cannot re-trigger this unit.
+# Dot-folders such as .staging are not matched by the glob.
+#
+# inotify does not see changes made by another machine over NFS. Run promote (the
+# web app) and this unit on the same host.
+[Unit]
+Description=image-roll: watch the outbox for approved rolls
+Documentation=https://github.com/johnmathews/image-roll/blob/main/docs/runbook.md
+
+[Path]
+PathExistsGlob=/mnt/photos/20_outbox/*/READY
+Unit=image-roll-upload.service
+
+[Install]
+WantedBy=multi-user.target

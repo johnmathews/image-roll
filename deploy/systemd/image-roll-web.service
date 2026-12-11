@@ -1,0 +1,16 @@
+# image-roll: the review web app.
+# It listens on localhost. Put Traefik or Tailscale in front of it: the app has no login.
+[Unit]
+Description=image-roll: review web app
+Documentation=https://github.com/johnmathews/image-roll/blob/main/docs/runbook.md
+After=network.target
+
+[Service]
+User=image-roll
+Group=image-roll
+EnvironmentFile=/etc/image-roll/image-roll.env
+ExecStart=/opt/image-roll/bin/image-roll serve --host 127.0.0.1 --port 8420
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+# image-roll: start an ingest when a camera card's partition appears.
+#
+# Install to /etc/udev/rules.d/ and run: udevadm control --reload
+#
+# The rule matches the partition, because a card reader stays plugged in with no
+# card. It starts a systemd unit through SYSTEMD_WANTS. udev kills anything started
+# with RUN+= once event handling ends, and forbids mounting from a rule, so a long
+# copy must run as a service.
+#
+# Any USB partition with a FAT or exFAT filesystem matches. The service mounts it
+# read-only and stops without copying anything unless it finds a DCIM folder.
+#
+# To match one reader only, add its ids (from: udevadm info /dev/sdX1), for example:
+#   ENV{ID_VENDOR_ID}=="05e3", ENV{ID_MODEL_ID}=="0749",
+ACTION=="add", SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{ID_BUS}=="usb", ENV{ID_FS_TYPE}=="exfat|vfat", TAG+="systemd", ENV{SYSTEMD_WANTS}+="image-roll-ingest@%k.service"

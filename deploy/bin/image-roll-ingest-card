@@ -1,0 +1,46 @@
+#!/bin/sh
+# image-roll: mount a card partition read-only, ingest it, and unmount it.
+#
+# Usage: image-roll-ingest-card <kernel-device-name>     e.g. sdb1
+#
+# Runs as root from image-roll-ingest@.service, because mounting needs root. The
+# ingest itself runs as the unprivileged service user.
+#
+# The card is never written to: it is mounted with -o ro, and image-roll only reads
+# the source. The card is never wiped. Format it in the camera.
+set -eu
+
+device_name="${1:?usage: image-roll-ingest-card <kernel-device-name>}"
+device="/dev/${device_name}"
+mount_point="/run/image-roll/card-${device_name}"
+run_as="${IMAGE_ROLL_USER:-image-roll}"
+image_roll="${IMAGE_ROLL_BIN:-/opt/image-roll/bin/image-roll}"
+
+if [ ! -b "$device" ]; then
+    echo "image-roll: $device is not a block device, so there is nothing to ingest." >&2
+    exit 1
+fi
+
+mkdir -p "$mount_point"
+
+unmount() {
+    if mountpoint -q "$mount_point"; then
+        umount "$mount_point" || echo "image-roll: could not unmount $mount_point. Unmount it by hand before removing the card." >&2
+    fi
+    rmdir "$mount_point" 2>/dev/null || true
+}
+trap unmount EXIT INT TERM
+
+mount -o ro,nosuid,nodev,noexec "$device" "$mount_point"
+
+if [ ! -d "$mount_point/DCIM" ]; then
+    echo "image-roll: $device has no DCIM folder, so it is not a camera card. Nothing was copied."
+    exit 0
+fi
+
+# The environment (IMAGE_ROLL_PHOTOS_ROOT and friends) comes from the unit's EnvironmentFile.
+runuser -u "$run_as" --preserve-environment -- "$image_roll" ingest "$mount_point"
+
+# Analysis is optional: if it fails, the roll is still ingested and can be approved as it is.
+runuser -u "$run_as" --preserve-environment -- "$image_roll" analyse --pending ||
+    echo "image-roll: analysis failed. The roll is ingested. Run 'image-roll analyse --pending' to try again." >&2
