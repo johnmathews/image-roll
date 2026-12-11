@@ -1,6 +1,7 @@
-// Which brand direction? One contact sheet, drawn into every [data-sheet] element, so the three
-// directions show the same screen and differ only in brand: tokens (directions.css), the few
-// rules keyed by data-dir (sheet.css), and the copy in VOICE below.
+// Which brand direction? Round 2. One contact sheet in the chosen direction (Safelight, with the
+// grease-pencil loop and cross), drawn into every [data-sheet] element. The open question is the
+// voice, so the copy lives in VOICE below and a switch redraws the sheets in each option's words.
+// Tokens are in directions.css, styles in sheet.css.
 //
 // The photos are procedural stand-ins: small SVG scenes defined once as <symbol>s and reused.
 // No photograph, stock image or remote file is loaded.
@@ -199,7 +200,7 @@
     error: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg>',
   }
 
-  // ---------- Grease-pencil marks (direction C) ----------
+  // ---------- Grease-pencil marks ----------
   // A loop drawn round the frame for a kept shot, a cross through a rejected one. Seeded, so
   // every mark is a little different and the page is the same on every load.
   const random = (seed) => () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296
@@ -237,7 +238,7 @@
     return `<svg class="cs-pencil" data-state="${state}" viewBox="0 0 312 212" preserveAspectRatio="none" aria-hidden="true" focusable="false">${draw('halo')}<g filter="url(#cs-wax)">${draw('lead')}</g></svg>`
   }
 
-  // ---------- The roll: the same data in every direction ----------
+  // ---------- The roll ----------
   const ROLL = '2026-12-11_x100vi_01'
   const GROUPS = [
     { no: 7, kind: 'Burst', time: '14:02', shots: [
@@ -263,17 +264,31 @@
       { id: 'DSCF4139', frame: 34, photo: 'ph-v2', video: true, duration: '1:15', shape: 'MOV 4K' },
     ] },
   ]
+  for (const g of GROUPS) g.shots.forEach((s, i) => { s.rank = i + 1; s.of = g.shots.length })
+  // Four marks from the sheet, redrawn larger: a loop and a cross, each over a dark and a light photo.
+  const find = (id) => ({ ...GROUPS.flatMap((g) => g.shots).find((s) => s.id === id), focused: false })
+  const CLOSEUP = { closeup: true, shots: ['DSCF4127', 'DSCF4137', 'DSCF4129', 'DSCF4135'].map(find) }
   const ROLLS = [
     [ROLL, '48 shots · in review', true],
     ['2026-12-09_iphone_01', 'Analysing 64 of 112 shots'],
     ['2026-12-02_x100vi_02', '36 shots · uploaded'],
     ['2026-11-28_x100vi_01', '81 shots · uploaded'],
   ]
-  const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five']
+  const two = (n) => String(n).padStart(2, '0')
 
-  // ---------- What each direction says ----------
+  // ---------- The open question: what the sheet says, in each option's words ----------
   const VOICE = {
     a: {
+      name: 'A. Darkroom words',
+      group: (g) => [`Strip ${two(g.no)}`, `${g.kind} · ${g.shots.length} frames · ${g.time}`],
+      videos: ['Videos', '2 videos · passed through, not scored'],
+      edit: 'Darkroom',
+      toast: 'Rejected 3 shots: frames 24, 25 and 30.',
+      empty: 'No roll loaded. Plug a card into the server. The roll appears here once every file is copied and checked.',
+      error: ['The preview for frame 33 didn’t develop.', 'The original is safe in the inbox.', 'Develop preview again'],
+    },
+    b: {
+      name: 'B. Plain words',
       group: (g) => [`Group ${g.no}`, `${g.kind} · ${g.shots.length} shots · ${g.time}`],
       videos: ['Videos', '2 videos · not scored'],
       edit: 'Edit',
@@ -281,63 +296,57 @@
       empty: 'No rolls yet. Plug a card into the server and the roll appears here once the copy is verified.',
       error: ['The preview for DSCF4138 didn’t load.', 'The original is safe in the inbox.', 'Retry preview'],
     },
-    b: {
-      group: (g) => [`Strip ${String(g.no).padStart(2, '0')}`, `${g.kind} · ${g.shots.length} frames · ${g.time}`],
-      videos: ['Videos', '2 videos · passed through, not scored'],
-      edit: 'Darkroom',
-      toast: 'Rejected 3 shots: frames 24, 25 and 30.',
-      empty: 'No roll loaded. Plug a card into the server. The roll appears here once every file is copied and checked.',
-      error: ['The preview for frame 33 didn’t develop.', 'The original is safe in the inbox.', 'Develop preview again'],
-    },
     c: {
-      group: (g) => [`Group ${g.no}`, `${g.kind} of ${WORDS[g.shots.length]} · ${g.time}`],
-      videos: ['Videos', 'Two videos · not scored'],
+      name: 'C. Darkroom names, plain verbs',
+      group: (g) => [`Strip ${two(g.no)}`, `${g.kind} · ${g.shots.length} shots · ${g.time}`],
+      videos: ['Videos', '2 videos · not scored'],
       edit: 'Edit',
-      toast: 'Rejected three shots.',
-      empty: 'No rolls yet. Plug a card into the server. The first sheet appears here once the copy is verified.',
-      error: ['No preview for DSCF4138 yet.', 'The original is safe in the inbox.', 'Make preview'],
+      toast: 'Rejected 3 shots: frames 24, 25 and 30.',
+      empty: 'No rolls yet. Plug a card into the server and the roll appears here once the copy is verified.',
+      error: ['The preview for frame 33 didn’t load.', 'The original is safe in the inbox.', 'Retry preview'],
     },
   }
   const STATE = { kept: 'Kept', rejected: 'Rejected', undecided: 'Undecided' }
 
   // ---------- Drawing ----------
-  const shot = (dir, s, of, rank) => {
+  const shot = (s) => {
     const state = s.video ? 'video' : s.state
-    const framed = dir !== 'a' // B and C number the frames; A names the file only
-    const id = framed ? `<span class="cs-fno">${s.frame}</span><span class="cs-id-file">${s.id}</span>` : s.id
     const overlay = []
-    if (!s.video && s.state !== 'undecided') {
-      overlay.push(dir === 'c' ? pencil(s.state, s.frame * 97) : `<span class="cs-chip cs-mark" data-state="${s.state}">${ICON[s.state]}</span>`)
-    }
+    // The pencil goes on first, so the Pick tag and the format tag stay readable on top of it.
+    if (!s.video && s.state !== 'undecided') overlay.push(pencil(s.state, s.frame * 97))
     if (s.pick) overlay.push('<span class="cs-chip cs-pick">Pick</span>')
     overlay.push(`<span class="cs-chip cs-shape">${s.shape}</span>`)
     if (s.video) overlay.push(`<span class="cs-chip cs-play">${ICON.video}</span>`, `<span class="cs-chip cs-dur">${s.duration}</span>`)
     const second = s.video
       ? `<span class="cs-state" data-state="video">Video</span><span class="cs-rank">Not scored</span>`
-      : `<span class="cs-state" data-state="${s.state}">${ICON[s.state]}${STATE[s.state]}</span><span class="cs-rank">${rank} of ${of}</span>`
+      : `<span class="cs-state" data-state="${s.state}">${ICON[s.state]}${STATE[s.state]}</span><span class="cs-rank">${s.rank} of ${s.of}</span>`
     return `<article class="cs-shot${s.focused ? ' is-focused' : ''}" data-state="${state}">
       <div class="cs-frame"><div class="cs-photo">${photo(s.photo)}</div>${overlay.join('')}</div>
       <div class="cs-cap">
-        <div class="cs-cap-row"><span class="cs-id">${id}</span>${s.video ? `<span class="cs-score">${s.duration}</span>` : `<span class="cs-score"><span>Score</span>${s.score}</span>`}</div>
+        <div class="cs-cap-row"><span class="cs-id"><span class="cs-fno">${s.frame}</span><span class="cs-id-file">${s.id}</span></span>${s.video ? `<span class="cs-score">${s.duration}</span>` : `<span class="cs-score"><span>Score</span>${s.score}</span>`}</div>
         <div class="cs-cap-row">${second}</div>
         ${s.reasons ? `<p class="cs-reasons">${s.reasons.join(' · ')}</p>` : ''}
       </div>
     </article>`
   }
 
-  const group = (dir, g) => {
-    const [name, meta] = g.video ? VOICE[dir].videos : VOICE[dir].group(g)
+  const group = (voice, g) => {
+    const v = VOICE[voice]
+    const [name, meta] = g.closeup ? ['Close-up', 'Four marks from the sheet, drawn larger'] : g.video ? v.videos : v.group(g)
     return `<section class="cs-group" style="--n:${g.shots.length}">
       <header class="cs-group-head"><h4 class="cs-group-name">${name}</h4><span class="cs-group-meta">${meta}</span></header>
-      ${g.shots.map((s, i) => shot(dir, s, g.shots.length, i + 1)).join('')}
+      ${g.shots.map(shot).join('')}
     </section>`
   }
 
   const key = (keys, label) => `<span class="cs-key">${keys.map((k) => `<kbd>${k}</kbd>`).join('')}${label}</span>`
+  const toast = (voice) => `<span>${VOICE[voice].toast}</span><span class="cs-btn cs-btn-quiet">Undo<kbd>Z</kbd></span>`
+  const error = (voice) => {
+    const [what, safe, button] = VOICE[voice].error
+    return `<p class="cs-msg-error">${ICON.error}<span>${what}</span></p><p>${safe}</p><span class="cs-btn cs-btn-quiet">${button}</span>`
+  }
 
-  const sheet = (dir) => {
-    const v = VOICE[dir]
-    return `<div class="cs-app" data-dir="${dir}">
+  const sheet = (voice) => `<div class="cs-app">
       <aside class="cs-side">
         <p class="cs-brand">image-roll</p>
         <nav aria-label="Rolls">
@@ -358,70 +367,84 @@
           </ul>
           <span class="cs-btn cs-btn-primary">Approve roll</span>
         </header>
-        <div class="cs-body">${GROUPS.map((g) => group(dir, g)).join('')}</div>
-        <div class="cs-toast" role="status"><span>${v.toast}</span><span class="cs-btn cs-btn-quiet">Undo<kbd>Z</kbd></span></div>
+        <div class="cs-body">${GROUPS.map((g) => group(voice, g)).join('')}</div>
+        <div class="cs-toast" role="status">${toast(voice)}</div>
         <footer class="cs-keys">
-          ${key(['J', 'K'], 'Move')}${key(['P'], 'Keep')}${key(['X'], 'Reject')}${key(['E'], v.edit)}${key(['⏎'], 'Open')}${key(['⌘K'], 'Commands')}
+          ${key(['J', 'K'], 'Move')}${key(['P'], 'Keep')}${key(['X'], 'Reject')}${key(['E'], VOICE[voice].edit)}${key(['⏎'], 'Open')}${key(['⌘K'], 'Commands')}
         </footer>
         <div class="cs-touch"><span class="cs-btn cs-btn-quiet">Keep shot</span><span class="cs-btn cs-btn-quiet">Reject shot</span><span class="cs-btn cs-btn-quiet">Edit shot</span></div>
       </div>
     </div>`
+
+  const messages = (voice) => `<div class="cs-msg"><p class="cs-msg-kind">Empty state, before the first roll</p><p>${VOICE[voice].empty}</p></div>
+      <div class="cs-msg"><p class="cs-msg-kind">Error, on one shot</p>${error(voice)}</div>`
+
+  // One option's strings, each in the component that shows it on the sheet.
+  const strings = (voice) => {
+    const v = VOICE[voice]
+    const [name, meta] = v.group(GROUPS[0])
+    return `<dl class="cs-voice">
+      <div><dt>Group header</dt><dd><span class="cs-voice-strip"><span class="cs-group-name">${name}</span><span class="cs-group-meta">${meta}</span></span></dd></div>
+      <div><dt>Videos header</dt><dd><span class="cs-voice-strip"><span class="cs-group-name">${v.videos[0]}</span><span class="cs-group-meta">${v.videos[1]}</span></span></dd></div>
+      <div><dt>The E shortcut</dt><dd>${key(['E'], v.edit)}</dd></div>
+      <div><dt>Toast</dt><dd><span class="cs-toast">${toast(voice)}</span></dd></div>
+      <div><dt>Empty state</dt><dd><p>${v.empty}</p></dd></div>
+      <div><dt>Error</dt><dd>${error(voice)}</dd></div>
+    </dl>`
   }
 
-  const messages = (dir) => {
-    const v = VOICE[dir]
-    return `<div class="cs-msg"><p class="cs-msg-kind">Empty state, before the first roll</p><p>${v.empty}</p></div>
-      <div class="cs-msg"><p class="cs-msg-kind">Error, on one shot</p><p class="cs-msg-error">${ICON.error}<span>${v.error[0]}</span></p><p>${v.error[1]}</p><span class="cs-btn cs-btn-quiet">${v.error[2]}</span></div>`
-  }
+  const closeup = () => `<div class="cs-app cs-closeup"><div class="cs-main"><div class="cs-body">${group('c', CLOSEUP)}</div></div></div>`
 
   // ---------- Palette swatches: read from the tokens, so the page can't disagree with itself ----------
   const ROLES = ['canvas', 'panel', 'tile', 'line', 'control-border', 'ink', 'on-ink', 'ink-secondary', 'error-ink', 'focus', 'accent', 'on-accent', 'keep', 'reject']
   const swatches = (el) => {
     const style = getComputedStyle(el)
-    const own = (el.dataset.roles || '').split(' ').filter(Boolean)
-    return ROLES.filter((role) => !own.length || own.includes(role)).map((role) => {
+    return ROLES.map((role) => {
       const value = style.getPropertyValue(`--${role}`).trim()
-      return value ? `<li class="swatch"><span class="swatch-chip" style="background:${value}"></span><span class="swatch-role">${role}</span><span class="swatch-value">${value}</span></li>` : ''
+      return `<li class="swatch"><span class="swatch-chip" style="background:${value}"></span><span class="swatch-role">${role}</span><span class="swatch-value">${value}</span></li>`
     }).join('')
   }
 
-  // ---------- Measures: every pairing a direction uses, as <li data-fg data-bg data-min> ----------
-  const pairs = (dir) => [
-    ['Text on the sheet, and chips over photos', 'ink', 'canvas', 4.5],
+  // ---------- Measures: every pairing the sheet uses, as <li data-fg data-bg data-min> ----------
+  const PAIRS = [
+    ['Text on the sheet, and tags over photos', 'ink', 'canvas', 4.5],
     ['Text on panels: sidebar, toast, messages', 'ink', 'panel', 4.5],
-    [dir === 'b' ? 'Text on tiles: keys, current roll, film strips' : 'Text on tiles: keys, current roll', 'ink', 'tile', 4.5],
+    ['Text on tiles: film strips, keys, current roll', 'ink', 'tile', 4.5],
     ['Secondary text on the sheet', 'ink-secondary', 'canvas', 4.5],
     ['Secondary text on panels', 'ink-secondary', 'panel', 4.5],
-    ['Secondary text on tiles', 'ink-secondary', 'tile', 4.5],
-    [dir === 'b' ? 'Pick chip' : 'Pick chip and Approve roll', 'on-ink', 'ink', 4.5],
-    ...(dir === 'b' ? [['Approve roll', 'on-accent', 'accent', 4.5]] : []),
+    ['Secondary text on film strips and tiles', 'ink-secondary', 'tile', 4.5],
+    ['Pick tag', 'on-ink', 'ink', 4.5],
+    ['Approve roll', 'on-accent', 'accent', 4.5],
     ['Control border on the sheet', 'control-border', 'canvas', 3],
     ['Control border on panels', 'control-border', 'panel', 3],
     ['Control border on tiles', 'control-border', 'tile', 3],
     ['Focus ring on the sheet', 'focus', 'canvas', 3],
     ['Focus ring on panels', 'focus', 'panel', 3],
-    ['Focus ring on tiles', 'focus', 'tile', 3],
-    ...(dir === 'c' ? [] : [['Current roll marker on its tile', 'accent', 'tile', 3], ['Current roll marker beside the panel', 'accent', 'panel', 3]]),
+    ['Focus ring on a film strip', 'focus', 'tile', 3],
+    ['Current roll marker on its tile', 'accent', 'tile', 3],
+    ['Current roll marker beside the panel', 'accent', 'panel', 3],
+    ['Kept: the word and the pencil loop on a film strip', 'keep', 'tile', 4.5],
     ['Kept on the sheet', 'keep', 'canvas', 4.5],
     ['Kept on panels', 'keep', 'panel', 4.5],
-    ['Kept on tiles', 'keep', 'tile', 4.5],
+    ['Rejected: the word and the pencil cross on a film strip', 'reject', 'tile', 4.5],
     ['Rejected on the sheet', 'reject', 'canvas', 4.5],
     ['Rejected on panels', 'reject', 'panel', 4.5],
-    ['Rejected on tiles', 'reject', 'tile', 4.5],
     ['Error on the sheet', 'error-ink', 'canvas', 4.5],
     ['Error on panels', 'error-ink', 'panel', 4.5],
   ]
   const FRAME_PAIRS = [
     ['Page text', 'ink', 'canvas', 4.5],
     ['Page secondary text', 'ink-secondary', 'canvas', 4.5],
+    ['The pressed voice button', 'on-ink', 'ink', 4.5],
     ['Page focus ring', 'focus', 'canvas', 3],
-    ['Swatch border', 'control-border', 'canvas', 3],
+    ['Voice buttons and swatch borders', 'control-border', 'canvas', 3],
     ['A miss in these lists', 'error-ink', 'canvas', 4.5],
   ]
   const measureItems = (list) => list.map(([label, fg, bg, min]) => `<li data-fg="var(--${fg})" data-bg="var(--${bg})" data-min="${min}"><span class="measure-pair">${fg} on ${bg}</span> ${label}</li>`).join('')
 
   // The mockup template's measure script: the WCAG contrast of the two colours in each theme,
-  // resolved inside the option, written after the label. A miss is marked, never hidden.
+  // resolved inside the option or the [data-scope] section it sits in (the page frame otherwise),
+  // written after the label. A miss is marked, never hidden.
   const measure = () => {
     const rgb = (value, scope, theme) => {
       const probe = document.createElement('span')
@@ -437,7 +460,7 @@
       .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
     const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
     for (const li of document.querySelectorAll('.measures li[data-fg]')) {
-      const scope = li.closest('.option') || document.body
+      const scope = li.closest('.option, [data-scope]') || document.body
       const min = Number(li.dataset.min || 0)
       const results = ['dark', 'light'].map((theme) => {
         const r = ratio(rgb(li.dataset.fg, scope, theme), rgb(li.dataset.bg, scope, theme))
@@ -452,12 +475,21 @@
     }
   }
 
-  document.body.insertAdjacentHTML('afterbegin', sprite())
-  for (const el of document.querySelectorAll('[data-sheet]')) el.innerHTML = sheet(el.dataset.sheet)
-  for (const el of document.querySelectorAll('[data-messages]')) el.innerHTML = messages(el.dataset.messages)
-  for (const el of document.querySelectorAll('[data-swatches]')) el.innerHTML = swatches(el)
-  for (const el of document.querySelectorAll('[data-measures]')) {
-    el.innerHTML = measureItems(el.dataset.measures === 'frame' ? FRAME_PAIRS : pairs(el.dataset.measures))
+  // The voice switch: redraw both sheets and their messages in one option's words.
+  const show = (voice) => {
+    for (const el of document.querySelectorAll('[data-sheet]')) el.innerHTML = sheet(voice)
+    for (const el of document.querySelectorAll('[data-messages]')) el.innerHTML = messages(voice)
+    for (const button of document.querySelectorAll('[data-show-voice]')) button.setAttribute('aria-pressed', String(button.dataset.showVoice === voice))
+    for (const el of document.querySelectorAll('[data-voice-now]')) el.textContent = VOICE[voice].name
   }
+
+  // Every string drawn here is a constant from this file or a value from this page's own CSS.
+  document.body.insertAdjacentHTML('afterbegin', sprite())
+  for (const el of document.querySelectorAll('[data-strings]')) el.innerHTML = strings(el.dataset.strings)
+  for (const el of document.querySelectorAll('[data-closeup]')) el.innerHTML = closeup()
+  for (const el of document.querySelectorAll('[data-swatches]')) el.innerHTML = swatches(el)
+  for (const el of document.querySelectorAll('[data-measures]')) el.innerHTML = measureItems(el.dataset.measures === 'frame' ? FRAME_PAIRS : PAIRS)
+  for (const button of document.querySelectorAll('[data-show-voice]')) button.addEventListener('click', () => show(button.dataset.showVoice))
+  show('c')
   measure()
 })()

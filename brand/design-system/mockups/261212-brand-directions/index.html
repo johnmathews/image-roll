@@ -3,24 +3,27 @@
 <head>
 <meta charset="utf-8">
 <title>Which brand direction?</title>
-<meta name="claude:search" content="A design mockup with three brand directions for a photo culling web app: Graphite, Safelight and Proof sheet. Each direction shows the same contact sheet screen in dark and light, with groups of shots, scores, keep and reject marks, a video poster frame, keyboard hints and an undo toast. Palette swatches, typefaces and measured contrast ratios sit under each one. The reader picks a direction by looking.">
+<meta name="claude:search" content="A design mockup for a photo culling web app, second round. It shows the chosen brand direction, Safelight: warm near-black and paper surfaces, amber focus, groups of shots drawn as strips of film, and hand-drawn grease-pencil loops and crosses for keep and reject. The same contact sheet appears in dark and light. The open question is the wording, with three voice options to switch between and compare string by string. Palette swatches, typefaces and measured contrast ratios follow.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="directions.css">
 <link rel="stylesheet" href="sheet.css">
 <!--
-  A mockup (design-system skill, references/mockups.md), written by hand from templates/mockup.html
-  because image-roll has no design system yet: there is no tokens.json for mockup.py to build from.
-  1. The question: which of three brand directions the web app takes. Layout, data and shortcuts
-     are the same in all three.
-  2. One <section class="option"> per direction, A to C, one marked data-recommended.
-  3. Every value is a proposal, so there are no "candidate" properties beside existing tokens. Each
-     direction declares the standard colour roles on its own themed subtrees (directions.css).
-  4. The stage: the contact sheet at real size, once per theme, dark first. sheet.js draws the same
-     screen into each [data-sheet]. sheet.css styles it from the roles.
-  5. Measures: sheet.js writes one <li data-fg data-bg data-min> per pairing a direction uses, and
+  A mockup (design-system skill, references/mockups.md), round 2. Written by hand from
+  templates/mockup.html because image-roll has no design system yet: there is no tokens.json for
+  mockup.py to build from.
+  1. The direction is decided (Safelight, with the grease-pencil loop and cross). The page draws
+     that mix so it can be confirmed by looking. The options that were ruled out are off the page.
+  2. The open question comes first: the voice. Three options, A to C, one marked data-recommended.
+     The switch redraws both sheets in an option's words. Each option's strings sit side by side
+     under the sheets.
+  3. Every value is a proposal until the design system exists. The direction declares the
+     standard colour roles on its themed subtrees (directions.css, under .safelight).
+  4. The stage: the contact sheet at real size, once per theme, dark first. sheet.js draws it into
+     each [data-sheet]. sheet.css styles it from the roles.
+  5. Measures: sheet.js writes one <li data-fg data-bg data-min> per pairing the sheet uses, and
      computes them with the template's measure script.
-  The frame (.mockup-*) is plain on purpose. The options are the design.
+  The frame (.mockup-*) is plain on purpose. The sheet is the design.
 -->
 <style>
   body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-frame); }
@@ -32,24 +35,35 @@
     max-width: 1320px; margin: 0 auto; display: grid; gap: 56px;
   }
   .mockup-head { display: grid; gap: 12px; }
-  .mockup-head h1, .option h2, .mockup-ask h2 { margin: 0; text-wrap: balance; }
-  .mockup-head p, .option p, .mockup-ask p { margin: 0; max-width: 78ch; }
-  .mockup-meta, .option-tag, .pane-label, .measure-result { color: var(--ink-secondary); }
+  .mockup-page h1, .mockup-page h2, .mockup-page h3 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .question > p, .option > p { margin: 0; max-width: 78ch; }
+  .mockup-meta, .option-tag, .pane-label, .measure-result, .measures-note { color: var(--ink-secondary); }
   .mockup-list { margin: 0; padding-left: 20px; max-width: 78ch; display: grid; gap: 4px; }
+  .mockup-status { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+  .mockup-status li { display: flex; flex-wrap: wrap; gap: 0 8px; }
+  .mockup-status .is-open { font-weight: 650; }
   .mockup-jump { display: flex; flex-wrap: wrap; gap: 8px 20px; }
   .mockup-page a { color: var(--ink); text-underline-offset: 3px; }
-  .option { display: grid; gap: 16px; padding-top: 24px; border-top: 2px solid var(--ink); scroll-margin-top: 16px; }
-  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; }
+  .question { display: grid; gap: 16px; padding-top: 24px; border-top: 2px solid var(--ink); scroll-margin-top: 16px; }
+  .question blockquote { margin: 0; padding-left: 12px; border-left: 2px solid var(--control-border); max-width: 78ch; }
+  /* Each option is four rows (name, what it is, its cost, its strings) on rows shared across
+     the options, so the three panes start level however the text above them wraps. */
+  .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 0 16px; }
+  .option { display: grid; grid-row: span 4; grid-template-rows: subgrid; gap: 8px; min-width: 0; margin-bottom: 24px; }
+  .option-head { display: grid; gap: 2px; }
   .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
-  .option-notes { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px 24px; }
-  .option-notes div { display: grid; gap: 2px; align-content: start; }
-  .option-notes dt { font-weight: 600; }
-  .option-notes dd { margin: 0; color: var(--ink-secondary); }
+  .option-cost { color: var(--ink-secondary); }
+  /* The voice switch: real buttons, in the page frame's own style. */
+  .switch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .switch button { font: 500 14px/20px var(--font-frame); padding: 6px 12px; border-radius: 6px; border: 1px solid var(--control-border); background: transparent; color: var(--ink); cursor: pointer; }
+  .switch button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+  .switch p { margin: 0 0 0 4px; color: var(--ink-secondary); }
   /* The same stage in dark and in light, stacked, each at full width so the sheet is at real
      size. Each pane is a data-theme subtree, so the direction's tokens switch inside it. */
   .panes { display: grid; gap: 16px; }
   .pane { min-width: 0; background: var(--canvas); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
   .pane-label { margin: 0 0 10px; }
+  .option .pane { padding: 14px; }
   .palette { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; }
   .swatches-pane { padding: 12px 14px 14px; }
   .swatches { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px 12px; }
@@ -62,163 +76,130 @@
   .specimen-mono { font: 400 14px/20px var(--font-mono); }
   .specimen-name { color: var(--ink-secondary); font: 400 12px/16px var(--font-frame); }
   .measures { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 6px 12px; }
-  .measures li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 8px; border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; font-variant-numeric: tabular-nums; }
+  .measures li { display: grid; grid-template-columns: minmax(0, 1fr); border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; font-variant-numeric: tabular-nums; }
   .measures li[data-pass="no"] { border-color: var(--error-ink); color: var(--error-ink); }
   .measure-pair { font-family: var(--font-frame-mono); font-weight: 600; }
-  .measures-note { color: var(--ink-secondary); }
-  .mockup-ask { display: grid; gap: 12px; padding-top: 24px; border-top: 2px solid var(--ink); }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 </style>
 </head>
 <body>
-<main class="mockup-page">
+<main class="mockup-page safelight">
   <header class="mockup-head">
-    <p class="caption mockup-meta">Mockup · 2026-12-12 · image-roll</p>
+    <p class="caption mockup-meta">Mockup · 2026-12-12 · image-roll · round 2</p>
     <h1 class="title-1">Which brand direction?</h1>
-    <p class="body">Three directions for the image-roll web app, each shown on the contact sheet in dark and in light. The layout, the roll and the shortcuts are the same in all three. Only the brand changes: colour, type, shape, marks and voice.</p>
-    <p class="body">The directions differ in how far they lean on Linear's quiet neutrality, and how far on the product's own analogue words: the roll, the contact sheet and the darkroom.</p>
-    <p class="body">Already decided in the README, so the same in every direction: keyboard-first, dense but calm, photos as the main thing on screen, dark mode first, and undo in place of "are you sure?".</p>
-    <p class="body">Guesses made to draw these. Each one is open to correction.</p>
-    <ol class="mockup-list body">
-      <li>Guess: what is borrowed from Linear is density, calm and shortcuts kept in view. Its colours, its logo and its glow are not.</li>
-      <li>Guess: "one accent colour" means one colour for focus and for where you are. Keep and reject are state colours beside the accent, and they never decorate.</li>
-      <li>Guess: the analogue side should show in marks, numbers and words, not in paper textures or skeuomorphic controls.</li>
-    </ol>
-    <p class="caption mockup-meta">The photos are drawn stand-ins, not photographs. Buttons on the sheets are pictures of buttons.</p>
-    <nav class="mockup-jump body" aria-label="Directions">
-      <a href="#a">A. Graphite</a>
-      <a href="#b">B. Safelight</a>
-      <a href="#c">C. Proof sheet</a>
+    <p class="body">The direction is picked. This round draws the pick, so it can be confirmed by looking, and asks one question the pick left open: the words.</p>
+    <ul class="mockup-status body">
+      <li class="is-open">2. The voice (open)</li>
+      <li>1. The direction (decided: B. Safelight, with C's grease-pencil marks)</li>
+    </ul>
+    <p class="caption mockup-meta">The photos are drawn stand-ins, not photographs. Buttons on the sheets are pictures of buttons. The three voice buttons above the sheets are real.</p>
+    <nav class="mockup-jump body" aria-label="On this page">
+      <a href="#voice">2. The voice</a>
+      <a href="#direction">1. The direction, as decided</a>
       <a href="#answer">What to answer</a>
     </nav>
   </header>
 
-  <section class="option" id="a" aria-labelledby="a-h">
-    <div class="option-head">
-      <h2 class="title-2" id="a-h">A. Graphite</h2>
-      <span class="label option-tag">Option A</span>
+  <section class="question" id="voice" aria-labelledby="voice-h">
+    <h2 class="title-2" id="voice-h">2. The voice (open)</h2>
+    <p class="body">Safelight was picked for its colours and styles. That leaves its wording open. Round 1 wrote Safelight in the darkroom's words: strip, frame, develop. The same look also works with plain words, or with a mix of the two.</p>
+    <p class="body">The sheets below are the chosen direction at real size, in dark and in light. The buttons redraw both sheets in each option's words. The strings that change are listed side by side under the sheets.</p>
+    <div class="switch" role="group" aria-label="Voice shown on the sheets">
+      <button type="button" data-show-voice="a" aria-pressed="false">Show voice A</button>
+      <button type="button" data-show-voice="b" aria-pressed="false">Show voice B</button>
+      <button type="button" data-show-voice="c" aria-pressed="false">Show voice C</button>
+      <p class="caption" aria-live="polite">Showing <span data-voice-now></span></p>
     </div>
-    <p class="body">The closest to how Linear feels. Cool graphite surfaces, one blue accent for focus and the current roll, small state marks, and no metaphor beyond the product's own nouns.</p>
-    <dl class="option-notes caption">
-      <div><dt>Guess</dt><dd>This is the one if the metaphor should live in the words only, and the app should look like a quiet tool.</dd></div>
-      <div><dt>Voice</dt><dd>Plain and brief. Figures for every number. Files are named by file name.</dd></div>
-      <div><dt>Type</dt><dd>Geist for text, Geist Mono for file names and numbers. Both under the SIL Open Font License 1.1.</dd></div>
-    </dl>
     <div class="panes">
       <div class="pane" data-theme="dark">
         <p class="label pane-label">Dark · contact sheet</p>
-        <div class="cs" data-sheet="a"></div>
-        <div class="cs-msgs" data-messages="a"></div>
+        <div class="cs" data-sheet></div>
+        <div class="cs-msgs" data-messages></div>
       </div>
       <div class="pane" data-theme="light">
         <p class="label pane-label">Light · contact sheet</p>
-        <div class="cs" data-sheet="a"></div>
-        <div class="cs-msgs" data-messages="a"></div>
+        <div class="cs" data-sheet></div>
+        <div class="cs-msgs" data-messages></div>
       </div>
     </div>
-    <div class="palette">
-      <div class="pane swatches-pane" data-theme="dark">
-        <p class="label pane-label">Dark · palette and type</p>
-        <ul class="swatches" data-swatches data-roles="canvas panel tile line control-border ink on-ink ink-secondary error-ink focus accent keep reject"></ul>
-        <p class="specimen"><span class="specimen-sans">Approve roll. Eyes closed, subject soft, flat depth.</span><span class="specimen-mono">2026-12-11_x100vi_01 · DSCF4127 · 0123456789</span><span class="specimen-name">Geist, Geist Mono</span></p>
-      </div>
-      <div class="pane swatches-pane" data-theme="light">
-        <p class="label pane-label">Light · palette and type</p>
-        <ul class="swatches" data-swatches data-roles="canvas panel tile line control-border ink on-ink ink-secondary error-ink focus accent keep reject"></ul>
-        <p class="specimen"><span class="specimen-sans">Approve roll. Eyes closed, subject soft, flat depth.</span><span class="specimen-mono">2026-12-11_x100vi_01 · DSCF4127 · 0123456789</span><span class="specimen-name">Geist, Geist Mono</span></p>
-      </div>
+
+    <h3 class="title-3">The strings that change, side by side</h3>
+    <div class="options">
+      <section class="option" id="voice-a" aria-labelledby="voice-a-h">
+        <div class="option-head">
+          <h3 class="title-3" id="voice-a-h">A. Darkroom words</h3>
+          <span class="label option-tag">Option A</span>
+        </div>
+        <p class="caption">Safelight as round 1 wrote it. The darkroom's words wherever they fit: strip, frame, develop, and Darkroom for the E shortcut.</p>
+        <p class="caption option-cost">Cost: "frames" becomes a second word for shots. "Develop" is spent on previews before the darkroom needs it for RAW development.</p>
+        <div class="pane" data-theme="dark"><div data-strings="a"></div></div>
+      </section>
+      <section class="option" id="voice-b" aria-labelledby="voice-b-h">
+        <div class="option-head">
+          <h3 class="title-3" id="voice-b-h">B. Plain words</h3>
+          <span class="label option-tag">Option B</span>
+        </div>
+        <p class="caption">Group and shot, as the README has them. Edit, load, retry. The strips and frame numbers are drawn but never named.</p>
+        <p class="caption option-cost">Cost: the header says "Group" over something drawn as a strip. The toast can't say which frames it rejected.</p>
+        <div class="pane" data-theme="dark"><div data-strings="b"></div></div>
+      </section>
+      <section class="option" id="voice-c" data-recommended aria-labelledby="voice-c-h">
+        <div class="option-head">
+          <h3 class="title-3" id="voice-c-h">C. Darkroom names, plain verbs</h3>
+          <span class="label option-tag">Option C</span>
+        </div>
+        <p class="caption">The darkroom's names for what is drawn on the sheet: the strip and its frame numbers. Plain verbs for what the app does: edit, load, retry. A shot stays a shot.</p>
+        <p class="caption option-cost">Recommended: the words match the picture, the shot keeps its one name, and "develop" stays free for RAW development.</p>
+        <div class="pane" data-theme="dark"><div data-strings="c"></div></div>
+      </section>
     </div>
-    <p class="caption measures-note">Measured contrast, WCAG 2. Text needs 4.5:1. Borders, the focus ring and marks need 3:1.</p>
-    <ul class="measures caption" data-measures="a"></ul>
   </section>
 
-  <section class="option" id="b" aria-labelledby="b-h">
-    <div class="option-head">
-      <h2 class="title-2" id="b-h">B. Safelight</h2>
-      <span class="label option-tag">Option B</span>
-    </div>
-    <p class="body">The darkroom. Warm near-black surfaces, a safelight amber for focus and the main action, and each group drawn as a strip of film with frame numbers on its edge.</p>
-    <dl class="option-notes caption">
-      <div><dt>Guess</dt><dd>This is the one if opening the app should feel like stepping into a darkroom. Its cost is a warm surround, which shifts how a photo's colour reads.</dd></div>
-      <div><dt>Voice</dt><dd>The darkroom's words where they are exact: strip, frame, develop. A shot is still a shot, and its place on the sheet is a frame number.</dd></div>
-      <div><dt>Type</dt><dd>IBM Plex Sans for text, IBM Plex Mono for frame numbers and file names. Both under the SIL Open Font License 1.1.</dd></div>
-    </dl>
-    <div class="panes">
-      <div class="pane" data-theme="dark">
-        <p class="label pane-label">Dark · contact sheet</p>
-        <div class="cs" data-sheet="b"></div>
-        <div class="cs-msgs" data-messages="b"></div>
-      </div>
-      <div class="pane" data-theme="light">
-        <p class="label pane-label">Light · contact sheet</p>
-        <div class="cs" data-sheet="b"></div>
-        <div class="cs-msgs" data-messages="b"></div>
-      </div>
-    </div>
-    <div class="palette">
-      <div class="pane swatches-pane" data-theme="dark">
-        <p class="label pane-label">Dark · palette and type</p>
-        <ul class="swatches" data-swatches data-roles="canvas panel tile line control-border ink on-ink ink-secondary error-ink focus accent on-accent keep reject"></ul>
-        <p class="specimen"><span class="specimen-sans">Approve roll. Eyes closed, subject soft, flat depth.</span><span class="specimen-mono">2026-12-11_x100vi_01 · frame 22 · 0123456789</span><span class="specimen-name">IBM Plex Sans, IBM Plex Mono</span></p>
-      </div>
-      <div class="pane swatches-pane" data-theme="light">
-        <p class="label pane-label">Light · palette and type</p>
-        <ul class="swatches" data-swatches data-roles="canvas panel tile line control-border ink on-ink ink-secondary error-ink focus accent on-accent keep reject"></ul>
-        <p class="specimen"><span class="specimen-sans">Approve roll. Eyes closed, subject soft, flat depth.</span><span class="specimen-mono">2026-12-11_x100vi_01 · frame 22 · 0123456789</span><span class="specimen-name">IBM Plex Sans, IBM Plex Mono</span></p>
-      </div>
-    </div>
-    <p class="caption measures-note">Measured contrast, WCAG 2. Text needs 4.5:1. Borders, the focus ring and marks need 3:1.</p>
-    <ul class="measures caption" data-measures="b"></ul>
-  </section>
-
-  <section class="option" id="c" data-recommended aria-labelledby="c-h">
-    <div class="option-head">
-      <h2 class="title-2" id="c-h">C. Proof sheet</h2>
-      <span class="label option-tag">Option C</span>
-    </div>
-    <p class="body">In between. True neutral surfaces, with two analogue touches: grease-pencil marks for keep and reject, and a frame number under every shot. Recommended, because a neutral surround keeps photo colour honest and the pencil marks make the app its own.</p>
-    <dl class="option-notes caption">
-      <div><dt>Guess</dt><dd>This is the one if the part of the metaphor that matters is the act of marking a sheet. No hue is spent on focus. The ring and the main action are ink, so the two pencils are the only colours.</dd></div>
-      <div><dt>Voice</dt><dd>An editor's notes in the margin. Small numbers as words, figures in the grid. Short sentences.</dd></div>
-      <div><dt>Type</dt><dd>Instrument Sans for text, DM Mono for frame numbers and file names. Both under the SIL Open Font License 1.1.</dd></div>
-    </dl>
-    <div class="panes">
-      <div class="pane" data-theme="dark">
-        <p class="label pane-label">Dark · contact sheet</p>
-        <div class="cs" data-sheet="c"></div>
-        <div class="cs-msgs" data-messages="c"></div>
-      </div>
-      <div class="pane" data-theme="light">
-        <p class="label pane-label">Light · contact sheet</p>
-        <div class="cs" data-sheet="c"></div>
-        <div class="cs-msgs" data-messages="c"></div>
-      </div>
-    </div>
-    <div class="palette">
-      <div class="pane swatches-pane" data-theme="dark">
-        <p class="label pane-label">Dark · palette and type</p>
-        <ul class="swatches" data-swatches data-roles="canvas panel tile line control-border ink on-ink ink-secondary error-ink focus keep reject"></ul>
-        <p class="specimen"><span class="specimen-sans">Approve roll. Eyes closed, subject soft, flat depth.</span><span class="specimen-mono">2026-12-11_x100vi_01 · frame 22 · 0123456789</span><span class="specimen-name">Instrument Sans, DM Mono</span></p>
-      </div>
-      <div class="pane swatches-pane" data-theme="light">
-        <p class="label pane-label">Light · palette and type</p>
-        <ul class="swatches" data-swatches data-roles="canvas panel tile line control-border ink on-ink ink-secondary error-ink focus keep reject"></ul>
-        <p class="specimen"><span class="specimen-sans">Approve roll. Eyes closed, subject soft, flat depth.</span><span class="specimen-mono">2026-12-11_x100vi_01 · frame 22 · 0123456789</span><span class="specimen-name">Instrument Sans, DM Mono</span></p>
-      </div>
-    </div>
-    <p class="caption measures-note">Measured contrast, WCAG 2. Text needs 4.5:1. Borders, the focus ring and marks need 3:1.</p>
-    <ul class="measures caption" data-measures="c"></ul>
-  </section>
-
-  <section class="mockup-ask" id="answer" aria-labelledby="answer-h">
-    <h2 class="title-2" id="answer-h">What to answer</h2>
-    <p class="body">Pick A, B or C, and say what you'd change. Mixing is allowed: A's surfaces with C's pencil marks, or C with B's amber for focus.</p>
+  <section class="question" id="direction" data-scope aria-labelledby="direction-h">
+    <h2 class="title-2" id="direction-h">1. The direction (decided: B. Safelight, with C's grease-pencil marks)</h2>
+    <p class="body">Decided on 2026-12-12, in the owner's words:</p>
+    <blockquote class="body">Lets do safelight colors and styles, with the grease-pencil loop and cross from option C.</blockquote>
+    <p class="body">From Safelight: the warm near-black and paper surfaces, IBM Plex Sans and IBM Plex Mono, each group as a strip of film with sprocket edges and frame numbers, and amber for focus and for Approve roll. From Proof sheet: the pencil loop round a kept frame and the pencil cross through a rejected one. The pencil marks replace Safelight's corner marks.</p>
+    <p class="body">Four calls were made to join the two. Say if one is wrong.</p>
     <ol class="mockup-list body">
-      <li>Which direction: A (Graphite), B (Safelight) or C (Proof sheet, recommended)?</li>
-      <li>Which voice reads right? The three differ in the toast, the empty state, the error and the group names.</li>
-      <li>Should a keep or reject mark sit on the photo, as drawn, or only in the caption under it?</li>
+      <li>The pencils take Safelight's keep and reject colours. Each colour still means one thing, in the caption's word and in the pencil: green is kept, red is rejected.</li>
+      <li>The Pick tag stays. The loop is drawn under it, so a kept pick shows both.</li>
+      <li>A rejected photo still dims under its cross. Its caption keeps full colour and says "Rejected".</li>
+      <li>Frames sit 16px apart, up from 12px, so a loop never touches the frame beside it.</li>
     </ol>
-    <p class="caption measures-note">A mark drawn over a photo repeats the state written in its caption. Its contrast against the photo depends on the photo, so the caption always carries the state in words. The page's own frame, measured the same way:</p>
+    <div class="panes">
+      <div class="pane" data-theme="dark">
+        <p class="label pane-label">Dark · the marks, larger, over a dark and a light photo</p>
+        <div class="cs" data-closeup></div>
+      </div>
+      <div class="pane" data-theme="light">
+        <p class="label pane-label">Light · the marks, larger, over a dark and a light photo</p>
+        <div class="cs" data-closeup></div>
+      </div>
+    </div>
+    <div class="palette">
+      <div class="pane swatches-pane" data-theme="dark">
+        <p class="label pane-label">Dark · palette and type</p>
+        <ul class="swatches" data-swatches></ul>
+        <p class="specimen"><span class="specimen-sans">Approve roll. Eyes closed, subject soft, flat depth.</span><span class="specimen-mono">2026-12-11_x100vi_01 · frame 22 · 0123456789</span><span class="specimen-name">IBM Plex Sans, IBM Plex Mono. Both under the SIL Open Font License 1.1.</span></p>
+      </div>
+      <div class="pane swatches-pane" data-theme="light">
+        <p class="label pane-label">Light · palette and type</p>
+        <ul class="swatches" data-swatches></ul>
+        <p class="specimen"><span class="specimen-sans">Approve roll. Eyes closed, subject soft, flat depth.</span><span class="specimen-mono">2026-12-11_x100vi_01 · frame 22 · 0123456789</span><span class="specimen-name">IBM Plex Sans, IBM Plex Mono. Both under the SIL Open Font License 1.1.</span></p>
+      </div>
+    </div>
+    <p class="caption measures-note">Measured contrast, WCAG 2. Text needs 4.5:1. Borders, the focus ring and marks need 3:1. A pencil mark's contrast against a photo depends on the photo, so the caption always carries the state in words.</p>
+    <ul class="measures caption" data-measures="safelight"></ul>
+  </section>
+
+  <section class="question" id="answer" aria-labelledby="answer-h">
+    <h2 class="title-2" id="answer-h">What to answer</h2>
+    <ol class="mockup-list body">
+      <li>Which voice: C (darkroom names, plain verbs, recommended), A (darkroom words) or B (plain words)?</li>
+      <li>Is this the mix you meant? Say what to change in the drawing, or in the four calls listed under the direction.</li>
+    </ol>
+    <p class="caption measures-note">The page's own frame, measured the same way:</p>
     <ul class="measures caption" data-measures="frame"></ul>
   </section>
 </main>
