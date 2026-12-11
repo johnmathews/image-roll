@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # exiftool reads file metadata. Tests marked requires_exiftool must run here, never skip.
+      - name: Install exiftool
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libimage-exiftool-perl
+      # setup-uv publishes only full version tags, no floating major tag.
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - name: Tests with the coverage floor
+        env:
+          IMAGE_ROLL_REQUIRE_TOOLS: "1"
+        run: |
+          exiftool -ver
+          uv run coverage run -m pytest
+          uv run coverage report
+      - name: Every ADR is in the digest
+        run: |
+          python3 scripts/check_adr_digest.py --selftest
+          python3 scripts/check_adr_digest.py .

@@ -1,0 +1,54 @@
+# image-roll: instructions for agents
+
+image-roll moves photos and video from a camera card into Immich: ingest to a read-only roll, cull in a browser, promote, upload. The design and its decision table are in [README.md](README.md). Read it before changing anything.
+
+## 1. Rules for every agent
+
+These are the README's rules. Each one has a check behind it or is on the way to one ([docs/architecture.md](docs/architecture.md) §5).
+
+1. **Originals are sacred.** Nothing writes to, moves or deletes files in `00_inbox/<roll>/` or on a card. Tests compare the inbox before and after.
+2. **No silent loss.** A file changes stage only through `Catalogue`, which logs the change. Rejects are never deleted.
+3. **Camera-agnostic.** No camera model, make or format assumption in pipeline code. Camera-specific behaviour is keyed by EXIF make and model.
+4. **Shots, not files.** Every feature works on shots of every shape, including single-file shots, Live Photos and videos.
+5. **Small, reviewed changes.** Tests included, independently reviewed before merge.
+6. **Decisions are written down.** A hard-to-reverse choice gets an ADR and a line in [docs/adr/in-force.md](docs/adr/in-force.md), in the same change.
+7. **Ask, don't guess, on open questions.** Anything the README marks *Open* goes to John.
+
+## 2. Commands
+
+```bash
+uv sync                          # install
+uv run pytest                    # tests
+uv run coverage run -m pytest && uv run coverage report   # tests with the coverage floor
+uv run ruff check . && uv run ruff format --check .       # lint and format
+uv run mypy                      # types (strict)
+python3 scripts/check_adr_digest.py .                     # every ADR is in the digest
+uv run image-roll --help         # the CLI
+```
+
+CI runs all of these on every push and pull request (`.github/workflows/ci.yml`).
+
+## 3. Where the facts live
+
+| Question | Read |
+| --- | --- |
+| What the product is and what was decided before the build | [README.md](README.md) |
+| What is decided now, by topic | [docs/adr/in-force.md](docs/adr/in-force.md), then the ADRs it names |
+| How the modules fit together | [docs/architecture.md](docs/architecture.md) |
+| How to set up, test and add a command | [docs/development.md](docs/development.md) |
+| What happened and why | `journal/` |
+
+## 4. Conventions
+
+1. Python 3.13, type annotations everywhere, `uv` for everything, `pytest` and `coverage`.
+2. One package, `image_roll`, under `src/`. Tests mirror it under `tests/`.
+3. Every pipeline path comes from `image_roll.config.Settings`. No module builds one by hand.
+4. Only `image_roll.catalogue.store.Catalogue` runs SQL.
+5. Expected failures raise `ImageRollError` with a message (what failed and why) and a hint (what to do). The CLI prints both.
+6. A command lives in its package's `cli.py` as `register(subparsers)` and is listed in `COMMAND_MODULES` in `src/image_roll/cli.py`.
+7. A test that needs exiftool carries `@pytest.mark.requires_exiftool`. CI sets `IMAGE_ROLL_REQUIRE_TOOLS=1` so it cannot skip.
+8. Docs: no first person, active voice, numbered H2 headings, a status stamp on living docs. ADRs stay under 400 words.
+
+## 5. UI work
+
+Use the `design-system` skill. The brand and design system live in `brand/design-system/`. A visual change starts as a mockup there before any code.

@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Local data for development (the photos dataset never lives in the repo)
+/.local/
+*.db
+*.db-wal
+*.db-shm
+
+# Agent working state
+.engineering-team/
+.claude/worktrees/
+
+# Design-system previews and mockup builds
+brand/design-system/preview/
+brand/design-system/mockups/*/dist/
+
+# Front end
+node_modules/
+
+# OS
+.DS_Store
