@@ -1,0 +1,208 @@
+# image-roll
+
+*An opinionated, analog-minded photo pipeline: card → roll → contact sheet → darkroom → archive.*
+
+A self-hosted workflow for getting photos and video off a **Fujifilm X100VI** and into **Immich** on the homelab: automatic SD card ingest, a browser-based culling and editing app, then upload with immich-go.
+
+Each card import is a **roll**. The review screen is the **contact sheet**, and the edit view is the **darkroom**. The tool is built around one person's way of working, not as a general tool for everyone: opinionated, streamlined, and flexible only where it counts.
+
+This README records the design discussion and the decisions made so far (December 2026). Nothing has been built yet.
+
+---
+
+## Goals
+
+- Get JPEG, RAW (RAF) and video files off the camera without using the camera's WiFi, which is slow and clunky.
+- Store everything safely on TrueNAS.
+- Cull bad and repeated shots in a web UI **before** they reach Immich.
+- Do basic edits in the browser: exposure, contrast, dodge and burn, crop.
+- Apply Lightroom presets to RAW files. The result needs to be close to Lightroom's, not identical.
+- View, share and print from Immich.
+
+## Decisions
+
+| # | Decision | Status |
+|---|----------|--------|
+| 1 | Ingest by plugging an SD card reader into the server (or the camera itself in USB card-reader mode). A udev rule starts a systemd service. | Decided |
+| 2 | A pipeline of folders, where each stage reads one directory and writes to the next, so components can be swapped. | Decided |
+| 3 | **fineshyt dropped**: hobby project (3 stars, 45 commits, no releases, README calls its scoring "still buggy"). | Decided |
+| 4 | **Build our own culling tool.** Use Facet (MIT licence) as a reference for its burst detection and best-of-burst logic, not as a dependency. | Decided |
+| 5 | **No training on my own photos or taste.** Volume is low and the styles and purposes of my photos are too varied. Use pretrained models plus scoring weights I set by hand. | Decided |
+| 6 | The web UI is where I review groups and scores and **approve** moving files to the next stage. | Decided |
+| 7 | Lightroom presets on RAW via **preset → 3D LUT conversion** (approach 2). Close is good enough. | Decided |
+| 8 | immich-go does the upload (RAW+JPEG stacking). It has no watch mode, so a systemd `.path` unit starts it. | Decided |
+| 9 | Main RAW engine: darktable-cli for final renders, rawpy for fast previews. | Proposed |
+
+---
+
+## Architecture
+
+### Folder layout (TrueNAS dataset)
+
+```
+photos/
+  00_inbox/2026-12-11_card01/   ← card import, never modified (mounted read-only by the culler)
+  10_cull/                      ← culling app state (SQLite, thumbnails, embeddings, masks)
+  20_outbox/.staging/           ← promote step writes here first
+  20_outbox/2026-12-11_card01/  ← approved batch + READY file
+  30_done/                      ← batches already uploaded to Immich
+  _rejected/
+```
+
+The safety net is ZFS snapshots on the dataset plus an offsite copy (e.g. TrueNAS Cloud Sync to Backblaze B2). A NAS on its own isn't a backup.
+
+### Stages
+
+1. **Ingest**: a udev rule on card insert starts a systemd unit, which:
+   - mounts the card read-only
+   - copies to `00_inbox/<date>_<card>`, sorting by date with exiftool
+   - verifies checksums
+   - sends a notification (Home Assistant / ntfy)
+
+   The card is never wiped; it's formatted in the camera.
+2. **Analyse**: a background job scores and groups the new batch (see below).
+3. **Review and edit** (web UI): review groups, keep/reject, edit, approve.
+4. **Promote**: copies the keepers plus their matching RAF/JPEG partner (and videos) to `.staging`, then atomically renames the batch into `20_outbox` and writes `READY`. The fallback is "keep everything": if the culler breaks, the whole batch goes through.
+5. **Upload**: a systemd `.path` unit watches for `READY` and runs:
+   ```
+   immich-go upload from-folder --manage-raw-jpeg=StackCoverJPG <batch>
+   ```
+   On success it moves the batch to `30_done`. Check flag names against the installed version's `--help`.
+
+Why immich-go: it groups RAW+JPEG pairs so each shot appears once in Immich. Immich (v3.3.5) imports RAF but doesn't stack the pairs itself. immich-go also checks for duplicates and is a single binary.
+
+---
+
+## Culling engine (custom build)
+
+Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime at about 1024 px (the Ryzen 5 PRO 4650G has no GPU these models can use). Expect a few seconds per photo, run as a background job after ingest.
+
+| Signal | Approach |
+|--------|----------|
+| Input | Camera JPEG, or the preview embedded in the RAF (via `rawpy`), so no full RAW decoding is needed for analysis |
+| Grouping | EXIF capture-time gaps (bursts) first, then SigLIP/CLIP embedding clustering for near-duplicates taken further apart |
+| Closed eyes | MediaPipe Face Landmarker `eyeBlinkLeft` / `eyeBlinkRight` scores per face |
+| Sharpness | Laplacian variance **inside the subject region**, not across the whole frame |
+| Subject and supporting subjects | Salient-object model (BiRefNet / U²-Net) for the main subject. Object detector (YOLO / RT-DETR) for secondary objects. Scores: one dominant subject vs clutter, subject size and placement (thirds, cut-off at edges), whether supporting subjects sit near the main one or compete with it |
+| Depth layering | Depth Anything V2 → foreground, middle and background bands. Check each band has content, and that the subject's band is sharper than the others |
+| Overall aesthetics | `pyiqa` models (TOPIQ / MUSIQ) or the LAION aesthetic predictor, used as one input to the score, not the verdict |
+
+**Scoring**: a weighted sum with weights set by hand, ranked within each group; the top one or two are pre-selected.
+
+- **Hard rejects** only for clear failures: closed eyes, a blurred subject, an exact duplicate.
+- **Composition scores** sort photos and highlight problems. They never reject automatically.
+
+---
+
+## Web app
+
+**Stack (proposed):** FastAPI + SQLite + htmx or Svelte.
+
+### Review
+
+- View one group at a time with scores and reasons ("eyes closed", "subject soft", "flat depth").
+- Keyboard shortcuts for keep/reject.
+- Sliders for the scoring weights, with rankings updating live, to judge how well the scoring works.
+- An **Approve batch** button runs the promote step.
+- Decisions go into SQLite and are also written as XMP ratings.
+
+### Edits (non-destructive)
+
+- Each photo's edits are a JSON list in SQLite; originals are never touched.
+- The live preview is WebGL on a proxy image.
+- Exposure, contrast, crop.
+- **Dodge and burn**: paint a soft-edged mask on a canvas, applied as a local exposure adjustment.
+- The final render is done server-side at full resolution with numpy or libvips.
+
+### Render pipeline
+
+```
+RAF → RAW development (darktable-cli) → 16-bit TIFF
+    → matching LUT (darktable look → Lightroom look)
+    → preset LUT (optional)
+    → user edits (exposure, contrast, dodge and burn, crop)
+    → JPEG
+```
+
+Why RAW development is a separate step: a LUT only changes colours in an image that already exists. darktable is what creates that image from the sensor data. That means demosaicing the X-Trans sensor, white balance, highlight reconstruction, lens correction, noise reduction, colour space conversion and a base tone curve.
+
+The alternatives for that step:
+
+- **rawpy (LibRaw):** lightweight and Python-native, but weaker highlight recovery, and lens correction needs lensfun added. Good for previews.
+- **RawTherapee-cli:** quality similar to darktable, with config files that are easier to generate from code.
+
+Use the same engine for final renders and for building the matching LUT.
+
+---
+
+## Lightroom presets → LUTs
+
+The chosen approach is to convert each preset to a 3D LUT. The other options were:
+
+- **darktable's partial Lightroom XMP import:** handles only some settings, and results differ.
+- **Adobe's Lightroom API:** exact, but paid, and it sends photos to Adobe's cloud.
+
+### One HALD per preset is enough
+
+A HALD is a synthetic image containing every colour, so a single one records the preset's full colour transform. More HALDs add nothing.
+
+1. Import a neutral HALD (level 8 → 64³ LUT) into Lightroom.
+2. Apply the preset, with **sharpening, grain and vignetting off**.
+3. Export as an uncompressed 16-bit PNG or TIFF.
+4. Convert to `.cube`, and apply it with darktable's LUT 3D module or in our own pipeline.
+
+### Matching LUT (one-off)
+
+A preset's LUT records what it does on top of *Lightroom's* rendering, but our pipeline starts from *darktable's* rendering. To close that gap:
+
+1. Take **10–20 varied X100VI RAW files**: skin, sky, foliage, low light, tungsten light. Variety matters more than count.
+2. Export each with no preset from both Lightroom and darktable (base style).
+3. Fit a 3D LUT (least squares on matched pixels) that maps darktable → Lightroom.
+
+### Validation set
+
+The same RAW files are used to check each converted preset. The web app shows Lightroom's export and our output side by side, with a colour-difference score (ΔE), to show which presets convert well.
+
+### Known limits
+
+- **Settings that depend on the photo's content** convert only roughly: highlights, shadows, clarity, texture, dehaze, auto settings.
+- **RAW-only settings** never reach a HALD, because Lightroom treats it as an ordinary image: white balance in Kelvin, camera profiles (including Adobe's Fuji film simulation profiles). Set white balance in the darktable base instead.
+- Grain, sharpening and vignetting can't be held in a LUT.
+
+---
+
+## Options considered and set aside
+
+- **Camera WiFi**: slow and clunky.
+- **Frame.io Camera to Cloud**: the X100VI supports it, but it needs a paid account and goes to Adobe's cloud, not the NAS.
+- **Fujifilm XApp → phone → Immich mobile backup**: fine for JPEGs on the go; RAW and video don't come across.
+- **Facet as the culler**: active (≈386 stars, 3.3k commits, tests and CI, MIT licence) but no formal releases, and its higher-end models need an NVIDIA GPU. Kept as a reference implementation.
+- **fineshyt**: dropped (see decisions).
+- **Staging Immich user + Immich-Deduper**: less work, but no scoring for sharpness, blinks or composition.
+- **digiKam in a browser (KasmVNC)**: mature, but a desktop app streamed to the browser, so clunky on a tablet.
+
+---
+
+## Roadmap
+
+1. **Phase 0: ingest.** udev + systemd + copy/verify script, TrueNAS dataset and snapshots, offsite sync.
+2. **Phase 1: culling first version.** Capture-time and embedding grouping, blink detection, subject sharpness, review UI, approve → promote → immich-go upload.
+3. **Phase 2: composition scoring.** Saliency, detection, depth bands, IQA models, weight-tuning UI.
+4. **Phase 3: edits.** Edit lists, WebGL preview, exposure, contrast, crop, dodge and burn, server-side render.
+5. **Phase 4: presets.** HALD → LUT conversion, matching LUT, validation set with ΔE comparison.
+
+## Homelab context
+
+- Proxmox host (Ryzen 5 PRO 4650G, no discrete GPU).
+- TrueNAS for storage.
+- Immich, Home Assistant, Traefik, Tailscale and Cloudflare Tunnels already running.
+
+## References
+
+- Immich RAW and RAW+JPEG handling: https://www.ssdnodes.com/learn/lang/ja/immich-raw-photos-and-raw-jpeg-pairs
+- immich-go: https://github.com/simulot/immich-go
+- Facet: https://github.com/ncoevoet/facet
+- fineshyt: https://github.com/qweliant/fineshyt
+- darktable Lightroom sidecar import: https://docs.darktable.org/usermanual/stable/en/overview/sidecar-files/sidecar-import/
+- Adobe Lightroom API (apply XMP): https://developer.adobe.com/firefly-services/docs/lightroom/guides/apply-xmp
+- Lightroom preset → LUT via HALD: https://photography.tutsplus.com/tutorials/how-to-lightroom-preset-into-lut--cms-39980
