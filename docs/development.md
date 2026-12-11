@@ -8,7 +8,7 @@
 
 ## 1. Set up
 
-1. Install [uv](https://docs.astral.sh/uv/) and exiftool 12.88 or later (`brew install exiftool`, or `apt install libimage-exiftool-perl`).
+1. Install [uv](https://docs.astral.sh/uv/) and exiftool 12.88 or later (`brew install exiftool`, or `apt install libimage-exiftool-perl` where the package is new enough: Ubuntu 24.04 and Debian 12 ship older ones. exiftool is a Perl script, so a release unpacked from [exiftool.org](https://exiftool.org) and named in `IMAGE_ROLL_EXIFTOOL` works too).
 2. Run `uv sync`. uv installs Python 3.13 if it is missing.
 3. Point image-roll at a scratch dataset. Never use the real one for development.
 

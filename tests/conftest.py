@@ -27,7 +27,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     With ``IMAGE_ROLL_REQUIRE_TOOLS=1`` (set in CI) the tests run anyway and fail,
     so a missing tool can never turn into a silently skipped check.
     """
-    if REQUIRE_TOOLS or shutil.which("exiftool") is not None:
+    if REQUIRE_TOOLS or shutil.which(os.environ.get("IMAGE_ROLL_EXIFTOOL", "exiftool")) is not None:
         return
     skip = pytest.mark.skip(reason="exiftool is not installed")
     for item in items:

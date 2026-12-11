@@ -28,6 +28,8 @@ image-roll creates the folders inside the dataset (§4). `00_inbox/<roll>/` is r
 ```bash
 # Tools
 sudo apt install libimage-exiftool-perl      # exiftool 12.88 or later: check with exiftool -ver
+# Debian 12 and Ubuntu 24.04 package an older exiftool. There, unpack the release from
+# https://exiftool.org into /opt/exiftool and set IMAGE_ROLL_EXIFTOOL=/opt/exiftool/exiftool (§4).
 # immich-go v0.32.0: download the release binary to /usr/local/bin/immich-go
 
 # A service user that owns the dataset folders

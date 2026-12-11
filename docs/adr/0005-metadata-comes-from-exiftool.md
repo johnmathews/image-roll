@@ -13,7 +13,7 @@ Shot grouping needs capture time, camera make and model, and the Live Photo iden
 1. Metadata is read by running the `exiftool` binary with JSON output, in batches.
 2. The code depends on a small `MetadataReader` protocol. `ExiftoolReader` implements it, and tests may pass a fake.
 3. exiftool 12.88 or later is required. From that version the Apple Live Photo tag is named `ContentIdentifier` on the still and on the MOV, and large-file support is on by default.
-4. Each file's remaining tags are kept as JSON beside the mapped fields, so later features (burst mode, lens) need no second read.
+4. A named set of further tags (burst mode, sequence number, lens and the like) is kept as JSON beside the mapped fields, so later features need no second read. `EXTRA_TAGS` in `metadata.py` is the list.
 
 ## 3. Consequences
 

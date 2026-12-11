@@ -36,6 +36,7 @@ CI runs all of these on every push and pull request (`.github/workflows/ci.yml`)
 | What is decided now, by topic | [docs/adr/in-force.md](docs/adr/in-force.md), then the ADRs it names |
 | How the modules fit together | [docs/architecture.md](docs/architecture.md) |
 | What the catalogue holds and how to read and change it | [docs/catalogue.md](docs/catalogue.md) |
+| How files are classified, read and grouped into shots | [docs/shots.md](docs/shots.md) |
 | How to set up, test and add a command | [docs/development.md](docs/development.md) |
 | What happened and why | `journal/` |
 

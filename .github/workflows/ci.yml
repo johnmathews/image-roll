@@ -21,8 +21,16 @@ jobs:
         with:
           persist-credentials: false
       # exiftool reads file metadata. Tests marked requires_exiftool must run here, never skip.
+      # Ubuntu 24.04's package is 12.76, older than the 12.88 the code requires (ADR-0005), so the
+      # pinned release comes from exiftool's own repository. It is a Perl script: no build step.
       - name: Install exiftool
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libimage-exiftool-perl
+        env:
+          EXIFTOOL_TAG: "13.55"
+          EXIFTOOL_SHA: de11d240cf7e521e939a0575a128ffe01b63be05
+        run: |
+          git clone --quiet --depth 1 --branch "$EXIFTOOL_TAG" https://github.com/exiftool/exiftool "$RUNNER_TEMP/exiftool"
+          test "$(git -C "$RUNNER_TEMP/exiftool" rev-parse HEAD)" = "$EXIFTOOL_SHA"
+          echo "$RUNNER_TEMP/exiftool" >> "$GITHUB_PATH"
       # setup-uv publishes only full version tags, no floating major tag.
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
