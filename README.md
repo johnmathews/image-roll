@@ -1,10 +1,10 @@
 # image-roll
 
-*An opinionated, analog-minded photo pipeline: card → roll → contact sheet → darkroom → archive.*
+A self-hosted workflow for getting photos and video from cameras and phones into **Immich** on the homelab: automatic ingest, a browser-based culling and editing app, then upload with immich-go.
 
-A self-hosted workflow for getting photos and video off a **Fujifilm X100VI** and into **Immich** on the homelab: automatic SD card ingest, a browser-based culling and editing app, then upload with immich-go.
+It is **camera-agnostic**. The first source is a **Fujifilm X100VI**; the second is likely to be an **iPhone**. Nothing in the pipeline may assume one camera, one file format, or that every shot has both a RAW and a JPEG.
 
-Each card import is a **roll**. The review screen is the **contact sheet**, and the edit view is the **darkroom**. The tool is built around one person's way of working, not as a general tool for everyone: opinionated, streamlined, and flexible only where it counts.
+Each import is a **roll**. The review screen is the **contact sheet**, and the edit view is the **darkroom**. The tool is built around one person's way of working, not as a general tool for everyone: opinionated, streamlined, and flexible only where it counts.
 
 This README records the design discussion and the decisions made so far (December 2026). Nothing has been built yet.
 
@@ -12,7 +12,9 @@ This README records the design discussion and the decisions made so far (Decembe
 
 ## Goals
 
-- Get JPEG, RAW (RAF) and video files off the camera without using the camera's WiFi, which is slow and clunky.
+- Get photos and videos off each source without slow, clunky transfers such as the X100VI's WiFi.
+- Accept any mix of formats per shot: RAW+JPEG pairs, RAW only, JPEG only, HEIC, or others.
+- Store and track videos alongside photos. Videos aren't analysed or edited for now.
 - Store everything safely on TrueNAS.
 - Cull bad and repeated shots in a web UI **before** they reach Immich.
 - Do basic edits in the browser: exposure, contrast, dodge and burn, crop.
@@ -32,6 +34,10 @@ This README records the design discussion and the decisions made so far (Decembe
 | 7 | Lightroom presets on RAW via **preset → 3D LUT conversion** (approach 2). Close is good enough. | Decided |
 | 8 | immich-go does the upload (RAW+JPEG stacking). It has no watch mode, so a systemd `.path` unit starts it. | Decided |
 | 9 | Main RAW engine: darktable-cli for final renders, rawpy for fast previews. | Proposed |
+| 10 | **Camera-agnostic.** Fujifilm first, iPhone second. Camera-specific behaviour (e.g. matching LUTs) is keyed by camera make and model from EXIF, never hard-coded. | Decided |
+| 11 | **The unit of work is a shot, not a file.** A shot is a group of files from one capture: RAW+JPEG, RAW only, JPEG only, HEIC, or a Live Photo (HEIC + MOV). Culling decisions apply to the whole shot. | Decided |
+| 12 | **Videos are stored and tracked, but not analysed or edited** for now. They're catalogued at ingest and passed through to Immich. | Decided |
+| 13 | How iPhone photos get in (Immich app, USB/Image Capture export, or iCloud export). | Open |
 
 ---
 
@@ -41,10 +47,10 @@ This README records the design discussion and the decisions made so far (Decembe
 
 ```
 photos/
-  00_inbox/2026-12-11_card01/   ← card import, never modified (mounted read-only by the culler)
+  00_inbox/2026-12-11_x100vi_01/ ← one roll per import, named by date and source; never modified (mounted read-only by the culler)
   10_cull/                      ← culling app state (SQLite, thumbnails, embeddings, masks)
   20_outbox/.staging/           ← promote step writes here first
-  20_outbox/2026-12-11_card01/  ← approved batch + READY file
+  20_outbox/2026-12-11_x100vi_01/ ← approved roll + READY file
   30_done/                      ← batches already uploaded to Immich
   _rejected/
 ```
@@ -53,23 +59,62 @@ The safety net is ZFS snapshots on the dataset plus an offsite copy (e.g. TrueNA
 
 ### Stages
 
-1. **Ingest**: a udev rule on card insert starts a systemd unit, which:
+1. **Ingest**: each source has its own small ingest adapter that ends with the same result, a new roll in `00_inbox`. For SD cards, a udev rule on card insert starts a systemd unit, which:
    - mounts the card read-only
-   - copies to `00_inbox/<date>_<card>`, sorting by date with exiftool
+   - copies to `00_inbox/<date>_<source>_<n>`
    - verifies checksums
+   - catalogues every file (see below)
    - sends a notification (Home Assistant / ntfy)
 
    The card is never wiped; it's formatted in the camera.
-2. **Analyse**: a background job scores and groups the new batch (see below).
+2. **Analyse**: a background job scores and groups the photos in the new roll (see below). Videos are skipped.
 3. **Review and edit** (web UI): review groups, keep/reject, edit, approve.
-4. **Promote**: copies the keepers plus their matching RAF/JPEG partner (and videos) to `.staging`, then atomically renames the batch into `20_outbox` and writes `READY`. The fallback is "keep everything": if the culler breaks, the whole batch goes through.
+4. **Promote**: copies every file of each kept shot (all formats, plus sidecars) and all videos to `.staging`, then atomically renames the roll into `20_outbox` and writes `READY`. The fallback is "keep everything": if the culler breaks, the whole roll goes through.
 5. **Upload**: a systemd `.path` unit watches for `READY` and runs:
    ```
    immich-go upload from-folder --manage-raw-jpeg=StackCoverJPG <batch>
    ```
    On success it moves the batch to `30_done`. Check flag names against the installed version's `--help`.
 
-Why immich-go: it groups RAW+JPEG pairs so each shot appears once in Immich. Immich (v3.3.5) imports RAF but doesn't stack the pairs itself. immich-go also checks for duplicates and is a single binary.
+Why immich-go: it groups RAW+JPEG pairs so each shot appears once in Immich. Immich (v3.3.5) imports RAW files but doesn't stack the pairs itself. immich-go also checks for duplicates and is a single binary.
+
+---
+
+## Sources, formats and the catalogue
+
+### Sources
+
+| Source | Status | Typical files |
+|--------|--------|---------------|
+| Fujifilm X100VI | First | RAF + JPG (or HEIF), MOV/MP4 video |
+| iPhone | Second (ingest route open) | HEIC, JPG, ProRAW DNG, Live Photos (HEIC + MOV), MOV video |
+| Other cameras | Later | Any RAW format LibRaw reads, JPG, HEIC, common video containers |
+
+### Shots, not files
+
+At ingest, files are grouped into **shots**: files from the same capture, matched by source, basename and capture time (and, for Live Photos, Apple's content identifier). Supported shapes:
+
+- RAW + JPEG (or RAW + HEIF)
+- RAW only
+- JPEG only, HEIC only, or another single rendered format
+- Live Photo: still + short MOV
+- Sidecars (`.xmp`, `.aae`) attached to their shot
+
+Rules that follow from this:
+
+- Culling decisions (keep/reject) apply to the whole shot.
+- Analysis uses the best available rendered image for the shot: the camera JPEG/HEIC if there is one, otherwise the preview embedded in the RAW, otherwise a quick `rawpy` render.
+- Editing uses the RAW if there is one, otherwise the rendered file.
+
+### Videos
+
+- Catalogued at ingest like any other file: checksum, size, capture time, duration, resolution, codec, source device.
+- Shown on the contact sheet as poster frames, so a roll's videos are visible and can be rejected by hand, but never scored or edited.
+- Passed through to Immich unchanged.
+
+### Catalogue
+
+A SQLite catalogue records every file ever ingested: path, checksum (also used to catch duplicate imports), source, camera make and model, capture time, format, the shot it belongs to, its roll, and its stage (inbox, rejected, promoted, uploaded). Something can only leave the pipeline through an explicit state change, so nothing is silently lost.
 
 ---
 
@@ -79,7 +124,7 @@ Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime at
 
 | Signal | Approach |
 |--------|----------|
-| Input | Camera JPEG, or the preview embedded in the RAF (via `rawpy`), so no full RAW decoding is needed for analysis |
+| Input | The shot's rendered image (camera JPEG/HEIC), or the preview embedded in the RAW (via `rawpy`), so no full RAW decoding is needed for analysis. HEIC is read with `pillow-heif` |
 | Grouping | EXIF capture-time gaps (bursts) first, then SigLIP/CLIP embedding clustering for near-duplicates taken further apart |
 | Closed eyes | MediaPipe Face Landmarker `eyeBlinkLeft` / `eyeBlinkRight` scores per face |
 | Sharpness | Laplacian variance **inside the subject region**, not across the whole frame |
@@ -117,14 +162,15 @@ Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime at
 ### Render pipeline
 
 ```
-RAF → RAW development (darktable-cli) → 16-bit TIFF
+RAW (RAF, DNG, …) → RAW development (darktable-cli) → 16-bit TIFF
+   (shots with no RAW start from their JPEG/HEIC instead)
     → matching LUT (darktable look → Lightroom look)
     → preset LUT (optional)
     → user edits (exposure, contrast, dodge and burn, crop)
     → JPEG
 ```
 
-Why RAW development is a separate step: a LUT only changes colours in an image that already exists. darktable is what creates that image from the sensor data. That means demosaicing the X-Trans sensor, white balance, highlight reconstruction, lens correction, noise reduction, colour space conversion and a base tone curve.
+Why RAW development is a separate step: a LUT only changes colours in an image that already exists. darktable is what creates that image from the sensor data. That means demosaicing (including Fuji's X-Trans sensor), white balance, highlight reconstruction, lens correction, noise reduction, colour space conversion and a base tone curve.
 
 The alternatives for that step:
 
@@ -151,11 +197,11 @@ A HALD is a synthetic image containing every colour, so a single one records the
 3. Export as an uncompressed 16-bit PNG or TIFF.
 4. Convert to `.cube`, and apply it with darktable's LUT 3D module or in our own pipeline.
 
-### Matching LUT (one-off)
+### Matching LUT (one per camera model)
 
-A preset's LUT records what it does on top of *Lightroom's* rendering, but our pipeline starts from *darktable's* rendering. To close that gap:
+A preset's LUT records what it does on top of *Lightroom's* rendering, but our pipeline starts from *darktable's* rendering. The gap depends on the camera, so there is one matching LUT per camera model, picked using the EXIF make and model. The X100VI's is built first. To build one:
 
-1. Take **10–20 varied X100VI RAW files**: skin, sky, foliage, low light, tungsten light. Variety matters more than count.
+1. Take **10–20 varied RAW files from that camera**: skin, sky, foliage, low light, tungsten light. Variety matters more than count.
 2. Export each with no preset from both Lightroom and darktable (base style).
 3. Fit a 3D LUT (least squares on matched pixels) that maps darktable → Lightroom.
 
@@ -185,7 +231,7 @@ The same RAW files are used to check each converted preset. The web app shows Li
 
 ## Roadmap
 
-1. **Phase 0: ingest.** udev + systemd + copy/verify script, TrueNAS dataset and snapshots, offsite sync.
+1. **Phase 0: ingest.** udev + systemd + copy/verify script for SD cards, the file catalogue and grouping into shots (including videos), TrueNAS dataset and snapshots, offsite sync. Then pick and build the iPhone ingest route.
 2. **Phase 1: culling first version.** Capture-time and embedding grouping, blink detection, subject sharpness, review UI, approve → promote → immich-go upload.
 3. **Phase 2: composition scoring.** Saliency, detection, depth bands, IQA models, weight-tuning UI.
 4. **Phase 3: edits.** Edit lists, WebGL preview, exposure, contrast, crop, dodge and burn, server-side render.
