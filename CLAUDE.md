@@ -35,6 +35,7 @@ CI runs all of these on every push and pull request (`.github/workflows/ci.yml`)
 | What the product is and what was decided before the build | [README.md](README.md) |
 | What is decided now, by topic | [docs/adr/in-force.md](docs/adr/in-force.md), then the ADRs it names |
 | How the modules fit together | [docs/architecture.md](docs/architecture.md) |
+| What the catalogue holds and how to read and change it | [docs/catalogue.md](docs/catalogue.md) |
 | How to set up, test and add a command | [docs/development.md](docs/development.md) |
 | What happened and why | `journal/` |
 
@@ -43,7 +44,7 @@ CI runs all of these on every push and pull request (`.github/workflows/ci.yml`)
 1. Python 3.13, type annotations everywhere, `uv` for everything, `pytest` and `coverage`.
 2. One package, `image_roll`, under `src/`. Tests mirror it under `tests/`.
 3. Every pipeline path comes from `image_roll.config.Settings`. No module builds one by hand.
-4. Only `image_roll.catalogue.store.Catalogue` runs SQL.
+4. Only `image_roll.catalogue.store.Catalogue` runs SQL. `catalogue/db.py` opens and migrates the database for it.
 5. Expected failures raise `ImageRollError` with a message (what failed and why) and a hint (what to do). The CLI prints both.
 6. A command lives in its package's `cli.py` as `register(subparsers)` and is listed in `COMMAND_MODULES` in `src/image_roll/cli.py`.
 7. A test that needs exiftool carries `@pytest.mark.requires_exiftool`. CI sets `IMAGE_ROLL_REQUIRE_TOOLS=1` so it cannot skip.

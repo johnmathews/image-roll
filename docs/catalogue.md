@@ -1,0 +1,162 @@
+# Catalogue
+
+**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([tests](../tests/catalogue/test_store.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+
+> Purpose
+>
+> What the catalogue database holds and how code reads and changes it, for an engineer or agent
+> building on `image_roll.catalogue.store.Catalogue`. The reasons behind the design are in
+> [ADR-0002](adr/0002-sqlite-catalogue-with-numbered-migrations.md) and
+> [ADR-0003](adr/0003-stage-changes-go-through-the-catalogue.md).
+
+## 1. What it is
+
+1. The catalogue is one SQLite file. `Settings.catalogue_db` gives its path, `10_cull/catalogue.db` by default.
+2. `image-roll init` creates the dataset folders and the database. Running it again changes nothing.
+3. `Catalogue` in `store.py` is the only code that reads or writes rows. `db.py` opens the connection and applies migrations.
+4. Every connection uses the rollback journal (`journal_mode=DELETE`) with foreign keys on. No connection uses WAL, because WAL fails on a network share. Opening a database that another tool left in WAL mode switches it back.
+
+## 2. Tables
+
+All four tables are `STRICT`. Times are ISO 8601 text.
+
+### 2.1 `rolls`
+
+One row per import.
+
+| Column | Meaning |
+| --- | --- |
+| `id` | primary key |
+| `name` | unique, and the name of the roll's folder under `00_inbox` |
+| `source` | where the roll came from, for example a camera model slug |
+| `state` | `ingested`, `analysed`, `approved` or `uploaded` |
+| `created_at` | UTC time `create_roll` wrote the roll |
+
+### 2.2 `shots`
+
+One row per capture. A decision applies to the whole shot.
+
+| Column | Meaning |
+| --- | --- |
+| `id` | primary key |
+| `roll_id` | the shot's roll |
+| `key` | unique within the roll, for example `DCIM/100_FUJI/DSCF0001` |
+| `shape` | which files make up the shot (`ShotShape`) |
+| `decision` | `undecided`, `keep` or `reject` |
+| `capture_time`, `make`, `model` | taken from the shot's primary file, each may be null |
+
+### 2.3 `files`
+
+One row per file ever ingested.
+
+| Column | Meaning |
+| --- | --- |
+| `id` | primary key. Within a shot the primary file has the lowest id |
+| `roll_id`, `shot_id` | the file's roll and shot |
+| `rel_path` | path inside the roll folder, unique within the roll |
+| `size` | bytes |
+| `sha256` | checksum, unique across the whole catalogue |
+| `kind`, `format` | `FileKind` and the canonical format name |
+| `stage` | `inbox`, `rejected`, `promoted` or `uploaded` |
+| `capture_time`, `utc_offset_minutes`, `make`, `model`, `width`, `height`, `duration_seconds`, `codec`, `content_identifier` | the fields of `FileMetadata`, each may be null |
+| `extra` | `FileMetadata.extra` as a JSON object |
+
+`capture_time` is the camera's local wall-clock time and carries no zone. `FileMetadata` comes back from the store exactly as it went in.
+
+### 2.4 `events`
+
+One row per change or recorded fact. Section 5 describes it.
+
+| Column | Meaning |
+| --- | --- |
+| `id` | primary key, in the order events happened |
+| `at` | UTC time |
+| `actor` | who or what made the change, for example `ingest` or `web` |
+| `action` | what happened |
+| `roll_id`, `shot_id`, `file_id` | the entities the event names, each may be null |
+| `old`, `new` | the value before and after, for a change |
+| `detail` | further facts as a JSON object |
+
+## 3. Stage moves
+
+1. A file is at one stage. A new file starts at `inbox`.
+2. `Catalogue.move_shot_files(shot_id, to, actor=...)` moves every file of a shot together. The allowed moves are the pairs in `LEGAL_STAGE_MOVES` in `models.py`:
+
+```
+inbox ──▶ rejected ──▶ inbox
+inbox ──▶ promoted ──▶ uploaded
+```
+
+3. Any other move raises `IllegalStageMoveError` and changes nothing. If one file of the shot cannot make the move, no file moves.
+4. Nothing leaves `uploaded`.
+5. Moving a shot whose files are already at the target stage changes nothing and writes no event.
+
+## 4. Decisions and roll states
+
+1. `Catalogue.set_decision` changes a shot's decision while its roll is `ingested` or `analysed` (`REVIEWABLE_ROLL_STATES`). On any other roll it raises `RollNotReviewableError`, whatever the value.
+2. `Catalogue.set_roll_state` accepts the moves in `LEGAL_ROLL_MOVES` and raises `IllegalRollMoveError` for any other.
+3. Setting a decision or a roll state to the value it already has changes nothing and writes no event. This holds for `analysed` to `analysed` too. A unit that wants a record of a repeated analysis calls `record_event`.
+
+## 5. The event log
+
+1. Every change writes its event in the same transaction as the change. Either both exist or neither does.
+2. The store writes these actions:
+
+| Action | Written by | Names | `old` and `new` |
+| --- | --- | --- | --- |
+| `roll_created` | `create_roll` | the roll | null. `detail` holds the source and the shot and file counts |
+| `decision_changed` | `set_decision` | the roll and the shot | the decision before and after |
+| `stage_changed` | `move_shot_files` | the roll, the shot and the file, one event per file | the stage before and after |
+| `roll_state_changed` | `set_roll_state` | the roll | the state before and after |
+
+3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the four action names above, so an event with one of those names always stands for a real change.
+4. Events are append-only. Two triggers in the schema abort any `UPDATE` or `DELETE` on the table.
+5. `Catalogue.events(roll_id=..., shot_id=..., file_id=...)` returns matching events, oldest first. An undo is a new event, so the log shows the action and its reversal.
+
+## 6. Using the store
+
+```python
+from image_roll.catalogue.store import Catalogue
+
+with Catalogue.open(settings.catalogue_db) as catalogue:
+    roll = catalogue.create_roll(name, source, shots, actor="ingest")
+    for shot in catalogue.list_shots(roll.id):
+        catalogue.set_decision(shot.id, Decision.KEEP, actor="web")
+```
+
+1. `Catalogue.open` creates the parent folder and the file when they are missing and applies any pending migration.
+2. `create_roll` writes the roll, its shots, their files and one `roll_created` event in one transaction. A failure at any point leaves no rows.
+3. `create_roll` refuses a file whose `sha256` the catalogue already holds, or that appears twice in the new roll, with `DuplicateChecksumError`. Callers ask `known_checksums` first and skip those files.
+4. `list_shots` orders by capture time, shots without one last, then by key. `list_rolls` returns the newest roll first. `list_files` returns files by id, which is the order `create_roll` received them.
+5. Each write runs inside `BEGIN IMMEDIATE`, so two writers never interleave.
+
+## 7. One thread per Catalogue
+
+1. A `Catalogue` object belongs to the thread that opened it. SQLite raises `ProgrammingError` when another thread uses it.
+2. The web API opens one `Catalogue` per request and closes it when the request ends. Opening is cheap: an up-to-date database needs no write.
+3. Several processes may hold the same database open. A writer waits up to five seconds for the lock, then raises `CatalogueBusyError`.
+
+## 8. Migrations
+
+1. The schema is a series of files in `src/image_roll/catalogue/migrations/`, named `NNNN_short_name.sql` and numbered from `0001` without gaps. They ship inside the package.
+2. `PRAGMA user_version` holds the number of the last migration applied. Opening a database applies every later one, each in its own transaction with the version bump.
+3. A new migration is a new file with the next number. No code changes: `db.py` finds migrations by listing the folder.
+4. Nobody edits an applied migration. A migration file holds no transaction statement of its own (`BEGIN TRANSACTION`, `COMMIT`, `ROLLBACK`).
+5. A database with a higher version than the newest migration refuses to open (`CatalogueTooNewError`), so an old build cannot damage a newer schema.
+
+## 9. Errors
+
+Every error below is an `ImageRollError` with a message and a hint. `CatalogueError` is their common base.
+
+| Error | Raised when |
+| --- | --- |
+| `CatalogueOpenError` | SQLite cannot open the file, the file is no SQLite database, or it stays in WAL mode |
+| `CatalogueTooNewError` | the database is newer than the code |
+| `CatalogueBusyError` | another process holds the lock past the timeout |
+| `MigrationError` | a migration fails or the migration files have a gap or a repeat in their numbers |
+| `UnknownRollError`, `UnknownShotError` | no roll or shot has that name or id |
+| `InvalidRollError` | a new roll has an unusable name, a repeated shot key or an unusable file path |
+| `DuplicateRollError` | a roll with that name exists |
+| `DuplicateChecksumError` | the catalogue already holds a file with that content |
+| `IllegalStageMoveError`, `IllegalRollMoveError` | the move is outside the legal set |
+| `RollNotReviewableError` | a caller sets a decision on a roll past review |
