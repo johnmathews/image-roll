@@ -1,0 +1,153 @@
+/* The contact sheet, drawn once by sheet.js and styled from the role tokens of whichever
+   direction and theme it sits in. Layout is the same in all three directions. The rules at the
+   end, keyed by data-dir, hold what each direction changes. Sizes follow the stage's own width
+   (a container), so a narrow stage draws the phone layout. */
+
+.cs { container: cs / inline-size; }
+.cs-app {
+  display: grid; grid-template-columns: 208px minmax(0, 1fr);
+  background: var(--canvas); color: var(--ink);
+  font: 400 13px/18px var(--font-sans); font-variant-numeric: tabular-nums;
+  border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+  -webkit-font-smoothing: antialiased; text-align: left;
+}
+.cs-app p, .cs-app h3, .cs-app h4, .cs-app ul { margin: 0; padding: 0; }
+.cs-app ul { list-style: none; }
+
+/* Sidebar */
+.cs-side { background: var(--panel); border-right: 1px solid var(--line); padding: 12px 8px; display: flex; flex-direction: column; gap: 16px; }
+.cs-brand { padding: 2px 8px; font: 600 14px/20px var(--font-sans); letter-spacing: -0.01em; }
+.cs-side-h { padding: 0 8px 4px; color: var(--ink-secondary); font-size: 12px; line-height: 16px; }
+.cs-rolls { display: grid; gap: 2px; }
+.cs-roll { display: grid; padding: 6px 8px; border-radius: var(--r-control); }
+.cs-roll.is-current { background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
+.cs-roll-name { font: 500 12px/16px var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-roll-meta { color: var(--ink-secondary); font-size: 12px; line-height: 16px; }
+.cs-side-foot { margin-top: auto; padding: 0 8px; display: flex; align-items: center; gap: 8px; color: var(--ink-secondary); font-size: 12px; line-height: 16px; }
+
+/* Header */
+.cs-main { min-width: 0; display: flex; flex-direction: column; position: relative; }
+.cs-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+.cs-title { display: grid; min-width: 0; margin-right: auto; }
+.cs-crumb { color: var(--ink-secondary); font-size: 12px; line-height: 16px; }
+.cs-name { font: 600 15px/20px var(--font-mono); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.cs-counts { display: flex; flex-wrap: wrap; gap: 2px 16px; color: var(--ink-secondary); }
+.cs-counts li { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.cs-counts b { color: var(--ink); font: 600 13px/18px var(--font-mono); }
+.cs-counts .is-kept svg { color: var(--keep); }
+.cs-counts .is-rejected svg { color: var(--reject); }
+
+/* Controls (drawn, not live: this is a picture of the screen) */
+.cs-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 28px; padding: 0 12px; box-sizing: border-box; border: 1px solid transparent; border-radius: var(--r-control); font: 500 13px/18px var(--font-sans); white-space: nowrap; }
+.cs-btn-primary { background: var(--primary-fill); color: var(--primary-ink); }
+.cs-btn-quiet { border-color: var(--control-border); color: var(--ink); }
+.cs-app kbd, .cs-msgs kbd {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box;
+  border: 1px solid var(--control-border); border-radius: 4px; background: var(--tile); color: var(--ink);
+  font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif;
+}
+.cs-ico { width: 12px; height: 12px; flex: none; }
+
+/* The sheet: five columns, each group spans as many as it has shots */
+.cs-body { flex: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 20px var(--gap-x); align-content: start; padding: 16px 20px 68px; }
+.cs-group { grid-column: span var(--n); display: grid; grid-template-columns: subgrid; row-gap: 8px; align-content: start; min-width: 0; }
+.cs-group-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.cs-group-name { font: 600 13px/18px var(--font-sans); }
+.cs-group-meta { color: var(--ink-secondary); font-size: 12px; line-height: 18px; }
+
+.cs-shot { min-width: 0; display: grid; gap: 6px; align-content: start; border-radius: calc(var(--r-frame) + 3px); }
+.cs-shot.is-focused { outline: 2px solid var(--focus); outline-offset: 3px; }
+.cs-frame { position: relative; aspect-ratio: 3 / 2; }
+.cs-photo { position: absolute; inset: 0; border-radius: var(--r-frame); overflow: hidden; background: var(--tile); }
+.cs-photo svg { display: block; width: 100%; height: 100%; }
+/* A rejected shot recedes: only the photo dims. Its caption keeps full colour. */
+.cs-shot[data-state="rejected"] .cs-photo svg { opacity: 0.36; filter: grayscale(0.75); }
+
+/* Chips over a photo are solid canvas with ink text, so their contrast never depends on the photo. */
+.cs-chip { position: absolute; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 18px; padding: 0 6px; box-sizing: border-box; border-radius: var(--r-chip); background: var(--canvas); color: var(--ink); font: 500 11px/16px var(--font-mono); white-space: nowrap; }
+.cs-pick { top: 6px; left: 6px; background: var(--ink); color: var(--on-ink); font-family: var(--font-sans); font-weight: 600; }
+.cs-mark { top: 6px; right: 6px; width: 20px; height: 20px; padding: 0; border-radius: 50%; }
+.cs-mark[data-state="kept"] { color: var(--keep); }
+.cs-mark[data-state="rejected"] { color: var(--reject); }
+.cs-shape { left: 6px; bottom: 6px; }
+.cs-dur { right: 6px; bottom: 6px; }
+.cs-play { top: 50%; left: 50%; width: 30px; height: 30px; padding: 0; margin: -15px 0 0 -15px; border-radius: 50%; }
+.cs-play svg { width: 12px; height: 12px; margin-left: 2px; }
+
+.cs-cap { display: grid; gap: 1px; min-width: 0; }
+.cs-cap-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.cs-id { min-width: 0; font: 500 12px/16px var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-fno { margin-right: 7px; font-weight: 600; }
+.cs-id-file { color: var(--ink-secondary); font-weight: 400; }
+.cs-score { font: 600 12px/16px var(--font-mono); white-space: nowrap; }
+.cs-score span { margin-right: 5px; color: var(--ink-secondary); font: 400 12px/16px var(--font-sans); }
+.cs-state { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.cs-state[data-state="kept"] { color: var(--keep); }
+.cs-state[data-state="rejected"] { color: var(--reject); }
+.cs-state[data-state="undecided"], .cs-state[data-state="video"] { color: var(--ink-secondary); font-weight: 400; }
+.cs-rank { color: var(--ink-secondary); font-size: 12px; line-height: 16px; white-space: nowrap; }
+.cs-reasons { font-size: 12px; line-height: 16px; }
+
+/* Keyboard hints, toast, touch bar */
+.cs-keys { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 8px 20px; border-top: 1px solid var(--line); color: var(--ink-secondary); font-size: 12px; line-height: 20px; }
+.cs-key { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.cs-key kbd + kbd { margin-left: -2px; }
+.cs-toast { position: absolute; right: 20px; bottom: 50px; display: flex; align-items: center; gap: 12px; padding: 7px 8px 7px 14px; background: var(--panel); border: 1px solid var(--control-border); border-radius: calc(var(--r-control) + 2px); box-shadow: 0 10px 28px rgb(0 0 0 / 0.3); }
+.cs-toast .cs-btn { height: 26px; padding: 0 8px 0 10px; }
+.cs-touch { display: none; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.cs-touch .cs-btn { flex: 1; height: 36px; padding: 0 6px; }
+
+/* Messages beside the sheet: an empty state and an error, in the direction's voice */
+.cs-msgs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; margin-top: 12px; color: var(--ink); font: 400 13px/18px var(--font-sans); -webkit-font-smoothing: antialiased; }
+.cs-msg { display: grid; gap: 8px; align-content: start; justify-items: start; padding: 12px 14px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.cs-msg p { margin: 0; max-width: 60ch; }
+.cs-msg-kind { color: var(--ink-secondary); font-size: 12px; line-height: 16px; }
+.cs-msg-error { display: flex; align-items: flex-start; gap: 6px; color: var(--error-ink); font-weight: 500; }
+.cs-msg-error svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
+
+/* ---- B. Safelight: each group is a strip of film, and the caption is its rebate. ---- */
+[data-dir="b"] .cs-body { row-gap: 14px; }
+/* The strip's side padding is cancelled by an equal negative margin, so the shared column
+   tracks stay the same width and every frame is the same size. */
+[data-dir="b"] .cs-group { position: relative; padding: 18px 4px; margin-inline: -4px; background: var(--tile); border-radius: 2px; }
+[data-dir="b"] .cs-group::before, [data-dir="b"] .cs-group::after {
+  content: ""; position: absolute; left: 6px; right: 6px; height: 5px;
+  background: repeating-linear-gradient(90deg, var(--canvas) 0 8px, transparent 8px 18px);
+}
+[data-dir="b"] .cs-group::before { top: 6px; }
+[data-dir="b"] .cs-group::after { bottom: 6px; }
+[data-dir="b"] .cs-group-name, [data-dir="b"] .cs-brand { font-family: var(--font-mono); font-weight: 500; letter-spacing: 0; }
+[data-dir="b"] .cs-mark { border-radius: var(--r-chip); }
+[data-dir="b"] .cs-shot.is-focused { outline-offset: 1px; }
+[data-dir="b"] .cs-fno { color: var(--ink); }
+
+/* ---- C. Proof sheet: grease-pencil marks over the frame, typewriter numbers under it. ---- */
+[data-dir="c"] .cs-pencil { position: absolute; inset: -6px; width: calc(100% + 12px); height: calc(100% + 12px); overflow: visible; pointer-events: none; }
+[data-dir="c"] .cs-pencil path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+[data-dir="c"] .cs-pencil .halo { stroke: var(--canvas); stroke-width: 9; opacity: 0.5; }
+[data-dir="c"] .cs-pencil .lead { stroke-width: 4.2; }
+[data-dir="c"] .cs-pencil[data-state="kept"] .lead { stroke: var(--keep); }
+[data-dir="c"] .cs-pencil[data-state="rejected"] .lead { stroke: var(--reject); }
+[data-dir="c"] .cs-group-name { font-family: var(--font-mono); font-weight: 500; }
+[data-dir="c"] .cs-body { row-gap: 24px; }
+[data-dir="c"] .cs-shot { gap: 9px; }
+
+/* ---- Narrower stages ---- */
+@container cs (max-width: 999px) {
+  .cs-app { grid-template-columns: minmax(0, 1fr); }
+  .cs-side { flex-direction: row; align-items: center; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .cs-side nav { display: none; }
+  .cs-side-foot { margin: 0 0 0 auto; padding: 0; }
+  .cs-brand { padding: 0; }
+  .cs-body { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .cs-group { grid-column: 1 / -1; }
+}
+@container cs (max-width: 639px) {
+  .cs-head { padding: 10px 12px; gap: 8px 12px; }
+  .cs-counts { order: 3; width: 100%; gap: 2px 12px; }
+  .cs-body { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px 12px 64px; }
+  .cs-side-foot { display: none; }
+  .cs-keys { display: none; }
+  .cs-touch { display: flex; }
+  .cs-toast { left: 12px; right: 12px; bottom: 64px; justify-content: space-between; }
+}
