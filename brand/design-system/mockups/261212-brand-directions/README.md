@@ -5,7 +5,7 @@ shape, marks and voice. Stays as it is: the contact sheet's layout, the data on 
 shortcuts, and everything the README already decides (keyboard-first, dense but calm, photos as
 the main thing on screen, dark mode first, undo in place of confirmation).
 
-**Status:** open
+**Status:** direction decided (2026-12-12): B. Safelight, with C's grease-pencil marks. Round 2 shows the mix and asks about the voice.
 
 **Link:** https://claude.ai/artifact/6t5xD7KEKuwcf83Mi1SNYz
 
@@ -40,8 +40,9 @@ or reject mark sits on the photo or only in its caption.
 
 ## Decision
 
-Pending. When the owner picks: the option, their words, the date, and the decision ID it became
-in the project's decisions log.
+**2026-12-12, direction:** B. Safelight for colour and style, with the grease-pencil loop (keep) and cross (reject) from C. Proof sheet. The owner's words: "Lets do safelight colors and styles, with the grease-pencil loop and cross from option C." Recorded as row 24 of the README's decision table.
+
+Still open: the voice (Safelight's darkroom words, or plain), and a look at the mix itself, which round 2 draws.
 
 ## Rounds
 

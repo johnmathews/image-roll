@@ -48,6 +48,7 @@ This README records the design discussion and the decisions made so far (Decembe
 | 21 | File metadata comes from exiftool 12.88 or later ([ADR-0005](docs/adr/0005-metadata-comes-from-exiftool.md)). | Decided |
 | 22 | An upload counts only when immich-go exits 0 with a clean log ([ADR-0006](docs/adr/0006-an-upload-succeeds-only-with-a-clean-log.md)). | Decided |
 | 23 | Front-end framework. The stack below proposes htmx or Svelte. John's other projects use Vue 3, Vite and Tailwind v4. | Open |
+| 24 | **Brand direction: Safelight** (warm near-black, safelight amber accent, groups as film strips with frame numbers, IBM Plex Sans and Mono), with grease-pencil marks for keep (loop) and reject (cross). Picked from the [brand directions mockup](brand/design-system/mockups/261212-brand-directions/README.md). | Decided |
 
 ---
 
