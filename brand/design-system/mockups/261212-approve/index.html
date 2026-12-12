@@ -1,0 +1,225 @@
+<title>1. Approve: what the confirm step says about rejects</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="screen.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). Question 1 of 6 for work unit W7.
+  The screens are drawn by screen.js in the markup of the components' own previews, styled by
+  screen.css (the previews' rules, folding at the device's width). Each option changes only the
+  Approve step. Nothing here proposes a new colour, size or corner, so the page has no
+  candidate properties and no contrast measures: every pairing is one the gate already checks.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-12, 48px);
+    max-width: 1440px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 78ch; }
+  .mockup-head h1, .option h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .option { display: grid; gap: var(--space-4, 16px); min-width: 0; }
+  .option > p { max-width: 78ch; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  /* ---- The options' own styles, from tokens only ---- */
+  /* 1a and 1c: one line above the grid while only the rejected shots show. */
+  .showing { color: var(--ink-secondary); }
+  /* 1b: the summary under the header. An InlineError's panel, without the error line. */
+  .summary { display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-4); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+  .summary .facts { gap: var(--space-1); }
+  .summary .facts > div { justify-content: flex-start; }
+  .summary .facts dt { flex: none; width: 88px; color: var(--ink-secondary); }
+  .summary .facts dd { min-width: 0; }
+  .summary-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: var(--space-2); }
+  .thumb { display: grid; gap: var(--space-1); min-width: 0; }
+  .thumb .shot-photo { aspect-ratio: 3 / 2; }
+  .thumb .shot-id { color: var(--ink); }
+  @container device (max-width: 639px) {
+    .thumbs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-12 · image-roll · question 1 of 6</p>
+    <h1 class="title-1">1. Approve: what the confirm step says about rejects</h1>
+    <p class="body">Rejected shots are now set aside and deleted 14 days after the upload finishes. The question is how the Approve step shows that: the count, the date, a look at the rejected shots, and a roll where every shot is rejected.</p>
+    <p class="body mockup-answer">Answer with the option’s number: <b>1a</b>, <b>1b</b> or <b>1c</b>. A mix is fine, for example “1a, with the rejected shots drawn clean as in 1c”.</p>
+  </header>
+
+  <section class="mockup-same" aria-labelledby="same-h">
+    <h2 class="title-2" id="same-h">The same in every option</h2>
+    <ul class="body">
+      <li>Approve stays two presses in the header, with no dialog. A roll with every shot rejected takes a third.</li>
+      <li>While the confirm step shows, P and X do nothing. Cancel brings the sheet back as it was.</li>
+      <li>The app has no Restore. The approved roll names the folder on the server, and the files can be copied back from there by hand until the date.</li>
+      <li>The date is 14 days after the upload finishes. Before the upload it reads as the date if the upload finishes today.</li>
+    </ul>
+    <div id="same-states"></div>
+  </section>
+
+  <section class="option" id="a" data-recommended aria-labelledby="a-h">
+    <div class="option-head">
+      <h2 class="title-2" id="a-h">1a. One line in the header, and a filter</h2>
+      <span class="label option-tag">Option 1a</span>
+    </div>
+    <p class="body">The line under the buttons states the count, the folder’s fate and the date. “Show rejected” filters the sheet to the rejected shots, with their marks.</p>
+    <p class="body option-cost">Cost: the line runs to three sentences of small type, and the rejected photos stay dimmed while they are looked over.</p>
+    <div class="option-states" id="a-states"></div>
+  </section>
+
+  <section class="option" id="b" aria-labelledby="b-h">
+    <div class="option-head">
+      <h2 class="title-2" id="b-h">1b. A summary under the header</h2>
+      <span class="label option-tag">Option 1b</span>
+    </div>
+    <p class="body">The first press opens a summary with one row per fact: what goes to Immich, what is set aside, and when it is deleted. “Show rejected” adds the rejected shots to it as small photos, undimmed, and the sheet stays whole.</p>
+    <p class="body option-cost">Cost: the summary takes about 140px from the sheet (190px on a phone), and more with the photos open, the small photos are too small to judge focus, and it is one new component.</p>
+    <div class="option-states" id="b-states"></div>
+  </section>
+
+  <section class="option" id="c" aria-labelledby="c-h">
+    <div class="option-head">
+      <h2 class="title-2" id="c-h">1c. The rejected shots are the confirm step</h2>
+      <span class="label option-tag">Option 1c</span>
+    </div>
+    <p class="body">The first press swaps the sheet for the rejected shots alone, full size and undimmed, under a line that says they are deleted and when. There is no “Show rejected” button, because the look is the step.</p>
+    <p class="body option-cost">Cost: every approval walks through the rejected shots, even on a roll checked a minute before, and the kept shots leave the screen while the figures are read.</p>
+    <div class="option-states" id="c-states"></div>
+  </section>
+</main>
+
+<script src="photos.js"></script>
+<script src="screen.js"></script>
+<script>
+(() => {
+  const { app, head, sheet, keys, touch, btn, groups, stage, four, two, mount, ROLL, READONLY_KEYS } = IR
+  const FOLDER = `<code>_rejected/${ROLL}/</code>`
+  const DATE = '2026-12-26'
+  const ALL = { shots: 48, kept: 0, rejected: 48, undecided: 0, videos: 2 }
+
+  // The 9 rejected shots of the roll, in their groups.
+  const rejected = (clean) => [
+    { name: 'Group 2', meta: 'Burst · 3 of 6 shots', shots: [
+      { no: 5, file: 'DSCF4110', photo: 'p1', score: 44, rank: '4 of 6', reasons: 'Subject soft' },
+      { no: 7, file: 'DSCF4112', photo: 'p3', score: 36, rank: '5 of 6', reasons: 'Eyes closed' },
+      { no: 8, file: 'DSCF4113', photo: 'p5', score: 29, rank: '6 of 6', reasons: 'Subject cut off', tag: 'reject' },
+    ] },
+    { name: 'Group 5', meta: 'Single', shots: [
+      { no: 14, file: 'DSCF4119', photo: 's2', score: 31, rank: '1 of 1', reasons: 'Shadows crushed', formats: 'RAW' },
+    ] },
+    { name: 'Group 7', meta: 'Burst · 2 of 5 shots', shots: [
+      { no: 24, file: 'DSCF4129', photo: 'p4', score: 41, rank: '4 of 5', reasons: 'Eyes closed' },
+      { no: 25, file: 'DSCF4130', photo: 'p5', score: 38, rank: '5 of 5', reasons: 'Eyes closed · Subject soft' },
+    ] },
+    { name: 'Group 8', meta: 'Similar · 1 of 4 shots', shots: [
+      { no: 30, file: 'DSCF4135', photo: 'c4', score: 55, rank: '4 of 4', reasons: 'Subject cut off' },
+    ] },
+    { name: 'Group 11', meta: 'Burst · 2 of 4 shots', shots: [
+      { no: 40, file: 'DSCF4145', photo: 's3', score: 47, rank: '3 of 4', reasons: 'Subject soft', formats: 'JPG' },
+      { no: 41, file: 'DSCF4146', photo: 'c3', score: 33, rank: '4 of 4', reasons: 'Eyes closed' },
+    ] },
+  ].map((g) => ({ ...g, shots: g.shots.map((s) => ({ ...s, state: 'rejected', clean })) }))
+  // The roll with every shot rejected.
+  const allRejected = (clean) => groups().map((g) => ({ ...g, shots: g.shots.map((s) => ({ ...s, state: 'rejected', tag: null, clean })) }))
+  const showing = (text) => `<p class="showing caption sheet-wide">${text}</p>`
+
+  // One screen. o: { head, under (HTML between the header and the sheet), list, before,
+  //                  status, approved }
+  const screen = (o) => app({
+    status: o.status,
+    main: head(o.head) + (o.under ? `<div class="under-head">${o.under}</div>` : '')
+      + sheet(o.list || groups(), o.before) + keys(o.approved ? READONLY_KEYS : undefined) + (o.approved ? '' : touch()),
+  })
+  const confirmButtons = (label, middle) =>
+    `<div class="head-confirm">${btn(label, 'primary')}${middle ? btn(middle) : ''}${btn('Cancel', 'secondary', { focus: true })}</div>`
+
+  // ---- The same in every option: before the first press ----
+  mount('same-states', stage('Before the first press', 'The line under the button no longer says rejected shots stay in the inbox.', two(() => screen({
+    head: { note: 'Approving sends 39 shots to Immich, undecided shots included. 9 rejected shots are set aside and deleted 14 days after the upload finishes.' },
+  }), { desktop: 360, phone: 460 })))
+
+  // ---- 1a ----
+  const lineA = `This can’t be undone. 39 shots go to Immich, undecided shots included. 9 rejected shots are set aside and deleted 14 days after the upload finishes: on ${DATE} if it finishes today.`
+  const lineAll = `Every shot on this roll is rejected. Nothing goes to Immich, and all 48 shots are set aside and deleted on ${DATE}. Press again to approve.`
+  const afterLine = `Uploaded 39 shots to Immich. 9 rejected shots are in ${FOLDER} on the server until ${DATE}, then deleted.`
+  mount('a-states', [
+    stage('First press: the confirm step', 'Three buttons take the place of “Approve roll”. Focus lands on Cancel.', four(() => screen({
+      head: { action: confirmButtons('Approve 39 shots', 'Show rejected'), note: lineA, confirm: true },
+    }))),
+    stage('“Show rejected” pressed', 'The sheet shows the 9 rejected shots in their groups. “Show all shots” brings the rest back.', two(() => screen({
+      head: { action: confirmButtons('Approve 39 shots', 'Show all shots'), note: lineA, confirm: true },
+      list: rejected(false), before: showing('Showing the 9 rejected shots. To change a decision, cancel first.'),
+    }))),
+    stage('Every shot rejected: the second confirmation', 'The second press, on “Approve and upload nothing”, leads here. The line changes and the button asks once more.', two(() => screen({
+      head: { counts: ALL, action: confirmButtons('Approve and keep nothing', 'Show rejected'), note: lineAll, confirm: true },
+      list: allRejected(false),
+    }))),
+    stage('Afterwards: the approved roll, uploaded', 'The result names the folder and the date. No button follows it.', two(() => screen({
+      head: { result: afterLine }, status: '48 shots · uploaded', approved: true,
+    }), { desktop: 360, phone: 460 })),
+  ].join(''))
+
+  // ---- 1b ----
+  const rows = (list) => `<dl class="facts">${list.map(([k, v]) => `<div><dt class="caption">${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`
+  const thumbs = () => `<div class="thumbs">${rejected(true).flatMap((g) => g.shots).map((s) =>
+    `<div class="thumb"><div class="shot-photo"><div class="photo">${IR.photoSvg(s.photo)}</div></div><span class="shot-id code"><span class="shot-no">${s.no}</span><span class="shot-file">${s.file}</span></span></div>`).join('')}</div>`
+  const summary = (list, extra = '') => `<section class="summary" aria-label="What approving does">${rows(list)}${extra}</section>`
+  const factsB = [
+    ['To Immich', '39 shots: 17 kept and 22 undecided'],
+    ['Set aside', `9 rejected shots, in ${FOLDER} on the server`],
+    ['Deleted', `14 days after the upload finishes: on ${DATE} if it finishes today`],
+  ]
+  mount('b-states', [
+    stage('First press: the confirm step', 'The summary opens under the header. Focus lands on Cancel.', four(() => screen({
+      head: { action: confirmButtons('Approve 39 shots'), note: 'This can’t be undone.', confirm: true },
+      under: summary(factsB, `<div class="summary-actions">${btn('Show rejected')}</div>`),
+    }), { desktop: 680 })),
+    stage('“Show rejected” pressed', 'The 9 rejected shots join the summary, undimmed and without their marks. The sheet under it does not change.', two(() => screen({
+      head: { action: confirmButtons('Approve 39 shots'), note: 'This can’t be undone.', confirm: true },
+      under: summary(factsB, thumbs() + `<div class="summary-actions">${btn('Hide rejected')}</div>`),
+    }), { desktop: 680, phone: 860 })),
+    stage('Every shot rejected: the second confirmation', 'The second press, on “Approve and upload nothing”, leads here.', two(() => screen({
+      head: { counts: ALL, action: confirmButtons('Approve and keep nothing'), note: 'Every shot on this roll is rejected. Press again to approve.', confirm: true },
+      under: summary([
+        ['To Immich', 'Nothing'],
+        ['Set aside', `All 48 shots, in ${FOLDER} on the server`],
+        ['Deleted', `On ${DATE}`],
+      ]),
+      list: allRejected(false),
+    }), { desktop: 680 })),
+    stage('Afterwards: the approved roll, uploaded', 'The summary stays as the roll’s record.', two(() => screen({
+      head: { result: 'Uploaded 39 shots to Immich.' }, status: '48 shots · uploaded', approved: true,
+      under: summary([
+        ['Uploaded', '39 shots, on 2026-12-12 at 15:40'],
+        ['Set aside', `9 rejected shots, in ${FOLDER} on the server`],
+        ['Deleted', `On ${DATE}`],
+      ]),
+    }), { desktop: 420, phone: 560 })),
+  ].join(''))
+
+  // ---- 1c ----
+  const lineC = `This can’t be undone. These 9 rejected shots are set aside and deleted 14 days after the upload finishes: on ${DATE} if it finishes today. The other 39 shots go to Immich, undecided shots included.`
+  mount('c-states', [
+    stage('First press: the rejected shots, and the confirm step', 'The sheet gives way to the rejected shots, drawn clean so each can be judged. Cancel brings the whole sheet back.', four(() => screen({
+      head: { action: confirmButtons('Approve 39 shots'), note: lineC, confirm: true },
+      list: rejected(true), before: showing('The 9 rejected shots. To change a decision, cancel first.'),
+    }))),
+    stage('Every shot rejected: the second confirmation', 'The second press, on “Approve and upload nothing”, leads here.', two(() => screen({
+      head: { counts: ALL, action: confirmButtons('Approve and keep nothing'), note: lineAll, confirm: true },
+      list: allRejected(true), before: showing('All 48 shots are rejected. To change a decision, cancel first.'),
+    }))),
+    stage('Afterwards: the approved roll, uploaded', 'As 1a: one line with the folder and the date.', two(() => screen({
+      head: { result: afterLine }, status: '48 shots · uploaded', approved: true,
+    }), { desktop: 360, phone: 460 })),
+  ].join(''))
+})()
+</script>

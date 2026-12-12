@@ -1,0 +1,166 @@
+<title>5. Edit, shown as coming</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="screen.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). Question 5 of 6 for work unit W7.
+  The screens are drawn by screen.js in the markup of the components' own previews, styled by
+  screen.css (the previews' rules, folding at the device's width). Each option changes only what
+  the question is about. A proposed value is a --candidate-* property on its option. Everything
+  else is a token.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-12, 48px);
+    max-width: 1440px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 78ch; }
+  .mockup-head h1, .option h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .option { display: grid; gap: var(--space-4, 16px); min-width: 0; }
+  .option > p { max-width: 78ch; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  /* ---- The options' own styles ---- */
+  /* 5a: the system's disabled state, 40% opacity. The two candidates are that fade worked out
+     as colours, so the measures under the option can show what it does to the words. */
+  #a, #a [data-theme] {
+    --candidate-faded-hint: color-mix(in srgb, var(--ink-secondary) 40%, var(--canvas));
+    --candidate-faded-label: color-mix(in srgb, var(--ink) 40%, var(--panel));
+  }
+  .key.is-faded { opacity: 0.4; }
+  /* 5b: switched off without a fade. The label is in ink-secondary and says "coming". */
+  #b, #b [data-theme] { --candidate-coming-ink: var(--ink-secondary); }
+  .btn.is-coming { color: var(--candidate-coming-ink); cursor: not-allowed; }
+  .btn.is-coming:hover { background: transparent; }
+  /* 5c: a Soon tag after the label. A PhotoTag's shape, on a tile fill so it shows on canvas. */
+  #c, #c [data-theme] { --candidate-soon-fill: var(--tile); --candidate-soon-ink: var(--ink); }
+  .tag-soon { background: var(--candidate-soon-fill); color: var(--candidate-soon-ink); }
+  .btn.is-soon { color: var(--ink-secondary); cursor: not-allowed; }
+  .btn.is-soon:hover { background: transparent; }
+  .detail-actions .btn .btn-end { display: inline-flex; align-items: center; gap: var(--space-2); }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-12 · image-roll · question 5 of 6</p>
+    <h1 class="title-1">5. Edit, shown as coming</h1>
+    <p class="body">Edit is not built yet, and it is hidden today. It now shows in its three places, switched off: the shortcut bar, the shot view’s side panel and the phone’s bar. The question is how “switched off” looks, and what the screen says when E is pressed.</p>
+    <p class="body">Each picture is the moment after the press. The desktop shows the shot view, which has the side panel’s button and the shortcut bar. The phone shows the contact sheet and its bar.</p>
+    <p class="body mockup-answer">Answer with the option’s number: <b>5a</b>, <b>5b</b> or <b>5c</b>.</p>
+  </header>
+
+  <section class="mockup-same" aria-labelledby="same-h">
+    <h2 class="title-2" id="same-h">The same in every option</h2>
+    <ul class="body">
+      <li>The word is Edit: “Edit” beside the E key, “Edit shot” on a button.</li>
+      <li>Pressing E or the control changes nothing and shows one sentence, in the place a toast appears, with no Undo.</li>
+      <li>The control is marked as switched off for a screen reader, which reads the same sentence.</li>
+      <li>On an approved roll Edit is absent, like Keep and Reject.</li>
+    </ul>
+  </section>
+
+  <section class="option" id="a" aria-labelledby="a-h">
+    <div class="option-head">
+      <h2 class="title-2" id="a-h">5a. Faded, and the sentence only on a press</h2>
+      <span class="label option-tag">Option 5a</span>
+    </div>
+    <p class="body">Edit keeps its label and fades to 40%, the design system’s look for a control that cannot act. Nothing says why until it is pressed: “Edit is coming. Nothing changed.”</p>
+    <p class="body option-cost">Cost: the faded words fall below the contrast floor (the two measures under the pictures), and the reason is hidden until a press.</p>
+    <div class="option-states" id="a-states"></div>
+    <ul class="measures caption">
+      <li data-fg="var(--candidate-faded-hint)" data-bg="var(--canvas)" data-min="4.5">“Edit” in the shortcut bar, faded</li>
+      <li data-fg="var(--candidate-faded-label)" data-bg="var(--panel)" data-min="4.5">“Edit shot” on the side panel, faded</li>
+    </ul>
+  </section>
+
+  <section class="option" id="b" data-recommended aria-labelledby="b-h">
+    <div class="option-head">
+      <h2 class="title-2" id="b-h">5b. Full colour, and the label says “coming”</h2>
+      <span class="label option-tag">Option 5b</span>
+    </div>
+    <p class="body">Nothing fades. The label itself says it: “Edit · coming” beside the key and in the phone’s bar, “Edit shot · coming” on the side panel, in the colour of supporting text. A press adds: “Edit isn’t built yet. It is coming in a later version.”</p>
+    <p class="body option-cost">Cost: the longest labels. “Edit shot · coming” is twice the length of “Keep shot”.</p>
+    <div class="option-states" id="b-states"></div>
+    <ul class="measures caption">
+      <li data-fg="var(--candidate-coming-ink)" data-bg="var(--canvas)" data-min="4.5">The label in the shortcut bar and the phone’s bar</li>
+      <li data-fg="var(--candidate-coming-ink)" data-bg="var(--panel)" data-min="4.5">The label on the side panel</li>
+    </ul>
+  </section>
+
+  <section class="option" id="c" aria-labelledby="c-h">
+    <div class="option-head">
+      <h2 class="title-2" id="c-h">5c. A “Soon” tag after the label</h2>
+      <span class="label option-tag">Option 5c</span>
+    </div>
+    <p class="body">Edit keeps its label, in the colour of supporting text, and a small “Soon” tag follows it in all three places. A press says: “Edit isn’t ready yet. Keep and Reject work as before.”</p>
+    <p class="body option-cost">Cost: “Soon” is a promise about time that the app cannot keep, and a tag off a photo is a new use of the tag.</p>
+    <div class="option-states" id="c-states"></div>
+    <ul class="measures caption">
+      <li data-fg="var(--candidate-soon-ink)" data-bg="var(--candidate-soon-fill)" data-min="4.5">The Soon tag’s text on its fill</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="4.5">“Edit shot” on the side panel</li>
+    </ul>
+  </section>
+</main>
+
+<script src="photos.js"></script>
+<script src="screen.js"></script>
+<script>
+(() => {
+  const { app, head, sheet, keys, touch, toast, btn, detail, groups, find, stage, four, mount, measure, SHOT_28, DETAIL_KEYS } = IR
+  const NOTE = 'Approving sends 39 shots to Immich, undecided shots included. 9 rejected shots are set aside and deleted 14 days after the upload finishes.'
+  const OFF = 'aria-disabled="true"'
+  const SOON = '<span class="tag tag-soon code-small">Soon</span>'
+
+  // What each option draws in the three places, and what it says on a press.
+  const OPTIONS = {
+    a: {
+      hint: '<span class="key caption is-faded"><kbd>E</kbd>Edit</span>',
+      side: btn('Edit shot', 'secondary', { key: 'E', cls: 'is-disabled', attrs: OFF }),
+      bar: btn('Edit shot', 'secondary', { cls: 'is-disabled', attrs: OFF }),
+      says: 'Edit is coming. Nothing changed.',
+    },
+    b: {
+      hint: '<span class="key caption"><kbd>E</kbd>Edit · coming</span>',
+      side: btn('Edit shot · coming', 'secondary', { key: 'E', cls: 'is-coming', attrs: OFF }),
+      bar: btn('Edit · coming', 'secondary', { cls: 'is-coming', attrs: OFF }),
+      says: 'Edit isn’t built yet. It is coming in a later version.',
+    },
+    c: {
+      hint: `<span class="key caption"><kbd>E</kbd>Edit${SOON}</span>`,
+      side: `<button class="btn btn-secondary label is-soon" type="button" ${OFF}>Edit shot<span class="btn-end">${SOON}<kbd>E</kbd></span></button>`,
+      bar: `<button class="btn btn-secondary label is-soon" type="button" ${OFF}>Edit${SOON}</button>`,
+      says: 'Edit isn’t ready yet. Keep and Reject work as before.',
+    },
+  }
+  const withEdit = (items, hint) => [...items.slice(0, 3), hint, ...items.slice(3)]
+
+  const draw = (o) => (kind) => {
+    if (kind === 'desktop') {
+      return app({
+        main: detail({ ...SHOT_28, actions: btn('Keep shot', 'secondary', { key: 'P' }) + btn('Reject shot', 'secondary', { key: 'X' }) + o.side })
+          + toast(o.says, false) + keys(withEdit(DETAIL_KEYS, o.hint)),
+      })
+    }
+    const list = groups().slice(1).concat(groups().slice(0, 1))
+    find(list, 28).focused = true
+    return app({ main: head({ note: NOTE }) + sheet(list) + toast(o.says, false) + keys(withEdit(IR.SHEET_KEYS, o.hint)) + touch([btn('Keep shot'), btn('Reject shot'), o.bar]) })
+  }
+  const TITLE = 'After E is pressed on the shot view, and after Edit is tapped on a phone'
+  for (const id of ['a', 'b', 'c']) {
+    mount(`${id}-states`, stage(TITLE, 'The sentence sits where a toast sits and leaves after 8 seconds. The contact sheet’s shortcut bar draws Edit the same way as the shot view’s.',
+      four(draw(OPTIONS[id]), { desktop: 600, phone: 640 })))
+  }
+  measure()
+})()
+</script>
