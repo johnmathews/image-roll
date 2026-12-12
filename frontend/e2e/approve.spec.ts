@@ -408,7 +408,7 @@ test('the confirm line gives the counts and the days from the API, and Show not 
   await expect(page.locator('[data-count="shots"] b')).toHaveText(String(counts.shots))
   await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(left[0]!.id))
   // J walks those shots only, and a shot opens from here with the step still waiting.
-  await page.locator('[data-shot-id]').first().click()
+  // No click first: the first shot has focus, and a click on the focused shot opens it.
   await page.keyboard.press('j')
   await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(left[1]!.id))
   await page.keyboard.press('j')
