@@ -21,7 +21,7 @@ One shot on the contact sheet: its photo with the marks and tags over it, and a 
 | Suggested reject | The Suggested reject tag | Still "Undecided". The reasons say why |
 | Focused | A 2px `focus` ring at a 2px offset round the whole tile, `radius-md` | Unchanged |
 | Not scored yet | Clean | No score and no rank. The third line says "Not scored yet" in `ink-secondary` |
-| No preview | An empty `canvas` box that says "No preview" in `caption` and `ink-secondary`. Tags and marks as usual | No score and no rank. The third line says "Not scored" in `ink-secondary` |
+| No preview | An empty `canvas` box that says "No preview" in `caption` and `ink-secondary`, on a patch of `canvas` over a pencil cross. Tags and marks as usual | No score and no rank. The third line says "Not scored" in `ink-secondary` |
 | Decision not saved | As the server has it: the mark of the state it still holds | The state the server holds, then the fourth line. It goes when the InlineError above the sheet is retried or dismissed |
 | Set aside | An empty `canvas` box that says "Set aside" in `caption` and `ink-secondary`, on a patch of `canvas` over the pencil cross. Tags as usual | "Rejected", with the score and the rank it had |
 | Preview error | The error glyph and "Preview didn’t load." in `caption-strong` and `error-ink`, and a secondary Button "Retry preview", 26px tall | Unchanged: the score and the rank are known |
@@ -31,6 +31,10 @@ A state is always said in words. The mark and the colour repeat it.
 "No preview" means the analysis could not read any file of the shot. "Set aside" means the roll is closed and the shot's files are in `_rejected/<roll>/` on the server: nothing is missing and nothing failed. "Preview error" means the browser could not load a preview that exists.
 
 The score shows as a whole number from 0 to 100.
+
+## Pointer and touch
+
+A click or a tap on a shot that does not have focus gives it focus and nothing else. A click or a tap on the focused shot opens it in the ShotDetail, however long after the first. Nothing is drawn on the photo to say so: on a phone the PhoneActionBar's "Open shot" does. A double click has no meaning of its own.
 
 ## You provide
 

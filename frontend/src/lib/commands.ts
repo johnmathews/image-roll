@@ -29,6 +29,10 @@ export interface CommandContext {
   screen: 'sheet' | 'detail' | 'other'
   /** True when a shot has focus. */
   hasShot: boolean
+  /** True when a shot follows the focused one, in the order the sheet shows. */
+  canNext: boolean
+  /** True when a shot comes before the focused one. */
+  canPrevious: boolean
   /** True while the roll on screen takes decisions. */
   reviewable: boolean
   /** How many suggested picks are not kept yet. */
@@ -45,6 +49,8 @@ export interface CommandContext {
     keep: () => void
     reject: () => void
     open: () => void
+    next: () => void
+    previous: () => void
     back: () => void
     undo: () => void
     keepPicks: () => void
@@ -69,6 +75,21 @@ export function buildCommands(context: CommandContext): CommandSection[] {
   }
   if (hasShot && screen === 'sheet') {
     shot.push({ id: 'open', label: copy.actions.openShot, key: ENTER_KEY, run: actions.open })
+  }
+  // On the sheet J and K move focus in view. On the shot view they are the only way to another
+  // shot, so a phone, which has no keys, finds them here too.
+  if (hasShot && screen === 'detail') {
+    if (context.canNext) {
+      shot.push({ id: 'next', label: copy.actions.nextShot, key: { k: 'J' }, run: actions.next })
+    }
+    if (context.canPrevious) {
+      shot.push({
+        id: 'previous',
+        label: copy.actions.previousShot,
+        key: { k: 'K' },
+        run: actions.previous,
+      })
+    }
   }
   if (screen === 'detail') {
     shot.push({ id: 'back', label: copy.actions.backToSheet, key: { k: 'Esc' }, run: actions.back })

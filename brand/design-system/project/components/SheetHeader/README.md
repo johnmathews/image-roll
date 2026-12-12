@@ -8,6 +8,7 @@ The top of a contact sheet: the roll's name, its counts and the Approve roll but
 - **The action:** the ApproveRoll button and the line under it.
 - `space-3` above and below, `space-5` at the sides, a `line` rule underneath.
 - At 640px and wider everything sits on one row and wraps when it must: the title on the left, the counts and the button on the right. Below 640px the title and the button share the first row, and the counts and the line follow, each on its own row.
+- Below 640px each button of the header takes presses over 44px of height while it stays 28px tall (see Button), and two rows of buttons sit `space-4` apart.
 - A count changes the moment a decision is made.
 
 ## States

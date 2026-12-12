@@ -16,6 +16,7 @@ import {
   readingOrder,
   sheetUrl,
   signIn,
+  signOut,
   test,
   tile,
 } from './support/fixtures.ts'
@@ -218,7 +219,7 @@ test('below 1000px the roll list is one press away', async ({ page, demo }) => {
   await expect(page.getByRole('dialog', { name: 'Search and commands' })).toBeVisible()
 })
 
-test('a phone has Keep shot and Reject shot as buttons, acting on the tapped shot', async ({
+test('a phone has Keep shot, Reject shot and Open shot as buttons, acting on the tapped shot', async ({
   page,
   freshDemo,
 }) => {
@@ -232,6 +233,55 @@ test('a phone has Keep shot and Reject shot as buttons, acting on the tapped sho
   await page.getByRole('button', { name: 'Keep shot' }).click()
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Kept')
   await expect(page.getByRole('button', { name: /Edit/ })).toHaveCount(0)
+  // The three share the bar's width equally, and none is cut.
+  const widths = await page
+    .locator('[data-part="phone-bar"] button')
+    .evaluateAll((buttons) =>
+      buttons.map((button) => [button.clientWidth, button.scrollWidth] as const),
+    )
+  expect(widths).toHaveLength(3)
+  for (const [shown, needed] of widths) {
+    expect(shown).toBe(widths[0]![0])
+    expect(needed).toBeLessThanOrEqual(shown)
+  }
+
+  await page.getByRole('button', { name: 'Open shot' }).click()
+  await expect(page).toHaveURL(new RegExp(`/rolls/${DEMO_ROLL}/shots/${order[1]!.id}$`))
+})
+
+// F25: a page with no icon makes the browser ask for /favicon.ico, and the 404 is an error in
+// the console, where a real error would be looked for.
+test('a page load logs no console error, and the tab has its icon', async ({ page, demo }) => {
+  const errors: string[] = []
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('response', (response) => {
+    if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`)
+  })
+
+  await openSheet(page, demo)
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Files')).toBeVisible()
+  await page.goto(`${demo.url}/rolls`)
+  await expect(page.getByRole('main').getByRole('link')).toHaveCount(1)
+
+  const icon = await page.locator('link[rel="icon"]').getAttribute('href')
+  expect(icon).toBe('/favicon.svg')
+  const answer = await page.request.get(`${demo.url}${icon}`)
+  expect(answer.status()).toBe(200)
+  expect(answer.headers()['content-type']).toContain('image/svg+xml')
+  // What a browser asks for when a page names no icon is still not there: the page names one.
+  expect(errors).toEqual([])
+})
+
+test('the login screen has the tab icon too, with no session', async ({ page, demo }) => {
+  await signOut(page.context())
+  await page.goto(demo.url)
+  await expect(page.getByLabel('User name')).toBeVisible()
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', '/favicon.svg')
+  expect((await page.request.get(`${demo.url}/favicon.svg`)).status()).toBe(200)
 })
 
 test.describe('the words on screen', () => {

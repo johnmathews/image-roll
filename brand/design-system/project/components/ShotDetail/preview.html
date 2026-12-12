@@ -59,6 +59,7 @@
   .detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
   .detail-where { color: var(--ink-secondary); }
   .detail-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; }
+  .detail-main { min-width: 0; align-self: start; }
   .detail-photo { position: relative; align-self: start; margin: var(--space-8); aspect-ratio: 3 / 2; }
   .detail-photo .tag { position: absolute; }
   .detail-photo .at-bottom { left: var(--space-2); bottom: var(--space-2); }
@@ -83,10 +84,15 @@
     .detail-side { border-left: 0; border-top: 1px solid var(--line); }
   }
   .detail .touch { display: none; }
+  /* Next and previous under the photo, below 640px only. */
+  .shot-nav { display: none; gap: var(--space-2); align-items: center; padding: 0 var(--space-3) var(--space-3); }
+  .shot-nav .btn { flex: 1; min-width: 0; height: 36px; padding: 0 var(--space-1-5); }
+  .shot-nav-where { flex: none; color: var(--ink-secondary); }
   @media (max-width: 639px) {
     .detail { border: 0; border-radius: 0; margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0; }
     .detail-actions { display: none; }
     .detail .touch { display: flex; }
+    .shot-nav { display: flex; }
   }
 </style>
 </head>
@@ -105,7 +111,7 @@
 <p class="detail-where caption">Group 8 · Similar · shot 1 of 4</p>
 </header>
 <div class="detail-body">
-<figure class="detail-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-c1"/></svg></div><span class="tag at-bottom code-small">RAW+JPG</span></figure>
+<div class="detail-main"><figure class="detail-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-c1"/></svg></div><span class="tag at-bottom code-small">RAW+JPG</span></figure><div class="shot-nav"><button class="btn btn-secondary label" type="button">Previous shot</button><span class="shot-nav-where caption">1 of 4</span><button class="btn btn-secondary label" type="button">Next shot</button></div></div>
 <aside class="detail-side" aria-label="About this shot">
 <div class="detail-title">
 <h1 class="title-1"><span class="shot-no">28</span>DSCF4133</h1>
@@ -156,7 +162,7 @@
 </dl>
 <section>
 <h2 class="detail-h caption">Reasons</h2>
-<ul class="reasons-list"><li>Eyes closed</li><li>Subject soft</li></ul>
+<ul class="reasons-list"><li>Eyes closed</li><li>Soft</li></ul>
 </section>
 </aside>
 </div>

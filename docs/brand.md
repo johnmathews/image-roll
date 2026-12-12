@@ -26,7 +26,7 @@ Its source lives in this repository, at the same paths the artifact uses.
 | `brand/design-system/project/README.md`, `foundations.md`, `voice.md` | The brand book |
 | `brand/design-system/project/components/<Name>/` | Each component's `README.md` and `preview.html` |
 | `brand/design-system/project/components/bundle.js` | The two functions that draw a pencil mark from a seed |
-| `brand/design-system/project/assets/`, `fonts/`, `licenses/` | The pencil marks and glyphs as SVG, the self-hosted fonts and their licence |
+| `brand/design-system/project/assets/`, `fonts/`, `licenses/` | The pencil marks, the glyphs and the tab icon as SVG, the self-hosted fonts and their licence |
 
 `scripts/check_design_system.py` is the gate. It measures every colour pairing in both themes, checks that each component has a README and a preview, and fails on a banned word in a preview or an asset.
 
@@ -59,6 +59,6 @@ A visual change starts as a mockup and waits for a pick before any code. Each qu
 | [261212-approve](../brand/design-system/mockups/261212-approve/README.md) | What the Approve step says about rejects, and how to look them over | 1a: one line in the header with the counts and the days, and "Show rejected" filters the sheet (2026-12-12). Built with days in place of a date: no date exists before the upload ends |
 | [261212-refused-decisions](../brand/design-system/mockups/261212-refused-decisions/README.md) | Where a refused decision's message sits | 2c: a message pinned above the sheet with the server's reason and three buttons, and a line on the shot's caption (2026-12-12) |
 | [261212-login](../brand/design-system/mockups/261212-login/README.md) | What the login screen looks like | 3a: a panel in the middle, with the message above it as an InlineError (2026-12-12). Built with the countdown, in seconds as words under the message: the API gives the seconds left |
-| [261212-opening-a-shot](../brand/design-system/mockups/261212-opening-a-shot/README.md) | How a tap opens a shot, and where next and previous sit on a phone | Waiting for John's pick |
+| [261212-opening-a-shot](../brand/design-system/mockups/261212-opening-a-shot/README.md) | How a tap opens a shot, and where next and previous sit on a phone | 4c: "Open shot" as a third button in the phone's bar, nothing drawn on the photo, and "Previous shot" and "Next shot" under the photo with the shot's place between them (2026-12-12) |
 | [261212-edit-coming](../brand/design-system/mockups/261212-edit-coming/README.md) | How Edit shows before it is built | Waiting for John's pick |
 | [261212-blurry-and-soft](../brand/design-system/mockups/261212-blurry-and-soft/README.md) | How a tile says Blurry or Soft | 6a: "Blurry" and "Soft", set like any other reason (2026-12-12) |

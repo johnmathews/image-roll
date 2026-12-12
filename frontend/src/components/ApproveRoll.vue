@@ -66,14 +66,20 @@ const result = computed(() => copy.approve.result(props.roll))
       id="approve-roll"
       ref="first"
       kind="primary"
+      reach
       :disabled="blocked > 0"
       aria-describedby="approve-note"
       @click="emit('begin')"
     >
       {{ copy.header.approve }}
     </AppButton>
-    <div v-else-if="confirming" class="flex flex-wrap gap-2" data-part="approve-confirm">
-      <AppButton id="approve-confirm" kind="primary" @click="emit('confirm')">
+    <!-- Below 640px two rows of buttons sit 16px apart, so their 44px targets never overlap. -->
+    <div
+      v-else-if="confirming"
+      class="flex flex-wrap gap-2 max-sm:gap-y-4"
+      data-part="approve-confirm"
+    >
+      <AppButton id="approve-confirm" kind="primary" reach @click="emit('confirm')">
         {{
           step === 'confirmingNothing' ? copy.approve.confirmNothing : copy.approve.confirm(figures)
         }}
@@ -83,16 +89,17 @@ const result = computed(() => copy.approve.result(props.roll))
       <AppButton
         v-if="showing === 'rejected' || (figures.rejected > 0 && figures.rejected < figures.total)"
         id="approve-show-rejected"
+        reach
         :aria-pressed="showing === 'rejected'"
         @click="emit('toggleRejected')"
       >
         {{ showing === 'rejected' ? copy.header.showAll : copy.header.showRejected }}
       </AppButton>
-      <AppButton id="approve-cancel" ref="cancel" @click="emit('cancel')">
+      <AppButton id="approve-cancel" ref="cancel" reach @click="emit('cancel')">
         {{ copy.header.cancel }}
       </AppButton>
     </div>
-    <AppButton v-else kind="primary" busy>{{ copy.header.approving }}</AppButton>
+    <AppButton v-else kind="primary" reach busy>{{ copy.header.approving }}</AppButton>
     <!-- Never faded: when Approve roll is off, this line is what says why. -->
     <p
       id="approve-note"

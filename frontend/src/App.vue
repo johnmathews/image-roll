@@ -56,6 +56,11 @@ const suggested = (suggestion: 'pick' | 'reject', decided: 'keep' | 'reject'): n
 const picksToKeep = computed(() => (onRoll.value ? suggested('pick', 'keep') : []))
 const rejectsToReject = computed(() => (onRoll.value ? suggested('reject', 'reject') : []))
 
+/** Where the focused shot is among the shots the sheet shows, or -1. */
+const place = computed(() =>
+  onRoll.value ? sheet.order.findIndex((shot) => shot.id === sheet.focusedId) : -1,
+)
+
 const toSheet = (name: string) => router.push({ name: 'sheet', params: { name } })
 
 /** Ends the session and shows the login screen. A logout that fails is said above the screen. */
@@ -70,6 +75,8 @@ const sections = computed(() =>
   buildCommands({
     screen: screen.value,
     hasShot: onRoll.value && sheet.focused !== null,
+    canNext: place.value !== -1 && place.value < sheet.order.length - 1,
+    canPrevious: place.value > 0,
     reviewable: onRoll.value && sheet.reviewable,
     picksToKeep: picksToKeep.value.length,
     rejectsToReject: rejectsToReject.value.length,
@@ -85,6 +92,8 @@ const sections = computed(() =>
           void router.push({ name: 'shot', params: { name: sheet.name, id: sheet.focusedId } })
         }
       },
+      next: () => sheet.move(1),
+      previous: () => sheet.move(-1),
       back: () => {
         if (currentRoll.value !== null) void toSheet(currentRoll.value)
       },

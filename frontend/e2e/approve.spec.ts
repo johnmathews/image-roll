@@ -115,9 +115,14 @@ test('an approved roll is read-only on screen', async ({ page, freshDemo }) => {
   await expect(page.locator('[data-part="approve-result"]')).not.toHaveAttribute('role', 'status')
   await expect(page.getByRole('button', { name: /Approve/ })).toHaveCount(0)
 
-  // A phone has no action bar on an approved roll.
+  // On a phone the bar of an approved roll holds Open shot alone, and it opens the shot.
   await page.setViewportSize({ width: 375, height: 760 })
-  await expect(page.getByRole('button', { name: /Keep shot|Reject shot/ })).toHaveCount(0)
+  await expect(page.locator('[data-part="phone-bar"]').getByRole('button')).toHaveText([
+    'Open shot',
+  ])
+  await page.getByRole('button', { name: 'Open shot' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(order[0]!.name)
+  await expect(page.locator('[data-part="phone-bar"]')).toHaveCount(0)
 })
 
 test('a roll approved from another window turns read-only here, with the reason', async ({
@@ -324,7 +329,9 @@ test('X, P and Z do nothing while the confirm step shows, and say why', async ({
   await expect(confirm).toBeVisible()
   await expect(page.locator('[data-count="rejected"] b')).toHaveText('1')
   await page.setViewportSize({ width: 390, height: 800 })
-  await expect(page.getByRole('button', { name: /Keep shot|Reject shot/ })).toHaveCount(0)
+  await expect(page.locator('[data-part="phone-bar"]').getByRole('button')).toHaveText([
+    'Open shot',
+  ])
   expect(decisions).toEqual([])
 
   // Cancel brings the keys back.

@@ -12,6 +12,8 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
   return {
     screen: 'sheet',
     hasShot: true,
+    canNext: true,
+    canPrevious: true,
     reviewable: true,
     picksToKeep: 2,
     rejectsToReject: 1,
@@ -23,6 +25,8 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
       keep: noop,
       reject: noop,
       open: noop,
+      next: noop,
+      previous: noop,
       back: noop,
       undo: noop,
       keepPicks: noop,
@@ -78,6 +82,45 @@ describe('the command palette’s list', () => {
     const list = labels(context({ screen: 'detail' }))
     expect(list).toContain('Back to contact sheet')
     expect(list).not.toContain('Open shot')
+  })
+
+  it('offers the next and the previous shot on the shot detail view, with J and K', () => {
+    const shot = buildCommands(context({ screen: 'detail' }))[0]!
+    expect(shot.commands.map((command) => [command.label, command.key?.k])).toEqual([
+      ['Keep shot', 'P'],
+      ['Reject shot', 'X'],
+      ['Next shot', 'J'],
+      ['Previous shot', 'K'],
+      ['Back to contact sheet', 'Esc'],
+    ])
+  })
+
+  it('leaves out Previous shot on the first shot and Next shot on the last', () => {
+    const first = labels(context({ screen: 'detail', canPrevious: false }))
+    expect(first).toContain('Next shot')
+    expect(first).not.toContain('Previous shot')
+    const last = labels(context({ screen: 'detail', canNext: false }))
+    expect(last).toContain('Previous shot')
+    expect(last).not.toContain('Next shot')
+  })
+
+  it('has no Next shot and no Previous shot on the contact sheet, where J and K move', () => {
+    const list = labels(context())
+    expect(list).not.toContain('Next shot')
+    expect(list).not.toContain('Previous shot')
+  })
+
+  it('moves by one shot when Next shot or Previous shot is run', () => {
+    const next = vi.fn()
+    const previous = vi.fn()
+    const c = context({ screen: 'detail' })
+    c.actions.next = next
+    c.actions.previous = previous
+    const commands = buildCommands(c).flatMap((section) => section.commands)
+    commands.find((command) => command.id === 'next')?.run()
+    commands.find((command) => command.id === 'previous')?.run()
+    expect(next).toHaveBeenCalledTimes(1)
+    expect(previous).toHaveBeenCalledTimes(1)
   })
 
   it('goes to the roll a row names', () => {

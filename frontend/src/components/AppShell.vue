@@ -2,7 +2,8 @@
 /**
  * What every screen sits in (components/AppShell/README.md): the roll list beside the sheet at
  * 1000px and wider, and a top bar below that, with the roll list and the commands one press
- * away. The shell fills the window.
+ * away. The shell fills the window. Below 640px each control of the top bar takes presses over
+ * the bar's 44px.
  */
 import { RouterLink } from 'vue-router'
 
@@ -33,7 +34,7 @@ const key = paletteKeycap()
     >
       <RouterLink
         :to="{ name: 'home' }"
-        class="title-2 text-ink rounded-sm no-underline lg:px-2 lg:py-0.5"
+        class="title-2 text-ink relative rounded-sm no-underline max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-3 lg:px-2 lg:py-0.5"
       >
         {{ copy.app.name }}
       </RouterLink>
@@ -44,8 +45,10 @@ const key = paletteKeycap()
         :status="status"
       />
       <div class="ml-auto flex gap-1 lg:hidden">
-        <AppButton kind="quiet" :to="{ name: 'rolls' }">{{ copy.app.rolls }}</AppButton>
-        <AppButton kind="quiet" @click="emit('commands')">{{ copy.app.commands }}</AppButton>
+        <AppButton kind="quiet" reach :to="{ name: 'rolls' }">{{ copy.app.rolls }}</AppButton>
+        <AppButton kind="quiet" reach @click="emit('commands')">
+          {{ copy.app.commands }}
+        </AppButton>
       </div>
       <p class="caption text-ink-secondary mt-auto hidden items-center gap-2 px-2 lg:flex">
         <KeyCap :k="key.k" :name="key.name" />{{ copy.app.searchAndCommands }}

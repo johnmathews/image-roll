@@ -2,7 +2,7 @@
 /**
  * One shot, large (components/ShotDetail/README.md): its photo, what the analysis measured and
  * saw, its files, and keep and reject. The photo is never dimmed or drawn over: the reviewer
- * opened it to judge it.
+ * opened it to judge it. Below 640px "Previous shot" and "Next shot" sit under the photo.
  *
  * The shot on screen is the sheet's focused shot, so Esc goes back with the same shot focused,
  * and J and K walk the roll in the sheet's own order.
@@ -95,7 +95,9 @@ watch(
     previewFailed.value = false
     if (id === undefined) return
     void loadDetails()
-    void nextTick(() => title.value?.focus())
+    // Focus says which shot this is. The page does not scroll for it: on a phone the next and
+    // previous buttons must stay where the thumb is.
+    void nextTick(() => title.value?.focus({ preventScroll: true }))
   },
   { immediate: true },
 )
@@ -123,6 +125,22 @@ const where = computed(() => {
     index + 1,
     section.value.shots.length,
   )
+})
+/**
+ * For the phone's next and previous: whether the shot is the first or the last the sheet shows,
+ * and its place in its group, "1 of 4".
+ */
+const place = computed(() => {
+  const index = sheet.order.findIndex((each) => each.id === shot.value?.id)
+  const inGroup = section.value?.shots.findIndex((each) => each.id === shot.value?.id) ?? -1
+  return {
+    first: index <= 0,
+    last: index === -1 || index === sheet.order.length - 1,
+    inGroup:
+      section.value && inGroup !== -1
+        ? copy.tile.rank(inGroup + 1, section.value.shots.length)
+        : null,
+  }
 })
 /** Why there is no score: a video is never scored, a roll may be waiting, a file may not decode. */
 const unscored = computed(() => {
@@ -203,7 +221,7 @@ useShortcuts({
     <header
       class="border-line flex flex-none flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-3 py-2"
     >
-      <AppButton kind="quiet" @click="back">
+      <AppButton kind="quiet" reach @click="back">
         {{ copy.actions.backToSheet }}<KeyCap k="Esc" />
       </AppButton>
       <p v-if="where" class="caption text-ink-secondary">{{ where }}</p>
@@ -259,40 +277,60 @@ useShortcuts({
               class="block size-full object-contain"
               @error="previewFailed = true"
             />
-            <!-- Set aside on the server: nothing is missing and nothing failed. -->
-            <div
-              v-else-if="setAside"
-              class="text-ink-secondary absolute inset-0 grid place-content-center justify-items-center gap-1 p-4 text-center"
-              :class="{ 'pt-24': video }"
-              data-part="set-aside"
-            >
-              <p>{{ copy.detail.setAside }}</p>
-              <p class="caption max-w-[48ch] wrap-anywhere">
-                {{ copy.detail.setAsideWhere(setAside.path, setAside.delete_after) }}
-              </p>
-            </div>
+            <!-- No photo to show. Set aside: the files are in `_rejected/` on the server, and
+                 nothing is missing or failed. A video's disc heads the words, in one stack. -->
             <div
               v-else
               class="text-ink-secondary absolute inset-0 grid place-content-center justify-items-center gap-1 p-4 text-center"
-              :class="{ 'pt-24': video }"
+              :data-part="setAside ? 'set-aside' : 'no-preview'"
             >
-              <p>{{ copy.detail.noPreview }}</p>
-              <p v-if="shot.analysis?.no_preview_reason" class="caption max-w-[48ch]">
-                {{ shot.analysis.no_preview_reason }}
-              </p>
+              <span
+                v-if="video"
+                class="bg-canvas text-ink border-control-border mb-1 inline-flex size-7.5 items-center justify-center rounded-full border"
+                data-part="play"
+              >
+                <StateGlyph name="video" class="ml-0.5" />
+              </span>
+              <template v-if="setAside">
+                <p>{{ copy.detail.setAside }}</p>
+                <p class="caption max-w-[48ch] wrap-anywhere">
+                  {{ copy.detail.setAsideWhere(setAside.path, setAside.delete_after) }}
+                </p>
+              </template>
+              <template v-else>
+                <p data-part="no-preview-words">{{ copy.detail.noPreview }}</p>
+                <p v-if="shot.analysis?.no_preview_reason" class="caption max-w-[48ch]">
+                  {{ shot.analysis.no_preview_reason }}
+                </p>
+              </template>
             </div>
           </div>
           <PhotoTag class="absolute bottom-2 left-2">{{ shot.format_label }}</PhotoTag>
-          <template v-if="video">
-            <span
-              class="bg-canvas text-ink absolute top-1/2 left-1/2 -mt-3.75 -ml-3.75 inline-flex size-7.5 items-center justify-center rounded-full"
-              :class="{ 'border-control-border border': !shot.preview_url }"
-            >
-              <StateGlyph name="video" class="ml-0.5" />
-            </span>
-            <PhotoTag v-if="length" class="absolute right-2 bottom-2">{{ length }}</PhotoTag>
-          </template>
+          <span
+            v-if="video && shot.preview_url"
+            class="bg-canvas text-ink absolute top-1/2 left-1/2 -mt-3.75 -ml-3.75 inline-flex size-7.5 items-center justify-center rounded-full"
+            data-part="play"
+          >
+            <StateGlyph name="video" class="ml-0.5" />
+          </span>
+          <PhotoTag v-if="video && length" class="absolute right-2 bottom-2">{{ length }}</PhotoTag>
         </figure>
+        <!-- A phone has no J and K: next and previous sit under the photo, where the thumb is. -->
+        <div class="mt-3 flex items-center gap-2 sm:hidden" data-part="shot-nav">
+          <AppButton size="phone" :disabled="place.first" @click="sheet.move(-1)">
+            {{ copy.actions.previousShot }}
+          </AppButton>
+          <span
+            v-if="place.inGroup"
+            class="caption text-ink-secondary flex-none"
+            data-part="shot-place"
+          >
+            {{ place.inGroup }}
+          </span>
+          <AppButton size="phone" :disabled="place.last" @click="sheet.move(1)">
+            {{ copy.actions.nextShot }}
+          </AppButton>
+        </div>
       </div>
 
       <aside
@@ -399,6 +437,7 @@ useShortcuts({
   <PhoneActionBar
     v-if="shot && deciding"
     class="sm:hidden"
+    deciding
     @keep="sheet.decide('keep')"
     @reject="sheet.decide('reject')"
   />

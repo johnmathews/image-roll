@@ -12,4 +12,10 @@ The first four are drawn in a 12px box with strokes of 1.5 to 1.8 and round caps
 
 The files here are drawn in `#8a6e5c`, the dark theme's `control-border`, because an image cannot follow the theme and that brown shows on both the dark and the light page. In a page, draw the SVG inline with `stroke="currentColor"` (`fill="currentColor"` for the triangle and the dot), so the glyph takes its word's colour.
 
+## The tab icon
+
+`tab-icon.svg` is the picture a browser shows on the app's tab: the focused shot. A 3:2 photo box in `tile` with the `focus` ring round it, on a square of `canvas` with rounded corners, in the dark theme's values. It is drawn in a 32px box and holds no letter. It is no logo and no app icon: it is used on the tab and nowhere on a screen. The app serves a copy as `/favicon.svg`, and a test fails when the copy differs.
+
+## More glyphs
+
 No glyph stands alone as a button. Need another one? Draw it in the same box at the same stroke, and add it here.

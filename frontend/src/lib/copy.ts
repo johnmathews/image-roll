@@ -324,6 +324,8 @@ export const actions = {
   keepShot: 'Keep shot',
   rejectShot: 'Reject shot',
   openShot: 'Open shot',
+  nextShot: 'Next shot',
+  previousShot: 'Previous shot',
   undoLast: 'Undo last decision',
   keepPicks: 'Keep picks',
   rejectSuggested: 'Reject suggested rejects',

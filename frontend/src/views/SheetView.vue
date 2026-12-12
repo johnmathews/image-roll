@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * The contact sheet of one roll: the header with its counts and Approve roll, the groups, the
- * keys, the toast and, on a phone, the action bar.
+ * keys, the toast and, on a phone, the action bar. A click or a tap on the focused shot opens
+ * it, as ⏎ and the bar's "Open shot" do.
  */
 import { computed, nextTick, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -244,10 +245,14 @@ watch(
 
   <UndoToast :toast="sheet.toast" @undo="sheet.undo()" @dismiss="sheet.dismissToast($event)" />
   <ShortcutBar class="hidden sm:flex" :hints="hints" />
+  <!-- Open shot works on every roll, so the bar stays when Keep and Reject have gone. -->
   <PhoneActionBar
-    v-if="ready && deciding"
+    v-if="ready && sheet.focusedId !== null"
     class="sm:hidden"
+    :deciding="deciding"
+    can-open
     @keep="sheet.decide('keep')"
     @reject="sheet.decide('reject')"
+    @open="open()"
   />
 </template>

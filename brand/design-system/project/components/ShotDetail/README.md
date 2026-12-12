@@ -14,6 +14,7 @@ One shot, large: its photo, its files, what the analysis measured and saw, and k
   6. Three secondary Buttons, full width, each with its Keycap: "Keep shot", "Reject shot", "Edit shot".
 - Section headings are `caption` in `ink-secondary`.
 - Below 640px the three buttons leave the panel and the PhoneActionBar takes their place.
+- **Below 640px, next and previous:** a row under the photo, `space-3` below it and in line with its sides. "Previous shot" on the left and "Next shot" on the right, secondary Buttons of equal width at the PhoneActionBar's 36px, each with a touch target 52px tall. Between them, the shot's place in its group in `caption` and `ink-secondary`: "1 of 4". They do what K and J do, so a whole roll can be reviewed from this view. "Previous shot" is disabled on the first shot the sheet shows and "Next shot" on the last. At 640px and wider the row is absent: J and K are in the ShortcutBar.
 
 ## Keys
 

@@ -31,6 +31,9 @@
   .shot-photo .at-bottom { left: var(--space-2); bottom: var(--space-2); }
   .shot-photo .at-end { right: var(--space-2); bottom: var(--space-2); }
   .shot-photo .tag-play { top: 50%; left: 50%; margin: -15px 0 0 -15px; }
+  /* No poster: the disc and the words are one centred stack above the tags, so they never overlap. */
+  .photo-note { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-1) 22px; text-align: center; color: var(--ink-secondary); }
+  .shot-photo .photo-note .tag-play { position: static; margin: 0; border: 1px solid var(--control-border); color: var(--ink); }
   .cap { display: grid; gap: var(--space-0-5); min-width: 0; }
   .cap-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; }
   .shot-id { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -100,6 +103,15 @@
   <div class="shot-photo"><div class="photo"><svg viewBox="0 0 320 180" aria-hidden="true" focusable="false"><use href="#ph-v2"/></svg></div><span class="tag at-bottom code-small">MOV 4K</span><span class="tag tag-play"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.4v7.2L9.6 6z" fill="currentColor"/></svg></span><span class="tag at-end code-small">1:15</span></div>
   <div class="cap">
     <div class="cap-row"><span class="shot-id code"><span class="shot-no">34</span><span class="shot-file">DSCF4139</span></span><span class="score code">1:15</span></div>
+    <div class="cap-row"><span class="state caption" data-state="video">Video</span><span class="rank caption">Not scored</span></div>
+  </div>
+</article>
+</div>
+<div class="eg-block"><p class="eg caption">No preview</p>
+<article class="shot" data-state="video">
+  <div class="shot-photo"><div class="photo"><div class="photo-note"><span class="tag tag-play is-bare"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.4v7.2L9.6 6z" fill="currentColor"/></svg></span><p class="caption">No preview</p></div></div><span class="tag at-bottom code-small">MOV</span><span class="tag at-end code-small">0:08</span></div>
+  <div class="cap">
+    <div class="cap-row"><span class="shot-id code"><span class="shot-no">41</span><span class="shot-file">DSCF4146</span></span><span class="score code">0:08</span></div>
     <div class="cap-row"><span class="state caption" data-state="video">Video</span><span class="rank caption">Not scored</span></div>
   </div>
 </article>

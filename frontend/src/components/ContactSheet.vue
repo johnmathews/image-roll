@@ -21,9 +21,9 @@ const props = defineProps<{
   notes?: ReadonlyMap<number, ShotNote>
 }>()
 const emit = defineEmits<{
-  /** A shot was clicked or tapped. */
+  /** A shot without focus was clicked or tapped. */
   pick: [id: number]
-  /** A shot was double clicked. */
+  /** The focused shot was clicked or tapped. */
   open: [id: number]
   /** An arrow key moved focus by a row. */
   focus: [id: number]

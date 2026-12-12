@@ -11,7 +11,7 @@
 
 ## 1. What is decided and what awaits review
 
-The owner decided seven things on 2026-12-12. This spec does not reopen them.
+The owner decided eight things on 2026-12-12. This spec does not reopen them.
 
 | Decision | The owner's words | Where recorded |
 | --- | --- | --- |
@@ -22,8 +22,9 @@ The owner decided seven things on 2026-12-12. This spec does not reopen them.
 | Login screen | "3a": a panel in the middle of the window, with the message above it as the app's error panel. | [Mockup README](../brand/design-system/mockups/261212-login/README.md) |
 | Approve | "1a": one line in the header with the counts and when the rejected shots are deleted, and "Show rejected" filters the sheet. Approve stays two presses. | [Mockup README](../brand/design-system/mockups/261212-approve/README.md) |
 | A refused decision | "2c": a message pinned above the sheet with the server's reason and Retry, Show shot and Dismiss, and a line on the shot's caption. | [Mockup README](../brand/design-system/mockups/261212-refused-decisions/README.md) |
+| Opening a shot | "4c": a click or a tap on the focused shot opens it and the double click goes, "Open shot" is a third button in the phone's bar, and "Previous shot" and "Next shot" sit under the photo on a phone, with the shot's place in its group between them. | [Mockup README](../brand/design-system/mockups/261212-opening-a-shot/README.md) |
 
-Everything else in this spec is a call made while building the design system. Section 10 lists each one with its reason. All of it awaits the owner's review, and section 12 lists the four questions that most need his answer.
+Everything else in this spec is a call made while building the design system. Section 10 lists each one with its reason. All of it awaits the owner's review, and section 12 lists the questions that most need his answer.
 
 ## 2. Intent and references
 
@@ -140,7 +141,7 @@ Each has a README (use, states, what the consumer provides) and a preview in rea
 1. The edit view that the E key opens. Its design waits for the RAW development work.
 2. Settings and multi-user screens. The app has one user, whose user name and password are set on the server. The login screen has no "forgot password" link and no "remember me" box.
 3. An ingest or card-progress screen. Ingest runs on the server, and the roll list shows its result.
-4. Email, a landing page, a logo and an app icon.
+4. Email, a landing page, a logo and an app icon. The browser tab has a small icon (section 10, call 46), used nowhere else.
 5. Languages other than English.
 
 ## 8. Anti-goals
@@ -208,6 +209,12 @@ Each row is a call for the owner to confirm or correct.
 | 39 | A refused decision's message names the decision and the shot ("The keep for DSCF4129 wasn't saved."), says what the shot still is, and gives the server's reason in `caption` and `ink-secondary`. It stays until its retry is saved, a later decision on the shot is saved, or it is dismissed. | The owner's pick, 2c. A message the next key press removed let a roll be approved with a shot rejected that the reviewer had kept. |
 | 40 | Several refused decisions stack, one panel each, the newest first. A second refusal for the same shot replaces the first. The stack is pinned and scrolls in itself past half the window's height. | Each has its own Retry. One per shot keeps the newest wish. The sheet must stay in view under a long stack. |
 | 41 | Approve roll is off while a change that wasn't saved has its message on screen. The button is disabled and the line under it, in `ink`, says why and what to do. | Of the two safe designs (block, or say that the shots stand as the server has them), blocking leaves no way to approve past a warning unread. Dismiss is the explicit "leave it as the server has it". |
+| 42 | A click or a tap on a shot without focus gives it focus and nothing else. On the focused shot it opens the shot, however long after. The shot that has focus when the sheet opens therefore opens at one click. Nothing is drawn on the photo. | The owner's pick, 4c. A second press needs no timing, so it works for a thumb and for a slow hand, and the double click had no meaning on a touch screen. |
+| 43 | On the contact sheet of a roll past review, and between the two presses of Approve roll, the phone's bar stays with "Open shot" alone. The shot detail view has no bar there. | The mockup drew a roll in review only. A bar that holds what works on this roll matches the palette, and opening is what a phone can still do on such a roll. |
+| 44 | "Previous shot" is switched off on the first shot the sheet shows and "Next shot" on the last. The palette lists both on the shot detail view only, each absent where it would do nothing. After a move the shot's title takes focus and the page does not scroll. | The mockup's "switched off" at the ends, and the palette's rule that a command with nothing to do is absent. On the sheet J and K already move in view. A page that scrolled after each press would take the row from under the thumb. |
+| 45 | Below 640px a control of the top bar, the SheetHeader or the ShotDetail's head takes presses over 44px of height and looks as before: 28px. The phone's 36px buttons take them over 52px. Two rows of header buttons sit 16px apart there, where they sat 8px apart. | A thumb needs 44px, and call 19 already gave the phone's bar a target taller than its buttons. Taller buttons would change the look of every header on a phone, which is a question for a mockup. The owner can ask for taller buttons instead. |
+| 46 | The browser tab has an icon: the focused shot, a 3:2 box in `tile` with the `focus` ring, on a rounded square of `canvas`, in the dark theme's values. It holds no letter. | A page with no icon made every load log an error for a missing file. The picture is the one thing every screen of the app has, built from three tokens. It is no logo and appears nowhere on a screen. |
+| 47 | A video with no poster draws its play disc and the words "No preview" as one centred stack, the disc with a 1px `control-border`. "No preview" sits on a patch of `canvas`, as "Set aside" does. A preview that failed to load shows its error in the disc's place. | The disc sat in the middle of the box and covered the words by 6px. On a rejected shot the pencil cross ran through the words. |
 
 ## 11. Mockup values changed
 
@@ -231,3 +238,4 @@ None. Every colour pair the system uses passes in both themes with the mockup's 
 2. **Edit before the edit view exists.** The build hides "Edit" in the shortcut bar, the palette and the phone bar until E does something. Should it show from the first release?
 3. **Videos in the counts.** "48 shots" includes the 2 videos. Should the header count photos and videos apart?
 4. **The reason shown for a blurry shot.** Answered 2026-12-12: option 6a of [261212-blurry-and-soft](../brand/design-system/mockups/261212-blurry-and-soft/README.md). The words are exactly "Blurry" (below the blur floor) and "Soft" (from the floor to the soft threshold), never both, set like any other reason with no special weight. The voice file's example "Subject soft" became "Soft". Built in [analysis.md](analysis.md) §5.1.
+5. **Opening a shot by pointer, and next and previous on a phone.** Answered 2026-12-12: option 4c of [261212-opening-a-shot](../brand/design-system/mockups/261212-opening-a-shot/README.md). Calls 42 to 44 of section 10 say how it is built.
