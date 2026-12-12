@@ -1,0 +1,142 @@
+# Front end
+
+**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([end-to-end tests](../frontend/e2e/), against a demo roll). **Supersedes:** none. **Covers:** `frontend/`.
+
+> Purpose
+>
+> How the review app in `frontend/` is built, run, tested and extended, for an engineer or agent
+> changing a screen. The look, the components and the words come from the design system
+> ([brand.md](brand.md)). The endpoints are in [api.md](api.md). The decision to build it this way
+> is [ADR-0007](adr/0007-the-review-front-end-is-vue-3.md).
+
+## 1. Run it locally
+
+Three commands show the app on a demo roll of generated pictures. Node 22.18 or later and uv must be installed.
+
+```bash
+cd frontend
+npm ci
+npm run demo
+```
+
+1. `npm run demo` builds the app, makes a fresh dataset in a temporary folder, loads the demo roll, starts `image-roll serve` on a free port and prints the address. Ctrl+C stops the server and deletes the dataset. `PORT=8420 npm run demo` asks for a fixed port.
+2. To work on the app with hot reload, run the API and the dev server side by side.
+
+```bash
+export IMAGE_ROLL_PHOTOS_ROOT="$PWD/.local/photos"
+uv run image-roll init && uv run image-roll demo-roll
+uv run image-roll serve --port 8420        # terminal 1, from the repository root
+npm run dev                                # terminal 2, from frontend/, on port 5173
+```
+
+3. The dev server sends `/api` to `http://127.0.0.1:8420`. `IMAGE_ROLL_API` names another address. The API refuses a write whose `Origin` is another site ([api.md](api.md) §1), so the proxy in `vite.config.ts` sends the API's own host and origin with each request. The built app is served by the API itself and needs no proxy.
+4. The local stack has no login, so the standard demo login does not apply.
+
+## 2. Commands
+
+Run these from `frontend/`. CI runs every one of them (`.github/workflows/ci.yml`, jobs `frontend` and `e2e`).
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | the dev server with hot reload |
+| `npm run build` | the type check, then the build into `src/image_roll/web/static/` |
+| `npm run build-only` | the build alone. The container image uses this one |
+| `npm run type-check` | `vue-tsc` over the app, the unit tests and the end-to-end tests |
+| `npm run lint` | ESLint, with the Vue accessibility rules |
+| `npm run format:check` | Prettier. `npm run format` rewrites the files |
+| `npm test` | the unit tests (Vitest) |
+| `npm run test:e2e` | the build, then the end-to-end tests (Playwright, Chromium) |
+| `npm run tokens:check` | fails when `tokens.css` or a font differs from the design system |
+| `npm run tokens` | writes `tokens.css` and the fonts again from the design system |
+| `npm run colours:check` | fails on a raw colour in `src/` |
+| `npm run demo` | the built app on a real API with a fresh demo roll |
+
+`npx playwright install chromium` fetches the browser once per machine.
+
+## 3. Folder layout
+
+| Path | Holds |
+| --- | --- |
+| `index.html`, `public/theme.js` | the page, and the script that sets the remembered theme before the first paint |
+| `public/fonts/` | the design system's fonts, copied by `npm run tokens` |
+| `src/styles/tokens.css` | generated from `tokens.json`. Never edited by hand |
+| `src/styles/main.css` | the roles mapped onto Tailwind utilities, and the few drawn pieces: the sheet's grid, the film band, the pencil strokes, the keycap |
+| `src/api/` | `client.ts` is the one module that calls the API. `types.ts` holds the response shapes |
+| `src/stores/` | `sheet.ts` holds the roll on screen: its shots, the focus, decisions, undo and approval. `rolls.ts` holds the roll list |
+| `src/lib/` | pure logic: reading order and row movement, the pencil paths, the command list, formatting, and `copy.ts` with every sentence the app says |
+| `src/composables/` | the theme and the keyboard |
+| `src/components/` | one file per design-system component, with the same name where Vue allows it |
+| `src/views/` | one file per address: the contact sheet, the shot detail, the roll list, the opening page, the unknown page |
+| `src/router/` | the addresses, in history mode |
+| `src/__tests__/` | the unit tests |
+| `e2e/` | the end-to-end tests. `e2e/support/demo.ts` starts the real server they run against |
+| `scripts/` | the token generator's wrapper and the raw-colour check |
+
+The addresses are `/` (opens the newest roll in review), `/rolls`, `/rolls/<name>` and `/rolls/<name>/shots/<id>`. `image-roll serve` answers each with `index.html`, so a reload works anywhere.
+
+## 4. How the tokens get in
+
+1. `brand/design-system/project/tokens.json` is the source. `npm run tokens` runs `scripts/design_preview.py` over it and writes `src/styles/tokens.css`: the colour roles in both themes, the spacing and radius scales, one class per type style and the font faces. It also copies the fonts to `public/fonts/`.
+2. `src/styles/main.css` imports Tailwind, then `tokens.css`, then names each role as a Tailwind colour. `bg-canvas`, `text-ink-secondary` and `border-line` are the utilities a component uses. Tailwind's own palette is switched off, so `bg-red-500` does not exist.
+3. Type comes from the generated classes: `title-1`, `body`, `caption`, `code`. Spacing uses Tailwind's scale, which is the tokens' scale: `p-3` is `space-3`.
+4. Dark is the first theme. `data-theme` on `<html>` is always set, to `dark` unless the reviewer switched. The command palette switches it and `localStorage` remembers it under `image-roll-theme`.
+5. Two checks hold this in place. `npm run tokens:check` fails when `tokens.css` or a font is stale. `npm run colours:check` fails on a hex colour, a colour function, a Tailwind palette class or a colour keyword anywhere in `src/`. `src/__tests__/checks.spec.ts` runs both on seeded input, so neither can stop failing unnoticed.
+
+## 5. Keyboard map
+
+The app is keyboard first. `src/composables/shortcuts.ts` handles the keys once per screen. No key runs while the reviewer types in a field, while the command palette is open, or with ⌘, Ctrl or Alt held.
+
+| Key | On the contact sheet | In the shot detail |
+| --- | --- | --- |
+| J, → | the next shot, across groups | the next shot |
+| K, ← | the previous shot | the previous shot |
+| ↓, ↑ | the shot below or above, by where the tiles sit | |
+| P | keep the focused shot | keep the shot |
+| X | reject the focused shot | reject the shot |
+| Z | undo the last decision action | the same |
+| ⏎ | open the focused shot | |
+| Esc | cancel the second step of Approve roll | back to the sheet, with the same shot focused |
+| ⌘K, Ctrl+K | the command palette | the same |
+
+1. The sheet is one tab stop. The focused shot is the only one that takes Tab, and the 2px focus ring stays on it while a button elsewhere has the browser's focus.
+2. A click or a tap moves focus to a shot. A double click opens it. On a phone the palette's "Open shot" does the same.
+3. On an approved or uploaded roll P, X and Z do nothing. The first press says why in a toast.
+4. The palette also holds "Keep picks" and "Reject suggested rejects". Each is one action on the batch route, so one Undo reverses all of it.
+5. E for Edit is in the design system and absent from the app until editing is built.
+
+## 6. How a decision travels
+
+1. `stores/sheet.ts` changes the shot on screen at once, shows the toast, then sends the request. Requests that change a roll go to the server one at a time in the order they were made, so an undo always follows the decision it was pressed after.
+2. When the server refuses or does not answer, the shots that action set go back as they were, the toast goes, and an inline error says what failed with a retry. After a refusal the store reads the roll again, because the server may hold another state.
+3. Undo is never shown before the server answers. The server says which shots it restored, and the screen follows that answer.
+4. Approve takes two presses. The second sends `POST /api/rolls/<name>/approve`. From then on the roll is read-only on screen.
+5. Every write is sent as JSON with `Content-Type: application/json`, and `{}` when there is nothing to say.
+
+## 7. How to add a component
+
+The design system comes first ([CLAUDE.md](../CLAUDE.md) §5).
+
+1. A change to how something looks starts as a mockup in `brand/design-system/mockups/` and waits for the owner's pick.
+2. Add or change the component in `brand/design-system/project/components/<Name>/`: its `preview.html` and its `README.md`. Run `python3 scripts/check_design_system.py brand/design-system --complete`.
+3. A new token goes into `tokens.json` first. Then run `npm run tokens`.
+4. Write the Vue file in `src/components/` from the preview's markup, with role utilities and the type classes only. A sentence goes into `src/lib/copy.ts`, where `copy.spec.ts` holds it to the voice.
+5. Reka UI supplies behaviour where the component's notes name a primitive: the dialog and listbox of the command palette, and the toast. Every other component is plain markup. No styled kit is installed.
+6. Add the screen or state to `SCREENS` in `e2e/a11y.spec.ts`, so axe and the 375px check cover it in both themes.
+
+## 8. Tests
+
+1. **Unit tests** (`src/__tests__/`, Vitest with jsdom) cover the logic with no browser: focus movement across groups and rows, the sheet store (optimistic decisions, rollback, undo, request order, approval, read-only), the API client's requests and failures, the command list, the theme, the keyboard guard, the copy against the design system's banned words, and the pencil paths against the design system's own generator for 602 shot numbers.
+2. **End-to-end tests** (`e2e/`, Playwright) run the built app against a real `image-roll serve`. `e2e/support/demo.ts` makes a fresh dataset with the demo roll and starts the server on a free port. A test that decides, undoes or approves gets a dataset of its own.
+3. `sheet.spec.ts` checks every group and shot against the API's answer. `keyboard.spec.ts` uses no mouse. `decisions.spec.ts` reads the catalogue's event log through `Catalogue` after a decision and after an undo. `approve.spec.ts` approves the roll and checks that the screen is read-only. `a11y.spec.ts` runs axe on each screen in dark and light and checks that nothing scrolls sideways at 375px. `states.spec.ts` covers the empty, failed and unknown states. `api-contract.spec.ts` checks the client's endpoints against `/api/openapi.json` and the response fields the app reads.
+4. The end-to-end tests need uv and Chromium and no exiftool. They leave nothing behind: each server stops and each dataset is deleted when its test ends.
+
+## 9. What is unverified
+
+1. **A real roll.** Every test and screenshot used the demo roll: 43 shots of generated pictures. A roll of several hundred real photos has not been opened in the app, so scrolling speed and thumbnail loading at that size are unmeasured.
+2. **Other browsers.** The end-to-end tests run in Chromium only. Safari and Firefox have not been opened.
+3. **A real phone.** The 375px checks run in a desktop browser at that width. Touch on a real phone has not been tried.
+4. **A screen reader.** axe passes and the roles, names and focus order are tested. Nobody has listened to the app with VoiceOver or NVDA.
+5. **A roll being analysed.** The API has no analysis progress, so the roll list says "waiting for analysis" where the design system draws "Analysing 64 of 112 shots". The state of a roll waiting for analysis is tested with the demo roll's own data and the analysis taken out.
+6. **Videos.** The API gives a video no poster and no resolution, so a video shows "No preview" and its tag reads "MOV" where the design system draws a poster and "MOV 4K".
+7. **A failed upload.** That state is tested with the API's answer replaced in the browser. No upload ran.
+8. **The CI jobs.** The `frontend` and `e2e` jobs ran as commands on a development machine. They have not run on GitHub yet.

@@ -1,4 +1,4 @@
-# image-roll: the review API with the command line tools the pipeline needs.
+# image-roll: the review app (API and front end) with the command line tools the pipeline needs.
 #
 #   docker build -t image-roll .
 #   docker run --rm -p 127.0.0.1:8420:8420 -v /path/to/photos:/photos image-roll
@@ -9,6 +9,8 @@
 # Base images are pinned by digest. Each tag is kept beside it for the next update.
 ARG PYTHON_IMAGE=python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.0@sha256:cdc6093146eb3ff6a40107b38f008b789e050e77ad87865e381d9917da55a168
+# The front end is built with the Node version frontend/.node-version names.
+ARG NODE_IMAGE=node:22.22.0-trixie-slim@sha256:465a8c8f0f4103861bcbcf3e512608394b7155eccb1955425f4ea3f672ddc53e
 
 # immich-go v0.32.0 (ADR-0006), the release binary for the image's architecture. Each SHA-256 is
 # the one in the release's own checksums.txt:
@@ -37,19 +39,18 @@ RUN tar -xzf /tmp/immich-go.tar.gz -C /usr/local/bin immich-go \
     && chmod 0755 /usr/local/bin/immich-go \
     && immich-go version | tee /dev/stderr | grep -F "${IMMICH_GO_VERSION#v}"
 
-# The front end's build stage goes here when the front end exists (W11, ADR-0007):
-#
-#   FROM node:<pinned> AS web
-#   WORKDIR /web
-#   COPY web/package.json web/package-lock.json ./
-#   RUN npm ci
-#   COPY web/ ./
-#   RUN npm run build
-#
-# The build stage below then takes its output before it installs the project, so the files
-# land in the installed package where create_app looks for them:
-#
-#   COPY --from=web /web/dist/ ./src/image_roll/web/static/
+# The review front end (ADR-0007, docs/frontend.md): a static build, no Node in the final image.
+# It always runs on the build machine's own architecture, because its output is the same files
+# for every target. Vite writes to ../src/image_roll/web/static, the folder create_app serves.
+FROM --platform=${BUILDPLATFORM} ${NODE_IMAGE} AS web
+WORKDIR /app/frontend
+# Dependencies first, exactly as package-lock.json names them, so a change to the code reuses
+# this layer.
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+# The type check, the linter and the tests run in CI. The image only needs the files.
+RUN npm run build-only
 
 FROM ${PYTHON_IMAGE} AS build
 COPY --from=uv /uv /usr/local/bin/uv
@@ -64,7 +65,11 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY README.md ./
 COPY src/ ./src/
-RUN uv sync --locked --no-dev --no-editable
+# The built front end goes into the package before it is installed, so the files land where
+# create_app looks for them (pyproject.toml lists the folder as a build artifact).
+COPY --from=web /app/src/image_roll/web/static/ ./src/image_roll/web/static/
+RUN uv sync --locked --no-dev --no-editable \
+    && test -f /opt/venv/lib/python3.13/site-packages/image_roll/web/static/index.html
 
 FROM ${PYTHON_IMAGE} AS runtime
 # exiftool reads file metadata at ingest. The code needs 12.88 or later (ADR-0005), and an

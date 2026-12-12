@@ -172,7 +172,7 @@ Each row is a call for the owner to confirm or correct.
 | 6 | The Suggested reject tag is `canvas` with `ink` text. | `reject` and the cross belong to an actual rejection. The analysis only suggests. |
 | 7 | Three more shot states: not scored yet, no preview, preview error. | The analysis runs after ingest, and a preview can fail. The mockup drew neither. |
 | 8 | A quiet button with no border. Primary hover fades to 88%. Disabled is 40%. | Navigation ("Back to contact sheet") needs less weight than an action. Hover text contrast measures 7.21:1 dark and 4.82:1 light at worst. |
-| 9 | Approve roll has no dialog and no Undo. A line under the button states the consequence, and a result message replaces the button. | Approving cannot be undone (`LEGAL_ROLL_MOVES` has no move out of `approved`). See section 12. |
+| 9 | Approve roll takes two presses and has no dialog and no Undo. The first press swaps the button for "Approve N shots" and "Cancel", with a line that says it can't be undone. A result message replaces both after the second. | Approving cannot be undone (`LEGAL_ROLL_MOVES` has no move out of `approved`), and the README keeps confirmation for exactly that. See section 12. |
 | 10 | A failed upload shows the server command to run. | No API retries an upload today. The CLI does (`image-roll upload <roll> --retry`). |
 | 11 | Roll states in the list: waiting for analysis, analysing with figures, in review, waiting for upload, upload failed, uploaded. | They follow the catalogue's roll states. Progress is words and figures, as the mockup drew it. |
 | 12 | Below 1000px the roll list becomes a top bar with "Rolls" and "Commands". | The mockup hid the list on narrow screens with no way back to it. |
@@ -211,7 +211,7 @@ None. Every colour pair the system uses passes in both themes with the mockup's 
 
 ## 12. Questions for the owner
 
-1. **Approve roll without a dialog.** The README says confirmation is for actions that cannot be undone, and approving is one. This spec states the consequence under the button and asks nothing. Is that enough, or does Approve roll get a confirm step?
-2. **Edit before the edit view exists.** Does "Edit" show in the shortcut bar, the palette and the phone bar from the first release, or only once E does something?
+1. **Approve roll's confirm step.** The README says confirmation is for actions that cannot be undone, and approving is one. The build asks for a second press in place ("Approve 43 shots" or "Cancel"), with no dialog. Is that right, or should one press be enough?
+2. **Edit before the edit view exists.** The build hides "Edit" in the shortcut bar, the palette and the phone bar until E does something. Should it show from the first release?
 3. **Videos in the counts.** "48 shots" includes the 2 videos. Should the header count photos and videos apart?
 4. **The reason shown for a blurry shot.** The sharpness signal measures the whole picture, so the reason now reads "Soft" (it read "Frame soft", which put a banned word on screen). "Subject soft", as in the mockup, would claim more than the signal knows. Is "Soft" right?

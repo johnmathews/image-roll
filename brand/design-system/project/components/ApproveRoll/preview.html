@@ -1,4 +1,4 @@
-<!-- @dsCard group="Sheet" height=904 subtitle="One press, no dialog: what it will do, then what it did" -->
+<!-- @dsCard group="Sheet" height=1064 subtitle="Two presses, no dialog: what it will do, then what it did" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -31,6 +31,9 @@
   .counts .is-rejected .glyph { color: var(--reject); }
   .head-note { width: 100%; color: var(--ink-secondary); text-align: right; }
   .head-result { width: 100%; display: flex; align-items: flex-start; gap: var(--space-1-5); }
+  /* The second step of Approve roll: two buttons in the button's place, and the line in ink. */
+  .head-confirm { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .head-note.is-confirm { color: var(--ink); }
   @media (max-width: 639px) {
     .head { padding: var(--space-3); gap: var(--space-2) var(--space-3); }
     .counts { order: 3; width: 100%; gap: var(--space-0-5) var(--space-3); }
@@ -65,7 +68,21 @@
 <p class="head-note caption">Approving sends 39 shots to Immich, undecided shots included. 9 rejected shots stay in the inbox.</p>
 </header></div>
 </div>
-<div class="eg-block"><p class="eg caption">2. Pressed: the label says what is happening</p>
+<div class="eg-block"><p class="eg caption">2. First press: nothing is sent. The second step takes the button’s place, with focus on Cancel</p>
+<div class="boxed"><header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">9</b>rejected</li>
+<li><b class="title-3">22</b>undecided</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+<div class="head-confirm"><button class="btn btn-primary label" type="button">Approve 39 shots</button><button class="btn btn-secondary label is-focus" type="button">Cancel</button></div>
+<p class="head-note is-confirm caption">This can’t be undone. 39 shots go to Immich, undecided shots included. 9 rejected shots stay in the inbox.</p>
+</header></div>
+</div>
+<div class="eg-block"><p class="eg caption">3. Second press: the label says what is happening</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
 <ul class="counts caption">
@@ -76,10 +93,10 @@
 <li><b class="title-3">2</b>videos</li>
 </ul>
 <button class="btn btn-primary label" type="button" aria-busy="true">Approving…</button>
-<p class="head-note caption">Approving sends 39 shots to Immich, undecided shots included. 9 rejected shots stay in the inbox.</p>
+<p class="head-note is-confirm caption">This can’t be undone. 39 shots go to Immich, undecided shots included. 9 rejected shots stay in the inbox.</p>
 </header></div>
 </div>
-<div class="eg-block"><p class="eg caption">3. Approved: the result takes the button’s place</p>
+<div class="eg-block"><p class="eg caption">4. Approved: the result takes the button’s place</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
 <ul class="counts caption">
@@ -92,7 +109,7 @@
 <p class="head-result" role="status"><span>Approved. 39 shots are queued for upload to Immich. 9 rejected shots stay in the inbox. Decisions on this roll can no longer change.</span></p>
 </header></div>
 </div>
-<div class="eg-block"><p class="eg caption">4. Uploaded</p>
+<div class="eg-block"><p class="eg caption">5. Uploaded</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
 <ul class="counts caption">

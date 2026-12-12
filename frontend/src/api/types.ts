@@ -1,0 +1,196 @@
+/**
+ * The shapes the review API returns, written from docs/api.md §3 and §4.
+ *
+ * The API's OpenAPI document types its request bodies and leaves every response as free JSON,
+ * so these types are the contract's only written form on this side. e2e/api-contract.spec.ts
+ * checks them against a running server: the paths and methods in /api/openapi.json, the enums,
+ * and the keys of each real response.
+ */
+
+export type Decision = 'keep' | 'reject' | 'undecided'
+export type RollState = 'ingested' | 'analysed' | 'approved' | 'uploaded'
+export type UploadStatus = 'none' | 'ready' | 'uploading' | 'failed'
+export type GroupKind = 'burst' | 'similar' | 'single'
+export type Suggestion = 'pick' | 'reject' | 'none'
+export type ShotShape = 'raw+rendered' | 'raw' | 'rendered' | 'live_photo' | 'video' | 'other'
+export type FileKind = 'raw' | 'rendered' | 'video' | 'sidecar' | 'other'
+
+export interface Counts {
+  shots: number
+  kept: number
+  rejected: number
+  undecided: number
+  videos: number
+}
+
+export interface UploadInfo {
+  status: UploadStatus
+  /** Text for a person when the roll needs attention, or null. */
+  reason: string | null
+}
+
+/** One roll as `GET /api/rolls` lists it (§4.2). */
+export interface RollSummary {
+  name: string
+  source: string
+  state: RollState
+  /** True while decisions can change. */
+  reviewable: boolean
+  created_at: string
+  counts: Counts
+  upload: UploadInfo
+}
+
+/** The roll inside `GET /api/rolls/{name}` (§4.3). */
+export interface RollHead extends RollSummary {
+  /** The number of decision actions an undo can still reverse. */
+  undoable: number
+}
+
+export interface ShotAnalysis {
+  /** The shot's place in its group in capture order, from 0. */
+  position: number
+  rank: number | null
+  /** 0 to 100, or null for a shot the analysis could not read. */
+  score: number | null
+  reasons: string[]
+  suggestion: Suggestion
+  suggestion_reason: string | null
+  has_preview: boolean
+  no_preview_reason: string | null
+}
+
+export interface ShotFormat {
+  kind: FileKind
+  format: string
+}
+
+/** A shot as the contact sheet draws it (§4.3). */
+export interface Shot {
+  id: number
+  key: string
+  name: string
+  /** The shot's place on the roll by capture time, from 1. The number under the photo. */
+  frame: number
+  shape: ShotShape
+  decision: Decision
+  capture_time: string | null
+  format_label: string
+  formats: ShotFormat[]
+  duration_seconds: number | null
+  /** Null for a shot the analysis left out: a video, or any shot of a roll not analysed yet. */
+  analysis: ShotAnalysis | null
+  thumb_url: string | null
+  preview_url: string | null
+}
+
+export interface Group {
+  id: number
+  /** The group's place on the sheet, from 0. */
+  position: number
+  kind: GroupKind
+  capture_time: string | null
+  pick_shot_id: number | null
+  shots: Shot[]
+}
+
+/** `GET /api/rolls/{name}` (§4.3). */
+export interface RollDetail {
+  roll: RollHead
+  groups: Group[]
+  not_scored: Shot[]
+}
+
+export interface Signal {
+  name: string
+  value: number
+  /** 0 to 1. */
+  score: number
+  reasons: string[]
+}
+
+export interface FileMetadata {
+  capture_time: string | null
+  utc_offset_minutes: number | null
+  make: string | null
+  model: string | null
+  width: number | null
+  height: number | null
+  duration_seconds: number | null
+  codec: string | null
+  content_identifier: string | null
+  extra: Record<string, unknown>
+}
+
+export interface ShotFile {
+  id: number
+  path: string
+  name: string
+  kind: FileKind
+  format: string
+  size: number
+  stage: string
+  sha256: string
+  metadata: FileMetadata
+}
+
+export interface ShotAnalysisFull extends ShotAnalysis {
+  analysed_at: string
+  signals: Signal[]
+}
+
+/** `GET /api/shots/{id}` (§4.4). */
+export interface ShotFull extends Omit<Shot, 'analysis'> {
+  roll: string
+  make: string | null
+  model: string | null
+  files: ShotFile[]
+  analysis: ShotAnalysisFull | null
+}
+
+export interface DecisionChange {
+  shot_id: number
+  from: Decision
+  to: Decision
+}
+
+/** The answer to both decision routes (§4.6). */
+export interface DecisionResult {
+  roll: string
+  /** Identifies the action for undo. Null when nothing changed. */
+  action: string | null
+  decision: Decision
+  changed: DecisionChange[]
+  unchanged: number[]
+  counts: Counts
+  undoable: number
+}
+
+/** `POST /api/rolls/{name}/undo` (§4.7). */
+export interface UndoResult {
+  roll: string
+  action: string
+  restored: DecisionChange[]
+  counts: Counts
+  undoable: number
+}
+
+/** `POST /api/rolls/{name}/approve` (§4.9). */
+export interface ApproveResult {
+  roll: RollSummary
+  status: 'promoted' | 'nothing_to_upload'
+  outbox_path: string | null
+  counts: { shots_promoted: number; shots_rejected: number; files_promoted: number }
+  message: string
+}
+
+export interface Health {
+  status: string
+  version: string
+  dataset_ready: boolean
+}
+
+/** The one shape every error has (§3). */
+export interface ErrorBody {
+  error: { code: string; message: string; hint: string | null }
+}

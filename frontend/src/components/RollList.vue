@@ -1,0 +1,50 @@
+<script setup lang="ts">
+/**
+ * Every roll on the server, newest first, each with its state in words
+ * (components/RollList/README.md). Each row is a link to the roll's contact sheet.
+ */
+import { RouterLink } from 'vue-router'
+
+import type { RollSummary } from '@/api/types'
+import * as copy from '@/lib/copy'
+
+import StateGlyph from './StateGlyph.vue'
+
+defineProps<{
+  rolls: RollSummary[]
+  /** The name of the roll on screen. */
+  current: string | null
+  status: 'loading' | 'ready' | 'failed'
+}>()
+</script>
+
+<template>
+  <nav :aria-label="copy.app.rolls">
+    <p class="caption text-ink-secondary px-2 pb-1">{{ copy.app.rolls }}</p>
+    <ul v-if="rolls.length > 0" class="grid gap-0.5">
+      <li v-for="roll in rolls" :key="roll.name">
+        <RouterLink
+          :to="{ name: 'sheet', params: { name: roll.name } }"
+          class="text-ink hover:bg-tile grid rounded-sm px-2 py-1.5 no-underline"
+          :class="{ 'bg-tile shadow-[inset_2px_0_0_var(--accent)]': roll.name === current }"
+          :aria-current="roll.name === current ? 'page' : undefined"
+        >
+          <span class="code truncate">{{ roll.name }}</span>
+          <span
+            v-if="copy.rollStatus(roll).error"
+            class="caption text-error-ink flex items-center gap-1"
+          >
+            <StateGlyph name="error" class="size-3!" />{{ copy.rollStatus(roll).text }}
+          </span>
+          <span v-else class="caption text-ink-secondary">{{ copy.rollStatus(roll).text }}</span>
+        </RouterLink>
+      </li>
+    </ul>
+    <p v-else-if="status === 'loading'" class="caption text-ink-secondary px-2 py-1.5">
+      {{ copy.app.loadingRolls }}
+    </p>
+    <p v-else-if="status === 'ready'" class="caption text-ink-secondary px-2 py-1.5">
+      {{ copy.app.noRolls }}
+    </p>
+  </nav>
+</template>

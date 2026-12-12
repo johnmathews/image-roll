@@ -1,0 +1,363 @@
+<script setup lang="ts">
+/**
+ * One shot, large (components/ShotDetail/README.md): its photo, what the analysis measured and
+ * saw, its files, and keep and reject. The photo is never dimmed or drawn over: the reviewer
+ * opened it to judge it.
+ *
+ * The shot on screen is the sheet's focused shot, so Esc goes back with the same shot focused,
+ * and J and K walk the roll in the sheet's own order.
+ */
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { useRouter } from 'vue-router'
+
+import { api, asApiError } from '@/api/client'
+import type { ShotFull } from '@/api/types'
+import AppButton from '@/components/AppButton.vue'
+import InlineError from '@/components/InlineError.vue'
+import KeyCap from '@/components/KeyCap.vue'
+import PhoneActionBar from '@/components/PhoneActionBar.vue'
+import PhotoTag from '@/components/PhotoTag.vue'
+import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
+import StateGlyph from '@/components/StateGlyph.vue'
+import UndoToast from '@/components/UndoToast.vue'
+import { paletteKeycap, useShortcuts } from '@/composables/shortcuts'
+import * as copy from '@/lib/copy'
+import { rollFailure, serverSays } from '@/lib/failures'
+import { fileLabel, fileSize, sentenceCase, signalScore } from '@/lib/format'
+import { isVideo } from '@/lib/navigation'
+import { lengthOf, rankOf, reasonsOf, scoreOf, stateOf, suggestionOf } from '@/lib/shot'
+import { useSheetStore } from '@/stores/sheet'
+
+const props = defineProps<{ name: string; id: string }>()
+
+const sheet = useSheetStore()
+const router = useRouter()
+const title = useTemplateRef<HTMLElement>('title')
+
+const shotId = computed(() => (/^\d+$/.test(props.id) ? Number(props.id) : null))
+
+// The roll comes first: it holds the shot's place, its neighbours and its decision.
+watch(
+  () => [props.name, shotId.value] as const,
+  ([name, id]) => {
+    if (sheet.name === name && sheet.status === 'ready') {
+      if (id !== null) sheet.focus(id)
+    } else {
+      void sheet.load(name, id ?? undefined)
+    }
+  },
+  { immediate: true },
+)
+
+const ready = computed(() => sheet.status === 'ready' && sheet.name === props.name)
+const shot = computed(() =>
+  ready.value && shotId.value !== null ? sheet.shot(shotId.value) : null,
+)
+const section = computed(
+  () => sheet.sections.find((each) => each.shots.some((s) => s.id === shotId.value)) ?? null,
+)
+
+// The address follows focus: J, K and an undo that restores another shot all move it.
+watch(
+  () => sheet.focusedId,
+  (focused) => {
+    if (!ready.value || focused === null || focused === shotId.value || shot.value === null) return
+    void router.replace({ name: 'shot', params: { name: props.name, id: focused } })
+  },
+)
+
+/** The files, the signals and the reason for a missing preview: the shot's own request. */
+const full = ref<ShotFull | null>(null)
+const detailFailure = ref<copy.ErrorCopy | null>(null)
+const previewFailed = ref(false)
+const previewAttempt = ref(0)
+
+async function loadDetails(): Promise<void> {
+  const id = shotId.value
+  const name = shot.value?.name
+  if (id === null || name === undefined) return
+  detailFailure.value = null
+  try {
+    const answer = await api.getShot(id)
+    if (shotId.value === id) full.value = answer
+  } catch (failure) {
+    if (shotId.value === id) {
+      detailFailure.value = copy.errors.shotDetails(name, serverSays(asApiError(failure)))
+    }
+  }
+}
+
+watch(
+  () => shot.value?.id,
+  (id) => {
+    full.value = null
+    previewFailed.value = false
+    if (id === undefined) return
+    void loadDetails()
+    void nextTick(() => title.value?.focus())
+  },
+  { immediate: true },
+)
+
+function retryPreview(): void {
+  previewFailed.value = false
+  previewAttempt.value += 1
+}
+
+const video = computed(() => (shot.value ? isVideo(shot.value) : false))
+const state = computed(() => (shot.value ? stateOf(shot.value) : null))
+const suggestion = computed(() => (shot.value ? suggestionOf(shot.value) : null))
+const score = computed(() => (shot.value ? scoreOf(shot.value) : null))
+const rank = computed(() =>
+  shot.value && section.value ? rankOf(shot.value, section.value.ranked) : null,
+)
+const reasons = computed(() => (shot.value ? reasonsOf(shot.value) : []))
+const length = computed(() => (shot.value ? lengthOf(shot.value) : null))
+const where = computed(() => {
+  if (!shot.value || !section.value) return null
+  const index = section.value.shots.findIndex((each) => each.id === shot.value?.id)
+  return copy.detail.where(
+    section.value.title,
+    section.value.kind,
+    index + 1,
+    section.value.shots.length,
+  )
+})
+/** Why there is no score: a video is never scored, a roll may be waiting, a file may not decode. */
+const unscored = computed(() => {
+  if (!shot.value || video.value) return null
+  if (shot.value.analysis === null) return copy.detail.notScoredYet
+  return shot.value.analysis.score === null ? copy.detail.notScored : null
+})
+const signals = computed(() => full.value?.analysis?.signals ?? [])
+
+const loadFailure = computed(() => {
+  if (sheet.status === 'missing') return copy.errors.unknownRoll(props.name)
+  if (sheet.status === 'failed' && sheet.loadError) return rollFailure(props.name, sheet.loadError)
+  if (ready.value && shot.value === null) return copy.errors.unknownShot(props.id, props.name)
+  return null
+})
+
+/** Esc: back to the sheet. The sheet's address is reused when it is the one before this. */
+function back(): void {
+  const sheetPath = router.resolve({ name: 'sheet', params: { name: props.name } }).fullPath
+  if (window.history.state?.back === sheetPath) router.back()
+  else void router.replace({ name: 'sheet', params: { name: props.name } })
+}
+
+const key = paletteKeycap()
+const hints = computed<KeyHint[]>(() => [
+  { keys: [{ k: 'J' }, { k: 'K' }], does: copy.keys.nextAndPrevious },
+  ...(sheet.reviewable
+    ? [
+        { keys: [{ k: 'P' }], does: copy.keys.keep },
+        { keys: [{ k: 'X' }], does: copy.keys.reject },
+      ]
+    : []),
+  { keys: [{ k: 'Esc' }], does: copy.keys.back },
+  { keys: [key], does: copy.keys.commands },
+])
+
+const taking =
+  (action: () => void) =>
+  (event: KeyboardEvent): void => {
+    if (!shot.value) return
+    event.preventDefault()
+    action()
+  }
+
+useShortcuts({
+  j: taking(() => sheet.move(1)),
+  k: taking(() => sheet.move(-1)),
+  ArrowRight: taking(() => sheet.move(1)),
+  ArrowLeft: taking(() => sheet.move(-1)),
+  p: taking(() => void sheet.decide('keep')),
+  x: taking(() => void sheet.decide('reject')),
+  z: taking(() => void sheet.undo()),
+  Escape: (event) => {
+    event.preventDefault()
+    back()
+  },
+})
+</script>
+
+<template>
+  <div class="flex min-h-0 flex-1 flex-col overflow-y-auto" data-part="detail">
+    <header
+      class="border-line flex flex-none flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-3 py-2"
+    >
+      <AppButton kind="quiet" @click="back">
+        {{ copy.actions.backToSheet }}<KeyCap k="Esc" />
+      </AppButton>
+      <p v-if="where" class="caption text-ink-secondary">{{ where }}</p>
+    </header>
+
+    <div v-if="loadFailure || sheet.problem" class="grid gap-3 px-3 pt-3">
+      <InlineError v-if="loadFailure" :copy="loadFailure">
+        <AppButton v-if="sheet.status === 'failed'" @click="sheet.load(name, shotId ?? undefined)">
+          {{ copy.errors.retryRoll }}
+        </AppButton>
+        <AppButton v-else-if="sheet.status === 'missing'" :to="{ name: 'rolls' }">
+          {{ copy.actions.showRolls }}
+        </AppButton>
+        <AppButton v-else :to="{ name: 'sheet', params: { name } }">
+          {{ copy.actions.backToSheet }}
+        </AppButton>
+      </InlineError>
+      <InlineError v-if="sheet.problem" :copy="sheet.problem.copy">
+        <AppButton v-if="sheet.problem.retry" @click="sheet.problem.retry()">
+          {{ sheet.problem.retryLabel }}
+        </AppButton>
+      </InlineError>
+    </div>
+
+    <div v-if="shot" class="grid flex-1 md:grid-cols-[minmax(0,1fr)_280px]">
+      <div class="m-3 self-start md:m-8">
+        <InlineError v-if="previewFailed" :copy="copy.errors.preview(shot.name)">
+          <AppButton @click="retryPreview">{{ copy.tile.retryPreview }}</AppButton>
+        </InlineError>
+        <!-- The photo is fitted whole, and never taller than the window leaves room for. -->
+        <figure v-else class="relative mx-auto aspect-3/2 max-w-[calc((100dvh-11rem)*1.5)]">
+          <div class="bg-canvas absolute inset-0 overflow-hidden rounded-xs">
+            <img
+              v-if="shot.preview_url"
+              :key="`${shot.id}-${previewAttempt}`"
+              :src="shot.preview_url"
+              :alt="`${shot.name}`"
+              decoding="async"
+              draggable="false"
+              class="block size-full object-contain"
+              @error="previewFailed = true"
+            />
+            <div
+              v-else
+              class="text-ink-secondary absolute inset-0 grid place-content-center justify-items-center gap-1 p-4 text-center"
+              :class="{ 'pt-24': video }"
+            >
+              <p>{{ copy.detail.noPreview }}</p>
+              <p v-if="shot.analysis?.no_preview_reason" class="caption max-w-[48ch]">
+                {{ shot.analysis.no_preview_reason }}
+              </p>
+            </div>
+          </div>
+          <PhotoTag class="absolute bottom-2 left-2">{{ shot.format_label }}</PhotoTag>
+          <template v-if="video">
+            <span
+              class="bg-canvas text-ink absolute top-1/2 left-1/2 -mt-3.75 -ml-3.75 inline-flex size-7.5 items-center justify-center rounded-full"
+              :class="{ 'border-control-border border': !shot.preview_url }"
+            >
+              <StateGlyph name="video" class="ml-0.5" />
+            </span>
+            <PhotoTag v-if="length" class="absolute right-2 bottom-2">{{ length }}</PhotoTag>
+          </template>
+        </figure>
+      </div>
+
+      <aside
+        class="bg-panel border-line grid content-start gap-4 border-t p-4 md:border-t-0 md:border-l"
+        :aria-label="copy.detail.about"
+      >
+        <div class="grid gap-1">
+          <h1 ref="title" class="title-1 outline-none wrap-anywhere" tabindex="-1" data-focus-home>
+            <span class="mr-2">{{ shot.frame }}</span>{{ shot.name }}
+          </h1>
+          <div class="flex items-center gap-2">
+            <span
+              v-if="state"
+              class="inline-flex items-center gap-1 whitespace-nowrap"
+              :class="{
+                'caption-strong text-keep': shot.decision === 'keep',
+                'caption-strong text-reject': shot.decision === 'reject',
+                'caption text-ink-secondary': shot.decision === 'undecided',
+              }"
+              data-part="state"
+            >
+              <StateGlyph v-if="state.glyph" :name="state.glyph" />{{ state.word }}
+            </span>
+            <PhotoTag v-if="suggestion" :pick="suggestion.pick">{{ suggestion.text }}</PhotoTag>
+          </div>
+        </div>
+
+        <p v-if="video">{{ copy.detail.videosNotScored }}</p>
+        <p v-else-if="unscored">{{ unscored }}</p>
+        <template v-else>
+          <dl class="grid gap-0.5">
+            <div class="flex items-baseline justify-between gap-3">
+              <dt class="caption text-ink-secondary">{{ copy.detail.score }}</dt>
+              <dd class="code">{{ score }}</dd>
+            </div>
+            <div v-if="rank" class="flex items-baseline justify-between gap-3">
+              <dt class="caption text-ink-secondary">{{ copy.detail.rank }}</dt>
+              <dd class="code">{{ rank }}</dd>
+            </div>
+          </dl>
+          <section>
+            <h2 class="caption text-ink-secondary mb-1">{{ copy.detail.reasons }}</h2>
+            <ul v-if="reasons.length > 0" class="grid gap-0.5">
+              <li v-for="reason in reasons" :key="reason">{{ reason }}</li>
+            </ul>
+            <p v-else>{{ copy.detail.noReasons }}</p>
+          </section>
+          <section>
+            <h2 class="caption text-ink-secondary mb-1">{{ copy.detail.signals }}</h2>
+            <dl v-if="signals.length > 0" class="grid gap-0.5">
+              <div
+                v-for="signal in signals"
+                :key="signal.name"
+                class="flex items-baseline justify-between gap-3"
+              >
+                <dt>{{ sentenceCase(signal.name) }}</dt>
+                <dd class="code">{{ signalScore(signal.score) }}</dd>
+              </div>
+            </dl>
+            <p v-else-if="!full && !detailFailure" class="text-ink-secondary">
+              {{ copy.detail.loading }}
+            </p>
+          </section>
+        </template>
+
+        <section>
+          <h2 class="caption text-ink-secondary mb-1">{{ copy.detail.files }}</h2>
+          <ul v-if="full" class="grid gap-0.5">
+            <li
+              v-for="file in full.files"
+              :key="file.id"
+              class="flex flex-wrap items-baseline justify-between gap-x-3"
+            >
+              <span class="code wrap-anywhere">{{ file.name }}</span>
+              <span class="caption text-ink-secondary">
+                {{ fileLabel(file) }} · {{ fileSize(file.size) }}
+              </span>
+            </li>
+          </ul>
+          <p v-else-if="!detailFailure" class="text-ink-secondary">{{ copy.detail.loading }}</p>
+        </section>
+
+        <InlineError v-if="detailFailure" :copy="detailFailure">
+          <AppButton @click="loadDetails">{{ copy.errors.retryShot }}</AppButton>
+        </InlineError>
+
+        <div v-if="sheet.reviewable" class="hidden gap-2 sm:grid">
+          <AppButton class="justify-between!" @click="sheet.decide('keep')">
+            {{ copy.actions.keepShot }}<KeyCap k="P" />
+          </AppButton>
+          <AppButton class="justify-between!" @click="sheet.decide('reject')">
+            {{ copy.actions.rejectShot }}<KeyCap k="X" />
+          </AppButton>
+        </div>
+      </aside>
+    </div>
+    <p v-else-if="!loadFailure" class="caption text-ink-secondary px-3 py-4" role="status">
+      {{ copy.detail.loading }}
+    </p>
+  </div>
+
+  <UndoToast :toast="sheet.toast" @undo="sheet.undo()" @dismiss="sheet.dismissToast($event)" />
+  <ShortcutBar class="hidden sm:flex" :hints="hints" />
+  <PhoneActionBar
+    v-if="shot && sheet.reviewable"
+    class="sm:hidden"
+    @keep="sheet.decide('keep')"
+    @reject="sheet.decide('reject')"
+  />
+</template>

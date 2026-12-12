@@ -42,6 +42,7 @@ python3 scripts/check_adr_digest.py .
 | `IMAGE_ROLL_IMMICH_SERVER` | Immich server URL | none |
 | `IMAGE_ROLL_IMMICH_API_KEY` | Immich API key | none |
 | `IMAGE_ROLL_NTFY_URL` | ntfy topic URL for ingest notifications | none |
+| `IMAGE_ROLL_ALLOWED_HOSTS` | host names the review app answers to, comma-separated, without ports. `*` turns the check off ([api.md](api.md) §1.1) | `localhost,127.0.0.1,::1` |
 
 ## 4. Add a command
 
@@ -55,3 +56,15 @@ python3 scripts/check_adr_digest.py .
 1. Add `docs/adr/NNNN-short-title.md` with the next number. One decision per ADR, under 400 words.
 2. Add the number to an accounting line in [adr/in-force.md](adr/in-force.md) and write or update the rule's bullet, in the same change.
 3. Update the decision table in the [README](../README.md) when the decision changes one of its rows.
+
+## 6. Run the app locally
+
+The review app is a front end in `frontend/` served by `image-roll serve`. [frontend.md](frontend.md) has the whole account. The short form, on a demo roll of generated pictures:
+
+```bash
+cd frontend
+npm ci
+npm run demo
+```
+
+`npm run demo` builds the app, loads the demo roll into a temporary dataset, starts the API on a free port and prints the address. The front end's own checks are in [frontend.md](frontend.md) §2.

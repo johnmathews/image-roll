@@ -27,6 +27,8 @@ brand/design-system/mockups/*/dist/
 
 # Front end
 node_modules/
+# The built app. `npm run build` in frontend/ writes it, and `image-roll serve` serves it.
+/src/image_roll/web/static/
 
 # OS
 .DS_Store

@@ -1,0 +1,209 @@
+/*
+ * The app side of the design system: Tailwind v4, with utilities named after the roles.
+ * Based on the design-system skill's templates/app-theme.css.
+ *
+ * 1. tokens.css is GENERATED from brand/design-system/project/tokens.json. Never edit it by
+ *    hand. `npm run tokens` writes it, and `npm run tokens:check` fails when it is stale.
+ *    It declares the colour roles in both themes, the spacing and radius scales, --font-sans and
+ *    --font-mono, one class per type style (.title-1, .code, .body, .caption …) and @font-face
+ *    for the self-hosted fonts.
+ * 2. This file maps the roles onto Tailwind utilities (bg-canvas, text-ink-secondary …).
+ * 3. No colour is written here or in any component. `npm run colours:check` fails on one.
+ */
+@import 'tailwindcss';
+@import './tokens.css';
+
+/* Dark is the first theme and sits on :root. data-theme on <html> is always set (index.html,
+   src/composables/theme.ts), so dark: follows the attribute and never the system preference.
+   e2e/a11y.spec.ts sets DARK to the same attribute. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* The design system's three widths: the phone bar ends at 640px, the detail view's side panel
+   moves under the photo below 800px, and the roll list becomes a top bar below 1000px. */
+@theme {
+  --breakpoint-*: initial;
+  --breakpoint-sm: 640px;
+  --breakpoint-md: 800px;
+  --breakpoint-lg: 1000px;
+}
+
+@theme inline {
+  /* Tailwind utilities named after the design system's roles. */
+  --color-*: initial;
+  --color-canvas: var(--canvas);
+  --color-panel: var(--panel);
+  --color-tile: var(--tile);
+  --color-line: var(--line);
+  --color-control-border: var(--control-border);
+  --color-ink: var(--ink);
+  --color-on-ink: var(--on-ink);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-error-ink: var(--error-ink);
+  --color-focus: var(--focus);
+  /* The project's accents. `accent` is the design system's amber, and nothing else. */
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-keep: var(--keep);
+  --color-reject: var(--reject);
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  /* No --font-sans, --font-mono or --radius-* lines: tokens.css declares them itself, and as
+     unlayered :root rules they override Tailwind's defaults, so font-mono and rounded-sm
+     already follow the tokens. Tailwind's spacing scale (4px a step) is the tokens' scale:
+     p-3 is space-3, gap-1.5 is space-1-5. */
+
+  /* The names shadcn-vue's components read, should one ever be copied in. The primary button
+     is the amber accent. shadcn's own `accent` (a hover surface) is left out on purpose: here
+     `accent` is the amber, so a copied component's `bg-accent` must become `bg-tile`. */
+  --color-background: var(--canvas);
+  --color-foreground: var(--ink);
+  --color-card: var(--panel);
+  --color-card-foreground: var(--ink);
+  --color-popover: var(--panel);
+  --color-popover-foreground: var(--ink);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--on-accent);
+  --color-secondary: var(--tile);
+  --color-secondary-foreground: var(--ink);
+  --color-muted: var(--tile);
+  --color-muted-foreground: var(--ink-secondary);
+  --color-destructive: var(--error-ink);
+  --color-border: var(--line);
+  --color-input: var(--control-border);
+  --color-ring: var(--focus);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  :root,
+  [data-theme='dark'] {
+    color-scheme: dark;
+  }
+  [data-theme='light'] {
+    color-scheme: light;
+  }
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased tabular-nums;
+  }
+  /* The focus ring is a solid 2px outline at a 2px offset on every control, in both themes. */
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  /* The text itself, never a browser's grey. */
+  ::placeholder {
+    color: var(--ink-secondary);
+    opacity: 1;
+  }
+}
+
+@layer components {
+  /* A key, drawn as a key. The font files hold no ⌘ or ⏎, so the stack ends with the system's
+     symbol fonts (components/Keycap/README.md). */
+  .keycap {
+    font:
+      500 11px/1 var(--font-mono),
+      system-ui,
+      'Apple Symbols',
+      'Segoe UI Symbol',
+      sans-serif;
+  }
+
+  /* The contact sheet: five columns at 1000px and wider, four from 640px, two below.
+     A group spans as many columns as it has shots and takes the sheet's own column tracks,
+     so every photo on the sheet is the same size (components/ContactSheet/README.md).
+     68px stay clear at the foot so the toast never covers a caption for good. */
+  .sheet-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+    align-content: start;
+    padding: var(--space-3) calc(var(--space-3) + var(--space-1-5)) 68px;
+  }
+  @media (min-width: 640px) {
+    .sheet-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      padding: var(--space-4) var(--space-6) 68px;
+    }
+  }
+  @media (min-width: 1000px) {
+    .sheet-grid {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+  }
+
+  /* A group is a band of film: a tile fill with a row of sprocket holes along both edges
+     (components/ShotGroup/README.md). The band's side padding is cancelled by an equal negative
+     margin, so the photos line up with the sheet's columns. */
+  .shot-group {
+    position: relative;
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    gap: var(--space-2) var(--space-4);
+    align-content: start;
+    min-width: 0;
+    margin-inline: calc(-1 * var(--space-1-5));
+    padding: var(--space-5) var(--space-1-5);
+    background: var(--tile);
+    border-radius: var(--radius-sm);
+  }
+  @media (min-width: 1000px) {
+    .shot-group {
+      grid-column: span var(--n);
+    }
+  }
+  .shot-group::before,
+  .shot-group::after {
+    content: '';
+    position: absolute;
+    left: var(--space-2);
+    right: var(--space-2);
+    height: 5px;
+    background: repeating-linear-gradient(90deg, var(--canvas) 0 8px, transparent 8px 18px);
+  }
+  .shot-group::before {
+    top: var(--space-1-5);
+  }
+  .shot-group::after {
+    bottom: var(--space-1-5);
+  }
+
+  /* The pencil mark: a canvas-coloured halo under the wax keeps the line visible on any photo.
+     It covers the photo box and 5px more on every side (components/PencilMark/README.md). */
+  .pencil {
+    position: absolute;
+    inset: -5px;
+    width: calc(100% + 10px);
+    height: calc(100% + 10px);
+    overflow: visible;
+    pointer-events: none;
+  }
+  .pencil path {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .pencil .halo {
+    stroke: var(--canvas);
+    stroke-width: 9.5;
+    opacity: 0.55;
+  }
+  .pencil .wax {
+    stroke-width: 4.4;
+  }
+  .pencil[data-state='keep'] .wax {
+    stroke: var(--keep);
+  }
+  .pencil[data-state='reject'] .wax {
+    stroke: var(--reject);
+  }
+}

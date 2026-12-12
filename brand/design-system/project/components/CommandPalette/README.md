@@ -8,6 +8,7 @@ Every action and every roll, reached from the keyboard with ⌘K.
 - **The highlighted row:** a `tile` fill and a 2px `accent` marker down the left edge.
 - **The foot:** three hints in the ShortcutBar's style: "Move", "Run", "Close".
 - A command is a verb and its object: "Keep shot", "Approve roll", "Switch to light theme".
+- **Two commands act on many shots at once**, under Roll: "Keep picks" keeps every suggested pick that is not kept yet, and "Reject suggested rejects" rejects every suggested reject that is not rejected yet. Each is one action: the Toast says "Rejected 3 shots." and one Undo reverses all of it. A command with nothing left to do is absent.
 - On a touch screen the field's text is 16px, so the browser does not zoom the page when the field takes focus.
 
 ## States

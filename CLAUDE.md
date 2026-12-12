@@ -27,6 +27,18 @@ python3 scripts/check_design_system.py brand/design-system --complete   # the de
 uv run image-roll --help         # the CLI
 ```
 
+The front end, from `frontend/` ([docs/frontend.md](docs/frontend.md)):
+
+```bash
+npm ci                           # install
+npm run lint && npm run format:check && npm run type-check   # lint, format and types
+npm test                         # unit tests
+npm run tokens:check && npm run colours:check                # tokens.css is fresh, no raw colour in src
+npm run build                    # type check, then build into src/image_roll/web/static/
+npm run test:e2e                 # build, then end-to-end tests against a real demo roll
+npm run demo                     # the built app on a fresh demo roll
+```
+
 CI runs all of these on every push and pull request (`.github/workflows/ci.yml`).
 
 ## 3. Where the facts live
@@ -40,6 +52,7 @@ CI runs all of these on every push and pull request (`.github/workflows/ci.yml`)
 | How files are classified, read and grouped into shots | [docs/shots.md](docs/shots.md) |
 | The review API's endpoints, the demo roll and the container image | [docs/api.md](docs/api.md) |
 | The brand, its rules and the calls behind them | [docs/brand.md](docs/brand.md), [docs/brand-design.md](docs/brand-design.md) |
+| How the review app is built, run and tested, its keyboard map and how to add a component | [docs/frontend.md](docs/frontend.md) |
 | How a card becomes a roll, and what a rerun does after a crash | [docs/ingest.md](docs/ingest.md) |
 | How analysis previews, groups, scores and ranks a roll | [docs/analysis.md](docs/analysis.md) |
 | How a roll is promoted and uploaded, and the markers in the outbox | [docs/promote-upload.md](docs/promote-upload.md) |
