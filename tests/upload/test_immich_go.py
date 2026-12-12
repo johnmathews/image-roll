@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
+import os
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ from image_roll.catalogue.store import (
 from image_roll.config import ENV_IMMICH_API_KEY, ENV_IMMICH_GO, ENV_IMMICH_SERVER, Settings
 from image_roll.errors import ImageRollError
 from image_roll.promote import promote as promote_module
-from image_roll.upload import immich_go
+from image_roll.upload import archive, immich_go
 from image_roll.upload.immich_go import (
     ACTOR,
     FAILED_MARKER,
@@ -64,6 +65,62 @@ def logs(settings: Settings) -> list[Path]:
     return sorted(folder.iterdir()) if folder.is_dir() else []
 
 
+@dataclass(frozen=True, slots=True)
+class Left:
+    """What an upload left behind at the moment the archive of its roll began."""
+
+    #: The marker files in ``30_done/<roll>/``.
+    markers: list[str]
+    #: Every file in ``30_done/<roll>/`` with its bytes.
+    done: dict[str, bytes]
+    #: Each file's stage by its path inside the roll.
+    stages: dict[str, Stage]
+
+
+@pytest.fixture
+def left(monkeypatch: pytest.MonkeyPatch) -> list[Left]:
+    """One entry per archive that started: what the upload itself did, before any file moved on.
+
+    The archive empties ``30_done/<roll>/`` and removes it, so a test about the upload
+    looks here for the folder as the upload left it.
+    """
+    seen: list[Left] = []
+    real = archive.archive_roll
+
+    def spy(catalogue: Catalogue, settings: Settings, roll_name: str) -> archive.ArchiveResult:
+        roll = catalogue.get_roll(roll_name)
+        seen.append(
+            Left(
+                markers=markers(settings.done / roll_name),
+                done=tree(settings.done / roll_name),
+                stages={
+                    str(record.rel_path): record.stage
+                    for record in catalogue.list_files(roll_id=roll.id)
+                },
+            )
+        )
+        return real(catalogue, settings, roll_name)
+
+    monkeypatch.setattr(immich_go, "archive_roll", spy)
+    return seen
+
+
+def uploaded_and_not_archived(
+    settings: Settings, catalogue: Catalogue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Upload ``ROLL`` and die before its archive: roll ``uploaded``, folder whole in 30_done."""
+
+    def dying(catalogue: Catalogue, settings: Settings, roll_name: str) -> archive.ArchiveResult:
+        raise Crash("before the archive")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(immich_go, "archive_roll", dying)
+        with pytest.raises(Crash):
+            upload_roll(catalogue, settings, ROLL)
+    assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+    assert (settings.done / ROLL).is_dir()
+
+
 def everything_shown(capsys: pytest.CaptureFixture[str], catalogue: Catalogue, *more: str) -> str:
     """Every text a person or a later reader could see: output, events and ``more``."""
     captured = capsys.readouterr()
@@ -77,7 +134,11 @@ def everything_shown(capsys: pytest.CaptureFixture[str], catalogue: Catalogue, *
 
 
 def test_a_clean_upload_moves_the_roll_to_done_and_its_files_to_uploaded(
-    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    left: list[Left],
 ) -> None:
     promoted = {path for path, stage in stages(catalogue, ready).items() if stage is Stage.PROMOTED}
     inbox_before = snapshot(settings.inbox)
@@ -86,13 +147,18 @@ def test_a_clean_upload_moves_the_roll_to_done_and_its_files_to_uploaded(
 
     assert result.status is UploadStatus.UPLOADED
     assert ROLL in result.message
-    assert str(settings.done / ROLL) in result.message
     assert not (settings.outbox / ROLL).exists()
-    done = tree(settings.done / ROLL)
-    assert done == {path: ready.contents[path] for path in promoted}  # and no marker
+    # What the upload left in 30_done, before the archive moved it on (§13).
+    (upload,) = left
+    assert upload.done == {path: ready.contents[path] for path in promoted}  # and no marker
+    assert upload.markers == []
+    assert {path for path, stage in upload.stages.items() if stage is Stage.UPLOADED} == promoted
+    assert {upload.stages[path] for path in ready.paths_of(VIDEO)} == {Stage.REJECTED}
     now = stages(catalogue, ready)
-    assert {path for path, stage in now.items() if stage is Stage.UPLOADED} == promoted
+    assert {path for path, stage in now.items() if stage is Stage.ARCHIVED} == promoted
     assert {now[path] for path in ready.paths_of(VIDEO)} == {Stage.REJECTED}
+    assert str(settings.library) in result.message
+    assert not (settings.done / ROLL).exists()
     assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
     assert snapshot(settings.inbox) == inbox_before
     assert len(fake.calls) == 1
@@ -154,7 +220,11 @@ def test_ready_is_gone_before_immich_go_starts(
 
 
 def test_the_log_sits_outside_the_roll_folder(
-    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    left: list[Left],
 ) -> None:
     result = upload_roll(catalogue, settings, ROLL)
 
@@ -164,7 +234,9 @@ def test_the_log_sits_outside_the_roll_folder(
     assert log.name.startswith(f"{ROLL}_")
     assert log.suffix == ".log"
     assert not any(name.endswith(".log") for name in fake.calls[0]["files"])
-    assert not any(path.endswith(".log") for path in tree(settings.done / ROLL))
+    assert left[0].done  # the folder as the upload left it
+    assert not any(path.endswith(".log") for path in left[0].done)
+    assert not any(path.endswith(".log") for path in tree(settings.library))
 
 
 def test_every_stage_change_of_an_upload_is_in_the_event_log(
@@ -175,9 +247,12 @@ def test_every_stage_change_of_an_upload_is_in_the_event_log(
 
     upload_roll(catalogue, settings, ROLL)
 
-    events = catalogue.events()[before:]
+    every = catalogue.events()[before:]
     assert ACTOR == "upload"
-    assert {event.actor for event in events} == {ACTOR}
+    assert {event.actor for event in every} == {ACTOR, archive.ACTOR}
+    # The upload's own events come first and are complete before the archive's begin.
+    events = [event for event in every if event.actor == ACTOR]
+    assert every[: len(events)] == events
     changes = {e.file_id: (e.old, e.new) for e in events if e.action == STAGE_CHANGED}
     assert changes == {record.id: ("promoted", "uploaded") for record in promoted}
     assert len([e for e in events if e.action == STAGE_CHANGED]) == len(promoted)
@@ -213,7 +288,11 @@ def test_the_warning_about_the_marker_file_is_not_a_file_immich_go_did_not_accep
 
 
 def test_files_immich_go_did_not_accept_are_in_the_message_and_the_event(
-    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    left: list[Left],
 ) -> None:
     """The upload still succeeds and the files still go to ``uploaded``: the gap is shown."""
     fake.behave(
@@ -239,8 +318,12 @@ def test_files_immich_go_did_not_accept_are_in_the_message_and_the_event(
     assert detail["log"] == str(result.log_path)
     assert detail["warnings"] == 4
     assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+    assert {left[0].stages[str(record.rel_path)] for record in promoted} == {Stage.UPLOADED}
+    # The archive keeps the files Immich may lack: the library holds every kept file.
     now = stages(catalogue, ready)
-    assert {now[str(record.rel_path)] for record in promoted} == {Stage.UPLOADED}
+    assert {now[str(record.rel_path)] for record in promoted} == {Stage.ARCHIVED}
+    assert (settings.library / DAY / "notes.bin").read_bytes() == ready.contents["MISC/notes.bin"]
+    assert (settings.library / DAY / "IMG_0002.DNG").is_file()
 
 
 def test_one_file_not_accepted_and_another_warning_are_both_named(
@@ -599,7 +682,11 @@ def test_an_immich_go_that_is_not_executable_is_the_same_error(
 
 
 def test_a_failed_roll_is_skipped_without_retry_and_uploaded_with_it(
-    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    left: list[Left],
 ) -> None:
     fake.behave(exit_code=0, log="error", log_error="stack creation failed: 500")
     with pytest.raises(UploadFailedError):
@@ -625,9 +712,10 @@ def test_a_failed_roll_is_skipped_without_retry_and_uploaded_with_it(
     assert result.status is UploadStatus.UPLOADED
     assert len(fake.calls) == 2
     assert fake.calls[1]["markers"] == [UPLOADING_MARKER]
-    assert markers(settings.done / ROLL) == []
+    assert [upload.markers for upload in left] == [[]]
     assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
-    assert set(stages(catalogue, ready).values()) == {Stage.UPLOADED, Stage.REJECTED}
+    assert set(left[0].stages.values()) == {Stage.UPLOADED, Stage.REJECTED}
+    assert set(stages(catalogue, ready).values()) == {Stage.ARCHIVED, Stage.REJECTED}
     started = [e.detail["retry"] for e in catalogue.events() if e.action == "upload_started"]
     assert started == [False, True]
 
@@ -890,6 +978,7 @@ def test_a_crash_after_the_move_to_done_is_finished_without_running_immich_go_ag
     ready: BuiltRoll,
     fake: FakeImmichGo,
     monkeypatch: pytest.MonkeyPatch,
+    left: list[Left],
 ) -> None:
     real = Catalogue.move_shot_files
     calls = 0
@@ -915,9 +1004,11 @@ def test_a_crash_after_the_move_to_done_is_finished_without_running_immich_go_ag
     assert result.status is UploadStatus.UPLOADED
     assert "30_done" in result.message
     assert len(fake.calls) == 1
-    assert markers(settings.done / ROLL) == []
+    assert [upload.markers for upload in left] == [[]]
     assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
-    assert set(stages(catalogue, ready).values()) == {Stage.UPLOADED, Stage.REJECTED}
+    assert set(left[0].stages.values()) == {Stage.UPLOADED, Stage.REJECTED}
+    assert set(stages(catalogue, ready).values()) == {Stage.ARCHIVED, Stage.REJECTED}
+    assert tree(settings.library) == in_library(ready)
     changed = [e for e in catalogue.events() if e.action == STAGE_CHANGED and e.new == "uploaded"]
     assert len(changed) == len(ready.contents) - len(ready.paths_of(VIDEO))
 
@@ -928,6 +1019,7 @@ def test_the_proof_of_a_clean_run_is_written_before_the_folder_moves(
     ready: BuiltRoll,
     fake: FakeImmichGo,
     monkeypatch: pytest.MonkeyPatch,
+    left: list[Left],
 ) -> None:
     real = immich_go._move_to_done
     seen: dict[str, Any] = {}
@@ -949,7 +1041,7 @@ def test_the_proof_of_a_clean_run_is_written_before_the_folder_moves(
     assert f"image-roll upload {ROLL}" in seen["text"]
     assert seen["state"] is RollState.APPROVED
     # Once the catalogue holds the record, the marker has done its work.
-    assert markers(settings.done / ROLL) == []
+    assert [upload.markers for upload in left] == [[]]
 
 
 def test_a_crash_between_the_proof_and_the_move_is_finished_without_running_immich_go_again(
@@ -958,6 +1050,7 @@ def test_a_crash_between_the_proof_and_the_move_is_finished_without_running_immi
     ready: BuiltRoll,
     fake: FakeImmichGo,
     monkeypatch: pytest.MonkeyPatch,
+    left: list[Left],
 ) -> None:
     def dying(folder: Path, done: Path) -> None:
         raise Crash("before the move to done")
@@ -976,9 +1069,11 @@ def test_a_crash_between_the_proof_and_the_move_is_finished_without_running_immi
     assert result.log_path == log
     assert len(fake.calls) == 1
     assert not (settings.outbox / ROLL).exists()
-    assert markers(settings.done / ROLL) == []
+    assert [upload.markers for upload in left] == [[]]
+    assert len(left[0].done) == 8  # the folder reached 30_done whole
     assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
-    assert set(stages(catalogue, ready).values()) == {Stage.UPLOADED, Stage.REJECTED}
+    assert set(left[0].stages.values()) == {Stage.UPLOADED, Stage.REJECTED}
+    assert set(stages(catalogue, ready).values()) == {Stage.ARCHIVED, Stage.REJECTED}
     succeeded = [e.detail for e in catalogue.events() if e.action == "upload_succeeded"]
     assert [(d["log"], d["warnings"], d["files_not_accepted"]) for d in succeeded] == [
         (str(log), None, None)
@@ -991,6 +1086,7 @@ def test_a_clean_upload_whose_move_failed_is_finished_by_the_next_run_without_im
     ready: BuiltRoll,
     fake: FakeImmichGo,
     monkeypatch: pytest.MonkeyPatch,
+    left: list[Left],
 ) -> None:
     def refuse(folder: Path, done: Path) -> None:
         raise PermissionError(13, "Permission denied", str(done))
@@ -1006,7 +1102,8 @@ def test_a_clean_upload_whose_move_failed_is_finished_by_the_next_run_without_im
 
     assert result.status is UploadStatus.UPLOADED
     assert len(fake.calls) == 1
-    assert markers(settings.done / ROLL) == []
+    assert [upload.markers for upload in left] == [[]]
+    assert len(left[0].done) == 8
     assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
 
 
@@ -1108,29 +1205,42 @@ def test_no_message_tells_a_person_to_move_a_folder_to_done_by_hand(
 
 
 def test_a_marker_left_in_done_after_the_record_is_cleared_by_the_next_upload(
-    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+    left: list[Left],
 ) -> None:
-    upload_roll(catalogue, settings, ROLL)
+    uploaded_and_not_archived(settings, catalogue, monkeypatch)
     (settings.done / ROLL / UPLOADED_MARKER).write_text("left by a run that died at the end\n")
     assert scan_outbox(settings).unrecorded == (ROLL,)
 
     result = upload_roll(catalogue, settings, ROLL)
 
     assert result.status is UploadStatus.ALREADY_UPLOADED
-    assert markers(settings.done / ROLL) == []
+    assert [upload.markers for upload in left] == [[]]  # cleared before the archive began
     assert scan_outbox(settings).unrecorded == ()
+    assert len(fake.calls) == 1
+    assert not (settings.done / ROLL).exists()
+    assert tree(settings.library) == in_library(ready)
 
 
 def test_a_dry_run_of_an_uploaded_roll_leaves_a_leftover_marker_alone(
-    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    upload_roll(catalogue, settings, ROLL)
+    uploaded_and_not_archived(settings, catalogue, monkeypatch)
     (settings.done / ROLL / UPLOADED_MARKER).write_text("left by a run that died at the end\n")
 
     result = upload_roll(catalogue, settings, ROLL, dry_run=True)
 
     assert result.status is UploadStatus.ALREADY_UPLOADED
     assert markers(settings.done / ROLL) == [UPLOADED_MARKER]
+    assert tree(settings.library) == {}
 
 
 def test_a_proof_that_cannot_be_read_still_finishes_the_record_and_names_no_log(
@@ -1221,6 +1331,7 @@ def test_ready_beside_a_stale_marker_asks_for_an_upload_and_never_survives_it(
     fake: FakeImmichGo,
     stale: str,
     exit_code: int,
+    left: list[Left],
 ) -> None:
     """A person adds READY to a failed roll to ask for another try. No --retry is needed."""
     folder = settings.outbox / ROLL
@@ -1237,13 +1348,18 @@ def test_ready_beside_a_stale_marker_asks_for_an_upload_and_never_survives_it(
     else:
         assert upload_roll(catalogue, settings, ROLL).status is UploadStatus.UPLOADED
         assert not folder.exists()
-        assert markers(settings.done / ROLL) == []
+        assert [upload.markers for upload in left] == [[]]
+        assert not (settings.done / ROLL).exists()
     assert fake.calls[0]["markers"] == [UPLOADING_MARKER]  # one marker while immich-go runs
     assert scan_outbox(settings).ready == ()
 
 
 def test_ready_beside_the_proof_of_a_clean_run_finishes_the_record_and_uploads_nothing(
-    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    left: list[Left],
 ) -> None:
     folder = settings.outbox / ROLL
     (folder / UPLOADED_MARKER).write_text("Upload finished.\n")
@@ -1255,7 +1371,8 @@ def test_ready_beside_the_proof_of_a_clean_run_finishes_the_record_and_uploads_n
     assert result.status is UploadStatus.UPLOADED
     assert fake.calls == []
     assert not folder.exists()
-    assert markers(settings.done / ROLL) == []
+    assert [upload.markers for upload in left] == [[]]
+    assert not (settings.done / ROLL).exists()
 
 
 # --- dry run -------------------------------------------------------------------------------
@@ -1617,3 +1734,239 @@ def test_promote_and_upload_agree_on_the_marker_names() -> None:
     assert immich_go.FAILED_MARKER == promote_module.FAILED_MARKER == "FAILED"
     assert immich_go.UPLOADED_MARKER == promote_module.UPLOADED_MARKER == "UPLOADED"
     assert set(immich_go.MARKERS) == set(promote_module.MARKERS)
+
+
+# --- the archive after an upload -----------------------------------------------------------
+#
+# Once the catalogue records the upload, the kept files move on from 30_done to
+# library/YYYY/MM/DD (docs/promote-upload.md §13). The built roll's files carry no capture
+# time, so they all go by the roll's date.
+
+DAY = "2026/12/01"
+
+
+def in_library(built: BuiltRoll) -> dict[str, bytes]:
+    """Where the archive puts the kept files of a ``ready`` roll, with their bytes."""
+    kept = set(built.contents) - built.paths_of(VIDEO)
+    return {f"{DAY}/{Path(path).name}": built.contents[path] for path in kept}
+
+
+def test_a_clean_upload_archives_every_kept_file_and_says_how_many_and_where(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    inbox_before = snapshot(settings.inbox)
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert tree(settings.library) == in_library(ready)
+    assert not (settings.done / ROLL).exists()
+    assert settings.done.is_dir()
+    assert result.files_archived == 8
+    assert result.library_folders == (DAY,)
+    assert "8 files recorded as uploaded" in result.message
+    assert f"Archived 8 files of roll '{ROLL}' into {settings.library}, in {DAY}." in result.message
+    for record in catalogue.list_files(roll_id=ready.roll.id):
+        if str(record.rel_path) in ready.paths_of(VIDEO):
+            assert (record.stage, record.library_path) == (Stage.REJECTED, None)
+        else:
+            assert record.stage is Stage.ARCHIVED
+            assert str(record.library_path) == f"{DAY}/{record.rel_path.name}"
+    assert snapshot(settings.inbox) == inbox_before
+    assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+
+
+def test_the_archive_starts_only_after_the_upload_is_recorded_and_the_marker_is_gone(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, Any] = {}
+    real = archive.archive_roll
+
+    def spy(catalogue: Catalogue, settings: Settings, roll_name: str) -> archive.ArchiveResult:
+        seen["state"] = catalogue.get_roll(roll_name).state
+        seen["stages"] = set(stages(catalogue, ready).values())
+        seen["done"] = tree(settings.done / roll_name)
+        seen["succeeded"] = [e.action for e in catalogue.events()].count("upload_succeeded")
+        return real(catalogue, settings, roll_name)
+
+    monkeypatch.setattr(immich_go, "archive_roll", spy)
+
+    upload_roll(catalogue, settings, ROLL)
+
+    assert seen["state"] is RollState.UPLOADED
+    assert seen["stages"] == {Stage.UPLOADED, Stage.REJECTED}
+    assert seen["succeeded"] == 1
+    # The folder immich-go read, whole and with no marker.
+    assert seen["done"] == {
+        p: c for p, c in ready.contents.items() if p not in ready.paths_of(VIDEO)
+    }
+
+
+def test_a_kill_between_the_record_and_the_archive_is_finished_by_the_next_upload(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def dying(catalogue: Catalogue, settings: Settings, roll_name: str) -> archive.ArchiveResult:
+        raise Crash("before the archive")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(immich_go, "archive_roll", dying)
+        with pytest.raises(Crash):
+            upload_roll(catalogue, settings, ROLL)
+    assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+    assert tree(settings.library) == {}
+    assert len(tree(settings.done / ROLL)) == 8
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.ALREADY_UPLOADED
+    assert "already uploaded" in result.message
+    assert "Archived 8 files" in result.message
+    assert "Nothing was changed" not in result.message
+    assert result.files_archived == 8
+    assert len(fake.calls) == 1  # immich-go did not run again
+    assert tree(settings.library) == in_library(ready)
+    assert not (settings.done / ROLL).exists()
+    assert set(stages(catalogue, ready).values()) == {Stage.ARCHIVED, Stage.REJECTED}
+
+
+def test_a_kill_inside_the_archive_is_finished_by_the_next_upload(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = archive._place
+    calls = 0
+
+    def dying(source: Path, target: Path, record: Any) -> None:
+        nonlocal calls
+        calls += 1
+        real(source, target, record)
+        if calls == 3:
+            raise Crash("after the third file was put in place")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(archive, "_place", dying)
+        with pytest.raises(Crash):
+            upload_roll(catalogue, settings, ROLL)
+    assert Stage.UPLOADED in stages(catalogue, ready).values()
+    assert Stage.ARCHIVED in stages(catalogue, ready).values()
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.ALREADY_UPLOADED
+    assert len(fake.calls) == 1
+    assert tree(settings.library) == in_library(ready)
+    assert not (settings.done / ROLL).exists()
+    assert set(stages(catalogue, ready).values()) == {Stage.ARCHIVED, Stage.REJECTED}
+
+
+def test_an_archive_that_stops_leaves_the_upload_recorded_and_says_so(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def full(source: Any, target: Any, **options: Any) -> None:
+        raise OSError(28, "No space left on device", str(source), None, str(target))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "link", full)
+        with pytest.raises(archive.ArchiveError) as caught:
+            upload_roll(catalogue, settings, ROLL)
+
+    error = caught.value
+    assert f"Roll '{ROLL}' is uploaded and the catalogue records it" in error.message
+    assert "No space left on device" in error.message
+    assert error.hint is not None
+    assert "is still in place" in error.hint
+    assert f"image-roll archive {ROLL}" in error.hint
+    assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+    assert "upload_failed" not in [e.action for e in catalogue.events()]
+    assert markers(settings.done / ROLL) == []  # the upload did not fail: no FAILED
+    assert len(tree(settings.done / ROLL)) == 8
+    assert tree(settings.library) == {}
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.ALREADY_UPLOADED
+    assert len(fake.calls) == 1
+    assert tree(settings.library) == in_library(ready)
+
+
+def test_a_dry_run_of_an_uploaded_roll_archives_nothing(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def dying(catalogue: Catalogue, settings: Settings, roll_name: str) -> archive.ArchiveResult:
+        raise Crash("before the archive")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(immich_go, "archive_roll", dying)
+        with pytest.raises(Crash):
+            upload_roll(catalogue, settings, ROLL)
+    done_before = snapshot(settings.done)
+    events_before = len(catalogue.events())
+
+    result = upload_roll(catalogue, settings, ROLL, dry_run=True)
+
+    assert result.status is UploadStatus.ALREADY_UPLOADED
+    assert "Nothing was changed" in result.message
+    assert snapshot(settings.done) == done_before
+    assert tree(settings.library) == {}
+    assert len(catalogue.events()) == events_before
+
+
+def test_uploading_an_archived_roll_again_changes_nothing_in_the_library(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    upload_roll(catalogue, settings, ROLL)
+    library_before = snapshot(settings.library)
+    events_before = len(catalogue.events())
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.ALREADY_UPLOADED
+    assert "Nothing was changed" in result.message
+    assert result.files_archived == 0
+    assert snapshot(settings.library) == library_before
+    assert len(catalogue.events()) == events_before
+
+
+def test_scan_outbox_lists_the_other_roll_folders_in_done(
+    settings: Settings, catalogue: Catalogue, fake: FakeImmichGo
+) -> None:
+    for name in ("2026-12-01_a_01", "2026-12-02_b_01", "2026-12-03_c_01"):
+        promoted_roll(settings, catalogue, name)
+    unrecorded = settings.outbox / "2026-12-01_a_01"
+    (unrecorded / READY_MARKER).rename(unrecorded / UPLOADED_MARKER)
+    unrecorded.rename(settings.done / unrecorded.name)
+    waiting = settings.outbox / "2026-12-03_c_01"
+    (waiting / READY_MARKER).unlink()
+    waiting.rename(settings.done / waiting.name)
+    (settings.done / ".hidden").mkdir()
+    (settings.done / "a-file").write_text("not a roll")
+
+    both = settings.outbox / "2026-12-04_d_01"  # the proof in the outbox and in 30_done
+    for parent in (settings.outbox, settings.done):
+        (parent / both.name).mkdir()
+        (parent / both.name / UPLOADED_MARKER).write_text("")
+
+    scan = scan_outbox(settings)
+
+    assert scan.unrecorded == ("2026-12-04_d_01", "2026-12-01_a_01")
+    assert scan.in_done == ("2026-12-03_c_01",)
+    assert scan.ready == ("2026-12-02_b_01",)

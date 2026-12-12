@@ -22,6 +22,8 @@ from image_roll.config import (
 )
 from image_roll.errors import ImageRollError
 from image_roll.upload import cli as upload_cli
+from image_roll.upload import immich_go
+from image_roll.upload.archive import ArchiveError, ArchiveResult
 from image_roll.upload.immich_go import (
     FAILED_MARKER,
     MARKERS,
@@ -29,7 +31,7 @@ from image_roll.upload.immich_go import (
     UPLOADED_MARKER,
     UPLOADING_MARKER,
 )
-from tests.promote.rolls import BuiltRoll, snapshot, stages
+from tests.promote.rolls import BuiltRoll, snapshot, stages, tree
 from tests.upload.conftest import API_KEY, SERVER, FakeImmichGo, promoted_roll
 
 ROLL = "2026-12-01_test_01"
@@ -73,7 +75,7 @@ def test_upload_of_one_roll_says_where_it_went(
 
     captured = capsys.readouterr()
     assert ROLL in captured.out
-    assert str(settings.done / ROLL) in captured.out
+    assert str(settings.library) in captured.out
     assert captured.err == ""
     assert "Immich read 100%" not in captured.out  # immich-go's progress lines are not echoed
     assert API_KEY not in captured.out
@@ -272,8 +274,9 @@ def test_all_ready_uploads_every_ready_roll_in_name_order_and_one_failure_does_n
     ]
     for name in (A, C):
         assert catalogue.get_roll(name).state is RollState.UPLOADED
-        assert (settings.done / name).is_dir()
         assert not (settings.outbox / name).exists()
+        assert not (settings.done / name).exists()  # archived, so 30_done let it go
+        assert len(tree(settings.library / name[:10].replace("-", "/"))) == 8
     assert catalogue.get_roll(B).state is RollState.APPROVED
     assert (settings.outbox / B / FAILED_MARKER).is_file()
     assert not (settings.outbox / B / READY_MARKER).exists()
@@ -448,7 +451,8 @@ def test_all_ready_finishes_a_clean_upload_a_busy_catalogue_left_unrecorded(
     assert run(["upload", "--all-ready"], settings) == 0
 
     assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
-    assert set(stages(catalogue, ready).values()) == {Stage.UPLOADED, Stage.REJECTED}
+    assert set(stages(catalogue, ready).values()) == {Stage.ARCHIVED, Stage.REJECTED}
+    assert not (settings.done / ROLL).exists()
     assert not (settings.done / ROLL / UPLOADED_MARKER).exists()
     assert len(fake.calls) == 1  # immich-go did not run again
     out = capsys.readouterr().out
@@ -634,7 +638,7 @@ def test_a_run_that_dies_between_rolls_marks_the_rolls_it_did_not_reach(
 
     assert [Path(call["argv"][-1]).name for call in fake.calls] == [A]
     assert catalogue.get_roll(A).state is RollState.UPLOADED  # the roll it reached is done
-    assert (settings.done / A).is_dir()
+    assert len(tree(settings.library)) == 8  # and archived
     for name in (B, C):
         folder = settings.outbox / name
         assert sorted(p.name for p in folder.iterdir() if p.is_file()) == [FAILED_MARKER]
@@ -696,3 +700,175 @@ def test_a_fault_in_the_run_still_clears_ready_and_keeps_its_traceback(
         failed = (folder / FAILED_MARKER).read_text()
         assert "RuntimeError: a bug" in failed
         assert f"image-roll upload {name} --retry" in failed
+
+
+# --- the archive ---------------------------------------------------------------------------
+
+
+def stop_before_the_archive(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the upload record a roll and stop: what a kill between the two steps leaves."""
+
+    def stopped(catalogue: Catalogue, settings: Settings, roll_name: str) -> ArchiveResult:
+        raise ArchiveError(f"Couldn't archive roll {roll_name!r}: the test stopped it.")
+
+    monkeypatch.setattr(immich_go, "archive_roll", stopped)
+
+
+def test_upload_says_how_many_files_were_archived_and_where(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert run(["upload", ROLL], settings) == 0
+
+    out = capsys.readouterr().out
+    assert f"Archived 8 files of roll '{ROLL}' into {settings.library}, in 2026/12/01." in out
+    assert len(tree(settings.library)) == 8
+    assert not (settings.done / ROLL).exists()
+
+
+@pytest.mark.usefixtures("through_main")
+def test_archive_finishes_an_uploaded_roll_without_immich_go(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with monkeypatch.context() as patch:
+        stop_before_the_archive(patch)
+        assert image_roll.cli.main(["upload", ROLL]) == 1
+    assert "is uploaded and the catalogue records it" in capsys.readouterr().err
+    assert tree(settings.library) == {}
+    inbox_before = snapshot(settings.inbox)
+
+    assert image_roll.cli.main(["archive", ROLL]) == 0
+
+    captured = capsys.readouterr()
+    assert f"Archived 8 files of roll '{ROLL}' into {settings.library}" in captured.out
+    assert captured.err == ""
+    assert len(fake.calls) == 1
+    assert len(tree(settings.library)) == 8
+    assert not (settings.done / ROLL).exists()
+    assert set(stages(catalogue, ready).values()) == {Stage.ARCHIVED, Stage.REJECTED}
+    assert snapshot(settings.inbox) == inbox_before
+
+    assert image_roll.cli.main(["archive", ROLL]) == 0  # and again: nothing to do
+
+    assert "Nothing was changed" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("through_main")
+def test_archive_of_a_roll_that_is_not_uploaded_is_an_error_message_and_exit_1(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    before = snapshot(settings.outbox)
+
+    assert image_roll.cli.main(["archive", ROLL]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.err.startswith("error: Couldn't archive roll")
+    assert "its upload is not recorded" in captured.err
+    assert f"image-roll upload {ROLL}" in captured.err
+    assert "Traceback" not in captured.err
+    assert snapshot(settings.outbox) == before
+    assert tree(settings.library) == {}
+    assert fake.calls == []
+
+
+def test_all_ready_finishes_the_archive_of_an_uploaded_roll_left_in_done(
+    settings: Settings,
+    catalogue: Catalogue,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    promoted_roll(settings, catalogue, A)
+    with monkeypatch.context() as patch:
+        stop_before_the_archive(patch)
+        assert run(["upload", "--all-ready"], settings) == 1
+    assert catalogue.get_roll(A).state is RollState.UPLOADED
+    assert (settings.done / A).is_dir()
+    promoted_roll(settings, catalogue, B)  # the READY that starts the next run
+    capsys.readouterr()
+
+    assert run(["upload", "--all-ready"], settings) == 0
+
+    out = capsys.readouterr().out
+    assert f"Archived 8 files of roll '{A}'" in out
+    assert f"Uploaded roll '{B}'" in out
+    assert out.index(f"Archived 8 files of roll '{A}'") < out.index(f"Uploaded roll '{B}'")
+    assert len(tree(settings.library)) == 16
+    assert not (settings.done / A).exists()
+    assert not (settings.done / B).exists()
+    assert len(fake.calls) == 2  # one upload each: A was not uploaded again
+
+
+def test_all_ready_reports_an_archive_it_cannot_finish_and_exits_non_zero(
+    settings: Settings,
+    catalogue: Catalogue,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    promoted_roll(settings, catalogue, A)
+    with monkeypatch.context() as patch:
+        stop_before_the_archive(patch)
+        assert run(["upload", "--all-ready"], settings) == 1
+    (settings.done / A / "DCIM" / "100TEST" / "IMG_0002.DNG").write_bytes(b"damaged")
+    capsys.readouterr()
+
+    assert run(["upload", "--all-ready"], settings) == 1
+
+    captured = capsys.readouterr()
+    assert "does not match its checksum" in captured.err
+    assert "1 archive could not be finished" in captured.err
+    assert "No roll is ready for upload" in captured.out
+    assert catalogue.get_roll(A).state is RollState.UPLOADED
+
+
+def test_all_ready_dry_run_leaves_an_unfinished_archive_alone(
+    settings: Settings,
+    catalogue: Catalogue,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    promoted_roll(settings, catalogue, A)
+    with monkeypatch.context() as patch:
+        stop_before_the_archive(patch)
+        assert run(["upload", "--all-ready"], settings) == 1
+    done_before = snapshot(settings.done)
+
+    assert run(["upload", "--all-ready", "--dry-run"], settings) == 0
+
+    assert snapshot(settings.done) == done_before
+    assert tree(settings.library) == {}
+
+
+def test_all_ready_leaves_a_folder_in_done_alone_when_its_roll_is_not_uploaded(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # An approved roll's folder moved to 30_done by hand, and a folder of no roll at all.
+    (settings.outbox / ROLL / READY_MARKER).unlink()
+    (settings.outbox / ROLL).rename(settings.done / ROLL)
+    (settings.done / "not-a-roll").mkdir()
+    (settings.done / "not-a-roll" / "keep.txt").write_text("someone's file\n")
+    done_before = snapshot(settings.done)
+
+    assert run(["upload", "--all-ready"], settings) == 0
+
+    assert snapshot(settings.done) == done_before
+    assert tree(settings.library) == {}
+    assert catalogue.get_roll(ROLL).state is RollState.APPROVED
+    assert capsys.readouterr().err == ""

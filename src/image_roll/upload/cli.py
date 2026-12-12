@@ -1,4 +1,9 @@
-"""``image-roll upload``: send one approved roll, or every ready roll, to Immich."""
+"""``image-roll upload`` and ``image-roll archive``.
+
+``upload`` sends one approved roll, or every ready roll, to Immich and archives
+its kept files into the library. ``archive`` does the second half alone, for a
+roll whose upload is recorded.
+"""
 
 from __future__ import annotations
 
@@ -6,9 +11,11 @@ import argparse
 import sys
 from typing import TYPE_CHECKING
 
-from image_roll.catalogue.store import Catalogue
+from image_roll.catalogue.models import RollState
+from image_roll.catalogue.store import Catalogue, UnknownRollError
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
+from image_roll.upload.archive import archive_roll
 from image_roll.upload.immich_go import (
     FAILED_MARKER,
     OutboxScan,
@@ -30,14 +37,15 @@ _USAGE = (
 def register(subparsers: Subparsers) -> None:
     parser = subparsers.add_parser(
         "upload",
-        help="Upload an approved roll to Immich with immich-go and move it to 30_done.",
+        help="Upload an approved roll to Immich with immich-go, then archive its kept files "
+        "into library/YYYY/MM/DD.",
     )
     parser.add_argument("roll", nargs="?", help="the roll's name")
     parser.add_argument(
         "--all-ready",
         action="store_true",
         help="upload every roll in the outbox that holds a READY marker, and finish the "
-        "record of every roll an earlier run uploaded cleanly",
+        "record and the archive of every roll an earlier run uploaded cleanly",
     )
     parser.add_argument(
         "--retry",
@@ -50,6 +58,21 @@ def register(subparsers: Subparsers) -> None:
         help="run immich-go with --dry-run and change nothing",
     )
     parser.set_defaults(handler=run_upload)
+    archive = subparsers.add_parser(
+        "archive",
+        help="Move an uploaded roll's kept files from 30_done into library/YYYY/MM/DD, or "
+        "finish an archive that stopped. It never runs immich-go.",
+    )
+    archive.add_argument("roll", help="the roll's name, for example 2026-12-01_x100vi_01")
+    archive.set_defaults(handler=run_archive)
+
+
+def run_archive(args: argparse.Namespace, settings: Settings) -> int:
+    """Archive one uploaded roll and say what happened. Archiving twice changes nothing."""
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        result = archive_roll(catalogue, settings, args.roll)
+    print(result.message)
+    return 0
 
 
 def run_upload(args: argparse.Namespace, settings: Settings) -> int:
@@ -138,7 +161,8 @@ def _upload_all_ready(
     """Upload every ready roll in name order. One failure does not stop the others.
 
     A roll an earlier run uploaded cleanly and did not record (``UPLOADED`` in
-    its folder) is finished first, without running immich-go.
+    its folder) is finished first, without running immich-go. Then the archive
+    of every uploaded roll that still has a folder in ``30_done`` is finished.
     """
     for name, why in scan.skipped:
         print(f"Skipped {name}: {why}", flush=True)
@@ -158,9 +182,10 @@ def _upload_all_ready(
             "be recorded. Each error is above.",
             file=sys.stderr,
         )
+    unarchived = 0 if dry_run else _finish_archives(catalogue, settings, scan)
     if not scan.ready:
         print("No roll is ready for upload.")
-        return 1 if unfinished else 0
+        return 1 if unfinished or unarchived else 0
     failed = sum(not _upload_one(catalogue, settings, name, dry_run=dry_run) for name in scan.ready)
     if failed:
         print(
@@ -168,7 +193,36 @@ def _upload_all_ready(
             "with its reason.",
             file=sys.stderr,
         )
-    return 1 if failed or unfinished else 0
+    return 1 if failed or unfinished or unarchived else 0
+
+
+def _finish_archives(catalogue: Catalogue, settings: Settings, scan: OutboxScan) -> int:
+    """Finish the archive of each uploaded roll left in ``30_done``. Returns how many stopped.
+
+    A folder there whose roll is not ``uploaded``, or is no roll at all, is left
+    alone: ``image-roll upload <roll>`` is what explains it.
+    """
+    stopped = 0
+    for name in scan.in_done:
+        try:
+            if catalogue.get_roll(name).state is not RollState.UPLOADED:
+                continue
+            result = archive_roll(catalogue, settings, name)
+        except UnknownRollError:
+            continue
+        except ImageRollError as error:
+            print(f"error: {error}", file=sys.stderr, flush=True)
+            stopped += 1
+            continue
+        print(result.message, flush=True)
+    if stopped:
+        print(
+            f"{stopped} {'archive' if stopped == 1 else 'archives'} could not be finished. "
+            "Each error is above. Once the cause is fixed, run for each: "
+            "image-roll archive <roll>",
+            file=sys.stderr,
+        )
+    return stopped
 
 
 def _upload_one(catalogue: Catalogue, settings: Settings, name: str, *, dry_run: bool) -> bool:
