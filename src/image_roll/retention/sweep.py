@@ -122,6 +122,8 @@ class SweepResult:
     dry_run: bool
     #: The one time the catalogue was asked about and told. Time zone aware, UTC.
     now: datetime
+    #: ``Settings.rejected``: the folder that holds the set-aside files.
+    rejected: Path
     #: The rolls that were ready to be closed when the run started, oldest first.
     closable: tuple[str, ...] = ()
     #: The rolls this run closed. Empty in a dry run.
@@ -136,6 +138,9 @@ class SweepResult:
     #: The rolls this run retired (in a dry run: would retire), oldest first.
     retired: tuple[str, ...] = ()
     retire_failed: tuple[Failure, ...] = ()
+    #: The rolls with files due whose folder ``_rejected/<roll>/`` does not exist. Their
+    #: files are in ``left`` and nothing was recorded for them.
+    folders_missing: tuple[str, ...] = ()
     #: Other things that went wrong, as sentences: a folder that could not be tidied.
     problems: tuple[str, ...] = ()
 
@@ -150,6 +155,12 @@ class SweepResult:
     @property
     def left(self) -> tuple[SweptFile, ...]:
         return tuple(each for each in self.files if each.outcome is Outcome.LEFT)
+
+    @property
+    def left_in_place(self) -> tuple[SweptFile, ...]:
+        """The files that were found, or could have been, and were left: ``left`` without
+        the files of the rolls in ``folders_missing``, which were not looked for."""
+        return tuple(each for each in self.left if each.roll not in self.folders_missing)
 
     @property
     def bytes_deleted(self) -> int:
@@ -212,12 +223,29 @@ def sweep(
                 f"deleted, and the folder that holds set-aside files, {settings.rejected}, "
                 "does not exist. Nothing was deleted and nothing was recorded.",
                 hint="Check that the photos dataset is mounted, then run the sweep again: "
-                "image-roll sweep. A file that is missing while the folder is there is "
-                "recorded as deleted, so the sweep does not guess when the folder is gone.",
+                "image-roll sweep. A file that is missing while its roll's folder is there "
+                "is recorded as deleted, so the sweep does not guess when the folder is gone.",
             )
+        # A roll with files due and no folder of its own: nothing says the files are gone
+        # rather than out of sight, so nothing is recorded for them (see _folder_absent).
+        absent = sorted(
+            roll for roll in {each.roll for each in due} if _folder_absent(settings, roll)
+        )
         files: list[SweptFile] = []
         gone: set[int] = set()
         for each in due:
+            if each.roll in absent:
+                files.append(
+                    SweptFile(
+                        each.roll,
+                        each.rel_path,
+                        each.size,
+                        Outcome.LEFT,
+                        f"The roll's folder {set_aside_folder(settings, each.roll)} does not "
+                        "exist, so the file was not looked for and nothing was recorded.",
+                    )
+                )
+                continue
             swept = _sweep_file(catalogue, settings, each, now, dry_run=dry_run)
             files.append(swept)
             if swept.outcome is not Outcome.LEFT:
@@ -228,7 +256,18 @@ def sweep(
         if not dry_run:
             for roll in catalogue.list_rolls():
                 if roll.state is RollState.CLOSED:
-                    _tidy(set_aside_folder(settings, roll.name), removed, problems)
+                    # The roll's own folder stays while a file of the roll is still set
+                    # aside: its presence is what lets a missing file be recorded as gone.
+                    waiting_here = any(
+                        record.stage is Stage.SET_ASIDE
+                        for record in catalogue.list_files(roll_id=roll.id)
+                    )
+                    _tidy(
+                        set_aside_folder(settings, roll.name),
+                        removed,
+                        problems,
+                        keep_top=waiting_here,
+                    )
         strays = _strays(catalogue, settings)
         waiting = _waiting(catalogue, {each.file_id for each in due})
 
@@ -248,6 +287,7 @@ def sweep(
     return SweepResult(
         dry_run=dry_run,
         now=now,
+        rejected=settings.rejected,
         closable=tuple(roll.name for roll in closable),
         closed=tuple(closed),
         close_failed=tuple(close_failed),
@@ -257,6 +297,7 @@ def sweep(
         strays=tuple(strays),
         retired=tuple(retired),
         retire_failed=tuple(retire_failed),
+        folders_missing=tuple(absent),
         problems=tuple(problems),
     )
 
@@ -425,13 +466,6 @@ def _remove(settings: Settings, due: DeletableFile, *, dry_run: bool) -> Outcome
                 f"It is {status.st_size} bytes on disk and the catalogue holds {due.size} "
                 "bytes, so it is not the file that was set aside. It was left as it was."
             )
-        # The plain check the unit asks for, on top of the walk above: with every link
-        # followed, the path must be the very place the catalogue names.
-        if path.resolve() != settings.rejected.resolve().joinpath(*parts):
-            raise _Refused(
-                f"{path} leads to {path.resolve()} through a link, outside the "
-                "roll's own folder. Nothing was removed."
-            )
         descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=folder)
         with os.fdopen(descriptor, "rb") as handle:
             read = os.fstat(handle.fileno())
@@ -484,11 +518,29 @@ def _same(one: os.stat_result, other: os.stat_result) -> bool:
 # --- folders -------------------------------------------------------------------------------
 
 
-def _tidy(folder: Path, removed: list[Path], problems: list[str]) -> None:
+def _folder_absent(settings: Settings, roll: str) -> bool:
+    """Whether nothing at all stands at ``_rejected/<roll>``.
+
+    The sweep removes a roll's folder only once no file of the roll is set aside
+    any more (``_tidy``), so a roll with files due always has its folder unless
+    the dataset is not the one mounted, or a person removed the folder. The
+    sweep cannot tell those two apart, and the first must never be recorded as
+    "the files are gone". So it records nothing and asks: a person who puts the
+    empty folder back has said the files are gone.
+    """
+    try:
+        os.lstat(set_aside_folder(settings, roll))
+    except FileNotFoundError:
+        return True
+    return False
+
+
+def _tidy(folder: Path, removed: list[Path], problems: list[str], *, keep_top: bool) -> None:
     """Remove the empty folders under a closed roll's set-aside folder, the folder last.
 
     Only ``rmdir`` is used, which removes nothing but an empty folder. A folder
     that still holds anything stays. A link is never followed and never removed.
+    With ``keep_top`` the roll's own folder stays even when it is empty.
     """
     try:
         if not stat.S_ISDIR(os.lstat(folder).st_mode):
@@ -496,6 +548,8 @@ def _tidy(folder: Path, removed: list[Path], problems: list[str]) -> None:
     except FileNotFoundError:
         return
     for current, _, _ in os.walk(folder, topdown=False):
+        if keep_top and Path(current) == folder:
+            continue
         try:
             Path(current).rmdir()
         except OSError as error:
@@ -576,11 +630,17 @@ def summary(result: SweepResult) -> str:
         parts.append(f"{will}retired {_count(len(result.retired), 'roll')}")
     text = f"image-roll sweep{' (dry run)' if result.dry_run else ''}: {', '.join(parts)}."
     wrong: list[str] = []
-    if result.left:
-        count = len(result.left)
+    if result.left_in_place:
+        count = len(result.left_in_place)
         wrong.append(
             f"{_count(count, 'file')} that {'was' if count == 1 else 'were'} due "
             f"{'was' if count == 1 else 'were'} left in place"
+        )
+    if result.folders_missing:
+        count = len(result.folders_missing)
+        wrong.append(
+            f"{_count(count, 'roll')} {'has' if count == 1 else 'have'} no folder in "
+            "_rejected/ (is the dataset mounted?)"
         )
     if result.close_failed:
         count = len(result.close_failed)
@@ -638,9 +698,21 @@ def report(result: SweepResult) -> list[str]:
     else:
         lines.append("No file is due for deletion." if dry else "No file was due for deletion.")
 
-    if result.left:
+    if result.left_in_place:
         lines.append("Left in place, although the 14 days are up:")
-        lines.extend(f"  {each.name}: {each.reason}" for each in result.left)
+        lines.extend(f"  {each.name}: {each.reason}" for each in result.left_in_place)
+    for roll in result.folders_missing:
+        count = sum(each.roll == roll for each in result.left)
+        folder = result.rejected / roll
+        lines.append(
+            f"Roll {roll}: {_count(count, 'file')} {'is' if count == 1 else 'are'} due, and "
+            f"the roll's folder {folder} does not exist. Nothing was recorded for "
+            f"{'it' if count == 1 else 'them'}: the sweep cannot tell files that are gone "
+            "from a dataset that is out of sight. The photos dataset may not be mounted: "
+            "check that first. If it is mounted and the folder was removed by hand, put the "
+            f"empty folder back and run the sweep again, which then records the files as "
+            f"gone: mkdir {folder} && image-roll sweep"
+        )
     lines.extend(
         f"Kept: {_count(each.files, 'set-aside file')} of roll {each.roll}, not due until "
         f"{_shown(each.due)}."

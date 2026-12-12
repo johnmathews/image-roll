@@ -85,7 +85,7 @@ def run_sweep(args: argparse.Namespace, settings: Settings) -> int:
 def notification(result: SweepResult) -> str:
     """The summary line, and the files that were left when there are any."""
     lines = [sweep_module.summary(result)]
-    left = [each.name for each in result.left]
+    left = [each.name for each in result.left_in_place]
     lines.extend(f"Left: {name}" for name in left[:_NAMES_SHOWN])
     if len(left) > _NAMES_SHOWN:
         lines.append(f"and {len(left) - _NAMES_SHOWN} more")

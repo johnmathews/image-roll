@@ -316,18 +316,67 @@ def test_a_file_already_gone_from_disk_is_recorded_as_deleted_and_counted_apart(
     assert retired.files_deleted == 2
 
 
-def test_a_whole_roll_folder_removed_by_hand_is_recorded_and_the_roll_retires(
+def test_a_roll_whose_folder_is_absent_has_nothing_recorded_until_the_folder_is_put_back(
     settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, clock: Clock
 ) -> None:
+    """An empty ``_rejected/`` with due files is what an unmounted dataset looks like when the
+    layout exists on the disk underneath. Nothing may be recorded as gone on that evidence."""
     built = closed_roll()
+    other = closed_roll(SECOND)
     shutil.rmtree(set_aside_folder(settings, ROLL))
-    due(catalogue, clock, built)
+    clock.advance(REJECT_RETENTION + DAY)
+    before = stages(catalogue, built)
 
+    for dry_run in (True, False):
+        result = sweep_module.sweep(catalogue, settings, dry_run=dry_run)
+
+        assert not result.ok
+        assert result.folders_missing == (ROLL,)
+        assert (len(result.missing), len(result.left)) == (0, 2)
+        assert {each.roll for each in result.left} == {ROLL}
+        assert all("does not exist" in each.reason for each in result.left)
+        assert ROLL not in result.retired
+        assert stages(catalogue, built) == before
+        text = "\n".join(sweep_module.report(result))
+        assert f"Roll {ROLL}: 2 files are due" in text
+        assert "may not be mounted" in text
+        assert f"mkdir {set_aside_folder(settings, ROLL)}" in text
+        assert "1 roll has no folder in _rejected/" in sweep_module.summary(result)
+    # The other roll, whose folder is there, was swept as usual by the real run.
+    assert result.retired == (SECOND,) and len(result.deleted) == 2
+    assert catalogue.events()[-1].action == "roll_retired"
+    assert other.roll.name == SECOND
+
+    # A person confirms the files are gone by putting the empty folder back.
+    set_aside_folder(settings, ROLL).mkdir()
+    again = sweep_module.sweep(catalogue, settings)
+
+    assert again.ok and again.folders_missing == ()
+    assert (len(again.missing), len(again.deleted)) == (2, 0)
+    assert again.retired == (ROLL,)
+    assert not set_aside_folder(settings, ROLL).exists()
+
+
+def test_an_emptied_roll_folder_is_kept_until_its_files_are_recorded(
+    settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, clock: Clock
+) -> None:
+    """Every reject rescued by hand before its day: the sweep must not tidy the roll's folder
+    away, or the files could never be recorded as gone."""
+    built = closed_roll()
+    for path in REJECTED_PATHS:
+        set_aside_file(settings, ROLL, PurePosixPath(path)).unlink()
+    clock.advance(DAY)
+
+    early = sweep_module.sweep(catalogue, settings)
+
+    assert early.ok and early.files == () and early.folders_removed == ()
+    assert set_aside_folder(settings, ROLL).is_dir()
+
+    due(catalogue, clock, built)
     result = sweep_module.sweep(catalogue, settings)
 
-    assert result.ok
-    assert (len(result.missing), len(result.deleted)) == (2, 0)
-    assert result.retired == (ROLL,)
+    assert result.ok and len(result.missing) == 2 and result.retired == (ROLL,)
+    assert result.folders_removed == (set_aside_folder(settings, ROLL),)
 
 
 def test_a_missing_set_aside_folder_stops_the_sweep_and_records_nothing(
@@ -499,10 +548,13 @@ def test_a_crash_before_the_roll_is_retired_is_finished_by_the_next_run(
         with pytest.raises(Crash):
             sweep_module.sweep(catalogue, settings)
     assert set(stages(catalogue, built).values()) == {Stage.ARCHIVED, Stage.DELETED}
+    # The tidy ran before the crash: the roll's folder is gone and the roll is still live.
+    assert not set_aside_folder(settings, ROLL).exists()
 
     result = sweep_module.sweep(catalogue, settings)
 
     assert result.ok and result.files == () and result.retired == (ROLL,)
+    assert result.folders_missing == ()
 
 
 # --- criterion 4: a dry run ----------------------------------------------------------------

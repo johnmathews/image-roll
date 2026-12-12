@@ -39,7 +39,7 @@
    sudo -u image-roll sqlite3 <root>/10_cull/backup/catalogue.db "PRAGMA integrity_check"    # expect: ok
    ```
 
-   `<catalogue.db>` is the value of `IMAGE_ROLL_CATALOGUE_DB` in the settings file (§4). `.backup` is safe while the app runs. Put the third line in the service user's crontab (`sudo crontab -u image-roll -e`) to run it daily. To restore, stop the web app, the upload unit and the sweep timer, copy the backup over `<catalogue.db>` and start them again. A restored catalogue is older than the dataset: a roll closed or swept since the backup is `uploaded` or `closed` again in it. Run `image-roll sweep --dry-run` before the timer starts again and read what it would do: files the sweep deleted since the backup show as "already gone". No test covers a restore, so tell the developer when the dry run lists anything else that was not expected.
+   `<catalogue.db>` is the value of `IMAGE_ROLL_CATALOGUE_DB` in the settings file (§4). `.backup` is safe while the app runs. Put the third line in the service user's crontab (`sudo crontab -u image-roll -e`) to run it daily. To restore, stop the web app, the upload unit and the sweep timer, copy the backup over `<catalogue.db>` and start them again. A restored catalogue is older than the dataset: a roll closed or swept since the backup is `uploaded` or `closed` again in it. Run `image-roll sweep --dry-run` before the timer starts again and read what it would do: files the sweep deleted since the backup show as "already gone", and a roll the sweep finished since the backup shows as a roll whose folder does not exist (§7.5 item 8). No test covers a restore, so tell the developer when the dry run lists anything else that was not expected.
 
 image-roll creates the folders inside the dataset (§4). `00_inbox/<roll>/` is read-only once a roll is complete, and is removed when the roll is closed: its kept files are then in `library/`, read-only, and its rejected files in `_rejected/<roll>/` for 14 days ([promote-upload.md](promote-upload.md) §14 and §15).
 
@@ -247,7 +247,7 @@ ls -R <root>/_rejected/<roll>/
 mv <root>/_rejected/<roll>/<path> <somewhere outside the dataset's pipeline folders>
 ```
 
-1. Move or copy the file out. Do not edit it in place and do not put anything into `_rejected/`.
+1. Move or copy the file out. Do not edit it in place and do not put anything into `_rejected/`. Leave the folder `_rejected/<roll>/` itself where it is, also when it is empty: the sweep removes it once the roll's files are recorded.
 2. Nothing needs doing in the catalogue. On its day the sweep finds a moved file gone, records it as deleted, says so in its summary ("already gone from disk") and retires the roll. A copied file's original is deleted on its day.
 3. Send the rescued file to Immich by hand: upload it in the Immich web app, or with `immich-go upload from-folder`. Ingesting it does nothing, because ingest knows its content as rejected and skips it ([ingest.md](ingest.md) §3.2).
 4. To keep the original beside the other kept files, copy it into `library/YYYY/MM/DD/` by hand. The catalogue does not list it there, and nothing in image-roll reads or removes a file in `library/` that it does not list.
@@ -267,7 +267,13 @@ sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-r
 5. **"Not deleted: ... holds entries the catalogue does not list".** Something is in `_rejected/` that image-roll did not put there, or that the close reported as unlisted. The sweep never deletes it and names it on every run. Move it away or remove it by hand. The folder goes with the next sweep once it is empty.
 6. **"the clock reads ... earlier than the newest time".** Nothing was deleted. Fix the clock (§5.1 item 4) and run the sweep again. If the clock was wrong earlier and is right now, the newest event carries a time in the future: wait until that time has passed.
 7. **"there is no catalogue at" or "the folder that holds set-aside files ... does not exist".** The dataset is not mounted, or the settings name another place. Nothing was changed. Mount it and run the sweep again.
-8. **A roll could not be closed.** The message is the close's own ([promote-upload.md](promote-upload.md) §14.5). The sweep went on with the other rolls.
+8. **"Roll ...: N files are due, and the roll's folder ... does not exist".** Nothing was recorded for that roll. First check that the dataset is mounted: `findmnt <root>` and `ls <root>/library`. When it was not, mount it and run the sweep again. When it is mounted, the folder was removed by hand with its files. Put the empty folder back to say so, and the sweep records the files as gone and retires the roll:
+
+   ```bash
+   sudo -u image-roll mkdir <root>/_rejected/<roll>
+   sudo systemctl start image-roll-sweep.service
+   ```
+9. **A roll could not be closed.** The message is the close's own ([promote-upload.md](promote-upload.md) §14.5). The sweep went on with the other rolls.
 
 ### 7.6 Ingest stops because a `library/` copy is missing
 

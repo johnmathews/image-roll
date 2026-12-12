@@ -12,16 +12,24 @@ catalogue is the record of where each file went.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import glob
+import os
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 from image_roll.catalogue.models import Decision, RetiredRoll, Roll
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
+from image_roll.errors import ImageRollError
 
 #: Who the event log names for a removal.
 ACTOR = "remove-roll"
+
+
+class RollBusyError(ImageRollError):
+    """A promote of the roll is running, so the roll is not removed now."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,13 +79,65 @@ def remove_roll(catalogue: Catalogue, settings: Settings, roll_name: str) -> Rem
     """Remove the roll named ``roll_name`` from the catalogue and say what was left.
 
     The catalogue checks the roll and removes its rows in one transaction
-    (``Catalogue.remove_roll``). Then the roll's cached previews are removed.
+    (``Catalogue.remove_roll``), under the lock a promote of the roll holds:
+    :class:`RollBusyError` when a promote is running. Then the roll's cached previews are removed.
     The roll's folder is never opened.
     """
     roll = catalogue.get_roll(roll_name)
     folder = _folder(settings, roll.name)
-    record = catalogue.remove_roll(roll.id, actor=ACTOR)
+    with _promote_lock(settings, roll):
+        record = catalogue.remove_roll(roll.id, actor=ACTOR)
     return Removal(record=record, folder=folder, previews_removed=_drop_previews(settings, roll))
+
+
+@contextlib.contextmanager
+def _promote_lock(settings: Settings, roll: Roll) -> Iterator[None]:
+    """Hold the lock a promote of this roll holds, or raise when a promote has it.
+
+    Promote is the one step that takes a lock per roll: an exclusive ``flock`` on
+    ``Settings.promote_lock``, never waited for, with the file removed on the way
+    out (``image_roll.promote.promote``). The pipeline's parts do not import
+    each other's internals, so the same few lines are here. Analysis and upload
+    take no lock per roll: a removal beside an analysis is settled by the
+    catalogue's transactions, and an upload never touches a roll under review.
+    """
+    path = settings.promote_lock(roll.name)
+    descriptor: int | None = None
+    try:
+        while descriptor is None:
+            opened = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+            try:
+                fcntl.flock(opened, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                # The last holder removes the file on its way out, and a lock on a removed
+                # file keeps nobody out: only a lock on the file that is there now counts.
+                held, current = os.fstat(opened), path.stat()
+                if (held.st_dev, held.st_ino) == (current.st_dev, current.st_ino):
+                    descriptor = opened
+            except FileNotFoundError:
+                pass
+            finally:
+                if descriptor is None:
+                    os.close(opened)
+    except BlockingIOError as error:
+        raise RollBusyError(
+            f"Couldn't remove roll {roll.name!r}: a promote of this roll is running (it holds "
+            f"the lock {path}). Nothing was removed.",
+            hint="Wait for the promote to finish. A roll it approved can no longer be removed. "
+            f"If the roll is then still under review, run: image-roll remove-roll {roll.name}",
+        ) from error
+    except OSError as error:
+        raise RollBusyError(
+            f"Couldn't remove roll {roll.name!r}: its lock file {path} could not be made or "
+            f"locked ({error.strerror or error}). Nothing was removed.",
+            hint=f"Check that this user can write to {path.parent}, then run: "
+            f"image-roll remove-roll {roll.name}",
+        ) from error
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            path.unlink()
+        os.close(descriptor)
 
 
 def _folder(settings: Settings, roll_name: str) -> Path | None:

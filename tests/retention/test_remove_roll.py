@@ -19,7 +19,7 @@ from image_roll.config import ENV_CATALOGUE_DB, ENV_NTFY_URL, ENV_PHOTOS_ROOT, S
 from image_roll.errors import ImageRollError
 from image_roll.ingest.run import Known, ingest
 from image_roll.retention import cli as retention_cli
-from image_roll.retention.remove import ACTOR, plan_removal, remove_roll
+from image_roll.retention.remove import ACTOR, RollBusyError, plan_removal, remove_roll
 from tests.ingest.support import ROLL as CARD_ROLL
 from tests.ingest.support import finish_roll
 from tests.promote.rolls import RAW_ONLY, VIDEO, BuiltRoll, build_roll, snapshot
@@ -289,3 +289,52 @@ def test_a_roll_whose_folder_is_gone_is_removed_and_the_output_says_so(
     assert "No folder of the roll is on the dataset" in out
     with pytest.raises(UnknownRollError):
         catalogue.get_roll(ROLL)
+
+
+def test_a_roll_that_a_promote_holds_is_refused_and_nothing_changes(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll
+) -> None:
+    """Promote takes a lock per roll. A removal beside it would pull the rows from under it."""
+    import fcntl
+    import os
+
+    lock = settings.promote_lock(ROLL)
+    held = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
+    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    before = whole_tree(settings.photos_root)
+    try:
+        with pytest.raises(RollBusyError) as refused:
+            remove_roll(catalogue, settings, ROLL)
+        with pytest.raises(RollBusyError):
+            run(["remove-roll", ROLL, "--yes"], settings)
+    finally:
+        os.close(held)
+
+    assert "a promote of this roll is running" in refused.value.message
+    assert "Nothing was removed" in refused.value.message
+    assert refused.value.hint and f"image-roll remove-roll {ROLL}" in refused.value.hint
+    assert whole_tree(settings.photos_root) == before
+    assert catalogue.get_roll(ROLL) == built.roll
+
+    remove_roll(catalogue, settings, ROLL)  # the lock went with its holder
+
+    assert not lock.exists()  # and the removal leaves no lock file behind
+    with pytest.raises(UnknownRollError):
+        catalogue.get_roll(ROLL)
+
+
+def test_a_roll_that_moved_on_after_the_question_is_refused_by_the_store(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll
+) -> None:
+    """A pin: the store checks again inside its transaction, whatever the caller saw before."""
+    plan_removal(catalogue, settings, ROLL)  # the roll was removable when the question was asked
+    approved = catalogue.set_roll_state(built.roll.id, RollState.APPROVED, actor="web")
+    inbox = snapshot(settings.inbox)
+    events = catalogue.events()
+
+    with pytest.raises(RollNotRemovableError):
+        remove_roll(catalogue, settings, ROLL)
+
+    assert catalogue.get_roll(ROLL) == approved and catalogue.events() == events
+    assert snapshot(settings.inbox) == inbox
+    assert not settings.promote_lock(ROLL).exists()

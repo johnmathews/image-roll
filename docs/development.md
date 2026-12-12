@@ -59,7 +59,7 @@ CI runs them in these jobs:
 | `IMAGE_ROLL_IMMICH_GO` | immich-go binary | `immich-go` |
 | `IMAGE_ROLL_IMMICH_SERVER` | Immich server URL | none |
 | `IMAGE_ROLL_IMMICH_API_KEY` | Immich API key | none |
-| `IMAGE_ROLL_NTFY_URL` | ntfy topic URL for ingest notifications | none |
+| `IMAGE_ROLL_NTFY_URL` | ntfy topic URL. Ingest posts a summary there, and the daily sweep posts one when it deleted files or something failed | none |
 | `IMAGE_ROLL_LOGIN_USER` | the login's user name ([api.md](api.md) §1.2) | none |
 | `IMAGE_ROLL_LOGIN_PASSWORD_HASH` | the login's password hash, from `image-roll hash-password` | none |
 | `IMAGE_ROLL_SESSION_SECRET` | the secret that signs sessions, 32 characters or more | none |

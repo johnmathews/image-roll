@@ -498,14 +498,15 @@ The rules above every other:
 | 2 | Close every roll that is ready: `uploaded` or `nothing_kept`, with every file `archived` or `rejected` (§14.1). A close that fails is reported and the run goes on. A roll with a file still at `uploaded` waits for its archive, which `image-roll upload --all-ready` finishes |
 | 3 | Take the library lock (§13.4 item 4), read the clock once, and ask `deletable_files` for that time |
 | 4 | For each file in the answer, do the steps of §15.2. A failure on one file is reported and the run goes on |
-| 5 | Remove the empty folders under `_rejected/<roll>/` of every closed roll, the roll's folder last |
+| 5 | Remove the empty folders under `_rejected/<roll>/` of every closed roll. The roll's own folder goes last, and only once no file of the roll is at `set_aside` any more |
 | 6 | Retire every roll `Catalogue.retirable_rolls` returns: closed, with every file `archived` or `deleted` ([catalogue.md](catalogue.md) §11.4) |
 | 7 | Report what `_rejected/` holds that the catalogue does not list (§15.4), print the report and send the notification (§15.6) |
 
 1. A roll closed in phase 2 has its rejects set aside at that moment, so they are due 14 days later, never in the same run.
 2. A roll with nothing set aside (promoted with "keep everything", or with no reject) is closed in phase 2 and retired in phase 6 of the same run.
 3. The close takes the library lock itself, one roll at a time. The sweep holds the lock from phase 3 to phase 6, so no archive, close or second sweep runs beside a deletion.
-4. If files are due and `_rejected/` itself is missing, the sweep stops and records nothing: a missing folder means an unmounted dataset, and a missing file would be recorded as deleted.
+4. If files are due and `_rejected/` itself is missing, the sweep stops and records nothing: a missing folder means an unmounted dataset.
+5. If a roll has files due and its own folder `_rejected/<roll>/` is missing, the sweep records nothing for that roll, names it, goes on with the other rolls and exits 1 (§15.3).
 
 ### 15.2 The steps for one file
 
@@ -515,14 +516,15 @@ The rules above every other:
 | --- | --- | --- | --- |
 | 1 | `deletable_files(now)` names the file: stage `set_aside`, roll `closed`, set aside 14 days or more before `now` | nothing changed | starts again |
 | 2 | Walk from `_rejected/` to the file's folder one name at a time, each through the folder already open, following no link. A link or a non-folder on the way stops the file | nothing changed | starts again |
-| 3 | Look at `<file>` without following a link: it must be a regular file of the catalogued size, and the path with every link resolved must be the catalogued place | nothing changed | starts again |
+| 3 | Look at `<file>` in that open folder without following a link: it must be a regular file of the catalogued size. Steps 2 and 3 together are the check that the file is inside `_rejected/<roll>/` with every link resolved: no name on the way is a link | nothing changed | starts again |
 | 4 | Open the file without following a link, check that it is the file step 3 saw, and read it whole. Its SHA-256 must be the catalogue's | nothing changed | starts again |
 | 5 | Check once more that the name still stands for that file, and remove it through the open folder | the file is gone and the catalogue says `set_aside` | finds the file missing, records it as deleted and counts it under "already gone" |
 | 6 | Flush the folder to disk | as step 5 | as step 5 |
 | 7 | `Catalogue.mark_deleted(file_id, now=now, actor="sweep")`: the file becomes `deleted`, and a `stage_changed` event is logged. The store asks its own rule again for this file at `now` | the file is `deleted` | the file is no longer in the answer |
 
 1. Steps 1 to 4 change nothing. A file that fails one of them is listed under "Left in place" with the reason, and the command exits 1.
-2. A file that is not on disk at step 2 or 3 is recorded as deleted: nothing is left to delete, and the roll could otherwise never be retired. The summary counts it apart ("already gone from disk"). §15.3 says what that means for a rescue.
+2. A file that is not on disk at step 2 or 3, while its roll's folder `_rejected/<roll>/` is there, is recorded as deleted: nothing is left to delete, and the roll could otherwise never be retired. The summary counts it apart ("already gone from disk"). §15.3 says what that means for a rescue, and what happens when the roll's folder is missing too.
+   A crash after phase 5 removed a roll's folder and before phase 6 retired the roll leaves a closed roll with no folder and no file at `set_aside`: nothing of it is due, and the next run retires it.
 3. The catalogue records a deletion only after the file is gone. A crash between steps 5 and 7 leaves the catalogue behind the disk, never ahead of it.
 4. A crash in phase 5 leaves empty folders, which the next run removes. A crash inside `retire_roll` rolls its transaction back, and the next run retires the roll.
 5. A dry run does steps 1 to 4 for every file, reading every byte a real run reads, and stops there.
@@ -534,12 +536,15 @@ The rules above every other:
 3. A file that was copied leaves its original in `_rejected/`, which the sweep deletes on its day.
 4. Ingest treats that file's content as known and rejected from then on, so ingesting the rescued file imports nothing ([ingest.md](ingest.md) §3.2). A rescued file goes to Immich by hand.
 5. A file that was edited in place no longer has the catalogue's checksum. The sweep leaves it and reports it on every run until a person moves it away.
+6. **Leave the roll's folder `_rejected/<roll>/` in place**, also when every file in it was moved away. The sweep keeps an empty roll folder until the roll's files are recorded. The folder is how the sweep tells "these files are gone" from "the dataset is not mounted": an unmounted dataset whose folder layout exists on the disk underneath shows an empty `_rejected/`.
+7. When a roll has files due and its folder is missing, the sweep records nothing for that roll, says so for the roll and exits 1. There are two causes. The dataset is not mounted: mount it and run the sweep again. Or a person removed the folder: put the empty folder back, `mkdir <root>/_rejected/<roll>`, and run the sweep again, which then records the files as gone and retires the roll.
 
 ### 15.4 What the sweep leaves and reports
 
 | Found | What the sweep does |
 | --- | --- |
 | a due file whose size or SHA-256 differs from the catalogue's | leaves it, lists it under "Left in place", exits 1 |
+| files due for a roll whose folder `_rejected/<roll>/` does not exist | records nothing for the roll, names the roll and the two causes (§15.3 item 7), exits 1 |
 | a symbolic link in place of a due file, of a folder on its path, or of the roll's folder | leaves the link and what it leads to, lists the file, exits 1 |
 | something that is no regular file in place of a due file | the same |
 | a due file that cannot be removed (permissions) | the same. The other files still go |
@@ -560,7 +565,7 @@ An unlisted file is reported on standard output only. It changes neither the exi
 
 1. The report says what was closed, lists each deleted file with its size, gives a count and the bytes per roll, lists each file left in place with the reason, says which set-aside files are kept and until when, names the folders it removed and the rolls it retired, and ends with one summary line.
 2. `--dry-run` makes the same selection and the same checks and prints the same file list. It closes no roll, removes no file or folder, writes nothing to the catalogue, takes no lock and sends no notification. A dry run does not know about files a real run would set aside by closing a roll: they are not due for 14 more days.
-3. The exit code is 1 when a due file was left in place, a roll could not be closed or retired, or an empty folder could not be removed. Otherwise 0.
+3. The exit code is 1 when a due file was left in place, a roll with files due has no folder, a roll could not be closed or retired, or an empty folder could not be removed. Otherwise 0.
 4. When `IMAGE_ROLL_NTFY_URL` is set, the sweep sends its summary line when it deleted something or when something failed, and names up to five files it left. A run that had nothing to delete sends nothing. A sweep that cannot start (the clock, a missing catalogue) sends the reason. A notification that cannot be sent is a warning on standard error.
 
 ### 15.7 Calling from code
@@ -572,6 +577,7 @@ result = sweep(catalogue, settings, dry_run=False)
 result.closed, result.close_failed  # phase 2
 result.files  # every file deletable_files returned, each with its outcome
 result.deleted, result.missing, result.left  # the same files, by outcome
+result.folders_missing  # rolls with files due and no folder: their files are in left, unrecorded
 result.bytes_deleted
 result.waiting  # set-aside files that are not due, by roll
 result.strays  # what _rejected/ holds that the catalogue does not list (§15.4)
