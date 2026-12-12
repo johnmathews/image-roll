@@ -46,7 +46,7 @@
 
 - The review front end is a Vue 3 single-page app (Vite, Tailwind v4, TypeScript) in `frontend/`. It talks to the FastAPI review API over JSON, and FastAPI serves its built files. (0007)
 
-- The app has its own login for one user: a signed session cookie, a scrypt password hash, and the credentials in the environment file. Every route under `/api` needs a session, except the health check and the log-in route. Decided 2026-12-12, not yet built. (0011)
+- The app has its own login for one user: a signed session cookie, a scrypt password hash, and the credentials in the environment file. Every route under `/api` needs a session, except the health check and the log-in route. The API side is built; the login screen is not yet. (0011)
 
 - **In force:** 0007, 0011
 

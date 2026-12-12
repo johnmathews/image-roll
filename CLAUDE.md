@@ -19,7 +19,7 @@ These are the README's rules. Each one has a check behind it or is on the way to
 ```bash
 uv sync                          # install
 uv run pytest                    # tests
-uv run coverage run -m pytest && uv run coverage report   # tests with the coverage floor
+uv run pytest -n auto --cov --cov-report= && uv run coverage report   # tests with the coverage floor, one worker per core
 uv run ruff check . && uv run ruff format --check .       # lint and format
 uv run mypy                      # types (strict)
 python3 scripts/check_adr_digest.py .                     # every ADR is in the digest

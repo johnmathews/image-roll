@@ -115,7 +115,7 @@ sudo udevadm control --reload
 sudo systemctl enable --now image-roll-upload.path image-roll-web.service
 ```
 
-The web app listens on `127.0.0.1:8420` and has no login. Put Traefik or Tailscale in front of it, and name the proxy's host in `IMAGE_ROLL_ALLOWED_HOSTS` (§4). The proxy must pass the browser's `Host` header on. When every change in the app answers `403 cross_site_request`, the proxy replaces that header.
+The web app listens on `127.0.0.1:8420` and has its own login (§4). Put Traefik or Tailscale in front of it for HTTPS, and name the proxy's host in `IMAGE_ROLL_ALLOWED_HOSTS` (§4). The proxy must pass the browser's `Host` header on. When every change in the app answers `403 cross_site_request`, the proxy replaces that header.
 
 The path unit starts one upload run when any roll in the outbox has a `READY` file. The upload renames `READY` before it starts immich-go, so a failed upload cannot start the unit again in a loop.
 

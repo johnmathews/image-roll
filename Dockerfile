@@ -3,7 +3,8 @@
 #   docker build -t image-roll .
 #   docker run --rm -p 127.0.0.1:8420:8420 -v /path/to/photos:/photos image-roll
 #
-# The API has no login. Publish the port on localhost or put a proxy with a login in front of it.
+# With no login set, the API answers anyone who reaches the port: publish it on localhost only.
+# To serve another host name, set the login and IMAGE_ROLL_ALLOWED_HOSTS (docs/api.md §1.2).
 # docs/api.md §8 describes the image.
 
 # Base images are pinned by digest. Each tag is kept beside it for the next update.

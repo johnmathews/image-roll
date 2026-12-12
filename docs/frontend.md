@@ -31,7 +31,7 @@ npm run dev                                # terminal 2, from frontend/, on port
 ```
 
 3. The dev server sends `/api` to `http://127.0.0.1:8420`. `IMAGE_ROLL_API` names another address. The API refuses a write whose `Origin` is another site ([api.md](api.md) §1), so the proxy in `vite.config.ts` sends the API's own host and origin with each request. The built app is served by the API itself and needs no proxy.
-4. The local stack has no login, so the standard demo login does not apply.
+4. The local stack runs with no login by default. `image-roll serve --demo-login` asks for the standard demo login, `demo` and `demo-password` ([api.md](api.md) §1.2). The app has no login screen yet, so the demo and the end-to-end tests run without it.
 5. `npm run demo` and the end-to-end servers start `image-roll` from `.venv/bin`, the environment `uv sync` makes. They do not go through `uv run`, which checks the environment again before every command. After a change to `uv.lock`, run `uv sync` again. A missing `.venv` stops them with a message that says so.
 6. `npm run demo` and the end-to-end servers hand `image-roll` no `IMAGE_ROLL_*` variable from the shell. They set `IMAGE_ROLL_PHOTOS_ROOT` to the temporary dataset and nothing else, so every other setting falls back to its default under that folder. A dataset, a catalogue (`IMAGE_ROLL_CATALOGUE_DB`) or an Immich key that the shell names is never read or written. `demoEnv` in `e2e/support/demo.ts` builds that environment.
 

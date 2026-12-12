@@ -60,6 +60,10 @@ CI runs them in these jobs:
 | `IMAGE_ROLL_IMMICH_SERVER` | Immich server URL | none |
 | `IMAGE_ROLL_IMMICH_API_KEY` | Immich API key | none |
 | `IMAGE_ROLL_NTFY_URL` | ntfy topic URL for ingest notifications | none |
+| `IMAGE_ROLL_LOGIN_USER` | the login's user name ([api.md](api.md) §1.2) | none |
+| `IMAGE_ROLL_LOGIN_PASSWORD_HASH` | the login's password hash, from `image-roll hash-password` | none |
+| `IMAGE_ROLL_SESSION_SECRET` | the secret that signs sessions, 32 characters or more | none |
+| `IMAGE_ROLL_DEBUG` | `1` serves `/api/docs` and the schema on a server with a login | off |
 | `IMAGE_ROLL_ALLOWED_HOSTS` | host names the review app answers to, comma-separated, without ports. `*` turns the check off ([api.md](api.md) §1.1) | `localhost,127.0.0.1,::1` |
 
 ## 4. Add a command
@@ -89,7 +93,7 @@ npm run demo
 
 ## 7. Keep versions current
 
-The rule is ADR-0012's: image-roll runs the latest stable release of Immich, immich-go and every library, and moves up after a major release. A release candidate, beta or other pre-release never counts.
+The rule is [ADR-0012](adr/0012-follow-the-latest-stable.md)'s: image-roll runs the latest stable release of Immich, immich-go and every library, and moves up after a major release. A release candidate, beta or other pre-release never counts.
 
 1. **Dependabot** ([dependabot.yml](../.github/dependabot.yml)) checks the `uv`, `npm` (`frontend/`), `github-actions` and `docker` ecosystems every week. It opens one grouped pull request per ecosystem, at most two open at a time per ecosystem.
 2. **The weekly tool check** ([tool-versions.yml](../.github/workflows/tool-versions.yml)) covers what Dependabot cannot read: the immich-go version and its checksums, the exiftool tag and commit, and the Playwright image tag. It runs `python3 scripts/check_tool_versions.py`, which compares each pin with the latest stable release and prints one line per pin. When any pin is behind, the workflow opens one issue titled `Pinned tools are behind their latest stable release`, or rewrites that issue's body if it is still open. Run the script by hand for the same answer. `--selftest` proves the comparison offline.

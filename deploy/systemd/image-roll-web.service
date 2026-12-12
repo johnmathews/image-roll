@@ -1,5 +1,6 @@
 # image-roll: the review web app.
-# It listens on localhost. Put Traefik or Tailscale in front of it: the app has no login.
+# It listens on localhost. Put Traefik or Tailscale in front of it for HTTPS. The app has its own login,
+# set in the environment file (docs/runbook.md §4).
 # List the host name the proxy serves in IMAGE_ROLL_ALLOWED_HOSTS, in the environment
 # file: the app refuses a request for any host name that is not listed.
 [Unit]

@@ -15,11 +15,11 @@ from image_roll.config import Settings
 from image_roll.web.app import create_app
 from image_roll.web.review import DECISION_ACTION, DECISION_UNDONE
 from tests.web.support import (
-    BASE_URL,
     add_plain_roll,
     decisions,
     error_of,
     events,
+    logged_in,
     roll_of,
     shots_of,
     stills,
@@ -405,7 +405,7 @@ def test_a_batch_that_fails_part_way_changes_nothing_and_leaves_nothing_to_undo(
     before = events(dataset)
 
     app = create_app(dataset, static_dir=None)
-    with TestClient(app, base_url=BASE_URL, raise_server_exceptions=False) as client:
+    with logged_in(app, raise_server_exceptions=False) as client:
         response = client.put(
             f"/api/rolls/{roll.name}/decisions",
             json={"decision": "reject", "shot_ids": [first, second, third]},
