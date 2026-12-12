@@ -118,7 +118,7 @@ def test_a_higher_blur_floor_suggests_more_rejects(client: TestClient, dataset: 
 
     def blurred(detail: Json) -> int:
         return sum(
-            shot["analysis"]["suggestion_reason"] == "Blurred"
+            shot["analysis"]["suggestion_reason"] == "Blurry"
             for group in detail["groups"]
             for shot in group["shots"]
         )

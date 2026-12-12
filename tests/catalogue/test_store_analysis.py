@@ -154,7 +154,7 @@ def drafts(ids: dict[str, int], file_ids: dict[str, int]) -> list[AnalysisGroupD
                     rank=3,
                     score=9.57,
                     suggestion=Suggestion.REJECT,
-                    suggestion_reason="Blurred",
+                    suggestion_reason="Blurry",
                 ),
             ),
         ),
@@ -248,7 +248,7 @@ def test_results_are_read_back_as_groups_in_display_order(
         3,
         9.57,
         Suggestion.REJECT,
-        "Blurred",
+        "Blurry",
     )
     assert (b.dhash, b.proxy_digest) == (f"{ids['b']:016x}", f"digest-{ids['b']}")
     assert b.source_file_id == file_ids["b"]
@@ -639,7 +639,7 @@ def test_update_rankings_rewrites_only_rank_score_and_suggestion(
                 rank=3,
                 score=1.0,
                 suggestion=Suggestion.REJECT,
-                suggestion_reason="Blurred",
+                suggestion_reason="Blurry",
             ),
         ],
     )
@@ -657,7 +657,7 @@ def test_update_rankings_rewrites_only_rank_score_and_suggestion(
         60.0,
         Suggestion.NONE,
     )
-    assert after[ids["c"]].suggestion_reason == "Blurred"
+    assert after[ids["c"]].suggestion_reason == "Blurry"
     assert after[ids["d"]] == before[ids["d"]]  # not named, so untouched
     for shot_id, old in before.items():
         new = after[shot_id]

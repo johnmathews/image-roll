@@ -23,7 +23,7 @@ The owner chose this voice on 2026-12-12 from three options ("plain words (b)").
 - **A button is a verb and its object.** "Approve roll", "Keep shot", "Reject shot", "Retry preview". A shortcut label is the verb alone, because the key acts on the focused shot: "Keep", "Reject", "Edit".
 - **The same verb all the way through.** The key says Keep, the button says "Keep shot", the state says Kept, the toast says "Kept 1 shot."
 - **A state is one word.** Kept, Rejected, Undecided. A roll's state is a short phrase after its count: "48 shots · in review".
-- **A reason names what the analysis saw.** Two or three words, sentence case, no full stop: "Eyes closed", "Subject soft", "Flat depth". A reason never says what to do. The reviewer decides.
+- **A reason names what the analysis saw.** Two or three words, sentence case, no full stop: "Eyes closed", "Soft", "Flat depth". A reason never says what to do. The reviewer decides.
 - **A suggestion is labelled as one.** The analysis suggests and never decides: "Pick" and "Suggested reject". The words Kept and Rejected belong to the reviewer's decisions.
 - **An error says what failed, what is safe, and what to do.** "The preview for DSCF4138 didn't load. The original is safe in the inbox." Then one button, "Retry preview". When a fix needs the server, the message gives the command to run.
 - **A consequence is stated before the button.** Approving a roll cannot be undone, and no dialog asks first. The line by the button says what the press does: "Approving sends 39 shots to Immich, undecided shots included."
@@ -52,7 +52,7 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Upload error (code 1) | The upload to Immich failed. The 39 shots are safe in the outbox. On the server, run `image-roll upload 2026-12-11_x100vi_01 --retry` |
 | Checksum mismatch | The roll wasn't approved. DSCF4127.RAF in the inbox no longer matches its checksum, so nothing was copied. |
 | No results found | No command or roll matches "aprove". |
-| Blurry, eyes shut, bad composition | Subject soft · Eyes closed · Subject cut off |
+| Blurry, eyes shut, bad composition | Blurry · Eyes closed · Subject cut off |
 | AI recommends deleting this photo | Suggested reject |
 
 ## Words the app uses

@@ -96,7 +96,8 @@ class Sharpness:
 
     #: The variance at which the score is 0.5.
     HALF = 100.0
-    #: Below this score the frame is reported as soft.
+    #: Below this score the frame is reported as soft. A shot below the tuned blur floor shows
+    #: "Blurry" instead: see ``scoring.displayed_reasons``.
     SOFT_BELOW = 0.15
 
     def measure(self, frame: Frame) -> Reading:

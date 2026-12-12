@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 
 from image_roll.analysis.preview import ProxySize, proxy_path
-from image_roll.analysis.scoring import REASON_BLURRED, REASON_DUPLICATE
+from image_roll.analysis.scoring import REASON_BLURRY, REASON_DUPLICATE
 from image_roll.analysis.signals import REASON_HIGHLIGHTS
 from image_roll.catalogue.analysis_models import AnalysisGroup, GroupKind, ShotAnalysis, Suggestion
 from image_roll.catalogue.models import (
@@ -180,7 +180,7 @@ def test_the_roll_shows_every_state_the_contact_sheet_draws(loaded: Loaded) -> N
     results = list(loaded.analysis.values())
 
     assert any(
-        result.suggestion is Suggestion.REJECT and result.suggestion_reason == REASON_BLURRED
+        result.suggestion is Suggestion.REJECT and result.suggestion_reason == REASON_BLURRY
         for result in results
     )
     assert any(
