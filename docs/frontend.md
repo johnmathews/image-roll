@@ -11,7 +11,7 @@
 
 ## 1. Run it locally
 
-Four commands show the app on a demo roll of generated pictures. Node 22.18 or later and uv must be installed.
+Four commands show the app on a demo roll of generated pictures. Node 26 (the version in `frontend/.node-version`; the `engines` range allows 22.18 and later) and uv must be installed.
 
 ```bash
 uv sync            # from the repository root: makes .venv
