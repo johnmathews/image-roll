@@ -18,6 +18,11 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 2
+    ignore:
+      # typescript-eslint does not support TypeScript 7 yet: lint fails with
+      # "typescript-eslint does not support TS 7.0". Remove this when it does.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     groups:
       frontend:
         patterns:
