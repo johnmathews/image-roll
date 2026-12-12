@@ -1,13 +1,14 @@
 # Catalogue
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([tests](../tests/catalogue/test_store.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([tests](../tests/catalogue/test_retention.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
 
 > Purpose
 >
 > What the catalogue database holds and how code reads and changes it, for an engineer or agent
 > building on `image_roll.catalogue.store.Catalogue`. The reasons behind the design are in
-> [ADR-0002](adr/0002-sqlite-catalogue-with-numbered-migrations.md) and
-> [ADR-0003](adr/0003-stage-changes-go-through-the-catalogue.md).
+> [ADR-0002](adr/0002-sqlite-catalogue-with-numbered-migrations.md),
+> [ADR-0003](adr/0003-stage-changes-go-through-the-catalogue.md) and
+> [ADR-0010](adr/0010-keep-only-the-keepers.md).
 
 ## 1. What it is
 
@@ -18,7 +19,7 @@
 
 ## 2. Tables
 
-The four tables of migration 0001 are `STRICT`, and so are the three analysis tables of 0002 (§10). Times are ISO 8601 text. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3).
+Every table is `STRICT`: the four of migration 0001, the three analysis tables of 0002 (§10) and the two retired tables of 0004 (§11.5). Times are ISO 8601 text in UTC with microseconds, for example `2026-12-12T09:15:49.123456+00:00`, so text order is time order. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3), and `0004_retention` made `rolls` and `files` again for the retention stages (§11).
 
 ### 2.1 `rolls`
 
@@ -26,10 +27,10 @@ One row per import.
 
 | Column | Meaning |
 | --- | --- |
-| `id` | primary key |
-| `name` | unique, and the name of the roll's folder under `00_inbox` |
+| `id` | primary key, `AUTOINCREMENT`: an id is never given twice, also after its roll is retired |
+| `name` | unique, and the name of the roll's folder under `00_inbox`. A retired roll's name is refused |
 | `source` | where the roll came from, for example a camera model slug |
-| `state` | `ingested`, `analysed`, `approved` or `uploaded` |
+| `state` | `ingested`, `analysed`, `approved`, `uploaded`, `nothing_kept` or `closed` (§4) |
 | `created_at` | UTC time `create_roll` wrote the roll |
 
 ### 2.2 `shots`
@@ -47,7 +48,7 @@ One row per capture. A decision applies to the whole shot.
 
 ### 2.3 `files`
 
-One row per file ever ingested.
+One row per file of a roll that is still in the catalogue. A retired roll's files are in `retired_files` (§11.5).
 
 | Column | Meaning |
 | --- | --- |
@@ -57,11 +58,17 @@ One row per file ever ingested.
 | `size` | bytes |
 | `sha256` | checksum. Unique across the whole catalogue for every kind except `sidecar` |
 | `kind`, `format` | `FileKind` and the canonical format name |
-| `stage` | `inbox`, `rejected`, `promoted` or `uploaded` |
+| `stage` | `inbox`, `rejected`, `promoted`, `uploaded`, `archived`, `set_aside` or `deleted` (§3) |
 | `capture_time`, `utc_offset_minutes`, `make`, `model`, `width`, `height`, `duration_seconds`, `codec`, `content_identifier` | the fields of `FileMetadata`, each may be null |
 | `extra` | `FileMetadata.extra` as a JSON object |
+| `library_path` | where the keeper is under `library/`, relative to it. Set exactly while the stage is `archived` |
+| `archived_at` | UTC time the file was recorded as archived. Set exactly while the stage is `archived` |
+| `set_aside_at` | UTC time the reject was set aside. Set exactly while the stage is `set_aside` or `deleted`. The 14 days count from it |
+| `deleted_at` | UTC time the deletion was recorded. Set exactly while the stage is `deleted` |
 
 `capture_time` is the camera's local wall-clock time and carries no zone. `FileMetadata` comes back from the store exactly as it went in.
+
+`CHECK` constraints tie each of the last four columns to the stage, so a row cannot say `set_aside` without a time or `archived` without a place. A fifth refuses a `set_aside_at` that is not in the time shape of §2: `deletable_files` compares that column as text.
 
 Two indexes cover `sha256`. `files_content_once` is unique and leaves out rows of kind `sidecar`: two photos marked the same way have byte-identical sidecars, and each shot keeps its own. `files_sha256` is a plain index over every row, for lookups by checksum.
 
@@ -82,11 +89,12 @@ One row per change or recorded fact. Section 5 describes it.
 ## 3. Stage moves
 
 1. A file is at one stage. A new file starts at `inbox`.
-2. `Catalogue.move_shot_files(shot_id, to, actor=...)` moves every file of a shot together. The moves that exist are the pairs in `LEGAL_STAGE_MOVES` in `models.py`:
+2. The moves that exist are the pairs in `LEGAL_STAGE_MOVES` in `models.py`:
 
 ```
 inbox ──▶ rejected ──▶ inbox
-inbox ──▶ promoted ──▶ uploaded
+inbox ──▶ promoted ──▶ uploaded ──▶ archived
+          rejected ──▶ set_aside ──▶ deleted
 ```
 
 3. The state of the file's roll decides which of those moves the store makes. `STAGE_MOVES_BY_ROLL_STATE` in `models.py` holds the table:
@@ -95,13 +103,16 @@ inbox ──▶ promoted ──▶ uploaded
 | --- | --- | --- |
 | `ingested`, `analysed` | none | nobody. Review changes decisions, never stages |
 | `approved` | `inbox` to `rejected`, `rejected` to `inbox`, `inbox` to `promoted`, `promoted` to `uploaded` | promote, upload, and a rerun of either after a crash |
-| `uploaded` | none | nobody. The roll has finished |
+| `uploaded` | `uploaded` to `archived`, `rejected` to `set_aside` | the archive step (`mark_archived`), then the close (`close_roll`) |
+| `nothing_kept` | `rejected` to `set_aside` | the close (`close_roll`) |
+| `closed` | `set_aside` to `deleted` | the retention sweep (`mark_deleted`) |
 
-4. Promote approves a roll before it changes a stage, and upload sets the roll to `uploaded` after its last stage change ([promote-upload.md](promote-upload.md) §2 and §5). So every stage change of the pipeline falls in `approved`, and a file of a finished roll cannot be walked back to `inbox` and on to `promoted` without a copy.
-5. A move outside the table raises `IllegalStageMoveError` and changes nothing. The message names the file, its stage and the roll's state. If one file of the shot cannot make the move, no file moves.
-6. Nothing leaves `uploaded`.
-7. Moving a shot whose files are already at the target stage changes nothing and writes no event, whatever the roll's state.
-8. A new stage adds its pairs to `LEGAL_STAGE_MOVES` and to the roll state they belong to in `STAGE_MOVES_BY_ROLL_STATE`. A test holds the two together: the table has an entry for every roll state, and its pairs are exactly the legal moves.
+4. Promote approves a roll before it changes a stage, and upload sets the roll to `uploaded` after its last stage change ([promote-upload.md](promote-upload.md) §2 and §5). So a file of a roll past `approved` cannot be walked back to `inbox` and on to `promoted` without a copy.
+5. `Catalogue.move_shot_files(shot_id, to, actor=...)` moves every file of a shot together. It makes the four moves of an `approved` roll. The stages in `RETENTION_STAGES` (`archived`, `set_aside`, `deleted`) each carry a place or a time, so each has its own method (§11) and `move_shot_files` refuses them.
+6. A move outside the table raises `IllegalStageMoveError` and changes nothing. The message names the file, its stage and the roll's state. If one file of the shot cannot make the move, no file moves.
+7. Nothing leaves `archived` or `deleted`.
+8. Moving a shot whose files are already at the target stage changes nothing and writes no event, whatever the roll's state.
+9. A new stage adds its pairs to `LEGAL_STAGE_MOVES` and to the roll state they belong to in `STAGE_MOVES_BY_ROLL_STATE`. A test holds the two together: the table has an entry for every roll state, and its pairs are exactly the legal moves.
 
 ## 4. Decisions and roll states
 
@@ -112,8 +123,21 @@ inbox ──▶ promoted ──▶ uploaded
    3. When no decision changes, it logs nothing. `always_record=True` logs the `action` event even then, with an empty `changes` list: an undo uses it to close an action whose shots are already back.
    4. Any failure rolls the whole call back: no decision changes and no event is written. A roll past review raises `RollNotReviewableError`, and an unknown shot raises `UnknownShotError`.
    5. A shot of another roll, an empty action name and a name in `STATE_CHANGE_ACTIONS` are faults in the caller and raise `ValueError`.
-3. `Catalogue.set_roll_state` accepts the moves in `LEGAL_ROLL_MOVES` and raises `IllegalRollMoveError` for any other.
-4. Setting a decision or a roll state to the value it already has changes nothing and writes no event. This holds for `analysed` to `analysed` too. A unit that wants a record of a repeated analysis calls `record_event`.
+3. A roll is in one state. `LEGAL_ROLL_MOVES` holds the moves:
+
+| State | Meaning | Moves on to |
+| --- | --- | --- |
+| `ingested` | catalogued, under review | `analysed`, `approved` |
+| `analysed` | analysis results stored, under review | `analysed`, `approved` |
+| `approved` | decisions fixed. Promote and upload are at work | `uploaded`, `nothing_kept` |
+| `uploaded` | the upload is recorded: Immich holds every kept file | `closed` |
+| `nothing_kept` | every shot was rejected and the reviewer confirmed it. Nothing was uploaded, and nothing is waiting to be | `closed` |
+| `closed` | every keeper is `archived` and every reject is set aside. The inbox roll is gone | nothing. `retire_roll` removes the roll (§11.4) |
+
+4. `Catalogue.set_roll_state` accepts those moves and raises `IllegalRollMoveError` for any other. It refuses `closed` too: only `close_roll` closes a roll, because closing sets the rejects aside in the same transaction (§11.2).
+5. A roll reaches `closed` only from `uploaded` or `nothing_kept` (`CLOSABLE_ROLL_STATES`). So `closed` says the roll's upload is recorded, or that it had nothing to upload and the reviewer confirmed that.
+6. Promote still records a confirmed all-rejected roll as `uploaded` with a `nothing_to_upload` event. `close_roll` closes that roll like any other. The unit that changes promote moves it to `nothing_kept`.
+7. Setting a decision or a roll state to the value it already has changes nothing and writes no event. This holds for `analysed` to `analysed` too. A unit that wants a record of a repeated analysis calls `record_event`.
 
 ## 5. The event log
 
@@ -124,13 +148,15 @@ inbox ──▶ promoted ──▶ uploaded
 | --- | --- | --- | --- |
 | `roll_created` | `create_roll` | the roll | null. `detail` holds the source and the shot and file counts |
 | `decision_changed` | `set_decision`, `set_decisions` | the roll and the shot | the decision before and after |
-| `stage_changed` | `move_shot_files` | the roll, the shot and the file, one event per file | the stage before and after |
-| `roll_state_changed` | `set_roll_state` | the roll | the state before and after |
+| `stage_changed` | `move_shot_files`, `mark_archived`, `close_roll`, `mark_deleted` | the roll, the shot and the file, one event per file | the stage before and after. `detail` holds `library_path` for an archived file |
+| `roll_state_changed` | `set_roll_state`, `close_roll` | the roll | the state before and after |
+| `roll_retired` | `retire_roll` | nothing: the roll's rows are gone | null. `detail` holds the roll's name and its counts |
 
-3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the four action names above, so an event with one of those names always stands for a real change.
-4. `set_decisions` also writes one event under the name its caller gives, for example the review API's `decision_action`. It refuses the four action names above too.
-5. Events are append-only. Two triggers in the schema abort any `UPDATE` or `DELETE` on the table.
+3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the five action names above, so an event with one of those names always stands for a real change.
+4. `set_decisions` also writes one event under the name its caller gives, for example the review API's `decision_action`. It refuses the five action names above too.
+5. Events are append-only. Two triggers in the schema abort any `UPDATE` on the table and any `DELETE` but one: the events of a roll that `retire_roll` is retiring (§11.4).
 6. `Catalogue.events(roll_id=..., shot_id=..., file_id=...)` returns matching events, oldest first. An undo is a new event, so the log shows the action and its reversal.
+7. `Catalogue.newest_recorded_time()` is the newest `at` in the log, or `None` for an empty log. The clock check of §11.3 reads it. Retiring a roll writes a `roll_retired` event, so the log never loses its newest time.
 
 ## 6. Using the store
 
@@ -145,8 +171,8 @@ with Catalogue.open(settings.catalogue_db) as catalogue:
 
 1. `Catalogue.open` creates the parent folder and the file when they are missing and applies any pending migration.
 2. `create_roll` writes the roll, its shots, their files and one `roll_created` event in one transaction. A failure at any point leaves no rows.
-3. `create_roll` refuses a file whose `sha256` the catalogue already holds, or that appears twice in the new roll, with `DuplicateChecksumError`. A sidecar is exempt, and a sidecar's bytes never make a file of another kind a duplicate. Callers ask `catalogued_copies` first and skip those files.
-4. `catalogued_copies(checksums)` returns, for each checksum the catalogue holds, a tuple of `CataloguedCopy`: the roll's name, the `rel_path`, the size and the kind of every file with that checksum, in the order catalogued. Only sidecars can give more than one. The file itself is at `00_inbox/<roll>/<rel_path>`. The catalogue says where a file belongs, and the caller checks the disk before it relies on the copy ([ingest.md](ingest.md) §6.3). `known_checksums(checksums)` returns only the set of checksums held.
+3. `create_roll` refuses a name a roll has or a retired roll had (`DuplicateRollError`). It refuses a file whose `sha256` the catalogue already holds, or that appears twice in the new roll, with `DuplicateChecksumError`. A sidecar is exempt, and a sidecar's bytes never make a file of another kind a duplicate. Callers ask `catalogued_copies` first and skip those files.
+4. `catalogued_copies(checksums)` returns, for each checksum the catalogue holds, a tuple of `CataloguedCopy`: the roll's name, the `rel_path`, the size, the kind, the stage and the `library_path` of every file with that checksum, in the order catalogued. Only sidecars can give more than one. The stage says where the file belongs: `00_inbox/<roll>/<rel_path>` up to `uploaded`, `library/<library_path>` at `archived`, `_rejected/<roll>/<rel_path>` at `set_aside`, and nowhere at `deleted`. The catalogue says where a file belongs, and the caller checks the disk before it relies on the copy ([ingest.md](ingest.md) §6.3). `known_checksums(checksums)` returns only the set of checksums held. Neither reads the retired tables: `retired_copies` does (§11.5).
 5. `list_shots` orders by capture time, shots without one last, then by key. `list_rolls` returns the newest roll first. `list_files` returns files by id, which is the order `create_roll` received them.
 6. Each write runs inside `BEGIN IMMEDIATE`, so two writers never interleave.
 
@@ -165,12 +191,15 @@ with Catalogue.open(settings.catalogue_db) as catalogue:
 5. A database with a higher version than the newest migration refuses to open (`CatalogueTooNewError`), so an old build cannot damage a newer schema.
 6. Foreign keys are off while a migration runs, and on again afterwards. SQLite drops a constraint only by making the table again, and it refuses to drop a table that other rows point at. Before the commit, `PRAGMA foreign_key_check` must find every reference intact. One broken reference rolls the migration back with a `MigrationError`.
 7. A migration that makes a table again creates the new table, copies every row with its id, drops the old table, renames the new one and creates the indexes again. The test for it runs on a database that holds rows other rows point at.
+8. Dropping a table drops its triggers without a word. A migration that makes `rolls`, `files`, `events`, `retired_rolls` or `retired_files` again creates that table's triggers again, and a test lists every trigger the schema must hold. One that makes `rolls` again also keeps its `sqlite_sequence` value, so a retired roll's id is not given out again.
+9. A migration runs whole or not at all. A process killed part-way leaves SQLite's rollback journal, and the next open restores the catalogue as it was and applies the migration from the start. `0004_retention` also finishes on a catalogue that holds a stray `rolls_new` or `files_new` table or some of its own triggers, which only a run of its statements by hand can leave. It never reads a stray table: when `rolls` or `files` itself is missing it fails and changes nothing.
 
 | Migration | What it does |
 | --- | --- |
 | `0001_initial` | `rolls`, `shots`, `files` and `events` |
 | `0002_analysis` | the three analysis tables (§10) |
 | `0003_sidecars_share_content` | makes `files` again without the column's `UNIQUE` on `sha256`, keeps every row and id, and adds the indexes `files_sha256` and `files_content_once` (§2.3) |
+| `0004_retention` | makes `rolls` and `files` again with the retention states, stages and columns, keeps every row and id, adds `retired_rolls` and `retired_files`, and replaces the delete trigger on `events` (§11). One-way: older code refuses a catalogue at version 4 |
 
 ## 9. Errors
 
@@ -189,8 +218,14 @@ Every error below is an `ImageRollError` with a message and a hint. `CatalogueEr
 | `DuplicateRollError` | a roll with that name exists |
 | `DuplicateChecksumError` | the catalogue already holds a file with that content, and neither file is a sidecar |
 | `IllegalStageMoveError` | the stage move is outside the legal set, or the roll's state does not allow it (§3) |
-| `IllegalRollMoveError` | the roll state move is outside the legal set |
+| `IllegalRollMoveError` | the roll state move is outside the legal set, or `set_roll_state` is asked to close a roll |
 | `RollNotReviewableError` | a caller sets a decision on a roll past review |
+| `UnknownFileError` | no file has that id |
+| `InvalidLibraryPathError` | a path given to `mark_archived` is absolute, empty or climbs out with `..`, or the file is already archived somewhere else |
+| `RollNotClosableError` | `close_roll` meets a roll whose upload is not recorded, or one with a file that is neither `archived` nor `rejected` |
+| `ClockBehindError` | the clock reads earlier than the newest time in the event log (§11.3) |
+| `FileNotDeletableError` | `mark_deleted` is asked to record a deletion that `deletable_files` does not allow |
+| `RollNotRetirableError` | `retire_roll` meets a roll that is not `closed`, or one with a file that is neither `archived` nor `deleted` |
 
 ## 10. Analysis results
 
@@ -248,3 +283,80 @@ One row per signal per analysed shot, so a re-rank needs no image.
 5. Both writes raise `RollNotReviewableError` on a roll that is `approved` or `uploaded`. Results are fixed once a roll leaves review. They stay readable.
 6. Both writes raise `InvalidAnalysisError` (a `CatalogueError`) for a shot of another roll, a shot named twice, an empty group, a source file of another shot, a shot with no stored result, or a score or rank out of range.
 7. Neither write logs an event, because neither changes a stage, a decision or a roll state. The analysis run logs one `roll_analysed` or `roll_reranked` event through `record_event`, with its counts in `detail`.
+
+## 11. Retention
+
+[ADR-0010](adr/0010-keep-only-the-keepers.md) keeps only the keepers. This section is what the catalogue gives the archive step, the close, the retention sweep and ingest for that. The files on disk are theirs to move: each makes the catalogue call that matches what it did.
+
+### 11.1 Archiving a keeper
+
+1. `mark_archived(file_id, library_path, actor=...)` moves one file from `uploaded` to `archived` and records `library_path` and the time. Its roll must be `uploaded`. It returns the `FileRecord`.
+2. `library_path` is relative to `library/`, for example `2026/12/01/DSCF0001.RAF`. An absolute path, an empty one and one with `..` raise `InvalidLibraryPathError`.
+3. A file already archived at the same path is returned unchanged and nothing is logged, so a rerun after a crash is safe. A different path raises `InvalidLibraryPathError`: an archived file does not move.
+4. The files of a shot are archived one by one, so a shot can be part `uploaded` and part `archived` between two calls.
+
+### 11.2 Closing a roll
+
+1. `close_roll(roll_id, actor=...)` sets every `rejected` file of the roll to `set_aside` with one `set_aside_at`, and the roll to `closed`, in one transaction. It logs one `stage_changed` event per file and one `roll_state_changed` event. It returns the `Roll`.
+2. It refuses, with `RollNotClosableError` and nothing changed:
+   1. a roll that is not `uploaded` or `nothing_kept`: its upload is not recorded;
+   2. a roll with a file at any stage but `archived` or `rejected`: a keeper is not in `library/` yet.
+3. It refuses a clock that reads earlier than the newest event (`ClockBehindError`), so a `set_aside_at` is never earlier than what the log already holds.
+4. A roll that is already `closed` is returned unchanged and nothing is logged.
+5. A roll whose files are all `archived` closes with nothing set aside. That is a roll promoted with "keep everything".
+
+### 11.3 Which files may be deleted
+
+1. `deletable_files(now)` is the single source of truth for deletion. Nothing else decides it. It returns a tuple of `DeletableFile`, by file id, that holds exactly the files for which all three hold:
+   1. the file's stage is `set_aside`;
+   2. its roll is `closed`, so the roll's upload is recorded or the roll had nothing to upload (§4);
+   3. its `set_aside_at` is `REJECT_RETENTION` (14 days, in `models.py`) or more before `now`.
+2. It reads the file's stage and never the shot's decision.
+3. `now` is a time-zone-aware time. A naive one is a fault in the caller (`ValueError`).
+4. It raises `ClockBehindError` when `now` is earlier than `newest_recorded_time()`, the newest `at` in the event log. A clock that went backwards would count the 14 days wrongly, so nothing is returned until the clock has passed that time.
+5. The check cannot see a clock that runs ahead. A sweep on a host whose clock is days fast deletes that much early.
+6. A `DeletableFile` holds the file's id, its roll's id and name, `rel_path`, `size`, `sha256`, `kind` and `set_aside_at`. The file belongs at `_rejected/<roll>/<rel_path>`.
+7. `mark_deleted(file_id, now=..., actor=...)` moves one file from `set_aside` to `deleted` and records the time. `now` is the time the caller gave `deletable_files`. The store asks the same query about this one file at that time and raises `FileNotDeletableError` when it is not in the answer, so the catalogue never records a deletion the rule did not allow. A file already `deleted` is returned unchanged.
+
+### 11.4 Retiring a roll
+
+1. `retire_roll(roll_id, actor=...)` moves a finished roll out of the live tables in one transaction. It writes one row to `retired_rolls` and one per file to `retired_files`, deletes the roll's analysis results, events, files, shots and the roll, and logs one `roll_retired` event. It returns the `RetiredRoll`.
+2. It refuses, with `RollNotRetirableError`, a roll that is not `closed` and a roll with a file at any stage but `archived` or `deleted`.
+3. It is the only code that deletes an event, a file row or a roll row. The schema holds that, with no switch to turn on or leave on:
+   1. `events_no_delete` aborts the delete of an event unless the event's roll has a row in `retired_rolls`.
+   2. `retired_rolls_only_finished` aborts the insert of that row unless a roll with that id and name is `closed` and every file of it is `archived` or `deleted`.
+   3. `retired_files_match` aborts the insert of a retired file that is not the copy of a finished file's row.
+   4. `files_no_delete` aborts the delete of a file row that has no row in `retired_files`. `rolls_no_delete` does the same for a roll and `retired_rolls`.
+   5. Four more triggers abort every `UPDATE` and `DELETE` on the two retired tables.
+4. So `DELETE FROM events` fails on every connection and inside any transaction, as before. After a retirement commits, no event of the retired roll is left and a roll id is never given out again (`rolls_not_retired` refuses a retired id or name), so no event can match the exception.
+5. A crash inside `retire_roll` rolls the whole transaction back: the roll is live and whole, and the next call retires it.
+6. What a retirement loses: each shot's decision and who made it, the undo history, the analysis results, the files' metadata, the times of the stages in between, and every recorded fact about the roll. What it keeps is in §11.5.
+
+### 11.5 The retired tables
+
+`retired_rolls` has one row per retired roll.
+
+| Column | Meaning |
+| --- | --- |
+| `id` | the id the roll had in `rolls` |
+| `name` | the roll's name, unique. Ingest never gives it to another roll |
+| `source`, `created_at` | as the roll had them |
+| `approved_at`, `upload_recorded_at`, `closed_at` | UTC time of the roll's move to `approved`, to `uploaded` or `nothing_kept`, and to `closed`, read from its events. Null when the log held none |
+| `retired_at` | UTC time of the retirement |
+| `shots`, `files_archived`, `files_deleted`, `events` | how many shots the roll had, how many files ended at each stage, and how many events were removed |
+
+`retired_files` has one row per file of a retired roll.
+
+| Column | Meaning |
+| --- | --- |
+| `id` | primary key |
+| `retired_roll_id` | the file's roll in `retired_rolls` |
+| `rel_path`, `size`, `sha256`, `kind`, `format` | as the file had them. `rel_path` is unique within the roll |
+| `fate` | `archived` or `deleted` (`FileFate`) |
+| `library_path` | where the keeper is under `library/`. Set exactly when the fate is `archived` |
+| `set_aside_at` | when the reject was set aside. Set exactly when the fate is `deleted` |
+| `fate_at` | when the file was recorded as archived or as deleted |
+
+1. `retired_files_sha256` indexes `sha256`.
+2. `retired_copies(checksums)` returns, for each checksum a retired file has, a tuple of `RetiredFile` with the roll's name and the columns above. Together with `catalogued_copies` it answers "is this checksum known, and what became of it" for a card inserted again.
+3. `list_retired_rolls()` returns every `RetiredRoll`, newest first. Ingest reads the names when it picks the next roll name of a day.

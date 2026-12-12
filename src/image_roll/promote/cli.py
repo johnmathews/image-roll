@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from typing import TYPE_CHECKING
 
+from image_roll.catalogue.models import REJECT_RETENTION
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.promote.promote import promote_roll
@@ -28,8 +29,9 @@ def register(subparsers: Subparsers) -> None:
     whole_roll.add_argument(
         "--reject-all",
         action="store_true",
-        help="confirm that every shot of the roll is rejected and close the roll with "
-        "nothing uploaded. Promote refuses such a roll without it. It rejects no shot itself",
+        help="confirm that every shot of the roll is rejected: nothing is uploaded, and the "
+        f"close sets every file aside for deletion after {REJECT_RETENTION.days} days. "
+        "Promote refuses such a roll without it. It rejects no shot itself",
     )
     parser.set_defaults(handler=run_promote)
 

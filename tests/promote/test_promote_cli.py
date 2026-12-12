@@ -125,7 +125,8 @@ def test_reject_all_records_the_rejections_and_closes_the_roll(
     assert "every shot is rejected" in out
     assert "nothing" in out.lower()
     assert not (settings.outbox / ROLL).exists()
-    assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+    assert "14 days later" in out
+    assert catalogue.get_roll(ROLL).state is RollState.NOTHING_KEPT
     assert set(stages(catalogue, built).values()) == {Stage.REJECTED}
     assert snapshot(settings.inbox) == before
 

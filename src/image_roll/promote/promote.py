@@ -1,12 +1,13 @@
 """Promote: copy the kept shots of a reviewed roll to the outbox.
 
-The inbox is read and never written. Promote copies every file of every kept
+Promote reads the inbox and never writes to it. Promote copies every file of every kept
 shot to ``20_outbox/.staging/<roll>/`` and checks each copy against the
 catalogue's checksum. It then approves the roll, which freezes its decisions,
 and makes the copy again when a decision changed while the first one ran. Only
 then does it rename the folder into ``20_outbox/`` in one step, record the
 stage changes and write ``READY`` last. Rejected shots change stage in the
-catalogue and their files stay where they are (ADR-0004).
+catalogue and their files stay where they are until the roll is closed after
+its upload, which sets them aside (ADR-0010).
 
 What reaches the outbox is therefore decided by the decisions the roll was
 approved with and by nothing else: the outbox folder is checked against them
@@ -15,7 +16,8 @@ by a lock file.
 
 A roll with no kept shot sends nothing to Immich. Promote refuses it until the
 caller confirms with ``reject_all`` that the whole roll is rejected, and only
-then closes the roll.
+then records the roll as ``nothing_kept``. The close then sets every file
+aside, like the rejects of any other roll.
 
 The order makes a crash at any point recoverable by running promote again:
 ``docs/promote-upload.md`` lists the crash points. ``READY`` exists only when
@@ -35,7 +37,15 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 
-from image_roll.catalogue.models import Decision, FileRecord, Roll, RollState, Shot, Stage
+from image_roll.catalogue.models import (
+    REJECT_RETENTION,
+    Decision,
+    FileRecord,
+    Roll,
+    RollState,
+    Shot,
+    Stage,
+)
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
@@ -138,12 +148,14 @@ def promote_roll(
 
     A shot with decision ``reject`` is rejected and every other shot is kept,
     undecided ones included. ``keep_all`` keeps every shot. Running it again on
-    an approved or uploaded roll changes nothing, unless an earlier run was
-    interrupted, which this call then finishes.
+    an approved roll changes nothing, unless an earlier run was interrupted,
+    which this call then finishes. A roll that is uploaded, has nothing kept or
+    is closed is left alone.
 
     A roll with no kept shot raises :class:`NoShotKeptError` and stays as it
     is. ``reject_all`` confirms that the whole roll is rejected: promote then
-    records the rejections and closes the roll with nothing uploaded.
+    records the rejections and sets the roll to ``nothing_kept``: nothing is
+    uploaded, and the close sets its files aside.
     ``reject_all`` makes no decision of its own, so on a roll under review
     that has a kept shot it raises :class:`NotAllRejectedError`.
 
@@ -159,8 +171,8 @@ def promote_roll(
     roll = catalogue.get_roll(roll_name)
     with _roll_lock(settings, roll):
         roll = catalogue.get_roll_by_id(roll.id)  # as it is now that no other promote runs
-        if roll.state is RollState.UPLOADED:
-            return _already(roll, None, f"Roll {roll.name!r} is already uploaded.")
+        if roll.state in _FINISHED:
+            return _already(roll, None, f"Roll {roll.name!r} {_FINISHED[roll.state]}.")
         if roll.state is RollState.APPROVED:
             return _resume_approved(catalogue, settings, roll, reject_all=reject_all)
         return _promote_reviewable(
@@ -302,7 +314,7 @@ def _complete(
     if not kept:
         if not reject_all:
             raise _no_shot_kept(roll, shots, inbox=settings.inbox / roll.name)
-        return _nothing_to_upload(catalogue, roll, shots)
+        return _nothing_to_upload(catalogue, settings, roll, shots)
     return _finish(catalogue, settings, roll, keep_all=keep_all)
 
 
@@ -366,12 +378,14 @@ def _finish(
     )
 
 
-def _nothing_to_upload(catalogue: Catalogue, roll: Roll, shots: list[Shot]) -> PromoteResult:
-    """No shot is kept and the caller confirmed it: record the rejections and close the roll.
+def _nothing_to_upload(
+    catalogue: Catalogue, settings: Settings, roll: Roll, shots: list[Shot]
+) -> PromoteResult:
+    """No shot is kept and the caller confirmed it: record the rejections and finish the roll.
 
-    The catalogue has no roll state for "closed with nothing uploaded", so the
-    roll ends at ``uploaded`` with every file at ``rejected``. The
-    ``nothing_to_upload`` event tells it apart from a roll Immich holds.
+    The roll ends at ``nothing_kept`` with every file at ``rejected``, which
+    upload never takes for a roll Immich holds. The files stay in the inbox
+    until the close sets them aside (``image_roll.upload.close``).
     """
     for shot in shots:
         catalogue.move_shot_files(shot.id, Stage.REJECTED, actor=ACTOR)
@@ -381,7 +395,7 @@ def _nothing_to_upload(catalogue: Catalogue, roll: Roll, shots: list[Shot]) -> P
         roll_id=roll.id,
         detail={"shots_rejected": len(shots), "reject_all": True},
     )
-    roll = catalogue.set_roll_state(roll.id, RollState.UPLOADED, actor=ACTOR)
+    roll = catalogue.set_roll_state(roll.id, RollState.NOTHING_KEPT, actor=ACTOR)
     why = "every shot is rejected" if shots else "it has no shots"
     return PromoteResult(
         roll=roll,
@@ -391,8 +405,11 @@ def _nothing_to_upload(catalogue: Catalogue, roll: Roll, shots: list[Shot]) -> P
         shots_rejected=len(shots),
         files_promoted=0,
         message=f"Roll {roll.name!r}: {why}, so nothing was promoted and nothing will be "
-        "uploaded. Its files stay in the inbox. The roll is closed: the catalogue records "
-        "it as uploaded, with every file at stage 'rejected'.",
+        "uploaded. The catalogue records that nothing of it was kept, with every file at "
+        "stage 'rejected'. Its files stay in the inbox until the roll is closed. The close "
+        f"moves them to {settings.rejected / roll.name}, and they are deleted "
+        f"{REJECT_RETENTION.days} days later. The next upload run closes the roll, and so "
+        f"does: image-roll close {roll.name}",
     )
 
 
@@ -438,11 +455,20 @@ def _no_shot_kept(roll: Roll, shots: list[Shot], *, inbox: Path | None) -> NoSho
         "Immich, and nobody has confirmed that the whole roll is rejected. The last shots "
         "were rejected while promote was copying. The roll is approved already, so its "
         "decisions are fixed. Nothing reached the outbox.",
-        hint=f"To confirm that the whole roll is rejected, run: {confirm}. The originals "
-        f"stay in {inbox} either way.",
+        hint=f"To confirm that the whole roll is rejected, run: {confirm}. Until then the "
+        f"originals stay in {inbox}. Once it is confirmed and the roll is closed, they are "
+        f"set aside and deleted {REJECT_RETENTION.days} days later.",
         shots=len(shots),
         approved=True,
     )
+
+
+#: The roll states promote has nothing left to do for, each as the end of a sentence.
+_FINISHED: dict[RollState, str] = {
+    RollState.UPLOADED: "is already uploaded",
+    RollState.NOTHING_KEPT: "has nothing to upload: every shot was rejected and that was confirmed",
+    RollState.CLOSED: "is closed",
+}
 
 
 def _already(roll: Roll, outbox_path: Path | None, message: str) -> PromoteResult:

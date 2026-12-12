@@ -179,7 +179,7 @@ def test_approving_with_reject_all_records_the_rejections_and_closes_the_roll(
         "shots_rejected": len(everything),
         "files_promoted": 0,
     }
-    assert body["roll"]["state"] == "uploaded"
+    assert body["roll"]["state"] == "nothing_kept"
     assert body["roll"]["upload"] == {"status": "none", "reason": None}
     assert not (dataset.outbox / roll.name).exists()
     with Catalogue.open(dataset.catalogue_db) as catalogue:
@@ -192,7 +192,7 @@ def test_approving_with_reject_all_records_the_rejections_and_closes_the_roll(
         409,
         "already_approved",
     )
-    assert "uploaded" in error["message"]
+    assert "nothing to upload" in error["message"]
 
 
 def test_reject_all_on_a_roll_with_a_kept_shot_is_a_409_and_rejects_nothing(
@@ -237,7 +237,7 @@ def test_a_roll_approved_before_every_shot_was_confirmed_rejected_waits_for_reje
 
     assert confirmed.status_code == 200
     assert confirmed.json()["status"] == "nothing_to_upload"
-    assert roll_of(dataset).state is RollState.UPLOADED
+    assert roll_of(dataset).state is RollState.NOTHING_KEPT
 
 
 def test_keep_all_with_reject_all_is_a_422(client: TestClient, dataset: Settings) -> None:
