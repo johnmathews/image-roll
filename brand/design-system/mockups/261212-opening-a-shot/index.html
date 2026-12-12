@@ -1,0 +1,145 @@
+<title>4. Opening a shot, and next and previous on a phone</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="screen.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). Question 4 of 6 for work unit W7.
+  The screens are drawn by screen.js in the markup of the components' own previews, styled by
+  screen.css (the previews' rules, folding at the device's width). Each option changes only what
+  the question is about. A proposed value is a --candidate-* property on its option. Everything
+  else is a token.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-12, 48px);
+    max-width: 1440px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 78ch; }
+  .mockup-head h1, .option h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .option { display: grid; gap: var(--space-4, 16px); min-width: 0; }
+  .option > p { max-width: 78ch; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  /* ---- The options' own styles ---- */
+  /* 4b: the Open tag on the focused shot. A PhotoTag at the top right, the one free corner. */
+  #b, #b [data-theme] { --candidate-open-tag-fill: var(--canvas); --candidate-open-tag-ink: var(--ink); }
+  .tag-open { top: var(--space-2); right: var(--space-2); background: var(--candidate-open-tag-fill); color: var(--candidate-open-tag-ink); }
+  /* The next and previous controls on the phone's shot view: secondary Buttons at the
+     PhoneActionBar's 36px. */
+  .shot-nav { display: none; gap: var(--space-2); align-items: center; }
+  .shot-nav .btn { flex: 1; min-width: 0; height: 36px; padding: 0 var(--space-1-5); }
+  .shot-nav-where { flex: none; color: var(--ink-secondary); }
+  @container device (max-width: 639px) { .shot-nav { display: flex; } }
+  /* 4a: a row under the view's head. */
+  .shot-nav.is-top { width: 100%; }
+  /* 4b: a second row in the bar at the bottom. */
+  .touch.is-nav { padding-bottom: 0; }
+  .touch.is-nav + .touch { border-top: 0; }
+  /* 4c: a row between the photo and the side panel. */
+  .shot-nav.is-under { padding: 0 var(--space-3) var(--space-3); }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-12 · image-roll · question 4 of 6</p>
+    <h1 class="title-1">4. Opening a shot, and next and previous on a phone</h1>
+    <p class="body">Two changes make a phone enough to cull a whole roll. A tap or click on the shot that already has focus opens it, in place of the double click. And the phone’s shot view gains a way to the next and the previous shot. The question is what, if anything, the screen shows for each.</p>
+    <p class="body mockup-answer">Answer with the option’s number: <b>4a</b>, <b>4b</b> or <b>4c</b>. The two halves can be mixed, for example “4b for opening, 4a for next and previous”.</p>
+  </header>
+
+  <section class="mockup-same" aria-labelledby="same-h">
+    <h2 class="title-2" id="same-h">The same in every option</h2>
+    <ul class="body">
+      <li>A first tap or click on a shot gives it focus. A second one, however slow, opens it. The double click goes.</li>
+      <li>On a desktop Enter still opens the focused shot, and J and K still move on the shot view. Nothing is added there.</li>
+      <li>The next and previous controls are 36px tall in a 52px touch row, like Keep shot and Reject shot. “Previous shot” is switched off on the first shot of a roll, and “Next shot” on the last.</li>
+      <li>The command palette gains “Next shot” and “Previous shot”.</li>
+    </ul>
+  </section>
+
+  <section class="option" id="a" aria-labelledby="a-h">
+    <div class="option-head">
+      <h2 class="title-2" id="a-h">4a. Nothing drawn on the sheet, and the controls at the top</h2>
+      <span class="label option-tag">Option 4a</span>
+    </div>
+    <p class="body">The sheet looks as it does today. On the phone’s shot view, “Previous shot” and “Next shot” sit in a row under “Back to contact sheet”.</p>
+    <p class="body option-cost">Cost: nothing on a phone says a second tap opens the shot, and the two controls are at the top of the screen, a stretch for a thumb that rests on Keep and Reject.</p>
+    <div class="option-states" id="a-states"></div>
+  </section>
+
+  <section class="option" id="b" data-recommended aria-labelledby="b-h">
+    <div class="option-head">
+      <h2 class="title-2" id="b-h">4b. An Open tag on the focused shot, and the controls in the bar</h2>
+      <span class="label option-tag">Option 4b</span>
+    </div>
+    <p class="body">The shot with focus carries a small “Open” tag at its top right, so the second tap is announced. On the phone’s shot view the bar at the bottom gains a row: “Previous shot” and “Next shot” above Keep and Reject.</p>
+    <p class="body option-cost">Cost: the tag covers a corner of the focused photo, on a desktop too, and the taller bar takes 44px from the photo and the panel.</p>
+    <div class="option-states" id="b-states"></div>
+    <ul class="measures caption">
+      <li data-fg="var(--candidate-open-tag-ink)" data-bg="var(--candidate-open-tag-fill)" data-min="4.5">The Open tag’s text on its fill</li>
+    </ul>
+  </section>
+
+  <section class="option" id="c" aria-labelledby="c-h">
+    <div class="option-head">
+      <h2 class="title-2" id="c-h">4c. “Open shot” in the phone’s bar, and the controls under the photo</h2>
+      <span class="label option-tag">Option 4c</span>
+    </div>
+    <p class="body">On a phone the sheet’s bar gains a third button, “Open shot”, beside Keep and Reject. Nothing is drawn on the photo. On the shot view, “Previous shot” and “Next shot” sit under the photo with the shot’s place between them.</p>
+    <p class="body option-cost">Cost: three buttons share the bar, 117px each, and Edit will be a fourth (question 5). The row under the photo moves up and down with the photo’s shape.</p>
+    <div class="option-states" id="c-states"></div>
+  </section>
+</main>
+
+<script src="photos.js"></script>
+<script src="screen.js"></script>
+<script>
+(() => {
+  const { app, head, sheet, keys, touch, btn, detail, groups, find, stage, four, mount, measure, SHOT_28, DETAIL_KEYS } = IR
+  const NOTE = 'Approving sends 39 shots to Immich, undecided shots included. 9 rejected shots are set aside and deleted 14 days after the upload finishes.'
+
+  // The sheet with focus on shot 28. o: { tag (the Open tag), bar (the phone bar's labels) }
+  const sheetScreen = (o = {}) => {
+    const list = groups().slice(1).concat(groups().slice(0, 1))
+    const focused = find(list, 28)
+    focused.focused = true
+    if (o.tag) focused.over = '<span class="tag tag-open label-small">Open</span>'
+    return app({ main: head({ note: NOTE }) + sheet(list) + keys() + touch(o.bar) })
+  }
+  const nav = (cls, where) => `<div class="shot-nav ${cls}">${btn('Previous shot')}${where ? '<span class="shot-nav-where caption">1 of 4</span>' : ''}${btn('Next shot')}</div>`
+  // The shot view of shot 28. o: { top, bar, under }: where the two controls sit.
+  const shotScreen = (o = {}) => app({
+    main: detail({ ...SHOT_28, headExtra: o.top ? nav('is-top') : '', underPhoto: o.under ? nav('is-under', true) : '' })
+      + keys(DETAIL_KEYS)
+      + (o.bar ? `<div class="touch is-nav">${btn('Previous shot')}${btn('Next shot')}</div>` : '') + touch(),
+  })
+  const phones = (draw) => [['phone', 'dark', draw(), { h: 760 }], ['phone', 'light', draw(), { h: 760 }]]
+  const SHEET = 'The contact sheet, with focus on shot 28'
+  const VIEW = 'The shot view on a phone'
+
+  mount('a-states', [
+    stage(SHEET, 'As today. A tap or click on shot 28 opens it.', four(() => sheetScreen(), { desktop: 500, phone: 640 })),
+    stage(VIEW, 'The two controls sit under the view’s head.', phones(() => shotScreen({ top: true }))),
+  ].join(''))
+  mount('b-states', [
+    stage(SHEET, 'The tag appears with the focus ring and moves with it. The whole shot is the target, not the tag.', four(() => sheetScreen({ tag: true }), { desktop: 500, phone: 640 })),
+    stage(VIEW, 'The bar has two rows. The thumb moves between Next shot, Keep shot and Reject shot.', phones(() => shotScreen({ bar: true }))),
+  ].join(''))
+  mount('c-states', [
+    stage(SHEET, 'On a desktop nothing changes. On a phone the bar has three buttons.', four(() => sheetScreen({ bar: ['Keep shot', 'Reject shot', 'Open shot'] }), { desktop: 500, phone: 640 })),
+    stage(VIEW, 'The two controls sit under the photo, with the shot’s place in its group between them.', phones(() => shotScreen({ under: true }))),
+  ].join(''))
+  measure()
+})()
+</script>

@@ -1,0 +1,131 @@
+<title>2. Refused decisions: a message that stays</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="screen.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). Question 2 of 6 for work unit W7.
+  The screens are drawn by screen.js in the markup of the components' own previews, styled by
+  screen.css (the previews' rules, folding at the device's width). Each option changes only what
+  the question is about. A proposed value is a --candidate-* property on its option. Everything
+  else is a token.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-12, 48px);
+    max-width: 1440px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 78ch; }
+  .mockup-head h1, .option h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .option { display: grid; gap: var(--space-4, 16px); min-width: 0; }
+  .option > p { max-width: 78ch; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  /* ---- The options' own styles ---- */
+  /* 2b and 2c: the line a tile carries for a decision the server refused. */
+  .tile-error { display: flex; align-items: flex-start; gap: var(--space-1); color: var(--error-ink); }
+  .tile-error .glyph-error { width: 12px; height: 12px; margin-top: 2px; }
+  .tile-actions { display: flex; flex-wrap: wrap; gap: var(--space-1-5); margin-top: var(--space-1); }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-12 · image-roll · question 2 of 6</p>
+    <h1 class="title-1">2. Refused decisions: a message that stays</h1>
+    <p class="body">Today the message for a keep or reject the server refused goes at the next key press. Once rejected shots are deleted, a missed message can cost a photo. The question is where a message that stays should sit.</p>
+    <p class="body">Every picture shows the same moment. P was pressed on shot 24, DSCF4129, which is rejected, and the server refused. The reviewer has since moved to shot 28 and kept shot 27.</p>
+    <p class="body mockup-answer">Answer with the option’s number: <b>2a</b>, <b>2b</b> or <b>2c</b>.</p>
+  </header>
+
+  <section class="mockup-same" aria-labelledby="same-h">
+    <h2 class="title-2" id="same-h">The same in every option</h2>
+    <ul class="body">
+      <li>The message names the shot by its file name and says what state the shot is in now.</li>
+      <li>It stays until it is dismissed, or until a retry works. A key press, an undo or a new toast does not clear it.</li>
+      <li>It is an error, so it takes the error colour and the error glyph, never the red of a rejected shot.</li>
+      <li>Two refused decisions give two messages.</li>
+    </ul>
+  </section>
+
+  <section class="option" id="a" aria-labelledby="a-h">
+    <div class="option-head">
+      <h2 class="title-2" id="a-h">2a. A message above the sheet</h2>
+      <span class="label option-tag">Option 2a</span>
+    </div>
+    <p class="body">The message sits under the header and stays there while the sheet scrolls. It has room for the server’s reason and three buttons: retry, show the shot, dismiss.</p>
+    <p class="body option-cost">Cost: it takes about 140px from the sheet (155px on a phone), and nothing marks the shot itself, so finding it takes the “Show shot” button.</p>
+    <div class="option-states" id="a-states"></div>
+  </section>
+
+  <section class="option" id="b" aria-labelledby="b-h">
+    <div class="option-head">
+      <h2 class="title-2" id="b-h">2b. A line on the shot</h2>
+      <span class="label option-tag">Option 2b</span>
+    </div>
+    <p class="body">The shot’s caption gains a line, “Keep wasn’t saved”, with Retry and Dismiss under it. Nothing else on the screen changes.</p>
+    <p class="body option-cost">Cost: when the shot is scrolled out of view nothing says a decision was refused, and the caption has no room for the server’s reason.</p>
+    <div class="option-states" id="b-states"></div>
+    <ul class="measures caption">
+      <li data-fg="var(--error-ink)" data-bg="var(--tile)" data-min="4.5">The line on a group’s band</li>
+    </ul>
+  </section>
+
+  <section class="option" id="c" data-recommended aria-labelledby="c-h">
+    <div class="option-head">
+      <h2 class="title-2" id="c-h">2c. Both: the message above, and a line on the shot</h2>
+      <span class="label option-tag">Option 2c</span>
+    </div>
+    <p class="body">The message above the sheet carries the reason and the buttons. The shot carries the line “Keep wasn’t saved”, so the eye finds it on the sheet. Dismissing the message clears both.</p>
+    <p class="body option-cost">Cost: the same 140px as 2a, and two places to build and keep in step.</p>
+    <div class="option-states" id="c-states"></div>
+    <ul class="measures caption">
+      <li data-fg="var(--error-ink)" data-bg="var(--tile)" data-min="4.5">The line on a group’s band</li>
+    </ul>
+  </section>
+</main>
+
+<script src="photos.js"></script>
+<script src="screen.js"></script>
+<script>
+(() => {
+  const { app, head, sheet, keys, touch, toast, btn, msg, groups, find, stage, four, mount, measure, glyph } = IR
+
+  const banner = () => msg({
+    failed: 'The keep for DSCF4129 wasn’t saved.',
+    lines: ['DSCF4129 is still rejected. The server refused the change: the catalogue is locked while a card is being copied. Retry when the copy finishes.'],
+    actions: btn('Retry keep') + btn('Show shot') + btn('Dismiss message'),
+  })
+  const tileLine = (buttons) => `<p class="tile-error caption-strong">${glyph.error}<span>Keep wasn’t saved</span></p>`
+    + (buttons ? `<div class="tile-actions">${btn('Retry', 'secondary', { small: true })}${btn('Dismiss', 'secondary', { small: true })}</div>` : '')
+
+  // o: { banner (the message above the sheet), tile ('buttons' | 'line': what shot 24 carries) }
+  const screen = (o) => {
+    const list = groups()
+    find(list, 28).focused = true
+    if (o.tile) find(list, 24).under = tileLine(o.tile === 'buttons')
+    return app({
+      main: head({ note: 'Approving sends 39 shots to Immich, undecided shots included. 9 rejected shots are set aside and deleted 14 days after the upload finishes.' })
+        + (o.banner ? `<div class="under-head">${banner()}</div>` : '')
+        + sheet(list) + toast('Kept 1 shot.') + keys() + touch(),
+    })
+  }
+  const TITLE = 'Three key presses after the refusal'
+  mount('a-states', stage(TITLE, 'The message is still there. Focus is on shot 28, and the toast is for the keep that followed.',
+    four(() => screen({ banner: true }), { desktop: 660, phone: 780 })))
+  mount('b-states', stage(TITLE, 'Shot 24 still carries its line and its two buttons. On the phone it is the fourth shot of Group 7.',
+    four(() => screen({ tile: 'buttons' }), { phone: 780 })))
+  mount('c-states', stage(TITLE, 'The message above, and the line on shot 24.',
+    four(() => screen({ banner: true, tile: 'line' }), { desktop: 660, phone: 780 })))
+  measure()
+})()
+</script>
