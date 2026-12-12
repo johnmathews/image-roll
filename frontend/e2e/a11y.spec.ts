@@ -457,7 +457,10 @@ test.describe('touch targets at 390px', () => {
   test('the check names a header control whose target is under 44px', async ({ page, demo }) => {
     await openSheet(page, demo)
     await page.addStyleTag({ content: 'aside a[href="/rolls"]::after { display: none }' })
-    expect(await smallTargets(page, HEADER_CONTROLS)).toEqual(['Rolls, 55 x 28'])
+    // The width is the text's, and differs by a pixel between machines. The height is the fault.
+    const named = await smallTargets(page, HEADER_CONTROLS)
+    expect(named).toHaveLength(1)
+    expect(named[0]).toMatch(/^Rolls, \d+ x 28$/)
   })
 })
 
