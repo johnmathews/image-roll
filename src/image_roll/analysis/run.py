@@ -1,0 +1,298 @@
+"""Analysing a roll, and re-ranking one that has been analysed.
+
+``analyse_roll`` looks at every shot through its proxy, groups the shots, ranks
+each group and stores the results. ``rerank_roll`` redoes only the ranking,
+from the stored readings, and opens no image. Both run in the calling process,
+one image at a time: there are no worker processes. ``docs/analysis.md`` §1
+and §7.
+
+Neither sets a decision. What they store is a suggestion for the reviewer.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
+
+from image_roll.analysis.errors import (
+    RollFolderMissingError,
+    RollNotAnalysableError,
+    RollNotAnalysedError,
+)
+from image_roll.analysis.grouping import Member, difference_hash, group_shots, hash_to_hex
+from image_roll.analysis.preview import (
+    Proxies,
+    RawDecoder,
+    RawpyDecoder,
+    ensure_proxies,
+)
+from image_roll.analysis.scoring import Candidate, Tuning, load_tuning, rank_group
+from image_roll.analysis.signals import DEFAULT_SIGNALS, Signal, load_frame
+from image_roll.catalogue.analysis_models import (
+    AnalysisGroupDraft,
+    ShotAnalysisDraft,
+    ShotRanking,
+    Suggestion,
+)
+from image_roll.catalogue.models import (
+    REVIEWABLE_ROLL_STATES,
+    FileRecord,
+    Roll,
+    RollState,
+    Shot,
+    ShotShape,
+)
+from image_roll.catalogue.store import Catalogue
+from image_roll.config import Settings
+
+#: The actor on every event analysis logs.
+ACTOR = "analysis"
+ROLL_ANALYSED = "roll_analysed"
+ROLL_RERANKED = "roll_reranked"
+
+
+@dataclass(frozen=True, slots=True)
+class RollSummary:
+    """What one run did to one roll."""
+
+    roll: str
+    #: Shots with an analysis result. Videos are not among them.
+    shots: int = 0
+    groups: int = 0
+    #: Shots that gave no image. They have a result with no score.
+    no_preview: int = 0
+    videos_skipped: int = 0
+    previews_made: int = 0
+    previews_reused: int = 0
+    picks: int = 0
+    suggested_rejects: int = 0
+
+    def counts(self) -> dict[str, int]:
+        """The numbers, for the event log."""
+        return {name: value for name, value in asdict(self).items() if name != "roll"}
+
+
+def pending_rolls(catalogue: Catalogue) -> list[Roll]:
+    """The rolls still waiting for their first analysis, oldest first."""
+    return [roll for roll in reversed(catalogue.list_rolls()) if roll.state is RollState.INGESTED]
+
+
+def analyse_roll(
+    settings: Settings,
+    catalogue: Catalogue,
+    roll_name: str,
+    *,
+    signals: Sequence[Signal] = DEFAULT_SIGNALS,
+    raw_decoder: RawDecoder | None = None,
+) -> RollSummary:
+    """Analyse a roll and store the results, replacing any it had.
+
+    A first analysis moves the roll from ``ingested`` to ``analysed``. Videos
+    are skipped. A shot that gives no image is stored with the reason and no
+    score. Raises an :class:`~image_roll.analysis.errors.AnalysisError` for a
+    roll that is approved or uploaded, a missing roll folder, an unusable
+    tuning file or a preview cache that cannot be written.
+    """
+    roll = _reviewable(catalogue, roll_name, "analyse")
+    folder = settings.inbox / roll.name
+    if not folder.is_dir():
+        raise RollFolderMissingError(
+            f"Couldn't analyse roll {roll.name!r}: its folder {folder} is missing, so there "
+            "are no files to look at.",
+            hint="Check that the photos dataset is mounted and that the roll's folder is "
+            "still in 00_inbox.",
+        )
+    tuning = load_tuning(settings.weights_file, signals)
+    decoder = raw_decoder if raw_decoder is not None else RawpyDecoder()
+
+    files: dict[int, list[FileRecord]] = {}
+    for record in catalogue.list_files(roll_id=roll.id):
+        files.setdefault(record.shot_id, []).append(record)
+    shots = catalogue.list_shots(roll.id)
+    stills = [shot for shot in shots if shot.shape is not ShotShape.VIDEO]
+    seen = [_look_at(settings, roll, shot, files[shot.id], signals, decoder) for shot in stills]
+
+    by_shot = {draft.shot_id: draft for draft, _ in seen}
+    hashes = {shot_id: draft.dhash for shot_id, draft in by_shot.items()}
+    grouped = group_shots(
+        [
+            Member(
+                shot_id=shot.id,
+                capture_time=shot.capture_time,
+                dhash=None if hashes[shot.id] is None else int(str(hashes[shot.id]), 16),
+            )
+            for shot in stills
+        ],
+        gap_seconds=tuning.burst_gap_seconds,
+        max_distance=tuning.similar_distance,
+    )
+    groups: list[AnalysisGroupDraft] = []
+    for group in grouped:
+        members = [by_shot[shot_id] for shot_id in group.shot_ids]
+        rankings = rank_group([_candidate(member) for member in members], tuning)
+        groups.append(
+            AnalysisGroupDraft(
+                kind=group.kind,
+                shots=tuple(
+                    _ranked(member, ranking)
+                    for member, ranking in zip(members, rankings, strict=True)
+                ),
+            )
+        )
+
+    catalogue.replace_roll_analysis(roll.id, groups)
+    catalogue.set_roll_state(roll.id, RollState.ANALYSED, actor=ACTOR)
+    made = sum(1 for _, proxies in seen if proxies is not None and not proxies.reused)
+    reused = sum(1 for _, proxies in seen if proxies is not None and proxies.reused)
+    summary = _summary(
+        roll,
+        shots,
+        [ranking for group in groups for ranking in group.shots],
+        groups=len(groups),
+        previews_made=made,
+        previews_reused=reused,
+    )
+    catalogue.record_event(ROLL_ANALYSED, actor=ACTOR, roll_id=roll.id, detail=summary.counts())
+    return summary
+
+
+def rerank_roll(
+    settings: Settings,
+    catalogue: Catalogue,
+    roll_name: str,
+    *,
+    signals: Sequence[Signal] = DEFAULT_SIGNALS,
+) -> RollSummary:
+    """Rank an analysed roll again from its stored readings and the tuning file.
+
+    Opens no image and leaves groups, positions and readings alone. Raises
+    :class:`~image_roll.analysis.errors.RollNotAnalysedError` for a roll that
+    has not been analysed yet.
+    """
+    roll = _reviewable(catalogue, roll_name, "re-rank")
+    if roll.state is not RollState.ANALYSED:
+        raise RollNotAnalysedError(
+            f"Couldn't re-rank roll {roll.name!r}: it has not been analysed yet, so there are "
+            "no stored readings to rank.",
+            hint=f"Analyse it first: image-roll analyse {roll.name}",
+        )
+    tuning: Tuning = load_tuning(settings.weights_file, signals)
+    groups = catalogue.list_analysis_groups(roll.id)
+    rankings: list[ShotRanking] = []
+    for group in groups:
+        rankings += rank_group(
+            [Candidate(shot.shot_id, shot.signals, shot.proxy_digest) for shot in group.shots],
+            tuning,
+        )
+    catalogue.update_rankings(roll.id, rankings)
+    no_preview = sum(1 for group in groups for shot in group.shots if not shot.has_preview)
+    summary = _summary(
+        roll, catalogue.list_shots(roll.id), rankings, groups=len(groups), no_preview=no_preview
+    )
+    catalogue.record_event(
+        ROLL_RERANKED,
+        actor=ACTOR,
+        roll_id=roll.id,
+        detail={
+            "shots": summary.shots,
+            "groups": summary.groups,
+            "picks": summary.picks,
+            "suggested_rejects": summary.suggested_rejects,
+        },
+    )
+    return summary
+
+
+def _reviewable(catalogue: Catalogue, roll_name: str, doing: str) -> Roll:
+    """The roll, when its analysis results may still change."""
+    roll = catalogue.get_roll(roll_name)
+    if roll.state not in REVIEWABLE_ROLL_STATES:
+        raise RollNotAnalysableError(
+            f"Couldn't {doing} roll {roll.name!r}: it is '{roll.state}', and a roll's analysis "
+            "is fixed once the roll is approved. Nothing was changed.",
+            hint="Analysis only feeds the review. This roll has been reviewed, and its stored "
+            "results can still be read.",
+        )
+    return roll
+
+
+def _look_at(
+    settings: Settings,
+    roll: Roll,
+    shot: Shot,
+    files: Sequence[FileRecord],
+    signals: Sequence[Signal],
+    decoder: RawDecoder,
+) -> tuple[ShotAnalysisDraft, Proxies | None]:
+    """Make or reuse one shot's proxies and measure the preview. Never fails the roll."""
+    outcome = ensure_proxies(settings, roll, files, raw_decoder=decoder)
+    if isinstance(outcome, Proxies) and outcome.reused:
+        try:
+            return _measure(shot, outcome, signals), outcome
+        except Exception:
+            # A cache entry that no longer decodes: make it again from the original, once.
+            outcome = ensure_proxies(settings, roll, files, raw_decoder=decoder, rebuild=True)
+    if isinstance(outcome, Proxies):
+        return _measure(shot, outcome, signals), outcome
+    return ShotAnalysisDraft(shot_id=shot.id, no_preview_reason=outcome.reason), None
+
+
+def _measure(shot: Shot, proxies: Proxies, signals: Sequence[Signal]) -> ShotAnalysisDraft:
+    """Open the cached preview once and take every reading from it."""
+    frame = load_frame(proxies.preview)
+    return ShotAnalysisDraft(
+        shot_id=shot.id,
+        source_file_id=proxies.source.id,
+        dhash=hash_to_hex(difference_hash(frame.image)),
+        proxy_digest=hashlib.sha256(proxies.preview.read_bytes()).hexdigest(),
+        signals=tuple(signal.measure(frame).named(signal.name) for signal in signals),
+    )
+
+
+def _candidate(draft: ShotAnalysisDraft) -> Candidate:
+    return Candidate(draft.shot_id, draft.signals, draft.proxy_digest)
+
+
+def _ranked(draft: ShotAnalysisDraft, ranking: ShotRanking) -> ShotAnalysisDraft:
+    return ShotAnalysisDraft(
+        shot_id=draft.shot_id,
+        source_file_id=draft.source_file_id,
+        no_preview_reason=draft.no_preview_reason,
+        dhash=draft.dhash,
+        proxy_digest=draft.proxy_digest,
+        signals=draft.signals,
+        rank=ranking.rank,
+        score=ranking.score,
+        suggestion=ranking.suggestion,
+        suggestion_reason=ranking.suggestion_reason,
+    )
+
+
+def _summary(
+    roll: Roll,
+    shots: Sequence[Shot],
+    rankings: Sequence[ShotAnalysisDraft | ShotRanking],
+    *,
+    groups: int,
+    no_preview: int | None = None,
+    previews_made: int = 0,
+    previews_reused: int = 0,
+) -> RollSummary:
+    if no_preview is None:
+        no_preview = sum(
+            1
+            for ranking in rankings
+            if isinstance(ranking, ShotAnalysisDraft) and ranking.source_file_id is None
+        )
+    return RollSummary(
+        roll=roll.name,
+        shots=len(rankings),
+        groups=groups,
+        no_preview=no_preview,
+        videos_skipped=sum(1 for shot in shots if shot.shape is ShotShape.VIDEO),
+        previews_made=previews_made,
+        previews_reused=previews_reused,
+        picks=sum(1 for ranking in rankings if ranking.suggestion is Suggestion.PICK),
+        suggested_rejects=sum(1 for ranking in rankings if ranking.suggestion is Suggestion.REJECT),
+    )

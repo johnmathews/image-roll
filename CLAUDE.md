@@ -1,0 +1,77 @@
+# image-roll: instructions for agents
+
+image-roll moves photos and video from a camera card into Immich: ingest to a read-only roll, cull in a browser, promote, upload. The design and its decision table are in [README.md](README.md). Read it before changing anything.
+
+## 1. Rules for every agent
+
+These are the README's rules. Each one has a check behind it or is on the way to one ([docs/architecture.md](docs/architecture.md) §5).
+
+1. **Originals are sacred.** Nothing writes to, moves or deletes files in `00_inbox/<roll>/` or on a card. Tests compare the inbox before and after.
+2. **No silent loss.** A file changes stage only through `Catalogue`, which logs the change. Rejects are never deleted.
+3. **Camera-agnostic.** No camera model, make or format assumption in pipeline code. Camera-specific behaviour is keyed by EXIF make and model.
+4. **Shots, not files.** Every feature works on shots of every shape, including single-file shots, Live Photos and videos.
+5. **Small, reviewed changes.** Tests included, independently reviewed before merge.
+6. **Decisions are written down.** A hard-to-reverse choice gets an ADR and a line in [docs/adr/in-force.md](docs/adr/in-force.md), in the same change.
+7. **Ask, don't guess, on open questions.** Anything the README marks *Open* goes to John.
+
+## 2. Commands
+
+```bash
+uv sync                          # install
+uv run pytest                    # tests
+uv run coverage run -m pytest && uv run coverage report   # tests with the coverage floor
+uv run ruff check . && uv run ruff format --check .       # lint and format
+uv run mypy                      # types (strict)
+python3 scripts/check_adr_digest.py .                     # every ADR is in the digest
+python3 scripts/check_design_system.py brand/design-system --complete   # the design-system gate
+uv run image-roll --help         # the CLI
+```
+
+The front end, from `frontend/` ([docs/frontend.md](docs/frontend.md)):
+
+```bash
+npm ci                           # install
+npm run lint && npm run format:check && npm run type-check   # lint, format and types
+npm test                         # unit tests
+npm run tokens:check && npm run colours:check                # tokens.css is fresh, no raw colour in src
+npm run build                    # type check, then build into src/image_roll/web/static/
+npm run test:e2e                 # build, then end-to-end tests against a real demo roll
+npm run demo                     # the built app on a fresh demo roll
+```
+
+CI runs the checks among these on every push and pull request (`.github/workflows/ci.yml`).
+
+## 3. Where the facts live
+
+| Question | Read |
+| --- | --- |
+| What the product is and what was decided before the build | [README.md](README.md) |
+| What is decided now, by topic | [docs/adr/in-force.md](docs/adr/in-force.md), then the ADRs it names |
+| How the modules fit together | [docs/architecture.md](docs/architecture.md) |
+| What the catalogue holds and how to read and change it | [docs/catalogue.md](docs/catalogue.md) |
+| How files are classified, read and grouped into shots | [docs/shots.md](docs/shots.md) |
+| The review API's endpoints, the demo roll and the container image | [docs/api.md](docs/api.md) |
+| The brand, its rules and the calls behind them | [docs/brand.md](docs/brand.md), [docs/brand-design.md](docs/brand-design.md) |
+| How the review app is built, run and tested, its keyboard map and how to add a component | [docs/frontend.md](docs/frontend.md) |
+| How a card becomes a roll, and what a rerun does after a crash | [docs/ingest.md](docs/ingest.md) |
+| How analysis previews, groups, scores and ranks a roll | [docs/analysis.md](docs/analysis.md) |
+| How a roll is promoted and uploaded, and the markers in the outbox | [docs/promote-upload.md](docs/promote-upload.md) |
+| How to install, configure and recover on the homelab | [docs/runbook.md](docs/runbook.md) |
+| How to set up, test and add a command | [docs/development.md](docs/development.md) |
+| What happened and why | `journal/` |
+
+## 4. Conventions
+
+1. Python 3.13, type annotations everywhere, `uv` for everything, `pytest` and `coverage`.
+2. One package, `image_roll`, under `src/`. Tests mirror it under `tests/`.
+3. Every pipeline path comes from `image_roll.config.Settings`. No module builds one by hand.
+4. Only `image_roll.catalogue.store.Catalogue` runs SQL. `catalogue/db.py` opens and migrates the database for it.
+5. Expected failures raise `ImageRollError` with a message (what failed and why) and a hint (what to do). The CLI prints both.
+6. A command lives in its package's `cli.py` as `register(subparsers)` and is listed in `COMMAND_MODULES` in `src/image_roll/cli.py`.
+7. A test that needs exiftool carries `@pytest.mark.requires_exiftool`. CI sets `IMAGE_ROLL_REQUIRE_TOOLS=1` so it cannot skip.
+8. Docs: no first person, active voice, numbered H2 headings, a status stamp on living docs. ADRs stay under 400 words.
+
+## 5. UI work
+
+1. UI work follows the design system in `brand/design-system/`. [docs/brand.md](docs/brand.md) says where things are and how to run the gate and the preview. Build only from its tokens, components and voice. A missing piece is added to the system first.
+2. A visual change starts as a mockup in `brand/design-system/mockups/` and waits for John's pick before any code. Use the `design-system` skill.

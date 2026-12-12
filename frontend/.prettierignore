@@ -1,0 +1,7 @@
+node_modules
+coverage
+test-results
+playwright-report
+package-lock.json
+# Generated from brand/design-system/project/tokens.json by `npm run tokens`.
+src/styles/tokens.css

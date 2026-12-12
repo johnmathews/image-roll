@@ -1,0 +1,167 @@
+<script setup lang="ts">
+/**
+ * One shot on the contact sheet (components/ShotTile/README.md, VideoTile/README.md): its photo
+ * with the mark and the tags over it, and a caption of two or three lines.
+ *
+ * The tile holds no watcher. Everything it shows is computed from its props, and the sheet moves
+ * focus. Its one piece of state is whether the thumbnail failed to load.
+ */
+import { computed, ref } from 'vue'
+
+import type { Shot } from '@/api/types'
+import * as copy from '@/lib/copy'
+import { isVideo } from '@/lib/navigation'
+import { lengthOf, rankOf, reasonsOf, scoreOf, stateOf, suggestionOf, unscoredOf } from '@/lib/shot'
+
+import AppButton from './AppButton.vue'
+import PencilMark from './PencilMark.vue'
+import PhotoTag from './PhotoTag.vue'
+import StateGlyph from './StateGlyph.vue'
+
+const props = defineProps<{
+  shot: Shot
+  /** How many shots of its group have a rank: the "5" in "2 of 5". */
+  ranked: number
+  focused: boolean
+}>()
+
+const emit = defineEmits<{
+  /** A click or a tap on the shot. */
+  pick: [id: number]
+  /** A double click on the shot. */
+  open: [id: number]
+  /** The preview was asked for again. */
+  retry: [id: number]
+}>()
+
+const failed = ref(false)
+const attempt = ref(0)
+
+function retryPreview(): void {
+  failed.value = false
+  attempt.value += 1
+  emit('retry', props.shot.id)
+}
+
+const video = computed(() => isVideo(props.shot))
+const state = computed(() => stateOf(props.shot))
+const suggestion = computed(() => suggestionOf(props.shot))
+const score = computed(() => scoreOf(props.shot))
+const rank = computed(() => rankOf(props.shot, props.ranked))
+const reasons = computed(() => reasonsOf(props.shot).join(' · '))
+const length = computed(() => lengthOf(props.shot))
+const unscored = computed(() => unscoredOf(props.shot))
+const mark = computed(() => (props.shot.decision === 'undecided' ? null : props.shot.decision))
+
+const label = computed(() =>
+  copy.shotLabel({
+    number: props.shot.frame,
+    name: props.shot.name,
+    state: state.value.word === copy.tile.video ? copy.STATE_WORDS.undecided : state.value.word,
+    score: score.value,
+    rank: rank.value,
+    suggestion: suggestion.value?.text ?? null,
+    video: video.value,
+  }),
+)
+</script>
+
+<template>
+  <!-- The keys for a shot are the sheet's (J, K, P, X, ⏎), handled once for the whole page. -->
+  <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/no-static-element-interactions -->
+  <article
+    class="grid min-w-0 cursor-default content-start gap-2 rounded-md outline-offset-2"
+    :class="focused ? 'outline-focus outline-2' : 'outline-none'"
+    :data-shot-id="shot.id"
+    :data-state="shot.decision"
+    :aria-label="label"
+    :aria-current="focused ? 'true' : undefined"
+    :tabindex="focused ? 0 : -1"
+    @click="emit('pick', shot.id)"
+    @dblclick="emit('open', shot.id)"
+  >
+    <div class="relative aspect-3/2">
+      <div class="bg-canvas absolute inset-0 overflow-hidden rounded-xs">
+        <!-- A rejected shot recedes: only the photo dims. Its caption keeps full colour. -->
+        <img
+          v-if="shot.thumb_url && !failed"
+          :key="attempt"
+          :src="shot.thumb_url"
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable="false"
+          class="block size-full object-contain"
+          :class="{ 'opacity-36 grayscale-75': shot.decision === 'reject' }"
+          @error="failed = true"
+        />
+        <div
+          v-else-if="failed"
+          class="text-ink-secondary absolute inset-0 grid place-content-center justify-items-center gap-1.5 px-1 pt-1 pb-5.5 text-center"
+        >
+          <p class="caption-strong text-error-ink inline-flex items-center gap-1">
+            <StateGlyph name="error" />{{ copy.tile.previewFailed }}
+          </p>
+          <AppButton size="small" :tabindex="focused ? 0 : -1" @click.stop="retryPreview">
+            {{ copy.tile.retryPreview }}
+          </AppButton>
+        </div>
+        <!-- A video has no poster to show when the API gives none: the words sit under the disc. -->
+        <p
+          v-else
+          class="caption text-ink-secondary absolute inset-0 grid place-content-center px-1 pb-5.5 text-center"
+          :class="video ? 'pt-14' : 'pt-1'"
+        >
+          {{ copy.tile.noPreview }}
+        </p>
+      </div>
+      <PencilMark v-if="mark" :state="mark" :number="shot.frame" />
+      <PhotoTag v-if="suggestion" :pick="suggestion.pick" class="absolute top-2 left-2">
+        {{ suggestion.text }}
+      </PhotoTag>
+      <PhotoTag class="absolute bottom-2 left-2">{{ shot.format_label }}</PhotoTag>
+      <template v-if="video">
+        <!-- Without a poster the disc would vanish into the canvas box, so it takes a border. -->
+        <span
+          class="bg-canvas text-ink absolute top-1/2 left-1/2 -mt-3.75 -ml-3.75 inline-flex size-7.5 items-center justify-center rounded-full"
+          :class="{ 'border-control-border border': !shot.thumb_url || failed }"
+        >
+          <StateGlyph name="video" class="ml-0.5" />
+        </span>
+        <PhotoTag v-if="length" class="absolute right-2 bottom-2">{{ length }}</PhotoTag>
+      </template>
+    </div>
+
+    <div class="grid min-w-0 gap-0.5">
+      <div class="flex min-w-0 items-baseline justify-between gap-2">
+        <span class="code min-w-0 truncate">
+          <span class="mr-1.5">{{ shot.frame }}</span>
+          <span class="text-ink-secondary font-normal">{{ shot.name }}</span>
+        </span>
+        <span v-if="video && length" class="code whitespace-nowrap">{{ length }}</span>
+        <span v-else-if="score !== null" class="code whitespace-nowrap">
+          <span class="caption text-ink-secondary mr-1">{{ copy.tile.score }}</span>{{ score }}
+        </span>
+      </div>
+      <div class="flex min-w-0 items-baseline justify-between gap-2">
+        <span
+          class="inline-flex items-center gap-1 whitespace-nowrap"
+          :class="{
+            'caption-strong text-keep': shot.decision === 'keep',
+            'caption-strong text-reject': shot.decision === 'reject',
+            'caption text-ink-secondary': shot.decision === 'undecided',
+          }"
+          data-part="state"
+        >
+          <StateGlyph v-if="state.glyph" :name="state.glyph" class="self-center" />{{ state.word }}
+        </span>
+        <span v-if="rank" class="caption text-ink-secondary whitespace-nowrap">{{ rank }}</span>
+        <span v-else-if="video" class="caption text-ink-secondary whitespace-nowrap">
+          {{ unscored }}
+        </span>
+      </div>
+      <p v-if="reasons" class="caption" data-part="reasons">{{ reasons }}</p>
+      <p v-else-if="unscored && !video" class="caption text-ink-secondary">{{ unscored }}</p>
+    </div>
+  </article>
+</template>

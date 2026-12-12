@@ -1,0 +1,40 @@
+<!-- @dsCard group="Controls" height=108 subtitle="Keep, reject and edit by thumb, below 640px" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhoneActionBar — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph { width: 12px; height: 12px; flex: none; }
+  .glyph-error { width: 14px; height: 14px; flex: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: var(--on-accent); }
+  .btn-primary:hover, .btn-primary.is-hover { opacity: 0.88; }
+  .btn-secondary { border-color: var(--control-border); }
+  .btn-secondary:hover, .btn-secondary.is-hover, .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .touch { display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); background: var(--canvas); }
+  .touch .btn { flex: 1; height: 36px; padding: 0 var(--space-1-5); }
+  .stack { display: grid; gap: var(--space-4); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  .phone { max-width: 375px; border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+  .phone .touch { border-top: 0; }
+</style>
+</head>
+<body>
+<div class="stack">
+<div class="eg-block"><p class="eg caption">Under the contact sheet and the shot detail view, on a phone</p>
+<div class="phone"><div class="touch"><button class="btn btn-secondary label" type="button">Keep shot</button><button class="btn btn-secondary label" type="button">Reject shot</button><button class="btn btn-secondary label" type="button">Edit shot</button></div></div>
+</div>
+</div>
+<script></script>
+</body>
+</html>

@@ -1,0 +1,142 @@
+<!-- @dsCard group="Shell" height=541 subtitle="The roll list beside the sheet, or a top bar below 1000px" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AppShell — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph { width: 12px; height: 12px; flex: none; }
+  .glyph-error { width: 14px; height: 14px; flex: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: var(--on-accent); }
+  .btn-primary:hover, .btn-primary.is-hover { opacity: 0.88; }
+  .btn-secondary { border-color: var(--control-border); }
+  .btn-secondary:hover, .btn-secondary.is-hover, .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
+  .app { display: grid; grid-template-columns: 208px minmax(0, 1fr); background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+  .side { background: var(--panel); border-right: 1px solid var(--line); padding: var(--space-3) var(--space-2); display: flex; flex-direction: column; gap: var(--space-4); }
+  .side-name { padding: var(--space-0-5) var(--space-2); }
+  .side-foot { margin-top: auto; padding: 0 var(--space-2); display: flex; align-items: center; gap: var(--space-2); color: var(--ink-secondary); }
+  .side-narrow { display: none; margin-left: auto; gap: var(--space-1); }
+  .main { min-width: 0; display: flex; flex-direction: column; position: relative; }
+  .rolls-h { padding: 0 var(--space-2) var(--space-1); color: var(--ink-secondary); }
+  .rolls { display: grid; gap: var(--space-0-5); }
+  .roll { display: grid; padding: var(--space-1-5) var(--space-2); border-radius: var(--radius-sm); color: var(--ink); text-decoration: none; }
+  .roll:hover, .roll.is-hover { background: var(--tile); }
+  .roll[aria-current="page"] { background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
+  .roll-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .roll-meta { color: var(--ink-secondary); }
+  .roll-meta.is-error { display: flex; align-items: center; gap: var(--space-1); color: var(--error-ink); }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--line); }
+  .head-title { display: grid; min-width: 0; margin-right: auto; }
+  .crumb { color: var(--ink-secondary); }
+  .head-name { overflow-wrap: anywhere; }
+  .counts { display: flex; flex-wrap: wrap; gap: var(--space-0-5) var(--space-4); color: var(--ink-secondary); }
+  .counts li { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+  .counts b { color: var(--ink); }
+  .counts .is-kept .glyph { color: var(--keep); }
+  .counts .is-rejected .glyph { color: var(--reject); }
+  .head-note { width: 100%; color: var(--ink-secondary); text-align: right; }
+  .head-result { width: 100%; display: flex; align-items: flex-start; gap: var(--space-1-5); }
+  @media (max-width: 639px) {
+    .head { padding: var(--space-3); gap: var(--space-2) var(--space-3); }
+    .counts { order: 3; width: 100%; gap: var(--space-0-5) var(--space-3); }
+    .head-note { order: 4; text-align: left; }
+    .head-result { order: 4; }
+  }
+  .keys { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); }
+  .key { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; color: var(--ink-secondary); line-height: 20px; }
+  .key kbd + kbd { margin-left: calc(-1 * var(--space-0-5)); }
+  .msg { display: grid; gap: var(--space-2); align-content: start; justify-items: start; padding: var(--space-3) var(--space-4) var(--space-4); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+  .msg p { max-width: 60ch; }
+  .msg-error { display: flex; align-items: flex-start; gap: var(--space-1-5); color: var(--error-ink); }
+  .msg-error .glyph-error { margin-top: 2px; }
+  .msg code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+  .stack { display: grid; gap: var(--space-4); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  .app.is-narrow { grid-template-columns: minmax(0, 1fr); }
+  .app.is-narrow .side { flex-direction: row; align-items: center; padding: var(--space-2) var(--space-3); border-right: 0; border-bottom: 1px solid var(--line); }
+  .app.is-narrow .side nav, .app.is-narrow .side-foot { display: none; }
+  .app.is-narrow .side-name { padding: 0; }
+  .app.is-narrow .side-narrow { display: flex; }
+  .only-wide { display: none; }
+  @media (min-width: 760px) { .only-wide { display: grid; } }
+  .fills { flex: 1; min-height: 120px; display: grid; place-content: center; padding: var(--space-4); text-align: center; }
+  .app.is-narrow { max-width: 480px; }
+  .first { padding: var(--space-3); }
+</style>
+</head>
+<body>
+<div class="stack">
+<div class="eg-block only-wide"><p class="eg caption">At 1000px and wider: the roll list sits beside the sheet</p>
+<div class="app">
+<aside class="side">
+<p class="side-name title-2">image-roll</p>
+<nav aria-label="Rolls">
+<p class="rolls-h caption">Rolls</p>
+<ul class="rolls">
+<li><a class="roll" href="#" aria-current="page"><span class="roll-name code">2026-12-11_x100vi_01</span><span class="roll-meta caption">48 shots · in review</span></a></li>
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-09_iphone_01</span><span class="roll-meta caption">Analysing 64 of 112 shots</span></a></li>
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-02_x100vi_02</span><span class="roll-meta caption">36 shots · uploaded</span></a></li>
+<li><a class="roll" href="#"><span class="roll-name code">2026-11-28_x100vi_01</span><span class="roll-meta caption">81 shots · uploaded</span></a></li>
+</ul>
+</nav>
+<div class="side-narrow"><button class="btn btn-quiet label" type="button">Rolls</button><button class="btn btn-quiet label" type="button">Commands</button></div>
+<p class="side-foot caption"><kbd>⌘K</kbd>Search and commands</p>
+</aside>
+<main class="main">
+<header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">9</b>rejected</li>
+<li><b class="title-3">22</b>undecided</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+<button class="btn btn-primary label" type="button">Approve roll</button>
+<p class="head-note caption">Approving sends 39 shots to Immich, undecided shots included. 9 rejected shots stay in the inbox.</p>
+</header>
+<p class="fills eg caption">The contact sheet or the shot detail view fills this space.</p>
+<footer class="keys">
+<span class="key caption"><kbd>J</kbd><kbd>K</kbd>Move</span><span class="key caption"><kbd>P</kbd>Keep</span><span class="key caption"><kbd>X</kbd>Reject</span><span class="key caption"><kbd>E</kbd>Edit</span><span class="key caption"><kbd>⏎</kbd>Open</span><span class="key caption"><kbd>⌘K</kbd>Commands</span>
+</footer>
+</main>
+</div>
+</div>
+<div class="eg-block"><p class="eg caption">Below 1000px: a top bar, with the roll list and the commands one press away. Here before the first roll</p>
+<div class="app is-narrow">
+<aside class="side">
+<p class="side-name title-2">image-roll</p>
+<nav aria-label="Rolls">
+<p class="rolls-h caption">Rolls</p>
+<ul class="rolls">
+<li><a class="roll" href="#" aria-current="page"><span class="roll-name code">2026-12-11_x100vi_01</span><span class="roll-meta caption">48 shots · in review</span></a></li>
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-09_iphone_01</span><span class="roll-meta caption">Analysing 64 of 112 shots</span></a></li>
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-02_x100vi_02</span><span class="roll-meta caption">36 shots · uploaded</span></a></li>
+<li><a class="roll" href="#"><span class="roll-name code">2026-11-28_x100vi_01</span><span class="roll-meta caption">81 shots · uploaded</span></a></li>
+</ul>
+</nav>
+<div class="side-narrow"><button class="btn btn-quiet label" type="button">Rolls</button><button class="btn btn-quiet label" type="button">Commands</button></div>
+<p class="side-foot caption"><kbd>⌘K</kbd>Search and commands</p>
+</aside>
+<main class="main">
+<div class="first">
+<div class="msg"><p>No rolls yet. Plug a card into the server and the roll appears here once the copy is verified.</p></div>
+</div>
+</main>
+</div>
+</div>
+</div>
+<script></script>
+</body>
+</html>

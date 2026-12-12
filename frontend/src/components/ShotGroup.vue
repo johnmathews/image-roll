@@ -1,0 +1,32 @@
+<script setup lang="ts">
+/**
+ * One group of shots on a band of film, under a one-line header
+ * (components/ShotGroup/README.md). The band and its sprocket holes are drawn in
+ * styles/main.css (.shot-group) and never named on screen.
+ */
+import type { Section } from '@/lib/sections'
+
+import ShotTile from './ShotTile.vue'
+
+defineProps<{ section: Section; focusedId: number | null }>()
+const emit = defineEmits<{ pick: [id: number]; open: [id: number]; retry: [id: number] }>()
+</script>
+
+<template>
+  <section class="shot-group" :style="{ '--n': section.span }" :aria-labelledby="section.key">
+    <header class="col-[1/-1] flex flex-wrap items-baseline gap-x-2">
+      <h2 :id="section.key" class="title-3">{{ section.title }}</h2>
+      <span class="caption text-ink-secondary">{{ section.meta }}</span>
+    </header>
+    <ShotTile
+      v-for="shot in section.shots"
+      :key="shot.id"
+      :shot="shot"
+      :ranked="section.ranked"
+      :focused="shot.id === focusedId"
+      @pick="emit('pick', $event)"
+      @open="emit('open', $event)"
+      @retry="emit('retry', $event)"
+    />
+  </section>
+</template>

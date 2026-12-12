@@ -1,0 +1,93 @@
+"""Serving a shot's cached proxy, and nothing else from the disk.
+
+The path of a proxy is never taken from the request. It comes from the shot's
+catalogue rows through :func:`image_roll.analysis.preview.proxy_path`. Before a
+byte is read the path is resolved, links included, and must still lie inside
+``Settings.previews``.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import Request, Response
+from fastapi.responses import FileResponse
+
+from image_roll.analysis.preview import CACHE_VERSION, ProxySize, cache_path, proxy_path
+from image_roll.catalogue.models import ShotShape
+from image_roll.catalogue.store import Catalogue
+from image_roll.config import Settings
+from image_roll.web.errors import ApiError
+
+NO_PREVIEW = "no_preview"
+#: The image is kept by the browser and checked against the server on every use.
+CACHE_CONTROL = "private, no-cache"
+_SAFE = "The original is safe in the inbox."
+
+
+def inside(settings: Settings, path: Path) -> bool:
+    """Whether ``path``, with every link followed, is a file's place under the previews folder."""
+    root = settings.previews.resolve()
+    resolved = path.resolve()
+    return resolved != root and resolved.is_relative_to(root)
+
+
+def preview_response(
+    settings: Settings, catalogue: Catalogue, shot_id: int, size: ProxySize, request: Request
+) -> Response:
+    """The shot's cached JPEG, a 304 when the caller already holds it, or a 404 that says why."""
+    shot = catalogue.get_shot(shot_id)
+    roll = catalogue.get_roll_by_id(shot.roll_id)
+    again = f"image-roll analyse {roll.name}"
+    name = shot.key.rsplit("/", 1)[-1]
+    analysis = catalogue.get_shot_analysis(shot.id)
+    if shot.shape is ShotShape.VIDEO:
+        raise _no_preview(
+            f"{name} is a video, and analysis makes no preview of a video.",
+            "Open the video file itself. It is in the roll's folder in the inbox.",
+        )
+    if analysis is None:
+        raise _no_preview(
+            f"{name} has no preview yet: its roll {roll.name!r} has not been analysed since "
+            "the shot was ingested.",
+            f"{_SAFE} Analyse the roll to make its previews: {again}",
+        )
+    if analysis.source_sha256 is None:
+        why = analysis.no_preview_reason or "No file of the shot gave an image."
+        raise _no_preview(
+            f"{name} has no preview: {why}",
+            f"{_SAFE} Nothing needs doing unless the file should be readable. If it should, "
+            f"check it and run: {again}",
+        )
+    path = proxy_path(settings, catalogue, shot.id, size)
+    if path is None:
+        raise _no_preview(
+            f"The preview of {name} is missing from the cache: "
+            f"{cache_path(settings, roll.name, analysis.source_sha256, size)} does not exist.",
+            f"{_SAFE} Make the preview again: {again}",
+        )
+    if not inside(settings, path):
+        raise _no_preview(
+            f"The preview of {name} was not served: its cache entry leads outside the previews "
+            "folder through a link, and the server reads previews from that folder only.",
+            f"{_SAFE} Remove the link from {settings.previews / CACHE_VERSION / roll.name}, "
+            f"then run: {again}",
+        )
+    stat = path.stat()
+    etag = (
+        f'"{CACHE_VERSION}-{analysis.source_sha256[:16]}-{size.value}-'
+        f'{stat.st_mtime_ns:x}-{stat.st_size:x}"'
+    )
+    headers = {"ETag": etag, "Cache-Control": CACHE_CONTROL}
+    if etag in _tags(request.headers.get("if-none-match", "")):
+        return Response(status_code=304, headers=headers)
+    return FileResponse(path, media_type="image/jpeg", headers=headers)
+
+
+def _tags(header: str) -> set[str]:
+    """The entity tags of an ``If-None-Match`` header, weak ones included."""
+    return {tag.strip().removeprefix("W/") for tag in header.split(",") if tag.strip()}
+
+
+def _no_preview(message: str, hint: str) -> ApiError:
+    return ApiError(404, NO_PREVIEW, message, hint=hint)

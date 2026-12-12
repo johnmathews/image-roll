@@ -1,0 +1,33 @@
+One shot, large: its photo, its files, what the analysis measured and saw, and keep and reject.
+
+## Use
+
+- **The head:** a quiet Button "Back to contact sheet" with the Esc Keycap on the left. On the right, where the shot sits, in `caption` and `ink-secondary`: "Group 8 · Similar · shot 1 of 4". A `line` rule underneath.
+- **At 800px and wider:** the photo on the left with `space-8` round it, and a side panel 280px wide on the right, on `panel` behind a `line` rule. Below 800px the panel moves under the photo, and the photo has `space-3` round it.
+- **The photo** is fitted whole. It carries the formats tag and nothing else: no PencilMark, and no dimming when the shot is rejected. The reviewer opened it to judge it.
+- **The side panel**, its sections `space-4` apart:
+  1. The shot's number and file name in `title-1`. Under it the state word with its glyph, and the Pick or Suggested reject tag.
+  2. "Score" and "Rank in its group", each a `caption` label in `ink-secondary` with its figure in `code` on the right.
+  3. **Reasons:** one per line in `body`. With none: "No problems found."
+  4. **Signals:** each signal's name in `body` and its figure in `code` on the right, as a whole number from 0 to 100. The list holds whatever signals the analysis returns, in its order.
+  5. **Files:** each file's name in `code`, and its kind and size in `caption` and `ink-secondary` on the right.
+  6. Three secondary Buttons, full width, each with its Keycap: "Keep shot", "Reject shot", "Edit shot".
+- Section headings are `caption` in `ink-secondary`.
+- Below 640px the three buttons leave the panel and the PhoneActionBar takes their place.
+
+## Keys
+
+J and K move to the next and the previous shot. P keeps, X rejects, E edits, Esc goes back to the sheet with the same shot focused.
+
+## States
+
+- **Undecided, kept, rejected:** the state word changes. The photo does not.
+- **A video:** the poster, and in place of Signals one line: "Videos are not scored."
+- **Not scored yet:** Score, Rank and Signals give way to one line: "Not scored yet".
+- **No preview:** the photo's place says "No preview" and, under it, the reason the analysis gave. Score, Rank and Signals give way to "Not scored".
+- **The preview failed:** an InlineError takes the photo's place.
+- **On an approved roll:** the three buttons are absent.
+
+## You provide
+
+The shot, its files with their sizes, its signals and its reasons.

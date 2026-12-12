@@ -1,0 +1,280 @@
+"""Previews: the image a shot is seen through, cached as two JPEG proxies.
+
+A shot is looked at through one file: a rendered file when it has one, else its
+RAW's embedded preview, else a quick render of the RAW. The choice uses each
+file's ``kind`` from the catalogue and nothing else, so no camera or extension
+is named here. The originals are opened for reading only. Everything written
+goes under ``Settings.previews``. ``docs/analysis.md`` §2.
+"""
+
+from __future__ import annotations
+
+import io
+import os
+import re
+from collections.abc import Sequence
+from contextlib import suppress
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+from typing import Protocol
+
+import numpy as np
+import pillow_heif
+import rawpy
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+from image_roll.analysis.errors import PreviewCacheError
+from image_roll.catalogue.models import FileKind, FileRecord, Roll
+from image_roll.catalogue.store import Catalogue
+from image_roll.config import Settings
+
+# Teach Pillow to open HEIC and HEIF. Pillow picks a decoder from a file's content.
+pillow_heif.register_heif_opener()
+
+
+class ProxySize(StrEnum):
+    """The two cached sizes of a shot's proxy."""
+
+    THUMBNAIL = "thumb"
+    PREVIEW = "preview"
+
+
+#: The longest edge of each proxy, in pixels. A proxy is never larger than its source.
+EDGES: dict[ProxySize, int] = {ProxySize.THUMBNAIL: 640, ProxySize.PREVIEW: 2048}
+_QUALITY: dict[ProxySize, int] = {ProxySize.THUMBNAIL: 80, ProxySize.PREVIEW: 85}
+
+#: Part of every cache path. Raise it when the way proxies are made changes.
+CACHE_VERSION = "v1"
+
+NO_PHOTO_FILE = "This shot has no photo file to preview."
+
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def cache_path(settings: Settings, roll_name: str, source_sha256: str, size: ProxySize) -> Path:
+    """Where the proxy made from the file with this checksum lives.
+
+    The key is the source file's content, which never changes once the file is
+    in the inbox, so an entry never goes stale.
+    """
+    if _SHA256.fullmatch(source_sha256) is None:
+        raise ValueError(
+            f"cache key {source_sha256!r} is not a sha256 checksum (64 lower-case hex digits)"
+        )
+    return settings.previews / CACHE_VERSION / roll_name / f"{source_sha256}.{size.value}.jpg"
+
+
+def proxy_path(
+    settings: Settings, catalogue: Catalogue, shot_id: int, size: ProxySize
+) -> Path | None:
+    """The cached proxy of an analysed shot, or ``None`` when there is none to serve.
+
+    There is none when the shot has no analysis result (a video, or a roll not
+    analysed yet), when the shot gave no preview, or when the cache file is
+    gone. The path always lies inside ``Settings.previews``.
+    """
+    result = catalogue.get_shot_analysis(shot_id)
+    if result is None or result.source_sha256 is None:
+        return None
+    roll = catalogue.get_roll_by_id(result.roll_id)
+    path = cache_path(settings, roll.name, result.source_sha256, size)
+    return path if path.is_file() else None
+
+
+# --- RAW files -----------------------------------------------------------------------------
+
+
+class RawReadError(Exception):
+    """A RAW file could not be read. The text says why, in LibRaw's words."""
+
+
+class RawDecoder(Protocol):
+    """The two things analysis asks of a RAW file. Tests pass a fake."""
+
+    def embedded_preview(self, path: Path) -> Image.Image | None:
+        """The preview the camera stored in the file, or ``None`` when it holds none."""
+
+    def render(self, path: Path) -> Image.Image:
+        """A quick half-size render of the sensor data."""
+
+
+class RawpyDecoder:
+    """RAW files through rawpy (LibRaw). One file at a time, in this process."""
+
+    def embedded_preview(self, path: Path) -> Image.Image | None:
+        try:
+            with rawpy.imread(str(path)) as raw:
+                try:
+                    thumb = raw.extract_thumb()
+                except (rawpy.LibRawNoThumbnailError, rawpy.LibRawUnsupportedThumbnailError):
+                    return None
+                if thumb.format == rawpy.ThumbFormat.JPEG:
+                    image = Image.open(io.BytesIO(thumb.data))
+                    image.load()
+                    return image
+                return Image.fromarray(np.asarray(thumb.data))
+        except rawpy.LibRawError as error:
+            raise RawReadError(_libraw_text(error)) from error
+
+    def render(self, path: Path) -> Image.Image:
+        try:
+            with rawpy.imread(str(path)) as raw:
+                return Image.fromarray(
+                    raw.postprocess(half_size=True, use_camera_wb=True, output_bps=8)
+                )
+        except rawpy.LibRawError as error:
+            raise RawReadError(_libraw_text(error)) from error
+
+
+def _libraw_text(error: Exception) -> str:
+    """LibRaw's message, which rawpy carries as bytes."""
+    parts = [part.decode("utf-8", "replace") for part in error.args if isinstance(part, bytes)]
+    return " ".join(parts) or type(error).__name__
+
+
+# --- making the proxies --------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Proxies:
+    """A shot's two cached proxies and the file they were made from."""
+
+    source: FileRecord
+    preview: Path
+    thumbnail: Path
+    #: True when both files were already in the cache and no original was opened.
+    reused: bool
+
+
+@dataclass(frozen=True, slots=True)
+class NoPreview:
+    """No file of the shot gave an image."""
+
+    #: Why, in plain words, naming each file that was tried.
+    reason: str
+
+
+def ensure_proxies(
+    settings: Settings,
+    roll: Roll,
+    files: Sequence[FileRecord],
+    *,
+    raw_decoder: RawDecoder,
+    rebuild: bool = False,
+) -> Proxies | NoPreview:
+    """Make or reuse the two proxies of the shot these ``files`` belong to.
+
+    Rendered files are tried first, then RAW files, each in the order given.
+    The first that decodes is the source. A cache entry for a candidate is
+    reused without opening the original, unless ``rebuild`` is set. A file that
+    cannot be decoded is passed over and named in the reason: it never raises.
+
+    Raises :class:`PreviewCacheError` when a proxy cannot be written.
+    """
+    candidates = [record for record in files if record.kind is FileKind.RENDERED]
+    candidates += [record for record in files if record.kind is FileKind.RAW]
+    if not candidates:
+        return NoPreview(NO_PHOTO_FILE)
+    failures: list[str] = []
+    for record in candidates:
+        preview = cache_path(settings, roll.name, record.sha256, ProxySize.PREVIEW)
+        thumbnail = cache_path(settings, roll.name, record.sha256, ProxySize.THUMBNAIL)
+        if not rebuild and preview.is_file() and thumbnail.is_file():
+            return Proxies(record, preview, thumbnail, reused=True)
+        original = settings.inbox / roll.name / record.rel_path
+        try:
+            large, profile = _decode(original, record.kind, raw_decoder)
+        except Exception as error:
+            # Any failure to decode one file is that file's problem, whatever the decoder
+            # raised. It is recorded as the reason and the next candidate is tried.
+            failures.append(f"{record.rel_path.name} could not be read: {_why(error)}.")
+            continue
+        small = large.copy()
+        small.thumbnail((EDGES[ProxySize.THUMBNAIL],) * 2, Image.Resampling.LANCZOS)
+        for image, path, size in (
+            (large, preview, ProxySize.PREVIEW),
+            (small, thumbnail, ProxySize.THUMBNAIL),
+        ):
+            _write_jpeg(image, path, _QUALITY[size], profile, f"{roll.name}/{record.rel_path}")
+        return Proxies(record, preview, thumbnail, reused=False)
+    return NoPreview(" ".join(failures))
+
+
+def _decode(
+    original: Path, kind: FileKind, raw_decoder: RawDecoder
+) -> tuple[Image.Image, bytes | None]:
+    """The file as an upright RGB image at preview size, with its colour profile."""
+    if kind is FileKind.RAW:
+        return _upright(_decode_raw(original, raw_decoder))
+    with Image.open(original) as image:
+        return _upright(image)
+
+
+def _decode_raw(original: Path, raw_decoder: RawDecoder) -> Image.Image:
+    """The embedded preview when it is large enough, else a render, else a small preview."""
+    small: Image.Image | None = None
+    embedded_failure: Exception | None = None
+    try:
+        embedded = raw_decoder.embedded_preview(original)
+    except Exception as error:
+        embedded, embedded_failure = None, error
+    if embedded is not None:
+        if max(embedded.size) >= EDGES[ProxySize.THUMBNAIL]:
+            return embedded
+        small = embedded
+    try:
+        return raw_decoder.render(original)
+    except Exception as error:
+        if small is not None:
+            return small
+        reasons = [_why(failure) for failure in (embedded_failure, error) if failure is not None]
+        raise RawReadError(", ".join(dict.fromkeys(reasons))) from error
+
+
+def _upright(image: Image.Image) -> tuple[Image.Image, bytes | None]:
+    """Apply the EXIF orientation, convert to RGB and reduce to the preview size.
+
+    Returns the image and the ICC profile it came with. The image carries no
+    other metadata, so two sources with the same pixels give the same proxy.
+    """
+    edge = EDGES[ProxySize.PREVIEW]
+    profile = image.info.get("icc_profile")
+    scale = edge / max(image.size)
+    if scale < 1:
+        # A JPEG can be decoded straight to a smaller size. Other formats ignore this.
+        image.draft(None, (round(image.width * scale), round(image.height * scale)))
+    if image.mode.startswith("I"):
+        # 16-bit greyscale. Scale it to 8 bits first: a plain conversion would clip it to white.
+        image = image.point(lambda value: value * (1 / 256)).convert("L")
+    upright = ImageOps.exif_transpose(image).convert("RGB")
+    upright.thumbnail((edge, edge), Image.Resampling.LANCZOS)
+    upright.info = {}
+    return upright, profile if isinstance(profile, bytes) else None
+
+
+def _why(error: Exception) -> str:
+    if isinstance(error, FileNotFoundError):
+        return "the file is missing from the roll folder"
+    if isinstance(error, UnidentifiedImageError):
+        return "it is not an image file that can be decoded"
+    return str(error) or type(error).__name__
+
+
+def _write_jpeg(
+    image: Image.Image, path: Path, quality: int, profile: bytes | None, source: str
+) -> None:
+    """Write under a temporary name, then rename, so no reader sees half a file."""
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        image.save(temporary, "JPEG", quality=quality, icc_profile=profile)
+        temporary.replace(path)
+    except OSError as error:
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
+        raise PreviewCacheError(
+            f"Couldn't write the preview of {source} to the cache at {path}: {error}.",
+            hint="Check that this user can write to the previews folder and that the disk has "
+            "space, then run the analysis again.",
+        ) from error

@@ -1,0 +1,27 @@
+Every action and every roll, reached from the keyboard with ⌘K.
+
+## Use
+
+- A panel over the sheet: `panel`, a 1px `control-border`, `radius-lg`, `shadow-overlay`, at most 520px wide, in the upper third of the window. No scrim: the sheet stays visible behind it.
+- **The field:** the label "Search and commands" in `caption` and `ink-secondary` above it. The input is 32px tall, on `canvas`, with a 1px `control-border` and `radius-sm`, in `body`. The placeholder is an example, "approve roll".
+- **The list:** rows 28px tall in `body`, under section headings in `caption` and `ink-secondary`: Shot, Roll, Go to, Theme. A command shows its Keycap on the right. A roll shows its name in `code` and its state in `caption` (the state is dropped below 640px).
+- **The highlighted row:** a `tile` fill and a 2px `accent` marker down the left edge.
+- **The foot:** three hints in the ShortcutBar's style: "Move", "Run", "Close".
+- A command is a verb and its object: "Keep shot", "Approve roll", "Switch to light theme".
+- **Two commands act on many shots at once**, under Roll: "Keep picks" keeps every suggested pick that is not kept yet, and "Reject suggested rejects" rejects every suggested reject that is not rejected yet. Each is one action: the Toast says "Rejected 3 shots." and one Undo reverses all of it. A command with nothing left to do is absent.
+- On a touch screen the field's text is 16px, so the browser does not zoom the page when the field takes focus.
+
+## States
+
+- **Open:** the first row is highlighted and the field has focus.
+- **Typing:** the list narrows to rows that match. The first match is highlighted.
+- **Nothing matches:** one line in `body`: "No command or roll matches “aprove”."
+- **On an approved roll:** Keep shot, Reject shot and Approve roll are absent.
+
+## You provide
+
+The commands (label, key, action) and the rolls.
+
+## In the app
+
+Reka UI's `DialogRoot` with a `ListboxRoot` (or `ComboboxRoot`) inside. Escape closes it and returns focus to the shot that had it.

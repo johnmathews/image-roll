@@ -1,0 +1,146 @@
+"""Settings and the pipeline's folder layout.
+
+The photos dataset is a pipeline of folders (README, "Folder layout"). Every
+path in it is derived here from one root, so no other module builds one by hand.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from image_roll.errors import ConfigError
+
+ENV_PHOTOS_ROOT = "IMAGE_ROLL_PHOTOS_ROOT"
+ENV_CATALOGUE_DB = "IMAGE_ROLL_CATALOGUE_DB"
+ENV_EXIFTOOL = "IMAGE_ROLL_EXIFTOOL"
+ENV_IMMICH_GO = "IMAGE_ROLL_IMMICH_GO"
+ENV_IMMICH_SERVER = "IMAGE_ROLL_IMMICH_SERVER"
+ENV_IMMICH_API_KEY = "IMAGE_ROLL_IMMICH_API_KEY"
+ENV_NTFY_URL = "IMAGE_ROLL_NTFY_URL"
+ENV_ALLOWED_HOSTS = "IMAGE_ROLL_ALLOWED_HOSTS"
+
+#: The host names the review app answers to when the setting is left out: this machine only.
+DEFAULT_ALLOWED_HOSTS: tuple[str, ...] = ("localhost", "127.0.0.1", "::1")
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    """Where the dataset lives and which external tools and services to use."""
+
+    photos_root: Path
+    #: Overrides the catalogue's place in ``10_cull``. Set it to a path on local disk
+    #: when the dataset is a network share: SQLite is not safe over NFS or SMB.
+    catalogue_db_override: Path | None = None
+    exiftool: str = "exiftool"
+    immich_go: str = "immich-go"
+    immich_server: str | None = None
+    # Never shown in a repr, a log line or an error message.
+    immich_api_key: str | None = field(default=None, repr=False)
+    ntfy_url: str | None = None
+    #: The host names the review app answers to, without ports. A request whose ``Host``
+    #: header names another host is refused. ``*`` turns the check off.
+    allowed_hosts: tuple[str, ...] = DEFAULT_ALLOWED_HOSTS
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
+        """Build settings from environment variables (``os.environ`` by default)."""
+        source = os.environ if env is None else env
+        root = source.get(ENV_PHOTOS_ROOT, "").strip()
+        if not root:
+            raise ConfigError(
+                f"{ENV_PHOTOS_ROOT} is not set, so image-roll does not know where the photos "
+                "dataset is.",
+                hint=f"Set it to the dataset root: export {ENV_PHOTOS_ROOT}=/mnt/photos",
+            )
+        catalogue_db = source.get(ENV_CATALOGUE_DB, "").strip()
+        hosts = tuple(
+            host.strip().lower()
+            for host in source.get(ENV_ALLOWED_HOSTS, "").split(",")
+            if host.strip()
+        )
+        return cls(
+            photos_root=Path(root).expanduser(),
+            catalogue_db_override=Path(catalogue_db).expanduser() if catalogue_db else None,
+            exiftool=source.get(ENV_EXIFTOOL, "").strip() or "exiftool",
+            immich_go=source.get(ENV_IMMICH_GO, "").strip() or "immich-go",
+            immich_server=source.get(ENV_IMMICH_SERVER, "").strip() or None,
+            immich_api_key=source.get(ENV_IMMICH_API_KEY, "").strip() or None,
+            ntfy_url=source.get(ENV_NTFY_URL, "").strip() or None,
+            allowed_hosts=hosts or DEFAULT_ALLOWED_HOSTS,
+        )
+
+    @property
+    def inbox(self) -> Path:
+        """One folder per roll. Never modified once a roll is complete."""
+        return self.photos_root / "00_inbox"
+
+    @property
+    def incoming(self) -> Path:
+        """Rolls still being copied. A roll moves to the inbox only when verified."""
+        return self.inbox / ".incoming"
+
+    @property
+    def cull(self) -> Path:
+        """The culling app's own state: catalogue, previews, weights."""
+        return self.photos_root / "10_cull"
+
+    @property
+    def catalogue_db(self) -> Path:
+        return self.catalogue_db_override or self.cull / "catalogue.db"
+
+    def promote_lock(self, roll_name: str) -> Path:
+        """The file a promote of this roll locks while it runs.
+
+        It sits beside the catalogue: SQLite needs working file locks there, so the
+        folder is known to have them.
+        """
+        return self.catalogue_db.parent / f".promote-{roll_name}.lock"
+
+    @property
+    def previews(self) -> Path:
+        return self.cull / "previews"
+
+    @property
+    def weights_file(self) -> Path:
+        return self.cull / "weights.json"
+
+    @property
+    def outbox(self) -> Path:
+        """Approved rolls waiting for upload, each with a READY file."""
+        return self.photos_root / "20_outbox"
+
+    @property
+    def staging(self) -> Path:
+        """Where promote writes first, before the rename into the outbox."""
+        return self.outbox / ".staging"
+
+    @property
+    def done(self) -> Path:
+        """Rolls already uploaded to Immich."""
+        return self.photos_root / "30_done"
+
+    @property
+    def rejected(self) -> Path:
+        return self.photos_root / "_rejected"
+
+    def layout(self) -> tuple[Path, ...]:
+        """Every folder the pipeline needs, parents first."""
+        return (
+            self.photos_root,
+            self.inbox,
+            self.incoming,
+            self.cull,
+            self.previews,
+            self.outbox,
+            self.staging,
+            self.done,
+            self.rejected,
+        )
+
+    def ensure_layout(self) -> None:
+        """Create any pipeline folder that does not exist yet."""
+        for folder in self.layout():
+            folder.mkdir(parents=True, exist_ok=True)

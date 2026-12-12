@@ -1,0 +1,255 @@
+// W11 criterion 4: axe finds no violation on each screen in dark and light, and no screen
+// scrolls sideways at 375px.
+//
+// Adapted from the design-system skill's templates/a11y.spec.ts. Its two lessons are kept:
+// - Measuring right after a theme switch or a focus change can read a half-way value, so every
+//   check waits for fonts and for every animation to finish (`settled`).
+// - The theme is flipped directly on <html>, the way the app does it.
+//
+// DARK matches the selector tokens.css was generated with: [data-theme="dark"]. If the two
+// disagreed, the flip would change nothing and every "dark" audit would quietly re-run light.
+// The first test below exists to fail in exactly that case.
+import AxeBuilder from '@axe-core/playwright'
+import type { Page } from '@playwright/test'
+
+import { type Demo, startDemo } from './support/demo.ts'
+import { DEMO_ROLL, expect, openSheet, settled, sheetUrl, test } from './support/fixtures.ts'
+
+const DARK = { attribute: 'data-theme' } as const
+const THEMES = ['light', 'dark'] as const
+
+async function setTheme(page: Page, theme: 'light' | 'dark'): Promise<void> {
+  await page.evaluate(({ dark, to }) => document.documentElement.setAttribute(dark.attribute, to), {
+    dark: DARK,
+    to: theme,
+  })
+  await settled(page)
+}
+
+/** What axe finds, as one line per rule: empty when the screen is clean. */
+async function violations(page: Page): Promise<string[]> {
+  const found = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze()
+  return found.violations.map(
+    (violation) =>
+      `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+  )
+}
+
+/** True when neither the page nor any box that scrolls inside it scrolls sideways. */
+const fitsItsWidth = (page: Page): Promise<boolean> =>
+  page.evaluate(
+    () =>
+      document.documentElement.scrollWidth <= window.innerWidth &&
+      [...document.querySelectorAll('body *')].every((element) => {
+        const scrolls = ['auto', 'scroll'].includes(getComputedStyle(element).overflowX)
+        return !scrolls || element.scrollWidth <= element.clientWidth + 1
+      }),
+  )
+
+/** Each screen of the app, and how to get it on the page. */
+const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }[] = [
+  {
+    name: 'the contact sheet, with a kept shot, a rejected shot and the toast',
+    open: async (page, demo) => {
+      await openSheet(page, demo)
+      await page.keyboard.press('p')
+      await page.keyboard.press('j')
+      await page.keyboard.press('x')
+      await expect(page.locator('[data-part="toast"]')).toBeVisible()
+      await expect(page.locator('svg.pencil')).toHaveCount(2)
+    },
+  },
+  {
+    name: 'the contact sheet at its end, with the videos and the shots with no preview',
+    open: async (page, demo) => {
+      await openSheet(page, demo)
+      await page.keyboard.press('k')
+      for (let press = 0; press < 60; press += 1) await page.keyboard.press('j')
+      await expect(page.locator('section.shot-group').last()).toBeInViewport()
+    },
+  },
+  {
+    name: 'the second step of Approve roll',
+    open: async (page, demo) => {
+      await openSheet(page, demo)
+      await page.getByRole('button', { name: 'Approve roll' }).click()
+      await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    },
+  },
+  {
+    name: 'the shot detail view',
+    open: async (page, demo) => {
+      await openSheet(page, demo)
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      await expect(page.getByText('Sharpness')).toBeVisible()
+    },
+  },
+  {
+    name: 'the shot detail view of a video',
+    open: async (page, demo) => {
+      await openSheet(page, demo)
+      await page.keyboard.press('k')
+      for (let press = 0; press < 60; press += 1) await page.keyboard.press('j')
+      await page.keyboard.press('Enter')
+      await expect(page.getByText('Videos are not scored.')).toBeVisible()
+    },
+  },
+  {
+    name: 'the command palette',
+    open: async (page, demo) => {
+      await openSheet(page, demo)
+      await page.keyboard.press('Control+k')
+      await expect(page.getByRole('dialog')).toBeVisible()
+    },
+  },
+  {
+    name: 'the command palette with nothing found',
+    open: async (page, demo) => {
+      await openSheet(page, demo)
+      await page.keyboard.press('Control+k')
+      await page.keyboard.type('aprove')
+      await expect(page.getByRole('dialog')).toContainText('No command or roll matches')
+    },
+  },
+  {
+    name: 'the roll list as a screen of its own',
+    open: async (page, demo) => {
+      await page.goto(`${demo.url}/rolls`)
+      await expect(page.getByRole('main').getByRole('link')).toHaveCount(1)
+    },
+  },
+  {
+    name: 'a roll that does not exist',
+    open: async (page, demo) => {
+      await page.goto(`${demo.url}/rolls/2020-01-01_nothing_01`)
+      await expect(page.getByRole('alert')).toBeVisible()
+    },
+  },
+  {
+    name: 'a decision that was not saved',
+    open: async (page, demo) => {
+      await openSheet(page, demo)
+      await page.route('**/api/shots/*/decision', (route) => route.abort())
+      await page.keyboard.press('k')
+      await page.keyboard.press('x')
+      await expect(page.getByRole('alert')).toBeVisible()
+    },
+  },
+  {
+    name: 'the server not answering',
+    open: async (page, demo) => {
+      await page.route('**/api/**', (route) => route.abort())
+      await page.goto(demo.url)
+      await expect(page.getByRole('alert')).toBeVisible()
+    },
+  },
+]
+
+test('switching to dark changes the page (DARK matches tokens.css)', async ({ page, demo }) => {
+  await page.goto(sheetUrl(demo))
+  // The token itself, not a painted colour: an app may put its background on <html> or <body>.
+  const canvas = () =>
+    page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim(),
+    )
+  await setTheme(page, 'light')
+  const light = await canvas()
+  await setTheme(page, 'dark')
+  expect(await canvas(), '--canvas is identical in both themes').not.toBe(light)
+})
+
+for (const screen of SCREENS) {
+  for (const theme of THEMES) {
+    test(`${screen.name}: no WCAG A or AA violation in ${theme}`, async ({ page, freshDemo }) => {
+      await screen.open(page, freshDemo)
+      await setTheme(page, theme)
+      expect(await violations(page)).toEqual([])
+    })
+  }
+
+  test(`${screen.name}: does not scroll sideways at 375px`, async ({ page, freshDemo }) => {
+    await page.setViewportSize({ width: 375, height: 760 })
+    await screen.open(page, freshDemo)
+    await settled(page)
+    expect(await fitsItsWidth(page)).toBe(true)
+  })
+}
+
+test.describe('an approved roll', () => {
+  let approved: Demo
+
+  test.beforeAll(async () => {
+    approved = await startDemo()
+    const answer = await fetch(`${approved.url}/api/rolls/${DEMO_ROLL}/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    })
+    if (!answer.ok) throw new Error(`approve answered ${answer.status}: ${await answer.text()}`)
+  })
+  test.afterAll(async () => {
+    await approved.stop()
+  })
+
+  for (const theme of THEMES) {
+    test(`no WCAG A or AA violation in ${theme}`, async ({ page }) => {
+      await openSheet(page, approved)
+      await expect(page.locator('[data-part="approve-result"]')).toBeVisible()
+      await setTheme(page, theme)
+      expect(await violations(page)).toEqual([])
+    })
+  }
+
+  test('does not scroll sideways at 375px', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 760 })
+    await openSheet(page, approved)
+    expect(await fitsItsWidth(page)).toBe(true)
+  })
+})
+
+test.describe('before the first roll', () => {
+  let empty: Demo
+
+  test.beforeAll(async () => {
+    empty = await startDemo({ roll: false })
+  })
+  test.afterAll(async () => {
+    await empty.stop()
+  })
+
+  for (const theme of THEMES) {
+    test(`no WCAG A or AA violation in ${theme}`, async ({ page }) => {
+      await page.goto(empty.url)
+      await expect(page.getByRole('main')).toContainText('No rolls yet.')
+      await setTheme(page, theme)
+      expect(await violations(page)).toEqual([])
+    })
+  }
+
+  test('does not scroll sideways at 375px', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 760 })
+    await page.goto(empty.url)
+    await expect(page.getByRole('main')).toContainText('No rolls yet.')
+    expect(await fitsItsWidth(page)).toBe(true)
+  })
+})
+
+test('the focus ring is a solid 2px outline at a 2px offset', async ({ page, demo }) => {
+  await openSheet(page, demo)
+  // Back from the focused shot through every control before it, then forward to the shot again.
+  for (const key of ['Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Tab', 'Tab', 'Tab']) {
+    await page.keyboard.press(key)
+    await settled(page)
+    const ring = await page.evaluate(() => {
+      const active = document.activeElement
+      if (active === null || active === document.body) return 'focus is on nothing'
+      const style = getComputedStyle(active)
+      return `${style.outlineStyle} ${style.outlineWidth} ${style.outlineOffset}`
+    })
+    expect(ring, `after ${key}`).toBe('solid 2px 2px')
+  }
+  await expect(page.locator('[data-shot-id][aria-current="true"]')).toBeFocused()
+})

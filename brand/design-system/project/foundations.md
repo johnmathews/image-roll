@@ -1,0 +1,81 @@
+# Foundations
+
+## Colour
+
+Warm browns close to black, cream text, and one accent: the amber of a darkroom safelight. The light theme turns the same roles to warm paper and dark brown ink.
+
+- Set the page on `canvas`. Raise the roll list, the detail view's side panel, the toast, the command palette and messages on `panel`. Use `tile` for a group's band, the current roll, a keycap, the highlighted command and a button's hover.
+- Set text in `ink`. Supporting text goes in `ink-secondary`. Both read on `canvas`, `panel` and `tile` in both themes.
+- **Amber means "this is where you are, and this is the main action".** `accent` fills the primary button (with `on-accent` text), draws the 2px marker on the current roll and on the highlighted command, and is the focus ring's colour. It appears nowhere else. One primary button per screen.
+- **Green means kept.** `keep` colours the pencil loop, the word Kept with its tick, and the tick beside the kept count. Nothing else is green.
+- **Red means rejected.** `reject` colours the pencil cross, the word Rejected with its cross, and the cross beside the rejected count. Nothing else takes this red.
+- **An error is a different red.** `error-ink` is for something that failed, always with the error glyph and a sentence that says what to do. A rejected shot is a decision and never takes `error-ink`.
+- A suggestion from the analysis is neutral. The Pick tag is `ink` with `on-ink` text. The Suggested reject tag is `canvas` with `ink` text. Neither takes `keep` or `reject`, because nothing is kept or rejected until the reviewer says so.
+- `line` is for dividers only. Controls take `control-border`, which holds 3:1 on `canvas`, `panel` and `tile`.
+- The focus ring is a solid 2px `focus` outline at a 2px offset, on the focused shot and on every control, in both themes.
+
+Every pairing above is measured in both themes by `scripts/check_design_system.py`. The pairs are in `checks.json`.
+
+## Type
+
+Two typefaces from one family, both under the SIL Open Font License 1.1 (`licenses/ibm-plex-OFL.txt`).
+
+- **IBM Plex Mono** is for what the camera or the pipeline named or counted: roll names, file names, the number under a photo, scores, counts, durations, keycaps, the format tags.
+- **IBM Plex Sans** is for what the app says: labels, states, reasons, messages, buttons.
+
+| Style | Family | Use |
+| --- | --- | --- |
+| `title-1` | Mono | The roll's name on its sheet. The shot's file name on its detail view. Once per screen. |
+| `title-2` | Mono | The app's name in the shell. |
+| `title-3` | Mono | A group's name. The figures in the header's counts. |
+| `code` | Mono | Numbers, file names, roll names in the list, scores, durations. |
+| `code-small` | Mono | Keycaps and the tags over a photo. |
+| `body` | Sans | Running text: messages, the toast, lists. |
+| `label` | Sans | Button labels. The first sentence of an error. |
+| `caption` | Sans | Supporting lines, mostly in `ink-secondary`. Reasons, in `ink`. |
+| `caption-strong` | Sans | The words Kept and Rejected. |
+| `label-small` | Sans | The Pick tag. |
+
+- The largest type in the app is 15px. Hierarchy comes from the typeface, the weight and `ink` against `ink-secondary`. Size plays almost no part.
+- Sentence case everywhere. No uppercase labels and no letter-spacing.
+- All figures are tabular (`font-variant-numeric: tabular-nums`), so scores and counts line up.
+- Mono ships in two weights, 400 and 500. Never ask for a heavier mono: the browser would fake it.
+- The two font files hold the Latin range. A keycap falls back to the system font for ⌘ and ⏎.
+
+## Space and shape
+
+- Spacing uses the scale: `space-0-5` (2px) to `space-12` (48px). The half steps match Tailwind's `0.5` and `1.5`.
+- Two shots sit `space-4` (16px) apart at every width, so a pencil loop never touches the photo beside it.
+- A component's drawn sizes are fixed numbers in its README: a button is 28px tall, a keycap 20px, a tag 18px.
+- Five corner sizes. A photo takes `radius-xs`. Buttons, tags, a group's band and list rows take `radius-sm`. Keycaps, the toast and the focus ring round a shot take `radius-md`. Panels take `radius-lg`. `radius-full` is for the play disc on a video and nothing else.
+- One shadow, `shadow-overlay`, under the toast and the command palette. Everything else is flat.
+
+## The pencil marks
+
+A kept shot gets a loop drawn round its photo. A rejected shot gets a cross drawn through it. They are the app's signature, and they follow five rules.
+
+1. **The mark and the word go together.** The caption under the photo always says Kept or Rejected, with its glyph, in the same colour. A mark's contrast against a photo depends on the photo, so the word carries the state.
+2. **A halo keeps the mark visible.** Under the coloured stroke lies the same path in `canvas`, more than twice as wide, at 55% opacity. On a dark photo in the dark theme the halo vanishes and the bright stroke does the work. On a light photo the halo outlines the stroke.
+3. **Every mark is a little different, and always the same.** The path is drawn from a seed, the number under the photo. `components/bundle.js` holds the two functions.
+4. **The mark goes under the tags.** The Pick tag and the format tag stay readable on top of it.
+5. **Only the sheet is marked.** On the shot detail view the large photo is clean, so the reviewer can judge it. The state is in the side panel's words.
+
+The sizes, the wax texture and the dimming of a rejected photo are in the PencilMark component. The assets hold one loop and one cross per theme.
+
+## The film band
+
+Each group of shots sits on a band of film: a `tile` fill, `radius-sm` corners, and a row of sprocket holes along the top and bottom edges. The holes are `canvas`, 8px wide and 5px tall, one every 18px, with hard edges. The band is drawn. No screen text names it.
+
+## Glyphs
+
+Five small glyphs, drawn for this system at a 12px box (14px for the error): a tick for kept, a cross for rejected, a ring for undecided, a triangle for a video, a circled exclamation mark for an error. A glyph always sits beside its word and takes the word's colour. None stands alone as a button. The set is under Assets, in Icons.
+
+## Themes
+
+Dark is the first theme and the one the app opens in. It suits judging photos: the surfaces stay darker than almost any photo. Light is the second theme, for a bright room. The command palette switches between them, and the browser remembers the choice on that device.
+
+Both themes use the same roles, so no component names a theme. A photo is never tinted by either.
+
+## Motion
+
+A decision shows at once: the mark, the word and the count change at the same moment. The toast and the command palette appear and leave without a slide. Nothing moves for decoration.

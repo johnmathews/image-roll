@@ -1,0 +1,83 @@
+# Development
+
+**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([CI workflow](../.github/workflows/ci.yml) runs the same commands). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/workflows/`.
+
+> Purpose
+>
+> How to set up image-roll on a development machine, run its checks and add to it.
+
+## 1. Set up
+
+1. Install [uv](https://docs.astral.sh/uv/) and exiftool 12.88 or later (`brew install exiftool`, or `apt install libimage-exiftool-perl` where the package is new enough: Ubuntu 24.04 and Debian 12 ship older ones. exiftool is a Perl script, so a release unpacked from [exiftool.org](https://exiftool.org) and named in `IMAGE_ROLL_EXIFTOOL` works too).
+2. Run `uv sync`. uv installs Python 3.13 if it is missing.
+3. Point image-roll at a scratch dataset. Never use the real one for development.
+
+```bash
+export IMAGE_ROLL_PHOTOS_ROOT="$PWD/.local/photos"
+uv run image-roll paths
+```
+
+## 2. Checks
+
+Run all of these before a commit.
+
+```bash
+uv run ruff check . && uv run ruff format --check .
+uv run mypy
+uv run coverage run -m pytest && uv run coverage report
+python3 scripts/check_adr_digest.py .
+python3 scripts/check_design_system.py brand/design-system --complete
+```
+
+The front end has its own checks ([frontend.md](frontend.md) §2).
+
+CI runs them in these jobs:
+
+| Workflow | Job | Runs |
+| --- | --- | --- |
+| `ci.yml` | `checks` | ruff, mypy, pytest with the coverage floor, the design-system gate and the ADR digest check, each gate's self-test first |
+| `ci.yml` | `frontend` | the tokens and raw-colour checks, ESLint, Prettier, `vue-tsc`, Vitest and the build |
+| `ci.yml` | `e2e` | the Playwright suite against `image-roll serve` with a demo roll |
+| `image.yml` | `build` | on a pull request: builds the container image and asks its health endpoint |
+| `image.yml` | `publish` | on a push to `main`: builds the image and pushes it to `ghcr.io/johnmathews/image-roll` |
+
+1. Coverage must stay at or above the floor in `pyproject.toml` (`fail_under`).
+2. Tests marked `requires_exiftool` skip when exiftool is absent. Set `IMAGE_ROLL_REQUIRE_TOOLS=1` to make them fail instead, as CI does.
+
+## 3. Settings
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `IMAGE_ROLL_PHOTOS_ROOT` | the dataset root | required |
+| `IMAGE_ROLL_CATALOGUE_DB` | path of the catalogue database | `<root>/10_cull/catalogue.db` |
+| `IMAGE_ROLL_EXIFTOOL` | exiftool binary | `exiftool` |
+| `IMAGE_ROLL_IMMICH_GO` | immich-go binary | `immich-go` |
+| `IMAGE_ROLL_IMMICH_SERVER` | Immich server URL | none |
+| `IMAGE_ROLL_IMMICH_API_KEY` | Immich API key | none |
+| `IMAGE_ROLL_NTFY_URL` | ntfy topic URL for ingest notifications | none |
+| `IMAGE_ROLL_ALLOWED_HOSTS` | host names the review app answers to, comma-separated, without ports. `*` turns the check off ([api.md](api.md) §1.1) | `localhost,127.0.0.1,::1` |
+
+## 4. Add a command
+
+1. Write `register(subparsers)` in the package's own `cli.py`. Give the parser a handler with `parser.set_defaults(handler=run)`.
+2. The handler takes `(args, settings)` and returns the exit code.
+3. Raise `ImageRollError(message, hint=...)` for a failure a person can act on. The message says what failed and why, and the hint says what to do.
+4. Add the module to `COMMAND_MODULES` in `src/image_roll/cli.py`.
+
+## 5. Record a decision
+
+1. Add `docs/adr/NNNN-short-title.md` with the next number. One decision per ADR, under 400 words.
+2. Add the number to an accounting line in [adr/in-force.md](adr/in-force.md) and write or update the rule's bullet, in the same change.
+3. Update the decision table in the [README](../README.md) when the decision changes one of its rows.
+
+## 6. Run the app locally
+
+The review app is a front end in `frontend/` served by `image-roll serve`. [frontend.md](frontend.md) has the whole account. The short form, on a demo roll of generated pictures:
+
+```bash
+cd frontend
+npm ci
+npm run demo
+```
+
+`npm run demo` builds the app, loads the demo roll into a temporary dataset, starts the API on a free port and prints the address. The front end's own checks are in [frontend.md](frontend.md) §2.

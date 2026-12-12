@@ -1,0 +1,25 @@
+{
+  "required_components": [
+    "AppShell", "RollList", "CommandPalette",
+    "SheetHeader", "ContactSheet", "ShotGroup", "ApproveRoll",
+    "ShotTile", "VideoTile", "PhotoTag", "PencilMark", "ShotDetail",
+    "Button", "Keycap", "ShortcutBar", "PhoneActionBar",
+    "Toast", "EmptyState", "InlineError",
+    "Cover"
+  ],
+  "extra_contrast_pairs": [
+    ["on-accent", "accent", 4.5],
+    ["accent", "panel", 3.0], ["accent", "tile", 3.0],
+    ["focus", "tile", 3.0],
+    ["control-border", "tile", 3.0],
+    ["error-ink", "tile", 4.5],
+    ["keep", "canvas", 4.5], ["keep", "panel", 4.5], ["keep", "tile", 4.5],
+    ["reject", "canvas", 4.5], ["reject", "panel", 4.5], ["reject", "tile", 4.5]
+  ],
+  "forbidden_words": [
+    "strip", "frame", "develop", "darkroom",
+    "are you sure", "successfully", "oops", "sorry", "please",
+    "seamless", "effortless", "powerful", "amazing", "awesome"
+  ],
+  "group_order": ["Shell", "Sheet", "Shot", "Controls", "Messages"]
+}

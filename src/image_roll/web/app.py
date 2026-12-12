@@ -1,0 +1,362 @@
+"""The review API.
+
+``create_app`` builds the FastAPI app that ``image-roll serve`` runs and the
+tests call. Every endpoint is a plain ``def``, which FastAPI runs on a worker
+thread, and opens its own :class:`Catalogue` inside the function: a
+``Catalogue`` belongs to the thread that opened it, and a dependency may run on
+another thread than the endpoint. ``docs/api.md`` describes every endpoint.
+"""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import Depends, FastAPI, Request, Response
+from fastapi import Path as PathParameter
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+import image_roll
+from image_roll.analysis.grouping import HASH_BITS
+from image_roll.analysis.preview import ProxySize
+from image_roll.analysis.run import rerank_roll
+from image_roll.analysis.scoring import (
+    Candidate,
+    Tuning,
+    default_tuning,
+    load_tuning,
+    rank_group,
+    save_tuning,
+)
+from image_roll.analysis.signals import DEFAULT_SIGNALS
+from image_roll.catalogue.analysis_models import ShotRanking
+from image_roll.catalogue.models import REVIEWABLE_ROLL_STATES, Decision, Roll, RollState, Shot
+from image_roll.catalogue.store import Catalogue
+from image_roll.config import Settings
+from image_roll.errors import ImageRollError
+from image_roll.promote.promote import PromoteStatus, promote_roll
+from image_roll.web import payloads, review
+from image_roll.web.errors import (
+    INVALID_REQUEST,
+    ApiError,
+    expected_error,
+    http_error,
+    invalid_request,
+    unexpected_error,
+)
+from image_roll.web.guard import RequestGuard, require_json
+from image_roll.web.previews import preview_response
+from image_roll.web.static import page_response
+
+#: Where the front end's build goes when ``create_app`` is given no folder.
+DEFAULT_STATIC_DIR = Path(__file__).with_name("static")
+
+#: The most shots one decision request may name.
+MAX_BATCH = 500
+#: SQLite's largest row id. A larger number cannot be a shot's id.
+_MAX_ID = 2**63 - 1
+
+type Json = dict[str, Any]
+type ShotId = Annotated[int, PathParameter(ge=1, le=_MAX_ID)]
+type _Weight = Annotated[float, Field(ge=0, allow_inf_nan=False, strict=True)]
+
+_SIGNAL_NAMES = tuple(signal.name for signal in DEFAULT_SIGNALS)
+
+
+class _Body(BaseModel):
+    """A request body. A key the endpoint does not know is refused, never ignored."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class DecisionBody(_Body):
+    decision: Decision
+
+
+class DecisionsBody(_Body):
+    decision: Decision
+    shot_ids: Annotated[
+        list[Annotated[int, Field(ge=1, le=_MAX_ID, strict=True)]],
+        Field(min_length=1, max_length=MAX_BATCH),
+    ]
+
+
+class EmptyBody(_Body):
+    """The body of a write with nothing to say: ``{}``."""
+
+
+class ApproveBody(_Body):
+    keep_all: StrictBool = False
+
+
+class TuningBody(_Body):
+    """The values a person tunes. A key left out keeps its stored value."""
+
+    weights: dict[str, _Weight] | None = None
+    blur_floor: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False, strict=True)] | None = None
+    burst_gap_seconds: Annotated[float, Field(ge=0, allow_inf_nan=False, strict=True)] | None = None
+    similar_distance: Annotated[int, Field(ge=0, le=HASH_BITS, strict=True)] | None = None
+
+    @field_validator("weights")
+    @classmethod
+    def _known_signals(cls, weights: dict[str, float] | None) -> dict[str, float] | None:
+        unknown = sorted(name for name in weights or {} if name not in _SIGNAL_NAMES)
+        if unknown:
+            raise ValueError(
+                f"{unknown[0]!r} is not a signal. The signals are {', '.join(_SIGNAL_NAMES)}"
+            )
+        return weights
+
+    def onto(self, stored: Tuning) -> Tuning:
+        """The stored tuning with this body's values in place of its own."""
+        return Tuning(
+            weights={**stored.weights, **(self.weights or {})},
+            blur_floor=stored.blur_floor if self.blur_floor is None else self.blur_floor,
+            burst_gap_seconds=(
+                stored.burst_gap_seconds
+                if self.burst_gap_seconds is None
+                else self.burst_gap_seconds
+            ),
+            similar_distance=(
+                stored.similar_distance if self.similar_distance is None else self.similar_distance
+            ),
+        )
+
+
+class TuningWrite(_Body):
+    tuning: TuningBody
+    #: The roll to re-rank with the new values. Left out, only the file is written.
+    roll: str | None = None
+
+
+class TuningPreview(_Body):
+    tuning: TuningBody
+    roll: str
+
+
+def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI:
+    """Build the review API for the dataset ``settings`` names.
+
+    ``static_dir`` is the folder of the front end's built files, served at
+    ``/`` when it holds an ``index.html``. Left out, it is
+    :data:`DEFAULT_STATIC_DIR` inside this package. ``/api`` paths never come
+    from it.
+    """
+    app = FastAPI(
+        title="image-roll review API",
+        version=image_roll.__version__,
+        docs_url="/api/docs",
+        openapi_url="/api/openapi.json",
+        redoc_url=None,
+    )
+    pages = DEFAULT_STATIC_DIR if static_dir is None else static_dir
+    # One at a time for everything that writes: a decision, an undo, a tuning write and an
+    # approve each read the roll and then change it in several catalogue transactions.
+    writing = threading.Lock()
+
+    def open_catalogue() -> Catalogue:
+        """This request's own catalogue. Never creates one: an unmounted dataset stays empty."""
+        if not settings.catalogue_db.is_file():
+            raise ApiError(
+                503,
+                "dataset_not_ready",
+                f"The photos dataset at {settings.photos_root} is not set up: there is no "
+                f"catalogue at {settings.catalogue_db}.",
+                hint="Check that the dataset is mounted, then run: image-roll init. For a "
+                "development roll, run: image-roll demo-roll",
+            )
+        return Catalogue.open(settings.catalogue_db)
+
+    # The app has no login. The guard and JSON-only writes keep other sites out (guard.py).
+    app.add_middleware(RequestGuard, allowed_hosts=settings.allowed_hosts)
+    json_only = [Depends(require_json)]
+
+    app.add_exception_handler(ImageRollError, expected_error)
+    app.add_exception_handler(RequestValidationError, invalid_request)
+    app.add_exception_handler(Exception, unexpected_error)
+
+    @app.exception_handler(StarletteHTTPException)
+    def not_served(request: Request, error: StarletteHTTPException) -> Response:
+        """A path no API route took: a page of the front end, or the error in the API's shape."""
+        path = request.url.path
+        if error.status_code == 404 and request.method in ("GET", "HEAD"):
+            page = page_response(pages, path)
+            if page is not None:
+                return page
+        return http_error(error.status_code, request.method, path)
+
+    @app.get("/api/health")
+    def health() -> Json:
+        return {
+            "status": "ok",
+            "version": image_roll.__version__,
+            "dataset_ready": settings.catalogue_db.is_file(),
+        }
+
+    @app.get("/api/rolls")
+    def list_rolls() -> Json:
+        with open_catalogue() as catalogue:
+            return payloads.roll_list(settings, catalogue)
+
+    @app.get("/api/rolls/{name}")
+    def get_roll(name: str) -> Json:
+        with open_catalogue() as catalogue:
+            return payloads.roll_detail(settings, catalogue, catalogue.get_roll(name))
+
+    @app.get("/api/shots/{shot_id}")
+    def get_shot(shot_id: ShotId) -> Json:
+        with open_catalogue() as catalogue:
+            return payloads.shot_detail(catalogue, catalogue.get_shot(shot_id))
+
+    @app.get("/api/shots/{shot_id}/preview", response_class=Response)
+    def get_preview(
+        shot_id: ShotId, request: Request, size: ProxySize = ProxySize.THUMBNAIL
+    ) -> Response:
+        with open_catalogue() as catalogue:
+            return preview_response(settings, catalogue, shot_id, size, request)
+
+    def decided(catalogue: Catalogue, roll: Roll, shots: list[Shot], decision: Decision) -> Json:
+        result = review.set_decisions(catalogue, roll, shots, decision)
+        return {
+            "roll": roll.name,
+            "action": result.action,
+            "decision": decision.value,
+            "changed": [change.as_json() for change in result.changed],
+            "unchanged": list(result.unchanged),
+            "counts": payloads.counts(catalogue.list_shots(roll.id)),
+            "undoable": review.undoable(catalogue, roll),
+        }
+
+    @app.put("/api/shots/{shot_id}/decision", dependencies=json_only)
+    def set_decision(shot_id: ShotId, body: DecisionBody) -> Json:
+        with writing, open_catalogue() as catalogue:
+            shot = catalogue.get_shot(shot_id)
+            roll = catalogue.get_roll_by_id(shot.roll_id)
+            return decided(catalogue, roll, [shot], body.decision)
+
+    @app.put("/api/rolls/{name}/decisions", dependencies=json_only)
+    def set_decisions(name: str, body: DecisionsBody) -> Json:
+        with writing, open_catalogue() as catalogue:
+            roll = catalogue.get_roll(name)
+            shots = [catalogue.get_shot(shot_id) for shot_id in dict.fromkeys(body.shot_ids)]
+            for shot in shots:
+                if shot.roll_id != roll.id:
+                    other = catalogue.get_roll_by_id(shot.roll_id)
+                    raise ApiError(
+                        422,
+                        INVALID_REQUEST,
+                        f"Couldn't set the decisions: shot {shot.id} ({shot.key}) belongs to "
+                        f"roll {other.name!r}, and this request is for roll {roll.name!r}. "
+                        "Nothing was changed.",
+                        hint="One request changes shots of one roll. Send the shots of each "
+                        "roll to that roll's own path.",
+                    )
+            return decided(catalogue, roll, shots, body.decision)
+
+    @app.post("/api/rolls/{name}/undo", dependencies=json_only)
+    def undo(name: str, body: EmptyBody) -> Json:
+        with writing, open_catalogue() as catalogue:
+            roll = catalogue.get_roll(name)
+            action, restored = review.undo(catalogue, roll)
+            return {
+                "roll": roll.name,
+                "action": action,
+                "restored": [change.as_json() for change in restored],
+                "counts": payloads.counts(catalogue.list_shots(roll.id)),
+                "undoable": review.undoable(catalogue, roll),
+            }
+
+    @app.get("/api/tuning")
+    def get_tuning() -> Json:
+        # Reading the tuning writes the file of defaults when there is none, so the dataset
+        # has to be set up first. On a dataset whose mount is down, nothing may be created.
+        with open_catalogue():
+            return {
+                "tuning": load_tuning(settings.weights_file).as_json(),
+                "defaults": default_tuning().as_json(),
+                "signals": list(_SIGNAL_NAMES),
+            }
+
+    def ranked_roll(catalogue: Catalogue, name: str, *, to_store: bool) -> Roll:
+        """The roll, when it has stored readings to rank and, for a write, is still in review."""
+        roll = catalogue.get_roll(name)
+        if roll.state is RollState.INGESTED:
+            raise ApiError(
+                409,
+                "roll_not_analysed",
+                f"Couldn't rank roll {roll.name!r}: it has not been analysed yet, so there are "
+                "no stored readings to rank.",
+                hint=f"Analyse it first: image-roll analyse {roll.name}",
+            )
+        if to_store and roll.state not in REVIEWABLE_ROLL_STATES:
+            raise ApiError(
+                409,
+                "roll_not_reviewable",
+                f"Couldn't re-rank roll {roll.name!r}: it is {roll.state}, and a roll's "
+                "ranking is fixed once the roll is approved. Nothing was changed.",
+                hint="Leave the roll out of the request to change the tuning for the rolls "
+                "still in review.",
+            )
+        return roll
+
+    @app.put("/api/tuning", dependencies=json_only)
+    def put_tuning(body: TuningWrite) -> Json:
+        with writing, open_catalogue() as catalogue:
+            tuning = body.tuning.onto(load_tuning(settings.weights_file))
+            # Checked before the file is written, so a refused request changes nothing.
+            roll = None if body.roll is None else ranked_roll(catalogue, body.roll, to_store=True)
+            save_tuning(settings.weights_file, tuning)
+            result: Json = {"tuning": tuning.as_json(), "saved": True}
+            if roll is not None:
+                rerank_roll(settings, catalogue, roll.name)
+                result.update(payloads.roll_detail(settings, catalogue, roll))
+            return result
+
+    @app.post("/api/tuning/preview", dependencies=json_only)
+    def preview_tuning(body: TuningPreview) -> Json:
+        with open_catalogue() as catalogue:
+            tuning = body.tuning.onto(load_tuning(settings.weights_file))
+            roll = ranked_roll(catalogue, body.roll, to_store=False)
+            rankings: dict[int, ShotRanking] = {}
+            for group in catalogue.list_analysis_groups(roll.id):
+                candidates = [
+                    Candidate(shot.shot_id, shot.signals, shot.proxy_digest) for shot in group.shots
+                ]
+                rankings.update(
+                    (ranking.shot_id, ranking) for ranking in rank_group(candidates, tuning)
+                )
+            return {
+                "tuning": tuning.as_json(),
+                "saved": False,
+                **payloads.roll_detail(settings, catalogue, roll, rankings),
+            }
+
+    @app.post("/api/rolls/{name}/approve", dependencies=json_only)
+    def approve(name: str, body: ApproveBody) -> Json:
+        with writing, open_catalogue() as catalogue:
+            result = promote_roll(catalogue, settings, name, keep_all=body.keep_all)
+            if result.status is PromoteStatus.ALREADY_PROMOTED:
+                raise ApiError(
+                    409,
+                    "already_approved",
+                    result.message,
+                    hint="A roll is approved once, and its decisions are then fixed. An "
+                    f"approved roll goes to Immich with: image-roll upload {result.roll.name}",
+                )
+            shots = catalogue.list_shots(result.roll.id)
+            return {
+                "roll": payloads.roll_summary(settings, result.roll, shots),
+                "status": result.status.value,
+                "outbox_path": None if result.outbox_path is None else str(result.outbox_path),
+                "counts": {
+                    "shots_promoted": result.shots_promoted,
+                    "shots_rejected": result.shots_rejected,
+                    "files_promoted": result.files_promoted,
+                },
+                "message": result.message,
+            }
+
+    return app

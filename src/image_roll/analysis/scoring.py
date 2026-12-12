@@ -1,0 +1,229 @@
+"""Scoring: the tuning file, the weighted score, ranking within a group and suggestions.
+
+``rank_group`` is a pure function over stored readings, so a re-rank opens no
+image. ``docs/analysis.md`` §5 states the rules and the file's keys.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+from collections.abc import Mapping, Sequence
+from contextlib import suppress
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from image_roll.analysis.errors import TuningFileError
+from image_roll.analysis.grouping import HASH_BITS
+from image_roll.analysis.signals import DEFAULT_SIGNALS, SHARPNESS, Signal
+from image_roll.catalogue.analysis_models import ShotRanking, SignalValue, Suggestion
+
+REASON_BLURRED = "Blurred"
+REASON_DUPLICATE = "Exact duplicate"
+
+_WEIGHTS = "weights"
+_BLUR_FLOOR = "blur_floor"
+_BURST_GAP = "burst_gap_seconds"
+_SIMILAR_DISTANCE = "similar_distance"
+_KEYS = (_WEIGHTS, _BLUR_FLOOR, _BURST_GAP, _SIMILAR_DISTANCE)
+
+DEFAULT_BLUR_FLOOR = 0.05
+DEFAULT_BURST_GAP_SECONDS = 2.0
+DEFAULT_SIMILAR_DISTANCE = 8
+
+
+@dataclass(frozen=True, slots=True)
+class Tuning:
+    """Everything a person tunes: the contents of ``Settings.weights_file``."""
+
+    #: One weight of 0 or more per signal name.
+    weights: Mapping[str, float]
+    #: A frame whose sharpness score is below this is a suggested reject.
+    blur_floor: float = DEFAULT_BLUR_FLOOR
+    #: The largest gap between neighbouring frames of one burst.
+    burst_gap_seconds: float = DEFAULT_BURST_GAP_SECONDS
+    #: The largest difference-hash distance that merges two shots into one group.
+    similar_distance: int = DEFAULT_SIMILAR_DISTANCE
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            _WEIGHTS: dict(self.weights),
+            _BLUR_FLOOR: self.blur_floor,
+            _BURST_GAP: self.burst_gap_seconds,
+            _SIMILAR_DISTANCE: self.similar_distance,
+        }
+
+
+def default_tuning(signals: Sequence[Signal] = DEFAULT_SIGNALS) -> Tuning:
+    """The tuning a new dataset starts with."""
+    return Tuning(weights={signal.name: signal.default_weight for signal in signals})
+
+
+def load_tuning(path: Path, signals: Sequence[Signal] = DEFAULT_SIGNALS) -> Tuning:
+    """Read the tuning file, writing it with the defaults first when it is missing.
+
+    A key left out keeps its default. Anything else unusable raises
+    :class:`TuningFileError`: the file is never repaired or overwritten.
+    """
+    if not path.exists():
+        defaults = default_tuning(signals)
+        save_tuning(path, defaults, signals)
+        return defaults
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise _unusable(path, f"it could not be read ({error})") from error
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise _unusable(path, f"it is not valid JSON ({error})") from error
+    return _from_json(path, data, signals)
+
+
+def save_tuning(path: Path, tuning: Tuning, signals: Sequence[Signal] = DEFAULT_SIGNALS) -> None:
+    """Check ``tuning`` and write it to ``path`` in one step, so no reader sees half a file."""
+    checked = _from_json(path, tuning.as_json(), signals)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary.write_text(json.dumps(checked.as_json(), indent=2) + "\n", encoding="utf-8")
+        temporary.replace(path)
+    except OSError as error:
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
+        raise TuningFileError(
+            f"Couldn't write the tuning file {path}: {error}.",
+            hint="Check that this user can write to the folder and that the disk has space.",
+        ) from error
+
+
+def _from_json(path: Path, data: object, signals: Sequence[Signal]) -> Tuning:
+    if not isinstance(data, dict):
+        raise _unusable(path, "it must hold one JSON object with the keys " + ", ".join(_KEYS))
+    unknown = sorted(str(key) for key in data if key not in _KEYS)
+    if unknown:
+        raise _unusable(
+            path, f"it has the unknown key {unknown[0]!r}. The keys are {', '.join(_KEYS)}"
+        )
+    known = {signal.name: signal.default_weight for signal in signals}
+    given = data.get(_WEIGHTS, {})
+    if not isinstance(given, dict):
+        raise _unusable(path, f"{_WEIGHTS!r} must be an object of signal names and numbers")
+    for name, weight in given.items():
+        if name not in known:
+            raise _unusable(
+                path,
+                f"{_WEIGHTS!r} names the unknown signal {name!r}. The signals are "
+                f"{', '.join(known)}",
+            )
+        if not _is_number(weight) or weight < 0:
+            raise _unusable(
+                path, f"the weight of {name!r} is {weight!r}. A weight is a number of 0 or more"
+            )
+    blur_floor = data.get(_BLUR_FLOOR, DEFAULT_BLUR_FLOOR)
+    if not _is_number(blur_floor) or not 0 <= blur_floor <= 1:
+        raise _unusable(
+            path, f"{_BLUR_FLOOR!r} is {blur_floor!r}. It is a sharpness score from 0 to 1"
+        )
+    burst_gap = data.get(_BURST_GAP, DEFAULT_BURST_GAP_SECONDS)
+    if not _is_number(burst_gap) or burst_gap < 0:
+        raise _unusable(
+            path, f"{_BURST_GAP!r} is {burst_gap!r}. It is a number of seconds, 0 or more"
+        )
+    distance = data.get(_SIMILAR_DISTANCE, DEFAULT_SIMILAR_DISTANCE)
+    if type(distance) is not int or not 0 <= distance <= HASH_BITS:
+        raise _unusable(
+            path,
+            f"{_SIMILAR_DISTANCE!r} is {distance!r}. It is a whole number from 0 to {HASH_BITS}",
+        )
+    return Tuning(
+        weights={name: float(given.get(name, default)) for name, default in known.items()},
+        blur_floor=float(blur_floor),
+        burst_gap_seconds=float(burst_gap),
+        similar_distance=distance,
+    )
+
+
+def _is_number(value: object) -> bool:
+    """A finite JSON number. ``true`` and ``false`` are not numbers here."""
+    return type(value) in (int, float) and math.isfinite(value)  # type: ignore[arg-type]
+
+
+def _unusable(path: Path, why: str) -> TuningFileError:
+    return TuningFileError(
+        f"Couldn't use the tuning file {path}: {why}.",
+        hint="Fix that value in the file, or delete the file and image-roll writes a new one "
+        "with the defaults on the next run.",
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Candidate:
+    """What ranking needs to know about one shot of a group."""
+
+    shot_id: int
+    #: The shot's stored readings. Empty for a shot with no preview.
+    signals: tuple[SignalValue, ...] = ()
+    proxy_digest: str | None = None
+
+
+def rank_group(candidates: Sequence[Candidate], tuning: Tuning) -> list[ShotRanking]:
+    """Score, rank and mark the shots of one group. Results are in the order given.
+
+    ``candidates`` are in capture order, which breaks a tie. A shot with no
+    readings gets no score, no rank and no suggestion. The best-ranked frame
+    that is no suggested reject is the pick.
+    """
+    scores = {
+        index: _score(candidate, tuning)
+        for index, candidate in enumerate(candidates)
+        if candidate.signals
+    }
+    ordered = sorted(scores, key=lambda index: (-scores[index], index))
+    rankings: dict[int, ShotRanking] = {}
+    better_digests: set[str | None] = set()
+    picked = False
+    for rank, index in enumerate(ordered, start=1):
+        candidate = candidates[index]
+        reason = _reject_reason(candidate, tuning, better_digests)
+        better_digests.add(candidate.proxy_digest)
+        if reason is not None:
+            suggestion = Suggestion.REJECT
+        elif not picked:
+            suggestion, picked = Suggestion.PICK, True
+        else:
+            suggestion = Suggestion.NONE
+        rankings[index] = ShotRanking(
+            shot_id=candidate.shot_id,
+            rank=rank,
+            score=scores[index],
+            suggestion=suggestion,
+            suggestion_reason=reason,
+        )
+    return [
+        rankings.get(index, ShotRanking(shot_id=candidate.shot_id))
+        for index, candidate in enumerate(candidates)
+    ]
+
+
+def _score(candidate: Candidate, tuning: Tuning) -> float:
+    """The weighted mean of the signal scores, from 0 to 100."""
+    weighted = [
+        (tuning.weights.get(signal.name, 0.0), signal.score) for signal in candidate.signals
+    ]
+    total = sum(weight for weight, _ in weighted)
+    if total <= 0:
+        return 0.0
+    return round(100.0 * sum(weight * score for weight, score in weighted) / total, 2)
+
+
+def _reject_reason(candidate: Candidate, tuning: Tuning, better: set[str | None]) -> str | None:
+    """Why this frame is a clear failure, or ``None``. ``better`` holds better-ranked digests."""
+    for signal in candidate.signals:
+        if signal.name == SHARPNESS and signal.score < tuning.blur_floor:
+            return REASON_BLURRED
+    if candidate.proxy_digest is not None and candidate.proxy_digest in better:
+        return REASON_DUPLICATE
+    return None

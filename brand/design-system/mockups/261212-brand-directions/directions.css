@@ -1,0 +1,60 @@
+/* Which brand direction? Round 2. Tokens for the page frame and for the chosen direction:
+   Safelight, with the grease-pencil marks. image-roll has no design system yet, so this file
+   stands in for tokens.css. Every value here is a proposal until the design system is built.
+   The role names are the design-system skill's standard ones. */
+
+/* ---- Typefaces: SIL Open Font License 1.1, latin subsets from Fontsource. ---- */
+@font-face { font-family: "IBM Plex Sans"; src: url("fonts/ibm-plex-sans-latin-wght-normal.woff2") format("woff2"); font-weight: 100 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); font-weight: 500 700; font-style: normal; font-display: swap; }
+
+/* ---- The page frame: plain on purpose, in the viewer's theme. Not part of the design. ---- */
+:root, [data-theme="light"] {
+  color-scheme: light;
+  --canvas: #fafafa; --panel: #ffffff; --tile: #efeff1; --line: #dcdce0; --control-border: #83838b;
+  --ink: #18181b; --on-ink: #ffffff; --ink-secondary: #55555e; --error-ink: #b3203f; --focus: #18181b;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #101012; --panel: #18181b; --tile: #222226; --line: #2c2c31; --control-border: #74747c;
+  --ink: #ededf0; --on-ink: #101012; --ink-secondary: #a2a2ab; --error-ink: #ff94a6; --focus: #ededf0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --canvas: #101012; --panel: #18181b; --tile: #222226; --line: #2c2c31; --control-border: #74747c;
+    --ink: #ededf0; --on-ink: #101012; --ink-secondary: #a2a2ab; --error-ink: #ff94a6; --focus: #ededf0;
+  }
+}
+:root {
+  --font-frame: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-frame-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.title-1 { font: 650 28px/34px var(--font-frame); letter-spacing: -0.015em; }
+.title-2 { font: 650 20px/26px var(--font-frame); letter-spacing: -0.01em; }
+.title-3 { font: 650 16px/22px var(--font-frame); }
+.body { font: 400 15px/22px var(--font-frame); }
+.caption { font: 400 13px/18px var(--font-frame); }
+.label { font: 600 12px/16px var(--font-frame); }
+
+/* ---- Safelight: warm near-black, safelight amber, two grease pencils. ----
+   accent: focus, the current roll and the main action. keep and reject: a shot's state, in the
+   caption's words and in the pencil mark, and nowhere else. */
+.safelight [data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #120d0b; --panel: #1a1310; --tile: #251b16; --line: #34261f; --control-border: #8a6e5c;
+  --ink: #f1e7da; --on-ink: #120d0b; --ink-secondary: #b6a190; --error-ink: #ffa39a; --focus: #f5a23a;
+  --accent: #f5a23a; --on-accent: #1a0f05; --keep: #8fd3a0; --reject: #ff7385;
+}
+.safelight [data-theme="light"] {
+  color-scheme: light;
+  --canvas: #f3ede3; --panel: #fbf7f0; --tile: #e8dfd2; --line: #dbcfbe; --control-border: #8b7866;
+  --ink: #1f1611; --on-ink: #fbf7f0; --ink-secondary: #5f5145; --error-ink: #a3281c; --focus: #9a4600;
+  --accent: #9a4600; --on-accent: #fff8ee; --keep: #286443; --reject: #a82545;
+}
+.safelight [data-theme] {
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --primary-fill: var(--accent); --primary-ink: var(--on-accent);
+  --r-frame: 1px; --r-control: 2px; --r-chip: 2px; --gap-x: 16px;
+}

@@ -6,7 +6,7 @@ It is **camera-agnostic**. The first source is a **Fujifilm X100VI**; the second
 
 Each import is a **roll**. The review screen is the **contact sheet**, and the edit view is the **darkroom**. The tool is built around one person's way of working, not as a general tool for everyone: opinionated, streamlined, and flexible only where it counts.
 
-This README records the design discussion and the decisions made so far (December 2026). Nothing has been built yet.
+This README records the design discussion and the decisions made so far (December 2026). The build started on 2026-12-12. For the code, see [docs/architecture.md](docs/architecture.md), [docs/development.md](docs/development.md) and the [decisions in force](docs/adr/in-force.md).
 
 ---
 
@@ -41,6 +41,17 @@ This README records the design discussion and the decisions made so far (Decembe
 | 14 | **Built agentically**, with a Claude Fable agent overseeing the build and handing work to subagents. See [How to build it](#how-to-build-it). | Decided |
 | 15 | Use the **design-system** and **engineering** skills wherever they apply. | Decided |
 | 16 | **Linear (linear.app) is the UI/UX reference**: keyboard-first, fast and dense. It's a reference for how the app behaves, not a visual clone. | Decided |
+| 17 | One Python package, `image_roll`, under `src/` ([ADR-0001](docs/adr/0001-one-python-package-under-src.md)). | Decided |
+| 18 | The catalogue is SQLite with numbered migrations and a rollback journal, on local disk when the dataset is a network share ([ADR-0002](docs/adr/0002-sqlite-catalogue-with-numbered-migrations.md)). | Decided |
+| 19 | Stage changes go through the catalogue and are logged ([ADR-0003](docs/adr/0003-stage-changes-go-through-the-catalogue.md)). | Decided |
+| 20 | Rejected files stay in the inbox and are marked in the catalogue, until an inbox retention rule exists ([ADR-0004](docs/adr/0004-rejected-files-stay-in-the-inbox.md)). | Proposed |
+| 21 | File metadata comes from exiftool 12.88 or later ([ADR-0005](docs/adr/0005-metadata-comes-from-exiftool.md)). | Decided |
+| 22 | An upload counts only when immich-go exits 0 with a clean log ([ADR-0006](docs/adr/0006-an-upload-succeeds-only-with-a-clean-log.md)). | Decided |
+| 23 | Front-end framework: Vue 3, Vite and Tailwind v4 ([ADR-0007](docs/adr/0007-the-review-front-end-is-vue-3.md)). | Decided |
+| 24 | **Brand direction: Safelight** (warm near-black, safelight amber accent, groups as film strips with frame numbers, IBM Plex Sans and Mono), with grease-pencil marks for keep (loop) and reject (cross). Picked from the [brand directions mockup](brand/design-system/mockups/261212-brand-directions/README.md). | Decided |
+| 25 | Voice: plain words. The screen says group, shot, Edit and Retry preview. Strips and frame numbers are drawn and never named. Picked from round 2 of the same mockup. | Decided |
+| 26 | A card file is a duplicate only while its catalogued copy is on disk. Otherwise ingest refuses the card ([ADR-0008](docs/adr/0008-a-duplicate-needs-its-copy-on-disk.md)). | Decided |
+| 27 | An upload is proven by the `UPLOADED` marker a clean run writes. `READY` beside `FAILED` asks for a retry. One promote of a roll runs at a time ([ADR-0009](docs/adr/0009-the-uploaded-marker-proves-an-upload.md)). | Decided |
 
 ---
 
@@ -51,7 +62,7 @@ This README records the design discussion and the decisions made so far (Decembe
 ```
 photos/
   00_inbox/2026-12-11_x100vi_01/ ← one roll per import, named by date and source; never modified (mounted read-only by the culler)
-  10_cull/                      ← culling app state (SQLite, thumbnails, embeddings, masks)
+  10_cull/                      ← culling app state (SQLite, thumbnails, embeddings, masks); the SQLite file moves to local disk if this is a network share
   20_outbox/.staging/           ← promote step writes here first
   20_outbox/2026-12-11_x100vi_01/ ← approved roll + READY file
   30_done/                      ← batches already uploaded to Immich
@@ -72,14 +83,16 @@ The safety net is ZFS snapshots on the dataset plus an offsite copy (e.g. TrueNA
    The card is never wiped; it's formatted in the camera.
 2. **Analyse**: a background job scores and groups the photos in the new roll (see below). Videos are skipped.
 3. **Review and edit** (web UI): review groups, keep/reject, edit, approve.
-4. **Promote**: copies every file of each kept shot (all formats, plus sidecars) and all videos to `.staging`, then atomically renames the roll into `20_outbox` and writes `READY`. The fallback is "keep everything": if the culler breaks, the whole roll goes through.
-5. **Upload**: a systemd `.path` unit watches for `READY` and runs:
+4. **Promote**: copies every file of each kept shot (all formats, plus sidecars), videos included, to `.staging`, then atomically renames the roll into `20_outbox` and writes `READY`. The fallback is "keep everything": if the culler breaks, the whole roll goes through.
+5. **Upload**: a systemd `.path` unit watches for `READY` (`PathExistsGlob=…/20_outbox/*/READY`) and runs `image-roll upload --all-ready`, which renames `READY` and then runs:
    ```
-   immich-go upload from-folder --manage-raw-jpeg=StackCoverJPG <batch>
+   IMMICH_GO_UPLOAD_API_KEY=<key> immich-go upload from-folder --server=<url> --no-ui \
+     --pause-immich-jobs=false --manage-raw-jpeg=StackCoverJPG \
+     --log-file=<log> --log-type=JSON <batch>
    ```
-   On success it moves the batch to `30_done`. Check flag names against the installed version's `--help`.
+   The batch moves to `30_done` only when immich-go exits 0 and its log holds no error. A failed batch stays in the outbox with a `FAILED` marker. Flags checked against immich-go v0.32.0.
 
-Why immich-go: it groups RAW+JPEG pairs so each shot appears once in Immich. Immich (v3.3.5) imports RAW files but doesn't stack the pairs itself. immich-go also checks for duplicates and is a single binary.
+Why immich-go: it groups RAW+JPEG pairs so each shot appears once in Immich. Immich (v3.4.2) imports RAW files but doesn't stack the pairs itself. immich-go v0.32.0 predates Immich v4, so stay on 3.4.x until that pairing is tested. immich-go also checks for duplicates and is a single binary.
 
 ---
 
@@ -117,13 +130,13 @@ Rules that follow from this:
 
 ### Catalogue
 
-A SQLite catalogue records every file ever ingested: path, checksum (also used to catch duplicate imports), source, camera make and model, capture time, format, the shot it belongs to, its roll, and its stage (inbox, rejected, promoted, uploaded). Something can only leave the pipeline through an explicit state change, so nothing is silently lost.
+A SQLite catalogue records every file ever ingested: path, checksum (also used to catch duplicate imports: a file is a duplicate only while its catalogued copy is on disk, [ADR-0008](docs/adr/0008-a-duplicate-needs-its-copy-on-disk.md)), source, camera make and model, capture time, format, the shot it belongs to, its roll, and its stage (inbox, rejected, promoted, uploaded). Something can only leave the pipeline through an explicit state change, so nothing is silently lost.
 
 ---
 
 ## Culling engine (custom build)
 
-Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime at about 1024 px (the Ryzen 5 PRO 4650G has no GPU these models can use). Expect a few seconds per photo, run as a background job after ingest.
+Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime at about 1024 px for saliency and depth (the Ryzen 5 PRO 4650G has no GPU these models can use). The published SigLIP and CLIP ONNX exports take a fixed 224 to 512 px input, so embeddings use 384 px. Expect a few seconds per photo, run as a background job after ingest.
 
 | Signal | Approach |
 |--------|----------|
@@ -144,14 +157,14 @@ Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime at
 
 ## Web app
 
-**Stack (proposed):** FastAPI + SQLite + htmx or Svelte.
+**Stack:** FastAPI + SQLite, with a Vue 3 front end (Vite, Tailwind v4).
 
 ### Review
 
 - View one group at a time with scores and reasons ("eyes closed", "subject soft", "flat depth").
 - Keyboard shortcuts for keep/reject.
 - Sliders for the scoring weights, with rankings updating live, to judge how well the scoring works.
-- An **Approve batch** button runs the promote step.
+- An **Approve roll** button runs the promote step. It takes two presses, because approving can't be undone.
 - Decisions go into SQLite and are also written as XMP ratings.
 
 ### Edits (non-destructive)
@@ -225,7 +238,7 @@ The same RAW files are used to check each converted preset. The web app shows Li
 - **Camera WiFi**: slow and clunky.
 - **Frame.io Camera to Cloud**: the X100VI supports it, but it needs a paid account and goes to Adobe's cloud, not the NAS.
 - **Fujifilm XApp → phone → Immich mobile backup**: fine for JPEGs on the go; RAW and video don't come across.
-- **Facet as the culler**: active (≈386 stars, 3.3k commits, tests and CI, MIT licence) but no formal releases, and its higher-end models need an NVIDIA GPU. Kept as a reference implementation.
+- **Facet as the culler**: active (≈440 stars, tests and CI, MIT licence, tagged releases since late 2026), but its higher-end models need an NVIDIA GPU. Kept as a reference implementation.
 - **fineshyt**: dropped (see decisions).
 - **Staging Immich user + Immich-Deduper**: less work, but no scoring for sharpness, blinks or composition.
 - **digiKam in a browser (KasmVNC)**: mature, but a desktop app streamed to the browser, so clunky on a tablet.
@@ -284,7 +297,7 @@ The design system (tokens, typography, spacing, components) is the first design 
 
 ### Rules for every agent
 
-1. **Originals are sacred.** Nothing writes to, moves or deletes files in `00_inbox` or on a card. Code that touches original files is mounted read-only in tests and in production.
+1. **Originals are sacred.** Nothing writes to, moves or deletes files in `00_inbox` or on a card. A completed roll is read-only by file mode, and a card is mounted read-only.
 2. **No silent loss.** A file only changes stage through an explicit, logged state change in the catalogue. Rejects are moved, never deleted.
 3. **Camera-agnostic.** No hard-coded camera models, formats or "every shot has a RAW and a JPEG" assumptions. Camera-specific behaviour is keyed by EXIF make and model.
 4. **Shots, not files.** Every feature works on shots (see above), including single-file shots and Live Photos.
@@ -292,24 +305,33 @@ The design system (tokens, typography, spacing, components) is the first design 
 6. **Decisions are written down.** Significant choices get an ADR; this README's decision table stays current.
 7. **Ask, don't guess, on open questions.** The overseer escalates anything marked *Open* to John rather than deciding it.
 
-### Repository layout (proposed)
+### Repository layout
 
 ```
 image-roll/
   README.md
   CLAUDE.md               ← agent instructions: these rules, commands, conventions
-  docs/
-    adr/                  ← architecture decision records
-    design-system/        ← tokens, components, patterns, Linear-reference notes
-    phases/               ← one brief per phase: scope, tasks, acceptance criteria
-  ingest/                 ← udev rules, systemd units, ingest adapters per source
-  catalogue/              ← SQLite schema, migrations, shot grouping
-  analysis/               ← models, scoring, grouping (CPU / ONNX Runtime)
-  render/                 ← RAW development, LUTs, edit pipeline
-  web/                    ← FastAPI backend + front end
-  deploy/                 ← compose files, Proxmox/TrueNAS notes
-  tests/
-    fixtures/             ← small sample rolls: Fuji RAW+JPEG, RAW only, JPEG only, iPhone HEIC, Live Photo, video
+  pyproject.toml          ← uv project: dependencies, ruff, mypy, pytest, coverage
+  src/image_roll/         ← the one Python package
+    config.py             ← settings and every pipeline path
+    cli.py                ← the image-roll command
+    catalogue/            ← models, SQLite store, migrations, formats, metadata, shot grouping
+    ingest/               ← ingest adapters: copy, verify, build a roll
+    analysis/             ← previews, grouping, signals, scoring (CPU)
+    promote/              ← copy kept shots to the outbox
+    upload/               ← run immich-go
+    web/                  ← FastAPI review API, and serving the built review app
+    demo/                 ← a drawn demo roll with every shot shape
+  tests/                  ← mirrors the package; builders for synthetic rolls of every shot shape
+  frontend/               ← the review app: Vue 3, Vite, Tailwind v4
+  scripts/                ← the ADR digest check, the design-system gate and preview
+  docs/                   ← one page per part (CLAUDE.md lists them)
+    adr/                  ← architecture decision records and the digest of those in force
+  brand/design-system/    ← brand, tokens, components, mockups
+  deploy/                 ← udev rule, systemd units, environment file
+  Dockerfile              ← the container image
+  .github/workflows/      ← CI, and the image build and publish
+  journal/                ← dated development notes
 ```
 
 ### How each phase runs
