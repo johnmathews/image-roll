@@ -111,7 +111,7 @@ SHARP = (
     SignalValue("exposure", value=0.0625, score=0.875, reasons=("Highlights clipped",)),
 )
 SOFT = (
-    SignalValue("sharpness", value=2.0, score=0.0196, reasons=("Frame soft",)),
+    SignalValue("sharpness", value=2.0, score=0.0196, reasons=("Soft",)),
     SignalValue(
         "exposure", value=0.3, score=0.4, reasons=("Highlights clipped", "Shadows crushed")
     ),
@@ -258,7 +258,7 @@ def test_results_are_read_back_as_groups_in_display_order(
     assert b.signals == SHARP
     assert c.signals == SOFT
     assert b.reasons == ("Highlights clipped",)
-    assert c.reasons == ("Frame soft", "Highlights clipped", "Shadows crushed")
+    assert c.reasons == ("Soft", "Highlights clipped", "Shadows crushed")
     assert burst.pick == b
     assert b.analysed_at.utcoffset() == timedelta(0)
     assert before <= b.analysed_at <= datetime.now(UTC)

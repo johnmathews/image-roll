@@ -38,6 +38,7 @@ CI runs all of these on every push and pull request (`.github/workflows/ci.yml`)
 | How the modules fit together | [docs/architecture.md](docs/architecture.md) |
 | What the catalogue holds and how to read and change it | [docs/catalogue.md](docs/catalogue.md) |
 | How files are classified, read and grouped into shots | [docs/shots.md](docs/shots.md) |
+| The review API's endpoints, the demo roll and the container image | [docs/api.md](docs/api.md) |
 | The brand, its rules and the calls behind them | [docs/brand.md](docs/brand.md), [docs/brand-design.md](docs/brand-design.md) |
 | How a card becomes a roll, and what a rerun does after a crash | [docs/ingest.md](docs/ingest.md) |
 | How analysis previews, groups, scores and ranks a roll | [docs/analysis.md](docs/analysis.md) |

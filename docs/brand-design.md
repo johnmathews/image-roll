@@ -214,4 +214,4 @@ None. Every colour pair the system uses passes in both themes with the mockup's 
 1. **Approve roll without a dialog.** The README says confirmation is for actions that cannot be undone, and approving is one. This spec states the consequence under the button and asks nothing. Is that enough, or does Approve roll get a confirm step?
 2. **Edit before the edit view exists.** Does "Edit" show in the shortcut bar, the palette and the phone bar from the first release, or only once E does something?
 3. **Videos in the counts.** "48 shots" includes the 2 videos. Should the header count photos and videos apart?
-4. **A reason the analysis writes today.** The analysis returns the reason "Frame soft" (`src/image_roll/analysis/signals.py`). The plain voice keeps the word frame off the screen. Should that reason read "Soft" or "Subject soft"?
+4. **The reason shown for a blurry shot.** The sharpness signal measures the whole picture, so the reason now reads "Soft" (it read "Frame soft", which put a banned word on screen). "Subject soft", as in the mockup, would claim more than the signal knows. Is "Soft" right?

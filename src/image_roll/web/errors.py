@@ -1,0 +1,141 @@
+"""One JSON shape for every error the API returns.
+
+    {"error": {"code": "...", "message": "...", "hint": "..."}}
+
+``message`` says what failed and why. ``hint`` says what to do next. Expected
+failures arrive as :class:`~image_roll.errors.ImageRollError`, whose text was
+written for a person, and pass through. Anything unexpected becomes a 500 that
+carries a reference and no detail: the detail goes to the server's log.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from collections.abc import Sequence
+from typing import Any
+
+from fastapi import Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from image_roll.analysis.errors import RollNotAnalysableError, RollNotAnalysedError
+from image_roll.catalogue.db import CatalogueBusyError
+from image_roll.catalogue.store import RollNotReviewableError, UnknownRollError, UnknownShotError
+from image_roll.errors import ImageRollError
+from image_roll.promote.promote import OutboxConflictError
+
+logger = logging.getLogger("image_roll.web")
+
+NOT_FOUND = "not_found"
+INVALID_REQUEST = "invalid_request"
+OPERATION_FAILED = "operation_failed"
+INTERNAL_ERROR = "internal_error"
+
+#: The longest value quoted back from a request, in characters.
+_QUOTED = 80
+
+
+class ApiError(ImageRollError):
+    """A failure the API itself reports, with its HTTP status and its code."""
+
+    def __init__(self, status: int, code: str, message: str, *, hint: str | None = None) -> None:
+        super().__init__(message, hint=hint)
+        self.status = status
+        self.code = code
+
+
+#: The status and code of each named error. The first class that matches wins.
+_MAPPED: tuple[tuple[type[ImageRollError], int, str], ...] = (
+    (UnknownRollError, 404, "unknown_roll"),
+    (UnknownShotError, 404, "unknown_shot"),
+    (RollNotReviewableError, 409, "roll_not_reviewable"),
+    (RollNotAnalysableError, 409, "roll_not_reviewable"),
+    (RollNotAnalysedError, 409, "roll_not_analysed"),
+    (OutboxConflictError, 409, "outbox_conflict"),
+    (CatalogueBusyError, 503, "catalogue_busy"),
+)
+
+
+def error_response(status: int, code: str, message: str, hint: str | None) -> JSONResponse:
+    return JSONResponse(
+        {"error": {"code": code, "message": message, "hint": hint}}, status_code=status
+    )
+
+
+def expected_error(request: Request, error: Exception) -> JSONResponse:
+    """An :class:`ImageRollError`: its own text, with the status its class maps to."""
+    assert isinstance(error, ImageRollError)
+    if isinstance(error, ApiError):
+        return error_response(error.status, error.code, error.message, error.hint)
+    for kind, status, code in _MAPPED:
+        if isinstance(error, kind):
+            return error_response(status, code, error.message, error.hint)
+    return error_response(500, OPERATION_FAILED, error.message, error.hint)
+
+
+def unexpected_error(request: Request, error: Exception) -> JSONResponse:
+    """Anything else: log it under a reference and tell the caller only the reference."""
+    reference = uuid.uuid4().hex[:8]
+    what = f"{request.method} {request.url.path}"
+    logger.error("Unexpected error %s while handling %s", reference, what, exc_info=error)
+    return error_response(
+        500,
+        INTERNAL_ERROR,
+        f"The server hit an unexpected error while handling {what} and could not finish it "
+        f"(reference {reference}). What went wrong is not known here.",
+        f"Try again. If it happens again, look for reference {reference} in the server's log.",
+    )
+
+
+def invalid_request(request: Request, error: Exception) -> JSONResponse:
+    """FastAPI's validation errors, as one sentence that names each field."""
+    assert isinstance(error, RequestValidationError)
+    problems = "; ".join(_problem(entry) for entry in error.errors())
+    return error_response(
+        422,
+        INVALID_REQUEST,
+        f"Couldn't use the request {request.method} {request.url.path}: {problems}.",
+        "Correct what the message names and send the request again. Nothing was changed.",
+    )
+
+
+def _problem(entry: dict[str, Any]) -> str:
+    """One validation error: where the field is, what is wrong and the value that was sent."""
+    location: Sequence[Any] = entry.get("loc", ())
+    where = {"body": "body field", "query": "query parameter", "path": "path parameter"}.get(
+        str(location[0]) if location else "", "field"
+    )
+    name = ".".join(str(part) for part in location[1:])
+    subject = f"{where} {name!r}" if name else "the body"
+    message = str(entry.get("msg", "is not usable")).removeprefix("Value error, ")
+    if entry.get("type") == "missing" or "input" not in entry:
+        return f"{subject}: {message}"
+    sent = repr(entry["input"])
+    if len(sent) > _QUOTED:
+        sent = sent[:_QUOTED] + "…"
+    return f"{subject}: {message} (got {sent})"
+
+
+def http_error(status: int, method: str, path: str) -> JSONResponse:
+    """A 404 or 405 from the router, in the API's shape."""
+    if status == 405:
+        return error_response(
+            405,
+            "method_not_allowed",
+            f"{path} does not take {method} requests, so nothing was done.",
+            "The methods each path takes are listed in docs/api.md and at /api/docs.",
+        )
+    if status == 404:
+        return error_response(
+            404,
+            NOT_FOUND,
+            f"Nothing is served at {path}: no endpoint or page has that path.",
+            "The API's paths all start with /api. They are listed in docs/api.md and at /api/docs.",
+        )
+    return error_response(
+        status,
+        f"http_{status}",
+        f"The server answered {method} {path} with HTTP status {status} and gave no reason.",
+        None,
+    )

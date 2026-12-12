@@ -87,7 +87,7 @@ A signal measures one thing about a decoded proxy. `Signal` in `signals.py` is a
 
 | Signal | Raw value | Score | Reasons |
 | --- | --- | --- | --- |
-| `sharpness` | variance of the 4-neighbour Laplacian of the greyscale frame | `value / (value + 100)` | "Frame soft" below a score of 0.15 |
+| `sharpness` | variance of the 4-neighbour Laplacian of the greyscale frame | `value / (value + 100)` | "Soft" below a score of 0.15 |
 | `exposure` | fraction of pixels at 250 or above, plus the fraction at 5 or below | `1 - value / 0.5`, floored at 0 | "Highlights clipped" at 5% or more bright pixels. "Shadows crushed" at 25% or more dark pixels |
 
 The store keeps each reading per shot (value, score and reasons), so ranking needs no image.

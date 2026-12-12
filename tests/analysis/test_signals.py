@@ -93,7 +93,7 @@ def test_sharpness_names_a_soft_frame_and_says_nothing_about_a_sharp_one() -> No
 
     assert signal.measure(frame(picture)).reasons == ()
     assert signal.measure(frame(blurred(picture, 4.0))).reasons == (REASON_SOFT,)
-    assert REASON_SOFT == "Frame soft"
+    assert REASON_SOFT == "Soft"
 
 
 def test_sharpness_of_a_flat_frame_is_zero() -> None:

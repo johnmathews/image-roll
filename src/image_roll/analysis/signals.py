@@ -28,7 +28,7 @@ FRAME_EDGE = 1024
 SHARPNESS = "sharpness"
 EXPOSURE = "exposure"
 
-REASON_SOFT = "Frame soft"
+REASON_SOFT = "Soft"
 REASON_HIGHLIGHTS = "Highlights clipped"
 REASON_SHADOWS = "Shadows crushed"
 

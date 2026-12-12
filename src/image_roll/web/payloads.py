@@ -1,0 +1,279 @@
+"""The JSON the API returns for rolls and shots, built from catalogue rows.
+
+One function builds a shot wherever it appears, so the contact sheet, the shot
+page and the tuning responses agree on every field. ``docs/api.md`` §4 shows
+each shape.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from image_roll.analysis.preview import ProxySize
+from image_roll.catalogue.analysis_models import AnalysisGroup, ShotAnalysis, ShotRanking
+from image_roll.catalogue.models import (
+    REVIEWABLE_ROLL_STATES,
+    Decision,
+    FileKind,
+    FileRecord,
+    Roll,
+    Shot,
+    ShotShape,
+)
+from image_roll.catalogue.store import Catalogue
+from image_roll.config import Settings
+from image_roll.upload.immich_go import (
+    FAILED_MARKER,
+    MARKERS,
+    READY_MARKER,
+    UPLOADING_MARKER,
+    OutboxScan,
+    scan_outbox,
+)
+from image_roll.web import review
+
+type Json = dict[str, Any]
+
+#: What the badge on a frame says for a rendered format. Any other format is upper-cased.
+_SHORT_NAMES: Mapping[str, str] = {"jpeg": "JPG"}
+_UPLOAD_STATUS: Mapping[str, str] = {
+    READY_MARKER: "ready",
+    UPLOADING_MARKER: "uploading",
+    FAILED_MARKER: "failed",
+}
+
+
+def counts(shots: Sequence[Shot]) -> Json:
+    """The numbers in the contact sheet's header."""
+    return {
+        "shots": len(shots),
+        "kept": sum(1 for shot in shots if shot.decision is Decision.KEEP),
+        "rejected": sum(1 for shot in shots if shot.decision is Decision.REJECT),
+        "undecided": sum(1 for shot in shots if shot.decision is Decision.UNDECIDED),
+        "videos": sum(1 for shot in shots if shot.shape is ShotShape.VIDEO),
+    }
+
+
+def upload_status(settings: Settings, roll: Roll, scan: OutboxScan) -> Json:
+    """Where the roll's upload stands, from the marker file in its outbox folder."""
+    folder = settings.outbox / roll.name
+    marker = next((name for name in MARKERS if (folder / name).exists()), None)
+    reason = dict(scan.skipped).get(roll.name)
+    return {
+        "status": _UPLOAD_STATUS.get(marker or "", "none"),
+        "reason": None if reason is None else reason[:1].upper() + reason[1:],
+    }
+
+
+def roll_summary(
+    settings: Settings, roll: Roll, shots: Sequence[Shot], scan: OutboxScan | None = None
+) -> Json:
+    """One roll as the roll list shows it."""
+    return {
+        "name": roll.name,
+        "source": roll.source,
+        "state": roll.state.value,
+        "reviewable": roll.state in REVIEWABLE_ROLL_STATES,
+        "created_at": roll.created_at.isoformat(),
+        "counts": counts(shots),
+        "upload": upload_status(
+            settings, roll, scan if scan is not None else scan_outbox(settings)
+        ),
+    }
+
+
+def roll_list(settings: Settings, catalogue: Catalogue) -> Json:
+    scan = scan_outbox(settings)
+    return {
+        "rolls": [
+            roll_summary(settings, roll, catalogue.list_shots(roll.id), scan)
+            for roll in catalogue.list_rolls()
+        ]
+    }
+
+
+def roll_detail(
+    settings: Settings,
+    catalogue: Catalogue,
+    roll: Roll,
+    rankings: Mapping[int, ShotRanking] | None = None,
+) -> Json:
+    """A roll arranged for the contact sheet: groups, then the shots analysis left out.
+
+    ``rankings`` replaces the stored rank, score and suggestion of the shots it
+    names. A ranking preview passes it, and nothing is stored.
+    """
+    shots = catalogue.list_shots(roll.id)
+    by_id = {shot.id: shot for shot in shots}
+    frames = {shot.id: number for number, shot in enumerate(shots, start=1)}
+    files: dict[int, list[FileRecord]] = {shot.id: [] for shot in shots}
+    for record in catalogue.list_files(roll_id=roll.id):
+        files[record.shot_id].append(record)
+    overrides = rankings or {}
+
+    def shot_json(shot: Shot, analysis: ShotAnalysis | None) -> Json:
+        return shot_summary(shot, files[shot.id], frames[shot.id], analysis, overrides.get(shot.id))
+
+    groups = catalogue.list_analysis_groups(roll.id)
+    grouped: set[int] = set()
+    group_list: list[Json] = []
+    for group in groups:
+        grouped.update(result.shot_id for result in group.shots)
+        listed = [shot_json(by_id[result.shot_id], result) for result in group.shots]
+        listed.sort(key=_best_first)
+        group_list.append(_group_json(group, listed, by_id))
+    summary = roll_summary(settings, roll, shots)
+    summary["undoable"] = review.undoable(catalogue, roll)
+    return {
+        "roll": summary,
+        "groups": group_list,
+        "not_scored": [shot_json(shot, None) for shot in shots if shot.id not in grouped],
+    }
+
+
+def _best_first(shot: Json) -> tuple[int, int, int]:
+    """Ranked shots by rank, then the shots with no score in capture order."""
+    analysis = shot["analysis"]
+    if analysis["rank"] is None:
+        return (1, 0, analysis["position"])
+    return (0, analysis["rank"], analysis["position"])
+
+
+def _group_json(group: AnalysisGroup, listed: list[Json], by_id: Mapping[int, Shot]) -> Json:
+    times = [
+        time for result in group.shots if (time := by_id[result.shot_id].capture_time) is not None
+    ]
+    picks = [shot["id"] for shot in listed if shot["analysis"]["suggestion"] == "pick"]
+    return {
+        "id": group.id,
+        "position": group.position,
+        "kind": group.kind.value,
+        "capture_time": min(times).isoformat() if times else None,
+        "pick_shot_id": picks[0] if picks else None,
+        "shots": listed,
+    }
+
+
+def shot_summary(
+    shot: Shot,
+    files: Sequence[FileRecord],
+    frame: int,
+    analysis: ShotAnalysis | None,
+    ranking: ShotRanking | None = None,
+) -> Json:
+    """A shot as the contact sheet draws it."""
+    has_preview = analysis is not None and analysis.has_preview
+    return {
+        "id": shot.id,
+        "key": shot.key,
+        "name": shot.key.rsplit("/", 1)[-1],
+        "frame": frame,
+        "shape": shot.shape.value,
+        "decision": shot.decision.value,
+        "capture_time": None if shot.capture_time is None else shot.capture_time.isoformat(),
+        "format_label": format_label(files),
+        "formats": [{"kind": record.kind.value, "format": record.format} for record in files],
+        "duration_seconds": next(
+            (
+                record.metadata.duration_seconds
+                for record in files
+                if record.metadata.duration_seconds is not None
+            ),
+            None,
+        ),
+        "analysis": None if analysis is None else _analysis_json(analysis, ranking),
+        "thumb_url": _preview_url(shot, ProxySize.THUMBNAIL) if has_preview else None,
+        "preview_url": _preview_url(shot, ProxySize.PREVIEW) if has_preview else None,
+    }
+
+
+def _preview_url(shot: Shot, size: ProxySize) -> str:
+    return f"/api/shots/{shot.id}/preview?size={size.value}"
+
+
+def _analysis_json(analysis: ShotAnalysis, ranking: ShotRanking | None) -> Json:
+    ranked = ranking if ranking is not None else analysis
+    return {
+        "position": analysis.position,
+        "rank": ranked.rank,
+        "score": ranked.score,
+        "reasons": list(analysis.reasons),
+        "suggestion": ranked.suggestion.value,
+        "suggestion_reason": ranked.suggestion_reason,
+        "has_preview": analysis.has_preview,
+        "no_preview_reason": analysis.no_preview_reason,
+    }
+
+
+def format_label(files: Sequence[FileRecord]) -> str:
+    """The shot's formats for a badge: ``RAW+JPG``, ``HEIC``, ``JPG+MOV``.
+
+    Every RAW format reads ``RAW``. Sidecars are left out, unless the shot is
+    nothing else.
+    """
+    parts: list[str] = []
+    if any(record.kind is FileKind.RAW for record in files):
+        parts.append("RAW")
+    for kind in (FileKind.RENDERED, FileKind.VIDEO, FileKind.OTHER):
+        parts += [_short(record) for record in files if record.kind is kind]
+    if not parts:
+        parts = [_short(record) for record in files]
+    return "+".join(dict.fromkeys(parts))
+
+
+def _short(record: FileRecord) -> str:
+    return _SHORT_NAMES.get(record.format, record.format.upper())
+
+
+def shot_detail(catalogue: Catalogue, shot: Shot) -> Json:
+    """One shot in full: the contact sheet's fields, its files and every signal."""
+    roll = catalogue.get_roll_by_id(shot.roll_id)
+    files = catalogue.list_files(shot_id=shot.id)
+    frame = 1 + [other.id for other in catalogue.list_shots(roll.id)].index(shot.id)
+    analysis = catalogue.get_shot_analysis(shot.id)
+    body = shot_summary(shot, files, frame, analysis)
+    body["roll"] = roll.name
+    body["make"] = shot.make
+    body["model"] = shot.model
+    body["files"] = [_file_json(record) for record in files]
+    if analysis is not None:
+        body["analysis"]["analysed_at"] = analysis.analysed_at.isoformat()
+        body["analysis"]["signals"] = [
+            {
+                "name": signal.name,
+                "value": signal.value,
+                "score": signal.score,
+                "reasons": list(signal.reasons),
+            }
+            for signal in analysis.signals
+        ]
+    return {"shot": body}
+
+
+def _file_json(record: FileRecord) -> Json:
+    metadata = record.metadata
+    return {
+        "id": record.id,
+        "path": str(record.rel_path),
+        "name": record.rel_path.name,
+        "kind": record.kind.value,
+        "format": record.format,
+        "size": record.size,
+        "stage": record.stage.value,
+        "sha256": record.sha256,
+        "metadata": {
+            "capture_time": (
+                None if metadata.capture_time is None else metadata.capture_time.isoformat()
+            ),
+            "utc_offset_minutes": metadata.utc_offset_minutes,
+            "make": metadata.make,
+            "model": metadata.model,
+            "width": metadata.width,
+            "height": metadata.height,
+            "duration_seconds": metadata.duration_seconds,
+            "codec": metadata.codec,
+            "content_identifier": metadata.content_identifier,
+            "extra": dict(metadata.extra),
+        },
+    }

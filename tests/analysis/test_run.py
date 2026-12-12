@@ -155,7 +155,7 @@ def test_a_frame_blurred_past_the_floor_is_a_suggested_reject_with_a_reason(
 
     worst = result_for(catalogue, roll.id, "burst4")
     assert (worst.suggestion, worst.suggestion_reason) == (Suggestion.REJECT, REASON_BLURRED)
-    assert worst.reasons == ("Frame soft",)
+    assert worst.reasons == ("Soft",)
     assert worst.score is not None  # a suggested reject is still scored and ranked
     mild = result_for(catalogue, roll.id, "burst2")
     assert (mild.suggestion, mild.suggestion_reason) == (Suggestion.NONE, None)

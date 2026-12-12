@@ -1,0 +1,323 @@
+# Review API
+
+**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([tests](../tests/web/), against a demo roll). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/demo/`, `Dockerfile`.
+
+> Purpose
+>
+> What the review API serves and how to run it, for the engineer building the front end and for
+> anyone changing `image_roll.web`. It covers the demo roll that development and the tests run
+> against, and the container image. The data behind the API is described in
+> [catalogue.md](catalogue.md) and [analysis.md](analysis.md).
+
+## 1. Run it locally
+
+```bash
+export IMAGE_ROLL_PHOTOS_ROOT="$PWD/.local/photos"   # a local folder. The repo git-ignores /.local/
+uv run image-roll demo-roll                          # one analysed roll of drawn pictures
+uv run image-roll serve                              # http://127.0.0.1:8420
+curl http://127.0.0.1:8420/api/rolls
+```
+
+1. `image-roll serve [--host 127.0.0.1] [--port 8420]` runs the API with uvicorn in one process.
+2. The API has no login. It listens on `127.0.0.1` by default. Put Traefik or Tailscale in front of it before anything else can reach it.
+3. The API sends no CORS headers. It serves the front end from its own origin (§7). A front-end dev server on another port has to proxy `/api`.
+4. FastAPI's own pages are at `/api/docs` and `/api/openapi.json`.
+
+## 2. The demo roll
+
+`image-roll demo-roll [--seed N] [--force]` draws a synthetic card in a temporary folder, runs the real ingest on it and then the real analysis. It needs no camera file and no exiftool: a metadata reader inside the package supplies the metadata for the files it writes.
+
+1. The roll is named `2026-12-11_demo_01` and has the source `demo`. It holds 43 shots: 25 RAW with a rendered file, 2 RAW alone, 12 rendered, 1 Live Photo, 2 videos and 1 file of an unknown type. Building it takes about three seconds.
+2. It covers every shot shape: RAW with a rendered file, RAW alone, a rendered JPEG, a rendered HEIC, a Live Photo, a video and a file of an unknown type. One shot carries an XMP sidecar.
+3. The pictures are drawn with Pillow: twelve scenes, bursts of one scene where one frame is sharp and the others are blurred by different amounts, two near-identical frames far apart in time, an over-exposed frame, a portrait-orientation frame and an exact duplicate.
+4. The RAW files are stand-ins that no decoder reads. A RAW with a rendered file is seen through the rendered file. A RAW alone has no preview, which is the state the contact sheet has to show.
+5. The videos are copies of a half-second clip that ships in the package.
+6. The same seed gives the same files. Another seed gives other bytes for the same pictures.
+7. Run again on a dataset that holds a demo roll, the command says so, adds nothing and exits 0.
+8. The command refuses a dataset that holds a roll from any other source, so test pictures never land in a real library by accident. `--force` overrides that.
+9. To start again, delete the folder `IMAGE_ROLL_PHOTOS_ROOT` names and run the command again.
+
+## 3. Errors
+
+Every error has one shape, FastAPI's own validation errors included.
+
+```json
+{"error": {"code": "unknown_roll", "message": "No roll named 'x' is in the catalogue at …", "hint": "The newest rolls are: 2026-12-11_demo_01."}}
+```
+
+`message` says what failed and why. `hint` says what to do, and is `null` when there is nothing to do.
+
+| Status | `code` | When |
+| --- | --- | --- |
+| 404 | `unknown_roll`, `unknown_shot` | no roll has that name, no shot has that id |
+| 404 | `no_preview` | the shot has no cached preview. The message gives the reason |
+| 404 | `not_found` | no such path |
+| 405 | `method_not_allowed` | the path exists and does not take that method |
+| 409 | `roll_not_reviewable` | a decision, an undo or a re-rank on a roll that is `approved` or `uploaded` |
+| 409 | `already_approved` | approve on a roll that is `approved` or `uploaded` |
+| 409 | `nothing_to_undo` | the roll has no decision action left to undo |
+| 409 | `roll_not_analysed` | a ranking was asked for a roll that is still `ingested` |
+| 409 | `outbox_conflict` | the outbox and the catalogue disagree about the roll |
+| 422 | `invalid_request` | a field is missing, has the wrong type or is out of range. The message names the field |
+| 500 | `operation_failed` | an expected failure with its own message and hint, for example a file missing from the inbox |
+| 500 | `internal_error` | anything unexpected. The body carries a reference and no detail. The server log holds the traceback under the same reference |
+| 503 | `dataset_not_ready` | the dataset has no catalogue yet. Run `image-roll init` |
+| 503 | `catalogue_busy` | another process held the catalogue's lock for five seconds. Try again |
+
+## 4. Endpoints
+
+All paths start with `/api`. Bodies are JSON.
+
+| Method and path | Does |
+| --- | --- |
+| `GET /api/health` | says the server is up |
+| `GET /api/rolls` | lists the rolls |
+| `GET /api/rolls/{name}` | one roll arranged for the contact sheet |
+| `GET /api/shots/{id}` | one shot in full |
+| `GET /api/shots/{id}/preview?size=thumb\|preview` | the shot's cached JPEG |
+| `PUT /api/shots/{id}/decision` | sets one shot's decision |
+| `PUT /api/rolls/{name}/decisions` | sets the decision of several shots in one action |
+| `POST /api/rolls/{name}/undo` | undoes the last decision action |
+| `GET /api/tuning` | reads the scoring weights and thresholds |
+| `PUT /api/tuning` | writes them and re-ranks one roll |
+| `POST /api/tuning/preview` | ranks one roll with unsaved values and writes nothing |
+| `POST /api/rolls/{name}/approve` | promotes the roll to the outbox |
+
+### 4.1 `GET /api/health`
+
+```json
+{"status": "ok", "version": "0.1.0", "dataset_ready": true}
+```
+
+It opens no file and creates none. `dataset_ready` is false until the catalogue exists.
+
+### 4.2 `GET /api/rolls`
+
+```json
+{"rolls": [{
+  "name": "2026-12-11_demo_01", "source": "demo", "state": "analysed", "reviewable": true,
+  "created_at": "2026-12-12T00:41:07.123456+00:00",
+  "counts": {"shots": 43, "kept": 0, "rejected": 0, "undecided": 43, "videos": 2},
+  "upload": {"status": "none", "reason": null}
+}]}
+```
+
+1. Rolls come newest first. `state` is `ingested`, `analysed`, `approved` or `uploaded`. `reviewable` is true while decisions can change.
+2. `upload.status` comes from the marker file in the roll's outbox folder: `ready`, `uploading`, `failed` or `none`. `reason` is text for a person when the roll needs attention: why the upload failed and the command that retries it, what an `UPLOADING` marker means, or that a promote did not finish.
+
+### 4.3 `GET /api/rolls/{name}`
+
+```json
+{
+  "roll": {"name": "…", "state": "analysed", "…": "as in 4.2", "undoable": 0},
+  "groups": [{
+    "id": 2, "position": 1, "kind": "burst", "capture_time": "2026-12-11T13:35:00",
+    "pick_shot_id": 3,
+    "shots": [{
+      "id": 3, "key": "DCIM/100DEMO/DEMO0003", "name": "DEMO0003", "frame": 3,
+      "shape": "raw+rendered", "decision": "undecided",
+      "capture_time": "2026-12-11T13:35:00.600000",
+      "format_label": "RAW+JPG",
+      "formats": [{"kind": "rendered", "format": "jpeg"}, {"kind": "raw", "format": "dng"}],
+      "duration_seconds": null,
+      "analysis": {
+        "position": 1, "rank": 1, "score": 98.34, "reasons": [],
+        "suggestion": "pick", "suggestion_reason": null,
+        "has_preview": true, "no_preview_reason": null
+      },
+      "thumb_url": "/api/shots/3/preview?size=thumb",
+      "preview_url": "/api/shots/3/preview?size=preview"
+    }]
+  }],
+  "not_scored": []
+}
+```
+
+1. `groups` holds the analysis groups in display order. `kind` is `burst`, `similar` or `single`. `capture_time` is that of the group's earliest shot. `pick_shot_id` is the suggested pick, or `null`.
+2. Inside a group the shots come best first: by `rank`, then the shots with no score in capture order. `analysis.position` is the shot's place in capture order from 0.
+3. `not_scored` holds the shots analysis left out, in capture order. On an analysed roll these are the videos. On a roll that is still `ingested` it holds every shot and `groups` is empty. Their `analysis` is `null`.
+4. `frame` is the shot's place in the roll by capture time, from 1. A decision or a new ranking never changes it. `name` is the last part of `key`.
+5. `format_label` joins the shot's formats for a badge: `RAW` for any RAW file, then each rendered and video format (`JPG`, `HEIC`, `MOV`), as in `RAW+JPG` and `JPG+MOV`. Sidecars are left out. `formats` gives every file's kind and format for a front end that draws its own.
+6. `capture_time` is the camera's local time with no zone. `duration_seconds` is the length of the shot's video file, or `null`.
+7. `score` runs from 0 to 100. `reasons` are the signals' reasons. `suggestion` is `pick`, `reject` or `none`, and `suggestion_reason` says why a frame is a suggested reject. A suggestion never changes `decision`.
+8. `thumb_url` and `preview_url` are `null` when `has_preview` is false or the shot was not analysed. `no_preview_reason` says why in plain words.
+9. `roll.undoable` is the number of decision actions an undo can still reverse.
+
+### 4.4 `GET /api/shots/{id}`
+
+The fields of 4.3, plus `roll`, `make`, `model`, `files` and, inside `analysis`, `signals` and `analysed_at`.
+
+```json
+{"shot": {
+  "id": 3, "roll": "2026-12-11_demo_01", "make": "Demo", "model": "Demo Camera", "…": "…",
+  "files": [{
+    "id": 6, "path": "DCIM/100DEMO/DEMO0003.JPG", "name": "DEMO0003.JPG", "kind": "rendered",
+    "format": "jpeg", "size": 239771, "stage": "inbox", "sha256": "…",
+    "metadata": {"capture_time": "…", "utc_offset_minutes": 60, "make": "…", "model": "…",
+                 "width": 960, "height": 640, "duration_seconds": null, "codec": null,
+                 "content_identifier": null, "extra": {}}
+  }],
+  "analysis": {"…": "…", "analysed_at": "…", "signals": [
+    {"name": "sharpness", "value": 5445.27, "score": 0.982, "reasons": []},
+    {"name": "exposure", "value": 0.0054, "score": 0.989, "reasons": []}
+  ]}
+}}
+```
+
+`path` is relative to the roll's folder. `files` come in the catalogue's order. Each signal's `score` runs from 0 to 1, and `value` is the raw reading ([analysis.md](analysis.md)).
+
+### 4.5 `GET /api/shots/{id}/preview`
+
+`size` is `thumb` (640 px on the longest edge) or `preview` (2048 px), and defaults to `thumb`. The body is the cached JPEG.
+
+1. The response carries `ETag` and `Cache-Control: private, no-cache`. A browser keeps the image and asks again with `If-None-Match` each time. The answer is `304` with no body while the image is unchanged.
+2. The `ETag` is built from the cache version, the checksum of the source file, the size name, and the cached file's modification time and length. A new analysis that rebuilds the file or sees the shot through another file changes the tag, so a stale image is never shown.
+3. With no proxy to serve, the answer is `404` with code `no_preview`. The message gives the reason: the shot is a video, the roll is not analysed, no file of the shot could be decoded, the cache file is missing, or the cache entry is a link that leads outside the cache. Except for a video, the hint names the `image-roll analyse` command that makes the preview.
+4. The endpoint reads only inside `10_cull/previews/`. The path comes from the shot's catalogue rows, never from the request. The server resolves it and refuses a file that lies outside the cache, a symbolic link included. Any `size` other than the two names is a `422`.
+
+### 4.6 `PUT /api/shots/{id}/decision` and `PUT /api/rolls/{name}/decisions`
+
+```json
+{"decision": "reject"}
+{"decision": "reject", "shot_ids": [4, 5, 6]}
+```
+
+`decision` is `keep`, `reject` or `undecided`. The second form takes 1 to 500 shots of the roll in the path and is one action. An id given twice counts once. A shot of another roll is a `422` and an unknown shot is a `404`. In both cases nothing changes.
+
+```json
+{
+  "roll": "2026-12-11_demo_01", "action": "3f9c1a2b4d5e", "decision": "reject",
+  "changed": [{"shot_id": 4, "from": "undecided", "to": "reject"}],
+  "unchanged": [5],
+  "counts": {"shots": 43, "kept": 0, "rejected": 2, "undecided": 41, "videos": 2},
+  "undoable": 1
+}
+```
+
+1. `changed` lists the shots whose decision moved. `unchanged` lists the shots that already had it.
+2. `action` identifies the action for undo. It is `null` when nothing changed, and such a request leaves nothing to undo.
+3. Every change is made by `Catalogue.set_decision` with the actor `web`.
+
+### 4.7 `POST /api/rolls/{name}/undo`
+
+No body. It reverses the most recent decision action of the roll that has not been undone. A batch is one action. A second call goes one action further back.
+
+```json
+{
+  "roll": "2026-12-11_demo_01", "action": "3f9c1a2b4d5e",
+  "restored": [{"shot_id": 4, "from": "reject", "to": "undecided"}],
+  "counts": {"shots": 43, "kept": 0, "rejected": 1, "undecided": 42, "videos": 2},
+  "undoable": 0
+}
+```
+
+With nothing left the answer is `409` with code `nothing_to_undo`. On a roll past review it is `409` with code `roll_not_reviewable`. Section 5 describes the record behind it.
+
+### 4.8 `GET /api/tuning`, `PUT /api/tuning` and `POST /api/tuning/preview`
+
+```json
+{
+  "tuning": {"weights": {"sharpness": 0.8, "exposure": 0.2}, "blur_floor": 0.05,
+             "burst_gap_seconds": 2.0, "similar_distance": 8},
+  "defaults": {"…": "the same keys with the values a new dataset starts with"},
+  "signals": ["sharpness", "exposure"]
+}
+```
+
+`PUT` and the preview take the same body:
+
+```json
+{"tuning": {"weights": {"sharpness": 0.2, "exposure": 0.8}}, "roll": "2026-12-11_demo_01"}
+```
+
+1. A key left out of `tuning` keeps its stored value. A signal left out of `weights` keeps its stored weight.
+2. A weight is a number of 0 or more for a known signal. `blur_floor` runs from 0 to 1. `burst_gap_seconds` is 0 or more. `similar_distance` is a whole number from 0 to 64. Anything else, a number sent as a string and an unknown key included, is a `422` that names the field and the value, and nothing is written.
+3. `PUT` writes the tuning file, then re-ranks the roll named in `roll` with `rerank_roll`. `roll` may be left out, and then only the file changes. The server checks the roll before it writes, so an unknown roll (`404`), a roll still `ingested` (`409 roll_not_analysed`) or a roll past review (`409 roll_not_reviewable`) leaves the file alone.
+4. The preview needs `roll`. It ranks the roll's stored readings with the values given through `rank_group` and writes nothing, for a slider that moves. It works on a roll past review too.
+5. Both answer with `tuning`, `saved` (true for `PUT`) and, when a roll was named, `roll`, `groups` and `not_scored` exactly as in 4.3, in the new order.
+6. The tuning file belongs to the whole dataset. Other analysed rolls keep their stored ranking until they are re-ranked. `burst_gap_seconds` and `similar_distance` take effect at the next `image-roll analyse`.
+
+### 4.9 `POST /api/rolls/{name}/approve`
+
+The body is optional. `{"keep_all": true}` keeps every shot whatever its decision.
+
+```json
+{
+  "roll": {"name": "…", "state": "approved", "…": "as in 4.2"},
+  "status": "promoted", "outbox_path": "/photos/20_outbox/2026-12-11_demo_01",
+  "counts": {"shots_promoted": 41, "shots_rejected": 2, "files_promoted": 66},
+  "message": "Promoted roll '2026-12-11_demo_01': …"
+}
+```
+
+1. It runs `promote_roll` ([promote-upload.md](promote-upload.md) §2). Undecided shots are kept.
+2. `status` is `promoted` or `nothing_to_upload`. In the second case every shot was rejected, `outbox_path` is `null` and the roll is recorded as `uploaded`.
+3. A second approve is `409` with code `already_approved`. The message says where the roll is, and the hint names the upload command.
+4. A call on an approved roll whose earlier promote was interrupted finishes that promote and answers `200`.
+
+## 5. How undo works
+
+`Catalogue` has no undo of its own. The API keeps the record in the event log through the store's public methods.
+
+1. A decision request calls `set_decision` once per shot. Each real change writes the store's own `decision_changed` event.
+2. The API then records one `decision_action` event for the roll with the actor `web`. Its detail holds an action id, the decision, and each change as `shot_id`, `old` and `new`.
+3. An undo reads the roll's events, takes the newest `decision_action` whose id no `decision_undone` event names, sets each shot back to its `old` value with `set_decision`, and records a `decision_undone` event whose detail names the action in `undoes`.
+4. The log therefore shows the action and its reversal: two `decision_changed` events per shot, one `decision_action` and one `decision_undone`.
+5. An undone action stays undone. There is no redo.
+6. One lock inside the server process runs decision requests, undo, approve and tuning writes one at a time, so two requests never undo the same action. The lock covers one process, which is how `serve` runs.
+7. A batch that fails part-way records the changes it made as its action before the error is returned, so undo reaches them.
+8. The changes and their `decision_action` event are separate transactions. A server killed between them leaves decisions that are in the log as `decision_changed` and that undo does not reach. One store method that sets several decisions and records the action in one transaction would close that gap.
+
+## 6. Requests and the catalogue
+
+1. Each request opens its own `Catalogue` inside the endpoint function and closes it before the response is built. A `Catalogue` belongs to the thread that opened it, so no dependency or middleware opens one. Endpoints are plain `def` functions, which FastAPI runs on worker threads.
+2. No request creates the catalogue. On a dataset with none, every endpoint except `GET /api/health` answers `503 dataset_not_ready` and creates no file, so nothing lands under a mount point whose share is down.
+3. `GET /api/tuning` on a dataset with no tuning file writes the file of defaults, as `load_tuning` does everywhere.
+
+## 7. The front end's place
+
+`create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI` in `image_roll.web.app` builds the app. Tests and `serve` share it.
+
+1. `static_dir` is a folder of built front-end files. When it is left out the app looks in `DEFAULT_STATIC_DIR`, the folder `static/` inside the installed `image_roll.web` package (`src/image_roll/web/static/` in the repo).
+2. When the folder holds `index.html`, the app serves its files at `/`. A path with no file extension that matches no file gets `index.html` with `Cache-Control: no-cache`, so client-side routes load. A missing file with an extension is a `404`. A link in the folder that leads outside it is not followed.
+3. When the folder or its `index.html` is missing, `/` answers with one line of plain text that says the front end is not built and where the API is.
+4. `/api/*` always goes to the API. An unknown API path is a JSON `404` and never `index.html`.
+
+## 8. The container image
+
+`Dockerfile` builds one image that holds the `image-roll` command, exiftool and immich-go.
+
+| Part | Choice |
+| --- | --- |
+| Base | `python:3.13-slim-trixie`, pinned by digest |
+| Python packages | the locked set, installed by `uv sync --locked --no-dev` with uv 0.13.0 in a build stage. uv is not in the final image |
+| exiftool | Debian's package, 13.25 when this was written. The build fails when it is older than 12.88 |
+| immich-go | the v0.32.0 release archive for the image's architecture (`amd64` or `arm64`). The `Dockerfile` pins the SHA-256 from the release's own `checksums.txt`, and a download that differs fails the build |
+| User | `image-roll`, uid 10001 |
+| Data | `IMAGE_ROLL_PHOTOS_ROOT=/photos`, declared as a volume |
+| Port | 8420 |
+| Health | `GET /api/health` every 30 seconds, asked by Python inside the container |
+| Command | `image-roll serve --host 0.0.0.0 --port 8420` |
+
+```bash
+docker build -t image-roll .
+docker run --rm -p 127.0.0.1:8420:8420 -v /path/to/photos:/photos image-roll
+docker exec <container> image-roll demo-roll
+```
+
+1. Inside a container the server listens on every interface, and the published port decides who can reach it. Publish the port on `127.0.0.1` or behind the proxy only.
+2. The mounted dataset must be writable by uid 10001.
+3. Every `IMAGE_ROLL_*` variable in [development.md](development.md) §3 applies. Set `IMAGE_ROLL_CATALOGUE_DB` to a path on local disk when `/photos` is a network share.
+4. `.github/workflows/image.yml` builds the image on every pull request, starts it and asks `/api/health`. On a push to `main` it pushes `ghcr.io/johnmathews/image-roll` with the tags `latest` and the commit SHA.
+5. `.dockerignore` lets only `pyproject.toml`, `uv.lock`, `README.md` and `src/` reach the builder.
+6. The `Dockerfile` marks the place for the front end's Node build stage.
+
+## 9. What is unverified
+
+1. **No front end has called the API.** The response shapes follow the contact-sheet mockup. The first real client may show a field is missing.
+2. **No real roll.** Every test runs on the demo roll: drawn pictures, stand-in RAW files and metadata from the demo's own reader. No camera file has been served.
+3. **Videos have no poster frame.** Analysis skips videos, so a video has no `thumb_url`.
+4. **Load.** No timing exists for a roll of several hundred shots. `GET /api/rolls/{name}` reads the roll's whole event log to count undoable actions.
+5. **The image on `amd64`, and the push to GHCR.** The image was built and run on `arm64` only. The workflow has not run, so the `amd64` download of immich-go and the push have never happened.
+6. **The image against a real dataset.** It ran with an empty scratch volume and the demo roll only. immich-go inside the image was started for its version and uploaded nothing.
+7. **Two server processes on one dataset.** The undo lock is per process.
