@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import sqlite3
 import threading
 from collections.abc import Callable, Iterator
@@ -108,6 +109,10 @@ def draft(
         make=make,
         model=model,
     )
+
+
+def sidecar(path: str, sha256: str) -> ScannedFile:
+    return scanned(path, sha256=sha256, kind=FileKind.SIDECAR, format="xmp")
 
 
 def raw_plus_jpeg(key: str) -> ShotDraft:
@@ -401,6 +406,90 @@ def test_the_same_content_twice_in_one_roll_is_refused(catalogue: Catalogue, db_
     assert "a.jpg" in caught.value.message
     assert "b.jpg" in caught.value.message
     assert snapshot(db_path) == before
+
+
+def test_sidecars_may_share_their_content_within_a_roll_and_across_rolls(
+    catalogue: Catalogue,
+) -> None:
+    """Two photos rated the same way have byte-identical sidecars. Each shot keeps its own."""
+    same = "5" * 64
+    first = catalogue.create_roll(
+        "first",
+        "test",
+        [
+            draft("a", scanned("a.jpg"), sidecar("a.xmp", same)),
+            draft("b", scanned("b.jpg"), sidecar("b.xmp", same)),
+        ],
+        actor="t",
+    )
+    second = catalogue.create_roll(
+        "second",
+        "test",
+        [draft("a", scanned("a.jpg", sha256="1" * 64), sidecar("a.xmp", same))],
+        actor="t",
+    )
+
+    def shared(roll: Roll) -> list[str]:
+        return [str(f.rel_path) for f in catalogue.list_files(roll_id=roll.id) if f.sha256 == same]
+
+    assert shared(first) == ["a.xmp", "b.xmp"]
+    assert shared(second) == ["a.xmp"]
+    assert catalogue.known_checksums([same]) == {same}
+
+
+def test_a_file_that_is_no_sidecar_is_catalogued_once_whatever_a_sidecar_holds(
+    catalogue: Catalogue, db_path: Path
+) -> None:
+    same = "6" * 64
+    catalogue.create_roll("first", "test", [draft("a", sidecar("a.xmp", same))], actor="t")
+
+    # A sidecar's bytes do not make another kind of file a duplicate.
+    catalogue.create_roll("second", "test", [draft("a", scanned("a.jpg", sha256=same))], actor="t")
+    before = snapshot(db_path)
+
+    # The second file of another kind with those bytes is refused, as ever.
+    with pytest.raises(DuplicateChecksumError) as caught:
+        catalogue.create_roll(
+            "third", "test", [draft("b", scanned("b.jpg", sha256=same))], actor="t"
+        )
+
+    assert "second/a.jpg" in caught.value.message
+    assert snapshot(db_path) == before
+
+
+def test_catalogued_copies_says_where_each_known_checksum_is(catalogue: Catalogue) -> None:
+    same = "7" * 64
+    catalogue.create_roll(
+        "first",
+        "test",
+        [
+            draft(
+                "a", scanned("DCIM/a.jpg", sha256="a" * 64, size=1200), sidecar("DCIM/a.xmp", same)
+            )
+        ],
+        actor="t",
+    )
+    catalogue.create_roll("second", "test", [draft("b", sidecar("DCIM/b.xmp", same))], actor="t")
+    unknown = {f"{number:064x}" for number in range(2500)}
+
+    found = catalogue.catalogued_copies(iter(sorted(unknown | {"a" * 64, same})))
+
+    assert set(found) == {"a" * 64, same}
+    [photo] = found["a" * 64]
+    assert (photo.sha256, photo.roll, photo.rel_path, photo.size, photo.kind) == (
+        "a" * 64,
+        "first",
+        PurePosixPath("DCIM/a.jpg"),
+        1200,
+        FileKind.RENDERED,
+    )
+    # Every catalogued file with the checksum, in the order catalogued.
+    assert [(copy.roll, str(copy.rel_path), copy.kind) for copy in found[same]] == [
+        ("first", "DCIM/a.xmp", FileKind.SIDECAR),
+        ("second", "DCIM/b.xmp", FileKind.SIDECAR),
+    ]
+    assert catalogue.catalogued_copies([]) == {}
+    assert catalogue.catalogued_copies(unknown) == {}
 
 
 def test_known_checksums_reports_only_those_already_catalogued(
@@ -1000,3 +1089,59 @@ def test_a_failure_after_which_sqlite_rolled_back_by_itself_keeps_its_own_error(
     assert snapshot(db_path) == before
     catalogue.record_event("seen", actor="ingest")
     assert catalogue.events()[-1].action == "seen"
+
+
+# --- a disk or a database that refuses the write -------------------------------------------
+
+
+def test_a_full_disk_is_an_error_with_a_hint_and_writes_nothing(db_path: Path) -> None:
+    with Catalogue.open(db_path) as catalogue:
+        catalogue.create_roll("first", "test", [draft("a")], actor="ingest")
+        before = snapshot(db_path)
+        # SQLite answers exactly as it does on a full disk once the file may not grow.
+        connection = catalogue._connection
+        pages = connection.execute("PRAGMA page_count").fetchone()[0]
+        connection.execute(f"PRAGMA max_page_count = {pages}")
+        many = [
+            draft(f"shot-{number}", scanned(f"DCIM/{'x' * 200}-{number}.jpg"))
+            for number in range(400)
+        ]
+
+        with pytest.raises(db.CatalogueFullError) as caught:
+            catalogue.create_roll("second", "test", many, actor="ingest")
+
+        error = caught.value
+        assert isinstance(error, ImageRollError)
+        assert str(db_path) in error.message
+        assert "full" in error.message
+        assert error.hint is not None
+        assert "Free space" in error.hint
+        assert isinstance(error.__cause__, sqlite3.OperationalError)
+        assert "database or disk is full" in str(error.__cause__)
+        assert snapshot(db_path) == before
+
+        # With room again, the same store carries on.
+        connection.execute("PRAGMA max_page_count = 1073741823")
+        assert catalogue.create_roll("second", "test", many, actor="ingest").name == "second"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file modes")
+def test_a_database_that_refuses_writes_is_an_error_with_a_hint(db_path: Path) -> None:
+    Catalogue.open(db_path).close()
+    db_path.chmod(0o444)
+    try:
+        with Catalogue.open(db_path) as catalogue:
+            assert catalogue.list_rolls() == []  # reading still works
+
+            with pytest.raises(db.CatalogueReadOnlyError) as caught:
+                catalogue.create_roll("r", "test", [draft("a")], actor="ingest")
+    finally:
+        db_path.chmod(0o644)
+
+    error = caught.value
+    assert isinstance(error, ImageRollError)
+    assert str(db_path) in error.message
+    assert "read-only" in error.message
+    assert error.hint is not None
+    assert isinstance(error.__cause__, sqlite3.OperationalError)
+    assert "readonly" in str(error.__cause__)

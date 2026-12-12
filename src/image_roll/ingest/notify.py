@@ -68,7 +68,11 @@ def send(url: str, message: str, *, timeout: float = DEFAULT_TIMEOUT) -> None:
 
 
 def roll_message(result: IngestResult) -> str | None:
-    """The message for a run that completed a roll. ``None`` when nothing was new."""
+    """The message for a run that ended well. ``None`` when there is nothing to say.
+
+    A run says something when it completed a roll, and when a catalogued roll's
+    folder is missing from the dataset, which it repeats on every run.
+    """
     lines = [
         f"Roll {roll.name}, left unfinished by an earlier run, is now complete: "
         f"{_counts(roll.shots, roll.videos)}."
@@ -76,16 +80,19 @@ def roll_message(result: IngestResult) -> str | None:
     ]
     if result.roll is not None:
         lines.append(f"New roll {result.roll.name}: {_counts(result.shots, result.videos)}.")
-    if not lines:
-        return None
     left = len(result.not_copied)
-    if left == 1:
+    if lines and left == 1:
         lines.append("1 entry on the source was not copied. The command's output names it.")
-    elif left:
+    elif lines and left:
         lines.append(
             f"{left} entries on the source were not copied. The command's output names them."
         )
-    return "\n".join(lines)
+    lines.extend(
+        f"Roll {name} is in the catalogue and its folder is missing from the dataset. "
+        "The command's output has the details."
+        for name in result.rolls_missing
+    )
+    return "\n".join(lines) or None
 
 
 def failure_message(source: Path, reason: str) -> str:

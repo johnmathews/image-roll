@@ -79,20 +79,25 @@ def group_into_shots(files: Sequence[ScannedFile]) -> list[ShotDraft]:
     return _to_drafts(groups)
 
 
-def _stem(file: ScannedFile) -> str:
-    """The file name up to its first dot, keeping any leading dots.
+def place_of(rel_path: PurePosixPath) -> _Place:
+    """A path's folder and its stem: the file name up to its first dot, leading dots kept.
 
-    This is ``ScannedFile.stem`` for every name that does not start with a dot.
-    Keeping the leading dots stops hidden files such as ``._IMG_0001.JPG`` from
-    all sharing an empty stem and collapsing into one shot.
+    Two files in one place may be the same capture, and a sidecar joins a shot in
+    its own place. The stem is ``ScannedFile.stem`` for every name that does not
+    start with a dot. Keeping the leading dots stops hidden files such as
+    ``._IMG_0001.JPG`` from all sharing an empty stem and collapsing into one shot.
     """
-    name = file.rel_path.name
+    name = rel_path.name
     bare = name.lstrip(".")
-    return name[: len(name) - len(bare)] + bare.split(".", 1)[0]
+    return (rel_path.parent, name[: len(name) - len(bare)] + bare.split(".", 1)[0])
+
+
+def _stem(file: ScannedFile) -> str:
+    return place_of(file.rel_path)[1]
 
 
 def _place(file: ScannedFile) -> _Place:
-    return (file.rel_path.parent, _stem(file))
+    return place_of(file.rel_path)
 
 
 def _path(file: ScannedFile) -> str:

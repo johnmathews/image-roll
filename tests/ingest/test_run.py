@@ -5,6 +5,9 @@ from __future__ import annotations
 import errno
 import os
 import shutil
+import signal
+import subprocess
+import sys
 import threading
 from collections import Counter, namedtuple
 from collections.abc import Mapping, Sequence
@@ -31,10 +34,12 @@ from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.ingest import copy as copy_module
 from image_roll.ingest import run as run_module
+from image_roll.ingest.copy import UNFINISHED_SUFFIX
 from image_roll.ingest.errors import (
     DestinationError,
     DestinationFullError,
     InterruptedRollError,
+    MissingCopyError,
     SourceError,
     SourceNameError,
     SourceReadError,
@@ -328,6 +333,76 @@ def test_two_identical_files_on_one_card_are_catalogued_once_and_the_repeat_is_n
         "same_as": original.as_posix(),
         "source": str(card.root),
     }
+
+
+#: What a rating tool writes beside every photo it marks the same way: the same bytes each time.
+SAME_SIDECAR = b"<x:xmpmeta><rdf:RDF><rdf:Description xmp:Rating='5'/></rdf:RDF></x:xmpmeta>\n"
+
+
+def sidecars_by_shot(settings: Settings, roll: Roll) -> dict[str, list[str]]:
+    """The names of the sidecars in each shot of a roll, by shot key."""
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        return {
+            shot.key: [
+                record.rel_path.name
+                for record in catalogue.list_files(shot_id=shot.id)
+                if record.kind is FileKind.SIDECAR
+            ]
+            for shot in catalogue.list_shots(roll.id)
+        }
+
+
+def test_two_sidecars_with_the_same_bytes_each_stay_with_their_shot(
+    card: Card, dataset: Settings
+) -> None:
+    add_files(
+        card,
+        {"DCIM/100MEDIA/IMG_0006.xmp": SAME_SIDECAR, "DCIM/100MEDIA/IMG_0009.xmp": SAME_SIDECAR},
+    )
+
+    result = run(card, dataset)
+
+    assert result.roll is not None
+    assert result.duplicates == ()
+    assert result.files_copied == len(card.files) + 2
+    sidecars = sidecars_by_shot(dataset, result.roll)
+    assert sidecars["DCIM/100MEDIA/IMG_0006"] == ["IMG_0006.xmp"]
+    assert sidecars["DCIM/100MEDIA/IMG_0009"] == ["IMG_0009.xmp"]
+    assert (dataset.inbox / ROLL / "DCIM/100MEDIA/IMG_0009.xmp").read_bytes() == SAME_SIDECAR
+
+    # A second insert of the same card skips them like every other file and adds no row.
+    rows = len(files_of(dataset))
+
+    again = run(card, dataset)
+
+    assert again.roll is None
+    assert len(again.duplicates) == len(card.files) + 2
+    assert len(files_of(dataset)) == rows == len(card.files) + 2
+    assert [roll.name for roll in rolls(dataset)] == [ROLL]
+
+
+def test_a_sidecar_the_catalogue_holds_still_comes_along_with_a_new_photo(
+    tmp_path: Path, card: Card, dataset: Settings
+) -> None:
+    """Another card: the same sidecar bytes at the same path, beside a photo that is new."""
+    add_files(card, {"DCIM/100MEDIA/IMG_0009.xmp": SAME_SIDECAR})
+    run(card, dataset)
+    other = make_card(tmp_path / "other", seed=1)
+    (other.root / "DCIM/100MEDIA/IMG_0009.xmp").write_bytes(SAME_SIDECAR)
+
+    result = ingest(other.root, dataset, reader=other.metadata_reader)
+
+    assert result.roll is not None
+    assert result.duplicates == ()
+    assert sidecars_by_shot(dataset, result.roll)["DCIM/100MEDIA/IMG_0009"] == ["IMG_0009.xmp"]
+
+    rows = len(files_of(dataset))
+
+    again = ingest(other.root, dataset, reader=other.metadata_reader)
+
+    assert again.roll is None
+    assert len(again.duplicates) == len(other.files) + 1
+    assert len(files_of(dataset)) == rows
 
 
 def test_an_empty_folder_makes_no_roll(tmp_path: Path, dataset: Settings) -> None:
@@ -690,6 +765,51 @@ def test_a_filesystem_that_ignores_modes_is_a_warning(
     assert again.warnings == (warning,)
 
 
+def refuse_chmod_under(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A filesystem that answers ``chmod`` with an error, as some network mounts do."""
+    real = Path.chmod
+
+    def refused(self: Path, mode: int, *, follow_symlinks: bool = True) -> None:
+        if folder in self.parents:
+            raise PermissionError(errno.EPERM, "Operation not permitted", str(self))
+        real(self, mode, follow_symlinks=follow_symlinks)
+
+    monkeypatch.setattr(Path, "chmod", refused)
+
+
+def test_a_filesystem_that_refuses_chmod_is_a_warning_and_no_later_ingest_is_stopped(
+    tmp_path: Path, card: Card, dataset: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repeat = "DCIM/101MEDIA/COPY_OF_0009.JPG"
+    add_files(card, {repeat: card.path("DCIM/100MEDIA/IMG_0009.JPG").read_bytes()})
+    refuse_chmod_under(dataset.inbox, monkeypatch)
+
+    result = run(card, dataset)
+
+    # The roll is complete: the run says so, warns, and logs the skip it made.
+    assert result.roll is not None
+    assert tree_snapshot(dataset.inbox / ROLL) == {
+        rel_path: entry
+        for rel_path, entry in tree_snapshot(card.root).items()
+        if rel_path != repeat
+    }
+    [warning] = result.warnings
+    assert ROLL in warning
+    assert "read-only" in warning
+    assert [event.detail["path"] for event in events(dataset, DUPLICATE_SKIPPED)] == [repeat]
+
+    # The next card is read and ingested, with the same warning for the first roll.
+    other = make_card(tmp_path / "other", seed=1)
+
+    second = ingest(other.root, dataset, reader=other.metadata_reader)
+
+    assert second.roll is not None
+    assert tree_snapshot(dataset.inbox / second.roll.name) == tree_snapshot(other.root)
+    assert second.finished == ()
+    assert len(second.warnings) == 2
+    assert second.warnings[0] == warning
+
+
 def test_an_interrupted_roll_on_a_filesystem_that_ignores_modes_is_moved_with_a_warning(
     card: Card, dataset: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -871,6 +991,149 @@ def test_a_truncated_file_left_by_a_killed_run_is_never_taken_for_a_copy(
     assert result.leftovers_removed == ()
     assert (killed / cut).stat().st_size == 700
     assert (killed / whole).is_file()
+
+
+def test_a_copy_left_unfinished_by_a_killed_run_is_removed_with_its_leftover(
+    card: Card, dataset: Settings
+) -> None:
+    killed = dataset.incoming / "ingest-killed"
+    whole = PurePosixPath("DCIM/100MEDIA/IMG_0001.JPG")
+    cut = PurePosixPath("DCIM/100MEDIA/IMG_0001.RAF")
+    (killed / whole).parent.mkdir(parents=True)
+    (killed / whole).write_bytes(card.path(whole).read_bytes())
+    (killed / f"{cut}{UNFINISHED_SUFFIX}").write_bytes(card.path(cut).read_bytes()[:700])
+
+    result = run(card, dataset)
+
+    # The unfinished file counts as no copy at all: it neither keeps the folder nor is ingested.
+    assert result.roll is not None
+    assert tree_snapshot(dataset.inbox / ROLL) == tree_snapshot(card.root)
+    assert result.leftovers_removed == (killed,)
+    assert result.leftovers_kept == ()
+    assert not killed.exists()
+
+
+def test_ingesting_a_leftover_never_catalogues_an_unfinished_copy(
+    card: Card, dataset: Settings
+) -> None:
+    """The advice for a kept leftover, followed: only whole files become part of a roll."""
+    dead = dataset.incoming / "ingest-dead"
+    unfinished = PurePosixPath(f"DCIM/HALF.JPG{UNFINISHED_SUFFIX}")
+    (dead / "DCIM").mkdir(parents=True)
+    (dead / "DCIM" / "ONLY_COPY.JPG").write_bytes(b"the only copy of this photo")
+    (dead / unfinished).write_bytes(b"half a pho")
+
+    result = ingest(dead, dataset, reader=FakeMetadataReader(), today=date(2027, 1, 5))
+
+    assert result.roll is not None
+    assert (result.files_found, result.files_copied) == (1, 1)
+    [left] = result.not_copied
+    assert left.rel_path == unfinished
+    assert "unfinished" in left.reason
+    assert [record.rel_path for record in files_of(dataset)] == [
+        PurePosixPath("DCIM/ONLY_COPY.JPG")
+    ]
+    assert files_under(dataset.inbox / result.roll.name) == {PurePosixPath("DCIM/ONLY_COPY.JPG")}
+    assert (dead / unfinished).read_bytes() == b"half a pho"  # this run's source is never touched
+
+    later = run(card, dataset)
+
+    assert later.leftovers_removed == (dead,)
+
+
+def test_a_leftover_that_holds_only_an_unfinished_copy_is_kept_and_never_offered_for_ingest(
+    card: Card, dataset: Settings
+) -> None:
+    starting = dataset.incoming / "ingest-starting"
+    (starting / "DCIM").mkdir(parents=True)
+    (starting / "DCIM" / f"IMG_0001.JPG{UNFINISHED_SUFFIX}").write_bytes(b"half a pho")
+
+    result = run(card, dataset)
+
+    # A run that is copying its first file looks the same, so the folder stays.
+    assert result.leftovers_removed == ()
+    [kept] = result.leftovers_kept
+    assert kept.path == starting
+    assert "unfinished" in kept.reason
+    assert "image-roll ingest" not in kept.advice
+    assert (starting / "DCIM" / f"IMG_0001.JPG{UNFINISHED_SUFFIX}").is_file()
+
+
+#: An ingest in a process of its own that kills itself while it writes one file. Arguments:
+#: the source, the dataset, and the name of the file to die in.
+_KILLED_RUN = """
+import os, signal, sys
+from pathlib import Path
+from image_roll.config import Settings
+from image_roll.ingest import copy
+from image_roll.ingest.run import ingest
+
+source, dataset, victim = sys.argv[1:]
+copy.CHUNK = 256
+real_open = Path.open
+
+
+class DiesHalfway:
+    def __init__(self, handle):
+        self._handle = handle
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self._handle.close()
+
+    def __getattr__(self, name):
+        return getattr(self._handle, name)
+
+    def write(self, chunk):
+        self._handle.write(chunk)
+        if self._handle.tell() >= 512:
+            self._handle.flush()
+            os.kill(os.getpid(), signal.SIGKILL)
+
+
+def opened(self, mode="r", *args, **kwargs):
+    handle = real_open(self, mode, *args, **kwargs)
+    return DiesHalfway(handle) if mode == "wb" and self.name.startswith(victim) else handle
+
+
+Path.open = opened
+ingest(Path(source), Settings(photos_root=Path(dataset)), reader=object())
+"""
+
+
+def test_a_run_killed_for_real_in_the_middle_of_a_file_leaves_no_file_that_passes_for_whole(
+    card: Card, dataset: Settings
+) -> None:
+    """SIGKILL: no handler and no cleanup runs, in a process of its own."""
+    victim = PurePosixPath("DCIM/100MEDIA/IMG_0006.RAF")
+
+    killed = subprocess.run(
+        [sys.executable, "-c", _KILLED_RUN, str(card.root), str(dataset.photos_root), victim.name],
+        capture_output=True,
+        check=False,
+    )
+
+    assert killed.returncode == -signal.SIGKILL, killed.stderr.decode()
+    assert_nothing_ingested(dataset)
+    [work] = entries(dataset.incoming)
+    on_card = tree_snapshot(card.root)
+    left = tree_snapshot(dataset.incoming / work)
+    cut = f"{victim}{UNFINISHED_SUFFIX}"
+    assert 0 < left[cut][0] < on_card[victim.as_posix()][0]  # the file was cut short
+    assert victim.as_posix() not in left
+    # Every file that carries a whole name is a whole, verified copy.
+    assert all(on_card[rel_path] == entry for rel_path, entry in left.items() if rel_path != cut)
+
+    result = run(card, dataset)
+
+    assert result.roll is not None
+    assert tree_snapshot(dataset.inbox / ROLL) == on_card
+    assert result.leftovers_removed == (dataset.incoming / work,)
+    assert {record.rel_path: record.size for record in files_of(dataset)} == {
+        PurePosixPath(rel_path): size for rel_path, (size, _, _) in on_card.items()
+    }
 
 
 def test_a_leftover_whose_files_are_all_catalogued_is_removed(
@@ -1235,6 +1498,185 @@ def test_a_redundant_leftover_that_cannot_be_removed_is_reported_and_the_run_suc
     assert "safe to remove by hand" in kept.advice
 
 
+# --- a catalogued file must be on the dataset before a run relies on it --------------------
+
+
+def remove_roll_folder(settings: Settings, name: str) -> None:
+    """Take a roll's folder off the dataset and keep its rows, as a snapshot rollback does."""
+    unlock(settings.inbox / name)
+    shutil.rmtree(settings.inbox / name)
+
+
+def lost_its_name(card: Card, settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A roll is catalogued, and the rename to its name did not last: its only copies sit
+    under a work name, where nothing in the catalogue points."""
+    roll = interrupted_before_the_rename(card, settings, monkeypatch)
+    lost = settings.incoming / "ingest-lostname"
+    (settings.incoming / roll.name).rename(lost)
+    return lost
+
+
+def test_a_card_whose_catalogued_copies_are_gone_stops_the_run_and_skips_nothing(
+    card: Card, dataset: Settings
+) -> None:
+    run(card, dataset)
+    remove_roll_folder(dataset, ROLL)
+    before = tree_snapshot(card.root)
+
+    with pytest.raises(MissingCopyError) as caught:
+        run(card, dataset)
+
+    error = caught.value
+    assert str(card.root) in error.message
+    assert f"{len(card.files)} of its files" in error.message
+    assert f"roll {ROLL}" in error.message
+    assert "missing from the dataset" in error.message
+    assert error.hint is not None
+    assert "do not format" in error.hint
+    assert str(dataset.inbox / ROLL) in error.hint
+    # Nothing was copied, no file was skipped as a duplicate and no roll was made.
+    assert entries(dataset.inbox) == [".incoming"]
+    assert entries(dataset.incoming) == []
+    assert [roll.name for roll in rolls(dataset)] == [ROLL]
+    assert events(dataset, DUPLICATE_SKIPPED) == []
+    assert tree_snapshot(card.root) == before
+
+
+@pytest.mark.parametrize("damage", ["removed", "cut short"])
+def test_one_catalogued_copy_that_is_gone_or_cut_short_stops_the_run_before_any_copy(
+    damage: str, card: Card, dataset: Settings
+) -> None:
+    run(card, dataset)
+    victim = dataset.inbox / ROLL / "DCIM/100MEDIA/IMG_0009.JPG"
+    unlock(dataset.inbox / ROLL)
+    if damage == "removed":
+        victim.unlink()
+    else:
+        victim.write_bytes(victim.read_bytes()[:10])
+    lock(dataset.inbox / ROLL)
+    add_files(card, {"DCIM/102MEDIA/NEW.BIN": b"a file the catalogue has never seen"})
+    inbox = tree_snapshot(dataset.inbox)
+
+    with pytest.raises(MissingCopyError) as caught:
+        run(card, dataset)
+
+    assert "1 of its files" in caught.value.message
+    assert f"{ROLL}/DCIM/100MEDIA/IMG_0009.JPG" in caught.value.message
+    # The card's new file waits too: a roll from this card would make the card look done.
+    assert tree_snapshot(dataset.inbox) == inbox
+    assert entries(dataset.incoming) == []
+    assert [roll.name for roll in rolls(dataset)] == [ROLL]
+    assert events(dataset, DUPLICATE_SKIPPED) == []
+
+
+def test_a_leftover_that_holds_a_catalogued_rolls_only_copies_is_never_removed(
+    card: Card, dataset: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lost = lost_its_name(card, dataset, monkeypatch)
+    before = tree_snapshot(lost)
+    assert before == tree_snapshot(card.root)
+
+    with pytest.raises(MissingCopyError) as caught:
+        run(card, dataset)
+
+    assert f"roll {ROLL}" in caught.value.message
+    assert caught.value.hint is not None
+    assert str(dataset.incoming / ROLL) in caught.value.hint
+    assert tree_snapshot(lost) == before
+    assert entries(dataset.inbox) == [".incoming"]
+
+    # The hint, followed: under the roll's own name the folder is checked and finished.
+    lost.rename(dataset.incoming / ROLL)
+
+    result = run(card, dataset)
+
+    assert [(finished.name, finished.repair) for finished in result.finished] == [
+        (ROLL, Repair.MOVED)
+    ]
+    assert result.roll is None
+    assert tree_snapshot(dataset.inbox / ROLL) == before
+
+
+def test_another_cards_run_keeps_such_a_leftover_and_says_which_roll_is_missing(
+    tmp_path: Path, card: Card, dataset: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lost = lost_its_name(card, dataset, monkeypatch)
+    before = tree_snapshot(lost)
+    other = make_card(tmp_path / "other", seed=1)
+
+    result = ingest(other.root, dataset, reader=other.metadata_reader)
+
+    # The other card shares no file with the missing roll, so it is ingested in full.
+    assert result.roll is not None
+    assert tree_snapshot(dataset.inbox / result.roll.name) == tree_snapshot(other.root)
+    assert result.leftovers_removed == ()
+    [kept] = result.leftovers_kept
+    assert kept.path == lost
+    assert f"roll {ROLL}" in kept.reason
+    assert "missing" in kept.reason
+    assert str(dataset.incoming / ROLL) in kept.advice
+    assert tree_snapshot(lost) == before
+    assert result.rolls_missing == (ROLL,)
+    [warning] = result.warnings
+    assert ROLL in warning
+    assert "missing from the dataset" in warning
+
+
+def test_a_roll_removed_by_hand_is_named_on_every_run_and_stops_no_other_card(
+    tmp_path: Path, card: Card, dataset: Settings
+) -> None:
+    run(card, dataset)
+    remove_roll_folder(dataset, ROLL)
+    other = make_card(tmp_path / "other", seed=1)
+
+    result = ingest(other.root, dataset, reader=other.metadata_reader)
+
+    assert result.roll is not None
+    assert result.files_copied == len(other.files)
+    assert result.rolls_missing == (ROLL,)
+    [warning] = result.warnings
+    assert str(dataset.inbox / ROLL) in warning
+
+    again = ingest(other.root, dataset, reader=other.metadata_reader)
+
+    assert again.roll is None
+    assert again.rolls_missing == (ROLL,)
+
+
+def test_a_copy_in_the_rolls_pending_folder_counts_while_another_run_finishes_it(
+    card: Card, dataset: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    interrupted_before_the_rename(card, dataset, monkeypatch)
+    # Another run is between its catalogue write and its rename: this run leaves the roll alone.
+    monkeypatch.setattr(run_module, "_finish_interrupted", lambda settings, catalogue: ([], [], []))
+
+    result = run(card, dataset)
+
+    assert result.roll is None
+    assert len(result.duplicates) == len(card.files)
+    assert len(files_under(dataset.incoming / ROLL)) == len(card.files)
+
+
+@pytest.mark.parametrize("stage", [Stage.REJECTED, Stage.PROMOTED, Stage.UPLOADED])
+def test_a_second_ingest_skips_files_at_every_stage_because_they_stay_in_the_inbox(
+    stage: Stage, card: Card, dataset: Settings
+) -> None:
+    first = run(card, dataset)
+    assert first.roll is not None
+    route = (Stage.PROMOTED, Stage.UPLOADED) if stage is Stage.UPLOADED else (stage,)
+    with Catalogue.open(dataset.catalogue_db) as catalogue:
+        for shot in catalogue.list_shots(first.roll.id):
+            for step in route:
+                catalogue.move_shot_files(shot.id, step, actor="test")
+
+    again = run(card, dataset)
+
+    assert again.roll is None
+    assert len(again.duplicates) == len(card.files)
+    assert again.rolls_missing == ()
+    assert again.warnings == ()
+
+
 # --- two runs at once ----------------------------------------------------------------------
 
 
@@ -1374,6 +1816,11 @@ def test_a_file_catalogued_by_another_run_meanwhile_fails_safely_and_a_rerun_com
     ) -> Roll:
         if not taken:
             taken.append(shots[0])
+            # The other run has copied its files, catalogued them, and not yet renamed.
+            for scanned in shots[0].files:
+                theirs = dataset.incoming / "2026-12-11_twin_01" / scanned.rel_path
+                theirs.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(card.path(scanned.rel_path), theirs)
             with Catalogue.open(dataset.catalogue_db) as other:
                 real(other, "2026-12-11_twin_01", "twin", [shots[0]], actor="another-run")
         return real(self, name, source, shots, actor=actor)
@@ -1391,6 +1838,7 @@ def test_a_file_catalogued_by_another_run_meanwhile_fails_safely_and_a_rerun_com
     result = run(card, dataset)
 
     theirs = {scanned.rel_path for scanned in taken[0].files}
+    assert [finished.name for finished in result.finished] == ["2026-12-11_twin_01"]
     assert result.roll is not None
     assert files_under(dataset.inbox / result.roll.name) == set(card.rel_paths) - theirs
     assert {duplicate.rel_path for duplicate in result.duplicates} == theirs

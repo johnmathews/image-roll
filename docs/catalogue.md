@@ -18,7 +18,7 @@
 
 ## 2. Tables
 
-All four tables are `STRICT`. Times are ISO 8601 text.
+All four tables are `STRICT`. Times are ISO 8601 text. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3).
 
 ### 2.1 `rolls`
 
@@ -55,13 +55,15 @@ One row per file ever ingested.
 | `roll_id`, `shot_id` | the file's roll and shot |
 | `rel_path` | path inside the roll folder, unique within the roll |
 | `size` | bytes |
-| `sha256` | checksum, unique across the whole catalogue |
+| `sha256` | checksum. Unique across the whole catalogue for every kind except `sidecar` |
 | `kind`, `format` | `FileKind` and the canonical format name |
 | `stage` | `inbox`, `rejected`, `promoted` or `uploaded` |
 | `capture_time`, `utc_offset_minutes`, `make`, `model`, `width`, `height`, `duration_seconds`, `codec`, `content_identifier` | the fields of `FileMetadata`, each may be null |
 | `extra` | `FileMetadata.extra` as a JSON object |
 
 `capture_time` is the camera's local wall-clock time and carries no zone. `FileMetadata` comes back from the store exactly as it went in.
+
+Two indexes cover `sha256`. `files_content_once` is unique and leaves out rows of kind `sidecar`: two photos marked the same way have byte-identical sidecars, and each shot keeps its own. `files_sha256` is a plain index over every row, for lookups by checksum.
 
 ### 2.4 `events`
 
@@ -126,9 +128,10 @@ with Catalogue.open(settings.catalogue_db) as catalogue:
 
 1. `Catalogue.open` creates the parent folder and the file when they are missing and applies any pending migration.
 2. `create_roll` writes the roll, its shots, their files and one `roll_created` event in one transaction. A failure at any point leaves no rows.
-3. `create_roll` refuses a file whose `sha256` the catalogue already holds, or that appears twice in the new roll, with `DuplicateChecksumError`. Callers ask `known_checksums` first and skip those files.
-4. `list_shots` orders by capture time, shots without one last, then by key. `list_rolls` returns the newest roll first. `list_files` returns files by id, which is the order `create_roll` received them.
-5. Each write runs inside `BEGIN IMMEDIATE`, so two writers never interleave.
+3. `create_roll` refuses a file whose `sha256` the catalogue already holds, or that appears twice in the new roll, with `DuplicateChecksumError`. A sidecar is exempt, and a sidecar's bytes never make a file of another kind a duplicate. Callers ask `catalogued_copies` first and skip those files.
+4. `catalogued_copies(checksums)` returns, for each checksum the catalogue holds, a tuple of `CataloguedCopy`: the roll's name, the `rel_path`, the size and the kind of every file with that checksum, in the order catalogued. Only sidecars can give more than one. The file itself is at `00_inbox/<roll>/<rel_path>`. The catalogue says where a file belongs, and the caller checks the disk before it relies on the copy ([ingest.md](ingest.md) §6.3). `known_checksums(checksums)` returns only the set of checksums held.
+5. `list_shots` orders by capture time, shots without one last, then by key. `list_rolls` returns the newest roll first. `list_files` returns files by id, which is the order `create_roll` received them.
+6. Each write runs inside `BEGIN IMMEDIATE`, so two writers never interleave.
 
 ## 7. One thread per Catalogue
 
@@ -143,6 +146,14 @@ with Catalogue.open(settings.catalogue_db) as catalogue:
 3. A new migration is a new file with the next number. No code changes: `db.py` finds migrations by listing the folder.
 4. Nobody edits an applied migration. A migration file holds no transaction statement of its own (`BEGIN TRANSACTION`, `COMMIT`, `ROLLBACK`).
 5. A database with a higher version than the newest migration refuses to open (`CatalogueTooNewError`), so an old build cannot damage a newer schema.
+6. Foreign keys are off while a migration runs, and on again afterwards. SQLite drops a constraint only by making the table again, and it refuses to drop a table that other rows point at. Before the commit, `PRAGMA foreign_key_check` must find every reference intact. One broken reference rolls the migration back with a `MigrationError`.
+7. A migration that makes a table again creates the new table, copies every row with its id, drops the old table, renames the new one and creates the indexes again. The test for it runs on a database that holds rows other rows point at.
+
+| Migration | What it does |
+| --- | --- |
+| `0001_initial` | `rolls`, `shots`, `files` and `events` |
+| `0002_analysis` | the three analysis tables (§10) |
+| `0003_sidecars_share_content` | makes `files` again without the column's `UNIQUE` on `sha256`, keeps every row and id, and adds the indexes `files_sha256` and `files_content_once` (§2.3) |
 
 ## 9. Errors
 
@@ -153,11 +164,13 @@ Every error below is an `ImageRollError` with a message and a hint. `CatalogueEr
 | `CatalogueOpenError` | SQLite cannot open the file, the file is no SQLite database, or it stays in WAL mode |
 | `CatalogueTooNewError` | the database is newer than the code |
 | `CatalogueBusyError` | another process holds the lock past the timeout |
+| `CatalogueFullError` | the disk that holds the database has no room for a write. SQLite's own error is the `__cause__` |
+| `CatalogueReadOnlyError` | the database file, its folder or its filesystem refuses writes. SQLite's own error is the `__cause__` |
 | `MigrationError` | a migration fails or the migration files have a gap or a repeat in their numbers |
 | `UnknownRollError`, `UnknownShotError` | no roll or shot has that name or id |
 | `InvalidRollError` | a new roll has an unusable name, a repeated shot key or an unusable file path |
 | `DuplicateRollError` | a roll with that name exists |
-| `DuplicateChecksumError` | the catalogue already holds a file with that content |
+| `DuplicateChecksumError` | the catalogue already holds a file with that content, and neither file is a sidecar |
 | `IllegalStageMoveError`, `IllegalRollMoveError` | the move is outside the legal set |
 | `RollNotReviewableError` | a caller sets a decision on a roll past review |
 

@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 
 from image_roll.ingest import copy as copy_module
-from image_roll.ingest.copy import copy_verified, hash_file
+from image_roll.ingest.copy import UNFINISHED_SUFFIX, copy_verified, hash_file
 from image_roll.ingest.errors import DestinationError, SourceReadError, VerificationError
-from tests.ingest.support import FailingReader
+from tests.ingest.support import Crash, FailingReader, entries
 
 DATA = bytes(range(256)) * 40  # 10 240 bytes
 DIGEST = hashlib.sha256(DATA).hexdigest()
@@ -105,6 +105,107 @@ def test_copy_verified_never_replaces_an_existing_file(tmp_path: Path, original:
     assert caught.value.hint
 
 
+def test_a_copy_carries_a_name_that_marks_it_unfinished_until_it_is_verified(
+    tmp_path: Path, original: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "work" / "IMG_0001.RAF"
+    seen: list[list[str]] = []
+    real_fsync, real_hash = os.fsync, copy_module.hash_file
+
+    def flushing(descriptor: int) -> None:
+        seen.append(entries(destination.parent))
+        real_fsync(descriptor)
+
+    def reading_back(path: Path) -> tuple[str, int]:
+        seen.append(entries(destination.parent))
+        return real_hash(path)
+
+    monkeypatch.setattr(os, "fsync", flushing)
+    monkeypatch.setattr(copy_module, "hash_file", reading_back)
+
+    copy_verified(original, destination, sha256=DIGEST)
+
+    # While it is written and while it is read back, the bytes sit under the unfinished name.
+    assert seen == [[f"IMG_0001.RAF{UNFINISHED_SUFFIX}"]] * 2
+    assert entries(destination.parent) == ["IMG_0001.RAF"]
+    assert destination.read_bytes() == DATA
+    assert destination.stat().st_mtime_ns == MTIME_NS
+
+
+def test_a_copy_killed_midway_leaves_only_a_file_marked_unfinished(
+    tmp_path: Path, original: Path, small_chunks: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def killed(descriptor: int) -> None:
+        raise Crash
+
+    def no_cleanup(self: Path, missing_ok: bool = False) -> None:
+        raise OSError(errno.EIO, "a killed process cleans nothing up")
+
+    monkeypatch.setattr(os, "fsync", killed)
+    monkeypatch.setattr(Path, "unlink", no_cleanup)
+    destination = tmp_path / "work" / "IMG_0001.RAF"
+
+    with pytest.raises(Crash):
+        copy_verified(original, destination, sha256=DIGEST)
+
+    assert entries(destination.parent) == [f"IMG_0001.RAF{UNFINISHED_SUFFIX}"]
+
+
+def test_an_unfinished_copy_already_in_the_way_is_never_replaced(
+    tmp_path: Path, original: Path
+) -> None:
+    destination = tmp_path / "work" / "IMG_0001.RAF"
+    stray = destination.with_name(destination.name + UNFINISHED_SUFFIX)
+    stray.parent.mkdir()
+    stray.write_bytes(b"left by something else")
+
+    with pytest.raises(DestinationError) as caught:
+        copy_verified(original, destination, sha256=DIGEST)
+
+    assert str(stray) in caught.value.message
+    assert "already exists" in caught.value.message
+    assert stray.read_bytes() == b"left by something else"
+    assert not destination.exists()
+
+
+def test_a_file_that_takes_the_name_during_the_copy_is_never_replaced(
+    tmp_path: Path, original: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = copy_module.hash_file
+    destination = tmp_path / "work" / "IMG_0001.RAF"
+
+    def someone_writes_meanwhile(path: Path) -> tuple[str, int]:
+        destination.write_bytes(b"put here by another program")
+        return real(path)
+
+    monkeypatch.setattr(copy_module, "hash_file", someone_writes_meanwhile)
+
+    with pytest.raises(DestinationError) as caught:
+        copy_verified(original, destination, sha256=DIGEST)
+
+    assert str(destination) in caught.value.message
+    assert "already exists" in caught.value.message
+    assert entries(destination.parent) == ["IMG_0001.RAF"]
+    assert destination.read_bytes() == b"put here by another program"
+
+
+def test_a_verified_copy_that_cannot_get_its_name_is_a_destination_error_and_is_removed(
+    tmp_path: Path, original: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(self: Path, target: Path) -> Path:
+        raise OSError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(Path, "rename", refused)
+    destination = tmp_path / "work" / "IMG_0001.RAF"
+
+    with pytest.raises(DestinationError) as caught:
+        copy_verified(original, destination, sha256=DIGEST)
+
+    assert str(destination) in caught.value.message
+    assert "Permission denied" in caught.value.message
+    assert entries(destination.parent) == []  # no copy, finished or not
+
+
 def test_a_copy_corrupted_before_verification_is_refused_and_removed(
     tmp_path: Path, original: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -118,7 +219,7 @@ def test_a_copy_corrupted_before_verification_is_refused_and_removed(
     assert f"the copy at {destination} does not match the source" in caught.value.message
     assert DIGEST[:12] in caught.value.message
     assert caught.value.hint
-    assert not destination.exists()
+    assert entries(destination.parent) == []  # no copy, finished or not
     assert original.read_bytes() == DATA
 
 
@@ -138,7 +239,7 @@ def test_a_source_that_no_longer_matches_its_checksum_is_refused(
     assert DIGEST[:12] in caught.value.message
     assert caught.value.hint is not None
     assert "card reader" in caught.value.hint
-    assert not destination.exists()
+    assert entries(destination.parent) == []  # no copy, finished or not
 
 
 def test_a_read_failure_partway_names_the_file_and_removes_the_partial_copy(
@@ -154,7 +255,7 @@ def test_a_read_failure_partway_names_the_file_and_removes_the_partial_copy(
     assert str(original) in caught.value.message
     assert "Input/output error" in caught.value.message
     assert caught.value.hint
-    assert not destination.exists()
+    assert entries(destination.parent) == []  # no copy, finished or not
 
 
 def test_a_missing_source_file_is_a_read_error(tmp_path: Path) -> None:
@@ -164,7 +265,7 @@ def test_a_missing_source_file_is_a_read_error(tmp_path: Path) -> None:
         copy_verified(tmp_path / "card" / "gone.jpg", destination, sha256=DIGEST)
 
     assert "gone.jpg" in caught.value.message
-    assert not destination.exists()
+    assert entries(destination.parent) == []  # no copy, finished or not
 
 
 def test_a_write_failure_names_the_destination_and_removes_the_partial_copy(
@@ -182,7 +283,7 @@ def test_a_write_failure_names_the_destination_and_removes_the_partial_copy(
     assert str(destination) in caught.value.message
     assert "No space left on device" in caught.value.message
     assert caught.value.hint
-    assert not destination.exists()
+    assert entries(destination.parent) == []  # no copy, finished or not
 
 
 def test_a_destination_folder_that_cannot_be_created_is_a_destination_error(
@@ -205,7 +306,7 @@ def test_a_copy_that_cannot_be_read_back_is_a_destination_error(
     destination = tmp_path / "work" / "IMG_0001.RAF"
 
     def unreadable(path: Path) -> tuple[str, int]:
-        if path == destination:
+        if path.parent == destination.parent:
             raise OSError(errno.EIO, "Input/output error")
         return real(path)
 
@@ -215,7 +316,7 @@ def test_a_copy_that_cannot_be_read_back_is_a_destination_error(
         copy_verified(original, destination, sha256=DIGEST)
 
     assert str(destination) in caught.value.message
-    assert not destination.exists()
+    assert entries(destination.parent) == []  # no copy, finished or not
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file modes")

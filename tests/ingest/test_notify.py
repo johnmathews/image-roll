@@ -154,6 +154,25 @@ def test_roll_message_names_a_roll_an_earlier_run_left_unfinished() -> None:
     )
 
 
+def test_roll_message_names_a_catalogued_roll_that_is_missing_even_when_nothing_is_new() -> None:
+    missing = (
+        f"Roll {ROLL} is in the catalogue and its folder is missing from the dataset. "
+        "The command's output has the details."
+    )
+
+    assert roll_message(result_with(rolls_missing=(ROLL,))) == missing
+    assert roll_message(
+        result_with(
+            roll=NEW_ROLL,
+            shots_by_shape={ShotShape.RENDERED: 3},
+            rolls_missing=("2026-11-30_ec-1_01",),
+        )
+    ) == (
+        f"New roll {ROLL}: 3 shots, 0 of them videos.\n"
+        + missing.replace(ROLL, "2026-11-30_ec-1_01")
+    )
+
+
 def test_roll_message_is_empty_when_nothing_is_new() -> None:
     assert roll_message(result_with()) is None
 

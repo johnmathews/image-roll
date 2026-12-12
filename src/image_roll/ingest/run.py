@@ -10,7 +10,8 @@ Two rules shape every step (README, "Rules for every agent"):
 
 * **Originals are sacred.** The source is opened for reading and nothing else.
 * **No silent loss.** Every file on the source is copied and catalogued, or is
-  already catalogued, or is named in the result with the reason it stayed behind.
+  already catalogued with its copy on the dataset, or is named in the result
+  with the reason it stayed behind.
 
 ``docs/ingest.md`` describes the steps, the crash points and what a rerun does.
 """
@@ -34,6 +35,7 @@ from pathlib import Path, PurePosixPath
 from image_roll.catalogue.formats import classify
 from image_roll.catalogue.metadata import ExiftoolReader, MetadataReader
 from image_roll.catalogue.models import (
+    FileKind,
     FileMetadata,
     Roll,
     RollState,
@@ -41,15 +43,22 @@ from image_roll.catalogue.models import (
     ShotDraft,
     ShotShape,
 )
-from image_roll.catalogue.shots import group_into_shots
-from image_roll.catalogue.store import Catalogue, DuplicateRollError
+from image_roll.catalogue.shots import group_into_shots, place_of
+from image_roll.catalogue.store import Catalogue, CataloguedCopy, DuplicateRollError
 from image_roll.config import ENV_CATALOGUE_DB, Settings
-from image_roll.ingest.copy import copy_verified, hash_file, source_read_error
+from image_roll.ingest.copy import (
+    UNFINISHED_SUFFIX,
+    copy_verified,
+    hash_file,
+    is_unfinished,
+    source_read_error,
+)
 from image_roll.ingest.errors import (
     DestinationError,
     DestinationFullError,
     IngestError,
     InterruptedRollError,
+    MissingCopyError,
     SourceError,
     SourceNameError,
 )
@@ -103,6 +112,10 @@ _NAME_REASON = (
 )
 _LINK_REASON = "a symbolic link. Ingest copies regular files only."
 _SPECIAL_REASON = "a special file (a pipe, socket or device). Ingest copies regular files only."
+_UNFINISHED_REASON = (
+    f"an unfinished copy that an interrupted ingest left (its name ends in {UNFINISHED_SUFFIX}). "
+    "It is not a whole file, so it is never ingested."
+)
 
 
 class Repair(StrEnum):
@@ -172,6 +185,8 @@ class IngestResult:
     finished: tuple[FinishedRoll, ...] = ()
     leftovers_removed: tuple[Path, ...] = ()
     leftovers_kept: tuple[Leftover, ...] = ()
+    #: Catalogued rolls whose folder is on the dataset in neither place.
+    rolls_missing: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
 
     @property
@@ -201,7 +216,11 @@ def ingest(
 
     Nothing under ``source`` is written, renamed, deleted or given another mode.
     Raises an :class:`~image_roll.errors.ImageRollError` when the run cannot
-    finish. The catalogue then holds no new roll.
+    finish. A run that stops before the catalogue write leaves no new roll in
+    the catalogue. A run that stops after it leaves a catalogued roll whose
+    files are complete on the dataset, and the next run finishes the steps that
+    were left (``docs/ingest.md`` §6). A roll that cannot be made read-only is
+    a warning in the result and never an error.
     """
     label = _checked_source_name(source_name)
     _check_source(source, settings)
@@ -212,10 +231,10 @@ def ingest(
     roll_path: Path | None = None
     shapes: Counter[ShotShape] = Counter()
     with Catalogue.open(settings.catalogue_db) as catalogue:
-        finished, warnings = _finish_interrupted(settings, catalogue)
+        finished, warnings, missing = _finish_interrupted(settings, catalogue)
         found = _scan(source)
         hashed = _hash_source(source, found.files)
-        fresh, duplicates = _split_duplicates(hashed, catalogue)
+        fresh, duplicates = _split_duplicates(source, hashed, settings, catalogue)
         if fresh:
             _check_free_space(source, settings, fresh)
             work = _new_work_folder(settings)
@@ -253,6 +272,7 @@ def ingest(
         finished=tuple(finished),
         leftovers_removed=tuple(removed),
         leftovers_kept=tuple(kept),
+        rolls_missing=tuple(missing),
         warnings=tuple(warnings),
     )
 
@@ -378,10 +398,17 @@ def _default_reader(settings: Settings) -> MetadataReader:
 
 def _finish_interrupted(
     settings: Settings, catalogue: Catalogue
-) -> tuple[list[FinishedRoll], list[str]]:
-    """Complete rolls that are in the catalogue and did not reach their final state on disk."""
+) -> tuple[list[FinishedRoll], list[str], list[str]]:
+    """Complete rolls that are in the catalogue and did not reach their final state on disk.
+
+    Returns the rolls finished, the warnings, and the names of the rolls whose
+    folder is on the dataset in neither place. Such a roll does not stop the
+    run: a card that shares no file with it is safe to ingest, and a card that
+    does is stopped by ``_split_duplicates``.
+    """
     finished: list[FinishedRoll] = []
     warnings: list[str] = []
+    missing: list[str] = []
     for roll in reversed(catalogue.list_rolls()):
         pending = settings.incoming / roll.name
         final = settings.inbox / roll.name
@@ -390,7 +417,13 @@ def _finish_interrupted(
             _check_pending(roll, pending, final, catalogue)
             _move_into_inbox(pending, final)
             repair = Repair.MOVED
-        elif roll.state is RollState.INGESTED and final.is_dir() and _is_writable(final):
+        elif not final.is_dir():
+            # Catalogued, and its folder is in neither place. A roll's files stay in the
+            # inbox at every stage, so the dataset has lost them.
+            missing.append(roll.name)
+            warnings.append(_roll_missing(roll.name, final, pending))
+            continue
+        elif roll.state is RollState.INGESTED and _is_writable(final):
             # In the inbox, and the run stopped before the roll was read-only.
             repair = Repair.MADE_READ_ONLY
         else:
@@ -409,7 +442,15 @@ def _finish_interrupted(
                 videos=shapes[ShotShape.VIDEO],
             )
         )
-    return finished, warnings
+    return finished, warnings, missing
+
+
+def _roll_missing(name: str, final: Path, pending: Path) -> str:
+    return (
+        f"Roll {name} is in the catalogue and its folder is missing from the dataset: neither "
+        f"{final} nor {pending} exists. Until it is back, an ingest stops at any card or "
+        f"folder that holds one of its files. Restore {final} from a snapshot or a backup."
+    )
 
 
 def _check_pending(roll: Roll, pending: Path, final: Path, catalogue: Catalogue) -> None:
@@ -476,6 +517,8 @@ def _scan(root: Path) -> _Found:
                         found.not_copied.append(NotCopied(rel_path, _SPECIAL_REASON))
                     elif is_housekeeping(entry.name, is_file=True):
                         found.housekeeping.append(rel_path)
+                    elif is_unfinished(entry.name):
+                        found.not_copied.append(NotCopied(rel_path, _UNFINISHED_REASON))
                     else:
                         found.files.append(rel_path)
         except OSError as error:
@@ -517,23 +560,98 @@ def _hash_source(root: Path, rel_paths: Sequence[PurePosixPath]) -> list[_Source
 
 
 def _split_duplicates(
-    hashed: Sequence[_SourceFile], catalogue: Catalogue
+    source: Path, hashed: Sequence[_SourceFile], settings: Settings, catalogue: Catalogue
 ) -> tuple[list[_SourceFile], list[Duplicate]]:
-    """The files to ingest, and the ones whose content is already known."""
-    known = catalogue.known_checksums(file.sha256 for file in hashed)
+    """The files to ingest, and the ones whose content is already known. Both in path order.
+
+    A file is a duplicate only while its catalogued copy is on the dataset.
+    Raises :class:`MissingCopyError` when one is not: the source may then hold
+    the only copy, and a run that skipped the file, or made a roll of the rest,
+    would make the source look safe to wipe.
+
+    A sidecar is exempt from de-duplication by content, so that two shots with
+    byte-identical sidecars each keep their own. It is skipped only when the
+    catalogue holds a sidecar with its bytes at its path and no file it could
+    belong to is new.
+    """
+    catalogued = catalogue.catalogued_copies(file.sha256 for file in hashed)
     first_with: dict[str, PurePosixPath] = {}
     fresh: list[_SourceFile] = []
     duplicates: list[Duplicate] = []
+    relied_on: list[Sequence[CataloguedCopy]] = []
+    sidecars: list[_SourceFile] = []
     for file in hashed:
-        if file.sha256 in known:
+        if classify(file.rel_path)[0] is FileKind.SIDECAR:
+            sidecars.append(file)
+            continue
+        copies = [
+            copy for copy in catalogued.get(file.sha256, ()) if copy.kind is not FileKind.SIDECAR
+        ]
+        if copies:
             duplicates.append(Duplicate(file.rel_path, file.sha256))
+            relied_on.append(copies)
         elif file.sha256 in first_with:
             # ``create_roll`` refuses the same content twice in one roll.
             duplicates.append(Duplicate(file.rel_path, file.sha256, first_with[file.sha256]))
         else:
             first_with[file.sha256] = file.rel_path
             fresh.append(file)
+    new_places = {place_of(file.rel_path) for file in fresh}
+    for file in sidecars:
+        copies = [
+            copy
+            for copy in catalogued.get(file.sha256, ())
+            if copy.kind is FileKind.SIDECAR and copy.rel_path == file.rel_path
+        ]
+        if copies and place_of(file.rel_path) not in new_places:
+            duplicates.append(Duplicate(file.rel_path, file.sha256))
+            relied_on.append(copies)
+        else:
+            fresh.append(file)
+    missing = [
+        copies[0] for copies in relied_on if not any(_on_dataset(settings, c) for c in copies)
+    ]
+    if missing:
+        raise _missing_copies(source, settings, missing)
+    fresh.sort(key=lambda file: file.rel_path)
+    duplicates.sort(key=lambda duplicate: duplicate.rel_path)
     return fresh, duplicates
+
+
+def _on_dataset(settings: Settings, copy: CataloguedCopy) -> bool:
+    """Whether a catalogued file is where the catalogue says, with the size it recorded.
+
+    One ``lstat`` and no read. A roll's files are under ``00_inbox/<roll>/`` at
+    every stage, and under ``.incoming/<roll>/`` while a run is between its
+    catalogue write and its rename. The inbox is looked at a second time for a
+    roll that another run moved between the first two looks.
+    """
+    for folder in (settings.inbox, settings.incoming, settings.inbox):
+        try:
+            found = (folder / copy.roll / copy.rel_path).lstat()
+        except OSError:
+            continue
+        if stat.S_ISREG(found.st_mode) and found.st_size == copy.size:
+            return True
+    return False
+
+
+def _missing_copies(
+    source: Path, settings: Settings, missing: Sequence[CataloguedCopy]
+) -> MissingCopyError:
+    rolls = sorted({copy.roll for copy in missing})
+    one = len(missing) == 1
+    return MissingCopyError(
+        f"Couldn't ingest {source}: {len(missing)} of its files {'is' if one else 'are'} in the "
+        f"catalogue as part of {_some([f'roll {name}' for name in rolls])}, and the catalogued "
+        f"{'copy is' if one else 'copies are'} missing from the dataset or no longer the "
+        f"size recorded ({_some([f'{copy.roll}/{copy.rel_path}' for copy in missing])}). "
+        "Nothing was copied and no file was skipped.",
+        hint=f"{source} may hold the only copy of these files: keep it and do not format it. "
+        f"Restore {settings.inbox / rolls[0]} from a snapshot or a backup. If a folder under "
+        f"{settings.incoming} holds the roll's files instead, rename it to "
+        f"{settings.incoming / rolls[0]}. Then run the ingest again.",
+    )
 
 
 # --- copying -------------------------------------------------------------------------------
@@ -570,7 +688,7 @@ def _copy_all(root: Path, work: Path, fresh: Sequence[_SourceFile]) -> None:
         for file in fresh:
             copy_verified(root / file.rel_path, work / file.rel_path, sha256=file.sha256)
     except BaseException as error:
-        copied = len(_entries_under(work))
+        copied = sum(not is_unfinished(entry.name) for entry in _entries_under(work))
         if not copied:
             shutil.rmtree(work, ignore_errors=True)
         if isinstance(error, IngestError):
@@ -719,13 +837,18 @@ def _make_read_only(folder: Path) -> bool:
     """Files ``0444``, folders ``0555``, the roll folder itself last.
 
     Returns whether the folder now refuses writes. A roll folder that is
-    read-only therefore means every file in it is too.
+    read-only therefore means every file in it is too. A filesystem that
+    refuses the change gives ``False``, as one that ignores it does: the roll is
+    complete either way, so this is never an error.
     """
-    for parent, _, names in os.walk(folder, topdown=False):
-        for name in names:
-            Path(parent, name).chmod(FILE_MODE)
-        Path(parent).chmod(FOLDER_MODE)
-    return not _is_writable(folder)
+    try:
+        for parent, _, names in os.walk(folder, topdown=False):
+            for name in names:
+                Path(parent, name).chmod(FILE_MODE)
+            Path(parent).chmod(FOLDER_MODE)
+        return not _is_writable(folder)
+    except OSError:
+        return False
 
 
 def _is_writable(folder: Path) -> bool:
@@ -735,7 +858,8 @@ def _is_writable(folder: Path) -> bool:
 def _still_writable(name: str, folder: Path) -> str:
     return (
         f"Roll {name} is complete, but its folder {folder} could not be made read-only: the "
-        "filesystem ignored the permission change. Nothing on disk stops a write to it."
+        "filesystem refused or ignored the permission change. Nothing on disk stops a write "
+        "to it."
     )
 
 
@@ -766,11 +890,13 @@ def _log_duplicates(
 def _sweep_leftovers(
     settings: Settings, catalogue: Catalogue, source: Path
 ) -> tuple[list[Path], list[Leftover]]:
-    """Remove folders under ``.incoming`` whose every file is in the catalogue.
+    """Remove folders under ``.incoming`` whose every file has a catalogued copy on the dataset.
 
-    A folder that holds a file the catalogue does not know is kept and reported:
-    it may hold the only copy of a photo, or belong to a run that is still going.
-    A folder with no file in it is left alone, because a run that has just
+    A folder that holds a file the catalogue does not know, or one whose
+    catalogued copy is not on the dataset, is kept and reported: it may hold the
+    only copy of a photo, or belong to a run that is still going. An unfinished
+    copy counts as no file: it never keeps a folder, and it goes when the folder
+    goes. A folder with no file in it is left alone, because a run that has just
     started looks like that.
     """
     catalogued = {roll.name for roll in catalogue.list_rolls()}
@@ -794,16 +920,21 @@ def _sweep_leftovers(
         entries = sorted(_entries_under(folder))
         if not entries:
             continue
-        unknown = _first_uncatalogued(folder, entries, catalogue)
-        if unknown is not None:
+        whole = [rel_path for rel_path in entries if not is_unfinished(rel_path.name)]
+        if not whole:
+            # A run that is copying its first file looks like this too.
             kept.append(
                 Leftover(
                     folder,
-                    f"{unknown} is not in the catalogue",
-                    "If no other ingest is running, add its files with "
-                    f"`image-roll ingest {folder}`, or remove the folder to discard them.",
+                    f"it holds only an unfinished copy ({entries[0]})",
+                    "An unfinished copy is not a whole file. If no other ingest is running, "
+                    "remove the folder.",
                 )
             )
+            continue
+        needed = _needed_leftover(folder, whole, settings, catalogue)
+        if needed is not None:
+            kept.append(needed)
             continue
         try:
             shutil.rmtree(folder)
@@ -820,20 +951,39 @@ def _sweep_leftovers(
     return removed, kept
 
 
-def _first_uncatalogued(
-    folder: Path, entries: Sequence[PurePosixPath], catalogue: Catalogue
-) -> PurePosixPath | None:
-    """The first entry that is not provably a copy of a catalogued file, if there is one."""
+def _needed_leftover(
+    folder: Path, entries: Sequence[PurePosixPath], settings: Settings, catalogue: Catalogue
+) -> Leftover | None:
+    """Why a leftover folder must stay, for the first entry that gives a reason.
+
+    ``None`` when every entry is provably a second copy: a regular file whose
+    bytes the catalogue holds, with the catalogued copy on the dataset.
+    """
     for rel_path in entries:
         path = folder / rel_path
-        try:
-            if not stat.S_ISREG(path.lstat().st_mode):
-                return rel_path
-            digest, _ = hash_file(path)
-        except OSError:
-            return rel_path
-        if not catalogue.known_checksums([digest]):
-            return rel_path
+        copies: Sequence[CataloguedCopy] = ()
+        with suppress(OSError):
+            if stat.S_ISREG(path.lstat().st_mode):
+                digest, _ = hash_file(path)
+                copies = catalogue.catalogued_copies([digest]).get(digest, ())
+        if not copies:
+            return Leftover(
+                folder,
+                f"{rel_path} is not in the catalogue",
+                "If no other ingest is running, add its files with "
+                f"`image-roll ingest {folder}`, or remove the folder to discard them.",
+            )
+        if not any(_on_dataset(settings, copy) for copy in copies):
+            roll = copies[0].roll
+            return Leftover(
+                folder,
+                f"{rel_path} is in the catalogue as part of roll {roll}, and that roll's copy "
+                "is missing from the dataset",
+                f"This folder may hold the only copy, so do not remove it. If it holds roll "
+                f"{roll}'s files and no other ingest is running, rename it to "
+                f"{settings.incoming / roll} and run the ingest again: the run checks the "
+                "folder against the catalogue before it moves it into the inbox.",
+            )
     return None
 
 

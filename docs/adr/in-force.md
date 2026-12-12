@@ -18,7 +18,9 @@
 - A file's stage, a shot's decision and a roll's state change only through `Catalogue`, which refuses illegal moves and logs every change in the same transaction. (0003)
 - File metadata comes from exiftool 12.88 or later, behind a `MetadataReader` protocol. (0005)
 
-- **In force:** 0002, 0003, 0005
+- A card file is a duplicate only while its catalogued copy is on disk with its recorded size. Otherwise ingest stops before it copies anything. Sidecars may share content. (0008)
+
+- **In force:** 0002, 0003, 0005, 0008
 
 ## 3. Files on disk
 

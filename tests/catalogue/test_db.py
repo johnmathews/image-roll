@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from image_roll.catalogue import db
-from image_roll.catalogue.models import Decision, RollState, Stage
+from image_roll.catalogue.models import Decision, FileKind, RollState, Stage
 from image_roll.errors import ImageRollError
 
 LATEST = db.discover_migrations()[-1].version
@@ -301,6 +301,179 @@ def test_applying_a_migration_another_process_already_applied_does_nothing(
     assert schema(db_path) == before
 
 
+PARENT_AND_CHILD = (
+    "CREATE TABLE parent (id INTEGER PRIMARY KEY) STRICT;\n"
+    "CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parent (id)) STRICT;"
+)
+
+
+def test_a_migration_may_rebuild_a_table_that_other_rows_point_at(
+    tmp_path: Path, db_path: Path
+) -> None:
+    """SQLite cannot drop a constraint in place: the table is made again and its rows copied."""
+    rebuild = (
+        "CREATE TABLE parent_new (id INTEGER PRIMARY KEY, note TEXT) STRICT;\n"
+        "INSERT INTO parent_new (id) SELECT id FROM parent;\n"
+        "DROP TABLE parent;\n"
+        "ALTER TABLE parent_new RENAME TO parent;"
+    )
+    old = db.discover_migrations(
+        write_migrations(tmp_path / "old", {"0001_a.sql": PARENT_AND_CHILD})
+    )
+    new = db.discover_migrations(
+        write_migrations(tmp_path / "new", {"0001_a.sql": PARENT_AND_CHILD, "0002_b.sql": rebuild})
+    )
+    opened, _ = db.open_database(db_path, migrations=old)
+    opened.execute("INSERT INTO parent (id) VALUES (7)")
+    opened.execute("INSERT INTO child (id, parent_id) VALUES (1, 7)")
+    opened.close()
+
+    opened, applied = db.open_database(db_path, migrations=new)
+
+    with closing(opened):
+        assert applied == (2,)
+        assert opened.execute("SELECT id, note FROM parent").fetchall() == [(7, None)]
+        assert opened.execute("SELECT id, parent_id FROM child").fetchall() == [(1, 7)]
+        # Foreign keys are enforced again once the migration is in.
+        assert opened.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+            opened.execute("DELETE FROM parent")
+
+
+def test_a_migration_that_leaves_a_row_pointing_at_nothing_is_rolled_back(
+    tmp_path: Path, db_path: Path
+) -> None:
+    old = db.discover_migrations(
+        write_migrations(tmp_path / "old", {"0001_a.sql": PARENT_AND_CHILD})
+    )
+    new = db.discover_migrations(
+        write_migrations(
+            tmp_path / "new",
+            {"0001_a.sql": PARENT_AND_CHILD, "0002_loses.sql": "DELETE FROM parent;"},
+        )
+    )
+    opened, _ = db.open_database(db_path, migrations=old)
+    opened.execute("INSERT INTO parent (id) VALUES (7)")
+    opened.execute("INSERT INTO child (id, parent_id) VALUES (1, 7)")
+    opened.close()
+
+    with pytest.raises(db.MigrationError) as caught:
+        db.open_database(db_path, migrations=new)
+
+    assert "0002_loses" in caught.value.message
+    assert "child" in caught.value.message
+    assert "rolled back" in caught.value.message
+    assert version(db_path) == 1
+    with raw(db_path) as connection:
+        assert connection.execute("SELECT id FROM parent").fetchall() == [(7,)]
+
+
+def test_a_migration_that_runs_out_of_disk_is_reported_as_a_full_disk(
+    tmp_path: Path, db_path: Path
+) -> None:
+    """A migration that makes a table again needs room. That is no fault in the file."""
+    grows = "INSERT INTO one (label) SELECT hex(randomblob(2000)) FROM one;"
+    old = db.discover_migrations(write_migrations(tmp_path / "old", {"0001_first.sql": FIRST}))
+    new = db.discover_migrations(
+        write_migrations(tmp_path / "new", {"0001_first.sql": FIRST, "0002_grows.sql": grows})
+    )
+    opened, _ = db.open_database(db_path, migrations=old)
+    with closing(opened):
+        opened.executemany("INSERT INTO one (label) VALUES (?)", [("kept",)] * 200)
+        pages = opened.execute("PRAGMA page_count").fetchone()[0]
+        opened.execute(f"PRAGMA max_page_count = {pages}")  # SQLite answers as on a full disk
+
+        with pytest.raises(db.CatalogueFullError) as caught:
+            db.migrate(opened, db_path, new)
+
+        assert str(db_path) in caught.value.message
+        assert isinstance(caught.value.__cause__, sqlite3.OperationalError)
+        assert not opened.in_transaction
+        assert opened.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    assert version(db_path) == 1
+    with raw(db_path) as connection:
+        assert connection.execute("SELECT count(*) FROM one").fetchone()[0] == 200
+
+
+def test_only_a_full_disk_and_a_read_only_database_count_as_storage_errors(db_path: Path) -> None:
+    with raw(db_path) as connection, pytest.raises(sqlite3.OperationalError) as fault:
+        connection.execute("SELECT * FROM nowhere")
+
+    assert db.storage_error(db_path, fault.value) is None
+    assert db.storage_error(db_path, sqlite3.OperationalError("raised without a code")) is None
+
+
+def rows(connection: sqlite3.Connection) -> dict[str, list[tuple[object, ...]]]:
+    """Every row of every catalogue table, with its column names."""
+    names = [
+        row[0]
+        for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' "
+            "ORDER BY name"
+        )
+    ]
+    found: dict[str, list[tuple[object, ...]]] = {}
+    for name in names:
+        cursor = connection.execute(f"SELECT * FROM {name} ORDER BY rowid")
+        columns = tuple(column[0] for column in cursor.description)
+        found[name] = [columns, *cursor.fetchall()]
+    return found
+
+
+def test_migration_0003_keeps_every_row_and_lets_only_sidecars_share_a_checksum(
+    db_path: Path,
+) -> None:
+    """A catalogue made before 0003, holding rows that other rows point at, is upgraded."""
+    shipped = db.discover_migrations()
+    opened, applied = db.open_database(db_path, migrations=shipped[:2])
+    assert applied == (1, 2)
+    roll = insert_roll(opened)
+    shot = insert_shot(opened, roll)
+    photo = insert_file(opened, roll, shot, "DCIM/a.jpg", "a" * 64)
+    xmp = insert_file(opened, roll, shot, "DCIM/a.xmp", "b" * 64, kind=FileKind.SIDECAR.value)
+    opened.execute(
+        "UPDATE files SET capture_time = '2026-12-11T10:00:00', utc_offset_minutes = 60, "
+        "make = 'M', model = 'X', width = 96, height = 64, duration_seconds = 2.5, "
+        "codec = 'avc1', content_identifier = 'ID', extra = '{\"lens\": \"23mm\"}' WHERE id = ?",
+        (photo,),
+    )
+    opened.execute(
+        "INSERT INTO events (at, actor, action, roll_id, shot_id, file_id, old, new) "
+        "VALUES ('now', 'promote', 'stage_changed', ?, ?, ?, 'inbox', 'promoted')",
+        (roll, shot, xmp),
+    )
+    group = opened.execute(
+        "INSERT INTO analysis_groups (roll_id, position, kind) VALUES (?, 0, 'single')", (roll,)
+    ).lastrowid
+    opened.execute(
+        "INSERT INTO analysis_shots (shot_id, roll_id, group_id, position, source_file_id, "
+        "suggestion, analysed_at) VALUES (?, ?, ?, 0, ?, 'none', 'now')",
+        (shot, roll, group, photo),
+    )
+    before = rows(opened)
+    opened.close()
+    assert len(before["files"]) == 3  # the column names and two rows
+
+    opened, applied = db.open_database(db_path)
+
+    with closing(opened):
+        assert applied == tuple(range(3, LATEST + 1))
+        assert rows(opened) == before
+        assert opened.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        assert opened.execute("PRAGMA foreign_key_check").fetchall() == []
+        other = insert_shot(opened, roll, "b")
+        # A second sidecar with the same bytes is a row of its own now.
+        insert_file(opened, roll, other, "DCIM/b.xmp", "b" * 64, kind=FileKind.SIDECAR.value)
+        # Every other kind of file is still catalogued once.
+        with pytest.raises(sqlite3.IntegrityError, match=r"files\.sha256"):
+            insert_file(opened, roll, other, "DCIM/b.jpg", "a" * 64)
+        # The rows that point at a file still hold it in place.
+        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+            opened.execute("DELETE FROM files WHERE id = ?", (xmp,))
+        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+            opened.execute("DELETE FROM files WHERE id = ?", (photo,))
+
+
 @pytest.mark.parametrize(
     ("files", "expected"),
     [
@@ -359,11 +532,12 @@ def insert_file(
     rel_path: str = "a.jpg",
     sha256: str = "a" * 64,
     stage: str = "inbox",
+    kind: str = "rendered",
 ) -> int:
     cursor = connection.execute(
         "INSERT INTO files (roll_id, shot_id, rel_path, size, sha256, kind, format, stage) "
-        "VALUES (?, ?, ?, 1, ?, 'rendered', 'jpeg', ?)",
-        (roll_id, shot_id, rel_path, sha256, stage),
+        "VALUES (?, ?, ?, 1, ?, ?, 'jpeg', ?)",
+        (roll_id, shot_id, rel_path, sha256, kind, stage),
     )
     assert cursor.lastrowid is not None
     return cursor.lastrowid
@@ -379,6 +553,21 @@ def test_the_schema_refuses_a_second_file_with_the_same_checksum(
 
     with pytest.raises(sqlite3.IntegrityError, match=r"files\.sha256"):
         insert_file(connection, second_roll, shot, rel_path="other.jpg")
+
+
+@pytest.mark.parametrize("kind", sorted(set(FileKind) - {FileKind.SIDECAR}))
+def test_the_schema_catalogues_every_kind_of_file_once_except_a_sidecar(
+    kind: FileKind, connection: sqlite3.Connection
+) -> None:
+    """The index names the sidecar kind in SQL: this fails when the enum and it drift apart."""
+    roll = insert_roll(connection)
+    shot = insert_shot(connection, roll)
+    for number in range(2):
+        insert_file(connection, roll, shot, f"{number}.xmp", "c" * 64, kind=FileKind.SIDECAR.value)
+    insert_file(connection, roll, shot, "first", "c" * 64, kind=kind.value)
+
+    with pytest.raises(sqlite3.IntegrityError, match=r"files\.sha256"):
+        insert_file(connection, roll, shot, "second", "c" * 64, kind=kind.value)
 
 
 def test_the_schema_refuses_repeated_names_keys_and_paths(connection: sqlite3.Connection) -> None:

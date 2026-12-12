@@ -8,8 +8,10 @@ The catalogue is one SQLite file (ADR-0002). This module owns two things:
   module never opens one behind the caller's back).
 * **The schema.** Numbered ``.sql`` files in ``migrations/``, found by listing
   the folder, each applied in its own transaction together with its
-  ``PRAGMA user_version`` bump. A database newer than the newest file refuses
-  to open, so an old build cannot damage a newer schema.
+  ``PRAGMA user_version`` bump. Foreign keys are off while a migration runs and
+  every reference is checked before its commit, so a migration can make a table
+  again. A database newer than the newest file refuses to open, so an old build
+  cannot damage a newer schema.
 
 Queries on the tables belong to :class:`image_roll.catalogue.store.Catalogue`,
 which is the only caller of this module.
@@ -49,6 +51,14 @@ class CatalogueTooNewError(CatalogueError):
 
 class CatalogueBusyError(CatalogueError):
     """Another process held the database lock for longer than the timeout."""
+
+
+class CatalogueFullError(CatalogueError):
+    """The disk that holds the database has no room for the write."""
+
+
+class CatalogueReadOnlyError(CatalogueError):
+    """The database file, its folder or its filesystem refuses writes."""
 
 
 class MigrationError(CatalogueError):
@@ -109,6 +119,33 @@ def is_busy(error: sqlite3.Error) -> bool:
     """True when SQLite gave up waiting for a lock another connection holds."""
     code = getattr(error, "sqlite_errorcode", None)
     return code is not None and code & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+
+
+def storage_error(path: Path, error: sqlite3.Error) -> CatalogueError | None:
+    """The error a person can act on when SQLite had no room or no permission to write.
+
+    ``None`` for every other failure. The caller raises the result ``from`` the
+    SQLite error, which keeps the original as ``__cause__``.
+    """
+    code = getattr(error, "sqlite_errorcode", None)
+    if code is None:
+        return None
+    if code & 0xFF == sqlite3.SQLITE_FULL:
+        return CatalogueFullError(
+            f"Couldn't write to the catalogue at {path}: the disk that holds it is full "
+            f"({error}). The change was rolled back and the catalogue is as it was.",
+            hint=f"Free space on the disk that holds {path.parent}, then run this again. "
+            f"{ENV_CATALOGUE_DB} sets the catalogue's path.",
+        )
+    if code & 0xFF == sqlite3.SQLITE_READONLY:
+        return CatalogueReadOnlyError(
+            f"Couldn't write to the catalogue at {path}: the database is read-only for this "
+            f"user ({error}). Nothing was changed.",
+            hint=f"Check that this user may write to the file and to its folder {path.parent} "
+            "(SQLite keeps a journal file beside the database), and that the filesystem is "
+            "not mounted read-only. Then run this again.",
+        )
+    return None
 
 
 def busy_error(path: Path) -> CatalogueBusyError:
@@ -174,7 +211,21 @@ def apply_migration(connection: sqlite3.Connection, migration: Migration, path: 
     Returns ``False``, changing nothing, when the database is already at or past
     this migration: another process may have applied it while this one waited
     for the lock.
+
+    Foreign keys are off while the migration runs. SQLite drops a constraint only
+    by making the table again, and it refuses to drop a table that other rows
+    point at. Before the commit, ``PRAGMA foreign_key_check`` must find every
+    reference intact, or the migration is rolled back.
     """
+    # The pragma does nothing inside a transaction, so it brackets this one.
+    connection.execute("PRAGMA foreign_keys=OFF")
+    try:
+        return _apply(connection, migration, path)
+    finally:
+        connection.execute("PRAGMA foreign_keys=ON")
+
+
+def _apply(connection: sqlite3.Connection, migration: Migration, path: Path) -> bool:
     try:
         connection.execute("BEGIN IMMEDIATE")
         if schema_version(connection) >= migration.version:
@@ -188,6 +239,18 @@ def apply_migration(connection: sqlite3.Connection, migration: Migration, path: 
                 hint="Remove the transaction statements from the migration file. Restore the "
                 "catalogue from a backup before opening it again.",
             )
+        broken = connection.execute("PRAGMA foreign_key_check").fetchall()
+        if broken:
+            connection.execute("ROLLBACK")
+            table, row, parent = broken[0][:3]
+            raise MigrationError(
+                f"Catalogue migration {migration.name} failed on {path} and was rolled back: "
+                f"it left {len(broken)} row(s) that point at a row that is gone (the first is "
+                f"row {row} of {table}, which points into {parent}). The catalogue is still "
+                f"at schema version {schema_version(connection)}.",
+                hint="This is a fault in the migration file. The catalogue is unchanged and "
+                "the previous image-roll version still opens it.",
+            )
         connection.execute(f"PRAGMA user_version = {migration.version:d}")
         connection.execute("COMMIT")
     except sqlite3.Error as error:
@@ -195,6 +258,9 @@ def apply_migration(connection: sqlite3.Connection, migration: Migration, path: 
             connection.execute("ROLLBACK")
         if is_busy(error):
             raise busy_error(path) from error
+        refused = storage_error(path, error)
+        if refused is not None:
+            raise refused from error
         raise MigrationError(
             f"Catalogue migration {migration.name} failed on {path} and was rolled back: "
             f"{error}. The catalogue is still at schema version {schema_version(connection)}.",

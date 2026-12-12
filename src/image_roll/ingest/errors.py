@@ -35,3 +35,7 @@ class VerificationError(IngestError):
 
 class InterruptedRollError(IngestError):
     """A roll an earlier run catalogued cannot be finished as it stands."""
+
+
+class MissingCopyError(IngestError):
+    """A file on the source is in the catalogue, and its catalogued copy is not on the dataset."""

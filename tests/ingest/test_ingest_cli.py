@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import urllib.request
 from collections import Counter
 from dataclasses import replace
@@ -29,7 +30,7 @@ from tests.ingest.support import (
     rolls,
     unlock,
 )
-from tests.support.rolls import Card, tree_snapshot
+from tests.support.rolls import Card, make_card, tree_snapshot
 
 
 def run(argv: list[str], settings: Settings) -> int:
@@ -270,6 +271,78 @@ def test_a_failed_verification_exits_non_zero_with_a_message_naming_the_file(
     assert captured.out == ""
     assert entries(dataset.inbox) == [".incoming"]
     assert rolls(dataset) == []
+
+
+def remove_roll_folder(settings: Settings, name: str) -> None:
+    """Take a roll's folder off the dataset and keep its rows, as a snapshot rollback does."""
+    unlock(settings.inbox / name)
+    shutil.rmtree(settings.inbox / name)
+
+
+def test_a_card_whose_catalogued_copies_are_missing_exits_non_zero_and_notifies(
+    card: Card,
+    dataset: Settings,
+    through_main: None,
+    ntfy: FakeNtfy,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert image_roll.cli.main(["ingest", str(card.root)]) == 0
+    remove_roll_folder(dataset, ROLL)
+    monkeypatch.setenv(ENV_NTFY_URL, ntfy.url)
+    capsys.readouterr()
+
+    assert image_roll.cli.main(["ingest", str(card.root)]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""  # no "Nothing new", and no summary that reads like success
+    assert captured.err.startswith(f"error: Couldn't ingest {card.root}: {len(card.files)} of ")
+    assert f"roll {ROLL}" in captured.err
+    assert "do not format" in captured.err
+    assert "Traceback" not in captured.err
+    [request] = ntfy.requests
+    body = request.body.decode("utf-8")
+    assert body.startswith(f"Ingest of {card.root} failed. Couldn't ingest {card.root}: ")
+    assert f"roll {ROLL}" in body
+
+
+def test_a_missing_roll_is_a_warning_and_a_notification_on_every_run(
+    tmp_path: Path,
+    card: Card,
+    dataset: Settings,
+    ntfy: FakeNtfy,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    settings = replace(dataset, ntfy_url=ntfy.url)
+    run(["ingest", str(card.root)], settings)
+    remove_roll_folder(dataset, ROLL)
+    other = make_card(tmp_path / "other", seed=1)
+    ntfy.requests.clear()
+    capsys.readouterr()
+    missing = (
+        f"Roll {ROLL} is in the catalogue and its folder is missing from the dataset. "
+        "The command's output has the details."
+    )
+
+    assert run(["ingest", str(other.root)], settings) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out.startswith("Roll 2026-12-11_ec-1_02 is in ")
+    assert captured.err.startswith(f"warning: Roll {ROLL} is in the catalogue")
+    assert str(dataset.inbox / ROLL) in captured.err
+    [request] = ntfy.requests
+    assert request.body.decode("utf-8") == (
+        f"New roll 2026-12-11_ec-1_02: 17 shots, 2 of them videos.\n{missing}"
+    )
+
+    # Nothing new this time, and the missing roll is still said out loud.
+    ntfy.requests.clear()
+
+    assert run(["ingest", str(other.root)], settings) == 0
+
+    assert capsys.readouterr().err.startswith(f"warning: Roll {ROLL} is in the catalogue")
+    [request] = ntfy.requests
+    assert request.body.decode("utf-8") == missing
 
 
 def test_a_missing_card_exits_non_zero_and_says_what_to_do(

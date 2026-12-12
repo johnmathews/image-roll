@@ -5,6 +5,10 @@ for reading only, never replaces an existing file, flushes the copy to disk and
 then reads the copy back. The copy counts only when its SHA-256 equals the one
 the caller computed from the source beforehand. ``docs/ingest.md`` §5 says why
 each file is read three times.
+
+Until that check passes the copy is named ``<name>.image-roll-part``. A file
+that carries its real name is therefore always a whole, verified copy, even
+after a run that was killed in the middle of a file.
 """
 
 from __future__ import annotations
@@ -19,6 +23,9 @@ from image_roll.ingest.errors import DestinationError, SourceReadError, Verifica
 
 #: Bytes read at a time.
 CHUNK = 1024 * 1024
+#: What a copy's name ends in until it is verified. The suffix is image-roll's own, and
+#: ingest never copies a source file that carries it.
+UNFINISHED_SUFFIX = ".image-roll-part"
 
 # Read-only, never through a symbolic link, and never waiting on a pipe that was
 # swapped in for a file. Platforms without a flag get 0.
@@ -39,24 +46,33 @@ def hash_file(path: Path) -> tuple[str, int]:
     return digest.hexdigest(), size
 
 
+def is_unfinished(name: str) -> bool:
+    """Whether a file name marks a copy that was never verified."""
+    return name.casefold().endswith(UNFINISHED_SUFFIX)
+
+
 def copy_verified(source: Path, destination: Path, *, sha256: str) -> int:
     """Copy ``source`` to ``destination`` and prove the copy has the checksum ``sha256``.
 
     ``sha256`` is what an earlier read of ``source`` gave. The copy keeps the
     source's modification time. Returns the number of bytes copied.
 
-    ``destination`` must not exist: an existing file is never replaced. When
-    anything fails, the unfinished or unverified copy is removed and the source
-    is left exactly as it was.
+    The bytes are written and read back under ``destination``'s name with
+    ``UNFINISHED_SUFFIX`` added, and the file gets its real name only once it is
+    verified. ``destination`` must not exist: an existing file is never replaced.
+    When anything fails, the unfinished or unverified copy is removed and the
+    source is left exactly as it was. A process that is killed leaves the file
+    under its unfinished name.
 
     Raises :class:`SourceReadError` when the source cannot be read,
     :class:`DestinationError` when the copy cannot be written or read back, and
     :class:`VerificationError` when the bytes read now, or the bytes on disk, do
     not have the checksum ``sha256``.
     """
-    _reserve(destination)
+    unfinished = destination.with_name(destination.name + UNFINISHED_SUFFIX)
+    _reserve(destination, unfinished)
     try:
-        read_digest, size = _write_copy(source, destination)
+        read_digest, size = _write_copy(source, unfinished)
         if read_digest != sha256:
             raise VerificationError(
                 f"Couldn't verify the copy of {source}: the file read differently the second "
@@ -66,7 +82,7 @@ def copy_verified(source: Path, destination: Path, *, sha256: str) -> int:
                 "the ingest again. If it happens again, try another reader and check the card.",
             )
         try:
-            copy_digest, _ = hash_file(destination)
+            copy_digest, _ = hash_file(unfinished)
         except OSError as error:
             raise DestinationError(
                 f"Couldn't read back the copy at {destination} to verify it: {_reason(error)}. "
@@ -81,10 +97,11 @@ def copy_verified(source: Path, destination: Path, *, sha256: str) -> int:
                 hint="The data changed on its way to the dataset's disk. Run the ingest again. "
                 "If it happens again, check the dataset's disk and the card reader.",
             )
+        _give_real_name(unfinished, destination)
     except BaseException:
         # Our own unfinished file under .incoming. The source is never touched.
         with suppress(OSError):
-            destination.unlink()
+            unfinished.unlink()
         raise
     return size
 
@@ -104,28 +121,43 @@ def _open_source(path: Path) -> BinaryIO:
     return os.fdopen(os.open(path, _READ_FLAGS), "rb")
 
 
-def _reserve(destination: Path) -> None:
-    """Create ``destination`` as a new, empty file. Fails when anything is already there."""
+def _reserve(destination: Path, unfinished: Path) -> None:
+    """Create ``unfinished`` as a new, empty file. Fails when either name is already taken."""
     try:
         destination.parent.mkdir(parents=True, exist_ok=True)
     except OSError as error:
         raise _write_error(destination, error) from error
+    if os.path.lexists(destination):
+        raise _in_the_way(destination)
     try:
-        os.close(os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644))
+        os.close(os.open(unfinished, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644))
     except FileExistsError as error:
-        raise DestinationError(
-            f"Couldn't write {destination}: a file already exists there, and ingest never "
-            "replaces a file.",
-            hint="Either another program wrote into the ingest's work folder, or the source "
-            "holds two names that differ only in letter case and the dataset's filesystem "
-            "cannot tell them apart. Check which, then run the ingest again.",
-        ) from error
+        raise _in_the_way(unfinished) from error
     except OSError as error:
         raise _write_error(destination, error) from error
 
 
+def _give_real_name(unfinished: Path, destination: Path) -> None:
+    """Rename a verified copy to its real name. Fails when that name was taken meanwhile."""
+    if os.path.lexists(destination):
+        raise _in_the_way(destination)
+    try:
+        unfinished.rename(destination)
+    except OSError as error:
+        raise _write_error(destination, error) from error
+
+
+def _in_the_way(path: Path) -> DestinationError:
+    return DestinationError(
+        f"Couldn't write {path}: a file already exists there, and ingest never replaces a file.",
+        hint="Either another program wrote into the ingest's work folder, or the source "
+        "holds two names that differ only in letter case and the dataset's filesystem "
+        "cannot tell them apart. Check which, then run the ingest again.",
+    )
+
+
 def _write_copy(source: Path, destination: Path) -> tuple[str, int]:
-    """Stream ``source`` into the file ``_reserve`` made and flush it to disk.
+    """Stream ``source`` into ``destination``, the file ``_reserve`` made, and flush it to disk.
 
     Returns the SHA-256 and the count of the bytes read from ``source``.
     """

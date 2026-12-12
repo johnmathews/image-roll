@@ -84,7 +84,7 @@ class DuplicateRollError(CatalogueError):
 
 
 class DuplicateChecksumError(CatalogueError):
-    """A file's content is already catalogued. A file is catalogued once."""
+    """A file's content is already catalogued. A file that is no sidecar is catalogued once."""
 
     def __init__(self, message: str, *, sha256: str, hint: str | None = None) -> None:
         super().__init__(message, hint=hint)
@@ -123,6 +123,21 @@ class Event:
     old: str | None = None
     new: str | None = None
     detail: Mapping[str, Any] = field(default_factory=dict, hash=False)
+
+
+@dataclass(frozen=True, slots=True)
+class CataloguedCopy:
+    """Where the catalogue says a file with some content is.
+
+    The file itself is at ``00_inbox/<roll>/<rel_path>`` at every stage.
+    """
+
+    sha256: str
+    #: The name of the file's roll, which is also the roll's folder name.
+    roll: str
+    rel_path: PurePosixPath
+    size: int
+    kind: FileKind
 
 
 class Catalogue:
@@ -206,8 +221,10 @@ class Catalogue:
         ``roll_created`` event. Any failure leaves no rows.
 
         Raises :class:`DuplicateChecksumError` when a file's ``sha256`` is already
-        catalogued or appears twice in ``shots``: ask :meth:`known_checksums`
-        first and leave those files out.
+        catalogued or appears twice in ``shots``: ask :meth:`catalogued_copies`
+        first and leave those files out. A sidecar is exempt, and a sidecar's
+        bytes never make another kind of file a duplicate: two photos marked the
+        same way have byte-identical sidecars, and each shot keeps its own.
         """
         _require_actor(actor)
         _check_new_roll(name, shots)
@@ -220,13 +237,22 @@ class Catalogue:
                     hint="Choose a name no roll has yet. Roll names end in a counter for "
                     "this reason: use the next number.",
                 )
-            catalogued = self._catalogued(scanned.sha256 for scanned in files)
-            for scanned in files:
-                if scanned.sha256 in catalogued:
+            once = [scanned for scanned in files if scanned.kind is not FileKind.SIDECAR]
+            catalogued = self.catalogued_copies(scanned.sha256 for scanned in once)
+            for scanned in once:
+                earlier = next(
+                    (
+                        copy
+                        for copy in catalogued.get(scanned.sha256, ())
+                        if copy.kind is not FileKind.SIDECAR
+                    ),
+                    None,
+                )
+                if earlier is not None:
                     raise DuplicateChecksumError(
                         f"Couldn't create roll {name!r}: {scanned.rel_path} has the same "
                         f"content (sha256 {scanned.sha256[:12]}…) as "
-                        f"{catalogued[scanned.sha256]}, which is already in the catalogue. "
+                        f"{earlier.roll}/{earlier.rel_path}, which is already in the catalogue. "
                         "A file is catalogued once, so nothing was written.",
                         sha256=scanned.sha256,
                         hint="Run the ingest again. It skips files that are already catalogued.",
@@ -289,8 +315,42 @@ class Catalogue:
         )
 
     def known_checksums(self, checksums: Iterable[str]) -> set[str]:
-        """Which of these ``sha256`` values belong to a file already in the catalogue."""
-        return set(self._catalogued(checksums))
+        """Which of these ``sha256`` values belong to a file already in the catalogue.
+
+        A file of any kind counts. :meth:`catalogued_copies` also says where each
+        file is, which a caller needs before it relies on the copy.
+        """
+        return set(self.catalogued_copies(checksums))
+
+    def catalogued_copies(self, checksums: Iterable[str]) -> dict[str, tuple[CataloguedCopy, ...]]:
+        """Every catalogued file with one of these ``sha256`` values, by checksum.
+
+        A checksum the catalogue does not hold has no entry. One that it holds
+        has one file, or several when sidecars share their bytes, in the order
+        catalogued. The catalogue only says where a file should be: whether it
+        is there is for the caller to check on disk.
+        """
+        wanted = sorted(set(checksums))
+        found: dict[str, list[CataloguedCopy]] = {}
+        for start in range(0, len(wanted), _CHUNK):
+            chunk = wanted[start : start + _CHUNK]
+            rows = self._select(
+                "SELECT files.sha256, files.rel_path, files.size, files.kind, rolls.name "
+                "FROM files JOIN rolls ON rolls.id = files.roll_id "
+                f"WHERE files.sha256 IN ({', '.join('?' * len(chunk))}) ORDER BY files.id",
+                chunk,
+            )
+            for row in rows:
+                found.setdefault(row["sha256"], []).append(
+                    CataloguedCopy(
+                        sha256=row["sha256"],
+                        roll=row["name"],
+                        rel_path=PurePosixPath(row["rel_path"]),
+                        size=row["size"],
+                        kind=FileKind(row["kind"]),
+                    )
+                )
+        return {sha256: tuple(copies) for sha256, copies in found.items()}
 
     def get_roll(self, name: str) -> Roll:
         """The roll with this name. Raises :class:`UnknownRollError` when there is none."""
@@ -678,13 +738,21 @@ class Catalogue:
     # --- internals -------------------------------------------------------------------------
 
     @contextmanager
-    def _busy_as_error(self) -> Iterator[None]:
-        """Turn SQLite's "database is locked" into an error a person can act on."""
+    def _failures_as_errors(self) -> Iterator[None]:
+        """Turn the SQLite failures a person can act on into errors that say how.
+
+        A lock held too long, a full disk and a read-only database each become a
+        :class:`~image_roll.catalogue.db.CatalogueError` with a hint, and keep the
+        SQLite error as ``__cause__``. Any other failure is a fault and stays as it is.
+        """
         try:
             yield
         except sqlite3.OperationalError as error:
             if db.is_busy(error):
                 raise db.busy_error(self._path) from error
+            refused = db.storage_error(self._path, error)
+            if refused is not None:
+                raise refused from error
             raise
 
     @contextmanager
@@ -694,7 +762,7 @@ class Catalogue:
         ``BEGIN IMMEDIATE`` takes the write lock up front, so what the body
         reads cannot change before it writes.
         """
-        with self._busy_as_error():
+        with self._failures_as_errors():
             self._connection.execute("BEGIN IMMEDIATE")
             try:
                 yield
@@ -707,7 +775,7 @@ class Catalogue:
                 raise
 
     def _select(self, sql: str, parameters: Sequence[object] = ()) -> list[sqlite3.Row]:
-        with self._busy_as_error():
+        with self._failures_as_errors():
             return self._connection.execute(sql, parameters).fetchall()
 
     def _insert(self, sql: str, parameters: Sequence[object]) -> int:
@@ -732,21 +800,6 @@ class Catalogue:
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (_timestamp(_now()), actor, action, roll_id, shot_id, file_id, old, new, _json(detail)),
         )
-
-    def _catalogued(self, checksums: Iterable[str]) -> dict[str, str]:
-        """The checksums already in the catalogue, each with its ``roll/path``."""
-        wanted = sorted(set(checksums))
-        found: dict[str, str] = {}
-        for start in range(0, len(wanted), _CHUNK):
-            chunk = wanted[start : start + _CHUNK]
-            rows = self._select(
-                "SELECT files.sha256, files.rel_path, rolls.name FROM files "
-                "JOIN rolls ON rolls.id = files.roll_id "
-                f"WHERE files.sha256 IN ({', '.join('?' * len(chunk))})",
-                chunk,
-            )
-            found.update((row["sha256"], f"{row['name']}/{row['rel_path']}") for row in rows)
-        return found
 
     def _unknown_roll(self, what: str) -> UnknownRollError:
         newest = [
@@ -808,6 +861,8 @@ def _check_new_roll(name: str, shots: Sequence[ShotDraft]) -> None:
                     hint="This is a fault in how the source was scanned.",
                 )
             paths.add(path)
+            if scanned.kind is FileKind.SIDECAR:
+                continue  # sidecars may share their bytes: each shot keeps its own
             if scanned.sha256 in checksums:
                 raise DuplicateChecksumError(
                     f"Couldn't create roll {name!r}: {checksums[scanned.sha256]} and {path} "
