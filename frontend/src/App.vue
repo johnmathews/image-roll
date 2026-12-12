@@ -50,12 +50,14 @@ const onRoll = computed(
   () => screen.value !== 'other' && sheet.status === 'ready' && sheet.name === currentRoll.value,
 )
 
-const suggested = (suggestion: 'pick' | 'reject', decided: 'keep' | 'reject'): number[] =>
-  sheet.order
-    .filter((shot) => shot.analysis?.suggestion === suggestion && shot.decision !== decided)
-    .map((shot) => shot.id)
-const picksToKeep = computed(() => (onRoll.value ? suggested('pick', 'keep') : []))
-const rejectsToReject = computed(() => (onRoll.value ? suggested('reject', 'reject') : []))
+/** The suggested picks that are not kept yet. A suggested skip needs no command: it is not kept. */
+const picksToKeep = computed(() =>
+  onRoll.value
+    ? sheet.order
+        .filter((shot) => shot.analysis?.suggestion === 'pick' && shot.decision !== 'keep')
+        .map((shot) => shot.id)
+    : [],
+)
 
 /** Where the focused shot is among the shots the sheet shows, or -1. */
 const place = computed(() =>
@@ -76,18 +78,18 @@ const sections = computed(() =>
   buildCommands({
     screen: screen.value,
     hasShot: onRoll.value && sheet.focused !== null,
+    focusedKept: onRoll.value && sheet.focused?.decision === 'keep',
     canNext: place.value !== -1 && place.value < sheet.order.length - 1,
     canPrevious: place.value > 0,
     reviewable: onRoll.value && sheet.reviewable,
     picksToKeep: picksToKeep.value.length,
-    rejectsToReject: rejectsToReject.value.length,
     rolls: rolls.rolls,
     currentRoll: currentRoll.value,
     otherTheme: other(),
     canLogOut: session.canLogOut,
     actions: {
       keep: () => void sheet.decide('keep'),
-      reject: () => void sheet.decide('reject'),
+      clear: () => void sheet.decide('undecided'),
       edit: sayEditComing,
       open: () => {
         if (sheet.name !== null && sheet.focusedId !== null) {
@@ -101,7 +103,6 @@ const sections = computed(() =>
       },
       undo: () => void sheet.undo(),
       keepPicks: () => void sheet.decide('keep', picksToKeep.value),
-      rejectSuggested: () => void sheet.decide('reject', rejectsToReject.value),
       approve: async () => {
         if (screen.value === 'detail' && currentRoll.value !== null)
           await toSheet(currentRoll.value)

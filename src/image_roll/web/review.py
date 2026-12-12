@@ -1,6 +1,6 @@
 """Decisions and undo, kept on the catalogue's public methods.
 
-The review screen needs a batch ("reject these three") and an undo that takes
+The review screen needs a batch ("keep these three") and an undo that takes
 back a whole action. This module provides them without any SQL of its own:
 
 * An action is one call to ``Catalogue.set_decisions``, which changes the shots
@@ -45,7 +45,12 @@ class Change:
     new: Decision
 
     def as_json(self) -> dict[str, Any]:
-        return {"shot_id": self.shot_id, "from": self.old.value, "to": self.new.value}
+        # A ``reject`` an earlier release stored reads as undecided (ADR-0013).
+        return {
+            "shot_id": self.shot_id,
+            "from": self.old.shown.value,
+            "to": self.new.shown.value,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,8 +90,10 @@ def undo(catalogue: Catalogue, roll: Roll) -> tuple[str, tuple[Change, ...]]:
     """Take back the roll's newest decision action that has not been undone.
 
     Returns the action's id and the changes made, each from the shot's decision
-    now to the one it had before the action. Raises :class:`ApiError` when the
-    roll is past review or has nothing left to undo.
+    now to the one it had before the action. An action recorded by a release
+    before ADR-0013 can name ``reject`` as the decision to go back to: the shot
+    goes back to undecided, which is what that value now reads as. Raises
+    :class:`ApiError` when the roll is past review or has nothing left to undo.
     """
     if roll.state not in REVIEWABLE_ROLL_STATES:
         open_states = " or ".join(s for s in RollState if s in REVIEWABLE_ROLL_STATES)
@@ -113,7 +120,7 @@ def undo(catalogue: Catalogue, roll: Roll) -> tuple[str, tuple[Change, ...]]:
     made = catalogue.set_decisions(
         roll.id,
         [
-            (change["shot_id"], Decision(change["old"]))
+            (change["shot_id"], Decision(change["old"]).shown)
             for change in reversed(event.detail["changes"])
         ],
         actor=ACTOR,

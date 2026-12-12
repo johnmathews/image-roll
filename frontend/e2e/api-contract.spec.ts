@@ -6,11 +6,11 @@ import { ENDPOINTS } from '../src/api/client.ts'
 import { DEMO_LOGIN, type Demo, startDemo } from './support/demo.ts'
 import { DEMO_ROLL, apiRoll, expect, readingOrder, test } from './support/fixtures.ts'
 
-const DECISIONS = ['keep', 'reject', 'undecided']
+const DECISIONS = ['keep', 'undecided']
 const STATES = ['ingested', 'analysed', 'approved', 'uploaded', 'nothing_kept', 'closed']
 const UPLOADS = ['none', 'ready', 'uploading', 'failed']
 const KINDS = ['burst', 'similar', 'single']
-const SUGGESTIONS = ['pick', 'reject', 'none']
+const SUGGESTIONS = ['pick', 'skip', 'none']
 const SHAPES = ['raw+rendered', 'raw', 'rendered', 'live_photo', 'video', 'other']
 const FILE_KINDS = ['raw', 'rendered', 'video', 'sidecar', 'other']
 
@@ -51,10 +51,10 @@ test('the roll list has the fields the app reads', async ({ demo }) => {
     expect(Number.isInteger(roll.retention_days)).toBe(true)
     expect(roll.set_aside).toBeNull()
     expect(Object.keys(roll.counts as object).sort()).toEqual([
+      'deleted',
       'kept',
-      'rejected',
+      'not_kept',
       'shots',
-      'undecided',
       'videos',
     ])
     expect(UPLOADS).toContain((roll.upload as { status: string }).status)

@@ -58,7 +58,7 @@ def test_remove_roll_takes_the_roll_out_of_the_catalogue_and_touches_no_file(
     settings: Settings, catalogue: Catalogue, built: BuiltRoll
 ) -> None:
     other = build_roll(settings, catalogue, "2026-12-02_test_01")
-    catalogue.set_decision(built.shots[VIDEO].id, Decision.REJECT, actor="web")
+    catalogue.set_decision(built.shots[VIDEO].id, Decision.KEEP, actor="web")
     catalogue.set_decision(built.shots[RAW_ONLY].id, Decision.KEEP, actor="web")
     for size in ProxySize:
         preview = cache_path(settings, ROLL, "a" * 64, size)
@@ -98,7 +98,7 @@ def test_the_command_asks_first_and_does_nothing_without_a_yes(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    catalogue.set_decision(built.shots[VIDEO].id, Decision.REJECT, actor="web")
+    catalogue.set_decision(built.shots[VIDEO].id, Decision.KEEP, actor="web")
     before = whole_tree(settings.photos_root)
 
     for text in ("", "n", "no", "maybe", ROLL):
@@ -175,7 +175,7 @@ def test_a_roll_past_review_is_refused_before_any_question_is_asked(
         catalogue.set_roll_state(built.roll.id, RollState.APPROVED, actor="test")
     elif state is RollState.NOTHING_KEPT:
         built = build_roll(settings, catalogue, ROLL)
-        finish_roll(settings, ROLL, reject=tuple(built.shots), close=False)
+        finish_roll(settings, ROLL, not_kept=tuple(built.shots), close=False)
     else:
         built = closed_roll(ROLL, close=state is RollState.CLOSED)
     assert catalogue.get_roll(ROLL).state is state

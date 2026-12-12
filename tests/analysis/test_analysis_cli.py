@@ -207,7 +207,7 @@ def test_rerank_rewrites_the_ranking_from_the_tuning_file_and_touches_no_file(
     assert run(["analyse", ROLL, "--rerank"], settings) == 0
 
     assert capsys.readouterr().out.splitlines() == [
-        f"{ROLL}: re-ranked 4 shots in 3 groups. 0 picks, 3 suggested rejects."
+        f"{ROLL}: re-ranked 4 shots in 3 groups. 0 picks, 3 suggested skips."
     ]
     assert (tree(settings.inbox), tree(settings.previews)) == (inbox, cache)
     with Catalogue.open(settings.catalogue_db) as catalogue:

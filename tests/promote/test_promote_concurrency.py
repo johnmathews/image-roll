@@ -35,7 +35,7 @@ from tests.promote.rolls import (
     BuiltRoll,
     snapshot,
 )
-from tests.promote.test_promote import assert_outbox_matches_decisions, reject
+from tests.promote.test_promote import assert_outbox_matches_decisions, clear
 
 WAIT = 30.0
 
@@ -81,10 +81,10 @@ def pause_the_copy(
 def test_a_decision_the_api_accepts_while_promote_copies_is_what_reaches_the_outbox(
     settings: Settings,
     catalogue: Catalogue,
-    built: BuiltRoll,
+    kept_roll: BuiltRoll,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    reject(catalogue, built, RAW_RENDERED)
+    clear(catalogue, kept_roll, RAW_RENDERED)
     before = snapshot(settings.inbox)
     midway, go_on = pause_the_copy(monkeypatch, thread="promote", after_files=3)
     outcome: dict[str, PromoteResult | BaseException] = {}
@@ -95,41 +95,41 @@ def test_a_decision_the_api_accepts_while_promote_copies_is_what_reaches_the_out
         assert midway.wait(WAIT)
         # The copy is part-way and the roll is still under review: the API takes both.
         kept = client.put(
-            f"/api/shots/{built.shots[RAW_RENDERED].id}/decision", json={"decision": "keep"}
+            f"/api/shots/{kept_roll.shots[RAW_RENDERED].id}/decision", json={"decision": "keep"}
         )
-        dropped = client.put(
+        cleared = client.put(
             f"/api/rolls/{ROLL}/decisions",
-            json={"decision": "reject", "shot_ids": [built.shots[LIVE_PHOTO].id]},
+            json={"decision": "undecided", "shot_ids": [kept_roll.shots[LIVE_PHOTO].id]},
         )
     finally:
         go_on.set()
         thread.join(WAIT)
 
-    assert (kept.status_code, dropped.status_code) == (200, 200)
+    assert (kept.status_code, cleared.status_code) == (200, 200)
     result = outcome["promote"]
     assert isinstance(result, PromoteResult), result
     assert result.status is PromoteStatus.PROMOTED
-    assert (result.shots_promoted, result.shots_rejected) == (5, 1)
-    assert catalogue.get_shot(built.shots[RAW_RENDERED].id).decision is Decision.KEEP
-    assert catalogue.get_shot(built.shots[LIVE_PHOTO].id).decision is Decision.REJECT
-    assert_outbox_matches_decisions(settings, catalogue, built)
+    assert (result.shots_promoted, result.shots_not_kept) == (5, 1)
+    assert catalogue.get_shot(kept_roll.shots[RAW_RENDERED].id).decision is Decision.KEEP
+    assert catalogue.get_shot(kept_roll.shots[LIVE_PHOTO].id).decision is Decision.UNDECIDED
+    assert_outbox_matches_decisions(settings, catalogue, kept_roll)
     # From the approval on the API refuses, so the outbox stays true.
     late = client.put(
-        f"/api/shots/{built.shots[LIVE_PHOTO].id}/decision", json={"decision": "keep"}
+        f"/api/shots/{kept_roll.shots[LIVE_PHOTO].id}/decision", json={"decision": "keep"}
     )
     assert late.status_code == 409
     assert late.json()["error"]["code"] == "roll_not_reviewable"
-    assert_outbox_matches_decisions(settings, catalogue, built)
+    assert_outbox_matches_decisions(settings, catalogue, kept_roll)
     assert snapshot(settings.inbox) == before
 
 
 def test_a_second_promote_started_while_the_first_copies_is_refused_and_the_first_finishes(
     settings: Settings,
     catalogue: Catalogue,
-    built: BuiltRoll,
+    kept_roll: BuiltRoll,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    reject(catalogue, built, VIDEO)
+    clear(catalogue, kept_roll, VIDEO)
     before = snapshot(settings.inbox)
     midway, go_on = pause_the_copy(monkeypatch, thread="first", after_files=4)
     outcome: dict[str, PromoteResult | BaseException] = {}
@@ -151,15 +151,15 @@ def test_a_second_promote_started_while_the_first_copies_is_refused_and_the_firs
     result = outcome["first"]
     assert isinstance(result, PromoteResult), result
     assert result.status is PromoteStatus.PROMOTED
-    assert (result.shots_promoted, result.shots_rejected) == (5, 1)
-    assert_outbox_matches_decisions(settings, catalogue, built)
+    assert (result.shots_promoted, result.shots_not_kept) == (5, 1)
+    assert_outbox_matches_decisions(settings, catalogue, kept_roll)
     assert snapshot(settings.inbox) == before
 
 
 def test_the_review_api_answers_409_when_a_command_is_promoting_the_roll(
     settings: Settings,
     catalogue: Catalogue,
-    built: BuiltRoll,
+    kept_roll: BuiltRoll,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     midway, go_on = pause_the_copy(monkeypatch, thread="command", after_files=2)
@@ -180,14 +180,14 @@ def test_the_review_api_answers_409_when_a_command_is_promoting_the_roll(
     assert ROLL in error["message"]
     assert error["hint"]
     assert isinstance(outcome["command"], PromoteResult), outcome["command"]
-    assert_outbox_matches_decisions(settings, catalogue, built)
+    assert_outbox_matches_decisions(settings, catalogue, kept_roll)
 
 
 def test_many_promotes_at_once_promote_the_roll_exactly_once(
-    settings: Settings, catalogue: Catalogue, built: BuiltRoll
+    settings: Settings, catalogue: Catalogue, kept_roll: BuiltRoll
 ) -> None:
     """No pacing: eight threads race for the roll, as often as the scheduler allows."""
-    reject(catalogue, built, RAW_ONLY)
+    clear(catalogue, kept_roll, RAW_ONLY)
     before = snapshot(settings.inbox)
     start = threading.Barrier(8)
 
@@ -209,7 +209,7 @@ def test_many_promotes_at_once_promote_the_roll_exactly_once(
         PromoteRunningError,
     }
     assert catalogue.get_roll(ROLL).state is RollState.APPROVED
-    assert_outbox_matches_decisions(settings, catalogue, built)
+    assert_outbox_matches_decisions(settings, catalogue, kept_roll)
     promoted = [event for event in catalogue.events() if event.action == "roll_promoted"]
     assert len(promoted) == 1
     assert snapshot(settings.inbox) == before

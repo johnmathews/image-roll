@@ -82,12 +82,12 @@ describe('the API client', () => {
     )
     const api = createClient(fetcher)
 
-    await api.setDecision('2026-12-11_demo_01', [4], 'reject')
+    await api.setDecision('2026-12-11_demo_01', [4], 'undecided')
     await api.setDecision('2026-12-11_demo_01', [4, 5, 6], 'keep')
 
     expect(fetcher.mock.calls[0]).toEqual([
       '/api/shots/4/decision',
-      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ decision: 'reject' }) }),
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ decision: 'undecided' }) }),
     ])
     expect(fetcher.mock.calls[1]).toEqual([
       '/api/rolls/2026-12-11_demo_01/decisions',
@@ -180,16 +180,16 @@ describe('the API client', () => {
     }
   })
 
-  it('confirms a roll with every shot rejected with reject_all, and only when asked', async () => {
+  it('confirms a roll with no shot kept with keep_nothing, and only when asked', async () => {
     const fetcher = vi.fn<Fetcher>(async () => answer(200, {}))
     const api = createClient(fetcher)
 
-    await api.approve('2026-12-11_demo_01', { rejectAll: true })
-    await api.approve('2026-12-11_demo_01', { rejectAll: false })
+    await api.approve('2026-12-11_demo_01', { keepNothing: true })
+    await api.approve('2026-12-11_demo_01', { keepNothing: false })
     await api.approve('2026-12-11_demo_01', {})
 
     expect(fetcher.mock.calls.map((call) => call[1]?.body)).toEqual([
-      '{"reject_all":true}',
+      '{"keep_nothing":true}',
       '{}',
       '{}',
     ])
@@ -424,7 +424,7 @@ describe('a request the server refuses for want of a login', () => {
     const loginRequired = vi.fn()
     const api = createClient(async () => refused(), loginRequired)
 
-    await failure(api.setDecision('2026-12-11_demo_01', [4], 'reject'))
+    await failure(api.setDecision('2026-12-11_demo_01', [4], 'undecided'))
 
     expect(loginRequired).toHaveBeenCalledTimes(1)
   })

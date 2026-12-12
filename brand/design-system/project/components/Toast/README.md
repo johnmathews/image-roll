@@ -3,7 +3,7 @@ One sentence about what just changed, with Undo beside it.
 ## Use
 
 - On `panel` with a 1px `control-border`, `radius-md` corners and `shadow-overlay`. `space-2` of padding, `space-3` before the text, `space-3` between the text and the button.
-- The text is one sentence in `body`, a fact in the past tense: "Rejected 3 shots.", "Kept 1 shot."
+- The text is one sentence in `body`, a fact in the past tense: "Kept 3 shots.", "Cleared the keep on 1 shot."
 - The button is a secondary Button, 26px tall, "Undo" with the Z Keycap.
 - It sits at the bottom right of the sheet, above the ShortcutBar. Below 640px it spans the width above the PhoneActionBar.
 - One toast at a time. A new decision replaces the last toast.

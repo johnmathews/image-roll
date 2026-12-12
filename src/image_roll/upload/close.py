@@ -139,7 +139,7 @@ def close_roll(catalogue: Catalogue, settings: Settings, roll_name: str) -> Clos
             f"Couldn't finish closing roll {roll.name!r}: a file operation failed ({error}). "
             "The roll is not closed.",
             hint=f"Every kept file of the roll is whole in {settings.library}: each was read "
-            f"back before anything was removed. Its rejected files are whole in {inbox} or in "
+            f"back before anything was removed. Its files not kept are whole in {inbox} or in "
             f"{aside}, and none was deleted. Check that this user can write to {inbox}, "
             f"{settings.rejected} and {settings.archive_lock.parent}, and that "
             f"{settings.inbox} and {settings.rejected} are on one file system. Then run: "
@@ -187,7 +187,8 @@ def _close(
         first = waiting[0]
         raise CloseError(
             f"Couldn't close roll {roll.name!r}: {len(waiting)} of its files "
-            f"{'is' if len(waiting) == 1 else 'are'} neither archived nor rejected (the first "
+            f"{'is' if len(waiting) == 1 else 'are'} neither archived nor at stage 'rejected' "
+            "(the first "
             f"is {first.rel_path}, at stage '{first.stage}'), so the library does not hold "
             "every kept file yet. Nothing was changed.",
             hint=f"Finish the archive first: image-roll archive {roll.name}. Then run: "
@@ -302,7 +303,7 @@ def _check_folders(
     if not os.path.lexists(aside):
         raise CloseError(
             f"Couldn't close roll {roll.name!r}: its folder {inbox} is missing, and {aside} "
-            f"does not exist either, so its {_count(len(rejects), 'rejected file')} cannot be "
+            f"does not exist either, so its {_count(len(rejects), 'file')} not kept cannot be "
             "set aside. Nothing was changed.",
             hint=f"The roll's kept files are not affected: they are in the library. {back}",
         )
@@ -323,7 +324,7 @@ def _check_folders(
     if not any(_is_the_file(_inside(aside, record), record) for record in rejects):
         raise CloseError(
             f"Couldn't close roll {roll.name!r}: its folder {inbox} is missing, and {aside} "
-            "holds none of the roll's rejected files with the catalogue's size and checksum, "
+            "holds none of the roll's files not kept with the catalogue's size and checksum, "
             "so nothing shows it is this roll's folder. Nothing was changed.",
             hint=f"If {aside} is the roll's folder all the same, move it back with: "
             f"mv {aside} {inbox}. Otherwise move it out of {aside.parent}. {back}",
@@ -558,16 +559,16 @@ def _message(
             f" (on or after {(min(times) + REJECT_RETENTION).date().isoformat()})" if times else ""
         )
         parts.append(
-            f"Its {_count(len(rejects), 'rejected file')} "
+            f"Its {_count(len(rejects), 'file')} not kept "
             f"{'was' if len(rejects) == 1 else 'were'} set aside in {aside} and will be deleted "
             f"{REJECT_RETENTION.days} days from now{when}. To rescue one, copy it out of that "
             "folder before then."
         )
     else:
-        parts.append("Nothing was set aside: the roll has no rejected file.")
+        parts.append("Nothing was set aside: every file of the roll was kept.")
     if missing:
         parts.append(
-            f"{_count(len(missing), 'rejected file')} of the roll "
+            f"{_count(len(missing), 'file')} not kept of the roll "
             f"{'was' if len(missing) == 1 else 'were'} missing from its folder or not the size "
             f"the catalogue records ({_some(missing)}), so {aside} does not hold "
             f"{'it' if len(missing) == 1 else 'them'} whole."
@@ -576,7 +577,7 @@ def _message(
         where = f" to {aside}" if renamed else ""
         parts.append(
             f"The folder also held {_count(len(unlisted), 'file')} the catalogue does not list "
-            f"as rejected ({_some(unlisted)}). Nothing was deleted: "
+            f"at stage 'rejected' ({_some(unlisted)}). Nothing was deleted: "
             f"{'it' if len(unlisted) == 1 else 'they'} went along{where}, and the retention "
             f"does not delete {'it' if len(unlisted) == 1 else 'them'}."
         )

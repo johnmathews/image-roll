@@ -14,7 +14,7 @@ What failed, what is safe, and the one thing to do about it, shown where the fai
 | Failure | Says | Action |
 | --- | --- | --- |
 | A preview | "The preview for DSCF4138 didn’t load." "The original is safe on the server." | "Retry preview" |
-| A decision the server refused | "The keep for DSCF4129 wasn’t saved." "DSCF4129 is still rejected." Then the server’s reason in `caption` and `ink-secondary` | "Retry keep", "Show shot", "Dismiss message" |
+| A decision the server refused | "The keep for DSCF4129 wasn’t saved." "DSCF4129 is still undecided." Then the server’s reason in `caption` and `ink-secondary` | "Retry keep", "Show shot", "Dismiss message" |
 | A decision the server did not answer | "It isn’t known whether the keep for DSCF4129 was saved." Then that the shot shows what the server last confirmed | The same three |
 | A confirm step that closed by itself | "Approve roll was cancelled." "The decisions changed while it waited for the second press. Check the counts, then approve again." | The Approve roll button comes back |
 | The roll list | "The rolls didn’t load." "The server didn’t answer. Nothing on it has changed." | "Retry rolls" |
@@ -26,7 +26,7 @@ What failed, what is safe, and the one thing to do about it, shown where the fai
 
 ## A refused decision
 
-A keep or a reject the server refused is the one failure that takes three actions, `space-2` apart and wrapping: "Retry keep" sends it again, "Show shot" puts focus on the shot, "Dismiss message" leaves the shot as the server has it.
+A keep the server refused, or a keep it would not clear, is the one failure that takes three actions, `space-2` apart and wrapping: "Retry keep" sends it again, "Show shot" puts focus on the shot, "Dismiss message" leaves the shot as the server has it.
 
 - It stays until its retry is saved, a later decision on the same shot is saved, or it is dismissed. No key press and no other decision takes it away.
 - It is pinned under the SheetHeader: `position: sticky` on a `canvas` ground with a 1px `line` border below, so it stays in view while the sheet scrolls under it.
@@ -37,7 +37,7 @@ A keep or a reject the server refused is the one failure that takes three action
 
 ## Never
 
-`reject` for an error, or `error-ink` for a rejected shot. An error code before the sentence. An error in a Toast.
+`keep` or `accent` for an error. `error-ink` for a shot that is not kept: that is no error. An error code before the sentence. An error in a Toast.
 
 ## You provide
 

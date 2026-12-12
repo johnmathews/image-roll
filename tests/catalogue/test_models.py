@@ -13,6 +13,7 @@ from image_roll.catalogue.models import (
     RETENTION_STAGES,
     REVIEWABLE_ROLL_STATES,
     STAGE_MOVES_BY_ROLL_STATE,
+    Decision,
     FileKind,
     RollState,
     ScannedFile,
@@ -54,7 +55,7 @@ def test_nothing_leaves_archived_or_deleted_and_nothing_skips_promotion() -> Non
 
 
 def test_only_an_uploaded_file_is_archived_and_only_a_set_aside_file_is_deleted() -> None:
-    """ADR-0010: a keeper is never deleted, and a reject waits out the retention first."""
+    """ADR-0010: a keeper is never deleted, and a set-aside file waits out the retention first."""
     assert {old for old, new in LEGAL_STAGE_MOVES if new is Stage.ARCHIVED} == {Stage.UPLOADED}
     assert {old for old, new in LEGAL_STAGE_MOVES if new is Stage.SET_ASIDE} == {Stage.REJECTED}
     assert {old for old, new in LEGAL_STAGE_MOVES if new is Stage.DELETED} == {Stage.SET_ASIDE}
@@ -70,7 +71,7 @@ def test_a_file_is_deleted_only_while_its_roll_is_closed() -> None:
     assert allowing == {RollState.CLOSED}
 
 
-def test_a_reject_is_set_aside_only_once_nothing_of_its_roll_is_on_its_way_to_immich() -> None:
+def test_a_file_is_set_aside_only_once_nothing_of_its_roll_is_on_its_way_to_immich() -> None:
     allowing = {
         state
         for state, moves in STAGE_MOVES_BY_ROLL_STATE.items()
@@ -87,7 +88,7 @@ def test_a_roll_is_closed_only_from_a_state_that_records_its_upload() -> None:
     }
 
 
-def test_rejects_are_kept_for_fourteen_days() -> None:
+def test_set_aside_files_are_kept_for_fourteen_days() -> None:
     assert timedelta(days=14) == REJECT_RETENTION
 
 
@@ -97,3 +98,10 @@ def test_a_roll_can_be_approved_without_analysis() -> None:
 
 def test_decisions_are_open_only_before_approval() -> None:
     assert frozenset({RollState.INGESTED, RollState.ANALYSED}) == REVIEWABLE_ROLL_STATES
+
+
+def test_a_reject_an_earlier_release_stored_is_shown_as_undecided() -> None:
+    """ADR-0013: a shot is marked keep or left undecided. ``reject`` is only ever read."""
+    assert Decision.REJECT.shown is Decision.UNDECIDED
+    assert Decision.UNDECIDED.shown is Decision.UNDECIDED
+    assert Decision.KEEP.shown is Decision.KEEP

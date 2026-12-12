@@ -1,4 +1,4 @@
-"""The retention sweep: delete the rejects whose 14 days are up, and retire finished rolls.
+"""The retention sweep: delete the set-aside files whose 14 days are up, and retire finished rolls.
 
 This is the only code in image-roll that deletes a photo for good (ADR-0010).
 The rules above every other:

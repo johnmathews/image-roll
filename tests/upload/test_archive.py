@@ -57,7 +57,7 @@ PAIR = "DCIM/100TEST/IMG_0001"
 LIVE = "DCIM/100TEST/IMG_0002"
 VIDEO = "DCIM/100TEST/MOV_0003"
 UNDATED = "MISC/notes"
-REJECTED = "DCIM/100TEST/IMG_0005"
+NOT_KEPT = "DCIM/100TEST/IMG_0005"
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,16 +70,17 @@ class Spec:
     files: tuple[tuple[str, FileKind, str], ...]
     #: The camera's local wall-clock time, with no time zone, as the catalogue holds it.
     taken: datetime | None
-    reject: bool = False
+    #: The shot is not marked keep, so promote left its files at the stage ``rejected``.
+    not_kept: bool = False
     #: Capture times of single files where they differ from the shot's, by path.
     file_times: Mapping[str, datetime] = field(default_factory=dict)
     utc_offset_minutes: int | None = None
-    #: The reviewer's decision says reject, and "keep everything" promoted the shot anyway.
-    kept_against_decision: bool = False
+    #: The shot is undecided, and "keep everything" promoted it anyway.
+    kept_undecided: bool = False
 
 
 #: A RAW and JPG pair with a sidecar, a Live Photo taken at 23:59, a video taken at 00:01
-#: the next day, a file with no capture time and a rejected shot.
+#: the next day, a file with no capture time and a shot that was not kept.
 SPECS: tuple[Spec, ...] = (
     Spec(
         PAIR,
@@ -108,11 +109,11 @@ SPECS: tuple[Spec, ...] = (
     ),
     Spec(UNDATED, ShotShape.OTHER, (("MISC/notes.bin", FileKind.OTHER, "bin"),), None),
     Spec(
-        REJECTED,
+        NOT_KEPT,
         ShotShape.RENDERED,
         (("DCIM/100TEST/IMG_0005.JPG", FileKind.RENDERED, "jpeg"),),
         datetime(2026, 12, 1, 12, 0, 0),
-        reject=True,
+        not_kept=True,
     ),
 )
 
@@ -164,13 +165,13 @@ def uploaded_roll(
         scanned: list[ScannedFile] = []
         for path, kind, file_format in spec.files:
             content = contents[path] = content_of(name, path)
-            folders = [inbox] if spec.reject else [inbox, done]
+            folders = [inbox] if spec.not_kept else [inbox, done]
             for folder in folders:
                 target = folder.joinpath(*PurePosixPath(path).parts)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(content)
                 os.utime(target, (MTIME, MTIME))
-            if not spec.reject:
+            if not spec.not_kept:
                 kept.add(path)
             scanned.append(
                 ScannedFile(
@@ -193,12 +194,12 @@ def uploaded_roll(
     roll = catalogue.create_roll(name, "test", drafts, actor="test")
     shots = {shot.key: shot for shot in catalogue.list_shots(roll.id)}
     for spec in specs:
-        if spec.kept_against_decision:
-            catalogue.set_decision(shots[spec.key].id, Decision.REJECT, actor="test")
+        if not spec.not_kept and not spec.kept_undecided:
+            catalogue.set_decision(shots[spec.key].id, Decision.KEEP, actor="test")
     catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="test")
     for spec in specs:
         shot = shots[spec.key]
-        if spec.reject:
+        if spec.not_kept:
             catalogue.move_shot_files(shot.id, Stage.REJECTED, actor="test")
         else:
             catalogue.move_shot_files(shot.id, Stage.PROMOTED, actor="test")
@@ -320,7 +321,7 @@ def test_a_live_photo_pair_stays_together_and_a_video_goes_by_its_own_day(
     assert str(now["DCIM/100TEST/MOV_0003.MP4"].library_path) == "2026/12/02/MOV_0003.MP4"
 
 
-def test_a_rejected_file_is_not_read_and_does_not_reach_the_library(
+def test_a_file_that_was_not_kept_is_not_read_and_does_not_reach_the_library(
     settings: Settings, catalogue: Catalogue, uploaded: Uploaded
 ) -> None:
     archive_roll(catalogue, settings, ROLL)
@@ -330,14 +331,12 @@ def test_a_rejected_file_is_not_read_and_does_not_reach_the_library(
     assert (settings.inbox / ROLL / "DCIM/100TEST/IMG_0005.JPG").is_file()
 
 
-def test_a_shot_kept_against_its_decision_is_archived_by_its_stage(
+def test_an_undecided_shot_that_keep_everything_promoted_is_archived_by_its_stage(
     settings: Settings, catalogue: Catalogue
 ) -> None:
-    # "Keep everything" promotes a shot whose decision still says reject (ADR-0010 item 6).
-    built = uploaded_roll(
-        settings, catalogue, specs=[replace(SPECS[0], kept_against_decision=True)]
-    )
-    assert catalogue.get_shot(built.shots[PAIR].id).decision is Decision.REJECT
+    # "Keep everything" promotes a shot that is not marked keep (ADR-0010 item 6).
+    built = uploaded_roll(settings, catalogue, specs=[replace(SPECS[0], kept_undecided=True)])
+    assert catalogue.get_shot(built.shots[PAIR].id).decision is Decision.UNDECIDED
 
     archive_roll(catalogue, settings, ROLL)
 
@@ -1450,12 +1449,12 @@ def test_a_roll_whose_upload_is_not_recorded_is_refused_and_nothing_moves(
 def test_a_roll_with_nothing_kept_has_nothing_to_archive(
     settings: Settings, catalogue: Catalogue
 ) -> None:
-    rejected = [spec for spec in SPECS if spec.reject]
+    not_kept = [spec for spec in SPECS if spec.not_kept]
     inbox = settings.inbox / ROLL
     inbox.mkdir()
     draft = ShotDraft(
-        key=rejected[0].key,
-        shape=rejected[0].shape,
+        key=not_kept[0].key,
+        shape=not_kept[0].shape,
         files=(
             ScannedFile(
                 PurePosixPath("A.JPG"),
@@ -1482,8 +1481,8 @@ def test_a_roll_with_nothing_kept_has_nothing_to_archive(
 def test_an_uploaded_roll_whose_every_file_is_rejected_has_nothing_to_archive(
     settings: Settings, catalogue: Catalogue
 ) -> None:
-    # How promote records a confirmed all-rejected roll until the close unit changes it.
-    uploaded_roll(settings, catalogue, specs=[spec for spec in SPECS if spec.reject])
+    # How promote records a confirmed roll with nothing kept until the close unit changes it.
+    uploaded_roll(settings, catalogue, specs=[spec for spec in SPECS if spec.not_kept])
     events = len(catalogue.events())
 
     result = archive_roll(catalogue, settings, ROLL)

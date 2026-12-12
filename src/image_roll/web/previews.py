@@ -55,14 +55,14 @@ def preview_response(
     reviewable = roll.state in REVIEWABLE_ROLL_STATES
     if where.stage is Stage.DELETED:
         raise _no_preview(
-            f"{name} has no preview: the shot was rejected, and its files were deleted "
+            f"{name} has no preview: the shot was not kept, and its files were deleted "
             f"{_DAYS} days after its roll was closed.",
             "Nothing is left of the shot on this dataset. The catalogue keeps the record "
-            "that it was rejected and deleted.",
+            "that it was not kept and was deleted.",
         )
     if where.stage is Stage.SET_ASIDE:
         raise _no_preview(
-            f"{name} has no preview: the shot was rejected and set aside when its roll was "
+            f"{name} has no preview: the shot was not kept, and it was set aside when its roll was "
             "closed, and its preview was removed then.",
             f"{where.sentence} Open the file itself to look at it.",
         )
@@ -130,8 +130,8 @@ class _Originals:
 def _originals(catalogue: Catalogue, roll: Roll, shot: Shot) -> _Originals:
     """Where the shot's files are, from their stages: the inbox is only their first home.
 
-    A kept file moves to ``library/`` when its roll is archived. A rejected file
-    moves to ``_rejected/<roll>/`` when the roll is closed and is deleted
+    A kept file moves to ``library/`` when its roll is archived. A file that was
+    not kept moves to ``_rejected/<roll>/`` when the roll is closed and is deleted
     ``REJECT_RETENTION`` later (ADR-0010).
     """
     files = catalogue.list_files(shot_id=shot.id)

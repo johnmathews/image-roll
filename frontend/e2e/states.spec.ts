@@ -188,7 +188,9 @@ test('a failed upload is said on the sheet and in the roll list', async ({ page,
     status: 'failed',
     reason: 'Immich refused the API key. Run: image-roll upload x --retry',
   }
-  const head = { ...roll.roll, state: 'approved', reviewable: false, upload }
+  // Past review the counts say what the approval kept: here, every shot.
+  const counts = { ...roll.roll.counts, kept: roll.roll.counts.shots, not_kept: 0 }
+  const head = { ...roll.roll, state: 'approved', reviewable: false, upload, counts }
   await page.route(`**/api/rolls/${DEMO_ROLL}`, (route) =>
     route.fulfill({ json: { ...roll, roll: head } }),
   )
@@ -219,7 +221,7 @@ test('below 1000px the roll list is one press away', async ({ page, demo }) => {
   await expect(page.getByRole('dialog', { name: 'Search and commands' })).toBeVisible()
 })
 
-test('a phone has Keep shot, Reject shot and Open shot as buttons, acting on the tapped shot', async ({
+test('a phone has Keep shot, Open shot and Edit shot as buttons, acting on the tapped shot', async ({
   page,
   freshDemo,
 }) => {
@@ -228,22 +230,34 @@ test('a phone has Keep shot, Reject shot and Open shot as buttons, acting on the
   await openSheet(page, freshDemo)
 
   await tile(page, order[1]!.id).click()
-  await page.getByRole('button', { name: 'Reject shot' }).click()
-  await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Rejected')
+  const bar = page.locator('[data-part="phone-bar"]')
+  await expect(bar.getByRole('button')).toHaveText(['Keep shot', 'Open shot', /^Edit shot/])
   await page.getByRole('button', { name: 'Keep shot' }).click()
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Kept')
+  // On a kept shot the first button clears the keep, and says so.
+  await expect(bar.getByRole('button')).toHaveText(['Clear keep', 'Open shot', /^Edit shot/])
+  await page.getByRole('button', { name: 'Clear keep' }).click()
+  await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  await page.getByRole('button', { name: 'Keep shot' }).click()
+  await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Kept')
+  // The button follows the shot that has focus: the next one is undecided.
+  await tile(page, order[2]!.id).click()
+  await expect(bar.getByRole('button')).toHaveText(['Keep shot', 'Open shot', /^Edit shot/])
+  await tile(page, order[1]!.id).click()
+  await expect(bar.getByRole('button')).toHaveText(['Clear keep', 'Open shot', /^Edit shot/])
   const edit = page.getByRole('button', { name: /Edit shot/ })
   await expect(edit).toHaveAttribute('aria-disabled', 'true')
   await expect(edit).not.toHaveAttribute('disabled')
-  // The four share the bar's width equally, and none is cut.
+  // The three share the bar's width equally, and none is cut. (a11y.spec.ts measures the
+  // height their row gives a press.)
   const widths = await page
     .locator('[data-part="phone-bar"] button')
     .evaluateAll((buttons) =>
       buttons.map((button) => [button.clientWidth, button.scrollWidth] as const),
     )
-  expect(widths).toHaveLength(4)
+  expect(widths).toHaveLength(3)
   for (const [shown, needed] of widths) {
-    expect(shown).toBe(widths[0]![0])
+    expect(Math.abs(shown - widths[0]![0])).toBeLessThanOrEqual(1)
     expect(needed).toBeLessThanOrEqual(shown)
   }
 
@@ -302,7 +316,7 @@ test.describe('the words on screen', () => {
 
   test('no screen says a banned word or shouts', async ({ page, freshDemo }) => {
     await openSheet(page, freshDemo)
-    await page.keyboard.press('x')
+    await page.keyboard.press('p')
     await heldToTheVoice(page, 'the contact sheet')
 
     await page.keyboard.press('Control+k')
@@ -317,7 +331,7 @@ test.describe('the words on screen', () => {
 
     await page.getByRole('button', { name: 'Approve roll' }).click()
     await heldToTheVoice(page, 'the second step of Approve roll')
-    await page.getByRole('button', { name: /^Approve \d+ shots$/ }).click()
+    await page.getByRole('button', { name: /^Approve \d+ shots?$/ }).click()
     await expect(page.locator('[data-part="approve-result"]')).toBeVisible()
     await heldToTheVoice(page, 'the approved roll')
   })

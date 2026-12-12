@@ -236,7 +236,7 @@ def test_a_write_without_a_session_changes_nothing_and_its_body_is_not_read(
 
     with TestClient(create_app(dataset, static_dir=None), base_url=BASE_URL) as client:
         refused = [
-            client.put(f"/api/shots/{shot}/decision", json={"decision": "reject"}),
+            client.put(f"/api/shots/{shot}/decision", json={"decision": "keep"}),
             client.post(f"/api/rolls/{roll.name}/approve", json={}),
             # Not JSON at all: a 401 and no 415 or 422 shows that nothing looked at it.
             client.post(f"/api/rolls/{roll.name}/approve", content=b"\xff not json"),

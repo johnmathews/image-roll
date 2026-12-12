@@ -19,7 +19,7 @@ import { DEMO_ROLL, type Demo, demoEnv, REPO } from './demo.ts'
 
 const run = promisify(execFile)
 
-/** The folder a close moves a roll's rejected files to, under the dataset's root. */
+/** The folder a close moves the files a roll did not keep to, under the dataset's root. */
 export const setAsidePath = (roll: string = DEMO_ROLL): string => `_rejected/${roll}`
 
 /** Installs the upload stand-in inside the dataset, so `demo.stop()` removes it. */
@@ -72,7 +72,7 @@ async function send(demo: Demo, method: string, path: string, body: unknown): Pr
 export async function decide(
   demo: Demo,
   ids: readonly number[],
-  decision: 'keep' | 'reject' | 'undecided',
+  decision: 'keep' | 'undecided',
 ): Promise<void> {
   const answer = await send(demo, 'PUT', `/api/rolls/${DEMO_ROLL}/decisions`, {
     decision,
@@ -81,13 +81,26 @@ export async function decide(
   if (!answer.ok) throw new Error(`the decision answered ${answer.status}: ${await answer.text()}`)
 }
 
-/** Approves the roll through the API. `rejectAll` confirms a roll with every shot rejected. */
-export async function approve(demo: Demo, rejectAll = false): Promise<void> {
+/** Marks every shot keep except the ones named, through the API, as one action. */
+export async function keepAllBut(
+  demo: Demo,
+  all: readonly { id: number }[],
+  notKept: readonly number[],
+): Promise<void> {
+  await decide(
+    demo,
+    all.map((shot) => shot.id).filter((id) => !notKept.includes(id)),
+    'keep',
+  )
+}
+
+/** Approves the roll through the API. `keepNothing` confirms a roll with no shot kept. */
+export async function approve(demo: Demo, keepNothing = false): Promise<void> {
   const answer = await send(
     demo,
     'POST',
     `/api/rolls/${DEMO_ROLL}/approve`,
-    rejectAll ? { reject_all: true } : {},
+    keepNothing ? { keep_nothing: true } : {},
   )
   if (!answer.ok) throw new Error(`approve answered ${answer.status}: ${await answer.text()}`)
 }
@@ -104,7 +117,7 @@ export async function uploadedNotClosed(demo: Demo): Promise<void> {
   }
 }
 
-/** Closes a roll that is `uploaded` or `nothing_kept`: its rejected files are set aside. */
+/** Closes a roll that is `uploaded` or `nothing_kept`: the files it did not keep are set aside. */
 export async function close(demo: Demo): Promise<void> {
   // The folder `uploadedNotClosed` put in the close's way. Empty, or absent.
   await rmdir(join(demo.root, setAsidePath())).catch(() => undefined)

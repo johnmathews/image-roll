@@ -174,7 +174,7 @@ def stages(catalogue: Catalogue, shot_id: int) -> list[Stage]:
 def walk_roll_to(catalogue: Catalogue, roll_id: int, state: RollState) -> None:
     """Take a new roll to ``state`` through the store's own methods.
 
-    ``nothing_kept`` and ``closed`` are reached with every shot rejected.
+    ``nothing_kept`` and ``closed`` are reached with no shot kept.
     """
     if state is RollState.INGESTED:
         return
@@ -701,14 +701,14 @@ def test_list_files_filters_by_roll_and_by_shot(catalogue: Catalogue, roll: Roll
 def test_a_decision_change_leaves_exactly_one_event(
     catalogue: Catalogue, roll: Roll, shot: Shot
 ) -> None:
-    updated = catalogue.set_decision(shot.id, Decision.REJECT, actor="web")
+    updated = catalogue.set_decision(shot.id, Decision.KEEP, actor="web")
 
-    assert updated.decision is Decision.REJECT
+    assert updated.decision is Decision.KEEP
     assert updated == catalogue.get_shot(shot.id)
     (event,) = catalogue.events(shot_id=shot.id)
     assert (event.action, event.actor) == ("decision_changed", "web")
     assert (event.roll_id, event.shot_id, event.file_id) == (roll.id, shot.id, None)
-    assert (event.old, event.new) == ("undecided", "reject")
+    assert (event.old, event.new) == ("undecided", "keep")
 
 
 def test_an_undo_is_a_second_event(catalogue: Catalogue, shot: Shot) -> None:
@@ -743,7 +743,7 @@ def test_decisions_change_while_the_roll_is_reviewable(
 
 
 @pytest.mark.parametrize("state", sorted(set(RollState) - REVIEWABLE_ROLL_STATES))
-@pytest.mark.parametrize("decision", [Decision.REJECT, Decision.KEEP])
+@pytest.mark.parametrize("decision", [Decision.UNDECIDED, Decision.KEEP])
 def test_a_decision_on_a_roll_past_review_is_refused(
     catalogue: Catalogue,
     roll: Roll,
@@ -784,27 +784,27 @@ def test_set_decisions_changes_each_shot_and_logs_the_action_after_the_changes(
     catalogue: Catalogue, roll: Roll
 ) -> None:
     a, b = both_shots(catalogue, roll)
-    catalogue.set_decision(b.id, Decision.REJECT, actor="web")
+    catalogue.set_decision(b.id, Decision.KEEP, actor="web")
     earlier = len(catalogue.events())
 
     changed = catalogue.set_decisions(
         roll.id,
-        [(a.id, Decision.REJECT), (b.id, Decision.REJECT)],
+        [(a.id, Decision.KEEP), (b.id, Decision.KEEP)],
         actor="web",
         action="decision_action",
         detail={"id": "abc"},
     )
 
-    assert changed == (DecisionChange(a.id, Decision.UNDECIDED, Decision.REJECT),)
-    assert catalogue.get_shot(a.id).decision is Decision.REJECT
+    assert changed == (DecisionChange(a.id, Decision.UNDECIDED, Decision.KEEP),)
+    assert catalogue.get_shot(a.id).decision is Decision.KEEP
     change, action = catalogue.events()[earlier:]
     assert (change.action, change.actor, change.shot_id) == ("decision_changed", "web", a.id)
-    assert (change.old, change.new) == ("undecided", "reject")
+    assert (change.old, change.new) == ("undecided", "keep")
     assert (action.action, action.actor) == ("decision_action", "web")
     assert (action.roll_id, action.shot_id, action.file_id) == (roll.id, None, None)
     assert action.detail == {
         "id": "abc",
-        "changes": [{"shot_id": a.id, "old": "undecided", "new": "reject"}],
+        "changes": [{"shot_id": a.id, "old": "undecided", "new": "keep"}],
     }
 
 
@@ -812,14 +812,15 @@ def test_set_decisions_takes_a_decision_per_shot_and_keeps_the_order_given(
     catalogue: Catalogue, roll: Roll
 ) -> None:
     a, b = both_shots(catalogue, roll)
+    catalogue.set_decision(a.id, Decision.KEEP, actor="web")
 
     changed = catalogue.set_decisions(
-        roll.id, [(b.id, Decision.KEEP), (a.id, Decision.REJECT)], actor="web", action="batch"
+        roll.id, [(b.id, Decision.KEEP), (a.id, Decision.UNDECIDED)], actor="web", action="batch"
     )
 
     assert changed == (
         DecisionChange(b.id, Decision.UNDECIDED, Decision.KEEP),
-        DecisionChange(a.id, Decision.UNDECIDED, Decision.REJECT),
+        DecisionChange(a.id, Decision.KEEP, Decision.UNDECIDED),
     )
     assert [entry["shot_id"] for entry in catalogue.events()[-1].detail["changes"]] == [b.id, a.id]
 
@@ -858,15 +859,15 @@ def test_set_decisions_whose_action_event_fails_changes_no_decision_and_writes_n
 
     with pytest.raises(sqlite3.IntegrityError, match="forced failure"):
         catalogue.set_decisions(
-            roll.id, [(a.id, Decision.REJECT), (b.id, Decision.REJECT)], actor="web", action="batch"
+            roll.id, [(a.id, Decision.KEEP), (b.id, Decision.KEEP)], actor="web", action="batch"
         )
 
     assert snapshot(db_path) == before
     assert {shot.decision for shot in catalogue.list_shots(roll.id)} == {Decision.UNDECIDED}
 
     execute(db_path, "DROP TRIGGER forced_failure")
-    catalogue.set_decisions(roll.id, [(a.id, Decision.REJECT)], actor="web", action="batch")
-    assert catalogue.get_shot(a.id).decision is Decision.REJECT
+    catalogue.set_decisions(roll.id, [(a.id, Decision.KEEP)], actor="web", action="batch")
+    assert catalogue.get_shot(a.id).decision is Decision.KEEP
 
 
 def test_set_decisions_that_meets_an_unknown_shot_part_way_changes_nothing(
@@ -878,7 +879,7 @@ def test_set_decisions_that_meets_an_unknown_shot_part_way_changes_nothing(
     with pytest.raises(UnknownShotError):
         catalogue.set_decisions(
             roll.id,
-            [(a.id, Decision.REJECT), (a.id + b.id + 1, Decision.REJECT), (b.id, Decision.REJECT)],
+            [(a.id, Decision.KEEP), (a.id + b.id + 1, Decision.KEEP), (b.id, Decision.KEEP)],
             actor="web",
             action="batch",
         )
@@ -897,7 +898,7 @@ def test_set_decisions_refuses_a_shot_of_another_roll_and_changes_nothing(
     with pytest.raises(ValueError, match="belongs to another roll"):
         catalogue.set_decisions(
             roll.id,
-            [(a.id, Decision.REJECT), (stranger.id, Decision.REJECT)],
+            [(a.id, Decision.KEEP), (stranger.id, Decision.KEEP)],
             actor="web",
             action="batch",
         )
@@ -1262,7 +1263,7 @@ def test_an_illegal_roll_move_raises_and_writes_nothing(
 def test_set_roll_state_does_not_close_a_roll(
     catalogue: Catalogue, roll: Roll, db_path: Path, old: RollState
 ) -> None:
-    """Closing sets the rejects aside in the same transaction: only ``close_roll`` does it."""
+    """Closing sets files aside in the same transaction: only ``close_roll`` does it."""
     walk_roll_to(catalogue, roll.id, old)
     before = snapshot(db_path)
 
@@ -1373,7 +1374,7 @@ def test_events_filter_by_roll_shot_and_file_and_come_oldest_first(
     catalogue.set_decision(shot.id, Decision.KEEP, actor="web")
     catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="promote")
     catalogue.move_shot_files(shot.id, Stage.PROMOTED, actor="promote")
-    catalogue.set_decision(z.id, Decision.REJECT, actor="web")
+    catalogue.set_decision(z.id, Decision.KEEP, actor="web")
     raf, jpg = catalogue.list_files(shot_id=shot.id)
 
     everything = catalogue.events()

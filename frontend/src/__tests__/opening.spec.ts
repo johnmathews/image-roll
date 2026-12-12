@@ -57,18 +57,76 @@ describe('a shot with no preview', () => {
     expect(wrapper.findAll('[data-part="play"]')).toHaveLength(1)
   })
 
-  it('sets the words on a patch of canvas, over the cross of a rejected shot', () => {
-    const rejected = shot(4, { decision: 'reject', thumb_url: null })
-    const wrapper = mount(ShotTile, { props: { shot: rejected, ranked: 0, focused: false } })
+  it('sets the words on a patch of canvas, over the loop of a kept shot', () => {
+    const kept = shot(4, { decision: 'keep', thumb_url: null })
+    const wrapper = mount(ShotTile, { props: { shot: kept, ranked: 0, focused: false } })
     const stack = wrapper.get('[data-part="no-photo"]')
+    expect(wrapper.find('svg.pencil').exists()).toBe(true)
     expect(stack.classes()).toContain('z-10')
     expect(stack.get('[data-part="no-preview-words"]').classes()).toContain('bg-canvas')
   })
 })
 
+describe('a shot’s mark and its place for a photo', () => {
+  const tile = (props: Partial<InstanceType<typeof ShotTile>['$props']> = {}) =>
+    mount(ShotTile, { props: { shot: shot(4), ranked: 0, focused: false, ...props } })
+
+  it('draws the loop round a kept shot and no mark on an undecided one', () => {
+    const kept = tile({ shot: shot(4, { decision: 'keep' }) })
+    expect(kept.findAll('svg.pencil')).toHaveLength(1)
+    expect(kept.get('svg.pencil').attributes('data-state')).toBe('keep')
+    expect(tile().find('svg.pencil').exists()).toBe(false)
+  })
+
+  it('never dims a photo, whatever the decision and the suggestion', () => {
+    const skip = shot(4, { analysis: { ...shot(4).analysis!, suggestion: 'skip' } })
+    for (const each of [shot(4), shot(4, { decision: 'keep' }), skip]) {
+      const classes = tile({ shot: each }).get('img').classes().join(' ')
+      expect(classes).not.toMatch(/opacity|grayscale/)
+    }
+  })
+
+  it('draws the loop and says Kept for a shot the approval kept while it was undecided', () => {
+    const wrapper = tile({ shot: shot(4, { outcome: 'kept' }) })
+    expect(wrapper.findAll('svg.pencil')).toHaveLength(1)
+    expect(wrapper.get('[data-part="state"]').text()).toBe('Kept')
+    expect(wrapper.get('[data-part="state"]').classes()).toContain('text-keep')
+    expect(wrapper.get('article').attributes('aria-label')).toMatch(/, kept,/)
+  })
+
+  it('says Not kept, with no loop, for a shot the approval did not keep', () => {
+    for (const outcome of ['not_kept', 'set_aside', 'deleted'] as const) {
+      const wrapper = tile({ shot: shot(4, { outcome }) })
+      expect(wrapper.find('svg.pencil').exists(), outcome).toBe(false)
+      expect(wrapper.get('[data-part="state"]').text(), outcome).toBe('Not kept')
+      expect(wrapper.get('[data-part="state"]').classes(), outcome).not.toContain('text-keep')
+      expect(wrapper.get('article').attributes('aria-label'), outcome).toMatch(/, not kept,/)
+    }
+  })
+
+  it('says Set aside where the photo was, for a shot whose files are set aside', () => {
+    const wrapper = tile({
+      shot: shot(4, { thumb_url: null, outcome: 'set_aside' }),
+      setAside: true,
+    })
+    expect(wrapper.get('[data-part="state"]').text()).toBe('Not kept')
+    expect(wrapper.get('[data-part="set-aside"]').text()).toBe('Set aside')
+    expect(wrapper.get('article').attributes('aria-label')).toMatch(/, set aside/i)
+    expect(wrapper.find('[data-part="deleted"]').exists()).toBe(false)
+  })
+
+  it('says Deleted where the photo was, for a shot whose files are deleted', () => {
+    const wrapper = tile({ shot: shot(4, { thumb_url: null, outcome: 'deleted' }), deleted: true })
+    expect(wrapper.get('[data-part="deleted"]').text()).toBe('Deleted')
+    expect(wrapper.get('article').attributes('aria-label')).toMatch(/, deleted/i)
+    expect(wrapper.find('[data-part="no-preview-words"]').exists()).toBe(false)
+    expect(wrapper.find('[data-part="set-aside"]').exists()).toBe(false)
+  })
+})
+
 describe('the phone’s bar', () => {
   // Edit shot carries its hidden description ("Edit is coming."): only its label is read here.
-  const labels = (props: { deciding: boolean; canOpen?: boolean }): string[] =>
+  const labels = (props: { deciding: boolean; kept?: boolean; canOpen?: boolean }): string[] =>
     mount(PhoneActionBar, { props })
       .findAll('button')
       .map((button) => {
@@ -77,21 +135,40 @@ describe('the phone’s bar', () => {
         return (copyOf.textContent ?? '').trim()
       })
 
-  it('has Keep shot, Reject shot, Open shot and Edit shot under the contact sheet', () => {
+  it('has Keep shot, Open shot and Edit shot under the contact sheet', () => {
     expect(labels({ deciding: true, canOpen: true })).toEqual([
       'Keep shot',
-      'Reject shot',
       'Open shot',
       'Edit shot',
     ])
   })
 
-  it('has Keep shot, Reject shot and Edit shot under the shot detail view', () => {
-    expect(labels({ deciding: true })).toEqual(['Keep shot', 'Reject shot', 'Edit shot'])
+  it('has Keep shot and Edit shot under the shot detail view', () => {
+    expect(labels({ deciding: true })).toEqual(['Keep shot', 'Edit shot'])
   })
 
-  it('keeps Open shot alone on a roll that takes no decision', () => {
+  it('reads Clear keep in place of Keep shot when the focused shot is kept', () => {
+    expect(labels({ deciding: true, kept: true, canOpen: true })).toEqual([
+      'Clear keep',
+      'Open shot',
+      'Edit shot',
+    ])
+    expect(labels({ deciding: true, kept: true })).toEqual(['Clear keep', 'Edit shot'])
+  })
+
+  it('keeps Open shot alone on a roll that takes no decision, kept shot or not', () => {
     expect(labels({ deciding: false, canOpen: true })).toEqual(['Open shot'])
+    expect(labels({ deciding: false, kept: true, canOpen: true })).toEqual(['Open shot'])
+  })
+
+  it('keeps on an undecided shot and clears on a kept one, from the same button', async () => {
+    const first = async (kept: boolean) => {
+      const wrapper = mount(PhoneActionBar, { props: { deciding: true, kept, canOpen: true } })
+      await wrapper.findAll('button')[0]!.trigger('click')
+      return Object.keys(wrapper.emitted()).filter((name) => name !== 'click')
+    }
+    expect(await first(false)).toEqual(['keep'])
+    expect(await first(true)).toEqual(['clear'])
   })
 
   it('says which button was pressed', async () => {
@@ -99,9 +176,10 @@ describe('the phone’s bar', () => {
     // Edit shot is left out: its press goes to the toast, which needs the store.
     const real = wrapper.findAll('button').filter((b) => b.attributes('aria-disabled') !== 'true')
     for (const button of real) await button.trigger('click')
-    expect(Object.keys(wrapper.emitted())).toEqual(
-      expect.arrayContaining(['keep', 'reject', 'open']),
-    )
+    expect(Object.keys(wrapper.emitted()).filter((name) => name !== 'click')).toEqual([
+      'keep',
+      'open',
+    ])
     expect(wrapper.emitted('open')).toHaveLength(1)
   })
 })

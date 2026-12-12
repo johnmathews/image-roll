@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * One shot, large (components/ShotDetail/README.md): its photo, what the analysis measured and
- * saw, its files, and keep and reject. The photo is never dimmed or drawn over: the reviewer
+ * saw, its files, and Keep shot and Clear keep. The photo is never drawn over: the reviewer
  * opened it to judge it. Below 640px "Previous shot" and "Next shot" sit under the photo.
  *
  * The shot on screen is the sheet's focused shot, so Esc goes back with the same shot focused,
@@ -28,7 +28,7 @@ import * as copy from '@/lib/copy'
 import { rollFailure, serverSays } from '@/lib/failures'
 import { fileLabel, fileSize, sentenceCase, signalScore } from '@/lib/format'
 import { isVideo } from '@/lib/navigation'
-import { lengthOf, rankOf, reasonsOf, scoreOf, stateOf, suggestionOf } from '@/lib/shot'
+import { isKept, lengthOf, rankOf, reasonsOf, scoreOf, stateOf, suggestionOf } from '@/lib/shot'
 import { useSheetStore } from '@/stores/sheet'
 
 const props = defineProps<{ name: string; id: string }>()
@@ -151,21 +151,15 @@ const unscored = computed(() => {
   return shot.value.analysis.score === null ? copy.detail.notScored : null
 })
 const signals = computed(() => full.value?.analysis?.signals ?? [])
-/**
- * Where the shot's files are when they were set aside, or null. The shot's own files say so
- * once they have loaded (every one at stage `set_aside`). Until then the sheet's note does.
- */
+/** Where the shot's files are when they were set aside, or null. The API says (`outcome`). */
 const setAside = computed(() => {
   const aside = sheet.roll?.set_aside ?? null
   if (!shot.value || aside === null) return null
-  const files = full.value?.id === shot.value.id ? full.value.files : null
-  const is =
-    files !== null && files.length > 0
-      ? files.every((file) => file.stage === 'set_aside')
-      : sheet.notes.get(shot.value.id)?.setAside === true
-  return is ? aside : null
+  return shot.value.outcome === 'set_aside' ? aside : null
 })
-/** True while P and X act: the roll is in review and Approve roll is not between presses. */
+/** True when the shot was not kept and its files have been deleted. */
+const deleted = computed(() => shot.value?.outcome === 'deleted')
+/** True while P and U act: the roll is in review and Approve roll is not between presses. */
 const deciding = computed(() => sheet.reviewable && sheet.approval.step === 'idle')
 
 const loadFailure = computed(() => {
@@ -188,7 +182,7 @@ const hints = computed<KeyHint[]>(() => [
   ...(deciding.value
     ? [
         { keys: [{ k: 'P' }], does: copy.keys.keep },
-        { keys: [{ k: 'X' }], does: copy.keys.reject },
+        { keys: [{ k: 'U' }], does: copy.keys.clear },
         { keys: [{ k: 'E' }], does: copy.edit.key, soon: true },
       ]
     : []),
@@ -211,7 +205,7 @@ useShortcuts({
   ArrowRight: taking(() => sheet.move(1)),
   ArrowLeft: taking(() => sheet.move(-1)),
   p: taking(() => void sheet.decide('keep')),
-  x: taking(() => void sheet.decide('reject')),
+  u: taking(() => void sheet.decide('undecided')),
   z: taking(() => void sheet.undo()),
   Escape: (event) => {
     event.preventDefault()
@@ -282,11 +276,12 @@ useShortcuts({
               @error="previewFailed = true"
             />
             <!-- No photo to show. Set aside: the files are in `_rejected/` on the server, and
-                 nothing is missing or failed. A video's disc heads the words, in one stack. -->
+                 nothing is missing or failed. Deleted: they are gone. A video's disc heads the
+                 words, in one stack. -->
             <div
               v-else
               class="text-ink-secondary absolute inset-0 grid place-content-center justify-items-center gap-1 p-4 text-center"
-              :data-part="setAside ? 'set-aside' : 'no-preview'"
+              :data-part="setAside ? 'set-aside' : deleted ? 'deleted' : 'no-preview'"
             >
               <span
                 v-if="video"
@@ -300,6 +295,10 @@ useShortcuts({
                 <p class="caption max-w-[48ch] wrap-anywhere">
                   {{ copy.detail.setAsideWhere(setAside.path, setAside.delete_after) }}
                 </p>
+              </template>
+              <template v-else-if="deleted">
+                <p>{{ copy.detail.deleted }}</p>
+                <p class="caption max-w-[48ch]">{{ copy.detail.deletedWhy }}</p>
               </template>
               <template v-else>
                 <p data-part="no-preview-words">{{ copy.detail.noPreview }}</p>
@@ -350,9 +349,8 @@ useShortcuts({
               v-if="state"
               class="inline-flex items-center gap-1 whitespace-nowrap"
               :class="{
-                'caption-strong text-keep': shot.decision === 'keep',
-                'caption-strong text-reject': shot.decision === 'reject',
-                'caption text-ink-secondary': shot.decision === 'undecided',
+                'caption-strong text-keep': isKept(shot),
+                'caption text-ink-secondary': !isKept(shot),
               }"
               data-part="state"
             >
@@ -425,8 +423,12 @@ useShortcuts({
           <AppButton class="justify-between!" @click="sheet.decide('keep')">
             {{ copy.actions.keepShot }}<KeyCap k="P" />
           </AppButton>
-          <AppButton class="justify-between!" @click="sheet.decide('reject')">
-            {{ copy.actions.rejectShot }}<KeyCap k="X" />
+          <AppButton
+            class="justify-between!"
+            :disabled="shot.decision !== 'keep'"
+            @click="sheet.decide('undecided')"
+          >
+            {{ copy.actions.clearKeep }}<KeyCap k="U" />
           </AppButton>
           <ComingButton class="justify-between!" @press="sayEditComing">
             {{ copy.edit.shot }}<KeyCap k="E" />
@@ -445,7 +447,8 @@ useShortcuts({
     v-if="shot && deciding"
     class="sm:hidden"
     deciding
+    :kept="shot.decision === 'keep'"
     @keep="sheet.decide('keep')"
-    @reject="sheet.decide('reject')"
+    @clear="sheet.decide('undecided')"
   />
 </template>

@@ -25,7 +25,7 @@ test('the sheet shows every group and every shot of the roll', async ({ page, de
 test('each shot shows its number, name, score, rank, state and reasons', async ({ page, demo }) => {
   const roll = await apiRoll(demo)
   await openSheet(page, demo)
-  const words = { keep: 'Kept', reject: 'Rejected', undecided: 'Undecided' }
+  const words = { keep: 'Kept', undecided: 'Undecided' }
 
   for (const group of roll.groups) {
     const ranked = group.shots.filter((shot) => shot.analysis?.rank != null).length
@@ -44,8 +44,8 @@ test('each shot shows its number, name, score, rank, state and reasons', async (
       }
       for (const reason of analysis?.reasons ?? []) await expect(card).toContainText(reason)
       if (analysis?.suggestion === 'pick') await expect(card).toContainText('Pick')
-      if (analysis?.suggestion === 'reject') {
-        await expect(card).toContainText('Suggested reject')
+      if (analysis?.suggestion === 'skip') {
+        await expect(card).toContainText('Suggested skip')
         if (analysis.suggestion_reason) await expect(card).toContainText(analysis.suggestion_reason)
       }
     }
@@ -59,7 +59,7 @@ test('the demo roll exercises scores, reasons, suggestions and shots with no pre
   const shots = readingOrder(await apiRoll(demo))
   expect(shots.some((shot) => (shot.analysis?.reasons.length ?? 0) > 0)).toBe(true)
   expect(shots.some((shot) => shot.analysis?.suggestion === 'pick')).toBe(true)
-  expect(shots.some((shot) => shot.analysis?.suggestion === 'reject')).toBe(true)
+  expect(shots.some((shot) => shot.analysis?.suggestion === 'skip')).toBe(true)
   expect(shots.some((shot) => shot.analysis !== null && shot.analysis.score === null)).toBe(true)
   expect(shots.some((shot) => shot.shape === 'video')).toBe(true)
 })
@@ -84,10 +84,14 @@ test('videos sit in a group of their own, with a length and no score', async ({ 
 test('the header counts are the roll’s, and videos count as shots', async ({ page, demo }) => {
   const { counts } = (await apiRoll(demo)).roll
   await openSheet(page, demo)
-  for (const name of ['shots', 'kept', 'rejected', 'undecided', 'videos'] as const) {
+  for (const name of ['shots', 'kept', 'videos'] as const) {
     await expect(page.locator(`[data-count="${name}"] b`)).toHaveText(String(counts[name]))
   }
-  expect(counts.kept + counts.rejected + counts.undecided).toBe(counts.shots)
+  // Every shot not marked keep, under the word a roll in review gives it.
+  await expect(page.locator('[data-count="not-kept"]')).toHaveText(`${counts.not_kept}undecided`)
+  await expect(page.locator('[data-count]')).toHaveCount(4)
+  expect(counts.kept + counts.not_kept).toBe(counts.shots)
+  expect(counts.deleted).toBe(0)
 })
 
 test('thumbnails load lazily, and one filter serves every pencil mark', async ({ page, demo }) => {
@@ -98,7 +102,7 @@ test('thumbnails load lazily, and one filter serves every pencil mark', async ({
 
   await page.keyboard.press('p')
   await page.keyboard.press('j')
-  await page.keyboard.press('x')
+  await page.keyboard.press('p')
   await expect(page.locator('svg.pencil')).toHaveCount(2)
   await expect(page.locator('filter')).toHaveCount(1)
   await page.keyboard.press('z')

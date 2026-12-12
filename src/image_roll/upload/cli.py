@@ -42,7 +42,7 @@ def register(subparsers: Subparsers) -> None:
         "upload",
         help="Upload an approved roll to Immich with immich-go, archive its kept files into "
         "library/YYYY/MM/DD, then close the roll: remove the kept files' inbox copies and "
-        "set the rejected files aside in _rejected/<roll>.",
+        "set the files of the shots not kept aside in _rejected/<roll>.",
     )
     parser.add_argument("roll", nargs="?", help="the roll's name")
     parser.add_argument(
@@ -73,7 +73,7 @@ def register(subparsers: Subparsers) -> None:
     close = subparsers.add_parser(
         "close",
         help="Close an archived roll, or finish a close that stopped: read every kept file "
-        "back from library/, remove the kept files' inbox copies and move the rejected "
+        "back from library/, remove the kept files' inbox copies and move the other "
         "files to _rejected/<roll>. It never runs immich-go.",
     )
     close.add_argument("roll", help="the roll's name, for example 2026-12-01_x100vi_01")

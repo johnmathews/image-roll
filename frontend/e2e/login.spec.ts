@@ -156,9 +156,9 @@ test('a session that ends during a review sends the reader to log in, and the un
   const id = await focusedId(page)
   await expect(tile(page, id)).toHaveAttribute('data-state', 'undecided')
 
-  // The session runs out, and the reader rejects a shot without knowing.
+  // The session runs out, and the reader keeps a shot without knowing.
   await signOut(page.context())
-  await page.keyboard.press('x')
+  await page.keyboard.press('p')
 
   await expect(loginScreen(page)).toBeVisible()
   await expect(page).toHaveURL(`${freshDemo.url}/login?next=/rolls/${DEMO_ROLL}`)
@@ -168,14 +168,14 @@ test('a session that ends during a review sends the reader to log in, and the un
   // Back on the sheet: the shot shows what the server holds, and the screen says what was lost.
   await expect(page).toHaveURL(sheetUrl(freshDemo))
   await expect(tile(page, id)).toHaveAttribute('data-state', 'undecided')
-  await expect(errorBanners(page)).toContainText('The reject for DEMO0001 wasn’t saved.')
+  await expect(errorBanners(page)).toContainText('The keep for DEMO0001 wasn’t saved.')
   expect(shotOf(await apiRoll(freshDemo), id).decision).toBe('undecided')
-  expect((await apiRoll(freshDemo)).roll.counts.rejected).toBe(0)
+  expect((await apiRoll(freshDemo)).roll.counts.kept).toBe(0)
 
-  // Retry reject now saves it.
-  await errorBanners(page).getByRole('button', { name: 'Retry reject' }).click()
-  await expect.poll(async () => shotOf(await apiRoll(freshDemo), id).decision).toBe('reject')
-  await expect(tile(page, id)).toHaveAttribute('data-state', 'reject')
+  // Retry keep now saves it.
+  await errorBanners(page).getByRole('button', { name: 'Retry keep' }).click()
+  await expect.poll(async () => shotOf(await apiRoll(freshDemo), id).decision).toBe('keep')
+  await expect(tile(page, id)).toHaveAttribute('data-state', 'keep')
   await expect(errorBanners(page)).toHaveCount(0)
 })
 

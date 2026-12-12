@@ -15,11 +15,11 @@ from typing import Any
 
 import pytest
 
-from image_roll.catalogue.models import Decision
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.promote.promote import promote_roll
 from tests.promote.rolls import VIDEO, BuiltRoll, build_roll
+from tests.support.decisions import keep_all_but
 from tests.upload import fake_immich_go
 
 SERVER = "http://immich.test:2283"
@@ -105,9 +105,10 @@ def catalogue(settings: Settings) -> Iterator[Catalogue]:
 
 
 def promoted_roll(settings: Settings, catalogue: Catalogue, name: str) -> BuiltRoll:
-    """A roll with one shot of every shape, its video rejected, promoted and ``READY``."""
+    """A roll with one shot of every shape, every shot but its video marked keep, promoted
+    and ``READY``."""
     built = build_roll(settings, catalogue, name)
-    catalogue.set_decision(built.shots[VIDEO].id, Decision.REJECT, actor="test")
+    keep_all_but(catalogue, built.roll.id, (VIDEO,))
     promote_roll(catalogue, settings, name)
     return built
 

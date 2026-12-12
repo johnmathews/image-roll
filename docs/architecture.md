@@ -18,7 +18,7 @@ card or folder ──ingest──▶ 00_inbox/<roll>/   read-only once complete
                ──promote─▶ 20_outbox/<roll>/  + READY
                ──upload──▶ 30_done/<roll>/    after immich-go succeeds
                ──archive─▶ library/YYYY/MM/DD/ kept files, by capture date
-               ──close───▶ _rejected/<roll>/  rejected files, for 14 days
+               ──close───▶ _rejected/<roll>/  files not kept, for 14 days
                ──sweep───▶ (deleted)          and the roll leaves the catalogue's live tables
 ```
 
@@ -36,7 +36,7 @@ card or folder ──ingest──▶ 00_inbox/<roll>/   read-only once complete
 | `image_roll.analysis` | previews, burst grouping, signals, scoring | [analysis.md](analysis.md) |
 | `image_roll.promote` | copy kept shots to the outbox | [promote-upload.md](promote-upload.md) |
 | `image_roll.upload` | run immich-go, record the upload, archive the kept files into `library/`, and close the roll | [promote-upload.md](promote-upload.md) |
-| `image_roll.retention` | the daily sweep, which deletes set-aside rejects after 14 days and retires finished rolls, and `remove-roll` | [promote-upload.md](promote-upload.md) §15 and §16 |
+| `image_roll.retention` | the daily sweep, which deletes set-aside files after 14 days and retires finished rolls, and `remove-roll` | [promote-upload.md](promote-upload.md) §15 and §16 |
 | `image_roll.web` | the review API, and serving the built front end | [api.md](api.md) |
 | `image_roll.demo` | a drawn demo roll with every shot shape | [api.md](api.md) |
 
@@ -69,6 +69,6 @@ Outside the package:
 | Shots, not files | Fixture rolls cover every shot shape and each stage's tests run on them. |
 | Decisions are written down | CI fails when an ADR is missing from the digest. |
 
-Rules 1 and 2 were reworded on 2026-12-12 ([ADR-0010](adr/0010-keep-only-the-keepers.md)): an inbox roll is read-only until its roll is closed, and a file is deleted only when it is a verified duplicate of a `library/` copy, or it is rejected, its roll's upload is recorded and 14 days have passed. The archive, the close and the deletion are built, each with its check. The archive's tests show that a kill at each step leaves a whole copy of every kept file in `30_done/` or `library/`, and that a second run changes nothing in `library/`. The close stops when a `library/` copy fails its checksum. The catalogue hands the sweep only files that meet all three conditions, and the sweep leaves any file that is not at its catalogued place with its catalogued size and checksum ([promote-upload.md](promote-upload.md) §15).
+Rules 1 and 2 were reworded on 2026-12-12 ([ADR-0010](adr/0010-keep-only-the-keepers.md)): an inbox roll is read-only until its roll is closed, and a file is deleted only when it is a verified duplicate of a `library/` copy, or its shot is not kept, its roll's upload is recorded and 14 days have passed. A shot is kept only when it is marked keep ([ADR-0013](adr/0013-keep-or-nothing.md)). The archive, the close and the deletion are built, each with its check. The archive's tests show that a kill at each step leaves a whole copy of every kept file in `30_done/` or `library/`, and that a second run changes nothing in `library/`. The close stops when a `library/` copy fails its checksum. The catalogue hands the sweep only files that meet all three conditions, and the sweep leaves any file that is not at its catalogued place with its catalogued size and checksum ([promote-upload.md](promote-upload.md) §15).
 
 No check has run against a real card, a real camera's files or a real Immich server. [runbook.md](runbook.md) §8 lists what the first real run has to show.

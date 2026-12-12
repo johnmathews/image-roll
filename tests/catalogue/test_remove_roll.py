@@ -94,7 +94,7 @@ def test_remove_roll_takes_a_roll_under_review_out_of_the_live_tables(
     other = new_roll(catalogue, OTHER, prefix="o-")
     catalogue.set_roll_state(roll.id, state, actor="analysis")
     shots = catalogue.list_shots(roll.id)
-    catalogue.set_decision(shots[0].id, Decision.REJECT, actor="web")
+    catalogue.set_decision(shots[0].id, Decision.KEEP, actor="web")
     files = catalogue.list_files(roll_id=roll.id)
     events = len(catalogue.events(roll_id=roll.id))
     untouched = {
@@ -166,7 +166,7 @@ def to_state(catalogue: Catalogue, roll: Roll, clock: Clock, state: RollState) -
     elif state is RollState.UPLOADED:
         upload(catalogue, roll)
     elif state is RollState.NOTHING_KEPT:
-        upload(catalogue, roll, rejected=("",))
+        upload(catalogue, roll, not_kept=("",))
     else:
         finish(catalogue, roll, clock)
 
@@ -306,7 +306,7 @@ def test_retirable_rolls_are_the_closed_rolls_with_every_file_archived_or_delete
     close(catalogue, roll)
     assert catalogue.retirable_rolls() == []  # two files are still set aside
 
-    close(catalogue, kept_all, rejected=("no shot has this name",))
+    close(catalogue, kept_all, not_kept=("no shot has this name",))
     assert [each.name for each in catalogue.retirable_rolls()] == [kept_all.name]
 
     close(catalogue, waiting)

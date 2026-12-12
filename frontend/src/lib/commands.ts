@@ -1,7 +1,7 @@
 /**
  * What the command palette lists: every action that works on this screen now, and every roll
  * (components/CommandPalette/README.md). A command that would do nothing is absent, so an
- * approved roll has no Keep shot, no Reject shot and no Approve roll, and a server with no
+ * approved roll has no Keep shot, no Clear keep and no Approve roll, and a server with no
  * login has no Log out.
  */
 import type { RollSummary } from '@/api/types'
@@ -31,6 +31,8 @@ export interface CommandContext {
   screen: 'sheet' | 'detail' | 'other'
   /** True when a shot has focus. */
   hasShot: boolean
+  /** True when the focused shot is kept: only then is there a keep to clear. */
+  focusedKept: boolean
   /** True when a shot follows the focused one, in the order the sheet shows. */
   canNext: boolean
   /** True when a shot comes before the focused one. */
@@ -39,8 +41,6 @@ export interface CommandContext {
   reviewable: boolean
   /** How many suggested picks are not kept yet. */
   picksToKeep: number
-  /** How many suggested rejects are not rejected yet. */
-  rejectsToReject: number
   rolls: readonly RollSummary[]
   currentRoll: string | null
   /** The theme a switch leads to. */
@@ -49,7 +49,8 @@ export interface CommandContext {
   canLogOut: boolean
   actions: {
     keep: () => void
-    reject: () => void
+    /** Puts the focused shot back to undecided. */
+    clear: () => void
     edit: () => void
     open: () => void
     next: () => void
@@ -57,7 +58,6 @@ export interface CommandContext {
     back: () => void
     undo: () => void
     keepPicks: () => void
-    rejectSuggested: () => void
     approve: () => void
     goTo: (roll: string) => void
     switchTheme: () => void
@@ -71,11 +71,22 @@ export function buildCommands(context: CommandContext): CommandSection[] {
   const { actions, reviewable, hasShot, screen } = context
   const shot: Command[] = []
   if (hasShot && reviewable) {
-    shot.push(
-      { id: 'keep', label: copy.actions.keepShot, key: { k: 'P' }, run: actions.keep },
-      { id: 'reject', label: copy.actions.rejectShot, key: { k: 'X' }, run: actions.reject },
-      { id: 'edit', label: copy.edit.shot, key: { k: 'E' }, soon: true, run: actions.edit },
-    )
+    shot.push({ id: 'keep', label: copy.actions.keepShot, key: { k: 'P' }, run: actions.keep })
+    if (context.focusedKept) {
+      shot.push({
+        id: 'clear',
+        label: copy.actions.clearKeep,
+        key: { k: 'U' },
+        run: actions.clear,
+      })
+    }
+    shot.push({
+      id: 'edit',
+      label: copy.edit.shot,
+      key: { k: 'E' },
+      soon: true,
+      run: actions.edit,
+    })
   }
   if (hasShot && screen === 'sheet') {
     shot.push({ id: 'open', label: copy.actions.openShot, key: ENTER_KEY, run: actions.open })
@@ -104,13 +115,6 @@ export function buildCommands(context: CommandContext): CommandSection[] {
     roll.push({ id: 'undo', label: copy.actions.undoLast, key: { k: 'Z' }, run: actions.undo })
     if (context.picksToKeep > 0) {
       roll.push({ id: 'keep-picks', label: copy.actions.keepPicks, run: actions.keepPicks })
-    }
-    if (context.rejectsToReject > 0) {
-      roll.push({
-        id: 'reject-suggested',
-        label: copy.actions.rejectSuggested,
-        run: actions.rejectSuggested,
-      })
     }
     roll.push({ id: 'approve', label: copy.header.approve, run: actions.approve })
   }

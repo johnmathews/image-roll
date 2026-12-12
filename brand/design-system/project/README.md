@@ -4,7 +4,7 @@ This document shows each part of the image-roll web app in dark and light. New s
 
 ## What image-roll is
 
-image-roll moves photos and video from a camera card into Immich. Each import is a roll. One person reviews the roll on a contact sheet in the browser, keeps and rejects shots, and approves it. The app has three screens: the roll list, the contact sheet and the shot detail view. A server that asks for a login shows a login screen before them.
+image-roll moves photos and video from a camera card into Immich. Each import is a roll. One person reviews the roll on a contact sheet in the browser, keeps the shots worth keeping, and approves it. Only kept shots go on. The app has three screens: the roll list, the contact sheet and the shot detail view. A server that asks for a login shows a login screen before them.
 
 ## The feeling
 
@@ -13,13 +13,13 @@ The direction is called Safelight: a darkroom under its amber lamp, with a conta
 - **The photos are the main thing on screen.** Surfaces are warm, dark and quiet. Nothing in the interface is brighter or more colourful than a photo.
 - **Dense and calm.** A lot of information in little chrome: small type, hairline rules, one accent. This is what Linear lends: its density, its calm and its shortcuts kept in view. Its colours, logo and glow stay with Linear.
 - **Keyboard first.** Every action has a key, and the keys for the current screen are always in view.
-- **Marked by hand.** A kept shot gets a pencil loop. A rejected shot gets a pencil cross. The marks are the one place the interface loosens up.
+- **Marked by hand.** A kept shot gets a pencil loop. The mark is the one place the interface loosens up.
 
 ## The look
 
 - **Warm near-black and paper.** `canvas`, `panel` and `tile` are browns close to black in dark, and warm paper in light. Dark is the first theme. Light is the second.
 - **One accent: safelight amber.** `accent` does three jobs: the primary button, the marker on the current roll, and the focus ring. It never marks a state and never decorates.
-- **Two state colours.** `keep` means kept. `reject` means rejected. Each appears only in the pencil mark, the state word and the count. An error is a different red, `error-ink`.
+- **One state colour.** `keep` means kept. It appears only in the pencil mark, the state word and the count. A shot that is not kept takes no colour. Red is for an error alone, `error-ink`.
 - **Groups are bands of film.** Each group of shots sits on a `tile` band with a row of sprocket holes along both edges. Each shot carries the number of its place on the roll.
 - **Two typefaces.** IBM Plex Mono for what the camera or the pipeline named or counted. IBM Plex Sans for everything else.
 - **Square corners.** A photo has 1px corners and a control has 2px. Only the play disc on a video is round.
@@ -35,7 +35,7 @@ Every screen uses the same tokens and components. Density is what changes.
 
 ## How to use this system
 
-1. Read **Foundations** for colour, type, space, shape and the pencil marks, and **Voice** for how the app writes.
+1. Read **Foundations** for colour, type, space, shape and the pencil mark, and **Voice** for how the app writes.
 2. Build from the components. Each one's guidelines say when to use it, its states, and what the consumer provides. If something is missing, add it to the system first (a preview and a README), then use it.
 3. Use tokens by name (`var(--ink)`, `var(--radius-sm)`, the `.caption` class). Never paste a raw colour.
 4. Check every screen in dark and light, and at 375px wide.
@@ -44,8 +44,8 @@ Every screen uses the same tokens and components. Density is what changes.
 
 - Gradients, glows, textures, film grain on the interface, paper or leather effects, skeuomorphic controls.
 - A second accent, or amber on anything but the primary button, the current-roll marker and the focus ring.
-- `keep` or `reject` on anything but a shot's state. A green success message and a red delete button are both wrong.
-- A faded caption. A rejected photo dims. Its words keep full colour.
+- `keep` on anything but a kept shot. A green success message is wrong, and so is a red delete button.
+- A faded caption or a dimmed photo. A shot that is not kept looks as it did before the review.
 - A state shown by a mark or a colour alone. The caption always says it in words.
 - The words strip, frame (for a shot), develop or darkroom in anything the screen says. They are drawn. They are never written.
 - A confirm dialog for something Undo can reverse.

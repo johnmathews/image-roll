@@ -222,7 +222,8 @@ def _reviewable(catalogue: Catalogue, roll_name: str, doing: str) -> Roll:
         if roll.state in _FINISHED_STATES:
             # Its files have left the inbox, or are about to: nobody should look for them there.
             hint += (
-                " Its kept files are under library/. Its rejected files are in "
+                " Its kept files are under library/. The files of its shots that were not "
+                "kept are in "
                 f"_rejected/{roll.name} for {REJECT_RETENTION.days} days from the close, "
                 "and are then deleted."
             )

@@ -12,18 +12,18 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
   return {
     screen: 'sheet',
     hasShot: true,
+    focusedKept: false,
     canNext: true,
     canPrevious: true,
     reviewable: true,
     picksToKeep: 2,
-    rejectsToReject: 1,
     rolls: [rollHead(), other],
     currentRoll: rollHead().name,
     otherTheme: 'light',
     canLogOut: false,
     actions: {
       keep: noop,
-      reject: noop,
+      clear: noop,
       edit: noop,
       open: noop,
       next: noop,
@@ -31,7 +31,6 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
       back: noop,
       undo: noop,
       keepPicks: noop,
-      rejectSuggested: noop,
       approve: noop,
       goTo: noop,
       switchTheme: noop,
@@ -50,19 +49,17 @@ describe('the command palette’s list', () => {
     expect(sections.map((section) => section.title)).toEqual(['Shot', 'Roll', 'Go to', 'Theme'])
     expect(labels(context())).toEqual([
       'Keep shot',
-      'Reject shot',
       'Edit shot',
       'Open shot',
       'Undo last decision',
       'Keep picks',
-      'Reject suggested rejects',
       'Approve roll',
       '2026-12-02_x100vi_02',
       'Switch to light theme',
     ])
   })
 
-  it('lists Edit shot as coming, after Reject shot, and runs the action that says so', () => {
+  it('lists Edit shot as coming, after the decisions, and runs the action that says so', () => {
     const edit = vi.fn()
     const sections = buildCommands(context({ actions: { ...context().actions, edit } }))
     const command = sections[0]!.commands.find((each) => each.id === 'edit')
@@ -78,8 +75,50 @@ describe('the command palette’s list', () => {
     expect(soon).toEqual(['edit'])
   })
 
-  it('leaves out keep, reject, undo and approve on an approved roll', () => {
-    expect(labels(context({ reviewable: false }))).toEqual([
+  it('offers Clear keep with U only when the focused shot is kept, after Keep shot', () => {
+    const shot = (focusedKept: boolean) =>
+      buildCommands(context({ focusedKept }))[0]!.commands.map((c) => [c.label, c.key?.k])
+    expect(shot(true).slice(0, 3)).toEqual([
+      ['Keep shot', 'P'],
+      ['Clear keep', 'U'],
+      ['Edit shot', 'E'],
+    ])
+    expect(shot(false).map(([label]) => label)).not.toContain('Clear keep')
+  })
+
+  it('runs the clear action from Clear keep, and the keep action from Keep shot', () => {
+    const keep = vi.fn()
+    const clear = vi.fn()
+    const c = context({ focusedKept: true })
+    c.actions.keep = keep
+    c.actions.clear = clear
+    const commands = buildCommands(c).flatMap((section) => section.commands)
+    commands.find((command) => command.id === 'clear')!.run()
+    expect(clear).toHaveBeenCalledOnce()
+    expect(keep).not.toHaveBeenCalled()
+    commands.find((command) => command.id === 'keep')!.run()
+    expect(keep).toHaveBeenCalledOnce()
+  })
+
+  it('has no command, id or key for rejecting, on any screen and any roll', () => {
+    for (const screen of ['sheet', 'detail', 'other'] as const) {
+      for (const reviewable of [true, false]) {
+        for (const focusedKept of [true, false]) {
+          const c = context({ screen, reviewable, focusedKept, canLogOut: true })
+          const commands = buildCommands(c).flatMap((section) => section.commands)
+          for (const command of commands) {
+            const where = `${screen} ${command.id}`
+            expect(command.label, where).not.toMatch(/reject/i)
+            expect(command.id, where).not.toMatch(/reject/i)
+            expect(command.key?.k, where).not.toBe('X')
+          }
+        }
+      }
+    }
+  })
+
+  it('leaves out keep, clear, undo and approve on an approved roll', () => {
+    expect(labels(context({ reviewable: false, focusedKept: true }))).toEqual([
       'Open shot',
       '2026-12-02_x100vi_02',
       'Switch to light theme',
@@ -87,9 +126,8 @@ describe('the command palette’s list', () => {
   })
 
   it('leaves out a batch command with nothing to do', () => {
-    const list = labels(context({ picksToKeep: 0, rejectsToReject: 0 }))
-    expect(list).not.toContain('Keep picks')
-    expect(list).not.toContain('Reject suggested rejects')
+    expect(labels(context({ picksToKeep: 0 }))).not.toContain('Keep picks')
+    expect(labels(context({ picksToKeep: 1 }))).toContain('Keep picks')
   })
 
   it('offers the way back on the shot detail view', () => {
@@ -99,10 +137,10 @@ describe('the command palette’s list', () => {
   })
 
   it('offers the next and the previous shot on the shot detail view, with J and K', () => {
-    const shot = buildCommands(context({ screen: 'detail' }))[0]!
+    const shot = buildCommands(context({ screen: 'detail', focusedKept: true }))[0]!
     expect(shot.commands.map((command) => [command.label, command.key?.k])).toEqual([
       ['Keep shot', 'P'],
-      ['Reject shot', 'X'],
+      ['Clear keep', 'U'],
       ['Edit shot', 'E'],
       ['Next shot', 'J'],
       ['Previous shot', 'K'],
@@ -180,10 +218,11 @@ describe('the command palette’s list', () => {
       filterCommands(sections, query).flatMap((s) => s.commands.map((command) => command.label))
 
     expect(found('approve')).toEqual(['Approve roll'])
-    expect(found('REJECT')).toEqual(['Reject shot', 'Reject suggested rejects'])
+    expect(found('KEEP')).toEqual(['Keep shot', 'Keep picks'])
+    expect(found('reject')).toEqual([])
     expect(found('uploaded')).toEqual(['2026-12-02_x100vi_02'])
     expect(found('theme light')).toEqual(['Switch to light theme'])
     expect(found('aprove')).toEqual([])
-    expect(found('  ')).toHaveLength(10)
+    expect(found('  ')).toHaveLength(8)
   })
 })

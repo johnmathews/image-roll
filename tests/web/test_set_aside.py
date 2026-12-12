@@ -1,4 +1,4 @@
-"""What the API says becomes of a roll's rejects (``docs/api.md`` §4.2.1)."""
+"""What the API says becomes of a roll's shots that were not kept (``docs/api.md`` §4.2.1)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.web import payloads
 from tests.ingest.support import delete_set_aside, finish_roll
-from tests.web.support import Json, all_shots, error_of, roll_of, shots_of
+from tests.web.support import Json, all_shots, error_of, keep_shots, roll_of, shots_of
 
 
 def previewed(client: TestClient, name: str) -> list[Json]:
@@ -33,19 +33,18 @@ def roll_objects(client: TestClient, name: str) -> list[Json]:
     return [listed, client.get(f"/api/rolls/{name}").json()["roll"]]
 
 
-def test_before_the_close_a_roll_says_how_long_rejects_will_be_kept(
+def test_before_the_close_a_roll_says_how_long_shots_not_kept_will_be_held(
     client: TestClient, dataset: Settings
 ) -> None:
     name = roll_of(dataset).name
-    rejected = previewed(client, name)[:2]
-    for shot in rejected:
-        client.put(f"/api/shots/{shot['id']}/decision", json={"decision": "reject"})
+    left = {shot["id"] for shot in previewed(client, name)[:2]}
+    keep_shots(client, dataset, [shot.id for shot in shots_of(dataset) if shot.id not in left])
 
     for roll in roll_objects(client, name):
         assert roll["closed"] is False
         assert roll["retention_days"] == REJECT_RETENTION.days
         assert roll["set_aside"] is None
-        assert roll["counts"]["rejected"] == 2
+        assert roll["counts"]["not_kept"] == 2
 
     approved = client.post(f"/api/rolls/{name}/approve", json={}).json()["roll"]
 
@@ -56,12 +55,12 @@ def test_before_the_close_a_roll_says_how_long_rejects_will_be_kept(
     )
 
 
-def test_a_closed_roll_says_where_its_rejects_are_and_when_they_go(
+def test_a_closed_roll_says_where_its_shots_not_kept_are_and_when_they_go(
     client: TestClient, dataset: Settings
 ) -> None:
     name = roll_of(dataset).name
-    rejected = previewed(client, name)[:2]
-    finish_roll(dataset, name, reject=keys_of(dataset, rejected))
+    left = previewed(client, name)[:2]
+    finish_roll(dataset, name, not_kept=keys_of(dataset, left))
     with Catalogue.open(dataset.catalogue_db) as catalogue:
         files = catalogue.list_files(roll_id=roll_of(dataset).id)
     aside = [record for record in files if record.stage is Stage.SET_ASIDE]
@@ -96,7 +95,7 @@ def test_the_number_of_days_comes_from_the_one_constant(
 ) -> None:
     """No second 14: another retention changes both fields."""
     name = roll_of(dataset).name
-    finish_roll(dataset, name, reject=keys_of(dataset, previewed(client, name)[:1]))
+    finish_roll(dataset, name, not_kept=keys_of(dataset, previewed(client, name)[:1]))
     monkeypatch.setattr(payloads, "REJECT_RETENTION", timedelta(days=30))
 
     for roll in roll_objects(client, name):
@@ -111,17 +110,24 @@ def test_a_keep_all_roll_has_nothing_set_aside_whatever_its_decisions_say(
     client: TestClient, dataset: Settings
 ) -> None:
     name = roll_of(dataset).name
-    finish_roll(dataset, name, reject=keys_of(dataset, previewed(client, name)[:2]), keep_all=True)
+    undecided = previewed(client, name)[:2]
+    finish_roll(dataset, name, not_kept=keys_of(dataset, undecided), keep_all=True)
 
     for roll in roll_objects(client, name):
         assert roll["closed"] is True
-        assert roll["counts"]["rejected"] == 2  # the decisions stand
+        # The counts say what the approval did, not what the decisions say.
+        assert (roll["counts"]["not_kept"], roll["counts"]["deleted"]) == (0, 0)
+        assert roll["counts"]["kept"] == roll["counts"]["shots"]
         assert roll["set_aside"] is None
+    after = {shot["id"]: shot for shot in all_shots(client.get(f"/api/rolls/{name}").json())}
+    for shot in undecided:
+        assert after[shot["id"]]["decision"] == "undecided"  # the decisions stand
+        assert after[shot["id"]]["outcome"] == "kept"
     assert not (dataset.photos_root / "_rejected" / name).exists()
     assert all(shot["thumb_url"] for shot in previewed(client, name))
 
 
-def test_a_closed_roll_with_no_reject_has_nothing_set_aside(
+def test_a_closed_roll_with_every_shot_kept_has_nothing_set_aside(
     client: TestClient, dataset: Settings
 ) -> None:
     name = roll_of(dataset).name
@@ -131,15 +137,18 @@ def test_a_closed_roll_with_no_reject_has_nothing_set_aside(
         assert (roll["closed"], roll["set_aside"]) == (True, None)
 
 
-def test_once_the_rejects_are_deleted_nothing_is_set_aside_any_more(
+def test_once_the_set_aside_files_are_deleted_nothing_is_set_aside_any_more(
     client: TestClient, dataset: Settings
 ) -> None:
+    """``set_aside`` is null here as it is for a roll that kept everything. The counts tell
+    the two apart: this roll says how many shots were deleted."""
     name = roll_of(dataset).name
-    finish_roll(dataset, name, reject=keys_of(dataset, previewed(client, name)[:2]))
+    finish_roll(dataset, name, not_kept=keys_of(dataset, previewed(client, name)[:2]))
     assert delete_set_aside(dataset, name) > 0
 
     for roll in roll_objects(client, name):
         assert (roll["closed"], roll["set_aside"]) == (True, None)
+        assert (roll["counts"]["not_kept"], roll["counts"]["deleted"]) == (2, 2)
 
 
 def test_a_set_aside_shot_has_no_preview_urls_and_a_kept_shot_keeps_its_own(
@@ -147,14 +156,15 @@ def test_a_set_aside_shot_has_no_preview_urls_and_a_kept_shot_keeps_its_own(
 ) -> None:
     name = roll_of(dataset).name
     before = previewed(client, name)
-    rejected, kept = before[:2], before[2:]
+    left, kept = before[:2], before[2:]
     assert kept
-    finish_roll(dataset, name, reject=keys_of(dataset, rejected))
+    finish_roll(dataset, name, not_kept=keys_of(dataset, left))
 
     after = {shot["id"]: shot for shot in all_shots(client.get(f"/api/rolls/{name}").json())}
 
-    for shot in rejected:
+    for shot in left:
         listed = after[shot["id"]]
+        assert listed["outcome"] == "set_aside"
         assert (listed["thumb_url"], listed["preview_url"]) == (None, None)
         assert listed["analysis"]["has_preview"] is True  # analysis did make one
         page = client.get(f"/api/shots/{shot['id']}").json()["shot"]
@@ -162,6 +172,7 @@ def test_a_set_aside_shot_has_no_preview_urls_and_a_kept_shot_keeps_its_own(
         assert {file["stage"] for file in page["files"]} == {"set_aside"}
     for shot in kept:
         listed = after[shot["id"]]
+        assert listed["outcome"] == "kept"
         assert listed["thumb_url"] == shot["thumb_url"]
         assert listed["preview_url"] == shot["preview_url"]
     # A kept shot's preview is still served: the close left it in the cache.
@@ -182,8 +193,8 @@ def test_a_missing_preview_says_where_the_original_is_at_each_stage(
     name = roll_of(dataset).name
     videos = shape_shots(dataset, ShotShape.VIDEO)
     raws = shape_shots(dataset, ShotShape.RAW)
-    rejected = previewed(client, name)[0]
-    rejected_key = keys_of(dataset, [rejected])[0]
+    left = previewed(client, name)[0]
+    left_key = keys_of(dataset, [left])[0]
 
     video = error_of(client.get(f"/api/shots/{videos[0].id}/preview"), 404, "no_preview")
     assert f"in the inbox, in 00_inbox/{name}" in video["hint"]
@@ -191,51 +202,58 @@ def test_a_missing_preview_says_where_the_original_is_at_each_stage(
     assert "The original is safe in the inbox." in raw["hint"]
     assert f"image-roll analyse {name}" in raw["hint"]
 
-    finish_roll(dataset, name, reject=[rejected_key])
+    finish_roll(dataset, name, not_kept=[left_key])
 
     for shot in (videos[0], raws[0]):
         error = error_of(client.get(f"/api/shots/{shot.id}/preview"), 404, "no_preview")
         assert "inbox" not in error["hint"] and "analyse" not in error["hint"]
         assert "kept in the library, at library/" in error["hint"]
-    aside = error_of(client.get(f"/api/shots/{rejected['id']}/preview"), 404, "no_preview")
-    assert "was rejected and set aside when its roll was closed" in aside["message"]
+    aside = error_of(client.get(f"/api/shots/{left['id']}/preview"), 404, "no_preview")
+    assert (
+        "the shot was not kept, and it was set aside when its roll was closed" in aside["message"]
+    )
     assert f"_rejected/{name}" in aside["hint"]
     assert "inbox" not in aside["hint"] and "analyse" not in aside["hint"]
     assert str(dataset.photos_root) not in str(aside)
 
     assert delete_set_aside(dataset, name) > 0
 
-    gone = error_of(client.get(f"/api/shots/{rejected['id']}/preview"), 404, "no_preview")
-    assert "was rejected, and its files were deleted" in gone["message"]
+    gone = error_of(client.get(f"/api/shots/{left['id']}/preview"), 404, "no_preview")
+    assert "the shot was not kept, and its files were deleted" in gone["message"]
     assert f"{REJECT_RETENTION.days} days" in gone["message"]
     assert "inbox" not in gone["hint"] and "_rejected" not in gone["hint"]
 
 
-@pytest.mark.parametrize("reject_all", [False, True])
+@pytest.mark.parametrize("keep_nothing", [False, True])
 def test_a_second_approve_says_what_happens_next_for_the_state_the_roll_is_in(
-    client: TestClient, dataset: Settings, reject_all: bool
+    client: TestClient, dataset: Settings, keep_nothing: bool
 ) -> None:
     name = roll_of(dataset).name
-    if reject_all:
-        for shot in all_shots(client.get(f"/api/rolls/{name}").json()):
-            client.put(f"/api/shots/{shot['id']}/decision", json={"decision": "reject"})
-    body = {"reject_all": True} if reject_all else {}
+    if not keep_nothing:
+        keep_shots(client, dataset)
+    body = {"keep_nothing": True} if keep_nothing else {}
     assert client.post(f"/api/rolls/{name}/approve", json=body).status_code == 200
 
     error = error_of(client.post(f"/api/rolls/{name}/approve", json=body), 409, "already_approved")
 
-    if reject_all:
+    if keep_nothing:
         assert "image-roll upload" not in error["hint"]
         assert "Nothing of this roll goes to Immich" in error["hint"]
         assert f"{REJECT_RETENTION.days} days" in error["hint"]
     else:
         assert f"image-roll upload {name}" in error["hint"]
 
-    finish_roll(dataset, name) if not reject_all else None
-    if not reject_all:
-        closed = error_of(
-            client.post(f"/api/rolls/{name}/approve", json=body), 409, "already_approved"
-        )
-        assert "is closed" in closed["message"]
-        assert "image-roll upload" not in closed["hint"]
-        assert "library" in closed["hint"]
+
+def test_an_approve_of_a_closed_roll_says_where_its_files_are(
+    client: TestClient, dataset: Settings
+) -> None:
+    name = roll_of(dataset).name
+    finish_roll(dataset, name, not_kept=keys_of(dataset, previewed(client, name)[:1]))
+
+    closed = error_of(client.post(f"/api/rolls/{name}/approve", json={}), 409, "already_approved")
+
+    assert "is closed" in closed["message"]
+    assert "image-roll upload" not in closed["hint"]
+    assert "its kept files are in the library" in closed["hint"]
+    assert "not kept are deleted" in closed["hint"]
+    assert f"{REJECT_RETENTION.days} days" in closed["hint"]

@@ -2,7 +2,7 @@
 
 The rule every test here leans on: a kept file's inbox copy goes only after its
 ``library/`` copy has read back with the catalogue's checksum in the same run,
-every kept file is read back before the first one goes, and a rejected file is
+every kept file is read back before the first one goes, and a file not kept is
 never deleted, only moved with its folder to ``_rejected/<roll>/``.
 """
 
@@ -63,7 +63,7 @@ FIRST_KEEPER = "DCIM/100TEST/IMG_0001.JPG"
 #: The kept file the close reads back last: the catalogue lists it last.
 LAST_KEEPER = "MISC/notes.bin"
 
-ALL_KEPT: tuple[Spec, ...] = tuple(spec for spec in SPECS if not spec.reject)
+ALL_KEPT: tuple[Spec, ...] = tuple(spec for spec in SPECS if not spec.not_kept)
 
 
 @pytest.fixture
@@ -87,8 +87,8 @@ def archived(settings: Settings, catalogue: Catalogue) -> Uploaded:
 
 
 def nothing_kept_roll(settings: Settings, catalogue: Catalogue, name: str = ROLL) -> Uploaded:
-    """A roll whose every shot was rejected and confirmed, as promote leaves it."""
-    specs = [Spec(spec.key, spec.shape, spec.files, spec.taken, reject=True) for spec in SPECS]
+    """A roll with no shot kept, and that confirmed, as promote leaves it."""
+    specs = [Spec(spec.key, spec.shape, spec.files, spec.taken, not_kept=True) for spec in SPECS]
     built = uploaded_roll_before_upload(settings, catalogue, name, specs)
     for shot in built.shots.values():
         catalogue.move_shot_files(shot.id, Stage.REJECTED, actor="test")
@@ -152,7 +152,7 @@ def assert_closed(
     library: dict[str, bytes] | None = None,
 ) -> None:
     """Acceptance criterion 2: the inbox roll is gone, ``_rejected/<roll>`` holds exactly the
-    rejects and the library exactly the keepers, every one with its bytes."""
+    files not kept and the library exactly the keepers, every one with its bytes."""
     assert not os.path.lexists(settings.inbox / built.name)
     aside = settings.rejected / built.name
     assert tree(aside) == rejects_of(built)
@@ -169,7 +169,7 @@ def assert_closed(
 
 
 def assert_nothing_lost(settings: Settings, built: Uploaded) -> None:
-    """At any instant: every keeper whole in the library, every reject whole in one place."""
+    """At any instant: every keeper whole in the library, every file not kept whole in one place."""
     assert final_files(settings) == expected_library(built)
     inbox = tree(settings.inbox / built.name)
     aside = tree(settings.rejected / built.name)
@@ -182,7 +182,7 @@ def assert_nothing_lost(settings: Settings, built: Uploaded) -> None:
 # --- a whole roll --------------------------------------------------------------------------
 
 
-def test_close_removes_the_keepers_inbox_copies_and_sets_the_rejects_aside(
+def test_close_removes_the_keepers_inbox_copies_and_sets_the_other_files_aside(
     settings: Settings, catalogue: Catalogue, archived: Uploaded
 ) -> None:
     """Acceptance criterion 2."""
@@ -209,7 +209,7 @@ def test_close_removes_the_keepers_inbox_copies_and_sets_the_rejects_aside(
     assert (set_aside + REJECT_RETENTION).date().isoformat() in result.message
 
 
-def test_the_reject_keeps_its_bytes_mode_and_time_and_only_its_folder_moves(
+def test_a_file_not_kept_keeps_its_bytes_mode_and_time_and_only_its_folder_moves(
     settings: Settings, catalogue: Catalogue, archived: Uploaded
 ) -> None:
     original = settings.inbox / ROLL / REJECT_PATH
@@ -377,7 +377,7 @@ def test_a_file_is_removed_only_when_its_row_is_archived(
     assert snapshot(settings.inbox) == inbox_before
     assert not os.path.lexists(settings.rejected / ROLL)
     assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
-    assert "7 of its files are neither archived nor rejected" in caught.value.message
+    assert "7 of its files are neither archived nor at stage 'rejected'" in caught.value.message
     assert FIRST_KEEPER in caught.value.message
     assert "Nothing was changed" in caught.value.message
     assert f"image-roll archive {ROLL}" in (caught.value.hint or "")
@@ -572,7 +572,7 @@ def test_a_rerun_reads_every_keeper_back_before_it_removes_what_is_left(
 # --- rolls of other shapes -----------------------------------------------------------------
 
 
-def test_a_roll_with_no_reject_loses_its_folder_and_sets_nothing_aside(
+def test_a_roll_with_every_shot_kept_loses_its_folder_and_sets_nothing_aside(
     settings: Settings, catalogue: Catalogue
 ) -> None:
     built = archived_roll(settings, catalogue, specs=ALL_KEPT)
@@ -605,7 +605,7 @@ def test_a_roll_with_nothing_kept_moves_whole_to_the_set_aside_folder(
     assert result.inbox_copies_removed == 0
     assert result.files_set_aside == 8
     assert tree(settings.library) == {}
-    assert "8 rejected files" in result.message
+    assert "Its 8 files not kept were set aside" in result.message
 
 
 def test_a_keep_all_roll_sets_nothing_aside_whatever_its_decisions_say(
@@ -613,11 +613,10 @@ def test_a_keep_all_roll_sets_nothing_aside_whatever_its_decisions_say(
 ) -> None:
     """Acceptance criterion 4: the close reads a file's stage, never the shot's decision."""
     specs = [
-        Spec(spec.key, spec.shape, spec.files, spec.taken, kept_against_decision=True)
-        for spec in SPECS
+        Spec(spec.key, spec.shape, spec.files, spec.taken, kept_undecided=True) for spec in SPECS
     ]
     built = archived_roll(settings, catalogue, specs=specs)
-    assert {shot.decision for shot in catalogue.list_shots(built.roll.id)} == {Decision.REJECT}
+    assert {shot.decision for shot in catalogue.list_shots(built.roll.id)} == {Decision.UNDECIDED}
     places = {**EXPECTED, REJECT_PATH: "2026/12/01/IMG_0005.JPG"}
     library = {places[path]: content for path, content in built.contents.items()}
 
@@ -628,7 +627,7 @@ def test_a_keep_all_roll_sets_nothing_aside_whatever_its_decisions_say(
     assert final_files(settings) == library
     assert {record.stage for record in records(catalogue, built).values()} == {Stage.ARCHIVED}
     assert all(record.set_aside_at is None for record in records(catalogue, built).values())
-    assert {shot.decision for shot in catalogue.list_shots(built.roll.id)} == {Decision.REJECT}
+    assert {shot.decision for shot in catalogue.list_shots(built.roll.id)} == {Decision.UNDECIDED}
     assert catalogue.get_roll(ROLL).state is RollState.CLOSED
     assert result.files_set_aside == 0
     assert result.inbox_copies_removed == 8
@@ -723,7 +722,7 @@ def test_a_file_the_catalogue_does_not_list_goes_along_and_is_named(
     assert result.files_set_aside == 1
 
 
-def test_an_unlisted_file_is_kept_even_when_the_roll_has_no_reject(
+def test_an_unlisted_file_is_kept_even_when_every_shot_of_the_roll_is_kept(
     settings: Settings, catalogue: Catalogue
 ) -> None:
     built = archived_roll(settings, catalogue, specs=ALL_KEPT)
@@ -758,7 +757,7 @@ def test_something_that_is_no_regular_file_at_a_keepers_path_is_left_and_named(
     assert final_files(settings) == expected_library(archived)
 
 
-def test_a_reject_missing_from_the_roll_is_named_and_does_not_stop_the_close(
+def test_a_file_not_kept_missing_from_the_roll_is_named_and_does_not_stop_the_close(
     settings: Settings, catalogue: Catalogue, archived: Uploaded
 ) -> None:
     folder = settings.inbox / ROLL / "DCIM/100TEST"
@@ -842,7 +841,7 @@ def test_with_the_inbox_roll_gone_a_folder_that_is_not_the_rolls_is_refused(
     assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
     assert records(catalogue, archived)[REJECT_PATH].stage is Stage.REJECTED
     assert str(foreign) in caught.value.message
-    assert "none of the roll's rejected files" in caught.value.message
+    assert "none of the roll's files not kept" in caught.value.message
     assert str(settings.inbox / ROLL) in (caught.value.hint or "")
 
 
@@ -863,7 +862,7 @@ def test_a_set_aside_folder_that_holds_a_kept_file_is_not_this_closes_own(
     assert FIRST_KEEPER in caught.value.message
 
 
-def test_with_both_folders_gone_a_roll_with_rejects_is_refused(
+def test_with_both_folders_gone_a_roll_with_files_not_kept_is_refused(
     settings: Settings, catalogue: Catalogue, archived: Uploaded
 ) -> None:
     lose_the_inbox_roll(settings)
@@ -879,7 +878,7 @@ def test_with_both_folders_gone_a_roll_with_rejects_is_refused(
     assert final_files(settings) == expected_library(archived)
 
 
-def test_with_the_inbox_roll_gone_a_roll_without_rejects_still_closes(
+def test_with_the_inbox_roll_gone_a_roll_with_every_shot_kept_still_closes(
     settings: Settings, catalogue: Catalogue
 ) -> None:
     built = archived_roll(settings, catalogue, specs=ALL_KEPT)
@@ -973,7 +972,7 @@ def test_a_file_system_that_will_not_make_the_library_read_only_is_a_warning(
 # --- previews ------------------------------------------------------------------------------
 
 
-def test_close_drops_the_previews_of_the_rejects_and_keeps_the_keepers(
+def test_close_drops_the_previews_of_the_files_not_kept_and_keeps_the_keepers(
     settings: Settings, catalogue: Catalogue, archived: Uploaded
 ) -> None:
     rows = records(catalogue, archived)
@@ -1152,7 +1151,7 @@ def snapshot_of_modes(root: Path) -> dict[str, tuple[int, int]]:
     }
 
 
-def test_a_reject_of_another_size_is_named_as_missing(
+def test_a_file_not_kept_of_another_size_is_named_as_missing(
     settings: Settings, catalogue: Catalogue, archived: Uploaded
 ) -> None:
     reject = settings.inbox / ROLL / REJECT_PATH
@@ -1216,10 +1215,10 @@ def test_a_folder_that_appears_at_the_set_aside_name_during_the_close_is_not_rep
     assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
 
 
-def test_a_renamed_folder_that_lost_a_reject_is_still_the_rolls_own(
+def test_a_renamed_folder_that_lost_a_file_not_kept_is_still_the_rolls_own(
     settings: Settings, catalogue: Catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One of the roll's rejected files, whole, is enough to know the folder."""
+    """One of the roll's files not kept, whole, is enough to know the folder."""
     built = nothing_kept_roll(settings, catalogue)
     with monkeypatch.context() as patch:
         crash_at(patch, close, "_move_aside", after=True)
@@ -1236,7 +1235,7 @@ def test_a_renamed_folder_that_lost_a_reject_is_still_the_rolls_own(
     assert catalogue.get_roll(ROLL).state is RollState.CLOSED
 
 
-def test_a_folder_whose_reject_has_another_size_is_not_the_rolls_own(
+def test_a_folder_whose_file_not_kept_has_another_size_is_not_the_rolls_own(
     settings: Settings, catalogue: Catalogue, archived: Uploaded
 ) -> None:
     lose_the_inbox_roll(settings)
@@ -1247,6 +1246,6 @@ def test_a_folder_whose_reject_has_another_size_is_not_the_rolls_own(
     with pytest.raises(CloseError) as caught:
         close_roll(catalogue, settings, ROLL)
 
-    assert "none of the roll's rejected files" in caught.value.message
+    assert "none of the roll's files not kept" in caught.value.message
     assert target.read_bytes() == b"short"
     assert catalogue.get_roll(ROLL).state is RollState.UPLOADED

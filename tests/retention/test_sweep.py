@@ -27,7 +27,7 @@ from image_roll.upload.close import set_aside_file, set_aside_folder
 from tests.catalogue.test_store import execute
 from tests.promote.rolls import LIVE_PHOTO, OTHER, RAW_ONLY, VIDEO, Crash, build_roll, tree
 from tests.retention.conftest import (
-    REJECTED_PATHS,
+    NOT_KEPT_PATHS,
     Clock,
     Guard,
     MakeRoll,
@@ -42,7 +42,7 @@ DAY = timedelta(days=1)
 
 
 def due(catalogue: Catalogue, clock: Clock, built_roll: object) -> None:
-    """Move the clock to the first moment the roll's rejects may be deleted."""
+    """Move the clock to the first moment the roll's set-aside files may be deleted."""
     clock.set(set_aside_at(catalogue, built_roll) + REJECT_RETENTION)  # type: ignore[arg-type]
 
 
@@ -59,7 +59,7 @@ def test_nothing_is_deleted_before_the_fourteen_days_are_up(
     built = closed_roll()
     aside = set_aside_at(catalogue, built)
     before = whole_tree(settings.rejected)
-    assert sorted(rejected_tree(settings)) == [f"{ROLL}/{path}" for path in REJECTED_PATHS]
+    assert sorted(rejected_tree(settings)) == [f"{ROLL}/{path}" for path in NOT_KEPT_PATHS]
 
     for moment in (aside + 13 * DAY, aside + REJECT_RETENTION - timedelta(microseconds=1)):
         clock.set(moment)
@@ -87,16 +87,16 @@ def test_at_fourteen_days_exactly_the_set_aside_files_are_deleted_and_the_roll_r
     assert result.ok and not result.dry_run
     assert result.now == exactly
     assert [(each.name, each.outcome) for each in result.files] == [
-        (f"{ROLL}/{path}", Outcome.DELETED) for path in REJECTED_PATHS
+        (f"{ROLL}/{path}", Outcome.DELETED) for path in NOT_KEPT_PATHS
     ]
-    assert result.bytes_deleted == sum(len(built.contents[path]) for path in REJECTED_PATHS)
+    assert result.bytes_deleted == sum(len(built.contents[path]) for path in NOT_KEPT_PATHS)
     assert (len(result.deleted), result.missing, result.left) == (2, (), ())
     # The files are gone, their folders with them, and nothing else is.
     assert not set_aside_folder(settings, ROLL).exists()
     assert result.folders_removed == (set_aside_folder(settings, ROLL),)
     assert settings.rejected.is_dir()
     assert tree(settings.library) == library
-    # The roll is retired: each reject on record as deleted, each keeper as archived.
+    # The roll is retired: each set-aside file on record as deleted, each keeper as archived.
     assert result.retired == (ROLL,)
     with pytest.raises(UnknownRollError):
         catalogue.get_roll(ROLL)
@@ -130,7 +130,7 @@ def test_each_deletion_is_logged_by_the_sweep_before_the_roll_retires(
     assert [event.old for event in deletions] == [Stage.SET_ASIDE.value] * 2
 
 
-def test_two_rolls_and_only_the_one_that_is_due_loses_its_rejects(
+def test_two_rolls_and_only_the_one_that_is_due_loses_its_set_aside_files(
     settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, clock: Clock
 ) -> None:
     first = closed_roll(ROLL)
@@ -226,7 +226,7 @@ def test_a_file_whose_content_is_not_the_catalogues_is_left_and_reported(
     settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, clock: Clock, change: str
 ) -> None:
     built = closed_roll()
-    video, other = (set_aside_file(settings, ROLL, PurePosixPath(p)) for p in REJECTED_PATHS)
+    video, other = (set_aside_file(settings, ROLL, PurePosixPath(p)) for p in NOT_KEPT_PATHS)
     original = video.read_bytes()
     changed = {
         "same size": bytes(reversed(original)),
@@ -241,13 +241,13 @@ def test_a_file_whose_content_is_not_the_catalogues_is_left_and_reported(
 
     assert not result.ok
     [left] = result.left
-    assert (left.name, left.outcome) == (f"{ROLL}/{REJECTED_PATHS[0]}", Outcome.LEFT)
+    assert (left.name, left.outcome) == (f"{ROLL}/{NOT_KEPT_PATHS[0]}", Outcome.LEFT)
     assert ("checksum" if change == "same size" else "bytes") in left.reason
     assert video.read_bytes() == changed  # left exactly as it was found
     assert not other.exists()  # the next file still went
-    assert [each.name for each in result.deleted] == [f"{ROLL}/{REJECTED_PATHS[1]}"]
-    assert stages(catalogue, built)[REJECTED_PATHS[0]] is Stage.SET_ASIDE
-    assert stages(catalogue, built)[REJECTED_PATHS[1]] is Stage.DELETED
+    assert [each.name for each in result.deleted] == [f"{ROLL}/{NOT_KEPT_PATHS[1]}"]
+    assert stages(catalogue, built)[NOT_KEPT_PATHS[0]] is Stage.SET_ASIDE
+    assert stages(catalogue, built)[NOT_KEPT_PATHS[1]] is Stage.DELETED
     assert result.retired == ()
     assert catalogue.get_roll(ROLL).state is RollState.CLOSED
 
@@ -262,7 +262,7 @@ def test_a_file_the_catalogue_does_not_list_is_never_deleted_and_its_folder_is_n
     (folder / "MISC/deeper/IMG_9999.JPG").write_bytes(b"not catalogued")
     elsewhere = settings.rejected / "no-such-roll"
     elsewhere.mkdir()
-    (elsewhere / "MOV_0005.MP4").write_bytes(built.contents[REJECTED_PATHS[0]])
+    (elsewhere / "MOV_0005.MP4").write_bytes(built.contents[NOT_KEPT_PATHS[0]])
     due(catalogue, clock, built)
 
     result = sweep_module.sweep(catalogue, settings)
@@ -272,7 +272,7 @@ def test_a_file_the_catalogue_does_not_list_is_never_deleted_and_its_folder_is_n
     assert rejected_tree(settings) == {
         f"{ROLL}/DCIM/100TEST/notes.txt": b"found on the card later",
         f"{ROLL}/MISC/deeper/IMG_9999.JPG": b"not catalogued",
-        "no-such-roll/MOV_0005.MP4": built.contents[REJECTED_PATHS[0]],
+        "no-such-roll/MOV_0005.MP4": built.contents[NOT_KEPT_PATHS[0]],
     }
     assert result.folders_removed == ()
     by_folder = {each.folder: each.names for each in result.strays}
@@ -297,16 +297,16 @@ def test_a_file_already_gone_from_disk_is_recorded_as_deleted_and_counted_apart(
     """A reject rescued by hand: moved out of ``_rejected/`` within the 14 days."""
     built = closed_roll()
     rescued = tmp_path / "rescued.mp4"
-    shutil.move(set_aside_file(settings, ROLL, PurePosixPath(REJECTED_PATHS[0])), rescued)
+    shutil.move(set_aside_file(settings, ROLL, PurePosixPath(NOT_KEPT_PATHS[0])), rescued)
     due(catalogue, clock, built)
 
     result = sweep_module.sweep(catalogue, settings)
 
     assert result.ok
-    assert [each.name for each in result.missing] == [f"{ROLL}/{REJECTED_PATHS[0]}"]
-    assert [each.name for each in result.deleted] == [f"{ROLL}/{REJECTED_PATHS[1]}"]
-    assert result.bytes_deleted == len(built.contents[REJECTED_PATHS[1]])
-    assert rescued.read_bytes() == built.contents[REJECTED_PATHS[0]]
+    assert [each.name for each in result.missing] == [f"{ROLL}/{NOT_KEPT_PATHS[0]}"]
+    assert [each.name for each in result.deleted] == [f"{ROLL}/{NOT_KEPT_PATHS[1]}"]
+    assert result.bytes_deleted == len(built.contents[NOT_KEPT_PATHS[1]])
+    assert rescued.read_bytes() == built.contents[NOT_KEPT_PATHS[0]]
     assert result.retired == (ROLL,)
     assert not set_aside_folder(settings, ROLL).exists()
     summary = sweep_module.summary(result)
@@ -360,10 +360,10 @@ def test_a_roll_whose_folder_is_absent_has_nothing_recorded_until_the_folder_is_
 def test_an_emptied_roll_folder_is_kept_until_its_files_are_recorded(
     settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, clock: Clock
 ) -> None:
-    """Every reject rescued by hand before its day: the sweep must not tidy the roll's folder
-    away, or the files could never be recorded as gone."""
+    """Every set-aside file rescued by hand before its day: the sweep must not tidy the roll's
+    folder away, or the files could never be recorded as gone."""
     built = closed_roll()
-    for path in REJECTED_PATHS:
+    for path in NOT_KEPT_PATHS:
         set_aside_file(settings, ROLL, PurePosixPath(path)).unlink()
     clock.advance(DAY)
 
@@ -382,7 +382,7 @@ def test_an_emptied_roll_folder_is_kept_until_its_files_are_recorded(
 def test_a_missing_set_aside_folder_stops_the_sweep_and_records_nothing(
     settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, clock: Clock
 ) -> None:
-    """A dataset that is not mounted must not turn every reject into a recorded deletion."""
+    """A dataset that is not mounted must not turn every set-aside file into a recorded deletion."""
     built = closed_roll()
     settings.rejected.rename(settings.photos_root / "_rejected.unmounted")
     due(catalogue, clock, built)
@@ -410,7 +410,7 @@ def test_a_link_in_place_of_a_file_or_a_folder_is_refused_and_its_target_untouch
 ) -> None:
     """The link's target holds the very bytes the catalogue expects. It still stays."""
     built = closed_roll()
-    victim = PurePosixPath(REJECTED_PATHS[0])
+    victim = PurePosixPath(NOT_KEPT_PATHS[0])
     path = set_aside_file(settings, ROLL, victim)
     replaced = {
         "the file": path,
@@ -436,8 +436,8 @@ def test_a_link_in_place_of_a_file_or_a_folder_is_refused_and_its_target_untouch
     assert stages(catalogue, built)[str(victim)] is Stage.SET_ASIDE
     assert result.retired == ()
     if where == "the file":
-        # The other reject, in a real folder, still went.
-        assert [each.name for each in result.deleted] == [f"{ROLL}/{REJECTED_PATHS[1]}"]
+        # The other set-aside file, in a real folder, still went.
+        assert [each.name for each in result.deleted] == [f"{ROLL}/{NOT_KEPT_PATHS[1]}"]
     if where == "the roll folder":
         assert result.deleted == ()
 
@@ -450,11 +450,11 @@ def test_a_catalogue_path_that_climbs_out_of_the_roll_folder_is_refused(
     record = next(
         each
         for each in catalogue.list_files(roll_id=built.roll.id)
-        if str(each.rel_path) == REJECTED_PATHS[1]
+        if str(each.rel_path) == NOT_KEPT_PATHS[1]
     )
     target = settings.rejected / "another" / "notes.bin"
     target.parent.mkdir()
-    target.write_bytes(built.contents[REJECTED_PATHS[1]])
+    target.write_bytes(built.contents[NOT_KEPT_PATHS[1]])
     execute(
         settings.catalogue_db,
         f"UPDATE files SET rel_path = '../another/notes.bin' WHERE id = {record.id}",
@@ -464,10 +464,10 @@ def test_a_catalogue_path_that_climbs_out_of_the_roll_folder_is_refused(
     result = sweep_module.sweep(catalogue, settings)
 
     assert not result.ok
-    assert target.read_bytes() == built.contents[REJECTED_PATHS[1]]
+    assert target.read_bytes() == built.contents[NOT_KEPT_PATHS[1]]
     [left] = result.left
     assert "does not stay inside" in left.reason
-    assert [each.name for each in result.deleted] == [f"{ROLL}/{REJECTED_PATHS[0]}"]
+    assert [each.name for each in result.deleted] == [f"{ROLL}/{NOT_KEPT_PATHS[0]}"]
 
 
 # --- failures and crashes ------------------------------------------------------------------
@@ -478,7 +478,7 @@ def test_a_file_that_cannot_be_removed_is_reported_and_the_next_one_still_goes(
     settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, clock: Clock
 ) -> None:
     built = closed_roll()
-    video = set_aside_file(settings, ROLL, PurePosixPath(REJECTED_PATHS[0]))
+    video = set_aside_file(settings, ROLL, PurePosixPath(NOT_KEPT_PATHS[0]))
     video.parent.chmod(0o555)
     due(catalogue, clock, built)
     try:
@@ -487,10 +487,10 @@ def test_a_file_that_cannot_be_removed_is_reported_and_the_next_one_still_goes(
         video.parent.chmod(0o755)
 
     assert not result.ok
-    assert video.read_bytes() == built.contents[REJECTED_PATHS[0]]
+    assert video.read_bytes() == built.contents[NOT_KEPT_PATHS[0]]
     [left] = result.left
-    assert left.name == f"{ROLL}/{REJECTED_PATHS[0]}" and "could not be removed" in left.reason
-    assert [each.name for each in result.deleted] == [f"{ROLL}/{REJECTED_PATHS[1]}"]
+    assert left.name == f"{ROLL}/{NOT_KEPT_PATHS[0]}" and "could not be removed" in left.reason
+    assert [each.name for each in result.deleted] == [f"{ROLL}/{NOT_KEPT_PATHS[1]}"]
     assert result.retired == ()
 
     # Once the cause is fixed, the next run finishes the roll.
@@ -518,14 +518,14 @@ def test_a_crash_between_the_unlink_and_the_record_is_finished_by_the_next_run(
             sweep_module.sweep(catalogue, settings)
 
     # The first file is gone from disk and the catalogue still says set aside.
-    assert sorted(rejected_tree(settings)) == [f"{ROLL}/{REJECTED_PATHS[1]}"]
+    assert sorted(rejected_tree(settings)) == [f"{ROLL}/{NOT_KEPT_PATHS[1]}"]
     assert set(stages(catalogue, built).values()) == {Stage.ARCHIVED, Stage.SET_ASIDE}
 
     result = sweep_module.sweep(catalogue, settings)
 
     assert result.ok
-    assert [each.name for each in result.missing] == [f"{ROLL}/{REJECTED_PATHS[0]}"]
-    assert [each.name for each in result.deleted] == [f"{ROLL}/{REJECTED_PATHS[1]}"]
+    assert [each.name for each in result.missing] == [f"{ROLL}/{NOT_KEPT_PATHS[0]}"]
+    assert [each.name for each in result.deleted] == [f"{ROLL}/{NOT_KEPT_PATHS[1]}"]
     assert result.retired == (ROLL,)
     assert not set_aside_folder(settings, ROLL).exists()
 
@@ -568,7 +568,7 @@ def test_a_dry_run_changes_no_byte_and_lists_what_the_real_run_then_deletes(
     waiting = closed_roll("2026-12-03_test_01", close=False)  # uploaded and archived
     build_roll(settings, catalogue, "2026-12-04_test_01")  # under review
     (set_aside_folder(settings, ROLL) / "stray.txt").write_text("not catalogued")
-    set_aside_file(settings, ROLL, PurePosixPath(REJECTED_PATHS[1])).unlink()
+    set_aside_file(settings, ROLL, PurePosixPath(NOT_KEPT_PATHS[1])).unlink()
     due(catalogue, clock, built)
     settings.archive_lock.unlink(missing_ok=True)
     before = whole_tree(settings.photos_root)
@@ -581,8 +581,8 @@ def test_a_dry_run_changes_no_byte_and_lists_what_the_real_run_then_deletes(
     assert dry.dry_run and dry.ok
     assert dry.closed == () and dry.closable == (waiting.name,)
     assert [(each.name, each.outcome) for each in dry.files] == [
-        (f"{ROLL}/{REJECTED_PATHS[0]}", Outcome.DELETED),
-        (f"{ROLL}/{REJECTED_PATHS[1]}", Outcome.MISSING),
+        (f"{ROLL}/{NOT_KEPT_PATHS[0]}", Outcome.DELETED),
+        (f"{ROLL}/{NOT_KEPT_PATHS[1]}", Outcome.MISSING),
     ]
     assert dry.retired == (ROLL, SECOND)
     assert catalogue.get_roll(waiting.name).state is RollState.UPLOADED
@@ -608,7 +608,7 @@ def test_a_dry_run_checks_each_file_as_the_real_run_does(
     settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, clock: Clock
 ) -> None:
     built = closed_roll()
-    video = set_aside_file(settings, ROLL, PurePosixPath(REJECTED_PATHS[0]))
+    video = set_aside_file(settings, ROLL, PurePosixPath(NOT_KEPT_PATHS[0]))
     video.chmod(0o644)
     video.write_bytes(bytes(reversed(video.read_bytes())))
     due(catalogue, clock, built)
@@ -618,7 +618,7 @@ def test_a_dry_run_checks_each_file_as_the_real_run_does(
 
     assert whole_tree(settings.photos_root) == before
     assert not dry.ok
-    assert [each.name for each in dry.left] == [f"{ROLL}/{REJECTED_PATHS[0]}"]
+    assert [each.name for each in dry.left] == [f"{ROLL}/{NOT_KEPT_PATHS[0]}"]
     assert dry.retired == ()
 
 
@@ -667,7 +667,7 @@ def test_the_sweep_first_closes_every_roll_that_can_be_closed(
     uploaded = closed_roll(ROLL, close=False)
     nothing_kept = closed_roll(
         SECOND,
-        reject=(*uploaded.shots,),
+        not_kept=(*uploaded.shots,),
         close=False,
     )
     under_review = build_roll(settings, catalogue, "2026-12-03_test_01")
@@ -700,7 +700,7 @@ def test_the_sweep_first_closes_every_roll_that_can_be_closed(
 def test_a_roll_promoted_with_keep_everything_loses_nothing_and_retires(
     settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, clock: Clock
 ) -> None:
-    """Its decisions say reject. The sweep reads stages, and every file is archived."""
+    """No shot of it is marked keep. The sweep reads stages, and every file is archived."""
     built = closed_roll(keep_all=True)
     library = tree(settings.library)
     assert len(library) == len(built.contents)
@@ -742,12 +742,12 @@ def test_a_close_that_fails_is_reported_and_the_sweep_goes_on(
     assert failed.roll == SECOND and copy.name in failed.error
     assert tree(settings.inbox / SECOND) == inbox
     assert catalogue.get_roll(SECOND).state is RollState.UPLOADED
-    # The roll that was due still lost its rejects and retired.
+    # The roll that was due still lost its set-aside files and retired.
     assert len(result.deleted) == 2 and result.retired == (ROLL,)
     assert "could not be closed" in sweep_module.summary(result)
 
 
-def test_an_unclosed_rolls_rejects_are_never_candidates(
+def test_an_unclosed_rolls_files_not_kept_are_never_candidates(
     settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, clock: Clock
 ) -> None:
     """A close that stopped after the rename: the folder is in ``_rejected/`` and the
@@ -799,7 +799,7 @@ def test_something_that_is_no_regular_file_in_place_of_a_file_is_left(
     settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, clock: Clock, what: str
 ) -> None:
     built = closed_roll()
-    video = set_aside_file(settings, ROLL, PurePosixPath(REJECTED_PATHS[0]))
+    video = set_aside_file(settings, ROLL, PurePosixPath(NOT_KEPT_PATHS[0]))
     video.unlink()
     if what == "a folder":
         video.mkdir()
@@ -821,7 +821,7 @@ def test_a_file_in_place_of_a_folder_on_the_way_is_left(
     settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, clock: Clock
 ) -> None:
     built = closed_roll()
-    video = set_aside_file(settings, ROLL, PurePosixPath(REJECTED_PATHS[0]))
+    video = set_aside_file(settings, ROLL, PurePosixPath(NOT_KEPT_PATHS[0]))
     shutil.rmtree(video.parent)
     video.parent.write_bytes(b"a file where the folder was")
     due(catalogue, clock, built)

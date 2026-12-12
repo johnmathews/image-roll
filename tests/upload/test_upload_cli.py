@@ -10,7 +10,7 @@ import pytest
 
 import image_roll.cli
 from image_roll.catalogue.db import busy_error
-from image_roll.catalogue.models import REJECT_RETENTION, Decision, RollState, Stage
+from image_roll.catalogue.models import REJECT_RETENTION, RollState, Stage
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import (
     ENV_CATALOGUE_DB,
@@ -893,10 +893,8 @@ def stop_before_the_close(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def nothing_kept(settings: Settings, catalogue: Catalogue, name: str) -> BuiltRoll:
-    built = build_roll(settings, catalogue, name)
-    for shot in built.shots.values():
-        catalogue.set_decision(shot.id, Decision.REJECT, actor="test")
-    promote_roll(catalogue, settings, name, reject_all=True)
+    built = build_roll(settings, catalogue, name)  # every shot is left undecided
+    promote_roll(catalogue, settings, name, keep_nothing=True)
     return built
 
 
@@ -911,7 +909,7 @@ def test_upload_says_what_was_set_aside_and_where(
 
     captured = capsys.readouterr()
     assert f"Closed roll '{ROLL}'" in captured.out
-    assert f"1 rejected file was set aside in {settings.rejected / ROLL}" in captured.out
+    assert f"Its 1 file not kept was set aside in {settings.rejected / ROLL}" in captured.out
     assert f"deleted {REJECT_RETENTION.days} days from now" in captured.out
     assert captured.err == ""
     assert not (settings.inbox / ROLL).exists()

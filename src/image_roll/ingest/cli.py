@@ -98,7 +98,7 @@ def format_summary(result: IngestResult) -> list[str]:
     if result.already_kept or result.already_rejected:
         lines.append(
             f"    {_files(result.already_kept)} already kept, {result.already_rejected} already "
-            "rejected: not imported again."
+            "set aside or deleted: not imported again."
         )
     lines.extend(
         f"    {duplicate.rel_path}: same content as {duplicate.same_as}"

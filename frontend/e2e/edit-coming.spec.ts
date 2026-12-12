@@ -14,7 +14,7 @@ import {
   settled,
   test,
 } from './support/fixtures.ts'
-import { approve } from './support/pipeline.ts'
+import { approve, decide } from './support/pipeline.ts'
 
 const MESSAGE = 'Edit is coming. Nothing changed.'
 const toast = (page: Page) => page.locator('[data-part="toast"]')
@@ -62,10 +62,10 @@ test('on the shot view the Edit shot button takes the keyboard, and a press says
   await expect(edit).toHaveCSS('opacity', '0.4')
   await expect(edit).toHaveAccessibleDescription(/Edit is coming\./)
 
-  // Tab from Back reaches Keep shot, Reject shot and then Edit shot.
+  // Tab from Keep shot reaches Edit shot: Clear keep is off, the shot is not kept.
   const url = page.url()
+  await expect(page.getByRole('button', { name: /Clear keep/ })).toBeDisabled()
   await page.getByRole('button', { name: /Keep shot/ }).focus()
-  await page.keyboard.press('Tab')
   await page.keyboard.press('Tab')
   await expect(edit).toBeFocused()
 
@@ -90,6 +90,7 @@ test('the palette runs Edit shot and shows the message', async ({ page, demo }) 
 })
 
 test('Edit is absent on a roll past review', async ({ page, freshDemo }) => {
+  await decide(freshDemo, [readingOrder(await apiRoll(freshDemo))[0]!.id], 'keep')
   await approve(freshDemo)
   await openSheet(page, freshDemo)
   await expect(page.getByRole('button', { name: 'Approve roll' })).toHaveCount(0)

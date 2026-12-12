@@ -28,7 +28,6 @@
   .counts li { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
   .counts b { color: var(--ink); }
   .counts .is-kept .glyph { color: var(--keep); }
-  .counts .is-rejected .glyph { color: var(--reject); }
   .head-note { width: 100%; color: var(--ink-secondary); text-align: right; }
   .head-result { width: 100%; display: flex; align-items: flex-start; gap: var(--space-1-5); }
   @media (max-width: 639px) {
@@ -52,12 +51,11 @@
 <ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
-<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">9</b>rejected</li>
-<li><b class="title-3">22</b>undecided</li>
+<li><b class="title-3">31</b>undecided</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
 <button class="btn btn-primary label" type="button">Approve roll</button>
-<p class="head-note caption">Approving sends 39 shots to Immich, undecided shots included. 9 rejected shots are set aside and deleted 14 days after the upload finishes.</p>
+<p class="head-note caption">Approving sends 17 kept shots to Immich and the library. 31 shots are not kept: they are set aside and deleted 14 days after the upload finishes.</p>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">Approved: the roll is read-only</p>
@@ -66,11 +64,10 @@
 <ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
-<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">9</b>rejected</li>
-<li><b class="title-3">22</b>undecided</li>
+<li><b class="title-3">31</b>not kept</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
-<p class="head-result"><span>Approved. 39 shots are queued for upload to Immich. 9 rejected shots are set aside when the upload finishes, and deleted 14 days later. Decisions on this roll can no longer change.</span></p>
+<p class="head-result"><span>Approved. 17 shots are queued for upload to Immich. 31 shots not kept are set aside when the upload finishes, and deleted 14 days later. Decisions on this roll can no longer change.</span></p>
 </header></div>
 </div>
 </div>

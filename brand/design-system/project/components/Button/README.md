@@ -21,7 +21,7 @@ The button, in three kinds: primary for the one main action, secondary for the r
 
 ## Never
 
-A `keep` or `reject` fill. A red button for a destructive action. A button that is only a glyph. Two primaries on one screen.
+A `keep` fill. A red button for a destructive action. A button that is only a glyph. Two primaries on one screen.
 
 ## You provide
 

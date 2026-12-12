@@ -7,11 +7,21 @@
  * and the keys of each real response.
  */
 
-export type Decision = 'keep' | 'reject' | 'undecided'
+/**
+ * A shot is undecided or keep (ADR-0013). Every shot starts undecided, and only a shot marked
+ * keep goes on: at Approve every other shot is set aside and later deleted.
+ */
+export type Decision = 'keep' | 'undecided'
+/**
+ * What became of a shot once its roll is past review: kept (on its way to Immich and the
+ * library, or there), not kept (still in the inbox until the roll is closed), set aside (in
+ * `set_aside.path`) or deleted. Null while the roll is in review.
+ */
+export type Outcome = 'kept' | 'not_kept' | 'set_aside' | 'deleted'
 /**
  * A roll's states, in the order a roll goes through them (docs/catalogue.md §4). `nothing_kept`
- * is an approved roll with every shot rejected. A roll is `closed` once its kept files are in
- * the library and its rejected files are set aside.
+ * is an approved roll with no shot kept. A roll is `closed` once its kept files are in the
+ * library and every other file is set aside.
  */
 export const ROLL_STATES = [
   'ingested',
@@ -24,15 +34,21 @@ export const ROLL_STATES = [
 export type RollState = (typeof ROLL_STATES)[number]
 export type UploadStatus = 'none' | 'ready' | 'uploading' | 'failed'
 export type GroupKind = 'burst' | 'similar' | 'single'
-export type Suggestion = 'pick' | 'reject' | 'none'
+/** The analysis's hint. `skip` marks a clear failure. Neither is a decision. */
+export type Suggestion = 'pick' | 'skip' | 'none'
 export type ShotShape = 'raw+rendered' | 'raw' | 'rendered' | 'live_photo' | 'video' | 'other'
 export type FileKind = 'raw' | 'rendered' | 'video' | 'sidecar' | 'other'
 
+/**
+ * In review, `kept` is the shots marked keep and `not_kept` every other shot. Past review they
+ * say what the approval did, read from the files (§4.2). `deleted` is how many of the shots not
+ * kept have had their files deleted.
+ */
 export interface Counts {
   shots: number
   kept: number
-  rejected: number
-  undecided: number
+  not_kept: number
+  deleted: number
   videos: number
 }
 
@@ -54,13 +70,13 @@ export interface RollSummary {
   upload: UploadInfo
   /** True when `state` is `closed`. */
   closed: boolean
-  /** How many days a rejected file stays set aside before it is deleted. */
+  /** How many days a file that was not kept stays set aside before it is deleted. */
   retention_days: number
-  /** Where the roll's rejected files are and when they go. Null unless closed with files set aside. */
+  /** Where the roll's set-aside files are and when they go. Null unless closed with files set aside. */
   set_aside: SetAside | null
 }
 
-/** What became of a closed roll's rejected files (§4.2.1). */
+/** What became of the files a closed roll did not keep (§4.2.1). */
 export interface SetAside {
   /** The folder that holds them, relative to the photos root: `_rejected/<roll name>`. */
   path: string
@@ -105,6 +121,8 @@ export interface Shot {
   frame: number
   shape: ShotShape
   decision: Decision
+  /** Null while the roll is in review. */
+  outcome: Outcome | null
   capture_time: string | null
   format_label: string
   formats: ShotFormat[]
@@ -211,7 +229,7 @@ export interface ApproveResult {
   roll: RollSummary
   status: 'promoted' | 'nothing_to_upload'
   outbox_path: string | null
-  counts: { shots_promoted: number; shots_rejected: number; files_promoted: number }
+  counts: { shots_promoted: number; shots_not_kept: number; files_promoted: number }
   message: string
 }
 

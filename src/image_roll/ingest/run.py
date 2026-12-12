@@ -1247,11 +1247,11 @@ def _was_finished(folder: Path, rel_path: PurePosixPath, roll: str, fate: FileFa
         )
     else:
         reason = (
-            f"{rel_path} was rejected as part of roll {roll}, and its set-aside copy was "
+            f"{rel_path} was not kept when roll {roll} was approved, and its set-aside copy was "
             f"deleted after {REJECT_RETENTION.days} days or is no longer on the dataset"
         )
         advice = (
-            "This folder may hold the last copy of a rejected file. To discard it, remove "
+            "This folder may hold the last copy of a file that was not kept. To discard it, remove "
             "the folder by hand."
         )
     return Leftover(folder, reason, advice)

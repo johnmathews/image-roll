@@ -22,7 +22,7 @@ def register(subparsers: Subparsers) -> None:
         help="Make previews for a roll, group its shots and rank them. Never sets a decision.",
         description="Analyse a roll: make cached previews, group bursts and near-duplicates, "
         "score each shot and store a suggested pick per group. Videos are skipped. "
-        "Nothing in 00_inbox is changed and no keep or reject decision is set.",
+        "Nothing in 00_inbox is changed and no shot is marked keep.",
     )
     which = parser.add_mutually_exclusive_group(required=True)
     which.add_argument("roll", nargs="?", help="the name of the roll to analyse")
@@ -95,5 +95,5 @@ def _reranked(summary: RollSummary) -> str:
     return (
         f"{summary.roll}: re-ranked {_count(summary.shots, 'shot')} in "
         f"{_count(summary.groups, 'group')}. {_count(summary.picks, 'pick')}, "
-        f"{_count(summary.suggested_rejects, 'suggested reject')}."
+        f"{_count(summary.suggested_rejects, 'suggested skip')}."
     )

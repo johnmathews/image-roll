@@ -15,3 +15,5 @@ hand.
 
 The desktop device is 1000px wide inside its border, the narrowest width at which the roll list
 sits at the side. The phone device is 390px wide.
+
+After these mockups were picked, the reject state was removed (ADR-0013, 2026-12-12): a shot is kept or undecided, and what the mockups call rejected is now every shot not kept. These files still draw the reject state and its pencil cross, which the components no longer have, so the six mockups stay as they were picked.

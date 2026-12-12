@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
- * The design system's five glyphs (assets/Icons/README.md), drawn inline so each takes its
+ * The design system's four glyphs (assets/Icons/README.md), drawn inline so each takes its
  * word's colour. A glyph always sits beside its word, so it is hidden from screen readers.
  */
-defineProps<{ name: 'kept' | 'rejected' | 'undecided' | 'video' | 'error' }>()
+defineProps<{ name: 'kept' | 'undecided' | 'video' | 'error' }>()
 </script>
 
 <template>
@@ -27,14 +27,6 @@ defineProps<{ name: 'kept' | 'rejected' | 'undecided' | 'video' | 'error' }>()
       stroke-width="1.8"
       stroke-linecap="round"
       stroke-linejoin="round"
-    />
-    <path
-      v-else-if="name === 'rejected'"
-      d="M3 3l6 6M9 3l-6 6"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.8"
-      stroke-linecap="round"
     />
     <circle
       v-else-if="name === 'undecided'"

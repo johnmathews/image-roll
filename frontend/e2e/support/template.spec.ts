@@ -40,11 +40,11 @@ test('a decision in one copy reaches no other copy and not the template', async 
     await openSheet(page, freshDemo)
     const id = await focusedId(page)
 
-    await page.keyboard.press('x')
+    await page.keyboard.press('p')
 
-    await expect.poll(async () => shotOf(await apiRoll(freshDemo), id).decision).toBe('reject')
+    await expect.poll(async () => shotOf(await apiRoll(freshDemo), id).decision).toBe('keep')
     expect(shotOf(await apiRoll(other), id).decision).toBe('undecided')
-    expect((await apiRoll(other)).roll.counts.rejected).toBe(0)
+    expect((await apiRoll(other)).roll.counts.kept).toBe(0)
     expect(await eventLog(other.root, DEMO_ROLL)).toHaveLength(logged)
     expect(await eventLog(template(), DEMO_ROLL)).toHaveLength(logged)
   } finally {

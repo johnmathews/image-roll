@@ -183,10 +183,10 @@ def test_no_write_from_another_site_changes_anything(
     writes = [
         client.post(f"/api/rolls/{roll.name}/approve", json={"keep_all": True}, headers=headers),
         client.post(f"/api/rolls/{roll.name}/undo", json={}, headers=headers),
-        client.put(f"/api/shots/{shot}/decision", json={"decision": "reject"}, headers=headers),
+        client.put(f"/api/shots/{shot}/decision", json={"decision": "keep"}, headers=headers),
         client.put(
             f"/api/rolls/{roll.name}/decisions",
-            json={"decision": "reject", "shot_ids": [shot]},
+            json={"decision": "keep", "shot_ids": [shot]},
             headers=headers,
         ),
         client.put("/api/tuning", json={"tuning": {"blur_floor": 0.9}}, headers=headers),
@@ -228,12 +228,12 @@ def test_the_apps_own_pages_and_plain_clients_can_write(
 
     response = client.put(
         f"/api/shots/{shot}/decision",
-        json={"decision": "reject"},
+        json={"decision": "keep"},
         headers={"Host": host, **headers},
     )
 
     assert response.status_code == 200, response.text
-    assert decisions(dataset)[shot].value == "reject"
+    assert decisions(dataset)[shot].value == "keep"
 
 
 def test_behind_a_proxy_that_ends_tls_the_apps_own_origin_still_matches(shared: Settings) -> None:
@@ -373,7 +373,15 @@ def test_approve_and_undo_take_an_empty_object_and_refuse_no_body(
         error = error_of(response, 422, "invalid_request")
         assert "body" in error["message"]
     assert unchanged(dataset)
-    assert client.post(path, json={}).status_code == (200 if action == "approve" else 409)
+    # An empty object is a body the server reads: approve keeps the one shot marked keep,
+    # and undo then finds the roll past review.
+    (shot,) = stills(dataset, 1)
+    assert client.put(f"/api/shots/{shot}/decision", json={"decision": "keep"}).status_code == 200
+    if action == "undo":
+        assert client.post(path, json={}).status_code == 200
+        assert client.post(path, json={}).status_code == 409
+    else:
+        assert client.post(path, json={}).status_code == 200
 
 
 def test_undo_refuses_a_key_it_does_not_know(client: TestClient, dataset: Settings) -> None:

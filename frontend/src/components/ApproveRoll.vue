@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
  * The action that ends a review (components/ApproveRoll/README.md): two presses and no dialog.
- * The first press sends nothing. It swaps the button for "Approve 39 shots", "Show rejected" and
- * "Cancel", with a line that says what goes to Immich, what is set aside and deleted, and that
- * the approval cannot be undone. A roll with every shot rejected takes one press more. The
- * result then takes the button's place.
+ * The first press sends nothing. It swaps the button for "Approve 17 shots", "Show not kept" and
+ * "Cancel", with a line that says how many shots go to Immich and the library, how many are not
+ * kept and so set aside and deleted, and that the approval cannot be undone. A roll with no shot
+ * kept takes one press more. The result then takes the button's place.
  */
 import { computed, nextTick, useTemplateRef, watch } from 'vue'
 
@@ -19,14 +19,14 @@ const props = defineProps<{
   roll: RollSummary
   step: ApprovalStep
   figures: ApproveFigures
-  /** What the sheet shows during the confirm step: every shot, or the rejected shots alone. */
-  showing: 'all' | 'rejected'
+  /** What the sheet shows during the confirm step: every shot, or only the shots not kept. */
+  showing: 'all' | 'notKept'
   /** How many changes weren't saved and still have their message on screen. Approve is off. */
   blocked: number
   /** True when the roll was approved on this screen, so the result is announced. */
   justApproved: boolean
 }>()
-const emit = defineEmits<{ begin: []; cancel: []; confirm: []; toggleRejected: [] }>()
+const emit = defineEmits<{ begin: []; cancel: []; confirm: []; toggleNotKept: [] }>()
 
 const first = useTemplateRef<InstanceType<typeof AppButton>>('first')
 const cancel = useTemplateRef<InstanceType<typeof AppButton>>('cancel')
@@ -84,16 +84,16 @@ const result = computed(() => copy.approve.result(props.roll))
           step === 'confirmingNothing' ? copy.approve.confirmNothing : copy.approve.confirm(figures)
         }}
       </AppButton>
-      <!-- The one control of the sheet's one filter. Absent when it would change nothing: no
-           shot is rejected, or every shot is. -->
+      <!-- The one control of the sheet's one filter: a look at what will be deleted. Absent
+           when it would change nothing: every shot is kept, or none is. -->
       <AppButton
-        v-if="showing === 'rejected' || (figures.rejected > 0 && figures.rejected < figures.total)"
-        id="approve-show-rejected"
+        v-if="showing === 'notKept' || (figures.notKept > 0 && figures.notKept < figures.total)"
+        id="approve-show-not-kept"
         reach
-        :aria-pressed="showing === 'rejected'"
-        @click="emit('toggleRejected')"
+        :aria-pressed="showing === 'notKept'"
+        @click="emit('toggleNotKept')"
       >
-        {{ showing === 'rejected' ? copy.header.showAll : copy.header.showRejected }}
+        {{ showing === 'notKept' ? copy.header.showAll : copy.header.showNotKept }}
       </AppButton>
       <AppButton id="approve-cancel" ref="cancel" reach @click="emit('cancel')">
         {{ copy.header.cancel }}

@@ -15,7 +15,7 @@ This README records the design discussion and the decisions made so far (Decembe
 - Get photos and videos off each source without slow, clunky transfers such as the X100VI's WiFi.
 - Accept any mix of formats per shot: RAW+JPEG pairs, RAW only, JPEG only, HEIC, or others.
 - Store and track videos alongside photos. Videos aren't analysed or edited for now.
-- Keep only the keepers, and store them safely on TrueNAS. A roll is reviewed once, and the rejects are deleted 14 days later.
+- Keep only the keepers, and store them safely on TrueNAS. A roll is reviewed once: the shots marked keep go on, and every other shot is deleted 14 days later.
 - Cull bad and repeated shots in a web UI **before** they reach Immich.
 - Do basic edits in the browser: exposure, contrast, dodge and burn, crop.
 - Apply Lightroom presets to RAW files. The result needs to be close to Lightroom's, not identical.
@@ -44,11 +44,11 @@ This README records the design discussion and the decisions made so far (Decembe
 | 17 | One Python package, `image_roll`, under `src/` ([ADR-0001](docs/adr/0001-one-python-package-under-src.md)). | Decided |
 | 18 | The catalogue is SQLite with numbered migrations and a rollback journal, on local disk when the dataset is a network share ([ADR-0002](docs/adr/0002-sqlite-catalogue-with-numbered-migrations.md)). | Decided |
 | 19 | Stage changes go through the catalogue and are logged ([ADR-0003](docs/adr/0003-stage-changes-go-through-the-catalogue.md)). | Decided |
-| 20 | **Keep only the keepers.** After upload, a second copy of each kept original goes to `library/YYYY/MM/DD/`. The rejects are set aside in `_rejected/<roll>/` and deleted 14 days later. The app has no Restore ([ADR-0010](docs/adr/0010-keep-only-the-keepers.md), which replaces ADR-0004). | Decided |
+| 20 | **Keep only the keepers.** After upload, a second copy of each kept original goes to `library/YYYY/MM/DD/`. The files not kept are set aside in `_rejected/<roll>/` and deleted 14 days later. The app has no Restore ([ADR-0010](docs/adr/0010-keep-only-the-keepers.md), which replaces ADR-0004). | Decided |
 | 21 | File metadata comes from exiftool 12.88 or later ([ADR-0005](docs/adr/0005-metadata-comes-from-exiftool.md)). | Decided |
 | 22 | An upload counts only when immich-go exits 0 with a clean log ([ADR-0006](docs/adr/0006-an-upload-succeeds-only-with-a-clean-log.md)). | Decided |
 | 23 | Front-end framework: Vue 3, Vite and Tailwind v4 ([ADR-0007](docs/adr/0007-the-review-front-end-is-vue-3.md)). | Decided |
-| 24 | **Brand direction: Safelight** (warm near-black, safelight amber accent, groups as film strips with frame numbers, IBM Plex Sans and Mono), with grease-pencil marks for keep (loop) and reject (cross). Picked from the [brand directions mockup](brand/design-system/mockups/261212-brand-directions/README.md). | Decided |
+| 24 | **Brand direction: Safelight** (warm near-black, safelight amber accent, groups as film strips with frame numbers, IBM Plex Sans and Mono), with a grease-pencil loop round a kept shot. The cross for a reject was withdrawn with the rejected state (row 32). Picked from the [brand directions mockup](brand/design-system/mockups/261212-brand-directions/README.md). | Decided |
 | 25 | Voice: plain words. The screen says group, shot, Edit and Retry preview. Strips and frame numbers are drawn and never named. Picked from round 2 of the same mockup. | Decided |
 | 26 | A card file is a duplicate only while its catalogued copy is on disk. Otherwise ingest refuses the card ([ADR-0008](docs/adr/0008-a-duplicate-needs-its-copy-on-disk.md)). | Decided |
 | 27 | An upload is proven by the `UPLOADED` marker a clean run writes. `READY` beside `FAILED` asks for a retry. One promote of a roll runs at a time ([ADR-0009](docs/adr/0009-the-uploaded-marker-proves-an-upload.md)). | Decided |
@@ -56,6 +56,7 @@ This README records the design discussion and the decisions made so far (Decembe
 | 29 | Follow the latest stable release of Immich, immich-go and every library. A new major Immich version is adopted after a test upload passes on a test instance ([ADR-0012](docs/adr/0012-follow-the-latest-stable.md)). | Decided |
 | 30 | Runs in one Proxmox guest, a VM first, with the card reader passed through. The photos are on an NFS dataset on the NAS, with the originals on a mirrored pool. The catalogue is on the guest's local disk and has its own backup. | Decided |
 | 31 | Edit is shown as a disabled control that says it is coming, until the first edit view exists. Not yet built. | Decided |
+| 32 | **Keep or nothing.** A shot is undecided or keep. Every shot starts undecided, and only a shot marked keep goes to Immich and `library/`. Every other shot is set aside at close and deleted 14 days later. The app has no reject. A roll with nothing kept needs a second confirmation ([ADR-0013](docs/adr/0013-keep-or-nothing.md), which amends ADR-0010). | Decided |
 
 ---
 
@@ -71,10 +72,10 @@ photos/
   20_outbox/2026-12-11_x100vi_01/ ← approved roll + READY file
   30_done/                      ← batches already uploaded to Immich, on their way to library/
   library/2026/12/11/           ← the kept originals, by capture date in local time: year, month, day
-  _rejected/2026-12-11_x100vi_01/ ← a closed roll's rejects, deleted 14 days after they are set aside
+  _rejected/2026-12-11_x100vi_01/ ← a closed roll's files not kept, deleted 14 days after they are set aside
 ```
 
-`library/` and `_rejected/<roll>/` were decided on 2026-12-12 ([ADR-0010](docs/adr/0010-keep-only-the-keepers.md)). A finished roll leaves its kept originals in `library/` and nothing else: its inbox folder and its `30_done/` folder are gone, and its rejects are deleted after 14 days ([docs/promote-upload.md](docs/promote-upload.md) §13 to §15).
+`library/` and `_rejected/<roll>/` were decided on 2026-12-12 ([ADR-0010](docs/adr/0010-keep-only-the-keepers.md)). A finished roll leaves its kept originals in `library/` and nothing else: its inbox folder and its `30_done/` folder are gone, and the files it did not keep are deleted after 14 days ([docs/promote-upload.md](docs/promote-upload.md) §13 to §15).
 
 The safety net is ZFS snapshots on the dataset plus an offsite copy (e.g. TrueNAS Cloud Sync to Backblaze B2). A NAS on its own isn't a backup. The catalogue sits on the guest's local disk, outside those snapshots, so it has its own backup ([docs/runbook.md](docs/runbook.md) §2).
 
@@ -89,7 +90,7 @@ The safety net is ZFS snapshots on the dataset plus an offsite copy (e.g. TrueNA
 
    The card is never wiped; it's formatted in the camera.
 2. **Analyse**: a background job scores and groups the photos in the new roll (see below). Videos are skipped.
-3. **Review and edit** (web UI): review groups, keep/reject, edit, approve.
+3. **Review and edit** (web UI): review groups, mark the keepers, edit, approve. Every shot starts undecided, and only a shot marked keep goes on ([ADR-0013](docs/adr/0013-keep-or-nothing.md)).
 4. **Promote**: copies every file of each kept shot (all formats, plus sidecars), videos included, to `.staging`, then atomically renames the roll into `20_outbox` and writes `READY`. The fallback is "keep everything": if the culler breaks, the whole roll goes through.
 5. **Upload**: a systemd `.path` unit watches for `READY` (`PathExistsGlob=…/20_outbox/*/READY`) and runs `image-roll upload --all-ready`, which renames `READY` and then runs:
    ```
@@ -100,10 +101,10 @@ The safety net is ZFS snapshots on the dataset plus an offsite copy (e.g. TrueNA
    The batch moves to `30_done` only when immich-go exits 0 and its log holds no error. A failed batch stays in the outbox with a `FAILED` marker. Flags checked against immich-go v0.32.0.
 
 6. **Archive**: after the upload is recorded, each kept original moves from `30_done` to `library/YYYY/MM/DD/`, by the shot's capture date in local time. Immich holds one copy and `library/` holds the second.
-7. **Close**: each keeper's `library/` copy is verified against its catalogued checksum, then its inbox copy is removed. What remains in the inbox roll is the rejects, and the folder is renamed to `_rejected/<roll>/`. A keeper that fails verification stops the close with nothing renamed.
-8. **Sweep**: a daily timer runs `image-roll sweep`, which deletes set-aside rejects 14 days after they were set aside and then retires the finished roll from the catalogue. A file is deleted only when it is a verified duplicate of a `library/` copy, or it is rejected, its roll's upload is recorded and 14 days have passed.
+7. **Close**: each keeper's `library/` copy is verified against its catalogued checksum, then its inbox copy is removed. What remains in the inbox roll is the files of the shots not kept, and the folder is renamed to `_rejected/<roll>/`. A keeper that fails verification stops the close with nothing renamed.
+8. **Sweep**: a daily timer runs `image-roll sweep`, which deletes set-aside files 14 days after they were set aside and then retires the finished roll from the catalogue. A file is deleted only when it is a verified duplicate of a `library/` copy, or its shot is not kept, its roll's upload is recorded and 14 days have passed.
 
-Stages 6 to 8 were decided on 2026-12-12 ([ADR-0010](docs/adr/0010-keep-only-the-keepers.md)). Setting aside follows the recorded upload, never Approve: promote rebuilds the outbox from the inbox after a crash, so the inbox stays whole until the upload is done. The app has no Restore. An approved roll shows the `_rejected/<roll>/` path and the deletion date, and a wrong reject is rescued from that folder by hand.
+Stages 6 to 8 were decided on 2026-12-12 ([ADR-0010](docs/adr/0010-keep-only-the-keepers.md)). Setting aside follows the recorded upload, never Approve: promote rebuilds the outbox from the inbox after a crash, so the inbox stays whole until the upload is done. The app has no Restore. An approved roll shows the `_rejected/<roll>/` path and the deletion date, and a shot that should have been kept is rescued from that folder by hand.
 
 Why immich-go: it groups RAW+JPEG pairs so each shot appears once in Immich. Immich imports RAW files but doesn't stack the pairs itself. immich-go also checks for duplicates and is a single binary.
 
@@ -133,19 +134,19 @@ At ingest, files are grouped into **shots**: files from the same capture, matche
 
 Rules that follow from this:
 
-- Culling decisions (keep/reject) apply to the whole shot.
+- A culling decision (keep, or left undecided) applies to the whole shot.
 - Analysis uses the best available rendered image for the shot: the camera JPEG/HEIC if there is one, otherwise the preview embedded in the RAW, otherwise a quick `rawpy` render.
 - Editing uses the RAW if there is one, otherwise the rendered file.
 
 ### Videos
 
 - Catalogued at ingest like any other file: checksum, size, capture time, duration, resolution, codec, source device.
-- Shown on the contact sheet as poster frames, so a roll's videos are visible and can be rejected by hand, but never scored or edited.
+- Shown on the contact sheet as poster frames, so a roll's videos are visible, but never scored or edited. A video is left undecided, so not kept, unless it is marked keep.
 - Passed through to Immich unchanged.
 
 ### Catalogue
 
-A SQLite catalogue records every file of every roll that is still in the pipeline: path, checksum (also used to catch duplicate imports: a file is a duplicate only while its catalogued copy is on disk, [ADR-0008](docs/adr/0008-a-duplicate-needs-its-copy-on-disk.md)), source, camera make and model, capture time, format, the shot it belongs to, its roll, and its stage (inbox, rejected, promoted, uploaded, archived, set aside, deleted). Something can only leave the pipeline through an explicit state change, so nothing is silently lost. Once a roll is finished and its rejects are deleted, the roll is retired: its rows are replaced by a short record that keeps each file's checksum, size, path and fate, so the same card inserted again imports nothing ([docs/catalogue.md](docs/catalogue.md) §11). A roll ingested by mistake is removed with `image-roll remove-roll` before it is approved.
+A SQLite catalogue records every file of every roll that is still in the pipeline: path, checksum (also used to catch duplicate imports: a file is a duplicate only while its catalogued copy is on disk, [ADR-0008](docs/adr/0008-a-duplicate-needs-its-copy-on-disk.md)), source, camera make and model, capture time, format, the shot it belongs to, its roll, and its stage (`inbox`, `rejected`, `promoted`, `uploaded`, `archived`, `set_aside`, `deleted`; a file is at `rejected` when promote did not keep its shot). Something can only leave the pipeline through an explicit state change, so nothing is silently lost. Once a roll is finished and the files it did not keep are deleted, the roll is retired: its rows are replaced by a short record that keeps each file's checksum, size, path and fate, so the same card inserted again imports nothing ([docs/catalogue.md](docs/catalogue.md) §11). A roll ingested by mistake is removed with `image-roll remove-roll` before it is approved.
 
 ---
 
@@ -165,8 +166,8 @@ Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime at
 
 **Scoring**: a weighted sum with weights set by hand, ranked within each group; the top one or two are pre-selected.
 
-- **Hard rejects** only for clear failures: closed eyes, a blurred subject, an exact duplicate.
-- **Composition scores** sort photos and highlight problems. They never reject automatically.
+- **Suggestions to skip** only for clear failures: closed eyes, a blurred subject, an exact duplicate. The tag reads "Suggested skip". It is a hint, never a decision.
+- **Composition scores** sort photos and highlight problems. They never decide for the reviewer.
 
 ---
 
@@ -177,7 +178,7 @@ Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime at
 ### Review
 
 - View one group at a time with scores and reasons ("eyes closed", "subject soft", "flat depth").
-- Keyboard shortcuts for keep/reject.
+- Keyboard shortcuts for keep and for clearing a keep.
 - Sliders for the scoring weights, with rankings updating live, to judge how well the scoring works.
 - An **Approve roll** button runs the promote step. It takes two presses, because approving can't be undone.
 - Decisions go into SQLite and are also written as XMP ratings.
@@ -301,7 +302,7 @@ This project is built by agents. A **Claude Fable** agent oversees the build: it
 
 What we take from Linear is how it **feels to use**, not its brand, logo or exact visuals:
 
-- **Keyboard-first:** every action has a shortcut. A command palette (`⌘K`) reaches everything. Moving through a contact sheet should need no mouse (`J`/`K` to move, `P` keep, `X` reject, `E` edit, `⏎` open).
+- **Keyboard-first:** every action has a shortcut. A command palette (`⌘K`) reaches everything. Moving through a contact sheet should need no mouse (`J`/`K` to move, `P` keep, `U` clear the keep, `Z` undo, `E` edit, `⏎` open).
 - **Fast:** actions update the screen at once and sync in the background. No page reloads, no spinners for local actions.
 - **Dense but calm:** lots of information, little chrome. A muted palette, one accent colour, and the photos as the main thing on screen.
 - **Lists and detail views:** a roll list → contact sheet → shot detail/darkroom, with the same layout patterns throughout.
@@ -312,8 +313,8 @@ The design system (tokens, typography, spacing, components) is the first design 
 
 ### Rules for every agent
 
-1. **Originals are sacred.** Nothing writes to, moves or deletes a file on a card, and a card is mounted read-only. A roll in `00_inbox` is read-only by file mode until the roll is closed. A file is deleted only under [ADR-0010](docs/adr/0010-keep-only-the-keepers.md)'s conditions: it is a verified duplicate of a `library/` copy, or it is rejected, its roll's upload is recorded and 14 days have passed.
-2. **No silent loss.** A file only changes stage through an explicit, logged state change in the catalogue. That covers setting a reject aside and deleting it. Nothing is deleted without a catalogue record of what it was.
+1. **Originals are sacred.** Nothing writes to, moves or deletes a file on a card, and a card is mounted read-only. A roll in `00_inbox` is read-only by file mode until the roll is closed. A file is deleted only under [ADR-0010](docs/adr/0010-keep-only-the-keepers.md)'s conditions: it is a verified duplicate of a `library/` copy, or its shot is not kept, its roll's upload is recorded and 14 days have passed.
+2. **No silent loss.** A file only changes stage through an explicit, logged state change in the catalogue. That covers setting a shot that was not kept aside and deleting it. Nothing is deleted without a catalogue record of what it was.
 3. **Camera-agnostic.** No hard-coded camera models, formats or "every shot has a RAW and a JPEG" assumptions. Camera-specific behaviour is keyed by EXIF make and model.
 4. **Shots, not files.** Every feature works on shots (see above), including single-file shots and Live Photos.
 5. **Small, reviewed changes.** One task per branch, tests included, independently reviewed before merge.

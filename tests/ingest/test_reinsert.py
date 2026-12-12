@@ -40,11 +40,11 @@ from tests.ingest.support import (
 )
 from tests.support.rolls import Card, make_card, tree_snapshot
 
-#: The shots rejected in these tests: a pair with a sidecar, a video and a lone sidecar.
-REJECTS = ("DCIM/100MEDIA/IMG_0005", "DCIM/100MEDIA/IMG_0012", "DCIM/101MEDIA/IMG_0099")
-REJECTED_FILES = 5
+#: The shots left undecided, so not kept: a pair with a sidecar, a video and a lone sidecar.
+NOT_KEPT = ("DCIM/100MEDIA/IMG_0005", "DCIM/100MEDIA/IMG_0012", "DCIM/101MEDIA/IMG_0099")
+NOT_KEPT_FILES = 5
 A_KEPT_FILE = "DCIM/100MEDIA/IMG_0009.JPG"
-A_REJECTED_FILE = "DCIM/100MEDIA/IMG_0012.MP4"
+A_FILE_NOT_KEPT = "DCIM/100MEDIA/IMG_0012.MP4"
 
 
 def run(card: Card, settings: Settings) -> IngestResult:
@@ -89,12 +89,12 @@ def assert_nothing_imported(
 def test_the_same_card_imports_nothing_once_its_roll_is_finished(
     after: str, card: Card, dataset: Settings
 ) -> None:
-    """Acceptance criterion 3: after the close, after the sweep deleted the rejects, and
+    """Acceptance criterion 3: after the close, after the sweep deleted the set-aside files, and
     after the roll left the live tables."""
     run(card, dataset)
-    finish_roll(dataset, ROLL, reject=REJECTS)
+    finish_roll(dataset, ROLL, not_kept=NOT_KEPT)
     if after != "the close":
-        assert delete_set_aside(dataset, ROLL) == REJECTED_FILES
+        assert delete_set_aside(dataset, ROLL) == NOT_KEPT_FILES
         assert not (dataset.rejected / ROLL).exists()
     if after == "the retirement":
         retire(dataset, ROLL)
@@ -105,25 +105,25 @@ def test_the_same_card_imports_nothing_once_its_roll_is_finished(
 
     result = run(card, dataset)
 
-    kept = len(card.files) - REJECTED_FILES
-    assert_nothing_imported(card, dataset, result, kept=kept, rejected=REJECTED_FILES)
+    kept = len(card.files) - NOT_KEPT_FILES
+    assert_nothing_imported(card, dataset, result, kept=kept, rejected=NOT_KEPT_FILES)
     assert tree_snapshot(card.root) == before
     assert tree_snapshot(dataset.library) == library
     assert len(rolls(dataset)) == (0 if after == "the retirement" else 1)
     reasons = Counter(
         event.detail["reason"] for event in events(dataset, DUPLICATE_SKIPPED)[logged:]
     )
-    assert reasons == Counter({"already_kept": kept, "already_rejected": REJECTED_FILES})
+    assert reasons == Counter({"already_kept": kept, "already_rejected": NOT_KEPT_FILES})
     by_path = {str(duplicate.rel_path): duplicate.known for duplicate in result.duplicates}
     assert by_path[A_KEPT_FILE] is Known.KEPT
-    assert by_path[A_REJECTED_FILE] is Known.REJECTED
+    assert by_path[A_FILE_NOT_KEPT] is Known.REJECTED
     # A sidecar goes the way of its shot, although its content is never de-duplicated.
     assert by_path["DCIM/100MEDIA/IMG_0005.xmp"] is Known.REJECTED
     assert by_path["DCIM/100MEDIA/IMG_0008.RAF.xmp"] is Known.KEPT
 
 
 @pytest.mark.parametrize("after", ["the close", "the deletion", "the retirement"])
-def test_the_command_exits_zero_and_says_how_many_were_kept_and_rejected(
+def test_the_command_exits_zero_and_says_how_many_were_kept_and_how_many_were_not(
     after: str,
     card: Card,
     dataset: Settings,
@@ -132,7 +132,7 @@ def test_the_command_exits_zero_and_says_how_many_were_kept_and_rejected(
 ) -> None:
     monkeypatch.setattr(run_module, "_default_reader", lambda settings: card.metadata_reader)
     run(card, dataset)
-    finish_roll(dataset, ROLL, reject=REJECTS)
+    finish_roll(dataset, ROLL, not_kept=NOT_KEPT)
     if after != "the close":
         delete_set_aside(dataset, ROLL)
     if after == "the retirement":
@@ -144,23 +144,24 @@ def test_the_command_exits_zero_and_says_how_many_were_kept_and_rejected(
     assert args.handler(args, dataset) == 0
 
     captured = capsys.readouterr()
-    kept = len(card.files) - REJECTED_FILES
+    kept = len(card.files) - NOT_KEPT_FILES
     assert captured.out.splitlines() == [
         f"Nothing new on {card.root}: every file ({len(card.files)}) is already in the "
         "catalogue. No roll was made.",
         f"  duplicates skipped     {len(card.files)}",
-        f"    {kept} files already kept, {REJECTED_FILES} already rejected: not imported again.",
+        f"    {kept} files already kept, {NOT_KEPT_FILES} already set aside or deleted: "
+        "not imported again.",
         "  housekeeping left out  0",
         "  not copied             0",
     ]
     assert captured.err == ""
 
 
-def test_a_roll_with_nothing_kept_is_known_as_rejected_from_the_close_on(
+def test_a_roll_with_nothing_kept_is_known_and_discarded_from_the_close_on(
     card: Card, dataset: Settings
 ) -> None:
     run(card, dataset)
-    finish_roll(dataset, ROLL, reject=[shot.key for shot in card.expected_shots])
+    finish_roll(dataset, ROLL, not_kept=[shot.key for shot in card.expected_shots])
 
     result = run(card, dataset)
 
@@ -170,14 +171,14 @@ def test_a_roll_with_nothing_kept_is_known_as_rejected_from_the_close_on(
 def test_a_set_aside_file_is_skipped_whatever_the_disk_holds(card: Card, dataset: Settings) -> None:
     """Set aside on purpose: its copy in ``_rejected`` may be gone by hand, and no run stops."""
     run(card, dataset)
-    finish_roll(dataset, ROLL, reject=REJECTS)
+    finish_roll(dataset, ROLL, not_kept=NOT_KEPT)
     unlock(dataset.rejected / ROLL)
     shutil.rmtree(dataset.rejected / ROLL)
 
     result = run(card, dataset)
 
     assert_nothing_imported(
-        card, dataset, result, kept=len(card.files) - REJECTED_FILES, rejected=REJECTED_FILES
+        card, dataset, result, kept=len(card.files) - NOT_KEPT_FILES, rejected=NOT_KEPT_FILES
     )
 
 
@@ -185,7 +186,7 @@ def test_a_new_file_beside_finished_ones_makes_a_roll_of_itself_alone(
     card: Card, dataset: Settings
 ) -> None:
     run(card, dataset)
-    finish_roll(dataset, ROLL, reject=REJECTS)
+    finish_roll(dataset, ROLL, not_kept=NOT_KEPT)
     unlock(card.root)
     card.path("DCIM/102MEDIA").mkdir()
     card.path("DCIM/102MEDIA/NEW.BIN").write_bytes(b"a file the catalogue has never seen")
@@ -199,22 +200,22 @@ def test_a_new_file_beside_finished_ones_makes_a_roll_of_itself_alone(
         "DCIM/102MEDIA/NEW.BIN"
     ]
     assert len(result.duplicates) == len(card.files)
-    assert result.already_rejected == REJECTED_FILES
+    assert result.already_rejected == NOT_KEPT_FILES
 
 
 def test_an_archived_roll_that_is_not_closed_yet_counts_as_kept(
     card: Card, dataset: Settings
 ) -> None:
     run(card, dataset)
-    finish_roll(dataset, ROLL, reject=REJECTS, close=False)
+    finish_roll(dataset, ROLL, not_kept=NOT_KEPT, close=False)
 
     result = run(card, dataset)
 
     # The rejects are still at stage ``rejected`` in the inbox: plain duplicates.
     assert result.roll is None
-    assert result.already_kept == len(card.files) - REJECTED_FILES
+    assert result.already_kept == len(card.files) - NOT_KEPT_FILES
     assert result.already_rejected == 0
-    assert Counter(d.known for d in result.duplicates)[Known.CATALOGUED] == REJECTED_FILES
+    assert Counter(d.known for d in result.duplicates)[Known.CATALOGUED] == NOT_KEPT_FILES
     assert result.warnings == ()
 
 
@@ -228,7 +229,7 @@ def test_a_kept_file_whose_library_copy_is_gone_stops_the_run_and_is_never_skipp
 ) -> None:
     """The card may hold the only copy outside Immich: no skip, no import, nothing copied."""
     run(card, dataset)
-    finish_roll(dataset, ROLL, reject=REJECTS)
+    finish_roll(dataset, ROLL, not_kept=NOT_KEPT)
     victim = library_place(dataset, A_KEPT_FILE)
     if retired:
         delete_set_aside(dataset, ROLL)
@@ -267,7 +268,7 @@ def test_an_archived_file_still_in_the_inbox_is_skipped_although_its_library_cop
 ) -> None:
     """Before the close the inbox copy is still there, so the card does not hold the last one."""
     run(card, dataset)
-    finish_roll(dataset, ROLL, reject=REJECTS, close=False)
+    finish_roll(dataset, ROLL, not_kept=NOT_KEPT, close=False)
     library_place(dataset, A_KEPT_FILE).unlink()
 
     result = run(card, dataset)
@@ -278,7 +279,7 @@ def test_an_archived_file_still_in_the_inbox_is_skipped_although_its_library_cop
 
 def test_the_hint_followed_lets_the_next_run_skip_the_card(card: Card, dataset: Settings) -> None:
     run(card, dataset)
-    finish_roll(dataset, ROLL, reject=REJECTS)
+    finish_roll(dataset, ROLL, not_kept=NOT_KEPT)
     victim = library_place(dataset, A_KEPT_FILE)
     victim.unlink()
     with pytest.raises(MissingCopyError):
@@ -288,7 +289,7 @@ def test_the_hint_followed_lets_the_next_run_skip_the_card(card: Card, dataset: 
     result = run(card, dataset)
 
     assert_nothing_imported(
-        card, dataset, result, kept=len(card.files) - REJECTED_FILES, rejected=REJECTED_FILES
+        card, dataset, result, kept=len(card.files) - NOT_KEPT_FILES, rejected=NOT_KEPT_FILES
     )
 
 
@@ -301,7 +302,7 @@ def test_a_retired_file_with_a_fate_ingest_does_not_know_is_imported_again(
     """A roll backed out before approval will carry a fate of its own. Until ingest knows a
     fate, it treats the file as not known: importing twice loses nothing, skipping could."""
     run(card, dataset)
-    finish_roll(dataset, ROLL, reject=[shot.key for shot in card.expected_shots])
+    finish_roll(dataset, ROLL, not_kept=[shot.key for shot in card.expected_shots])
     delete_set_aside(dataset, ROLL)
     retire(dataset, ROLL)
     real = Catalogue.retired_copies
@@ -331,7 +332,7 @@ def test_a_closed_roll_is_not_reported_as_missing_by_another_cards_run(
     tmp_path: Path, card: Card, dataset: Settings
 ) -> None:
     run(card, dataset)
-    finish_roll(dataset, ROLL, reject=REJECTS)
+    finish_roll(dataset, ROLL, not_kept=NOT_KEPT)
     other = make_card(tmp_path / "other", seed=1)
 
     result = ingest(other.root, dataset, reader=other.metadata_reader)
@@ -347,7 +348,7 @@ def test_a_roll_whose_close_stopped_after_the_rename_gets_a_warning_of_its_own(
 ) -> None:
     """Its folder is at ``_rejected/<roll>`` and the catalogue still says ``rejected``."""
     run(card, dataset)
-    finish_roll(dataset, ROLL, reject=REJECTS, close=False)
+    finish_roll(dataset, ROLL, not_kept=NOT_KEPT, close=False)
     real = getattr(close_module, step)
 
     def then_die(*args: object) -> None:
@@ -363,11 +364,11 @@ def test_a_roll_whose_close_stopped_after_the_rename_gets_a_warning_of_its_own(
 
     result = run(card, dataset)
 
-    # Nothing is lost, so nothing is "missing": the rejects are found where the close put them.
+    # Nothing is lost, so nothing is "missing": the files not kept are where the close put them.
     assert result.roll is None
     assert len(result.duplicates) == len(card.files)
-    assert result.already_kept == len(card.files) - REJECTED_FILES
-    assert Counter(d.known for d in result.duplicates)[Known.CATALOGUED] == REJECTED_FILES
+    assert result.already_kept == len(card.files) - NOT_KEPT_FILES
+    assert Counter(d.known for d in result.duplicates)[Known.CATALOGUED] == NOT_KEPT_FILES
     assert result.rolls_missing == ()
     [warning] = result.warnings
     assert f"image-roll close {ROLL}" in warning
@@ -375,7 +376,7 @@ def test_a_roll_whose_close_stopped_after_the_rename_gets_a_warning_of_its_own(
     assert "missing" not in warning
 
 
-def test_a_roll_without_rejects_whose_close_stopped_is_not_missing_either(
+def test_a_roll_with_every_shot_kept_whose_close_stopped_is_not_missing_either(
     card: Card, dataset: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run(card, dataset)
@@ -402,20 +403,20 @@ def test_a_roll_without_rejects_whose_close_stopped_is_not_missing_either(
     assert f"image-roll close {ROLL}" in warning
 
 
-def test_an_uploaded_roll_whose_folder_is_gone_with_its_rejects_is_still_missing(
+def test_an_uploaded_roll_whose_folder_is_gone_with_its_files_not_kept_is_still_missing(
     card: Card, dataset: Settings
 ) -> None:
-    """Archived, not closed, and the inbox folder lost: the rejects are nowhere."""
+    """Archived, not closed, and the inbox folder lost: the files not kept are nowhere."""
     run(card, dataset)
-    finish_roll(dataset, ROLL, reject=REJECTS, close=False)
+    finish_roll(dataset, ROLL, not_kept=NOT_KEPT, close=False)
     unlock(dataset.inbox / ROLL)
     shutil.rmtree(dataset.inbox / ROLL)
 
     with pytest.raises(MissingCopyError) as caught:
         run(card, dataset)
 
-    assert f"{REJECTED_FILES} of its files" in caught.value.message
-    assert f"{ROLL}/{A_REJECTED_FILE}" in caught.value.message
+    assert f"{NOT_KEPT_FILES} of its files" in caught.value.message
+    assert f"{ROLL}/{A_FILE_NOT_KEPT}" in caught.value.message
 
 
 def test_an_uploaded_roll_that_is_not_archived_and_has_no_folder_is_missing(
@@ -453,13 +454,13 @@ def leftover(settings: Settings, card: Card, rel_path: str) -> Path:
     return folder
 
 
-@pytest.mark.parametrize("rel_path", [A_KEPT_FILE, A_REJECTED_FILE])
+@pytest.mark.parametrize("rel_path", [A_KEPT_FILE, A_FILE_NOT_KEPT])
 def test_a_leftover_copy_of_a_file_that_is_on_the_dataset_elsewhere_is_removed(
     rel_path: str, tmp_path: Path, card: Card, dataset: Settings
 ) -> None:
     """The other copy is in ``library/`` for a kept file and in ``_rejected/`` for a reject."""
     run(card, dataset)
-    finish_roll(dataset, ROLL, reject=REJECTS)
+    finish_roll(dataset, ROLL, not_kept=NOT_KEPT)
     folder = leftover(dataset, card, rel_path)
     other = make_card(tmp_path / "other", seed=1)
 
@@ -475,8 +476,8 @@ def test_a_leftover_copy_is_kept_when_no_other_copy_is_found_on_disk(
 ) -> None:
     """The sweep removes a copy only when it has found another one."""
     run(card, dataset)
-    finish_roll(dataset, ROLL, reject=REJECTS)
-    rel_path = A_KEPT_FILE if "ke" in gone or "library" in gone else A_REJECTED_FILE
+    finish_roll(dataset, ROLL, not_kept=NOT_KEPT)
+    rel_path = A_KEPT_FILE if "ke" in gone or "library" in gone else A_FILE_NOT_KEPT
     if gone == "library copy lost":
         library_place(dataset, A_KEPT_FILE).unlink()
     else:
@@ -502,19 +503,19 @@ def test_a_leftover_copy_is_kept_when_no_other_copy_is_found_on_disk(
         assert "was kept" in kept.reason
         assert "by hand" in kept.advice
     else:
-        assert "rejected" in kept.reason
+        assert "was not kept" in kept.reason
         assert "by hand" in kept.advice
 
 
-def test_the_kinds_of_the_rejected_files_are_what_the_tests_assume(card: Card) -> None:
-    """Pins the fixture: five files in the rejected shots, two of them sidecars."""
-    rejected = [
+def test_the_kinds_of_the_files_not_kept_are_what_the_tests_assume(card: Card) -> None:
+    """Pins the fixture: five files in the shots not kept, two of them sidecars."""
+    not_kept = [
         file
         for shot in card.expected_shots
-        if shot.key in REJECTS
+        if shot.key in NOT_KEPT
         for file in card.files
         if file.rel_path in shot.rel_paths
     ]
-    assert len(rejected) == REJECTED_FILES
-    assert sum(file.kind is FileKind.SIDECAR for file in rejected) == 2
+    assert len(not_kept) == NOT_KEPT_FILES
+    assert sum(file.kind is FileKind.SIDECAR for file in not_kept) == 2
     assert Stage.SET_ASIDE.value == "set_aside"

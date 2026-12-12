@@ -55,8 +55,8 @@ from tests.catalogue.test_store import draft, execute, raw_plus_jpeg, scanned, s
 
 START = datetime(2026, 12, 1, 12, 0, 0, tzinfo=UTC)
 ROLL = "2026-12-01_test_01"
-#: The shots of the test roll that the reviewer rejected.
-REJECTED = ("drop", "clip")
+#: The shots of the test roll that the reviewer did not keep.
+NOT_KEPT = ("drop", "clip")
 
 
 class Clock:
@@ -120,12 +120,12 @@ def library_path(record: FileRecord) -> PurePosixPath:
     return PurePosixPath("2026/12/01") / record.rel_path.name
 
 
-def upload(catalogue: Catalogue, roll: Roll, rejected: tuple[str, ...] = REJECTED) -> None:
-    """Approve the roll, reject the shots named and record the upload of the rest."""
+def upload(catalogue: Catalogue, roll: Roll, not_kept: tuple[str, ...] = NOT_KEPT) -> None:
+    """Approve the roll, leave the shots named at ``rejected`` and record the upload of the rest."""
     catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="promote")
     kept = 0
     for shot in catalogue.list_shots(roll.id):
-        if shot.key.endswith(rejected):
+        if shot.key.endswith(not_kept):
             catalogue.move_shot_files(shot.id, Stage.REJECTED, actor="promote")
             continue
         catalogue.move_shot_files(shot.id, Stage.PROMOTED, actor="promote")
@@ -141,9 +141,9 @@ def archive(catalogue: Catalogue, roll: Roll) -> None:
             catalogue.mark_archived(record.id, library_path(record), actor="archive")
 
 
-def close(catalogue: Catalogue, roll: Roll, rejected: tuple[str, ...] = REJECTED) -> Roll:
+def close(catalogue: Catalogue, roll: Roll, not_kept: tuple[str, ...] = NOT_KEPT) -> Roll:
     """Take a new roll all the way to closed."""
-    upload(catalogue, roll, rejected)
+    upload(catalogue, roll, not_kept)
     archive(catalogue, roll)
     return catalogue.close_roll(roll.id, actor="close")
 
@@ -324,7 +324,7 @@ def test_catalogued_copies_says_at_which_stage_and_where_in_the_library_a_file_i
 # --- closing a roll ------------------------------------------------------------------------
 
 
-def test_close_roll_sets_every_reject_aside_at_one_time_and_closes_the_roll(
+def test_close_roll_sets_every_file_not_kept_aside_at_one_time_and_closes_the_roll(
     catalogue: Catalogue, roll: Roll, clock: Clock
 ) -> None:
     upload(catalogue, roll)
@@ -367,7 +367,7 @@ def test_a_roll_with_nothing_kept_closes_with_every_file_set_aside(
     catalogue: Catalogue, roll: Roll
 ) -> None:
     """Its confirmation counts as the record of its upload: it has nothing to upload."""
-    upload(catalogue, roll, rejected=("keep", "also", "drop", "clip"))
+    upload(catalogue, roll, not_kept=("keep", "also", "drop", "clip"))
     assert catalogue.get_roll(roll.name).state is RollState.NOTHING_KEPT
 
     closed = catalogue.close_roll(roll.id, actor="close")
@@ -380,11 +380,10 @@ def test_a_roll_with_nothing_kept_closes_with_every_file_set_aside(
 def test_a_roll_promoted_with_keep_everything_closes_with_nothing_set_aside(
     catalogue: Catalogue, roll: Roll, clock: Clock
 ) -> None:
-    """ADR-0010: the stage decides, never the decision. These shots say reject and were kept."""
-    for shot in catalogue.list_shots(roll.id):
-        catalogue.set_decision(shot.id, Decision.REJECT, actor="web")
+    """ADR-0010: the stage decides, never the decision. These shots are undecided and were kept."""
+    assert {shot.decision for shot in catalogue.list_shots(roll.id)} == {Decision.UNDECIDED}
 
-    closed = close(catalogue, roll, rejected=())
+    closed = close(catalogue, roll, not_kept=())
 
     assert closed.state is RollState.CLOSED
     assert set(by_stage(catalogue, roll).values()) == {Stage.ARCHIVED}
@@ -398,7 +397,7 @@ def test_a_roll_whose_upload_is_not_recorded_is_not_closed(
     catalogue: Catalogue, roll: Roll, db_path: Path, state: RollState
 ) -> None:
     """Even with every file at a stage the close would accept."""
-    upload(catalogue, roll, rejected=("keep", "also", "drop", "clip"))
+    upload(catalogue, roll, not_kept=("keep", "also", "drop", "clip"))
     execute(db_path, f"UPDATE rolls SET state = '{state.value}' WHERE id = {roll.id}")
     before = snapshot(db_path)
 
@@ -432,7 +431,7 @@ def test_a_roll_with_a_keeper_that_is_not_archived_is_not_closed(
     with pytest.raises(RollNotClosableError) as caught:
         catalogue.close_roll(roll.id, actor="close")
 
-    assert "1 file of it is neither archived nor rejected" in caught.value.message
+    assert "1 file of it is neither archived nor at stage 'rejected'" in caught.value.message
     assert f"also.jpg, at stage '{stage.value}'" in caught.value.message
     assert caught.value.hint is not None
     assert f"image-roll upload {roll.name}" in caught.value.hint
@@ -904,7 +903,7 @@ def test_every_retention_change_needs_an_actor(
 
 
 def finish(catalogue: Catalogue, roll: Roll, clock: Clock) -> None:
-    """Close the roll and delete its rejects once the 14 days are up."""
+    """Close the roll and delete its set-aside files once the 14 days are up."""
     close(catalogue, roll)
     assert len(sweep(catalogue, clock.advance(REJECT_RETENTION))) == 2
 
@@ -1068,7 +1067,7 @@ def test_a_roll_with_a_file_still_set_aside_is_not_retired(
 def test_a_roll_with_nothing_set_aside_is_retired_as_soon_as_it_is_closed(
     catalogue: Catalogue, roll: Roll
 ) -> None:
-    close(catalogue, roll, rejected=())
+    close(catalogue, roll, not_kept=())
 
     retired = catalogue.retire_roll(roll.id, actor="close")
 
@@ -1079,7 +1078,7 @@ def test_a_roll_with_nothing_set_aside_is_retired_as_soon_as_it_is_closed(
 def test_a_roll_with_nothing_kept_is_retired_with_every_file_deleted(
     catalogue: Catalogue, roll: Roll, clock: Clock
 ) -> None:
-    close(catalogue, roll, rejected=("keep", "also", "drop", "clip"))
+    close(catalogue, roll, not_kept=("keep", "also", "drop", "clip"))
     assert len(sweep(catalogue, clock.advance(REJECT_RETENTION))) == 5
 
     retired = catalogue.retire_roll(roll.id, actor="sweep")
@@ -1198,7 +1197,7 @@ def test_the_log_keeps_its_newest_time_through_a_retirement(
 def test_the_whole_life_of_a_roll_through_the_store(
     catalogue: Catalogue, roll: Roll, clock: Clock
 ) -> None:
-    """Day 0 close, day 13 nothing, day 14 the rejects, then the roll leaves the catalogue."""
+    """Day 0 close, day 13 nothing, day 14 the set-aside files, then the roll is retired."""
     close(catalogue, roll)
     closed_at = clock.now
 

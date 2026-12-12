@@ -64,14 +64,16 @@ export const header = {
   approve: 'Approve roll',
   approving: 'Approving…',
   cancel: 'Cancel',
-  /** The one filter of the sheet: the confirm step's look at the rejected shots. */
-  showRejected: 'Show rejected',
+  /** The one filter of the sheet: the confirm step's look at the shots that are not kept. */
+  showNotKept: 'Show not kept',
   showAll: 'Show all shots',
   counts: {
     shots: (n: number): string => (n === 1 ? 'shot' : 'shots'),
     kept: 'kept',
-    rejected: 'rejected',
+    /** Every shot not marked keep, while the roll is in review. */
     undecided: 'undecided',
+    /** The same count once the roll is approved: what the approval did not keep. */
+    notKept: 'not kept',
     videos: (n: number): string => (n === 1 ? 'video' : 'videos'),
   },
 } as const
@@ -82,12 +84,11 @@ export const header = {
 export interface ApproveFigures {
   /** Every shot on the roll. */
   total: number
+  /** The shots marked keep: they go to Immich and the library. */
   kept: number
-  undecided: number
-  rejected: number
-  /** The shots that go to Immich. */
-  sending: number
-  /** How many days a rejected shot stays set aside before it is deleted. */
+  /** Every other shot: set aside when the roll is closed, then deleted. */
+  notKept: number
+  /** How many days a shot that is not kept stays set aside before it is deleted. */
   days: number
 }
 
@@ -95,56 +96,47 @@ export interface ApproveFigures {
  * The figures of the approve line, from the counts and the `retention_days` the API gave.
  *
  * This function and `approve` below are the only places that know what Approve does with each
- * decision: a kept shot goes to Immich, an undecided shot is kept with the kept ones, and a
- * rejected shot is set aside and deleted. A change to that rule changes these two and their
- * tests in `copy.spec.ts`, and nothing else.
+ * decision: a shot marked keep goes to Immich and the library, and every other shot is set
+ * aside and deleted (ADR-0013). A change to that rule changes these two and their tests in
+ * `copy.spec.ts`, and nothing else.
  */
 export function approveFigures(counts: Counts, retentionDays: number): ApproveFigures {
   return {
     total: counts.shots,
     kept: counts.kept,
-    undecided: counts.undecided,
-    rejected: counts.rejected,
-    sending: counts.shots - counts.rejected,
+    notKept: counts.not_kept,
     days: retentionDays,
   }
 }
 
 const days = (n: number): string => count(n, 'day')
 const are = (n: number): string => (n === 1 ? 'is' : 'are')
-const rejectedShots = (n: number): string => count(n, 'rejected shot')
+/** "45 shots not kept", "1 shot not kept". */
+const shotsNotKept = (n: number): string => `${shots(n)} not kept`
 
-/** " 9 rejected shots are set aside and deleted 14 days after the upload finishes.", or nothing. */
-function setAside({ rejected, days: n }: ApproveFigures): string {
-  if (rejected === 0) return ''
-  return ` ${rejectedShots(rejected)} ${are(rejected)} set aside and deleted ${days(n)} after the upload finishes.`
+/** " 45 shots are not kept: they are set aside and deleted 14 days after the upload finishes." */
+function notKept({ notKept: n, days: d }: ApproveFigures): string {
+  if (n === 0) return ''
+  return ` ${shots(n)} ${are(n)} not kept: ${n === 1 ? 'it is' : 'they are'} set aside and deleted ${days(d)} after the upload finishes.`
 }
 
-/** " 9 rejected shots are set aside when the upload finishes, and deleted 14 days later." */
-function setAsideWhen({ rejected, days: n }: ApproveFigures, when: string): string {
-  if (rejected === 0) return ''
-  return ` ${rejectedShots(rejected)} ${are(rejected)} set aside ${when}, and deleted ${days(n)} later.`
+/** " 45 shots not kept are set aside when the upload finishes, and deleted 14 days later." */
+function notKeptWhen({ notKept: n, days: d }: ApproveFigures, when: string): string {
+  if (n === 0) return ''
+  return ` ${shotsNotKept(n)} ${are(n)} set aside ${when}, and deleted ${days(d)} later.`
 }
 
-/** A roll with no shot to send. `when` says when the shots are set aside, if that is known. */
-function allRejected({ total, days: n }: ApproveFigures, when = ''): string {
+/** A roll with no shot kept. `when` says when the shots are set aside, if that is known. */
+function nothingKept({ total, days: n }: ApproveFigures, when = ''): string {
   const aside = when === '' ? 'set aside and' : `set aside ${when}, and`
   return total === 1
-    ? `The 1 shot is rejected: it is ${aside} deleted ${days(n)} later.`
-    : `All ${total} shots are rejected: they are ${aside} deleted ${days(n)} later.`
+    ? `The 1 shot is not kept: it is ${aside} deleted ${days(n)} later.`
+    : `No shot is kept: all ${total} shots are ${aside} deleted ${days(n)} later.`
 }
 
-/**
- * What goes to Immich, said outright: the kept shots, and the undecided shots kept with them.
- * "17 kept shots go to Immich, and 22 undecided shots are kept with them."
- */
-function going({ kept, undecided }: ApproveFigures): string {
-  const go = (n: number): string => (n === 1 ? 'goes' : 'go')
-  if (kept === 0)
-    return `${count(undecided, 'undecided shot')} ${are(undecided)} kept and ${go(undecided)} to Immich.`
-  const sent = `${count(kept, 'kept shot')} ${go(kept)} to Immich`
-  if (undecided === 0) return `${sent}.`
-  return `${sent}, and ${count(undecided, 'undecided shot')} ${are(undecided)} kept with ${kept === 1 ? 'it' : 'them'}.`
+/** "3 kept shots go to Immich and the library." */
+function going({ kept }: ApproveFigures): string {
+  return `${count(kept, 'kept shot')} ${kept === 1 ? 'goes' : 'go'} to Immich and the library.`
 }
 
 /** What the header says once a roll is past review. `path` is set in the mono face. */
@@ -157,34 +149,33 @@ export interface ResultCopy {
 }
 
 export const approve = {
-  /** The line under the button, before any press. */
+  /** The line under the button, before any press. It always gives the count that is deleted. */
   note(figures: ApproveFigures): string {
-    const { sending, undecided } = figures
-    if (sending === 0) return `Approving sends nothing to Immich. ${allRejected(figures)}`
-    const included = undecided > 0 ? ', undecided shots included' : ''
-    return `Approving sends ${shots(sending)} to Immich${included}.${setAside(figures)}`
+    const { kept } = figures
+    if (kept === 0) return `Approving sends nothing to Immich. ${nothingKept(figures)}`
+    return `Approving sends ${count(kept, 'kept shot')} to Immich and the library.${notKept(figures)}`
   },
   /** The line of the second step. Approving is the one action Undo cannot reverse. */
   confirmNote(figures: ApproveFigures): string {
-    if (figures.sending === 0) {
-      return `This can’t be undone. Nothing goes to Immich. ${allRejected(figures)}`
+    if (figures.kept === 0) {
+      return `This can’t be undone. Nothing goes to Immich. ${nothingKept(figures)}`
     }
-    return `This can’t be undone. ${going(figures)}${setAside(figures)}`
+    return `This can’t be undone. ${going(figures)}${notKept(figures)}`
   },
-  confirm: ({ sending }: ApproveFigures): string =>
-    sending === 0 ? 'Approve and upload nothing' : `Approve ${shots(sending)}`,
-  /** The line of the second confirmation, for a roll with every shot rejected. */
+  confirm: ({ kept }: ApproveFigures): string =>
+    kept === 0 ? 'Approve and upload nothing' : `Approve ${shots(kept)}`,
+  /** The line of the second confirmation, for a roll with no shot kept. */
   confirmNothingNote({ total, days: n }: ApproveFigures): string {
     const every =
       total === 1
-        ? 'The 1 shot on this roll is rejected. Nothing goes to Immich, and it is'
-        : `Every shot on this roll is rejected. Nothing goes to Immich, and all ${total} shots are`
+        ? 'The 1 shot on this roll is not kept. Nothing goes to Immich, and it is'
+        : `No shot on this roll is kept. Nothing goes to Immich, and all ${total} shots are`
     return `${every} set aside and deleted ${days(n)} later. Press again to approve.`
   },
   confirmNothing: 'Approve and keep nothing',
-  /** The line above the grid while only the rejected shots show. */
-  showing: ({ rejected }: ApproveFigures): string =>
-    `Showing the ${rejectedShots(rejected)}. To change a decision, cancel first.`,
+  /** The line above the grid while only the shots that are not kept show. */
+  showing: ({ notKept: n }: ApproveFigures): string =>
+    `Showing the ${shotsNotKept(n)}. To change a decision, cancel first.`,
   /** Under the button while a change that wasn't saved still has its message on screen. */
   blocked: (unsaved: number): string =>
     unsaved === 1
@@ -192,11 +183,12 @@ export const approve = {
       : `Approve roll is off: ${unsaved} changes weren’t saved. Retry each, or dismiss its message, first.`,
   /**
    * What became of a roll that is past review, or null while it is in review. One case for
-   * each state: a new state does not compile until it has a sentence here.
+   * each state: a new state does not compile until it has a sentence here. The counts of a
+   * roll past review are what the approval did, read from the files' stages (docs/api.md §4.2).
    */
   result(roll: RollSummary): ResultCopy | null {
     const figures = approveFigures(roll.counts, roll.retention_days)
-    const { total, sending } = figures
+    const { total, kept } = figures
     switch (roll.state) {
       case 'ingested':
       case 'analysed':
@@ -207,39 +199,42 @@ export const approve = {
           roll.upload.status === 'failed' ? 'in the outbox' : 'queued for upload to Immich'
         return {
           text:
-            `Approved. ${shots(sending)} ${are(sending)} ${where}.` +
-            `${setAsideWhen(figures, 'when the upload finishes')} Decisions on this roll can no longer change.`,
+            `Approved. ${shots(kept)} ${are(kept)} ${where}.` +
+            `${notKeptWhen(figures, 'when the upload finishes')} Decisions on this roll can no longer change.`,
         }
       }
       case 'nothing_kept':
         return {
-          text: `Approved. Nothing goes to Immich. ${allRejected(figures, 'when the roll is closed')}`,
+          text: `Approved. Nothing goes to Immich. ${nothingKept(figures, 'when the roll is closed')}`,
         }
       case 'uploaded':
         return {
           text:
-            `Uploaded ${shots(sending)} to Immich. The roll isn’t closed yet` +
-            (figures.rejected === 0 ? '.' : `:${setAsideWhen(figures, 'when it is')}`),
+            `Uploaded ${shots(kept)} to Immich. The roll isn’t closed yet` +
+            (figures.notKept === 0 ? '.' : `:${notKeptWhen(figures, 'when it is')}`),
         }
       case 'closed': {
         const aside = roll.set_aside
         if (aside === null) {
-          // No rejected shot: every shot went up. With rejected shots the API does not say
-          // which it was (kept after all with keep_all, or set aside and since deleted), so
-          // the sentence gives no figure it cannot know (docs/api.md §4.2.1, 3).
+          // Nothing is in `_rejected/`: every shot was kept, or the files of the shots that
+          // were not kept are deleted already. `counts.deleted` says which.
+          const gone = roll.counts.deleted
+          const uploaded = kept > 0 ? `Uploaded ${shots(kept)} to Immich.` : 'Nothing was uploaded.'
           return {
             text:
-              figures.rejected === 0
-                ? `Uploaded ${shots(total)} to Immich. Nothing is set aside.`
-                : 'The roll is closed. None of its files is set aside on the server.',
+              gone === 0
+                ? `${uploaded} Nothing is set aside.`
+                : gone === 1
+                  ? `${uploaded} The 1 shot not kept was deleted.`
+                  : `${uploaded} The ${shotsNotKept(gone)} were deleted.`,
           }
         }
         // The files' stages say what was set aside, never the decisions (docs/api.md §4.2.1).
-        const uploaded = total - aside.shots
+        const uploaded = kept
         const files = `(${count(aside.files, 'file')})`
         const text =
           uploaded > 0
-            ? `Uploaded ${shots(uploaded)} to Immich. ${rejectedShots(aside.shots)} ${files} ${are(aside.shots)} in`
+            ? `Uploaded ${shots(uploaded)} to Immich. ${shotsNotKept(aside.shots)} ${files} ${are(aside.shots)} in`
             : total === 1
               ? `Nothing was uploaded. The 1 shot ${files} is in`
               : `Nothing was uploaded. All ${total} shots ${files} are in`
@@ -284,16 +279,16 @@ export const group = {
 
 export const STATE_WORDS: Record<Decision, string> = {
   keep: 'Kept',
-  reject: 'Rejected',
   undecided: 'Undecided',
 }
 
-const REFUSED: Record<Decision, string> = { keep: 'Keep', reject: 'Reject', undecided: 'Change' }
+const REFUSED: Record<Decision, string> = { keep: 'Keep', undecided: 'Change' }
 
 export const tile = {
   score: 'Score',
   pick: 'Pick',
-  suggestedReject: 'Suggested reject',
+  /** The analysis saw a clear failure. A hint, never a state: the shot stays undecided. */
+  suggestedSkip: 'Suggested skip',
   video: 'Video',
   notScored: 'Not scored',
   notScoredYet: 'Not scored yet',
@@ -302,6 +297,10 @@ export const tile = {
   retryPreview: 'Retry preview',
   /** In the photo's place on a closed roll, for a shot whose files are in `_rejected/`. */
   setAside: 'Set aside',
+  /** The state line of a shot on a roll past review that the approval did not keep. */
+  notKept: 'Not kept',
+  /** In the photo's place once those files are deleted. */
+  deleted: 'Deleted',
   /** The caption's line for a decision the server refused: "Keep wasn’t saved". */
   refused: (decision: Decision): string => `${REFUSED[decision]} wasn’t saved`,
   rank: (rank: number, of: number): string => `${rank} of ${of}`,
@@ -311,7 +310,8 @@ export const keys = {
   move: 'Move',
   nextAndPrevious: 'Next and previous',
   keep: 'Keep',
-  reject: 'Reject',
+  /** U: back to undecided. */
+  clear: 'Clear',
   open: 'Open',
   back: 'Back',
   commands: 'Commands',
@@ -322,13 +322,13 @@ export const keys = {
 
 export const actions = {
   keepShot: 'Keep shot',
-  rejectShot: 'Reject shot',
+  /** Puts a kept shot back to undecided. */
+  clearKeep: 'Clear keep',
   openShot: 'Open shot',
   nextShot: 'Next shot',
   previousShot: 'Previous shot',
   undoLast: 'Undo last decision',
   keepPicks: 'Keep picks',
-  rejectSuggested: 'Reject suggested rejects',
   backToSheet: 'Back to contact sheet',
   showRolls: 'Show rolls',
   logOut: 'Log out',
@@ -337,14 +337,13 @@ export const actions = {
 
 const AGAIN: Record<Decision, string> = {
   keep: 'kept again',
-  reject: 'rejected again',
   undecided: 'undecided again',
 }
 
 export const toast = {
-  /** "Kept 1 shot.", "Rejected 3 shots." */
+  /** "Kept 1 shot.", "Cleared the keep on 3 shots." */
   decided: (decision: Decision, n: number): string =>
-    decision === 'undecided' ? `Cleared ${shots(n)}.` : `${STATE_WORDS[decision]} ${shots(n)}.`,
+    decision === 'undecided' ? `Cleared the keep on ${shots(n)}.` : `Kept ${shots(n)}.`,
   /** "Undone. DSCF4129 is undecided again." */
   undoneOne: (name: string, now: Decision): string => `Undone. ${name} is ${AGAIN[now]}.`,
   /** "Undone. 3 shots are undecided again." When they differ, `now` is null. */
@@ -356,7 +355,7 @@ export const toast = {
   /** Z pressed after a decision or an undo that then failed: the undo was meant to follow it. */
   undoDropped: 'Nothing was undone, because the change before it wasn’t saved.',
   readOnly: 'Decisions on this roll can no longer change.',
-  /** P, X or Z between the two presses of Approve roll. The confirm line stays as it was read. */
+  /** P, U or Z between the two presses of Approve roll. The confirm line stays as it was read. */
   confirming: 'Approve roll is waiting for its second press. Cancel it to change a decision.',
   /** What a screen reader calls the place toasts appear. */
   label: 'Notification',
@@ -389,6 +388,9 @@ export const detail = {
   notScoredYet: 'Not scored yet',
   noPreview: 'No preview',
   setAside: 'Set aside',
+  deleted: 'Deleted',
+  /** Under "Deleted": the shot was not kept, and its files are gone. */
+  deletedWhy: 'This shot was not kept. Its files were deleted after the roll was closed.',
   /** Under "Set aside": where the shot's files are, and until when. */
   setAsideWhere: (path: string, deleteAfter: string): string =>
     `The files are in ${path}/ on the server until ${localDay(deleteAfter)}, then deleted.`,
@@ -420,12 +422,11 @@ export interface ErrorCopy {
 
 const REFUSED_NOUN: Record<Decision, string> = {
   keep: 'keep',
-  reject: 'reject',
   undecided: 'change',
 }
 const lowerFirst = (text: string): string => text.slice(0, 1).toLowerCase() + text.slice(1)
 
-/** "The keep for DSCF4129", "The reject for 3 shots". */
+/** "The keep for DSCF4129", "The change to 3 shots". */
 function refusedWhat(decision: Decision, names: readonly string[]): string {
   const whom = names.length === 1 ? names[0] : shots(names.length)
   return decision === 'undecided'
@@ -516,7 +517,7 @@ export const errors = {
         ? `${SERVER_LATE} ${names[0]} shows what the server last confirmed. Check it, then retry or dismiss this message.`
         : `${SERVER_LATE} The ${shots(names.length)} show what the server last confirmed. Check them, then retry or dismiss this message.`,
   }),
-  /** "Retry keep", "Retry reject". */
+  /** "Retry keep", "Retry change". */
   retryRefused: (decision: Decision): string => `Retry ${REFUSED_NOUN[decision]}`,
   showShot: 'Show shot',
   dismiss: 'Dismiss message',
@@ -556,10 +557,10 @@ export const errors = {
     detail:
       'The decisions changed while it waited for the second press. Check the counts, then approve again.',
   },
-  /** The server refused the confirmation of an all-rejected roll: a shot is no longer rejected. */
-  approvalNotAllRejected: (counts: Counts): ErrorCopy => ({
+  /** The server refused the confirmation that nothing is kept: a shot is marked keep now. */
+  approvalShotsKept: (counts: Counts): ErrorCopy => ({
     failed: 'The roll wasn’t approved.',
-    detail: `Not every shot is rejected any more: the server now holds ${count(counts.kept, 'kept shot')} and ${count(counts.undecided, 'undecided shot')}. The counts show the server’s. Check them, then approve again.`,
+    detail: `A shot is kept now: the server holds ${count(counts.kept, 'kept shot')}. The counts show the server’s. Check them, then approve again.`,
   }),
   /** An approval the server did not answer in time. It may still be copying the files. */
   approvalUnknown: {

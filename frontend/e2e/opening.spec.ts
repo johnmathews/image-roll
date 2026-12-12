@@ -1,5 +1,5 @@
 // W14: a click or a tap on the focused shot opens it, and on a phone a whole roll can be
-// reviewed from the shot view: Keep shot, Next shot, Reject shot, with no trip back to the sheet.
+// reviewed from the shot view: Keep shot, Next shot, Clear keep, with no trip back to the sheet.
 import type { Page } from '@playwright/test'
 
 import {
@@ -93,19 +93,14 @@ test.describe('on a phone, by touch', () => {
     const order = readingOrder(await apiRoll(demo)).map((shot) => shot.id)
     await openSheet(page, demo)
     const bar = page.locator('[data-part="phone-bar"]')
-    await expect(bar.getByRole('button')).toHaveText([
-      'Keep shot',
-      'Reject shot',
-      'Open shot',
-      /^Edit shot/,
-    ])
+    await expect(bar.getByRole('button')).toHaveText(['Keep shot', 'Open shot', /^Edit shot/])
 
     await tile(page, order[3]!).tap()
     await bar.getByRole('button', { name: 'Open shot' }).tap()
     await expect(page).toHaveURL(shotUrl(order[3]!))
   })
 
-  test('a roll is reviewed from the shot view: keep one shot, move next, reject the next', async ({
+  test('a roll is reviewed from the shot view: keep one shot, move next, keep and clear the next', async ({
     page,
     freshDemo,
   }) => {
@@ -128,15 +123,22 @@ test.describe('on a phone, by touch', () => {
     await expect(page).toHaveURL(shotUrl(second.id))
     await expect(page.getByRole('heading', { level: 1 })).toContainText(second.name)
     await expect(state).toHaveText('Undecided')
-    await page.getByRole('button', { name: 'Reject shot' }).tap()
-    await expect(state).toHaveText('Rejected')
+    // The bar's first button says what its press does: it keeps, then it clears the keep.
+    const bar = page.locator('[data-part="phone-bar"]')
+    await expect(bar.getByRole('button')).toHaveText(['Keep shot', /^Edit shot/])
+    await bar.getByRole('button', { name: 'Keep shot' }).tap()
+    await expect(state).toHaveText('Kept')
+    await expect(bar.getByRole('button')).toHaveText(['Clear keep', /^Edit shot/])
+    await bar.getByRole('button', { name: 'Clear keep' }).tap()
+    await expect(state).toHaveText('Undecided')
+    await expect(bar.getByRole('button')).toHaveText(['Keep shot', /^Edit shot/])
 
     await expect
       .poll(async () => {
         const roll = await apiRoll(freshDemo)
         return [shotOf(roll, first.id).decision, shotOf(roll, second.id).decision]
       })
-      .toEqual(['keep', 'reject'])
+      .toEqual(['keep', 'undecided'])
 
     await previous.tap()
     await expect(page).toHaveURL(shotUrl(first.id))
@@ -166,7 +168,7 @@ test.describe('on a phone, by touch', () => {
     await expect(page.locator('[data-part="shot-nav"]')).toBeInViewport()
   })
 
-  test('the row sits under the photo, above the panel, and the bar keeps Keep and Reject', async ({
+  test('the row sits under the photo, above the panel, and the bar keeps Keep shot', async ({
     page,
     demo,
   }) => {
@@ -187,7 +189,6 @@ test.describe('on a phone, by touch', () => {
     }
     await expect(page.locator('[data-part="phone-bar"]').getByRole('button')).toHaveText([
       'Keep shot',
-      'Reject shot',
       /^Edit shot/,
     ])
   })

@@ -17,7 +17,7 @@ from image_roll.retention import sweep as sweep_module
 from image_roll.upload.close import set_aside_file, set_aside_folder
 from tests.ingest.support import FakeNtfy, closed_port_url
 from tests.retention.conftest import (
-    REJECTED_PATHS,
+    NOT_KEPT_PATHS,
     Clock,
     Guard,
     MakeRoll,
@@ -42,7 +42,7 @@ def run(argv: list[str], settings: Settings) -> int:
 
 @pytest.fixture
 def due_roll(catalogue: Catalogue, closed_roll: MakeRoll, clock: Clock) -> object:
-    """A closed roll whose two rejects may be deleted now."""
+    """A closed roll whose two set-aside files may be deleted now."""
     built = closed_roll()
     clock.set(set_aside_at(catalogue, built) + REJECT_RETENTION)
     return built
@@ -72,7 +72,7 @@ def test_sweep_says_what_it_deleted_kept_and_retired_and_exits_zero(
     out = capsys.readouterr().out
     assert "Retention sweep at 2026-12-15" in out
     assert "Deleted from _rejected/" in out
-    for path in REJECTED_PATHS:
+    for path in NOT_KEPT_PATHS:
         assert f"  {ROLL}/{path}  (" in out
     assert f"Roll {ROLL}: 2 files (" in out
     assert f"Kept: 2 set-aside files of roll {later.name}, not due until 2026-12-29" in out
@@ -112,7 +112,7 @@ def test_a_file_left_in_place_makes_the_exit_code_non_zero_and_says_why(
     due_roll: object,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    video = set_aside_file(settings, ROLL, PurePosixPath(REJECTED_PATHS[0]))
+    video = set_aside_file(settings, ROLL, PurePosixPath(NOT_KEPT_PATHS[0]))
     video.chmod(0o644)
     video.write_bytes(bytes(reversed(video.read_bytes())))
 
@@ -120,7 +120,7 @@ def test_a_file_left_in_place_makes_the_exit_code_non_zero_and_says_why(
 
     out = capsys.readouterr().out
     assert "Left in place, although the 14 days are up:" in out
-    assert f"  {ROLL}/{REJECTED_PATHS[0]}: Its checksum" in out
+    assert f"  {ROLL}/{NOT_KEPT_PATHS[0]}: Its checksum" in out
     assert "Needs a look: 1 file that was due was left in place" in out
     assert video.exists()
 
@@ -214,7 +214,7 @@ def test_a_dry_run_sends_nothing(settings: Settings, due_roll: object, ntfy: Fak
 def test_a_run_that_left_a_file_sends_what_needs_a_look(
     settings: Settings, catalogue: Catalogue, due_roll: object, ntfy: FakeNtfy
 ) -> None:
-    for path in REJECTED_PATHS:
+    for path in NOT_KEPT_PATHS:
         target = set_aside_file(settings, ROLL, PurePosixPath(path))
         target.chmod(0o644)
         target.write_bytes(b"changed")
@@ -225,7 +225,7 @@ def test_a_run_that_left_a_file_sends_what_needs_a_look(
     body = request.body.decode("utf-8")
     assert "deleted nothing" in body
     assert "Needs a look: 2 files that were due were left in place" in body
-    assert f"{ROLL}/{REJECTED_PATHS[0]}" in body
+    assert f"{ROLL}/{NOT_KEPT_PATHS[0]}" in body
     assert set(stages(catalogue, due_roll).values()) == {Stage.ARCHIVED, Stage.SET_ASIDE}  # type: ignore[arg-type]
 
 
@@ -285,7 +285,7 @@ def test_a_notification_names_five_left_files_and_counts_the_rest(
 ) -> None:
     from tests.promote.rolls import LIVE_PHOTO, OTHER, RAW_ONLY, RAW_RENDERED, VIDEO
 
-    built = closed_roll(reject=(RAW_RENDERED, RAW_ONLY, LIVE_PHOTO, VIDEO, OTHER))
+    built = closed_roll(not_kept=(RAW_RENDERED, RAW_ONLY, LIVE_PHOTO, VIDEO, OTHER))
     clock.set(set_aside_at(catalogue, built) + REJECT_RETENTION)
     aside = [
         set_aside_file(settings, ROLL, record.rel_path)

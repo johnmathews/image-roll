@@ -1,7 +1,7 @@
 """``image-roll sweep`` and ``image-roll remove-roll``.
 
 ``sweep`` is the daily retention run: it closes every roll that is ready,
-deletes the rejects that were set aside 14 days ago or more, and retires the
+deletes the files that were set aside 14 days ago or more, and retires the
 rolls that have nothing left to do. ``remove-roll`` backs a roll out of the
 catalogue while it is still under review.
 """
@@ -31,7 +31,7 @@ _NAMES_SHOWN = 5
 def register(subparsers: Subparsers) -> None:
     sweep = subparsers.add_parser(
         "sweep",
-        help="Close every roll that is ready, delete the rejected files that were set aside "
+        help="Close every roll that is ready, delete the files that were set aside "
         f"{REJECT_RETENTION.days} days ago or more, and retire finished rolls. The systemd "
         "timer runs it every day.",
     )

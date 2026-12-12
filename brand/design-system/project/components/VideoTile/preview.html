@@ -24,8 +24,6 @@
   .shot-photo { position: relative; aspect-ratio: 3 / 2; }
   .photo { position: absolute; inset: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--canvas); }
   .photo > svg { display: block; width: 100%; height: 100%; }
-  /* A rejected shot recedes: only the photo dims. Its caption keeps full colour. */
-  .shot[data-state="rejected"] .photo > svg { opacity: 0.36; filter: grayscale(0.75); }
   .shot-photo .tag { position: absolute; }
   .shot-photo .at-top { top: var(--space-2); left: var(--space-2); }
   .shot-photo .at-bottom { left: var(--space-2); bottom: var(--space-2); }
@@ -43,7 +41,6 @@
   .score .caption { margin-right: var(--space-1); color: var(--ink-secondary); }
   .state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
   .state[data-state="kept"] { color: var(--keep); }
-  .state[data-state="rejected"] { color: var(--reject); }
   .state[data-state="undecided"], .state[data-state="video"] { color: var(--ink-secondary); }
   .rank, .unscored { color: var(--ink-secondary); white-space: nowrap; }
   /* The pencil mark: a canvas-coloured halo under the wax keeps the line visible on any photo. */
@@ -52,7 +49,6 @@
   .pencil .halo { stroke: var(--canvas); stroke-width: 9.5; opacity: 0.55; }
   .pencil .lead { stroke-width: 4.4; }
   .pencil[data-state="kept"] .lead { stroke: var(--keep); }
-  .pencil[data-state="rejected"] .lead { stroke: var(--reject); }
   .stack { display: grid; gap: var(--space-4); }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
   .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
@@ -77,15 +73,6 @@
   <div class="cap">
     <div class="cap-row"><span class="shot-id code"><span class="shot-no">26</span><span class="shot-file">DSCF4131</span></span><span class="score code">0:42</span></div>
     <div class="cap-row"><span class="state caption" data-state="video">Video</span><span class="rank caption">Not scored</span></div>
-  </div>
-</article>
-</div>
-<div class="eg-block"><p class="eg caption">Rejected by hand</p>
-<article class="shot" data-state="rejected">
-  <div class="shot-photo"><div class="photo"><svg viewBox="0 0 320 180" aria-hidden="true" focusable="false"><use href="#ph-v2"/></svg></div><svg class="pencil" data-state="rejected" viewBox="0 0 312 212" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="halo" d="M29.4 23.4 C44.4 32.2 90.5 58.3 119 76.5 C147.5 94.6 172.2 113.1 200.5 132.3 C228.7 151.5 273.9 181.8 288.6 191.7"/><path class="halo" d="M281.4 32.3 C266.7 40.8 221.2 65.4 193.4 83.1 C165.6 100.8 141.9 120.6 114.6 138.8 C87.3 157 43.8 183.5 29.7 192.5"/><g filter="url(#wax)"><path class="lead" d="M29.4 23.4 C44.4 32.2 90.5 58.3 119 76.5 C147.5 94.6 172.2 113.1 200.5 132.3 C228.7 151.5 273.9 181.8 288.6 191.7"/><path class="lead" d="M281.4 32.3 C266.7 40.8 221.2 65.4 193.4 83.1 C165.6 100.8 141.9 120.6 114.6 138.8 C87.3 157 43.8 183.5 29.7 192.5"/></g></svg><span class="tag at-bottom code-small">MOV 4K</span><span class="tag tag-play"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.4v7.2L9.6 6z" fill="currentColor"/></svg></span><span class="tag at-end code-small">1:15</span></div>
-  <div class="cap">
-    <div class="cap-row"><span class="shot-id code"><span class="shot-no">34</span><span class="shot-file">DSCF4139</span></span><span class="score code">1:15</span></div>
-    <div class="cap-row"><span class="state caption-strong" data-state="rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Rejected</span><span class="rank caption">Not scored</span></div>
   </div>
 </article>
 </div>

@@ -164,7 +164,7 @@ def login_from(settings: Settings) -> Login | None:
             return None
         raise ConfigError(
             f"{_NOT_STARTED}: it would answer to {others} with no login, so anyone who can "
-            "reach it could reject and approve photos.",
+            "reach it could approve a roll, which deletes every shot not marked keep.",
             hint=f"{_HOW} Or leave {ENV_ALLOWED_HOSTS} at this machine's own names "
             "(localhost, 127.0.0.1, ::1) to run it with no login.",
         )

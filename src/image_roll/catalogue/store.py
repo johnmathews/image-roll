@@ -474,7 +474,8 @@ class Catalogue:
             if state is RollState.CLOSED:
                 raise IllegalRollMoveError(
                     f"Couldn't move roll {roll.name!r} from '{roll.state}' to '{state}': a "
-                    "roll is closed together with its rejects being set aside, and this call "
+                    "roll is closed together with its files not kept being set aside, and this "
+                    "call "
                     "changes only the state. Nothing was changed.",
                     hint="This is a fault in the calling code: it should call "
                     "Catalogue.close_roll.",
@@ -549,9 +550,11 @@ class Catalogue:
 
         Raises :class:`RollNotReviewableError` when the shot's roll is not in
         ``REVIEWABLE_ROLL_STATES``, whatever the value. A shot that already has
-        ``decision`` is returned unchanged and nothing is logged.
+        ``decision`` is returned unchanged and nothing is logged. ``Decision.REJECT``
+        is a fault in the caller (``ValueError``): no decision is set to it (ADR-0013).
         """
         _require_actor(actor)
+        _require_current(decision)
         with self._transaction():
             shot = self.get_shot(shot_id)
             roll = self.get_roll_by_id(shot.roll_id)
@@ -603,11 +606,14 @@ class Catalogue:
 
         Raises :class:`RollNotReviewableError` when the roll is not in
         ``REVIEWABLE_ROLL_STATES`` and :class:`UnknownShotError` for an unknown
-        shot. A shot of another roll, and an ``action`` that is empty or in
-        ``STATE_CHANGE_ACTIONS``, are faults in the caller: ``ValueError``.
+        shot. A shot of another roll, the decision ``reject`` (ADR-0013), and an
+        ``action`` that is empty or in ``STATE_CHANGE_ACTIONS``, are faults in the
+        caller: ``ValueError``.
         """
         _require_actor(actor)
         _require_recordable(action)
+        for _, decision in decisions:
+            _require_current(decision)
         changes: list[DecisionChange] = []
         with self._transaction():
             roll = self.get_roll_by_id(roll_id)
@@ -817,7 +823,7 @@ class Catalogue:
                 raise RollNotClosableError(
                     f"Couldn't close roll {roll.name!r}: the roll is {roll.state}, and a roll "
                     f"is closed only once it is {_or(CLOSABLE_ROLL_STATES)}. Until then its "
-                    "rejects stay where they are. Nothing was changed.",
+                    "files stay where they are. Nothing was changed.",
                     hint=_not_closable_hint(roll),
                 )
             files = self.list_files(roll_id=roll.id)
@@ -828,7 +834,8 @@ class Catalogue:
                 first = waiting[0]
                 raise RollNotClosableError(
                     f"Couldn't close roll {roll.name!r}: {_count(len(waiting), 'file')} of it "
-                    f"{'is' if len(waiting) == 1 else 'are'} neither archived nor rejected "
+                    f"{'is' if len(waiting) == 1 else 'are'} neither archived nor at stage "
+                    "'rejected' "
                     f"(the first is {first.rel_path}, at stage '{first.stage}'). A roll is "
                     "closed only when every kept file is in the library. Nothing was changed.",
                     hint="Archive the roll's kept files first, then close it again. Running "
@@ -928,7 +935,7 @@ class Catalogue:
                 raise FileNotDeletableError(
                     f"Couldn't record {record.rel_path} of roll {roll.name!r} as deleted: it "
                     f"was set aside at {_shown(record.set_aside_at)}, which is less than "
-                    f"{REJECT_RETENTION.days} days before {_shown(moment)}. A reject is "
+                    f"{REJECT_RETENTION.days} days before {_shown(moment)}. A set-aside file is "
                     "deleted only after that time. Nothing was changed in the catalogue.",
                     hint="This is a fault in the calling code: it should delete only the "
                     "files Catalogue.deletable_files returns. If the file is already gone "
@@ -1206,7 +1213,7 @@ class Catalogue:
         raise ClockBehindError(
             f"Couldn't {doing}: the clock reads {_shown(moment)}, which is earlier than the "
             f"newest time in the catalogue's event log ({_shown(newest)}). A clock that "
-            f"went backwards would count the {REJECT_RETENTION.days} days before a reject "
+            f"went backwards would count the {REJECT_RETENTION.days} days before a set-aside file "
             "is deleted wrongly, so nothing was changed.",
             hint="Check this machine's clock and its time sync (timedatectl), then run this "
             f"again once the clock has passed {_shown(newest)}. If the clock is right now, "
@@ -1563,6 +1570,16 @@ def _require_actor(actor: str) -> None:
         raise ValueError("actor is empty: every catalogue change records who or what made it")
 
 
+def _require_current(decision: Decision) -> None:
+    """Refuse the one decision that is only read, never set (ADR-0013)."""
+    if decision is Decision.REJECT:
+        raise ValueError(
+            "'reject' is no longer a decision: a shot is marked keep or left undecided, and "
+            "every shot not marked keep is set aside when its roll is closed. Set "
+            "Decision.KEEP or Decision.UNDECIDED"
+        )
+
+
 def _require_recordable(action: str) -> None:
     if not action.strip() or action in STATE_CHANGE_ACTIONS:
         raise ValueError(
@@ -1626,13 +1643,14 @@ def _not_removable_hint(roll: Roll) -> str:
     if roll.state is RollState.APPROVED:
         return (
             "An approved roll is on its way to Immich. Let its upload finish: image-roll "
-            f"upload {roll.name}. Its rejected files are then set aside and deleted after "
+            f"upload {roll.name}. The files of its shots not kept are then set aside and "
+            "deleted after "
             f"{REJECT_RETENTION.days} days, and a photo that should not be in Immich is "
             "removed there."
         )
     return (
         "The roll has been through the pipeline: its kept files are in Immich and in the "
-        f"library, its rejected files are deleted {REJECT_RETENTION.days} days after it was "
+        f"library, its other files are deleted {REJECT_RETENTION.days} days after it was "
         "closed, and the retention sweep then takes it out of the catalogue. Nothing needs "
         "removing by hand."
     )

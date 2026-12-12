@@ -25,7 +25,7 @@ import {
   signOut,
   test,
 } from './support/fixtures.ts'
-import { approve, close, decide, uploadedNotClosed } from './support/pipeline.ts'
+import { approve, close, decide, keepAllBut, uploadedNotClosed } from './support/pipeline.ts'
 
 const DARK = { attribute: 'data-theme' } as const
 const THEMES = ['light', 'dark'] as const
@@ -63,14 +63,24 @@ const fitsItsWidth = (page: Page): Promise<boolean> =>
 /** Each screen of the app, and how to get it on the page. */
 const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }[] = [
   {
-    name: 'the contact sheet, with a kept shot, a rejected shot and the toast',
+    name: 'the contact sheet, with two kept shots and the toast',
     open: async (page, demo) => {
       await openSheet(page, demo)
       await page.keyboard.press('p')
       await page.keyboard.press('j')
-      await page.keyboard.press('x')
+      await page.keyboard.press('p')
       await expect(page.locator('[data-part="toast"]')).toBeVisible()
       await expect(page.locator('svg.pencil')).toHaveCount(2)
+    },
+  },
+  {
+    name: 'the contact sheet after a keep is cleared, with its toast',
+    open: async (page, demo) => {
+      await openSheet(page, demo)
+      await page.keyboard.press('p')
+      await page.keyboard.press('u')
+      await expect(page.locator('[data-part="toast"]')).toContainText('Cleared the keep')
+      await expect(page.locator('svg.pencil')).toHaveCount(0)
     },
   },
   {
@@ -83,36 +93,42 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     },
   },
   {
-    name: 'the second step of Approve roll',
+    name: 'the second step of Approve roll, with three shots kept',
     open: async (page, demo) => {
+      const order = readingOrder(await apiRoll(demo))
+      await decide(demo, [order[0]!.id, order[2]!.id, order[5]!.id], 'keep')
       await openSheet(page, demo)
       await page.getByRole('button', { name: 'Approve roll' }).click()
+      await expect(page.getByRole('button', { name: 'Approve 3 shots' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Show not kept' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused()
     },
   },
   {
-    name: 'the second step of Approve roll, showing the rejected shots alone',
+    name: 'the second step of Approve roll, with no shot kept',
     open: async (page, demo) => {
       await openSheet(page, demo)
-      await page.keyboard.press('x')
-      await page.keyboard.press('j')
-      await page.keyboard.press('x')
-      await expect(page.locator('[data-count="rejected"] b')).toHaveText('2')
       await page.getByRole('button', { name: 'Approve roll' }).click()
-      await page.getByRole('button', { name: 'Show rejected' }).click()
+      await expect(page.getByRole('button', { name: 'Approve and upload nothing' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    },
+  },
+  {
+    name: 'the second step of Approve roll, showing only the shots not kept',
+    open: async (page, demo) => {
+      const order = readingOrder(await apiRoll(demo))
+      await keepAllBut(demo, order, [order[0]!.id, order[1]!.id])
+      await openSheet(page, demo)
+      await expect(page.locator('[data-count="not-kept"] b')).toHaveText('2')
+      await page.getByRole('button', { name: 'Approve roll' }).click()
+      await page.getByRole('button', { name: 'Show not kept' }).click()
       await expect(page.locator('[data-part="showing"]')).toBeVisible()
       await expect(page.locator('[data-shot-id]')).toHaveCount(2)
     },
   },
   {
-    name: 'the second confirmation of a roll with every shot rejected',
+    name: 'the second confirmation of a roll with no shot kept',
     open: async (page, demo) => {
-      const roll = await apiRoll(demo)
-      await decide(
-        demo,
-        readingOrder(roll).map((shot) => shot.id),
-        'reject',
-      )
       await openSheet(page, demo)
       await page.getByRole('button', { name: 'Approve roll' }).click()
       await page.getByRole('button', { name: 'Approve and upload nothing' }).click()
@@ -138,7 +154,7 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
       )
       await page.keyboard.press('p')
       await page.keyboard.press('j')
-      await page.keyboard.press('x')
+      await page.keyboard.press('p')
       await expect(page.getByRole('alert')).toHaveCount(2)
       await expect(page.locator('[data-part="refused"]')).toHaveCount(2)
       await expect(page.getByRole('button', { name: 'Approve roll' })).toBeDisabled()
@@ -200,7 +216,7 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
       await openSheet(page, demo)
       await page.route('**/api/shots/*/decision', (route) => route.abort())
       await page.keyboard.press('k')
-      await page.keyboard.press('x')
+      await page.keyboard.press('p')
       await expect(page.getByRole('alert')).toBeVisible()
     },
   },
@@ -390,8 +406,8 @@ test.describe('touch targets at 390px', () => {
     expect(await smallTargets(page, HEADER_CONTROLS), 'the contact sheet').toEqual([])
 
     // The confirm step has the most buttons a header holds, on two rows.
-    await page.keyboard.press('x')
-    await expect(page.locator('[data-count="rejected"] b')).toHaveText('1')
+    await page.keyboard.press('p')
+    await expect(page.locator('[data-count="kept"] b')).toHaveText('1')
     await page.getByRole('button', { name: 'Approve roll' }).click()
     await expect(page.locator('[data-part="approve-confirm"]').getByRole('button')).toHaveCount(3)
     expect(await smallTargets(page, HEADER_CONTROLS), 'the confirm step').toEqual([])
@@ -407,7 +423,7 @@ test.describe('touch targets at 390px', () => {
     freshDemo,
   }) => {
     await openSheet(page, freshDemo)
-    await page.keyboard.press('x')
+    await page.keyboard.press('p')
     await page.getByRole('button', { name: 'Approve roll' }).click()
     const buttons = page.locator('[data-part="approve-confirm"]').getByRole('button')
     await expect(buttons).toHaveCount(3)
@@ -450,6 +466,8 @@ test.describe('an approved roll', () => {
 
   test.beforeAll(async () => {
     approved = await startDemo()
+    const order = readingOrder(await apiRoll(approved))
+    await decide(approved, [order[0]!.id, order[2]!.id], 'keep')
     const answer = await approved.fetch(`/api/rolls/${DEMO_ROLL}/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -483,8 +501,9 @@ test.describe('a closed roll', () => {
 
   test.beforeAll(async () => {
     closed = await startDemo()
-    setAside = readingOrder(await apiRoll(closed))[1]!.id
-    await decide(closed, [setAside], 'reject')
+    const order = readingOrder(await apiRoll(closed))
+    setAside = order[1]!.id
+    await keepAllBut(closed, order, [setAside])
     await approve(closed)
     await uploadedNotClosed(closed)
     await close(closed)

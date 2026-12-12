@@ -8,7 +8,8 @@ Every action and every roll, reached from the keyboard with ⌘K.
 - **The highlighted row:** a `tile` fill and a 2px `accent` marker down the left edge.
 - **The foot:** three hints in the ShortcutBar's style: "Move", "Run", "Close".
 - A command is a verb and its object: "Keep shot", "Approve roll", "Switch to light theme".
-- **Two commands act on many shots at once**, under Roll: "Keep picks" keeps every suggested pick that is not kept yet, and "Reject suggested rejects" rejects every suggested reject that is not rejected yet. Each is one action: the Toast says "Rejected 3 shots." and one Undo reverses all of it. A command with nothing left to do is absent.
+- **Under Shot:** "Keep shot" with P, "Clear keep" with U, which puts a kept shot back to undecided, and "Edit shot" with E.
+- **One command acts on many shots at once**, under Roll: "Keep picks" keeps every suggested pick that is not kept yet. It is one action: the Toast says "Kept 3 shots." and one Undo reverses all of it. With nothing left to do it is absent. No command acts on the suggested skips: a shot that is not kept needs no decision.
 - **On the shot detail view**, under Shot: "Next shot" with J and "Previous shot" with K, then "Back to contact sheet" with Esc. "Open shot" is absent there. "Previous shot" is absent on the first shot and "Next shot" on the last.
 - On a touch screen the field's text is 16px, so the browser does not zoom the page when the field takes focus.
 
@@ -18,7 +19,7 @@ Every action and every roll, reached from the keyboard with ⌘K.
 - **Typing:** the list narrows to rows that match. The first match is highlighted.
 - **Nothing matches:** one line in `body`: "No command or roll matches “aprove”."
 - **Edit shot** is listed under Shot at 40% opacity with `aria-disabled="true"`. Running it closes the palette and shows "Edit is coming. Nothing changed." in the Toast.
-- **On an approved roll:** Keep shot, Reject shot, Edit shot and Approve roll are absent.
+- **On an approved roll:** Keep shot, Clear keep, Edit shot and Approve roll are absent.
 - **On a server that asks for a login:** "Log out" is listed under Login. It ends the session and shows the LoginScreen. A server with no login has no Login section.
 
 ## You provide

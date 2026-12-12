@@ -9,7 +9,7 @@
 
 ## 1. The direction
 
-The direction is Safelight with grease-pencil marks: warm near-black surfaces, one amber accent, groups of shots on bands of film, a pencil loop round a kept shot and a pencil cross through a rejected one. Linear lends its density, its calm and its shortcuts kept in view. The darkroom lends the safelight, the contact sheet and the pencil. The app writes in plain words. The reasons, goals and anti-goals are in the [brand design](brand-design.md).
+The direction is Safelight with grease-pencil marks: warm near-black surfaces, one amber accent, groups of shots on bands of film, and a pencil loop round a kept shot. A shot is undecided or kept ([ADR-0013](adr/0013-keep-or-nothing.md)): the `reject` colour, the pencil cross, the rejected glyph and the dimmed photo of the first build are withdrawn ([brand design](brand-design.md) §10, call 49). Linear lends its density, its calm and its shortcuts kept in view. The darkroom lends the safelight, the contact sheet and the pencil. The app writes in plain words. The reasons, goals and anti-goals are in the [brand design](brand-design.md).
 
 ## 2. The design system
 
@@ -56,7 +56,7 @@ A visual change starts as a mockup and waits for a pick before any code. Each qu
 | Mockup | Question | Decision |
 | --- | --- | --- |
 | [261212-brand-directions](../brand/design-system/mockups/261212-brand-directions/README.md) | Which brand direction, and which voice | Safelight with grease-pencil marks, and the plain voice (2026-12-12) |
-| [261212-approve](../brand/design-system/mockups/261212-approve/README.md) | What the Approve step says about rejects, and how to look them over | 1a: one line in the header with the counts and the days, and "Show rejected" filters the sheet (2026-12-12). Built with days in place of a date: no date exists before the upload ends |
+| [261212-approve](../brand/design-system/mockups/261212-approve/README.md) | What the Approve step says about the shots that are deleted, and how to look them over | 1a: one line in the header with the counts and the days, and a filter on the sheet, now "Show not kept" (2026-12-12). Built with days in place of a date: no date exists before the upload ends |
 | [261212-refused-decisions](../brand/design-system/mockups/261212-refused-decisions/README.md) | Where a refused decision's message sits | 2c: a message pinned above the sheet with the server's reason and three buttons, and a line on the shot's caption (2026-12-12) |
 | [261212-login](../brand/design-system/mockups/261212-login/README.md) | What the login screen looks like | 3a: a panel in the middle, with the message above it as an InlineError (2026-12-12). Built with the countdown, in seconds as words under the message: the API gives the seconds left |
 | [261212-opening-a-shot](../brand/design-system/mockups/261212-opening-a-shot/README.md) | How a tap opens a shot, and where next and previous sit on a phone | 4c: "Open shot" as a third button in the phone's bar, nothing drawn on the photo, and "Previous shot" and "Next shot" under the photo with the shot's place between them (2026-12-12) |

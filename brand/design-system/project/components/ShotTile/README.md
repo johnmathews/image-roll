@@ -3,12 +3,12 @@ One shot on the contact sheet: its photo with the marks and tags over it, and a 
 ## Use
 
 - **The photo box** is 3:2 with `radius-xs` corners on a `canvas` ground. The photo is fitted whole and never cropped, because the reviewer judges its edges. A portrait or a wide photo leaves `canvas` at its sides.
-- **Over the photo**, in this order from the bottom: the PencilMark, then the PhotoTags. Pick or Suggested reject sits at the top left. The formats sit at the bottom left. Both are `space-2` from the corner.
+- **Over the photo**, in this order from the bottom: the PencilMark, then the PhotoTags. Pick or Suggested skip sits at the top left. The formats sit at the bottom left. Both are `space-2` from the corner.
 - **The caption** sits `space-2` under the photo, its lines `space-0-5` apart.
   1. The number of the shot's place on the roll in `code` and `ink`, then the file name in `code` at weight 400 and `ink-secondary`, cut with an ellipsis. On the right, "Score" in `caption` and `ink-secondary` and the figure in `code`.
   2. The state: its glyph and its word. On the right, the rank in its group, "2 of 5", in `caption` and `ink-secondary`.
   3. The reasons in `caption` and `ink`, joined by middle dots. Absent when there are none.
-  4. Only for a decision the server refused: the error glyph and "Keep wasn’t saved" or "Reject wasn’t saved" in `caption-strong` and `error-ink`.
+  4. Only for a decision the server refused: the error glyph and "Keep wasn’t saved", or "Change wasn’t saved" for a keep the server would not clear, in `caption-strong` and `error-ink`.
 
 ## States
 
@@ -16,19 +16,21 @@ One shot on the contact sheet: its photo with the marks and tags over it, and a 
 | --- | --- | --- |
 | Undecided | Clean | The ring and "Undecided" in `caption` and `ink-secondary` |
 | Kept | A pencil loop round it | The tick and "Kept" in `caption-strong` and `keep` |
-| Rejected | A pencil cross through it. The photo dims to 36% opacity and loses three quarters of its colour | The cross and "Rejected" in `caption-strong` and `reject`. Every line keeps full colour |
 | Suggested pick | The Pick tag | Unchanged. A pick that is then kept shows the loop under the tag |
-| Suggested reject | The Suggested reject tag | Still "Undecided". The reasons say why |
+| Suggested skip | The Suggested skip tag | Still "Undecided". The reasons say why |
 | Focused | A 2px `focus` ring at a 2px offset round the whole tile, `radius-md` | Unchanged |
 | Not scored yet | Clean | No score and no rank. The third line says "Not scored yet" in `ink-secondary` |
-| No preview | An empty `canvas` box that says "No preview" in `caption` and `ink-secondary`, on a patch of `canvas` over a pencil cross. Tags and marks as usual | No score and no rank. The third line says "Not scored" in `ink-secondary` |
+| No preview | An empty `canvas` box that says "No preview" in `caption` and `ink-secondary`, on a patch of `canvas`. Tags and marks as usual | No score and no rank. The third line says "Not scored" in `ink-secondary` |
 | Decision not saved | As the server has it: the mark of the state it still holds | The state the server holds, then the fourth line. It goes when the InlineError above the sheet is retried or dismissed |
-| Set aside | An empty `canvas` box that says "Set aside" in `caption` and `ink-secondary`, on a patch of `canvas` over the pencil cross. Tags as usual | "Rejected", with the score and the rank it had |
+| Kept, past review | A pencil loop round it, whether the shot was marked keep or the approval kept everything | The tick and "Kept" |
+| Not kept, past review | Clean | "Not kept" in `caption` and `ink-secondary`, with no glyph. No shot of an approved roll says "Undecided" |
+| Set aside | An empty `canvas` box that says "Set aside" in `caption` and `ink-secondary`, on a patch of `canvas`. Tags as usual | "Not kept", with the score and the rank it had |
+| Deleted | The same box, saying "Deleted" | As Set aside |
 | Preview error | The error glyph and "Preview didn’t load." in `caption-strong` and `error-ink`, and a secondary Button "Retry preview", 26px tall | Unchanged: the score and the rank are known |
 
 A state is always said in words. The mark and the colour repeat it.
 
-"No preview" means the analysis could not read any file of the shot. "Set aside" means the roll is closed and the shot's files are in `_rejected/<roll>/` on the server: nothing is missing and nothing failed. "Preview error" means the browser could not load a preview that exists.
+"No preview" means the analysis could not read any file of the shot. "Set aside" means the roll is closed, the shot was not kept and its files are in `_rejected/<roll>/` on the server: nothing is missing and nothing failed. "Deleted" means those files have since been deleted. No photo dims and no shot is crossed out: a shot is kept or it is not. "Preview error" means the browser could not load a preview that exists.
 
 The score shows as a whole number from 0 to 100.
 

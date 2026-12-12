@@ -39,7 +39,8 @@ class RemovalPlan:
     roll: Roll
     shots: int
     files: int
-    #: How many shots carry a keep or a reject. Those decisions are lost.
+    #: How many shots carry a decision: a keep, or a ``reject`` from an earlier release. Those
+    #: decisions are lost.
     decided: int
     #: The roll's folder on the dataset, or ``None`` when it is in neither place.
     folder: Path | None

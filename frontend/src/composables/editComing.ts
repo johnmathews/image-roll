@@ -20,7 +20,7 @@ export function sayEditComing(): void {
   useSheetStore().toast = { id: editToastId, text: copy.edit.message, undo: false }
 }
 
-/** E on a screen where Keep and Reject work. Elsewhere the key does nothing. */
+/** E on a screen where Keep shot works. Elsewhere the key does nothing. */
 export function useEditShortcut(): void {
   const sheet = useSheetStore()
   const deciding = computed(() => sheet.reviewable && sheet.approval.step === 'idle')

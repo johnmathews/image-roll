@@ -19,24 +19,17 @@ import {
 
 /** The word under a shot for its decision. A video with no decision reads "Video". */
 const stateWord = (shot: ApiShot): string =>
-  shot.decision === 'keep'
-    ? 'Kept'
-    : shot.decision === 'reject'
-      ? 'Rejected'
-      : shot.shape === 'video'
-        ? 'Video'
-        : 'Undecided'
+  shot.decision === 'keep' ? 'Kept' : shot.shape === 'video' ? 'Video' : 'Undecided'
 
 /** Every shot's state and the header's counts are what the API holds. */
 async function expectScreenToMatch(page: Page, roll: ApiRoll): Promise<void> {
   for (const shot of readingOrder(roll)) {
     await expect(tile(page, shot.id).locator('[data-part="state"]')).toHaveText(stateWord(shot))
   }
-  for (const name of ['kept', 'rejected', 'undecided'] as const) {
-    await expect(page.locator(`[data-count="${name}"] b`)).toHaveText(
-      String(roll.roll.counts[name]),
-    )
-  }
+  await expect(page.locator('[data-count="kept"] b')).toHaveText(String(roll.roll.counts.kept))
+  await expect(page.locator('[data-count="not-kept"] b')).toHaveText(
+    String(roll.roll.counts.not_kept),
+  )
 }
 
 test('a decision made in the app is in the event log, and undo restores the one before', async ({
@@ -49,9 +42,9 @@ test('a decision made in the app is in the event log, and undo restores the one 
   const eventsBefore = await eventLog(freshDemo.root, DEMO_ROLL)
   await openSheet(page, freshDemo)
 
-  await page.keyboard.press('x')
-  await expect(page.locator('[data-part="toast"]')).toContainText('Rejected 1 shot.')
-  await expect.poll(async () => shotOf(await apiRoll(freshDemo), shot.id).decision).toBe('reject')
+  await page.keyboard.press('p')
+  await expect(page.locator('[data-part="toast"]')).toContainText('Kept 1 shot.')
+  await expect.poll(async () => shotOf(await apiRoll(freshDemo), shot.id).decision).toBe('keep')
 
   // The catalogue logs the change to the shot, and one line for the action undo will reverse.
   const afterDecision = await eventLog(freshDemo.root, DEMO_ROLL)
@@ -62,7 +55,7 @@ test('a decision made in the app is in the event log, and undo restores the one 
       actor: 'web',
       shot_id: shot.id,
       old: 'undecided',
-      new: 'reject',
+      new: 'keep',
     }),
   ])
   expect(logged.filter((event) => event.shot_id === null).map((event) => event.action)).toEqual([
@@ -78,7 +71,7 @@ test('a decision made in the app is in the event log, and undo restores the one 
 
   const afterUndo = await eventLog(freshDemo.root, DEMO_ROLL)
   expect(afterUndo.slice(afterDecision.length).filter((event) => event.shot_id !== null)).toEqual([
-    expect.objectContaining({ shot_id: shot.id, old: 'reject', new: 'undecided' }),
+    expect.objectContaining({ shot_id: shot.id, old: 'keep', new: 'undecided' }),
   ])
   expect((await apiRoll(freshDemo)).roll.undoable).toBe(0)
 })
@@ -88,8 +81,12 @@ test('undo restores the decision before, whatever it was', async ({ page, freshD
   await openSheet(page, freshDemo)
 
   await page.keyboard.press('p')
-  await page.keyboard.press('x')
-  await expect.poll(async () => shotOf(await apiRoll(freshDemo), shot.id).decision).toBe('reject')
+  await expect.poll(async () => shotOf(await apiRoll(freshDemo), shot.id).decision).toBe('keep')
+  await page.keyboard.press('u')
+  await expect(page.locator('[data-part="toast"]')).toContainText('Cleared the keep on 1 shot.')
+  await expect
+    .poll(async () => shotOf(await apiRoll(freshDemo), shot.id).decision)
+    .toBe('undecided')
   await page.keyboard.press('z')
 
   await expect(tile(page, shot.id).locator('[data-part="state"]')).toHaveText('Kept')
@@ -102,7 +99,8 @@ test('undo restores the decision before, whatever it was', async ({ page, freshD
 test('the Undo button in the toast does what Z does', async ({ page, freshDemo }) => {
   const shot = readingOrder(await apiRoll(freshDemo))[0]!
   await openSheet(page, freshDemo)
-  await page.keyboard.press('x')
+  await page.keyboard.press('p')
+  await expect(tile(page, shot.id).locator('[data-part="state"]')).toHaveText('Kept')
 
   await page.locator('[data-part="toast"]').getByRole('button', { name: /Undo/ }).click()
 
@@ -114,22 +112,18 @@ test('the Undo button in the toast does what Z does', async ({ page, freshDemo }
 
 test('a batch is one action: one toast, one undo', async ({ page, freshDemo }) => {
   const before = await apiRoll(freshDemo)
-  const suggested = readingOrder(before).filter((shot) => shot.analysis?.suggestion === 'reject')
+  const suggested = readingOrder(before).filter((shot) => shot.analysis?.suggestion === 'pick')
   expect(suggested.length).toBeGreaterThan(1)
   const eventsBefore = (await eventLog(freshDemo.root, DEMO_ROLL)).length
   await openSheet(page, freshDemo)
 
   await page.keyboard.press('Control+k')
-  await page.keyboard.type('reject suggested')
+  await page.keyboard.type('keep picks')
   await page.keyboard.press('Enter')
 
-  await expect(page.locator('[data-part="toast"]')).toContainText(
-    `Rejected ${suggested.length} shots.`,
-  )
-  await expect(page.locator('[data-count="rejected"] b')).toHaveText(String(suggested.length))
-  await expect
-    .poll(async () => (await apiRoll(freshDemo)).roll.counts.rejected)
-    .toBe(suggested.length)
+  await expect(page.locator('[data-part="toast"]')).toContainText(`Kept ${suggested.length} shots.`)
+  await expect(page.locator('[data-count="kept"] b')).toHaveText(String(suggested.length))
+  await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(suggested.length)
   const after = await apiRoll(freshDemo)
   expect(after.roll.undoable).toBe(1)
   const logged = (await eventLog(freshDemo.root, DEMO_ROLL)).slice(eventsBefore)
@@ -137,14 +131,14 @@ test('a batch is one action: one toast, one undo', async ({ page, freshDemo }) =
   expect(changed.map((event) => event.shot_id).sort()).toEqual(
     suggested.map((shot) => shot.id).sort(),
   )
-  expect(changed.every((event) => event.old === 'undecided' && event.new === 'reject')).toBe(true)
+  expect(changed.every((event) => event.old === 'undecided' && event.new === 'keep')).toBe(true)
   expect(logged.filter((event) => event.action === 'decision_action')).toHaveLength(1)
 
   await page.keyboard.press('z')
   await expect(page.locator('[data-part="toast"]')).toContainText(
     `Undone. ${suggested.length} shots are undecided again.`,
   )
-  await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.rejected).toBe(0)
+  await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(0)
 })
 
 test('a decision the server never got is taken back, said, and can be retried', async ({
@@ -192,7 +186,7 @@ test('a decision the server refuses is taken back with the server’s reason', a
     }),
   )
 
-  await page.keyboard.press('x')
+  await page.keyboard.press('p')
 
   await expect(page.getByRole('alert')).toContainText(
     'Another process holds the catalogue. Try again.',
@@ -259,19 +253,19 @@ test('a decision made right after going back to the sheet stays, and the screen 
   await page.keyboard.press('Escape')
   await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(first.id))
   await page.keyboard.press('j')
-  await page.keyboard.press('x') // on the next shot, before the first answer
-  await expect(tile(page, second.id).locator('[data-part="state"]')).toHaveText('Rejected')
+  await page.keyboard.press('p') // on the next shot, before the first answer
+  await expect(tile(page, second.id).locator('[data-part="state"]')).toHaveText('Kept')
   const readAgain = page.waitForResponse(
     (response) =>
       response.request().method() === 'GET' && response.url().endsWith(`/api/rolls/${DEMO_ROLL}`),
   )
   letGo()
 
-  await expect.poll(async () => shotOf(await apiRoll(freshDemo), second.id).decision).toBe('reject')
+  await expect.poll(async () => shotOf(await apiRoll(freshDemo), second.id).decision).toBe('keep')
   await readAgain
   const settled = await apiRoll(freshDemo)
   expect(shotOf(settled, first.id).decision).toBe('keep')
-  expect(settled.roll.counts).toMatchObject({ kept: 1, rejected: 1 })
+  expect(settled.roll.counts).toMatchObject({ kept: 2, not_kept: settled.roll.counts.shots - 2 })
   await expectScreenToMatch(page, settled)
 })
 
@@ -296,15 +290,15 @@ test('a refused decision’s message stays through three more key presses, and i
   await openSheet(page, freshDemo)
   await page.route(`**/api/shots/${first.id}/decision`, (route) => route.fulfill(BUSY))
 
-  await page.keyboard.press('x')
+  await page.keyboard.press('p')
 
   const message = errorBanners(page)
   await expect(message).toHaveCount(1)
-  await expect(message).toContainText(`The reject for ${first.name} wasn’t saved.`)
+  await expect(message).toContainText(`The keep for ${first.name} wasn’t saved.`)
   await expect(message).toContainText(`${first.name} is still undecided.`)
   await expect(message).toContainText('Another process holds the catalogue. Try again.')
   const line = tile(page, first.id).locator('[data-part="refused"]')
-  await expect(line).toHaveText('Reject wasn’t saved')
+  await expect(line).toHaveText('Keep wasn’t saved')
   await expect(tile(page, first.id).locator('[data-part="state"]')).toHaveText('Undecided')
 
   // Three more key presses: a move, a keep that is saved, and its undo.
@@ -315,8 +309,8 @@ test('a refused decision’s message stays through three more key presses, and i
   await expect(page.locator('[data-part="toast"]')).toContainText('Undone.')
 
   await expect(message).toHaveCount(1)
-  await expect(message).toContainText(`The reject for ${first.name} wasn’t saved.`)
-  await expect(line).toHaveText('Reject wasn’t saved')
+  await expect(message).toContainText(`The keep for ${first.name} wasn’t saved.`)
+  await expect(line).toHaveText('Keep wasn’t saved')
   // It stays in view while the sheet scrolls.
   for (let press = 0; press < 30; press += 1) await page.keyboard.press('j')
   await expect(tile(page, first.id)).not.toBeInViewport()
@@ -333,8 +327,8 @@ test('a refused decision’s message stays through three more key presses, and i
   expect(shotOf(await apiRoll(freshDemo), second.id).decision).toBe('undecided')
 })
 
-// Finding F19: a refused keep on a rejected shot, another key, then Approve. Before W13 the
-// next key press removed the message and the roll was approved with the shot rejected.
+// Finding F19: a refused keep, another key, then Approve. Before W13 the next key press removed
+// the message, and the roll was approved without the shot: under ADR-0013 it would be deleted.
 test('a refused keep is not lost into an approval: Approve roll is off until it is retried or dismissed', async ({
   page,
   freshDemo,
@@ -343,8 +337,6 @@ test('a refused keep is not lost into an approval: Approve roll is off until it 
   const first = order[0]!
   const total = order.length
   await openSheet(page, freshDemo)
-  await page.keyboard.press('x')
-  await expect.poll(async () => shotOf(await apiRoll(freshDemo), first.id).decision).toBe('reject')
   await page.route(`**/api/shots/${first.id}/decision`, (route) => route.fulfill(BUSY))
   const approvals: string[] = []
   page.on('request', (request) => {
@@ -354,7 +346,7 @@ test('a refused keep is not lost into an approval: Approve roll is off until it 
   await page.keyboard.press('p')
   const message = errorBanners(page)
   await expect(message).toContainText(`The keep for ${first.name} wasn’t saved.`)
-  await expect(message).toContainText(`${first.name} is still rejected.`)
+  await expect(message).toContainText(`${first.name} is still undecided.`)
   // Another key: the next shot is kept, and the server saves it.
   await page.keyboard.press('j')
   await page.keyboard.press('p')
@@ -372,7 +364,7 @@ test('a refused keep is not lost into an approval: Approve roll is off until it 
   // The palette's command does not get past it either.
   await page.keyboard.press('Control+k')
   await page.getByRole('dialog').getByRole('option', { name: 'Approve roll' }).click()
-  await expect(page.getByRole('button', { name: /^Approve \d+ shots$/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Approve \d+ shots?$/ })).toHaveCount(0)
   expect(approvals).toEqual([])
   expect((await apiRoll(freshDemo)).roll.state).toBe('analysed')
 
@@ -383,8 +375,43 @@ test('a refused keep is not lost into an approval: Approve roll is off until it 
   await expect(message).toHaveCount(0)
   await expect(approveRoll).toBeEnabled()
   await approveRoll.click()
-  await expect(page.getByRole('button', { name: `Approve ${total} shots` })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Approve 2 shots' })).toBeVisible()
+  await expect(page.locator('[data-part="approve-note"]')).toContainText(
+    `${total - 2} shots are not kept`,
+  )
   expect(shotOf(await apiRoll(freshDemo), first.id).decision).toBe('keep')
+})
+
+// The other way round: a keep the server would not clear must not go to Immich unseen.
+test('a refused clear says the shot is still kept, and Approve roll is off until it is dealt with', async ({
+  page,
+  freshDemo,
+}) => {
+  const first = readingOrder(await apiRoll(freshDemo))[0]!
+  await openSheet(page, freshDemo)
+  await page.keyboard.press('p')
+  await expect.poll(async () => shotOf(await apiRoll(freshDemo), first.id).decision).toBe('keep')
+  await page.route(`**/api/shots/${first.id}/decision`, (route) => route.fulfill(BUSY))
+
+  await page.keyboard.press('u')
+
+  const message = errorBanners(page)
+  await expect(message).toContainText(`The change to ${first.name} wasn’t saved.`)
+  await expect(message).toContainText(`${first.name} is still kept.`)
+  await expect(tile(page, first.id).locator('[data-part="refused"]')).toHaveText(
+    'Change wasn’t saved',
+  )
+  await expect(tile(page, first.id).locator('[data-part="state"]')).toHaveText('Kept')
+  await expect(page.locator('[data-count="kept"] b')).toHaveText('1')
+  await expect(page.getByRole('button', { name: 'Approve roll' })).toBeDisabled()
+
+  await page.unroute(`**/api/shots/${first.id}/decision`)
+  await message.getByRole('button', { name: 'Retry change' }).click()
+  await expect(tile(page, first.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  await expect(message).toHaveCount(0)
+  await expect
+    .poll(async () => shotOf(await apiRoll(freshDemo), first.id).decision)
+    .toBe('undecided')
 })
 
 test('two refused decisions give two messages, and a refusal during the confirm step cancels it', async ({
@@ -401,11 +428,11 @@ test('two refused decisions give two messages, and a refusal during the confirm 
     await route.fulfill(BUSY)
   })
 
-  await page.keyboard.press('x')
+  await page.keyboard.press('p')
   await page.keyboard.press('j')
   await page.keyboard.press('p')
   await page.getByRole('button', { name: 'Approve roll' }).click()
-  await expect(page.getByRole('button', { name: /^Approve \d+ shots$/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Approve 2 shots' })).toBeVisible()
   answer()
 
   const messages = errorBanners(page)
@@ -417,7 +444,7 @@ test('two refused decisions give two messages, and a refusal during the confirm 
     messages.filter({ hasText: `The keep for ${order[1]!.name} wasn’t saved.` }),
   ).toHaveCount(1)
   await expect(
-    messages.filter({ hasText: `The reject for ${order[0]!.name} wasn’t saved.` }),
+    messages.filter({ hasText: `The keep for ${order[0]!.name} wasn’t saved.` }),
   ).toHaveCount(1)
   await expect(page.getByRole('button', { name: 'Approve roll' })).toBeDisabled()
   await expect(page.locator('[data-part="approve-note"]')).toHaveText(

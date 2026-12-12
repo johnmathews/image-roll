@@ -1,5 +1,5 @@
 /* image-roll previews are plain HTML and CSS. This file holds the one drawing rule the app must
-   reproduce exactly: the seeded pencil marks. A mark's path comes from a number, so a shot's
+   reproduce exactly: the seeded pencil mark. A mark's path comes from a number, so a shot's
    mark is the same on every load and no two shots share one. The app passes the number printed
    under the photo, times 97, as the seed. Paths are drawn in a 312 by 212 box that is stretched
    to the photo's box plus 5px on every side (see components/PencilMark/README.md). */
@@ -31,12 +31,5 @@ window.ImageRoll = (() => {
     }
     return [through(points)]
   }
-  // Rejected: two strokes, corner to corner, each a little off.
-  const pencilCross = (seed) => {
-    const r = random(seed)
-    const j = () => (r() - 0.5) * 14
-    const stroke = (x1, y1, x2, y2) => through([0, 0.33, 0.66, 1].map((t) => [x1 + (x2 - x1) * t + j() * 0.5, y1 + (y2 - y1) * t + j() * 0.5]))
-    return [stroke(30 + j(), 24 + j(), 284 + j(), 190 + j()), stroke(282 + j(), 26 + j(), 34 + j(), 188 + j())]
-  }
-  return { pencilLoop, pencilCross }
+  return { pencilLoop }
 })()

@@ -11,16 +11,16 @@
 
 ## 1. What is decided and what awaits review
 
-The owner decided eight things on 2026-12-12. This spec does not reopen them.
+The owner decided nine things on 2026-12-12. This spec does not reopen them.
 
 | Decision | The owner's words | Where recorded |
 | --- | --- | --- |
 | Direction | "Lets do safelight colors and styles, with the grease-pencil loop and cross from option C." | [Mockup README](../brand/design-system/mockups/261212-brand-directions/README.md) |
-| The mix | "1. yes." The pencils take Safelight's keep and reject colours. The Pick tag stays, with the loop under it. A rejected photo dims under its cross. Shots sit 16px apart. | Mockup README |
-| Voice | "2. plain words (b)". The screen says Group, shot, Edit, Retry preview, "Rejected 3 shots." | Mockup README |
+| The mix | "1. yes." The pencil takes Safelight's keep colour. The Pick tag stays, with the loop under it. Shots sit 16px apart. The cross, its colour and the dimmed photo, part of this pick, went with the last row's decision. | Mockup README |
+| Voice | "2. plain words (b)". The screen says Group, shot, Edit, Retry preview, "Kept 3 shots." | Mockup README |
 | Framework | "3. vue 3, vite, tailwind v4." | [ADR-0007](adr/0007-the-review-front-end-is-vue-3.md) |
 | Login screen | "3a": a panel in the middle of the window, with the message above it as the app's error panel. | [Mockup README](../brand/design-system/mockups/261212-login/README.md) |
-| Approve | "1a": one line in the header with the counts and when the rejected shots are deleted, and "Show rejected" filters the sheet. Approve stays two presses. | [Mockup README](../brand/design-system/mockups/261212-approve/README.md) |
+| Approve | "1a": one line in the header with the counts and when the shots not kept are deleted, and a filter on the sheet for those shots, now "Show not kept". Approve stays two presses. | [Mockup README](../brand/design-system/mockups/261212-approve/README.md) |
 | A refused decision | "2c": a message pinned above the sheet with the server's reason and Retry, Show shot and Dismiss, and a line on the shot's caption. | [Mockup README](../brand/design-system/mockups/261212-refused-decisions/README.md) |
 | Opening a shot | "4c": a click or a tap on the focused shot opens it and the double click goes, "Open shot" is a third button in the phone's bar, and "Previous shot" and "Next shot" sit under the photo on a phone, with the shot's place in its group between them. | [Mockup README](../brand/design-system/mockups/261212-opening-a-shot/README.md) |
 
@@ -38,6 +38,7 @@ image-roll's web app does one job: one person reviews a roll of photos and decid
 Two references shape it.
 
 | Reference | What is taken | What is left |
+| Keep or nothing | "lets have everything undecided, we manually approve and only the approvals go the the next stage. this way we dont have a 'rejected' state." | [ADR-0013](adr/0013-keep-or-nothing.md) |
 | --- | --- | --- |
 | Linear | Density, calm, a command palette, shortcuts kept in view, lists that lead to detail views | Its colours, logo, glow and gradients |
 | The darkroom and the contact sheet | The amber safelight, bands of film with sprocket holes, a number under each photo, grease-pencil marks | Paper and leather textures, film grain on the interface, skeuomorphic controls, darkroom words in copy |
@@ -76,13 +77,12 @@ Dark is the first theme. Light is the second.
 | `accent` | `#f5a23a` | `#9a4600` | The primary button, the current-roll marker, the highlighted command |
 | `on-accent` | `#1a0f05` | `#fff8ee` | Text on `accent` |
 | `keep` | `#8fd3a0` | `#286443` | A kept shot: the loop, the word, the count's tick |
-| `reject` | `#ff7385` | `#a82545` | A rejected shot: the cross, the word, the count's cross |
 
 1. One accent. Amber marks the main action and where the reviewer is, and nothing else.
-2. A state colour means one thing. `keep` appears only on a kept shot and `reject` only on a rejected one. An error takes `error-ink`, a different red.
-3. A suggestion from the analysis is neutral. It never takes `keep` or `reject`, because the analysis never sets a decision (`src/image_roll/catalogue/models.py`, `Decision`).
+2. A state colour means one thing. `keep` appears only on a kept shot. The system has no second state colour: `reject` was withdrawn with the rejected state (section 10, call 49). An error takes `error-ink`.
+3. A suggestion from the analysis is neutral. It never takes `keep`, because the analysis never sets a decision (`src/image_roll/catalogue/models.py`, `Decision`).
 4. Every state shown by a mark or a colour is also said in words.
-5. Nothing that must be read is faded. A rejected photo dims to 36% opacity. Its caption keeps full colour.
+5. Nothing that must be read is faded, and no photo is dimmed.
 6. No gradients, glows or textures. One shadow, under the toast and the command palette.
 
 ### 4.2 Type
@@ -98,8 +98,8 @@ IBM Plex Mono carries what the camera or the pipeline named or counted: roll nam
 
 ### 4.4 The marks
 
-1. A kept shot gets a pencil loop round its photo. A rejected shot gets a pencil cross through it.
-2. Each mark is two strokes on one path: a `canvas` halo 9.5 wide at 55% opacity, and a wax stroke 4.4 wide in `keep` or `reject`. The halo keeps the mark visible on any photo.
+1. A kept shot gets a pencil loop round its photo. A shot that is not kept gets no mark.
+2. The mark is two strokes on one path: a `canvas` halo 9.5 wide at 55% opacity, and a wax stroke 4.4 wide in `keep`. The halo keeps the mark visible on any photo.
 3. Each mark is drawn from a seed, the number under the photo, so it is the same on every load.
 4. The mark sits under the tags, and the caption repeats the state in words.
 5. Each group sits on a band of film with sprocket holes. The band, the holes and the numbers are drawn and never named in copy.
@@ -114,7 +114,7 @@ image-roll writes in plain words: short, exact and calm. The full rules, the "In
 | The reader | "You" only where a sentence needs it. Instructions use the imperative. |
 | Formality | Plain and direct. Contractions are welcome. No jokes, no hype. |
 | Language | English only. |
-| Numbers | Always figures: "Rejected 3 shots." |
+| Numbers | Always figures: "Kept 3 shots." |
 | Exclamation marks | None. |
 | Times and dates | As the pipeline writes them: "14:02", "2026-12-11", "0:42". |
 
@@ -134,7 +134,7 @@ The system holds 21 components and a cover, for the four screens that exist: the
 | Controls | Button, TextField, Keycap, ShortcutBar, PhoneActionBar |
 | Messages | Toast, EmptyState, InlineError |
 
-Each has a README (use, states, what the consumer provides) and a preview in real copy, in both themes. The assets hold the two pencil marks per theme and five glyphs.
+Each has a README (use, states, what the consumer provides) and a preview in real copy, in both themes. The assets hold one pencil loop per theme and four glyphs.
 
 ## 7. Non-goals
 
@@ -173,7 +173,7 @@ Each row is a call for the owner to confirm or correct.
 | 3 | No `display` or `body-large` type style. | The app has no landing page, and its largest type is 15px. |
 | 4 | Five radius names (`xs`, `sm`, `md`, `lg`, `full`) for the mockup's 1px, 2px, 4px, 8px and round. | The names match Tailwind v4's keys. |
 | 5 | One shadow token, `shadow-overlay`, from the mockup's toast. The command palette uses it too, with no scrim. | The sheet stays visible behind the palette, which keeps the reviewer's place. |
-| 6 | The Suggested reject tag is `canvas` with `ink` text. | `reject` and the cross belong to an actual rejection. The analysis only suggests. |
+| 6 | The tag for a clear failure is `canvas` with `ink` text. It reads "Suggested skip" (call 50). | A state colour belongs to a decision. The analysis only suggests. |
 | 7 | Three more shot states: not scored yet, no preview, preview error. | The analysis runs after ingest, and a preview can fail. The mockup drew neither. |
 | 8 | A quiet button with no border. Primary hover fades to 88%. Disabled is 40%. | Navigation ("Back to contact sheet") needs less weight than an action. Hover text contrast measures 7.21:1 dark and 4.82:1 light at worst. |
 | 9 | Approve roll takes two presses and has no dialog and no Undo. The first press swaps the button for "Approve N shots" and "Cancel", with a line that says it can't be undone. A result message replaces both after the second. | Approving cannot be undone (`LEGAL_ROLL_MOVES` has no move out of `approved`), and the README keeps confirmation for exactly that. See section 12. |
@@ -184,7 +184,7 @@ Each row is a call for the owner to confirm or correct.
 | 14 | Format tags: RAW from any camera reads "RAW", a rendered file reads its format, joined by a plus sign. A video reads its container and resolution. | Camera-agnostic (project rule 3) and short enough for a 157px tile. |
 | 15 | A single shot is a group too: "Group 10", "Single · 14:30". | One layout rule for every shot shape (project rule 4). |
 | 16 | Videos are shots and are inside the counts. The "videos" count says how many. | The promote step treats a video as any other shot. |
-| 17 | No toggle: P keeps, X rejects, Z undoes the last decision. | Three keys with one meaning each. |
+| 17 | No toggle: P keeps, U clears the keep, Z undoes the last decision (call 51). | One meaning for each key. |
 | 18 | The theme switch lives in the command palette. The app opens dark. | No extra chrome for a setting changed rarely. |
 | 19 | On a touch screen the palette's field is 16px, and the phone buttons are 36px in a 52px bar that takes the tap. | A smaller field makes a phone zoom the page. The bar gives a 44px target without taller buttons. |
 | 20 | A failed load offers "Retry" and the thing: "Retry preview", "Retry rolls". | It extends the owner's "Retry preview" to every load. |
@@ -201,12 +201,12 @@ Each row is a call for the owner to confirm or correct.
 | 31 | A login the server holds back counts down. The message reads "The login is paused.", says why and what to do, and its last line is the count in words: "4 seconds left". The button is switched off until zero. The count is read out once, then at each multiple of 10 seconds and at zero. | The API refuses a held login at once with the seconds left, so the figure is the server's. The mockup drew the count in the headline as "0:32". It is a line of its own because the headline is read out as an alert, and an alert that changed every second would be read out every second. |
 | 32 | The messages of a login: "The login didn't work." for a wrong pair, never naming which. "The login wasn't sent." for an empty field. "The login wasn't checked." when too many wait. "The login didn't reach the server." when it is silent. | Each says what happened and what to do. The server does not say which of the two was wrong, and the screen does not guess. |
 | 33 | "Log out" is a palette command under a fifth heading, Login, and only on a server that asks for a login. A logout the server did not confirm shows an InlineError above the screen with "Retry log out". | No extra chrome for an action used rarely (call 18). A reader who believes they logged out and did not must be told. |
-| 34 | The confirm line names three figures: the kept shots, the undecided shots kept with them (only when there are any), and the rejected shots that are set aside and deleted. Every figure is the API's. | The owner's pick, 1a, and his question about undecided shots. An undecided shot is kept at Approve like a kept one, and the line says so in place of "undecided shots included". |
+| 34 | The confirm line names two figures: the shots marked keep, which go to Immich and the library, and the shots not kept, which are set aside and deleted. Every figure is the API's. | The owner's pick, 1a, and his later decision that only a shot marked keep goes on ([ADR-0013](adr/0013-keep-or-nothing.md)). The line no longer has an undecided figure: an undecided shot is not kept. |
 | 35 | Before the approval the line gives days ("deleted 14 days after the upload finishes") and never a date. A closed roll gives the date. | The days count from the end of the upload. A date before that would be a made-up figure, as with the login's countdown (call 31). The days and the date both come from the API. |
-| 36 | Between the two presses nothing changes a decision: P, X, Z, the phone's buttons, the shot detail's buttons and the palette's commands do nothing, and a toast says why. A change that arrives all the same closes the step with an InlineError, "Approve roll was cancelled." | The figure on the button must be the figure that was read. Blocking is plain for a key press. A refusal or another window's change cannot be blocked, so the step ends and says so. |
-| 37 | A roll with every shot rejected takes a third press, "Approve and keep nothing", after the server asks for it. "Show rejected" is absent when it would change nothing. | The API refuses the first approval of such a roll and takes an explicit confirmation ([api.md](api.md) §4.9). The app asks the reviewer in the same place, with no dialog. |
-| 38 | A closed roll's result names the folder in mono, the number of files, the day they are deleted and one sentence on rescuing a file by hand. No Restore action. A set-aside shot says "Set aside" where its photo was, on a patch of `canvas` over its cross. | The owner's decision: the app has no Restore. The words "Set aside" must stay readable under the pencil cross a rejected shot always carries. |
-| 39 | A refused decision's message names the decision and the shot ("The keep for DSCF4129 wasn't saved."), says what the shot still is, and gives the server's reason in `caption` and `ink-secondary`. It stays until its retry is saved, a later decision on the shot is saved, or it is dismissed. | The owner's pick, 2c. A message the next key press removed let a roll be approved with a shot rejected that the reviewer had kept. |
+| 36 | Between the two presses nothing changes a decision: P, U, Z, the phone's buttons, the shot detail's buttons and the palette's commands do nothing, and a toast says why. A change that arrives all the same closes the step with an InlineError, "Approve roll was cancelled." | The figure on the button must be the figure that was read. Blocking is plain for a key press. A refusal or another window's change cannot be blocked, so the step ends and says so. |
+| 37 | A roll with no shot kept takes a third press, "Approve and keep nothing", after the server asks for it. "Show not kept" is absent when it would change nothing: every shot is kept, or none is. | The API refuses the first approval of such a roll and takes an explicit confirmation ([api.md](api.md) §4.9). The app asks the reviewer in the same place, with no dialog. No other share of a roll asks twice. |
+| 38 | A closed roll's result names the folder in mono, the number of files, the day they are deleted and one sentence on rescuing a file by hand. No Restore action. A set-aside shot says "Set aside" where its photo was, on a patch of `canvas`. | The owner's decision: the app has no Restore. The patch keeps the words readable over anything drawn in the box. |
+| 39 | A refused decision's message names the decision and the shot ("The keep for DSCF4129 wasn't saved."), says what the shot still is, and gives the server's reason in `caption` and `ink-secondary`. It stays until its retry is saved, a later decision on the shot is saved, or it is dismissed. | The owner's pick, 2c. A message the next key press removed let a roll be approved with a shot not kept that the reviewer had kept. |
 | 40 | Several refused decisions stack, one panel each, the newest first. A second refusal for the same shot replaces the first. The stack is pinned and scrolls in itself past half the window's height. | Each has its own Retry. One per shot keeps the newest wish. The sheet must stay in view under a long stack. |
 | 41 | Approve roll is off while a change that wasn't saved has its message on screen. The button is disabled and the line under it, in `ink`, says why and what to do. | Of the two safe designs (block, or say that the shots stand as the server has them), blocking leaves no way to approve past a warning unread. Dismiss is the explicit "leave it as the server has it". |
 | 42 | A click or a tap on a shot without focus gives it focus and nothing else. On the focused shot it opens the shot, however long after. The shot that has focus when the sheet opens therefore opens at one click. Nothing is drawn on the photo. | The owner's pick, 4c. A second press needs no timing, so it works for a thumb and for a slow hand, and the double click had no meaning on a touch screen. |
@@ -214,8 +214,15 @@ Each row is a call for the owner to confirm or correct.
 | 44 | "Previous shot" is switched off on the first shot the sheet shows and "Next shot" on the last. The palette lists both on the shot detail view only, each absent where it would do nothing. After a move the shot's title takes focus and the page does not scroll. | The mockup's "switched off" at the ends, and the palette's rule that a command with nothing to do is absent. On the sheet J and K already move in view. A page that scrolled after each press would take the row from under the thumb. |
 | 45 | Below 640px a control of the top bar, the SheetHeader or the ShotDetail's head takes presses over 44px of height and looks as before: 28px. The phone's 36px buttons take them over 52px. Two rows of header buttons sit 16px apart there, where they sat 8px apart. | A thumb needs 44px, and call 19 already gave the phone's bar a target taller than its buttons. Taller buttons would change the look of every header on a phone, which is a question for a mockup. The owner can ask for taller buttons instead. |
 | 46 | The browser tab has an icon: the focused shot, a 3:2 box in `tile` with the `focus` ring, on a rounded square of `canvas`, in the dark theme's values. It holds no letter. | A page with no icon made every load log an error for a missing file. The picture is the one thing every screen of the app has, built from three tokens. It is no logo and appears nowhere on a screen. |
-| 47 | A video with no poster draws its play disc and the words "No preview" as one centred stack, the disc with a 1px `control-border`. "No preview" sits on a patch of `canvas`, as "Set aside" does. A preview that failed to load shows its error in the disc's place. | The disc sat in the middle of the box and covered the words by 6px. On a rejected shot the pencil cross ran through the words. |
-| 48 | Edit shows in its four places (the shortcut bar, the palette, the shot view's side panel and the phone's bar) at 40% opacity, with `aria-disabled="true"` and never `disabled`. It stays in the tab order. E or a press shows the toast "Edit is coming. Nothing changed." with no Undo, and changes nothing else. It is absent on a roll past review and between the two presses of Approve roll, like Keep and Reject. | The owner's pick, 5a, and his requirement that a keyboard and a screen reader user can find out Edit is coming. The faded label is below 4.5:1, which the contrast rule allows for a switched-off control, and `aria-disabled` is what tells the automated check it is one. A screen reader reads "Edit is coming." as the control's description. |
+| 47 | A video with no poster draws its play disc and the words "No preview" as one centred stack, the disc with a 1px `control-border`. "No preview" sits on a patch of `canvas`, as "Set aside" does. A preview that failed to load shows its error in the disc's place. | The disc sat in the middle of the box and covered the words by 6px. |
+| 48 | Edit shows in its four places (the shortcut bar, the palette, the shot view's side panel and the phone's bar) at 40% opacity, with `aria-disabled="true"` and never `disabled`. It stays in the tab order. E or a press shows the toast "Edit is coming. Nothing changed." with no Undo, and changes nothing else. It is absent on a roll past review and between the two presses of Approve roll, like Keep shot. | The owner's pick, 5a, and his requirement that a keyboard and a screen reader user can find out Edit is coming. The faded label is below 4.5:1, which the contrast rule allows for a switched-off control, and `aria-disabled` is what tells the automated check it is one. A screen reader reads "Edit is coming." as the control's description. |
+| 49 | A shot has two states, undecided and kept. The `reject` colour, the pencil cross, the rejected glyph and the dimming of a rejected photo are withdrawn from the tokens, the assets, the components and the app. | The owner's decision ([ADR-0013](adr/0013-keep-or-nothing.md)): only a shot marked keep goes on, so no rejected state exists to draw. |
+| 50 | The tag "Suggested reject" reads "Suggested skip". | The analysis's hint must not use the word of a state that no longer exists. "Skip" says what the reviewer does, pass over the shot, and does not imply that a decision was made. |
+| 51 | P keeps and a second P changes nothing. U clears the keep. X does nothing. | One toggle key was the other design. A second, accidental press of a toggle would un-keep a shot without a sound, and a shot that is not kept is deleted. |
+| 52 | The phone bar's first button says what its press does: "Keep shot" on an undecided shot, "Clear keep" on a kept one. | A thumb has no U key. One button that names its action keeps the bar at three buttons. |
+| 53 | The header's third count reads "undecided" while the roll is in review and "not kept" once it is approved. | It is the same figure, every shot not marked keep. Before the approval the reviewer can still change it. After it the figure says what the approval did. |
+| 54 | A shot whose files are deleted says "Deleted" where its photo was, as a set-aside shot says "Set aside". | The API now says what became of each shot ([api.md](api.md) §4.2), so the tile need not fall back to "No preview" for a file that is gone on purpose. |
+| 55 | Past review a shot's state line follows what the approval did, not its decision: "Kept" with the loop for a shot the approval kept, "Not kept" for every other shot. In review the two states are Kept and Undecided. | Once a roll is approved no shot is undecided any more. "Undecided" beside "Set aside", or on an uploaded shot that keep everything or the earlier rule kept, would misstate what happened. |
 
 ## 11. Mockup values changed
 
@@ -227,7 +234,6 @@ None. Every colour pair the system uses passes in both themes with the mockup's 
 | `ink-secondary` on `canvas`, `panel`, `tile` | 4.5 | 7.80, 7.42, 6.81 | 6.56, 7.15, 5.79 |
 | `error-ink` on `canvas`, `panel`, `tile` | 4.5 | 10.07, 9.57, 8.79 | 6.27, 6.83, 5.53 |
 | `keep` on `canvas`, `panel`, `tile` | 4.5 | 11.02, 10.48, 9.62 | 6.02, 6.57, 5.32 |
-| `reject` on `canvas`, `panel`, `tile` | 4.5 | 7.39, 7.03, 6.45 | 5.98, 6.52, 5.28 |
 | `on-accent` on `accent` | 4.5 | 9.07 | 6.13 |
 | `on-ink` on `ink` | 4.5 | 15.79 | 16.65 |
 | `accent` and `focus` on `canvas`, `panel`, `tile` | 3.0 | 9.29, 8.83, 8.11 | 5.55, 6.05, 4.90 |

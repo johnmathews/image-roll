@@ -458,7 +458,7 @@ def _upload_roll(
                 closed=True,
             )
         if roll.state is RollState.NOTHING_KEPT:
-            nothing = f"Roll {roll.name!r} has nothing to upload: every shot was rejected."
+            nothing = f"Roll {roll.name!r} has nothing to upload: no shot was kept."
             if dry_run:
                 return UploadResult(
                     roll.name, UploadStatus.NOTHING_TO_UPLOAD, f"{nothing} Nothing was changed."

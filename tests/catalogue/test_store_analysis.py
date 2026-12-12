@@ -140,7 +140,7 @@ def unseen(shot_id: int, reason: str = "d.RAF: not a RAW file") -> ShotAnalysisD
 
 @pytest.fixture
 def drafts(ids: dict[str, int], file_ids: dict[str, int]) -> list[AnalysisGroupDraft]:
-    """A burst of ``a``, ``b``, ``c`` (``b`` is the pick, ``c`` a suggested reject), then ``d``."""
+    """A burst of ``a``, ``b``, ``c`` (``b`` is the pick, ``c`` a suggested skip), then ``d``."""
     return [
         AnalysisGroupDraft(
             GroupKind.BURST,

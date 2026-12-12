@@ -2,8 +2,8 @@
 /**
  * One shot on the contact sheet (components/ShotTile/README.md, VideoTile/README.md): its photo
  * with the mark and the tags over it, and a caption of two or three lines. A decision the
- * server refused adds a line, and a shot of a closed roll whose files were set aside says so
- * where its photo was.
+ * server refused adds a line, and a shot of a closed roll whose files were set aside or deleted
+ * says so where its photo was.
  *
  * A click or a tap gives the shot focus. A click or a tap on the shot that has focus opens it.
  *
@@ -15,7 +15,16 @@ import { computed, ref } from 'vue'
 import type { Decision, Shot } from '@/api/types'
 import * as copy from '@/lib/copy'
 import { isVideo } from '@/lib/navigation'
-import { lengthOf, rankOf, reasonsOf, scoreOf, stateOf, suggestionOf, unscoredOf } from '@/lib/shot'
+import {
+  isKept,
+  lengthOf,
+  rankOf,
+  reasonsOf,
+  scoreOf,
+  stateOf,
+  suggestionOf,
+  unscoredOf,
+} from '@/lib/shot'
 
 import AppButton from './AppButton.vue'
 import PencilMark from './PencilMark.vue'
@@ -31,6 +40,8 @@ const props = defineProps<{
   refused?: Decision
   /** True when the shot's files are in `_rejected/<roll>/`: there is no photo to show. */
   setAside?: boolean
+  /** True when those files have been deleted. */
+  deleted?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -59,13 +70,17 @@ function retryPreview(): void {
 
 const video = computed(() => isVideo(props.shot))
 const state = computed(() => stateOf(props.shot))
+const kept = computed(() => isKept(props.shot))
 const suggestion = computed(() => suggestionOf(props.shot))
 const score = computed(() => scoreOf(props.shot))
 const rank = computed(() => rankOf(props.shot, props.ranked))
 const reasons = computed(() => reasonsOf(props.shot).join(' · '))
 const length = computed(() => lengthOf(props.shot))
 const unscored = computed(() => unscoredOf(props.shot))
-const mark = computed(() => (props.shot.decision === 'undecided' ? null : props.shot.decision))
+/** What the photo's place says when the shot's files have left the roll, or null. */
+const gone = computed(() =>
+  props.setAside ? copy.tile.setAside : props.deleted ? copy.tile.deleted : null,
+)
 
 const label = computed(() =>
   copy.shotLabel({
@@ -77,7 +92,7 @@ const label = computed(() =>
     suggestion: suggestion.value?.text ?? null,
     video: video.value,
     notes: [
-      ...(props.setAside ? [copy.tile.setAside] : []),
+      ...(gone.value ? [gone.value] : []),
       ...(props.refused ? [copy.tile.refused(props.refused)] : []),
     ],
   }),
@@ -85,7 +100,7 @@ const label = computed(() =>
 </script>
 
 <template>
-  <!-- The keys for a shot are the sheet's (J, K, P, X, ⏎), handled once for the whole page. -->
+  <!-- The keys for a shot are the sheet's (J, K, P, U, ⏎), handled once for the whole page. -->
   <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/no-static-element-interactions -->
   <article
     class="grid min-w-0 cursor-default content-start gap-2 rounded-md outline-offset-2"
@@ -99,7 +114,6 @@ const label = computed(() =>
   >
     <div class="relative aspect-3/2">
       <div class="bg-canvas absolute inset-0 overflow-hidden rounded-xs">
-        <!-- A rejected shot recedes: only the photo dims. Its caption keeps full colour. -->
         <img
           v-if="shot.thumb_url && !failed"
           :key="attempt"
@@ -109,7 +123,6 @@ const label = computed(() =>
           decoding="async"
           draggable="false"
           class="block size-full object-contain"
-          :class="{ 'opacity-36 grayscale-75': shot.decision === 'reject' }"
           @error="failed = true"
         />
         <div
@@ -124,9 +137,9 @@ const label = computed(() =>
           </AppButton>
         </div>
         <!-- No photo to show. Set aside: the files are in `_rejected/` on the server, and nothing
-             is missing or failed. No preview: the analysis read no file of the shot. The words
-             sit on a patch of the box's own colour, over the cross of a rejected shot. A video's
-             disc joins them in one stack, so neither covers the other. -->
+             is missing or failed. Deleted: they are gone. No preview: the analysis read no file
+             of the shot. The words sit on a patch of the box's own colour, over the loop of a
+             kept shot. A video's disc joins them in one stack, so neither covers the other. -->
         <div
           v-else
           class="caption text-ink-secondary absolute inset-0 z-10 grid place-content-center justify-items-center gap-1 px-1 pt-1 pb-5.5 text-center"
@@ -142,13 +155,13 @@ const label = computed(() =>
           </span>
           <span
             class="bg-canvas rounded-xs px-1.5 py-0.5"
-            :data-part="setAside ? 'set-aside' : 'no-preview-words'"
+            :data-part="setAside ? 'set-aside' : deleted ? 'deleted' : 'no-preview-words'"
           >
-            {{ setAside ? copy.tile.setAside : copy.tile.noPreview }}
+            {{ gone ?? copy.tile.noPreview }}
           </span>
         </div>
       </div>
-      <PencilMark v-if="mark" :state="mark" :number="shot.frame" />
+      <PencilMark v-if="kept" :number="shot.frame" />
       <PhotoTag v-if="suggestion" :pick="suggestion.pick" class="absolute top-2 left-2">
         {{ suggestion.text }}
       </PhotoTag>
@@ -181,9 +194,8 @@ const label = computed(() =>
         <span
           class="inline-flex items-center gap-1 whitespace-nowrap"
           :class="{
-            'caption-strong text-keep': shot.decision === 'keep',
-            'caption-strong text-reject': shot.decision === 'reject',
-            'caption text-ink-secondary': shot.decision === 'undecided',
+            'caption-strong text-keep': kept,
+            'caption text-ink-secondary': !kept,
           }"
           data-part="state"
         >
@@ -196,7 +208,7 @@ const label = computed(() =>
       </div>
       <p v-if="reasons" class="caption" data-part="reasons">{{ reasons }}</p>
       <p v-else-if="unscored && !video" class="caption text-ink-secondary">{{ unscored }}</p>
-      <!-- An error, so the error colour and glyph: never the red of a rejected shot. -->
+      <!-- An error, so the error colour and glyph. -->
       <p
         v-if="refused"
         class="caption-strong text-error-ink flex items-start gap-1"

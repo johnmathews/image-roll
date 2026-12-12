@@ -150,3 +150,20 @@ def all_shots(detail: Json) -> list[Json]:
     found: list[Json] = [shot for group in detail["groups"] for shot in group["shots"]]
     found += detail["not_scored"]
     return found
+
+
+def keep_shots(
+    client: TestClient, settings: Settings, shot_ids: list[int] | None = None
+) -> list[int]:
+    """Mark these shots keep through the API, or every shot of the demo roll. Returns their ids.
+
+    Only a shot marked keep goes on (ADR-0013), so a test that wants a roll to be approved
+    with something in it marks its keepers first.
+    """
+    ids = [shot.id for shot in shots_of(settings)] if shot_ids is None else shot_ids
+    response = client.put(
+        f"/api/rolls/{roll_of(settings).name}/decisions",
+        json={"decision": "keep", "shot_ids": ids},
+    )
+    assert response.status_code == 200, response.text
+    return ids

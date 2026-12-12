@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 312 212" width="312" height="212" fill="none" stroke-linecap="round" stroke-linejoin="round">
-<title>Rejected: a pencil cross</title>
-<defs><filter id="wax" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="9" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter></defs>
-<g stroke="#f3ede3" stroke-width="9.5" opacity="0.55"><path d="M27.9 21.7 C42.2 31.3 85.1 60.5 114 79.4 C142.8 98.3 172.4 115.4 201 135.2 C229.5 155 271.4 187.7 285.5 198.1"/><path d="M283.7 30.4 C270.2 38.5 230.1 61.1 202.6 78.9 C175.2 96.6 146.8 118.9 119.1 136.9 C91.3 154.9 50 178.6 36.1 187"/></g>
-<g stroke="#a82545" stroke-width="4.4" filter="url(#wax)"><path d="M27.9 21.7 C42.2 31.3 85.1 60.5 114 79.4 C142.8 98.3 172.4 115.4 201 135.2 C229.5 155 271.4 187.7 285.5 198.1"/><path d="M283.7 30.4 C270.2 38.5 230.1 61.1 202.6 78.9 C175.2 96.6 146.8 118.9 119.1 136.9 C91.3 154.9 50 178.6 36.1 187"/></g>
-</svg>

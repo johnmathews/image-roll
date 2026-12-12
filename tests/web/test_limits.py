@@ -214,6 +214,7 @@ def test_no_response_of_a_review_names_the_servers_folders(
     roll = roll_of(dataset)
     shot = stills(dataset, 1)[0]
     video = next(s for s in client.get(f"/api/rolls/{roll.name}").json()["not_scored"])
+    assert client.put(f"/api/shots/{shot}/decision", json={"decision": "keep"}).status_code == 200
     responses = [
         client.get("/api/rolls"),
         client.get(f"/api/rolls/{roll.name}"),

@@ -12,7 +12,12 @@ from typing import Any
 
 from image_roll.analysis.preview import ProxySize
 from image_roll.analysis.scoring import displayed_reasons
-from image_roll.catalogue.analysis_models import AnalysisGroup, ShotAnalysis, ShotRanking
+from image_roll.catalogue.analysis_models import (
+    AnalysisGroup,
+    ShotAnalysis,
+    ShotRanking,
+    Suggestion,
+)
 from image_roll.catalogue.models import (
     REJECT_RETENTION,
     REVIEWABLE_ROLL_STATES,
@@ -27,6 +32,7 @@ from image_roll.catalogue.models import (
 )
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
+from image_roll.promote.promote import kept_shots
 from image_roll.upload.immich_go import (
     FAILED_MARKER,
     MARKERS,
@@ -40,8 +46,24 @@ from image_roll.web import review
 
 type Json = dict[str, Any]
 
-#: The stages of a file that was rejected and has left its roll: its preview is gone.
+#: The stages of a file that was not kept and has left its roll: its preview is gone.
 _DISCARDED_STAGES = frozenset({Stage.SET_ASIDE, Stage.DELETED})
+#: The stages of a file that promote kept.
+_KEPT_STAGES = frozenset({Stage.PROMOTED, Stage.UPLOADED, Stage.ARCHIVED})
+
+#: What became of a shot once its roll is past review (``docs/api.md`` §4.3).
+KEPT = "kept"
+NOT_KEPT = "not_kept"
+SET_ASIDE = "set_aside"
+DELETED = "deleted"
+
+#: Analysis stores its suggestion of a clear failure as ``reject``. The API says ``skip``:
+#: the review app has no reject (ADR-0013), and the hint is not a decision.
+_SUGGESTIONS: Mapping[Suggestion, str] = {
+    Suggestion.NONE: "none",
+    Suggestion.PICK: "pick",
+    Suggestion.REJECT: "skip",
+}
 
 #: What the badge on a frame says for a rendered format. Any other format is upper-cased.
 _SHORT_NAMES: Mapping[str, str] = {"jpeg": "JPG"}
@@ -54,13 +76,58 @@ _UPLOAD_STATUS: Mapping[str, str] = {
 }
 
 
-def counts(shots: Sequence[Shot]) -> Json:
-    """The numbers in the contact sheet's header."""
+def outcomes(
+    catalogue: Catalogue, roll: Roll, shots: Sequence[Shot], files: Sequence[FileRecord]
+) -> dict[int, str | None]:
+    """What became of each shot: ``None`` while its roll is under review, then ``kept``,
+    ``not_kept``, ``set_aside`` or ``deleted``.
+
+    Past the approval the decisions no longer say it: a roll promoted with "keep
+    everything" kept its undecided shots, and so did a roll approved before
+    ADR-0013. An approved roll is asked of promote, which knows the rule the roll
+    was approved with. Every later state is read from the files' stages.
+    """
+    if roll.state in REVIEWABLE_ROLL_STATES:
+        return {shot.id: None for shot in shots}
+    if roll.state is RollState.APPROVED:
+        kept = kept_shots(catalogue, roll, list(shots))
+        return {shot.id: KEPT if shot.id in kept else NOT_KEPT for shot in shots}
+    stages: dict[int, set[Stage]] = {shot.id: set() for shot in shots}
+    for record in files:
+        if record.shot_id in stages:
+            stages[record.shot_id].add(record.stage)
+    return {shot_id: _outcome(found) for shot_id, found in stages.items()}
+
+
+def _outcome(stages: set[Stage]) -> str:
+    if stages & _KEPT_STAGES:
+        return KEPT
+    if stages and stages <= {Stage.DELETED}:
+        return DELETED
+    if stages and stages <= _DISCARDED_STAGES:
+        return SET_ASIDE
+    return NOT_KEPT
+
+
+def counts(shots: Sequence[Shot], became: Mapping[int, str | None] | None = None) -> Json:
+    """The numbers in the contact sheet's header.
+
+    Under review ``kept`` counts the shots marked keep, and ``not_kept`` every
+    other shot: what an approval now would keep and would not. ``became`` is
+    :func:`outcomes` for a roll past review: the counts then say what the
+    approval did. ``deleted`` counts the shots whose files are gone from disk.
+    """
+    if became is None or all(outcome is None for outcome in became.values()):
+        kept = sum(1 for shot in shots if shot.decision is Decision.KEEP)
+        deleted = 0
+    else:
+        kept = sum(1 for shot in shots if became.get(shot.id) == KEPT)
+        deleted = sum(1 for shot in shots if became.get(shot.id) == DELETED)
     return {
         "shots": len(shots),
-        "kept": sum(1 for shot in shots if shot.decision is Decision.KEEP),
-        "rejected": sum(1 for shot in shots if shot.decision is Decision.REJECT),
-        "undecided": sum(1 for shot in shots if shot.decision is Decision.UNDECIDED),
+        "kept": kept,
+        "not_kept": len(shots) - kept,
+        "deleted": deleted,
         "videos": sum(1 for shot in shots if shot.shape is ShotShape.VIDEO),
     }
 
@@ -89,6 +156,7 @@ def upload_status(settings: Settings, roll: Roll, scan: OutboxScan) -> Json:
 
 def roll_summary(
     settings: Settings,
+    catalogue: Catalogue,
     roll: Roll,
     shots: Sequence[Shot],
     scan: OutboxScan | None = None,
@@ -96,32 +164,35 @@ def roll_summary(
 ) -> Json:
     """One roll as the roll list shows it.
 
-    ``files`` are the roll's files. A caller that has a closed roll passes
-    them: ``set_aside`` is read from their stages. Without them it is ``null``,
-    which is right for every roll that is not closed.
+    ``files`` are the roll's files, when the caller has read them already. A
+    roll past review needs them: its counts and ``set_aside`` are read from
+    their stages. A roll under review does not, and they are not read for it.
     """
     closed = roll.state is RollState.CLOSED
+    if files is None:
+        reviewable = roll.state in REVIEWABLE_ROLL_STATES
+        files = () if reviewable else catalogue.list_files(roll_id=roll.id)
     return {
         "name": roll.name,
         "source": roll.source,
         "state": roll.state.value,
         "reviewable": roll.state in REVIEWABLE_ROLL_STATES,
         "created_at": roll.created_at.isoformat(),
-        "counts": counts(shots),
+        "counts": counts(shots, outcomes(catalogue, roll, shots, files)),
         "upload": upload_status(
             settings, roll, scan if scan is not None else scan_outbox(settings)
         ),
         "closed": closed,
         "retention_days": REJECT_RETENTION.days,
-        "set_aside": _set_aside(settings, roll, files or ()) if closed else None,
+        "set_aside": _set_aside(settings, roll, files) if closed else None,
     }
 
 
 def _set_aside(settings: Settings, roll: Roll, files: Sequence[FileRecord]) -> Json | None:
-    """Where a closed roll's rejected files are and when they go. ``None`` when it has none.
+    """Where a closed roll's set-aside files are and when they go. ``None`` when it has none.
 
     Each file's stage is read, never a shot's decision: a roll promoted with
-    "keep everything" has rejected shots and nothing set aside. The folder is
+    "keep everything" has undecided shots and nothing set aside. The folder is
     given relative to the photos root, never as a path on the server.
     """
     aside = [
@@ -147,14 +218,7 @@ def roll_list(settings: Settings, catalogue: Catalogue) -> Json:
     scan = scan_outbox(settings)
     return {
         "rolls": [
-            roll_summary(
-                settings,
-                roll,
-                catalogue.list_shots(roll.id),
-                scan,
-                # Only a closed roll's files are read: no other roll has anything set aside.
-                catalogue.list_files(roll_id=roll.id) if roll.state is RollState.CLOSED else None,
-            )
+            roll_summary(settings, catalogue, roll, catalogue.list_shots(roll.id), scan)
             for roll in catalogue.list_rolls()
         ]
     }
@@ -179,9 +243,17 @@ def roll_detail(
     for record in records:
         files[record.shot_id].append(record)
     overrides = rankings or {}
+    became = outcomes(catalogue, roll, shots, records)
 
     def shot_json(shot: Shot, analysis: ShotAnalysis | None) -> Json:
-        return shot_summary(shot, files[shot.id], frames[shot.id], analysis, overrides.get(shot.id))
+        return shot_summary(
+            shot,
+            files[shot.id],
+            frames[shot.id],
+            analysis,
+            overrides.get(shot.id),
+            outcome=became[shot.id],
+        )
 
     groups = catalogue.list_analysis_groups(roll.id)
     grouped: set[int] = set()
@@ -191,7 +263,7 @@ def roll_detail(
         listed = [shot_json(by_id[result.shot_id], result) for result in group.shots]
         listed.sort(key=_best_first)
         group_list.append(_group_json(group, listed, by_id))
-    summary = roll_summary(settings, roll, shots, files=records)
+    summary = roll_summary(settings, catalogue, roll, shots, files=records)
     summary["undoable"] = review.undoable(catalogue, roll)
     return {
         "roll": summary,
@@ -212,7 +284,11 @@ def _group_json(group: AnalysisGroup, listed: list[Json], by_id: Mapping[int, Sh
     times = [
         time for result in group.shots if (time := by_id[result.shot_id].capture_time) is not None
     ]
-    picks = [shot["id"] for shot in listed if shot["analysis"]["suggestion"] == "pick"]
+    picks = [
+        shot["id"]
+        for shot in listed
+        if shot["analysis"]["suggestion"] == _SUGGESTIONS[Suggestion.PICK]
+    ]
     return {
         "id": group.id,
         "position": group.position,
@@ -229,8 +305,14 @@ def shot_summary(
     frame: int,
     analysis: ShotAnalysis | None,
     ranking: ShotRanking | None = None,
+    *,
+    outcome: str | None = None,
 ) -> Json:
     """A shot as the contact sheet draws it.
+
+    ``decision`` is ``keep`` or ``undecided``: a ``reject`` stored by an earlier
+    release reads as undecided (ADR-0013). ``outcome`` is the shot's entry in
+    :func:`outcomes`.
 
     A shot whose files are all set aside or deleted has no preview to show: the
     close removed it from the cache. Its URLs are ``null``, and ``has_preview``
@@ -244,7 +326,8 @@ def shot_summary(
         "name": shot.key.rsplit("/", 1)[-1],
         "frame": frame,
         "shape": shot.shape.value,
-        "decision": shot.decision.value,
+        "decision": shot.decision.shown.value,
+        "outcome": outcome,
         "capture_time": None if shot.capture_time is None else shot.capture_time.isoformat(),
         "format_label": format_label(files),
         "formats": [{"kind": record.kind.value, "format": record.format} for record in files],
@@ -273,7 +356,7 @@ def _analysis_json(analysis: ShotAnalysis, ranking: ShotRanking | None) -> Json:
         "rank": ranked.rank,
         "score": ranked.score,
         "reasons": list(displayed_reasons(analysis.reasons, ranked.suggestion_reason)),
-        "suggestion": ranked.suggestion.value,
+        "suggestion": _SUGGESTIONS[ranked.suggestion],
         "suggestion_reason": ranked.suggestion_reason,
         "has_preview": analysis.has_preview,
         "no_preview_reason": analysis.no_preview_reason,
@@ -306,7 +389,8 @@ def shot_detail(catalogue: Catalogue, shot: Shot) -> Json:
     files = catalogue.list_files(shot_id=shot.id)
     frame = 1 + [other.id for other in catalogue.list_shots(roll.id)].index(shot.id)
     analysis = catalogue.get_shot_analysis(shot.id)
-    body = shot_summary(shot, files, frame, analysis)
+    outcome = outcomes(catalogue, roll, [shot], files)[shot.id]
+    body = shot_summary(shot, files, frame, analysis, outcome=outcome)
     body["roll"] = roll.name
     body["make"] = shot.make
     body["model"] = shot.model
@@ -325,6 +409,16 @@ def shot_detail(catalogue: Catalogue, shot: Shot) -> Json:
     return {"shot": body}
 
 
+def _stage_name(stage: Stage) -> str:
+    """A file's stage as the API names it.
+
+    The catalogue's stage ``rejected`` (a file promote did not keep, still in the inbox) is
+    sent as ``not_kept``: no payload says "rejected" (ADR-0013). Every other stage keeps its
+    name.
+    """
+    return NOT_KEPT if stage is Stage.REJECTED else stage.value
+
+
 def _file_json(record: FileRecord) -> Json:
     metadata = record.metadata
     return {
@@ -334,7 +428,7 @@ def _file_json(record: FileRecord) -> Json:
         "kind": record.kind.value,
         "format": record.format,
         "size": record.size,
-        "stage": record.stage.value,
+        "stage": _stage_name(record.stage),
         "sha256": record.sha256,
         "metadata": {
             "capture_time": (

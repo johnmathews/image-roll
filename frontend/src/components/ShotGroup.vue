@@ -31,6 +31,7 @@ const emit = defineEmits<{ pick: [id: number]; open: [id: number]; retry: [id: n
       :focused="shot.id === focusedId"
       :refused="notes?.get(shot.id)?.refused"
       :set-aside="notes?.get(shot.id)?.setAside"
+      :deleted="notes?.get(shot.id)?.deleted"
       @pick="emit('pick', $event)"
       @open="emit('open', $event)"
       @retry="emit('retry', $event)"

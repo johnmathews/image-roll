@@ -341,7 +341,7 @@ def test_a_group_of_one_normal_frame_picks_it() -> None:
     assert ranking == ShotRanking(shot_id=7, rank=1, score=60.0, suggestion=Suggestion.PICK)
 
 
-def test_a_frame_below_the_blur_floor_is_a_suggested_reject() -> None:
+def test_a_frame_below_the_blur_floor_is_a_suggested_skip() -> None:
     rankings = by_shot(
         rank_group([candidate(1, 0.04), candidate(2, 0.05), candidate(3, 0.9)], tuning())
     )
@@ -367,13 +367,13 @@ def test_the_blur_floor_comes_from_the_tuning() -> None:
     assert off[1].suggestion is Suggestion.NONE
 
 
-def test_exposure_alone_never_suggests_a_reject() -> None:
+def test_exposure_alone_never_suggests_a_skip() -> None:
     (ranking,) = rank_group([candidate(1, sharpness=0.9, exposure=0.0)], tuning())
 
     assert ranking.suggestion is Suggestion.PICK
 
 
-def test_a_frame_identical_to_a_better_ranked_one_is_a_suggested_reject() -> None:
+def test_a_frame_identical_to_a_better_ranked_one_is_a_suggested_skip() -> None:
     rankings = by_shot(
         rank_group(
             [
@@ -402,8 +402,8 @@ def test_a_blurred_duplicate_is_reported_as_blurred() -> None:
     assert [rankings[i].suggestion_reason for i in (1, 2)] == [REASON_BLURRY, REASON_BLURRY]
 
 
-def test_when_the_top_frame_is_a_reject_the_next_one_is_the_pick() -> None:
-    # Sharp but below a strict floor on purpose: the pick skips a suggested reject.
+def test_when_the_top_frame_is_a_suggested_skip_the_next_one_is_the_pick() -> None:
+    # Sharp but below a strict floor on purpose: the pick passes over a suggested skip.
     rankings = by_shot(
         rank_group(
             [candidate(1, 0.4, exposure=1.0), candidate(2, 0.6, exposure=0.0)],

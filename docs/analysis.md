@@ -110,7 +110,7 @@ Sharpness covers the whole frame. Measuring it inside the subject needs a salien
 | Key | Meaning | Takes effect |
 | --- | --- | --- |
 | `weights` | one number of 0 or more per signal. A signal left out keeps its default | on `--rerank` and `analyse` |
-| `blur_floor` | a sharpness score from 0 to 1 (default 0.05). A frame below it is "Blurry" and a suggested reject | on `--rerank` and `analyse` |
+| `blur_floor` | a sharpness score from 0 to 1 (default 0.05). A frame below it is "Blurry" and a suggested skip | on `--rerank` and `analyse` |
 | `burst_gap_seconds` | the largest gap between neighbours in a burst, 0 or more | on `analyse` |
 | `similar_distance` | the largest hash distance that merges two shots, a whole number from 0 to 64 | on `analyse` |
 
@@ -120,9 +120,9 @@ An unknown key, an unknown signal name or a value outside its range raises `Tuni
 
 1. A shot's score is `100 × Σ(weight × signal score) / Σ(weight)`, rounded to two places. With every weight at 0 each score is 0.
 2. Shots rank by score, best first. Capture order breaks a tie. A shot with no preview has no score and no rank.
-3. A frame whose sharpness score is below `blur_floor` is a suggested reject with the reason "Blurry".
-4. A frame whose preview file is byte-identical to a better-ranked frame in its group is a suggested reject with the reason "Exact duplicate".
-5. The best-ranked frame that is no suggested reject is the suggested pick. A group of one normal frame has that frame as its pick. A group where every frame is a suggested reject or has no preview has no pick.
+3. A frame whose sharpness score is below `blur_floor` is a suggested skip with the reason "Blurry".
+4. A frame whose preview file is byte-identical to a better-ranked frame in its group is a suggested skip with the reason "Exact duplicate".
+5. The best-ranked frame that is no suggested skip is the suggested pick. A group of one normal frame has that frame as its pick. A group where every frame is a suggested skip or has no preview has no pick.
 
 ### 5.1 Blurry and Soft
 
@@ -138,14 +138,14 @@ One sharpness score gives one word. John picked the plain words "Blurry" and "So
 2. The decision has one home. `rank_group` says "Blurry" with the tuned floor. `displayed_reasons` in `scoring.py` then drops the signal's "Soft" for that shot, and the review API sends the result. The two cannot disagree, because "Soft" is only dropped when the ranking said "Blurry".
 3. Because the floor is tuned, the boundary moves with it. A floor above 0.15 leaves no "Soft" band: below the floor is "Blurry", above it neither.
 4. The sharpness signal stores "Soft" for every score under 0.15, whatever the floor, so a re-rank alone moves the boundary. `displayed_reasons` does the rest at read time.
-5. A "Blurry" shot is still a suggested reject. Only the word changed. The old reason was the past participle of "blur".
+5. A "Blurry" shot is still a suggested skip. Only the word changed. The old reason was the past participle of "blur".
 6. Existing rows. Analysis rows made before this change keep the old word in `analysis_shots.suggestion_reason` until the roll is analysed again or re-ranked (`analyse --rerank` rewrites it). Until then such a shot shows the old two-word reading. The stored signal reasons need no change. No migration was written.
 
 ## 6. What a suggestion is
 
-1. `suggestion` is `pick`, `reject` or `none`, stored in `analysis_shots` with a `suggestion_reason`.
+1. `suggestion` is `pick`, `reject` or `none`, stored in `analysis_shots` with a `suggestion_reason`. The stored value `reject` keeps its name ([ADR-0013](adr/0013-keep-or-nothing.md)). The API sends it as `skip` and the app shows "Suggested skip". A suggestion is a hint and never sets a decision: a suggested skip is not kept only because the reviewer did not mark it keep.
 2. A suggestion is the starting point the contact sheet shows. The reviewer's answer is `shots.decision`, which only `Catalogue.set_decision` changes. After `analyse`, every decision is exactly what it was before.
-3. Exposure never produces a suggested reject. It only moves a frame up or down the ranking.
+3. Exposure never produces a suggested skip. It only moves a frame up or down the ranking.
 4. Promote reads decisions. It never reads suggestions.
 
 ## 7. Re-ranking

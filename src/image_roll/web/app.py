@@ -11,12 +11,20 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi import Path as PathParameter
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StrictBool,
+    field_validator,
+    model_validator,
+)
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import image_roll
@@ -46,8 +54,8 @@ from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.promote.promote import (
     NoShotKeptError,
-    NotAllRejectedError,
     PromoteStatus,
+    ShotsKeptError,
     promote_roll,
 )
 from image_roll.web import payloads, review
@@ -88,12 +96,29 @@ class _Body(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+def _keep_or_undecided(value: object) -> object:
+    """Refuse ``reject`` in words that say what replaced it. Any other value is checked as usual."""
+    if value == Decision.REJECT.value:
+        raise ValueError(
+            "'reject' is no longer a decision. A shot is marked keep or left undecided, and "
+            "every shot not marked keep is set aside when its roll is closed. Send 'keep', or "
+            "'undecided' to clear a keep"
+        )
+    return value
+
+
+#: The two decisions the API takes (ADR-0013).
+type _Settable = Annotated[
+    Literal[Decision.KEEP, Decision.UNDECIDED], BeforeValidator(_keep_or_undecided)
+]
+
+
 class DecisionBody(_Body):
-    decision: Decision
+    decision: _Settable
 
 
 class DecisionsBody(_Body):
-    decision: Decision
+    decision: _Settable
     shot_ids: Annotated[
         list[Annotated[int, Field(ge=1, le=_MAX_ID, strict=True)]],
         Field(min_length=1, max_length=MAX_BATCH),
@@ -106,15 +131,15 @@ class EmptyBody(_Body):
 
 class ApproveBody(_Body):
     keep_all: StrictBool = False
-    #: The confirmation that every shot of the roll is rejected. It rejects nothing itself.
-    reject_all: StrictBool = False
+    #: The confirmation that no shot of the roll is marked keep. It clears no keep itself.
+    keep_nothing: StrictBool = False
 
     @model_validator(mode="after")
     def _one_or_the_other(self) -> ApproveBody:
-        if self.keep_all and self.reject_all:
+        if self.keep_all and self.keep_nothing:
             raise ValueError(
-                "keep_all and reject_all contradict each other: keep_all keeps every shot "
-                "and reject_all confirms that every shot is rejected. Send one of them"
+                "keep_all and keep_nothing contradict each other: keep_all keeps every shot "
+                "and keep_nothing confirms that no shot is kept. Send one of them"
             )
         return self
 
@@ -270,6 +295,8 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             "undoable": review.undoable(catalogue, roll),
         }
 
+    # The two decision routes change a roll under review only, so their counts need no file.
+
     @app.put("/api/shots/{shot_id}/decision", dependencies=json_only)
     def set_decision(shot_id: ShotId, body: DecisionBody) -> Json:
         with writing, open_catalogue() as catalogue:
@@ -379,24 +406,28 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
         with writing, open_catalogue() as catalogue:
             try:
                 result = promote_roll(
-                    catalogue, settings, name, keep_all=body.keep_all, reject_all=body.reject_all
+                    catalogue,
+                    settings,
+                    name,
+                    keep_all=body.keep_all,
+                    keep_nothing=body.keep_nothing,
                 )
             except NoShotKeptError as error:
                 raise ApiError(
                     409,
-                    "all_rejected",
+                    "no_shot_kept",
                     error.message,
-                    hint="To confirm that the whole roll is rejected, send the approve again "
-                    'with the body {"reject_all": true}.'
-                    + ("" if error.approved else " To keep a shot, change its decision first."),
+                    hint="To confirm that nothing of the roll is kept, send the approve again "
+                    'with the body {"keep_nothing": true}.'
+                    + ("" if error.approved else " To keep a shot, mark it keep first."),
                 ) from error
-            except NotAllRejectedError as error:
+            except ShotsKeptError as error:
                 raise ApiError(
                     409,
-                    "not_all_rejected",
+                    "shots_kept",
                     error.message,
                     hint="Read the roll again to see its decisions. Send the approve without "
-                    "reject_all to send the kept shots to Immich, or reject every shot first.",
+                    "keep_nothing to send the kept shots to Immich, or clear every keep first.",
                 ) from error
             if result.status is PromoteStatus.ALREADY_PROMOTED:
                 raise ApiError(
@@ -407,12 +438,12 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
                 )
             shots = catalogue.list_shots(result.roll.id)
             return {
-                "roll": payloads.roll_summary(settings, result.roll, shots),
+                "roll": payloads.roll_summary(settings, catalogue, result.roll, shots),
                 "status": result.status.value,
                 "outbox_path": None if result.outbox_path is None else str(result.outbox_path),
                 "counts": {
                     "shots_promoted": result.shots_promoted,
-                    "shots_rejected": result.shots_rejected,
+                    "shots_not_kept": result.shots_not_kept,
                     "files_promoted": result.files_promoted,
                 },
                 "message": result.message,
@@ -432,9 +463,9 @@ def _already_approved_hint(roll: Roll) -> str:
         )
     if roll.state is RollState.CLOSED:
         return (
-            f"{once} This roll is finished: its kept files are in the library, and its "
-            f"rejected files are deleted {days} days after the close. Read the roll again to "
-            "see where they are."
+            f"{once} This roll is finished: its kept files are in the library, and the files "
+            f"of its shots that were not kept are deleted {days} days after the close. Read "
+            "the roll again to see where they are."
         )
     if roll.state is RollState.UPLOADED:
         return (

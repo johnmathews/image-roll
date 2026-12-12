@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from image_roll.catalogue.db import busy_error
-from image_roll.catalogue.models import Decision, RollState, Stage
+from image_roll.catalogue.models import RollState, Stage
 from image_roll.catalogue.store import (
     ROLL_STATE_CHANGED,
     STAGE_CHANGED,
@@ -127,7 +127,7 @@ def before_close(monkeypatch: pytest.MonkeyPatch) -> list[Snapshot]:
 
 
 def assert_closed_on_disk(settings: Settings, built: BuiltRoll) -> None:
-    """The inbox roll is gone and ``_rejected/<roll>`` holds exactly the rejected files."""
+    """The inbox roll is gone and ``_rejected/<roll>`` holds exactly the files not kept."""
     assert not os.path.lexists(settings.inbox / built.name)
     rejected = built.paths_of(VIDEO)
     assert tree(settings.rejected / built.name) == {path: built.contents[path] for path in rejected}
@@ -879,9 +879,8 @@ def test_an_approved_roll_with_no_folder_anywhere_is_refused(
 def test_a_roll_with_nothing_to_upload_never_reaches_immich_go(
     settings: Settings, catalogue: Catalogue, fake: FakeImmichGo
 ) -> None:
-    built = build_roll(settings, catalogue, ROLL, shots=[VIDEO])
-    catalogue.set_decision(built.shots[VIDEO].id, Decision.REJECT, actor="test")
-    promote_module.promote_roll(catalogue, settings, ROLL, reject_all=True)
+    build_roll(settings, catalogue, ROLL, shots=[VIDEO])  # its one shot is left undecided
+    promote_module.promote_roll(catalogue, settings, ROLL, keep_nothing=True)
 
     result = upload_roll(catalogue, settings, ROLL)
 
@@ -2017,11 +2016,9 @@ WHOLE_ROLL_EVENTS = ("upload_started", "upload_succeeded", archive.ROLL_ARCHIVED
 
 
 def nothing_kept_roll(settings: Settings, catalogue: Catalogue, name: str = ROLL) -> BuiltRoll:
-    """A roll whose every shot was rejected and confirmed, as promote leaves it."""
+    """A roll with no shot marked keep, and that confirmed, as promote leaves it."""
     built = build_roll(settings, catalogue, name)
-    for shot in built.shots.values():
-        catalogue.set_decision(shot.id, Decision.REJECT, actor="test")
-    promote_module.promote_roll(catalogue, settings, name, reject_all=True)
+    promote_module.promote_roll(catalogue, settings, name, keep_nothing=True)
     assert catalogue.get_roll(name).state is RollState.NOTHING_KEPT
     return built
 

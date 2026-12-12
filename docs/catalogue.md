@@ -43,7 +43,7 @@ One row per capture. A decision applies to the whole shot.
 | `roll_id` | the shot's roll |
 | `key` | unique within the roll, for example `DCIM/100_FUJI/DSCF0001` |
 | `shape` | which files make up the shot (`ShotShape`) |
-| `decision` | `undecided`, `keep` or `reject` |
+| `decision` | `undecided` or `keep`. The column also allows `reject`, which only a release before [ADR-0013](adr/0013-keep-or-nothing.md) wrote (§4, item 8) |
 | `capture_time`, `make`, `model` | taken from the shot's primary file, each may be null |
 
 ### 2.3 `files`
@@ -63,7 +63,7 @@ One row per file of a roll that is still in the catalogue. A retired roll's file
 | `extra` | `FileMetadata.extra` as a JSON object |
 | `library_path` | where the keeper is under `library/`, relative to it. Set exactly while the stage is `archived` |
 | `archived_at` | UTC time the file was recorded as archived. Set exactly while the stage is `archived` |
-| `set_aside_at` | UTC time the reject was set aside. Set exactly while the stage is `set_aside` or `deleted`. The 14 days count from it |
+| `set_aside_at` | UTC time the file was set aside. Set exactly while the stage is `set_aside` or `deleted`. The 14 days count from it |
 | `deleted_at` | UTC time the deletion was recorded. Set exactly while the stage is `deleted` |
 
 `capture_time` is the camera's local wall-clock time and carries no zone. `FileMetadata` comes back from the store exactly as it went in.
@@ -88,7 +88,7 @@ One row per change or recorded fact. Section 5 describes it.
 
 ## 3. Stage moves
 
-1. A file is at one stage. A new file starts at `inbox`.
+1. A file is at one stage. A new file starts at `inbox`. A file is at `rejected` when promote did not keep its shot, which is every shot not marked keep. The stage keeps its name (§4, item 8). The review API sends it as `not_kept` ([api.md](api.md) §4.4).
 2. The moves that exist are the pairs in `LEGAL_STAGE_MOVES` in `models.py`:
 
 ```
@@ -122,7 +122,7 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
    2. It returns the real changes as `DecisionChange` values. A shot that already has the decision is not a change.
    3. When no decision changes, it logs nothing. `always_record=True` logs the `action` event even then, with an empty `changes` list: an undo uses it to close an action whose shots are already back.
    4. Any failure rolls the whole call back: no decision changes and no event is written. A roll past review raises `RollNotReviewableError`, and an unknown shot raises `UnknownShotError`.
-   5. A shot of another roll, an empty action name and a name in `STATE_CHANGE_ACTIONS` are faults in the caller and raise `ValueError`.
+   5. A shot of another roll, the decision `reject`, an empty action name and a name in `STATE_CHANGE_ACTIONS` are faults in the caller and raise `ValueError`.
 3. A roll is in one state. `LEGAL_ROLL_MOVES` holds the moves:
 
 | State | Meaning | Moves on to |
@@ -131,15 +131,16 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 | `analysed` | analysis results stored, under review | `analysed`, `approved` |
 | `approved` | decisions fixed. Promote and upload are at work | `uploaded`, `nothing_kept` |
 | `uploaded` | the upload is recorded: Immich holds every kept file | `closed` |
-| `nothing_kept` | every shot was rejected and the reviewer confirmed it. Nothing was uploaded, and nothing is waiting to be | `closed` |
-| `closed` | every keeper is `archived` and every reject is set aside. The inbox roll is gone | nothing. `retire_roll` removes the roll (§11.4) |
+| `nothing_kept` | no shot was kept and the reviewer confirmed it. Nothing was uploaded, and nothing is waiting to be | `closed` |
+| `closed` | every keeper is `archived` and every other file is set aside. The inbox roll is gone | nothing. `retire_roll` removes the roll (§11.4) |
 
    A roll that is `ingested` or `analysed` can also leave the catalogue whole: `remove_roll` (§11.6).
 
-4. `Catalogue.set_roll_state` accepts those moves and raises `IllegalRollMoveError` for any other. It refuses `closed` too: only `close_roll` closes a roll, because closing sets the rejects aside in the same transaction (§11.2).
+4. `Catalogue.set_roll_state` accepts those moves and raises `IllegalRollMoveError` for any other. It refuses `closed` too: only `close_roll` closes a roll, because closing sets the files at `rejected` aside in the same transaction (§11.2).
 5. A roll reaches `closed` only from `uploaded` or `nothing_kept` (`CLOSABLE_ROLL_STATES`). So `closed` says the roll's upload is recorded, or that it had nothing to upload and the reviewer confirmed that.
-6. Promote records a confirmed all-rejected roll as `nothing_kept`, with a `nothing_to_upload` event. `close_roll` closes that roll like any other.
+6. Promote records a roll confirmed as having nothing kept as `nothing_kept`, with a `nothing_to_upload` event. `close_roll` closes that roll like any other.
 7. Setting a decision or a roll state to the value it already has changes nothing and writes no event. This holds for `analysed` to `analysed` too. A unit that wants a record of a repeated analysis calls `record_event`.
+8. **Two decisions, and the names that stay** ([ADR-0013](adr/0013-keep-or-nothing.md)). A shot is `undecided` or `keep`. `set_decision` and `set_decisions` refuse `Decision.REJECT` with `ValueError`. A row that holds `reject` from an earlier release is not rewritten, and no migration runs: `Decision.shown` gives `undecided` for it, which is what the review API sends, and promote does not keep it. Setting such a shot to `undecided` or `keep` is a real change and is logged. The internal names keep their old word, because renaming them would rewrite rows, events and a folder on disk for no change in behaviour: the stage `rejected` (`Stage.REJECTED`), the stage `set_aside`, the folder `_rejected/`, the stored suggestion `reject` (`Suggestion.REJECT`) and `REJECT_RETENTION`.
 
 ## 5. The event log
 
@@ -263,8 +264,8 @@ One row per analysed shot. A video has no row. A shot of a roll that has not bee
 | `proxy_digest` | SHA-256 of the cached preview file |
 | `rank` | 1 for the best frame of the group. Null for a shot with no score |
 | `score` | 0 to 100. Null for a shot with no preview |
-| `suggestion` | `pick`, `reject` or `none` (`Suggestion`) |
-| `suggestion_reason` | why the shot is a suggested reject |
+| `suggestion` | `pick`, `reject` or `none` (`Suggestion`). The API sends `reject` as `skip` |
+| `suggestion_reason` | why the shot is a suggested skip |
 | `analysed_at` | UTC time of the analysis run. A re-rank leaves it alone |
 
 ### 10.3 `analysis_signals`
@@ -361,7 +362,7 @@ One row per signal per analysed shot, so a re-rank needs no image.
 | `rel_path`, `size`, `sha256`, `kind`, `format` | as the file had them. `rel_path` is unique within the roll |
 | `fate` | `archived`, `deleted` or `removed` (`FileFate`). `removed` is no stage: the file was in the inbox when its roll was removed, and the catalogue does not know what became of it |
 | `library_path` | where the keeper is under `library/`. Set exactly when the fate is `archived` |
-| `set_aside_at` | when the reject was set aside. Set exactly when the fate is `deleted` |
+| `set_aside_at` | when the file was set aside. Set exactly when the fate is `deleted` |
 | `fate_at` | when the file was recorded as archived or as deleted. For `removed`, the time of the removal |
 
 1. `retired_files_sha256` indexes `sha256`.

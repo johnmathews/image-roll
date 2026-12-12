@@ -54,13 +54,19 @@ const loadFailure = computed(() =>
       : null,
 )
 
+/** True once the roll is approved. While it loads, the roll list says. */
+const pastReview = computed(() => {
+  const roll = ready.value ? sheet.roll : rolls.rolls.find((each) => each.name === props.name)
+  return roll ? !roll.reviewable : false
+})
+
 /** What an approved roll's upload needs, when it needs anything. */
 const uploadProblem = computed(() => {
   const roll = sheet.roll
   // Only an approved roll waits for an upload. Every later state has had it.
   if (!roll || roll.state !== 'approved') return null
   if (roll.upload.status === 'failed') {
-    return copy.errors.upload(roll.name, sheet.figures.sending, roll.upload.reason)
+    return copy.errors.upload(roll.name, sheet.figures.kept, roll.upload.reason)
   }
   return roll.upload.reason ? copy.errors.uploadWaiting(roll.upload.reason) : null
 })
@@ -72,14 +78,14 @@ function open(id: number | null = sheet.focusedId): void {
 }
 
 const key = paletteKeycap()
-/** True while P, X and Z act: the roll is in review and Approve roll is not between presses. */
+/** True while P, U and Z act: the roll is in review and Approve roll is not between presses. */
 const deciding = computed(() => sheet.reviewable && sheet.approval.step === 'idle')
 const hints = computed<KeyHint[]>(() => [
   { keys: [{ k: 'J' }, { k: 'K' }], does: copy.keys.move },
   ...(deciding.value
     ? [
         { keys: [{ k: 'P' }], does: copy.keys.keep },
-        { keys: [{ k: 'X' }], does: copy.keys.reject },
+        { keys: [{ k: 'U' }], does: copy.keys.clear },
         { keys: [{ k: 'E' }], does: copy.edit.key, soon: true },
       ]
     : []),
@@ -105,7 +111,7 @@ useShortcuts({
   ArrowDown: taking(() => grid.value?.moveRow(1)),
   ArrowUp: taking(() => grid.value?.moveRow(-1)),
   p: taking(() => void sheet.decide('keep')),
-  x: taking(() => void sheet.decide('reject')),
+  u: taking(() => void sheet.decide('undecided')),
   z: taking(() => void sheet.undo()),
   Enter: (event) => {
     // ⏎ on a button presses the button. Anywhere else it opens the focused shot.
@@ -151,7 +157,7 @@ watch(
     class="flex min-h-0 flex-1 flex-col overflow-y-auto sm:overflow-hidden"
     data-part="sheet-scroll"
   >
-    <SheetHeader :name="name" :counts="counts">
+    <SheetHeader :name="name" :counts="counts" :past-review="pastReview">
       <ApproveRoll
         v-if="ready && sheet.roll"
         :roll="sheet.roll"
@@ -163,7 +169,7 @@ watch(
         @begin="sheet.beginApprove()"
         @cancel="sheet.cancelApprove()"
         @confirm="sheet.confirmApprove()"
-        @toggle-rejected="sheet.toggleRejected()"
+        @toggle-not-kept="sheet.toggleNotKept()"
       />
       <!-- While the roll loads, the button and its line keep their room, so nothing jumps. -->
       <template v-else-if="sheet.status === 'loading'">
@@ -219,7 +225,7 @@ watch(
       </div>
 
       <p
-        v-if="ready && sheet.approval.showing === 'rejected'"
+        v-if="ready && sheet.approval.showing === 'notKept'"
         class="caption text-ink-secondary px-3 pt-3 sm:px-6 sm:pt-4"
         role="status"
         data-part="showing"
@@ -248,14 +254,15 @@ watch(
 
   <UndoToast :toast="sheet.toast" @undo="sheet.undo()" @dismiss="sheet.dismissToast($event)" />
   <ShortcutBar class="hidden sm:flex" :hints="hints" />
-  <!-- Open shot works on every roll, so the bar stays when Keep and Reject have gone. -->
+  <!-- Open shot works on every roll, so the bar stays when Keep shot has gone. -->
   <PhoneActionBar
     v-if="ready && sheet.focusedId !== null"
     class="sm:hidden"
     :deciding="deciding"
+    :kept="sheet.focused?.decision === 'keep'"
     can-open
     @keep="sheet.decide('keep')"
-    @reject="sheet.decide('reject')"
+    @clear="sheet.decide('undecided')"
     @open="open()"
   />
 </template>

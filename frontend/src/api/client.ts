@@ -171,8 +171,8 @@ export interface Client {
   /** One shot goes to the shot's own route. Several go to the roll's batch route as one action. */
   setDecision(roll: string, shotIds: readonly number[], decision: Decision): Promise<DecisionResult>
   undo(roll: string): Promise<UndoResult>
-  /** `rejectAll` confirms that every shot of the roll is rejected (docs/api.md §4.9). */
-  approve(roll: string, options?: { rejectAll?: boolean }): Promise<ApproveResult>
+  /** `keepNothing` confirms that no shot of the roll is kept (docs/api.md §4.9). */
+  approve(roll: string, options?: { keepNothing?: boolean }): Promise<ApproveResult>
   /** Who is logged in. Fails with `login_required` when nobody is, on a server with a login. */
   getSession(): Promise<Session>
   logIn(username: string, password: string): Promise<Session>
@@ -254,9 +254,9 @@ export function createClient(
     limit: number = method === 'GET' ? TIMEOUTS_MS.read : TIMEOUTS_MS.write,
   ): Promise<T> {
     const controller = new AbortController()
-    const timeUp = new Promise<never>((_resolve, reject) => {
+    const timeUp = new Promise<never>((_resolve, fail) => {
       controller.signal.addEventListener('abort', () =>
-        reject(
+        fail(
           new ApiError(
             0,
             'timeout',
@@ -293,7 +293,7 @@ export function createClient(
       request<ApproveResult>(
         'POST',
         `${roll(name)}/approve`,
-        options?.rejectAll ? { reject_all: true } : {},
+        options?.keepNothing ? { keep_nothing: true } : {},
         TIMEOUTS_MS.approve,
       ),
     getSession: () => request<Session>('GET', SESSION_PATH),

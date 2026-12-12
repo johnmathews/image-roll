@@ -27,9 +27,9 @@ from tests.ingest.support import finish_roll
 from tests.promote.rolls import OTHER, VIDEO, BuiltRoll, build_roll, snapshot, tree
 
 START = datetime(2026, 12, 1, 12, 0, 0, tzinfo=UTC)
-#: The shots the reviewer rejects in a finished test roll: three files in two folders.
-REJECTED = (VIDEO, OTHER)
-REJECTED_PATHS = ("DCIM/100TEST/MOV_0005.MP4", "MISC/notes.bin")
+#: The shots the reviewer does not keep in a finished test roll: two files in two folders.
+NOT_KEPT = (VIDEO, OTHER)
+NOT_KEPT_PATHS = ("DCIM/100TEST/MOV_0005.MP4", "MISC/notes.bin")
 
 
 class Clock:
@@ -122,24 +122,25 @@ type MakeRoll = Callable[..., BuiltRoll]
 @pytest.fixture
 def closed_roll(settings: Settings, catalogue: Catalogue) -> MakeRoll:
     """Build a roll with one shot of every shape and take it to ``closed`` with the real
-    promote, archive and close. The video and the unknown file are rejected by default."""
+    promote, archive and close. Every shot is marked keep but the video and the unknown
+    file, by default."""
 
     def make(
         name: str = "2026-12-01_test_01",
         *,
-        reject: tuple[str, ...] = REJECTED,
+        not_kept: tuple[str, ...] = NOT_KEPT,
         keep_all: bool = False,
         close: bool = True,
     ) -> BuiltRoll:
         built = build_roll(settings, catalogue, name)
-        finish_roll(settings, name, reject=reject, keep_all=keep_all, close=close)
+        finish_roll(settings, name, not_kept=not_kept, keep_all=keep_all, close=close)
         return built
 
     return make
 
 
 def set_aside_at(catalogue: Catalogue, built: BuiltRoll) -> datetime:
-    """The one time the roll's rejects were set aside."""
+    """The one time the roll's files not kept were set aside."""
     times = {
         record.set_aside_at
         for record in catalogue.list_files(roll_id=built.roll.id)

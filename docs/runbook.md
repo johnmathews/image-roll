@@ -5,7 +5,7 @@
 > Purpose
 >
 > How to install and upgrade image-roll on the homelab, and how to handle a failed ingest, upload
-> or sweep, a wrong reject and a roll that should not exist. Written for the operator. Every step
+> or sweep, a shot you did not keep and want back, and a roll that should not exist. Written for the operator. Every step
 > is a command. §8 lists what has not been tested on real hardware.
 
 ## 1. Where it runs
@@ -28,7 +28,7 @@
    | `10_cull/backup/` | the catalogue backup of item 6 |
 
    Leave the rest out. `20_outbox/` and `30_done/` hold copies on their way to Immich. `_rejected/` holds files that are deleted after 14 days. `10_cull/previews/` is rebuilt by `image-roll analyse` while a roll is under review. A file that moves from `00_inbox/` to `library/` at the close is uploaded once more under its new path.
-4. The snapshots of item 2 keep a deleted reject until the last snapshot that holds it expires, a month with the schedule above. The sweep frees the space only then. That month is also the last way back to a deleted file.
+4. The snapshots of item 2 keep a deleted file until the last snapshot that holds it expires, a month with the schedule above. The sweep frees the space only then. That month is also the last way back to a deleted file.
 5. Mount the dataset in the VM at the path `IMAGE_ROLL_PHOTOS_ROOT` names, for example `/mnt/photos`.
 6. Back up the catalogue every day when it is on the VM's local disk (§1). There it is outside the dataset's snapshots and the offsite copy, and it holds every decision and checksum. Copy it onto the dataset, where both cover it:
 
@@ -41,7 +41,7 @@
 
    `<catalogue.db>` is the value of `IMAGE_ROLL_CATALOGUE_DB` in the settings file (§4). `.backup` is safe while the app runs. Put the third line in the service user's crontab (`sudo crontab -u image-roll -e`) to run it daily. To restore, stop the web app, the upload unit and the sweep timer, copy the backup over `<catalogue.db>` and start them again. A restored catalogue is older than the dataset: a roll closed or swept since the backup is `uploaded` or `closed` again in it. Run `image-roll sweep --dry-run` before the timer starts again and read what it would do: files the sweep deleted since the backup show as "already gone", and a roll the sweep finished since the backup shows as a roll whose folder does not exist (§7.5 item 8). No test covers a restore, so tell the developer when the dry run lists anything else that was not expected.
 
-image-roll creates the folders inside the dataset (§4). `00_inbox/<roll>/` is read-only once a roll is complete, and is removed when the roll is closed: its kept files are then in `library/`, read-only, and its rejected files in `_rejected/<roll>/` for 14 days ([promote-upload.md](promote-upload.md) §14 and §15).
+image-roll creates the folders inside the dataset (§4). `00_inbox/<roll>/` is read-only once a roll is complete, and is removed when the roll is closed: its kept files are then in `library/`, read-only, and the files it did not keep in `_rejected/<roll>/` for 14 days ([promote-upload.md](promote-upload.md) §14 and §15).
 
 ## 3. Install the software
 
@@ -81,9 +81,14 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
 ```
 
 1. Before the first start of a release that brings catalogue schema 4, stop the web app and the ingest and upload units and back up the catalogue with the `.backup` command in §2 item 6: the migration is one-way, and the previous release refuses to open a catalogue at schema 4, so that backup is the only way back.
-2. Schema 4 is the release that keeps only the keepers ([ADR-0010](adr/0010-keep-only-the-keepers.md)). The first `image-roll upload --all-ready` after that upgrade archives and closes every roll an earlier release uploaded: each kept file moves from `30_done/` to `library/`, its inbox copy is removed once the `library/` copy has read back, and the rejected files move to `_rejected/<roll>/`. Their 14 days start then. The upload unit runs that command when the next roll is approved. Run it by hand to do it now.
-3. The first `image-roll sweep` closes the rolls that need no archive: those whose every shot was rejected. `image-roll sweep --dry-run` lists them ("Would close").
-4. To look at a roll's rejects before their 14 days start, do it before those first runs. Afterwards they are in `_rejected/<roll>/` (§7.4).
+2. Schema 4 is the release that keeps only the keepers ([ADR-0010](adr/0010-keep-only-the-keepers.md)). The first `image-roll upload --all-ready` after that upgrade archives and closes every roll an earlier release uploaded: each kept file moves from `30_done/` to `library/`, its inbox copy is removed once the `library/` copy has read back, and the files not kept move to `_rejected/<roll>/`. Their 14 days start then. The upload unit runs that command when the next roll is approved. Run it by hand to do it now.
+3. The first `image-roll sweep` closes the rolls that need no archive: those with nothing kept. `image-roll sweep --dry-run` lists them ("Would close").
+4. To look at the files a roll did not keep before their 14 days start, do it before those first runs. Afterwards they are in `_rejected/<roll>/` (§7.4).
+5. **The release that keeps only the shots marked keep** ([ADR-0013](adr/0013-keep-or-nothing.md)) brings no migration. What changes on the day of the upgrade:
+   1. A roll approved before the upgrade finishes under the rule it was approved with. Its undecided shots were kept and stay kept, through upload, archive, close and sweep.
+   2. A roll still in review after the upgrade follows the new rule. Every shot not marked keep is set aside at the close and deleted 14 days later. That includes a shot left undecided, which the earlier release would have kept, and a shot rejected under the earlier release, which now reads as undecided.
+   3. Before approving such a roll, mark its keepers. The Approve line and `image-roll promote` state how many shots are not kept before anything is sent, and a roll with no keep is refused until it is confirmed.
+   4. `image-roll promote --reject-all` is now `--keep-nothing`. `--keep-all` keeps every shot, as before. A script that passes the old flag fails with a usage error and changes nothing.
 
 ## 4. Configure
 
@@ -150,7 +155,7 @@ The path unit starts one upload run when any roll in the outbox has a `READY` fi
 
 ### 5.1 The sweep timer
 
-1. `image-roll-sweep.timer` starts `image-roll sweep` every day at 04:30, and soon after boot when the host was off at that time (`Persistent=true`). One run closes every roll that is ready, deletes the rejected files that were set aside 14 days ago or more, and retires finished rolls ([promote-upload.md](promote-upload.md) §15). It is the only part of image-roll that deletes a photo for good.
+1. `image-roll-sweep.timer` starts `image-roll sweep` every day at 04:30, and soon after boot when the host was off at that time (`Persistent=true`). One run closes every roll that is ready, deletes the files not kept that were set aside 14 days ago or more, and retires finished rolls ([promote-upload.md](promote-upload.md) §15). It is the only part of image-roll that deletes a photo for good.
 2. See what the next run would do, and when it runs:
 
    ```bash
@@ -236,11 +241,11 @@ image-roll remove-roll <roll>          # says what is lost and asks for yes. --y
 
 3. The card can be ingested again: the files of a removed roll are new to ingest. The new roll gets the next free name of the day.
 4. A roll whose inbox folder was already deleted by hand is removed the same way. Until it is, every ingest of a card that holds its files is refused ([ADR-0008](adr/0008-a-duplicate-needs-its-copy-on-disk.md)).
-5. A roll that is approved or further is refused. Let it finish: reject what is not wanted in the review before the approval, or remove the photos in Immich afterwards.
+5. A roll that is approved or further is refused. Let it finish: keep only what is wanted in the review before the approval, or remove the photos in Immich afterwards.
 
-### 7.4 Rescue a rejected file
+### 7.4 Rescue a shot you did not keep
 
-The app has no Restore. A rejected file stays in `_rejected/<roll>/`, at the path it had in the roll, for 14 days after its roll is closed. The review app shows the folder and the date.
+The app has no Restore. A shot is not kept when it was not marked keep at the approval, whether it was passed over on purpose or forgotten. Its files stay in `_rejected/<roll>/`, at the paths they had in the roll, for 14 days after its roll is closed. The review app shows the folder and the date.
 
 ```bash
 ls -R <root>/_rejected/<roll>/
@@ -249,7 +254,7 @@ mv <root>/_rejected/<roll>/<path> <somewhere outside the dataset's pipeline fold
 
 1. Move or copy the file out. Do not edit it in place and do not put anything into `_rejected/`. Leave the folder `_rejected/<roll>/` itself where it is, also when it is empty: the sweep removes it once the roll's files are recorded.
 2. Nothing needs doing in the catalogue. On its day the sweep finds a moved file gone, records it as deleted, says so in its summary ("already gone from disk") and retires the roll. A copied file's original is deleted on its day.
-3. Send the rescued file to Immich by hand: upload it in the Immich web app, or with `immich-go upload from-folder`. Ingesting it does nothing, because ingest knows its content as rejected and skips it ([ingest.md](ingest.md) §3.2).
+3. Send the rescued file to Immich by hand: upload it in the Immich web app, or with `immich-go upload from-folder`. Ingesting it does nothing, because ingest knows its content as not kept and skips it ([ingest.md](ingest.md) §3.2).
 4. To keep the original beside the other kept files, copy it into `library/YYYY/MM/DD/` by hand. The catalogue does not list it there, and nothing in image-roll reads or removes a file in `library/` that it does not list.
 5. After the 14 days the file is gone from the dataset. A snapshot may still hold it (§2 item 4).
 
@@ -305,5 +310,5 @@ Nothing in this runbook has been run on the homelab. These checks settle the ope
 | The path unit with two rolls, one failing | approve two rolls with the server unreachable for one | that a failure does not loop the unit |
 | The card script under systemd | insert a card and read `journalctl -u 'image-roll-ingest@*'` and `findmnt /run/image-roll/card-<name>` during the analysis | that `runuser` drops to the service user, that the settings reach image-roll, and that the card is unmounted before the analysis starts. Stub commands stood in for `mount`, `umount`, `mountpoint` and `runuser` in every test so far |
 | The settings file's owner and mode | `sudo -u image-roll test -w /etc/image-roll/image-roll.env` must fail and `test -r` must pass | that the service user reads the file and cannot change it |
-| The sweep timer | enable the timer, finish a test roll with rejects, run `image-roll sweep --dry-run` each day and read the journal on day 14 | that the timer fires, that the service user can delete under `_rejected/`, that the sweep waits for the dataset and the clock after a boot, and that a snapshot still holds a deleted file |
+| The sweep timer | enable the timer, finish a test roll with shots not kept, run `image-roll sweep --dry-run` each day and read the journal on day 14 | that the timer fires, that the service user can delete under `_rejected/`, that the sweep waits for the dataset and the clock after a boot, and that a snapshot still holds a deleted file |
 | The host-name list behind the proxy | open the app through Traefik and through Tailscale, then approve a test roll | that both names are listed and that the proxy passes the `Host` header on |

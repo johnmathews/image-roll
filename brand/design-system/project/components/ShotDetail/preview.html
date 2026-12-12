@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shot" height=795 subtitle="One shot, large: its files, its signals and reasons, keep and reject" -->
+<!-- @dsCard group="Shot" height=795 subtitle="One shot, large: its files, its signals and reasons, keep and clear" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -31,8 +31,6 @@
   .shot-photo { position: relative; aspect-ratio: 3 / 2; }
   .photo { position: absolute; inset: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--canvas); }
   .photo > svg { display: block; width: 100%; height: 100%; }
-  /* A rejected shot recedes: only the photo dims. Its caption keeps full colour. */
-  .shot[data-state="rejected"] .photo > svg { opacity: 0.36; filter: grayscale(0.75); }
   .shot-photo .tag { position: absolute; }
   .shot-photo .at-top { top: var(--space-2); left: var(--space-2); }
   .shot-photo .at-bottom { left: var(--space-2); bottom: var(--space-2); }
@@ -47,7 +45,6 @@
   .score .caption { margin-right: var(--space-1); color: var(--ink-secondary); }
   .state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
   .state[data-state="kept"] { color: var(--keep); }
-  .state[data-state="rejected"] { color: var(--reject); }
   .state[data-state="undecided"], .state[data-state="video"] { color: var(--ink-secondary); }
   .rank, .unscored { color: var(--ink-secondary); white-space: nowrap; }
   .touch { display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); background: var(--canvas); }
@@ -143,18 +140,18 @@
 </section>
 <div class="detail-actions">
 <button class="btn btn-secondary label" type="button">Keep shot<kbd>P</kbd></button>
-<button class="btn btn-secondary label" type="button">Reject shot<kbd>X</kbd></button>
+<button class="btn btn-secondary label" type="button">Clear keep<kbd>U</kbd></button>
 <button class="btn btn-secondary label" type="button" aria-disabled="true">Edit shot<kbd>E</kbd></button>
 </div>
 </aside>
 </div>
-<div class="touch"><button class="btn btn-secondary label" type="button">Keep shot</button><button class="btn btn-secondary label" type="button">Reject shot</button><button class="btn btn-secondary label" type="button" aria-disabled="true">Edit shot</button></div>
+<div class="touch"><button class="btn btn-secondary label" type="button">Keep shot</button><button class="btn btn-secondary label" type="button" aria-disabled="true">Edit shot</button></div>
 </div>
-<div class="eg-block"><p class="eg caption">The side panel of a rejected shot. The large photo is never dimmed or drawn over</p>
-<aside class="detail-side is-alone" aria-label="About this shot, rejected">
+<div class="eg-block"><p class="eg caption">The side panel of a shot with a suggested skip. The large photo is never drawn over</p>
+<aside class="detail-side is-alone" aria-label="About this shot, a suggested skip">
 <div class="detail-title">
 <h1 class="title-1"><span class="shot-no">25</span>DSCF4130</h1>
-<div class="cap-row"><span class="state caption-strong" data-state="rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Rejected</span><span class="tag code-small">Suggested reject</span></div>
+<div class="cap-row"><span class="state caption" data-state="undecided"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Undecided</span><span class="tag code-small">Suggested skip</span></div>
 </div>
 <dl class="facts">
 <div><dt class="caption">Score</dt><dd class="code">38</dd></div>

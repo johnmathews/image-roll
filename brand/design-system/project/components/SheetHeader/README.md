@@ -3,7 +3,7 @@ The top of a contact sheet: the roll's name, its counts and the Approve roll but
 ## Use
 
 - **The title:** "Contact sheet" in `caption` and `ink-secondary`, and under it the roll's name in `title-1`.
-- **The counts:** shots, kept, rejected, undecided, videos, in that order. Each is a figure in `title-3` and `ink`, then its word in `caption` and `ink-secondary`. The kept count carries the tick in `keep`. The rejected count carries the cross in `reject`. No other count has a colour.
+- **The counts:** shots, kept, undecided, videos, in that order. On a roll past review the third reads "not kept". Each is a figure in `title-3` and `ink`, then its word in `caption` and `ink-secondary`. The kept count carries the tick in `keep`. No other count has a colour.
 - "Videos" says how many of the roll's shots are videos. They are already inside the other counts.
 - **The action:** the ApproveRoll button and the line under it.
 - `space-3` above and below, `space-5` at the sides, a `line` rule underneath.

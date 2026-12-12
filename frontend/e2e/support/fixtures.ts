@@ -102,14 +102,15 @@ export interface ApiShot {
   name: string
   frame: number
   shape: string
-  decision: 'keep' | 'reject' | 'undecided'
+  decision: 'keep' | 'undecided'
+  outcome: null | 'kept' | 'not_kept' | 'set_aside' | 'deleted'
   duration_seconds: number | null
   thumb_url: string | null
   analysis: null | {
     score: number | null
     rank: number | null
     reasons: string[]
-    suggestion: 'pick' | 'reject' | 'none'
+    suggestion: 'pick' | 'skip' | 'none'
     suggestion_reason: string | null
   }
 }
@@ -119,7 +120,7 @@ export interface ApiRoll {
     state: string
     reviewable: boolean
     undoable: number
-    counts: Record<'shots' | 'kept' | 'rejected' | 'undecided' | 'videos', number>
+    counts: Record<'shots' | 'kept' | 'not_kept' | 'deleted' | 'videos', number>
     upload: { status: string; reason: string | null }
     closed: boolean
     retention_days: number

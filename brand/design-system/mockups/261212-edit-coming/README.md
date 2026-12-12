@@ -48,3 +48,5 @@ node ~/.claude/skills/design-system/scripts/render_mockup.mjs brand/design-syste
 Open `dist/preview.html` in a browser, or serve `brand/design-system/` and open
 `mockups/261212-edit-coming/dist/preview.html`. The page is 1440px wide at most: a desktop screen and a
 phone screen sit side by side.
+
+After this pick, the reject state was removed (ADR-0013, 2026-12-12): a shot is kept or undecided, and what the mockup calls rejected is now every shot not kept.

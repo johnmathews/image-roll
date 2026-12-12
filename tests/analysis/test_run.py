@@ -74,6 +74,7 @@ from tests.analysis.conftest import (
     video_shot,
     with_white_block,
 )
+from tests.support.decisions import store_old_reject
 
 ROLL = "2026-12-01_test_01"
 
@@ -146,7 +147,7 @@ def test_the_sharp_frame_of_a_burst_ranks_first_and_is_the_pick(
     assert (summary.shots, summary.groups, summary.picks) == (5, 1, 1)
 
 
-def test_a_frame_blurred_past_the_floor_is_a_suggested_reject_with_a_reason(
+def test_a_frame_blurred_past_the_floor_is_a_suggested_skip_with_a_reason(
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
 ) -> None:
     roll = make_roll(ROLL, burst_of_five())
@@ -156,7 +157,8 @@ def test_a_frame_blurred_past_the_floor_is_a_suggested_reject_with_a_reason(
     worst = result_for(catalogue, roll.id, "burst4")
     assert (worst.suggestion, worst.suggestion_reason) == (Suggestion.REJECT, REASON_BLURRY)
     assert worst.reasons == ("Soft",)  # stored as measured; shown as "Blurry" only
-    assert worst.score is not None  # a suggested reject is still scored and ranked
+    # A suggested skip (stored as ``reject``) is still scored and ranked.
+    assert worst.score is not None
     mild = result_for(catalogue, roll.id, "burst2")
     assert (mild.suggestion, mild.suggestion_reason) == (Suggestion.NONE, None)
     assert summary.suggested_rejects >= 1
@@ -328,8 +330,9 @@ def test_the_reviewers_decisions_survive_a_second_analysis_and_a_rerank(
     roll = make_roll(ROLL, burst_of_five())
     analyse_roll(settings, catalogue, ROLL)
     shots = shots_by_key(catalogue, roll.id)
-    # The reviewer disagrees with both suggestions.
-    catalogue.set_decision(shots["burst3"].id, Decision.REJECT, actor="web")
+    # The reviewer keeps a shot analysis suggests skipping, and the pick holds a ``reject``
+    # an earlier release stored: analysis touches neither.
+    store_old_reject(settings, shots["burst3"].id)
     catalogue.set_decision(shots["burst4"].id, Decision.KEEP, actor="web")
     before = [(shot.key, shot.decision) for shot in catalogue.list_shots(roll.id)]
 
@@ -338,7 +341,7 @@ def test_the_reviewers_decisions_survive_a_second_analysis_and_a_rerank(
 
     assert [(shot.key, shot.decision) for shot in catalogue.list_shots(roll.id)] == before
     decisions = [e for e in catalogue.events(roll_id=roll.id) if e.action == "decision_changed"]
-    assert [event.actor for event in decisions] == ["web", "web"]
+    assert [event.actor for event in decisions] == ["web"]
     assert result_for(catalogue, roll.id, "burst3").suggestion is Suggestion.PICK
 
 
@@ -761,7 +764,7 @@ def test_the_proxy_path_is_none_until_a_shot_is_analysed_and_when_the_file_is_go
 # --- exact duplicates ----------------------------------------------------------------------
 
 
-def test_a_frame_with_the_same_pixels_as_a_better_ranked_one_is_a_suggested_reject(
+def test_a_frame_with_the_same_pixels_as_a_better_ranked_one_is_a_suggested_skip(
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
 ) -> None:
     picture = scene(1)
