@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import PurePosixPath
 from typing import Any
 
 import httpx
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from image_roll.catalogue.models import (
     Decision,
@@ -19,11 +24,47 @@ from image_roll.catalogue.models import (
 )
 from image_roll.catalogue.store import Catalogue, Event
 from image_roll.config import Settings
+from image_roll.web.passwords import hash_password
 
 type Json = dict[str, Any]
 
 #: Where the tests reach the app: a host name the app answers to (``IMAGE_ROLL_ALLOWED_HOSTS``).
 BASE_URL = "http://127.0.0.1:8420"
+
+#: The login of the datasets the tests serve. Made up here: it is no real account.
+TEST_USER = "reviewer"
+TEST_PASSWORD = "correct horse battery staple"
+#: A hash at the lowest cost scrypt takes, so that a login in a test costs nothing.
+TEST_HASH = hash_password(TEST_PASSWORD, n=16, r=1, p=1).encode()
+TEST_SECRET = "test-session-secret-0123456789abcdef-0123456789abcdef"
+
+
+def with_login(settings: Settings, **changes: Any) -> Settings:
+    """The settings with the test login set, so the API needs a session."""
+    login = {
+        "login_user": TEST_USER,
+        "login_password_hash": TEST_HASH,
+        "session_secret": TEST_SECRET,
+    }
+    return replace(settings, **{**login, **changes})
+
+
+def log_in(client: TestClient, **headers: str) -> httpx.Response:
+    """Log the client in as the test user. Its cookie jar then carries the session."""
+    response: httpx.Response = client.post(
+        "/api/session", json={"username": TEST_USER, "password": TEST_PASSWORD}, headers=headers
+    )
+    assert response.status_code == 200, response.text
+    return response
+
+
+@contextmanager
+def logged_in(app: FastAPI, *, base_url: str = BASE_URL, **options: Any) -> Iterator[TestClient]:
+    """A client on ``app`` that has logged in, when the app has a login."""
+    with TestClient(app, base_url=base_url, **options) as client:
+        if client.get("/api/session").status_code == 401:
+            log_in(client)
+        yield client
 
 
 def error_of(response: httpx.Response, status: int, code: str) -> Json:

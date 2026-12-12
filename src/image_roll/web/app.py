@@ -39,6 +39,7 @@ from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.promote.promote import PromoteStatus, promote_roll
 from image_roll.web import payloads, review
+from image_roll.web.auth import login_from
 from image_roll.web.errors import (
     INVALID_REQUEST,
     ApiError,
@@ -48,7 +49,10 @@ from image_roll.web.errors import (
     unexpected_error,
 )
 from image_roll.web.guard import RequestGuard, require_json
+from image_roll.web.limits import BodyLimit
+from image_roll.web.paths import RelativePaths
 from image_roll.web.previews import preview_response
+from image_roll.web.session import install_login
 from image_roll.web.static import page_response
 
 #: Where the front end's build goes when ``create_app`` is given no folder.
@@ -145,13 +149,23 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     :data:`DEFAULT_STATIC_DIR` inside this package. ``/api`` paths never come
     from it.
     """
+    # Refuses settings that would leave the app open to another machine (auth.py).
+    login = login_from(settings)
+    paths = RelativePaths(settings)
     app = FastAPI(
         title="image-roll review API",
         version=image_roll.__version__,
-        docs_url="/api/docs",
-        openapi_url="/api/openapi.json",
+        # The docs page loads a script from a CDN, so it is served for debugging only. The
+        # schema is also served by a server with no login, which answers this machine only.
+        docs_url="/api/docs" if settings.debug else None,
+        openapi_url="/api/openapi.json" if settings.debug or login is None else None,
         redoc_url=None,
+        # FastAPI would serve this page of the docs outside /api, where no login is asked.
+        swagger_ui_oauth2_redirect_url=None,
+        # Every path in a response is relative to the photos root (paths.py).
+        default_response_class=paths.response_class(),
     )
+    app.state.paths = paths
     pages = DEFAULT_STATIC_DIR if static_dir is None else static_dir
     # One at a time for everything that writes: a decision, an undo, a tuning write and an
     # approve each read the roll and then change it in several catalogue transactions.
@@ -163,14 +177,17 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             raise ApiError(
                 503,
                 "dataset_not_ready",
-                f"The photos dataset at {settings.photos_root} is not set up: there is no "
-                f"catalogue at {settings.catalogue_db}.",
+                f"The photos dataset is not set up: there is no catalogue at "
+                f"{settings.catalogue_db}.",
                 hint="Check that the dataset is mounted, then run: image-roll init. For a "
                 "development roll, run: image-roll demo-roll",
             )
         return Catalogue.open(settings.catalogue_db)
 
-    # The app has no login. The guard and JSON-only writes keep other sites out (guard.py).
+    # Outermost first: the guard's host and origin checks, the body cap, then the session
+    # cookie and the login (auth.py). The middleware added last runs first.
+    install_login(app, login)
+    app.add_middleware(BodyLimit)
     app.add_middleware(RequestGuard, allowed_hosts=settings.allowed_hosts)
     json_only = [Depends(require_json)]
 

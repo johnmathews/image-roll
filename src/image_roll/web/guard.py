@@ -1,7 +1,8 @@
-"""Who may call the review app: the checks that stand where a login would.
+"""Who may call the review app: the checks that come before the login.
 
-The app has no login, and a browser on the same machine or network can be
-driven by any web page it has open. Three checks keep such a page out:
+A browser on the same machine or network can be driven by any web page it has
+open, and it adds the session cookie to requests that page causes. Three checks
+keep such a page out, whether the app has a login or not:
 
 1. **Host.** Every request must name a host from ``IMAGE_ROLL_ALLOWED_HOSTS``.
    A page that points its own host name at this server's address (DNS
@@ -15,6 +16,7 @@ driven by any web page it has open. Three checks keep such a page out:
 Checks 1 and 2 are :class:`RequestGuard`, a middleware around the whole app.
 Check 3 is :func:`require_json`, a dependency of each endpoint that writes, so
 an unknown path or method still gets its 404 or 405. ``docs/api.md`` §1.
+The login itself is :mod:`image_roll.web.auth`, which runs inside the guard.
 """
 
 from __future__ import annotations
@@ -49,12 +51,21 @@ _QUOTED = 80
 #: have its visitor click Keep, Reject or Approve without seeing them, and those clicks
 #: are same-origin requests. No page of the app is ever meant to be framed.
 NO_FRAMING = {"Content-Security-Policy": "frame-ancestors 'none'", "X-Frame-Options": "DENY"}
+#: Sent on every response. ``nosniff``: a browser uses the type the server names and never
+#: guesses a script out of other bytes. ``same-origin``: a link out of the app tells the
+#: other site nothing, a roll's name included. (``no-referrer`` would also make a browser
+#: send ``Origin: null`` with some of the app's own writes, which check 2 refuses.)
+SECURITY_HEADERS = {
+    **NO_FRAMING,
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+}
 
 
 class RequestGuard:
     """ASGI middleware: refuse a request for a host not served, or a write from another site.
 
-    Every response it passes on or writes itself carries ``NO_FRAMING``.
+    Every response it passes on or writes itself carries ``SECURITY_HEADERS``.
     """
 
     def __init__(self, app: ASGIApp, *, allowed_hosts: Iterable[str]) -> None:
@@ -68,7 +79,7 @@ class RequestGuard:
 
         async def unframed(message: Message) -> None:
             if message["type"] == "http.response.start":
-                MutableHeaders(scope=message).update(NO_FRAMING)
+                MutableHeaders(scope=message).update(SECURITY_HEADERS)
             await send(message)
 
         refusal = self._refusal(scope["method"], Headers(scope=scope))

@@ -61,7 +61,8 @@ def test_a_dataset_with_no_catalogue_is_a_503_that_says_to_run_init(tmp_path: Pa
 
     for response in responses:
         error = error_of(response, 503, "dataset_not_ready")
-        assert str(settings.catalogue_db) in error["message"]
+        assert "10_cull/catalogue.db" in error["message"]
+        assert str(settings.photos_root) not in response.text
         assert "image-roll init" in error["hint"]
     # No request made the catalogue: on a dataset whose mount is down it would land underneath.
     assert not settings.photos_root.exists()
