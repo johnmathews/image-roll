@@ -762,7 +762,7 @@ def test_a_roll_with_nothing_to_upload_is_already_uploaded(
 ) -> None:
     built = build_roll(settings, catalogue, ROLL, shots=[VIDEO])
     catalogue.set_decision(built.shots[VIDEO].id, Decision.REJECT, actor="test")
-    promote_module.promote_roll(catalogue, settings, ROLL)
+    promote_module.promote_roll(catalogue, settings, ROLL, reject_all=True)
 
     result = upload_roll(catalogue, settings, ROLL)
 

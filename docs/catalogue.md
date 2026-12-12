@@ -82,16 +82,26 @@ One row per change or recorded fact. Section 5 describes it.
 ## 3. Stage moves
 
 1. A file is at one stage. A new file starts at `inbox`.
-2. `Catalogue.move_shot_files(shot_id, to, actor=...)` moves every file of a shot together. The allowed moves are the pairs in `LEGAL_STAGE_MOVES` in `models.py`:
+2. `Catalogue.move_shot_files(shot_id, to, actor=...)` moves every file of a shot together. The moves that exist are the pairs in `LEGAL_STAGE_MOVES` in `models.py`:
 
 ```
 inbox ──▶ rejected ──▶ inbox
 inbox ──▶ promoted ──▶ uploaded
 ```
 
-3. Any other move raises `IllegalStageMoveError` and changes nothing. If one file of the shot cannot make the move, no file moves.
-4. Nothing leaves `uploaded`.
-5. Moving a shot whose files are already at the target stage changes nothing and writes no event.
+3. The state of the file's roll decides which of those moves the store makes. `STAGE_MOVES_BY_ROLL_STATE` in `models.py` holds the table:
+
+| Roll state | Moves allowed | Who makes them |
+| --- | --- | --- |
+| `ingested`, `analysed` | none | nobody. Review changes decisions, never stages |
+| `approved` | `inbox` to `rejected`, `rejected` to `inbox`, `inbox` to `promoted`, `promoted` to `uploaded` | promote, upload, and a rerun of either after a crash |
+| `uploaded` | none | nobody. The roll has finished |
+
+4. Promote approves a roll before it changes a stage, and upload sets the roll to `uploaded` after its last stage change ([promote-upload.md](promote-upload.md) §2 and §5). So every stage change of the pipeline falls in `approved`, and a file of a finished roll cannot be walked back to `inbox` and on to `promoted` without a copy.
+5. A move outside the table raises `IllegalStageMoveError` and changes nothing. The message names the file, its stage and the roll's state. If one file of the shot cannot make the move, no file moves.
+6. Nothing leaves `uploaded`.
+7. Moving a shot whose files are already at the target stage changes nothing and writes no event, whatever the roll's state.
+8. A new stage adds its pairs to `LEGAL_STAGE_MOVES` and to the roll state they belong to in `STAGE_MOVES_BY_ROLL_STATE`. A test holds the two together: the table has an entry for every roll state, and its pairs are exactly the legal moves.
 
 ## 4. Decisions and roll states
 
@@ -178,7 +188,8 @@ Every error below is an `ImageRollError` with a message and a hint. `CatalogueEr
 | `InvalidRollError` | a new roll has an unusable name, a repeated shot key or an unusable file path |
 | `DuplicateRollError` | a roll with that name exists |
 | `DuplicateChecksumError` | the catalogue already holds a file with that content, and neither file is a sidecar |
-| `IllegalStageMoveError`, `IllegalRollMoveError` | the move is outside the legal set |
+| `IllegalStageMoveError` | the stage move is outside the legal set, or the roll's state does not allow it (§3) |
+| `IllegalRollMoveError` | the roll state move is outside the legal set |
 | `RollNotReviewableError` | a caller sets a decision on a roll past review |
 
 ## 10. Analysis results

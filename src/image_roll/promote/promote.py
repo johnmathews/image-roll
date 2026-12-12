@@ -13,6 +13,10 @@ approved with and by nothing else: the outbox folder is checked against them
 before ``READY`` is written. One promote of a roll runs at a time, kept apart
 by a lock file.
 
+A roll with no kept shot sends nothing to Immich. Promote refuses it until the
+caller confirms with ``reject_all`` that the whole roll is rejected, and only
+then closes the roll.
+
 The order makes a crash at any point recoverable by running promote again:
 ``docs/promote-upload.md`` lists the crash points. ``READY`` exists only when
 the catalogue already records the roll as approved.
@@ -50,7 +54,8 @@ UPLOADED_MARKER = "UPLOADED"
 MARKERS: tuple[str, ...] = (UPLOADED_MARKER, READY_MARKER, FAILED_MARKER, UPLOADING_MARKER)
 
 #: The event promote records just before it approves a roll. Its detail holds
-#: ``keep_all``, so a run that finishes an interrupted promote keeps the same shots.
+#: ``keep_all`` and ``reject_all``, so a run that finishes an interrupted promote keeps
+#: the same shots and needs no second confirmation.
 APPROVING = "promote_approving"
 
 _CHUNK = 1024 * 1024
@@ -76,12 +81,30 @@ class PromoteRunningError(PromoteError):
     """Another promote of the same roll holds the roll's lock. Nothing was changed."""
 
 
+class NoShotKeptError(PromoteError):
+    """No shot of the roll is kept, and the caller did not confirm that with ``reject_all``."""
+
+    def __init__(
+        self, message: str, *, hint: str | None = None, shots: int = 0, approved: bool = False
+    ) -> None:
+        super().__init__(message, hint=hint)
+        #: How many shots the roll has. All of them are rejected.
+        self.shots = shots
+        #: Whether the roll is approved already, so its decisions can no longer change.
+        self.approved = approved
+
+
+class NotAllRejectedError(PromoteError):
+    """``reject_all`` was given for a roll that still has a kept shot. Nothing was changed."""
+
+
 class PromoteStatus(StrEnum):
     """What a call to :func:`promote_roll` did."""
 
     #: The kept shots are in the outbox with ``READY``.
     PROMOTED = "promoted"
-    #: No shot was kept. No outbox folder exists and the roll is recorded as uploaded.
+    #: No shot was kept and the caller confirmed it. No outbox folder exists and the roll
+    #: is closed: the catalogue records it as uploaded with every file at ``rejected``.
     NOTHING_TO_UPLOAD = "nothing_to_upload"
     #: The roll was approved or uploaded before this call. Nothing was changed.
     ALREADY_PROMOTED = "already_promoted"
@@ -104,7 +127,12 @@ class PromoteResult:
 
 
 def promote_roll(
-    catalogue: Catalogue, settings: Settings, roll_name: str, *, keep_all: bool = False
+    catalogue: Catalogue,
+    settings: Settings,
+    roll_name: str,
+    *,
+    keep_all: bool = False,
+    reject_all: bool = False,
 ) -> PromoteResult:
     """Promote the roll named ``roll_name`` and return what happened.
 
@@ -113,24 +141,35 @@ def promote_roll(
     an approved or uploaded roll changes nothing, unless an earlier run was
     interrupted, which this call then finishes.
 
+    A roll with no kept shot raises :class:`NoShotKeptError` and stays as it
+    is. ``reject_all`` confirms that the whole roll is rejected: promote then
+    records the rejections and closes the roll with nothing uploaded.
+    ``reject_all`` makes no decision of its own, so on a roll under review
+    that has a kept shot it raises :class:`NotAllRejectedError`.
+
     One promote of a roll runs at a time. A second call while the first runs
     raises :class:`PromoteRunningError` and changes nothing.
 
     Raises :class:`~image_roll.catalogue.store.UnknownRollError` for an unknown
     roll and :class:`PromoteError` when the promote cannot go ahead.
+    ``keep_all`` with ``reject_all`` is a fault in the caller: ``ValueError``.
     """
+    if keep_all and reject_all:
+        raise ValueError("keep_all and reject_all contradict each other: give one of them")
     roll = catalogue.get_roll(roll_name)
     with _roll_lock(settings, roll):
         roll = catalogue.get_roll_by_id(roll.id)  # as it is now that no other promote runs
         if roll.state is RollState.UPLOADED:
             return _already(roll, None, f"Roll {roll.name!r} is already uploaded.")
         if roll.state is RollState.APPROVED:
-            return _resume_approved(catalogue, settings, roll)
-        return _promote_reviewable(catalogue, settings, roll, keep_all=keep_all)
+            return _resume_approved(catalogue, settings, roll, reject_all=reject_all)
+        return _promote_reviewable(
+            catalogue, settings, roll, keep_all=keep_all, reject_all=reject_all
+        )
 
 
 def _promote_reviewable(
-    catalogue: Catalogue, settings: Settings, roll: Roll, *, keep_all: bool
+    catalogue: Catalogue, settings: Settings, roll: Roll, *, keep_all: bool, reject_all: bool
 ) -> PromoteResult:
     """The whole promote, for a roll whose decisions can still change.
 
@@ -142,6 +181,8 @@ def _promote_reviewable(
     records = catalogue.list_files(roll_id=roll.id)
     folder = settings.outbox / roll.name
     _check_untouched(roll, records, folder)
+    # Asked before anything is copied or approved, so a refusal leaves the roll under review.
+    _check_confirmation(roll, catalogue.list_shots(roll.id), keep_all, reject_all)
     with _staging(settings, roll, approved=False):
         cleared = _clear_leftovers(roll, records, settings.staging / roll.name, folder)
         if cleared:
@@ -150,14 +191,32 @@ def _promote_reviewable(
             )
         staged_for = _kept(catalogue.list_shots(roll.id), keep_all)
         _stage(settings, roll, records, staged_for)
-    catalogue.record_event(APPROVING, actor=ACTOR, roll_id=roll.id, detail={"keep_all": keep_all})
+    catalogue.record_event(
+        APPROVING,
+        actor=ACTOR,
+        roll_id=roll.id,
+        detail={"keep_all": keep_all, "reject_all": reject_all},
+    )
     # From here the roll's decisions are frozen, so what reaches the outbox stays true.
     roll = catalogue.set_roll_state(roll.id, RollState.APPROVED, actor=ACTOR)
-    return _complete(catalogue, settings, roll, keep_all=keep_all, staged_for=staged_for)
+    return _complete(
+        catalogue,
+        settings,
+        roll,
+        keep_all=keep_all,
+        reject_all=reject_all,
+        staged_for=staged_for,
+    )
 
 
-def _resume_approved(catalogue: Catalogue, settings: Settings, roll: Roll) -> PromoteResult:
-    """An approved roll: finish an interrupted promote, or report that nothing is left to do."""
+def _resume_approved(
+    catalogue: Catalogue, settings: Settings, roll: Roll, *, reject_all: bool
+) -> PromoteResult:
+    """An approved roll: finish an interrupted promote, or report that nothing is left to do.
+
+    ``reject_all`` is this call's confirmation. The one the roll was approved
+    with counts too, so a rerun after a crash needs no flag.
+    """
     folder = settings.outbox / roll.name
     done = settings.done / roll.name
     if folder.is_dir():
@@ -179,7 +238,8 @@ def _resume_approved(catalogue: Catalogue, settings: Settings, roll: Roll) -> Pr
             f"Roll {roll.name!r} is already promoted and its folder is in {done}. To finish "
             f"recording the upload: image-roll upload {roll.name}.",
         )
-    keep_all = _approved_with_keep_all(catalogue, roll)
+    keep_all = _approved_with(catalogue, roll, "keep_all")
+    reject_all = reject_all or _approved_with(catalogue, roll, "reject_all")
     records = catalogue.list_files(roll_id=roll.id)
     if folder.exists():
         # No marker: an earlier promote stopped between the rename and READY.
@@ -203,7 +263,9 @@ def _resume_approved(catalogue: Catalogue, settings: Settings, roll: Roll) -> Pr
             hint="The folder was removed or renamed by hand. Put it back, from a snapshot of the "
             "dataset if need be. The originals are still in the inbox.",
         )
-    return _complete(catalogue, settings, roll, keep_all=keep_all, staged_for=None)
+    return _complete(
+        catalogue, settings, roll, keep_all=keep_all, reject_all=reject_all, staged_for=None
+    )
 
 
 def _complete(
@@ -212,6 +274,7 @@ def _complete(
     roll: Roll,
     *,
     keep_all: bool,
+    reject_all: bool,
     staged_for: frozenset[int] | None,
 ) -> PromoteResult:
     """Bring an approved roll that has no outbox folder to ``READY``.
@@ -221,6 +284,10 @@ def _complete(
     copies this run put in the staging folder, and is ``None`` when the run
     finishes another one. The staging folder is made again when it was built
     from other decisions.
+
+    A roll with no kept shot is closed only when ``reject_all`` confirmed it.
+    Without that it stays approved, which happens when every shot was rejected
+    while the copy ran, and the error says how to confirm.
     """
     shots = catalogue.list_shots(roll.id)
     kept = _kept(shots, keep_all)
@@ -233,6 +300,8 @@ def _complete(
         if kept:
             _publish(staged, settings.outbox / roll.name)
     if not kept:
+        if not reject_all:
+            raise _no_shot_kept(roll, shots, inbox=settings.inbox / roll.name)
         return _nothing_to_upload(catalogue, roll, shots)
     return _finish(catalogue, settings, roll, keep_all=keep_all)
 
@@ -298,12 +367,19 @@ def _finish(
 
 
 def _nothing_to_upload(catalogue: Catalogue, roll: Roll, shots: list[Shot]) -> PromoteResult:
-    """No shot is kept: record the rejections and close the roll without an outbox folder."""
-    catalogue.set_roll_state(roll.id, RollState.APPROVED, actor=ACTOR)
+    """No shot is kept and the caller confirmed it: record the rejections and close the roll.
+
+    The catalogue has no roll state for "closed with nothing uploaded", so the
+    roll ends at ``uploaded`` with every file at ``rejected``. The
+    ``nothing_to_upload`` event tells it apart from a roll Immich holds.
+    """
     for shot in shots:
         catalogue.move_shot_files(shot.id, Stage.REJECTED, actor=ACTOR)
     catalogue.record_event(
-        "nothing_to_upload", actor=ACTOR, roll_id=roll.id, detail={"shots_rejected": len(shots)}
+        "nothing_to_upload",
+        actor=ACTOR,
+        roll_id=roll.id,
+        detail={"shots_rejected": len(shots), "reject_all": True},
     )
     roll = catalogue.set_roll_state(roll.id, RollState.UPLOADED, actor=ACTOR)
     why = "every shot is rejected" if shots else "it has no shots"
@@ -315,7 +391,57 @@ def _nothing_to_upload(catalogue: Catalogue, roll: Roll, shots: list[Shot]) -> P
         shots_rejected=len(shots),
         files_promoted=0,
         message=f"Roll {roll.name!r}: {why}, so nothing was promoted and nothing will be "
-        "uploaded. Its files stay in the inbox and the roll is recorded as uploaded.",
+        "uploaded. Its files stay in the inbox. The roll is closed: the catalogue records "
+        "it as uploaded, with every file at stage 'rejected'.",
+    )
+
+
+def _check_confirmation(roll: Roll, shots: list[Shot], keep_all: bool, reject_all: bool) -> None:
+    """Refuse a roll under review whose decisions and ``reject_all`` do not agree."""
+    kept = _kept(shots, keep_all)
+    if not kept and not reject_all:
+        raise _no_shot_kept(roll, shots, inbox=None)
+    if kept and reject_all:
+        are = "is" if len(kept) == 1 else "are"
+        raise NotAllRejectedError(
+            f"Couldn't close roll {roll.name!r} as rejected: {len(kept)} of its "
+            f"{_count(len(shots), 'shot')} {are} not rejected. --reject-all (reject_all in "
+            "the review API) confirms a roll whose every shot is rejected, and rejects no "
+            "shot itself. Nothing was changed.",
+            hint=f"To promote the kept shots, run: image-roll promote {roll.name}. To drop "
+            "the whole roll, reject every shot in the review app first, then confirm with "
+            "--reject-all or reject_all.",
+        )
+
+
+def _no_shot_kept(roll: Roll, shots: list[Shot], *, inbox: Path | None) -> NoShotKeptError:
+    """The refusal of a roll with no kept shot.
+
+    ``inbox`` is the roll's inbox folder once the roll is approved, and ``None``
+    while it is still under review.
+    """
+    why = (
+        f"every one of its {_count(len(shots), 'shot')} is rejected" if shots else "it has no shots"
+    )
+    confirm = f"image-roll promote {roll.name} --reject-all"
+    if inbox is None:
+        return NoShotKeptError(
+            f"Couldn't promote roll {roll.name!r}: {why}, so nothing would go to Immich. "
+            "Nothing was changed and the roll is still under review.",
+            hint="To keep a shot, change its decision in the review app and promote again. "
+            f"To confirm that the whole roll is rejected, run: {confirm}",
+            shots=len(shots),
+            approved=False,
+        )
+    return NoShotKeptError(
+        f"Couldn't finish promoting roll {roll.name!r}: {why}, so nothing would go to "
+        "Immich, and nobody has confirmed that the whole roll is rejected. The last shots "
+        "were rejected while promote was copying. The roll is approved already, so its "
+        "decisions are fixed. Nothing reached the outbox.",
+        hint=f"To confirm that the whole roll is rejected, run: {confirm}. The originals "
+        f"stay in {inbox} either way.",
+        shots=len(shots),
+        approved=True,
     )
 
 
@@ -430,10 +556,12 @@ def _kept(shots: list[Shot], keep_all: bool) -> frozenset[int]:
     return frozenset(shot.id for shot in shots if keep_all or shot.decision is not Decision.REJECT)
 
 
-def _approved_with_keep_all(catalogue: Catalogue, roll: Roll) -> bool:
-    """Whether the promote that approved the roll kept every shot. ``False`` when not recorded."""
+def _approved_with(catalogue: Catalogue, roll: Roll, option: str) -> bool:
+    """Whether the promote that approved the roll was given ``option``: ``keep_all`` or
+    ``reject_all``. ``False`` when not recorded.
+    """
     recorded = [event for event in catalogue.events(roll_id=roll.id) if event.action == APPROVING]
-    return bool(recorded and recorded[-1].detail.get("keep_all"))
+    return bool(recorded and recorded[-1].detail.get(option))
 
 
 def _stage(settings: Settings, roll: Roll, records: list[FileRecord], kept: frozenset[int]) -> None:

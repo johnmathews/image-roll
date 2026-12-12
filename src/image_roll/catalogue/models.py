@@ -94,6 +94,26 @@ LEGAL_ROLL_MOVES: frozenset[tuple[RollState, RollState]] = frozenset(
     }
 )
 
+#: The stage moves a file may make while its roll is in each state. The store refuses a
+#: move in ``LEGAL_STAGE_MOVES`` that the roll's state does not list here. A roll under
+#: review has made no promise about any shot yet, and a roll recorded as uploaded has
+#: finished, so only an approved roll's files move: promote and upload do their work
+#: between the approval and the record of the upload. A new stage adds its moves to the
+#: state they belong to. Every roll state has an entry.
+STAGE_MOVES_BY_ROLL_STATE: Mapping[RollState, frozenset[tuple[Stage, Stage]]] = {
+    RollState.INGESTED: frozenset(),
+    RollState.ANALYSED: frozenset(),
+    RollState.APPROVED: frozenset(
+        {
+            (Stage.INBOX, Stage.REJECTED),
+            (Stage.REJECTED, Stage.INBOX),
+            (Stage.INBOX, Stage.PROMOTED),
+            (Stage.PROMOTED, Stage.UPLOADED),
+        }
+    ),
+    RollState.UPLOADED: frozenset(),
+}
+
 
 @dataclass(frozen=True, slots=True)
 class FileMetadata:

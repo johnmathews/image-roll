@@ -16,7 +16,7 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi import Path as PathParameter
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import image_roll
@@ -37,7 +37,12 @@ from image_roll.catalogue.models import REVIEWABLE_ROLL_STATES, Decision, Roll, 
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
-from image_roll.promote.promote import PromoteStatus, promote_roll
+from image_roll.promote.promote import (
+    NoShotKeptError,
+    NotAllRejectedError,
+    PromoteStatus,
+    promote_roll,
+)
 from image_roll.web import payloads, review
 from image_roll.web.errors import (
     INVALID_REQUEST,
@@ -90,6 +95,17 @@ class EmptyBody(_Body):
 
 class ApproveBody(_Body):
     keep_all: StrictBool = False
+    #: The confirmation that every shot of the roll is rejected. It rejects nothing itself.
+    reject_all: StrictBool = False
+
+    @model_validator(mode="after")
+    def _one_or_the_other(self) -> ApproveBody:
+        if self.keep_all and self.reject_all:
+            raise ValueError(
+                "keep_all and reject_all contradict each other: keep_all keeps every shot "
+                "and reject_all confirms that every shot is rejected. Send one of them"
+            )
+        return self
 
 
 class TuningBody(_Body):
@@ -337,7 +353,27 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     @app.post("/api/rolls/{name}/approve", dependencies=json_only)
     def approve(name: str, body: ApproveBody) -> Json:
         with writing, open_catalogue() as catalogue:
-            result = promote_roll(catalogue, settings, name, keep_all=body.keep_all)
+            try:
+                result = promote_roll(
+                    catalogue, settings, name, keep_all=body.keep_all, reject_all=body.reject_all
+                )
+            except NoShotKeptError as error:
+                raise ApiError(
+                    409,
+                    "all_rejected",
+                    error.message,
+                    hint="To confirm that the whole roll is rejected, send the approve again "
+                    'with the body {"reject_all": true}.'
+                    + ("" if error.approved else " To keep a shot, change its decision first."),
+                ) from error
+            except NotAllRejectedError as error:
+                raise ApiError(
+                    409,
+                    "not_all_rejected",
+                    error.message,
+                    hint="Read the roll again to see its decisions. Send the approve without "
+                    "reject_all to send the kept shots to Immich, or reject every shot first.",
+                ) from error
             if result.status is PromoteStatus.ALREADY_PROMOTED:
                 raise ApiError(
                     409,

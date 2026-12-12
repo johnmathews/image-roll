@@ -40,6 +40,7 @@ from image_roll.catalogue.models import (
     LEGAL_ROLL_MOVES,
     LEGAL_STAGE_MOVES,
     REVIEWABLE_ROLL_STATES,
+    STAGE_MOVES_BY_ROLL_STATE,
     Decision,
     FileKind,
     FileMetadata,
@@ -92,7 +93,7 @@ class DuplicateChecksumError(CatalogueError):
 
 
 class IllegalStageMoveError(CatalogueError):
-    """A stage move outside ``LEGAL_STAGE_MOVES``."""
+    """A stage move outside ``LEGAL_STAGE_MOVES``, or one the roll's state does not allow."""
 
 
 class IllegalRollMoveError(CatalogueError):
@@ -566,9 +567,11 @@ class Catalogue:
     def move_shot_files(self, shot_id: int, to: Stage, *, actor: str) -> None:
         """Move every file of a shot to stage ``to``, logging one event per file.
 
-        All or nothing: when any file's move is outside ``LEGAL_STAGE_MOVES`` it
-        raises :class:`IllegalStageMoveError` and no file moves. A shot whose
-        files are all at ``to`` already is left alone and nothing is logged.
+        All or nothing: when any file's move is outside ``LEGAL_STAGE_MOVES``, or
+        is not among the moves ``STAGE_MOVES_BY_ROLL_STATE`` allows for the state
+        of the shot's roll, it raises :class:`IllegalStageMoveError` and no file
+        moves. A shot whose files are all at ``to`` already is left alone and
+        nothing is logged.
         """
         _require_actor(actor)
         with self._transaction():
@@ -576,6 +579,8 @@ class Catalogue:
             files = self.list_files(shot_id=shot.id)
             if all(record.stage is to for record in files):
                 return
+            roll = self.get_roll_by_id(shot.roll_id)
+            allowed = STAGE_MOVES_BY_ROLL_STATE[roll.state]
             for record in files:
                 if (record.stage, to) not in LEGAL_STAGE_MOVES:
                     onward = [new for new in Stage if (record.stage, new) in LEGAL_STAGE_MOVES]
@@ -588,6 +593,15 @@ class Catalogue:
                         if onward
                         else f"Nothing leaves '{record.stage}'. A file at this stage has "
                         "finished the pipeline.",
+                    )
+                if (record.stage, to) not in allowed:
+                    raise IllegalStageMoveError(
+                        f"Couldn't move shot {shot.id} ({shot.key}) to stage '{to}': its file "
+                        f"{record.rel_path} is at stage '{record.stage}' and its roll "
+                        f"{roll.name!r} is {roll.state}, and a file does not move from "
+                        f"'{record.stage}' to '{to}' while its roll is {roll.state}. No file "
+                        "of the shot was moved.",
+                        hint=_stage_move_hint(roll, allowed),
                     )
             for record in files:
                 self._connection.execute(
@@ -910,6 +924,25 @@ def _require_recordable(action: str) -> None:
             f"action {action!r} cannot be recorded: it is empty or reserved for the "
             "store's own state changes"
         )
+
+
+def _stage_move_hint(roll: Roll, allowed: frozenset[tuple[Stage, Stage]]) -> str:
+    """What to do about a stage move the roll's state refuses."""
+    if allowed:
+        moves = ", ".join(
+            f"'{old}' to '{new}'" for old in Stage for new in Stage if (old, new) in allowed
+        )
+        return f"While a roll is {roll.state} its files can make these moves: {moves}."
+    if roll.state in REVIEWABLE_ROLL_STATES:
+        return (
+            "A file's stage changes once its roll is approved. To approve the roll, run: "
+            f"image-roll promote {roll.name}"
+        )
+    return (
+        f"A roll that is {roll.state} has finished the pipeline, and its files stay at the "
+        "stage it finished with. The roll's events in the catalogue say how each file got "
+        "there."
+    )
 
 
 def _reviewable_states() -> str:

@@ -19,17 +19,29 @@ def register(subparsers: Subparsers) -> None:
         help="Copy a reviewed roll's kept shots to the outbox and mark it ready for upload.",
     )
     parser.add_argument("roll", help="the roll's name, for example 2026-12-01_x100vi_01")
-    parser.add_argument(
+    whole_roll = parser.add_mutually_exclusive_group()
+    whole_roll.add_argument(
         "--keep-all",
         action="store_true",
         help="promote every shot, rejected ones included (the fallback when culling broke)",
+    )
+    whole_roll.add_argument(
+        "--reject-all",
+        action="store_true",
+        help="confirm that every shot of the roll is rejected and close the roll with "
+        "nothing uploaded. Promote refuses such a roll without it. It rejects no shot itself",
     )
     parser.set_defaults(handler=run_promote)
 
 
 def run_promote(args: argparse.Namespace, settings: Settings) -> int:
-    """Promote one roll and say what happened. Promoting twice is a no-op that says so."""
+    """Promote one roll and say what happened. Promoting twice is a no-op that says so.
+
+    A roll with no kept shot raises ``NoShotKeptError`` unless ``--reject-all`` confirms it.
+    """
     with Catalogue.open(settings.catalogue_db) as catalogue:
-        result = promote_roll(catalogue, settings, args.roll, keep_all=args.keep_all)
+        result = promote_roll(
+            catalogue, settings, args.roll, keep_all=args.keep_all, reject_all=args.reject_all
+        )
     print(result.message)
     return 0

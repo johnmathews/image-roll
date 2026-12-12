@@ -125,16 +125,47 @@ def test_keep_all_promotes_rejected_shots_too(client: TestClient, dataset: Setti
         assert (dataset.outbox / roll.name / path).is_file()
 
 
-def test_approving_a_roll_with_every_shot_rejected_uploads_nothing(
+def reject_every_shot(client: TestClient, dataset: Settings) -> list[int]:
+    everything = [shot.id for shot in shots_of(dataset)]
+    client.put(
+        f"/api/rolls/{roll_of(dataset).name}/decisions",
+        json={"decision": "reject", "shot_ids": everything},
+    )
+    return everything
+
+
+def test_approving_a_roll_with_every_shot_rejected_is_a_409_that_asks_for_confirmation(
+    client: TestClient, dataset: Settings
+) -> None:
+    """F2: the roll is not closed until the request says ``reject_all``."""
+    roll = roll_of(dataset)
+    everything = reject_every_shot(client, dataset)
+    before = events(dataset)
+
+    for body in ({}, {"keep_all": False}, {"reject_all": False}):
+        error = error_of(
+            client.post(f"/api/rolls/{roll.name}/approve", json=body), 409, "all_rejected"
+        )
+
+        assert roll.name in error["message"]
+        assert f"every one of its {len(everything)} shots is rejected" in error["message"]
+        assert "Nothing was changed" in error["message"]
+        assert '{"reject_all": true}' in error["hint"]
+    assert roll_of(dataset).state is RollState.ANALYSED
+    assert events(dataset) == before
+    assert not (dataset.outbox / roll.name).exists()
+    # The roll is still under review, so a decision still changes.
+    kept = client.put(f"/api/shots/{everything[0]}/decision", json={"decision": "keep"})
+    assert kept.status_code == 200
+
+
+def test_approving_with_reject_all_records_the_rejections_and_closes_the_roll(
     client: TestClient, dataset: Settings
 ) -> None:
     roll = roll_of(dataset)
-    everything = [shot.id for shot in shots_of(dataset)]
-    client.put(
-        f"/api/rolls/{roll.name}/decisions", json={"decision": "reject", "shot_ids": everything}
-    )
+    everything = reject_every_shot(client, dataset)
 
-    response = client.post(f"/api/rolls/{roll.name}/approve", json={})
+    response = client.post(f"/api/rolls/{roll.name}/approve", json={"reject_all": True})
 
     assert response.status_code == 200
     body = response.json()
@@ -148,11 +179,74 @@ def test_approving_a_roll_with_every_shot_rejected_uploads_nothing(
     assert body["roll"]["state"] == "uploaded"
     assert body["roll"]["upload"] == {"status": "none", "reason": None}
     assert not (dataset.outbox / roll.name).exists()
+    with Catalogue.open(dataset.catalogue_db) as catalogue:
+        assert {record.stage for record in catalogue.list_files(roll_id=roll.id)} == {
+            Stage.REJECTED
+        }
     # The roll is closed, so a second approve has nothing to do either.
     error = error_of(
-        client.post(f"/api/rolls/{roll.name}/approve", json={}), 409, "already_approved"
+        client.post(f"/api/rolls/{roll.name}/approve", json={"reject_all": True}),
+        409,
+        "already_approved",
     )
     assert "uploaded" in error["message"]
+
+
+def test_reject_all_on_a_roll_with_a_kept_shot_is_a_409_and_rejects_nothing(
+    client: TestClient, dataset: Settings
+) -> None:
+    """The confirmation went stale: a shot was kept after the app asked for it."""
+    roll = roll_of(dataset)
+    everything = reject_every_shot(client, dataset)
+    client.put(f"/api/shots/{everything[0]}/decision", json={"decision": "keep"})
+    before = events(dataset)
+
+    error = error_of(
+        client.post(f"/api/rolls/{roll.name}/approve", json={"reject_all": True}),
+        409,
+        "not_all_rejected",
+    )
+
+    assert f"1 of its {len(everything)} shots is not rejected" in error["message"]
+    assert "reject_all" in error["hint"]
+    assert roll_of(dataset).state is RollState.ANALYSED
+    assert events(dataset) == before
+    assert not (dataset.outbox / roll.name).exists()
+
+
+def test_a_roll_approved_before_every_shot_was_confirmed_rejected_waits_for_reject_all(
+    client: TestClient, dataset: Settings
+) -> None:
+    """Every shot was rejected while a promote copied: the approved roll still asks."""
+    roll = roll_of(dataset)
+    reject_every_shot(client, dataset)
+    with Catalogue.open(dataset.catalogue_db) as catalogue:
+        catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="promote")
+
+    error = error_of(client.post(f"/api/rolls/{roll.name}/approve", json={}), 409, "all_rejected")
+
+    assert "approved already" in error["message"]
+    assert '{"reject_all": true}' in error["hint"]
+    assert "change its decision" not in error["hint"]
+    assert roll_of(dataset).state is RollState.APPROVED
+
+    confirmed = client.post(f"/api/rolls/{roll.name}/approve", json={"reject_all": True})
+
+    assert confirmed.status_code == 200
+    assert confirmed.json()["status"] == "nothing_to_upload"
+    assert roll_of(dataset).state is RollState.UPLOADED
+
+
+def test_keep_all_with_reject_all_is_a_422(client: TestClient, dataset: Settings) -> None:
+    roll = roll_of(dataset)
+    reject_every_shot(client, dataset)
+
+    for body in ({"keep_all": True, "reject_all": True}, {"reject_all": "yes"}):
+        error = error_of(
+            client.post(f"/api/rolls/{roll.name}/approve", json=body), 422, "invalid_request"
+        )
+        assert "reject_all" in error["message"]
+    assert roll_of(dataset).state is RollState.ANALYSED
 
 
 def test_approve_finishes_a_promote_that_was_interrupted(

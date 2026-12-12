@@ -16,7 +16,7 @@
 
 | Command | Does | Actor in the event log |
 | --- | --- | --- |
-| `image-roll promote <roll> [--keep-all]` | marks the roll approved and copies its kept shots to `20_outbox/<roll>/` | `promote` |
+| `image-roll promote <roll> [--keep-all \| --reject-all]` | marks the roll approved and copies its kept shots to `20_outbox/<roll>/`. `--reject-all` confirms a roll with no kept shot (§2.2) | `promote` |
 | `image-roll upload <roll> [--retry] [--dry-run]` | uploads one roll with immich-go and moves it to `30_done/` | `upload` |
 | `image-roll upload --all-ready [--dry-run]` | uploads every roll in the outbox that holds `READY`, and finishes the record of every roll that holds `UPLOADED` | `upload` |
 
@@ -28,10 +28,10 @@ Promote runs on a roll in state `ingested` or `analysed`. The review app's appro
 
 1. It takes the roll's lock (§2.1). A second promote of the same roll stops here and changes nothing.
 2. It refuses a roll whose state it cannot explain (§4) and clears the leftovers of an interrupted promote of the same roll.
-3. It sorts the shots. A shot with decision `reject` is rejected. Every other shot is kept, undecided shots included. `--keep-all` keeps every shot whatever its decision.
+3. It sorts the shots. A shot with decision `reject` is rejected. Every other shot is kept, undecided shots included. `--keep-all` keeps every shot whatever its decision. A roll with no kept shot stops here unless `--reject-all` confirms it (§2.2).
 4. It copies every file of every kept shot, sidecars and unknown file types included, from `00_inbox/<roll>/` to `20_outbox/.staging/<roll>/`, keeping relative paths and modification times. The copies are writable.
 5. It checks each source file against the catalogue's SHA-256 while copying, then reads each copy back and checks it again. A source file that is missing or no longer matches stops the promote with an error that names the file. The staging folder is removed, nothing reaches the outbox and the roll stays under review.
-6. It logs a `promote_approving` event that holds `keep_all`, then sets the roll to `approved`. From here decisions are frozen: the catalogue refuses a decision on an approved roll.
+6. It logs a `promote_approving` event that holds `keep_all` and `reject_all`, then sets the roll to `approved`. From here decisions are frozen: the catalogue refuses a decision on an approved roll.
 7. It reads the decisions again. The review app stays in use while the copy runs, so a decision can change after step 3. When the kept shots are not the ones it copied, it removes the staging folder and copies again from the frozen decisions.
 8. It renames the staging folder to `20_outbox/<roll>/` in one step.
 9. It checks the outbox folder against the frozen decisions. Every file of every kept shot must be there and no file of a rejected shot may be. Otherwise it stops and writes no `READY` (§4).
@@ -44,7 +44,7 @@ The copy in step 4 comes before the approval so that a source file that fails it
 
 Special cases:
 
-1. **Every shot rejected, or a roll with no shots.** Promote makes no outbox folder and no `READY`. It sets the roll to `approved`, moves the files to `rejected`, logs a `nothing_to_upload` event, sets the roll to `uploaded` and says so. Nothing reaches Immich.
+1. **Every shot rejected, or a roll with no shots.** Promote refuses the roll until `--reject-all` confirms it (§2.2).
 2. **Run twice.** On a roll that is already approved or uploaded, promote changes nothing, says so and exits 0. An approved roll whose promote was interrupted is finished instead (§4).
 
 ### 2.1 One promote of a roll at a time
@@ -55,6 +55,18 @@ Promote holds an exclusive `flock` on the file `.promote-<roll>.lock` for its wh
 2. The lock keeps apart two commands, two requests, and a command and a request. Promotes of different rolls do not block each other.
 3. The kernel releases the lock when its process ends, however it ends. A promote that died holds nothing.
 4. Promote removes the lock file on its way out. A file left by a killed process locks nothing and the next promote reuses it.
+
+### 2.2 A roll with no kept shot
+
+A roll whose every shot is rejected, or that has no shots, sends nothing to Immich. Promote does not close such a roll unasked: one wrong batch of rejects would otherwise end the review of a whole roll.
+
+1. `image-roll promote <roll>` on such a roll prints an error, exits 1 and changes nothing. The roll stays under review. The error names the command that confirms: `image-roll promote <roll> --reject-all`.
+2. With `--reject-all` promote makes no outbox folder and no `READY`. It sets the roll to `approved`, moves every file to stage `rejected`, logs a `nothing_to_upload` event and sets the roll to `uploaded`. Nothing reaches Immich and the files stay in the inbox.
+3. `--reject-all` confirms decisions. It rejects no shot. On a roll under review with a kept shot, undecided shots included, promote prints an error, exits 1 and changes nothing. `--keep-all` and `--reject-all` cannot be given together.
+4. The review API's approve works the same way: `409 all_rejected` without the confirmation, and the body `{"reject_all": true}` to confirm ([api.md](api.md) §4.9).
+5. A decision can change while the copy runs (step 7). When that leaves no kept shot and the run had no `--reject-all`, promote stops with the roll `approved`, nothing in the outbox and no stage changed. The decisions are frozen by then, so the roll cannot go back to review. `image-roll promote <roll> --reject-all` closes it. The originals stay in the inbox either way.
+6. The other way round, a shot kept during a run that had `--reject-all` is promoted as usual: the flag never removes a kept shot.
+7. **The closed roll's state.** The catalogue has four roll states and none means "closed with nothing uploaded". Adding one needs a migration, which this change does not make. A confirmed roll therefore ends at `uploaded`, the only state that means the pipeline has finished with the roll. Three facts tell it apart from a roll Immich holds: every file is at stage `rejected` and none at `uploaded`, the log holds a `nothing_to_upload` event, and it holds no `upload_succeeded` event.
 
 ## 3. Markers
 
@@ -80,7 +92,7 @@ The systemd path unit starts the upload service for as long as any `READY` exist
 
 ## 4. Promote crash points
 
-Running `image-roll promote <roll>` again recovers every case. A run that finishes an approved roll reads `keep_all` from the roll's last `promote_approving` event, so it keeps the same shots as the run that approved the roll. A roll with no such event is finished without `keep_all`.
+Running `image-roll promote <roll>` again recovers every case. A run that finishes an approved roll reads `keep_all` and `reject_all` from the roll's last `promote_approving` event, so it keeps the same shots as the run that approved the roll and asks for no second confirmation. A roll with no such event is finished without `keep_all`.
 
 | Crash | State left behind | The next run |
 | --- | --- | --- |
@@ -88,7 +100,8 @@ Running `image-roll promote <roll>` again recovers every case. A run that finish
 | after the roll is approved, before the rename | roll `approved`. A staging folder, which may match older decisions. Nothing in the outbox. No stage changed | copies again from the frozen decisions, renames and finishes |
 | after the rename, before `READY` | `20_outbox/<roll>/` with no marker. Some or all stage changes made | checks the folder: every file of a kept shot is there and reads back with its checksum, and nothing else is there. Then it finishes the stage changes and writes `READY` |
 | the same, and a kept file is missing from the folder or damaged | as above | removes the folder, logs `promote_restarted`, copies again from the inbox and finishes |
-| in the all-rejected case, after the roll is approved | no outbox folder. Some files at `rejected` | finishes the stage changes and sets the roll to `uploaded` |
+| in the confirmed all-rejected case (`--reject-all`), after the roll is approved | no outbox folder. Some files at `rejected` | finishes the stage changes and sets the roll to `uploaded`, with or without the flag |
+| every shot rejected while the copy ran, with no `--reject-all` | roll `approved`. No outbox folder. Every file at `inbox` | stops with the same error until it is run with `--reject-all` (§2.2) |
 
 A source file that fails its check after the approval (step 7) stops the promote with the roll `approved` and nothing in the outbox. The error says so. Restore the file and run promote again.
 
@@ -189,9 +202,9 @@ Every stage and roll-state change is a `stage_changed` or `roll_state_changed` e
 | Action | Actor | Detail |
 | --- | --- | --- |
 | `promote_restarted` | `promote` | which leftover folders were cleared: `staging`, `outbox` or both |
-| `promote_approving` | `promote` | `keep_all`. Logged just before the roll is set to `approved`. A run that finishes the promote reads it |
+| `promote_approving` | `promote` | `keep_all` and `reject_all`. Logged just before the roll is set to `approved`. A run that finishes the promote reads it |
 | `roll_promoted` | `promote` | shot and file counts, `keep_all`, the outbox path |
-| `nothing_to_upload` | `promote` | the number of rejected shots |
+| `nothing_to_upload` | `promote` | the number of rejected shots, and `reject_all`, which is always true: the roll was closed on a confirmation (§2.2) |
 | `upload_started` | `upload` | the log path, whether it is a retry |
 | `upload_failed` | `upload` | the reason, the exit code, the log path |
 | `upload_succeeded` | `upload` | the log path, the warning count, `files_not_accepted` (the files immich-go left out, by its log), the file count, the `30_done` path. When a later run finishes the record of an earlier upload, the two counts are null and the log path is the one `UPLOADED` names |
