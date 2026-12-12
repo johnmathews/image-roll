@@ -16,7 +16,7 @@
 
 ## 2. The dataset on TrueNAS
 
-1. Create one dataset for the pipeline, for example `tank/photos`, and share it to the VM.
+1. Create one dataset for the pipeline, for example `<pool>/photos`, and share it to the VM.
 2. Add a periodic snapshot task on the dataset: hourly kept for a day, daily kept for a month.
 3. Add a Cloud Sync task to an offsite bucket (for example Backblaze B2) for `00_inbox` and `30_done`. A NAS on its own is no backup.
 4. Mount the dataset in the VM at the path `IMAGE_ROLL_PHOTOS_ROOT` names, for example `/mnt/photos`.
