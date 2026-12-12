@@ -19,14 +19,27 @@ uv run image-roll paths
 
 ## 2. Checks
 
-Run all of these before a commit. CI runs the same set.
+Run all of these before a commit.
 
 ```bash
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
 uv run coverage run -m pytest && uv run coverage report
 python3 scripts/check_adr_digest.py .
+python3 scripts/check_design_system.py brand/design-system --complete
 ```
+
+The front end has its own checks ([frontend.md](frontend.md) §2).
+
+CI runs them in these jobs:
+
+| Workflow | Job | Runs |
+| --- | --- | --- |
+| `ci.yml` | `checks` | ruff, mypy, pytest with the coverage floor, the design-system gate and the ADR digest check, each gate's self-test first |
+| `ci.yml` | `frontend` | the tokens and raw-colour checks, ESLint, Prettier, `vue-tsc`, Vitest and the build |
+| `ci.yml` | `e2e` | the Playwright suite against `image-roll serve` with a demo roll |
+| `image.yml` | `build` | on a pull request: builds the container image and asks its health endpoint |
+| `image.yml` | `publish` | on a push to `main`: builds the image and pushes it to `ghcr.io/johnmathews/image-roll` |
 
 1. Coverage must stay at or above the floor in `pyproject.toml` (`fail_under`).
 2. Tests marked `requires_exiftool` skip when exiftool is absent. Set `IMAGE_ROLL_REQUIRE_TOOLS=1` to make them fail instead, as CI does.

@@ -53,7 +53,7 @@ Outside the package:
 
 ## 4. Dependencies between modules
 
-`config`, `errors` and `catalogue.models` depend on nothing in the package. `catalogue.store` depends on the models. `ingest`, `analysis`, `promote` and `upload` depend on the catalogue and on `config`, and they do not import each other. `web` may call any of them. `demo` calls `ingest` and `analysis`. The front end reaches the pipeline only through the API under `/api`.
+`errors` and `catalogue.models` depend on nothing in the package. `config` depends on `errors` only. `catalogue.store` depends on the models. `ingest`, `analysis`, `promote` and `upload` depend on the catalogue and on `config`, and they do not import each other. `web` may call any of them. `demo` calls `ingest` and `analysis`. The front end reaches the pipeline only through the API under `/api`.
 
 ## 5. How each rule is enforced
 

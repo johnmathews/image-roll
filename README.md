@@ -50,6 +50,8 @@ This README records the design discussion and the decisions made so far (Decembe
 | 23 | Front-end framework: Vue 3, Vite and Tailwind v4 ([ADR-0007](docs/adr/0007-the-review-front-end-is-vue-3.md)). | Decided |
 | 24 | **Brand direction: Safelight** (warm near-black, safelight amber accent, groups as film strips with frame numbers, IBM Plex Sans and Mono), with grease-pencil marks for keep (loop) and reject (cross). Picked from the [brand directions mockup](brand/design-system/mockups/261212-brand-directions/README.md). | Decided |
 | 25 | Voice: plain words. The screen says group, shot, Edit and Retry preview. Strips and frame numbers are drawn and never named. Picked from round 2 of the same mockup. | Decided |
+| 26 | A card file is a duplicate only while its catalogued copy is on disk. Otherwise ingest refuses the card ([ADR-0008](docs/adr/0008-a-duplicate-needs-its-copy-on-disk.md)). | Decided |
+| 27 | An upload is proven by the `UPLOADED` marker a clean run writes. `READY` beside `FAILED` asks for a retry. One promote of a roll runs at a time ([ADR-0009](docs/adr/0009-the-uploaded-marker-proves-an-upload.md)). | Decided |
 
 ---
 
@@ -81,7 +83,7 @@ The safety net is ZFS snapshots on the dataset plus an offsite copy (e.g. TrueNA
    The card is never wiped; it's formatted in the camera.
 2. **Analyse**: a background job scores and groups the photos in the new roll (see below). Videos are skipped.
 3. **Review and edit** (web UI): review groups, keep/reject, edit, approve.
-4. **Promote**: copies every file of each kept shot (all formats, plus sidecars) and all videos to `.staging`, then atomically renames the roll into `20_outbox` and writes `READY`. The fallback is "keep everything": if the culler breaks, the whole roll goes through.
+4. **Promote**: copies every file of each kept shot (all formats, plus sidecars), videos included, to `.staging`, then atomically renames the roll into `20_outbox` and writes `READY`. The fallback is "keep everything": if the culler breaks, the whole roll goes through.
 5. **Upload**: a systemd `.path` unit watches for `READY` (`PathExistsGlob=…/20_outbox/*/READY`) and runs `image-roll upload --all-ready`, which renames `READY` and then runs:
    ```
    IMMICH_GO_UPLOAD_API_KEY=<key> immich-go upload from-folder --server=<url> --no-ui \
@@ -128,7 +130,7 @@ Rules that follow from this:
 
 ### Catalogue
 
-A SQLite catalogue records every file ever ingested: path, checksum (also used to catch duplicate imports), source, camera make and model, capture time, format, the shot it belongs to, its roll, and its stage (inbox, rejected, promoted, uploaded). Something can only leave the pipeline through an explicit state change, so nothing is silently lost.
+A SQLite catalogue records every file ever ingested: path, checksum (also used to catch duplicate imports: a file is a duplicate only while its catalogued copy is on disk, [ADR-0008](docs/adr/0008-a-duplicate-needs-its-copy-on-disk.md)), source, camera make and model, capture time, format, the shot it belongs to, its roll, and its stage (inbox, rejected, promoted, uploaded). Something can only leave the pipeline through an explicit state change, so nothing is silently lost.
 
 ---
 
@@ -162,7 +164,7 @@ Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime at
 - View one group at a time with scores and reasons ("eyes closed", "subject soft", "flat depth").
 - Keyboard shortcuts for keep/reject.
 - Sliders for the scoring weights, with rankings updating live, to judge how well the scoring works.
-- An **Approve batch** button runs the promote step.
+- An **Approve roll** button runs the promote step. It takes two presses, because approving can't be undone.
 - Decisions go into SQLite and are also written as XMP ratings.
 
 ### Edits (non-destructive)
@@ -295,7 +297,7 @@ The design system (tokens, typography, spacing, components) is the first design 
 
 ### Rules for every agent
 
-1. **Originals are sacred.** Nothing writes to, moves or deletes files in `00_inbox` or on a card. Code that touches original files is mounted read-only in tests and in production.
+1. **Originals are sacred.** Nothing writes to, moves or deletes files in `00_inbox` or on a card. A completed roll is read-only by file mode, and a card is mounted read-only.
 2. **No silent loss.** A file only changes stage through an explicit, logged state change in the catalogue. Rejects are moved, never deleted.
 3. **Camera-agnostic.** No hard-coded camera models, formats or "every shot has a RAW and a JPEG" assumptions. Camera-specific behaviour is keyed by EXIF make and model.
 4. **Shots, not files.** Every feature works on shots (see above), including single-file shots and Live Photos.
@@ -318,12 +320,17 @@ image-roll/
     analysis/             ← previews, grouping, signals, scoring (CPU)
     promote/              ← copy kept shots to the outbox
     upload/               ← run immich-go
-    web/                  ← FastAPI review API
+    web/                  ← FastAPI review API, and serving the built review app
+    demo/                 ← a drawn demo roll with every shot shape
   tests/                  ← mirrors the package; builders for synthetic rolls of every shot shape
-  docs/
+  frontend/               ← the review app: Vue 3, Vite, Tailwind v4
+  scripts/                ← the ADR digest check, the design-system gate and preview
+  docs/                   ← one page per part (CLAUDE.md lists them)
     adr/                  ← architecture decision records and the digest of those in force
   brand/design-system/    ← brand, tokens, components, mockups
   deploy/                 ← udev rule, systemd units, environment file
+  Dockerfile              ← the container image
+  .github/workflows/      ← CI, and the image build and publish
   journal/                ← dated development notes
 ```
 

@@ -1,6 +1,6 @@
 # Brand design
 
-**Status:** draft for the owner's review (2026-12-12).
+**Status:** draft for the owner's review. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([the design-system gate](../scripts/check_design_system.py), and the built app's screenshots compared with the system's previews). **Supersedes:** none. **Covers:** `brand/design-system/`.
 
 > Purpose
 >
@@ -187,7 +187,7 @@ Each row is a call for the owner to confirm or correct.
 | 21 | Component names use product words (ShotTile, ShotGroup). The gate bans strip and frame even in class names. | The gate matches letters anywhere in a preview, and one vocabulary serves code and copy. |
 | 22 | Glyph files are drawn in one mid brown (`#8a6e5c`). In a page they take their word's colour. | A file cannot follow the theme. The brown measures 3.5:1 or more on every surface in both themes. |
 | 23 | The cover line: "From the camera card to Immich, one roll at a time." | It restates the project's own one-line description. |
-| 24 | Edit appears in the shortcut bar, the palette and the phone bar, as the mockup drew it. | The README assigns E to edit. Section 12 asks whether it shows before the edit view exists. |
+| 24 | The design system draws Edit in the shortcut bar, the palette and the phone bar, as the mockup drew it. The app hides it until editing exists. | The README assigns E to edit. Section 12 asks whether it shows before the edit view exists. |
 | 25 | The toast stays 8 seconds. Z works after it has gone. | Long enough to read and reach for. The mockup set no time. |
 | 26 | A score shows as a whole number from 0 to 100, and so does each signal. | The catalogue stores a score to two places and a signal from 0 to 1. A caption has room for two digits. |
 | 27 | A shot the analysis could not read says "No preview" and "Not scored". A preview that fails to load in the browser says "Preview didn't load." with "Retry preview". | They are different failures. Only the second can be retried from the browser. |

@@ -1,5 +1,7 @@
 # Decisions in force
 
+**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
+
 > Purpose
 >
 > What is decided now, by topic, for anyone about to change image-roll. Each bullet names the

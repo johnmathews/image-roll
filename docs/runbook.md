@@ -35,12 +35,19 @@ sudo apt install libimage-exiftool-perl      # exiftool 12.88 or later: check wi
 # A service user that owns the dataset folders
 sudo useradd --system --home /var/lib/image-roll --create-home image-roll
 
-# image-roll itself, in its own environment
+# image-roll itself, in its own environment, from a checkout.
+# The review app is built first: its files are not in git, so an install straight
+# from the git URL has no pages and `/` answers one line of plain text.
+# Node: the version in frontend/.node-version.
+git clone https://github.com/johnmathews/image-roll /opt/image-roll-src
+(cd /opt/image-roll-src/frontend && npm ci && npm run build-only)
 curl -LsSf https://astral.sh/uv/install.sh | sh
 sudo uv venv --python 3.13 /opt/image-roll
-sudo uv pip install --python /opt/image-roll/bin/python "git+https://github.com/johnmathews/image-roll"
+sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
 /opt/image-roll/bin/image-roll --version
 ```
+
+The container image (`ghcr.io/johnmathews/image-roll`, [api.md](api.md) §8) holds the same install with the review app already built. It suits the web app alone. The card-ingest units need the install above, because udev and systemd start it on the host.
 
 ## 4. Configure
 

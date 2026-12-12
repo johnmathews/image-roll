@@ -32,3 +32,10 @@ node_modules/
 
 # OS
 .DS_Store
+
+# Secrets (none belong in this repo)
+.env
+.env.*
+!*.env.example
+*.pem
+*.key

@@ -311,6 +311,7 @@ The body is a JSON object: `{}`, or `{"keep_all": true}` to keep every shot what
 | --- | --- |
 | Base | `python:3.13-slim-trixie`, pinned by digest |
 | Python packages | the locked set, installed by `uv sync --locked --no-dev` with uv 0.13.0 in a build stage. uv is not in the final image |
+| Front end | built in a `web` stage on `node:22.22.0-trixie-slim`, pinned by digest |
 | exiftool | Debian's package, 13.25 when this was written. The build fails when it is older than 12.88 |
 | immich-go | the v0.32.0 release archive for the image's architecture (`amd64` or `arm64`). The `Dockerfile` pins the SHA-256 from the release's own `checksums.txt`, and a download that differs fails the build |
 | User | `image-roll`, uid 10001 |
@@ -329,12 +330,12 @@ docker exec <container> image-roll demo-roll
 2. The mounted dataset must be writable by uid 10001.
 3. Every `IMAGE_ROLL_*` variable in [development.md](development.md) §3 applies. Set `IMAGE_ROLL_CATALOGUE_DB` to a path on local disk when `/photos` is a network share.
 4. `.github/workflows/image.yml` builds the image on every pull request, starts it and asks `/api/health`. On a push to `main` it pushes `ghcr.io/johnmathews/image-roll` with the tags `latest` and the commit SHA.
-5. `.dockerignore` lets only `pyproject.toml`, `uv.lock`, `README.md` and `src/` reach the builder.
-6. The `Dockerfile` marks the place for the front end's Node build stage.
+5. `.dockerignore` lets only `pyproject.toml`, `uv.lock`, `README.md`, `src/` and `frontend/` reach the builder. It keeps `node_modules` and any local build of the app out.
+6. A `web` stage builds `frontend/` with Node, and the build stops if the result has no `index.html`. The final image holds the built files and no Node.
 
 ## 9. What is unverified
 
-1. **No front end has called the API.** The response shapes follow the contact-sheet mockup. The first real client may show a field is missing.
+1. **One client.** The review app in `frontend/` is the only client, and its end-to-end tests are the only thing that has driven the API from a browser. It found three gaps: no video poster or resolution, no analysis progress, and no route for the event log.
 2. **No real roll.** Every test runs on the demo roll: drawn pictures, stand-in RAW files and metadata from the demo's own reader. No camera file has been served.
 3. **Videos have no poster frame.** Analysis skips videos, so a video has no `thumb_url`.
 4. **Load.** No timing exists for a roll of several hundred shots. `GET /api/rolls/{name}` reads the roll's whole event log to count undoable actions.

@@ -34,7 +34,7 @@ npm run dev                                # terminal 2, from frontend/, on port
 
 ## 2. Commands
 
-Run these from `frontend/`. CI runs every one of them (`.github/workflows/ci.yml`, jobs `frontend` and `e2e`).
+Run these from `frontend/`. CI runs the checks among them (`.github/workflows/ci.yml`, jobs `frontend` and `e2e`). `package.json` also has `preview`, `lint:fix`, `test:watch` and `test:coverage`.
 
 | Command | What it does |
 | --- | --- |
@@ -140,3 +140,4 @@ The design system comes first ([CLAUDE.md](../CLAUDE.md) §5).
 6. **Videos.** The API gives a video no poster and no resolution, so a video shows "No preview" and its tag reads "MOV" where the design system draws a poster and "MOV 4K".
 7. **A failed upload.** That state is tested with the API's answer replaced in the browser. No upload ran.
 8. **The CI jobs.** The `frontend` and `e2e` jobs ran as commands on a development machine. They have not run on GitHub yet.
+9. **The scoring weights.** The app has no sliders for them. The API's three tuning routes ([api.md](api.md)) have no client yet.

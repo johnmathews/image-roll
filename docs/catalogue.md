@@ -18,7 +18,7 @@
 
 ## 2. Tables
 
-All four tables are `STRICT`. Times are ISO 8601 text. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3).
+The four tables of migration 0001 are `STRICT`, and so are the three analysis tables of 0002 (§10). Times are ISO 8601 text. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3).
 
 ### 2.1 `rolls`
 

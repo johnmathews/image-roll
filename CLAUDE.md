@@ -39,7 +39,7 @@ npm run test:e2e                 # build, then end-to-end tests against a real d
 npm run demo                     # the built app on a fresh demo roll
 ```
 
-CI runs all of these on every push and pull request (`.github/workflows/ci.yml`).
+CI runs the checks among these on every push and pull request (`.github/workflows/ci.yml`).
 
 ## 3. Where the facts live
 
@@ -56,6 +56,7 @@ CI runs all of these on every push and pull request (`.github/workflows/ci.yml`)
 | How a card becomes a roll, and what a rerun does after a crash | [docs/ingest.md](docs/ingest.md) |
 | How analysis previews, groups, scores and ranks a roll | [docs/analysis.md](docs/analysis.md) |
 | How a roll is promoted and uploaded, and the markers in the outbox | [docs/promote-upload.md](docs/promote-upload.md) |
+| How to install, configure and recover on the homelab | [docs/runbook.md](docs/runbook.md) |
 | How to set up, test and add a command | [docs/development.md](docs/development.md) |
 | What happened and why | `journal/` |
 
