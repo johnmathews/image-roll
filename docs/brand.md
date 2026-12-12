@@ -13,7 +13,7 @@ The direction is Safelight with grease-pencil marks: warm near-black surfaces, o
 
 ## 2. The design system
 
-The design system will be a claude.ai artifact. It is not published yet, and `brand/design-system/SYSTEM.md` records its URL once it is. It holds the brand book, the tokens in 2 themes (dark first, then light), 19 components with live previews and guidelines, a cover, and the assets. Agents designing for image-roll read its README first.
+The design system is a private claude.ai artifact: <https://claude.ai/artifact/PXMu14tLrbx2CHuyHdmbGb>. `brand/design-system/SYSTEM.md` records the same URL. It holds the brand book, the tokens in 2 themes (dark first, then light), 19 components with live previews and guidelines, a cover, and the assets. Agents designing for image-roll read its README first.
 
 Its source lives in this repository, at the same paths the artifact uses.
 

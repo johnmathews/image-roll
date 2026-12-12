@@ -26,26 +26,26 @@
       "files": {
         "pencil-loop-dark.svg": {
           "name": "pencil-loop-dark.svg",
-          "blob": "",
-          "size": 3940,
+          "blob": "400bdcad8faff2e5e54cd4d945e521f2",
+          "size": 3984,
           "type": "image/svg+xml"
         },
         "pencil-cross-dark.svg": {
           "name": "pencil-cross-dark.svg",
-          "blob": "",
-          "size": 1077,
+          "blob": "54358bae71d946eb71d7d5a8d48e24ac",
+          "size": 1133,
           "type": "image/svg+xml"
         },
         "pencil-loop-light.svg": {
           "name": "pencil-loop-light.svg",
-          "blob": "",
-          "size": 3940,
+          "blob": "773eaf92213bd58775b2ee4de0ce4454",
+          "size": 3984,
           "type": "image/svg+xml"
         },
         "pencil-cross-light.svg": {
           "name": "pencil-cross-light.svg",
-          "blob": "",
-          "size": 1077,
+          "blob": "872107cf05ef1f64c4f175219b667f27",
+          "size": 1133,
           "type": "image/svg+xml"
         }
       }
@@ -63,32 +63,32 @@
       "files": {
         "kept.svg": {
           "name": "kept.svg",
-          "blob": "",
-          "size": 221,
+          "blob": "fd14090ca7f70b1d45b183c0d05e6e05",
+          "size": 226,
           "type": "image/svg+xml"
         },
         "rejected.svg": {
           "name": "rejected.svg",
-          "blob": "",
-          "size": 190,
+          "blob": "176d6092ea0ff437c4d26446dc17cd5e",
+          "size": 195,
           "type": "image/svg+xml"
         },
         "undecided.svg": {
           "name": "undecided.svg",
-          "blob": "",
-          "size": 169,
+          "blob": "fda778f9b5397d86898992eb628d5ef9",
+          "size": 176,
           "type": "image/svg+xml"
         },
         "video.svg": {
           "name": "video.svg",
-          "blob": "",
-          "size": 136,
+          "blob": "532ae3633303225e4e6f2d7837e45ef3",
+          "size": 141,
           "type": "image/svg+xml"
         },
         "error.svg": {
           "name": "error.svg",
-          "blob": "",
-          "size": 293,
+          "blob": "815851d8b993e807f25f5a1e58dbc58b",
+          "size": 314,
           "type": "image/svg+xml"
         }
       }
@@ -104,7 +104,7 @@
   },
   "lastChange": {
     "by": "John Mathews",
-    "at": "2026-12-12T00:13:00Z",
+    "at": "2026-12-12T00:40:00Z",
     "via": "Claude Code",
     "note": "First version: Safelight with grease-pencil marks, the plain voice, 19 components and the cover."
   }

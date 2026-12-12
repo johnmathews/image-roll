@@ -1,1 +1,1 @@
-Design system artifact: not published yet (2026-12-12). The source under `project/` is complete and passes the gate. The lead engineer creates the artifact from the Design System type, publishes this source to it, and replaces this line with its URL.
+Design system artifact: https://claude.ai/artifact/PXMu14tLrbx2CHuyHdmbGb (published 2026-12-12, private to the owner). The source is `project/` in this folder. The published page has not been opened and checked card by card yet.
