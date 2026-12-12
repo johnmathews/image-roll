@@ -12,7 +12,7 @@ import threading
 from collections import Counter, namedtuple
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
@@ -20,6 +20,7 @@ import pytest
 
 import image_roll.ingest
 from image_roll.catalogue.models import (
+    REJECT_RETENTION,
     Decision,
     FileKind,
     FileMetadata,
@@ -632,6 +633,53 @@ def test_the_counter_skips_a_name_taken_by_a_folder_the_catalogue_does_not_know(
     assert result.roll is not None
     assert result.roll.name == "2026-12-11_ec-1_08"
     assert entries(dataset.inbox / ROLL) == []
+
+
+def test_the_counter_skips_the_name_of_a_retired_roll(
+    tmp_path: Path, card: Card, dataset: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A finished roll has left the catalogue and the inbox. Its name stays taken: the
+    preview cache, ``_rejected`` and the retired record are keyed by it."""
+    first = run(card, dataset).roll
+    assert first is not None
+    assert first.name == ROLL
+    with Catalogue.open(dataset.catalogue_db) as catalogue:
+        catalogue.set_roll_state(first.id, RollState.APPROVED, actor="promote")
+        for shot in catalogue.list_shots(first.id):
+            catalogue.move_shot_files(shot.id, Stage.REJECTED, actor="promote")
+        catalogue.set_roll_state(first.id, RollState.NOTHING_KEPT, actor="promote")
+        catalogue.close_roll(first.id, actor="close")
+        later = datetime.now(UTC) + REJECT_RETENTION + timedelta(days=1)
+        for each in catalogue.deletable_files(later):
+            catalogue.mark_deleted(each.file_id, now=later, actor="sweep")
+        catalogue.retire_roll(first.id, actor="sweep")
+        assert catalogue.list_rolls() == []
+    for parent, _, _ in os.walk(dataset.inbox / ROLL):
+        Path(parent).chmod(0o755)
+    shutil.rmtree(dataset.inbox / ROLL)
+    assert entries(dataset.inbox) == [".incoming"]
+    second = make_card(tmp_path / "second-card", seed=1)
+    real = Catalogue.create_roll
+    tried: list[str] = []
+
+    def noting_the_name(
+        self: Catalogue, name: str, source: str, shots: Sequence[ShotDraft], *, actor: str
+    ) -> Roll:
+        tried.append(name)
+        return real(self, name, source, shots, actor=actor)
+
+    monkeypatch.setattr(Catalogue, "create_roll", noting_the_name)
+
+    result = run(second, dataset)
+
+    # The retired name is never offered to the catalogue, which would refuse it.
+    assert tried == ["2026-12-11_ec-1_02"]
+    assert result.roll is not None
+    assert result.roll.name == "2026-12-11_ec-1_02"
+    assert entries(dataset.inbox) == [".incoming", "2026-12-11_ec-1_02"]
+    with Catalogue.open(dataset.catalogue_db) as catalogue:
+        assert [retired.name for retired in catalogue.list_retired_rolls()] == [ROLL]
+        assert [roll.name for roll in catalogue.list_rolls()] == ["2026-12-11_ec-1_02"]
 
 
 def test_a_roll_with_no_capture_times_is_dated_by_the_day_of_the_run(

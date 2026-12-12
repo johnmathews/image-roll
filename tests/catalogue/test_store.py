@@ -20,6 +20,8 @@ from image_roll.catalogue import db
 from image_roll.catalogue.models import (
     LEGAL_ROLL_MOVES,
     LEGAL_STAGE_MOVES,
+    REJECT_RETENTION,
+    RETENTION_STAGES,
     REVIEWABLE_ROLL_STATES,
     STAGE_MOVES_BY_ROLL_STATE,
     Decision,
@@ -36,6 +38,7 @@ from image_roll.catalogue.models import (
 from image_roll.catalogue.store import (
     STATE_CHANGE_ACTIONS,
     Catalogue,
+    CataloguedCopy,
     DecisionChange,
     DuplicateChecksumError,
     DuplicateRollError,
@@ -50,21 +53,18 @@ from image_roll.catalogue.store import (
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 
-TABLES = ("rolls", "shots", "files", "events")
+TABLES = ("rolls", "shots", "files", "events", "retired_rolls", "retired_files")
 
-#: The legal moves that take a new file to each stage, and a new roll to each state.
+#: The moves ``move_shot_files`` makes that take a new file to each stage of an approved
+#: roll. ``walk_to`` reaches the retention stages through their own methods.
 STAGE_ROUTES: dict[Stage, tuple[Stage, ...]] = {
     Stage.INBOX: (),
     Stage.REJECTED: (Stage.REJECTED,),
     Stage.PROMOTED: (Stage.PROMOTED,),
     Stage.UPLOADED: (Stage.PROMOTED, Stage.UPLOADED),
 }
-STATE_ROUTES: dict[RollState, tuple[RollState, ...]] = {
-    RollState.INGESTED: (),
-    RollState.ANALYSED: (RollState.ANALYSED,),
-    RollState.APPROVED: (RollState.APPROVED,),
-    RollState.UPLOADED: (RollState.APPROVED, RollState.UPLOADED),
-}
+#: The legal moves ``move_shot_files`` makes: every one but those into a retention stage.
+SHOT_MOVES = sorted(move for move in LEGAL_STAGE_MOVES if move[1] not in RETENTION_STAGES)
 ILLEGAL_STAGE_MOVES = sorted(
     (old, new)
     for old, new in product(Stage, Stage)
@@ -169,6 +169,29 @@ def shot(catalogue: Catalogue, roll: Roll) -> Shot:
 
 def stages(catalogue: Catalogue, shot_id: int) -> list[Stage]:
     return [record.stage for record in catalogue.list_files(shot_id=shot_id)]
+
+
+def walk_roll_to(catalogue: Catalogue, roll_id: int, state: RollState) -> None:
+    """Take a new roll to ``state`` through the store's own methods.
+
+    ``nothing_kept`` and ``closed`` are reached with every shot rejected.
+    """
+    if state is RollState.INGESTED:
+        return
+    if state is RollState.ANALYSED:
+        catalogue.set_roll_state(roll_id, RollState.ANALYSED, actor="setup")
+        return
+    catalogue.set_roll_state(roll_id, RollState.APPROVED, actor="setup")
+    if state is RollState.APPROVED:
+        return
+    if state is RollState.UPLOADED:
+        catalogue.set_roll_state(roll_id, RollState.UPLOADED, actor="setup")
+        return
+    for each in catalogue.list_shots(roll_id):
+        catalogue.move_shot_files(each.id, Stage.REJECTED, actor="setup")
+    catalogue.set_roll_state(roll_id, RollState.NOTHING_KEPT, actor="setup")
+    if state is RollState.CLOSED:
+        catalogue.close_roll(roll_id, actor="setup")
 
 
 # --- opening and closing -------------------------------------------------------------------
@@ -479,12 +502,14 @@ def test_catalogued_copies_says_where_each_known_checksum_is(catalogue: Catalogu
 
     assert set(found) == {"a" * 64, same}
     [photo] = found["a" * 64]
-    assert (photo.sha256, photo.roll, photo.rel_path, photo.size, photo.kind) == (
-        "a" * 64,
-        "first",
-        PurePosixPath("DCIM/a.jpg"),
-        1200,
-        FileKind.RENDERED,
+    assert photo == CataloguedCopy(
+        sha256="a" * 64,
+        roll="first",
+        rel_path=PurePosixPath("DCIM/a.jpg"),
+        size=1200,
+        kind=FileKind.RENDERED,
+        stage=Stage.INBOX,
+        library_path=None,
     )
     # Every catalogued file with the checksum, in the order catalogued.
     assert [(copy.roll, str(copy.rel_path), copy.kind) for copy in found[same]] == [
@@ -713,8 +738,7 @@ def test_setting_the_decision_a_shot_already_has_changes_and_logs_nothing(
 def test_decisions_change_while_the_roll_is_reviewable(
     catalogue: Catalogue, roll: Roll, shot: Shot, state: RollState
 ) -> None:
-    for step in STATE_ROUTES[state]:
-        catalogue.set_roll_state(roll.id, step, actor="t")
+    walk_roll_to(catalogue, roll.id, state)
     assert catalogue.set_decision(shot.id, Decision.KEEP, actor="web").decision is Decision.KEEP
 
 
@@ -729,8 +753,7 @@ def test_a_decision_on_a_roll_past_review_is_refused(
     decision: Decision,
 ) -> None:
     catalogue.set_decision(shot.id, Decision.KEEP, actor="web")
-    for step in STATE_ROUTES[state]:
-        catalogue.set_roll_state(roll.id, step, actor="t")
+    walk_roll_to(catalogue, roll.id, state)
     before = snapshot(db_path)
 
     with pytest.raises(RollNotReviewableError) as caught:
@@ -887,8 +910,7 @@ def test_set_decisions_on_a_roll_past_review_is_refused(
     catalogue: Catalogue, roll: Roll, db_path: Path, state: RollState
 ) -> None:
     a, _ = both_shots(catalogue, roll)
-    for step in STATE_ROUTES[state]:
-        catalogue.set_roll_state(roll.id, step, actor="t")
+    walk_roll_to(catalogue, roll.id, state)
     before = snapshot(db_path)
 
     with pytest.raises(RollNotReviewableError) as caught:
@@ -926,14 +948,38 @@ def test_set_decisions_on_an_unknown_roll_is_refused(catalogue: Catalogue) -> No
 
 
 def walk_to(catalogue: Catalogue, shot_id: int, stage: Stage) -> None:
-    """Approve the shot's roll, the state in which files move, and take the shot to ``stage``."""
+    """Take every file of the shot to ``stage`` through the store's own methods.
+
+    Up to ``uploaded`` the roll is left approved, the state in which a shot's
+    files move. ``archived`` leaves it uploaded. ``set_aside`` and ``deleted``
+    reject the roll's other shots too and leave the roll closed.
+    """
     roll_id = catalogue.get_shot(shot_id).roll_id
     catalogue.set_roll_state(roll_id, RollState.APPROVED, actor="setup")
-    for step in STAGE_ROUTES[stage]:
-        catalogue.move_shot_files(shot_id, step, actor="setup")
+    if stage not in RETENTION_STAGES:
+        for step in STAGE_ROUTES[stage]:
+            catalogue.move_shot_files(shot_id, step, actor="setup")
+        return
+    if stage is Stage.ARCHIVED:
+        catalogue.move_shot_files(shot_id, Stage.PROMOTED, actor="setup")
+        catalogue.move_shot_files(shot_id, Stage.UPLOADED, actor="setup")
+        catalogue.set_roll_state(roll_id, RollState.UPLOADED, actor="setup")
+        for record in catalogue.list_files(shot_id=shot_id):
+            catalogue.mark_archived(
+                record.id, PurePosixPath("2026/12/01") / record.rel_path.name, actor="setup"
+            )
+        return
+    for each in catalogue.list_shots(roll_id):
+        catalogue.move_shot_files(each.id, Stage.REJECTED, actor="setup")
+    catalogue.set_roll_state(roll_id, RollState.NOTHING_KEPT, actor="setup")
+    catalogue.close_roll(roll_id, actor="setup")
+    if stage is Stage.DELETED:
+        later = datetime.now(UTC) + REJECT_RETENTION + timedelta(days=1)
+        for record in catalogue.list_files(shot_id=shot_id):
+            catalogue.mark_deleted(record.id, now=later, actor="setup")
 
 
-@pytest.mark.parametrize(("old", "new"), sorted(LEGAL_STAGE_MOVES))
+@pytest.mark.parametrize(("old", "new"), SHOT_MOVES)
 def test_a_legal_move_moves_every_file_of_the_shot_with_one_event_each(
     catalogue: Catalogue, roll: Roll, shot: Shot, old: Stage, new: Stage
 ) -> None:
@@ -985,9 +1031,50 @@ def test_an_uploaded_file_cannot_go_back_to_the_inbox(
     with pytest.raises(IllegalStageMoveError) as caught:
         catalogue.move_shot_files(shot.id, Stage.INBOX, actor="web")
 
-    assert caught.value.hint is not None
-    assert "Nothing leaves 'uploaded'" in caught.value.hint
+    assert caught.value.hint == "From 'uploaded' a file can move to: archived."
     assert snapshot(db_path) == before
+
+
+@pytest.mark.parametrize("stage", [Stage.ARCHIVED, Stage.DELETED])
+def test_nothing_leaves_archived_or_deleted(
+    catalogue: Catalogue, shot: Shot, db_path: Path, stage: Stage
+) -> None:
+    walk_to(catalogue, shot.id, stage)
+    before = snapshot(db_path)
+
+    with pytest.raises(IllegalStageMoveError) as caught:
+        catalogue.move_shot_files(shot.id, Stage.INBOX, actor="web")
+
+    assert caught.value.hint is not None
+    assert f"Nothing leaves '{stage.value}'" in caught.value.hint
+    assert snapshot(db_path) == before
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "method"),
+    [
+        (Stage.UPLOADED, Stage.ARCHIVED, "mark_archived"),
+        (Stage.REJECTED, Stage.SET_ASIDE, "close_roll"),
+        (Stage.SET_ASIDE, Stage.DELETED, "mark_deleted"),
+    ],
+)
+def test_move_shot_files_leaves_each_retention_stage_to_its_own_method(
+    catalogue: Catalogue, shot: Shot, db_path: Path, old: Stage, new: Stage, method: str
+) -> None:
+    """A retention stage carries a place or a time, which this call does not take."""
+    assert {(old, new)} == {move for move in LEGAL_STAGE_MOVES if move[1] is new}
+    walk_to(catalogue, shot.id, old)
+    before = snapshot(db_path)
+
+    with pytest.raises(IllegalStageMoveError) as caught:
+        catalogue.move_shot_files(shot.id, new, actor="probe")
+
+    assert f"to stage '{new.value}'" in caught.value.message
+    assert "a.RAF" in caught.value.message
+    assert caught.value.hint is not None
+    assert f"Catalogue.{method}" in caught.value.hint
+    assert snapshot(db_path) == before
+    assert stages(catalogue, shot.id) == [old, old]
 
 
 def test_one_file_that_cannot_move_stops_the_whole_shot(
@@ -1025,7 +1112,7 @@ def test_every_roll_state_lists_its_stage_moves_and_together_they_are_the_legal_
 
 
 @pytest.mark.parametrize("state", sorted(RollState))
-@pytest.mark.parametrize(("old", "new"), sorted(LEGAL_STAGE_MOVES))
+@pytest.mark.parametrize(("old", "new"), SHOT_MOVES)
 def test_a_legal_move_is_made_only_while_the_roll_is_in_a_state_that_allows_it(
     catalogue: Catalogue,
     roll: Roll,
@@ -1053,33 +1140,47 @@ def test_a_legal_move_is_made_only_while_the_roll_is_in_a_state_that_allows_it(
     if state in REVIEWABLE_ROLL_STATES:
         assert f"image-roll promote {roll.name}" in caught.value.hint
     else:
-        assert "finished the pipeline" in caught.value.hint
+        assert f"While a roll is {state.value} its files can make these moves" in caught.value.hint
     assert snapshot(db_path) == before
     assert stages(catalogue, shot.id) == [old, old]
 
 
 def test_the_hint_lists_the_moves_the_roll_state_allows_when_it_allows_some(
-    catalogue: Catalogue,
-    roll: Roll,
-    shot: Shot,
-    db_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    catalogue: Catalogue, roll: Roll, shot: Shot, db_path: Path
 ) -> None:
-    """A later stage adds moves to a state: the refusal then says which moves that state has."""
-    only = {
-        **STAGE_MOVES_BY_ROLL_STATE,
-        RollState.APPROVED: frozenset({(Stage.INBOX, Stage.REJECTED)}),
-    }
-    monkeypatch.setattr("image_roll.catalogue.store.STAGE_MOVES_BY_ROLL_STATE", only)
     catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="promote")
+    catalogue.set_roll_state(roll.id, RollState.UPLOADED, actor="upload")
     before = snapshot(db_path)
 
     with pytest.raises(IllegalStageMoveError) as caught:
         catalogue.move_shot_files(shot.id, Stage.PROMOTED, actor="promote")
 
     assert caught.value.hint == (
-        "While a roll is approved its files can make these moves: 'inbox' to 'rejected'."
+        "While a roll is uploaded its files can make these moves: 'rejected' to 'set_aside', "
+        "'uploaded' to 'archived'."
     )
+    assert snapshot(db_path) == before
+
+
+def test_the_hint_says_so_when_a_roll_past_review_allows_no_move(
+    catalogue: Catalogue,
+    roll: Roll,
+    shot: Shot,
+    db_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No state is like this today. A later state with no moves still gets a true hint."""
+    none = {**STAGE_MOVES_BY_ROLL_STATE, RollState.UPLOADED: frozenset[tuple[Stage, Stage]]()}
+    monkeypatch.setattr("image_roll.catalogue.store.STAGE_MOVES_BY_ROLL_STATE", none)
+    catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="promote")
+    catalogue.set_roll_state(roll.id, RollState.UPLOADED, actor="upload")
+    before = snapshot(db_path)
+
+    with pytest.raises(IllegalStageMoveError) as caught:
+        catalogue.move_shot_files(shot.id, Stage.PROMOTED, actor="promote")
+
+    assert caught.value.hint is not None
+    assert "A roll that is uploaded has finished the pipeline" in caught.value.hint
     assert snapshot(db_path) == before
 
 
@@ -1117,12 +1218,14 @@ def test_moving_an_unknown_shot_is_refused(catalogue: Catalogue, db_path: Path) 
 # --- roll states ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("old", "new"), sorted(m for m in LEGAL_ROLL_MOVES if m[0] != m[1]))
+@pytest.mark.parametrize(
+    ("old", "new"),
+    sorted(m for m in LEGAL_ROLL_MOVES if m[0] != m[1] and m[1] is not RollState.CLOSED),
+)
 def test_a_legal_roll_move_leaves_exactly_one_event(
     catalogue: Catalogue, roll: Roll, old: RollState, new: RollState
 ) -> None:
-    for step in STATE_ROUTES[old]:
-        catalogue.set_roll_state(roll.id, step, actor="setup")
+    walk_roll_to(catalogue, roll.id, old)
     earlier = len(catalogue.events(roll_id=roll.id))
 
     updated = catalogue.set_roll_state(roll.id, new, actor="analysis")
@@ -1139,8 +1242,7 @@ def test_a_legal_roll_move_leaves_exactly_one_event(
 def test_an_illegal_roll_move_raises_and_writes_nothing(
     catalogue: Catalogue, roll: Roll, db_path: Path, old: RollState, new: RollState
 ) -> None:
-    for step in STATE_ROUTES[old]:
-        catalogue.set_roll_state(roll.id, step, actor="setup")
+    walk_roll_to(catalogue, roll.id, old)
     before = snapshot(db_path)
 
     with pytest.raises(IllegalRollMoveError) as caught:
@@ -1154,12 +1256,31 @@ def test_an_illegal_roll_move_raises_and_writes_nothing(
     assert snapshot(db_path) == before
 
 
+@pytest.mark.parametrize(
+    "old", sorted(old for old, new in LEGAL_ROLL_MOVES if new is RollState.CLOSED)
+)
+def test_set_roll_state_does_not_close_a_roll(
+    catalogue: Catalogue, roll: Roll, db_path: Path, old: RollState
+) -> None:
+    """Closing sets the rejects aside in the same transaction: only ``close_roll`` does it."""
+    walk_roll_to(catalogue, roll.id, old)
+    before = snapshot(db_path)
+
+    with pytest.raises(IllegalRollMoveError) as caught:
+        catalogue.set_roll_state(roll.id, RollState.CLOSED, actor="web")
+
+    assert roll.name in caught.value.message
+    assert f"from '{old.value}' to 'closed'" in caught.value.message
+    assert caught.value.hint is not None
+    assert "Catalogue.close_roll" in caught.value.hint
+    assert snapshot(db_path) == before
+
+
 @pytest.mark.parametrize("state", sorted(RollState))
 def test_setting_the_state_a_roll_already_has_changes_and_logs_nothing(
     catalogue: Catalogue, roll: Roll, db_path: Path, state: RollState
 ) -> None:
-    for step in STATE_ROUTES[state]:
-        catalogue.set_roll_state(roll.id, step, actor="setup")
+    walk_roll_to(catalogue, roll.id, state)
     before = snapshot(db_path)
 
     again = catalogue.set_roll_state(roll.id, state, actor="analysis")

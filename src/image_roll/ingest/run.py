@@ -770,9 +770,14 @@ def _commonest_model(scanned: Sequence[ScannedFile]) -> str:
 
 
 def _next_roll_name(day: date, source: str, settings: Settings, catalogue: Catalogue) -> str:
-    """``<date>_<source>_<nn>`` with the first counter above every one already used."""
+    """``<date>_<source>_<nn>`` with the first counter above every one already used.
+
+    A retired roll's name counts as used: its previews, its ``_rejected`` folder and
+    the retired record are all keyed by it.
+    """
     prefix = f"{day.isoformat()}_{source}_"
     used = {roll.name for roll in catalogue.list_rolls()}
+    used.update(retired.name for retired in catalogue.list_retired_rolls())
     for folder in (settings.inbox, settings.incoming):
         used.update(entry.name for entry in folder.iterdir())
     counters = [

@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import PurePosixPath
 
 import pytest
 
 from image_roll.catalogue.models import (
+    CLOSABLE_ROLL_STATES,
     LEGAL_ROLL_MOVES,
     LEGAL_STAGE_MOVES,
+    REJECT_RETENTION,
+    RETENTION_STAGES,
     REVIEWABLE_ROLL_STATES,
+    STAGE_MOVES_BY_ROLL_STATE,
     FileKind,
     RollState,
     ScannedFile,
@@ -41,16 +46,53 @@ def test_a_shot_needs_at_least_one_file() -> None:
         ShotDraft(key="DCIM/DSCF0001", shape=ShotShape.RAW, files=())
 
 
-def test_nothing_leaves_uploaded_and_nothing_skips_promotion() -> None:
-    assert not any(src is Stage.UPLOADED for src, _ in LEGAL_STAGE_MOVES)
+def test_nothing_leaves_archived_or_deleted_and_nothing_skips_promotion() -> None:
+    assert not any(src in (Stage.ARCHIVED, Stage.DELETED) for src, _ in LEGAL_STAGE_MOVES)
     assert (Stage.INBOX, Stage.UPLOADED) not in LEGAL_STAGE_MOVES
     assert (Stage.REJECTED, Stage.PROMOTED) not in LEGAL_STAGE_MOVES
     assert (Stage.REJECTED, Stage.INBOX) in LEGAL_STAGE_MOVES  # undo a reject
 
 
+def test_only_an_uploaded_file_is_archived_and_only_a_set_aside_file_is_deleted() -> None:
+    """ADR-0010: a keeper is never deleted, and a reject waits out the retention first."""
+    assert {old for old, new in LEGAL_STAGE_MOVES if new is Stage.ARCHIVED} == {Stage.UPLOADED}
+    assert {old for old, new in LEGAL_STAGE_MOVES if new is Stage.SET_ASIDE} == {Stage.REJECTED}
+    assert {old for old, new in LEGAL_STAGE_MOVES if new is Stage.DELETED} == {Stage.SET_ASIDE}
+    assert frozenset({Stage.ARCHIVED, Stage.SET_ASIDE, Stage.DELETED}) == RETENTION_STAGES
+
+
+def test_a_file_is_deleted_only_while_its_roll_is_closed() -> None:
+    allowing = {
+        state
+        for state, moves in STAGE_MOVES_BY_ROLL_STATE.items()
+        if (Stage.SET_ASIDE, Stage.DELETED) in moves
+    }
+    assert allowing == {RollState.CLOSED}
+
+
+def test_a_reject_is_set_aside_only_once_nothing_of_its_roll_is_on_its_way_to_immich() -> None:
+    allowing = {
+        state
+        for state, moves in STAGE_MOVES_BY_ROLL_STATE.items()
+        if (Stage.REJECTED, Stage.SET_ASIDE) in moves
+    }
+    assert allowing == CLOSABLE_ROLL_STATES == {RollState.UPLOADED, RollState.NOTHING_KEPT}
+
+
+def test_a_roll_is_closed_only_from_a_state_that_records_its_upload() -> None:
+    assert {old for old, new in LEGAL_ROLL_MOVES if new is RollState.CLOSED} == CLOSABLE_ROLL_STATES
+    assert not any(src is RollState.CLOSED for src, _ in LEGAL_ROLL_MOVES)
+    assert {old for old, new in LEGAL_ROLL_MOVES if new is RollState.NOTHING_KEPT} == {
+        RollState.APPROVED
+    }
+
+
+def test_rejects_are_kept_for_fourteen_days() -> None:
+    assert timedelta(days=14) == REJECT_RETENTION
+
+
 def test_a_roll_can_be_approved_without_analysis() -> None:
     assert (RollState.INGESTED, RollState.APPROVED) in LEGAL_ROLL_MOVES
-    assert not any(src is RollState.UPLOADED for src, _ in LEGAL_ROLL_MOVES)
 
 
 def test_decisions_are_open_only_before_approval() -> None:

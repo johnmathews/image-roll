@@ -18,6 +18,7 @@
 
 - The catalogue is one SQLite database with numbered SQL migrations, opened with the rollback journal. Its path can be moved to local disk. Only `Catalogue` runs SQL. (0002)
 - A file's stage, a shot's decision and a roll's state change only through `Catalogue`, which refuses illegal moves and logs every change in the same transaction. (0003)
+- `Catalogue.deletable_files` alone says which files may be deleted. An event is deleted only when `retire_roll` moves a finished roll into the retired tables, which keep each file's checksum, fate and times. (0003, amended 2026-12-12)
 - File metadata comes from exiftool 12.88 or later, behind a `MetadataReader` protocol. (0005)
 
 - A card file is a duplicate only while its catalogued copy is on disk with its recorded size. Otherwise ingest stops before it copies anything. Sidecars may share content. (0008)

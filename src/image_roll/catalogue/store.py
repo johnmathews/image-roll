@@ -8,6 +8,11 @@ change and writes its row to the ``events`` table in one transaction
 Setting a decision, a stage or a roll state to the value it already has is not
 a change: nothing is written and no event is logged.
 
+Retention (ADR-0010) has its own methods: :meth:`Catalogue.mark_archived`,
+:meth:`Catalogue.close_roll`, :meth:`Catalogue.deletable_files`,
+:meth:`Catalogue.mark_deleted` and :meth:`Catalogue.retire_roll`.
+``deletable_files`` is the single source of truth for which files may be deleted.
+
 ``docs/catalogue.md`` describes the tables and the event log.
 """
 
@@ -37,14 +42,21 @@ from image_roll.catalogue.analysis_models import (
 )
 from image_roll.catalogue.db import CatalogueError
 from image_roll.catalogue.models import (
+    CLOSABLE_ROLL_STATES,
     LEGAL_ROLL_MOVES,
     LEGAL_STAGE_MOVES,
+    REJECT_RETENTION,
+    RETENTION_STAGES,
     REVIEWABLE_ROLL_STATES,
     STAGE_MOVES_BY_ROLL_STATE,
     Decision,
+    DeletableFile,
+    FileFate,
     FileKind,
     FileMetadata,
     FileRecord,
+    RetiredFile,
+    RetiredRoll,
     Roll,
     RollState,
     Shot,
@@ -57,12 +69,20 @@ ROLL_CREATED = "roll_created"
 DECISION_CHANGED = "decision_changed"
 STAGE_CHANGED = "stage_changed"
 ROLL_STATE_CHANGED = "roll_state_changed"
+ROLL_RETIRED = "roll_retired"
 
 #: Actions only the store's own methods write. ``record_event`` refuses them, so an
 #: event with one of these names always stands for a change that really happened.
 STATE_CHANGE_ACTIONS: frozenset[str] = frozenset(
-    {ROLL_CREATED, DECISION_CHANGED, STAGE_CHANGED, ROLL_STATE_CHANGED}
+    {ROLL_CREATED, DECISION_CHANGED, STAGE_CHANGED, ROLL_STATE_CHANGED, ROLL_RETIRED}
 )
+
+#: The ``Catalogue`` method that takes a file to each retention stage.
+_RETENTION_METHODS: Mapping[Stage, str] = {
+    Stage.ARCHIVED: "mark_archived",
+    Stage.SET_ASIDE: "close_roll",
+    Stage.DELETED: "mark_deleted",
+}
 
 #: How many values go into one ``IN (...)`` list. SQLite caps bound parameters.
 _CHUNK = 500
@@ -108,6 +128,30 @@ class InvalidAnalysisError(CatalogueError):
     """Analysis results the catalogue cannot hold: a wrong shot, file, score or rank."""
 
 
+class UnknownFileError(CatalogueError):
+    """No file has that id."""
+
+
+class InvalidLibraryPathError(CatalogueError):
+    """A library path that does not stay inside ``library/``, or a second one for a file."""
+
+
+class RollNotClosableError(CatalogueError):
+    """A roll whose upload is not recorded, or that has a keeper not yet archived."""
+
+
+class ClockBehindError(CatalogueError):
+    """The clock reads earlier than the newest time the event log holds."""
+
+
+class FileNotDeletableError(CatalogueError):
+    """A deletion that :meth:`Catalogue.deletable_files` does not allow."""
+
+
+class RollNotRetirableError(CatalogueError):
+    """A roll that is not closed, or that has a file neither archived nor deleted."""
+
+
 @dataclass(frozen=True, slots=True)
 class Event:
     """One row of the event log: a change, or a fact recorded with ``record_event``."""
@@ -139,7 +183,9 @@ class DecisionChange:
 class CataloguedCopy:
     """Where the catalogue says a file with some content is.
 
-    The file itself is at ``00_inbox/<roll>/<rel_path>`` at every stage.
+    The stage says where the file belongs: ``00_inbox/<roll>/<rel_path>`` up to
+    ``uploaded``, ``library/<library_path>`` at ``archived``,
+    ``_rejected/<roll>/<rel_path>`` at ``set_aside``, and nowhere at ``deleted``.
     """
 
     sha256: str
@@ -148,6 +194,9 @@ class CataloguedCopy:
     rel_path: PurePosixPath
     size: int
     kind: FileKind
+    stage: Stage
+    #: Where the keeper is under ``library/``. Set at stage ``archived``.
+    library_path: PurePosixPath | None = None
 
 
 class Catalogue:
@@ -247,6 +296,14 @@ class Catalogue:
                     hint="Choose a name no roll has yet. Roll names end in a counter for "
                     "this reason: use the next number.",
                 )
+            if self._select("SELECT 1 FROM retired_rolls WHERE name = ?", (name,)):
+                raise DuplicateRollError(
+                    f"Couldn't create roll {name!r}: a roll with that name has finished and "
+                    f"been retired from the catalogue at {self._path}, and a retired roll's "
+                    "name is never used again.",
+                    hint="Choose a name no roll has had. Roll names end in a counter for "
+                    "this reason: use the next number.",
+                )
             once = [scanned for scanned in files if scanned.kind is not FileKind.SIDECAR]
             catalogued = self.catalogued_copies(scanned.sha256 for scanned in once)
             for scanned in once:
@@ -328,7 +385,8 @@ class Catalogue:
         """Which of these ``sha256`` values belong to a file already in the catalogue.
 
         A file of any kind counts. :meth:`catalogued_copies` also says where each
-        file is, which a caller needs before it relies on the copy.
+        file is, which a caller needs before it relies on the copy. A retired
+        roll's files are not counted: :meth:`retired_copies` reads those.
         """
         return set(self.catalogued_copies(checksums))
 
@@ -338,14 +396,16 @@ class Catalogue:
         A checksum the catalogue does not hold has no entry. One that it holds
         has one file, or several when sidecars share their bytes, in the order
         catalogued. The catalogue only says where a file should be: whether it
-        is there is for the caller to check on disk.
+        is there is for the caller to check on disk. A retired roll's files are
+        not here: :meth:`retired_copies` reads those.
         """
         wanted = sorted(set(checksums))
         found: dict[str, list[CataloguedCopy]] = {}
         for start in range(0, len(wanted), _CHUNK):
             chunk = wanted[start : start + _CHUNK]
             rows = self._select(
-                "SELECT files.sha256, files.rel_path, files.size, files.kind, rolls.name "
+                "SELECT files.sha256, files.rel_path, files.size, files.kind, files.stage, "
+                "files.library_path, rolls.name "
                 "FROM files JOIN rolls ON rolls.id = files.roll_id "
                 f"WHERE files.sha256 IN ({', '.join('?' * len(chunk))}) ORDER BY files.id",
                 chunk,
@@ -358,6 +418,8 @@ class Catalogue:
                         rel_path=PurePosixPath(row["rel_path"]),
                         size=row["size"],
                         kind=FileKind(row["kind"]),
+                        stage=Stage(row["stage"]),
+                        library_path=_optional_path(row["library_path"]),
                     )
                 )
         return {sha256: tuple(copies) for sha256, copies in found.items()}
@@ -386,12 +448,23 @@ class Catalogue:
         Accepts the moves in ``LEGAL_ROLL_MOVES`` and raises
         :class:`IllegalRollMoveError` for any other. A roll already in ``state``
         is returned unchanged and nothing is logged.
+
+        ``CLOSED`` is refused here too: :meth:`close_roll` closes a roll, because
+        closing sets the roll's rejects aside in the same transaction.
         """
         _require_actor(actor)
         with self._transaction():
             roll = self.get_roll_by_id(roll_id)
             if roll.state is state:
                 return roll
+            if state is RollState.CLOSED:
+                raise IllegalRollMoveError(
+                    f"Couldn't move roll {roll.name!r} from '{roll.state}' to '{state}': a "
+                    "roll is closed together with its rejects being set aside, and this call "
+                    "changes only the state. Nothing was changed.",
+                    hint="This is a fault in the calling code: it should call "
+                    "Catalogue.close_roll.",
+                )
             if (roll.state, state) not in LEGAL_ROLL_MOVES:
                 onward = [
                     new
@@ -405,13 +478,21 @@ class Catalogue:
                     if onward
                     else f"A roll that is '{roll.state}' has finished the pipeline.",
                 )
-            self._connection.execute(
-                "UPDATE rolls SET state = ? WHERE id = ?", (state.value, roll.id)
-            )
-            self._log(
-                ROLL_STATE_CHANGED, actor, roll_id=roll.id, old=roll.state.value, new=state.value
-            )
+            self._set_roll_state(roll, state, actor)
         return replace(roll, state=state)
+
+    def _set_roll_state(
+        self, roll: Roll, state: RollState, actor: str, *, at: datetime | None = None
+    ) -> None:
+        self._connection.execute("UPDATE rolls SET state = ? WHERE id = ?", (state.value, roll.id))
+        self._log(
+            ROLL_STATE_CHANGED,
+            actor,
+            roll_id=roll.id,
+            old=roll.state.value,
+            new=state.value,
+            at=at,
+        )
 
     # --- shots and files -------------------------------------------------------------------
 
@@ -572,6 +653,10 @@ class Catalogue:
         of the shot's roll, it raises :class:`IllegalStageMoveError` and no file
         moves. A shot whose files are all at ``to`` already is left alone and
         nothing is logged.
+
+        The stages in ``RETENTION_STAGES`` are refused: each carries a place or a
+        time, so each has its own method (:meth:`mark_archived`,
+        :meth:`close_roll`, :meth:`mark_deleted`).
         """
         _require_actor(actor)
         with self._transaction():
@@ -593,6 +678,15 @@ class Catalogue:
                         if onward
                         else f"Nothing leaves '{record.stage}'. A file at this stage has "
                         "finished the pipeline.",
+                    )
+                if to in RETENTION_STAGES:
+                    raise IllegalStageMoveError(
+                        f"Couldn't move shot {shot.id} ({shot.key}) to stage '{to}': its file "
+                        f"{record.rel_path} is at stage '{record.stage}', and a file reaches "
+                        f"'{to}' only together with the place or the time that stage records, "
+                        "which this call does not take. No file of the shot was moved.",
+                        hint="This is a fault in the calling code: it should call "
+                        f"Catalogue.{_RETENTION_METHODS[to]}.",
                     )
                 if (record.stage, to) not in allowed:
                     raise IllegalStageMoveError(
@@ -616,6 +710,424 @@ class Catalogue:
                     old=record.stage.value,
                     new=to.value,
                 )
+
+    # --- retention -------------------------------------------------------------------------
+    #
+    # ADR-0010: keepers go to ``library/``, rejects are set aside when their roll is closed
+    # and deleted after ``REJECT_RETENTION``, and a finished roll leaves the live tables.
+    # The files on disk belong to the callers. ``docs/catalogue.md`` §11.
+
+    def get_file(self, file_id: int) -> FileRecord:
+        """The file with this id. Raises :class:`UnknownFileError` when there is none."""
+        rows = self._select("SELECT * FROM files WHERE id = ?", (file_id,))
+        if not rows:
+            raise UnknownFileError(
+                f"No file with id {file_id} is in the catalogue at {self._path}.",
+                hint="File ids come from a roll's file list. A roll that has finished and "
+                "been retired has no file rows any more: its files are in the retired record.",
+            )
+        return _file(rows[0])
+
+    def mark_archived(self, file_id: int, library_path: PurePosixPath, *, actor: str) -> FileRecord:
+        """Record that a keeper is in ``library/``. Returns the file as it now is.
+
+        Moves the file from ``uploaded`` to ``archived`` and records
+        ``library_path`` (relative to ``library/``) and the time, with one
+        ``stage_changed`` event. The roll must be ``uploaded``: a keeper is
+        archived once its roll's upload is recorded. The caller has put the copy
+        there and checked it.
+
+        A file already archived at ``library_path`` is returned unchanged and
+        nothing is logged. Raises :class:`InvalidLibraryPathError` for a path
+        that is absolute, empty or climbs out with ``..``, and for a second,
+        different path, and :class:`IllegalStageMoveError` for a file or roll
+        that is not ready.
+        """
+        _require_actor(actor)
+        if library_path.is_absolute() or not library_path.parts or ".." in library_path.parts:
+            raise InvalidLibraryPathError(
+                f"Couldn't record file {file_id} as archived at '{library_path}': the path "
+                "does not stay inside the library folder (it is absolute, empty, or climbs "
+                "out with '..'). Nothing was changed.",
+                hint="A library path is relative to the library folder, for example "
+                "2026/12/01/DSCF0001.RAF. This is a fault in the calling code.",
+            )
+        with self._transaction():
+            record = self.get_file(file_id)
+            if record.stage is Stage.ARCHIVED:
+                if record.library_path == library_path:
+                    return record
+                raise InvalidLibraryPathError(
+                    f"Couldn't record {record.rel_path} (file {record.id}) as archived at "
+                    f"'{library_path}': the catalogue already has it archived at "
+                    f"'{record.library_path}', and an archived file does not move. Nothing "
+                    "was changed.",
+                    hint=f"Check which of the two paths under the library folder holds the "
+                    f"file with sha256 {record.sha256[:12]}…. The catalogue expects it at "
+                    f"'{record.library_path}'.",
+                )
+            roll = self.get_roll_by_id(record.roll_id)
+            _check_file_move(record, roll, Stage.ARCHIVED)
+            moment = _now()
+            self._connection.execute(
+                "UPDATE files SET stage = ?, library_path = ?, archived_at = ? WHERE id = ?",
+                (Stage.ARCHIVED.value, str(library_path), _timestamp(moment), record.id),
+            )
+            self._log_stage(
+                record, Stage.ARCHIVED, actor, moment, detail={"library_path": str(library_path)}
+            )
+        return replace(record, stage=Stage.ARCHIVED, library_path=library_path, archived_at=moment)
+
+    def close_roll(self, roll_id: int, *, actor: str) -> Roll:
+        """Set a roll's rejects aside and close the roll. Returns the roll as it now is.
+
+        One transaction moves every ``rejected`` file to ``set_aside`` with one
+        ``set_aside_at`` (now), logs a ``stage_changed`` event for each, moves
+        the roll to ``closed`` and logs that. ``REJECT_RETENTION`` counts from
+        that time. The caller has removed the keepers' inbox copies and moved
+        what remained of the roll to ``_rejected/<roll>/``.
+
+        Raises :class:`RollNotClosableError`, changing nothing, when the roll is
+        not in ``CLOSABLE_ROLL_STATES`` (its upload is not recorded) or when a
+        file is at any stage but ``archived`` or ``rejected`` (a keeper is not in
+        ``library/`` yet). Raises :class:`ClockBehindError` when the clock reads
+        earlier than the newest event. A roll already ``closed`` is returned
+        unchanged and nothing is logged.
+        """
+        _require_actor(actor)
+        with self._transaction():
+            roll = self.get_roll_by_id(roll_id)
+            if roll.state is RollState.CLOSED:
+                return roll
+            if roll.state not in CLOSABLE_ROLL_STATES:
+                raise RollNotClosableError(
+                    f"Couldn't close roll {roll.name!r}: the roll is {roll.state}, and a roll "
+                    f"is closed only once it is {_or(CLOSABLE_ROLL_STATES)}. Until then its "
+                    "rejects stay where they are. Nothing was changed.",
+                    hint=_not_closable_hint(roll),
+                )
+            files = self.list_files(roll_id=roll.id)
+            waiting = [
+                record for record in files if record.stage not in (Stage.ARCHIVED, Stage.REJECTED)
+            ]
+            if waiting:
+                first = waiting[0]
+                raise RollNotClosableError(
+                    f"Couldn't close roll {roll.name!r}: {_count(len(waiting), 'file')} of it "
+                    f"{'is' if len(waiting) == 1 else 'are'} neither archived nor rejected "
+                    f"(the first is {first.rel_path}, at stage '{first.stage}'). A roll is "
+                    "closed only when every kept file is in the library. Nothing was changed.",
+                    hint="Archive the roll's kept files first, then close it again. Running "
+                    f"the upload again finishes an interrupted run: image-roll upload "
+                    f"{roll.name}",
+                )
+            moment = _now()
+            self._require_clock(moment, f"close roll {roll.name!r}")
+            for record in files:
+                if record.stage is not Stage.REJECTED:
+                    continue
+                _check_file_move(record, roll, Stage.SET_ASIDE)
+                self._connection.execute(
+                    "UPDATE files SET stage = ?, set_aside_at = ? WHERE id = ?",
+                    (Stage.SET_ASIDE.value, _timestamp(moment), record.id),
+                )
+                self._log_stage(record, Stage.SET_ASIDE, actor, moment)
+            self._set_roll_state(roll, RollState.CLOSED, actor, at=moment)
+        return replace(roll, state=RollState.CLOSED)
+
+    def newest_recorded_time(self) -> datetime | None:
+        """The newest time in the event log, or ``None`` when the log is empty.
+
+        The clock check of :meth:`deletable_files` and :meth:`close_roll` reads
+        it. Every change writes an event, and :meth:`retire_roll` writes one as
+        it removes a roll's events, so the log always holds the catalogue's
+        newest time.
+        """
+        newest = self._select("SELECT max(at) AS newest FROM events")[0]["newest"]
+        return _optional_datetime(newest)
+
+    def deletable_files(self, now: datetime) -> tuple[DeletableFile, ...]:
+        """The files that may be deleted at ``now``, by file id. Nothing else may be.
+
+        This is the single source of truth for deletion (ADR-0010). A file is
+        returned exactly when all three hold:
+
+        * its stage is ``set_aside``: the stage is read, never the shot's decision;
+        * its roll is ``closed``, which a roll reaches only from
+          ``CLOSABLE_ROLL_STATES``, so the roll's upload is recorded, or the roll
+          had nothing to upload and the reviewer confirmed that;
+        * its ``set_aside_at`` is ``REJECT_RETENTION`` or more before ``now``.
+
+        ``now`` is time zone aware (a naive time is a fault in the caller:
+        ``ValueError``). Raises :class:`ClockBehindError` when ``now`` is earlier
+        than :meth:`newest_recorded_time`: a clock that went backwards would
+        count the retention wrongly, so nothing is returned until it has passed
+        that time. A clock that runs ahead cannot be seen from here.
+        """
+        moment = _aware_utc(now)
+        self._require_clock(moment, "list the files that may be deleted")
+        return tuple(_deletable_file(row) for row in self._deletable_rows(moment))
+
+    def _deletable_rows(self, now: datetime, *, file_id: int | None = None) -> list[sqlite3.Row]:
+        """The one query that decides a deletion. ``file_id`` narrows it to one file."""
+        sql = (
+            "SELECT files.id, files.roll_id, rolls.name AS roll, files.rel_path, files.size, "
+            "files.sha256, files.kind, files.set_aside_at "
+            "FROM files JOIN rolls ON rolls.id = files.roll_id "
+            "WHERE files.stage = ? "
+            "AND rolls.state = ? "
+            "AND files.set_aside_at <= ?"
+        )
+        values: list[object] = [
+            Stage.SET_ASIDE.value,
+            RollState.CLOSED.value,
+            _timestamp(now - REJECT_RETENTION),
+        ]
+        if file_id is not None:
+            sql += " AND files.id = ?"
+            values.append(file_id)
+        return self._select(sql + " ORDER BY files.id", values)
+
+    def mark_deleted(self, file_id: int, *, now: datetime, actor: str) -> FileRecord:
+        """Record that a set-aside reject is gone from disk. Returns the file as it now is.
+
+        Moves the file from ``set_aside`` to ``deleted`` and records the time,
+        with one ``stage_changed`` event. ``now`` is the time the caller gave
+        :meth:`deletable_files`: the store asks the same query about this one
+        file at that time, and raises :class:`FileNotDeletableError` when the
+        file is not in the answer. So the catalogue never records a deletion the
+        rule did not allow.
+
+        A file already ``deleted`` is returned unchanged and nothing is logged.
+        Raises :class:`IllegalStageMoveError` for a file that is not set aside or
+        whose roll is not closed.
+        """
+        _require_actor(actor)
+        moment = _aware_utc(now)
+        with self._transaction():
+            record = self.get_file(file_id)
+            if record.stage is Stage.DELETED:
+                return record
+            roll = self.get_roll_by_id(record.roll_id)
+            _check_file_move(record, roll, Stage.DELETED)
+            if not self._deletable_rows(moment, file_id=record.id):
+                raise FileNotDeletableError(
+                    f"Couldn't record {record.rel_path} of roll {roll.name!r} as deleted: it "
+                    f"was set aside at {_shown(record.set_aside_at)}, which is less than "
+                    f"{REJECT_RETENTION.days} days before {_shown(moment)}. A reject is "
+                    "deleted only after that time. Nothing was changed in the catalogue.",
+                    hint="This is a fault in the calling code: it should delete only the "
+                    "files Catalogue.deletable_files returns. If the file is already gone "
+                    f"from _rejected/{roll.name}/, restore it from a snapshot of the dataset.",
+                )
+            recorded = _now()
+            self._connection.execute(
+                "UPDATE files SET stage = ?, deleted_at = ? WHERE id = ?",
+                (Stage.DELETED.value, _timestamp(recorded), record.id),
+            )
+            self._log_stage(record, Stage.DELETED, actor, recorded)
+        return replace(record, stage=Stage.DELETED, deleted_at=recorded)
+
+    def retire_roll(self, roll_id: int, *, actor: str) -> RetiredRoll:
+        """Move a finished roll out of the live tables. Returns what is kept of it.
+
+        One transaction writes the roll to ``retired_rolls`` and each of its
+        files to ``retired_files``, deletes the roll's analysis results, events,
+        files, shots and the roll itself, and logs one ``roll_retired`` event.
+        Any failure leaves the roll live and whole.
+
+        Raises :class:`RollNotRetirableError` when the roll is not ``closed`` or
+        a file is at any stage but ``archived`` or ``deleted``.
+
+        This is the only code that deletes an event, a file row or a roll row.
+        The schema's triggers hold that: they let those rows go only for a roll
+        whose retired record is written, and accept that record only for a
+        closed roll whose files are all archived or deleted (migration 0004).
+
+        Kept: the roll's name, source, dates and counts, and for each file its
+        checksum, size, kind, format, path, fate and times. Lost: decisions, the
+        undo history, analysis results, file metadata and every other event.
+        """
+        _require_actor(actor)
+        with self._transaction():
+            roll = self.get_roll_by_id(roll_id)
+            if roll.state is not RollState.CLOSED:
+                raise RollNotRetirableError(
+                    f"Couldn't retire roll {roll.name!r}: the roll is {roll.state}, and a "
+                    "roll leaves the catalogue only once it is closed. Nothing was changed.",
+                    hint="A roll is closed after its upload is recorded and its kept files "
+                    "are archived. Until then it stays in the catalogue.",
+                )
+            files = self.list_files(roll_id=roll.id)
+            unfinished = [
+                record for record in files if record.stage not in (Stage.ARCHIVED, Stage.DELETED)
+            ]
+            if unfinished:
+                first = unfinished[0]
+                raise RollNotRetirableError(
+                    f"Couldn't retire roll {roll.name!r}: {_count(len(unfinished), 'file')} "
+                    f"of it {'is' if len(unfinished) == 1 else 'are'} neither archived nor "
+                    f"deleted (the first is {first.rel_path}, at stage '{first.stage}'). "
+                    "Nothing was changed.",
+                    hint=f"A set-aside file is deleted {REJECT_RETENTION.days} days after "
+                    "the roll was closed. The roll can be retired after that.",
+                )
+            moment = _now()
+            retired = RetiredRoll(
+                id=roll.id,
+                name=roll.name,
+                source=roll.source,
+                created_at=roll.created_at,
+                approved_at=self._state_reached(roll.id, {RollState.APPROVED}),
+                upload_recorded_at=self._state_reached(roll.id, CLOSABLE_ROLL_STATES),
+                closed_at=self._state_reached(roll.id, {RollState.CLOSED}),
+                retired_at=moment,
+                shots=self._count_rows("shots", roll.id),
+                files_archived=sum(record.stage is Stage.ARCHIVED for record in files),
+                files_deleted=sum(record.stage is Stage.DELETED for record in files),
+                events=self._count_rows("events", roll.id),
+            )
+            self._connection.execute(
+                "INSERT INTO retired_rolls (id, name, source, created_at, approved_at, "
+                "upload_recorded_at, closed_at, retired_at, shots, files_archived, "
+                "files_deleted, events) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    retired.id,
+                    retired.name,
+                    retired.source,
+                    _timestamp(retired.created_at),
+                    _optional_timestamp(retired.approved_at),
+                    _optional_timestamp(retired.upload_recorded_at),
+                    _optional_timestamp(retired.closed_at),
+                    _timestamp(retired.retired_at),
+                    retired.shots,
+                    retired.files_archived,
+                    retired.files_deleted,
+                    retired.events,
+                ),
+            )
+            for record in files:
+                fate_at = record.deleted_at or record.archived_at
+                assert fate_at is not None  # the schema ties both times to the stage
+                self._connection.execute(
+                    "INSERT INTO retired_files (retired_roll_id, rel_path, size, sha256, kind, "
+                    "format, fate, library_path, set_aside_at, fate_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        roll.id,
+                        str(record.rel_path),
+                        record.size,
+                        record.sha256,
+                        record.kind.value,
+                        record.format,
+                        FileFate(record.stage.value).value,
+                        None if record.library_path is None else str(record.library_path),
+                        _optional_timestamp(record.set_aside_at),
+                        _timestamp(fate_at),
+                    ),
+                )
+            # Children before parents: foreign keys are checked at each statement.
+            self._connection.execute(
+                "DELETE FROM analysis_signals WHERE shot_id IN "
+                "(SELECT shot_id FROM analysis_shots WHERE roll_id = ?)",
+                (roll.id,),
+            )
+            for table in ("analysis_shots", "analysis_groups", "events", "files", "shots"):
+                self._connection.execute(f"DELETE FROM {table} WHERE roll_id = ?", (roll.id,))
+            self._connection.execute("DELETE FROM rolls WHERE id = ?", (roll.id,))
+            self._log(
+                ROLL_RETIRED,
+                actor,
+                detail={
+                    "roll": retired.name,
+                    "shots": retired.shots,
+                    "files_archived": retired.files_archived,
+                    "files_deleted": retired.files_deleted,
+                    "events": retired.events,
+                },
+                at=moment,
+            )
+        return retired
+
+    def list_retired_rolls(self) -> list[RetiredRoll]:
+        """Every retired roll, newest first. A retired roll's name is never used again."""
+        rows = self._select("SELECT * FROM retired_rolls ORDER BY id DESC")
+        return [_retired_roll(row) for row in rows]
+
+    def retired_copies(self, checksums: Iterable[str]) -> dict[str, tuple[RetiredFile, ...]]:
+        """What became of every retired file with one of these ``sha256`` values, by checksum.
+
+        A checksum no retired file has gets no entry. Each ``RetiredFile`` says
+        whether the file was archived (and where under ``library/``) or deleted,
+        and when. With :meth:`catalogued_copies` this answers, for a card
+        inserted again, whether a checksum is known and what became of it.
+        """
+        wanted = sorted(set(checksums))
+        found: dict[str, list[RetiredFile]] = {}
+        for start in range(0, len(wanted), _CHUNK):
+            chunk = wanted[start : start + _CHUNK]
+            rows = self._select(
+                "SELECT retired_files.*, retired_rolls.name AS roll FROM retired_files "
+                "JOIN retired_rolls ON retired_rolls.id = retired_files.retired_roll_id "
+                f"WHERE retired_files.sha256 IN ({', '.join('?' * len(chunk))}) "
+                "ORDER BY retired_files.id",
+                chunk,
+            )
+            for row in rows:
+                found.setdefault(row["sha256"], []).append(_retired_file(row))
+        return {sha256: tuple(copies) for sha256, copies in found.items()}
+
+    def _require_clock(self, moment: datetime, doing: str) -> None:
+        """Refuse a clock that reads earlier than the newest time the log holds."""
+        newest = self.newest_recorded_time()
+        if newest is None or moment >= newest:
+            return
+        raise ClockBehindError(
+            f"Couldn't {doing}: the clock reads {_shown(moment)}, which is earlier than the "
+            f"newest time in the catalogue's event log ({_shown(newest)}). A clock that "
+            f"went backwards would count the {REJECT_RETENTION.days} days before a reject "
+            "is deleted wrongly, so nothing was changed.",
+            hint="Check this machine's clock and its time sync (timedatectl), then run this "
+            f"again once the clock has passed {_shown(newest)}. If the clock is right now, "
+            "it was ahead when that event was written, and waiting until then is all it "
+            "needs.",
+        )
+
+    def _state_reached(self, roll_id: int, states: Iterable[RollState]) -> datetime | None:
+        """When the roll first moved to one of ``states``, as its events say."""
+        wanted = sorted(state.value for state in states)
+        row = self._select(
+            "SELECT min(at) AS reached FROM events WHERE roll_id = ? AND action = ? "
+            f"AND new IN ({', '.join('?' * len(wanted))})",
+            (roll_id, ROLL_STATE_CHANGED, *wanted),
+        )[0]
+        return _optional_datetime(row["reached"])
+
+    def _count_rows(self, table: str, roll_id: int) -> int:
+        """How many rows of ``table`` (named by the caller) belong to the roll."""
+        row = self._select(f"SELECT count(*) AS rows FROM {table} WHERE roll_id = ?", (roll_id,))
+        return int(row[0]["rows"])
+
+    def _log_stage(
+        self,
+        record: FileRecord,
+        to: Stage,
+        actor: str,
+        at: datetime,
+        *,
+        detail: Mapping[str, Any] | None = None,
+    ) -> None:
+        self._log(
+            STAGE_CHANGED,
+            actor,
+            roll_id=record.roll_id,
+            shot_id=record.shot_id,
+            file_id=record.id,
+            old=record.stage.value,
+            new=to.value,
+            detail=detail,
+            at=at,
+        )
 
     # --- the event log ---------------------------------------------------------------------
 
@@ -894,11 +1406,23 @@ class Catalogue:
         old: str | None = None,
         new: str | None = None,
         detail: Mapping[str, Any] | None = None,
+        at: datetime | None = None,
     ) -> None:
+        """Write one event. ``at`` is the time a change recorded with it, else now."""
         self._connection.execute(
             "INSERT INTO events (at, actor, action, roll_id, shot_id, file_id, old, new, detail) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (_timestamp(_now()), actor, action, roll_id, shot_id, file_id, old, new, _json(detail)),
+            (
+                _timestamp(at or _now()),
+                actor,
+                action,
+                roll_id,
+                shot_id,
+                file_id,
+                old,
+                new,
+                _json(detail),
+            ),
         )
 
     def _unknown_roll(self, what: str) -> UnknownRollError:
@@ -943,6 +1467,58 @@ def _stage_move_hint(roll: Roll, allowed: frozenset[tuple[Stage, Stage]]) -> str
         "stage it finished with. The roll's events in the catalogue say how each file got "
         "there."
     )
+
+
+def _check_file_move(record: FileRecord, roll: Roll, to: Stage) -> None:
+    """Refuse a single file's move that the legal moves or the roll's state do not allow."""
+    move = (record.stage, to)
+    if move in LEGAL_STAGE_MOVES and move in STAGE_MOVES_BY_ROLL_STATE[roll.state]:
+        return
+    if move not in LEGAL_STAGE_MOVES:
+        onward = [new for new in Stage if (record.stage, new) in LEGAL_STAGE_MOVES]
+        hint = (
+            f"From '{record.stage}' a file can move to: {', '.join(onward)}."
+            if onward
+            else f"Nothing leaves '{record.stage}'. A file at this stage has finished the pipeline."
+        )
+    else:
+        states = [state for state in RollState if move in STAGE_MOVES_BY_ROLL_STATE[state]]
+        hint = f"A file moves from '{record.stage}' to '{to}' while its roll is {_or(states)}."
+    raise IllegalStageMoveError(
+        f"Couldn't record {record.rel_path} (file {record.id}) of roll {roll.name!r} as "
+        f"'{to}': the file is at stage '{record.stage}' and its roll is {roll.state}, and "
+        f"the catalogue does not allow a move from '{record.stage}' to '{to}' then. Nothing "
+        "was changed.",
+        hint=hint,
+    )
+
+
+def _not_closable_hint(roll: Roll) -> str:
+    """What has to happen before a roll's upload counts as recorded."""
+    if roll.state in REVIEWABLE_ROLL_STATES:
+        return f"Approve the roll and upload it first: image-roll promote {roll.name}"
+    return f"Finish the roll's upload first: image-roll upload {roll.name}"
+
+
+def _or(states: Iterable[RollState]) -> str:
+    """``uploaded or nothing_kept``, in the order the enum lists them."""
+    wanted = set(states)
+    return " or ".join(state for state in RollState if state in wanted)
+
+
+def _aware_utc(moment: datetime) -> datetime:
+    """``moment`` in UTC. A time without a zone is a fault in the caller."""
+    if moment.tzinfo is None or moment.utcoffset() is None:
+        raise ValueError(
+            f"{moment!r} has no time zone: the catalogue compares times in UTC, so pass a "
+            "time zone aware datetime, for example datetime.now(UTC)"
+        )
+    return moment.astimezone(UTC)
+
+
+def _shown(moment: datetime | None) -> str:
+    """A time for an error message: UTC to the second, with the zone named."""
+    return "an unknown time" if moment is None else f"{moment:%Y-%m-%d %H:%M:%S} UTC"
 
 
 def _reviewable_states() -> str:
@@ -1026,6 +1602,10 @@ def _optional_datetime(text: str | None) -> datetime | None:
     return None if text is None else datetime.fromisoformat(text)
 
 
+def _optional_path(text: str | None) -> PurePosixPath | None:
+    return None if text is None else PurePosixPath(text)
+
+
 def _json(value: Mapping[str, Any] | None) -> str:
     return json.dumps(dict(value or {}), ensure_ascii=False)
 
@@ -1084,6 +1664,55 @@ def _file(row: sqlite3.Row) -> FileRecord:
             content_identifier=row["content_identifier"],
             extra=json.loads(row["extra"]),
         ),
+        library_path=_optional_path(row["library_path"]),
+        archived_at=_optional_datetime(row["archived_at"]),
+        set_aside_at=_optional_datetime(row["set_aside_at"]),
+        deleted_at=_optional_datetime(row["deleted_at"]),
+    )
+
+
+def _deletable_file(row: sqlite3.Row) -> DeletableFile:
+    return DeletableFile(
+        file_id=row["id"],
+        roll_id=row["roll_id"],
+        roll=row["roll"],
+        rel_path=PurePosixPath(row["rel_path"]),
+        size=row["size"],
+        sha256=row["sha256"],
+        kind=FileKind(row["kind"]),
+        set_aside_at=datetime.fromisoformat(row["set_aside_at"]),
+    )
+
+
+def _retired_roll(row: sqlite3.Row) -> RetiredRoll:
+    return RetiredRoll(
+        id=row["id"],
+        name=row["name"],
+        source=row["source"],
+        created_at=datetime.fromisoformat(row["created_at"]),
+        approved_at=_optional_datetime(row["approved_at"]),
+        upload_recorded_at=_optional_datetime(row["upload_recorded_at"]),
+        closed_at=_optional_datetime(row["closed_at"]),
+        retired_at=datetime.fromisoformat(row["retired_at"]),
+        shots=row["shots"],
+        files_archived=row["files_archived"],
+        files_deleted=row["files_deleted"],
+        events=row["events"],
+    )
+
+
+def _retired_file(row: sqlite3.Row) -> RetiredFile:
+    return RetiredFile(
+        sha256=row["sha256"],
+        roll=row["roll"],
+        rel_path=PurePosixPath(row["rel_path"]),
+        size=row["size"],
+        kind=FileKind(row["kind"]),
+        format=row["format"],
+        fate=FileFate(row["fate"]),
+        fate_at=datetime.fromisoformat(row["fate_at"]),
+        library_path=_optional_path(row["library_path"]),
+        set_aside_at=_optional_datetime(row["set_aside_at"]),
     )
 
 

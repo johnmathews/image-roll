@@ -420,6 +420,24 @@ def rows(connection: sqlite3.Connection) -> dict[str, list[tuple[object, ...]]]:
     return found
 
 
+def assert_rows_carried(
+    before: dict[str, list[tuple[object, ...]]], after: dict[str, list[tuple[object, ...]]]
+) -> None:
+    """Every table and row from before is there after, value for value.
+
+    A later migration may add tables, and columns at the end of a table. A
+    column it adds is null in every row that was carried across.
+    """
+    assert set(before) <= set(after)
+    for table, (columns, *rows_before) in before.items():
+        columns_after, *rows_after = after[table]
+        width = len(columns)
+        assert columns_after[:width] == columns, table
+        assert len(rows_after) == len(rows_before), table
+        assert [row[:width] for row in rows_after] == rows_before, table
+        assert all(value is None for row in rows_after for value in row[width:]), table
+
+
 def test_migration_0003_keeps_every_row_and_lets_only_sidecars_share_a_checksum(
     db_path: Path,
 ) -> None:
@@ -458,7 +476,7 @@ def test_migration_0003_keeps_every_row_and_lets_only_sidecars_share_a_checksum(
 
     with closing(opened):
         assert applied == tuple(range(3, LATEST + 1))
-        assert rows(opened) == before
+        assert_rows_carried(before, rows(opened))
         assert opened.execute("PRAGMA foreign_keys").fetchone()[0] == 1
         assert opened.execute("PRAGMA foreign_key_check").fetchall() == []
         other = insert_shot(opened, roll, "b")
@@ -467,10 +485,11 @@ def test_migration_0003_keeps_every_row_and_lets_only_sidecars_share_a_checksum(
         # Every other kind of file is still catalogued once.
         with pytest.raises(sqlite3.IntegrityError, match=r"files\.sha256"):
             insert_file(opened, roll, other, "DCIM/b.jpg", "a" * 64)
-        # The rows that point at a file still hold it in place.
-        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        # A file row still cannot be deleted: since 0004 a trigger says so before the
+        # rows that point at the file get to.
+        with pytest.raises(sqlite3.IntegrityError, match="removed only when its roll is retired"):
             opened.execute("DELETE FROM files WHERE id = ?", (xmp,))
-        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        with pytest.raises(sqlite3.IntegrityError, match="removed only when its roll is retired"):
             opened.execute("DELETE FROM files WHERE id = ?", (photo,))
 
 
@@ -525,6 +544,17 @@ def insert_shot(
     return cursor.lastrowid
 
 
+#: A time in the shape the store writes: UTC with microseconds.
+MOMENT = "2025-12-01T10:00:00.000000+00:00"
+
+#: What a row at each retention stage must also say (migration 0004's CHECKs).
+STAGE_FACTS: dict[str, dict[str, str]] = {
+    "archived": {"library_path": "2025/12/01/a.jpg", "archived_at": MOMENT},
+    "set_aside": {"set_aside_at": MOMENT},
+    "deleted": {"set_aside_at": MOMENT, "deleted_at": MOMENT},
+}
+
+
 def insert_file(
     connection: sqlite3.Connection,
     roll_id: int,
@@ -533,11 +563,23 @@ def insert_file(
     sha256: str = "a" * 64,
     stage: str = "inbox",
     kind: str = "rendered",
+    facts: dict[str, str | None] | None = None,
 ) -> int:
+    """Insert a file row. A retention stage gets the facts it needs unless ``facts`` says."""
+    columns: dict[str, object] = {
+        "roll_id": roll_id,
+        "shot_id": shot_id,
+        "rel_path": rel_path,
+        "size": 1,
+        "sha256": sha256,
+        "kind": kind,
+        "format": "jpeg",
+        "stage": stage,
+        **(STAGE_FACTS.get(stage, {}) if facts is None else facts),
+    }
     cursor = connection.execute(
-        "INSERT INTO files (roll_id, shot_id, rel_path, size, sha256, kind, format, stage) "
-        "VALUES (?, ?, ?, 1, ?, ?, 'jpeg', ?)",
-        (roll_id, shot_id, rel_path, sha256, kind, stage),
+        f"INSERT INTO files ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
+        tuple(columns.values()),
     )
     assert cursor.lastrowid is not None
     return cursor.lastrowid
@@ -619,7 +661,7 @@ def test_the_schema_refuses_an_unknown_stage_decision_or_roll_state(
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
         insert_shot(connection, roll, "b", "maybe")
     with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
-        insert_file(connection, roll, shot, stage="deleted")
+        insert_file(connection, roll, shot, stage="lost")
 
 
 def test_events_cannot_be_updated_or_deleted(connection: sqlite3.Connection) -> None:
