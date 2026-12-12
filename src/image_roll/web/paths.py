@@ -1,6 +1,6 @@
 """Paths in responses are relative to the photos root.
 
-A message such as "the outbox folder /mnt/tank/photos/20_outbox/x exists" tells
+A message such as "the outbox folder /srv/photos/20_outbox/x exists" tells
 a caller how the server's disks are laid out. :class:`RelativePaths` cuts the
 photos root off every path in a response, so the same message reads
 "20_outbox/x". It works on the text of a finished response, so a message
