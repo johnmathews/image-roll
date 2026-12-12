@@ -1,0 +1,45 @@
+<!-- @dsCard group="Shell" height=372 subtitle="Every roll state: in review, analysing, waiting, failed, uploaded" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RollList — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph { width: 12px; height: 12px; flex: none; }
+  .glyph-error { width: 14px; height: 14px; flex: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .rolls-h { padding: 0 var(--space-2) var(--space-1); color: var(--ink-secondary); }
+  .rolls { display: grid; gap: var(--space-0-5); }
+  .roll { display: grid; padding: var(--space-1-5) var(--space-2); border-radius: var(--radius-sm); color: var(--ink); text-decoration: none; }
+  .roll:hover, .roll.is-hover { background: var(--tile); }
+  .roll[aria-current="page"] { background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
+  .roll-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .roll-meta { color: var(--ink-secondary); }
+  .roll-meta.is-error { display: flex; align-items: center; gap: var(--space-1); color: var(--error-ink); }
+  body { background: var(--panel); }
+  .list { max-width: 208px; }
+  .roll-meta.is-error .glyph-error { width: 12px; height: 12px; }
+</style>
+</head>
+<body>
+<nav class="list" aria-label="Rolls">
+<p class="rolls-h caption">Rolls</p>
+<ul class="rolls">
+<li><a class="roll" href="#" aria-current="page"><span class="roll-name code">2026-12-11_x100vi_01</span><span class="roll-meta caption">48 shots · in review</span></a></li>
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-09_iphone_01</span><span class="roll-meta caption">Analysing 64 of 112 shots</span></a></li>
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-08_x100vi_01</span><span class="roll-meta caption">27 shots · waiting for analysis</span></a></li>
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-05_x100vi_01</span><span class="roll-meta caption">52 shots · waiting for upload</span></a></li>
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-02_x100vi_02</span><span class="roll-meta is-error caption"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg>Upload failed</span></a></li>
+<li><a class="roll is-hover" href="#"><span class="roll-name code">2026-11-28_x100vi_01</span><span class="roll-meta caption">81 shots · uploaded</span></a></li>
+<li><a class="roll is-focus" href="#"><span class="roll-name code">2026-11-21_iphone_01</span><span class="roll-meta caption">36 shots · uploaded</span></a></li>
+</ul>
+</nav>
+<script></script>
+</body>
+</html>

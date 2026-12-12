@@ -1,0 +1,83 @@
+# Voice
+
+image-roll writes in plain words: short, exact and calm. The screen says what a thing is, what just happened and what to do next, in the words the owner uses for his own files: roll, group, shot, keep, reject. The darkroom is drawn on the screen. It is never written on it.
+
+The owner chose this voice on 2026-12-12 from three options ("plain words (b)"). The screen says Group, shot, Edit and Retry preview.
+
+## The choices
+
+| Choice | image-roll |
+| --- | --- |
+| Who speaks | Nobody. The app is a tool. No "we", no "I". |
+| The reader | "You" only where a sentence needs it. Instructions use the imperative: "Plug a card into the server." |
+| Language | English only. |
+| Numbers | Always figures: "Rejected 3 shots.", "1 of 5", "Score 91". |
+| Exclamation marks | None. |
+| Times and dates | As the pipeline writes them: "14:02", "2026-12-11". A video's length is "0:42". |
+| The product as a subject | "image-roll" for the app. "The server" for the machine it runs on. |
+
+## Rules
+
+- **One name for each thing.** A roll is a roll. A shot is a shot, whatever files it holds. A group is a group. The contact sheet is the review screen. Never a second word for the same thing.
+- **Drawn and never named.** The film band, its sprocket holes, the number under each photo and the pencil marks are pictures. No label, toast or message names them. A message names a shot by its file name: "The preview for DSCF4138 didn't load."
+- **A button is a verb and its object.** "Approve roll", "Keep shot", "Reject shot", "Retry preview". A shortcut label is the verb alone, because the key acts on the focused shot: "Keep", "Reject", "Edit".
+- **The same verb all the way through.** The key says Keep, the button says "Keep shot", the state says Kept, the toast says "Kept 1 shot."
+- **A state is one word.** Kept, Rejected, Undecided. A roll's state is a short phrase after its count: "48 shots · in review".
+- **A reason names what the analysis saw.** Two or three words, sentence case, no full stop: "Eyes closed", "Subject soft", "Flat depth". A reason never says what to do. The reviewer decides.
+- **A suggestion is labelled as one.** The analysis suggests and never decides: "Pick" and "Suggested reject". The words Kept and Rejected belong to the reviewer's decisions.
+- **An error says what failed, what is safe, and what to do.** "The preview for DSCF4138 didn't load. The original is safe in the inbox." Then one button, "Retry preview". When a fix needs the server, the message gives the command to run.
+- **A consequence is stated before the button.** Approving a roll cannot be undone, and no dialog asks first. The line by the button says what the press does: "Approving sends 39 shots to Immich, undecided shots included."
+- **Undo in place of a question.** A decision happens at once and a toast offers Undo. The app never asks "Are you sure?" about something Undo reverses.
+- **A toast is one sentence, a fact in the past tense.** "Rejected 3 shots." The caption under each photo holds the same fact, so nothing is lost when the toast goes.
+- **Progress says what is happening, with figures.** "Analysing 64 of 112 shots", "Approving…". The words keep full colour.
+- **Sentence case, full stops on sentences, none on labels.** Contractions are welcome: "didn't", "wasn't".
+
+## Instead of, write
+
+The left column holds the darkroom wording from the brand mockup and the wording a template would ship. The right column is what image-roll says.
+
+| Instead of | Write |
+| --- | --- |
+| Strip 07 · Burst · 5 frames · 14:02 | Group 7 · Burst · 5 shots · 14:02 |
+| 2 videos · passed through, not scored | 2 videos · not scored |
+| Darkroom (for the E key) | Edit |
+| Rejected 3 shots: frames 24, 25 and 30. | Rejected 3 shots. |
+| No roll loaded. Plug a card into the server. The roll appears here once every file is copied and checked. | No rolls yet. Plug a card into the server and the roll appears here once the copy is verified. |
+| The preview for frame 33 didn't develop. | The preview for DSCF4138 didn't load. |
+| Develop preview again | Retry preview |
+| Are you sure you want to reject 3 shots? | Rejected 3 shots. (With an Undo button.) |
+| Success! Your roll was approved successfully. | Approved. 39 shots are queued for upload to Immich. 9 rejected shots stay in the inbox. |
+| Submit | Approve roll |
+| Processing… | Analysing 64 of 112 shots |
+| Upload error (code 1) | The upload to Immich failed. The 39 shots are safe in the outbox. On the server, run `image-roll upload 2026-12-11_x100vi_01 --retry` |
+| Checksum mismatch | The roll wasn't approved. DSCF4127.RAF in the inbox no longer matches its checksum, so nothing was copied. |
+| No results found | No command or roll matches "aprove". |
+| Blurry, eyes shut, bad composition | Subject soft · Eyes closed · Subject cut off |
+| AI recommends deleting this photo | Suggested reject |
+
+## Words the app uses
+
+| Word | Means |
+| --- | --- |
+| Roll | One import from a card, named by date and source: `2026-12-11_x100vi_01`. |
+| Contact sheet | The screen that shows a roll's shots for review. |
+| Group | Shots the analysis put together: a burst, or similar shots. "Group 7". |
+| Shot | One capture, whatever files it holds. A video is a shot too, and is called a video where the difference matters. |
+| Keep, Reject | The reviewer's two decisions. Kept, Rejected and Undecided are the three states. |
+| Pick, Suggested reject | The analysis's two suggestions. |
+| Score, reasons | What the analysis measured, as a number from 0 to 100, and what it saw. |
+| Approve | Send every shot that is not rejected to the outbox for upload. Decisions are final after it. |
+| Inbox, outbox | Where the originals stay, and where approved shots wait for upload. |
+
+## Banned words
+
+`checks.json` holds the same list, and the gate fails a preview or an asset that contains one. The gate matches letters anywhere in the file, so class names and comments avoid these words too.
+
+| Word | Why |
+| --- | --- |
+| strip, frame | The owner's decision: the film band and the numbers are drawn and never named. "Frame" would also be a second word for a shot. |
+| develop | Kept free for RAW development, which the pipeline does later. A preview loads. |
+| darkroom | The E key says Edit. |
+| are you sure | Undo replaces the question. |
+| successfully, oops, sorry, please | Padding. State the fact and the next step. |
+| seamless, effortless, powerful, amazing, awesome | Hype. The app says what happened, with figures. |

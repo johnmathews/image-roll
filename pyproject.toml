@@ -59,9 +59,14 @@ line-length = 100
 target-version = "py313"
 src = ["src", "tests"]
 # Copied verbatim from the engineering-team skill; kept byte-identical so updates diff cleanly.
-# The ADR checker is a verbatim copy of an upstream script. Mockup build scripts are design
-# tooling, kept as written.
-extend-exclude = ["scripts/check_adr_digest.py", "brand/design-system/mockups"]
+# The three checkers in scripts/ are verbatim copies of upstream scripts, each with its own
+# selftest. Mockup build scripts are design tooling, kept as written.
+extend-exclude = [
+    "scripts/check_adr_digest.py",
+    "scripts/check_design_system.py",
+    "scripts/design_preview.py",
+    "brand/design-system/mockups",
+]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "PTH", "C4"]

@@ -1,0 +1,1 @@
+Design system artifact: not published yet (2026-12-12). The source under `project/` is complete and passes the gate. The lead engineer creates the artifact from the Design System type, publishes this source to it, and replaces this line with its URL.

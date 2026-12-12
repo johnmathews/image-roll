@@ -1,0 +1,52 @@
+This is the image-roll design system. A design system is a product's design language (its colours, type, spacing, marks and the way it writes), the components built from that language, and the rules for using them.
+
+This document shows each part of the image-roll web app in dark and light. New screens are built from it, and the app is checked against it. This document does not describe how the pipeline works, the catalogue or the code. It is also not a picture of every screen.
+
+## What image-roll is
+
+image-roll moves photos and video from a camera card into Immich. Each import is a roll. One person reviews the roll on a contact sheet in the browser, keeps and rejects shots, and approves it. The app has three screens: the roll list, the contact sheet and the shot detail view.
+
+## The feeling
+
+The direction is called Safelight: a darkroom under its amber lamp, with a contact sheet on the bench and a grease pencil in hand.
+
+- **The photos are the main thing on screen.** Surfaces are warm, dark and quiet. Nothing in the interface is brighter or more colourful than a photo.
+- **Dense and calm.** A lot of information in little chrome: small type, hairline rules, one accent. This is what Linear lends: its density, its calm and its shortcuts kept in view. Its colours, logo and glow stay with Linear.
+- **Keyboard first.** Every action has a key, and the keys for the current screen are always in view.
+- **Marked by hand.** A kept shot gets a pencil loop. A rejected shot gets a pencil cross. The marks are the one place the interface loosens up.
+
+## The look
+
+- **Warm near-black and paper.** `canvas`, `panel` and `tile` are browns close to black in dark, and warm paper in light. Dark is the first theme. Light is the second.
+- **One accent: safelight amber.** `accent` does three jobs: the primary button, the marker on the current roll, and the focus ring. It never marks a state and never decorates.
+- **Two state colours.** `keep` means kept. `reject` means rejected. Each appears only in the pencil mark, the state word and the count. An error is a different red, `error-ink`.
+- **Groups are bands of film.** Each group of shots sits on a `tile` band with a row of sprocket holes along both edges. Each shot carries the number of its place on the roll.
+- **Two typefaces.** IBM Plex Mono for what the camera or the pipeline named or counted. IBM Plex Sans for everything else.
+- **Square corners.** A photo has 1px corners and a control has 2px. Only the play disc on a video is round.
+
+## The layers
+
+Every screen uses the same tokens and components. Density is what changes.
+
+| Layer | Where | How it behaves |
+| --- | --- | --- |
+| 1. The sheet | The contact sheet | Sparse chrome, many photos. A caption says only the number, the file, the score, the state and the reasons. One glance per shot. |
+| 2. The detail | The shot detail view, the command palette, messages | Denser words and numbers: every file of the shot, every signal, whole sentences. Read when a shot needs a closer look or something went wrong. |
+
+## How to use this system
+
+1. Read **Foundations** for colour, type, space, shape and the pencil marks, and **Voice** for how the app writes.
+2. Build from the components. Each one's guidelines say when to use it, its states, and what the consumer provides. If something is missing, add it to the system first (a preview and a README), then use it.
+3. Use tokens by name (`var(--ink)`, `var(--radius-sm)`, the `.caption` class). Never paste a raw colour.
+4. Check every screen in dark and light, and at 375px wide.
+
+## Never
+
+- Gradients, glows, textures, film grain on the interface, paper or leather effects, skeuomorphic controls.
+- A second accent, or amber on anything but the primary button, the current-roll marker and the focus ring.
+- `keep` or `reject` on anything but a shot's state. A green success message and a red delete button are both wrong.
+- A faded caption. A rejected photo dims. Its words keep full colour.
+- A state shown by a mark or a colour alone. The caption always says it in words.
+- The words strip, frame (for a shot), develop or darkroom in anything the screen says. They are drawn. They are never written.
+- A confirm dialog for something Undo can reverse.
+- Uppercase letter-spaced labels, pills, emoji, exclamation marks.

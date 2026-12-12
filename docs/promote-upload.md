@@ -178,8 +178,8 @@ from image_roll.upload.immich_go import upload_roll
 
 with Catalogue.open(settings.catalogue_db) as catalogue:
     result = promote_roll(catalogue, settings, "2026-12-01_x100vi_01")
-    result.status        # PromoteStatus.PROMOTED, NOTHING_TO_UPLOAD or ALREADY_PROMOTED
-    result.outbox_path   # the roll's folder in the outbox, or None
+    result.status  # PromoteStatus.PROMOTED, NOTHING_TO_UPLOAD or ALREADY_PROMOTED
+    result.outbox_path  # the roll's folder in the outbox, or None
 ```
 
 Both functions raise `ImageRollError` subclasses with a message and a hint, and both pass the catalogue's own errors through (`UnknownRollError` for a roll that does not exist). `promote_roll` raises `PromoteError` (`SourceChangedError`, `CopyVerificationError`, `OutboxConflictError`). `upload_roll(catalogue, settings, name, retry=False, dry_run=False)` raises `UploadError` (`UploadSkippedError`, `UploadFailedError`). A second `promote_roll` on the same roll returns `ALREADY_PROMOTED` and raises nothing.

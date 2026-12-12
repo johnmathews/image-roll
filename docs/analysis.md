@@ -154,8 +154,8 @@ image-roll analyse <roll> --rerank   re-rank an analysed roll from stored readin
 ## 9. Reading the results
 
 ```python
-groups = catalogue.list_analysis_groups(roll.id)      # list[AnalysisGroup], display order
-result = catalogue.get_shot_analysis(shot_id)         # ShotAnalysis | None
+groups = catalogue.list_analysis_groups(roll.id)  # list[AnalysisGroup], display order
+result = catalogue.get_shot_analysis(shot_id)  # ShotAnalysis | None
 ```
 
 `AnalysisGroup` has `kind`, `position`, `shots` in capture order and `pick`. `ShotAnalysis` has `rank`, `score` (0 to 100), `suggestion`, `suggestion_reason`, `reasons` (every signal's reasons), `signals`, `has_preview` and `no_preview_reason`. A video has no `ShotAnalysis`. The types are in `image_roll.catalogue.analysis_models`.

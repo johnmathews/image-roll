@@ -23,6 +23,7 @@ uv run coverage run -m pytest && uv run coverage report   # tests with the cover
 uv run ruff check . && uv run ruff format --check .       # lint and format
 uv run mypy                      # types (strict)
 python3 scripts/check_adr_digest.py .                     # every ADR is in the digest
+python3 scripts/check_design_system.py brand/design-system --complete   # the design-system gate
 uv run image-roll --help         # the CLI
 ```
 
@@ -37,6 +38,7 @@ CI runs all of these on every push and pull request (`.github/workflows/ci.yml`)
 | How the modules fit together | [docs/architecture.md](docs/architecture.md) |
 | What the catalogue holds and how to read and change it | [docs/catalogue.md](docs/catalogue.md) |
 | How files are classified, read and grouped into shots | [docs/shots.md](docs/shots.md) |
+| The brand, its rules and the calls behind them | [docs/brand.md](docs/brand.md), [docs/brand-design.md](docs/brand-design.md) |
 | How a card becomes a roll, and what a rerun does after a crash | [docs/ingest.md](docs/ingest.md) |
 | How analysis previews, groups, scores and ranks a roll | [docs/analysis.md](docs/analysis.md) |
 | How a roll is promoted and uploaded, and the markers in the outbox | [docs/promote-upload.md](docs/promote-upload.md) |
@@ -56,4 +58,5 @@ CI runs all of these on every push and pull request (`.github/workflows/ci.yml`)
 
 ## 5. UI work
 
-Use the `design-system` skill. The brand and design system live in `brand/design-system/`. A visual change starts as a mockup there before any code.
+1. UI work follows the design system in `brand/design-system/`. [docs/brand.md](docs/brand.md) says where things are and how to run the gate and the preview. Build only from its tokens, components and voice. A missing piece is added to the system first.
+2. A visual change starts as a mockup in `brand/design-system/mockups/` and waits for John's pick before any code. Use the `design-system` skill.

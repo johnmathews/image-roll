@@ -1,0 +1,52 @@
+<!-- @dsCard group="Messages" height=378 subtitle="What failed, what is safe, and the one thing to do" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InlineError — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph { width: 12px; height: 12px; flex: none; }
+  .glyph-error { width: 14px; height: 14px; flex: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: var(--on-accent); }
+  .btn-primary:hover, .btn-primary.is-hover { opacity: 0.88; }
+  .btn-secondary { border-color: var(--control-border); }
+  .btn-secondary:hover, .btn-secondary.is-hover, .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .msg { display: grid; gap: var(--space-2); align-content: start; justify-items: start; padding: var(--space-3) var(--space-4) var(--space-4); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+  .msg p { max-width: 60ch; }
+  .msg-error { display: flex; align-items: flex-start; gap: var(--space-1-5); color: var(--error-ink); }
+  .msg-error .glyph-error { margin-top: 2px; }
+  .msg code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+  .stack { display: grid; gap: var(--space-4); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+</style>
+</head>
+<body>
+<div class="stack">
+<div class="msg" role="alert">
+<p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The preview for DSCF4138 didn’t load.</span></p>
+<p>The original is safe in the inbox.</p>
+<button class="btn btn-secondary label" type="button">Retry preview</button>
+</div>
+<div class="msg" role="alert">
+<p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The rolls didn’t load.</span></p>
+<p>The server didn’t answer. Nothing on it has changed.</p>
+<button class="btn btn-secondary label" type="button">Retry rolls</button>
+</div>
+<div class="msg" role="alert">
+<p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The upload to Immich failed.</span></p>
+<p>The 36 shots are safe in the outbox. On the server, run <code>image-roll upload 2026-12-02_x100vi_02 --retry</code></p>
+</div>
+</div>
+<script></script>
+</body>
+</html>

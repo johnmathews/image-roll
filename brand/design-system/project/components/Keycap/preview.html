@@ -1,0 +1,35 @@
+<!-- @dsCard group="Controls" height=140 subtitle="A key to press, drawn as a key" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keycap — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph { width: 12px; height: 12px; flex: none; }
+  .glyph-error { width: 14px; height: 14px; flex: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
+  .keys { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); }
+  .key { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; color: var(--ink-secondary); line-height: 20px; }
+  .key kbd + kbd { margin-left: calc(-1 * var(--space-0-5)); }
+  .stack { display: grid; gap: var(--space-4); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  .on-panel { padding: var(--space-2) var(--space-3); background: var(--panel); border-radius: var(--radius-sm); }
+</style>
+</head>
+<body>
+<div class="stack">
+<div class="row"><kbd>J</kbd><kbd>K</kbd><kbd>P</kbd><kbd>X</kbd><kbd>E</kbd><kbd>Z</kbd><kbd>⏎</kbd><kbd>Esc</kbd><kbd>⌘K</kbd><kbd>Ctrl K</kbd></div>
+<div class="row"><span class="key caption"><kbd>J</kbd><kbd>K</kbd>Move</span><span class="key caption"><kbd>⌘K</kbd>Search and commands</span></div>
+<div class="row on-panel"><span class="key caption"><kbd>Z</kbd>Undo</span><span class="key caption"><kbd>Esc</kbd>Close</span></div>
+</div>
+<script></script>
+</body>
+</html>

@@ -1,0 +1,166 @@
+<!-- @dsCard group="Shot" height=795 subtitle="One shot, large: its files, its signals and reasons, keep and reject" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShotDetail — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph { width: 12px; height: 12px; flex: none; }
+  .glyph-error { width: 14px; height: 14px; flex: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: var(--on-accent); }
+  .btn-primary:hover, .btn-primary.is-hover { opacity: 0.88; }
+  .btn-secondary { border-color: var(--control-border); }
+  .btn-secondary:hover, .btn-secondary.is-hover, .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
+  /* A tag over a photo is solid, so its contrast never depends on the photo. */
+  .tag { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); white-space: nowrap; }
+  .tag-pick { background: var(--ink); color: var(--on-ink); }
+  .tag-play { width: 30px; height: 30px; padding: 0; border-radius: var(--radius-full); }
+  .tag-play .glyph { margin-left: 2px; }
+  .shot { min-width: 0; display: grid; gap: var(--space-2); align-content: start; border-radius: var(--radius-md); }
+  .shot.is-focused { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .shot-photo { position: relative; aspect-ratio: 3 / 2; }
+  .photo { position: absolute; inset: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--canvas); }
+  .photo > svg { display: block; width: 100%; height: 100%; }
+  /* A rejected shot recedes: only the photo dims. Its caption keeps full colour. */
+  .shot[data-state="rejected"] .photo > svg { opacity: 0.36; filter: grayscale(0.75); }
+  .shot-photo .tag { position: absolute; }
+  .shot-photo .at-top { top: var(--space-2); left: var(--space-2); }
+  .shot-photo .at-bottom { left: var(--space-2); bottom: var(--space-2); }
+  .shot-photo .at-end { right: var(--space-2); bottom: var(--space-2); }
+  .shot-photo .tag-play { top: 50%; left: 50%; margin: -15px 0 0 -15px; }
+  .cap { display: grid; gap: var(--space-0-5); min-width: 0; }
+  .cap-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+  .shot-id { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .shot-no { margin-right: var(--space-1-5); }
+  .shot-file { color: var(--ink-secondary); font-weight: 400; }
+  .score { white-space: nowrap; }
+  .score .caption { margin-right: var(--space-1); color: var(--ink-secondary); }
+  .state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+  .state[data-state="kept"] { color: var(--keep); }
+  .state[data-state="rejected"] { color: var(--reject); }
+  .state[data-state="undecided"], .state[data-state="video"] { color: var(--ink-secondary); }
+  .rank, .unscored { color: var(--ink-secondary); white-space: nowrap; }
+  .touch { display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); background: var(--canvas); }
+  .touch .btn { flex: 1; height: 36px; padding: 0 var(--space-1-5); }
+  .stack { display: grid; gap: var(--space-4); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  .detail { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; background: var(--canvas); }
+  .detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
+  .detail-where { color: var(--ink-secondary); }
+  .detail-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; }
+  .detail-photo { position: relative; align-self: start; margin: var(--space-8); aspect-ratio: 3 / 2; }
+  .detail-photo .tag { position: absolute; }
+  .detail-photo .at-bottom { left: var(--space-2); bottom: var(--space-2); }
+  .detail-side { display: grid; gap: var(--space-4); align-content: start; padding: var(--space-4); background: var(--panel); border-left: 1px solid var(--line); }
+  .detail-side.is-alone { max-width: 280px; box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--radius-lg); }
+  .detail-title { display: grid; gap: var(--space-1); }
+  .detail-title .cap-row { justify-content: flex-start; align-items: center; }
+  .detail-title .shot-no { margin-right: var(--space-2); }
+  .detail-h { margin-bottom: var(--space-1); color: var(--ink-secondary); font-weight: 400; }
+  .facts { display: grid; gap: var(--space-0-5); margin: 0; }
+  .facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+  .facts dt.caption { color: var(--ink-secondary); }
+  .files { display: grid; gap: var(--space-0-5); }
+  .files li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--space-3); }
+  .files .caption { color: var(--ink-secondary); }
+  .reasons-list { display: grid; gap: var(--space-0-5); }
+  .detail-actions { display: grid; gap: var(--space-2); }
+  .detail-actions .btn { justify-content: space-between; }
+  @media (max-width: 799px) {
+    .detail-body { grid-template-columns: minmax(0, 1fr); }
+    .detail-photo { margin: var(--space-3); }
+    .detail-side { border-left: 0; border-top: 1px solid var(--line); }
+  }
+  .detail .touch { display: none; }
+  @media (max-width: 639px) {
+    .detail { border: 0; border-radius: 0; margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0; }
+    .detail-actions { display: none; }
+    .detail .touch { display: flex; }
+  }
+</style>
+</head>
+<body>
+<!-- Drawn stand-ins for photos, from the round 2 mockup. No photograph is loaded. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<defs>
+<radialGradient id="ph-vignette" cx=".5" cy=".5" r=".72"><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".42"/></radialGradient><filter id="ph-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="4"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncA type="linear" slope="0" intercept=".11"/></feComponentTransfer></filter>
+</defs>
+<symbol id="ph-c1" viewBox="0 0 300 200"><defs><linearGradient id="c6a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2846"/><stop offset=".45" stop-color="#75587a"/><stop offset=".74" stop-color="#e08e60"/><stop offset="1" stop-color="#f7d096"/></linearGradient><linearGradient id="c6b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a7391"/><stop offset=".25" stop-color="#3d4864"/><stop offset="1" stop-color="#111827"/></linearGradient><radialGradient id="c6c"><stop offset="0" stop-color="#fff1cf" stop-opacity=".95"/><stop offset=".35" stop-color="#ffc98a" stop-opacity=".55"/><stop offset="1" stop-color="#ffb070" stop-opacity="0"/></radialGradient><filter id="c6d" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="3"/></filter></defs><rect width="300" height="119" fill="url(#c6a)"/><circle cx="214" cy="112" r="52" fill="url(#c6c)"/><circle cx="214" cy="113" r="6.5" fill="#fff5dc"/><g filter="url(#c6d)" opacity=".6"><ellipse cx="78" cy="38" rx="74" ry="6" fill="#39345a"/><ellipse cx="226" cy="60" rx="62" ry="4.5" fill="#b3627c"/><ellipse cx="140" cy="78" rx="46" ry="3.5" fill="#d98a72"/></g><path d="M300 118 L300 109 C272 103 250 110 236 118 Z" fill="#6d6583"/><rect y="118" width="300" height="82" fill="url(#c6b)"/><g fill="#ffd8a4" opacity=".75"><ellipse cx="214" cy="123" rx="27" ry="1.5"/><ellipse cx="212" cy="131" rx="19" ry="1.6"/><ellipse cx="216" cy="141" rx="13" ry="1.7"/><ellipse cx="211" cy="154" rx="8" ry="1.9"/></g><path d="M-2 126 C28 109 82 105 122 115 C150 123 172 132 192 142 L-2 152 Z" fill="#222a3d"/><g transform="translate(96 110) scale(1)"><path d="M-7 1 L-4.6 -44 L4.6 -44 L7 1 Z" fill="#f0e9dd"/><rect x="-5.7" y="-27" width="11.4" height="8.5" fill="#b33a2e"/><path d="M0 1 L0 -44 L4.6 -44 L7 1 Z" fill="#000" opacity=".24"/><rect x="-6.2" y="-50.5" width="12.4" height="6.5" fill="#1d1f29"/><path d="M-5.4 -50.5 L0 -58.5 L5.4 -50.5 Z" fill="#1d1f29"/><circle cx="0" cy="-47.2" r="2.3" fill="#fff0b8"/><path d="M8 -4 h14 v5 h-14 Z" fill="#d9d0c2"/><path d="M7 -4 l8 -5 l8 5 Z" fill="#7a3a31"/></g><path d="M0 201 L0 166 C38 149 92 160 142 172 C192 184 252 177 300 158 L300 201 Z" fill="#0c0f17"/><g stroke="#0c0f17" stroke-width="1.6" stroke-linecap="round" fill="none"><path d="M22 160 q-3 -11 2 -17 M30 158 q1 -9 6 -13 M61 157 q-4 -9 -1 -16 M250 172 q-2 -10 4 -17 M262 169 q2 -9 7 -12 M281 163 q-3 -8 1 -14"/></g><rect width="300" height="200" fill="url(#ph-vignette)"/><rect width="300" height="200" filter="url(#ph-grain)"/></symbol>
+</svg>
+<div class="stack">
+<div class="detail">
+<header class="detail-head">
+<button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
+<p class="detail-where caption">Group 8 · Similar · shot 1 of 4</p>
+</header>
+<div class="detail-body">
+<figure class="detail-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-c1"/></svg></div><span class="tag at-bottom code-small">RAW+JPG</span></figure>
+<aside class="detail-side" aria-label="About this shot">
+<div class="detail-title">
+<h1 class="title-1"><span class="shot-no">28</span>DSCF4133</h1>
+<div class="cap-row"><span class="state caption" data-state="undecided"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Undecided</span><span class="tag tag-pick label-small">Pick</span></div>
+</div>
+<dl class="facts">
+<div><dt class="caption">Score</dt><dd class="code">86</dd></div>
+<div><dt class="caption">Rank in its group</dt><dd class="code">1 of 4</dd></div>
+</dl>
+<section>
+<h2 class="detail-h caption">Reasons</h2>
+<p>No problems found.</p>
+</section>
+<section>
+<h2 class="detail-h caption">Signals</h2>
+<dl class="facts">
+<div><dt>Sharpness</dt><dd class="code">91</dd></div>
+<div><dt>Subject</dt><dd class="code">88</dd></div>
+<div><dt>Depth</dt><dd class="code">84</dd></div>
+<div><dt>Aesthetics</dt><dd class="code">79</dd></div>
+</dl>
+</section>
+<section>
+<h2 class="detail-h caption">Files</h2>
+<ul class="files">
+<li><span class="code">DSCF4133.RAF</span><span class="caption">RAW · 37.2 MB</span></li>
+<li><span class="code">DSCF4133.JPG</span><span class="caption">JPG · 11.8 MB</span></li>
+</ul>
+</section>
+<div class="detail-actions">
+<button class="btn btn-secondary label" type="button">Keep shot<kbd>P</kbd></button>
+<button class="btn btn-secondary label" type="button">Reject shot<kbd>X</kbd></button>
+<button class="btn btn-secondary label" type="button">Edit shot<kbd>E</kbd></button>
+</div>
+</aside>
+</div>
+<div class="touch"><button class="btn btn-secondary label" type="button">Keep shot</button><button class="btn btn-secondary label" type="button">Reject shot</button><button class="btn btn-secondary label" type="button">Edit shot</button></div>
+</div>
+<div class="eg-block"><p class="eg caption">The side panel of a rejected shot. The large photo is never dimmed or drawn over</p>
+<aside class="detail-side is-alone" aria-label="About this shot, rejected">
+<div class="detail-title">
+<h1 class="title-1"><span class="shot-no">25</span>DSCF4130</h1>
+<div class="cap-row"><span class="state caption-strong" data-state="rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Rejected</span><span class="tag code-small">Suggested reject</span></div>
+</div>
+<dl class="facts">
+<div><dt class="caption">Score</dt><dd class="code">38</dd></div>
+<div><dt class="caption">Rank in its group</dt><dd class="code">5 of 5</dd></div>
+</dl>
+<section>
+<h2 class="detail-h caption">Reasons</h2>
+<ul class="reasons-list"><li>Eyes closed</li><li>Subject soft</li></ul>
+</section>
+</aside>
+</div>
+</div>
+<script></script>
+</body>
+</html>

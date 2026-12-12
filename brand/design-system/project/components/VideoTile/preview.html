@@ -1,0 +1,110 @@
+<!-- @dsCard group="Shot" height=232 subtitle="A video on the sheet: its poster, its length, never a score" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VideoTile — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph { width: 12px; height: 12px; flex: none; }
+  .glyph-error { width: 14px; height: 14px; flex: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  /* A tag over a photo is solid, so its contrast never depends on the photo. */
+  .tag { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); white-space: nowrap; }
+  .tag-pick { background: var(--ink); color: var(--on-ink); }
+  .tag-play { width: 30px; height: 30px; padding: 0; border-radius: var(--radius-full); }
+  .tag-play .glyph { margin-left: 2px; }
+  .shot { min-width: 0; display: grid; gap: var(--space-2); align-content: start; border-radius: var(--radius-md); }
+  .shot.is-focused { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .shot-photo { position: relative; aspect-ratio: 3 / 2; }
+  .photo { position: absolute; inset: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--canvas); }
+  .photo > svg { display: block; width: 100%; height: 100%; }
+  /* A rejected shot recedes: only the photo dims. Its caption keeps full colour. */
+  .shot[data-state="rejected"] .photo > svg { opacity: 0.36; filter: grayscale(0.75); }
+  .shot-photo .tag { position: absolute; }
+  .shot-photo .at-top { top: var(--space-2); left: var(--space-2); }
+  .shot-photo .at-bottom { left: var(--space-2); bottom: var(--space-2); }
+  .shot-photo .at-end { right: var(--space-2); bottom: var(--space-2); }
+  .shot-photo .tag-play { top: 50%; left: 50%; margin: -15px 0 0 -15px; }
+  .cap { display: grid; gap: var(--space-0-5); min-width: 0; }
+  .cap-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+  .shot-id { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .shot-no { margin-right: var(--space-1-5); }
+  .shot-file { color: var(--ink-secondary); font-weight: 400; }
+  .score { white-space: nowrap; }
+  .score .caption { margin-right: var(--space-1); color: var(--ink-secondary); }
+  .state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+  .state[data-state="kept"] { color: var(--keep); }
+  .state[data-state="rejected"] { color: var(--reject); }
+  .state[data-state="undecided"], .state[data-state="video"] { color: var(--ink-secondary); }
+  .rank, .unscored { color: var(--ink-secondary); white-space: nowrap; }
+  /* The pencil mark: a canvas-coloured halo under the wax keeps the line visible on any photo. */
+  .pencil { position: absolute; inset: -5px; width: calc(100% + 10px); height: calc(100% + 10px); overflow: visible; pointer-events: none; }
+  .pencil path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .pencil .halo { stroke: var(--canvas); stroke-width: 9.5; opacity: 0.55; }
+  .pencil .lead { stroke-width: 4.4; }
+  .pencil[data-state="kept"] .lead { stroke: var(--keep); }
+  .pencil[data-state="rejected"] .lead { stroke: var(--reject); }
+  .stack { display: grid; gap: var(--space-4); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  .band { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-5) var(--space-4); padding: var(--space-4) var(--space-3); background: var(--tile); border-radius: var(--radius-sm); }
+  @media (max-width: 639px) { .band { padding: var(--space-4) var(--space-1-5); } }
+</style>
+</head>
+<body>
+<!-- Drawn stand-ins for photos, from the round 2 mockup. No photograph is loaded. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<defs>
+<radialGradient id="ph-vignette" cx=".5" cy=".5" r=".72"><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".42"/></radialGradient><filter id="ph-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="4"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncA type="linear" slope="0" intercept=".11"/></feComponentTransfer></filter>
+<filter id="wax" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency=".8" numOctaves="2" seed="9" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+</defs>
+<symbol id="ph-v1" viewBox="0 0 320 180"><defs><linearGradient id="v13a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fb7cf"/><stop offset="1" stop-color="#f3dcc2"/></linearGradient><linearGradient id="v13b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c6b84"/><stop offset="1" stop-color="#6fb0b8"/></linearGradient><linearGradient id="v13c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9b294"/><stop offset=".3" stop-color="#a48c70"/><stop offset="1" stop-color="#6f5d4b"/></linearGradient></defs><rect width="320" height="72" fill="url(#v13a)"/><rect y="70" width="320" height="52" fill="url(#v13b)"/><g fill="none" stroke="#f4f7f5" stroke-linecap="round"><path d="M-4 96 q20 -5 40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0" stroke-width="2" opacity=".7"/><path d="M-10 108 q26 -7 52 0 t52 0 t52 0 t52 0 t52 0 t52 0 t52 0" stroke-width="3.2" opacity=".85"/><path d="M-6 119 q30 -8 60 -1 t60 0 t60 1 t60 -1 t60 0 t60 0" stroke-width="5" opacity=".95"/></g><rect y="120" width="320" height="60" fill="url(#v13c)"/><path d="M0 122 q80 10 160 4 t160 2 v14 q-90 8 -170 2 t-150 4 Z" fill="#dfe6e2" opacity=".35"/><g fill="#191613"><g transform="translate(118 150)"><circle cx="2" cy="-40" r="4.6"/><path d="M-4 -34 C-6 -26 -5 -19 -3 -15 L6 -15 C8 -22 8 -29 5 -35 Z"/><path d="M-3 -16 L-13 -3 L-9 0 L1 -11 L9 -4 L16 -8 L5 -16 Z"/><path d="M5 -33 L15 -27 L14 -24 L3 -29 Z"/><path d="M-4 -32 L-13 -27 L-12 -24 L-2 -28 Z"/></g><g transform="translate(176 152)"><path d="M-15 -11 C-9 -15 5 -15 11 -12 L18 -17 L21 -12 L17 -8 L15 -1 L12 -1 L11 -6 L-8 -6 L-12 0 L-15 0 L-13 -7 Z"/><path d="M-15 -11 L-24 -17 L-22 -10 Z"/></g></g><g fill="#f4f7f5" opacity=".8"><circle cx="106" cy="148" r="1.6"/><circle cx="100" cy="143" r="1.1"/><circle cx="164" cy="150" r="1.4"/><circle cx="158" cy="146" r="1"/></g><ellipse cx="124" cy="156" rx="20" ry="2.4" fill="#3c3229" opacity=".5"/><ellipse cx="178" cy="156" rx="18" ry="2" fill="#3c3229" opacity=".5"/><rect width="320" height="180" fill="url(#ph-vignette)"/><rect width="320" height="180" filter="url(#ph-grain)"/></symbol>
+<symbol id="ph-v2" viewBox="0 0 320 180"><g transform="translate(0 -17) scale(1.0667)"><defs><linearGradient id="c14a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2846"/><stop offset=".45" stop-color="#75587a"/><stop offset=".74" stop-color="#e08e60"/><stop offset="1" stop-color="#f7d096"/></linearGradient><linearGradient id="c14b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a7391"/><stop offset=".25" stop-color="#3d4864"/><stop offset="1" stop-color="#111827"/></linearGradient><radialGradient id="c14c"><stop offset="0" stop-color="#fff1cf" stop-opacity=".95"/><stop offset=".35" stop-color="#ffc98a" stop-opacity=".55"/><stop offset="1" stop-color="#ffb070" stop-opacity="0"/></radialGradient><filter id="c14d" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="3"/></filter></defs><rect width="300" height="111" fill="url(#c14a)"/><circle cx="236" cy="104" r="52" fill="url(#c14c)"/><circle cx="236" cy="105" r="6.5" fill="#fff5dc"/><g filter="url(#c14d)" opacity=".6"><ellipse cx="78" cy="38" rx="74" ry="6" fill="#39345a"/><ellipse cx="226" cy="60" rx="62" ry="4.5" fill="#b3627c"/><ellipse cx="140" cy="78" rx="46" ry="3.5" fill="#d98a72"/></g><path d="M300 110 L300 101 C272 95 250 102 236 110 Z" fill="#6d6583"/><rect y="110" width="300" height="90" fill="url(#c14b)"/><g fill="#ffd8a4" opacity=".75"><ellipse cx="236" cy="115" rx="27" ry="1.5"/><ellipse cx="234" cy="123" rx="19" ry="1.6"/><ellipse cx="238" cy="133" rx="13" ry="1.7"/><ellipse cx="233" cy="146" rx="8" ry="1.9"/></g><path d="M-2 118 C28 101 82 97 122 107 C150 115 172 124 192 134 L-2 144 Z" fill="#222a3d"/><g transform="translate(128 130)"><path d="M-17 0 L17 0 L12 6 L-13 6 Z" fill="#161b28"/><path d="M-1 -2 L-1 -34 L-15 -4 Z" fill="#efe6d8"/><path d="M2 -2 L2 -27 L13 -4 Z" fill="#d6c7b3"/><ellipse cx="0" cy="9" rx="20" ry="1.6" fill="#0c111c" opacity=".7"/></g><g transform="translate(-60 102) scale(1)"><path d="M-7 1 L-4.6 -44 L4.6 -44 L7 1 Z" fill="#f0e9dd"/><rect x="-5.7" y="-27" width="11.4" height="8.5" fill="#b33a2e"/><path d="M0 1 L0 -44 L4.6 -44 L7 1 Z" fill="#000" opacity=".24"/><rect x="-6.2" y="-50.5" width="12.4" height="6.5" fill="#1d1f29"/><path d="M-5.4 -50.5 L0 -58.5 L5.4 -50.5 Z" fill="#1d1f29"/><circle cx="0" cy="-47.2" r="2.3" fill="#fff0b8"/><path d="M8 -4 h14 v5 h-14 Z" fill="#d9d0c2"/><path d="M7 -4 l8 -5 l8 5 Z" fill="#7a3a31"/></g><path d="M0 201 L0 166 C38 149 92 160 142 172 C192 184 252 177 300 158 L300 201 Z" fill="#0c0f17"/><g stroke="#0c0f17" stroke-width="1.6" stroke-linecap="round" fill="none"><path d="M22 160 q-3 -11 2 -17 M30 158 q1 -9 6 -13 M61 157 q-4 -9 -1 -16 M250 172 q-2 -10 4 -17 M262 169 q2 -9 7 -12 M281 163 q-3 -8 1 -14"/></g></g><rect width="320" height="180" fill="url(#ph-vignette)"/><rect width="320" height="180" filter="url(#ph-grain)"/></symbol>
+</svg>
+<div class="band">
+<div class="eg-block"><p class="eg caption">Undecided</p>
+<article class="shot" data-state="video">
+  <div class="shot-photo"><div class="photo"><svg viewBox="0 0 320 180" aria-hidden="true" focusable="false"><use href="#ph-v1"/></svg></div><span class="tag at-bottom code-small">MOV 4K</span><span class="tag tag-play"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.4v7.2L9.6 6z" fill="currentColor"/></svg></span><span class="tag at-end code-small">0:42</span></div>
+  <div class="cap">
+    <div class="cap-row"><span class="shot-id code"><span class="shot-no">26</span><span class="shot-file">DSCF4131</span></span><span class="score code">0:42</span></div>
+    <div class="cap-row"><span class="state caption" data-state="video">Video</span><span class="rank caption">Not scored</span></div>
+  </div>
+</article>
+</div>
+<div class="eg-block"><p class="eg caption">Rejected by hand</p>
+<article class="shot" data-state="rejected">
+  <div class="shot-photo"><div class="photo"><svg viewBox="0 0 320 180" aria-hidden="true" focusable="false"><use href="#ph-v2"/></svg></div><svg class="pencil" data-state="rejected" viewBox="0 0 312 212" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="halo" d="M29.4 23.4 C44.4 32.2 90.5 58.3 119 76.5 C147.5 94.6 172.2 113.1 200.5 132.3 C228.7 151.5 273.9 181.8 288.6 191.7"/><path class="halo" d="M281.4 32.3 C266.7 40.8 221.2 65.4 193.4 83.1 C165.6 100.8 141.9 120.6 114.6 138.8 C87.3 157 43.8 183.5 29.7 192.5"/><g filter="url(#wax)"><path class="lead" d="M29.4 23.4 C44.4 32.2 90.5 58.3 119 76.5 C147.5 94.6 172.2 113.1 200.5 132.3 C228.7 151.5 273.9 181.8 288.6 191.7"/><path class="lead" d="M281.4 32.3 C266.7 40.8 221.2 65.4 193.4 83.1 C165.6 100.8 141.9 120.6 114.6 138.8 C87.3 157 43.8 183.5 29.7 192.5"/></g></svg><span class="tag at-bottom code-small">MOV 4K</span><span class="tag tag-play"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.4v7.2L9.6 6z" fill="currentColor"/></svg></span><span class="tag at-end code-small">1:15</span></div>
+  <div class="cap">
+    <div class="cap-row"><span class="shot-id code"><span class="shot-no">34</span><span class="shot-file">DSCF4139</span></span><span class="score code">1:15</span></div>
+    <div class="cap-row"><span class="state caption-strong" data-state="rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Rejected</span><span class="rank caption">Not scored</span></div>
+  </div>
+</article>
+</div>
+<div class="eg-block"><p class="eg caption">Kept</p>
+<article class="shot" data-state="kept">
+  <div class="shot-photo"><div class="photo"><svg viewBox="0 0 320 180" aria-hidden="true" focusable="false"><use href="#ph-v1"/></svg></div><svg class="pencil" data-state="kept" viewBox="0 0 312 212" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="halo" d="M26.8 38.5 C27.7 37.4 30.1 34.1 32.2 32.1 C34.3 30.2 36.7 28.5 39.4 27 C42.1 25.4 45 24 48.3 22.7 C51.6 21.4 55 20.3 59 19.2 C63 18.1 67 17.1 72 16.2 C77 15.3 81.7 14.4 88.9 13.5 C96 12.7 97.5 12.1 114.9 11.2 C132.4 10.4 175.7 9 193.3 8.4 C210.9 7.8 213.1 7.7 220.7 7.7 C228.3 7.8 233.6 8 239 8.5 C244.4 9 248.9 9.7 253 10.6 C257.2 11.6 260.8 12.7 264.1 14 C267.4 15.3 270.2 16.8 272.9 18.5 C275.5 20.1 277.8 21.9 280 23.9 C282.2 25.8 284.2 27.9 286 30.1 C287.8 32.4 289.5 34.8 291 37.5 C292.6 40.2 294 43 295.2 46.4 C296.4 49.9 297.4 53.2 298.2 58.1 C299 63 299.5 64.2 300 76 C300.5 87.7 301.1 116.9 301.1 128.6 C301.1 140.4 300.5 141.7 299.8 146.6 C299.2 151.6 298.2 154.9 297.1 158.4 C296 161.8 294.7 164.7 293.3 167.4 C291.9 170.2 290.4 172.6 288.7 175 C287 177.4 285.3 179.5 283.3 181.7 C281.3 183.8 279.3 185.7 276.9 187.6 C274.5 189.5 271.9 191.3 268.9 192.9 C265.9 194.6 262.6 196.1 258.7 197.5 C254.8 198.8 250.6 200 245.4 201 C240.2 202.1 235.1 202.9 227.5 203.6 C220 204.3 218.3 204.6 200.1 205.2 C182 205.8 136.9 206.8 118.6 207.1 C100.2 207.4 98.1 207.1 90.2 206.9 C82.4 206.7 77.1 206.4 71.5 205.9 C65.9 205.4 61.2 204.8 56.6 204.1 C52.1 203.4 48 202.5 44.2 201.5 C40.4 200.5 36.9 199.3 33.8 197.9 C30.6 196.4 27.8 194.8 25.2 192.9 C22.7 191 20.5 188.9 18.7 186.5 C16.8 184.1 15.3 181.4 14 178.4 C12.7 175.4 11.8 172.2 11 168.4 C10.2 164.7 9.7 161 9.3 155.9 C8.8 150.7 8.7 149.6 8.4 137.6 C8 125.5 7.4 95.8 7.3 83.6 C7.1 71.4 7.3 69.8 7.6 64.5 C7.9 59.2 8.3 55.6 8.9 51.8 C9.5 47.9 10.3 44.7 11.4 41.6 C12.5 38.5 13.8 35.8 15.5 33.2 C17.1 30.7 19 28.4 21.3 26.3 C23.5 24.2 26.1 22.3 29 20.6 C31.9 18.8 35 17.3 38.5 15.9 C42 14.5 48.1 12.7 50 12.1"/><g filter="url(#wax)"><path class="lead" d="M26.8 38.5 C27.7 37.4 30.1 34.1 32.2 32.1 C34.3 30.2 36.7 28.5 39.4 27 C42.1 25.4 45 24 48.3 22.7 C51.6 21.4 55 20.3 59 19.2 C63 18.1 67 17.1 72 16.2 C77 15.3 81.7 14.4 88.9 13.5 C96 12.7 97.5 12.1 114.9 11.2 C132.4 10.4 175.7 9 193.3 8.4 C210.9 7.8 213.1 7.7 220.7 7.7 C228.3 7.8 233.6 8 239 8.5 C244.4 9 248.9 9.7 253 10.6 C257.2 11.6 260.8 12.7 264.1 14 C267.4 15.3 270.2 16.8 272.9 18.5 C275.5 20.1 277.8 21.9 280 23.9 C282.2 25.8 284.2 27.9 286 30.1 C287.8 32.4 289.5 34.8 291 37.5 C292.6 40.2 294 43 295.2 46.4 C296.4 49.9 297.4 53.2 298.2 58.1 C299 63 299.5 64.2 300 76 C300.5 87.7 301.1 116.9 301.1 128.6 C301.1 140.4 300.5 141.7 299.8 146.6 C299.2 151.6 298.2 154.9 297.1 158.4 C296 161.8 294.7 164.7 293.3 167.4 C291.9 170.2 290.4 172.6 288.7 175 C287 177.4 285.3 179.5 283.3 181.7 C281.3 183.8 279.3 185.7 276.9 187.6 C274.5 189.5 271.9 191.3 268.9 192.9 C265.9 194.6 262.6 196.1 258.7 197.5 C254.8 198.8 250.6 200 245.4 201 C240.2 202.1 235.1 202.9 227.5 203.6 C220 204.3 218.3 204.6 200.1 205.2 C182 205.8 136.9 206.8 118.6 207.1 C100.2 207.4 98.1 207.1 90.2 206.9 C82.4 206.7 77.1 206.4 71.5 205.9 C65.9 205.4 61.2 204.8 56.6 204.1 C52.1 203.4 48 202.5 44.2 201.5 C40.4 200.5 36.9 199.3 33.8 197.9 C30.6 196.4 27.8 194.8 25.2 192.9 C22.7 191 20.5 188.9 18.7 186.5 C16.8 184.1 15.3 181.4 14 178.4 C12.7 175.4 11.8 172.2 11 168.4 C10.2 164.7 9.7 161 9.3 155.9 C8.8 150.7 8.7 149.6 8.4 137.6 C8 125.5 7.4 95.8 7.3 83.6 C7.1 71.4 7.3 69.8 7.6 64.5 C7.9 59.2 8.3 55.6 8.9 51.8 C9.5 47.9 10.3 44.7 11.4 41.6 C12.5 38.5 13.8 35.8 15.5 33.2 C17.1 30.7 19 28.4 21.3 26.3 C23.5 24.2 26.1 22.3 29 20.6 C31.9 18.8 35 17.3 38.5 15.9 C42 14.5 48.1 12.7 50 12.1"/></g></svg><span class="tag at-bottom code-small">MOV 4K</span><span class="tag tag-play"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.4v7.2L9.6 6z" fill="currentColor"/></svg></span><span class="tag at-end code-small">0:42</span></div>
+  <div class="cap">
+    <div class="cap-row"><span class="shot-id code"><span class="shot-no">26</span><span class="shot-file">DSCF4131</span></span><span class="score code">0:42</span></div>
+    <div class="cap-row"><span class="state caption-strong" data-state="kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Kept</span><span class="rank caption">Not scored</span></div>
+  </div>
+</article>
+</div>
+<div class="eg-block"><p class="eg caption">Focused</p>
+<article class="shot is-focused" data-state="video">
+  <div class="shot-photo"><div class="photo"><svg viewBox="0 0 320 180" aria-hidden="true" focusable="false"><use href="#ph-v2"/></svg></div><span class="tag at-bottom code-small">MOV 4K</span><span class="tag tag-play"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.4v7.2L9.6 6z" fill="currentColor"/></svg></span><span class="tag at-end code-small">1:15</span></div>
+  <div class="cap">
+    <div class="cap-row"><span class="shot-id code"><span class="shot-no">34</span><span class="shot-file">DSCF4139</span></span><span class="score code">1:15</span></div>
+    <div class="cap-row"><span class="state caption" data-state="video">Video</span><span class="rank caption">Not scored</span></div>
+  </div>
+</article>
+</div>
+</div>
+<script></script>
+</body>
+</html>

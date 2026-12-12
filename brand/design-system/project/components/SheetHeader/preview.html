@@ -1,0 +1,79 @@
+<!-- @dsCard group="Sheet" height=266 subtitle="The roll's name, its counts and Approve roll" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SheetHeader — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph { width: 12px; height: 12px; flex: none; }
+  .glyph-error { width: 14px; height: 14px; flex: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: var(--on-accent); }
+  .btn-primary:hover, .btn-primary.is-hover { opacity: 0.88; }
+  .btn-secondary { border-color: var(--control-border); }
+  .btn-secondary:hover, .btn-secondary.is-hover, .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--line); }
+  .head-title { display: grid; min-width: 0; margin-right: auto; }
+  .crumb { color: var(--ink-secondary); }
+  .head-name { overflow-wrap: anywhere; }
+  .counts { display: flex; flex-wrap: wrap; gap: var(--space-0-5) var(--space-4); color: var(--ink-secondary); }
+  .counts li { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+  .counts b { color: var(--ink); }
+  .counts .is-kept .glyph { color: var(--keep); }
+  .counts .is-rejected .glyph { color: var(--reject); }
+  .head-note { width: 100%; color: var(--ink-secondary); text-align: right; }
+  .head-result { width: 100%; display: flex; align-items: flex-start; gap: var(--space-1-5); }
+  @media (max-width: 639px) {
+    .head { padding: var(--space-3); gap: var(--space-2) var(--space-3); }
+    .counts { order: 3; width: 100%; gap: var(--space-0-5) var(--space-3); }
+    .head-note { order: 4; text-align: left; }
+    .head-result { order: 4; }
+  }
+  .stack { display: grid; gap: var(--space-4); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  .boxed { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+  .boxed .head { border-bottom: 0; }
+</style>
+</head>
+<body>
+<div class="stack">
+<div class="eg-block"><p class="eg caption">In review</p>
+<div class="boxed"><header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">9</b>rejected</li>
+<li><b class="title-3">22</b>undecided</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+<button class="btn btn-primary label" type="button">Approve roll</button>
+<p class="head-note caption">Approving sends 39 shots to Immich, undecided shots included. 9 rejected shots stay in the inbox.</p>
+</header></div>
+</div>
+<div class="eg-block"><p class="eg caption">Approved: the roll is read-only</p>
+<div class="boxed"><header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">9</b>rejected</li>
+<li><b class="title-3">22</b>undecided</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+<p class="head-result"><span>Approved. 39 shots are queued for upload to Immich. 9 rejected shots stay in the inbox. Decisions on this roll can no longer change.</span></p>
+</header></div>
+</div>
+</div>
+<script></script>
+</body>
+</html>

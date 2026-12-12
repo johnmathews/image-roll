@@ -1,0 +1,83 @@
+<!-- @dsCard group="Shell" height=725 subtitle="Every action and every roll, from the keyboard" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CommandPalette — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph { width: 12px; height: 12px; flex: none; }
+  .glyph-error { width: 14px; height: 14px; flex: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
+  .keys { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); }
+  .key { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; color: var(--ink-secondary); line-height: 20px; }
+  .key kbd + kbd { margin-left: calc(-1 * var(--space-0-5)); }
+  .stack { display: grid; gap: var(--space-4); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  .palette { width: min(100%, 520px); background: var(--panel); border: 1px solid var(--control-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-overlay); overflow: hidden; }
+  .palette-search { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-3) var(--space-3); border-bottom: 1px solid var(--line); }
+  .palette-search label { color: var(--ink-secondary); }
+  .palette-search input { height: 32px; padding: 0 var(--space-2); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); }
+  .palette-search input::placeholder { color: var(--ink-secondary); opacity: 1; }
+  .palette-list { display: grid; gap: var(--space-0-5); padding: var(--space-2); }
+  .palette-h { padding: var(--space-1-5) var(--space-2) var(--space-0-5); color: var(--ink-secondary); }
+  .palette-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 28px; padding: 0 var(--space-2); border-radius: var(--radius-sm); }
+  .palette-row[aria-selected="true"] { background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
+  .palette-row > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .palette-keys { display: inline-flex; gap: var(--space-0-5); flex: none; }
+  .palette-meta { color: var(--ink-secondary); white-space: nowrap; }
+  .palette-none { padding: var(--space-4) var(--space-3); }
+  .palette .keys { padding: var(--space-2) var(--space-3); }
+  @media (max-width: 639px) { .palette-meta { display: none; } }
+  /* A phone zooms the page when a field's text is under 16px. */
+  @media (pointer: coarse) { .palette-search input { font-size: 16px; } }
+</style>
+</head>
+<body>
+<div class="stack">
+<div class="eg-block"><p class="eg caption">Open, with the first row highlighted</p>
+<div class="palette" role="dialog" aria-label="Search and commands">
+<div class="palette-search">
+<label class="caption" for="q">Search and commands</label>
+<input id="q" class="body" type="text" placeholder="approve roll" autocomplete="off">
+</div>
+<ul class="palette-list" role="listbox" aria-label="Commands">
+<li class="palette-h caption" role="presentation">Shot</li>
+<li class="palette-row" role="option" aria-selected="true"><span>Keep shot</span><span class="palette-keys"><kbd>P</kbd></span></li>
+<li class="palette-row" role="option" aria-selected="false"><span>Reject shot</span><span class="palette-keys"><kbd>X</kbd></span></li>
+<li class="palette-row" role="option" aria-selected="false"><span>Edit shot</span><span class="palette-keys"><kbd>E</kbd></span></li>
+<li class="palette-row" role="option" aria-selected="false"><span>Open shot</span><span class="palette-keys"><kbd>⏎</kbd></span></li>
+<li class="palette-h caption" role="presentation">Roll</li>
+<li class="palette-row" role="option" aria-selected="false"><span>Undo last decision</span><span class="palette-keys"><kbd>Z</kbd></span></li>
+<li class="palette-row" role="option" aria-selected="false"><span>Approve roll</span><span class="palette-keys"></span></li>
+<li class="palette-h caption" role="presentation">Go to</li>
+<li class="palette-row" role="option" aria-selected="false"><span><span class="code">2026-12-09_iphone_01</span></span><span class="palette-keys"><span class="palette-meta caption">Analysing 64 of 112 shots</span></span></li>
+<li class="palette-row" role="option" aria-selected="false"><span><span class="code">2026-12-02_x100vi_02</span></span><span class="palette-keys"><span class="palette-meta caption">36 shots · uploaded</span></span></li>
+<li class="palette-h caption" role="presentation">Theme</li>
+<li class="palette-row" role="option" aria-selected="false"><span>Switch to light theme</span><span class="palette-keys"></span></li>
+</ul>
+<footer class="keys">
+<span class="key caption"><kbd>↑</kbd><kbd>↓</kbd>Move</span><span class="key caption"><kbd>⏎</kbd>Run</span><span class="key caption"><kbd>Esc</kbd>Close</span>
+</footer>
+</div>
+</div>
+<div class="eg-block"><p class="eg caption">Nothing matches</p>
+<div class="palette" role="dialog" aria-label="Search and commands, nothing found">
+<div class="palette-search">
+<label class="caption" for="q2">Search and commands</label>
+<input id="q2" class="body" type="text" value="aprove" autocomplete="off">
+</div>
+<p class="palette-none">No command or roll matches “aprove”.</p>
+</div>
+</div>
+</div>
+<script></script>
+</body>
+</html>

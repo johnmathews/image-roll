@@ -152,8 +152,8 @@ After a failed copy the partial work folder stays in `00_inbox/.incoming/` ([run
 from image_roll.ingest.run import ingest
 
 result = ingest(folder, settings, source_name="demo", reader=None, today=None)
-result.roll          # the new Roll, or None when nothing was new
-result.roll_path     # 00_inbox/<roll>
+result.roll  # the new Roll, or None when nothing was new
+result.roll_path  # 00_inbox/<roll>
 ```
 
 1. `reader` is any `MetadataReader`. The default is `ExiftoolReader(settings.exiftool)`.

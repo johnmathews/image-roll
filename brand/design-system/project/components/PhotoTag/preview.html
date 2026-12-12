@@ -1,0 +1,90 @@
+<!-- @dsCard group="Shot" height=250 subtitle="The small solid tags over a photo: Pick, the formats, a video’s length" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhotoTag — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph { width: 12px; height: 12px; flex: none; }
+  .glyph-error { width: 14px; height: 14px; flex: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  /* A tag over a photo is solid, so its contrast never depends on the photo. */
+  .tag { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); white-space: nowrap; }
+  .tag-pick { background: var(--ink); color: var(--on-ink); }
+  .tag-play { width: 30px; height: 30px; padding: 0; border-radius: var(--radius-full); }
+  .tag-play .glyph { margin-left: 2px; }
+  .shot { min-width: 0; display: grid; gap: var(--space-2); align-content: start; border-radius: var(--radius-md); }
+  .shot.is-focused { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .shot-photo { position: relative; aspect-ratio: 3 / 2; }
+  .photo { position: absolute; inset: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--canvas); }
+  .photo > svg { display: block; width: 100%; height: 100%; }
+  /* A rejected shot recedes: only the photo dims. Its caption keeps full colour. */
+  .shot[data-state="rejected"] .photo > svg { opacity: 0.36; filter: grayscale(0.75); }
+  .shot-photo .tag { position: absolute; }
+  .shot-photo .at-top { top: var(--space-2); left: var(--space-2); }
+  .shot-photo .at-bottom { left: var(--space-2); bottom: var(--space-2); }
+  .shot-photo .at-end { right: var(--space-2); bottom: var(--space-2); }
+  .shot-photo .tag-play { top: 50%; left: 50%; margin: -15px 0 0 -15px; }
+  .cap { display: grid; gap: var(--space-0-5); min-width: 0; }
+  .cap-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+  .shot-id { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .shot-no { margin-right: var(--space-1-5); }
+  .shot-file { color: var(--ink-secondary); font-weight: 400; }
+  .score { white-space: nowrap; }
+  .score .caption { margin-right: var(--space-1); color: var(--ink-secondary); }
+  .state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+  .state[data-state="kept"] { color: var(--keep); }
+  .state[data-state="rejected"] { color: var(--reject); }
+  .state[data-state="undecided"], .state[data-state="video"] { color: var(--ink-secondary); }
+  .rank, .unscored { color: var(--ink-secondary); white-space: nowrap; }
+  .stack { display: grid; gap: var(--space-4); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  body { background: var(--tile); }
+  .places { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 200px)); gap: var(--space-4); }
+</style>
+</head>
+<body>
+<!-- Drawn stand-ins for photos, from the round 2 mockup. No photograph is loaded. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<defs>
+<radialGradient id="ph-vignette" cx=".5" cy=".5" r=".72"><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".42"/></radialGradient><filter id="ph-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="4"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncA type="linear" slope="0" intercept=".11"/></feComponentTransfer></filter>
+</defs>
+<symbol id="ph-s1" viewBox="0 0 300 200"><defs><linearGradient id="s10a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d7bd98"/><stop offset="1" stop-color="#a78760"/></linearGradient><linearGradient id="s10b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7b7166"/><stop offset="1" stop-color="#3a342e"/></linearGradient><filter id="s10c" x="-30%" y="-10%" width="160%" height="120%"><feGaussianBlur stdDeviation="0 0"/></filter></defs><rect width="300" height="152" fill="url(#s10a)"/><path d="M0 0 L176 0 L92 152 L0 152 Z" fill="#2a241e" opacity=".58"/><rect x="22" y="50" width="84" height="62" fill="#1f2b31"/><rect x="26" y="54" width="36" height="54" fill="#2f4148"/><rect x="66" y="54" width="36" height="54" fill="#2a3a41"/><rect x="190" y="48" width="56" height="104" fill="#1c2729"/><rect x="196" y="56" width="20" height="60" fill="#3c5258" opacity=".8"/><rect x="221" y="56" width="20" height="60" fill="#33464b" opacity=".8"/><path d="M178 34 h80 l9 15 h-98 Z" fill="#a8392b"/><g fill="#e8dcc8" opacity=".9"><path d="M190 34 h10 l1.5 15 h-11 Z"/><path d="M212 34 h10 l2.4 15 h-11 Z"/><path d="M234 34 h10 l3.4 15 h-11 Z"/></g><rect x="262" y="70" width="5" height="82" fill="#3a332c"/><rect x="256" y="62" width="17" height="12" fill="#2d4a66"/><rect y="152" width="300" height="48" fill="url(#s10b)"/><path d="M0 152 h300 v3 h-300 Z" fill="#cdbfae" opacity=".55"/><path d="M92 152 L300 152 L300 200 L40 200 Z" fill="#e9c896" opacity=".2"/><g filter="url(#s10c)"><g transform="translate(104 152) scale(1)" opacity="1"><path d="M2 0 L-62 26 L-50 29 L9 3 Z" fill="#17120f" opacity=".42"/><g fill="#141216"><circle cx="1" cy="-66" r="6.3"/><path d="M-6.5 -58 C-9.5 -46 -8.5 -34 -6.5 -27 L6.5 -27 C9.5 -36 9.5 -50 5.5 -59 Z"/><path d="M-6.5 -28 L-14 -1 L-8.5 0 L0 -21 L7 -1 L12.5 -2 L6.5 -28 Z"/><path d="M5 -56 L14 -40 L11.5 -38 L3 -50 Z"/><path d="M-7 -55 L-14 -39 L-11.5 -37.5 L-5 -50 Z"/><path d="M8 -42 h9 v12 h-9 Z"/></g></g></g><rect width="300" height="200" fill="url(#ph-vignette)"/><rect width="300" height="200" filter="url(#ph-grain)"/></symbol>
+<symbol id="ph-v1" viewBox="0 0 320 180"><defs><linearGradient id="v13a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fb7cf"/><stop offset="1" stop-color="#f3dcc2"/></linearGradient><linearGradient id="v13b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c6b84"/><stop offset="1" stop-color="#6fb0b8"/></linearGradient><linearGradient id="v13c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9b294"/><stop offset=".3" stop-color="#a48c70"/><stop offset="1" stop-color="#6f5d4b"/></linearGradient></defs><rect width="320" height="72" fill="url(#v13a)"/><rect y="70" width="320" height="52" fill="url(#v13b)"/><g fill="none" stroke="#f4f7f5" stroke-linecap="round"><path d="M-4 96 q20 -5 40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0" stroke-width="2" opacity=".7"/><path d="M-10 108 q26 -7 52 0 t52 0 t52 0 t52 0 t52 0 t52 0 t52 0" stroke-width="3.2" opacity=".85"/><path d="M-6 119 q30 -8 60 -1 t60 0 t60 1 t60 -1 t60 0 t60 0" stroke-width="5" opacity=".95"/></g><rect y="120" width="320" height="60" fill="url(#v13c)"/><path d="M0 122 q80 10 160 4 t160 2 v14 q-90 8 -170 2 t-150 4 Z" fill="#dfe6e2" opacity=".35"/><g fill="#191613"><g transform="translate(118 150)"><circle cx="2" cy="-40" r="4.6"/><path d="M-4 -34 C-6 -26 -5 -19 -3 -15 L6 -15 C8 -22 8 -29 5 -35 Z"/><path d="M-3 -16 L-13 -3 L-9 0 L1 -11 L9 -4 L16 -8 L5 -16 Z"/><path d="M5 -33 L15 -27 L14 -24 L3 -29 Z"/><path d="M-4 -32 L-13 -27 L-12 -24 L-2 -28 Z"/></g><g transform="translate(176 152)"><path d="M-15 -11 C-9 -15 5 -15 11 -12 L18 -17 L21 -12 L17 -8 L15 -1 L12 -1 L11 -6 L-8 -6 L-12 0 L-15 0 L-13 -7 Z"/><path d="M-15 -11 L-24 -17 L-22 -10 Z"/></g></g><g fill="#f4f7f5" opacity=".8"><circle cx="106" cy="148" r="1.6"/><circle cx="100" cy="143" r="1.1"/><circle cx="164" cy="150" r="1.4"/><circle cx="158" cy="146" r="1"/></g><ellipse cx="124" cy="156" rx="20" ry="2.4" fill="#3c3229" opacity=".5"/><ellipse cx="178" cy="156" rx="18" ry="2" fill="#3c3229" opacity=".5"/><rect width="320" height="180" fill="url(#ph-vignette)"/><rect width="320" height="180" filter="url(#ph-grain)"/></symbol>
+<symbol id="ph-p5" viewBox="0 0 300 200"><defs><linearGradient id="p5a" x1="0" y1="0" x2="1" y2=".25"><stop offset="0" stop-color="#191c23"/><stop offset=".5" stop-color="#3a3331"/><stop offset="1" stop-color="#a67b57"/></linearGradient><radialGradient id="p5b" cx=".8" cy=".38" r=".9"><stop offset="0" stop-color="#f3caa8"/><stop offset=".42" stop-color="#c68d6a"/><stop offset=".8" stop-color="#734636"/><stop offset="1" stop-color="#4a2c22"/></radialGradient><linearGradient id="p5c" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#10161f"/><stop offset=".65" stop-color="#2b3d53"/><stop offset="1" stop-color="#587490"/></linearGradient><linearGradient id="p5f" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#120b08"/><stop offset=".75" stop-color="#22160f"/><stop offset="1" stop-color="#6b4630"/></linearGradient><linearGradient id="p5g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1e0f0a" stop-opacity=".5"/><stop offset=".62" stop-color="#1e0f0a" stop-opacity="0"/></linearGradient><filter id="p5d" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="6"/></filter><filter id="p5e" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="3"/></filter></defs><rect width="300" height="200" fill="url(#p5a)"/><g filter="url(#p5d)"><rect x="212" y="-20" width="110" height="172" fill="#ffdca8" opacity=".9"/><rect x="252" y="-20" width="7" height="172" fill="#5a3f2c"/><rect x="212" y="62" width="110" height="6" fill="#5a3f2c"/><circle cx="52" cy="46" r="12" fill="#ffc97f" opacity=".55"/><circle cx="24" cy="92" r="8" fill="#ffb26b" opacity=".45"/><circle cx="88" cy="26" r="7" fill="#ffe1ad" opacity=".5"/><circle cx="70" cy="112" r="5" fill="#ff9d6b" opacity=".4"/><rect x="-10" y="160" width="320" height="60" fill="#120e0c" opacity=".75"/></g><g transform="translate(2 21) rotate(-5 130 160) translate(130 200) scale(1.22) translate(-130 -200)" filter="url(#p5e)"><path d="M40 206 C46 152 82 133 111 126 L149 126 C180 133 212 152 220 206 Z" fill="url(#p5c)"/><path d="M113 98 L112 131 C121 141 140 141 148 131 L148 98 Z" fill="#8e5d45"/><path d="M113 104 C122 116 140 116 148 104 L148 98 L113 98 Z" fill="#3c2219" opacity=".55"/><path d="M116 127 L130 150 L144 127" fill="none" stroke="#ddd5c9" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/><path d="M93 76 C88 36 114 19 134 20 C163 21 177 46 172 80 C172 100 168 113 161 124 L100 121 C95 106 93 92 93 76 Z" fill="url(#p5f)"/><ellipse cx="132" cy="78" rx="27" ry="34.5" fill="url(#p5b)"/><ellipse cx="132" cy="78" rx="27" ry="34.5" fill="url(#p5g)"/><path d="M102 70 C102 38 126 27 144 32 C158 36 166 52 163 66 C151 51 130 46 117 54 C110 58 105 64 102 70 Z" fill="url(#p5f)"/><path d="M115.5 78.6 q4 2 8 0 M139 78.6 q4 2 8 0" stroke="#2b1812" stroke-width="1.5" fill="none" stroke-linecap="round" opacity=".75"/><ellipse cx="119.5" cy="74.5" rx="7" ry="3.4" fill="#2a160f" opacity=".22"/><ellipse cx="143" cy="74.5" rx="7" ry="3.4" fill="#2a160f" opacity=".16"/><ellipse cx="134.5" cy="92" rx="4.2" ry="2.2" fill="#5e3527" opacity=".38"/><path d="M125.5 101 q6.5 2.2 13 0" stroke="#6f3732" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".6"/></g><rect width="300" height="200" fill="#fff2dc" opacity="0.08"/><rect width="300" height="200" fill="url(#ph-vignette)"/><rect width="300" height="200" filter="url(#ph-grain)"/></symbol>
+</svg>
+<div class="stack">
+<div class="row">
+<span class="tag tag-pick label-small">Pick</span>
+<span class="tag code-small">Suggested reject</span>
+<span class="tag code-small">RAW+JPG</span>
+<span class="tag code-small">RAW</span>
+<span class="tag code-small">JPG</span>
+<span class="tag code-small">HEIC</span>
+<span class="tag code-small">HEIC+MOV</span>
+<span class="tag code-small">MOV 4K</span>
+<span class="tag code-small">0:42</span>
+<span class="tag tag-play"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.4v7.2L9.6 6z" fill="currentColor"/></svg></span>
+</div>
+<div class="places">
+<div class="eg-block"><p class="eg caption">Pick at the top, the formats at the bottom</p>
+<div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-s1"/></svg></div><span class="tag tag-pick at-top label-small">Pick</span><span class="tag at-bottom code-small">RAW+JPG</span></div>
+</div>
+<div class="eg-block"><p class="eg caption">The analysis suggests a reject</p>
+<div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-p5"/></svg></div><span class="tag at-top code-small">Suggested reject</span><span class="tag at-bottom code-small">HEIC+MOV</span></div>
+</div>
+<div class="eg-block"><p class="eg caption">A video: the play disc and its length</p>
+<div class="shot-photo"><div class="photo"><svg viewBox="0 0 320 180" aria-hidden="true" focusable="false"><use href="#ph-v1"/></svg></div><span class="tag at-bottom code-small">MOV 4K</span><span class="tag tag-play"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.4v7.2L9.6 6z" fill="currentColor"/></svg></span><span class="tag at-end code-small">0:42</span></div>
+</div>
+</div>
+</div>
+<script></script>
+</body>
+</html>

@@ -1,0 +1,217 @@
+# Brand design
+
+**Status:** draft for the owner's review (2026-12-12).
+
+> Purpose
+>
+> What the image-roll web app looks and reads like, and why. This spec turns the owner's
+> decisions on the brand mockup into rules, lists every call made beyond the mockup with its
+> reason, and names the components the design system holds. The design system itself is in
+> `brand/design-system/`, and [brand.md](brand.md) says how to change it.
+
+## 1. What is decided and what awaits review
+
+The owner decided four things on 2026-12-12. This spec does not reopen them.
+
+| Decision | The owner's words | Where recorded |
+| --- | --- | --- |
+| Direction | "Lets do safelight colors and styles, with the grease-pencil loop and cross from option C." | [Mockup README](../brand/design-system/mockups/261212-brand-directions/README.md) |
+| The mix | "1. yes." The pencils take Safelight's keep and reject colours. The Pick tag stays, with the loop under it. A rejected photo dims under its cross. Shots sit 16px apart. | Mockup README |
+| Voice | "2. plain words (b)". The screen says Group, shot, Edit, Retry preview, "Rejected 3 shots." | Mockup README |
+| Framework | "3. vue 3, vite, tailwind v4." | [ADR-0007](adr/0007-the-review-front-end-is-vue-3.md) |
+
+Everything else in this spec is a call made while building the design system. Section 10 lists each one with its reason. All of it awaits the owner's review, and section 12 lists the four questions that most need his answer.
+
+## 2. Intent and references
+
+image-roll's web app does one job: one person reviews a roll of photos and decides what goes to Immich. The design serves that job in four ways, all from the [README](../README.md).
+
+1. **The photos are the main thing on screen.** Nothing in the interface is brighter or more colourful than a photo.
+2. **Keyboard first.** Every action has a key, and the keys for the current screen stay in view.
+3. **Dense and calm.** Much information, little chrome, one accent.
+4. **Undo in place of a question.** A decision happens at once and a toast offers Undo.
+
+Two references shape it.
+
+| Reference | What is taken | What is left |
+| --- | --- | --- |
+| Linear | Density, calm, a command palette, shortcuts kept in view, lists that lead to detail views | Its colours, logo, glow and gradients |
+| The darkroom and the contact sheet | The amber safelight, bands of film with sprocket holes, a number under each photo, grease-pencil marks | Paper and leather textures, film grain on the interface, skeuomorphic controls, darkroom words in copy |
+
+## 3. The layers
+
+Every screen uses the same tokens and components. Density is what changes.
+
+| Layer | Where | How it behaves |
+| --- | --- | --- |
+| 1. The sheet | The contact sheet | Sparse chrome, many photos. A caption holds the number, the file, the score, the state and the reasons. |
+| 2. The detail | The shot detail view, the command palette, messages | Denser words and numbers: every file, every signal, whole sentences. |
+
+The app has no landing page and no marketing layer.
+
+## 4. The direction as rules
+
+The direction is Safelight with grease-pencil marks. Every value below comes from the round 2 mockup (`brand/design-system/mockups/261212-brand-directions/directions.css`) unless section 10 lists it.
+
+### 4.1 Colour
+
+Dark is the first theme. Light is the second.
+
+| Token | Dark | Light | Use |
+| --- | --- | --- | --- |
+| `canvas` | `#120d0b` | `#f3ede3` | The page, the ground behind a photo, sprocket holes, the pencil halo |
+| `panel` | `#1a1310` | `#fbf7f0` | The roll list, the detail side panel, toast, palette, messages |
+| `tile` | `#251b16` | `#e8dfd2` | A group's band, the current roll, a keycap, hover |
+| `line` | `#34261f` | `#dbcfbe` | Dividers only |
+| `control-border` | `#8a6e5c` | `#8b7866` | The border of a control |
+| `ink` | `#f1e7da` | `#1f1611` | Text |
+| `on-ink` | `#120d0b` | `#fbf7f0` | Text on an `ink` fill (the Pick tag) |
+| `ink-secondary` | `#b6a190` | `#5f5145` | Supporting text |
+| `error-ink` | `#ffa39a` | `#a3281c` | Something failed |
+| `focus` | `#f5a23a` | `#9a4600` | The focus ring |
+| `accent` | `#f5a23a` | `#9a4600` | The primary button, the current-roll marker, the highlighted command |
+| `on-accent` | `#1a0f05` | `#fff8ee` | Text on `accent` |
+| `keep` | `#8fd3a0` | `#286443` | A kept shot: the loop, the word, the count's tick |
+| `reject` | `#ff7385` | `#a82545` | A rejected shot: the cross, the word, the count's cross |
+
+1. One accent. Amber marks the main action and where the reviewer is, and nothing else.
+2. A state colour means one thing. `keep` appears only on a kept shot and `reject` only on a rejected one. An error takes `error-ink`, a different red.
+3. A suggestion from the analysis is neutral. It never takes `keep` or `reject`, because the analysis never sets a decision (`src/image_roll/catalogue/models.py`, `Decision`).
+4. Every state shown by a mark or a colour is also said in words.
+5. Nothing that must be read is faded. A rejected photo dims to 36% opacity. Its caption keeps full colour.
+6. No gradients, glows or textures. One shadow, under the toast and the command palette.
+
+### 4.2 Type
+
+IBM Plex Mono carries what the camera or the pipeline named or counted: roll names, file names, numbers, scores, keycaps, format tags. IBM Plex Sans carries what the app says. Both are self-hosted under the SIL Open Font License 1.1. The largest type in the app is 15px, and hierarchy comes from typeface, weight and the two ink colours. Sentence case throughout, tabular figures, no uppercase labels.
+
+### 4.3 Space and shape
+
+1. Spacing follows one scale from 2px to 48px.
+2. Shots sit 16px apart at every width, so a pencil loop never touches the photo beside it.
+3. Corners are square: 1px on a photo, 2px on a control, 4px on a keycap and the toast, 8px on a panel. Only the play disc on a video is round.
+4. The sheet has five columns at 1000px and wider, four from 640px, two below 640px. Below 1000px the roll list becomes a top bar. Below 640px the shortcut bar gives way to three buttons for the thumb.
+
+### 4.4 The marks
+
+1. A kept shot gets a pencil loop round its photo. A rejected shot gets a pencil cross through it.
+2. Each mark is two strokes on one path: a `canvas` halo 9.5 wide at 55% opacity, and a wax stroke 4.4 wide in `keep` or `reject`. The halo keeps the mark visible on any photo.
+3. Each mark is drawn from a seed, the number under the photo, so it is the same on every load.
+4. The mark sits under the tags, and the caption repeats the state in words.
+5. Each group sits on a band of film with sprocket holes. The band, the holes and the numbers are drawn and never named in copy.
+
+## 5. Voice
+
+image-roll writes in plain words: short, exact and calm. The full rules, the "Instead of / Write" table and the banned words are in `brand/design-system/project/voice.md`.
+
+| Choice | image-roll |
+| --- | --- |
+| Who speaks | Nobody. No "we", no "I". |
+| The reader | "You" only where a sentence needs it. Instructions use the imperative. |
+| Formality | Plain and direct. Contractions are welcome. No jokes, no hype. |
+| Language | English only. |
+| Numbers | Always figures: "Rejected 3 shots." |
+| Exclamation marks | None. |
+| Times and dates | As the pipeline writes them: "14:02", "2026-12-11", "0:42". |
+
+1. A button is a verb and its object: "Approve roll", "Retry preview".
+2. An error says what failed, what is safe and what to do.
+3. The words strip, frame (for a shot), develop and darkroom never appear on screen. The gate enforces this in every preview and asset.
+
+## 6. Components
+
+The system holds 19 components and a cover, for the three screens that exist: the roll list, the contact sheet and the shot detail view.
+
+| Group | Components |
+| --- | --- |
+| Shell | AppShell, RollList, CommandPalette |
+| Sheet | SheetHeader, ContactSheet, ShotGroup, ApproveRoll |
+| Shot | ShotTile, VideoTile, PhotoTag, PencilMark, ShotDetail |
+| Controls | Button, Keycap, ShortcutBar, PhoneActionBar |
+| Messages | Toast, EmptyState, InlineError |
+
+Each has a README (use, states, what the consumer provides) and a preview in real copy, in both themes. The assets hold the two pencil marks per theme and five glyphs.
+
+## 7. Non-goals
+
+1. The edit view that the E key opens. Its design waits for the RAW development work.
+2. Settings, sign-in and multi-user screens. The app has one user.
+3. An ingest or card-progress screen. Ingest runs on the server, and the roll list shows its result.
+4. Email, a landing page, a logo and an app icon.
+5. Languages other than English.
+
+## 8. Anti-goals
+
+1. A Linear look-alike: its purple, its glow, its gradients.
+2. A photo-app cliché: film grain, paper texture, leather, polaroid borders, shutter sounds.
+3. A dashboard: charts, big numbers, coloured status pills.
+4. A second accent, or a state colour used for decoration.
+5. Darkroom words in copy. The picture carries the metaphor.
+6. A confirm dialog for anything Undo can reverse.
+
+## 9. Constraints
+
+1. WCAG 2.1 AA in both themes. Text pairs hold 4.5:1. Borders, the focus ring and the marks' colours hold 3:1. `scripts/check_design_system.py` measures every pair.
+2. Every screen works from the keyboard alone, and at 375px wide without sideways scrolling.
+3. No request leaves the server: fonts are self-hosted and nothing loads from a CDN.
+4. No photographs in the design system. Previews use drawn scenes.
+5. Vue 3, Vite and Tailwind v4 (ADR-0007). Tokens reach the app as CSS variables generated from `tokens.json`.
+6. A photo is fitted whole and never cropped, tinted or overlaid with anything but its tags and its mark.
+
+## 10. Calls made beyond the mockup
+
+Each row is a call for the owner to confirm or correct.
+
+| # | Call | Reason |
+| --- | --- | --- |
+| 1 | Gaps the mockup drew off the scale (1, 5, 7, 9, 14, 18 and 22px) snap to the nearest step. Drawn sizes (control heights, sprocket holes, pencil strokes) stay fixed numbers. | One scale keeps new screens consistent, and the difference is at most 2px. |
+| 2 | Mono type styles use weight 500 where the mockup wrote 600. | Only the 400 and 500 files ship. The mockup mapped 600 to the 500 file, so the rendering is identical. |
+| 3 | No `display` or `body-large` type style. | The app has no landing page, and its largest type is 15px. |
+| 4 | Five radius names (`xs`, `sm`, `md`, `lg`, `full`) for the mockup's 1px, 2px, 4px, 8px and round. | The names match Tailwind v4's keys. |
+| 5 | One shadow token, `shadow-overlay`, from the mockup's toast. The command palette uses it too, with no scrim. | The sheet stays visible behind the palette, which keeps the reviewer's place. |
+| 6 | The Suggested reject tag is `canvas` with `ink` text. | `reject` and the cross belong to an actual rejection. The analysis only suggests. |
+| 7 | Three more shot states: not scored yet, no preview, preview error. | The analysis runs after ingest, and a preview can fail. The mockup drew neither. |
+| 8 | A quiet button with no border. Primary hover fades to 88%. Disabled is 40%. | Navigation ("Back to contact sheet") needs less weight than an action. Hover text contrast measures 7.21:1 dark and 4.82:1 light at worst. |
+| 9 | Approve roll has no dialog and no Undo. A line under the button states the consequence, and a result message replaces the button. | Approving cannot be undone (`LEGAL_ROLL_MOVES` has no move out of `approved`). See section 12. |
+| 10 | A failed upload shows the server command to run. | No API retries an upload today. The CLI does (`image-roll upload <roll> --retry`). |
+| 11 | Roll states in the list: waiting for analysis, analysing with figures, in review, waiting for upload, upload failed, uploaded. | They follow the catalogue's roll states. Progress is words and figures, as the mockup drew it. |
+| 12 | Below 1000px the roll list becomes a top bar with "Rolls" and "Commands". | The mockup hid the list on narrow screens with no way back to it. |
+| 13 | The shot detail view shows its photo clean: no pencil mark, no dimming. | The reviewer opens a shot to judge it. The state is in the side panel's words. |
+| 14 | Format tags: RAW from any camera reads "RAW", a rendered file reads its format, joined by a plus sign. A video reads its container and resolution. | Camera-agnostic (project rule 3) and short enough for a 157px tile. |
+| 15 | A single shot is a group too: "Group 10", "Single · 14:30". | One layout rule for every shot shape (project rule 4). |
+| 16 | Videos are shots and are inside the counts. The "videos" count says how many. | The promote step treats a video as any other shot. |
+| 17 | No toggle: P keeps, X rejects, Z undoes the last decision. | Three keys with one meaning each. |
+| 18 | The theme switch lives in the command palette. The app opens dark. | No extra chrome for a setting changed rarely. |
+| 19 | On a touch screen the palette's field is 16px, and the phone buttons are 36px in a 52px bar that takes the tap. | A smaller field makes a phone zoom the page. The bar gives a 44px target without taller buttons. |
+| 20 | A failed load offers "Retry" and the thing: "Retry preview", "Retry rolls". | It extends the owner's "Retry preview" to every load. |
+| 21 | Component names use product words (ShotTile, ShotGroup). The gate bans strip and frame even in class names. | The gate matches letters anywhere in a preview, and one vocabulary serves code and copy. |
+| 22 | Glyph files are drawn in one mid brown (`#8a6e5c`). In a page they take their word's colour. | A file cannot follow the theme. The brown measures 3.5:1 or more on every surface in both themes. |
+| 23 | The cover line: "From the camera card to Immich, one roll at a time." | It restates the project's own one-line description. |
+| 24 | Edit appears in the shortcut bar, the palette and the phone bar, as the mockup drew it. | The README assigns E to edit. Section 12 asks whether it shows before the edit view exists. |
+| 25 | The toast stays 8 seconds. Z works after it has gone. | Long enough to read and reach for. The mockup set no time. |
+| 26 | A score shows as a whole number from 0 to 100, and so does each signal. | The catalogue stores a score to two places and a signal from 0 to 1. A caption has room for two digits. |
+| 27 | A shot the analysis could not read says "No preview" and "Not scored". A preview that fails to load in the browser says "Preview didn't load." with "Retry preview". | They are different failures. Only the second can be retried from the browser. |
+| 28 | The cover sets the name at 44px in IBM Plex Mono. | The cover is the design system's first tile and no screen of the app. The 15px limit covers the app. |
+
+## 11. Mockup values changed
+
+None. Every colour pair the system uses passes in both themes with the mockup's values.
+
+| Pair | Needs | Dark | Light |
+| --- | --- | --- | --- |
+| `ink` on `canvas`, `panel`, `tile` | 4.5 | 15.79, 15.01, 13.78 | 15.27, 16.65, 13.48 |
+| `ink-secondary` on `canvas`, `panel`, `tile` | 4.5 | 7.80, 7.42, 6.81 | 6.56, 7.15, 5.79 |
+| `error-ink` on `canvas`, `panel`, `tile` | 4.5 | 10.07, 9.57, 8.79 | 6.27, 6.83, 5.53 |
+| `keep` on `canvas`, `panel`, `tile` | 4.5 | 11.02, 10.48, 9.62 | 6.02, 6.57, 5.32 |
+| `reject` on `canvas`, `panel`, `tile` | 4.5 | 7.39, 7.03, 6.45 | 5.98, 6.52, 5.28 |
+| `on-accent` on `accent` | 4.5 | 9.07 | 6.13 |
+| `on-ink` on `ink` | 4.5 | 15.79 | 16.65 |
+| `accent` and `focus` on `canvas`, `panel`, `tile` | 3.0 | 9.29, 8.83, 8.11 | 5.55, 6.05, 4.90 |
+| `control-border` on `canvas`, `panel`, `tile` | 3.0 | 4.10, 3.90, 3.58 | 3.62, 3.95, 3.20 |
+
+## 12. Questions for the owner
+
+1. **Approve roll without a dialog.** The README says confirmation is for actions that cannot be undone, and approving is one. This spec states the consequence under the button and asks nothing. Is that enough, or does Approve roll get a confirm step?
+2. **Edit before the edit view exists.** Does "Edit" show in the shortcut bar, the palette and the phone bar from the first release, or only once E does something?
+3. **Videos in the counts.** "48 shots" includes the 2 videos. Should the header count photos and videos apart?
+4. **A reason the analysis writes today.** The analysis returns the reason "Frame soft" (`src/image_roll/analysis/signals.py`). The plain voice keeps the word frame off the screen. Should that reason read "Soft" or "Subject soft"?
