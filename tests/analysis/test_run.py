@@ -51,7 +51,7 @@ from image_roll.catalogue.analysis_models import (
     SignalValue,
     Suggestion,
 )
-from image_roll.catalogue.models import Decision, FileKind, RollState, Shot, ShotShape
+from image_roll.catalogue.models import Decision, FileKind, RollState, Shot, ShotShape, Stage
 from image_roll.catalogue.store import Catalogue, UnknownRollError
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
@@ -886,6 +886,43 @@ def test_an_approved_or_uploaded_roll_is_refused_and_nothing_changes(
     assert catalogue.events() == events
     assert tree(settings.previews) == cache
     assert catalogue.get_roll(ROLL).state is state
+
+
+@pytest.mark.parametrize("state", [RollState.NOTHING_KEPT, RollState.CLOSED])
+def test_a_roll_that_is_finished_is_refused_and_told_where_its_files_went(
+    settings: Settings,
+    catalogue: Catalogue,
+    make_roll: MakeRoll,
+    opens: ImageOpens,
+    state: RollState,
+) -> None:
+    """A closed roll has no folder in the inbox: the refusal must not send anyone to look."""
+    roll = make_roll(ROLL, burst_of_five())
+    analyse_roll(settings, catalogue, ROLL)
+    catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="web")
+    for shot in catalogue.list_shots(roll.id):
+        catalogue.move_shot_files(shot.id, Stage.REJECTED, actor="promote")
+    catalogue.set_roll_state(roll.id, RollState.NOTHING_KEPT, actor="web")
+    if state is RollState.CLOSED:
+        catalogue.close_roll(roll.id, actor="upload")
+    assert catalogue.get_roll(ROLL).state is state
+    events = catalogue.events()
+    cache = tree(settings.previews)
+    opens.clear()
+
+    for refused in (analyse_roll, rerank_roll):
+        with pytest.raises(RollNotAnalysableError) as caught:
+            refused(settings, catalogue, ROLL)
+
+        assert f"'{state.value}'" in caught.value.message
+        assert "Nothing was changed" in caught.value.message
+        assert caught.value.hint is not None
+        assert "library/" in caught.value.hint and f"_rejected/{ROLL}" in caught.value.hint
+        assert "00_inbox" not in caught.value.message + caught.value.hint
+
+    assert len(opens) == 0
+    assert catalogue.events() == events
+    assert tree(settings.previews) == cache
 
 
 def test_an_unknown_roll_is_refused(settings: Settings, catalogue: Catalogue) -> None:

@@ -40,6 +40,7 @@ TRIGGERS = {
     "rolls_no_delete",
     "rolls_not_retired",
     "retired_rolls_only_finished",
+    "retired_rolls_only_under_review",
     "retired_rolls_no_update",
     "retired_rolls_no_delete",
     "retired_files_match",
@@ -611,9 +612,15 @@ def test_the_schema_holds_every_trigger_and_index(connection: sqlite3.Connection
     assert names(connection, "index") == INDEXES
 
 
-def test_the_fates_are_the_two_final_stages() -> None:
-    """``retired_files_match`` compares a file's stage with a retired file's fate as text."""
-    assert {fate.value for fate in FileFate} == {Stage.ARCHIVED.value, Stage.DELETED.value}
+def test_the_fates_are_the_two_final_stages_and_removed() -> None:
+    """``retired_files_match`` compares a file's stage with a retired file's fate as text.
+    ``removed`` is no stage: it is the fate of an inbox file whose roll was removed."""
+    assert {fate.value for fate in FileFate} == {
+        Stage.ARCHIVED.value,
+        Stage.DELETED.value,
+        "removed",
+    }
+    assert "removed" not in {stage.value for stage in Stage}
 
 
 @pytest.mark.parametrize(

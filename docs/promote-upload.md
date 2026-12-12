@@ -1,13 +1,14 @@
-# Promote and upload
+# Promote, upload and retention
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([promote tests](../tests/promote/test_promote.py), [upload tests](../tests/upload/test_immich_go.py), [archive tests](../tests/upload/test_archive.py), [close tests](../tests/upload/test_close.py), against a fake immich-go and on one local disk. No real upload has run). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`.
+**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([promote tests](../tests/promote/test_promote.py), [upload tests](../tests/upload/test_immich_go.py), [archive tests](../tests/upload/test_archive.py), [close tests](../tests/upload/test_close.py), [sweep tests](../tests/retention/test_sweep.py), [remove-roll tests](../tests/retention/test_remove_roll.py), against a fake immich-go and on one local disk. No real upload and no sweep of real photos has run). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`, `src/image_roll/retention/`.
 
 > Purpose
 >
-> How a reviewed roll leaves the inbox, reaches Immich, has its kept files archived in `library/`
-> and is closed: what `image-roll promote`, `image-roll upload`, `image-roll archive` and
-> `image-roll close` do step by step, the marker files they leave, how each recovers from a
-> crash, and what no test has shown yet. Written for the operator and for an engineer changing
+> How a reviewed roll leaves the inbox, reaches Immich, has its kept files archived in `library/`,
+> is closed, and loses its rejected files 14 days later: what `image-roll promote`,
+> `image-roll upload`, `image-roll archive`, `image-roll close` and `image-roll sweep` do step by
+> step, the marker files they leave, how each recovers from a crash, and what no test has shown
+> yet. §16 covers `image-roll remove-roll`, which backs a roll out before approval. Written for the operator and for an engineer changing
 > either command. The reasons are in [ADR-0003](adr/0003-stage-changes-go-through-the-catalogue.md),
 > [ADR-0006](adr/0006-an-upload-succeeds-only-with-a-clean-log.md), which
 > [ADR-0009](adr/0009-the-uploaded-marker-proves-an-upload.md) amends, and
@@ -22,8 +23,10 @@
 | `image-roll upload --all-ready [--dry-run]` | uploads every roll in the outbox that holds `READY`, finishes the record of every roll that holds `UPLOADED`, finishes the archive of every uploaded roll that still has a folder in `30_done/`, and closes every roll that is ready to close and is not closed | `upload`, `archive`, then `close` |
 | `image-roll archive <roll>` | archives an uploaded roll's kept files into `library/`, or finishes an archive that stopped. It never runs immich-go | `archive` |
 | `image-roll close <roll>` | closes a roll whose kept files are all archived: reads each `library/` copy back, removes the kept files' inbox copies, moves what remains to `_rejected/<roll>/` and sets the rejects aside (§14). It never runs immich-go | `close` |
+| `image-roll sweep [--dry-run]` | closes every roll that is ready, deletes the set-aside files whose 14 days are up, and retires finished rolls (§15). A systemd timer runs it daily | `close`, then `sweep` |
+| `image-roll remove-roll <roll> [--yes]` | removes a roll under review from the catalogue and leaves its files where they are (§16) | `remove-roll` |
 
-Promote, upload and archive never write to, move or delete anything under `00_inbox/`. Promote opens inbox files for reading only. Upload and archive never open them. The close is the only step that changes an inbox roll, and it runs only after the roll's upload is recorded and every kept file has read back from `library/` (§14).
+Promote, upload, archive, sweep and remove-roll never write to, move or delete anything under `00_inbox/`. Promote opens inbox files for reading only. Upload and archive never open them. The close is the only step that changes an inbox roll (the sweep reaches one only by running the close), and it runs only after the roll's upload is recorded and every kept file has read back from `library/` (§14).
 
 ## 2. What promote does
 
@@ -69,7 +72,7 @@ A roll whose every shot is rejected, or that has no shots, sends nothing to Immi
 4. The review API's approve works the same way: `409 all_rejected` without the confirmation, and the body `{"reject_all": true}` to confirm ([api.md](api.md) §4.9).
 5. A decision can change while the copy runs (step 7). When that leaves no kept shot and the run had no `--reject-all`, promote stops with the roll `approved`, nothing in the outbox and no stage changed. The decisions are frozen by then, so the roll cannot go back to review. `image-roll promote <roll> --reject-all` confirms it. Until then the originals stay in the inbox.
 6. The other way round, a shot kept during a run that had `--reject-all` is promoted as usual: the flag never removes a kept shot.
-7. **What happens to the roll next.** `nothing_kept` means every shot was rejected and the reviewer confirmed it. No upload is due, so the roll is ready to close at once. The close moves the whole folder to `_rejected/<roll>/` and sets every file aside, and the files are deleted 14 days later (§14). Promote does not close the roll itself. The next `image-roll upload --all-ready` run does, and so does `image-roll close <roll>`.
+7. **What happens to the roll next.** `nothing_kept` means every shot was rejected and the reviewer confirmed it. No upload is due, so the roll is ready to close at once. The close moves the whole folder to `_rejected/<roll>/` and sets every file aside, and the files are deleted 14 days later (§14). Promote does not close the roll itself. The daily sweep does (§15), and so do the next `image-roll upload --all-ready` run and `image-roll close <roll>`.
 
 ## 3. Markers
 
@@ -456,7 +459,7 @@ When the close stops inside `image-roll upload`, the upload and the archive stay
 1. `00_inbox/<roll>/` is gone. `library/` holds the roll's kept files, read-only. `_rejected/<roll>/` holds its rejected files at the paths they had in the roll, and exists only when the roll had something to set aside.
 2. A file at stage `set_aside` is at `_rejected/<roll>/<rel_path>`, where `<roll>` is its roll's name and `<rel_path>` its path in the catalogue. `set_aside_file(settings, roll_name, rel_path)` in `image_roll.upload.close` gives the path, and `set_aside_folder(settings, roll_name)` the folder.
 3. The rejected files keep the read-only mode ingest gave them. The folders under `_rejected/<roll>/` are writable by their owner.
-4. The app has no Restore. To rescue a wrong reject within the 14 days, copy or move the file out of `_rejected/<roll>/` by hand. The review API gives the path and the date ([api.md](api.md) §4.2.1).
+4. The app has no Restore. To rescue a wrong reject within the 14 days, copy or move the file out of `_rejected/<roll>/` by hand ([runbook.md](runbook.md) §7.4). The review API gives the path and the date ([api.md](api.md) §4.2.1). The sweep deletes the file on its day (§15).
 5. Inserting the roll's card again imports nothing ([ingest.md](ingest.md) §3.2).
 
 ### 14.7 Calling from code
@@ -475,3 +478,120 @@ result.warnings  # for example: library files could not be made read-only
 ```
 
 `close_roll` raises `CloseError` (an `ImageRollError`) with a message and a hint, and passes the catalogue's own errors through: `UnknownRollError`, and `ClockBehindError` from step 8.
+
+## 15. The sweep
+
+`image-roll sweep` is the only code that deletes a photo for good ([ADR-0010](adr/0010-keep-only-the-keepers.md)). `image-roll-sweep.timer` runs it once a day ([runbook.md](runbook.md) §5.1). Run by hand it does the same.
+
+The rules above every other:
+
+1. The catalogue alone says which files may go. The sweep asks `Catalogue.deletable_files` once, with one time, and deletes nothing that is not in the answer ([catalogue.md](catalogue.md) §11.3). It never reads `_rejected/` to decide what to delete.
+2. A file is deleted only when it is found at `_rejected/<roll>/<rel_path>` through real folders, is a regular file, and has the size and the SHA-256 the catalogue holds. Anything else is left as it was and reported.
+3. A file the catalogue does not list is never deleted. A folder is removed only when it is empty.
+4. The sweep never touches `library/`. It reaches an inbox roll only by closing it (§14).
+
+### 15.1 One run
+
+| Phase | What happens |
+| --- | --- |
+| 1 | Check the clock against the catalogue (§15.5). Check that the catalogue file exists: a missing one means the dataset is not mounted, and the sweep stops |
+| 2 | Close every roll that is ready: `uploaded` or `nothing_kept`, with every file `archived` or `rejected` (§14.1). A close that fails is reported and the run goes on. A roll with a file still at `uploaded` waits for its archive, which `image-roll upload --all-ready` finishes |
+| 3 | Take the library lock (§13.4 item 4), read the clock once, and ask `deletable_files` for that time |
+| 4 | For each file in the answer, do the steps of §15.2. A failure on one file is reported and the run goes on |
+| 5 | Remove the empty folders under `_rejected/<roll>/` of every closed roll, the roll's folder last |
+| 6 | Retire every roll `Catalogue.retirable_rolls` returns: closed, with every file `archived` or `deleted` ([catalogue.md](catalogue.md) §11.4) |
+| 7 | Report what `_rejected/` holds that the catalogue does not list (§15.4), print the report and send the notification (§15.6) |
+
+1. A roll closed in phase 2 has its rejects set aside at that moment, so they are due 14 days later, never in the same run.
+2. A roll with nothing set aside (promoted with "keep everything", or with no reject) is closed in phase 2 and retired in phase 6 of the same run.
+3. The close takes the library lock itself, one roll at a time. The sweep holds the lock from phase 3 to phase 6, so no archive, close or second sweep runs beside a deletion.
+4. If files are due and `_rejected/` itself is missing, the sweep stops and records nothing: a missing folder means an unmounted dataset, and a missing file would be recorded as deleted.
+
+### 15.2 The steps for one file
+
+`<file>` is `_rejected/<roll>/<rel_path>`.
+
+| Step | What happens | A crash right after it leaves | The next run |
+| --- | --- | --- | --- |
+| 1 | `deletable_files(now)` names the file: stage `set_aside`, roll `closed`, set aside 14 days or more before `now` | nothing changed | starts again |
+| 2 | Walk from `_rejected/` to the file's folder one name at a time, each through the folder already open, following no link. A link or a non-folder on the way stops the file | nothing changed | starts again |
+| 3 | Look at `<file>` without following a link: it must be a regular file of the catalogued size, and the path with every link resolved must be the catalogued place | nothing changed | starts again |
+| 4 | Open the file without following a link, check that it is the file step 3 saw, and read it whole. Its SHA-256 must be the catalogue's | nothing changed | starts again |
+| 5 | Check once more that the name still stands for that file, and remove it through the open folder | the file is gone and the catalogue says `set_aside` | finds the file missing, records it as deleted and counts it under "already gone" |
+| 6 | Flush the folder to disk | as step 5 | as step 5 |
+| 7 | `Catalogue.mark_deleted(file_id, now=now, actor="sweep")`: the file becomes `deleted`, and a `stage_changed` event is logged. The store asks its own rule again for this file at `now` | the file is `deleted` | the file is no longer in the answer |
+
+1. Steps 1 to 4 change nothing. A file that fails one of them is listed under "Left in place" with the reason, and the command exits 1.
+2. A file that is not on disk at step 2 or 3 is recorded as deleted: nothing is left to delete, and the roll could otherwise never be retired. The summary counts it apart ("already gone from disk"). §15.3 says what that means for a rescue.
+3. The catalogue records a deletion only after the file is gone. A crash between steps 5 and 7 leaves the catalogue behind the disk, never ahead of it.
+4. A crash in phase 5 leaves empty folders, which the next run removes. A crash inside `retire_roll` rolls its transaction back, and the next run retires the roll.
+5. A dry run does steps 1 to 4 for every file, reading every byte a real run reads, and stops there.
+
+### 15.3 A file moved away by hand
+
+1. To rescue a wrong reject, move or copy the file out of `_rejected/<roll>/` within the 14 days ([runbook.md](runbook.md) §7.4).
+2. A file that was moved away is missing when its day comes. The sweep records it as deleted and the roll retires. The catalogue then says `deleted` for a file that exists elsewhere, and that is intended: the catalogue tracks the copy it managed.
+3. A file that was copied leaves its original in `_rejected/`, which the sweep deletes on its day.
+4. Ingest treats that file's content as known and rejected from then on, so ingesting the rescued file imports nothing ([ingest.md](ingest.md) §3.2). A rescued file goes to Immich by hand.
+5. A file that was edited in place no longer has the catalogue's checksum. The sweep leaves it and reports it on every run until a person moves it away.
+
+### 15.4 What the sweep leaves and reports
+
+| Found | What the sweep does |
+| --- | --- |
+| a due file whose size or SHA-256 differs from the catalogue's | leaves it, lists it under "Left in place", exits 1 |
+| a symbolic link in place of a due file, of a folder on its path, or of the roll's folder | leaves the link and what it leads to, lists the file, exits 1 |
+| something that is no regular file in place of a due file | the same |
+| a due file that cannot be removed (permissions) | the same. The other files still go |
+| a catalogue path that would leave the roll's folder (`..`, an absolute path) | looks for nothing, lists the file, exits 1 |
+| a file under `_rejected/<roll>/` that is not at stage `rejected` or `set_aside` for that roll | never deletes it. Names its folder and the file on every run ("Not deleted"). The folder stays |
+| a folder in `_rejected/` that belongs to no roll in the catalogue | the same |
+| a set-aside file whose 14 days are not up | keeps it and says when it is due ("Kept") |
+
+An unlisted file is reported on standard output only. It changes neither the exit code nor the notification, because it is no failure of the sweep: move it away or remove it by hand.
+
+### 15.5 The clock
+
+1. A deletion is decided by the host's clock. Before it changes anything, the sweep refuses a clock that reads earlier than the newest time in the catalogue's event log (`ClockBehindError`): the 14 days would be counted wrongly. It exits 1 with the two times and what to do.
+2. No check can see a clock that runs ahead. A host whose clock is ten days fast deletes ten days early. The host must keep its clock synchronised ([runbook.md](runbook.md) §5.1).
+3. The deletion time the catalogue records is the store's own clock reading, not the `now` the sweep asked about.
+
+### 15.6 Output, exit code and notification
+
+1. The report says what was closed, lists each deleted file with its size, gives a count and the bytes per roll, lists each file left in place with the reason, says which set-aside files are kept and until when, names the folders it removed and the rolls it retired, and ends with one summary line.
+2. `--dry-run` makes the same selection and the same checks and prints the same file list. It closes no roll, removes no file or folder, writes nothing to the catalogue, takes no lock and sends no notification. A dry run does not know about files a real run would set aside by closing a roll: they are not due for 14 more days.
+3. The exit code is 1 when a due file was left in place, a roll could not be closed or retired, or an empty folder could not be removed. Otherwise 0.
+4. When `IMAGE_ROLL_NTFY_URL` is set, the sweep sends its summary line when it deleted something or when something failed, and names up to five files it left. A run that had nothing to delete sends nothing. A sweep that cannot start (the clock, a missing catalogue) sends the reason. A notification that cannot be sent is a warning on standard error.
+
+### 15.7 Calling from code
+
+```python
+from image_roll.retention.sweep import report, summary, sweep
+
+result = sweep(catalogue, settings, dry_run=False)
+result.closed, result.close_failed  # phase 2
+result.files  # every file deletable_files returned, each with its outcome
+result.deleted, result.missing, result.left  # the same files, by outcome
+result.bytes_deleted
+result.waiting  # set-aside files that are not due, by roll
+result.strays  # what _rejected/ holds that the catalogue does not list (§15.4)
+result.retired, result.retire_failed
+result.ok  # False when the command exits 1
+report(result), summary(result)  # the lines the command prints, and its last line
+```
+
+`sweep` raises `ClockBehindError` and `SweepError` (both `ImageRollError`) before it deletes anything. A failure on one roll or one file is in the result and never raised.
+
+## 16. Removing a roll
+
+`image-roll remove-roll <roll>` backs a roll out of the catalogue: the wrong card, test files, a folder ingested twice by mistake.
+
+1. The roll must be under review: `ingested` or `analysed`, with every file at stage `inbox`. A roll that is approved or further is refused with nothing changed: from the approval on, the catalogue is the record of where each file went.
+2. The command says what the roll holds and what is lost, and asks for `yes`. `--yes` skips the question. Any other answer removes nothing and exits 1. Without a terminal to ask on, it stops and names `--yes`.
+3. `Catalogue.remove_roll` removes the roll's rows in one transaction and keeps a record marked `removed` ([catalogue.md](catalogue.md) §11.6). The command then removes the roll's cached previews.
+4. What is lost: the decisions, the analysis results and the roll's events. The roll's name is never given to another roll.
+5. **The files are not touched.** The roll's folder stays at `00_inbox/<roll>/`, read-only, and belongs to no roll. Nothing deletes it. The command prints the two ways on:
+   1. import the files again as a new roll: `image-roll ingest <root>/00_inbox/<roll>`;
+   2. discard them: `chmod -R u+w <root>/00_inbox/<roll> && rm -r <root>/00_inbox/<roll>`.
+6. The card can be ingested again too: a removed roll's files are not known to ingest. The new roll gets the next free name of its day. After either ingest the old folder is a second copy, to be discarded by hand.
+7. A roll whose folder is already gone is removed all the same, and the command says no folder is left.

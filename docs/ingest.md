@@ -83,7 +83,7 @@ A roll's files leave the inbox when the roll is closed, and its rows leave the l
 
 1. A live roll's row decides before a retired one. Where a sidecar's content is in several rolls, a copy that is on the dataset counts first, then a missing copy, then a rejection.
 2. **A kept file whose `library/` copy is missing.** This is the one case where a finished card can hold the only copy outside Immich. Ingest does not skip the file and does not import it: the catalogue allows a checksum once, so a second row is refused. The run stops before it copies anything, as for any missing copy (§6.3). The error names the file's place under `library/` and says to restore it, from a snapshot or by copying the card's file there by hand.
-3. A retired roll's file counts as known only when its fate is `archived` or `deleted`. Any other fate is treated as not known and the file is imported. A roll that is backed out of the catalogue before it is approved will carry such a fate, so its card can be ingested again.
+3. A retired roll's file counts as known only when its fate is `archived` or `deleted`. Any other fate is treated as not known and the file is imported. A roll removed from the catalogue before it is approved (`image-roll remove-roll`, [promote-upload.md](promote-upload.md) §16) carries the fate `removed`, so its card can be ingested again, and so can the folder the removal leaves in `00_inbox/`.
 4. The summary has one line for these files, for example `42 files already kept, 17 already rejected: not imported again.` They are also part of the `duplicates skipped` count.
 5. A card whose every file is known makes no roll. The run prints "Nothing new" and that line, and exits 0.
 6. Ingest reads a file's stage and fate, never a shot's decision.

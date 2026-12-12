@@ -285,11 +285,22 @@ class FileFate(StrEnum):
 
     ARCHIVED = "archived"  # kept: a copy is in ``library/``
     DELETED = "deleted"  # rejected, set aside and deleted after the retention
+    #: Its roll was removed from the catalogue while under review. The file was left where
+    #: it was, nothing was decided about it, and ingest imports its content again.
+    REMOVED = "removed"
+
+
+class RetiredOutcome(StrEnum):
+    """Why a roll left the live tables."""
+
+    FINISHED = "finished"  # closed, every file archived or deleted: ``Catalogue.retire_roll``
+    REMOVED = "removed"  # backed out while under review: ``Catalogue.remove_roll``
 
 
 @dataclass(frozen=True, slots=True)
 class RetiredRoll:
-    """What the catalogue keeps of a roll that has finished and left the live tables.
+    """What the catalogue keeps of a roll that has left the live tables: one that finished,
+    or one that was removed while under review (``outcome`` says which).
 
     Every time is time zone aware, UTC.
     """
@@ -311,6 +322,9 @@ class RetiredRoll:
     files_deleted: int
     #: How many events of the roll the retirement removed.
     events: int
+    #: How many files a removal left where they were. 0 for a finished roll.
+    files_removed: int = 0
+    outcome: RetiredOutcome = RetiredOutcome.FINISHED
 
 
 @dataclass(frozen=True, slots=True)
@@ -325,7 +339,8 @@ class RetiredFile:
     kind: FileKind
     format: str
     fate: FileFate
-    #: When the file was recorded as archived or as deleted. Time zone aware, UTC.
+    #: When the file was recorded as archived or as deleted, or when its roll was removed.
+    #: Time zone aware, UTC.
     fate_at: datetime
     #: Where the keeper is under ``library/``. Set when the fate is ``ARCHIVED``.
     library_path: PurePosixPath | None = None

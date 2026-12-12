@@ -7,12 +7,12 @@ from datetime import datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from image_roll.catalogue.models import REJECT_RETENTION, Stage
+from image_roll.catalogue.models import REJECT_RETENTION, Shot, ShotShape, Stage
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.web import payloads
 from tests.ingest.support import delete_set_aside, finish_roll
-from tests.web.support import Json, all_shots, roll_of, shots_of
+from tests.web.support import Json, all_shots, error_of, roll_of, shots_of
 
 
 def previewed(client: TestClient, name: str) -> list[Json]:
@@ -166,3 +166,76 @@ def test_a_set_aside_shot_has_no_preview_urls_and_a_kept_shot_keeps_its_own(
         assert listed["preview_url"] == shot["preview_url"]
     # A kept shot's preview is still served: the close left it in the cache.
     assert client.get(kept[0]["thumb_url"]).status_code == 200
+
+
+# --- what a missing preview says once the originals have left the inbox --------------------
+
+
+def shape_shots(settings: Settings, shape: ShotShape) -> list[Shot]:
+    return [shot for shot in shots_of(settings) if shot.shape is shape]
+
+
+def test_a_missing_preview_says_where_the_original_is_at_each_stage(
+    client: TestClient, dataset: Settings
+) -> None:
+    """The original is in the inbox, then in ``library/`` or ``_rejected/``, then deleted."""
+    name = roll_of(dataset).name
+    videos = shape_shots(dataset, ShotShape.VIDEO)
+    raws = shape_shots(dataset, ShotShape.RAW)
+    rejected = previewed(client, name)[0]
+    rejected_key = keys_of(dataset, [rejected])[0]
+
+    video = error_of(client.get(f"/api/shots/{videos[0].id}/preview"), 404, "no_preview")
+    assert f"in the inbox, in 00_inbox/{name}" in video["hint"]
+    raw = error_of(client.get(f"/api/shots/{raws[0].id}/preview"), 404, "no_preview")
+    assert "The original is safe in the inbox." in raw["hint"]
+    assert f"image-roll analyse {name}" in raw["hint"]
+
+    finish_roll(dataset, name, reject=[rejected_key])
+
+    for shot in (videos[0], raws[0]):
+        error = error_of(client.get(f"/api/shots/{shot.id}/preview"), 404, "no_preview")
+        assert "inbox" not in error["hint"] and "analyse" not in error["hint"]
+        assert "kept in the library, at library/" in error["hint"]
+    aside = error_of(client.get(f"/api/shots/{rejected['id']}/preview"), 404, "no_preview")
+    assert "was rejected and set aside when its roll was closed" in aside["message"]
+    assert f"_rejected/{name}" in aside["hint"]
+    assert "inbox" not in aside["hint"] and "analyse" not in aside["hint"]
+    assert str(dataset.photos_root) not in str(aside)
+
+    assert delete_set_aside(dataset, name) > 0
+
+    gone = error_of(client.get(f"/api/shots/{rejected['id']}/preview"), 404, "no_preview")
+    assert "was rejected, and its files were deleted" in gone["message"]
+    assert f"{REJECT_RETENTION.days} days" in gone["message"]
+    assert "inbox" not in gone["hint"] and "_rejected" not in gone["hint"]
+
+
+@pytest.mark.parametrize("reject_all", [False, True])
+def test_a_second_approve_says_what_happens_next_for_the_state_the_roll_is_in(
+    client: TestClient, dataset: Settings, reject_all: bool
+) -> None:
+    name = roll_of(dataset).name
+    if reject_all:
+        for shot in all_shots(client.get(f"/api/rolls/{name}").json()):
+            client.put(f"/api/shots/{shot['id']}/decision", json={"decision": "reject"})
+    body = {"reject_all": True} if reject_all else {}
+    assert client.post(f"/api/rolls/{name}/approve", json=body).status_code == 200
+
+    error = error_of(client.post(f"/api/rolls/{name}/approve", json=body), 409, "already_approved")
+
+    if reject_all:
+        assert "image-roll upload" not in error["hint"]
+        assert "Nothing of this roll goes to Immich" in error["hint"]
+        assert f"{REJECT_RETENTION.days} days" in error["hint"]
+    else:
+        assert f"image-roll upload {name}" in error["hint"]
+
+    finish_roll(dataset, name) if not reject_all else None
+    if not reject_all:
+        closed = error_of(
+            client.post(f"/api/rolls/{name}/approve", json=body), 409, "already_approved"
+        )
+        assert "is closed" in closed["message"]
+        assert "image-roll upload" not in closed["hint"]
+        assert "library" in closed["hint"]

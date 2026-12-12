@@ -44,7 +44,7 @@ This README records the design discussion and the decisions made so far (Decembe
 | 17 | One Python package, `image_roll`, under `src/` ([ADR-0001](docs/adr/0001-one-python-package-under-src.md)). | Decided |
 | 18 | The catalogue is SQLite with numbered migrations and a rollback journal, on local disk when the dataset is a network share ([ADR-0002](docs/adr/0002-sqlite-catalogue-with-numbered-migrations.md)). | Decided |
 | 19 | Stage changes go through the catalogue and are logged ([ADR-0003](docs/adr/0003-stage-changes-go-through-the-catalogue.md)). | Decided |
-| 20 | **Keep only the keepers.** After upload, a second copy of each kept original goes to `library/YYYY/MM/DD/`. The rejects are set aside in `_rejected/<roll>/` and deleted 14 days later. The app has no Restore ([ADR-0010](docs/adr/0010-keep-only-the-keepers.md), which replaces ADR-0004). Not yet built. | Decided |
+| 20 | **Keep only the keepers.** After upload, a second copy of each kept original goes to `library/YYYY/MM/DD/`. The rejects are set aside in `_rejected/<roll>/` and deleted 14 days later. The app has no Restore ([ADR-0010](docs/adr/0010-keep-only-the-keepers.md), which replaces ADR-0004). | Decided |
 | 21 | File metadata comes from exiftool 12.88 or later ([ADR-0005](docs/adr/0005-metadata-comes-from-exiftool.md)). | Decided |
 | 22 | An upload counts only when immich-go exits 0 with a clean log ([ADR-0006](docs/adr/0006-an-upload-succeeds-only-with-a-clean-log.md)). | Decided |
 | 23 | Front-end framework: Vue 3, Vite and Tailwind v4 ([ADR-0007](docs/adr/0007-the-review-front-end-is-vue-3.md)). | Decided |
@@ -74,7 +74,7 @@ photos/
   _rejected/2026-12-11_x100vi_01/ ← a closed roll's rejects, deleted 14 days after they are set aside
 ```
 
-`library/` and `_rejected/<roll>/` were decided on 2026-12-12 ([ADR-0010](docs/adr/0010-keep-only-the-keepers.md)) and are not yet built. Until they are, an uploaded roll stays in `30_done/` and its inbox roll stays whole ([docs/promote-upload.md](docs/promote-upload.md)).
+`library/` and `_rejected/<roll>/` were decided on 2026-12-12 ([ADR-0010](docs/adr/0010-keep-only-the-keepers.md)). A finished roll leaves its kept originals in `library/` and nothing else: its inbox folder and its `30_done/` folder are gone, and its rejects are deleted after 14 days ([docs/promote-upload.md](docs/promote-upload.md) §13 to §15).
 
 The safety net is ZFS snapshots on the dataset plus an offsite copy (e.g. TrueNAS Cloud Sync to Backblaze B2). A NAS on its own isn't a backup. The catalogue sits on the guest's local disk, outside those snapshots, so it has its own backup ([docs/runbook.md](docs/runbook.md) §2).
 
@@ -101,9 +101,9 @@ The safety net is ZFS snapshots on the dataset plus an offsite copy (e.g. TrueNA
 
 6. **Archive**: after the upload is recorded, each kept original moves from `30_done` to `library/YYYY/MM/DD/`, by the shot's capture date in local time. Immich holds one copy and `library/` holds the second.
 7. **Close**: each keeper's `library/` copy is verified against its catalogued checksum, then its inbox copy is removed. What remains in the inbox roll is the rejects, and the folder is renamed to `_rejected/<roll>/`. A keeper that fails verification stops the close with nothing renamed.
-8. **Sweep**: a daily timer deletes set-aside rejects 14 days after they were set aside. A file is deleted only when it is a verified duplicate of a `library/` copy, or it is rejected, its roll's upload is recorded and 14 days have passed.
+8. **Sweep**: a daily timer runs `image-roll sweep`, which deletes set-aside rejects 14 days after they were set aside and then retires the finished roll from the catalogue. A file is deleted only when it is a verified duplicate of a `library/` copy, or it is rejected, its roll's upload is recorded and 14 days have passed.
 
-Stages 6 to 8 were decided on 2026-12-12 ([ADR-0010](docs/adr/0010-keep-only-the-keepers.md)) and are not yet built. Setting aside follows the recorded upload, never Approve: promote rebuilds the outbox from the inbox after a crash, so the inbox stays whole until the upload is done. The app has no Restore. An approved roll shows the `_rejected/<roll>/` path and the deletion date, and a wrong reject is rescued from that folder by hand.
+Stages 6 to 8 were decided on 2026-12-12 ([ADR-0010](docs/adr/0010-keep-only-the-keepers.md)). Setting aside follows the recorded upload, never Approve: promote rebuilds the outbox from the inbox after a crash, so the inbox stays whole until the upload is done. The app has no Restore. An approved roll shows the `_rejected/<roll>/` path and the deletion date, and a wrong reject is rescued from that folder by hand.
 
 Why immich-go: it groups RAW+JPEG pairs so each shot appears once in Immich. Immich imports RAW files but doesn't stack the pairs itself. immich-go also checks for duplicates and is a single binary.
 
@@ -145,7 +145,7 @@ Rules that follow from this:
 
 ### Catalogue
 
-A SQLite catalogue records every file ever ingested: path, checksum (also used to catch duplicate imports: a file is a duplicate only while its catalogued copy is on disk, [ADR-0008](docs/adr/0008-a-duplicate-needs-its-copy-on-disk.md)), source, camera make and model, capture time, format, the shot it belongs to, its roll, and its stage (inbox, rejected, promoted, uploaded). Something can only leave the pipeline through an explicit state change, so nothing is silently lost.
+A SQLite catalogue records every file of every roll that is still in the pipeline: path, checksum (also used to catch duplicate imports: a file is a duplicate only while its catalogued copy is on disk, [ADR-0008](docs/adr/0008-a-duplicate-needs-its-copy-on-disk.md)), source, camera make and model, capture time, format, the shot it belongs to, its roll, and its stage (inbox, rejected, promoted, uploaded, archived, set aside, deleted). Something can only leave the pipeline through an explicit state change, so nothing is silently lost. Once a roll is finished and its rejects are deleted, the roll is retired: its rows are replaced by a short record that keeps each file's checksum, size, path and fate, so the same card inserted again imports nothing ([docs/catalogue.md](docs/catalogue.md) §11). A roll ingested by mistake is removed with `image-roll remove-roll` before it is approved.
 
 ---
 

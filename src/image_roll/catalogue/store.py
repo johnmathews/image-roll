@@ -12,6 +12,7 @@ Retention (ADR-0010) has its own methods: :meth:`Catalogue.mark_archived`,
 :meth:`Catalogue.close_roll`, :meth:`Catalogue.deletable_files`,
 :meth:`Catalogue.mark_deleted` and :meth:`Catalogue.retire_roll`.
 ``deletable_files`` is the single source of truth for which files may be deleted.
+:meth:`Catalogue.remove_roll` backs a roll out while it is under review.
 
 ``docs/catalogue.md`` describes the tables and the event log.
 """
@@ -56,6 +57,7 @@ from image_roll.catalogue.models import (
     FileMetadata,
     FileRecord,
     RetiredFile,
+    RetiredOutcome,
     RetiredRoll,
     Roll,
     RollState,
@@ -70,11 +72,19 @@ DECISION_CHANGED = "decision_changed"
 STAGE_CHANGED = "stage_changed"
 ROLL_STATE_CHANGED = "roll_state_changed"
 ROLL_RETIRED = "roll_retired"
+ROLL_REMOVED = "roll_removed"
 
 #: Actions only the store's own methods write. ``record_event`` refuses them, so an
 #: event with one of these names always stands for a change that really happened.
 STATE_CHANGE_ACTIONS: frozenset[str] = frozenset(
-    {ROLL_CREATED, DECISION_CHANGED, STAGE_CHANGED, ROLL_STATE_CHANGED, ROLL_RETIRED}
+    {
+        ROLL_CREATED,
+        DECISION_CHANGED,
+        STAGE_CHANGED,
+        ROLL_STATE_CHANGED,
+        ROLL_RETIRED,
+        ROLL_REMOVED,
+    }
 )
 
 #: The ``Catalogue`` method that takes a file to each retention stage.
@@ -150,6 +160,10 @@ class FileNotDeletableError(CatalogueError):
 
 class RollNotRetirableError(CatalogueError):
     """A roll that is not closed, or that has a file neither archived nor deleted."""
+
+
+class RollNotRemovableError(CatalogueError):
+    """A roll that is past review, or that has a file at any stage but ``inbox``."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -939,10 +953,11 @@ class Catalogue:
         Raises :class:`RollNotRetirableError` when the roll is not ``closed`` or
         a file is at any stage but ``archived`` or ``deleted``.
 
-        This is the only code that deletes an event, a file row or a roll row.
-        The schema's triggers hold that: they let those rows go only for a roll
-        whose retired record is written, and accept that record only for a
-        closed roll whose files are all archived or deleted (migration 0004).
+        This and :meth:`remove_roll` are the only code that deletes an event, a
+        file row or a roll row. The schema's triggers hold that: they let those
+        rows go only for a roll whose retired record is written, and accept a
+        finished record only for a closed roll whose files are all archived or
+        deleted (migration 0004).
 
         Kept: the roll's name, source, dates and counts, and for each file its
         checksum, size, kind, format, path, fate and times. Lost: decisions, the
@@ -972,85 +987,179 @@ class Catalogue:
                     hint=f"A set-aside file is deleted {REJECT_RETENTION.days} days after "
                     "the roll was closed. The roll can be retired after that.",
                 )
-            moment = _now()
-            retired = RetiredRoll(
-                id=roll.id,
-                name=roll.name,
-                source=roll.source,
-                created_at=roll.created_at,
-                approved_at=self._state_reached(roll.id, {RollState.APPROVED}),
-                upload_recorded_at=self._state_reached(roll.id, CLOSABLE_ROLL_STATES),
-                closed_at=self._state_reached(roll.id, {RollState.CLOSED}),
-                retired_at=moment,
-                shots=self._count_rows("shots", roll.id),
-                files_archived=sum(record.stage is Stage.ARCHIVED for record in files),
-                files_deleted=sum(record.stage is Stage.DELETED for record in files),
-                events=self._count_rows("events", roll.id),
+            retired = self._retire(roll, files, RetiredOutcome.FINISHED, actor)
+        return retired
+
+    def retirable_rolls(self) -> list[Roll]:
+        """The rolls :meth:`retire_roll` would accept now, oldest first.
+
+        A roll is here exactly when it is ``closed`` and no file of it is at a
+        stage other than ``archived`` or ``deleted``. The retention sweep reads
+        it after its deletions.
+        """
+        rows = self._select(
+            "SELECT * FROM rolls WHERE state = ? AND NOT EXISTS ("
+            "SELECT 1 FROM files WHERE files.roll_id = rolls.id AND files.stage NOT IN (?, ?)"
+            ") ORDER BY id",
+            (RollState.CLOSED.value, Stage.ARCHIVED.value, Stage.DELETED.value),
+        )
+        return [_roll(row) for row in rows]
+
+    def remove_roll(self, roll_id: int, *, actor: str) -> RetiredRoll:
+        """Back a roll out of the catalogue while it is under review. Returns what is kept.
+
+        The roll must be ``ingested`` or ``analysed`` and every file of it at
+        stage ``inbox``: nothing of it has been promoted, uploaded, archived or
+        set aside, so no file's whereabouts depend on its rows. One transaction
+        writes the roll to ``retired_rolls`` with outcome ``removed`` and each
+        file to ``retired_files`` with fate ``removed``, deletes the roll's
+        analysis results, events, files, shots and the roll itself, and logs one
+        ``roll_removed`` event. Any failure leaves the roll live and whole.
+
+        No file on disk is touched: the caller says where they are. The roll's
+        name stays taken. Its files' checksums are free again: a file with fate
+        ``removed`` is not known to ingest, so the same card can be ingested
+        into a new roll.
+
+        Raises :class:`RollNotRemovableError` for any other roll. The schema's
+        triggers hold the same rule (migration 0004): they accept a removed
+        record only for a roll under review whose files are all in the inbox.
+
+        Lost: the roll's decisions, the undo history, analysis results, file
+        metadata and events.
+        """
+        _require_actor(actor)
+        with self._transaction():
+            roll = self.get_roll_by_id(roll_id)
+            files = self._removable_files(roll)
+            removed = self._retire(roll, files, RetiredOutcome.REMOVED, actor)
+        return removed
+
+    def check_removable(self, roll_id: int) -> None:
+        """Raise what :meth:`remove_roll` would raise for this roll now. Changes nothing.
+
+        For a caller that asks a person before it removes a roll.
+        """
+        self._removable_files(self.get_roll_by_id(roll_id))
+
+    def _removable_files(self, roll: Roll) -> list[FileRecord]:
+        """The roll's files, when the roll may be removed: under review, all in the inbox."""
+        if roll.state not in REVIEWABLE_ROLL_STATES:
+            raise RollNotRemovableError(
+                f"Couldn't remove roll {roll.name!r} from the catalogue: the roll is "
+                f"{roll.state}, and a roll is removed only while it is under review "
+                f"({_reviewable_states()}). Nothing was changed.",
+                hint=_not_removable_hint(roll),
             )
-            self._connection.execute(
-                "INSERT INTO retired_rolls (id, name, source, created_at, approved_at, "
-                "upload_recorded_at, closed_at, retired_at, shots, files_archived, "
-                "files_deleted, events) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    retired.id,
-                    retired.name,
-                    retired.source,
-                    _timestamp(retired.created_at),
-                    _optional_timestamp(retired.approved_at),
-                    _optional_timestamp(retired.upload_recorded_at),
-                    _optional_timestamp(retired.closed_at),
-                    _timestamp(retired.retired_at),
-                    retired.shots,
-                    retired.files_archived,
-                    retired.files_deleted,
-                    retired.events,
-                ),
+        files = self.list_files(roll_id=roll.id)
+        moved = [record for record in files if record.stage is not Stage.INBOX]
+        if moved:
+            first = moved[0]
+            raise RollNotRemovableError(
+                f"Couldn't remove roll {roll.name!r} from the catalogue: "
+                f"{_count(len(moved), 'file')} of it {'is' if len(moved) == 1 else 'are'} "
+                f"past the inbox (the first is {first.rel_path}, at stage "
+                f"'{first.stage}'), so the catalogue is the record of where "
+                f"{'it' if len(moved) == 1 else 'they'} went. Nothing was changed.",
+                hint="A roll under review has every file at stage 'inbox'. This one does "
+                "not, which the catalogue's own methods never produce: tell the developer "
+                "and keep the roll as it is.",
             )
-            for record in files:
+        return files
+
+    def _retire(
+        self, roll: Roll, files: Sequence[FileRecord], outcome: RetiredOutcome, actor: str
+    ) -> RetiredRoll:
+        """Move a roll's rows to the retired tables. The caller holds the transaction and
+        has checked that the roll may go with this ``outcome``."""
+        moment = _now()
+        finished = outcome is RetiredOutcome.FINISHED
+        retired = RetiredRoll(
+            id=roll.id,
+            name=roll.name,
+            source=roll.source,
+            created_at=roll.created_at,
+            approved_at=self._state_reached(roll.id, {RollState.APPROVED}),
+            upload_recorded_at=self._state_reached(roll.id, CLOSABLE_ROLL_STATES),
+            closed_at=self._state_reached(roll.id, {RollState.CLOSED}),
+            retired_at=moment,
+            shots=self._count_rows("shots", roll.id),
+            files_archived=sum(record.stage is Stage.ARCHIVED for record in files),
+            files_deleted=sum(record.stage is Stage.DELETED for record in files),
+            events=self._count_rows("events", roll.id),
+            files_removed=0 if finished else len(files),
+            outcome=outcome,
+        )
+        self._connection.execute(
+            "INSERT INTO retired_rolls (id, name, source, created_at, approved_at, "
+            "upload_recorded_at, closed_at, retired_at, shots, files_archived, "
+            "files_deleted, files_removed, events, outcome) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                retired.id,
+                retired.name,
+                retired.source,
+                _timestamp(retired.created_at),
+                _optional_timestamp(retired.approved_at),
+                _optional_timestamp(retired.upload_recorded_at),
+                _optional_timestamp(retired.closed_at),
+                _timestamp(retired.retired_at),
+                retired.shots,
+                retired.files_archived,
+                retired.files_deleted,
+                retired.files_removed,
+                retired.events,
+                retired.outcome.value,
+            ),
+        )
+        for record in files:
+            if finished:
+                fate = FileFate(record.stage.value)
                 fate_at = record.deleted_at or record.archived_at
                 assert fate_at is not None  # the schema ties both times to the stage
-                self._connection.execute(
-                    "INSERT INTO retired_files (retired_roll_id, rel_path, size, sha256, kind, "
-                    "format, fate, library_path, set_aside_at, fate_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        roll.id,
-                        str(record.rel_path),
-                        record.size,
-                        record.sha256,
-                        record.kind.value,
-                        record.format,
-                        FileFate(record.stage.value).value,
-                        None if record.library_path is None else str(record.library_path),
-                        _optional_timestamp(record.set_aside_at),
-                        _timestamp(fate_at),
-                    ),
-                )
-            # Children before parents: foreign keys are checked at each statement.
+            else:
+                fate, fate_at = FileFate.REMOVED, moment
             self._connection.execute(
-                "DELETE FROM analysis_signals WHERE shot_id IN "
-                "(SELECT shot_id FROM analysis_shots WHERE roll_id = ?)",
-                (roll.id,),
+                "INSERT INTO retired_files (retired_roll_id, rel_path, size, sha256, kind, "
+                "format, fate, library_path, set_aside_at, fate_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    roll.id,
+                    str(record.rel_path),
+                    record.size,
+                    record.sha256,
+                    record.kind.value,
+                    record.format,
+                    fate.value,
+                    None if record.library_path is None else str(record.library_path),
+                    _optional_timestamp(record.set_aside_at),
+                    _timestamp(fate_at),
+                ),
             )
-            for table in ("analysis_shots", "analysis_groups", "events", "files", "shots"):
-                self._connection.execute(f"DELETE FROM {table} WHERE roll_id = ?", (roll.id,))
-            self._connection.execute("DELETE FROM rolls WHERE id = ?", (roll.id,))
-            self._log(
-                ROLL_RETIRED,
-                actor,
-                detail={
-                    "roll": retired.name,
-                    "shots": retired.shots,
-                    "files_archived": retired.files_archived,
-                    "files_deleted": retired.files_deleted,
-                    "events": retired.events,
-                },
-                at=moment,
-            )
+        # Children before parents: foreign keys are checked at each statement.
+        self._connection.execute(
+            "DELETE FROM analysis_signals WHERE shot_id IN "
+            "(SELECT shot_id FROM analysis_shots WHERE roll_id = ?)",
+            (roll.id,),
+        )
+        for table in ("analysis_shots", "analysis_groups", "events", "files", "shots"):
+            self._connection.execute(f"DELETE FROM {table} WHERE roll_id = ?", (roll.id,))
+        self._connection.execute("DELETE FROM rolls WHERE id = ?", (roll.id,))
+        detail: dict[str, Any] = {"roll": retired.name, "shots": retired.shots}
+        if finished:
+            detail["files_archived"] = retired.files_archived
+            detail["files_deleted"] = retired.files_deleted
+        else:
+            detail["files_removed"] = retired.files_removed
+        detail["events"] = retired.events
+        self._log(ROLL_RETIRED if finished else ROLL_REMOVED, actor, detail=detail, at=moment)
         return retired
 
     def list_retired_rolls(self) -> list[RetiredRoll]:
-        """Every retired roll, newest first. A retired roll's name is never used again."""
+        """Every retired roll, newest first: the finished ones and the removed ones.
+
+        A retired roll's name is never used again, whatever its outcome.
+        """
         rows = self._select("SELECT * FROM retired_rolls ORDER BY id DESC")
         return [_retired_roll(row) for row in rows]
 
@@ -1060,7 +1169,9 @@ class Catalogue:
         A checksum no retired file has gets no entry. Each ``RetiredFile`` says
         whether the file was archived (and where under ``library/``) or deleted,
         and when. With :meth:`catalogued_copies` this answers, for a card
-        inserted again, whether a checksum is known and what became of it.
+        inserted again, whether a checksum is known and what became of it. A
+        file with fate ``removed`` is here too, and it is not known: its roll
+        was backed out before anything was decided, so ingest imports it again.
         """
         wanted = sorted(set(checksums))
         found: dict[str, list[RetiredFile]] = {}
@@ -1076,6 +1187,16 @@ class Catalogue:
             for row in rows:
                 found.setdefault(row["sha256"], []).append(_retired_file(row))
         return {sha256: tuple(copies) for sha256, copies in found.items()}
+
+    def check_clock(self, now: datetime, doing: str) -> None:
+        """Raise :class:`ClockBehindError` when ``now`` is earlier than the newest event.
+
+        The check :meth:`deletable_files` and :meth:`close_roll` make, for a
+        caller that wants it before it starts a run of several steps. ``doing``
+        completes "Couldn't …" in the message, for example ``run the sweep``. A
+        naive ``now`` is a fault in the caller (``ValueError``).
+        """
+        self._require_clock(_aware_utc(now), doing)
 
     def _require_clock(self, moment: datetime, doing: str) -> None:
         """Refuse a clock that reads earlier than the newest time the log holds."""
@@ -1500,6 +1621,23 @@ def _not_closable_hint(roll: Roll) -> str:
     return f"Finish the roll's upload first: image-roll upload {roll.name}"
 
 
+def _not_removable_hint(roll: Roll) -> str:
+    """What happens to a roll that is past review, since it cannot be backed out."""
+    if roll.state is RollState.APPROVED:
+        return (
+            "An approved roll is on its way to Immich. Let its upload finish: image-roll "
+            f"upload {roll.name}. Its rejected files are then set aside and deleted after "
+            f"{REJECT_RETENTION.days} days, and a photo that should not be in Immich is "
+            "removed there."
+        )
+    return (
+        "The roll has been through the pipeline: its kept files are in Immich and in the "
+        f"library, its rejected files are deleted {REJECT_RETENTION.days} days after it was "
+        "closed, and the retention sweep then takes it out of the catalogue. Nothing needs "
+        "removing by hand."
+    )
+
+
 def _or(states: Iterable[RollState]) -> str:
     """``uploaded or nothing_kept``, in the order the enum lists them."""
     wanted = set(states)
@@ -1698,6 +1836,8 @@ def _retired_roll(row: sqlite3.Row) -> RetiredRoll:
         files_archived=row["files_archived"],
         files_deleted=row["files_deleted"],
         events=row["events"],
+        files_removed=row["files_removed"],
+        outcome=RetiredOutcome(row["outcome"]),
     )
 
 

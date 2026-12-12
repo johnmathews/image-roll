@@ -55,8 +55,9 @@ CI runs the checks among these on every push and pull request (`.github/workflow
 | How the review app is built, run and tested, its keyboard map and how to add a component | [docs/frontend.md](docs/frontend.md) |
 | How a card becomes a roll, and what a rerun does after a crash | [docs/ingest.md](docs/ingest.md) |
 | How analysis previews, groups, scores and ranks a roll | [docs/analysis.md](docs/analysis.md) |
-| How a roll is promoted and uploaded, and the markers in the outbox | [docs/promote-upload.md](docs/promote-upload.md) |
-| How to install, configure and recover on the homelab | [docs/runbook.md](docs/runbook.md) |
+| How a roll is promoted, uploaded, archived and closed, and the markers in the outbox | [docs/promote-upload.md](docs/promote-upload.md) |
+| How the daily sweep deletes rejected files after 14 days, and how a roll is removed before approval | [docs/promote-upload.md](docs/promote-upload.md) §15 and §16 |
+| How to install, upgrade, configure and recover on the homelab, and how to rescue a rejected file | [docs/runbook.md](docs/runbook.md) |
 | How to set up, test and add a command | [docs/development.md](docs/development.md) |
 | What happened and why | `journal/` |
 
