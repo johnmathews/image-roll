@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from image_roll.catalogue.models import Decision, RollState
-from image_roll.catalogue.store import Catalogue, RollNotReviewableError
+from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
+from image_roll.web.app import create_app
 from image_roll.web.review import DECISION_ACTION, DECISION_UNDONE
 from tests.web.support import (
     add_plain_roll,
     decisions,
     error_of,
     events,
+    logged_in,
     roll_of,
     shots_of,
     stills,
@@ -387,39 +391,31 @@ def test_a_decision_on_an_approved_roll_is_a_409_that_says_what_to_do(
     assert events(dataset) == before
 
 
-def test_a_batch_that_fails_part_way_records_what_it_changed_so_undo_reaches_it(
-    client: TestClient, dataset: Settings, monkeypatch: pytest.MonkeyPatch
+def test_a_batch_that_fails_part_way_changes_nothing_and_leaves_nothing_to_undo(
+    dataset: Settings,
 ) -> None:
-    """No silent loss: a change that was made is in an action, whatever happened after it."""
+    """No silent loss: a batch is saved whole with its action, or not at all (issue #5)."""
     roll = roll_of(dataset)
     first, second, third = stills(dataset, 3)
-    real = Catalogue.set_decision
+    with closing(sqlite3.connect(dataset.catalogue_db, autocommit=True)) as connection:
+        connection.execute(
+            f"CREATE TRIGGER forced_failure BEFORE UPDATE ON shots WHEN NEW.id = {second} "
+            "BEGIN SELECT RAISE(ABORT, 'forced failure'); END"
+        )
+    before = events(dataset)
 
-    def fails_on_the_second(
-        self: Catalogue, shot_id: int, decision: Decision, *, actor: str
-    ) -> Any:
-        if shot_id == second:
-            raise RollNotReviewableError(
-                "the roll was approved meanwhile", hint="It is too late to change it."
-            )
-        return real(self, shot_id, decision, actor=actor)
+    app = create_app(dataset, static_dir=None)
+    with logged_in(app, raise_server_exceptions=False) as client:
+        response = client.put(
+            f"/api/rolls/{roll.name}/decisions",
+            json={"decision": "reject", "shot_ids": [first, second, third]},
+        )
+        error_of(response, 500, "internal_error")
+        assert client.get(f"/api/rolls/{roll.name}").json()["roll"]["undoable"] == 0
+        error_of(client.post(f"/api/rolls/{roll.name}/undo", json={}), 409, "nothing_to_undo")
 
-    monkeypatch.setattr(Catalogue, "set_decision", fails_on_the_second)
-    response = client.put(
-        f"/api/rolls/{roll.name}/decisions",
-        json={"decision": "reject", "shot_ids": [first, second, third]},
-    )
-    monkeypatch.setattr(Catalogue, "set_decision", real)
-
-    error_of(response, 409, "roll_not_reviewable")
-    assert decisions(dataset)[first] is Decision.REJECT
-    (action,) = events(dataset, DECISION_ACTION)
-    assert action.detail["changes"] == [{"shot_id": first, "old": "undecided", "new": "reject"}]
-
-    undone = client.post(f"/api/rolls/{roll.name}/undo", json={}).json()
-
-    assert undone["restored"] == [{"shot_id": first, "from": "reject", "to": "undecided"}]
     assert set(decisions(dataset).values()) == {Decision.UNDECIDED}
+    assert events(dataset) == before
 
 
 def test_undo_restores_the_recorded_value_whatever_the_shot_holds_now(

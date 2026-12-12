@@ -16,7 +16,7 @@ import image_roll.cli
 from image_roll.config import ENV_CATALOGUE_DB, ENV_PHOTOS_ROOT, Settings
 from image_roll.web import cli as web_cli
 from tests.demo.support import new_settings
-from tests.web.support import BASE_URL
+from tests.web.support import BASE_URL, logged_in
 
 
 @pytest.fixture
@@ -49,7 +49,7 @@ def test_serve_listens_on_localhost_port_8420_by_default(
     assert (call["host"], call["port"]) == ("127.0.0.1", 8420)
     assert isinstance(call["app"], FastAPI)
     # The app it serves is the review API on this dataset.
-    with TestClient(call["app"], base_url=BASE_URL) as client:
+    with logged_in(call["app"]) as client:
         assert client.get("/api/health").json()["dataset_ready"] is True
         assert len(client.get("/api/rolls").json()["rolls"]) == 1
 

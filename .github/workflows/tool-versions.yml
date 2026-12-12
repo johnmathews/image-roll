@@ -1,0 +1,77 @@
+name: Tool versions
+
+# Dependabot cannot read the immich-go version, the exiftool tag or the Playwright image tag.
+# This workflow compares every pin with the latest stable release each week, and keeps one open
+# issue while any pin is behind (docs/development.md section 7).
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: tool-versions
+  cancel-in-progress: false
+
+env:
+  ISSUE_TITLE: Pinned tools are behind their latest stable release
+
+jobs:
+  check:
+    name: Compare pins with the latest stable releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prove the comparison logic
+        run: python3 scripts/check_tool_versions.py --selftest
+      - name: Compare each pin with its latest stable release
+        id: compare
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          python3 scripts/check_tool_versions.py | tee "$RUNNER_TEMP/report.txt"
+          code="${PIPESTATUS[0]}"
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      # One issue, found by its exact title. An open one has its body rewritten, never a second.
+      - name: Open or update the issue
+        if: steps.compare.outputs.code != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "At least one pinned tool is behind its latest stable release, or could not be checked."
+            echo "A release candidate, beta or other pre-release never counts."
+            echo
+            echo '```text'
+            cat "$RUNNER_TEMP/report.txt"
+            echo '```'
+            echo
+            echo "Where each pin lives and how to move it: docs/development.md, section 7."
+            echo "Found by [this run]($RUN_URL)."
+          } > "$RUNNER_TEMP/body.md"
+          number="$(gh issue list --state open --limit 200 --json number,title \
+            --jq "map(select(.title == env.ISSUE_TITLE)) | first | .number // empty")"
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh label create "dependencies" --color 0366d6 2>/dev/null || true
+            gh label create "severity: low" --color c2e0c6 2>/dev/null || true
+            gh issue create --title "$ISSUE_TITLE" --body-file "$RUNNER_TEMP/body.md" \
+              --label "dependencies" --label "severity: low"
+          fi
+      - name: Fail when a pin is behind
+        if: steps.compare.outputs.code != '0'
+        env:
+          CODE: ${{ steps.compare.outputs.code }}
+        run: exit "$CODE"

@@ -1,0 +1,159 @@
+<title>3. Login screen</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="screen.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). Question 3 of 6 for work unit W7.
+  The screens are drawn by screen.js in the markup of the components' own previews, styled by
+  screen.css (the previews' rules, folding at the device's width). Each option changes only what
+  the question is about. A proposed value is a --candidate-* property on its option. Everything
+  else is a token.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-12, 48px);
+    max-width: 1440px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 78ch; }
+  .mockup-head h1, .option h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .option { display: grid; gap: var(--space-4, 16px); min-width: 0; }
+  .option > p { max-width: 78ch; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  /* ---- The options' own styles ---- */
+  /* A text field does not exist in the system yet. This one is the command palette's search
+     field: a caption label over a 32px input with a control-border on canvas. */
+  .field { display: grid; gap: var(--space-1); }
+  .field > span { color: var(--ink-secondary); }
+  .field input { width: 100%; height: 32px; padding: 0 var(--space-2); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); }
+  .field input.is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .field input:disabled { opacity: 0.4; }
+  .login-form { display: grid; gap: var(--space-3); }
+  .login-form .btn { justify-self: start; }
+  /* Proposed: on a phone a field and the Log in button are 44px tall, and a field's text is
+     16px so the phone does not zoom the page on focus. */
+  .option, .option [data-theme] { --candidate-touch-height: 44px; --candidate-field-text: 16px; }
+  @container device (max-width: 639px) {
+    .field input { height: var(--candidate-touch-height); font-size: var(--candidate-field-text); }
+    .login-form .btn { height: var(--candidate-touch-height); justify-self: stretch; }
+  }
+  /* One line of error text with its glyph, for 3b and 3c. */
+  .login-error { display: flex; align-items: flex-start; gap: var(--space-1-5); color: var(--error-ink); }
+  .login-error .glyph-error { margin-top: 2px; }
+
+  /* 3a: a panel in the middle of the canvas, with the message as an InlineError above it. */
+  .login-a { height: 100%; display: grid; place-content: center; grid-template-columns: minmax(0, 320px); gap: var(--space-3); padding: var(--space-4); box-sizing: border-box; }
+  .login-a .login-form { padding: var(--space-6); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); gap: var(--space-4); }
+  /* 3b: in the app's shell. */
+  .side-empty { padding: 0 var(--space-2); color: var(--ink-secondary); }
+  .login-b { padding: var(--space-5); display: grid; gap: var(--space-3); max-width: 320px; }
+  @container device (max-width: 639px) { .login-b { padding: var(--space-4) var(--space-3); max-width: none; } }
+  /* 3c: straight on the canvas, a third of the way down. */
+  .login-c { height: 100%; display: grid; align-content: start; justify-content: center; grid-template-columns: minmax(0, 280px); gap: var(--space-4); padding: 18% var(--space-4) var(--space-4); box-sizing: border-box; }
+  @container device (max-width: 639px) { .login-c { grid-template-columns: minmax(0, 1fr); padding-top: var(--space-12); } }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-12 · image-roll · question 3 of 6</p>
+    <h1 class="title-1">3. Login screen</h1>
+    <p class="body">The app gets its own login: one user name and one password, set on the server. The question is what the screen looks like, where its messages sit, and how the wait after repeated failures shows.</p>
+    <p class="body mockup-answer">Answer with the option’s number: <b>3a</b>, <b>3b</b> or <b>3c</b>.</p>
+  </header>
+
+  <section class="mockup-same" aria-labelledby="same-h">
+    <h2 class="title-2" id="same-h">The same in every option</h2>
+    <ul class="body">
+      <li>Two fields, “User name” and “Password”, and one button, “Log in”. Enter logs in from either field.</li>
+      <li>A failed login never says which of the two was wrong. The user name stays in its field and the password field is emptied.</li>
+      <li>After 6 failed tries in a row the server makes each new try wait, and the wait doubles. The screen shows the time left, counting down.</li>
+      <li>On a phone the fields and the button are 44px tall. A text field is new to the design system and is added to it with the option picked.</li>
+    </ul>
+  </section>
+
+  <section class="option" id="a" data-recommended aria-labelledby="a-h">
+    <div class="option-head">
+      <h2 class="title-2" id="a-h">3a. A panel in the middle</h2>
+      <span class="label option-tag">Option 3a</span>
+    </div>
+    <p class="body">The form sits on a panel in the middle of the screen. A message appears above it in the app’s usual error panel, with two sentences: what happened and what to do. During a wait the button is switched off and the message counts down.</p>
+    <p class="body option-cost">Cost: the form moves down by the height of the message when one appears.</p>
+    <div class="option-states" id="a-states"></div>
+  </section>
+
+  <section class="option" id="b" aria-labelledby="b-h">
+    <div class="option-head">
+      <h2 class="title-2" id="b-h">3b. In the app’s shell</h2>
+      <span class="label option-tag">Option 3b</span>
+    </div>
+    <p class="body">The screen is the app with nothing in it yet: the side column where the rolls will be, and the form at the top left of the main column. A message is one line under the button, and during a wait the button itself counts down.</p>
+    <p class="body option-cost">Cost: the side column is empty chrome before login, a one-line message has less room to say what to do, and the countdown sits on a faded button.</p>
+    <div class="option-states" id="b-states"></div>
+  </section>
+
+  <section class="option" id="c" aria-labelledby="c-h">
+    <div class="option-head">
+      <h2 class="title-2" id="c-h">3c. Bare, on the canvas</h2>
+      <span class="label option-tag">Option 3c</span>
+    </div>
+    <p class="body">No panel and no shell: the app’s name, the two fields and the button in one narrow column. A message is one line between the fields and the button, so the form never moves. During a wait the fields and the button are switched off.</p>
+    <p class="body option-cost">Cost: the least to look at, and the line has room for one sentence only.</p>
+    <div class="option-states" id="c-states"></div>
+  </section>
+</main>
+
+<script src="photos.js"></script>
+<script src="screen.js"></script>
+<script>
+(() => {
+  const { app, btn, msg, stage, four, two, mount, glyph } = IR
+
+  // s: 'empty' | 'failed' | 'wait'. off: the fields are switched off during a wait.
+  const fields = (s, off) => `
+<label class="field"><span class="caption">User name</span><input class="body${s === 'empty' ? ' is-focus' : ''}" type="text" value="${s === 'empty' ? '' : 'demo'}" readonly tabindex="-1"${off ? ' disabled' : ''}></label>
+<label class="field"><span class="caption">Password</span><input class="body${s === 'failed' ? ' is-focus' : ''}" type="password" value="" readonly tabindex="-1"${off ? ' disabled' : ''}></label>`
+  const errorLine = (text) => `<p class="login-error label" role="alert">${glyph.error}<span>${text}</span></p>`
+  const WRONG = 'The user name or the password is wrong. Check both, then log in again.'
+
+  // ---- 3a ----
+  const a = (s) => `<div class="login-a">
+${s === 'failed' ? msg({ failed: 'The login didn’t work.', lines: [WRONG] }) : ''}
+${s === 'wait' ? msg({ failed: 'Login is paused for 0:32.', lines: ['The last 6 tries failed, so the server makes the next one wait. Check the user name and the password, then log in again when the time is up.'] }) : ''}
+<div class="login-form"><p class="title-2">image-roll</p>${fields(s)}${btn('Log in', 'primary', s === 'wait' ? { cls: 'is-disabled', attrs: 'aria-disabled="true"' } : {})}</div>
+</div>`
+
+  // ---- 3b ----
+  const b = (s) => app({
+    side: '<nav aria-label="Rolls"><p class="rolls-h caption">Rolls</p><p class="side-empty caption">Log in to see the rolls.</p></nav>',
+    main: `<div class="login-b"><h1 class="label">Log in</h1><div class="login-form">${fields(s)}
+${s === 'wait' ? btn('Log in again in 0:32', 'primary', { cls: 'is-disabled', attrs: 'aria-disabled="true"' }) : btn('Log in', 'primary')}</div>
+${s === 'failed' ? errorLine(WRONG) : ''}${s === 'wait' ? errorLine('The last 6 tries failed, so the server makes the next one wait.') : ''}</div>`,
+  })
+
+  // ---- 3c ----
+  const c = (s) => `<div class="login-c"><p class="title-2">image-roll</p><div class="login-form">${fields(s, s === 'wait')}
+${s === 'failed' ? errorLine(WRONG) : ''}${s === 'wait' ? errorLine('Too many failed tries. Log in again in 0:32.') : ''}
+${btn('Log in', 'primary', s === 'wait' ? { cls: 'is-disabled', attrs: 'aria-disabled="true"' } : {})}</div></div>`
+
+  const sizes = { desktop: 440, phone: 520 }
+  const states = (draw) => [
+    stage('Before a login', 'Focus is in the user name field.', four(() => draw('empty'), sizes)),
+    stage('A failed login', 'The message does not say which of the two was wrong. Focus is in the emptied password field.', two(() => draw('failed'), sizes)),
+    stage('The wait after 6 failed tries in a row', 'The time counts down each second. At 0:00 the screen is as it was before a login, with the user name still filled in.', two(() => draw('wait'), sizes)),
+  ].join('')
+  mount('a-states', states(a))
+  mount('b-states', states(b))
+  mount('c-states', states(c))
+})()
+</script>

@@ -1665,6 +1665,8 @@ def test_a_second_ingest_skips_files_at_every_stage_because_they_stay_in_the_inb
     assert first.roll is not None
     route = (Stage.PROMOTED, Stage.UPLOADED) if stage is Stage.UPLOADED else (stage,)
     with Catalogue.open(dataset.catalogue_db) as catalogue:
+        # A file's stage changes only while its roll is approved.
+        catalogue.set_roll_state(first.roll.id, RollState.APPROVED, actor="test")
         for shot in catalogue.list_shots(first.roll.id):
             for step in route:
                 catalogue.move_shot_files(shot.id, step, actor="test")

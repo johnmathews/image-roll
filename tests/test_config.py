@@ -8,8 +8,12 @@ from image_roll.config import (
     DEFAULT_ALLOWED_HOSTS,
     ENV_ALLOWED_HOSTS,
     ENV_CATALOGUE_DB,
+    ENV_DEBUG,
     ENV_IMMICH_API_KEY,
+    ENV_LOGIN_PASSWORD_HASH,
+    ENV_LOGIN_USER,
     ENV_PHOTOS_ROOT,
+    ENV_SESSION_SECRET,
     Settings,
 )
 from image_roll.errors import ConfigError
@@ -102,3 +106,66 @@ def test_the_promote_lock_sits_beside_the_catalogue(tmp_path: Path) -> None:
 
     assert inside.promote_lock("2026-12-01_x_01") == inside.cull / ".promote-2026-12-01_x_01.lock"
     assert moved.promote_lock("2026-12-01_x_01").parent == tmp_path / "db"
+
+
+def test_the_login_settings_are_read_and_default_to_none(tmp_path: Path) -> None:
+    plain = Settings.from_env({ENV_PHOTOS_ROOT: str(tmp_path)})
+    settings = Settings.from_env(
+        {
+            ENV_PHOTOS_ROOT: str(tmp_path),
+            ENV_LOGIN_USER: " reviewer ",
+            ENV_LOGIN_PASSWORD_HASH: " scrypt:16:1:1:aa:bb\n",
+            ENV_SESSION_SECRET: " s3cret-session-key ",
+        }
+    )
+
+    assert (plain.login_user, plain.login_password_hash, plain.session_secret) == (None,) * 3
+    assert plain.debug is False
+    assert settings.login_user == "reviewer"
+    assert settings.login_password_hash == "scrypt:16:1:1:aa:bb"
+    assert settings.session_secret == "s3cret-session-key"
+
+
+def test_the_password_hash_and_the_session_secret_never_appear_in_a_repr(tmp_path: Path) -> None:
+    settings = Settings.from_env(
+        {
+            ENV_PHOTOS_ROOT: str(tmp_path),
+            ENV_LOGIN_USER: "reviewer",
+            ENV_LOGIN_PASSWORD_HASH: "scrypt:16:1:1:aa:bb",
+            ENV_SESSION_SECRET: "s3cret-session-key",
+        }
+    )
+
+    assert "scrypt:16" not in repr(settings)
+    assert "s3cret-session-key" not in repr(settings)
+    assert "reviewer" in repr(settings)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("", False),
+        ("0", False),
+        ("false", False),
+        ("No", False),
+        ("off", False),
+        ("1", True),
+        ("true", True),
+        (" YES ", True),
+        ("on", True),
+    ],
+)
+def test_the_debug_setting_is_a_yes_or_a_no(tmp_path: Path, value: str, expected: bool) -> None:
+    settings = Settings.from_env({ENV_PHOTOS_ROOT: str(tmp_path), ENV_DEBUG: value})
+
+    assert settings.debug is expected
+
+
+def test_a_debug_setting_that_is_neither_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError) as caught:
+        Settings.from_env({ENV_PHOTOS_ROOT: str(tmp_path), ENV_DEBUG: "maybe"})
+
+    assert ENV_DEBUG in caught.value.message
+    assert "'maybe'" in caught.value.message
+    assert caught.value.hint is not None
+    assert f"{ENV_DEBUG}=1" in caught.value.hint

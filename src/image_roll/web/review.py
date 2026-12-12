@@ -1,16 +1,18 @@
 """Decisions and undo, kept on the catalogue's public methods.
 
-``Catalogue`` changes one shot's decision at a time and has no undo. The review
-screen needs both a batch ("reject these three") and an undo that takes back a
-whole action. This module provides them without any SQL of its own:
+The review screen needs a batch ("reject these three") and an undo that takes
+back a whole action. This module provides them without any SQL of its own:
 
-* An action calls ``set_decision`` once per shot, then records one
-  ``decision_action`` event for the roll. Its detail holds an id and each
-  change as ``shot_id``, ``old`` and ``new``.
+* An action is one call to ``Catalogue.set_decisions``, which changes the shots
+  and records one ``decision_action`` event for the roll in one transaction.
+  The event's detail holds an id and each change as ``shot_id``, ``old`` and
+  ``new``.
 * An undo finds the newest ``decision_action`` that no ``decision_undone``
-  event names, sets each shot back to ``old``, and records ``decision_undone``.
+  event names and, again in one transaction, sets each shot back to ``old``
+  and records ``decision_undone``.
 
-The store logs its own ``decision_changed`` event for every real change, so the
+A decision is therefore never saved without the record that undo reads. The
+store logs its own ``decision_changed`` event for every real change, so the
 log shows an action and its reversal shot by shot. ``docs/api.md`` §5.
 
 The caller holds the app's review lock around every function here that writes,
@@ -42,9 +44,6 @@ class Change:
     old: Decision
     new: Decision
 
-    def as_detail(self) -> dict[str, Any]:
-        return {"shot_id": self.shot_id, "old": self.old.value, "new": self.new.value}
-
     def as_json(self) -> dict[str, Any]:
         return {"shot_id": self.shot_id, "from": self.old.value, "to": self.new.value}
 
@@ -65,33 +64,21 @@ def set_decisions(
 ) -> ActionResult:
     """Set ``decision`` on these shots of ``roll`` as one action that one undo takes back.
 
-    A change that was made is always recorded: when a shot part-way through
-    cannot be changed, the shots before it are logged as the action before the
-    error goes on to the caller.
+    All or nothing: the store makes the changes and records the action in one
+    transaction, so a failure leaves no decision changed and nothing to undo.
     """
-    changed: list[Change] = []
-    unchanged: list[int] = []
     action = uuid.uuid4().hex[:12]
-    try:
-        for shot in shots:
-            after = catalogue.set_decision(shot.id, decision, actor=ACTOR)
-            if shot.decision is after.decision:
-                unchanged.append(shot.id)
-            else:
-                changed.append(Change(shot.id, shot.decision, after.decision))
-    finally:
-        if changed:
-            catalogue.record_event(
-                DECISION_ACTION,
-                actor=ACTOR,
-                roll_id=roll.id,
-                detail={
-                    "id": action,
-                    "decision": decision.value,
-                    "changes": [change.as_detail() for change in changed],
-                },
-            )
-    return ActionResult(action if changed else None, tuple(changed), tuple(unchanged))
+    made = catalogue.set_decisions(
+        roll.id,
+        [(shot.id, decision) for shot in shots],
+        actor=ACTOR,
+        action=DECISION_ACTION,
+        detail={"id": action, "decision": decision.value},
+    )
+    changed = tuple(Change(change.shot_id, change.old, change.new) for change in made)
+    moved = {change.shot_id for change in changed}
+    unchanged = tuple(shot.id for shot in shots if shot.id not in moved)
+    return ActionResult(action if changed else None, changed, unchanged)
 
 
 def undo(catalogue: Catalogue, roll: Roll) -> tuple[str, tuple[Change, ...]]:
@@ -122,20 +109,19 @@ def undo(catalogue: Catalogue, roll: Roll) -> tuple[str, tuple[Change, ...]]:
             "shot's decision directly to change it.",
         )
     event = pending[-1]
-    restored: list[Change] = []
-    for change in reversed(event.detail["changes"]):
-        before = catalogue.get_shot(change["shot_id"])
-        after = catalogue.set_decision(before.id, Decision(change["old"]), actor=ACTOR)
-        if before.decision is not after.decision:
-            restored.append(Change(before.id, before.decision, after.decision))
     action = str(event.detail["id"])
-    catalogue.record_event(
-        DECISION_UNDONE,
+    made = catalogue.set_decisions(
+        roll.id,
+        [
+            (change["shot_id"], Decision(change["old"]))
+            for change in reversed(event.detail["changes"])
+        ],
         actor=ACTOR,
-        roll_id=roll.id,
-        detail={"undoes": action, "changes": [change.as_detail() for change in restored]},
+        action=DECISION_UNDONE,
+        detail={"undoes": action},
+        always_record=True,
     )
-    return action, tuple(restored)
+    return action, tuple(Change(change.shot_id, change.old, change.new) for change in made)
 
 
 def undoable(catalogue: Catalogue, roll: Roll) -> int:

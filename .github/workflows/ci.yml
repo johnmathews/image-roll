@@ -1,5 +1,8 @@
 name: CI
 
+# `checks`, `Front end` and `End-to-end` are the status checks a merge to main needs. A workflow
+# with a `paths` filter never starts on a pull request that misses the filter, so its checks
+# never report and the merge waits for ever. This trigger therefore takes no `paths` filter.
 on:
   push:
     branches: [main]
@@ -25,14 +28,14 @@ jobs:
       # pinned release comes from exiftool's own repository. It is a Perl script: no build step.
       - name: Install exiftool
         env:
-          EXIFTOOL_TAG: "13.55"
-          EXIFTOOL_SHA: de11d240cf7e521e939a0575a128ffe01b63be05
+          EXIFTOOL_TAG: "13.68"
+          EXIFTOOL_SHA: a0eb57a5eb9f043bd67530fec6efece88931bb64
         run: |
           git clone --quiet --depth 1 --branch "$EXIFTOOL_TAG" https://github.com/exiftool/exiftool "$RUNNER_TEMP/exiftool"
           test "$(git -C "$RUNNER_TEMP/exiftool" rev-parse HEAD)" = "$EXIFTOOL_SHA"
           echo "$RUNNER_TEMP/exiftool" >> "$GITHUB_PATH"
       # setup-uv publishes only full version tags, no floating major tag.
-      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -43,9 +46,11 @@ jobs:
       - name: Tests with the coverage floor
         env:
           IMAGE_ROLL_REQUIRE_TOOLS: "1"
+        # One pytest worker per core. pytest-cov combines the workers' coverage into one
+        # .coverage file, and both commands fail under the floor in pyproject.toml (fail_under).
         run: |
           exiftool -ver
-          uv run coverage run -m pytest
+          uv run pytest -n auto --cov --cov-report=
           uv run coverage report
       - name: The design system passes its gate
         run: |
@@ -68,7 +73,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: frontend/.node-version
           cache: npm
@@ -88,40 +93,80 @@ jobs:
       - name: Build
         run: npm run build-only
 
-  # The built front end against a real `image-roll serve` with a fresh demo roll. The demo roll
-  # is generated pictures, so exiftool is not needed here.
-  e2e:
-    name: End-to-end
+  # The built front end against a real `image-roll serve` with a demo roll. The demo roll is
+  # generated pictures, so exiftool is not needed here. The suite is split over three runners.
+  #
+  # The job runs in Playwright's own image, which already holds Chromium and its system
+  # libraries. The image's version is the `@playwright/test` version in
+  # frontend/package-lock.json: change both in one commit (docs/frontend.md §8).
+  e2e-shard:
+    name: End-to-end shard ${{ matrix.shard }} of 3
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+      # The runner's own user, as on a plain runner. Root would ignore the read-only inbox roll.
+      options: --user 1001
+    strategy:
+      # Every shard runs to its end, so one failure does not hide another.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+      - name: The image is the Playwright version package-lock.json names
+        working-directory: frontend
+        run: |
+          locked="$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")"
+          if ! grep -q "image: mcr.microsoft.com/playwright:v${locked}-noble@" ../.github/workflows/ci.yml; then
+            echo "::error::package-lock.json has @playwright/test ${locked}, and the e2e-shard job runs in another Playwright image. Set the image in .github/workflows/ci.yml to v${locked}-noble with its digest."
+            exit 1
+          fi
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
+      # The tests start `image-roll` from .venv/bin, which this makes.
       - run: uv sync --locked
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: frontend/.node-version
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
         working-directory: frontend
-      - name: Install Chromium for Playwright
-        run: npx playwright install --with-deps chromium
-        working-directory: frontend
-      # Builds the app into src/image_roll/web/static/, then runs every spec in frontend/e2e/.
+      # Builds the app into src/image_roll/web/static/, then runs this shard's third of the
+      # specs in frontend/e2e/. The log says how many tests the shard ran.
       - name: End-to-end tests
-        run: npm run test:e2e
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: npm run test:e2e -- --shard="$SHARD/3"
         working-directory: frontend
       - name: Keep the report of a failed run
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             frontend/playwright-report/
             frontend/test-results/
           retention-days: 7
+
+  # The required check. Its name stays `End-to-end` however the shards are split. It runs
+  # whatever happened to them and passes only when every shard passed: a failed, cancelled or
+  # skipped shard fails it.
+  e2e:
+    name: End-to-end
+    if: always()
+    needs: e2e-shard
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every shard passed
+        env:
+          SHARDS: ${{ needs.e2e-shard.result }}
+        run: |
+          echo "The end-to-end shards ended as: $SHARDS"
+          test "$SHARDS" = "success"

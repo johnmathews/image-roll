@@ -1,6 +1,6 @@
 # Development
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([CI workflow](../.github/workflows/ci.yml) runs the same commands). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/workflows/`.
+**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([CI workflow](../.github/workflows/ci.yml) runs the same commands). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`.
 
 > Purpose
 >
@@ -24,10 +24,12 @@ Run all of these before a commit.
 ```bash
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
-uv run coverage run -m pytest && uv run coverage report
+uv run pytest -n auto --cov --cov-report= && uv run coverage report
 python3 scripts/check_adr_digest.py .
 python3 scripts/check_design_system.py brand/design-system --complete
 ```
+
+`pytest -n auto` runs the tests on one worker per core (pytest-xdist), and `--cov` combines the workers' coverage into one `.coverage` file (pytest-cov). `uv run coverage run -m pytest && uv run coverage report` gives the same report on one core, in about twice the time. `coverage run -m pytest -n auto` does not: it measures no worker.
 
 The front end has its own checks ([frontend.md](frontend.md) §2).
 
@@ -35,14 +37,17 @@ CI runs them in these jobs:
 
 | Workflow | Job | Runs |
 | --- | --- | --- |
-| `ci.yml` | `checks` | ruff, mypy, pytest with the coverage floor, the design-system gate and the ADR digest check, each gate's self-test first |
+| `ci.yml` | `checks` | ruff, mypy, pytest on every core with the coverage floor, the design-system gate and the ADR digest check, each gate's self-test first |
 | `ci.yml` | `frontend` | the tokens and raw-colour checks, ESLint, Prettier, `vue-tsc`, Vitest and the build |
-| `ci.yml` | `e2e` | the Playwright suite against `image-roll serve` with a demo roll |
-| `image.yml` | `build` | on a pull request: builds the container image and asks its health endpoint |
-| `image.yml` | `publish` | on a push to `main`: builds the image and pushes it to `ghcr.io/johnmathews/image-roll` |
+| `ci.yml` | `e2e-shard` | a third of the Playwright suite against `image-roll serve` with a demo roll, three times over, in Playwright's container image ([frontend.md](frontend.md) §8) |
+| `ci.yml` | `e2e` | passes only when every shard passed. It is the check named `End-to-end` |
+| `image.yml` | `build` | on a pull request that changes what the image is built from: builds the container image and asks its health endpoint |
+| `image.yml` | `publish` | on a push to `main`: builds the image, asks its health endpoint, and only then pushes it to `ghcr.io/johnmathews/image-roll` |
 
-1. Coverage must stay at or above the floor in `pyproject.toml` (`fail_under`).
+1. Coverage must stay at or above the floor in `pyproject.toml` (`fail_under`). `pytest --cov` and `coverage report` both fail under it.
 2. Tests marked `requires_exiftool` skip when exiftool is absent. Set `IMAGE_ROLL_REQUIRE_TOOLS=1` to make them fail instead, as CI does.
+3. A merge to `main` needs the checks named `checks`, `Front end` and `End-to-end`. A check's name is its job's `name`, so those three names stay as they are. `ci.yml` takes no `paths` filter: a filtered workflow does not start on a pull request that misses the filter, its checks never report, and the merge waits for ever. `image.yml` has one because `Build` is not required.
+4. Tests run in parallel, in any order. A test keeps its files under `tmp_path`, binds port 0 when it needs a port, and shares nothing with another test.
 
 ## 3. Settings
 
@@ -55,6 +60,10 @@ CI runs them in these jobs:
 | `IMAGE_ROLL_IMMICH_SERVER` | Immich server URL | none |
 | `IMAGE_ROLL_IMMICH_API_KEY` | Immich API key | none |
 | `IMAGE_ROLL_NTFY_URL` | ntfy topic URL for ingest notifications | none |
+| `IMAGE_ROLL_LOGIN_USER` | the login's user name ([api.md](api.md) §1.2) | none |
+| `IMAGE_ROLL_LOGIN_PASSWORD_HASH` | the login's password hash, from `image-roll hash-password` | none |
+| `IMAGE_ROLL_SESSION_SECRET` | the secret that signs sessions, 32 characters or more | none |
+| `IMAGE_ROLL_DEBUG` | `1` serves `/api/docs` and the schema on a server with a login | off |
 | `IMAGE_ROLL_ALLOWED_HOSTS` | host names the review app answers to, comma-separated, without ports. `*` turns the check off ([api.md](api.md) §1.1) | `localhost,127.0.0.1,::1` |
 
 ## 4. Add a command
@@ -81,3 +90,12 @@ npm run demo
 ```
 
 `npm run demo` builds the app, loads the demo roll into a temporary dataset, starts the API on a free port and prints the address. The front end's own checks are in [frontend.md](frontend.md) §2.
+
+## 7. Keep versions current
+
+The rule is [ADR-0012](adr/0012-follow-the-latest-stable.md)'s: image-roll runs the latest stable release of Immich, immich-go and every library, and moves up after a major release. A release candidate, beta or other pre-release never counts.
+
+1. **Dependabot** ([dependabot.yml](../.github/dependabot.yml)) checks the `uv`, `npm` (`frontend/`), `github-actions` and `docker` ecosystems every week. It opens one grouped pull request per ecosystem, at most two open at a time per ecosystem.
+2. **The weekly tool check** ([tool-versions.yml](../.github/workflows/tool-versions.yml)) covers what Dependabot cannot read: the immich-go version and its checksums, the exiftool tag and commit, and the Playwright image tag. It runs `python3 scripts/check_tool_versions.py`, which compares each pin with the latest stable release and prints one line per pin. When any pin is behind, the workflow opens one issue titled `Pinned tools are behind their latest stable release`, or rewrites that issue's body if it is still open. Run the script by hand for the same answer. `--selftest` proves the comparison offline.
+3. **Where each pin lives.** immich-go, the uv image, the Node image and exiftool are in the `Dockerfile`. exiftool is also in `ci.yml` (`EXIFTOOL_TAG` and `EXIFTOOL_SHA`). Node is also in `frontend/.node-version`. A bump of exiftool changes the tag and the commit SHA together, in both files, and the build checks the SHA against the tag (`git ls-remote https://github.com/exiftool/exiftool refs/tags/<tag>`).
+4. **Playwright moves with its image.** The `e2e-shard` job runs in `mcr.microsoft.com/playwright:v<version>-noble@sha256:...`, and `<version>` must equal `@playwright/test` in `frontend/package-lock.json`. Dependabot bumps the package and not the image, so its pull request fails the job's first step until the image tag and digest change in the same commit. Take the digest from `docker buildx imagetools inspect mcr.microsoft.com/playwright:v<version>-noble`.

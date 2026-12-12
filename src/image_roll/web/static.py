@@ -22,7 +22,7 @@ MEDIA_TYPES = {".woff2": "font/woff2"}
 
 NOT_BUILT = (
     "image-roll review API. The front end is not built into this install, so there is no "
-    "page here. The API is under /api, and /api/docs lists its endpoints.\n"
+    "page here. The API is under /api, and docs/api.md lists its endpoints.\n"
 )
 
 

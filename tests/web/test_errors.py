@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,7 +16,7 @@ from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.web.app import create_app
 from image_roll.web.errors import http_error
-from tests.web.support import BASE_URL, error_of, roll_of
+from tests.web.support import BASE_URL, error_of, logged_in, roll_of
 
 
 def test_an_unknown_api_path_is_a_json_404(reader: TestClient) -> None:
@@ -49,9 +50,7 @@ def test_an_unexpected_failure_is_a_500_with_a_reference_and_no_internals(
     monkeypatch.setattr(Catalogue, "list_rolls", explode)
     caplog.set_level(logging.ERROR, logger="image_roll.web")
 
-    with TestClient(
-        create_app(dataset), raise_server_exceptions=False, base_url=BASE_URL
-    ) as client:
+    with logged_in(create_app(dataset), raise_server_exceptions=False) as client:
         response = client.get("/api/rolls")
 
     error = error_of(response, 500, "internal_error")
@@ -81,7 +80,7 @@ def test_an_expected_failure_with_no_status_of_its_own_is_a_500_with_its_message
 
     monkeypatch.setattr(Catalogue, "list_rolls", refuse)
 
-    with TestClient(create_app(dataset), base_url=BASE_URL) as client:
+    with logged_in(create_app(dataset)) as client:
         error = error_of(client.get("/api/rolls"), 500, "operation_failed")
 
     assert error == {
@@ -102,7 +101,7 @@ def test_a_busy_catalogue_is_a_503_that_says_to_try_again(
 
     monkeypatch.setattr(Catalogue, "list_rolls", busy)
 
-    with TestClient(create_app(dataset), base_url=BASE_URL) as client:
+    with logged_in(create_app(dataset)) as client:
         error = error_of(client.get("/api/rolls"), 503, "catalogue_busy")
 
     assert "try again" in error["hint"]
@@ -113,10 +112,12 @@ def test_a_catalogue_that_is_no_database_is_an_error_that_names_the_file(
 ) -> None:
     dataset.catalogue_db.write_bytes(b"not a database at all" * 400)
 
-    with TestClient(create_app(dataset), base_url=BASE_URL) as client:
+    with logged_in(create_app(dataset)) as client:
         error = error_of(client.get("/api/rolls"), 500, "operation_failed")
 
-    assert str(dataset.catalogue_db) in error["message"]
+    # The file is named by its place in the dataset, never by the server's full path.
+    assert "10_cull/catalogue.db" in error["message"]
+    assert str(dataset.photos_root) not in json.dumps(error)
 
 
 def test_a_validation_error_names_where_the_field_is(reader: TestClient) -> None:
@@ -140,13 +141,16 @@ def test_a_long_value_is_cut_short_in_the_message(reader: TestClient) -> None:
     assert len(error["message"]) < 600
 
 
-def test_the_api_documents_itself_under_api(reader: TestClient) -> None:
-    schema = reader.get("/api/openapi.json")
+def test_with_debug_on_the_api_documents_itself_under_api(shared: Settings) -> None:
+    with logged_in(create_app(replace(shared, debug=True), static_dir=None)) as client:
+        schema = client.get("/api/openapi.json")
+        docs = client.get("/api/docs")
 
     assert schema.status_code == 200
     paths = set(schema.json()["paths"])
     assert {
         "/api/health",
+        "/api/session",
         "/api/rolls",
         "/api/rolls/{name}",
         "/api/rolls/{name}/decisions",
@@ -158,7 +162,32 @@ def test_the_api_documents_itself_under_api(reader: TestClient) -> None:
         "/api/tuning",
         "/api/tuning/preview",
     } == paths
-    assert reader.get("/api/docs").status_code == 200
+    assert docs.status_code == 200
+
+
+def test_without_debug_the_api_serves_no_docs_page_and_no_schema(reader: TestClient) -> None:
+    """The docs page loads a script from a CDN, which would run here with the session."""
+    for path in ("/api/docs", "/api/openapi.json", "/api/redoc", "/api/docs/oauth2-redirect"):
+        error_of(reader.get(path), 404, "not_found")
+
+
+def test_a_server_with_no_login_serves_the_schema_and_still_no_docs_page(demo: Settings) -> None:
+    """The front end's end-to-end tests read the schema from a server on this machine."""
+    with TestClient(create_app(demo, static_dir=None), base_url=BASE_URL) as client:
+        schema = client.get("/api/openapi.json")
+        docs = client.get("/api/docs")
+
+    assert schema.status_code == 200
+    assert "/api/rolls" in schema.json()["paths"]
+    error_of(docs, 404, "not_found")
+
+
+def test_no_hint_sends_a_person_to_a_docs_page_that_is_off(reader: TestClient) -> None:
+    unknown = error_of(reader.get("/api/nothing-here"), 404, "not_found")
+    method = error_of(reader.post("/api/rolls"), 405, "method_not_allowed")
+
+    assert "/api/docs" not in unknown["hint"]
+    assert "/api/docs" not in method["hint"]
 
 
 def test_no_cors_header_is_sent(reader: TestClient) -> None:

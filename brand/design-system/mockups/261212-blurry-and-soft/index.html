@@ -1,0 +1,123 @@
+<title>6. Blurry and Soft on a tile</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="screen.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). Question 6 of 6 for work unit W7.
+  The screens are drawn by screen.js in the markup of the components' own previews, styled by
+  screen.css (the previews' rules, folding at the device's width). Each option changes only what
+  the question is about. A proposed value is a --candidate-* property on its option. Everything
+  else is a token.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-12, 48px);
+    max-width: 1440px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 78ch; }
+  .mockup-head h1, .option h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .option { display: grid; gap: var(--space-4, 16px); min-width: 0; }
+  .option > p { max-width: 78ch; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  /* ---- The options' own styles ---- */
+  /* 6c: the stronger word takes the weight of caption-strong. No colour is added: a reason is
+     what the analysis saw, and stays in ink. */
+  #c, #c [data-theme] { --candidate-blurry-weight: 500; }
+  .reason-strong { font-weight: var(--candidate-blurry-weight); }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-12 · image-roll · question 6 of 6</p>
+    <h1 class="title-1">6. Blurry and Soft on a tile</h1>
+    <p class="body">Today a blurry shot reads “Soft · Blurred”: two words for one measurement. From now a shot gets one of them. Sharpness under 5 of 100 reads as blurry. Sharpness from 5 to under 15 reads as soft. The question is the wording, and whether the stronger word looks different.</p>
+    <p class="body">Every picture shows Group 7. Shot 21 is soft (sharpness 9). Shots 24 and 25 are blurry (sharpness 3 and 2).</p>
+    <p class="body mockup-answer">Answer with the option’s number: <b>6a</b>, <b>6b</b> or <b>6c</b>.</p>
+  </header>
+
+  <section class="mockup-same" aria-labelledby="same-h">
+    <h2 class="title-2" id="same-h">The same in every option</h2>
+    <ul class="body">
+      <li>A shot never carries both words.</li>
+      <li>The word is a reason like any other: in the caption’s third line on a tile, joined to other reasons by a middle dot, and in the Reasons list on the shot view.</li>
+      <li>No colour is added. Red belongs to a rejected shot and to an error, and a reason is neither.</li>
+      <li>The analysis still suggests and never decides. A blurry shot can carry the Suggested reject tag, as shot 25 does.</li>
+    </ul>
+    <div id="same-states"></div>
+  </section>
+
+  <section class="option" id="a" data-recommended aria-labelledby="a-h">
+    <div class="option-head">
+      <h2 class="title-2" id="a-h">6a. “Blurry” and “Soft”</h2>
+      <span class="label option-tag">Option 6a</span>
+    </div>
+    <p class="body">Two plain words in the reasons line, set like every other reason.</p>
+    <p class="body option-cost">Cost: the two look alike at a glance, and only reading the word tells them apart.</p>
+    <div class="option-states" id="a-states"></div>
+  </section>
+
+  <section class="option" id="b" aria-labelledby="b-h">
+    <div class="option-head">
+      <h2 class="title-2" id="b-h">6b. “Blurry” and “Slightly soft”</h2>
+      <span class="label option-tag">Option 6b</span>
+    </div>
+    <p class="body">The weaker reason says its degree, so the two differ in length as well as in word.</p>
+    <p class="body option-cost">Cost: “Slightly soft” with a second reason wraps to two lines on a tile, as shot 21 shows, and the wording leans towards a verdict.</p>
+    <div class="option-states" id="b-states"></div>
+  </section>
+
+  <section class="option" id="c" aria-labelledby="c-h">
+    <div class="option-head">
+      <h2 class="title-2" id="c-h">6c. “Blurry” in a heavier weight, and “Soft” as it is</h2>
+      <span class="label option-tag">Option 6c</span>
+    </div>
+    <p class="body">The words of 6a. “Blurry” comes first in the line and is set at weight 500, the weight of Kept and Rejected. “Soft” stays at the normal weight.</p>
+    <p class="body option-cost">Cost: the reasons line gains a second weight, and other strong reasons such as “Eyes closed” will ask for it too.</p>
+    <div class="option-states" id="c-states"></div>
+  </section>
+</main>
+
+<script src="photos.js"></script>
+<script src="screen.js"></script>
+<script>
+(() => {
+  const { app, head, sheet, keys, touch, detail, groups, find, stage, four, two, mount } = IR
+  const NOTE = 'Approving sends 39 shots to Immich, undecided shots included. 9 rejected shots are set aside and deleted 14 days after the upload finishes.'
+
+  // w: { soft, blurry (the two words, as HTML), today (shot 24 and 25 read "Soft · Blurred") }
+  const sheetScreen = (w) => {
+    const list = groups()
+    find(list, 21).reasons = `${w.soft} · Busy background`
+    find(list, 24).reasons = w.today ? 'Soft · Blurred · Eyes closed' : `${w.blurry} · Eyes closed`
+    Object.assign(find(list, 25), { reasons: w.today ? 'Soft · Blurred' : w.blurry, tag: 'reject' })
+    return app({ main: head({ note: NOTE }) + sheet(list) + keys() + touch() })
+  }
+  const shotScreen = (w) => app({
+    main: detail({
+      no: 24, file: 'DSCF4129', photo: 'p4', state: 'rejected', score: 41, rank: '4 of 5', where: 'Group 7 · Burst · shot 4 of 5',
+      reasons: [w.blurry, 'Eyes closed'], signals: [['Sharpness', 3], ['Subject', 52], ['Depth', 61], ['Aesthetics', 48]],
+    }) + keys(IR.DETAIL_KEYS) + touch(),
+  })
+  const states = (w) => [
+    stage('Group 7 on the contact sheet', 'Shot 21 is soft. Shots 24 and 25 are blurry.', four(() => sheetScreen(w), { desktop: 420, phone: 700 })),
+    stage('Shot 24 on the shot view', 'The Reasons list uses the same word. Sharpness is 3 of 100.', two(() => shotScreen(w), { desktop: 560, phone: 700 })),
+  ].join('')
+
+  mount('same-states', stage('Today', 'Shots 24 and 25 carry both words.', [['desktop', 'dark', sheetScreen({ soft: 'Soft', today: true }), { h: 420 }]]))
+  mount('a-states', states({ soft: 'Soft', blurry: 'Blurry' }))
+  mount('b-states', states({ soft: 'Slightly soft', blurry: 'Blurry' }))
+  mount('c-states', states({ soft: 'Soft', blurry: '<span class="reason-strong">Blurry</span>' }))
+})()
+</script>

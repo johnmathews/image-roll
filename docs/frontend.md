@@ -11,9 +11,10 @@
 
 ## 1. Run it locally
 
-Three commands show the app on a demo roll of generated pictures. Node 22.18 or later and uv must be installed.
+Four commands show the app on a demo roll of generated pictures. Node 22.18 or later and uv must be installed.
 
 ```bash
+uv sync            # from the repository root: makes .venv
 cd frontend
 npm ci
 npm run demo
@@ -30,12 +31,13 @@ npm run dev                                # terminal 2, from frontend/, on port
 ```
 
 3. The dev server sends `/api` to `http://127.0.0.1:8420`. `IMAGE_ROLL_API` names another address. The API refuses a write whose `Origin` is another site ([api.md](api.md) §1), so the proxy in `vite.config.ts` sends the API's own host and origin with each request. The built app is served by the API itself and needs no proxy.
-4. The local stack has no login, so the standard demo login does not apply.
-5. `npm run demo` and the end-to-end servers hand `image-roll` no `IMAGE_ROLL_*` variable from the shell. They set `IMAGE_ROLL_PHOTOS_ROOT` to the temporary dataset and nothing else, so every other setting falls back to its default under that folder. A dataset, a catalogue (`IMAGE_ROLL_CATALOGUE_DB`) or an Immich key that the shell names is never read or written. `demoEnv` in `e2e/support/demo.ts` builds that environment.
+4. The local stack runs with no login by default. `image-roll serve --demo-login` asks for the standard demo login, `demo` and `demo-password` ([api.md](api.md) §1.2). The app has no login screen yet, so the demo and the end-to-end tests run without it.
+5. `npm run demo` and the end-to-end servers start `image-roll` from `.venv/bin`, the environment `uv sync` makes. They do not go through `uv run`, which checks the environment again before every command. After a change to `uv.lock`, run `uv sync` again. A missing `.venv` stops them with a message that says so.
+6. `npm run demo` and the end-to-end servers hand `image-roll` no `IMAGE_ROLL_*` variable from the shell. They set `IMAGE_ROLL_PHOTOS_ROOT` to the temporary dataset and nothing else, so every other setting falls back to its default under that folder. A dataset, a catalogue (`IMAGE_ROLL_CATALOGUE_DB`) or an Immich key that the shell names is never read or written. `demoEnv` in `e2e/support/demo.ts` builds that environment.
 
 ## 2. Commands
 
-Run these from `frontend/`. CI runs the checks among them (`.github/workflows/ci.yml`, jobs `frontend` and `e2e`). `package.json` also has `preview`, `lint:fix`, `test:watch` and `test:coverage`.
+Run these from `frontend/`. CI runs the checks among them (`.github/workflows/ci.yml`, jobs `frontend`, `e2e-shard` and `e2e`). `package.json` also has `preview`, `lint:fix`, `test:watch` and `test:coverage`.
 
 | Command | What it does |
 | --- | --- |
@@ -47,6 +49,7 @@ Run these from `frontend/`. CI runs the checks among them (`.github/workflows/ci
 | `npm run format:check` | Prettier. `npm run format` rewrites the files |
 | `npm test` | the unit tests (Vitest) |
 | `npm run test:e2e` | the build, then the end-to-end tests (Playwright, Chromium) |
+| `npm run test:e2e -- --shard=1/3` | the build, then the first third of them, as one CI shard runs it |
 | `npm run tokens:check` | fails when `tokens.css` or a font differs from the design system |
 | `npm run tokens` | writes `tokens.css` and the fonts again from the design system |
 | `npm run colours:check` | fails on a raw colour in `src/` |
@@ -70,7 +73,7 @@ Run these from `frontend/`. CI runs the checks among them (`.github/workflows/ci
 | `src/views/` | one file per address: the contact sheet, the shot detail, the roll list, the opening page, the unknown page |
 | `src/router/` | the addresses, in history mode |
 | `src/__tests__/` | the unit tests |
-| `e2e/` | the end-to-end tests. `e2e/support/demo.ts` starts the real server they run against |
+| `e2e/` | the end-to-end tests. `e2e/support/demo.ts` starts the real server they run against, and `e2e/support/global-setup.ts` builds the dataset each server copies |
 | `scripts/` | the token generator's wrapper and the raw-colour check |
 
 The addresses are `/` (opens the newest roll in review), `/rolls`, `/rolls/<name>` and `/rolls/<name>/shots/<id>`. `image-roll serve` answers each with `index.html`, so a reload works anywhere.
@@ -140,9 +143,14 @@ The design system comes first ([CLAUDE.md](../CLAUDE.md) §5).
 
 1. **Unit tests** (`src/__tests__/`, Vitest with jsdom) cover the logic with no browser: focus movement across groups and rows, the sheet store, the API client's requests, failures and time limits, the command list, the theme, the keyboard guard and its repeat rule, the button's held ⏎, the copy against the design system's banned words, and the pencil paths against the design system's own generator for 602 shot numbers.
 2. The sheet store's tests (`sheet.spec.ts`) cover optimistic decisions, undo, approval and read-only rolls with canned answers. Its write-queue tests run against a fake server that holds the roll and answers each write when the test says so: accept it, refuse it, or do it and lose the answer. Each of those tests ends by comparing the screen and the counts with what that server holds.
-3. **End-to-end tests** (`e2e/`, Playwright) run the built app against a real `image-roll serve`. `e2e/support/demo.ts` makes a fresh dataset with the demo roll and starts the server on a free port. A test that decides, undoes or approves gets a dataset of its own.
+3. **End-to-end tests** (`e2e/`, Playwright) run the built app against a real `image-roll serve`. `e2e/support/demo.ts` makes a dataset with the demo roll and starts the server on a free port. A test that decides, undoes or approves gets a dataset and a server of its own (`freshDemo`). Tests that only look share one per worker (`demo`).
 4. `sheet.spec.ts` checks every group and shot against the API's answer. `keyboard.spec.ts` uses no mouse, and holds Z, ⏎, J, P, X and the palette shortcut down. `decisions.spec.ts` reads the catalogue's event log through `Catalogue` after a decision and after an undo. It also delays one decision's answer, goes back to the sheet, decides on the next shot, and compares every shot and count on screen with `GET /api/rolls/<name>`. `approve.spec.ts` approves the roll and checks that the screen is read-only. `a11y.spec.ts` runs axe on each screen in dark and light and checks that nothing scrolls sideways at 375px. `states.spec.ts` covers the empty, failed and unknown states. `api-contract.spec.ts` checks the client's endpoints against `/api/openapi.json` and the response fields the app reads. `demo-env.spec.ts` checks that a demo command gets no `IMAGE_ROLL_*` variable from the shell.
-5. The end-to-end tests need uv and Chromium and no exiftool. They leave nothing behind: each server stops and each dataset is deleted when its test ends.
+5. **One build, many copies.** Building the demo roll takes about three seconds, so a run builds it once. `e2e/support/global-setup.ts` builds the dataset before the first test and deletes it after the last. Every demo with a roll starts as a copy of it, file modes included, so the inbox roll of a copy is read-only like any other. `npm run demo` runs outside Playwright and builds its own.
+6. A copy works because nothing in a dataset names the folder it was built in: the catalogue holds paths relative to the roll, and `Settings` derives every folder from the root. The build checks this. A catalogue that holds its own folder's path stops the run before any test starts.
+7. `e2e/support/template.spec.ts` checks the copies: each is the roll the run built, a decision in one reaches no other copy and not the built dataset, and a copy's inbox roll is read-only.
+8. The end-to-end tests need `.venv` (`uv sync`), Chromium and no exiftool. They leave nothing behind: each server stops and each dataset is deleted when its test ends.
+9. **In CI** the suite runs as three shards with four workers each (`e2e-shard`), and the job `e2e` passes only when every shard passed. Its name, `End-to-end`, is the required check. The shards run in Playwright's container image, which holds Chromium.
+10. **The image and the package move together.** The image tag in `.github/workflows/ci.yml` (`mcr.microsoft.com/playwright:v<version>-noble`, with its digest) must be the `@playwright/test` version in `package-lock.json`. An update changes both in one commit. Each shard checks this first and fails with a message that names the version to set.
 
 ## 9. What is unverified
 
@@ -153,7 +161,7 @@ The design system comes first ([CLAUDE.md](../CLAUDE.md) §5).
 5. **A roll being analysed.** The API has no analysis progress, so the roll list says "waiting for analysis" where the design system draws "Analysing 64 of 112 shots". The state of a roll waiting for analysis is tested with the demo roll's own data and the analysis taken out.
 6. **Videos.** The API gives a video no poster and no resolution, so a video shows "No preview" and its tag reads "MOV" where the design system draws a poster and "MOV 4K".
 7. **A failed upload.** That state is tested with the API's answer replaced in the browser. No upload ran.
-8. **The CI jobs.** The `frontend` and `e2e` jobs ran as commands on a development machine. They have not run on GitHub yet.
+8. **The sharded CI jobs.** The three shards ran on a development machine, in the same container image and as the same user. The `e2e-shard` and `e2e` jobs themselves have not run on GitHub yet.
 9. **The scoring weights.** The app has no sliders for them. The API's three tuning routes ([api.md](api.md)) have no client yet.
 10. **A slow or broken network.** The time limits are tested with a fake clock and a request that never ends. The lost answer is tested with a fake server. No test waited out a real limit or dropped a real connection.
 11. **Two windows on one roll.** The approval's check against the server is tested with a fake server that another window changed. Two real browsers on one roll have not been tried.

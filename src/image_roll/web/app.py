@@ -16,7 +16,7 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi import Path as PathParameter
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import image_roll
@@ -37,8 +37,14 @@ from image_roll.catalogue.models import REVIEWABLE_ROLL_STATES, Decision, Roll, 
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
-from image_roll.promote.promote import PromoteStatus, promote_roll
+from image_roll.promote.promote import (
+    NoShotKeptError,
+    NotAllRejectedError,
+    PromoteStatus,
+    promote_roll,
+)
 from image_roll.web import payloads, review
+from image_roll.web.auth import login_from
 from image_roll.web.errors import (
     INVALID_REQUEST,
     ApiError,
@@ -48,7 +54,10 @@ from image_roll.web.errors import (
     unexpected_error,
 )
 from image_roll.web.guard import RequestGuard, require_json
+from image_roll.web.limits import BodyLimit
+from image_roll.web.paths import RelativePaths
 from image_roll.web.previews import preview_response
+from image_roll.web.session import install_login
 from image_roll.web.static import page_response
 
 #: Where the front end's build goes when ``create_app`` is given no folder.
@@ -90,6 +99,17 @@ class EmptyBody(_Body):
 
 class ApproveBody(_Body):
     keep_all: StrictBool = False
+    #: The confirmation that every shot of the roll is rejected. It rejects nothing itself.
+    reject_all: StrictBool = False
+
+    @model_validator(mode="after")
+    def _one_or_the_other(self) -> ApproveBody:
+        if self.keep_all and self.reject_all:
+            raise ValueError(
+                "keep_all and reject_all contradict each other: keep_all keeps every shot "
+                "and reject_all confirms that every shot is rejected. Send one of them"
+            )
+        return self
 
 
 class TuningBody(_Body):
@@ -145,13 +165,23 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     :data:`DEFAULT_STATIC_DIR` inside this package. ``/api`` paths never come
     from it.
     """
+    # Refuses settings that would leave the app open to another machine (auth.py).
+    login = login_from(settings)
+    paths = RelativePaths(settings)
     app = FastAPI(
         title="image-roll review API",
         version=image_roll.__version__,
-        docs_url="/api/docs",
-        openapi_url="/api/openapi.json",
+        # The docs page loads a script from a CDN, so it is served for debugging only. The
+        # schema is also served by a server with no login, which answers this machine only.
+        docs_url="/api/docs" if settings.debug else None,
+        openapi_url="/api/openapi.json" if settings.debug or login is None else None,
         redoc_url=None,
+        # FastAPI would serve this page of the docs outside /api, where no login is asked.
+        swagger_ui_oauth2_redirect_url=None,
+        # Every path in a response is relative to the photos root (paths.py).
+        default_response_class=paths.response_class(),
     )
+    app.state.paths = paths
     pages = DEFAULT_STATIC_DIR if static_dir is None else static_dir
     # One at a time for everything that writes: a decision, an undo, a tuning write and an
     # approve each read the roll and then change it in several catalogue transactions.
@@ -163,14 +193,17 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             raise ApiError(
                 503,
                 "dataset_not_ready",
-                f"The photos dataset at {settings.photos_root} is not set up: there is no "
-                f"catalogue at {settings.catalogue_db}.",
+                f"The photos dataset is not set up: there is no catalogue at "
+                f"{settings.catalogue_db}.",
                 hint="Check that the dataset is mounted, then run: image-roll init. For a "
                 "development roll, run: image-roll demo-roll",
             )
         return Catalogue.open(settings.catalogue_db)
 
-    # The app has no login. The guard and JSON-only writes keep other sites out (guard.py).
+    # Outermost first: the guard's host and origin checks, the body cap, then the session
+    # cookie and the login (auth.py). The middleware added last runs first.
+    install_login(app, login)
+    app.add_middleware(BodyLimit)
     app.add_middleware(RequestGuard, allowed_hosts=settings.allowed_hosts)
     json_only = [Depends(require_json)]
 
@@ -337,7 +370,27 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     @app.post("/api/rolls/{name}/approve", dependencies=json_only)
     def approve(name: str, body: ApproveBody) -> Json:
         with writing, open_catalogue() as catalogue:
-            result = promote_roll(catalogue, settings, name, keep_all=body.keep_all)
+            try:
+                result = promote_roll(
+                    catalogue, settings, name, keep_all=body.keep_all, reject_all=body.reject_all
+                )
+            except NoShotKeptError as error:
+                raise ApiError(
+                    409,
+                    "all_rejected",
+                    error.message,
+                    hint="To confirm that the whole roll is rejected, send the approve again "
+                    'with the body {"reject_all": true}.'
+                    + ("" if error.approved else " To keep a shot, change its decision first."),
+                ) from error
+            except NotAllRejectedError as error:
+                raise ApiError(
+                    409,
+                    "not_all_rejected",
+                    error.message,
+                    hint="Read the roll again to see its decisions. Send the approve without "
+                    "reject_all to send the kept shots to Immich, or reject every shot first.",
+                ) from error
             if result.status is PromoteStatus.ALREADY_PROMOTED:
                 raise ApiError(
                     409,

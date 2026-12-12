@@ -12,14 +12,24 @@
 1. Run image-roll in a **VM**, with the card reader passed through. A container (LXC) does not receive udev hotplug events, so inserting a card would start nothing. This is from general knowledge of LXC and is not yet tested here (§8).
 2. Run the web app, promote and the upload unit on the **same host**. The upload unit watches the outbox with inotify, which does not see changes another machine makes over NFS.
 3. Keep the catalogue database on **local disk** if the dataset reaches the VM over NFS or SMB. SQLite is not safe on a network filesystem. Set `IMAGE_ROLL_CATALOGUE_DB` (§4).
-4. Stay on **Immich 3.4.x**. immich-go 0.32.0 predates Immich v4 and has not been tested against it.
+4. Run the **latest stable** Immich and immich-go ([ADR-0012](adr/0012-follow-the-latest-stable.md)). On 2026-12-12 those are Immich v3.4.2 and immich-go v0.32.0. Move to a new major version of Immich only after a test upload passes on a test instance (§8). immich-go 0.32.0 predates Immich v4 and has not been tested against it.
 
 ## 2. The dataset on TrueNAS
 
-1. Create one dataset for the pipeline, for example `tank/photos`, and share it to the VM.
+1. Create one dataset for the pipeline, for example `<pool>/photos`, and share it to the VM.
 2. Add a periodic snapshot task on the dataset: hourly kept for a day, daily kept for a month.
 3. Add a Cloud Sync task to an offsite bucket (for example Backblaze B2) for `00_inbox` and `30_done`. A NAS on its own is no backup.
 4. Mount the dataset in the VM at the path `IMAGE_ROLL_PHOTOS_ROOT` names, for example `/mnt/photos`.
+5. Back up the catalogue every day when it is on the VM's local disk (§1). There it is outside the dataset's snapshots and the offsite copy, and it holds every decision and checksum. Copy it onto the dataset, where both cover it:
+
+   ```bash
+   sudo apt install sqlite3
+   sudo -u image-roll install -d <root>/10_cull/backup
+   sudo -u image-roll sqlite3 <catalogue.db> ".backup '<root>/10_cull/backup/catalogue.db'"
+   sudo -u image-roll sqlite3 <root>/10_cull/backup/catalogue.db "PRAGMA integrity_check"    # expect: ok
+   ```
+
+   `<catalogue.db>` is the value of `IMAGE_ROLL_CATALOGUE_DB` in the settings file (§4). `.backup` is safe while the app runs. Put the third line in the service user's crontab (`sudo crontab -u image-roll -e`) to run it daily. To restore, stop the web app and the upload unit, copy the backup over `<catalogue.db>` and start them again.
 
 image-roll creates the folders inside the dataset (§4). `00_inbox/<roll>/` is read-only once a roll is complete.
 
@@ -54,7 +64,7 @@ The container image (`ghcr.io/johnmathews/image-roll`, [api.md](api.md) §8) hol
 ```bash
 sudo install -d -o root -g root -m 755 /etc/image-roll
 sudo install -o root -g image-roll -m 640 deploy/image-roll.env.example /etc/image-roll/image-roll.env
-sudoedit /etc/image-roll/image-roll.env      # set the root, the Immich server, the API key and the host names
+sudoedit /etc/image-roll/image-roll.env      # set the root, the Immich server, the API key, the host names and the login (item 6)
 
 # Create the dataset folders and the catalogue
 sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll init'
@@ -66,6 +76,25 @@ sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-r
 3. The card ingest unit loads no environment file. Its script takes the user (`image-roll`), the binary (`/opt/image-roll/bin/image-roll`) and `PATH` from its own first lines. For another install path, edit those lines in the installed script.
 4. systemd and the card script read the settings file as plain `NAME=value` lines and run nothing in it. The two `sh -c` lines above read it with the shell, so they need values with no spaces and no shell characters. For a value that has them, give the variables on the command line instead.
 5. Set `IMAGE_ROLL_ALLOWED_HOSTS` to every host name a browser uses to open the app, comma-separated and without ports: the name Traefik serves, the Tailscale name. Keep `localhost` and `127.0.0.1` in the list for use on the host itself. The app answers `400 host_not_allowed` to any other name, and the answer names the host it refused ([api.md](api.md) §1.1).
+
+6. **Set the login before the app answers to any name but this machine's own.** Three values in the settings file turn it on ([api.md](api.md) §1.2):
+
+   ```bash
+   /opt/image-roll/bin/image-roll hash-password     # asks for the password twice, prints the hash
+   openssl rand -hex 32                             # a session secret
+   ```
+
+   | Setting | Value |
+   | --- | --- |
+   | `IMAGE_ROLL_LOGIN_USER` | the user name to log in with |
+   | `IMAGE_ROLL_LOGIN_PASSWORD_HASH` | the line `hash-password` printed. It holds no `$`, space or quote, so it needs no quoting |
+   | `IMAGE_ROLL_SESSION_SECRET` | the 64 characters `openssl` printed. 32 or more are required |
+
+   The password itself is never stored and never given as an argument, so it stays out of the shell's history. A script pipes it in instead: `printf '%s\n' "$PASSWORD" | image-roll hash-password`.
+7. **The web unit refuses to start without the login** once `IMAGE_ROLL_ALLOWED_HOSTS` holds a name that is not this machine's own, or `*`. `journalctl -u image-roll-web` shows the reason and the settings to add. It refuses too when only one or two of the three are set, when the hash is not one `hash-password` made, when the secret is shorter than 32 characters, and when the password is the demo password (`demo-password`), which is public.
+8. **Put HTTPS in front of the app when it is not on loopback.** With such a name in the list the session cookie is marked `Secure`, and a browser sends it over HTTPS only: over plain HTTP the login appears to work and the next request answers `401 login_required`. Let the reverse proxy end TLS and pass the browser's `Host` header on. Plain HTTP on the LAN would also show the password and the cookie to anyone on the path.
+9. **To change the password,** make a new hash, replace the setting and restart the web unit. Every session ends. To end every session without changing the password, replace `IMAGE_ROLL_SESSION_SECRET` and restart. Log out clears the cookie in one browser only.
+10. Leave `IMAGE_ROLL_DEBUG` unset. It serves the API's own docs page, which loads a script from a public CDN.
 
 ## 5. Install the units
 
@@ -86,7 +115,7 @@ sudo udevadm control --reload
 sudo systemctl enable --now image-roll-upload.path image-roll-web.service
 ```
 
-The web app listens on `127.0.0.1:8420` and has no login. Put Traefik or Tailscale in front of it, and name the proxy's host in `IMAGE_ROLL_ALLOWED_HOSTS` (§4). The proxy must pass the browser's `Host` header on. When every change in the app answers `403 cross_site_request`, the proxy replaces that header.
+The web app listens on `127.0.0.1:8420` and has its own login (§4). Put Traefik or Tailscale in front of it for HTTPS, and name the proxy's host in `IMAGE_ROLL_ALLOWED_HOSTS` (§4). The proxy must pass the browser's `Host` header on. When every change in the app answers `403 cross_site_request`, the proxy replaces that header.
 
 The path unit starts one upload run when any roll in the outbox has a `READY` file. The upload renames `READY` before it starts immich-go, so a failed upload cannot start the unit again in a loop.
 

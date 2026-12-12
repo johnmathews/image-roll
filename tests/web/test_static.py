@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 import image_roll.web
 from image_roll.config import Settings
 from image_roll.web.app import DEFAULT_STATIC_DIR, create_app
-from tests.web.support import BASE_URL, error_of
+from tests.web.support import BASE_URL, error_of, logged_in
 
 INDEX = "<!doctype html><title>image-roll</title><div id=app></div>"
 
@@ -31,7 +31,7 @@ def built(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def site(shared: Settings, built: Path) -> Iterator[TestClient]:
-    with TestClient(create_app(shared, static_dir=built), base_url=BASE_URL) as client:
+    with logged_in(create_app(shared, static_dir=built)) as client:
         yield client
 
 
