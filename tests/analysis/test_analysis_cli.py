@@ -1,0 +1,300 @@
+"""``image-roll analyse``: one roll, every pending roll, and re-ranking."""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import stat
+
+import pytest
+
+import image_roll.cli
+from image_roll.analysis import cli as analysis_cli
+from image_roll.analysis.errors import AnalysisError
+from image_roll.catalogue.analysis_models import Suggestion
+from image_roll.catalogue.models import RollState
+from image_roll.catalogue.store import Catalogue
+from image_roll.config import ENV_CATALOGUE_DB, ENV_PHOTOS_ROOT, Settings
+from image_roll.errors import ImageRollError
+from tests.analysis.conftest import (
+    MakeRoll,
+    at,
+    blurred,
+    jpeg_shot,
+    raw_shot,
+    scene,
+    tree,
+    video_shot,
+)
+
+ROLL = "2026-12-01_test_01"
+
+
+def run(argv: list[str], settings: Settings) -> int:
+    """Run a command through a parser built the way ``image_roll.cli`` builds its own."""
+    parser = argparse.ArgumentParser(prog="image-roll")
+    analysis_cli.register(parser.add_subparsers(dest="command"))
+    args = parser.parse_args(argv)
+    code: int = args.handler(args, settings)
+    return code
+
+
+def small_roll(make_roll: MakeRoll, name: str = ROLL, seed: int = 1) -> None:
+    picture = scene(seed)
+    make_roll(
+        name,
+        [
+            jpeg_shot("sharp", picture, at(0)),
+            jpeg_shot("soft", blurred(picture, 1.5), at(1)),
+            jpeg_shot("alone", scene(seed + 10), at(600)),
+            raw_shot("unreadable", f"junk {name}".encode() * 40, at(900)),
+            video_shot(f"clip-{name}", at(1200)),
+        ],
+    )
+
+
+def remove_folder(settings: Settings, name: str) -> None:
+    folder = settings.inbox / name
+    for path in (folder, *folder.rglob("*")):
+        path.chmod(path.stat().st_mode | stat.S_IWUSR)
+    shutil.rmtree(folder)
+
+
+# --- one roll ------------------------------------------------------------------------------
+
+
+def test_analyse_a_roll_prints_one_summary_line(
+    settings: Settings, make_roll: MakeRoll, capsys: pytest.CaptureFixture[str]
+) -> None:
+    small_roll(make_roll)
+
+    assert run(["analyse", ROLL], settings) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == [
+        f"{ROLL}: analysed 4 shots in 3 groups. 1 with no preview, 1 video skipped, "
+        "3 previews made, 0 reused."
+    ]
+    assert captured.err == ""
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        assert catalogue.get_roll(ROLL).state is RollState.ANALYSED
+        assert len(catalogue.list_analysis_groups(catalogue.get_roll(ROLL).id)) == 3
+
+
+def test_analysing_again_reports_the_reused_previews(
+    settings: Settings, make_roll: MakeRoll, capsys: pytest.CaptureFixture[str]
+) -> None:
+    small_roll(make_roll)
+    run(["analyse", ROLL], settings)
+    capsys.readouterr()
+
+    assert run(["analyse", ROLL], settings) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        f"{ROLL}: analysed 4 shots in 3 groups. 1 with no preview, 1 video skipped, "
+        "0 previews made, 3 reused."
+    ]
+
+
+def test_the_summary_uses_singular_words_for_one(
+    settings: Settings, make_roll: MakeRoll, capsys: pytest.CaptureFixture[str]
+) -> None:
+    make_roll(ROLL, [jpeg_shot("only", scene(1), at(0))])
+
+    assert run(["analyse", ROLL], settings) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        f"{ROLL}: analysed 1 shot in 1 group. 0 with no preview, 0 videos skipped, "
+        "1 preview made, 0 reused."
+    ]
+
+
+def test_an_unknown_roll_is_an_error_a_person_can_act_on(
+    settings: Settings, make_roll: MakeRoll
+) -> None:
+    small_roll(make_roll)
+
+    with pytest.raises(ImageRollError) as caught:
+        run(["analyse", "2026-12-01_test_99"], settings)
+
+    assert "2026-12-01_test_99" in caught.value.message
+    assert caught.value.hint is not None
+    assert ROLL in caught.value.hint
+
+
+@pytest.mark.parametrize("argv", [["analyse"], ["analyse", ROLL, "--pending"]])
+def test_exactly_one_of_a_roll_and_pending_is_required(
+    settings: Settings, capsys: pytest.CaptureFixture[str], argv: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        run(argv, settings)
+
+    assert caught.value.code == 2
+    assert "--pending" in capsys.readouterr().err
+
+
+# --- every pending roll --------------------------------------------------------------------
+
+
+def test_pending_analyses_every_ingested_roll_oldest_first(
+    settings: Settings, make_roll: MakeRoll, capsys: pytest.CaptureFixture[str]
+) -> None:
+    small_roll(make_roll, "roll-a", seed=1)
+    small_roll(make_roll, "roll-b", seed=2)
+    small_roll(make_roll, "roll-c", seed=3)
+    run(["analyse", "roll-b"], settings)
+    capsys.readouterr()
+
+    assert run(["analyse", "--pending"], settings) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert [line.split(":")[0] for line in lines] == ["roll-a", "roll-c"]
+    assert all("analysed 4 shots in 3 groups" in line for line in lines)
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        assert {roll.state for roll in catalogue.list_rolls()} == {RollState.ANALYSED}
+
+
+def test_pending_with_nothing_waiting_says_so_and_succeeds(
+    settings: Settings, make_roll: MakeRoll, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run(["analyse", "--pending"], settings) == 0
+    assert capsys.readouterr().out.splitlines() == ["No roll is waiting for analysis."]
+
+    small_roll(make_roll)
+    run(["analyse", ROLL], settings)
+    capsys.readouterr()
+
+    assert run(["analyse", "--pending"], settings) == 0
+    assert capsys.readouterr().out.splitlines() == ["No roll is waiting for analysis."]
+
+
+def test_pending_carries_on_past_a_roll_that_fails_and_exits_non_zero(
+    settings: Settings, make_roll: MakeRoll, capsys: pytest.CaptureFixture[str]
+) -> None:
+    small_roll(make_roll, "roll-a", seed=1)
+    small_roll(make_roll, "roll-b", seed=2)
+    small_roll(make_roll, "roll-c", seed=3)
+    remove_folder(settings, "roll-b")
+
+    assert run(["analyse", "--pending"], settings) == 1
+
+    captured = capsys.readouterr()
+    assert [line.split(":")[0] for line in captured.out.splitlines()] == ["roll-a", "roll-c"]
+    assert captured.err.startswith("error: ")
+    assert str(settings.inbox / "roll-b") in captured.err
+    assert "1 of 3 rolls could not be analysed: roll-b." in captured.err
+    assert "Traceback" not in captured.err
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        assert [(roll.name, roll.state) for roll in reversed(catalogue.list_rolls())] == [
+            ("roll-a", RollState.ANALYSED),
+            ("roll-b", RollState.INGESTED),
+            ("roll-c", RollState.ANALYSED),
+        ]
+
+
+# --- re-ranking ----------------------------------------------------------------------------
+
+
+def test_rerank_rewrites_the_ranking_from_the_tuning_file_and_touches_no_file(
+    settings: Settings, make_roll: MakeRoll, capsys: pytest.CaptureFixture[str]
+) -> None:
+    small_roll(make_roll)
+    run(["analyse", ROLL], settings)
+    capsys.readouterr()
+    settings.weights_file.write_text('{"blur_floor": 1.0}', encoding="utf-8")
+    inbox, cache = tree(settings.inbox), tree(settings.previews)
+
+    assert run(["analyse", ROLL, "--rerank"], settings) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        f"{ROLL}: re-ranked 4 shots in 3 groups. 0 picks, 3 suggested rejects."
+    ]
+    assert (tree(settings.inbox), tree(settings.previews)) == (inbox, cache)
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        groups = catalogue.list_analysis_groups(catalogue.get_roll(ROLL).id)
+        suggestions = [shot.suggestion for group in groups for shot in group.shots]
+        assert suggestions.count(Suggestion.REJECT) == 3
+        assert suggestions.count(Suggestion.NONE) == 1  # the shot with no preview
+
+
+def test_rerank_of_a_roll_that_was_never_analysed_says_to_analyse_it(
+    settings: Settings, make_roll: MakeRoll
+) -> None:
+    small_roll(make_roll)
+
+    with pytest.raises(AnalysisError) as caught:
+        run(["analyse", ROLL, "--rerank"], settings)
+
+    assert caught.value.hint is not None
+    assert f"image-roll analyse {ROLL}" in caught.value.hint
+
+
+def test_pending_and_rerank_together_are_refused(settings: Settings, make_roll: MakeRoll) -> None:
+    small_roll(make_roll)
+
+    with pytest.raises(AnalysisError) as caught:
+        run(["analyse", "--pending", "--rerank"], settings)
+
+    assert "--rerank" in caught.value.message
+    assert "--pending" in caught.value.message
+    assert caught.value.hint is not None
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        assert catalogue.get_roll(ROLL).state is RollState.INGESTED
+
+
+# --- through the image-roll command --------------------------------------------------------
+
+
+@pytest.fixture
+def command(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The lead lists the module in ``COMMAND_MODULES``; this is what happens once it is there."""
+    monkeypatch.setattr(
+        image_roll.cli, "COMMAND_MODULES", ("image_roll.catalogue.cli", "image_roll.analysis.cli")
+    )
+    monkeypatch.setenv(ENV_PHOTOS_ROOT, str(settings.photos_root))
+    monkeypatch.delenv(ENV_CATALOGUE_DB, raising=False)
+
+
+@pytest.mark.usefixtures("command")
+def test_analyse_registers_with_the_image_roll_command(
+    make_roll: MakeRoll, capsys: pytest.CaptureFixture[str]
+) -> None:
+    small_roll(make_roll)
+
+    assert image_roll.cli.main(["analyse", "--pending"]) == 0
+    assert f"{ROLL}: analysed 4 shots" in capsys.readouterr().out
+
+    assert image_roll.cli.main([]) == 2
+    assert "analyse" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("command")
+def test_a_refused_roll_is_an_error_message_with_no_traceback(
+    settings: Settings, make_roll: MakeRoll, capsys: pytest.CaptureFixture[str]
+) -> None:
+    small_roll(make_roll)
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        catalogue.set_roll_state(catalogue.get_roll(ROLL).id, RollState.APPROVED, actor="web")
+
+    assert image_roll.cli.main(["analyse", ROLL]) == 1
+
+    err = capsys.readouterr().err
+    assert err.startswith("error: ")
+    assert ROLL in err
+    assert "'approved'" in err
+    assert "Traceback" not in err
+
+
+@pytest.mark.usefixtures("command")
+def test_a_malformed_tuning_file_is_an_error_message_with_no_traceback(
+    settings: Settings, make_roll: MakeRoll, capsys: pytest.CaptureFixture[str]
+) -> None:
+    small_roll(make_roll)
+    settings.weights_file.write_text("{", encoding="utf-8")
+
+    assert image_roll.cli.main(["analyse", ROLL]) == 1
+
+    err = capsys.readouterr().err
+    assert err.startswith("error: ")
+    assert str(settings.weights_file) in err
+    assert "Traceback" not in err

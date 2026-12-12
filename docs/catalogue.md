@@ -160,3 +160,60 @@ Every error below is an `ImageRollError` with a message and a hint. `CatalogueEr
 | `DuplicateChecksumError` | the catalogue already holds a file with that content |
 | `IllegalStageMoveError`, `IllegalRollMoveError` | the move is outside the legal set |
 | `RollNotReviewableError` | a caller sets a decision on a roll past review |
+
+## 10. Analysis results
+
+Migration `0002_analysis` adds three `STRICT` tables for what `image-roll analyse` stores. [analysis.md](analysis.md) describes how the values are made. The types are in `analysis_models.py`.
+
+Every row here is a suggestion for the reviewer. The decision stays in `shots.decision`, and no method in this section changes it.
+
+### 10.1 `analysis_groups`
+
+One row per group of shots in an analysed roll.
+
+| Column | Meaning |
+| --- | --- |
+| `id` | primary key. A new analysis of the roll gives new ids |
+| `roll_id` | the group's roll |
+| `position` | the group's place in the roll from 0, by its earliest shot. Unique within the roll |
+| `kind` | `burst`, `similar` or `single` (`GroupKind`) |
+
+### 10.2 `analysis_shots`
+
+One row per analysed shot. A video has no row. A shot of a roll that has not been analysed has no row.
+
+| Column | Meaning |
+| --- | --- |
+| `shot_id` | primary key, and the shot the row describes |
+| `roll_id`, `group_id` | the shot's roll and group |
+| `position` | the shot's place in its group from 0, in capture order |
+| `source_file_id` | the file the shot was seen through. Null when no file gave an image |
+| `no_preview_reason` | why there is no preview, in plain words. Null when there is one |
+| `dhash` | the 64-bit difference hash as 16 hex digits |
+| `proxy_digest` | SHA-256 of the cached preview file |
+| `rank` | 1 for the best frame of the group. Null for a shot with no score |
+| `score` | 0 to 100. Null for a shot with no preview |
+| `suggestion` | `pick`, `reject` or `none` (`Suggestion`) |
+| `suggestion_reason` | why the shot is a suggested reject |
+| `analysed_at` | UTC time of the analysis run. A re-rank leaves it alone |
+
+### 10.3 `analysis_signals`
+
+One row per signal per analysed shot, so a re-rank needs no image.
+
+| Column | Meaning |
+| --- | --- |
+| `shot_id`, `name` | the shot and the signal, together the primary key |
+| `value` | the measurement in the signal's own unit |
+| `score` | the same reading from 0 to 1, where 1 is best |
+| `reasons` | short reasons in plain words, as a JSON array |
+
+### 10.4 Methods
+
+1. `replace_roll_analysis(roll_id, groups)` stores a roll's results in one transaction and removes the results the roll had. A refused or failed write leaves the previous results in place.
+2. `update_rankings(roll_id, rankings)` rewrites `rank`, `score`, `suggestion` and `suggestion_reason` for the shots named. Groups, positions and readings stay as they are.
+3. `list_analysis_groups(roll_id)` returns the roll's groups in display order, each with its shots' results in capture order. `AnalysisGroup.pick` is the suggested pick.
+4. `get_shot_analysis(shot_id)` returns one shot's `ShotAnalysis`, or `None` when the shot has no row. `ShotAnalysis.source_sha256` is the key of the shot's cached proxies.
+5. Both writes raise `RollNotReviewableError` on a roll that is `approved` or `uploaded`. Results are fixed once a roll leaves review. They stay readable.
+6. Both writes raise `InvalidAnalysisError` (a `CatalogueError`) for a shot of another roll, a shot named twice, an empty group, a source file of another shot, a shot with no stored result, or a score or rank out of range.
+7. Neither write logs an event, because neither changes a stage, a decision or a roll state. The analysis run logs one `roll_analysed` or `roll_reranked` event through `record_event`, with its counts in `detail`.

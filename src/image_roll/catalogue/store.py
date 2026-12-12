@@ -14,6 +14,7 @@ a change: nothing is written and no event is logged.
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -24,6 +25,16 @@ from types import TracebackType
 from typing import Any, Self
 
 from image_roll.catalogue import db
+from image_roll.catalogue.analysis_models import (
+    AnalysisGroup,
+    AnalysisGroupDraft,
+    GroupKind,
+    ShotAnalysis,
+    ShotAnalysisDraft,
+    ShotRanking,
+    SignalValue,
+    Suggestion,
+)
 from image_roll.catalogue.db import CatalogueError
 from image_roll.catalogue.models import (
     LEGAL_ROLL_MOVES,
@@ -90,6 +101,10 @@ class IllegalRollMoveError(CatalogueError):
 
 class RollNotReviewableError(CatalogueError):
     """A decision was set on a shot whose roll is past review."""
+
+
+class InvalidAnalysisError(CatalogueError):
+    """Analysis results the catalogue cannot hold: a wrong shot, file, score or rank."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -476,6 +491,190 @@ class Catalogue:
         rows = self._select(f"SELECT * FROM events{where} ORDER BY id", values)
         return [_event(row) for row in rows]
 
+    # --- analysis --------------------------------------------------------------------------
+    #
+    # Analysis results are suggestions: groups, scores, a suggested pick and suggested
+    # rejects. They are not a stage, a decision or a roll state, so these methods write no
+    # event. The analysis run logs one with ``record_event``. ``docs/catalogue.md`` §10.
+
+    def replace_roll_analysis(self, roll_id: int, groups: Sequence[AnalysisGroupDraft]) -> None:
+        """Store a roll's analysis results, replacing any it had, in one transaction.
+
+        ``groups`` are in display order and each group's shots are in capture
+        order: the store records both as ``position``. An empty list clears the
+        roll's results. A shot left out has no result afterwards.
+
+        Raises :class:`InvalidAnalysisError` for a shot of another roll, a shot
+        named twice, an empty group, a source file of another shot, or a score
+        or rank out of range, and :class:`RollNotReviewableError` when the roll
+        is past review. A refused or failed write leaves the previous results.
+        """
+        with self._transaction():
+            roll = self._roll_with_open_analysis(roll_id, "store analysis results for")
+            _check_analysis(roll, groups, self._files_by_shot(roll.id))
+            self._connection.execute(
+                "DELETE FROM analysis_signals WHERE shot_id IN "
+                "(SELECT shot_id FROM analysis_shots WHERE roll_id = ?)",
+                (roll.id,),
+            )
+            self._connection.execute("DELETE FROM analysis_shots WHERE roll_id = ?", (roll.id,))
+            self._connection.execute("DELETE FROM analysis_groups WHERE roll_id = ?", (roll.id,))
+            analysed_at = _timestamp(_now())
+            for group_position, group in enumerate(groups):
+                group_id = self._insert(
+                    "INSERT INTO analysis_groups (roll_id, position, kind) VALUES (?, ?, ?)",
+                    (roll.id, group_position, group.kind.value),
+                )
+                for position, draft in enumerate(group.shots):
+                    self._insert(
+                        "INSERT INTO analysis_shots (shot_id, roll_id, group_id, position, "
+                        "source_file_id, no_preview_reason, dhash, proxy_digest, rank, score, "
+                        "suggestion, suggestion_reason, analysed_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            draft.shot_id,
+                            roll.id,
+                            group_id,
+                            position,
+                            draft.source_file_id,
+                            draft.no_preview_reason,
+                            draft.dhash,
+                            draft.proxy_digest,
+                            draft.rank,
+                            draft.score,
+                            draft.suggestion.value,
+                            draft.suggestion_reason,
+                            analysed_at,
+                        ),
+                    )
+                    for signal in draft.signals:
+                        self._insert(
+                            "INSERT INTO analysis_signals (shot_id, name, value, score, reasons) "
+                            "VALUES (?, ?, ?, ?, ?)",
+                            (
+                                draft.shot_id,
+                                signal.name,
+                                signal.value,
+                                signal.score,
+                                json.dumps(list(signal.reasons), ensure_ascii=False),
+                            ),
+                        )
+
+    def update_rankings(self, roll_id: int, rankings: Sequence[ShotRanking]) -> None:
+        """Rewrite rank, score and suggestion for the shots named, in one transaction.
+
+        Groups, positions, signal readings and the analysis time stay as they
+        are, and a shot not named keeps its ranking. This is what a re-rank
+        writes: it needs no image.
+
+        Raises :class:`InvalidAnalysisError` when a shot has no analysis result
+        in this roll or a score or rank is out of range, and
+        :class:`RollNotReviewableError` when the roll is past review. A refused
+        update changes nothing.
+        """
+        with self._transaction():
+            roll = self._roll_with_open_analysis(roll_id, "re-rank")
+            analysed = {
+                row["shot_id"]
+                for row in self._select(
+                    "SELECT shot_id FROM analysis_shots WHERE roll_id = ?", (roll.id,)
+                )
+            }
+            for ranking in rankings:
+                if ranking.shot_id not in analysed:
+                    raise InvalidAnalysisError(
+                        f"Couldn't re-rank roll {roll.name!r}: shot {ranking.shot_id} has no "
+                        "analysis result in this roll, so there is no ranking to rewrite. "
+                        "Nothing was changed.",
+                        hint=f"Analyse the roll first: image-roll analyse {roll.name}",
+                    )
+                _check_ranking(roll, ranking.shot_id, ranking.rank, ranking.score)
+            for ranking in rankings:
+                self._connection.execute(
+                    "UPDATE analysis_shots SET rank = ?, score = ?, suggestion = ?, "
+                    "suggestion_reason = ? WHERE shot_id = ?",
+                    (
+                        ranking.rank,
+                        ranking.score,
+                        ranking.suggestion.value,
+                        ranking.suggestion_reason,
+                        ranking.shot_id,
+                    ),
+                )
+
+    def list_analysis_groups(self, roll_id: int) -> list[AnalysisGroup]:
+        """A roll's groups in display order, each with its shots' results in capture order.
+
+        A roll that has not been analysed, and an unknown ``roll_id``, give an
+        empty list. A video has no result, so it is in no group.
+        """
+        shots: dict[int, list[ShotAnalysis]] = {}
+        for result in self._shot_analyses("analysis_shots.roll_id = ?", roll_id):
+            shots.setdefault(result.group_id, []).append(result)
+        rows = self._select(
+            "SELECT * FROM analysis_groups WHERE roll_id = ? ORDER BY position", (roll_id,)
+        )
+        return [
+            AnalysisGroup(
+                id=row["id"],
+                roll_id=row["roll_id"],
+                position=row["position"],
+                kind=GroupKind(row["kind"]),
+                shots=tuple(shots.get(row["id"], ())),
+            )
+            for row in rows
+        ]
+
+    def get_shot_analysis(self, shot_id: int) -> ShotAnalysis | None:
+        """One shot's analysis result, or ``None`` when it has none.
+
+        A shot has none when it is a video, when its roll has not been analysed,
+        or when no shot has that id.
+        """
+        found = self._shot_analyses("analysis_shots.shot_id = ?", shot_id)
+        return found[0] if found else None
+
+    def _shot_analyses(self, condition: str, value: int) -> list[ShotAnalysis]:
+        """Results matching ``condition`` (written by the caller), by group then position."""
+        signals: dict[int, list[SignalValue]] = {}
+        for row in self._select(
+            "SELECT analysis_signals.* FROM analysis_signals "
+            "JOIN analysis_shots ON analysis_shots.shot_id = analysis_signals.shot_id "
+            f"WHERE {condition} ORDER BY analysis_signals.rowid",
+            (value,),
+        ):
+            signals.setdefault(row["shot_id"], []).append(_signal_value(row))
+        rows = self._select(
+            "SELECT analysis_shots.*, files.sha256 AS source_sha256 FROM analysis_shots "
+            "LEFT JOIN files ON files.id = analysis_shots.source_file_id "
+            f"WHERE {condition} ORDER BY analysis_shots.group_id, analysis_shots.position",
+            (value,),
+        )
+        return [_shot_analysis(row, tuple(signals.get(row["shot_id"], ()))) for row in rows]
+
+    def _roll_with_open_analysis(self, roll_id: int, doing: str) -> Roll:
+        """The roll, when its analysis results may still change."""
+        roll = self.get_roll_by_id(roll_id)
+        if roll.state not in REVIEWABLE_ROLL_STATES:
+            raise RollNotReviewableError(
+                f"Couldn't {doing} roll {roll.name!r}: the roll is '{roll.state}', and analysis "
+                "results change only while a roll is "
+                f"{' or '.join(s for s in RollState if s in REVIEWABLE_ROLL_STATES)}. "
+                "Nothing was changed.",
+                hint="The results stored before the roll was approved are still there to read.",
+            )
+        return roll
+
+    def _files_by_shot(self, roll_id: int) -> dict[int, set[int]]:
+        """Every shot of a roll with the ids of its files."""
+        found: dict[int, set[int]] = {
+            row["id"]: set()
+            for row in self._select("SELECT id FROM shots WHERE roll_id = ?", (roll_id,))
+        }
+        for row in self._select("SELECT id, shot_id FROM files WHERE roll_id = ?", (roll_id,)):
+            found[row["shot_id"]].add(row["id"])
+        return found
+
     # --- internals -------------------------------------------------------------------------
 
     @contextmanager
@@ -710,4 +909,101 @@ def _event(row: sqlite3.Row) -> Event:
         old=row["old"],
         new=row["new"],
         detail=json.loads(row["detail"]),
+    )
+
+
+# --- analysis ------------------------------------------------------------------------------
+
+
+def _check_analysis(
+    roll: Roll, groups: Sequence[AnalysisGroupDraft], files_by_shot: Mapping[int, set[int]]
+) -> None:
+    """Refuse analysis results the catalogue could not hold, before anything is written."""
+    seen: set[int] = set()
+    for group in groups:
+        if not group.shots:
+            raise _invalid_analysis(roll, "a group has no shots. A group holds at least one shot")
+        for draft in group.shots:
+            _check_shot_analysis(roll, draft, files_by_shot, seen)
+            seen.add(draft.shot_id)
+
+
+def _check_shot_analysis(
+    roll: Roll, draft: ShotAnalysisDraft, files_by_shot: Mapping[int, set[int]], seen: set[int]
+) -> None:
+    if draft.shot_id not in files_by_shot:
+        raise _invalid_analysis(roll, f"shot {draft.shot_id} is not a shot of this roll")
+    if draft.shot_id in seen:
+        raise _invalid_analysis(
+            roll, f"shot {draft.shot_id} appears more than once. A shot is in exactly one group"
+        )
+    if (
+        draft.source_file_id is not None
+        and draft.source_file_id not in files_by_shot[draft.shot_id]
+    ):
+        raise _invalid_analysis(
+            roll,
+            f"file {draft.source_file_id} is given as the source of shot {draft.shot_id}'s "
+            "preview and is not one of that shot's files",
+        )
+    _check_ranking(roll, draft.shot_id, draft.rank, draft.score)
+    names: set[str] = set()
+    for signal in draft.signals:
+        if signal.name in names:
+            raise _invalid_analysis(
+                roll, f"shot {draft.shot_id} has two readings of the signal {signal.name!r}"
+            )
+        names.add(signal.name)
+        if not math.isfinite(signal.value) or not 0.0 <= signal.score <= 1.0:
+            raise _invalid_analysis(
+                roll,
+                f"shot {draft.shot_id}'s reading of the signal {signal.name!r} is unusable "
+                f"(value {signal.value}, score {signal.score}). A value is a finite number and "
+                "a score lies between 0 and 1",
+            )
+
+
+def _check_ranking(roll: Roll, shot_id: int, rank: int | None, score: float | None) -> None:
+    if rank is not None and rank < 1:
+        raise _invalid_analysis(roll, f"shot {shot_id} has the rank {rank}. Ranks start at 1")
+    if score is not None and not 0.0 <= score <= 100.0:
+        raise _invalid_analysis(
+            roll, f"shot {shot_id} has the score {score}. A score lies between 0 and 100"
+        )
+
+
+def _invalid_analysis(roll: Roll, what: str) -> InvalidAnalysisError:
+    return InvalidAnalysisError(
+        f"Couldn't store analysis results for roll {roll.name!r}: {what}. Nothing was changed.",
+        hint="This is a fault in the code that built the results, and the roll's files are "
+        f"untouched. Run the analysis again: image-roll analyse {roll.name}",
+    )
+
+
+def _signal_value(row: sqlite3.Row) -> SignalValue:
+    return SignalValue(
+        name=row["name"],
+        value=row["value"],
+        score=row["score"],
+        reasons=tuple(json.loads(row["reasons"])),
+    )
+
+
+def _shot_analysis(row: sqlite3.Row, signals: tuple[SignalValue, ...]) -> ShotAnalysis:
+    return ShotAnalysis(
+        shot_id=row["shot_id"],
+        roll_id=row["roll_id"],
+        group_id=row["group_id"],
+        position=row["position"],
+        analysed_at=datetime.fromisoformat(row["analysed_at"]),
+        source_file_id=row["source_file_id"],
+        source_sha256=row["source_sha256"],
+        no_preview_reason=row["no_preview_reason"],
+        dhash=row["dhash"],
+        proxy_digest=row["proxy_digest"],
+        rank=row["rank"],
+        score=row["score"],
+        suggestion=Suggestion(row["suggestion"]),
+        suggestion_reason=row["suggestion_reason"],
+        signals=signals,
     )
