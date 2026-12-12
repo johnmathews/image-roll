@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from image_roll.config import Settings
 from image_roll.demo.build import DEFAULT_SEED, build_demo_roll
+from image_roll.demo.login import DEMO_PASSWORD, DEMO_USER
 
 if TYPE_CHECKING:
     from image_roll.cli import Subparsers
@@ -65,4 +66,8 @@ def run_demo_roll(args: argparse.Namespace, settings: Settings) -> int:
             "were left out."
         )
     print("Start the API with: image-roll serve")
+    print(
+        f"To have it ask for the demo login ({DEMO_USER} / {DEMO_PASSWORD}): "
+        "image-roll serve --demo-login"
+    )
     return 0

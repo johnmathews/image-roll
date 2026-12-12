@@ -1,7 +1,7 @@
 """Who may call the app: the host allow-list, writes from another site, and JSON-only writes.
 
-The app has no login. These checks are what keeps a web page on another site,
-open in a browser on the same network, from reading the roll or approving it.
+These checks come before the login. They are what keeps a web page on another site,
+open in a browser that is logged in, from reading the roll or approving it.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from image_roll.catalogue.models import RollState
 from image_roll.config import ENV_ALLOWED_HOSTS, Settings
 from image_roll.web.app import create_app
 from image_roll.web.guard import host_name, same_origin
-from tests.web.support import BASE_URL, decisions, error_of, roll_of, stills
+from tests.web.support import BASE_URL, decisions, error_of, logged_in, roll_of, stills
 
 EVIL = {"Origin": "https://evil.example", "Referer": "https://evil.example/page"}
 
@@ -39,7 +39,7 @@ def site(shared: Settings, tmp_path: Path) -> Iterator[TestClient]:
     built = tmp_path / "dist"
     built.mkdir()
     (built / "index.html").write_text("<!doctype html><title>image-roll</title>")
-    with TestClient(create_app(shared, static_dir=built), base_url=BASE_URL) as client:
+    with logged_in(create_app(shared, static_dir=built)) as client:
         yield client
 
 
@@ -240,7 +240,10 @@ def test_behind_a_proxy_that_ends_tls_the_apps_own_origin_still_matches(shared: 
     """The browser says https and no port. The app sees http and the name the proxy passed on."""
     settings = replace(shared, allowed_hosts=("photos.example.com",))
     roll = roll_of(shared)
-    with TestClient(create_app(settings, static_dir=None), base_url=BASE_URL) as client:
+    # The session cookie of such a server is marked Secure, so the client speaks https.
+    with logged_in(
+        create_app(settings, static_dir=None), base_url="https://photos.example.com"
+    ) as client:
         own = client.post(
             "/api/tuning/preview",
             json={"tuning": {}, "roll": roll.name},
@@ -295,10 +298,13 @@ def write_routes(client: TestClient) -> list[tuple[str, str]]:
     return found
 
 
-def test_the_api_has_the_six_writes_this_file_expects(reader: TestClient) -> None:
+def test_the_api_has_the_writes_this_file_expects(reader: TestClient) -> None:
+    """The six writes of the review, and logging in and out."""
     assert sorted(write_routes(reader)) == [
+        ("DELETE", "/api/session"),
         ("POST", "/api/rolls/anything/approve"),
         ("POST", "/api/rolls/anything/undo"),
+        ("POST", "/api/session"),
         ("POST", "/api/tuning/preview"),
         ("PUT", "/api/rolls/anything/decisions"),
         ("PUT", "/api/shots/1/decision"),
@@ -314,7 +320,10 @@ def test_every_write_takes_json_only(reader: TestClient, content_type: str | Non
     """A page on another site can send these three types without the browser asking first."""
     headers = {} if content_type is None else {"Content-Type": content_type}
 
-    for method, path in write_routes(reader):
+    # A DELETE takes no body, and no page on another site can send one without a preflight.
+    writes = [(method, path) for method, path in write_routes(reader) if method != "DELETE"]
+    assert len(writes) == 7
+    for method, path in writes:
         response = reader.request(method, path, headers=headers, content=b'{"keep_all": true}')
 
         error = error_of(response, 415, "unsupported_media_type")

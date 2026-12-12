@@ -21,9 +21,29 @@ ENV_IMMICH_SERVER = "IMAGE_ROLL_IMMICH_SERVER"
 ENV_IMMICH_API_KEY = "IMAGE_ROLL_IMMICH_API_KEY"
 ENV_NTFY_URL = "IMAGE_ROLL_NTFY_URL"
 ENV_ALLOWED_HOSTS = "IMAGE_ROLL_ALLOWED_HOSTS"
+ENV_LOGIN_USER = "IMAGE_ROLL_LOGIN_USER"
+ENV_LOGIN_PASSWORD_HASH = "IMAGE_ROLL_LOGIN_PASSWORD_HASH"
+ENV_SESSION_SECRET = "IMAGE_ROLL_SESSION_SECRET"
+ENV_DEBUG = "IMAGE_ROLL_DEBUG"
 
 #: The host names the review app answers to when the setting is left out: this machine only.
 DEFAULT_ALLOWED_HOSTS: tuple[str, ...] = ("localhost", "127.0.0.1", "::1")
+
+_YES = frozenset({"1", "true", "yes", "on"})
+_NO = frozenset({"", "0", "false", "no", "off"})
+
+
+def _flag(source: Mapping[str, str], name: str) -> bool:
+    """A yes-or-no setting. Left out, it is a no."""
+    value = source.get(name, "").strip().lower()
+    if value in _YES:
+        return True
+    if value in _NO:
+        return False
+    raise ConfigError(
+        f"{name} is set to {value!r}, which is neither a yes nor a no.",
+        hint=f"Set {name}=1 to turn it on, or leave it out to keep it off.",
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +63,15 @@ class Settings:
     #: The host names the review app answers to, without ports. A request whose ``Host``
     #: header names another host is refused. ``*`` turns the check off.
     allowed_hosts: tuple[str, ...] = DEFAULT_ALLOWED_HOSTS
+    #: The review app's one user. With the hash and the secret below it turns the login
+    #: on. ``image_roll.web.auth`` checks the three and decides what the app enforces.
+    login_user: str | None = None
+    #: The password as ``image-roll hash-password`` printed it. Never the password itself.
+    login_password_hash: str | None = field(default=None, repr=False)
+    #: The key that signs the session cookie.
+    session_secret: str | None = field(default=None, repr=False)
+    #: Serves the API's own docs page and schema. Off on anything another machine reaches.
+    debug: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -70,6 +99,10 @@ class Settings:
             immich_api_key=source.get(ENV_IMMICH_API_KEY, "").strip() or None,
             ntfy_url=source.get(ENV_NTFY_URL, "").strip() or None,
             allowed_hosts=hosts or DEFAULT_ALLOWED_HOSTS,
+            login_user=source.get(ENV_LOGIN_USER, "").strip() or None,
+            login_password_hash=source.get(ENV_LOGIN_PASSWORD_HASH, "").strip() or None,
+            session_secret=source.get(ENV_SESSION_SECRET, "").strip() or None,
+            debug=_flag(source, ENV_DEBUG),
         )
 
     @property

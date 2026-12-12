@@ -19,24 +19,51 @@ curl http://127.0.0.1:8420/api/rolls
 ```
 
 1. `image-roll serve [--host 127.0.0.1] [--port 8420]` runs the API with uvicorn in one process.
-2. The API has no login. It listens on `127.0.0.1` by default. Put Traefik or Tailscale in front of it before anything else can reach it, and list the name the app is then opened under in `IMAGE_ROLL_ALLOWED_HOSTS` (§1.1).
+2. It listens on `127.0.0.1` by default and, run this way, needs no login: every host name it answers to is this machine's own (§1.2). Before anything else can reach it, set the login, put HTTPS in front of it, and list the name the app is then opened under in `IMAGE_ROLL_ALLOWED_HOSTS` (§1.1).
 3. The API sends no CORS headers. It serves the front end from its own origin (§7). A front-end dev server on another port has to proxy `/api` and send the API a `Host` header and an `Origin` header that name the same host and port (§1.1). `frontend/vite.config.ts` sets both to the API's own address.
-4. FastAPI's own pages are at `/api/docs` and `/api/openapi.json`.
-5. `serve` prints the host names it answers to when it starts.
+4. FastAPI's own pages, `/api/docs` and `/api/openapi.json`, are off. `IMAGE_ROLL_DEBUG=1` turns both on (§1.3).
+5. `serve` prints the host names it answers to when it starts, and whether the API needs a login.
 
 ### 1.1 Who may call it
 
-A proxy in front of the app does not keep other web pages out. A page from any site, open in a browser that can reach the app, can send the app requests. Three checks stand where a login would. `src/image_roll/web/guard.py` holds them.
+A proxy in front of the app does not keep other web pages out. A page from any site, open in a browser that can reach the app, can send the app requests, and the browser adds the session cookie to some of them. Three checks keep such a page out, before the login (§1.2) is looked at. `src/image_roll/web/guard.py` holds them.
 
 1. **Host names.** Every request, for a page or for the API, must carry a `Host` header whose name is in `IMAGE_ROLL_ALLOWED_HOSTS`. The setting is a comma-separated list of names without ports, and defaults to `localhost,127.0.0.1,::1`. The port and the letter case of the header are ignored. Any other host gets `400 host_not_allowed`: the message names the host and the hint names the setting and its current names. This stops a page that points its own host name at the server's address (DNS rebinding). A lone `*` turns the check off, for use behind a proxy that checks the name itself.
 2. **Other sites.** A request with any method but `GET` or `HEAD` gets `403 cross_site_request` when its `Sec-Fetch-Site` header is `cross-site` or `same-site`, or when its `Origin` header names a host and port other than the request's own `Host`. The scheme is not compared, because a proxy that ends TLS hands the app plain HTTP. A missing port counts as the default port of the origin's scheme. A request with neither header passes: `curl` and scripts send neither, and a browser sends `Origin` with every write.
-3. **JSON only.** Every `PUT` and `POST` endpoint takes `Content-Type: application/json` and nothing else. Any other type, or none, gets `415 unsupported_media_type` before the body is read. An HTML form cannot send that type, and a script on another site cannot send it without a preflight request, which the API refuses.
+3. **JSON only.** Every `PUT` and `POST` endpoint, `POST /api/session` included, takes `Content-Type: application/json` and nothing else. Any other type, or none, gets `415 unsupported_media_type` before the body is read. An HTML form cannot send that type, and a script on another site cannot send it without a preflight request, which the API refuses.
 
 A `GET` from another site is still answered once its host passes check 1. A read changes nothing, and without CORS headers the other site's script cannot see the answer.
 
-Every response, pages and refusals included, carries `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY`. A page on another site cannot show the app in a frame, so it cannot have its visitor click Keep, Reject or Approve unseen.
+Every response, pages and refusals included, carries four headers:
+
+| Header | Why |
+| --- | --- |
+| `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` | a page on another site cannot show the app in a frame, so it cannot have its visitor click Keep, Reject or Approve unseen |
+| `X-Content-Type-Options: nosniff` | a browser uses the type the server names and never guesses another from the bytes |
+| `Referrer-Policy: same-origin` | a link out of the app tells the other site nothing, a roll's name included |
 
 A reverse proxy must pass the browser's `Host` header on. Traefik does unless `passHostHeader` is turned off. When the proxy replaces `Host` and leaves `Origin` as the browser sent it, every write answers `403 cross_site_request`.
+
+### 1.2 Login
+
+The app has one user. `src/image_roll/web/auth.py` and `session.py` hold the login.
+
+1. **Three settings turn it on:** `IMAGE_ROLL_LOGIN_USER`, `IMAGE_ROLL_LOGIN_PASSWORD_HASH` and `IMAGE_ROLL_SESSION_SECRET` ([runbook.md](runbook.md) §4). `image-roll hash-password` makes the hash. It reads the password from a prompt or from standard input, never from an argument.
+2. **With the three set,** every path under `/api` needs a session, except `GET /api/health` and `POST /api/session`. Previews are under `/api`, so they need one too. A request without a session gets `401 login_required` before its body is read. Pages and the front end's files are not under `/api` and need none, so the login screen loads.
+3. **With none set,** the API answers without a login, and only when every name in `IMAGE_ROLL_ALLOWED_HOSTS` is this machine's own: `localhost`, `::1` or an address in `127.0.0.0/8`. With any other name in the list, or `*`, `serve` refuses to start and says which settings to add. With one or two of the three set it refuses too.
+4. **The session** is a signed cookie, `image_roll_session`: `HttpOnly`, `SameSite=Lax`, `Path=/api`, and `Secure` whenever a name in the list is not this machine's own. A browser sends a `Secure` cookie over HTTPS only, so such a server needs HTTPS in front of it. The cookie lasts 7 days from the last request and 30 days from the login at most. Changing the password hash or the session secret ends every session.
+5. **Log out** (`DELETE /api/session`) clears the cookie in the browser. The server keeps no list of sessions, so a copy of the cookie made before stays good until it runs out. Change `IMAGE_ROLL_SESSION_SECRET` to end every session at once.
+6. **The password** is stored as an scrypt hash with its own salt and cost: `scrypt:<n>:<r>:<p>:<salt>:<key>`, the last two in hexadecimal. A login runs the same scrypt work whether the user name is right or not, and compares both in constant time. The answer to a failed login never says which of the two was wrong.
+7. **Failed logins back off.** One counter covers the whole server. After five failures in a row every further attempt waits first: 1 second, then 2, doubling to 30. A success sets the counter back to zero. Attempts are checked one at a time, and when eight wait the next gets `429 login_busy`. Other requests are not held up.
+8. **The demo login** is `demo` with the password `demo-password`, for a server on this machine only. `image-roll serve --demo-login` sets it, with a session secret made for that run. The server refuses to start with that password, however it was set, when a name in `IMAGE_ROLL_ALLOWED_HOSTS` is not this machine's own.
+9. `--host` is the address the server listens on, and the login does not depend on it. A server without a login that listens on another address than this machine's own (as the container image does) answers anyone who can reach the port and sends `Host: localhost`. `serve` says so when it starts. Publish that port on `127.0.0.1` only, or set the login.
+
+### 1.3 Limits and debug
+
+1. **Request bodies** are capped at 64 KiB. A larger one, or one whose `Content-Length` says it is larger, gets `413 body_too_large` and is not read further. The largest body the review app sends is a few KiB.
+2. **Paths in responses are relative to the photos root.** `outbox_path` and every path in a message or hint are given as `20_outbox/<roll>`, never as the server's full path. A catalogue kept outside the root (`IMAGE_ROLL_CATALOGUE_DB`) shows as its file name. The server's log holds the full text of every `500` and `503`.
+3. **`IMAGE_ROLL_DEBUG=1`** serves `/api/docs` and `/api/openapi.json`. The docs page loads its script from a public CDN, which then runs on the app's own origin with the session, so leave the setting off on a server anything else can reach. Both paths are under `/api` and need a session like any other.
+4. Without the debug setting, `/api/openapi.json` is still served by a server that has no login (item 3 of §1.2), because the front end's end-to-end tests read it. `/api/docs` is not.
 
 ## 2. The demo roll
 
@@ -51,6 +78,7 @@ A reverse proxy must pass the browser's `Host` header on. Traefik does unless `p
 7. Run again on a dataset that holds a demo roll, the command says so, adds nothing and exits 0.
 8. The command refuses a dataset that holds a roll from any other source, so test pictures never land in a real library by accident. `--force` overrides that.
 9. To start again, delete the folder `IMAGE_ROLL_PHOTOS_ROOT` names and run the command again.
+10. The command ends by naming the two ways to serve the roll: `image-roll serve`, and `image-roll serve --demo-login` for the demo login of §1.2.
 
 ## 3. Errors
 
@@ -60,11 +88,13 @@ Every error has one shape, FastAPI's own validation errors included.
 {"error": {"code": "unknown_roll", "message": "No roll named 'x' is in the catalogue at …", "hint": "The newest rolls are: 2026-12-11_demo_01."}}
 ```
 
-`message` says what failed and why. `hint` says what to do, and is `null` when there is nothing to do.
+`message` says what failed and why. `hint` says what to do, and is `null` when there is nothing to do. Paths in both are relative to the photos root (§1.3).
 
 | Status | `code` | When |
 | --- | --- | --- |
 | 400 | `host_not_allowed` | the request's `Host` header names a host that is not in `IMAGE_ROLL_ALLOWED_HOSTS` (§1.1). Any path, pages included |
+| 401 | `login_required` | a path under `/api` was asked without a session, or with one that has run out (§1.2) |
+| 401 | `login_failed` | `POST /api/session` with a user name or password that is not right. The body is the same for both |
 | 403 | `cross_site_request` | a request that is not a `GET` or `HEAD` came from another site (§1.1) |
 | 404 | `unknown_roll`, `unknown_shot` | no roll has that name, no shot has that id |
 | 404 | `no_preview` | the shot has no cached preview. The message gives the reason |
@@ -77,9 +107,12 @@ Every error has one shape, FastAPI's own validation errors included.
 | 409 | `nothing_to_undo` | the roll has no decision action left to undo |
 | 409 | `roll_not_analysed` | a ranking was asked for a roll that is still `ingested` |
 | 409 | `outbox_conflict` | the outbox and the catalogue disagree about the roll |
+| 409 | `login_not_set_up` | `POST /api/session` on a server that has no login |
 | 409 | `promote_running` | approve while another promote of the same roll runs, from the command or from another request. Nothing changed. Ask for the roll again to see how it ended |
+| 413 | `body_too_large` | the request body is larger than 64 KiB (§1.3) |
 | 415 | `unsupported_media_type` | a `PUT` or `POST` endpoint got a `Content-Type` other than `application/json`, or none (§1.1) |
 | 422 | `invalid_request` | a field is missing, has the wrong type or is out of range. The message names the field |
+| 429 | `login_busy` | eight login attempts already wait their turn (§1.2) |
 | 500 | `operation_failed` | an expected failure with its own message and hint, for example a file missing from the inbox |
 | 500 | `internal_error` | anything unexpected. The body carries a reference and no detail. The server log holds the traceback under the same reference |
 | 503 | `dataset_not_ready` | the dataset has no catalogue yet. Run `image-roll init` |
@@ -87,11 +120,14 @@ Every error has one shape, FastAPI's own validation errors included.
 
 ## 4. Endpoints
 
-All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the header `Content-Type: application/json` and a JSON object as its body, `{}` when it has nothing to say.
+All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the header `Content-Type: application/json` and a JSON object as its body, `{}` when it has nothing to say. On a server with a login, every path but `GET /api/health` and `POST /api/session` needs a session (§1.2).
 
 | Method and path | Does |
 | --- | --- |
 | `GET /api/health` | says the server is up |
+| `GET /api/session` | says who is logged in |
+| `POST /api/session` | logs in |
+| `DELETE /api/session` | logs out |
 | `GET /api/rolls` | lists the rolls |
 | `GET /api/rolls/{name}` | one roll arranged for the contact sheet |
 | `GET /api/shots/{id}` | one shot in full |
@@ -273,14 +309,14 @@ Both are strict booleans: `"yes"` or `1` is a `422`. Both `true` in one request 
 ```json
 {
   "roll": {"name": "…", "state": "approved", "…": "as in 4.2"},
-  "status": "promoted", "outbox_path": "/photos/20_outbox/2026-12-11_demo_01",
+  "status": "promoted", "outbox_path": "20_outbox/2026-12-11_demo_01",
   "counts": {"shots_promoted": 41, "shots_rejected": 2, "files_promoted": 66},
   "message": "Promoted roll '2026-12-11_demo_01': …"
 }
 ```
 
 1. It runs `promote_roll` ([promote-upload.md](promote-upload.md) §2). Undecided shots are kept.
-2. `status` is `promoted` or `nothing_to_upload`. The second comes only from a request with `reject_all` (items 7 to 10): every shot was rejected, `outbox_path` is `null`, `counts.shots_promoted` is 0 and the roll's `state` is `uploaded` ([promote-upload.md](promote-upload.md) §2.2).
+2. `status` is `promoted` or `nothing_to_upload`. The second comes only from a request with `reject_all` (items 7 to 10): every shot was rejected, `outbox_path` is `null`, `counts.shots_promoted` is 0 and the roll's `state` is `uploaded` ([promote-upload.md](promote-upload.md) §2.2). `outbox_path` is relative to the photos root.
 3. A second approve is `409` with code `already_approved`. The message says where the roll is, and the hint names the upload command.
 4. A call on an approved roll whose earlier promote was interrupted finishes that promote and answers `200`.
 5. An approve while another promote of the roll runs is `409` with code `promote_running` and changes nothing. One promote of a roll runs at a time, whoever starts it ([promote-upload.md](promote-upload.md) §2.1).
@@ -300,6 +336,25 @@ Both are strict booleans: `"yes"` or `1` is a `422`. Both `true` in one request 
 9. `reject_all` on a roll under review that has a kept shot, undecided shots included, is `409` with code `not_all_rejected` and changes nothing. It means the decisions changed after the client asked for the confirmation. The client reads the roll again.
 10. A roll can be `approved` and still have no kept shot and no confirmation: `image-roll promote` ran from the command line while the last kept shots were rejected in the app. An approve of that roll is `409 all_rejected` too. Its message says the roll is approved already, and its hint names only `reject_all`, because the decisions are fixed. `{"reject_all": true}` closes the roll with `200`.
 11. On a roll that is approved with kept shots, or already closed, `reject_all` changes nothing about the answer: items 3 and 4 apply.
+
+### 4.10 `GET`, `POST` and `DELETE /api/session`
+
+```json
+{"username": "demo", "password": "demo-password"}
+```
+
+`POST` takes the user name and the password and answers with the session, and with the cookie of §1.2:
+
+```json
+{"username": "demo", "login_required": true}
+```
+
+1. `GET` answers the same shape for the session the request carries. On a server with a login it is `401 login_required` without one, which is how the front end learns to show the login screen. On a server with no login it answers `{"username": null, "login_required": false}`.
+2. A wrong user name or password is `401 login_failed`. The message says that one of the two is not right and never which. The hint describes the back-off. A user name or password longer than 1024 characters fails the same way.
+3. `DELETE` takes no body and answers `{"username": null, "login_required": true}` with a cookie that has run out. Without a session it is `401 login_required`.
+4. `POST` on a server with no login is `409 login_not_set_up`, and `DELETE` there changes nothing.
+5. A `POST` or `DELETE` from another site is `403 cross_site_request` (§1.1), so a page elsewhere can neither log a browser in nor out.
+6. A failed login is written to the server's log with the caller's address and the count of failures in a row. The user name and the password are never logged.
 
 ## 5. How undo works
 
@@ -351,7 +406,7 @@ docker run --rm -p 127.0.0.1:8420:8420 -v /path/to/photos:/photos image-roll
 docker exec <container> image-roll demo-roll
 ```
 
-1. Inside a container the server listens on every interface, and the published port decides who can reach it. Publish the port on `127.0.0.1` or behind the proxy only. The host-name check of §1.1 applies inside the container too: opened as `http://127.0.0.1:8420` or `http://localhost:8420` the app answers, and any other name needs `-e IMAGE_ROLL_ALLOWED_HOSTS=<names>`. The image's health check asks `127.0.0.1`. A list that leaves that name out makes the container report unhealthy, so keep `127.0.0.1` in it.
+1. Inside a container the server listens on every interface, and the published port decides who can reach it. Publish the port on `127.0.0.1` or behind the proxy only. A container that anything else reaches needs the login: pass the three settings of §1.2 with `-e` or `--env-file`. Without them the server says at start that the port is open to whoever reaches it (§1.2, item 9). The host-name check of §1.1 applies inside the container too: opened as `http://127.0.0.1:8420` or `http://localhost:8420` the app answers, and any other name needs `-e IMAGE_ROLL_ALLOWED_HOSTS=<names>`. The image's health check asks `127.0.0.1`. A list that leaves that name out makes the container report unhealthy, so keep `127.0.0.1` in it.
 2. The mounted dataset must be writable by uid 10001.
 3. Every `IMAGE_ROLL_*` variable in [development.md](development.md) §3 applies. Set `IMAGE_ROLL_CATALOGUE_DB` to a path on local disk when `/photos` is a network share.
 4. `.github/workflows/image.yml` builds the image on every pull request, starts it and asks `/api/health`. On a push to `main` it pushes `ghcr.io/johnmathews/image-roll` with the tags `latest` and the commit SHA.
@@ -368,3 +423,4 @@ docker exec <container> image-roll demo-roll
 6. **The image against a real dataset.** It ran with an empty scratch volume and the demo roll only. immich-go inside the image was started for its version and uploaded nothing.
 7. **Two server processes on one dataset.** The undo lock is per process. The promote lock is a file lock and holds across processes.
 8. **A real browser and a real proxy against the checks of §1.1.** The tests send the headers a browser sends (`Origin`, `Sec-Fetch-Site`, `Host`) through the test client. No browser, no Traefik and no Tailscale has been run against them.
+9. **The login from a browser.** The front end has no login screen yet, and its end-to-end tests run on a server with no login. The session cookie, its `Secure` flag behind a proxy that ends TLS, and the back-off have been driven through the test client only.

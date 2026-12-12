@@ -10,6 +10,9 @@ Each part of the pipeline registers its own commands from its own ``cli.py``:
 
 A handler returns the process exit code. It raises :class:`ImageRollError` for
 any failure a person can act on; ``main`` prints it and exits 1.
+
+A command that needs no dataset, such as ``hash-password``, sets ``plain_handler``
+in place of ``handler``. It takes the arguments alone, and no setting is read.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from image_roll.errors import ImageRollError
 
 type Subparsers = argparse._SubParsersAction[argparse.ArgumentParser]
 type Handler = Callable[[argparse.Namespace, Settings], int]
+type PlainHandler = Callable[[argparse.Namespace], int]
 
 #: Modules that expose ``register(subparsers)``. The lead adds one when a unit lands.
 COMMAND_MODULES: tuple[str, ...] = (
@@ -69,10 +73,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     handler: Handler | None = getattr(args, "handler", None)
-    if handler is None:
+    plain: PlainHandler | None = getattr(args, "plain_handler", None)
+    if handler is None and plain is None:
         parser.print_help(sys.stderr)
         return 2
     try:
+        if handler is None:
+            assert plain is not None
+            return plain(args)
         return handler(args, Settings.from_env())
     except ImageRollError as error:
         print(f"error: {error}", file=sys.stderr)

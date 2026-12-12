@@ -53,7 +53,9 @@ def test_approve_promotes_the_kept_shots_and_returns_the_outbox_path(
     expected = files_of(dataset, kept)
     assert set(body) == {"roll", "status", "outbox_path", "counts", "message"}
     assert body["status"] == "promoted"
-    assert body["outbox_path"] == str(folder)
+    # The place in the dataset, never the server's full path.
+    assert body["outbox_path"] == f"20_outbox/{roll.name}"
+    assert str(dataset.photos_root) not in response.text
     assert body["counts"] == {
         "shots_promoted": len(kept),
         "shots_rejected": 2,
@@ -91,7 +93,8 @@ def test_a_second_approve_is_a_409_that_says_where_the_roll_is(
 
     error = error_of(response, 409, "already_approved")
     assert roll.name in error["message"]
-    assert str(dataset.outbox / roll.name) in error["message"]
+    assert f"20_outbox/{roll.name}" in error["message"]
+    assert str(dataset.photos_root) not in response.text
     assert "image-roll upload" in error["hint"]
     assert tree(dataset.outbox) == outbox_before
     assert events(dataset) == events_before
@@ -320,7 +323,8 @@ def test_an_outbox_the_catalogue_cannot_explain_is_a_409(
     response = client.post(f"/api/rolls/{roll.name}/approve", json={})
 
     error = error_of(response, 409, "outbox_conflict")
-    assert str(folder) in error["message"]
+    assert f"20_outbox/{roll.name} already exists" in error["message"]
+    assert str(dataset.photos_root) not in response.text
     assert roll_of(dataset).state is RollState.ANALYSED
 
 

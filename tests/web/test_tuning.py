@@ -283,5 +283,6 @@ def test_a_tuning_file_a_person_broke_is_an_error_that_names_the_file(
 
     error = error_of(client.get("/api/tuning"), 500, "operation_failed")
 
-    assert str(dataset.weights_file) in error["message"]
+    assert "10_cull/weights.json" in error["message"]
+    assert str(dataset.photos_root) not in error["message"]
     assert "delete the file" in error["hint"]

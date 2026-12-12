@@ -65,14 +65,30 @@ def error_response(status: int, code: str, message: str, hint: str | None) -> JS
 
 
 def expected_error(request: Request, error: Exception) -> JSONResponse:
-    """An :class:`ImageRollError`: its own text, with the status its class maps to."""
+    """An :class:`ImageRollError`: its own text, with the status its class maps to.
+
+    The caller gets every path relative to the photos root. The log keeps the full text
+    of a 500 or a 503, for the person who has to find the file.
+    """
     assert isinstance(error, ImageRollError)
+    status, code = _status_of(error)
+    if status >= 500:
+        what = f"{request.method} {request.url.path}"
+        logger.warning("%s answered %d %s: %s", what, status, code, error)
+    paths = getattr(request.app.state, "paths", None)
+    message, hint = error.message, error.hint
+    if paths is not None:
+        message, hint = paths.text(message), None if hint is None else paths.text(hint)
+    return error_response(status, code, message, hint)
+
+
+def _status_of(error: ImageRollError) -> tuple[int, str]:
     if isinstance(error, ApiError):
-        return error_response(error.status, error.code, error.message, error.hint)
+        return error.status, error.code
     for kind, status, code in _MAPPED:
         if isinstance(error, kind):
-            return error_response(status, code, error.message, error.hint)
-    return error_response(500, OPERATION_FAILED, error.message, error.hint)
+            return status, code
+    return 500, OPERATION_FAILED
 
 
 def unexpected_error(request: Request, error: Exception) -> JSONResponse:
@@ -125,14 +141,14 @@ def http_error(status: int, method: str, path: str) -> JSONResponse:
             405,
             "method_not_allowed",
             f"{path} does not take {method} requests, so nothing was done.",
-            "The methods each path takes are listed in docs/api.md and at /api/docs.",
+            "The methods each path takes are listed in docs/api.md.",
         )
     if status == 404:
         return error_response(
             404,
             NOT_FOUND,
             f"Nothing is served at {path}: no endpoint or page has that path.",
-            "The API's paths all start with /api. They are listed in docs/api.md and at /api/docs.",
+            "The API's paths all start with /api. They are listed in docs/api.md.",
         )
     return error_response(
         status,
