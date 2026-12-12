@@ -15,7 +15,7 @@ This README records the design discussion and the decisions made so far (Decembe
 - Get photos and videos off each source without slow, clunky transfers such as the X100VI's WiFi.
 - Accept any mix of formats per shot: RAW+JPEG pairs, RAW only, JPEG only, HEIC, or others.
 - Store and track videos alongside photos. Videos aren't analysed or edited for now.
-- Store everything safely on TrueNAS.
+- Keep only the keepers, and store them safely on TrueNAS. A roll is reviewed once, and the rejects are deleted 14 days later.
 - Cull bad and repeated shots in a web UI **before** they reach Immich.
 - Do basic edits in the browser: exposure, contrast, dodge and burn, crop.
 - Apply Lightroom presets to RAW files. The result needs to be close to Lightroom's, not identical.
@@ -37,14 +37,14 @@ This README records the design discussion and the decisions made so far (Decembe
 | 10 | **Camera-agnostic.** Fujifilm first, iPhone second. Camera-specific behaviour (e.g. matching LUTs) is keyed by camera make and model from EXIF, never hard-coded. | Decided |
 | 11 | **The unit of work is a shot, not a file.** A shot is a group of files from one capture: RAW+JPEG, RAW only, JPEG only, HEIC, or a Live Photo (HEIC + MOV). Culling decisions apply to the whole shot. | Decided |
 | 12 | **Videos are stored and tracked, but not analysed or edited** for now. They're catalogued at ingest and passed through to Immich. | Decided |
-| 13 | How iPhone photos get in (Immich app, USB/Image Capture export, or iCloud export). | Open |
+| 13 | How iPhone photos get in (Immich app, USB/Image Capture export, or iCloud export). Deferred on 2026-12-12. Until then `image-roll ingest <folder>` takes an exported folder, and nothing in the pipeline may rule a route out. | Deferred |
 | 14 | **Built agentically**, with a Claude Fable agent overseeing the build and handing work to subagents. See [How to build it](#how-to-build-it). | Decided |
 | 15 | Use the **design-system** and **engineering** skills wherever they apply. | Decided |
 | 16 | **Linear (linear.app) is the UI/UX reference**: keyboard-first, fast and dense. It's a reference for how the app behaves, not a visual clone. | Decided |
 | 17 | One Python package, `image_roll`, under `src/` ([ADR-0001](docs/adr/0001-one-python-package-under-src.md)). | Decided |
 | 18 | The catalogue is SQLite with numbered migrations and a rollback journal, on local disk when the dataset is a network share ([ADR-0002](docs/adr/0002-sqlite-catalogue-with-numbered-migrations.md)). | Decided |
 | 19 | Stage changes go through the catalogue and are logged ([ADR-0003](docs/adr/0003-stage-changes-go-through-the-catalogue.md)). | Decided |
-| 20 | Rejected files stay in the inbox and are marked in the catalogue, until an inbox retention rule exists ([ADR-0004](docs/adr/0004-rejected-files-stay-in-the-inbox.md)). | Proposed |
+| 20 | **Keep only the keepers.** After upload, a second copy of each kept original goes to `library/YYYY/MM/DD/`. The rejects are set aside in `_rejected/<roll>/` and deleted 14 days later. The app has no Restore ([ADR-0010](docs/adr/0010-keep-only-the-keepers.md), which replaces ADR-0004). Not yet built. | Decided |
 | 21 | File metadata comes from exiftool 12.88 or later ([ADR-0005](docs/adr/0005-metadata-comes-from-exiftool.md)). | Decided |
 | 22 | An upload counts only when immich-go exits 0 with a clean log ([ADR-0006](docs/adr/0006-an-upload-succeeds-only-with-a-clean-log.md)). | Decided |
 | 23 | Front-end framework: Vue 3, Vite and Tailwind v4 ([ADR-0007](docs/adr/0007-the-review-front-end-is-vue-3.md)). | Decided |
@@ -52,6 +52,10 @@ This README records the design discussion and the decisions made so far (Decembe
 | 25 | Voice: plain words. The screen says group, shot, Edit and Retry preview. Strips and frame numbers are drawn and never named. Picked from round 2 of the same mockup. | Decided |
 | 26 | A card file is a duplicate only while its catalogued copy is on disk. Otherwise ingest refuses the card ([ADR-0008](docs/adr/0008-a-duplicate-needs-its-copy-on-disk.md)). | Decided |
 | 27 | An upload is proven by the `UPLOADED` marker a clean run writes. `READY` beside `FAILED` asks for a retry. One promote of a roll runs at a time ([ADR-0009](docs/adr/0009-the-uploaded-marker-proves-an-upload.md)). | Decided |
+| 28 | The app has its own login for one user: a signed session cookie, a scrypt password hash, credentials in the environment file ([ADR-0011](docs/adr/0011-the-app-has-its-own-login.md)). Not yet built. | Decided |
+| 29 | Follow the latest stable release of Immich, immich-go and every library. A new major Immich version is adopted after a test upload passes on a test instance ([ADR-0012](docs/adr/0012-follow-the-latest-stable.md)). | Decided |
+| 30 | Runs in one Proxmox guest, a VM first, with the card reader passed through. The photos are on an NFS dataset on the NAS, with the originals on a mirrored pool. The catalogue is on the guest's local disk and has its own backup. | Decided |
+| 31 | Edit is shown as a disabled control that says it is coming, until the first edit view exists. Not yet built. | Decided |
 
 ---
 
@@ -61,15 +65,18 @@ This README records the design discussion and the decisions made so far (Decembe
 
 ```
 photos/
-  00_inbox/2026-12-11_x100vi_01/ ← one roll per import, named by date and source; never modified (mounted read-only by the culler)
+  00_inbox/2026-12-11_x100vi_01/ ← one roll per import, named by date and source; read-only until the roll is closed
   10_cull/                      ← culling app state (SQLite, thumbnails, embeddings, masks); the SQLite file moves to local disk if this is a network share
   20_outbox/.staging/           ← promote step writes here first
   20_outbox/2026-12-11_x100vi_01/ ← approved roll + READY file
-  30_done/                      ← batches already uploaded to Immich
-  _rejected/
+  30_done/                      ← batches already uploaded to Immich, on their way to library/
+  library/2026/12/11/           ← the kept originals, by capture date in local time: year, month, day
+  _rejected/2026-12-11_x100vi_01/ ← a closed roll's rejects, deleted 14 days after they are set aside
 ```
 
-The safety net is ZFS snapshots on the dataset plus an offsite copy (e.g. TrueNAS Cloud Sync to Backblaze B2). A NAS on its own isn't a backup.
+`library/` and `_rejected/<roll>/` were decided on 2026-12-12 ([ADR-0010](docs/adr/0010-keep-only-the-keepers.md)) and are not yet built. Until they are, an uploaded roll stays in `30_done/` and its inbox roll stays whole ([docs/promote-upload.md](docs/promote-upload.md)).
+
+The safety net is ZFS snapshots on the dataset plus an offsite copy (e.g. TrueNAS Cloud Sync to Backblaze B2). A NAS on its own isn't a backup. The catalogue sits on the guest's local disk, outside those snapshots, so it has its own backup ([docs/runbook.md](docs/runbook.md) §2).
 
 ### Stages
 
@@ -92,7 +99,15 @@ The safety net is ZFS snapshots on the dataset plus an offsite copy (e.g. TrueNA
    ```
    The batch moves to `30_done` only when immich-go exits 0 and its log holds no error. A failed batch stays in the outbox with a `FAILED` marker. Flags checked against immich-go v0.32.0.
 
-Why immich-go: it groups RAW+JPEG pairs so each shot appears once in Immich. Immich (v3.4.2) imports RAW files but doesn't stack the pairs itself. immich-go v0.32.0 predates Immich v4, so stay on 3.4.x until that pairing is tested. immich-go also checks for duplicates and is a single binary.
+6. **Archive**: after the upload is recorded, each kept original moves from `30_done` to `library/YYYY/MM/DD/`, by the shot's capture date in local time. Immich holds one copy and `library/` holds the second.
+7. **Close**: each keeper's `library/` copy is verified against its catalogued checksum, then its inbox copy is removed. What remains in the inbox roll is the rejects, and the folder is renamed to `_rejected/<roll>/`. A keeper that fails verification stops the close with nothing renamed.
+8. **Sweep**: a daily timer deletes set-aside rejects 14 days after they were set aside. A file is deleted only when it is a verified duplicate of a `library/` copy, or it is rejected, its roll's upload is recorded and 14 days have passed.
+
+Stages 6 to 8 were decided on 2026-12-12 ([ADR-0010](docs/adr/0010-keep-only-the-keepers.md)) and are not yet built. Setting aside follows the recorded upload, never Approve: promote rebuilds the outbox from the inbox after a crash, so the inbox stays whole until the upload is done. The app has no Restore. An approved roll shows the `_rejected/<roll>/` path and the deletion date, and a wrong reject is rescued from that folder by hand.
+
+Why immich-go: it groups RAW+JPEG pairs so each shot appears once in Immich. Immich imports RAW files but doesn't stack the pairs itself. immich-go also checks for duplicates and is a single binary.
+
+Versions: image-roll follows the latest stable release of Immich and immich-go, which on 2026-12-12 are Immich v3.4.2 and immich-go v0.32.0. A new major version of Immich is adopted only after a test upload passes on a test instance ([ADR-0012](docs/adr/0012-follow-the-latest-stable.md)). immich-go v0.32.0 predates Immich v4 and that pairing is untested.
 
 ---
 
@@ -103,7 +118,7 @@ Why immich-go: it groups RAW+JPEG pairs so each shot appears once in Immich. Imm
 | Source | Status | Typical files |
 |--------|--------|---------------|
 | Fujifilm X100VI | First | RAF + JPG (or HEIF), MOV/MP4 video |
-| iPhone | Second (ingest route open) | HEIC, JPG, ProRAW DNG, Live Photos (HEIC + MOV), MOV video |
+| iPhone | Second (ingest route deferred) | HEIC, JPG, ProRAW DNG, Live Photos (HEIC + MOV), MOV video |
 | Other cameras | Later | Any RAW format LibRaw reads, JPG, HEIC, common video containers |
 
 ### Shots, not files
@@ -297,8 +312,8 @@ The design system (tokens, typography, spacing, components) is the first design 
 
 ### Rules for every agent
 
-1. **Originals are sacred.** Nothing writes to, moves or deletes files in `00_inbox` or on a card. A completed roll is read-only by file mode, and a card is mounted read-only.
-2. **No silent loss.** A file only changes stage through an explicit, logged state change in the catalogue. Rejects are moved, never deleted.
+1. **Originals are sacred.** Nothing writes to, moves or deletes a file on a card, and a card is mounted read-only. A roll in `00_inbox` is read-only by file mode until the roll is closed. A file is deleted only under [ADR-0010](docs/adr/0010-keep-only-the-keepers.md)'s conditions: it is a verified duplicate of a `library/` copy, or it is rejected, its roll's upload is recorded and 14 days have passed.
+2. **No silent loss.** A file only changes stage through an explicit, logged state change in the catalogue. That covers setting a reject aside and deleting it. Nothing is deleted without a catalogue record of what it was.
 3. **Camera-agnostic.** No hard-coded camera models, formats or "every shot has a RAW and a JPEG" assumptions. Camera-specific behaviour is keyed by EXIF make and model.
 4. **Shots, not files.** Every feature works on shots (see above), including single-file shots and Live Photos.
 5. **Small, reviewed changes.** One task per branch, tests included, independently reviewed before merge.

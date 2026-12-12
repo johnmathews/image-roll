@@ -1,6 +1,6 @@
 # Rejected files stay in the inbox
 
-**Status:** proposed (2026-12-12). Waiting for John's answer on inbox retention.
+**Status:** superseded by [ADR-0010](0010-keep-only-the-keepers.md) (2026-12-12). It was proposed on 2026-12-12 and held until John decided on retention.
 
 This is a point-in-time decision record. It is not kept in step with the code.
 

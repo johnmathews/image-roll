@@ -26,9 +26,13 @@
 
 ## 3. Files on disk
 
-- A completed roll in the inbox is never modified. Promote copies. Rejected files stay in the inbox and are marked in the catalogue. Nothing writes to `_rejected/` yet. (0004)
+- A card is never written to. A roll in the inbox is read-only until it is closed. Promote copies. (0010)
+- After a roll's upload is recorded, each kept original moves to `library/YYYY/MM/DD/` by capture date. Closing the roll verifies those copies, removes the keepers' inbox copies and renames what remains, the rejects, to `_rejected/<roll>/`. (0010)
+- A file is deleted only when it is a verified duplicate of a `library/` copy, or it is rejected, its roll's upload is recorded and 14 days have passed. The app has no Restore. (0010)
+- Decided 2026-12-12, not yet built. [promote-upload.md](../promote-upload.md) says what the code does today. Replaced: 0004 → 0010.
 
-- **Proposed, in force:** 0004
+- **In force:** 0010
+- **Superseded:** 0004
 
 ## 4. Upload
 
@@ -42,4 +46,12 @@
 
 - The review front end is a Vue 3 single-page app (Vite, Tailwind v4, TypeScript) in `frontend/`. It talks to the FastAPI review API over JSON, and FastAPI serves its built files. (0007)
 
-- **In force:** 0007
+- The app has its own login for one user: a signed session cookie, a scrypt password hash, and the credentials in the environment file. Every route under `/api` needs a session, except the health check and the log-in route. Decided 2026-12-12, not yet built. (0011)
+
+- **In force:** 0007, 0011
+
+## 6. Versions
+
+- image-roll follows the latest stable release of Immich, immich-go and every library and tool. A new major version of Immich is adopted only after a test upload passes on a test instance. Pins stay and are moved forward by a reviewed change. (0012)
+
+- **In force:** 0012

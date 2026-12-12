@@ -65,4 +65,6 @@ Outside the package:
 | Shots, not files | Fixture rolls cover every shot shape and each stage's tests run on them. |
 | Decisions are written down | CI fails when an ADR is missing from the digest. |
 
+Rules 1 and 2 were reworded on 2026-12-12 ([ADR-0010](adr/0010-keep-only-the-keepers.md)): an inbox roll is read-only until its roll is closed, and a file is deleted only when it is a verified duplicate of a `library/` copy, or it is rejected, its roll's upload is recorded and 14 days have passed. Close and the deletion are not yet built, so the checks above are the ones that run today. The change that builds each of them brings its check: close stops when a `library/` copy fails its checksum, the catalogue hands the deleter only files that meet all three conditions, and a test compares `library/` and every open inbox roll before and after a sweep.
+
 No check has run against a real card, a real camera's files or a real Immich server. [runbook.md](runbook.md) §8 lists what the first real run has to show.

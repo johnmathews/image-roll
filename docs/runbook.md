@@ -12,14 +12,24 @@
 1. Run image-roll in a **VM**, with the card reader passed through. A container (LXC) does not receive udev hotplug events, so inserting a card would start nothing. This is from general knowledge of LXC and is not yet tested here (§8).
 2. Run the web app, promote and the upload unit on the **same host**. The upload unit watches the outbox with inotify, which does not see changes another machine makes over NFS.
 3. Keep the catalogue database on **local disk** if the dataset reaches the VM over NFS or SMB. SQLite is not safe on a network filesystem. Set `IMAGE_ROLL_CATALOGUE_DB` (§4).
-4. Stay on **Immich 3.4.x**. immich-go 0.32.0 predates Immich v4 and has not been tested against it.
+4. Run the **latest stable** Immich and immich-go ([ADR-0012](adr/0012-follow-the-latest-stable.md)). On 2026-12-12 those are Immich v3.4.2 and immich-go v0.32.0. Move to a new major version of Immich only after a test upload passes on a test instance (§8). immich-go 0.32.0 predates Immich v4 and has not been tested against it.
 
 ## 2. The dataset on TrueNAS
 
-1. Create one dataset for the pipeline, for example `tank/photos`, and share it to the VM.
+1. Create one dataset for the pipeline, for example `<pool>/photos`, and share it to the VM.
 2. Add a periodic snapshot task on the dataset: hourly kept for a day, daily kept for a month.
 3. Add a Cloud Sync task to an offsite bucket (for example Backblaze B2) for `00_inbox` and `30_done`. A NAS on its own is no backup.
 4. Mount the dataset in the VM at the path `IMAGE_ROLL_PHOTOS_ROOT` names, for example `/mnt/photos`.
+5. Back up the catalogue every day when it is on the VM's local disk (§1). There it is outside the dataset's snapshots and the offsite copy, and it holds every decision and checksum. Copy it onto the dataset, where both cover it:
+
+   ```bash
+   sudo apt install sqlite3
+   sudo -u image-roll install -d <root>/10_cull/backup
+   sudo -u image-roll sqlite3 <catalogue.db> ".backup '<root>/10_cull/backup/catalogue.db'"
+   sudo -u image-roll sqlite3 <root>/10_cull/backup/catalogue.db "PRAGMA integrity_check"    # expect: ok
+   ```
+
+   `<catalogue.db>` is the value of `IMAGE_ROLL_CATALOGUE_DB` in the settings file (§4). `.backup` is safe while the app runs. Put the third line in the service user's crontab (`sudo crontab -u image-roll -e`) to run it daily. To restore, stop the web app and the upload unit, copy the backup over `<catalogue.db>` and start them again.
 
 image-roll creates the folders inside the dataset (§4). `00_inbox/<roll>/` is read-only once a roll is complete.
 
