@@ -13,7 +13,7 @@
 
 `analyse_roll(settings, catalogue, roll_name)` in `run.py` works through one roll in one process, one image at a time. No worker processes exist, because rawpy can deadlock in a forked worker.
 
-1. Refuse a roll that is `approved` or `uploaded`, and a roll whose inbox folder is missing.
+1. Refuse a roll that is past review (`approved`, `uploaded`, `nothing_kept` or `closed`), and a roll whose inbox folder is missing. For a roll that is `uploaded`, `nothing_kept` or `closed` the hint says where its files went: the close empties the inbox folder ([promote-upload.md](promote-upload.md) §14).
 2. Read the tuning file (§5). A malformed file stops the run before any image is opened.
 3. Skip every shot of shape `video`. A video gets no analysis row.
 4. For each other shot, make or reuse its two cached proxies (§2), then open the cached preview once and measure it: a difference hash, a digest of the preview file, and one reading per signal (§4).
@@ -153,7 +153,7 @@ One sharpness score gives one word. John picked the plain words "Blurry" and "So
 `rerank_roll(settings, catalogue, roll_name)` reads the stored readings and the tuning file, runs `rank_group` on every group and rewrites rank, score and suggestion. It opens no image, leaves groups and positions alone, and logs one `roll_reranked` event.
 
 1. A roll still `ingested` has nothing to re-rank. The error says to run `analyse` first.
-2. A roll that is `approved` or `uploaded` is refused, as for `analyse`.
+2. A roll that is past review is refused, as for `analyse`.
 3. A caller that wants a ranking without storing it (a live slider, for one) calls `rank_group` with a `Tuning` of its own.
 
 ## 8. Commands
@@ -192,7 +192,7 @@ Each is an `ImageRollError` with a message and a hint. `AnalysisError` is their 
 
 | Error | Raised when |
 | --- | --- |
-| `RollNotAnalysableError` | the roll is `approved` or `uploaded` |
+| `RollNotAnalysableError` | the roll is past review: `approved`, `uploaded`, `nothing_kept` or `closed` |
 | `RollNotAnalysedError` | `--rerank` names a roll that is still `ingested` |
 | `RollFolderMissingError` | `00_inbox/<roll>/` is not a folder |
 | `TuningFileError` | the tuning file is unreadable or holds an unusable value |

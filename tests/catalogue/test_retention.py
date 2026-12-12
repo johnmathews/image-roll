@@ -1004,7 +1004,7 @@ def test_retire_roll_moves_a_finished_roll_into_the_retired_tables(
                 set_aside_at=record.set_aside_at,
             ),
         )
-    assert {copy[0].fate for copy in found.values()} == set(FileFate)
+    assert {copy[0].fate for copy in found.values()} == {FileFate.ARCHIVED, FileFate.DELETED}
     # The live lookup no longer knows them: ingest asks both.
     assert catalogue.catalogued_copies(record.sha256 for record in files) == {}
 

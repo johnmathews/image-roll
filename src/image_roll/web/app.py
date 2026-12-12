@@ -33,7 +33,14 @@ from image_roll.analysis.scoring import (
 )
 from image_roll.analysis.signals import DEFAULT_SIGNALS
 from image_roll.catalogue.analysis_models import ShotRanking
-from image_roll.catalogue.models import REVIEWABLE_ROLL_STATES, Decision, Roll, RollState, Shot
+from image_roll.catalogue.models import (
+    REJECT_RETENTION,
+    REVIEWABLE_ROLL_STATES,
+    Decision,
+    Roll,
+    RollState,
+    Shot,
+)
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
@@ -396,8 +403,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
                     409,
                     "already_approved",
                     result.message,
-                    hint="A roll is approved once, and its decisions are then fixed. An "
-                    f"approved roll goes to Immich with: image-roll upload {result.roll.name}",
+                    hint=_already_approved_hint(result.roll),
                 )
             shots = catalogue.list_shots(result.roll.id)
             return {
@@ -413,3 +419,26 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             }
 
     return app
+
+
+def _already_approved_hint(roll: Roll) -> str:
+    """What happens next to a roll that was approved before, by the state it is in."""
+    once = "A roll is approved once, and its decisions are then fixed."
+    days = REJECT_RETENTION.days
+    if roll.state is RollState.NOTHING_KEPT:
+        return (
+            f"{once} Nothing of this roll goes to Immich. The daily sweep closes it: its "
+            f"files are set aside for {days} days and then deleted."
+        )
+    if roll.state is RollState.CLOSED:
+        return (
+            f"{once} This roll is finished: its kept files are in the library, and its "
+            f"rejected files are deleted {days} days after the close. Read the roll again to "
+            "see where they are."
+        )
+    if roll.state is RollState.UPLOADED:
+        return (
+            f"{once} This roll is in Immich. Its kept files move to the library and the roll "
+            "is closed by the next upload run or the daily sweep."
+        )
+    return f"{once} An approved roll goes to Immich with: image-roll upload {roll.name}"
