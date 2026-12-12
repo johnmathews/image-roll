@@ -24,10 +24,12 @@ Run all of these before a commit.
 ```bash
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
-uv run coverage run -m pytest && uv run coverage report
+uv run pytest -n auto --cov --cov-report= && uv run coverage report
 python3 scripts/check_adr_digest.py .
 python3 scripts/check_design_system.py brand/design-system --complete
 ```
+
+`pytest -n auto` runs the tests on one worker per core (pytest-xdist), and `--cov` combines the workers' coverage into one `.coverage` file (pytest-cov). `uv run coverage run -m pytest && uv run coverage report` gives the same report on one core, in about twice the time. `coverage run -m pytest -n auto` does not: it measures no worker.
 
 The front end has its own checks ([frontend.md](frontend.md) §2).
 
@@ -35,14 +37,17 @@ CI runs them in these jobs:
 
 | Workflow | Job | Runs |
 | --- | --- | --- |
-| `ci.yml` | `checks` | ruff, mypy, pytest with the coverage floor, the design-system gate and the ADR digest check, each gate's self-test first |
+| `ci.yml` | `checks` | ruff, mypy, pytest on every core with the coverage floor, the design-system gate and the ADR digest check, each gate's self-test first |
 | `ci.yml` | `frontend` | the tokens and raw-colour checks, ESLint, Prettier, `vue-tsc`, Vitest and the build |
-| `ci.yml` | `e2e` | the Playwright suite against `image-roll serve` with a demo roll |
-| `image.yml` | `build` | on a pull request: builds the container image and asks its health endpoint |
-| `image.yml` | `publish` | on a push to `main`: builds the image and pushes it to `ghcr.io/johnmathews/image-roll` |
+| `ci.yml` | `e2e-shard` | a third of the Playwright suite against `image-roll serve` with a demo roll, three times over, in Playwright's container image ([frontend.md](frontend.md) §8) |
+| `ci.yml` | `e2e` | passes only when every shard passed. It is the check named `End-to-end` |
+| `image.yml` | `build` | on a pull request that changes what the image is built from: builds the container image and asks its health endpoint |
+| `image.yml` | `publish` | on a push to `main`: builds the image, asks its health endpoint, and only then pushes it to `ghcr.io/johnmathews/image-roll` |
 
-1. Coverage must stay at or above the floor in `pyproject.toml` (`fail_under`).
+1. Coverage must stay at or above the floor in `pyproject.toml` (`fail_under`). `pytest --cov` and `coverage report` both fail under it.
 2. Tests marked `requires_exiftool` skip when exiftool is absent. Set `IMAGE_ROLL_REQUIRE_TOOLS=1` to make them fail instead, as CI does.
+3. A merge to `main` needs the checks named `checks`, `Front end` and `End-to-end`. A check's name is its job's `name`, so those three names stay as they are. `ci.yml` takes no `paths` filter: a filtered workflow does not start on a pull request that misses the filter, its checks never report, and the merge waits for ever. `image.yml` has one because `Build` is not required.
+4. Tests run in parallel, in any order. A test keeps its files under `tmp_path`, binds port 0 when it needs a port, and shares nothing with another test.
 
 ## 3. Settings
 
