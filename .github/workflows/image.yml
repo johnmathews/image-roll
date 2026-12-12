@@ -1,12 +1,25 @@
 name: Image
 
-# Builds the container image on every pull request, which proves the Dockerfile still builds.
-# A push to main also publishes it to ghcr.io/johnmathews/image-roll.
+# Builds the container image on a pull request that changes what the image is built from, which
+# proves the Dockerfile still builds. A push to main also publishes it to
+# ghcr.io/johnmathews/image-roll. Both start the image and ask its health endpoint, and a push
+# publishes only an image that answered.
 
 on:
   push:
     branches: [main]
   pull_request:
+    # What .dockerignore lets into the build, and this file. README.md goes in too, but only so
+    # the package installs: its words cannot break the image. `Build` is not a required check.
+    # A required check must never sit behind a filter like this one (see ci.yml).
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - pyproject.toml
+      - uv.lock
+      - src/**
+      - frontend/**
+      - .github/workflows/image.yml
   workflow_dispatch:
 
 permissions:
@@ -32,6 +45,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # The layer cache is the one the last publish from main saved. A pull request reads it
+      # and saves nothing, so its build cannot change what main builds from.
       - name: Build the image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -39,10 +54,13 @@ jobs:
           push: false
           load: true
           tags: ${{ env.IMAGE }}:ci
+          cache-from: type=gha
       - name: The container answers its health check
+        env:
+          TAG: ci
         run: |
-          docker run --detach --name image-roll-ci --publish 127.0.0.1:8420:8420 "$IMAGE:ci"
-          for attempt in $(seq 1 30); do
+          docker run --detach --name image-roll-ci --publish 127.0.0.1:8420:8420 "$IMAGE:$TAG"
+          for _ in $(seq 1 30); do
             if curl --silent --fail http://127.0.0.1:8420/api/health; then
               exit 0
             fi
@@ -63,16 +81,41 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Built into the runner's own Docker first, not pushed: nothing reaches the registry
+      # until the container has answered.
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          load: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: The container answers its health check
+        env:
+          TAG: ${{ github.sha }}
+        run: |
+          docker run --detach --name image-roll-ci --publish 127.0.0.1:8420:8420 "$IMAGE:$TAG"
+          for _ in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:8420/api/health; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs image-roll-ci
+          exit 1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push the image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          push: true
-          tags: |
-            ${{ env.IMAGE }}:latest
-            ${{ env.IMAGE }}:${{ github.sha }}
+      # The image that answered, byte for byte: pushed from the runner's Docker, not built again.
+      - name: Push the image that passed
+        env:
+          TAG: ${{ github.sha }}
+        run: |
+          docker push "$IMAGE:$TAG"
+          docker push "$IMAGE:latest"

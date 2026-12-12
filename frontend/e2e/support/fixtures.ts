@@ -3,7 +3,7 @@
  *
  * `demo` is one server per worker, for tests that only look. `freshDemo` is a new dataset and a
  * new server for one test, for tests that decide, undo or approve, so no test depends on what
- * another left behind.
+ * another left behind. Each dataset is its own copy of the one the run built (demo.ts).
  */
 import { test as base, expect, type Page } from '@playwright/test'
 
