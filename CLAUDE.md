@@ -37,6 +37,7 @@ CI runs all of these on every push and pull request (`.github/workflows/ci.yml`)
 | How the modules fit together | [docs/architecture.md](docs/architecture.md) |
 | What the catalogue holds and how to read and change it | [docs/catalogue.md](docs/catalogue.md) |
 | How files are classified, read and grouped into shots | [docs/shots.md](docs/shots.md) |
+| How a card becomes a roll, and what a rerun does after a crash | [docs/ingest.md](docs/ingest.md) |
 | How analysis previews, groups, scores and ranks a roll | [docs/analysis.md](docs/analysis.md) |
 | How a roll is promoted and uploaded, and the markers in the outbox | [docs/promote-upload.md](docs/promote-upload.md) |
 | How to set up, test and add a command | [docs/development.md](docs/development.md) |
