@@ -88,7 +88,7 @@ A mismatch stops the run with an error that names the file and both checksums. I
 
 1. Ingest writes each copy as `<name>.image-roll-part` and reads it back under that name. The file gets its own name by one rename, after the third read matches. A file under its own name in a work folder is therefore always a whole, verified copy, also after a run that was killed in the middle of a file.
 2. A copy never replaces an existing file. Ingest creates the `.image-roll-part` file exclusively and refuses to start or to rename when anything already sits at the file's own name.
-3. The suffix adds 16 bytes to the name. A source file whose name is within 16 bytes of the filesystem's limit stops the run with `Couldn't write <file>`.
+3. The suffix adds 16 bytes to the name. A name too long to take it (over 239 bytes) is copied under a short name made from the name's hash, with the same suffix.
 
 ## 6. Crash points and what a rerun does
 

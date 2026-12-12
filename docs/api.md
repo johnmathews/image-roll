@@ -34,6 +34,8 @@ A proxy in front of the app does not keep other web pages out. A page from any s
 
 A `GET` from another site is still answered once its host passes check 1. A read changes nothing, and without CORS headers the other site's script cannot see the answer.
 
+Every response, pages and refusals included, carries `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY`. A page on another site cannot show the app in a frame, so it cannot have its visitor click Keep, Reject or Approve unseen.
+
 A reverse proxy must pass the browser's `Host` header on. Traefik does unless `passHostHeader` is turned off. When the proxy replaces `Host` and leaves `Origin` as the browser sent it, every write answers `403 cross_site_request`.
 
 ## 2. The demo roll

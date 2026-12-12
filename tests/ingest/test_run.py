@@ -2088,3 +2088,36 @@ def test_ingest_with_the_real_exiftool_reader(card: Card, dataset: Settings) -> 
     pair = next(shot for shot in shots if shot.key == "DCIM/100MEDIA/IMG_0001")
     assert pair.shape is ShotShape.RAW_RENDERED
     assert (pair.make, pair.model) == (CAMERA_MAKE, CAMERA_MODEL)
+
+
+def test_the_sweep_never_removes_a_roll_another_run_catalogued_after_it_listed_the_rolls(
+    tmp_path: Path, card: Card, dataset: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two runs at once: B lists the rolls, A commits its roll, B sweeps before A's rename."""
+
+    class Killed(BaseException):
+        pass
+
+    def die(pending: Path, final: Path) -> None:
+        raise Killed
+
+    with monkeypatch.context() as patch:
+        patch.setattr(run_module, "_move_into_inbox", die)
+        with pytest.raises(Killed):
+            run(card, dataset)
+    pending = dataset.incoming / ROLL
+    before = tree_snapshot(pending)
+    assert before == tree_snapshot(card.root)
+    other = tmp_path / "other-card"
+    other.mkdir()
+
+    with Catalogue.open(dataset.catalogue_db) as catalogue:
+        # What run B read before run A's commit.
+        monkeypatch.setattr(catalogue, "list_rolls", list)
+        removed, kept = run_module._sweep_leftovers(dataset, catalogue, other)
+
+    assert removed == []
+    assert tree_snapshot(pending) == before
+    [leftover] = kept
+    assert leftover.path == pending
+    assert f"roll {ROLL}" in leftover.reason

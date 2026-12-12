@@ -24,8 +24,8 @@ from urllib.parse import urlsplit
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
-from starlette.datastructures import Headers
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from image_roll.config import ENV_ALLOWED_HOSTS
 from image_roll.web.errors import ApiError, error_response
@@ -45,20 +45,37 @@ _DEFAULT_PORTS = {"http": "80", "https": "443"}
 _QUOTED = 80
 
 
+#: Sent on every response. A page on another site that showed the app in a frame could
+#: have its visitor click Keep, Reject or Approve without seeing them, and those clicks
+#: are same-origin requests. No page of the app is ever meant to be framed.
+NO_FRAMING = {"Content-Security-Policy": "frame-ancestors 'none'", "X-Frame-Options": "DENY"}
+
+
 class RequestGuard:
-    """ASGI middleware: refuse a request for a host not served, or a write from another site."""
+    """ASGI middleware: refuse a request for a host not served, or a write from another site.
+
+    Every response it passes on or writes itself carries ``NO_FRAMING``.
+    """
 
     def __init__(self, app: ASGIApp, *, allowed_hosts: Iterable[str]) -> None:
         self._app = app
         self._hosts = frozenset(host_name(entry) for entry in allowed_hosts)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http":
-            refusal = self._refusal(scope["method"], Headers(scope=scope))
-            if refusal is not None:
-                await refusal(scope, receive, send)
-                return
-        await self._app(scope, receive, send)
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+
+        async def unframed(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message).update(NO_FRAMING)
+            await send(message)
+
+        refusal = self._refusal(scope["method"], Headers(scope=scope))
+        if refusal is not None:
+            await refusal(scope, receive, unframed)
+            return
+        await self._app(scope, receive, unframed)
 
     def _refusal(self, method: str, headers: Headers) -> JSONResponse | None:
         host = headers.get("host", "")

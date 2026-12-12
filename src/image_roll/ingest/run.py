@@ -618,15 +618,22 @@ def _split_duplicates(
     return fresh, duplicates
 
 
-def _on_dataset(settings: Settings, copy: CataloguedCopy) -> bool:
+def _on_dataset(
+    settings: Settings, copy: CataloguedCopy, *, apart_from: Path | None = None
+) -> bool:
     """Whether a catalogued file is where the catalogue says, with the size it recorded.
 
     One ``lstat`` and no read. A roll's files are under ``00_inbox/<roll>/`` at
     every stage, and under ``.incoming/<roll>/`` while a run is between its
     catalogue write and its rename. The inbox is looked at a second time for a
     roll that another run moved between the first two looks.
+
+    ``apart_from`` is a folder whose own files do not count. The sweep passes the
+    folder it is about to remove, so that folder is never its own surviving copy.
     """
     for folder in (settings.inbox, settings.incoming, settings.inbox):
+        if apart_from is not None and folder / copy.roll == apart_from:
+            continue
         try:
             found = (folder / copy.roll / copy.rel_path).lstat()
         except OSError:
@@ -893,8 +900,10 @@ def _sweep_leftovers(
     """Remove folders under ``.incoming`` whose every file has a catalogued copy on the dataset.
 
     A folder that holds a file the catalogue does not know, or one whose
-    catalogued copy is not on the dataset, is kept and reported: it may hold the
-    only copy of a photo, or belong to a run that is still going. An unfinished
+    catalogued copy is not elsewhere on the dataset, is kept and reported: it may
+    hold the only copy of a photo, or belong to a run that is still going. The
+    folder's own files never count as that other copy, which matters when another
+    run catalogues a roll after this run listed the rolls. An unfinished
     copy counts as no file: it never keeps a folder, and it goes when the folder
     goes. A folder with no file in it is left alone, because a run that has just
     started looks like that.
@@ -973,8 +982,15 @@ def _needed_leftover(
                 "If no other ingest is running, add its files with "
                 f"`image-roll ingest {folder}`, or remove the folder to discard them.",
             )
-        if not any(_on_dataset(settings, copy) for copy in copies):
+        if not any(_on_dataset(settings, copy, apart_from=folder) for copy in copies):
             roll = copies[0].roll
+            if folder == settings.incoming / roll:
+                # Another run catalogued this roll after this run listed the rolls.
+                return Leftover(
+                    folder,
+                    f"it is roll {roll}'s own folder, waiting to move into the inbox",
+                    "If no other ingest is running, run the ingest again to finish the roll.",
+                )
             return Leftover(
                 folder,
                 f"{rel_path} is in the catalogue as part of roll {roll}, and that roll's copy "

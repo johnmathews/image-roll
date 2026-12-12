@@ -26,6 +26,8 @@ CHUNK = 1024 * 1024
 #: What a copy's name ends in until it is verified. The suffix is image-roll's own, and
 #: ingest never copies a source file that carries it.
 UNFINISHED_SUFFIX = ".image-roll-part"
+#: The longest file name, in bytes, on ext4, ZFS and APFS.
+_NAME_LIMIT = 255
 
 # Read-only, never through a symbolic link, and never waiting on a pipe that was
 # swapped in for a file. Platforms without a flag get 0.
@@ -51,14 +53,27 @@ def is_unfinished(name: str) -> bool:
     return name.casefold().endswith(UNFINISHED_SUFFIX)
 
 
+def unfinished_name(name: str) -> str:
+    """The name a copy of ``name`` carries until it is verified.
+
+    The real name with the suffix added, so a leftover says which photo it was.
+    A name too long to take the suffix gets a short one made from its hash, so a
+    file the card could hold is never refused for the length of a temporary name.
+    """
+    longer = name + UNFINISHED_SUFFIX
+    if len(os.fsencode(longer)) <= _NAME_LIMIT:
+        return longer
+    return hashlib.sha256(os.fsencode(name)).hexdigest()[:32] + UNFINISHED_SUFFIX
+
+
 def copy_verified(source: Path, destination: Path, *, sha256: str) -> int:
     """Copy ``source`` to ``destination`` and prove the copy has the checksum ``sha256``.
 
     ``sha256`` is what an earlier read of ``source`` gave. The copy keeps the
     source's modification time. Returns the number of bytes copied.
 
-    The bytes are written and read back under ``destination``'s name with
-    ``UNFINISHED_SUFFIX`` added, and the file gets its real name only once it is
+    The bytes are written and read back under an unfinished name
+    (:func:`unfinished_name`), and the file gets its real name only once it is
     verified. ``destination`` must not exist: an existing file is never replaced.
     When anything fails, the unfinished or unverified copy is removed and the
     source is left exactly as it was. A process that is killed leaves the file
@@ -69,7 +84,7 @@ def copy_verified(source: Path, destination: Path, *, sha256: str) -> int:
     :class:`VerificationError` when the bytes read now, or the bytes on disk, do
     not have the checksum ``sha256``.
     """
-    unfinished = destination.with_name(destination.name + UNFINISHED_SUFFIX)
+    unfinished = destination.with_name(unfinished_name(destination.name))
     _reserve(destination, unfinished)
     try:
         read_digest, size = _write_copy(source, unfinished)

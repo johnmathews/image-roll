@@ -398,3 +398,24 @@ def test_the_health_check_the_image_runs_is_served(reader: TestClient) -> None:
 
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    ("path", "headers", "status"),
+    [
+        ("/", {}, 200),
+        ("/rolls/some-roll", {}, 200),
+        ("/api/health", {}, 200),
+        ("/api/rolls/no-such-roll", {}, 404),
+        ("/api/health", {"Host": "evil.example"}, 400),
+    ],
+)
+def test_no_response_may_be_shown_in_a_frame_on_another_site(
+    site: TestClient, path: str, headers: dict[str, str], status: int
+) -> None:
+    """A page that frames the app could have its visitor click Approve without seeing it."""
+    response = site.get(path, headers=headers)
+
+    assert response.status_code == status
+    assert response.headers["content-security-policy"] == "frame-ancestors 'none'"
+    assert response.headers["x-frame-options"] == "DENY"

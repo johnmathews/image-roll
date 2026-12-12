@@ -333,3 +333,28 @@ def test_a_destination_folder_that_refuses_writes_is_a_destination_error(
     assert str(folder / "IMG_0001.RAF") in caught.value.message
     assert "Permission denied" in caught.value.message
     assert list(folder.iterdir()) == []
+
+
+def test_a_name_at_the_file_systems_limit_is_still_copied(original: Path, tmp_path: Path) -> None:
+    """The unfinished name must not be longer than the limit the real name already meets."""
+    name = "L" * 251 + ".JPG"  # 255 bytes, the limit of ext4, ZFS and APFS
+    destination = tmp_path / "roll" / name
+
+    size = copy_verified(original, destination, sha256=hash_file(original)[0])
+
+    assert size == original.stat().st_size
+    assert entries(tmp_path / "roll") == [name]
+    assert destination.read_bytes() == original.read_bytes()
+
+
+def test_a_long_names_unfinished_copy_is_still_marked_unfinished(
+    original: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = "L" * 251 + ".JPG"
+    monkeypatch.setattr(copy_module, "_give_real_name", lambda unfinished, destination: None)
+
+    copy_verified(original, tmp_path / "roll" / name, sha256=hash_file(original)[0])
+
+    [left] = entries(tmp_path / "roll")
+    assert copy_module.is_unfinished(left)
+    assert len(os.fsencode(left)) <= 255
