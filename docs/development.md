@@ -1,6 +1,6 @@
 # Development
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([CI workflow](../.github/workflows/ci.yml) runs the same commands). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/workflows/`.
+**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([CI workflow](../.github/workflows/ci.yml) runs the same commands). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`.
 
 > Purpose
 >
@@ -86,3 +86,12 @@ npm run demo
 ```
 
 `npm run demo` builds the app, loads the demo roll into a temporary dataset, starts the API on a free port and prints the address. The front end's own checks are in [frontend.md](frontend.md) §2.
+
+## 7. Keep versions current
+
+The rule is ADR-0012's: image-roll runs the latest stable release of Immich, immich-go and every library, and moves up after a major release. A release candidate, beta or other pre-release never counts.
+
+1. **Dependabot** ([dependabot.yml](../.github/dependabot.yml)) checks the `uv`, `npm` (`frontend/`), `github-actions` and `docker` ecosystems every week. It opens one grouped pull request per ecosystem, at most two open at a time per ecosystem.
+2. **The weekly tool check** ([tool-versions.yml](../.github/workflows/tool-versions.yml)) covers what Dependabot cannot read: the immich-go version and its checksums, the exiftool tag and commit, and the Playwright image tag. It runs `python3 scripts/check_tool_versions.py`, which compares each pin with the latest stable release and prints one line per pin. When any pin is behind, the workflow opens one issue titled `Pinned tools are behind their latest stable release`, or rewrites that issue's body if it is still open. Run the script by hand for the same answer. `--selftest` proves the comparison offline.
+3. **Where each pin lives.** immich-go, the uv image, the Node image and exiftool are in the `Dockerfile`. exiftool is also in `ci.yml` (`EXIFTOOL_TAG` and `EXIFTOOL_SHA`). Node is also in `frontend/.node-version`. A bump of exiftool changes the tag and the commit SHA together, in both files, and the build checks the SHA against the tag (`git ls-remote https://github.com/exiftool/exiftool refs/tags/<tag>`).
+4. **Playwright moves with its image.** The `e2e-shard` job runs in `mcr.microsoft.com/playwright:v<version>-noble@sha256:...`, and `<version>` must equal `@playwright/test` in `frontend/package-lock.json`. Dependabot bumps the package and not the image, so its pull request fails the job's first step until the image tag and digest change in the same commit. Take the digest from `docker buildx imagetools inspect mcr.microsoft.com/playwright:v<version>-noble`.

@@ -28,14 +28,14 @@ jobs:
       # pinned release comes from exiftool's own repository. It is a Perl script: no build step.
       - name: Install exiftool
         env:
-          EXIFTOOL_TAG: "13.55"
-          EXIFTOOL_SHA: de11d240cf7e521e939a0575a128ffe01b63be05
+          EXIFTOOL_TAG: "13.68"
+          EXIFTOOL_SHA: a0eb57a5eb9f043bd67530fec6efece88931bb64
         run: |
           git clone --quiet --depth 1 --branch "$EXIFTOOL_TAG" https://github.com/exiftool/exiftool "$RUNNER_TEMP/exiftool"
           test "$(git -C "$RUNNER_TEMP/exiftool" rev-parse HEAD)" = "$EXIFTOOL_SHA"
           echo "$RUNNER_TEMP/exiftool" >> "$GITHUB_PATH"
       # setup-uv publishes only full version tags, no floating major tag.
-      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -73,7 +73,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: frontend/.node-version
           cache: npm
@@ -104,7 +104,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
       # The runner's own user, as on a plain runner. Root would ignore the read-only inbox roll.
       options: --user 1001
     strategy:
@@ -124,13 +124,13 @@ jobs:
             echo "::error::package-lock.json has @playwright/test ${locked}, and the e2e-shard job runs in another Playwright image. Set the image in .github/workflows/ci.yml to v${locked}-noble with its digest."
             exit 1
           fi
-      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
       # The tests start `image-roll` from .venv/bin, which this makes.
       - run: uv sync --locked
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: frontend/.node-version
           cache: npm

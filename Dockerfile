@@ -8,15 +8,21 @@
 
 # Base images are pinned by digest. Each tag is kept beside it for the next update.
 ARG PYTHON_IMAGE=python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
-ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.0@sha256:cdc6093146eb3ff6a40107b38f008b789e050e77ad87865e381d9917da55a168
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027
 # The front end is built with the Node version frontend/.node-version names.
-ARG NODE_IMAGE=node:22.22.0-trixie-slim@sha256:465a8c8f0f4103861bcbcf3e512608394b7155eccb1955425f4ea3f672ddc53e
+ARG NODE_IMAGE=node:22.24.0-trixie-slim@sha256:8aab0e10f343ab58893adc2250a47ec2bd1d3bf0d255e2d971a3045abbaea4e1
 
 # immich-go v0.32.0 (ADR-0006), the release binary for the image's architecture. Each SHA-256 is
 # the one in the release's own checksums.txt:
 # https://github.com/simulot/immich-go/releases/download/v0.32.0/checksums.txt
 # ADD refuses a download whose checksum differs, so a changed file fails the build.
 ARG IMMICH_GO_VERSION=v0.32.0
+
+# exiftool, the same release CI installs (ci.yml, EXIFTOOL_TAG and EXIFTOOL_SHA). Change the tag
+# and the commit together: the build stops when the tag is not that commit. The commit for a tag:
+# git ls-remote https://github.com/exiftool/exiftool refs/tags/<tag>
+ARG EXIFTOOL_TAG=13.68
+ARG EXIFTOOL_SHA=a0eb57a5eb9f043bd67530fec6efece88931bb64
 
 FROM ${UV_IMAGE} AS uv
 
@@ -71,14 +77,28 @@ COPY --from=web /app/src/image_roll/web/static/ ./src/image_roll/web/static/
 RUN uv sync --locked --no-dev --no-editable \
     && test -f /opt/venv/lib/python3.13/site-packages/image_roll/web/static/index.html
 
-FROM ${PYTHON_IMAGE} AS runtime
-# exiftool reads file metadata at ingest. The code needs 12.88 or later (ADR-0005), and an
-# older package fails the build here.
+# exiftool is a Perl script: cloned at the pinned tag, and the build stops unless the tag is the
+# pinned commit. Debian's package is older than the 12.88 the code needs (ADR-0005).
+FROM ${PYTHON_IMAGE} AS exiftool
+ARG EXIFTOOL_TAG
+ARG EXIFTOOL_SHA
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libimage-exiftool-perl \
+    && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
+    && git clone --quiet --depth 1 --branch "${EXIFTOOL_TAG}" https://github.com/exiftool/exiftool /opt/exiftool \
+    && test "$(git -C /opt/exiftool rev-parse HEAD)" = "${EXIFTOOL_SHA}" \
+    && rm -rf /opt/exiftool/.git
+
+FROM ${PYTHON_IMAGE} AS runtime
+ARG EXIFTOOL_TAG
+# exiftool reads file metadata at ingest. It needs a full Perl, which the slim image lacks.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends perl \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=exiftool /opt/exiftool /opt/exiftool
+RUN ln -s /opt/exiftool/exiftool /usr/local/bin/exiftool \
     && echo "exiftool $(exiftool -ver)" \
-    && dpkg --compare-versions "$(exiftool -ver)" ge 12.88
+    && test "$(exiftool -ver)" = "${EXIFTOOL_TAG}"
 COPY --from=immich-go /usr/local/bin/immich-go /usr/local/bin/immich-go
 COPY --from=build /opt/venv /opt/venv
 
