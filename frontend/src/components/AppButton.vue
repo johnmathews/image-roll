@@ -17,9 +17,18 @@ const props = withDefaults(
     /** True while the action runs. The label says what is happening, at full colour. */
     busy?: boolean
     disabled?: boolean
+    /** `submit` for the one button that sends a form. */
+    type?: 'button' | 'submit'
     to?: RouteLocationRaw
   }>(),
-  { kind: 'secondary', size: 'default', busy: false, disabled: false, to: undefined },
+  {
+    kind: 'secondary',
+    size: 'default',
+    busy: false,
+    disabled: false,
+    type: 'button',
+    to: undefined,
+  },
 )
 
 const KINDS = {
@@ -49,7 +58,7 @@ const classes = computed(() => [
   <RouterLink v-if="to" :to="to" :class="classes"><slot /></RouterLink>
   <button
     v-else
-    type="button"
+    :type="type"
     :class="classes"
     :disabled="disabled"
     :aria-busy="busy ? 'true' : undefined"

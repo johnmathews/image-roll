@@ -4,7 +4,7 @@ Every action and every roll, reached from the keyboard with ⌘K.
 
 - A panel over the sheet: `panel`, a 1px `control-border`, `radius-lg`, `shadow-overlay`, at most 520px wide, in the upper third of the window. No scrim: the sheet stays visible behind it.
 - **The field:** the label "Search and commands" in `caption` and `ink-secondary` above it. The input is 32px tall, on `canvas`, with a 1px `control-border` and `radius-sm`, in `body`. The placeholder is an example, "approve roll".
-- **The list:** rows 28px tall in `body`, under section headings in `caption` and `ink-secondary`: Shot, Roll, Go to, Theme. A command shows its Keycap on the right. A roll shows its name in `code` and its state in `caption` (the state is dropped below 640px).
+- **The list:** rows 28px tall in `body`, under section headings in `caption` and `ink-secondary`: Shot, Roll, Go to, Theme, Login. A command shows its Keycap on the right. A roll shows its name in `code` and its state in `caption` (the state is dropped below 640px).
 - **The highlighted row:** a `tile` fill and a 2px `accent` marker down the left edge.
 - **The foot:** three hints in the ShortcutBar's style: "Move", "Run", "Close".
 - A command is a verb and its object: "Keep shot", "Approve roll", "Switch to light theme".
@@ -17,6 +17,7 @@ Every action and every roll, reached from the keyboard with ⌘K.
 - **Typing:** the list narrows to rows that match. The first match is highlighted.
 - **Nothing matches:** one line in `body`: "No command or roll matches “aprove”."
 - **On an approved roll:** Keep shot, Reject shot and Approve roll are absent.
+- **On a server that asks for a login:** "Log out" is listed under Login. It ends the session and shows the LoginScreen. A server with no login has no Login section.
 
 ## You provide
 

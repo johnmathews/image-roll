@@ -4,15 +4,41 @@
  * `demo` is one server per worker, for tests that only look. `freshDemo` is a new dataset and a
  * new server for one test, for tests that decide, undo or approve, so no test depends on what
  * another left behind. Each dataset is its own copy of the one the run built (demo.ts).
+ *
+ * Every server asks for the demo login. `startDemo` logs in once through the API, and both
+ * fixtures put that session's cookie into the test's browser, so a test opens the app logged
+ * in without typing into the form. A test of the login screen starts with `signOut`.
  */
-import { test as base, expect, type Page } from '@playwright/test'
+import { test as base, type BrowserContext, expect, type Page } from '@playwright/test'
 
-import { DEMO_ROLL, type Demo, startDemo } from './demo.ts'
+import { DEMO_ROLL, type Demo, SESSION_COOKIE, startDemo } from './demo.ts'
 
 export { DEMO_ROLL, expect }
 
-export const test = base.extend<{ freshDemo: Demo }, { demo: Demo }>({
-  demo: [
+/**
+ * Gives a browser the session `startDemo` logged in with. Cookies ignore the port, so the
+ * browser holds one session at a time: sign in again before going to another demo.
+ */
+export async function signIn(context: BrowserContext, demo: Demo): Promise<void> {
+  if (demo.session === null) return
+  await context.addCookies([
+    {
+      name: SESSION_COOKIE,
+      value: demo.session,
+      domain: '127.0.0.1',
+      path: '/api',
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ])
+}
+
+/** Takes the session away from a browser, as when it has run out. The server keeps it. */
+export const signOut = (context: BrowserContext): Promise<void> =>
+  context.clearCookies({ name: SESSION_COOKIE })
+
+export const test = base.extend<{ demo: Demo; freshDemo: Demo }, { workerDemo: Demo }>({
+  workerDemo: [
     async ({}, use) => {
       const demo = await startDemo()
       await use(demo)
@@ -20,9 +46,14 @@ export const test = base.extend<{ freshDemo: Demo }, { demo: Demo }>({
     },
     { scope: 'worker', timeout: 60_000 },
   ],
+  demo: async ({ workerDemo, context }, use) => {
+    await signIn(context, workerDemo)
+    await use(workerDemo)
+  },
   freshDemo: [
-    async ({}, use) => {
+    async ({ context }, use) => {
       const demo = await startDemo()
+      await signIn(context, demo)
       await use(demo)
       await demo.stop()
     },
@@ -34,6 +65,7 @@ export const sheetUrl = (demo: Demo): string => `${demo.url}/rolls/${DEMO_ROLL}`
 
 /** Opens the demo roll's contact sheet and waits until its shots are drawn. */
 export async function openSheet(page: Page, demo: Demo): Promise<void> {
+  await signIn(page.context(), demo)
   await page.goto(sheetUrl(demo))
   await expect(page.locator('[data-shot-id]').first()).toBeVisible()
   await settled(page)
@@ -95,7 +127,7 @@ export interface ApiRoll {
 }
 
 export async function apiRoll(demo: Demo): Promise<ApiRoll> {
-  const answer = await fetch(`${demo.url}/api/rolls/${DEMO_ROLL}`)
+  const answer = await demo.fetch(`/api/rolls/${DEMO_ROLL}`)
   if (!answer.ok) throw new Error(`GET the demo roll answered ${answer.status}`)
   return (await answer.json()) as ApiRoll
 }

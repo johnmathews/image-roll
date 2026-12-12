@@ -7,7 +7,7 @@ What failed, what is safe, and the one thing to do about it, shown where the fai
 - **Second line:** what is safe, or why, in `body` and `ink`: "The original is safe in the inbox."
 - **Then one action:** a secondary Button that says "Retry" and the thing that failed ("Retry preview"). When the fix needs the server, the action is the command to run, in IBM Plex Mono.
 - It carries `role="alert"` and stays until the failure is dealt with.
-- It sits in the place of the thing that failed: the photo's place in the ShotDetail, above the grid of the ContactSheet, under the SheetHeader after a failed approval.
+- It sits in the place of the thing that failed: the photo's place in the ShotDetail, above the grid of the ContactSheet, under the SheetHeader after a failed approval, above the panel of the LoginScreen.
 
 ## States
 
@@ -17,6 +17,9 @@ What failed, what is safe, and the one thing to do about it, shown where the fai
 | The roll list | "The rolls didn’t load." "The server didn’t answer. Nothing on it has changed." | "Retry rolls" |
 | An approval | "The roll wasn’t approved." Then the file that stopped it and what to check | The Approve roll button comes back |
 | An upload | "The upload to Immich failed." "The 36 shots are safe in the outbox." | The command: `image-roll upload <roll> --retry` |
+| A login | "The login didn’t work." "The user name or the password is wrong. Check both, then log in again." | None in the panel: the form is under it |
+| A login that waits | "The login is waiting for the server." Then why, and that the answer shows here | None: it goes when the server answers |
+| A logout | "The logout didn’t work." "The server didn’t answer, so this browser is still logged in." Then what to check | "Retry log out" |
 
 ## Never
 

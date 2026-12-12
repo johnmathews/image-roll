@@ -3,6 +3,7 @@
 // checked here against real answers: every field the app reads is there, with a value the types
 // allow.
 import { ENDPOINTS } from '../src/api/client.ts'
+import { DEMO_LOGIN, type Demo, startDemo } from './support/demo.ts'
 import { DEMO_ROLL, apiRoll, expect, readingOrder, test } from './support/fixtures.ts'
 
 const DECISIONS = ['keep', 'reject', 'undecided']
@@ -13,11 +14,11 @@ const SUGGESTIONS = ['pick', 'reject', 'none']
 const SHAPES = ['raw+rendered', 'raw', 'rendered', 'live_photo', 'video', 'other']
 const FILE_KINDS = ['raw', 'rendered', 'video', 'sidecar', 'other']
 
-const get = async (url: string): Promise<Record<string, unknown>> =>
-  (await (await fetch(url)).json()) as Record<string, unknown>
+const get = async (demo: Demo, path: string): Promise<Record<string, unknown>> =>
+  (await (await demo.fetch(path)).json()) as Record<string, unknown>
 
 test('every endpoint the client calls is in the API’s OpenAPI document', async ({ demo }) => {
-  const document = (await get(`${demo.url}/api/openapi.json`)) as {
+  const document = (await get(demo, '/api/openapi.json')) as {
     paths: Record<string, Record<string, unknown>>
   }
   for (const { method, path } of ENDPOINTS) {
@@ -27,7 +28,7 @@ test('every endpoint the client calls is in the API’s OpenAPI document', async
 })
 
 test('the roll list has the fields the app reads', async ({ demo }) => {
-  const { rolls } = (await get(`${demo.url}/api/rolls`)) as { rolls: Record<string, unknown>[] }
+  const { rolls } = (await get(demo, '/api/rolls')) as { rolls: Record<string, unknown>[] }
   expect(rolls.length).toBe(1)
   for (const roll of rolls) {
     expect(Object.keys(roll)).toEqual(
@@ -104,7 +105,7 @@ test('a roll has the fields the contact sheet reads', async ({ demo }) => {
 test('a shot has the fields the detail view reads', async ({ demo }) => {
   const roll = await apiRoll(demo)
   const scored = readingOrder(roll).find((shot) => shot.analysis?.score != null)!
-  const { shot } = (await get(`${demo.url}/api/shots/${scored.id}`)) as {
+  const { shot } = (await get(demo, `/api/shots/${scored.id}`)) as {
     shot: {
       roll: string
       files: Record<string, unknown>[]
@@ -131,7 +132,7 @@ test('a shot has the fields the detail view reads', async ({ demo }) => {
 })
 
 test('an error has the one shape the client reads', async ({ demo }) => {
-  const answer = await fetch(`${demo.url}/api/rolls/2020-01-01_nothing_01`)
+  const answer = await demo.fetch('/api/rolls/2020-01-01_nothing_01')
   expect(answer.status).toBe(404)
   const body = (await answer.json()) as {
     error: { code: string; message: string; hint: string | null }
@@ -139,4 +140,57 @@ test('an error has the one shape the client reads', async ({ demo }) => {
   expect(body.error.code).toBe('unknown_roll')
   expect(typeof body.error.message).toBe('string')
   expect('hint' in body.error).toBe(true)
+})
+
+test('the session answers have the shapes the client reads', async ({ demo }) => {
+  // Logged in: who, and that this server asks for a login.
+  expect(await get(demo, '/api/session')).toEqual({ username: 'demo', login_required: true })
+
+  // Logged out: the one answer that sends the app to its login screen.
+  const loggedOut = await fetch(`${demo.url}/api/session`)
+  expect(loggedOut.status).toBe(401)
+  expect(((await loggedOut.json()) as { error: { code: string } }).error.code).toBe(
+    'login_required',
+  )
+  const refused = await fetch(`${demo.url}/api/rolls`)
+  expect(refused.status).toBe(401)
+  expect(((await refused.json()) as { error: { code: string } }).error.code).toBe('login_required')
+})
+
+test('a failed login and a logout have the shapes the client reads', async ({ freshDemo }) => {
+  const send = (method: string, body?: unknown, session?: string): Promise<Response> =>
+    fetch(`${freshDemo.url}/api/session`, {
+      method,
+      headers: {
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(session === undefined ? {} : { Cookie: session }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+
+  const failed = await send('POST', { username: DEMO_LOGIN.username, password: 'not-the-password' })
+  expect(failed.status).toBe(401)
+  const { error } = (await failed.json()) as { error: { code: string; message: string } }
+  expect(error.code).toBe('login_failed')
+  // The answer never says which of the two was wrong, and gives no time to wait.
+  expect(error.message).toContain('the user name or the password')
+  expect(failed.headers.get('Retry-After')).toBeNull()
+
+  const worked = await send('POST', DEMO_LOGIN)
+  expect(await worked.json()).toEqual({ username: 'demo', login_required: true })
+
+  const out = await freshDemo.fetch('/api/session', { method: 'DELETE' })
+  expect(await out.json()).toEqual({ username: null, login_required: true })
+})
+
+test('a server with no login says so, and answers without a session', async () => {
+  const open = await startDemo({ login: false })
+  try {
+    expect(open.session).toBeNull()
+    const session = await fetch(`${open.url}/api/session`)
+    expect(await session.json()).toEqual({ username: null, login_required: false })
+    expect((await fetch(`${open.url}/api/rolls`)).status).toBe(200)
+  } finally {
+    await open.stop()
+  }
 })

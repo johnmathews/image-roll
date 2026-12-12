@@ -2,7 +2,7 @@
 
 **Question:** what the login screen looks like at desktop and phone width, where the failed-login message sits, and how the wait after repeated failures shows. Stays as it is: two fields and one button, a message that never says which of the two was wrong, and a wait that counts down.
 
-**Status:** open
+**Status:** decided (2026-12-12): 3a. A panel in the middle.
 
 **Link:** not published yet. The page is built and checked locally (`dist/preview.html`).
 
@@ -24,8 +24,15 @@ Recommended: **3a.** It is the only option with room for both sentences (what ha
 
 ## Decision
 
-Pending. When the owner picks: the option, the owner's words, the date, and the line it became in
-[docs/brand-design.md](../../../../docs/brand-design.md).
+**3a. A panel in the middle**, picked by the owner on 2026-12-12 by its number: "3a". It is built as
+the LoginScreen and TextField components of the design system and as `frontend/src/views/LoginView.vue`,
+and it is rows 29 to 33 of section 10 in [docs/brand-design.md](../../../../docs/brand-design.md).
+
+One part of 3a is built differently, because the server does not give the figure it needs. The
+mockup drew a wait that counts down ("Login is paused for 0:32."). The API holds a login back
+without saying for how long (`docs/api.md` §1.2), so the built screen says "The login is waiting
+for the server." with no time left, and the message goes when the server answers. A countdown needs
+the wait in the API's answer first.
 
 ## Rounds
 

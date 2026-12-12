@@ -4,7 +4,7 @@ This document shows each part of the image-roll web app in dark and light. New s
 
 ## What image-roll is
 
-image-roll moves photos and video from a camera card into Immich. Each import is a roll. One person reviews the roll on a contact sheet in the browser, keeps and rejects shots, and approves it. The app has three screens: the roll list, the contact sheet and the shot detail view.
+image-roll moves photos and video from a camera card into Immich. Each import is a roll. One person reviews the roll on a contact sheet in the browser, keeps and rejects shots, and approves it. The app has three screens: the roll list, the contact sheet and the shot detail view. A server that asks for a login shows a login screen before them.
 
 ## The feeling
 

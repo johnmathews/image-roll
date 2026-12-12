@@ -1,0 +1,96 @@
+<!-- @dsCard group="Shell" height=2760 subtitle="The user name, the password and Log in, on a panel in the middle" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoginScreen — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph { width: 12px; height: 12px; flex: none; }
+  .glyph-error { width: 14px; height: 14px; flex: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: var(--on-accent); }
+  .btn-primary:hover, .btn-primary.is-hover { opacity: 0.88; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .msg { display: grid; gap: var(--space-2); align-content: start; justify-items: start; padding: var(--space-3) var(--space-4) var(--space-4); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+  .msg p { max-width: 60ch; }
+  .msg-error { display: flex; align-items: flex-start; gap: var(--space-1-5); color: var(--error-ink); }
+  .msg-error .glyph-error { margin-top: 2px; }
+  .field { display: grid; gap: var(--space-1); min-width: 0; }
+  .field > span { color: var(--ink-secondary); }
+  .field input { width: 100%; height: 32px; padding: 0 var(--space-2); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); }
+  /* Under 640px a field is 44px tall, and its text is 16px so a phone does not zoom the page.
+     The preview shows that size by name, so each example keeps its size at any card width. */
+  .field.is-touch input { height: 44px; font-size: 16px; }
+  .stack { display: grid; gap: var(--space-4); }
+  .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3) var(--space-4); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  /* The window. In the app the screen fills it: the border and the corners only show where it ends. */
+  .screen { height: 460px; background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+  .login { height: 100%; display: grid; place-content: center; grid-template-columns: minmax(0, 320px); gap: var(--space-3); padding: var(--space-4); box-sizing: border-box; }
+  .login-form { display: grid; gap: var(--space-4); padding: var(--space-6); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+  .login-form .btn { justify-self: start; }
+  .screen.is-phone { width: 390px; max-width: 100%; height: 540px; }
+  .screen.is-phone .field input { height: 44px; font-size: 16px; }
+  .screen.is-phone .login-form .btn { height: 44px; justify-self: stretch; }
+  .states { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: var(--space-4); }
+</style>
+</head>
+<body>
+<div class="stack">
+<div class="states">
+<div class="eg-block"><p class="eg caption">Before a login: focus is in the user name field</p><div class="screen"><div class="login">
+
+<form class="login-form" onsubmit="return false"><h1 class="title-2">image-roll</h1>
+<label class="field"><span class="caption">User name</span><input class="body is-focus" type="text" value="" autocomplete="off"></label>
+<label class="field"><span class="caption">Password</span><input class="body" type="password" value="" autocomplete="off"></label>
+<button class="btn btn-primary label" type="submit">Log in</button></form>
+</div></div></div>
+<div class="eg-block"><p class="eg caption">A failed login: the user name stays, and focus is in the emptied password field</p><div class="screen"><div class="login">
+<div class="msg" role="alert">
+<p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The login didn’t work.</span></p>
+<p>The user name or the password is wrong. Check both, then log in again.</p>
+</div>
+<form class="login-form" onsubmit="return false"><h1 class="title-2">image-roll</h1>
+<label class="field"><span class="caption">User name</span><input class="body" type="text" value="demo" autocomplete="off"></label>
+<label class="field"><span class="caption">Password</span><input class="body is-focus" type="password" value="" autocomplete="off"></label>
+<button class="btn btn-primary label" type="submit">Log in</button></form>
+</div></div></div>
+<div class="eg-block"><p class="eg caption">Sent: the button says what is happening</p><div class="screen"><div class="login">
+
+<form class="login-form" onsubmit="return false"><h1 class="title-2">image-roll</h1>
+<label class="field"><span class="caption">User name</span><input class="body" type="text" value="demo" autocomplete="off"></label>
+<label class="field"><span class="caption">Password</span><input class="body" type="password" value="demo-password" autocomplete="off"></label>
+<button class="btn btn-primary label" type="submit" aria-busy="true">Logging in…</button></form>
+</div></div></div>
+<div class="eg-block"><p class="eg caption">No answer after 1 second: the message says the login waits, and the button is switched off</p><div class="screen"><div class="login">
+<div class="msg" role="alert">
+<p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The login is waiting for the server.</span></p>
+<p>After 5 failed logins in a row, the server makes each new one wait, for up to 30 seconds. The answer shows here.</p>
+</div>
+<form class="login-form" onsubmit="return false"><h1 class="title-2">image-roll</h1>
+<label class="field"><span class="caption">User name</span><input class="body" type="text" value="demo" autocomplete="off"></label>
+<label class="field"><span class="caption">Password</span><input class="body" type="password" value="demo-password" autocomplete="off"></label>
+<button class="btn btn-primary label" type="submit" disabled>Log in</button></form>
+</div></div></div>
+<div class="eg-block"><p class="eg caption">Under 640px: the fields and the button are 44px tall</p><div class="screen is-phone"><div class="login">
+<div class="msg" role="alert">
+<p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The login didn’t work.</span></p>
+<p>The user name or the password is wrong. Check both, then log in again.</p>
+</div>
+<form class="login-form" onsubmit="return false"><h1 class="title-2">image-roll</h1>
+<label class="field"><span class="caption">User name</span><input class="body" type="text" value="demo" autocomplete="off"></label>
+<label class="field"><span class="caption">Password</span><input class="body is-focus" type="password" value="" autocomplete="off"></label>
+<button class="btn btn-primary label" type="submit">Log in</button></form>
+</div></div></div>
+</div>
+</div>
+<script></script>
+</body>
+</html>

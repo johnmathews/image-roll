@@ -52,6 +52,8 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Upload error (code 1) | The upload to Immich failed. The 39 shots are safe in the outbox. On the server, run `image-roll upload 2026-12-11_x100vi_01 --retry` |
 | Checksum mismatch | The roll wasn't approved. DSCF4127.RAF in the inbox no longer matches its checksum, so nothing was copied. |
 | No results found | No command or roll matches "aprove". |
+| Invalid credentials | The login didn't work. The user name or the password is wrong. Check both, then log in again. |
+| Sign in, Sign out, Submit | Log in, Log out |
 | Blurry, eyes shut, bad composition | Subject soft · Eyes closed · Subject cut off |
 | AI recommends deleting this photo | Suggested reject |
 
@@ -68,6 +70,7 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Score, reasons | What the analysis measured, as a number from 0 to 100, and what it saw. |
 | Approve | Send every shot that is not rejected to the outbox for upload. Decisions are final after it. |
 | Inbox, outbox | Where the originals stay, and where approved shots wait for upload. |
+| Log in, log out | Start and end a session with the one user name and password set on the server. "Login" is the noun: "The login didn't work." |
 
 ## Banned words
 

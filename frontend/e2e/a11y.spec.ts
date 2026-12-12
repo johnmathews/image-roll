@@ -13,7 +13,16 @@ import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 
 import { type Demo, startDemo } from './support/demo.ts'
-import { DEMO_ROLL, expect, openSheet, settled, sheetUrl, test } from './support/fixtures.ts'
+import {
+  DEMO_ROLL,
+  expect,
+  openSheet,
+  settled,
+  sheetUrl,
+  signIn,
+  signOut,
+  test,
+} from './support/fixtures.ts'
 
 const DARK = { attribute: 'data-theme' } as const
 const THEMES = ['light', 'dark'] as const
@@ -146,6 +155,42 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
       await expect(page.getByRole('alert')).toBeVisible()
     },
   },
+  {
+    name: 'the login screen',
+    open: async (page, demo) => {
+      await signOut(page.context())
+      await page.goto(demo.url)
+      await expect(page.getByLabel('User name')).toBeFocused()
+    },
+  },
+  {
+    name: 'the login screen after a failed login',
+    open: async (page, demo) => {
+      await signOut(page.context())
+      await page.goto(demo.url)
+      await page.getByLabel('User name').fill('demo')
+      await page.getByLabel('Password').fill('not-the-password')
+      await page.getByRole('button', { name: 'Log in' }).click()
+      await expect(page.getByRole('alert')).toContainText('The login didn’t work.')
+      await expect(page.getByLabel('Password')).toBeFocused()
+    },
+  },
+  {
+    name: 'the login screen while a login waits for the server',
+    open: async (page, demo) => {
+      await signOut(page.context())
+      await page.goto(demo.url)
+      // The answer never comes, as while the server holds a login back.
+      await page.route('**/api/session', (route) =>
+        route.request().method() === 'POST' ? new Promise(() => {}) : route.continue(),
+      )
+      await page.getByLabel('User name').fill('demo')
+      await page.getByLabel('Password').fill('demo-password')
+      await page.getByLabel('Password').press('Enter')
+      await expect(page.getByRole('alert')).toContainText('The login is waiting for the server.')
+      await expect(page.getByRole('button', { name: 'Log in' })).toBeDisabled()
+    },
+  },
 ]
 
 test('switching to dark changes the page (DARK matches tokens.css)', async ({ page, demo }) => {
@@ -183,7 +228,7 @@ test.describe('an approved roll', () => {
 
   test.beforeAll(async () => {
     approved = await startDemo()
-    const answer = await fetch(`${approved.url}/api/rolls/${DEMO_ROLL}/approve`, {
+    const answer = await approved.fetch(`/api/rolls/${DEMO_ROLL}/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{}',
@@ -222,6 +267,7 @@ test.describe('before the first roll', () => {
 
   for (const theme of THEMES) {
     test(`no WCAG A or AA violation in ${theme}`, async ({ page }) => {
+      await signIn(page.context(), empty)
       await page.goto(empty.url)
       await expect(page.getByRole('main')).toContainText('No rolls yet.')
       await setTheme(page, theme)
@@ -231,6 +277,7 @@ test.describe('before the first roll', () => {
 
   test('does not scroll sideways at 375px', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 760 })
+    await signIn(page.context(), empty)
     await page.goto(empty.url)
     await expect(page.getByRole('main')).toContainText('No rolls yet.')
     expect(await fitsItsWidth(page)).toBe(true)

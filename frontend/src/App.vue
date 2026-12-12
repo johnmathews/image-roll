@@ -1,25 +1,42 @@
 <script setup lang="ts">
 /**
  * The whole app: the shell, the screen the address names, the command palette, and the one SVG
- * filter every pencil mark shares.
+ * filter every pencil mark shares. The login screen stands alone: no shell and no palette
+ * (components/LoginScreen/README.md).
  */
-import { computed, onBeforeUnmount, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 
+import AppButton from '@/components/AppButton.vue'
 import AppShell from '@/components/AppShell.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
+import InlineError from '@/components/InlineError.vue'
 import PencilFilter from '@/components/PencilFilter.vue'
 import { onPaletteKey, paletteOpen } from '@/composables/shortcuts'
 import { useTheme } from '@/composables/theme'
 import { buildCommands } from '@/lib/commands'
+import * as copy from '@/lib/copy'
+import { serverSays } from '@/lib/failures'
 import { useRollsStore } from '@/stores/rolls'
+import { useSessionStore } from '@/stores/session'
 import { useSheetStore } from '@/stores/sheet'
 
 const route = useRoute()
 const router = useRouter()
 const rolls = useRollsStore()
+const session = useSessionStore()
 const sheet = useSheetStore()
 const { other, toggle } = useTheme()
+
+/**
+ * False until the first address is settled, which waits for the server to say whether this
+ * browser is logged in. Until then the app draws neither the shell nor the login screen.
+ */
+const started = ref(false)
+void router.isReady().then(() => (started.value = true))
+const onLogin = computed(() => route.name === 'login')
+/** True while the shell and its roll list are on screen. */
+const inApp = computed(() => started.value && !onLogin.value)
 
 const screen = computed(() =>
   route.name === 'sheet' ? 'sheet' : route.name === 'shot' ? 'detail' : 'other',
@@ -41,6 +58,14 @@ const rejectsToReject = computed(() => (onRoll.value ? suggested('reject', 'reje
 
 const toSheet = (name: string) => router.push({ name: 'sheet', params: { name } })
 
+/** Ends the session and shows the login screen. A logout that fails is said above the screen. */
+async function logOut(): Promise<void> {
+  if (await session.logOut()) await router.push({ name: 'login' })
+}
+const logoutFailure = computed(() =>
+  session.logoutError ? copy.errors.logOut(serverSays(session.logoutError)) : null,
+)
+
 const sections = computed(() =>
   buildCommands({
     screen: screen.value,
@@ -51,6 +76,7 @@ const sections = computed(() =>
     rolls: rolls.rolls,
     currentRoll: currentRoll.value,
     otherTheme: other(),
+    canLogOut: session.canLogOut,
     actions: {
       keep: () => void sheet.decide('keep'),
       reject: () => void sheet.decide('reject'),
@@ -72,6 +98,7 @@ const sections = computed(() =>
       },
       goTo: (name) => void toSheet(name),
       switchTheme: toggle,
+      logOut: () => void logOut(),
     },
   }),
 )
@@ -90,11 +117,22 @@ function restoreFocus(): void {
 
 /** The server changes rolls by itself: an analysis ends, an upload ends. Look again on return. */
 function onVisible(): void {
-  if (document.visibilityState === 'visible') void rolls.load()
+  if (document.visibilityState === 'visible' && inApp.value) void rolls.load()
 }
 
+// The rolls are read when the app shows: at the start, and again after each login. The palette
+// starts closed on either side: its shortcut does nothing visible on the login screen, and a
+// press there must not open it once the reader is in.
+watch(
+  inApp,
+  (shown) => {
+    paletteOpen.value = false
+    if (shown) void rolls.load()
+  },
+  { immediate: true },
+)
+
 onMounted(() => {
-  void rolls.load()
   window.addEventListener('keydown', onPaletteKey)
   document.addEventListener('visibilitychange', onVisible)
 })
@@ -106,13 +144,24 @@ onBeforeUnmount(() => {
 
 <template>
   <PencilFilter />
-  <AppShell
-    :rolls="rolls.rolls"
-    :current="currentRoll"
-    :status="rolls.status"
-    @commands="paletteOpen = true"
-  >
-    <RouterView />
-  </AppShell>
-  <CommandPalette v-model:open="paletteOpen" :sections="sections" @closed="restoreFocus" />
+  <p v-if="!started" class="caption text-ink-secondary p-3" role="status">
+    {{ copy.app.loading }}
+  </p>
+  <RouterView v-else-if="onLogin" />
+  <template v-else>
+    <AppShell
+      :rolls="rolls.rolls"
+      :current="currentRoll"
+      :status="rolls.status"
+      @commands="paletteOpen = true"
+    >
+      <div v-if="logoutFailure" class="flex-none p-3 pb-0">
+        <InlineError id="logout-message" :copy="logoutFailure">
+          <AppButton @click="logOut()">{{ copy.errors.retryLogOut }}</AppButton>
+        </InlineError>
+      </div>
+      <RouterView />
+    </AppShell>
+    <CommandPalette v-model:open="paletteOpen" :sections="sections" @closed="restoreFocus" />
+  </template>
 </template>

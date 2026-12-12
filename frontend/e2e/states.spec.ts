@@ -15,6 +15,7 @@ import {
   openSheet,
   readingOrder,
   sheetUrl,
+  signIn,
   test,
   tile,
 } from './support/fixtures.ts'
@@ -22,6 +23,7 @@ import {
 test('before the first roll, the app says what will appear and how', async ({ page }) => {
   const empty = await startDemo({ roll: false })
   try {
+    await signIn(page.context(), empty)
     await page.goto(empty.url)
     await expect(page.getByRole('main')).toContainText(
       'No rolls yet. Plug a card into the server and the roll appears here once the copy is verified.',
@@ -36,6 +38,7 @@ test('before the first roll, the app says what will appear and how', async ({ pa
 test('a dataset that is not set up says so and gives the command', async ({ page }) => {
   const bare = await startDemo({ init: false })
   try {
+    await signIn(page.context(), bare)
     await page.goto(bare.url)
     const alert = page.getByRole('alert')
     await expect(alert).toContainText('The photos dataset isn’t set up.')
