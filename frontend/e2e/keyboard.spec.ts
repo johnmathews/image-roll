@@ -223,6 +223,8 @@ test('the theme switches from the palette and is remembered', async ({ page, dem
 
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  // The palette opens only once the app knows the reader is logged in, so wait for the sheet.
+  await expect(focusedShot(page)).toBeVisible()
   await page.keyboard.press('Control+k')
   await expect(page.getByRole('option', { name: 'Switch to dark theme' })).toBeVisible()
 })
