@@ -54,7 +54,7 @@ The app has one user. `src/image_roll/web/auth.py` and `session.py` hold the log
 4. **The session** is a signed cookie, `image_roll_session`: `HttpOnly`, `SameSite=Lax`, `Path=/api`, and `Secure` whenever a name in the list is not this machine's own. A browser sends a `Secure` cookie over HTTPS only, so such a server needs HTTPS in front of it. The cookie lasts 7 days from the last request and 30 days from the login at most. Changing the password hash or the session secret ends every session.
 5. **Log out** (`DELETE /api/session`) clears the cookie in the browser. The server keeps no list of sessions, so a copy of the cookie made before stays good until it runs out. Change `IMAGE_ROLL_SESSION_SECRET` to end every session at once.
 6. **The password** is stored as an scrypt hash with its own salt and cost: `scrypt:<n>:<r>:<p>:<salt>:<key>`, the last two in hexadecimal. A login runs the same scrypt work whether the user name is right or not, and compares both in constant time. The answer to a failed login never says which of the two was wrong.
-7. **Failed logins back off.** One counter covers the whole server. After five failures in a row every further attempt waits first: 1 second, then 2, doubling to 30. A success sets the counter back to zero. Attempts are checked one at a time, and when eight wait the next gets `429 login_busy`. Other requests are not held up.
+7. **Failed logins start a hold.** One counter covers the whole server. The fifth failure in a row starts a hold of 1 second, and each further failure one of double that: 2, 4, 8, 16, then 30 seconds each time. During a hold the server checks no login, the right password included: it answers `429 login_held` at once, so a hold ties up no request. A login refused that way changes neither the counter nor the hold, so asking early neither shortens the wait nor lengthens it. Every refused login says how many whole seconds are left (§4.10). A success sets the counter back to zero. Logins are checked one at a time, and when eight wait for the one being checked the next gets `429 login_busy`.
 8. **The demo login** is `demo` with the password `demo-password`, for a server on this machine only. `image-roll serve --demo-login` sets it, with a session secret made for that run. The server refuses to start with that password, however it was set, when a name in `IMAGE_ROLL_ALLOWED_HOSTS` is not this machine's own.
 9. `--host` is the address the server listens on, and the login does not depend on it. A server without a login that listens on another address than this machine's own (as the container image does) answers anyone who can reach the port and sends `Host: localhost`. `serve` says so when it starts. Publish that port on `127.0.0.1` only, or set the login.
 
@@ -88,13 +88,13 @@ Every error has one shape, FastAPI's own validation errors included.
 {"error": {"code": "unknown_roll", "message": "No roll named 'x' is in the catalogue at …", "hint": "The newest rolls are: 2026-12-11_demo_01."}}
 ```
 
-`message` says what failed and why. `hint` says what to do, and is `null` when there is nothing to do. Paths in both are relative to the photos root (§1.3).
+`message` says what failed and why. `hint` says what to do, and is `null` when there is nothing to do. Paths in both are relative to the photos root (§1.3). Two errors carry two more fields beside the three: `login_failed` and `login_held` (§4.10).
 
 | Status | `code` | When |
 | --- | --- | --- |
 | 400 | `host_not_allowed` | the request's `Host` header names a host that is not in `IMAGE_ROLL_ALLOWED_HOSTS` (§1.1). Any path, pages included |
 | 401 | `login_required` | a path under `/api` was asked without a session, or with one that has run out (§1.2) |
-| 401 | `login_failed` | `POST /api/session` with a user name or password that is not right. The body is the same for both |
+| 401 | `login_failed` | `POST /api/session` with a user name or password that is not right. The body is the same for both, and carries the wait before the next login (§4.10) |
 | 403 | `cross_site_request` | a request that is not a `GET` or `HEAD` came from another site (§1.1) |
 | 404 | `unknown_roll`, `unknown_shot` | no roll has that name, no shot has that id |
 | 404 | `no_preview` | the shot has no cached preview. The message gives the reason |
@@ -112,7 +112,8 @@ Every error has one shape, FastAPI's own validation errors included.
 | 413 | `body_too_large` | the request body is larger than 64 KiB (§1.3) |
 | 415 | `unsupported_media_type` | a `PUT` or `POST` endpoint got a `Content-Type` other than `application/json`, or none (§1.1) |
 | 422 | `invalid_request` | a field is missing, has the wrong type or is out of range. The message names the field |
-| 429 | `login_busy` | eight login attempts already wait their turn (§1.2) |
+| 429 | `login_held` | `POST /api/session` during a hold after failed logins in a row. The login was not checked. The body and `Retry-After` carry the seconds left (§1.2, §4.10) |
+| 429 | `login_busy` | eight logins already wait for the one being checked (§1.2) |
 | 500 | `operation_failed` | an expected failure with its own message and hint, for example a file missing from the inbox |
 | 500 | `internal_error` | anything unexpected. The body carries a reference and no detail. The server log holds the traceback under the same reference |
 | 503 | `dataset_not_ready` | the dataset has no catalogue yet. Run `image-roll init` |
@@ -383,11 +384,23 @@ Both are strict booleans: `"yes"` or `1` is a `422`. Both `true` in one request 
 ```
 
 1. `GET` answers the same shape for the session the request carries. On a server with a login it is `401 login_required` without one, which is how the front end learns to show the login screen. On a server with no login it answers `{"username": null, "login_required": false}`.
-2. A wrong user name or password is `401 login_failed`. The message says that one of the two is not right and never which. The hint describes the back-off. A user name or password longer than 1024 characters fails the same way.
-3. `DELETE` takes no body and answers `{"username": null, "login_required": true}` with a cookie that has run out. Without a session it is `401 login_required`.
-4. `POST` on a server with no login is `409 login_not_set_up`, and `DELETE` there changes nothing.
-5. A `POST` or `DELETE` from another site is `403 cross_site_request` (§1.1), so a page elsewhere can neither log a browser in nor out.
-6. A failed login is written to the server's log with the caller's address and the count of failures in a row. The user name and the password are never logged.
+2. A wrong user name or password is `401 login_failed`. The message says that one of the two is not right and never which. A user name or password longer than 1024 characters fails the same way.
+3. **A refused login says how long the next one waits.** `login_failed` and `login_held` carry two more fields in `error`:
+
+   ```json
+   {"error": {"code": "login_held", "message": "…", "hint": "…", "retry_after_seconds": 4, "failures_before_wait": 5}}
+   ```
+
+   1. `retry_after_seconds` is the whole seconds until the server checks a login again, rounded up, so a client that waits that long is never early. It is `0` while no hold runs: after the first four failures in a row.
+   2. `failures_before_wait` is how many failures in a row start a hold. It is always 5.
+   3. With a wait above 0 the answer also has the header `Retry-After` with the same figure.
+   4. `429 login_held` is the answer to any login sent during a hold (§1.2 item 7). The login was not checked, so the answer is the same for a right password and a wrong one.
+   5. Neither field depends on the user name or the password sent. After the same earlier logins, a wrong password, an unknown user and an empty pair get the same status, body and headers.
+   6. The wait is the server's to keep. A client counts it down to show it, and the server refuses a login sent early whatever the client shows.
+4. `DELETE` takes no body and answers `{"username": null, "login_required": true}` with a cookie that has run out. Without a session it is `401 login_required`.
+5. `POST` on a server with no login is `409 login_not_set_up`, and `DELETE` there changes nothing.
+6. A `POST` or `DELETE` from another site is `403 cross_site_request` (§1.1), so a page elsewhere can neither log a browser in nor out.
+7. A failed login is written to the server's log with the caller's address and the count of failures in a row. The user name and the password are never logged. A login refused during a hold was not checked and is not logged.
 
 ## 5. How undo works
 
@@ -456,4 +469,4 @@ docker exec <container> image-roll demo-roll
 6. **The image against a real dataset.** It ran with an empty scratch volume and the demo roll only. immich-go inside the image was started for its version and uploaded nothing.
 7. **Two server processes on one dataset.** The undo lock is per process. The promote lock is a file lock and holds across processes.
 8. **A real browser and a real proxy against the checks of §1.1.** The tests send the headers a browser sends (`Origin`, `Sec-Fetch-Site`, `Host`) through the test client. No browser, no Traefik and no Tailscale has been run against them.
-9. **The login from a browser.** The front end has no login screen yet, and its end-to-end tests run on a server with no login. The session cookie, its `Secure` flag behind a proxy that ends TLS, and the back-off have been driven through the test client only.
+9. **The login behind a proxy.** The front end's end-to-end tests log in from a browser on `127.0.0.1` over plain HTTP, and run a hold of 4 seconds against the real server. The cookie's `Secure` flag behind a proxy that ends TLS and a hold of 30 seconds have been driven through the test client only, the hold with a clock moved by hand.

@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shell" height=2760 subtitle="The user name, the password and Log in, on a panel in the middle" -->
+<!-- @dsCard group="Shell" height=3860 subtitle="The user name, the password and Log in, on a panel in the middle" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -69,14 +69,26 @@
 <label class="field"><span class="caption">Password</span><input class="body" type="password" value="demo-password" autocomplete="off"></label>
 <button class="btn btn-primary label" type="submit" aria-busy="true">Logging in…</button></form>
 </div></div></div>
-<div class="eg-block"><p class="eg caption">No answer after 1 second: the message says the login waits, and the button is switched off</p><div class="screen"><div class="login">
+<div class="eg-block"><p class="eg caption">The server holds logins back: the count is the server’s, in words, and the button is switched off</p><div class="screen"><div class="login">
 <div class="msg" role="alert">
-<p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The login is waiting for the server.</span></p>
-<p>After 5 failed logins in a row, the server makes each new one wait, for up to 30 seconds. The answer shows here.</p>
+<p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The login is paused.</span></p>
+<p>The user name or the password is wrong. After 5 failed logins in a row, the server makes the next one wait. Check both, then log in again when the time is up.</p>
+<p class="label" aria-hidden="true">4 seconds left</p>
 </div>
 <form class="login-form" onsubmit="return false"><h1 class="title-2">image-roll</h1>
 <label class="field"><span class="caption">User name</span><input class="body" type="text" value="demo" autocomplete="off"></label>
-<label class="field"><span class="caption">Password</span><input class="body" type="password" value="demo-password" autocomplete="off"></label>
+<label class="field"><span class="caption">Password</span><input class="body is-focus" type="password" value="" autocomplete="off"></label>
+<button class="btn btn-primary label" type="submit" disabled>Log in</button></form>
+</div></div></div>
+<div class="eg-block"><p class="eg caption">A login sent during the wait was not checked: both fields keep what was typed</p><div class="screen"><div class="login">
+<div class="msg" role="alert">
+<p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The login is paused.</span></p>
+<p>This login wasn’t checked. After 5 failed logins in a row, the server makes the next one wait. Log in again when the time is up.</p>
+<p class="label" aria-hidden="true">1 second left</p>
+</div>
+<form class="login-form" onsubmit="return false"><h1 class="title-2">image-roll</h1>
+<label class="field"><span class="caption">User name</span><input class="body" type="text" value="demo" autocomplete="off"></label>
+<label class="field"><span class="caption">Password</span><input class="body is-focus" type="password" value="demo-password" autocomplete="off"></label>
 <button class="btn btn-primary label" type="submit" disabled>Log in</button></form>
 </div></div></div>
 <div class="eg-block"><p class="eg caption">Under 640px: the fields and the button are 44px tall</p><div class="screen is-phone"><div class="login">
@@ -88,6 +100,17 @@
 <label class="field"><span class="caption">User name</span><input class="body" type="text" value="demo" autocomplete="off"></label>
 <label class="field"><span class="caption">Password</span><input class="body is-focus" type="password" value="" autocomplete="off"></label>
 <button class="btn btn-primary label" type="submit">Log in</button></form>
+</div></div></div>
+<div class="eg-block"><p class="eg caption">Under 640px, during the wait</p><div class="screen is-phone"><div class="login">
+<div class="msg" role="alert">
+<p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The login is paused.</span></p>
+<p>The user name or the password is wrong. After 5 failed logins in a row, the server makes the next one wait. Check both, then log in again when the time is up.</p>
+<p class="label" aria-hidden="true">28 seconds left</p>
+</div>
+<form class="login-form" onsubmit="return false"><h1 class="title-2">image-roll</h1>
+<label class="field"><span class="caption">User name</span><input class="body" type="text" value="demo" autocomplete="off"></label>
+<label class="field"><span class="caption">Password</span><input class="body is-focus" type="password" value="" autocomplete="off"></label>
+<button class="btn btn-primary label" type="submit" disabled>Log in</button></form>
 </div></div></div>
 </div>
 </div>

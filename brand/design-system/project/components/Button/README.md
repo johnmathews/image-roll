@@ -15,7 +15,7 @@ The button, in three kinds: primary for the one main action, secondary for the r
 - **Hover:** the primary fades to 88%. The secondary and the quiet take a `tile` fill.
 - **Focus:** a solid 2px `focus` ring at a 2px offset.
 - **Busy:** the label says what is happening ("Approving…") with `aria-busy="true"`, at full colour.
-- **Disabled:** 40% opacity. Rare: leave a control out when it cannot act. "Log in" is switched off while a login waits for the server, and the message above it says why.
+- **Disabled:** 40% opacity. Rare: leave a control out when it cannot act. "Log in" is switched off while the server holds logins back, and the message above it says why and counts the seconds left.
 
 ## Never
 

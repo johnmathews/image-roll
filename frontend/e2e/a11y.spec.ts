@@ -176,18 +176,34 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     },
   },
   {
-    name: 'the login screen while a login waits for the server',
+    name: 'the login screen while the server holds logins back',
     open: async (page, demo) => {
       await signOut(page.context())
       await page.goto(demo.url)
-      // The answer never comes, as while the server holds a login back.
+      // The server's own refusal of a held login (docs/api.md §4.10), with a wait long enough
+      // to look at. login.spec.ts counts a real hold down against the real server.
       await page.route('**/api/session', (route) =>
-        route.request().method() === 'POST' ? new Promise(() => {}) : route.continue(),
+        route.request().method() === 'POST'
+          ? route.fulfill({
+              status: 429,
+              headers: { 'Retry-After': '30' },
+              json: {
+                error: {
+                  code: 'login_held',
+                  message: 'Couldn’t log in: the server takes no login for another 30 seconds.',
+                  hint: 'Wait 30 seconds, then try again.',
+                  retry_after_seconds: 30,
+                  failures_before_wait: 5,
+                },
+              },
+            })
+          : route.continue(),
       )
       await page.getByLabel('User name').fill('demo')
       await page.getByLabel('Password').fill('demo-password')
       await page.getByLabel('Password').press('Enter')
-      await expect(page.getByRole('alert')).toContainText('The login is waiting for the server.')
+      await expect(page.getByRole('alert')).toContainText('The login is paused.')
+      await expect(page.locator('#login-countdown')).toContainText('seconds left')
       await expect(page.getByRole('button', { name: 'Log in' })).toBeDisabled()
     },
   },

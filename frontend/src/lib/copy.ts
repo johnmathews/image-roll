@@ -27,6 +27,11 @@ export const login = {
   password: 'Password',
   submit: 'Log in',
   submitting: 'Logging in…',
+  /** The count under a paused login. The figure is the server's, counted down. */
+  secondsLeft: (seconds: number): string =>
+    seconds === 1 ? '1 second left' : `${seconds} seconds left`,
+  /** Read out when the count reaches zero. The screen shows it by switching the button on. */
+  waitOver: 'The wait is over. Log in again.',
 } as const
 
 /** The second line of a roll in the list. `error` marks the one state drawn in `error-ink`. */
@@ -386,14 +391,16 @@ export const errors = {
     detail: 'The user name or the password is empty. Fill in both, then log in.',
   },
   /**
-   * A login with no answer after a second. After failed logins the server holds each further
-   * one back, and it does not say for how long, so this gives no time left.
+   * The server takes no login for a while, after failed logins in a row. `afterFailures` is
+   * the server's own count of the failures that start a wait. `checked` is false for a login
+   * the server refused without checking it. The seconds left are counted under these lines.
    */
-  loginWaiting: {
-    failed: 'The login is waiting for the server.',
-    detail:
-      'After 5 failed logins in a row, the server makes each new one wait, for up to 30 seconds. The answer shows here.',
-  },
+  loginPaused: (afterFailures: number, checked: boolean): ErrorCopy => ({
+    failed: 'The login is paused.',
+    detail: checked
+      ? `The user name or the password is wrong. After ${afterFailures} failed logins in a row, the server makes the next one wait. Check both, then log in again when the time is up.`
+      : `This login wasn’t checked. After ${afterFailures} failed logins in a row, the server makes the next one wait. Log in again when the time is up.`,
+  }),
   /** The server turned the login away unchecked: too many are waiting their turn. */
   loginBusy: {
     failed: 'The login wasn’t checked.',
