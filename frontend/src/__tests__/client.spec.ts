@@ -187,8 +187,8 @@ describe('the API client', () => {
     expect(new Headers(fetcher.mock.calls[0]?.[1]?.headers).get('Content-Type')).toBeNull()
   })
 
-  it('keeps the time limits in one place: 15 s to read, 30 s to write, 120 s to approve, 60 s to log in', () => {
-    expect(TIMEOUTS_MS).toEqual({ read: 15_000, write: 30_000, approve: 120_000, login: 60_000 })
+  it('keeps the time limits in one place: 15 s to read, 30 s to write, 120 s to approve', () => {
+    expect(TIMEOUTS_MS).toEqual({ read: 15_000, write: 30_000, approve: 120_000 })
   })
 
   it('gives up on a read the server never answers, and says the server did not answer', async () => {
@@ -315,17 +315,58 @@ describe('the session calls', () => {
     })
   })
 
-  it('gives a login the time the server may make it wait', async () => {
+  it('gives a login the time of any other write: the server answers a held login at once', async () => {
     vi.useFakeTimers()
     const { fetcher } = silent()
     const seen = outcome(createClient(fetcher).logIn('demo', 'wrong'))
 
-    // The server holds a login back for up to 30 seconds after failures in a row.
-    await vi.advanceTimersByTimeAsync(31_000)
+    await vi.advanceTimersByTimeAsync(TIMEOUTS_MS.write - 1)
     expect(seen.error).toBeNull()
-    await vi.advanceTimersByTimeAsync(TIMEOUTS_MS.login - 31_000)
+    await vi.advanceTimersByTimeAsync(1)
     expect(seen.error?.code).toBe('timeout')
-    expect(TIMEOUTS_MS.login).toBeGreaterThan(30_000)
+  })
+
+  it('reads the wait a refused login carries, and the failures that start one', async () => {
+    const refused = (status: number, code: string, seconds: number): Fetcher => {
+      return async () =>
+        answer(status, {
+          error: {
+            code,
+            message: 'Couldn’t log in.',
+            hint: 'Wait, then try again.',
+            retry_after_seconds: seconds,
+            failures_before_wait: 5,
+          },
+        })
+    }
+
+    const failed = await failure(createClient(refused(401, 'login_failed', 4)).logIn('demo', 'x'))
+    expect(failed.code).toBe('login_failed')
+    expect(failed.loginWait).toEqual({ seconds: 4, afterFailures: 5 })
+
+    const held = await failure(createClient(refused(429, 'login_held', 30)).logIn('demo', 'x'))
+    expect(held.code).toBe('login_held')
+    expect(held.loginWait).toEqual({ seconds: 30, afterFailures: 5 })
+
+    const free = await failure(createClient(refused(401, 'login_failed', 0)).logIn('demo', 'x'))
+    expect(free.loginWait).toEqual({ seconds: 0, afterFailures: 5 })
+  })
+
+  it.each([
+    ['no wait at all', {}],
+    ['a wait that is not a number', { retry_after_seconds: '4', failures_before_wait: 5 }],
+    ['a wait below zero', { retry_after_seconds: -1, failures_before_wait: 5 }],
+    ['a wait that is not whole', { retry_after_seconds: 1.5, failures_before_wait: 5 }],
+    ['no count of failures', { retry_after_seconds: 4 }],
+    ['a count that is not a number', { retry_after_seconds: 4, failures_before_wait: null }],
+  ])('makes up no wait from an answer with %s', async (_name, more) => {
+    const api = createClient(async () =>
+      answer(401, {
+        error: { code: 'login_failed', message: 'Couldn’t log in.', hint: null, ...more },
+      }),
+    )
+
+    expect((await failure(api.logIn('demo', 'x'))).loginWait).toBeNull()
   })
 
   it('logs out with a DELETE and no body', async () => {

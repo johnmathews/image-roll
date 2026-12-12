@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/client'
 import { useSessionStore } from '@/stores/session'
@@ -209,5 +209,138 @@ describe('a session that ends while the app is open', () => {
     expect(session.status).toBe('out')
     expect(session.username).toBeNull()
     expect(session.canLogOut).toBe(false)
+  })
+})
+
+describe('a login the server holds back', () => {
+  /** The server's refusal: a checked failure, or `login_held` for a login it did not check. */
+  const refusal = (code: 'login_failed' | 'login_held', seconds: number): ApiError =>
+    new ApiError(code === 'login_failed' ? 401 : 429, code, 'Couldn’t log in.', null, {
+      seconds,
+      afterFailures: 5,
+    })
+
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'],
+    })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('holds nothing back before a login, and after a failure that earned no wait', async () => {
+    fake.logIn.mockRejectedValue(refusal('login_failed', 0))
+    const session = useSessionStore()
+    expect(session.loginHold).toBeNull()
+
+    await session.logIn('demo', 'wrong')
+
+    expect(session.loginHold).toBeNull()
+  })
+
+  it('counts the server’s seconds down, one each second, and ends at zero', async () => {
+    fake.logIn.mockRejectedValue(refusal('login_failed', 4))
+    const session = useSessionStore()
+
+    await session.logIn('demo', 'wrong')
+
+    expect(session.loginHold).toEqual({
+      seconds: 4,
+      secondsLeft: 4,
+      afterFailures: 5,
+      checked: true,
+    })
+    const seen: (number | null)[] = []
+    for (let second = 0; second < 4; second += 1) {
+      await vi.advanceTimersByTimeAsync(999)
+      seen.push(session.loginHold?.secondsLeft ?? null)
+      await vi.advanceTimersByTimeAsync(1)
+      seen.push(session.loginHold?.secondsLeft ?? null)
+    }
+    // A second is shown until it is over. The count never reaches the screen as 0 or less.
+    expect(seen).toEqual([4, 3, 3, 2, 2, 1, 1, null])
+    // Nothing goes on ticking once the hold is over.
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('says whether the server checked the login it refused', async () => {
+    fake.logIn.mockRejectedValue(refusal('login_held', 30))
+    const session = useSessionStore()
+
+    await session.logIn('demo', 'demo-password')
+
+    expect(session.loginHold).toEqual({
+      seconds: 30,
+      secondsLeft: 30,
+      afterFailures: 5,
+      checked: false,
+    })
+  })
+
+  it('takes the server’s newer figure over its own count', async () => {
+    fake.logIn.mockRejectedValueOnce(refusal('login_failed', 8))
+    fake.logIn.mockRejectedValueOnce(refusal('login_held', 2))
+    const session = useSessionStore()
+    await session.logIn('demo', 'wrong')
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(session.loginHold?.secondsLeft).toBe(5)
+
+    await session.logIn('demo', 'wrong')
+
+    expect(session.loginHold).toMatchObject({ seconds: 2, secondsLeft: 2, checked: false })
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(session.loginHold).toBeNull()
+  })
+
+  it('makes up no count when the answer carries none', async () => {
+    fake.logIn.mockRejectedValue(new ApiError(401, 'login_failed', 'Couldn’t log in.'))
+    const session = useSessionStore()
+
+    await session.logIn('demo', 'wrong')
+
+    expect(session.loginHold).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('ends the hold when a login works', async () => {
+    fake.logIn.mockRejectedValueOnce(refusal('login_failed', 30))
+    fake.logIn.mockResolvedValue({ username: 'demo', login_required: true })
+    const session = useSessionStore()
+    await session.logIn('demo', 'wrong')
+
+    await session.logIn('demo', 'demo-password')
+
+    expect(session.loginHold).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('shows no stale and no negative count after the machine slept', async () => {
+    fake.logIn.mockRejectedValue(refusal('login_failed', 30))
+    const session = useSessionStore()
+    await session.logIn('demo', 'wrong')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(session.loginHold?.secondsLeft).toBe(25)
+
+    // Ten minutes pass with the lid shut: the wall clock moves on, and no timer ran.
+    vi.setSystemTime(Date.now() + 10 * 60 * 1000)
+    // The page is shown again.
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    expect(session.loginHold).toBeNull()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('counts on by the steady clock when the wall clock is set back', async () => {
+    fake.logIn.mockRejectedValue(refusal('login_failed', 4))
+    const session = useSessionStore()
+    await session.logIn('demo', 'wrong')
+
+    vi.setSystemTime(Date.now() - 60 * 60 * 1000)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(session.loginHold?.secondsLeft).toBe(2)
+    await vi.advanceTimersByTimeAsync(2000)
+
+    expect(session.loginHold).toBeNull()
   })
 })

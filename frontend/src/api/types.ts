@@ -198,7 +198,17 @@ export interface Health {
   dataset_ready: boolean
 }
 
-/** The one shape every error has (§3). */
+/**
+ * The one shape every error has (§3). A refused login (`login_failed`, `login_held`) also
+ * carries the whole seconds until the server takes the next login, and the failures in a row
+ * that start such a wait (§4.10).
+ */
 export interface ErrorBody {
-  error: { code: string; message: string; hint: string | null }
+  error: {
+    code: string
+    message: string
+    hint: string | null
+    retry_after_seconds?: number
+    failures_before_wait?: number
+  }
 }

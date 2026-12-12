@@ -179,53 +179,169 @@ test('a session that ends during a review sends the reader to log in, and the un
   await expect(errorBanners(page)).toHaveCount(0)
 })
 
-test('a login the server makes wait says that it is waiting, without a time', async ({
-  page,
-  freshDemo,
-}) => {
-  // Five failures in a row: the server makes the next attempt wait 1 second (docs/api.md §1.2).
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const answer = await fetch(`${freshDemo.url}/api/session`, {
+/** Fails that many logins through the API, each sent when the server takes one again. */
+async function failLogins(demo: Demo, times: number): Promise<void> {
+  for (let attempt = 0; attempt < times; attempt += 1) {
+    const answer = await fetch(`${demo.url}/api/session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: DEMO_LOGIN.username, password: 'not-the-password' }),
     })
     expect(answer.status).toBe(401)
+    const { error } = (await answer.json()) as { error: { retry_after_seconds: number } }
+    await new Promise((done) => setTimeout(done, error.retry_after_seconds * 1000))
   }
+}
+
+const countdown = (page: Page) => page.locator('#login-countdown')
+const readOut = (page: Page) => page.locator('#login-read-out')
+
+test('a login the server holds back counts the server’s seconds down, and at zero Log in works again', async ({
+  page,
+  freshDemo,
+}) => {
+  // Six failures in a row: the server's holds were 1 and 2 seconds, and the next is 4
+  // (docs/api.md §1.2). Nothing here shortens them: the wait is the real server's.
+  await failLogins(freshDemo, 6)
   await openLoggedOut(page, freshDemo)
-  await typeLogin(page)
-  // Hold the server's answer until the test has looked at the waiting screen.
-  let release = (): void => {}
-  const looked = new Promise<void>((done) => (release = done))
-  await page.route('**/api/session', async (route) => {
-    if (route.request().method() !== 'POST') return route.continue()
-    const response = await route.fetch()
-    await looked
-    await route.fulfill({ response })
+  const sent: number[] = []
+  page.on('response', (response) => {
+    if (response.request().method() === 'POST' && response.url().endsWith('/api/session'))
+      sent.push(response.status())
   })
-  await password(page).press('Enter')
+  // Every text the count shows, as the page shows it, so no second can be missed here.
+  await page.evaluate(() => {
+    const shown: string[] = []
+    Object.assign(window, { shown })
+    new MutationObserver(() => {
+      const text = document.querySelector('#login-countdown')?.textContent?.trim()
+      if (text !== undefined && text !== shown.at(-1)) shown.push(text)
+    }).observe(document.body, { subtree: true, childList: true, characterData: true })
+  })
+  await typeLogin(page, 'not-the-password')
+  await logInButton(page).click()
 
-  // At once: the button says what is happening.
-  await expect(page.getByRole('button', { name: 'Logging in…' })).toHaveAttribute(
-    'aria-busy',
-    'true',
-  )
-  await expect(errorBanners(page)).toHaveCount(0)
-
-  // After a second with no answer: the message, and the button switched off.
+  // The seventh failure. The message says the login is paused, why, and what to do.
   const message = errorBanners(page)
-  await expect(message).toContainText('The login is waiting for the server.')
+  await expect(message).toContainText('The login is paused.')
   await expect(message).toContainText(
-    'After 5 failed logins in a row, the server makes each new one wait, for up to 30 seconds.',
+    'The user name or the password is wrong. After 5 failed logins in a row, the server makes the next one wait. Check both, then log in again when the time is up.',
   )
+  // The count is in plain words, and the button is off while it runs.
+  await expect(countdown(page)).toHaveText(/^[1-4] seconds? left$/)
   await expect(logInButton(page)).toBeDisabled()
-  // The server gives no time left, so the screen counts nothing down.
-  expect(await message.innerText()).not.toMatch(/\d:\d\d/)
+  // The button cannot hold focus while it is off, so the password field has it.
+  await expect(password(page)).toBeFocused()
+  await expect(password(page)).toHaveValue('')
   await expect(userName(page)).toHaveValue(DEMO_LOGIN.username)
 
-  release()
-  // The wait over, the right password logs in.
+  // A screen reader hears the message once, with the first figure, and not every second:
+  // the count that changes is hidden from it.
+  await expect(message).toHaveAttribute('role', 'alert')
+  await expect(countdown(page)).toHaveAttribute('aria-hidden', 'true')
+  await expect(message.locator('.sr-only')).toHaveText('4 seconds left')
+  await expect(readOut(page)).toHaveText('')
+
+  // ⏎ during the wait sends nothing.
+  await password(page).fill(DEMO_LOGIN.password)
+  await password(page).press('Enter')
+
+  // At zero the message goes, the button works, and focus has not moved.
+  await expect(message).toHaveCount(0)
+  expect(sent).toEqual([401])
+  // It began at the server's 4 seconds and went down by one each second, to 1 and no further.
+  expect(await page.evaluate(() => (window as unknown as { shown: string[] }).shown)).toEqual([
+    '4 seconds left',
+    '3 seconds left',
+    '2 seconds left',
+    '1 second left',
+  ])
+  await expect(logInButton(page)).toBeEnabled()
+  await expect(readOut(page)).toHaveText('The wait is over. Log in again.')
+  await expect(readOut(page)).toHaveAttribute('role', 'status')
+  await expect(password(page)).toBeFocused()
+
+  await logInButton(page).click()
   await expect(page).toHaveURL(sheetUrl(freshDemo))
+  // The server took the login the screen let through: it was not early.
+  expect(sent).toEqual([401, 200])
+})
+
+test('a reader who opens the page during a hold learns the wait from the server’s refusal', async ({
+  page,
+  freshDemo,
+}) => {
+  // Seven failures: the server takes no login for 4 seconds.
+  await failLogins(freshDemo, 6)
+  const last = await fetch(`${freshDemo.url}/api/session`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: DEMO_LOGIN.username, password: 'not-the-password' }),
+  })
+  expect(last.status).toBe(401)
+
+  // A fresh page knows of no wait. The right password, sent early, is refused unchecked.
+  await openLoggedOut(page, freshDemo)
+  await expect(errorBanners(page)).toHaveCount(0)
+  await typeLogin(page)
+  const refusal = page.waitForResponse(
+    (response) => response.request().method() === 'POST' && response.url().endsWith('/api/session'),
+  )
+  await password(page).press('Enter')
+  const refused = await refusal
+  expect(refused.status()).toBe(429)
+  const { error } = (await refused.json()) as {
+    error: { code: string; retry_after_seconds: number }
+  }
+  expect(error.code).toBe('login_held')
+
+  const message = errorBanners(page)
+  await expect(message).toContainText('The login is paused.')
+  await expect(message).toContainText(
+    'This login wasn’t checked. After 5 failed logins in a row, the server makes the next one wait. Log in again when the time is up.',
+  )
+  // The figure read out with the message is the one the server gave, whatever it was.
+  await expect(message.locator('.sr-only')).toHaveText(
+    error.retry_after_seconds === 1 ? '1 second left' : `${error.retry_after_seconds} seconds left`,
+  )
+  await expect(logInButton(page)).toBeDisabled()
+  // Not checked, so nothing typed is thrown away, and the reader is still out.
+  await expect(userName(page)).toHaveValue(DEMO_LOGIN.username)
+  await expect(password(page)).toHaveValue(DEMO_LOGIN.password)
+  expect(await rollsStatus(page)).toBe(401)
+
+  // When the count ends, the same press logs in.
+  await expect(logInButton(page)).toBeEnabled()
+  await password(page).press('Enter')
+  await expect(page).toHaveURL(sheetUrl(freshDemo))
+})
+
+test('the count sits inside the message on a phone, and nothing on the screen moves with reduced motion', async ({
+  page,
+  freshDemo,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 390, height: 760 })
+  await failLogins(freshDemo, 6)
+  await openLoggedOut(page, freshDemo)
+  await typeLogin(page, 'not-the-password')
+  await logInButton(page).click()
+
+  await expect(countdown(page)).toHaveText(/^[1-4] seconds? left$/)
+  const box = (await errorBanners(page).boundingBox())!
+  const count = (await countdown(page).boundingBox())!
+  expect(count.x).toBeGreaterThanOrEqual(box.x)
+  expect(count.x + count.width).toBeLessThanOrEqual(box.x + box.width)
+  expect(box.x + box.width).toBeLessThanOrEqual(390)
+  // The count changes as text. Nothing animates it, with or without reduced motion.
+  const moves = (): Promise<string> =>
+    countdown(page).evaluate((count) => {
+      const style = getComputedStyle(count)
+      return `${style.animationName} ${style.transitionDuration} ${count.getAnimations().length}`
+    })
+  expect(await moves()).toBe('none 0s 0')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  expect(await moves()).toBe('none 0s 0')
 })
 
 test('a logout the server did not confirm says the reader is still logged in, and Retry log out works', async ({

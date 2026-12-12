@@ -9,14 +9,40 @@
  *    screen (router/index.ts).
  * 3. `unknown`: the server has not said yet, or did not answer. The app goes on, and its
  *    screens say that the server did not answer.
+ *
+ * It also holds the wait the server puts on logins after failures in a row ({@link LoginHold}).
+ * The server gives the seconds with each refused login, and this store counts them down. The
+ * count is only what the screen shows: the server refuses a login sent early, whatever is here.
  */
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
-import { type ApiError, api, asApiError, isLoginRequired } from '@/api/client'
+import {
+  type ApiError,
+  LOGIN_HELD,
+  type LoginWait,
+  api,
+  asApiError,
+  isLoginRequired,
+} from '@/api/client'
 import type { Session } from '@/api/types'
 
 export type SessionStatus = 'unknown' | 'in' | 'out'
+
+/** The server takes no login for a while (docs/api.md §1.2). Every figure is the server's. */
+export interface LoginHold {
+  /** The whole seconds the server gave. It stays as given while the hold runs. */
+  seconds: number
+  /** The whole seconds left now, rounded up: from `seconds` down to 1. */
+  secondsLeft: number
+  /** How many failed logins in a row start a wait on this server. */
+  afterFailures: number
+  /** True when the server checked the login and it was wrong. False when it did not check it. */
+  checked: boolean
+}
+
+/** How often the count is worked out again. Short, so a second never shows late by much. */
+const TICK_MS = 250
 
 export const useSessionStore = defineStore('session', () => {
   const status = ref<SessionStatus>('unknown')
@@ -25,6 +51,57 @@ export const useSessionStore = defineStore('session', () => {
   const loginRequired = ref<boolean | null>(null)
   /** Why the last logout did not work. The reader is then still logged in. */
   const logoutError = ref<ApiError | null>(null)
+
+  /** The server's hold on logins, counted down. Null when it takes a login now. */
+  const loginHold = ref<LoginHold | null>(null)
+  /** When the hold ends, on the steady clock and on the wall clock. */
+  let holdEnds = { steady: 0, wall: 0 }
+  let holdTimer: ReturnType<typeof setInterval> | undefined
+
+  /**
+   * The seconds left of the hold, rounded up. The steady clock does not jump when the wall
+   * clock is set, and on some machines it stops while the machine sleeps. The wall clock
+   * runs through a sleep. The lesser of the two is never more than is really left, and a
+   * login sent too soon costs nothing: the server refuses it with the true figure.
+   */
+  function secondsLeft(): number {
+    const ms = Math.min(holdEnds.steady - performance.now(), holdEnds.wall - Date.now())
+    return Math.max(0, Math.ceil(ms / 1000))
+  }
+
+  function endHold(): void {
+    clearInterval(holdTimer)
+    holdTimer = undefined
+    document.removeEventListener('visibilitychange', countDown)
+    loginHold.value = null
+  }
+
+  function countDown(): void {
+    const hold = loginHold.value
+    if (hold === null) return
+    const left = secondsLeft()
+    if (left === 0) endHold()
+    else if (left !== hold.secondsLeft) loginHold.value = { ...hold, secondsLeft: left }
+  }
+
+  /** Starts counting down a wait the server just gave. A wait of 0 ends any hold. */
+  function hold(wait: LoginWait, checked: boolean): void {
+    endHold()
+    if (wait.seconds <= 0) return
+    holdEnds = {
+      steady: performance.now() + wait.seconds * 1000,
+      wall: Date.now() + wait.seconds * 1000,
+    }
+    loginHold.value = {
+      seconds: wait.seconds,
+      secondsLeft: wait.seconds,
+      afterFailures: wait.afterFailures,
+      checked,
+    }
+    holdTimer = setInterval(countDown, TICK_MS)
+    // A page shown again after a sleep or a spell in the background counts at once.
+    document.addEventListener('visibilitychange', countDown)
+  }
 
   /** True when there is a session to end: a server with no login has no Log out. */
   const canLogOut = computed(() => status.value === 'in' && loginRequired.value === true)
@@ -69,9 +146,12 @@ export const useSessionStore = defineStore('session', () => {
     try {
       take(await api.logIn(name, password))
       logoutError.value = null
+      endHold()
       return null
     } catch (failure) {
       const error = asApiError(failure)
+      // Only the server's own figure starts a count. An answer without one starts none.
+      if (error.loginWait !== null) hold(error.loginWait, error.code !== LOGIN_HELD)
       if (error.code === 'login_not_set_up') {
         // The server has no login, so there is nothing to log in to.
         take({ username: null, login_required: false })
@@ -114,6 +194,7 @@ export const useSessionStore = defineStore('session', () => {
     username,
     loginRequired,
     logoutError,
+    loginHold,
     canLogOut,
     check,
     ready,

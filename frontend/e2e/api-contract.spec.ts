@@ -170,10 +170,20 @@ test('a failed login and a logout have the shapes the client reads', async ({ fr
 
   const failed = await send('POST', { username: DEMO_LOGIN.username, password: 'not-the-password' })
   expect(failed.status).toBe(401)
-  const { error } = (await failed.json()) as { error: { code: string; message: string } }
+  const { error } = (await failed.json()) as { error: Record<string, unknown> }
   expect(error.code).toBe('login_failed')
-  // The answer never says which of the two was wrong, and gives no time to wait.
+  // The answer never says which of the two was wrong.
   expect(error.message).toContain('the user name or the password')
+  // It carries the wait the client reads: none after one failure, and 5 failures start one.
+  expect(Object.keys(error).sort()).toEqual([
+    'code',
+    'failures_before_wait',
+    'hint',
+    'message',
+    'retry_after_seconds',
+  ])
+  expect(error.retry_after_seconds).toBe(0)
+  expect(error.failures_before_wait).toBe(5)
   expect(failed.headers.get('Retry-After')).toBeNull()
 
   const worked = await send('POST', DEMO_LOGIN)
@@ -181,6 +191,47 @@ test('a failed login and a logout have the shapes the client reads', async ({ fr
 
   const out = await freshDemo.fetch('/api/session', { method: 'DELETE' })
   expect(await out.json()).toEqual({ username: null, login_required: true })
+})
+
+test('a login the server holds back has the shape the client counts down from', async ({
+  freshDemo,
+}) => {
+  const logIn = (password: string): Promise<Response> =>
+    fetch(`${freshDemo.url}/api/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: DEMO_LOGIN.username, password }),
+    })
+  type Refusal = { error: Record<string, unknown> }
+
+  // Four failures earn no wait. The fifth says 1 second, in the body and in the header.
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const free = ((await (await logIn('not-the-password')).json()) as Refusal).error
+    expect(free.retry_after_seconds).toBe(0)
+  }
+  const fifth = await logIn('not-the-password')
+  expect(fifth.status).toBe(401)
+  const failed = ((await fifth.json()) as Refusal).error
+  expect(failed.code).toBe('login_failed')
+  expect(failed.retry_after_seconds).toBe(1)
+  expect(failed.failures_before_wait).toBe(5)
+  expect(fifth.headers.get('Retry-After')).toBe('1')
+
+  // Sent early, the right password is refused unchecked, with the same two fields.
+  const early = await logIn(DEMO_LOGIN.password)
+  expect(early.status).toBe(429)
+  const held = ((await early.json()) as Refusal).error
+  expect(held.code).toBe('login_held')
+  expect(Object.keys(held).sort()).toEqual(Object.keys(failed).sort())
+  expect(held.retry_after_seconds).toBe(1)
+  expect(held.failures_before_wait).toBe(5)
+  expect(early.headers.get('Retry-After')).toBe('1')
+  expect(early.headers.get('Set-Cookie')).toBeNull()
+
+  // After the second the server gave, and not on trust, the right password works.
+  await new Promise((done) => setTimeout(done, 1000))
+  const worked = await logIn(DEMO_LOGIN.password)
+  expect(await worked.json()).toEqual({ username: 'demo', login_required: true })
 })
 
 test('a server with no login says so, and answers without a session', async () => {

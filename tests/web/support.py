@@ -67,13 +67,19 @@ def logged_in(app: FastAPI, *, base_url: str = BASE_URL, **options: Any) -> Iter
         yield client
 
 
+#: The two errors that carry the seconds until the next login is taken.
+LOGIN_REFUSALS = ("login_failed", "login_held")
+
+
 def error_of(response: httpx.Response, status: int, code: str) -> Json:
     """The error body, after checking the status, the code and the one shape every error has."""
     assert response.status_code == status, response.text
     body = response.json()
     assert set(body) == {"error"}
     error: Json = body["error"]
-    assert set(error) == {"code", "message", "hint"}
+    # A refused login carries the wait as well (docs/api.md §4.10). No other error carries more.
+    more = {"retry_after_seconds", "failures_before_wait"} if code in LOGIN_REFUSALS else set()
+    assert set(error) == {"code", "message", "hint"} | more
     assert error["code"] == code
     assert isinstance(error["message"], str)
     assert len(error["message"]) > 20

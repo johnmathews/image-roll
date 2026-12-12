@@ -49,19 +49,20 @@ type Method = (typeof ENDPOINTS)[number]['method']
 
 /**
  * How long a request may take, in milliseconds, before it is given up. An approval copies the
- * roll's files to the outbox before it answers, so it gets the longest. After failed logins the
- * server holds each further login back for up to 30 seconds before it answers, so a login gets
- * twice that.
+ * roll's files to the outbox before it answers, so it gets the longest. A login is a write like
+ * any other: the server answers a login it holds back at once, with the wait (docs/api.md §1.2).
  */
 export const TIMEOUTS_MS = {
   read: 15_000,
   write: 30_000,
   approve: 120_000,
-  login: 60_000,
 } as const
 
 /** The API's code for a request that carries no session, on a server with a login. */
 export const LOGIN_REQUIRED = 'login_required'
+
+/** The API's code for a login refused unchecked, because the server takes none for a while. */
+export const LOGIN_HELD = 'login_held'
 
 const loginListeners = new Set<() => void>()
 
@@ -81,6 +82,17 @@ export function notifyLoginRequired(): void {
   for (const listener of [...loginListeners]) listener()
 }
 
+/**
+ * What a refused login says about the server's hold on logins (docs/api.md §4.10). Both figures
+ * are the server's own. The app shows no wait that did not come from here.
+ */
+export interface LoginWait {
+  /** Whole seconds until the server takes the next login. 0 when it takes one now. */
+  seconds: number
+  /** How many failed logins in a row start a wait. */
+  afterFailures: number
+}
+
 /** A request the API refused or never answered. */
 export class ApiError extends Error {
   /** The HTTP status, or 0 when the server did not answer. */
@@ -89,14 +101,32 @@ export class ApiError extends Error {
   readonly code: string
   /** What to do, in the server's words, when it said. */
   readonly hint: string | null
+  /** The wait a refused login carries. Null on every other failure. */
+  readonly loginWait: LoginWait | null
 
-  constructor(status: number, code: string, message: string, hint: string | null = null) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    hint: string | null = null,
+    loginWait: LoginWait | null = null,
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.hint = hint
+    this.loginWait = loginWait
   }
+}
+
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+
+/** The wait in an error body, when it carries both figures as whole numbers. Else null. */
+function loginWaitOf(error: ErrorBody['error']): LoginWait | null {
+  const { retry_after_seconds: seconds, failures_before_wait: afterFailures } = error
+  return isCount(seconds) && isCount(afterFailures) ? { seconds, afterFailures } : null
 }
 
 /** True when the server did not answer within the request's time limit. */
@@ -193,7 +223,13 @@ export function createClient(
     if (!response.ok) {
       if (isErrorBody(parsed)) {
         const { code, message, hint } = parsed.error
-        const error = new ApiError(response.status, code, message, hint ?? null)
+        const error = new ApiError(
+          response.status,
+          code,
+          message,
+          hint ?? null,
+          loginWaitOf(parsed.error),
+        )
         if (isLoginRequired(error) && path !== SESSION_PATH) loginRequired()
         throw error
       }
@@ -255,8 +291,7 @@ export function createClient(
     approve: (name) =>
       request<ApproveResult>('POST', `${roll(name)}/approve`, {}, TIMEOUTS_MS.approve),
     getSession: () => request<Session>('GET', SESSION_PATH),
-    logIn: (username, password) =>
-      request<Session>('POST', SESSION_PATH, { username, password }, TIMEOUTS_MS.login),
+    logIn: (username, password) => request<Session>('POST', SESSION_PATH, { username, password }),
     logOut: () => request<Session>('DELETE', SESSION_PATH),
   }
 }

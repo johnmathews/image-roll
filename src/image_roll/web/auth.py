@@ -11,7 +11,9 @@
    without a login, and only while every allowed host name is this machine's
    own. Otherwise :func:`login_from` refuses, and the server does not start.
 4. **How often.** :class:`LoginThrottle`: one counter for the whole server.
-   After five failures in a row every attempt waits first, doubling to a cap.
+   From the fifth failure in a row the server takes no login for a while,
+   doubling to a cap. An attempt in that time is refused unchecked, and every
+   refusal says how many seconds are left.
 
 ``docs/api.md`` §1.2 states the same rules for the person running the server.
 """
@@ -22,6 +24,7 @@ import asyncio
 import hashlib
 import hmac
 import ipaddress
+import math
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -47,6 +50,7 @@ from image_roll.web.static import is_api_path
 LOGIN_REQUIRED = "login_required"
 LOGIN_FAILED = "login_failed"
 LOGIN_BUSY = "login_busy"
+LOGIN_HELD = "login_held"
 
 SESSION_COOKIE = "image_roll_session"
 #: The cookie goes with requests for the API only. Pages and their files never carry it.
@@ -255,53 +259,102 @@ def _login_required(method: str, path: str) -> JSONResponse:
 
 
 class LoginThrottle:
-    """One count of failed logins for the whole server, and the wait it earns.
+    """One count of failed logins for the whole server, and the hold it earns.
 
-    Attempts are checked one at a time. After :attr:`FREE_FAILURES` failures in
-    a row each attempt, right or wrong, first waits: :attr:`FIRST_DELAY`
-    seconds, then double that, up to :attr:`MAX_DELAY`. A success sets the
-    count back to zero. The wait is an ``await``, so other requests are served
-    meanwhile. ``sleep`` is replaced in tests.
+    Attempts are checked one at a time. A failure that brings the count to
+    :attr:`FREE_FAILURES` starts a hold of :attr:`FIRST_DELAY` seconds, and each
+    further failure one of double that, up to :attr:`MAX_DELAY`. During a hold
+    no attempt is checked, right or wrong: it is refused at once with the
+    seconds left (:meth:`wait`), so a hold ties up no request. A refused
+    attempt changes neither the count nor the hold. A success sets the count
+    back to zero.
+
+    The rate of guesses is what it was when the server slept before each check:
+    one per hold. ``clock`` is replaced in tests.
     """
 
     FREE_FAILURES = 5
     FIRST_DELAY = 1.0
     MAX_DELAY = 30.0
-    #: How many attempts may wait their turn. One more is turned away unchecked.
+    #: How many attempts may wait for the one being checked. One more is turned away.
     MAX_WAITING = 8
 
-    def __init__(self, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep) -> None:
-        self.sleep = sleep
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self.clock = clock
         self.failures = 0
+        self._held_until: float | None = None
         self._waiting = 0
         self._turn = asyncio.Lock()
 
     def delay(self) -> float:
-        """The seconds the next attempt waits before it is checked."""
+        """The seconds of hold that the failures so far have earned."""
         over = self.failures - self.FREE_FAILURES
         if over < 0:
             return 0.0
         return min(self.MAX_DELAY, self.FIRST_DELAY * 2.0 ** min(over, 32))
 
+    def wait(self) -> int:
+        """Whole seconds until an attempt is checked again, rounded up. 0 when one is now.
+
+        Rounded up, so a caller who waits this long is never early.
+        """
+        if self._held_until is None:
+            return 0
+        return max(0, math.ceil(self._held_until - self.clock()))
+
+    def told(self, wait: int) -> dict[str, int]:
+        """What every refused login carries: the wait, and the failures that start one.
+
+        Neither depends on what the attempt sent, so neither says anything about it.
+        """
+        return {"retry_after_seconds": wait, "failures_before_wait": self.FREE_FAILURES}
+
+    @staticmethod
+    def headers(wait: int) -> dict[str, str]:
+        """``Retry-After`` while a hold runs, for a caller that reads headers."""
+        return {"Retry-After": str(wait)} if wait else {}
+
+    def _refuse_while_held(self) -> None:
+        wait = self.wait()
+        if not wait:
+            return
+        seconds = "1 second" if wait == 1 else f"{wait} seconds"
+        raise ApiError(
+            429,
+            LOGIN_HELD,
+            f"Couldn't log in: after {self.FREE_FAILURES} or more failed logins in a row the "
+            f"server takes no login for another {seconds}, so this one was not checked. No "
+            "session was started.",
+            hint=f"Wait {seconds}, then try again. Each further failure doubles the wait, up "
+            f"to {self.MAX_DELAY:.0f} seconds, and a login that works ends it.",
+            details=self.told(wait),
+            headers=self.headers(wait),
+        )
+
     async def attempt(self, check: Callable[[], Awaitable[bool]]) -> bool:
-        """Run one login check in its turn, after the wait the failures so far have earned."""
+        """Run one login check in its turn, unless a hold runs: then refuse it unchecked."""
+        self._refuse_while_held()
         if self._waiting >= self.MAX_WAITING:
             raise ApiError(
                 429,
                 LOGIN_BUSY,
                 f"Couldn't log in: {self._waiting} login attempts are already waiting their "
                 "turn on this server, so this one was not checked.",
-                hint="Wait a minute, then try again. After failed logins the server makes "
-                "every attempt wait, the right password included.",
+                hint="Wait a few seconds, then try again.",
             )
         self._waiting += 1
         try:
             async with self._turn:
-                wait = self.delay()
-                if wait:
-                    await self.sleep(wait)
+                # The attempt before this one may have failed and started a hold.
+                self._refuse_while_held()
                 passed = await check()
-                self.failures = 0 if passed else self.failures + 1
+                if passed:
+                    self.failures = 0
+                    self._held_until = None
+                else:
+                    self.failures += 1
+                    earned = self.delay()
+                    self._held_until = self.clock() + earned if earned else None
                 return passed
         finally:
             self._waiting -= 1

@@ -28,11 +28,12 @@ Recommended: **3a.** It is the only option with room for both sentences (what ha
 the LoginScreen and TextField components of the design system and as `frontend/src/views/LoginView.vue`,
 and it is rows 29 to 33 of section 10 in [docs/brand-design.md](../../../../docs/brand-design.md).
 
-One part of 3a is built differently, because the server does not give the figure it needs. The
-mockup drew a wait that counts down ("Login is paused for 0:32."). The API holds a login back
-without saying for how long (`docs/api.md` §1.2), so the built screen says "The login is waiting
-for the server." with no time left, and the message goes when the server answers. A countdown needs
-the wait in the API's answer first.
+The wait is built from the server's own figure. A login refused during a wait carries the seconds
+left (`docs/api.md` §4.10), and the screen counts them down with the button switched off. One part
+differs from the drawing: the mockup put the count in the headline as a clock ("Login is paused for
+0:32."), and the built screen says "The login is paused." with the count as the message's last
+line, in words: "4 seconds left". The headline is read out as an alert, so a headline that changed
+every second would be read out every second.
 
 ## Rounds
 
