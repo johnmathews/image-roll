@@ -17,6 +17,16 @@ export const app = {
   searchAndCommands: 'Search and commands',
   noRolls: 'No rolls yet',
   loadingRolls: 'Loading rolls…',
+  /** Before the app knows whether to show the login screen. */
+  loading: 'Loading…',
+} as const
+
+/** The login screen (components/LoginScreen/README.md). */
+export const login = {
+  username: 'User name',
+  password: 'Password',
+  submit: 'Log in',
+  submitting: 'Logging in…',
 } as const
 
 /** The second line of a roll in the list. `error` marks the one state drawn in `error-ink`. */
@@ -168,6 +178,7 @@ export const actions = {
   rejectSuggested: 'Reject suggested rejects',
   backToSheet: 'Back to contact sheet',
   showRolls: 'Show rolls',
+  logOut: 'Log out',
   switchTheme: (to: 'light' | 'dark'): string => `Switch to ${to} theme`,
 } as const
 
@@ -220,7 +231,7 @@ export const palette = {
   label: app.searchAndCommands,
   placeholder: 'approve roll',
   list: 'Commands',
-  sections: { shot: 'Shot', roll: 'Roll', goTo: 'Go to', theme: 'Theme' },
+  sections: { shot: 'Shot', roll: 'Roll', goTo: 'Go to', theme: 'Theme', login: 'Login' },
   none: (query: string): string => `No command or roll matches “${query}”.`,
 } as const
 
@@ -364,6 +375,56 @@ export const errors = {
         }
       : { failed: 'The upload to Immich failed.', detail: safe, reason }
   },
+  /** A wrong user name or password. It never says which of the two: the server does not either. */
+  loginFailed: {
+    failed: 'The login didn’t work.',
+    detail: 'The user name or the password is wrong. Check both, then log in again.',
+  },
+  /** Log in pressed with a field empty. Nothing was sent. */
+  loginEmpty: {
+    failed: 'The login wasn’t sent.',
+    detail: 'The user name or the password is empty. Fill in both, then log in.',
+  },
+  /**
+   * A login with no answer after a second. After failed logins the server holds each further
+   * one back, and it does not say for how long, so this gives no time left.
+   */
+  loginWaiting: {
+    failed: 'The login is waiting for the server.',
+    detail:
+      'After 5 failed logins in a row, the server makes each new one wait, for up to 30 seconds. The answer shows here.',
+  },
+  /** The server turned the login away unchecked: too many are waiting their turn. */
+  loginBusy: {
+    failed: 'The login wasn’t checked.',
+    detail:
+      'Other logins are already waiting their turn on the server. Wait a minute, then log in again.',
+  },
+  loginUnreachable: {
+    failed: 'The login didn’t reach the server.',
+    detail: `${SERVER_SILENT} Check that image-roll is running on the server, then log in again.`,
+  },
+  /** A login the server did not answer in time. It may have started the session all the same. */
+  loginUnknown: {
+    failed: 'It isn’t known whether the login worked.',
+    detail: `${SERVER_LATE} Check that image-roll is running on the server, then log in again.`,
+  },
+  /** Any other refusal, in the server's own words. */
+  loginRefused: (serverSays: string): ErrorCopy => ({
+    failed: 'The login didn’t work.',
+    detail: 'No session was started.',
+    reason: serverSays,
+  }),
+  retryLogOut: 'Retry log out',
+  /** A logout the server did not confirm. The session is still good. */
+  logOut: (serverSays: string | null): ErrorCopy => ({
+    failed: 'The logout didn’t work.',
+    detail:
+      serverSays === null
+        ? `${SERVER_SILENT} This browser is still logged in. Check that image-roll is running on the server, then log out again.`
+        : 'This browser is still logged in.',
+    ...(serverSays === null ? {} : { reason: serverSays }),
+  }),
   /** An approved roll whose upload needs a hand, in the server's words. */
   uploadWaiting: (reason: string): ErrorCopy => ({
     failed: 'The upload isn’t finished.',

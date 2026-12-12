@@ -13,7 +13,7 @@ The direction is Safelight with grease-pencil marks: warm near-black surfaces, o
 
 ## 2. The design system
 
-The design system is a private claude.ai artifact: <https://claude.ai/artifact/PXMu14tLrbx2CHuyHdmbGb>. `brand/design-system/SYSTEM.md` records the same URL. It holds the brand book, the tokens in 2 themes (dark first, then light), 19 components with live previews and guidelines, a cover, and the assets. Agents designing for image-roll read its README first.
+The design system is a private claude.ai artifact: <https://claude.ai/artifact/PXMu14tLrbx2CHuyHdmbGb>. `brand/design-system/SYSTEM.md` records the same URL. It holds the brand book, the tokens in 2 themes (dark first, then light), 21 components with live previews and guidelines, a cover, and the assets. Agents designing for image-roll read its README first.
 
 Its source lives in this repository, at the same paths the artifact uses.
 
@@ -58,7 +58,7 @@ A visual change starts as a mockup and waits for a pick before any code. Each qu
 | [261212-brand-directions](../brand/design-system/mockups/261212-brand-directions/README.md) | Which brand direction, and which voice | Safelight with grease-pencil marks, and the plain voice (2026-12-12) |
 | [261212-approve](../brand/design-system/mockups/261212-approve/README.md) | What the Approve step says about rejects, and how to look them over | Waiting for John's pick |
 | [261212-refused-decisions](../brand/design-system/mockups/261212-refused-decisions/README.md) | Where a refused decision's message sits | Waiting for John's pick |
-| [261212-login](../brand/design-system/mockups/261212-login/README.md) | What the login screen looks like | Waiting for John's pick |
+| [261212-login](../brand/design-system/mockups/261212-login/README.md) | What the login screen looks like | 3a: a panel in the middle, with the message above it as an InlineError (2026-12-12). Built without the countdown: the API gives no time to count |
 | [261212-opening-a-shot](../brand/design-system/mockups/261212-opening-a-shot/README.md) | How a tap opens a shot, and where next and previous sit on a phone | Waiting for John's pick |
 | [261212-edit-coming](../brand/design-system/mockups/261212-edit-coming/README.md) | How Edit shows before it is built | Waiting for John's pick |
 | [261212-blurry-and-soft](../brand/design-system/mockups/261212-blurry-and-soft/README.md) | How a tile says Blurry or Soft | Waiting for John's pick |

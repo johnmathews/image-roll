@@ -11,7 +11,7 @@
 
 ## 1. What is decided and what awaits review
 
-The owner decided four things on 2026-12-12. This spec does not reopen them.
+The owner decided five things on 2026-12-12. This spec does not reopen them.
 
 | Decision | The owner's words | Where recorded |
 | --- | --- | --- |
@@ -19,6 +19,7 @@ The owner decided four things on 2026-12-12. This spec does not reopen them.
 | The mix | "1. yes." The pencils take Safelight's keep and reject colours. The Pick tag stays, with the loop under it. A rejected photo dims under its cross. Shots sit 16px apart. | Mockup README |
 | Voice | "2. plain words (b)". The screen says Group, shot, Edit, Retry preview, "Rejected 3 shots." | Mockup README |
 | Framework | "3. vue 3, vite, tailwind v4." | [ADR-0007](adr/0007-the-review-front-end-is-vue-3.md) |
+| Login screen | "3a": a panel in the middle of the window, with the message above it as the app's error panel. | [Mockup README](../brand/design-system/mockups/261212-login/README.md) |
 
 Everything else in this spec is a call made while building the design system. Section 10 lists each one with its reason. All of it awaits the owner's review, and section 12 lists the four questions that most need his answer.
 
@@ -120,14 +121,14 @@ image-roll writes in plain words: short, exact and calm. The full rules, the "In
 
 ## 6. Components
 
-The system holds 19 components and a cover, for the three screens that exist: the roll list, the contact sheet and the shot detail view.
+The system holds 21 components and a cover, for the four screens that exist: the login screen, the roll list, the contact sheet and the shot detail view.
 
 | Group | Components |
 | --- | --- |
-| Shell | AppShell, RollList, CommandPalette |
+| Shell | AppShell, RollList, CommandPalette, LoginScreen |
 | Sheet | SheetHeader, ContactSheet, ShotGroup, ApproveRoll |
 | Shot | ShotTile, VideoTile, PhotoTag, PencilMark, ShotDetail |
-| Controls | Button, Keycap, ShortcutBar, PhoneActionBar |
+| Controls | Button, TextField, Keycap, ShortcutBar, PhoneActionBar |
 | Messages | Toast, EmptyState, InlineError |
 
 Each has a README (use, states, what the consumer provides) and a preview in real copy, in both themes. The assets hold the two pencil marks per theme and five glyphs.
@@ -135,7 +136,7 @@ Each has a README (use, states, what the consumer provides) and a preview in rea
 ## 7. Non-goals
 
 1. The edit view that the E key opens. Its design waits for the RAW development work.
-2. Settings, sign-in and multi-user screens. The app has one user.
+2. Settings and multi-user screens. The app has one user, whose user name and password are set on the server. The login screen has no "forgot password" link and no "remember me" box.
 3. An ingest or card-progress screen. Ingest runs on the server, and the roll list shows its result.
 4. Email, a landing page, a logo and an app icon.
 5. Languages other than English.
@@ -192,6 +193,11 @@ Each row is a call for the owner to confirm or correct.
 | 26 | A score shows as a whole number from 0 to 100, and so does each signal. | The catalogue stores a score to two places and a signal from 0 to 1. A caption has room for two digits. |
 | 27 | A shot the analysis could not read says "No preview" and "Not scored". A preview that fails to load in the browser says "Preview didn't load." with "Retry preview". | They are different failures. Only the second can be retried from the browser. |
 | 28 | The cover sets the name at 44px in IBM Plex Mono. | The cover is the design system's first tile and no screen of the app. The 15px limit covers the app. |
+| 29 | The login screen is a new component, LoginScreen, with no shell and no command palette. Its message is an InlineError above the panel. | The owner's pick, 3a. A reader who is not logged in has no rolls to list and no command to run. |
+| 30 | A text field is a new component, TextField: the command palette's search field under a `caption` label. Under 640px it is 44px tall with 16px text, and "Log in" is 44px tall and as wide as the panel. | The mockup proposed both sizes. 44px is a thumb's target, and a phone zooms the page on a field with smaller text. |
+| 31 | A login that waits shows no countdown. After 1 second with no answer the message reads "The login is waiting for the server.", says why, and the button is switched off. | The API holds a login back after 5 failures in a row and does not say for how long. A countdown would be a made-up figure. |
+| 32 | The messages of a login: "The login didn't work." for a wrong pair, never naming which. "The login wasn't sent." for an empty field. "The login wasn't checked." when too many wait. "The login didn't reach the server." when it is silent. | Each says what happened and what to do. The server does not say which of the two was wrong, and the screen does not guess. |
+| 33 | "Log out" is a palette command under a fifth heading, Login, and only on a server that asks for a login. A logout the server did not confirm shows an InlineError above the screen with "Retry log out". | No extra chrome for an action used rarely (call 18). A reader who believes they logged out and did not must be told. |
 
 ## 11. Mockup values changed
 

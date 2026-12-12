@@ -12,6 +12,11 @@
  * Every write is sent as JSON, with `{}` when there is nothing to say: the API refuses a write
  * that does not declare `Content-Type: application/json` (docs/api.md). Requests go to the
  * page's own origin, which the API also requires of a write.
+ *
+ * On a server with a login, a request without a session is answered `401 login_required`
+ * (docs/api.md §1.2). The client then tells whoever listens ({@link onLoginRequired}), which is
+ * how the app gets to its login screen from any call, and fails the call as it would any other.
+ * The browser sends the session cookie by itself: requests go to the page's own origin.
  */
 import type {
   ApproveResult,
@@ -20,6 +25,7 @@ import type {
   ErrorBody,
   RollDetail,
   RollSummary,
+  Session,
   ShotFull,
   UndoResult,
 } from './types'
@@ -34,15 +40,46 @@ export const ENDPOINTS = [
   { method: 'PUT', path: '/api/rolls/{name}/decisions' },
   { method: 'POST', path: '/api/rolls/{name}/undo' },
   { method: 'POST', path: '/api/rolls/{name}/approve' },
+  { method: 'GET', path: '/api/session' },
+  { method: 'POST', path: '/api/session' },
+  { method: 'DELETE', path: '/api/session' },
 ] as const
 
 type Method = (typeof ENDPOINTS)[number]['method']
 
 /**
  * How long a request may take, in milliseconds, before it is given up. An approval copies the
- * roll's files to the outbox before it answers, so it gets the longest.
+ * roll's files to the outbox before it answers, so it gets the longest. After failed logins the
+ * server holds each further login back for up to 30 seconds before it answers, so a login gets
+ * twice that.
  */
-export const TIMEOUTS_MS = { read: 15_000, write: 30_000, approve: 120_000 } as const
+export const TIMEOUTS_MS = {
+  read: 15_000,
+  write: 30_000,
+  approve: 120_000,
+  login: 60_000,
+} as const
+
+/** The API's code for a request that carries no session, on a server with a login. */
+export const LOGIN_REQUIRED = 'login_required'
+
+const loginListeners = new Set<() => void>()
+
+/**
+ * Calls `listener` whenever the server refuses a request for want of a login. Returns the
+ * function that stops it.
+ */
+export function onLoginRequired(listener: () => void): () => void {
+  loginListeners.add(listener)
+  return () => {
+    loginListeners.delete(listener)
+  }
+}
+
+/** Tells every listener that the server asked for a login. */
+export function notifyLoginRequired(): void {
+  for (const listener of [...loginListeners]) listener()
+}
 
 /** A request the API refused or never answered. */
 export class ApiError extends Error {
@@ -69,6 +106,10 @@ export const isTimeout = (error: unknown): boolean =>
 /** True when the server did not answer at all, or not in time. */
 export const isUnreachable = (error: unknown): boolean =>
   error instanceof ApiError && (error.code === 'unreachable' || error.code === 'timeout')
+
+/** True when the server refused the request because it carries no session. */
+export const isLoginRequired = (error: unknown): boolean =>
+  error instanceof ApiError && error.status === 401 && error.code === LOGIN_REQUIRED
 
 /** True when the API answered that the thing asked for does not exist. */
 export const isNotFound = (error: unknown): boolean =>
@@ -101,9 +142,23 @@ export interface Client {
   setDecision(roll: string, shotIds: readonly number[], decision: Decision): Promise<DecisionResult>
   undo(roll: string): Promise<UndoResult>
   approve(roll: string): Promise<ApproveResult>
+  /** Who is logged in. Fails with `login_required` when nobody is, on a server with a login. */
+  getSession(): Promise<Session>
+  logIn(username: string, password: string): Promise<Session>
+  logOut(): Promise<Session>
 }
 
-export function createClient(fetcher: Fetcher = (input, init) => fetch(input, init)): Client {
+const SESSION_PATH = '/api/session'
+
+/**
+ * `loginRequired` is called when the server refuses a request for want of a login. The three
+ * session calls never call it: whoever asks who is logged in, logs in or logs out deals with
+ * that answer itself.
+ */
+export function createClient(
+  fetcher: Fetcher = (input, init) => fetch(input, init),
+  loginRequired: () => void = notifyLoginRequired,
+): Client {
   /** Sends one request and reads its answer. `signal` gives the request up when it aborts. */
   async function send<T>(
     method: Method,
@@ -138,7 +193,9 @@ export function createClient(fetcher: Fetcher = (input, init) => fetch(input, in
     if (!response.ok) {
       if (isErrorBody(parsed)) {
         const { code, message, hint } = parsed.error
-        throw new ApiError(response.status, code, message, hint ?? null)
+        const error = new ApiError(response.status, code, message, hint ?? null)
+        if (isLoginRequired(error) && path !== SESSION_PATH) loginRequired()
+        throw error
       }
       throw new ApiError(
         response.status,
@@ -197,6 +254,10 @@ export function createClient(fetcher: Fetcher = (input, init) => fetch(input, in
     undo: (name) => request<UndoResult>('POST', `${roll(name)}/undo`, {}),
     approve: (name) =>
       request<ApproveResult>('POST', `${roll(name)}/approve`, {}, TIMEOUTS_MS.approve),
+    getSession: () => request<Session>('GET', SESSION_PATH),
+    logIn: (username, password) =>
+      request<Session>('POST', SESSION_PATH, { username, password }, TIMEOUTS_MS.login),
+    logOut: () => request<Session>('DELETE', SESSION_PATH),
   }
 }
 

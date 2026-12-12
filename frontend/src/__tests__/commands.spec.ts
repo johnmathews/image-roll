@@ -18,6 +18,7 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
     rolls: [rollHead(), other],
     currentRoll: rollHead().name,
     otherTheme: 'light',
+    canLogOut: false,
     actions: {
       keep: noop,
       reject: noop,
@@ -29,6 +30,7 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
       approve: noop,
       goTo: noop,
       switchTheme: noop,
+      logOut: noop,
     },
     ...overrides,
   }
@@ -87,6 +89,31 @@ describe('the command palette’s list', () => {
       .find((command) => command.roll)
       ?.run()
     expect(goTo).toHaveBeenCalledWith('2026-12-02_x100vi_02')
+  })
+
+  it('offers Log out only on a server that asks for a login', () => {
+    expect(labels(context())).not.toContain('Log out')
+
+    const sections = buildCommands(context({ canLogOut: true }))
+    expect(sections.map((section) => section.title)).toEqual([
+      'Shot',
+      'Roll',
+      'Go to',
+      'Theme',
+      'Login',
+    ])
+    expect(sections.at(-1)!.commands.map((command) => command.label)).toEqual(['Log out'])
+  })
+
+  it('logs out when Log out is run', () => {
+    const logOut = vi.fn()
+    const c = context({ canLogOut: true })
+    c.actions.logOut = logOut
+    buildCommands(c)
+      .flatMap((section) => section.commands)
+      .find((command) => command.id === 'log-out')
+      ?.run()
+    expect(logOut).toHaveBeenCalledTimes(1)
   })
 
   it('narrows to the rows that match, by a roll’s state too', () => {

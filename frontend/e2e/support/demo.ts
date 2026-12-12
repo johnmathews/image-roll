@@ -1,7 +1,8 @@
 /**
  * A real `image-roll serve` for the end-to-end tests and for `npm run demo`: a fresh dataset in
  * a temporary folder, the demo roll (generated pictures, no personal photo), a free port, and
- * the front end as it was last built.
+ * the front end as it was last built. The server asks for the demo login (docs/api.md §1.2),
+ * and `startDemo` logs in once, so a test has a session to send without typing into the form.
  *
  * Building the demo roll takes seconds, so a Playwright run builds it once (global-setup.ts)
  * and each demo copies that dataset. The commands come from the project's `.venv`, which
@@ -31,6 +32,10 @@ export const DEMO_ROLL = '2026-12-11_demo_01'
  * copy of it. Unset outside Playwright: `npm run demo` builds its own dataset.
  */
 export const TEMPLATE_ENV = 'IMAGE_ROLL_DEMO_TEMPLATE'
+/** The standard demo login, which `image-roll serve --demo-login` asks for. Local only. */
+export const DEMO_LOGIN = { username: 'demo', password: 'demo-password' } as const
+/** The name of the session cookie (docs/api.md §1.2). It goes with requests under /api only. */
+export const SESSION_COOKIE = 'image_roll_session'
 
 export interface Demo {
   /** "http://127.0.0.1:<port>" */
@@ -38,6 +43,16 @@ export interface Demo {
   /** The dataset folder: IMAGE_ROLL_PHOTOS_ROOT for this server. */
   root: string
   port: number
+  /**
+   * The value of the session cookie of a login made when the server started. Null on a server
+   * with no login.
+   */
+  session: string | null
+  /**
+   * `fetch` for a path of this server, as the logged-in demo user. Node's `fetch` keeps no
+   * cookies, so this sends the session with every request.
+   */
+  fetch: (path: string, init?: RequestInit) => Promise<Response>
   /** Stops the server and deletes the dataset. */
   stop: () => Promise<void>
 }
@@ -49,6 +64,8 @@ export interface DemoOptions {
   roll?: boolean
   /** A fixed port. By default the system picks a free one. */
   port?: number
+  /** False starts the server with no login: it answers every request without one. */
+  login?: boolean
 }
 
 function freePort(): Promise<number> {
@@ -97,6 +114,10 @@ async function answers(url: string, server: ChildProcess, log: () => string): Pr
  * dataset, a catalogue on local disk (`IMAGE_ROLL_CATALOGUE_DB`) or an Immich key. None of them
  * may reach a demo, which must read and write its own temporary folder only. Everything else
  * the settings read then falls back to its default, which lies under the root.
+ *
+ * `IMAGE_ROLL_DEBUG` is set: a server with a login serves `/api/openapi.json` only with it, and
+ * api-contract.spec.ts reads that document. It also serves `/api/docs`, which is acceptable on
+ * a server that answers to this machine's own names only.
  */
 export function demoEnv(
   root: string,
@@ -105,7 +126,7 @@ export function demoEnv(
   const inherited = Object.fromEntries(
     Object.entries(parent).filter(([name]) => !name.startsWith('IMAGE_ROLL_')),
   )
-  return { ...inherited, IMAGE_ROLL_PHOTOS_ROOT: root }
+  return { ...inherited, IMAGE_ROLL_PHOTOS_ROOT: root, IMAGE_ROLL_DEBUG: '1' }
 }
 
 /** A command of the project's own environment, the one `uv sync` installs into `.venv`. */
@@ -189,6 +210,29 @@ async function demoDataset(root: string): Promise<void> {
   await cp(template, root, { recursive: true, mode: constants.COPYFILE_FICLONE })
 }
 
+/**
+ * Logs in to a server as the demo user and returns the session cookie's value. The login goes
+ * through the API, not the form: one request of some tens of milliseconds.
+ */
+export async function logIn(url: string): Promise<string> {
+  const answer = await fetch(`${url}/api/session`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(DEMO_LOGIN),
+  })
+  if (!answer.ok) {
+    throw new Error(`The demo login answered ${answer.status}: ${await answer.text()}`)
+  }
+  const cookie = answer.headers
+    .getSetCookie()
+    .map((line) => line.split(';')[0] ?? '')
+    .find((pair) => pair.startsWith(`${SESSION_COOKIE}=`))
+  if (cookie === undefined) {
+    throw new Error(`The demo login set no ${SESSION_COOKIE} cookie.`)
+  }
+  return cookie.slice(SESSION_COOKIE.length + 1)
+}
+
 export async function startDemo(options: DemoOptions = {}): Promise<Demo> {
   if (!existsSync(BUILT_APP)) {
     throw new Error(
@@ -209,7 +253,9 @@ export async function startDemo(options: DemoOptions = {}): Promise<Demo> {
   const port = options.port ?? (await freePort())
   const url = `http://127.0.0.1:${port}`
   let output = ''
-  const server = spawn(command, ['serve', '--host', '127.0.0.1', '--port', String(port)], {
+  const withLogin = options.login !== false
+  const serve = ['serve', '--host', '127.0.0.1', '--port', String(port)]
+  const server = spawn(command, withLogin ? [...serve, '--demo-login'] : serve, {
     cwd: REPO,
     env: demoEnv(root),
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -229,13 +275,20 @@ export async function startDemo(options: DemoOptions = {}): Promise<Demo> {
     await removeDataset(root)
   }
 
+  let session: string | null = null
   try {
     await answers(url, server, () => output)
+    if (withLogin) session = await logIn(url)
   } catch (failure) {
     await stop()
     throw failure
   }
-  return { url, root, port, stop }
+  const asDemo = (path: string, init: RequestInit = {}): Promise<Response> => {
+    const headers = new Headers(init.headers)
+    if (session !== null) headers.set('Cookie', `${SESSION_COOKIE}=${session}`)
+    return fetch(`${url}${path}`, { ...init, headers })
+  }
+  return { url, root, port, session, fetch: asDemo, stop }
 }
 
 export interface LoggedEvent {

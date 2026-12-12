@@ -20,7 +20,7 @@ npm ci
 npm run demo
 ```
 
-1. `npm run demo` builds the app, makes a fresh dataset in a temporary folder, loads the demo roll, starts `image-roll serve` on a free port and prints the address. Ctrl+C stops the server and deletes the dataset. `PORT=8420 npm run demo` asks for a fixed port.
+1. `npm run demo` builds the app, makes a fresh dataset in a temporary folder, loads the demo roll, starts `image-roll serve --demo-login` on a free port and prints the address. The app asks for the standard demo login: user name `demo`, password `demo-password`. It is for a server on this machine only ([api.md](api.md) §1.2). Ctrl+C stops the server and deletes the dataset. `PORT=8420 npm run demo` asks for a fixed port.
 2. To work on the app with hot reload, run the API and the dev server side by side.
 
 ```bash
@@ -31,9 +31,9 @@ npm run dev                                # terminal 2, from frontend/, on port
 ```
 
 3. The dev server sends `/api` to `http://127.0.0.1:8420`. `IMAGE_ROLL_API` names another address. The API refuses a write whose `Origin` is another site ([api.md](api.md) §1), so the proxy in `vite.config.ts` sends the API's own host and origin with each request. The built app is served by the API itself and needs no proxy.
-4. The local stack runs with no login by default. `image-roll serve --demo-login` asks for the standard demo login, `demo` and `demo-password` ([api.md](api.md) §1.2). The app has no login screen yet, so the demo and the end-to-end tests run without it.
+4. `image-roll serve` started by hand, as in step 2, runs with no login, and the app then shows no login screen and no "Log out" command. Add `--demo-login` to get the demo login there too. `npm run demo` and the end-to-end servers always start with it.
 5. `npm run demo` and the end-to-end servers start `image-roll` from `.venv/bin`, the environment `uv sync` makes. They do not go through `uv run`, which checks the environment again before every command. After a change to `uv.lock`, run `uv sync` again. A missing `.venv` stops them with a message that says so.
-6. `npm run demo` and the end-to-end servers hand `image-roll` no `IMAGE_ROLL_*` variable from the shell. They set `IMAGE_ROLL_PHOTOS_ROOT` to the temporary dataset and nothing else, so every other setting falls back to its default under that folder. A dataset, a catalogue (`IMAGE_ROLL_CATALOGUE_DB`) or an Immich key that the shell names is never read or written. `demoEnv` in `e2e/support/demo.ts` builds that environment.
+6. `npm run demo` and the end-to-end servers hand `image-roll` no `IMAGE_ROLL_*` variable from the shell. They set `IMAGE_ROLL_PHOTOS_ROOT` to the temporary dataset and `IMAGE_ROLL_DEBUG=1`, and nothing else, so every other setting falls back to its default under that folder. The debug setting is there because a server with a login serves `/api/openapi.json` only with it ([api.md](api.md) §1.3), and the contract test reads that document. A dataset, a catalogue (`IMAGE_ROLL_CATALOGUE_DB`) or an Immich key that the shell names is never read or written. `demoEnv` in `e2e/support/demo.ts` builds that environment.
 
 ## 2. Commands
 
@@ -66,17 +66,17 @@ Run these from `frontend/`. CI runs the checks among them (`.github/workflows/ci
 | `src/styles/tokens.css` | generated from `tokens.json`. Never edited by hand |
 | `src/styles/main.css` | the roles mapped onto Tailwind utilities, and the few drawn pieces: the sheet's grid, the film band, the pencil strokes, the keycap |
 | `src/api/` | `client.ts` is the one module that calls the API. `types.ts` holds the response shapes |
-| `src/stores/` | `sheet.ts` holds the roll on screen: its shots, the focus, decisions, undo and approval. `rolls.ts` holds the roll list |
+| `src/stores/` | `sheet.ts` holds the roll on screen: its shots, the focus, decisions, undo and approval. `rolls.ts` holds the roll list. `session.ts` holds who is logged in |
 | `src/lib/` | pure logic: reading order and row movement, the pencil paths, the command list, formatting, and `copy.ts` with every sentence the app says |
 | `src/composables/` | the theme and the keyboard |
 | `src/components/` | one file per design-system component, with the same name where Vue allows it |
-| `src/views/` | one file per address: the contact sheet, the shot detail, the roll list, the opening page, the unknown page |
-| `src/router/` | the addresses, in history mode |
+| `src/views/` | one file per address: the contact sheet, the shot detail, the roll list, the opening page, the login screen, the unknown page |
+| `src/router/` | the addresses, in history mode, and the rule that sends a reader with no session to the login screen |
 | `src/__tests__/` | the unit tests |
 | `e2e/` | the end-to-end tests. `e2e/support/demo.ts` starts the real server they run against, and `e2e/support/global-setup.ts` builds the dataset each server copies |
 | `scripts/` | the token generator's wrapper and the raw-colour check |
 
-The addresses are `/` (opens the newest roll in review), `/rolls`, `/rolls/<name>` and `/rolls/<name>/shots/<id>`. `image-roll serve` answers each with `index.html`, so a reload works anywhere.
+The addresses are `/` (opens the newest roll in review), `/login`, `/rolls`, `/rolls/<name>` and `/rolls/<name>/shots/<id>`. `image-roll serve` answers each with `index.html`, so a reload works anywhere.
 
 ## 4. How the tokens get in
 
@@ -138,19 +138,22 @@ The design system comes first ([CLAUDE.md](../CLAUDE.md) §5).
 4. Write the Vue file in `src/components/` from the preview's markup, with role utilities and the type classes only. A sentence goes into `src/lib/copy.ts`, where `copy.spec.ts` holds it to the voice.
 5. Reka UI supplies behaviour where the component's notes name a primitive: the dialog and listbox of the command palette, and the toast. Every other component is plain markup. No styled kit is installed.
 6. Add the screen or state to `SCREENS` in `e2e/a11y.spec.ts`, so axe and the 375px check cover it in both themes.
+7. Give the screen's main parts a stable `id` (`login-screen`, `login-form`, `login-message`) or the `data-part` the tests already use. An error panel is found by `[data-part="error"]`.
 
 ## 8. Tests
 
-1. **Unit tests** (`src/__tests__/`, Vitest with jsdom) cover the logic with no browser: focus movement across groups and rows, the sheet store, the API client's requests, failures and time limits, the command list, the theme, the keyboard guard and its repeat rule, the button's held ⏎, the copy against the design system's banned words, and the pencil paths against the design system's own generator for 602 shot numbers.
+1. **Unit tests** (`src/__tests__/`, Vitest with jsdom) cover the logic with no browser: focus movement across groups and rows, the sheet store, the session store, the router's login rule and where a login leads back to, the API client's requests, failures, time limits and its word to the router when a login is required, the command list, the theme, the keyboard guard and its repeat rule, the button's held ⏎, the copy against the design system's banned words, and the pencil paths against the design system's own generator for 602 shot numbers.
 2. The sheet store's tests (`sheet.spec.ts`) cover optimistic decisions, undo, approval and read-only rolls with canned answers. Its write-queue tests run against a fake server that holds the roll and answers each write when the test says so: accept it, refuse it, or do it and lose the answer. Each of those tests ends by comparing the screen and the counts with what that server holds.
 3. **End-to-end tests** (`e2e/`, Playwright) run the built app against a real `image-roll serve`. `e2e/support/demo.ts` makes a dataset with the demo roll and starts the server on a free port. A test that decides, undoes or approves gets a dataset and a server of its own (`freshDemo`). Tests that only look share one per worker (`demo`).
-4. `sheet.spec.ts` checks every group and shot against the API's answer. `keyboard.spec.ts` uses no mouse, and holds Z, ⏎, J, P, X and the palette shortcut down. `decisions.spec.ts` reads the catalogue's event log through `Catalogue` after a decision and after an undo. It also delays one decision's answer, goes back to the sheet, decides on the next shot, and compares every shot and count on screen with `GET /api/rolls/<name>`. `approve.spec.ts` approves the roll and checks that the screen is read-only. `a11y.spec.ts` runs axe on each screen in dark and light and checks that nothing scrolls sideways at 375px. `states.spec.ts` covers the empty, failed and unknown states. `api-contract.spec.ts` checks the client's endpoints against `/api/openapi.json` and the response fields the app reads. `demo-env.spec.ts` checks that a demo command gets no `IMAGE_ROLL_*` variable from the shell.
-5. **One build, many copies.** Building the demo roll takes about three seconds, so a run builds it once. `e2e/support/global-setup.ts` builds the dataset before the first test and deletes it after the last. Every demo with a roll starts as a copy of it, file modes included, so the inbox roll of a copy is read-only like any other. `npm run demo` runs outside Playwright and builds its own.
-6. A copy works because nothing in a dataset names the folder it was built in: the catalogue holds paths relative to the roll, and `Settings` derives every folder from the root. The build checks this. A catalogue that holds its own folder's path stops the run before any test starts.
-7. `e2e/support/template.spec.ts` checks the copies: each is the roll the run built, a decision in one reaches no other copy and not the built dataset, and a copy's inbox roll is read-only.
-8. The end-to-end tests need `.venv` (`uv sync`), Chromium and no exiftool. They leave nothing behind: each server stops and each dataset is deleted when its test ends.
-9. **In CI** the suite runs as three shards with four workers each (`e2e-shard`), and the job `e2e` passes only when every shard passed. Its name, `End-to-end`, is the required check. The shards run in Playwright's container image, which holds Chromium.
-10. **The image and the package move together.** The image tag in `.github/workflows/ci.yml` (`mcr.microsoft.com/playwright:v<version>-noble`, with its digest) must be the `@playwright/test` version in `package-lock.json`. An update changes both in one commit. Each shard checks this first and fails with a message that names the version to set.
+4. **Every end-to-end server asks for the demo login.** `startDemo` logs in once through the API when the server is up and keeps the session cookie's value. Both fixtures put that cookie into the test's browser (`signIn`), so a test opens the app logged in and never types into the form. `demo.fetch` sends the same cookie from Node, whose `fetch` keeps none. A test that starts a server of its own calls `signIn` before it opens a page. A test of the login screen calls `signOut` first. `startDemo({ login: false })` starts a server with no login.
+5. `login.spec.ts` covers the login screen against that real server: logged out to the login screen, in as `demo` to the roll list, and Log out back to the login screen. It also covers a wrong password, an empty field, the way back to the address asked for, a session that ends during a review with the unsaved decision said afterwards, a login the server holds back after five failures, a logout the server did not confirm, the sizes on a phone, and a server with no login.
+6. `sheet.spec.ts` checks every group and shot against the API's answer. `keyboard.spec.ts` uses no mouse, and holds Z, ⏎, J, P, X and the palette shortcut down. `decisions.spec.ts` reads the catalogue's event log through `Catalogue` after a decision and after an undo. It also delays one decision's answer, goes back to the sheet, decides on the next shot, and compares every shot and count on screen with `GET /api/rolls/<name>`. `approve.spec.ts` approves the roll and checks that the screen is read-only. `a11y.spec.ts` runs axe on each screen in dark and light, the login screen in its three states included, and checks that nothing scrolls sideways at 375px. `states.spec.ts` covers the empty, failed and unknown states. `api-contract.spec.ts` checks the client's endpoints against `/api/openapi.json` and the response fields the app reads, the session's answers included. `demo-env.spec.ts` checks that a demo command gets no `IMAGE_ROLL_*` variable from the shell.
+7. **One build, many copies.** Building the demo roll takes about three seconds, so a run builds it once. `e2e/support/global-setup.ts` builds the dataset before the first test and deletes it after the last. Every demo with a roll starts as a copy of it, file modes included, so the inbox roll of a copy is read-only like any other. `npm run demo` runs outside Playwright and builds its own.
+8. A copy works because nothing in a dataset names the folder it was built in: the catalogue holds paths relative to the roll, and `Settings` derives every folder from the root. The build checks this. A catalogue that holds its own folder's path stops the run before any test starts.
+9. `e2e/support/template.spec.ts` checks the copies: each is the roll the run built, a decision in one reaches no other copy and not the built dataset, and a copy's inbox roll is read-only.
+10. The end-to-end tests need `.venv` (`uv sync`), Chromium and no exiftool. They leave nothing behind: each server stops and each dataset is deleted when its test ends.
+11. **In CI** the suite runs as three shards with four workers each (`e2e-shard`), and the job `e2e` passes only when every shard passed. Its name, `End-to-end`, is the required check. The shards run in Playwright's container image, which holds Chromium.
+12. **The image and the package move together.** The image tag in `.github/workflows/ci.yml` (`mcr.microsoft.com/playwright:v<version>-noble`, with its digest) must be the `@playwright/test` version in `package-lock.json`. An update changes both in one commit. Each shard checks this first and fails with a message that names the version to set.
 
 ## 9. What is unverified
 
@@ -165,3 +168,22 @@ The design system comes first ([CLAUDE.md](../CLAUDE.md) §5).
 9. **The scoring weights.** The app has no sliders for them. The API's three tuning routes ([api.md](api.md)) have no client yet.
 10. **A slow or broken network.** The time limits are tested with a fake clock and a request that never ends. The lost answer is tested with a fake server. No test waited out a real limit or dropped a real connection.
 11. **Two windows on one roll.** The approval's check against the server is tested with a fake server that another window changed. Two real browsers on one roll have not been tried.
+12. **The login over HTTPS.** Every login test ran against `127.0.0.1` over plain HTTP, where the cookie is not marked `Secure`. The login behind a proxy with HTTPS, a password manager filling the form, and a session that reaches its 7 days have not been tried.
+13. **A real wait of more than 1 second.** One test makes the server hold a login back for 1 second. The 30-second wait and the `429 login_busy` answer are tested in the server's own tests, and their messages on screen were not seen against a real server.
+
+## 10. Login
+
+The server decides whether there is a login ([api.md](api.md) §1.2). The session is an HttpOnly cookie that the app cannot read, so `stores/session.ts` holds what the server last said: `in`, `out` or `unknown`.
+
+1. **At the start.** Before the first screen, the router asks `GET /api/session`. Until the answer the page says "Loading…".
+   1. `401 login_required`: the reader is out. The router goes to `/login?next=<the address asked for>`.
+   2. A user name: the reader is in, and the palette lists "Log out".
+   3. `login_required: false`: the server has no login. The app runs as it did before the login existed: no login screen, no "Log out", and `/login` leads to the opening page.
+   4. No answer: the app goes on, and its screens say that the server did not answer. The router asks again at the next address.
+2. **The login screen** (`views/LoginView.vue`, the design system's LoginScreen) stands alone, with no shell and no palette. ⏎ in either field logs in. After a login the app opens the address in `next`. `safeNext` in `router/index.ts` takes only an address of the app itself.
+3. **A failed login** shows "The login didn't work." and that the user name or the password is wrong, never which. The user name stays, and the password field is emptied and takes focus.
+4. **A login that waits.** After five failed logins in a row the server holds each further one back before it answers, for 1 second, then 2, doubling to 30. The request itself is slow, and the answer carries no time. After 1 second with no answer the screen says "The login is waiting for the server." and switches the button off. It shows no countdown, because it has no figure to count. A login has 60 seconds before the client gives up (`TIMEOUTS_MS.login`).
+5. **A session that ends while the app is open.** `api/client.ts` tells its listeners when any answer is `401 login_required`. The router then marks the reader out and goes to `/login?next=<the address on screen>`. After the login the reader is back on that address.
+6. **A decision made after the session ended is not saved, and the screen says so.** The decision fails like any other refused decision (§6, step 3): its shots go back to what the server last confirmed. The sheet keeps that error while the reader logs in. Back on the sheet they see "The decision wasn't saved.", the shots as the server holds them, and Retry decision.
+7. **Log out** is in the command palette under Login, on a server that asks for a login. It sends `DELETE /api/session` and shows the login screen. If the server does not confirm it, the reader stays where they are and an error above the screen says that this browser is still logged in, with Retry log out.
+8. **The roll list** is read when the shell shows: at the start, and again after each login.

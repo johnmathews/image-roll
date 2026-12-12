@@ -184,6 +184,14 @@ export interface ApproveResult {
   message: string
 }
 
+/** `GET`, `POST` and `DELETE /api/session` (§4.10). */
+export interface Session {
+  /** Who is logged in. Null after a logout, and on a server with no login. */
+  username: string | null
+  /** False on a server that answers every request without a login. */
+  login_required: boolean
+}
+
 export interface Health {
   status: string
   version: string

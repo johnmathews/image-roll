@@ -1,7 +1,8 @@
 /**
  * What the command palette lists: every action that works on this screen now, and every roll
  * (components/CommandPalette/README.md). A command that would do nothing is absent, so an
- * approved roll has no Keep shot, no Reject shot and no Approve roll.
+ * approved roll has no Keep shot, no Reject shot and no Approve roll, and a server with no
+ * login has no Log out.
  */
 import type { RollSummary } from '@/api/types'
 
@@ -38,6 +39,8 @@ export interface CommandContext {
   currentRoll: string | null
   /** The theme a switch leads to. */
   otherTheme: 'light' | 'dark'
+  /** True when the server asks for a login and the reader is logged in. */
+  canLogOut: boolean
   actions: {
     keep: () => void
     reject: () => void
@@ -49,6 +52,7 @@ export interface CommandContext {
     approve: () => void
     goTo: (roll: string) => void
     switchTheme: () => void
+    logOut: () => void
   }
 }
 
@@ -100,11 +104,16 @@ export function buildCommands(context: CommandContext): CommandSection[] {
     { id: 'theme', label: copy.actions.switchTheme(context.otherTheme), run: actions.switchTheme },
   ]
 
+  const login: Command[] = context.canLogOut
+    ? [{ id: 'log-out', label: copy.actions.logOut, run: actions.logOut }]
+    : []
+
   return [
     { title: copy.palette.sections.shot, commands: shot },
     { title: copy.palette.sections.roll, commands: roll },
     { title: copy.palette.sections.goTo, commands: goTo },
     { title: copy.palette.sections.theme, commands: theme },
+    { title: copy.palette.sections.login, commands: login },
   ].filter((section) => section.commands.length > 0)
 }
 
