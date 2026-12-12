@@ -23,19 +23,26 @@ card or folder ──ingest──▶ 00_inbox/<roll>/   read-only once complete
 
 ## 2. Modules
 
-| Package | Owns |
-| --- | --- |
-| `image_roll.config` | `Settings` and every pipeline path |
-| `image_roll.errors` | `ImageRollError`, the error a person reads |
-| `image_roll.cli` | the `image-roll` command and command registration |
-| `image_roll.catalogue` | models, the SQLite store, file formats, metadata, shot grouping |
-| `image_roll.ingest` | copy, verify, and turn a card or folder into a roll |
-| `image_roll.analysis` | previews, burst grouping, signals, scoring |
-| `image_roll.promote` | copy kept shots to the outbox |
-| `image_roll.upload` | run immich-go and move the roll to done |
-| `image_roll.web` | the review API |
+| Package | Owns | Doc |
+| --- | --- | --- |
+| `image_roll.config` | `Settings` and every pipeline path | [development.md](development.md) |
+| `image_roll.errors` | `ImageRollError`, the error a person reads | [development.md](development.md) |
+| `image_roll.cli` | the `image-roll` command and command registration | [development.md](development.md) |
+| `image_roll.catalogue` | models, the SQLite store, file formats, metadata, shot grouping | [catalogue.md](catalogue.md), [shots.md](shots.md) |
+| `image_roll.ingest` | copy, verify, and turn a card or folder into a roll | [ingest.md](ingest.md) |
+| `image_roll.analysis` | previews, burst grouping, signals, scoring | [analysis.md](analysis.md) |
+| `image_roll.promote` | copy kept shots to the outbox | [promote-upload.md](promote-upload.md) |
+| `image_roll.upload` | run immich-go and move the roll to done | [promote-upload.md](promote-upload.md) |
+| `image_roll.web` | the review API, and serving the built front end | [api.md](api.md) |
+| `image_roll.demo` | a drawn demo roll with every shot shape | [api.md](api.md) |
 
-`deploy/` holds the udev rule and systemd units. `brand/design-system/` holds the brand and design system.
+Outside the package:
+
+| Folder | Holds | Doc |
+| --- | --- | --- |
+| `frontend/` | the review app (Vue 3, Vite, Tailwind v4). Its build lands in `src/image_roll/web/static/` | [frontend.md](frontend.md) |
+| `brand/design-system/` | the brand, its tokens and components | [brand.md](brand.md) |
+| `deploy/` | the udev rule, the card-ingest script and the systemd units | [runbook.md](runbook.md) |
 
 ## 3. The catalogue is the record
 
@@ -46,7 +53,7 @@ card or folder ──ingest──▶ 00_inbox/<roll>/   read-only once complete
 
 ## 4. Dependencies between modules
 
-`config`, `errors` and `catalogue.models` depend on nothing in the package. `catalogue.store` depends on the models. `ingest`, `analysis`, `promote` and `upload` depend on the catalogue and on `config`, and they do not import each other. `web` may call any of them.
+`config`, `errors` and `catalogue.models` depend on nothing in the package. `catalogue.store` depends on the models. `ingest`, `analysis`, `promote` and `upload` depend on the catalogue and on `config`, and they do not import each other. `web` may call any of them. `demo` calls `ingest` and `analysis`. The front end reaches the pipeline only through the API under `/api`.
 
 ## 5. How each rule is enforced
 
@@ -54,8 +61,8 @@ card or folder ──ingest──▶ 00_inbox/<roll>/   read-only once complete
 | --- | --- |
 | Originals are sacred | Rolls are read-only on disk after ingest. Tests compare the inbox tree before and after each operation. The systemd unit mounts the card read-only. |
 | No silent loss | `Catalogue` refuses illegal stage moves and logs every change. Tests assert one event row per change. |
-| Camera-agnostic | A test fails if a camera name appears in grouping or format code. |
+| Camera-agnostic | Tests fail if a camera make or model appears in the catalogue, ingest or analysis code. |
 | Shots, not files | Fixture rolls cover every shot shape and each stage's tests run on them. |
 | Decisions are written down | CI fails when an ADR is missing from the digest. |
 
-A rule's check exists once the unit that builds its module has landed. Until then the row describes the plan.
+No check has run against a real card, a real camera's files or a real Immich server. [runbook.md](runbook.md) §8 lists what the first real run has to show.
