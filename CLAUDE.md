@@ -6,8 +6,8 @@ image-roll moves photos and video from a camera card into Immich: ingest to a re
 
 These are the README's rules. Each one has a check behind it or is on the way to one ([docs/architecture.md](docs/architecture.md) §5).
 
-1. **Originals are sacred.** Nothing writes to, moves or deletes files in `00_inbox/<roll>/` or on a card. Tests compare the inbox before and after.
-2. **No silent loss.** A file changes stage only through `Catalogue`, which logs the change. Rejects are never deleted.
+1. **Originals are sacred.** Nothing writes to, moves or deletes a file on a card. A roll in `00_inbox/<roll>/` is read-only until its roll is closed, and tests compare the inbox before and after every operation that is not a close. A file is deleted only under [ADR-0010](docs/adr/0010-keep-only-the-keepers.md)'s conditions: it is a verified duplicate of a `library/` copy, or it is rejected, its roll's upload is recorded and 14 days have passed. Close and the deletion were decided on 2026-12-12 and are not yet built: until they are, no code changes or removes a file in an inbox roll.
+2. **No silent loss.** A file changes stage only through `Catalogue`, which logs the change. That covers setting a reject aside and deleting it: no file leaves the disk without a logged change, and no code deletes a file outside rule 1's conditions.
 3. **Camera-agnostic.** No camera model, make or format assumption in pipeline code. Camera-specific behaviour is keyed by EXIF make and model.
 4. **Shots, not files.** Every feature works on shots of every shape, including single-file shots, Live Photos and videos.
 5. **Small, reviewed changes.** Tests included, independently reviewed before merge.
@@ -75,3 +75,12 @@ CI runs the checks among these on every push and pull request (`.github/workflow
 
 1. UI work follows the design system in `brand/design-system/`. [docs/brand.md](docs/brand.md) says where things are and how to run the gate and the preview. Build only from its tokens, components and voice. A missing piece is added to the system first.
 2. A visual change starts as a mockup in `brand/design-system/mockups/` and waits for John's pick before any code. Use the `design-system` skill.
+
+## Shipping
+
+- **Lands by:** pull request
+- **Batches:** units are built and reviewed on local branches, merged locally into one branch per batch, and each batch is one pull request. This keeps the CI queue short.
+- **Who merges:** the lead agent, with a squash merge (`gh pr merge --squash`), once the required checks (`checks`, `Front end`, `End-to-end`) pass. No human review is required.
+- **Environments:**
+  - homelab guest: does not exist yet. It will be a manual install from a checkout ([docs/runbook.md](docs/runbook.md) §3).
+    Check: none
