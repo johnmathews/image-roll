@@ -1706,7 +1706,7 @@ def test_a_copy_in_the_rolls_pending_folder_counts_while_another_run_finishes_it
 
 
 @pytest.mark.parametrize("stage", [Stage.REJECTED, Stage.PROMOTED, Stage.UPLOADED])
-def test_a_second_ingest_skips_files_at_every_stage_because_they_stay_in_the_inbox(
+def test_a_second_ingest_skips_files_at_every_stage_while_the_roll_is_in_the_inbox(
     stage: Stage, card: Card, dataset: Settings
 ) -> None:
     first = run(card, dataset)

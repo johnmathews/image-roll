@@ -100,8 +100,8 @@ Every error has one shape, FastAPI's own validation errors included.
 | 404 | `no_preview` | the shot has no cached preview. The message gives the reason |
 | 404 | `not_found` | no such path |
 | 405 | `method_not_allowed` | the path exists and does not take that method |
-| 409 | `roll_not_reviewable` | a decision, an undo or a re-rank on a roll that is `approved` or `uploaded` |
-| 409 | `already_approved` | approve on a roll that is `approved` or `uploaded` |
+| 409 | `roll_not_reviewable` | a decision, an undo or a re-rank on a roll that is no longer under review: `approved`, `uploaded`, `nothing_kept` or `closed` |
+| 409 | `already_approved` | approve on a roll that is `approved`, `uploaded`, `nothing_kept` or `closed` |
 | 409 | `all_rejected` | approve on a roll with no kept shot, without `reject_all`. Nothing changed. Send it again with `{"reject_all": true}` to confirm (§4.9) |
 | 409 | `not_all_rejected` | approve with `reject_all` on a roll under review that has a kept shot. Nothing changed. Read the roll again (§4.9) |
 | 409 | `nothing_to_undo` | the roll has no decision action left to undo |
@@ -155,13 +155,46 @@ It opens no file and creates none. `dataset_ready` is false until the catalogue 
   "name": "2026-12-11_demo_01", "source": "demo", "state": "analysed", "reviewable": true,
   "created_at": "2026-12-12T00:41:07.123456+00:00",
   "counts": {"shots": 43, "kept": 0, "rejected": 0, "undecided": 43, "videos": 2},
-  "upload": {"status": "none", "reason": null}
+  "upload": {"status": "none", "reason": null},
+  "closed": false, "retention_days": 14, "set_aside": null
 }]}
 ```
 
-1. Rolls come newest first. `state` is `ingested`, `analysed`, `approved` or `uploaded`. `reviewable` is true while decisions can change.
+1. Rolls come newest first. `state` is `ingested`, `analysed`, `approved`, `uploaded`, `nothing_kept` or `closed` ([catalogue.md](catalogue.md) §4). `reviewable` is true while decisions can change.
 2. `upload.status` comes from the marker file in the roll's outbox folder: `ready`, `uploading`, `failed` or `none`. `reason` is text for a person when the roll needs attention: why the upload failed and the command that retries it, what an `UPLOADING` marker means, or that a promote did not finish.
 3. An approved roll whose upload finished and whose record did not (an `UPLOADED` marker, in the outbox or in `30_done/`) shows `uploading`. Its `reason` gives the command that finishes the record ([promote-upload.md](promote-upload.md) §9).
+
+#### 4.2.1 What becomes of the rejects
+
+Three fields say what becomes of a roll's rejected files ([ADR-0010](adr/0010-keep-only-the-keepers.md), [promote-upload.md](promote-upload.md) §14). They are part of every roll object the API returns: here, in 4.3 and in 4.9.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `closed` | boolean | true when `state` is `closed`: the kept files are in `library/`, the roll has left the inbox and its rejected files are set aside |
+| `retention_days` | integer | how many days a rejected file stays in `_rejected/` after it is set aside, before it is deleted. Today 14. Always present, on every roll |
+| `set_aside` | object or `null` | where the roll's rejected files are and when they go. `null` unless the roll is closed and at least one of its files is at stage `set_aside` |
+
+`set_aside`, when it is an object:
+
+```json
+{"path": "_rejected/2026-12-11_demo_01", "files": 3, "shots": 2,
+ "set_aside_at": "2026-12-12T09:30:00.123456+00:00",
+ "delete_after": "2026-12-26T09:30:00.123456+00:00"}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `path` | string | the folder that holds the set-aside files, relative to the photos root. Always `_rejected/<roll name>`, never an absolute path |
+| `files` | integer | how many of the roll's files are at stage `set_aside` |
+| `shots` | integer | how many of the roll's shots have a file at stage `set_aside` |
+| `set_aside_at` | string | when the files were set aside: an ISO 8601 time in UTC with its offset |
+| `delete_after` | string | the earliest time the files may be deleted: `set_aside_at` plus `retention_days` days, in the same form. A file is deleted by the first retention run at or after this time, not at this instant |
+
+1. **Before the close** `closed` is false and `set_aside` is `null`. The number of shots that will be set aside is `counts.rejected`, and they are deleted `retention_days` days after the roll is closed, which follows the upload. A front end has what it needs to say "N rejected shots will be set aside and deleted 14 days after the upload finishes" from `counts.rejected` and `retention_days`. It never writes the number 14 itself.
+2. **After the close** of a roll with rejected files, `closed` is true and `set_aside` is the object above. The app has no Restore: a person rescues a file from `path` by hand before `delete_after`.
+3. A closed roll with nothing set aside has `closed` true and `set_aside` `null`. That is a roll with no rejected shot, a roll promoted with `keep_all`, and a roll whose set-aside files have all been deleted.
+4. The fields read each file's stage, never a shot's decision. On a roll promoted with `keep_all`, `counts.rejected` can be above zero while nothing is set aside.
+5. `retention_days` comes from `REJECT_RETENTION` in `image_roll.catalogue.models`, the one place the number is written.
 
 ### 4.3 `GET /api/rolls/{name}`
 
@@ -198,7 +231,7 @@ It opens no file and creates none. `dataset_ready` is false until the catalogue 
 5. `format_label` joins the shot's formats for a badge: `RAW` for any RAW file, then each rendered and video format (`JPG`, `HEIC`, `MOV`), as in `RAW+JPG` and `JPG+MOV`. Sidecars are left out. `formats` gives every file's kind and format for a front end that draws its own.
 6. `capture_time` is the camera's local time with no zone. `duration_seconds` is the length of the shot's video file, or `null`.
 7. `score` runs from 0 to 100. `reasons` are the signals' reasons. `suggestion` is `pick`, `reject` or `none`, and `suggestion_reason` says why a frame is a suggested reject. A suggestion never changes `decision`.
-8. `thumb_url` and `preview_url` are `null` when `has_preview` is false or the shot was not analysed. `no_preview_reason` says why in plain words.
+8. `thumb_url` and `preview_url` are `null` when `has_preview` is false or the shot was not analysed. `no_preview_reason` says why in plain words. Both are also `null` for a shot whose files are all set aside or deleted: the close removes those previews from the cache ([promote-upload.md](promote-upload.md) §14.2). `has_preview` still says whether analysis made one.
 9. `roll.undoable` is the number of decision actions an undo can still reverse.
 
 ### 4.4 `GET /api/shots/{id}`
@@ -222,7 +255,7 @@ The fields of 4.3, plus `roll`, `make`, `model`, `files` and, inside `analysis`,
 }}
 ```
 
-`path` is relative to the roll's folder. `files` come in the catalogue's order. Each signal's `score` runs from 0 to 1, and `value` is the raw reading ([analysis.md](analysis.md)).
+`path` is relative to the roll's folder. `stage` is `inbox`, `rejected`, `promoted`, `uploaded`, `archived`, `set_aside` or `deleted`. `files` come in the catalogue's order. Each signal's `score` runs from 0 to 1, and `value` is the raw reading ([analysis.md](analysis.md)).
 
 ### 4.5 `GET /api/shots/{id}/preview`
 
@@ -230,7 +263,7 @@ The fields of 4.3, plus `roll`, `make`, `model`, `files` and, inside `analysis`,
 
 1. The response carries `ETag` and `Cache-Control: private, no-cache`. A browser keeps the image and asks again with `If-None-Match` each time. The answer is `304` with no body while the image is unchanged.
 2. The `ETag` is built from the cache version, the checksum of the source file, the size name, and the cached file's modification time and length. A new analysis that rebuilds the file or sees the shot through another file changes the tag, so a stale image is never shown.
-3. With no proxy to serve, the answer is `404` with code `no_preview`. The message gives the reason: the shot is a video, the roll is not analysed, no file of the shot could be decoded, the cache file is missing, or the cache entry is a link that leads outside the cache. Except for a video, the hint names the `image-roll analyse` command that makes the preview.
+3. With no proxy to serve, the answer is `404` with code `no_preview`. The message gives the reason: the shot is a video, the roll is not analysed, no file of the shot could be decoded, the cache file is missing (which includes a set-aside shot of a closed roll), or the cache entry is a link that leads outside the cache. Except for a video, the hint names the `image-roll analyse` command that makes the preview.
 4. The endpoint reads only inside `10_cull/previews/`. The path comes from the shot's catalogue rows, never from the request. The server resolves it and refuses a file that lies outside the cache, a symbolic link included. Any `size` other than the two names is a `422`.
 
 ### 4.6 `PUT /api/shots/{id}/decision` and `PUT /api/rolls/{name}/decisions`
@@ -316,7 +349,7 @@ Both are strict booleans: `"yes"` or `1` is a `422`. Both `true` in one request 
 ```
 
 1. It runs `promote_roll` ([promote-upload.md](promote-upload.md) §2). Undecided shots are kept.
-2. `status` is `promoted` or `nothing_to_upload`. The second comes only from a request with `reject_all` (items 7 to 10): every shot was rejected, `outbox_path` is `null`, `counts.shots_promoted` is 0 and the roll's `state` is `uploaded` ([promote-upload.md](promote-upload.md) §2.2). `outbox_path` is relative to the photos root.
+2. `status` is `promoted` or `nothing_to_upload`. The second comes only from a request with `reject_all` (items 7 to 10): every shot was rejected, `outbox_path` is `null`, `counts.shots_promoted` is 0 and the roll's `state` is `nothing_kept` ([promote-upload.md](promote-upload.md) §2.2). The roll's files stay in the inbox until the roll is closed, which the next upload run or `image-roll close` does. They are then set aside and deleted `retention_days` days later (§4.2.1). `outbox_path` is relative to the photos root.
 3. A second approve is `409` with code `already_approved`. The message says where the roll is, and the hint names the upload command.
 4. A call on an approved roll whose earlier promote was interrupted finishes that promote and answers `200`.
 5. An approve while another promote of the roll runs is `409` with code `promote_running` and changes nothing. One promote of a roll runs at a time, whoever starts it ([promote-upload.md](promote-upload.md) §2.1).
@@ -332,10 +365,10 @@ Both are strict booleans: `"yes"` or `1` is a `422`. Both `true` in one request 
 ```
 
    The status is `409`. The code `all_rejected` is stable: a client acts on the code and shows the message. The roll stays under review, so decisions and undo still work.
-8. The same request with `{"reject_all": true}` goes ahead. It answers `200` with `status` `nothing_to_upload`, as in item 2. The roll is then closed, and a further approve is `409 already_approved`.
+8. The same request with `{"reject_all": true}` goes ahead. It answers `200` with `status` `nothing_to_upload`, as in item 2. The roll is then `nothing_kept`, and a further approve is `409 already_approved`.
 9. `reject_all` on a roll under review that has a kept shot, undecided shots included, is `409` with code `not_all_rejected` and changes nothing. It means the decisions changed after the client asked for the confirmation. The client reads the roll again.
-10. A roll can be `approved` and still have no kept shot and no confirmation: `image-roll promote` ran from the command line while the last kept shots were rejected in the app. An approve of that roll is `409 all_rejected` too. Its message says the roll is approved already, and its hint names only `reject_all`, because the decisions are fixed. `{"reject_all": true}` closes the roll with `200`.
-11. On a roll that is approved with kept shots, or already closed, `reject_all` changes nothing about the answer: items 3 and 4 apply.
+10. A roll can be `approved` and still have no kept shot and no confirmation: `image-roll promote` ran from the command line while the last kept shots were rejected in the app. An approve of that roll is `409 all_rejected` too. Its message says the roll is approved already, and its hint names only `reject_all`, because the decisions are fixed. `{"reject_all": true}` confirms it with `200`, and the roll is `nothing_kept`.
+11. On a roll that is approved with kept shots, or already `uploaded`, `nothing_kept` or `closed`, `reject_all` changes nothing about the answer: items 3 and 4 apply.
 
 ### 4.10 `GET`, `POST` and `DELETE /api/session`
 

@@ -8,7 +8,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 import image_roll
-from image_roll.catalogue.models import FileKind, FileRecord, RollState, ShotShape, Stage
+from image_roll.catalogue.models import (
+    REJECT_RETENTION,
+    FileKind,
+    FileRecord,
+    RollState,
+    ShotShape,
+    Stage,
+)
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.demo.build import DEMO_SHOTS
@@ -95,6 +102,9 @@ def test_rolls_lists_the_demo_roll_with_its_state_and_counts(
             "videos": videos,
         },
         "upload": {"status": "none", "reason": None},
+        "closed": False,
+        "retention_days": REJECT_RETENTION.days,
+        "set_aside": None,
     }
     assert videos >= 2
 

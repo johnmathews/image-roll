@@ -1,6 +1,7 @@
 """Turn a card or folder into a roll.
 
-``ingest`` walks a source folder, sets aside files the catalogue already holds,
+``ingest`` walks a source folder, sets aside files the catalogue already holds
+or has already kept or rejected,
 copies the rest into a work folder of its own under ``00_inbox/.incoming/``,
 verifies every copy, reads metadata, groups the files into shots, writes the
 roll to the catalogue, and only then renames the folder into ``00_inbox/`` and
@@ -10,8 +11,8 @@ Two rules shape every step (README, "Rules for every agent"):
 
 * **Originals are sacred.** The source is opened for reading and nothing else.
 * **No silent loss.** Every file on the source is copied and catalogued, or is
-  already catalogued with its copy on the dataset, or is named in the result
-  with the reason it stayed behind.
+  already catalogued with its copy on the dataset, or was rejected on purpose
+  and set aside, or is named in the result with the reason it stayed behind.
 
 ``docs/ingest.md`` describes the steps, the crash points and what a rerun does.
 """
@@ -27,7 +28,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
@@ -35,13 +36,18 @@ from pathlib import Path, PurePosixPath
 from image_roll.catalogue.formats import classify
 from image_roll.catalogue.metadata import ExiftoolReader, MetadataReader
 from image_roll.catalogue.models import (
+    CLOSABLE_ROLL_STATES,
+    REJECT_RETENTION,
+    FileFate,
     FileKind,
     FileMetadata,
+    RetiredFile,
     Roll,
     RollState,
     ScannedFile,
     ShotDraft,
     ShotShape,
+    Stage,
 )
 from image_roll.catalogue.shots import group_into_shots, place_of
 from image_roll.catalogue.store import Catalogue, CataloguedCopy, DuplicateRollError
@@ -77,6 +83,15 @@ MAX_SOURCE_LENGTH = 40
 NAME_ATTEMPTS = 50
 FILE_MODE = 0o444
 FOLDER_MODE = 0o555
+
+#: The stages of a file that was rejected on purpose and has left its roll's folder. Its
+#: content is known and nothing on the dataset has to prove it.
+_DISCARDED_STAGES = frozenset({Stage.SET_ASIDE, Stage.DELETED})
+#: The fates of a retired roll's file that make its content known. A file with any other
+#: fate is treated as not known and is imported: importing a file twice loses nothing, and
+#: skipping one whose roll was backed out before approval would. A release that adds a fate
+#: (the plan's ``removed``) needs no change here to stay safe.
+_KNOWN_FATES = frozenset({FileFate.ARCHIVED, FileFate.DELETED})
 
 #: Operating-system housekeeping, left out of every roll. Matched on the whole name,
 #: in any letter case, for files and folders alike. Everything else is ingested.
@@ -125,6 +140,17 @@ class Repair(StrEnum):
     MADE_READ_ONLY = "made_read_only"
 
 
+class Known(StrEnum):
+    """Why the catalogue counts a source file's content as known. The event's ``reason``."""
+
+    #: In a live roll whose copy is on the dataset, not yet archived.
+    CATALOGUED = "already_catalogued"
+    #: Kept: archived, in a live roll or a retired one, with its copy on the dataset.
+    KEPT = "already_kept"
+    #: Rejected on purpose: set aside or deleted, in a live roll or a retired one.
+    REJECTED = "already_rejected"
+
+
 @dataclass(frozen=True, slots=True)
 class Duplicate:
     """A source file that was skipped because its content is already known."""
@@ -134,6 +160,8 @@ class Duplicate:
     #: The earlier file on the same source with the same content. ``None`` when the
     #: content was already in the catalogue.
     same_as: PurePosixPath | None = None
+    #: What the catalogue says became of the content. ``None`` when ``same_as`` is set.
+    known: Known | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,6 +216,16 @@ class IngestResult:
     #: Catalogued rolls whose folder is on the dataset in neither place.
     rolls_missing: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
+
+    @property
+    def already_kept(self) -> int:
+        """How many source files were skipped because the catalogue has kept them."""
+        return sum(duplicate.known is Known.KEPT for duplicate in self.duplicates)
+
+    @property
+    def already_rejected(self) -> int:
+        """How many source files were skipped because they were rejected and set aside."""
+        return sum(duplicate.known is Known.REJECTED for duplicate in self.duplicates)
 
     @property
     def shots(self) -> int:
@@ -418,8 +456,14 @@ def _finish_interrupted(
             _move_into_inbox(pending, final)
             repair = Repair.MOVED
         elif not final.is_dir():
-            # Catalogued, and its folder is in neither place. A roll's files stay in the
-            # inbox at every stage, so the dataset has lost them.
+            if roll.state is RollState.CLOSED:
+                # Closed: its kept files are in the library and its rejects set aside.
+                continue
+            if _close_stopped(settings, catalogue, roll):
+                warnings.append(_close_unfinished(roll.name))
+                continue
+            # Catalogued, and its folder is in neither place. Until a roll is closed its
+            # files stay in the inbox, so the dataset has lost them.
             missing.append(roll.name)
             warnings.append(_roll_missing(roll.name, final, pending))
             continue
@@ -443,6 +487,30 @@ def _finish_interrupted(
             )
         )
     return finished, warnings, missing
+
+
+def _close_stopped(settings: Settings, catalogue: Catalogue, roll: Roll) -> bool:
+    """Whether a roll without an inbox folder is one whose close stopped half way.
+
+    The close removes or renames the folder before it tells the catalogue. Such a
+    roll is ready to be closed (its upload is recorded or nothing of it was kept,
+    and every file is ``archived`` or ``rejected``), and its rejected files, if it
+    has any, are in ``_rejected/<roll>``. Nothing of it is missing.
+    """
+    if roll.state not in CLOSABLE_ROLL_STATES:
+        return False
+    stages = {record.stage for record in catalogue.list_files(roll_id=roll.id)}
+    if not stages <= {Stage.ARCHIVED, Stage.REJECTED}:
+        return False
+    return Stage.REJECTED not in stages or (settings.rejected / roll.name).is_dir()
+
+
+def _close_unfinished(name: str) -> str:
+    return (
+        f"The close of roll {name} did not finish: its folder has left the inbox and the "
+        "catalogue does not record the roll as closed yet. No file is lost. To finish it, "
+        f"run: image-roll close {name}"
+    )
 
 
 def _roll_missing(name: str, final: Path, pending: Path) -> str:
@@ -559,38 +627,72 @@ def _hash_source(root: Path, rel_paths: Sequence[PurePosixPath]) -> list[_Source
     return hashed
 
 
+@dataclass(frozen=True, slots=True)
+class _Lost:
+    """A file the catalogue counts on whose copy is not where the catalogue says."""
+
+    roll: str
+    rel_path: PurePosixPath
+    #: Where the copy should be.
+    place: Path
+    #: Whether that place is under ``library/``: the file is a keeper.
+    kept: bool
+    #: The source file with the same content.
+    on_source: PurePosixPath | None = None
+
+
 def _split_duplicates(
     source: Path, hashed: Sequence[_SourceFile], settings: Settings, catalogue: Catalogue
 ) -> tuple[list[_SourceFile], list[Duplicate]]:
     """The files to ingest, and the ones whose content is already known. Both in path order.
 
-    A file is a duplicate only while its catalogued copy is on the dataset.
-    Raises :class:`MissingCopyError` when one is not: the source may then hold
-    the only copy, and a run that skipped the file, or made a roll of the rest,
-    would make the source look safe to wipe.
+    The catalogue is asked about the live rolls and the retired ones
+    (:func:`_verdict`). A file that is catalogued or kept is a duplicate only
+    while its copy is on the dataset. Raises :class:`MissingCopyError` when one
+    is not: the source may then hold the only copy, and a run that skipped the
+    file, or made a roll of the rest, would make the source look safe to wipe. A
+    file that was rejected and set aside or deleted is skipped whatever the
+    dataset holds: it was discarded on purpose.
 
     A sidecar is exempt from de-duplication by content, so that two shots with
     byte-identical sidecars each keep their own. It is skipped only when the
     catalogue holds a sidecar with its bytes at its path and no file it could
     belong to is new.
     """
-    catalogued = catalogue.catalogued_copies(file.sha256 for file in hashed)
+    checksums = [file.sha256 for file in hashed]
+    live = catalogue.catalogued_copies(checksums)
+    retired = catalogue.retired_copies(checksums)
     first_with: dict[str, PurePosixPath] = {}
     fresh: list[_SourceFile] = []
     duplicates: list[Duplicate] = []
-    relied_on: list[Sequence[CataloguedCopy]] = []
+    missing: list[_Lost] = []
     sidecars: list[_SourceFile] = []
+
+    def decide(
+        file: _SourceFile, copies: Sequence[CataloguedCopy], gone: Sequence[RetiredFile]
+    ) -> bool:
+        """Record what the catalogue says about ``file``. False when it is not known."""
+        verdict = _verdict(settings, copies, gone)
+        if verdict is None:
+            return False
+        if isinstance(verdict, _Lost):
+            missing.append(replace(verdict, on_source=file.rel_path))
+        else:
+            duplicates.append(Duplicate(file.rel_path, file.sha256, known=verdict))
+        return True
+
     for file in hashed:
         if classify(file.rel_path)[0] is FileKind.SIDECAR:
             sidecars.append(file)
             continue
-        copies = [
-            copy for copy in catalogued.get(file.sha256, ()) if copy.kind is not FileKind.SIDECAR
-        ]
-        if copies:
-            duplicates.append(Duplicate(file.rel_path, file.sha256))
-            relied_on.append(copies)
-        elif file.sha256 in first_with:
+        known = decide(
+            file,
+            [copy for copy in live.get(file.sha256, ()) if copy.kind is not FileKind.SIDECAR],
+            [copy for copy in retired.get(file.sha256, ()) if copy.kind is not FileKind.SIDECAR],
+        )
+        if known:
+            continue
+        if file.sha256 in first_with:
             # ``create_roll`` refuses the same content twice in one roll.
             duplicates.append(Duplicate(file.rel_path, file.sha256, first_with[file.sha256]))
         else:
@@ -598,19 +700,20 @@ def _split_duplicates(
             fresh.append(file)
     new_places = {place_of(file.rel_path) for file in fresh}
     for file in sidecars:
-        copies = [
-            copy
-            for copy in catalogued.get(file.sha256, ())
-            if copy.kind is FileKind.SIDECAR and copy.rel_path == file.rel_path
-        ]
-        if copies and place_of(file.rel_path) not in new_places:
-            duplicates.append(Duplicate(file.rel_path, file.sha256))
-            relied_on.append(copies)
-        else:
+        if place_of(file.rel_path) in new_places or not decide(
+            file,
+            [
+                copy
+                for copy in live.get(file.sha256, ())
+                if copy.kind is FileKind.SIDECAR and copy.rel_path == file.rel_path
+            ],
+            [
+                copy
+                for copy in retired.get(file.sha256, ())
+                if copy.kind is FileKind.SIDECAR and copy.rel_path == file.rel_path
+            ],
+        ):
             fresh.append(file)
-    missing = [
-        copies[0] for copies in relied_on if not any(_on_dataset(settings, c) for c in copies)
-    ]
     if missing:
         raise _missing_copies(source, settings, missing)
     fresh.sort(key=lambda file: file.rel_path)
@@ -618,46 +721,141 @@ def _split_duplicates(
     return fresh, duplicates
 
 
+def _verdict(
+    settings: Settings, live: Sequence[CataloguedCopy], retired: Sequence[RetiredFile]
+) -> Known | _Lost | None:
+    """What the catalogue says about one content: known and why, lost, or not known.
+
+    A live roll's row decides before a retired one. Among several rows (only a
+    sidecar's content can be in more than one) a copy that is on the dataset
+    counts first, then a copy that is missing, then a rejection.
+
+    The file's stage and fate are read, never a shot's decision. So a file
+    promoted with "keep everything" is kept, and a file whose roll was backed out
+    before approval is not known.
+    """
+    if live:
+        present = [
+            copy
+            for copy in live
+            if copy.stage not in _DISCARDED_STAGES and _on_dataset(settings, copy)
+        ]
+        if any(copy.stage is Stage.ARCHIVED for copy in present):
+            return Known.KEPT
+        if present:
+            return Known.CATALOGUED
+        for copy in live:
+            if copy.stage not in _DISCARDED_STAGES:
+                return _lost(settings, copy.roll, copy.rel_path, copy.library_path)
+        return Known.REJECTED
+    kept = [gone for gone in retired if gone.fate is FileFate.ARCHIVED]
+    for gone in kept:
+        if gone.library_path is not None and _is_file_of_size(
+            settings.library / gone.library_path, gone.size
+        ):
+            return Known.KEPT
+    if kept:
+        return _lost(settings, kept[0].roll, kept[0].rel_path, kept[0].library_path)
+    if any(gone.fate in _KNOWN_FATES for gone in retired):
+        return Known.REJECTED
+    return None
+
+
+def _lost(
+    settings: Settings, roll: str, rel_path: PurePosixPath, library_path: PurePosixPath | None
+) -> _Lost:
+    if library_path is not None:
+        return _Lost(roll, rel_path, settings.library / library_path, kept=True)
+    return _Lost(roll, rel_path, settings.inbox / roll / rel_path, kept=False)
+
+
+def _places(settings: Settings, copy: CataloguedCopy) -> list[Path]:
+    """Where a catalogued file can be on the dataset, by its stage. The likeliest first.
+
+    A roll's files are under ``00_inbox/<roll>/`` until the roll is closed, and
+    under ``.incoming/<roll>/`` while a run is between its catalogue write and
+    its rename. The inbox is looked at a second time for a roll that another run
+    moved between the first two looks. An ``archived`` file is also under
+    ``library/``, and after the close only there. A ``rejected`` file is under
+    ``_rejected/<roll>/`` when a close renamed the folder and stopped before the
+    catalogue said so, and a ``set_aside`` file is only there. A ``deleted``
+    file is nowhere.
+    """
+    in_roll = [folder / copy.roll / copy.rel_path for folder in (settings.inbox, settings.incoming)]
+    in_roll.append(in_roll[0])
+    aside = settings.rejected / copy.roll / copy.rel_path
+    if copy.stage is Stage.DELETED:
+        return []
+    if copy.stage is Stage.SET_ASIDE:
+        return [aside]
+    if copy.stage is Stage.REJECTED:
+        return [*in_roll, aside]
+    if copy.stage is Stage.ARCHIVED and copy.library_path is not None:
+        return [settings.library / copy.library_path, *in_roll]
+    return in_roll
+
+
 def _on_dataset(
     settings: Settings, copy: CataloguedCopy, *, apart_from: Path | None = None
 ) -> bool:
-    """Whether a catalogued file is where the catalogue says, with the size it recorded.
+    """Whether a catalogued file is where its stage says, with the size it recorded.
 
-    One ``lstat`` and no read. A roll's files are under ``00_inbox/<roll>/`` at
-    every stage, and under ``.incoming/<roll>/`` while a run is between its
-    catalogue write and its rename. The inbox is looked at a second time for a
-    roll that another run moved between the first two looks.
+    One ``lstat`` per place (:func:`_places`) and no read.
 
     ``apart_from`` is a folder whose own files do not count. The sweep passes the
     folder it is about to remove, so that folder is never its own surviving copy.
     """
-    for folder in (settings.inbox, settings.incoming, settings.inbox):
-        if apart_from is not None and folder / copy.roll == apart_from:
-            continue
-        try:
-            found = (folder / copy.roll / copy.rel_path).lstat()
-        except OSError:
-            continue
-        if stat.S_ISREG(found.st_mode) and found.st_size == copy.size:
-            return True
-    return False
+    return any(
+        _is_file_of_size(place, copy.size)
+        for place in _places(settings, copy)
+        if apart_from is None or apart_from not in place.parents
+    )
 
 
-def _missing_copies(
-    source: Path, settings: Settings, missing: Sequence[CataloguedCopy]
-) -> MissingCopyError:
-    rolls = sorted({copy.roll for copy in missing})
+def _is_file_of_size(path: Path, size: int) -> bool:
+    try:
+        found = path.lstat()
+    except OSError:
+        return False
+    return stat.S_ISREG(found.st_mode) and found.st_size == size
+
+
+def _missing_copies(source: Path, settings: Settings, missing: Sequence[_Lost]) -> MissingCopyError:
+    rolls = sorted({lost.roll for lost in missing})
     one = len(missing) == 1
+    named = [
+        f"{lost.roll}/{lost.rel_path}" + (f", kept at {lost.place}" if lost.kept else "")
+        for lost in missing
+    ]
+    steps: list[str] = []
+    in_roll = [lost for lost in missing if not lost.kept]
+    if in_roll:
+        roll = in_roll[0].roll
+        steps.append(
+            f"Restore {settings.inbox / roll} from a snapshot or a backup. If a folder under "
+            f"{settings.incoming} holds the roll's files instead, rename it to "
+            f"{settings.incoming / roll}."
+        )
+    kept = [lost for lost in missing if lost.kept]
+    if kept:
+        first = kept[0]
+        copy_back = (
+            ""
+            if first.on_source is None
+            else f", or copy {source / first.on_source} to {first.place} by hand: it has the "
+            "checksum the catalogue recorded"
+        )
+        steps.append(
+            f"A kept file belongs under {settings.library}: restore "
+            f"{'it' if len(kept) == 1 else 'each'} from a snapshot or a backup{copy_back}."
+        )
     return MissingCopyError(
         f"Couldn't ingest {source}: {len(missing)} of its files {'is' if one else 'are'} in the "
         f"catalogue as part of {_some([f'roll {name}' for name in rolls])}, and the catalogued "
         f"{'copy is' if one else 'copies are'} missing from the dataset or no longer the "
-        f"size recorded ({_some([f'{copy.roll}/{copy.rel_path}' for copy in missing])}). "
-        "Nothing was copied and no file was skipped.",
+        f"size recorded ({_some(named)}). Nothing was copied and no file was skipped.",
         hint=f"{source} may hold the only copy of these files: keep it and do not format it. "
-        f"Restore {settings.inbox / rolls[0]} from a snapshot or a backup. If a folder under "
-        f"{settings.incoming} holds the roll's files instead, rename it to "
-        f"{settings.incoming / rolls[0]}. Then run the ingest again.",
+        f"{' '.join(steps)} Then run the ingest again.",
     )
 
 
@@ -883,7 +1081,7 @@ def _log_duplicates(
         detail = {
             "path": duplicate.rel_path.as_posix(),
             "sha256": duplicate.sha256,
-            "reason": "already_catalogued" if duplicate.same_as is None else "repeated_on_source",
+            "reason": _reason(duplicate),
             "source": str(source),
         }
         if duplicate.same_as is not None:
@@ -896,6 +1094,12 @@ def _log_duplicates(
         )
 
 
+def _reason(duplicate: Duplicate) -> str:
+    if duplicate.same_as is not None:
+        return "repeated_on_source"
+    return (duplicate.known or Known.CATALOGUED).value
+
+
 # --- leftovers of earlier runs -------------------------------------------------------------
 
 
@@ -904,8 +1108,9 @@ def _sweep_leftovers(
 ) -> tuple[list[Path], list[Leftover]]:
     """Remove folders under ``.incoming`` whose every file has a catalogued copy on the dataset.
 
-    A folder that holds a file the catalogue does not know, or one whose
-    catalogued copy is not elsewhere on the dataset, is kept and reported: it may
+    A folder that holds a file the live rolls do not know, or one whose
+    catalogued copy is not elsewhere on the dataset (a rejected file that was
+    deleted, too), is kept and reported: it may
     hold the only copy of a photo, or belong to a run that is still going. The
     folder's own files never count as that other copy, which matters when another
     run catalogues a roll after this run listed the rolls. An unfinished
@@ -980,6 +1185,14 @@ def _needed_leftover(
             if stat.S_ISREG(path.lstat().st_mode):
                 digest, _ = hash_file(path)
                 copies = catalogue.catalogued_copies([digest]).get(digest, ())
+                if not copies:
+                    was = [
+                        copy
+                        for copy in catalogue.retired_copies([digest]).get(digest, ())
+                        if copy.fate in _KNOWN_FATES
+                    ]
+                    if was:
+                        return _was_finished(folder, rel_path, was[0].roll, was[0].fate)
         if not copies:
             return Leftover(
                 folder,
@@ -989,6 +1202,18 @@ def _needed_leftover(
             )
         if not any(_on_dataset(settings, copy, apart_from=folder) for copy in copies):
             roll = copies[0].roll
+            if all(copy.stage in _DISCARDED_STAGES for copy in copies):
+                return _was_finished(folder, rel_path, roll, FileFate.DELETED)
+            if copies[0].stage is Stage.ARCHIVED:
+                return Leftover(
+                    folder,
+                    f"{rel_path} is a kept file of roll {roll}, and its copy in the library "
+                    f"({settings.library / (copies[0].library_path or '')}) is missing from "
+                    "the dataset",
+                    "This folder may hold the only copy outside Immich, so do not remove it. "
+                    "Restore the library file from a snapshot or a backup, or copy this "
+                    "folder's file to that place by hand.",
+                )
             if folder == settings.incoming / roll:
                 # Another run catalogued this roll after this run listed the rolls.
                 return Leftover(
@@ -1006,6 +1231,30 @@ def _needed_leftover(
                 "folder against the catalogue before it moves it into the inbox.",
             )
     return None
+
+
+def _was_finished(folder: Path, rel_path: PurePosixPath, roll: str, fate: FileFate) -> Leftover:
+    """A leftover file whose content the catalogue has dealt with and holds no other copy of.
+
+    The sweep removes a copy only when it has found another one on disk, so the
+    folder stays, and a person decides.
+    """
+    if fate is FileFate.ARCHIVED:
+        reason = f"{rel_path} was kept as part of roll {roll}, which has left the catalogue"
+        advice = (
+            "Its kept copy is in the library and in Immich. If you do not need this copy, "
+            "remove the folder by hand."
+        )
+    else:
+        reason = (
+            f"{rel_path} was rejected as part of roll {roll}, and its set-aside copy was "
+            f"deleted after {REJECT_RETENTION.days} days or is no longer on the dataset"
+        )
+        advice = (
+            "This folder may hold the last copy of a rejected file. To discard it, remove "
+            "the folder by hand."
+        )
+    return Leftover(folder, reason, advice)
 
 
 # --- folders on disk -----------------------------------------------------------------------

@@ -30,12 +30,14 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path, PurePath
+from typing import TypedDict
 
 from image_roll.catalogue.models import REVIEWABLE_ROLL_STATES, Roll, RollState, Stage
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import ENV_IMMICH_API_KEY, ENV_IMMICH_GO, ENV_IMMICH_SERVER, Settings
 from image_roll.errors import ImageRollError
 from image_roll.upload.archive import ArchiveError, ArchiveResult, ArchiveStatus, archive_roll
+from image_roll.upload.close import CloseError, CloseResult, CloseStatus, close_roll
 
 #: Who the event log names for every change upload makes.
 ACTOR = "upload"
@@ -90,6 +92,14 @@ _REDACTED = "***"
 _LOG_LINE = "immich-go log: "
 
 
+#: The roll states upload has nothing to send for, each with how the catalogue records it.
+_FINISHED_STATES: dict[RollState, str] = {
+    RollState.UPLOADED: "the catalogue records it as uploaded",
+    RollState.NOTHING_KEPT: "the catalogue records that nothing of it was kept",
+    RollState.CLOSED: "the catalogue records it as uploaded and closed",
+}
+
+
 class UploadError(ImageRollError):
     """The roll was not uploaded."""
 
@@ -128,9 +138,12 @@ class UploadStatus(StrEnum):
     """What a call to :func:`upload_roll` did."""
 
     UPLOADED = "uploaded"
-    #: The roll was uploaded before this call. immich-go did not run. An archive that
-    #: had not finished was finished: ``files_archived`` says how much of one.
+    #: The roll was uploaded before this call. immich-go did not run. An archive or a
+    #: close that had not finished was finished: ``files_archived`` and ``closed`` say so.
     ALREADY_UPLOADED = "already_uploaded"
+    #: Every shot of the roll was rejected and confirmed (``nothing_kept``). immich-go
+    #: did not run. The roll was closed, unless this was a dry run.
+    NOTHING_TO_UPLOAD = "nothing_to_upload"
     #: immich-go's dry run exited 0 with a clean log. Nothing was changed.
     DRY_RUN_PASSED = "dry_run_passed"
 
@@ -154,6 +167,13 @@ class UploadResult:
     files_archived: int = 0
     #: The day folders under the library that hold the roll's kept files.
     library_folders: tuple[str, ...] = ()
+    #: Whether the roll is closed now: its kept files are only in the library and its
+    #: rejected files are set aside.
+    closed: bool = False
+    #: How many files this call set aside in ``_rejected/<roll>``.
+    files_set_aside: int = 0
+    #: What the close wants a person to know (a library that could not be made read-only).
+    close_warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,14 +243,18 @@ def upload_roll(
     stopped early: this call finishes its record and does not run immich-go.
 
     Once the upload is recorded, the roll's kept files are archived into the
-    library. Uploading a roll that is already uploaded finishes an archive that
-    stopped, and changes nothing when the roll is archived too.
+    library and the roll is closed: the kept files' inbox copies are removed and
+    its rejected files are set aside (``image_roll.upload.close``). Uploading a
+    roll that is already uploaded finishes an archive or a close that stopped. A
+    roll with nothing kept is closed without immich-go. A closed roll is left
+    alone.
 
     Raises :class:`UploadFailedError` when the attempt fails,
     :class:`UploadSkippedError` when the marker says the roll is not ready,
     :class:`UploadError` for a roll in any other unusable state,
     :class:`~image_roll.upload.archive.ArchiveError` when the upload is recorded
-    and the archive stops, and
+    and the archive stops, :class:`~image_roll.upload.close.CloseError` when the
+    roll is archived and the close stops, and
     :class:`~image_roll.catalogue.store.UnknownRollError` for an unknown roll.
     Whatever is raised, a real attempt never leaves ``READY`` in the roll's
     folder: the marker becomes ``FAILED`` holding the error. The command does the
@@ -417,14 +441,34 @@ def _upload_roll(
             f"'{roll.state}').",
             hint=f"Finish the review, then run: image-roll promote {roll.name}",
         )
-    if roll.state is RollState.UPLOADED:
+    if roll.state in _FINISHED_STATES:
         if folder.exists():
             raise UploadError(
-                f"Couldn't upload roll {roll.name!r}: the catalogue records it as uploaded, "
-                f"but {folder} is still in the outbox. Nothing was sent to Immich.",
-                hint="The roll's events in the catalogue say when and how it was uploaded. "
-                f"Nothing more is sent for an uploaded roll. Move {folder} out of "
-                f"{folder.parent} if it is a leftover: the originals stay in the inbox.",
+                f"Couldn't upload roll {roll.name!r}: {_FINISHED_STATES[roll.state]}, but "
+                f"{folder} is still in the outbox. Nothing was sent to Immich.",
+                hint="The roll's events in the catalogue say what was done with it and when. "
+                f"Nothing more is sent for this roll. Move {folder} out of {folder.parent} if "
+                "it is a leftover: the catalogue does not count on any file in it.",
+            )
+        if roll.state is RollState.CLOSED:
+            return UploadResult(
+                roll.name,
+                UploadStatus.ALREADY_UPLOADED,
+                f"Roll {roll.name!r} is already uploaded and closed. Nothing was changed.",
+                closed=True,
+            )
+        if roll.state is RollState.NOTHING_KEPT:
+            nothing = f"Roll {roll.name!r} has nothing to upload: every shot was rejected."
+            if dry_run:
+                return UploadResult(
+                    roll.name, UploadStatus.NOTHING_TO_UPLOAD, f"{nothing} Nothing was changed."
+                )
+            closed = _close(catalogue, settings, roll, "has nothing to upload")
+            return UploadResult(
+                roll.name,
+                UploadStatus.NOTHING_TO_UPLOAD,
+                f"{nothing} {closed.message}",
+                **_closed_fields(closed),
             )
         unchanged = f"Roll {roll.name!r} is already uploaded. Nothing was changed."
         if dry_run:
@@ -433,14 +477,19 @@ def _upload_roll(
         with contextlib.suppress(OSError):
             (done / UPLOADED_MARKER).unlink(missing_ok=True)
         archived = _archive(catalogue, settings, roll)
+        closed = _close(catalogue, settings, roll)
+        said = (
+            f" {archived.message}"
+            if archived.status is ArchiveStatus.ARCHIVED or archived.left_in_done
+            else ""
+        )
         return UploadResult(
             roll.name,
             UploadStatus.ALREADY_UPLOADED,
-            f"Roll {roll.name!r} is already uploaded. {archived.message}"
-            if archived.status is ArchiveStatus.ARCHIVED or archived.left_in_done
-            else unchanged,
+            f"Roll {roll.name!r} is already uploaded.{said} {closed.message}",
             files_archived=archived.files_archived,
             library_folders=archived.folders,
+            **_closed_fields(closed),
         )
     if not folder.is_dir():
         if not done.is_dir():
@@ -534,16 +583,19 @@ def _upload_roll(
         )
     files = _record_uploaded(catalogue, roll, done, log_path=log_path, outcome=outcome)
     archived = _archive(catalogue, settings, roll)
+    closed = _close(catalogue, settings, roll)
     return UploadResult(
         roll.name,
         UploadStatus.UPLOADED,
         f"Uploaded roll {roll.name!r}: immich-go exited 0 with no error in its log. "
-        f"{_count(files, 'file')} recorded as uploaded.{noted} {archived.message}",
+        f"{_count(files, 'file')} recorded as uploaded.{noted} {archived.message} "
+        f"{closed.message}",
         log_path=log_path,
         warnings=outcome.warnings,
         files_not_accepted=outcome.not_accepted,
         files_archived=archived.files_archived,
         library_folders=archived.folders,
+        **_closed_fields(closed),
     )
 
 
@@ -557,6 +609,38 @@ def _archive(catalogue: Catalogue, settings: Settings, roll: Roll) -> ArchiveRes
             f"are not all in the library yet. {error.message}",
             hint=f"{error.hint} immich-go does not run again for this roll.",
         ) from error
+
+
+def _close(
+    catalogue: Catalogue,
+    settings: Settings,
+    roll: Roll,
+    stands: str = "is uploaded and its kept files are in the library",
+) -> CloseResult:
+    """Close a roll whose archive is finished. An error says what stands already."""
+    try:
+        return close_roll(catalogue, settings, roll.name)
+    except CloseError as error:
+        raise CloseError(
+            f"Roll {roll.name!r} {stands}, but the roll is not closed yet: its folder is "
+            f"still in the inbox. {error.message}",
+            hint=f"{error.hint} immich-go does not run again for this roll.",
+        ) from error
+
+
+class _ClosedFields(TypedDict):
+    closed: bool
+    files_set_aside: int
+    close_warnings: tuple[str, ...]
+
+
+def _closed_fields(closed: CloseResult) -> _ClosedFields:
+    """What an :class:`UploadResult` says about a close that returned."""
+    return {
+        "closed": True,
+        "files_set_aside": closed.files_set_aside if closed.status is CloseStatus.CLOSED else 0,
+        "close_warnings": closed.warnings,
+    }
 
 
 def _noted(outcome: _Outcome, log_path: Path, *, dry_run: bool) -> str:
@@ -713,7 +797,7 @@ def _finish_record(
 
     The proof is ``UPLOADED``, which only a clean run of immich-go writes
     (ADR-0006). A folder that reached ``30_done`` any other way is refused.
-    The roll is then archived like any other uploaded roll.
+    The roll is then archived and closed like any other uploaded roll.
     """
     marker = _marker(done)
     if marker != UPLOADED_MARKER:
@@ -734,15 +818,17 @@ def _finish_record(
     log = _recorded_log(done / UPLOADED_MARKER)
     files = _record_uploaded(catalogue, roll, done, log_path=log, outcome=None)
     archived = _archive(catalogue, settings, roll)
+    closed = _close(catalogue, settings, roll)
     return UploadResult(
         roll.name,
         UploadStatus.UPLOADED,
         f"Uploaded roll {roll.name!r}: an earlier run had already uploaded it cleanly "
         f"({UPLOADED_MARKER} in {done}). The catalogue now records its "
-        f"{_count(files, 'file')} as uploaded. {archived.message}",
+        f"{_count(files, 'file')} as uploaded. {archived.message} {closed.message}",
         log_path=log,
         files_archived=archived.files_archived,
         library_folders=archived.folders,
+        **_closed_fields(closed),
     )
 
 

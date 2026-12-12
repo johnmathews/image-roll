@@ -21,7 +21,8 @@
 - `Catalogue.deletable_files` alone says which files may be deleted. An event is deleted only when `retire_roll` moves a finished roll into the retired tables, which keep each file's checksum, fate and times. (0003, amended 2026-12-12)
 - File metadata comes from exiftool 12.88 or later, behind a `MetadataReader` protocol. (0005)
 
-- A card file is a duplicate only while its catalogued copy is on disk with its recorded size. Otherwise ingest stops before it copies anything. Sidecars may share content. (0008)
+- A card file is a duplicate only while its catalogued copy is on disk with its recorded size: in the inbox, or in `library/` once it is archived. Otherwise ingest stops before it copies anything. Sidecars may share content. (0008)
+- A card file that was set aside or deleted, in a live roll or a retired one, is known and discarded: ingest skips and counts it. A file of a roll backed out before approval is imported again. A closed roll has no inbox folder and gives no warning. (0008, amended 2026-12-12)
 
 - **In force:** 0002, 0003, 0005, 0008
 
@@ -30,7 +31,7 @@
 - A card is never written to. A roll in the inbox is read-only until it is closed. Promote copies. (0010)
 - After a roll's upload is recorded, each kept original moves to `library/YYYY/MM/DD/` by capture date. Closing the roll verifies those copies, removes the keepers' inbox copies and renames what remains, the rejects, to `_rejected/<roll>/`. (0010)
 - A file is deleted only when it is a verified duplicate of a `library/` copy, or it is rejected, its roll's upload is recorded and 14 days have passed. The app has no Restore. (0010)
-- Decided 2026-12-12, not yet built. [promote-upload.md](../promote-upload.md) says what the code does today. Replaced: 0004 → 0010.
+- The archive and the close are built ([promote-upload.md](../promote-upload.md) §13 and §14). The deletion after 14 days is not yet. Replaced: 0004 → 0010.
 
 - **In force:** 0010
 - **Superseded:** 0004

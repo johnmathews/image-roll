@@ -1,6 +1,6 @@
 # Ingest
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([tests](../tests/ingest/test_run.py), on a synthetic card, with no real card ingested). **Supersedes:** none. **Covers:** `src/image_roll/ingest/`.
+**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([tests](../tests/ingest/test_run.py), [re-insert tests](../tests/ingest/test_reinsert.py), on a synthetic card, with no real card ingested). **Supersedes:** none. **Covers:** `src/image_roll/ingest/`.
 
 > Purpose
 >
@@ -14,10 +14,10 @@
 `image-roll ingest <path> [--source NAME]` reads one folder, which may be a mounted card. It opens source files for reading only. It never writes to, renames, changes the mode of or deletes anything under `<path>`. Its actor in the event log is `ingest`.
 
 1. It checks the arguments and the dataset. `<path>` must be a readable folder that does not hold the dataset. The dataset must have been set up with `image-roll init`. exiftool must be installed.
-2. It finishes any roll an earlier run left half done (§6). It warns about every catalogued roll whose folder is missing from the dataset (§6.3).
+2. It finishes any roll an earlier run left half done (§6). It warns about every catalogued roll whose folder is missing from the dataset (§6.3). A closed roll has no inbox folder and gives no warning.
 3. It walks the folder without following symbolic links and sorts what it finds into files to ingest, housekeeping (§2) and entries it cannot copy (§2).
 4. It reads every file to ingest and computes its SHA-256.
-5. It sets aside duplicates (§3) and checks that the catalogued copy of each one is on the dataset (§6.3). When no file is left, it makes no roll, prints "Nothing new" with the counts and exits 0.
+5. It sets aside duplicates (§3) and the files the catalogue has already kept or rejected (§3.2), and checks that the catalogued copy of each file it relies on is on the dataset (§6.3). When no file is left, it makes no roll, prints "Nothing new" with the counts and exits 0.
 6. It checks that the new files fit in the free space of the dataset.
 7. It copies the new files into a work folder of its own, `00_inbox/.incoming/ingest-<random>/`, keeping each file's path relative to `<path>` and its modification time, and verifies each copy (§5). A copy is named `<name>.image-roll-part` until it is verified.
 8. It reads the copies' metadata with exiftool and groups the files into shots.
@@ -25,9 +25,9 @@
 10. It writes the roll, its shots and its files to the catalogue in one transaction.
 11. It renames the folder to `00_inbox/<roll>/` in one step and makes it read-only: files `0444`, folders `0555`, the roll folder itself last. A filesystem that refuses or ignores the mode change gives a warning, never an error: the roll is complete.
 12. It logs one `duplicate_skipped` event per duplicate and clears leftover folders of earlier runs (§6).
-13. It prints a summary: the roll, files copied, shots by shape, duplicates skipped, housekeeping left out, and each entry it did not copy with the reason.
+13. It prints a summary: the roll, files copied, shots by shape, duplicates skipped, how many of those were already kept or already rejected, housekeeping left out, and each entry it did not copy with the reason.
 
-A catalogued file is at `00_inbox/<roll>/<rel_path>`, where `rel_path` is the file's path on the source in POSIX form with its case kept.
+A catalogued file is at `00_inbox/<roll>/<rel_path>` until its roll is closed, where `rel_path` is the file's path on the source in POSIX form with its case kept. The close removes the roll from the inbox ([promote-upload.md](promote-upload.md) §14): a kept file is then at `library/<library_path>` and a rejected one at `_rejected/<roll>/<rel_path>` until it is deleted.
 
 ## 2. What is left out
 
@@ -53,8 +53,8 @@ A file or folder that cannot be read stops the run with an error (§8). Ingest n
 
 1. A file whose SHA-256 is already in the catalogue is skipped. This makes a second ingest of the same card safe.
 2. When two files on one source have the same content, the first by path is ingested and the second is skipped. The summary names the second and the file it repeats.
-3. Each skip is one `duplicate_skipped` event with the path, the checksum, the reason (`already_catalogued` or `repeated_on_source`) and the source folder. The event names the new roll when the run made one. Ingest writes these events after the roll is complete, so a failed run logs none.
-4. A file is skipped as catalogued only while its catalogued copy is on the dataset. When the copy is missing, the run stops (§6.3).
+3. Each skip is one `duplicate_skipped` event with the path, the checksum, the reason (`already_catalogued`, `already_kept`, `already_rejected` or `repeated_on_source`) and the source folder. The event names the new roll when the run made one. Ingest writes these events after the roll is complete, so a failed run logs none.
+4. A file is skipped as catalogued or as kept only while its catalogued copy is on the dataset. When the copy is missing, the run stops (§6.3). A file that was rejected and set aside or deleted is skipped whatever the dataset holds (§3.2).
 5. A roll removed by hand ([runbook](runbook.md) §7.3) keeps its catalogue rows. Its files are no longer skipped: a card or folder that holds one of them stops the run (§6.3), and every run warns that the roll's folder is missing.
 
 ### 3.1 Sidecars
@@ -65,6 +65,28 @@ Rules 1 and 2 leave sidecars out. Two photos marked the same way get byte-identi
 2. A sidecar never makes a file of another kind a duplicate, and a file of another kind never makes a sidecar one.
 3. A sidecar is skipped when the catalogue holds a sidecar with the same content at the same path, and no file in the sidecar's folder with the sidecar's stem is new. A second ingest of the same card therefore skips its sidecars and adds no row.
 4. A sidecar beside a new file is ingested with it, whatever the catalogue holds. [shots.md](shots.md) §1 defines the stem.
+5. Rule 3 reads a retired roll's sidecars too (§3.2), so the sidecars of a card that was kept or rejected long ago are skipped with their photos.
+
+### 3.2 A card inserted again after its roll is finished
+
+A roll's files leave the inbox when the roll is closed, and its rows leave the live tables when the roll is retired ([catalogue.md](catalogue.md) §11). The same card inserted again must not be imported twice, and a rejected photo must not come back for a second review ([ADR-0008](adr/0008-a-duplicate-needs-its-copy-on-disk.md) §4). For each card file ingest asks the catalogue for its checksum in the live rolls (`catalogued_copies`) and in the retired ones (`retired_copies`).
+
+| What the catalogue says about the checksum | What ingest does | Reason in the event |
+| --- | --- | --- |
+| in a live roll, at stage `inbox`, `rejected`, `promoted` or `uploaded` | skips it when the roll's copy is on the dataset (§6.3). Stops when it is not | `already_catalogued` |
+| in a live roll, at stage `archived` | skips it when a copy is on the dataset: the `library/` copy, or the inbox copy until the close removes it. Stops when neither is (item 2) | `already_kept` |
+| in a live roll, at stage `set_aside` or `deleted` | skips it. The dataset is not looked at | `already_rejected` |
+| in a retired roll, with fate `archived` | skips it when the `library/` copy is on the dataset. Stops when it is not (item 2) | `already_kept` |
+| in a retired roll, with fate `deleted` | skips it | `already_rejected` |
+| in a retired roll, with any other fate | imports it: the file is not known (item 3) | |
+| nowhere | imports it | |
+
+1. A live roll's row decides before a retired one. Where a sidecar's content is in several rolls, a copy that is on the dataset counts first, then a missing copy, then a rejection.
+2. **A kept file whose `library/` copy is missing.** This is the one case where a finished card can hold the only copy outside Immich. Ingest does not skip the file and does not import it: the catalogue allows a checksum once, so a second row is refused. The run stops before it copies anything, as for any missing copy (§6.3). The error names the file's place under `library/` and says to restore it, from a snapshot or by copying the card's file there by hand.
+3. A retired roll's file counts as known only when its fate is `archived` or `deleted`. Any other fate is treated as not known and the file is imported. A roll that is backed out of the catalogue before it is approved will carry such a fate, so its card can be ingested again.
+4. The summary has one line for these files, for example `42 files already kept, 17 already rejected: not imported again.` They are also part of the `duplicates skipped` count.
+5. A card whose every file is known makes no roll. The run prints "Nothing new" and that line, and exits 0.
+6. Ingest reads a file's stage and fate, never a shot's decision.
 
 ## 4. The roll name
 
@@ -72,7 +94,7 @@ The name is `<date>_<source>_<nn>`, for example `2026-12-11_x100vi_01`.
 
 1. `<date>` is the earliest capture date among the roll's files. When no file has a capture time it is the date of the run.
 2. `<source>` is `--source` when given. It must be lower-case letters, digits and hyphens, starting with a letter or digit, 40 characters at most. Otherwise it is a slug of the camera model that most files in the roll name: lower-cased, accents dropped, every run of other characters turned into one hyphen, cut to 40 characters. `X100VI` gives `x100vi` and `iPhone 15 Pro` gives `iphone-15-pro`. Two models with the same count resolve alphabetically. When no file names a model the source is `unknown`. The code holds no table of cameras.
-3. `<nn>` is one more than the highest counter already used for that date and source by a catalogued roll, a folder in `00_inbox/` or a folder in `00_inbox/.incoming/`. It has at least two digits.
+3. `<nn>` is one more than the highest counter already used for that date and source by a catalogued roll, a retired roll, a folder in `00_inbox/` or a folder in `00_inbox/.incoming/`. It has at least two digits.
 
 Two runs that pick the same name at the same moment both finish. One of them gets the name, and the other takes the next counter.
 
@@ -114,8 +136,8 @@ The design keeps four promises at every point.
 ### 6.1 Leftover folders
 
 1. A run never deletes a file the catalogue does not know, and never deletes a copy of a catalogued file whose catalogued copy is missing from the dataset.
-2. When a run ends well, it looks at each folder in `.incoming/` that belongs to no catalogued roll and reads its files. It removes the folder when every file in it has a checksum in the catalogue and the catalogued copy is on the dataset somewhere other than this folder (§6.3). The folder's own files never count as that copy, so a roll that another run catalogued a moment ago is kept and named as waiting to move into the inbox.
-3. Otherwise it keeps the folder and names it in the summary with the first file that gave the reason. Such a folder can hold the only copy of a photo, for example when a card failed halfway. For a file that is not catalogued, `image-roll ingest <that folder>` adds the folder's files to a roll. For a file whose catalogued copy is missing, the summary names the roll and says to rename the folder to `.incoming/<roll>/` when it holds that roll's files.
+2. When a run ends well, it looks at each folder in `.incoming/` that belongs to no catalogued roll and reads its files. It removes the folder when every file in it has a checksum in a live roll and the catalogued copy is on the dataset somewhere other than this folder (§6.3): in the inbox, in `library/` for an archived file, or in `_rejected/` for one that is set aside. The folder's own files never count as that copy, so a roll that another run catalogued a moment ago is kept and named as waiting to move into the inbox.
+3. Otherwise it keeps the folder and names it in the summary with the first file that gave the reason. A file whose catalogued copy was deleted after its 14 days, and a file known only from a retired roll, keep the folder too: the sweep removes a copy only when it has found another one on disk. The summary says the file was kept or rejected before and that the folder can be removed by hand. Such a folder can hold the only copy of a photo, for example when a card failed halfway. For a file that is not catalogued, `image-roll ingest <that folder>` adds the folder's files to a roll. For a file whose catalogued copy is missing, the summary names the roll and says to rename the folder to `.incoming/<roll>/` when it holds that roll's files.
 4. A file named `<name>.image-roll-part` counts as no file. It never keeps a folder, it is removed with the folder, and an ingest of the folder leaves it out and names it (§2).
 5. A folder that holds only unfinished copies is kept and named, because a run that is copying its first file looks the same. The summary says to remove it when no other ingest is running.
 6. A run never removes the folder it reads from. A later run removes it.
@@ -132,11 +154,11 @@ The design keeps four promises at every point.
 
 The catalogue can list a file that the dataset no longer holds: the dataset was rolled back to a snapshot while the catalogue was not, a roll's folder was removed by hand, or a rename did not survive a power cut. A card then holds the only copy of a file that the catalogue calls ingested.
 
-1. A catalogued file is at `00_inbox/<roll>/<rel_path>` at every stage, or at `.incoming/<roll>/<rel_path>` while a run is between its catalogue write and its rename. Ingest looks there with one `lstat` per file and reads nothing. The file must be a regular file of the size the catalogue recorded.
+1. A catalogued file is at `00_inbox/<roll>/<rel_path>` until its roll is closed, or at `.incoming/<roll>/<rel_path>` while a run is between its catalogue write and its rename. An `archived` file is also at `library/<library_path>`, and after the close only there. A `rejected` file whose roll is being closed can already be at `_rejected/<roll>/<rel_path>`. Ingest looks in the places that fit the file's stage with one `lstat` each and reads nothing. The file must be a regular file of the size the catalogue recorded.
 2. When the source holds a file whose catalogued copy fails that check, the run stops before it copies anything. It makes no roll, logs no skip, exits non-zero and sends the failure notification. The error names the roll and the first files, and says to keep the source.
 3. The run stops as a whole, also when the same source holds new files. A roll made from that source would reach Immich, and the card is formatted once its roll is in Immich ([runbook](runbook.md) §7.1). A source with a file that has no copy must never produce a roll.
-4. A source that shares no file with the missing copies is ingested as usual. Every run warns on stderr, and in its notification, about each catalogued roll whose folder is in neither `00_inbox/` nor `.incoming/`.
-5. To recover, restore `00_inbox/<roll>/` from a snapshot or a backup. When a folder under `.incoming/` holds the roll's files under another name, rename it to `.incoming/<roll>/`: the next run checks it against the catalogue and moves it into the inbox. Then run the ingest again.
+4. A source that shares no file with the missing copies is ingested as usual. Every run warns on stderr, and in its notification, about each catalogued roll whose folder is in neither `00_inbox/` nor `.incoming/`. Two kinds of roll are left out. A `closed` roll has no inbox folder by design. A roll whose close stopped half way (its upload is recorded, every file is `archived` or `rejected`, and its folder is already at `_rejected/<roll>/` or it has no rejected file) gets a warning of its own, which names `image-roll close <roll>`, and is not listed as missing.
+5. To recover, restore `00_inbox/<roll>/` from a snapshot or a backup, or the file under `library/` that the error names. When a folder under `.incoming/` holds the roll's files under another name, rename it to `.incoming/<roll>/`: the next run checks it against the catalogue and moves it into the inbox. Then run the ingest again.
 6. The check compares sizes and does not read the files. A catalogued copy with the right size and wrong bytes passes it. Promote reads every file against its checksum before it copies.
 
 ## 7. Notifications
@@ -168,7 +190,7 @@ Every error below exits non-zero, prints what failed, why, and what to do. Each 
 | `Couldn't read file metadata: the exiftool program … was not found` | exiftool is missing | install exiftool 12.88 or later, or set `IMAGE_ROLL_EXIFTOOL` |
 | `Couldn't read <file>` | a source file or folder failed to read, typically because the card was pulled or is damaged | reinsert the card and run again. Try another reader when it repeats |
 | `Couldn't ingest <path>: the new files need … and … is free` | the dataset is too full | free space, then run again |
-| `Couldn't ingest <path>: … of its files are in the catalogue as part of roll <roll>, and the catalogued copies are missing from the dataset` | the catalogue lists files that the dataset no longer holds (§6.3) | keep the card and do not format it. Restore `00_inbox/<roll>/`, or rename the folder under `.incoming/` that holds the roll's files to `.incoming/<roll>/`, then run again |
+| `Couldn't ingest <path>: … of its files are in the catalogue as part of roll <roll>, and the catalogued copies are missing from the dataset` | the catalogue lists files that the dataset no longer holds (§6.3) | keep the card and do not format it. Restore `00_inbox/<roll>/`, or rename the folder under `.incoming/` that holds the roll's files to `.incoming/<roll>/`, then run again. For a kept file the error names its place under `library/`: restore that file (§3.2) |
 | `Couldn't write <file>` or `Couldn't create a work folder` | the dataset refused a write | check free space and permissions under `00_inbox/.incoming/`, then run again |
 | `Couldn't verify the copy of <file>` or `Couldn't read back the copy` | the copy does not match the source (§5) | run again. When it repeats, check the card, the reader and the dataset's disk |
 | `Couldn't catalogue the copies in …` | something changed the run's work folder during the run | check that nothing else writes to `00_inbox/.incoming/`, then run again |
@@ -192,7 +214,7 @@ result.roll_path  # 00_inbox/<roll>
 
 1. `reader` is any `MetadataReader`. The default is `ExiftoolReader(settings.exiftool)`.
 2. The dataset folders and the catalogue must exist first. `settings.ensure_layout()` and one `Catalogue.open(settings.catalogue_db)` create them, as `image-roll init` does. Ingest refuses to create them itself: on a dataset whose mount is down, the photos would land on the disk underneath.
-3. `IngestResult` carries every count the summary prints. `image_roll.ingest.cli.format_summary(result)` gives the summary lines. `result.warnings` and `result.rolls_missing` carry what the command prints on stderr.
+3. `IngestResult` carries every count the summary prints. Each `Duplicate` in `result.duplicates` says why it was skipped (`known`), and `result.already_kept` and `result.already_rejected` count the files of §3.2. `image_roll.ingest.cli.format_summary(result)` gives the summary lines. `result.warnings` and `result.rolls_missing` carry what the command prints on stderr.
 4. `ingest()` raises an `ImageRollError` when the run cannot finish. A run that stops before the catalogue write leaves no new roll. A run that stops after it leaves a catalogued roll whose files are complete on disk, and the next run finishes it (§6).
 
 ## 10. Not verified on real hardware

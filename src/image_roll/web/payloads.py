@@ -13,6 +13,7 @@ from typing import Any
 from image_roll.analysis.preview import ProxySize
 from image_roll.catalogue.analysis_models import AnalysisGroup, ShotAnalysis, ShotRanking
 from image_roll.catalogue.models import (
+    REJECT_RETENTION,
     REVIEWABLE_ROLL_STATES,
     Decision,
     FileKind,
@@ -21,6 +22,7 @@ from image_roll.catalogue.models import (
     RollState,
     Shot,
     ShotShape,
+    Stage,
 )
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
@@ -36,6 +38,9 @@ from image_roll.upload.immich_go import (
 from image_roll.web import review
 
 type Json = dict[str, Any]
+
+#: The stages of a file that was rejected and has left its roll: its preview is gone.
+_DISCARDED_STAGES = frozenset({Stage.SET_ASIDE, Stage.DELETED})
 
 #: What the badge on a frame says for a rendered format. Any other format is upper-cased.
 _SHORT_NAMES: Mapping[str, str] = {"jpeg": "JPG"}
@@ -82,9 +87,19 @@ def upload_status(settings: Settings, roll: Roll, scan: OutboxScan) -> Json:
 
 
 def roll_summary(
-    settings: Settings, roll: Roll, shots: Sequence[Shot], scan: OutboxScan | None = None
+    settings: Settings,
+    roll: Roll,
+    shots: Sequence[Shot],
+    scan: OutboxScan | None = None,
+    files: Sequence[FileRecord] | None = None,
 ) -> Json:
-    """One roll as the roll list shows it."""
+    """One roll as the roll list shows it.
+
+    ``files`` are the roll's files. A caller that has a closed roll passes
+    them: ``set_aside`` is read from their stages. Without them it is ``null``,
+    which is right for every roll that is not closed.
+    """
+    closed = roll.state is RollState.CLOSED
     return {
         "name": roll.name,
         "source": roll.source,
@@ -95,6 +110,35 @@ def roll_summary(
         "upload": upload_status(
             settings, roll, scan if scan is not None else scan_outbox(settings)
         ),
+        "closed": closed,
+        "retention_days": REJECT_RETENTION.days,
+        "set_aside": _set_aside(settings, roll, files or ()) if closed else None,
+    }
+
+
+def _set_aside(settings: Settings, roll: Roll, files: Sequence[FileRecord]) -> Json | None:
+    """Where a closed roll's rejected files are and when they go. ``None`` when it has none.
+
+    Each file's stage is read, never a shot's decision: a roll promoted with
+    "keep everything" has rejected shots and nothing set aside. The folder is
+    given relative to the photos root, never as a path on the server.
+    """
+    aside = [
+        record
+        for record in files
+        if record.stage is Stage.SET_ASIDE and record.set_aside_at is not None
+    ]
+    times = [record.set_aside_at for record in aside if record.set_aside_at is not None]
+    if not times:
+        return None
+    when = min(times)  # the close sets every file of a roll aside at one time
+    folder = (settings.rejected / roll.name).relative_to(settings.photos_root)
+    return {
+        "path": folder.as_posix(),
+        "files": len(aside),
+        "shots": len({record.shot_id for record in aside}),
+        "set_aside_at": when.isoformat(),
+        "delete_after": (when + REJECT_RETENTION).isoformat(),
     }
 
 
@@ -102,7 +146,14 @@ def roll_list(settings: Settings, catalogue: Catalogue) -> Json:
     scan = scan_outbox(settings)
     return {
         "rolls": [
-            roll_summary(settings, roll, catalogue.list_shots(roll.id), scan)
+            roll_summary(
+                settings,
+                roll,
+                catalogue.list_shots(roll.id),
+                scan,
+                # Only a closed roll's files are read: no other roll has anything set aside.
+                catalogue.list_files(roll_id=roll.id) if roll.state is RollState.CLOSED else None,
+            )
             for roll in catalogue.list_rolls()
         ]
     }
@@ -123,7 +174,8 @@ def roll_detail(
     by_id = {shot.id: shot for shot in shots}
     frames = {shot.id: number for number, shot in enumerate(shots, start=1)}
     files: dict[int, list[FileRecord]] = {shot.id: [] for shot in shots}
-    for record in catalogue.list_files(roll_id=roll.id):
+    records = catalogue.list_files(roll_id=roll.id)
+    for record in records:
         files[record.shot_id].append(record)
     overrides = rankings or {}
 
@@ -138,7 +190,7 @@ def roll_detail(
         listed = [shot_json(by_id[result.shot_id], result) for result in group.shots]
         listed.sort(key=_best_first)
         group_list.append(_group_json(group, listed, by_id))
-    summary = roll_summary(settings, roll, shots)
+    summary = roll_summary(settings, roll, shots, files=records)
     summary["undoable"] = review.undoable(catalogue, roll)
     return {
         "roll": summary,
@@ -177,8 +229,14 @@ def shot_summary(
     analysis: ShotAnalysis | None,
     ranking: ShotRanking | None = None,
 ) -> Json:
-    """A shot as the contact sheet draws it."""
-    has_preview = analysis is not None and analysis.has_preview
+    """A shot as the contact sheet draws it.
+
+    A shot whose files are all set aside or deleted has no preview to show: the
+    close removed it from the cache. Its URLs are ``null``, and ``has_preview``
+    under ``analysis`` still says whether analysis made one.
+    """
+    discarded = bool(files) and all(record.stage in _DISCARDED_STAGES for record in files)
+    has_preview = analysis is not None and analysis.has_preview and not discarded
     return {
         "id": shot.id,
         "key": shot.key,

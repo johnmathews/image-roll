@@ -1,8 +1,9 @@
-"""``image-roll upload`` and ``image-roll archive``.
+"""``image-roll upload``, ``image-roll archive`` and ``image-roll close``.
 
-``upload`` sends one approved roll, or every ready roll, to Immich and archives
-its kept files into the library. ``archive`` does the second half alone, for a
-roll whose upload is recorded.
+``upload`` sends one approved roll, or every ready roll, to Immich, archives its
+kept files into the library and closes the roll. ``archive`` does the second
+step alone, for a roll whose upload is recorded. ``close`` does the third alone,
+for a roll whose archive is finished or that has nothing kept.
 """
 
 from __future__ import annotations
@@ -11,15 +12,17 @@ import argparse
 import sys
 from typing import TYPE_CHECKING
 
-from image_roll.catalogue.models import RollState
+from image_roll.catalogue.models import CLOSABLE_ROLL_STATES, RollState, Stage
 from image_roll.catalogue.store import Catalogue, UnknownRollError
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.upload.archive import archive_roll
+from image_roll.upload.close import close_roll
 from image_roll.upload.immich_go import (
     FAILED_MARKER,
     OutboxScan,
     UploadError,
+    UploadResult,
     fail_ready_rolls,
     scan_outbox,
     upload_roll,
@@ -37,15 +40,17 @@ _USAGE = (
 def register(subparsers: Subparsers) -> None:
     parser = subparsers.add_parser(
         "upload",
-        help="Upload an approved roll to Immich with immich-go, then archive its kept files "
-        "into library/YYYY/MM/DD.",
+        help="Upload an approved roll to Immich with immich-go, archive its kept files into "
+        "library/YYYY/MM/DD, then close the roll: remove the kept files' inbox copies and "
+        "set the rejected files aside in _rejected/<roll>.",
     )
     parser.add_argument("roll", nargs="?", help="the roll's name")
     parser.add_argument(
         "--all-ready",
         action="store_true",
-        help="upload every roll in the outbox that holds a READY marker, and finish the "
-        "record and the archive of every roll an earlier run uploaded cleanly",
+        help="upload every roll in the outbox that holds a READY marker, finish the record "
+        "and the archive of every roll an earlier run uploaded cleanly, and close every "
+        "roll that is ready to be closed",
     )
     parser.add_argument(
         "--retry",
@@ -65,6 +70,14 @@ def register(subparsers: Subparsers) -> None:
     )
     archive.add_argument("roll", help="the roll's name, for example 2026-12-01_x100vi_01")
     archive.set_defaults(handler=run_archive)
+    close = subparsers.add_parser(
+        "close",
+        help="Close an archived roll, or finish a close that stopped: read every kept file "
+        "back from library/, remove the kept files' inbox copies and move the rejected "
+        "files to _rejected/<roll>. It never runs immich-go.",
+    )
+    close.add_argument("roll", help="the roll's name, for example 2026-12-01_x100vi_01")
+    close.set_defaults(handler=run_close)
 
 
 def run_archive(args: argparse.Namespace, settings: Settings) -> int:
@@ -73,6 +86,26 @@ def run_archive(args: argparse.Namespace, settings: Settings) -> int:
         result = archive_roll(catalogue, settings, args.roll)
     print(result.message)
     return 0
+
+
+def run_close(args: argparse.Namespace, settings: Settings) -> int:
+    """Close one roll and say what happened. Closing twice changes nothing."""
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        result = close_roll(catalogue, settings, args.roll)
+    _warn(result.warnings)
+    print(result.message)
+    return 0
+
+
+def _warn(warnings: tuple[str, ...]) -> None:
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr, flush=True)
+
+
+def _said(result: UploadResult) -> None:
+    """Print what an upload did, with what its close warned about."""
+    _warn(result.close_warnings)
+    print(result.message, flush=True)
 
 
 def run_upload(args: argparse.Namespace, settings: Settings) -> int:
@@ -111,7 +144,7 @@ def run_upload(args: argparse.Namespace, settings: Settings) -> int:
             result = upload_roll(
                 catalogue, settings, args.roll, retry=args.retry, dry_run=args.dry_run
             )
-        print(result.message)
+        _said(result)
         return 0
     except Exception as error:
         # Every way out but a clean one clears READY, a fault in this code included: a marker
@@ -162,7 +195,8 @@ def _upload_all_ready(
 
     A roll an earlier run uploaded cleanly and did not record (``UPLOADED`` in
     its folder) is finished first, without running immich-go. Then the archive
-    of every uploaded roll that still has a folder in ``30_done`` is finished.
+    of every uploaded roll that still has a folder in ``30_done`` is finished,
+    and every roll that is ready to be closed is closed.
     """
     for name, why in scan.skipped:
         print(f"Skipped {name}: {why}", flush=True)
@@ -183,9 +217,10 @@ def _upload_all_ready(
             file=sys.stderr,
         )
     unarchived = 0 if dry_run else _finish_archives(catalogue, settings, scan)
+    unclosed = 0 if dry_run else _finish_closes(catalogue, settings)
     if not scan.ready:
         print("No roll is ready for upload.")
-        return 1 if unfinished or unarchived else 0
+        return 1 if unfinished or unarchived or unclosed else 0
     failed = sum(not _upload_one(catalogue, settings, name, dry_run=dry_run) for name in scan.ready)
     if failed:
         print(
@@ -193,7 +228,7 @@ def _upload_all_ready(
             "with its reason.",
             file=sys.stderr,
         )
-    return 1 if failed or unfinished or unarchived else 0
+    return 1 if failed or unfinished or unarchived or unclosed else 0
 
 
 def _finish_archives(catalogue: Catalogue, settings: Settings, scan: OutboxScan) -> int:
@@ -225,6 +260,40 @@ def _finish_archives(catalogue: Catalogue, settings: Settings, scan: OutboxScan)
     return stopped
 
 
+def _finish_closes(catalogue: Catalogue, settings: Settings) -> int:
+    """Close each roll that is ready to be closed. Returns how many closes stopped.
+
+    These rolls are found by their state in the catalogue, because none has a
+    folder in ``30_done``: a roll that is ``uploaded`` or ``nothing_kept`` and
+    whose every file is ``archived`` or ``rejected``. That is a close that
+    stopped, a roll confirmed as all rejected, and a roll archived by a release
+    that had no close. A roll whose archive has not finished is left to
+    :func:`_finish_archives` and its error.
+    """
+    stopped = 0
+    for roll in reversed(catalogue.list_rolls()):
+        if roll.state not in CLOSABLE_ROLL_STATES:
+            continue
+        files = catalogue.list_files(roll_id=roll.id)
+        if any(record.stage not in (Stage.ARCHIVED, Stage.REJECTED) for record in files):
+            continue
+        try:
+            result = close_roll(catalogue, settings, roll.name)
+        except ImageRollError as error:
+            print(f"error: {error}", file=sys.stderr, flush=True)
+            stopped += 1
+            continue
+        _warn(result.warnings)
+        print(result.message, flush=True)
+    if stopped:
+        print(
+            f"{stopped} {'roll' if stopped == 1 else 'rolls'} could not be closed. Each error "
+            "is above. Once the cause is fixed, run for each: image-roll close <roll>",
+            file=sys.stderr,
+        )
+    return stopped
+
+
 def _upload_one(catalogue: Catalogue, settings: Settings, name: str, *, dry_run: bool) -> bool:
     """Upload one roll of an ``--all-ready`` run and print what happened. False when it failed."""
     try:
@@ -232,5 +301,5 @@ def _upload_one(catalogue: Catalogue, settings: Settings, name: str, *, dry_run:
     except ImageRollError as error:
         print(f"error: {error}", file=sys.stderr, flush=True)
         return False
-    print(result.message, flush=True)
+    _said(result)
     return True

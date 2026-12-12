@@ -166,7 +166,7 @@ def archive_roll(catalogue: Catalogue, settings: Settings, roll_name: str) -> Ar
         )
     done = settings.done / roll.name
     try:
-        with _archive_lock(settings):
+        with library_lock(settings):
             return _archive(catalogue, settings, roll, done)
     except OSError as error:
         raise ArchiveError(
@@ -702,8 +702,11 @@ def _tidy_done(done: Path) -> tuple[bool, tuple[str, ...]]:
 
 
 @contextlib.contextmanager
-def _archive_lock(settings: Settings) -> Iterator[None]:
-    """Hold the one archive lock, waiting for an archive that already runs.
+def library_lock(settings: Settings) -> Iterator[None]:
+    """Hold the one archive lock, waiting for an archive or a close that already runs.
+
+    The close holds it too (``image_roll.upload.close``): it reads the library
+    back and must not run beside an archive or a second close.
 
     An exclusive ``flock`` on a file beside the catalogue. The kernel drops it
     when its process ends. The file stays: removing it would let two waiters

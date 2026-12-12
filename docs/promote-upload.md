@@ -1,13 +1,13 @@
 # Promote and upload
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([promote tests](../tests/promote/test_promote.py), [upload tests](../tests/upload/test_immich_go.py), [archive tests](../tests/upload/test_archive.py), against a fake immich-go and on one local disk. No real upload has run). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`.
+**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([promote tests](../tests/promote/test_promote.py), [upload tests](../tests/upload/test_immich_go.py), [archive tests](../tests/upload/test_archive.py), [close tests](../tests/upload/test_close.py), against a fake immich-go and on one local disk. No real upload has run). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`.
 
 > Purpose
 >
-> How a reviewed roll leaves the inbox, reaches Immich and has its kept files archived in
-> `library/`: what `image-roll promote`, `image-roll upload` and `image-roll archive` do step by
-> step, the marker files they leave, how each recovers from a crash, and what no test has shown
-> yet. Written for the operator and for an engineer changing
+> How a reviewed roll leaves the inbox, reaches Immich, has its kept files archived in `library/`
+> and is closed: what `image-roll promote`, `image-roll upload`, `image-roll archive` and
+> `image-roll close` do step by step, the marker files they leave, how each recovers from a
+> crash, and what no test has shown yet. Written for the operator and for an engineer changing
 > either command. The reasons are in [ADR-0003](adr/0003-stage-changes-go-through-the-catalogue.md),
 > [ADR-0006](adr/0006-an-upload-succeeds-only-with-a-clean-log.md), which
 > [ADR-0009](adr/0009-the-uploaded-marker-proves-an-upload.md) amends, and
@@ -18,11 +18,12 @@
 | Command | Does | Actor in the event log |
 | --- | --- | --- |
 | `image-roll promote <roll> [--keep-all \| --reject-all]` | marks the roll approved and copies its kept shots to `20_outbox/<roll>/`. `--reject-all` confirms a roll with no kept shot (§2.2) | `promote` |
-| `image-roll upload <roll> [--retry] [--dry-run]` | uploads one roll with immich-go, records the upload, then archives the roll's kept files into `library/` (§13) | `upload`, then `archive` |
-| `image-roll upload --all-ready [--dry-run]` | uploads every roll in the outbox that holds `READY`, finishes the record of every roll that holds `UPLOADED`, and finishes the archive of every uploaded roll that still has a folder in `30_done/` | `upload`, then `archive` |
+| `image-roll upload <roll> [--retry] [--dry-run]` | uploads one roll with immich-go, records the upload, archives the roll's kept files into `library/` (§13), then closes the roll (§14) | `upload`, `archive`, then `close` |
+| `image-roll upload --all-ready [--dry-run]` | uploads every roll in the outbox that holds `READY`, finishes the record of every roll that holds `UPLOADED`, finishes the archive of every uploaded roll that still has a folder in `30_done/`, and closes every roll that is ready to close and is not closed | `upload`, `archive`, then `close` |
 | `image-roll archive <roll>` | archives an uploaded roll's kept files into `library/`, or finishes an archive that stopped. It never runs immich-go | `archive` |
+| `image-roll close <roll>` | closes a roll whose kept files are all archived: reads each `library/` copy back, removes the kept files' inbox copies, moves what remains to `_rejected/<roll>/` and sets the rejects aside (§14). It never runs immich-go | `close` |
 
-None of these commands writes to, moves or deletes anything under `00_inbox/`. Promote opens inbox files for reading only. Upload and archive never open them.
+Promote, upload and archive never write to, move or delete anything under `00_inbox/`. Promote opens inbox files for reading only. Upload and archive never open them. The close is the only step that changes an inbox roll, and it runs only after the roll's upload is recorded and every kept file has read back from `library/` (§14).
 
 ## 2. What promote does
 
@@ -37,7 +38,7 @@ Promote runs on a roll in state `ingested` or `analysed`. The review app's appro
 7. It reads the decisions again. The review app stays in use while the copy runs, so a decision can change after step 3. When the kept shots are not the ones it copied, it removes the staging folder and copies again from the frozen decisions.
 8. It renames the staging folder to `20_outbox/<roll>/` in one step.
 9. It checks the outbox folder against the frozen decisions. Every file of every kept shot must be there and no file of a rejected shot may be. Otherwise it stops and writes no `READY` (§4).
-10. It moves the kept shots' files to stage `promoted` and the rejected shots' files to stage `rejected`. Rejected files stay in the inbox.
+10. It moves the kept shots' files to stage `promoted` and the rejected shots' files to stage `rejected`. Rejected files stay in the inbox until the roll is closed (§14).
 11. It logs a `roll_promoted` event and writes `READY` in the outbox folder, last.
 
 `READY` exists only when the catalogue already records the roll as approved, every stage change is logged, and the folder holds the shots the roll was approved with. The decisions the roll was approved with decide what is uploaded. The contents of the outbox folder never decide a shot's stage.
@@ -47,7 +48,7 @@ The copy in step 4 comes before the approval so that a source file that fails it
 Special cases:
 
 1. **Every shot rejected, or a roll with no shots.** Promote refuses the roll until `--reject-all` confirms it (§2.2).
-2. **Run twice.** On a roll that is already approved or uploaded, promote changes nothing, says so and exits 0. An approved roll whose promote was interrupted is finished instead (§4).
+2. **Run twice.** On a roll that is already `approved`, `uploaded`, `nothing_kept` or `closed`, promote changes nothing, says so and exits 0. An approved roll whose promote was interrupted is finished instead (§4).
 
 ### 2.1 One promote of a roll at a time
 
@@ -63,12 +64,12 @@ Promote holds an exclusive `flock` on the file `.promote-<roll>.lock` for its wh
 A roll whose every shot is rejected, or that has no shots, sends nothing to Immich. Promote does not close such a roll unasked: one wrong batch of rejects would otherwise end the review of a whole roll.
 
 1. `image-roll promote <roll>` on such a roll prints an error, exits 1 and changes nothing. The roll stays under review. The error names the command that confirms: `image-roll promote <roll> --reject-all`.
-2. With `--reject-all` promote makes no outbox folder and no `READY`. It sets the roll to `approved`, moves every file to stage `rejected`, logs a `nothing_to_upload` event and sets the roll to `uploaded`. Nothing reaches Immich and the files stay in the inbox.
+2. With `--reject-all` promote makes no outbox folder and no `READY`. It sets the roll to `approved`, moves every file to stage `rejected`, logs a `nothing_to_upload` event and sets the roll to `nothing_kept`. Nothing reaches Immich. The files stay in the inbox until the roll is closed (item 7).
 3. `--reject-all` confirms decisions. It rejects no shot. On a roll under review with a kept shot, undecided shots included, promote prints an error, exits 1 and changes nothing. `--keep-all` and `--reject-all` cannot be given together.
 4. The review API's approve works the same way: `409 all_rejected` without the confirmation, and the body `{"reject_all": true}` to confirm ([api.md](api.md) §4.9).
-5. A decision can change while the copy runs (step 7). When that leaves no kept shot and the run had no `--reject-all`, promote stops with the roll `approved`, nothing in the outbox and no stage changed. The decisions are frozen by then, so the roll cannot go back to review. `image-roll promote <roll> --reject-all` closes it. The originals stay in the inbox either way.
+5. A decision can change while the copy runs (step 7). When that leaves no kept shot and the run had no `--reject-all`, promote stops with the roll `approved`, nothing in the outbox and no stage changed. The decisions are frozen by then, so the roll cannot go back to review. `image-roll promote <roll> --reject-all` confirms it. Until then the originals stay in the inbox.
 6. The other way round, a shot kept during a run that had `--reject-all` is promoted as usual: the flag never removes a kept shot.
-7. **The closed roll's state.** The catalogue has four roll states and none means "closed with nothing uploaded". Adding one needs a migration, which this change does not make. A confirmed roll therefore ends at `uploaded`, the only state that means the pipeline has finished with the roll. Three facts tell it apart from a roll Immich holds: every file is at stage `rejected` and none at `uploaded`, the log holds a `nothing_to_upload` event, and it holds no `upload_succeeded` event.
+7. **What happens to the roll next.** `nothing_kept` means every shot was rejected and the reviewer confirmed it. No upload is due, so the roll is ready to close at once. The close moves the whole folder to `_rejected/<roll>/` and sets every file aside, and the files are deleted 14 days later (§14). Promote does not close the roll itself. The next `image-roll upload --all-ready` run does, and so does `image-roll close <roll>`.
 
 ## 3. Markers
 
@@ -102,7 +103,7 @@ Running `image-roll promote <roll>` again recovers every case. A run that finish
 | after the roll is approved, before the rename | roll `approved`. A staging folder, which may match older decisions. Nothing in the outbox. No stage changed | copies again from the frozen decisions, renames and finishes |
 | after the rename, before `READY` | `20_outbox/<roll>/` with no marker. Some or all stage changes made | checks the folder: every file of a kept shot is there and reads back with its checksum, and nothing else is there. Then it finishes the stage changes and writes `READY` |
 | the same, and a kept file is missing from the folder or damaged | as above | removes the folder, logs `promote_restarted`, copies again from the inbox and finishes |
-| in the confirmed all-rejected case (`--reject-all`), after the roll is approved | no outbox folder. Some files at `rejected` | finishes the stage changes and sets the roll to `uploaded`, with or without the flag |
+| in the confirmed all-rejected case (`--reject-all`), after the roll is approved | no outbox folder. Some files at `rejected` | finishes the stage changes and sets the roll to `nothing_kept`, with or without the flag |
 | every shot rejected while the copy ran, with no `--reject-all` | roll `approved`. No outbox folder. Every file at `inbox` | stops with the same error until it is run with `--reject-all` (§2.2) |
 
 A source file that fails its check after the approval (step 7) stops the promote with the roll `approved` and nothing in the outbox. The error says so. Restore the file and run promote again.
@@ -128,17 +129,18 @@ For one roll:
 5. On success it writes `UPLOADED` in the folder and removes `UPLOADING`.
 6. It renames the folder to `30_done/<roll>/`, moves the promoted files to stage `uploaded`, logs `upload_succeeded`, sets the roll to `uploaded` and removes `UPLOADED`.
 7. It archives the roll (§13): each kept file moves from `30_done/<roll>/` to `library/YYYY/MM/DD/` and its stage becomes `archived`. `30_done/<roll>/` is removed once it is empty. The success message says how many files were archived and names the day folders.
-8. On a failed upload it writes `FAILED`, removes `UPLOADING`, logs `upload_failed`, prints immich-go's stderr and exits non-zero. The files stay at stage `promoted` and the folder stays in the outbox. Nothing is archived.
+8. It closes the roll (§14): it reads every kept file back from `library/`, removes the kept files' inbox copies, renames what is left of `00_inbox/<roll>/` to `_rejected/<roll>/` and sets the rejects aside. The roll is then `closed`. The success message says how many files were set aside, where, and when they are deleted.
+9. On a failed upload it writes `FAILED`, removes `UPLOADING`, logs `upload_failed`, prints immich-go's stderr and exits non-zero. The files stay at stage `promoted` and the folder stays in the outbox. Nothing is archived and the roll is not closed.
 
 `30_done/<roll>/` is a stop on the way: it exists from the end of a clean upload until the archive has moved its last file out.
 
 Upload records a roll as uploaded only when its folder holds `UPLOADED`. A folder in `30_done/` without it is refused, whoever moved it there: the error gives the `mv` command that puts the folder back and the upload command to run after it.
 
-`--all-ready` first finishes the record of every roll whose folder holds `UPLOADED`, in the outbox or in `30_done/`. It then finishes the archive of every roll the catalogue records as `uploaded` whose folder is still in `30_done/`: an archive that stopped, or a roll uploaded by a release that had no archive. It then takes every folder in `20_outbox/` that holds `READY`, in name order. A failing roll does not stop the others, and the command exits non-zero if any roll failed, any record could not be finished or any archive stopped. Folders marked `FAILED` or `UPLOADING` with no `READY`, and folders with no marker, are skipped with one line each. Folders whose name starts with a dot (`.staging`, `.logs`) are ignored. With no ready roll the command says so.
+`--all-ready` first finishes the record of every roll whose folder holds `UPLOADED`, in the outbox or in `30_done/`. It then finishes the archive of every roll the catalogue records as `uploaded` whose folder is still in `30_done/`: an archive that stopped, or a roll uploaded by a release that had no archive. It then closes every roll the catalogue records as `uploaded` or `nothing_kept` whose files are all `archived` or `rejected`: a close that stopped, and a roll that was confirmed as all rejected. It finds those rolls by their state in the catalogue, because such a roll has no folder in `30_done/`. It then takes every folder in `20_outbox/` that holds `READY`, in name order. A failing roll does not stop the others, and the command exits non-zero if any roll failed, any record could not be finished, or any archive or close stopped. Folders marked `FAILED` or `UPLOADING` with no `READY`, and folders with no marker, are skipped with one line each. Folders whose name starts with a dot (`.staging`, `.logs`) are ignored. With no ready roll the command says so.
 
-`--dry-run` passes `--dry-run` to immich-go and changes nothing: no marker is renamed, no stage changes, no folder moves, nothing is archived and no event is logged. It writes a log file only. A dry run of a roll that holds `UPLOADED`, or whose folder is in `30_done/`, runs nothing and says how to finish the record.
+`--dry-run` passes `--dry-run` to immich-go and changes nothing: no marker is renamed, no stage changes, no folder moves, nothing is archived, no roll is closed and no event is logged. It writes a log file only. A dry run of a roll that holds `UPLOADED`, or whose folder is in `30_done/`, runs nothing and says how to finish the record.
 
-Run twice: on a roll that is already uploaded and archived, upload changes nothing, says so and exits 0. On a roll that is uploaded and not yet fully archived, it removes an `UPLOADED` file that an interrupted run left in `30_done/<roll>/` and finishes the archive. immich-go does not run again.
+Run twice: on a roll that is `closed`, upload changes nothing, says so and exits 0. On a roll that is `uploaded` and not yet closed, it removes an `UPLOADED` file that an interrupted run left in `30_done/<roll>/`, finishes the archive and closes the roll. On a `nothing_kept` roll it says there is nothing to upload and closes the roll. immich-go does not run again in any of these cases. A folder for such a roll that still sits in the outbox is refused, and a `READY` in it becomes `FAILED`.
 
 ## 6. The immich-go command
 
@@ -194,10 +196,11 @@ immich-go logs a warning for each file it leaves out: a file type it does not su
 | after the folder moved to `30_done/`, before the roll is `uploaded` | `30_done/<roll>/` holding `UPLOADED`. Roll `approved`. Some files may be at `uploaded` | the same command finishes the catalogue changes and removes the marker. A change already made is not made or logged twice |
 | after the roll is `uploaded`, before `UPLOADED` is removed | `30_done/<roll>/` holding `UPLOADED`. Roll `uploaded`. Nothing archived | the same command removes the marker and archives the roll. `image-roll archive <roll>` does the same |
 | during the archive | roll `uploaded`. Each kept file is in `30_done/<roll>/`, in `library/`, or in both (§13.6) | `image-roll upload <roll>`, `image-roll archive <roll>` or the next `--all-ready` run finishes it |
+| during the close | roll `uploaded` or `nothing_kept`. Every kept file is whole in `library/`. The inbox roll is whole, or lacks some kept files, or is already at `_rejected/<roll>/` (§14.2) | `image-roll upload <roll>`, `image-roll close <roll>` or the next `--all-ready` run finishes it |
 | the run stops before or between rolls with an error it can report (catalogue cannot be opened, outbox unreadable, output closed) | every roll that was due and not reached holds `FAILED` ("was not attempted"). Rolls already uploaded stay uploaded. Catalogue unchanged for the rolls not reached | fix the cause, then `image-roll upload <roll> --retry` for each |
 | the process is killed, or the host loses power, before it reaches a roll | that roll still holds `READY`. Catalogue unchanged | the path unit starts the service again and the roll uploads |
 
-Nothing starts a run for a roll that holds only `UPLOADED`: the path unit watches `READY`. The roll is finished by the next `--all-ready` run that any `READY` starts, or by `image-roll upload <roll>`. Until then the review app shows the roll as uploading and gives that command.
+Nothing starts a run for a roll that holds only `UPLOADED`, for a roll whose archive or close stopped, or for a `nothing_kept` roll: the path unit watches `READY`. The roll is finished by the next `--all-ready` run that any `READY` starts, or by `image-roll upload <roll>`. Until then the review app shows a roll that holds `UPLOADED` as uploading and gives that command. `image-roll close <roll>` finishes a roll whose close stopped and a `nothing_kept` roll.
 
 A fault in image-roll itself (any other error) is handled the same way: the rolls that were due and still hold `READY` are marked `FAILED` naming the error, and the command then ends with its traceback.
 
@@ -216,6 +219,8 @@ Every stage and roll-state change is a `stage_changed` or `roll_state_changed` e
 | `upload_succeeded` | `upload` | the log path, the warning count, `files_not_accepted` (the files immich-go left out, by its log), the file count, the `30_done` path. When a later run finishes the record of an earlier upload, the two counts are null and the log path is the one `UPLOADED` names |
 | `roll_archived` | `archive` | `files` (how many of the roll's files are archived), `folders` (the day folders under `library/` that hold them), `library` (the library's path) and `done_removed`. Logged by each run that finished part of the archive (it archived a file, removed a leftover `30_done` copy or removed the folder), after every kept file is archived. A run that changes nothing logs nothing. Each file's own move is a `stage_changed` event by `archive` whose detail holds `library_path` |
 
+| `roll_closed` | `close` | `keepers_verified`, `inbox_copies_removed` (by this run), `files_set_aside`, `set_aside` (the `_rejected/<roll>` path, or null), `rejects_missing` and `unlisted` (lists of paths, §14.3), and `previews_removed`. Logged once, after the catalogue closed the roll. Each file's own move to `set_aside` is a `stage_changed` event by `close` |
+
 A roll marked `FAILED` without an attempt gets no event: the usual cause is a catalogue that cannot be opened.
 
 ## 11. Not verified
@@ -227,11 +232,12 @@ No real immich-go binary and no Immich server took part in any test. A fake `imm
 | The command line, the `IMMICH_GO_UPLOAD_API_KEY` variable and the JSON log shape. They come from reading immich-go v0.32.0's docs and source | upload a test roll to a test Immich user and read the log |
 | Immich v4. immich-go v0.32.0 predates it. Stay on Immich 3.4.x | upload a test roll to a v4 test instance |
 | RAF+HIF pairs. immich-go may not stack a RAW with an HEIF as it does with a JPEG | `immich-go upload from-folder --dry-run` on a real RAF+HIF pair ([runbook.md](runbook.md) §8) |
-| Files immich-go does not accept. Such a file (an unknown type, perhaps an `.aae` sidecar) is recorded as `uploaded`, and then archived, although Immich does not hold it. It stays in the inbox and reaches `library/`. Upload reports the number of such files, counted from the specific file-event entries of v0.32.0 (§7) and from no other warning. The entry names and the `file` field come from reading the source. No real log has confirmed them, nor that immich-go logs the marker file the same way | upload a roll holding such a file, then compare the `WARN` entries in the log with the roll and with `files_not_accepted` |
+| Files immich-go does not accept. Such a file (an unknown type, perhaps an `.aae` sidecar) is recorded as `uploaded`, and then archived, although Immich does not hold it. It reaches `library/` like every other kept file, and its inbox copy is removed at the close. Upload reports the number of such files, counted from the specific file-event entries of v0.32.0 (§7) and from no other warning. The entry names and the `file` field come from reading the source. No real log has confirmed them, nor that immich-go logs the marker file the same way | upload a roll holding such a file, then compare the `WARN` entries in the log with the roll and with `files_not_accepted` |
 | The promote lock on a network file system. The tests run two promotes at once, and a promote against the review API, on a local disk. `flock` over NFS or SMB depends on the mount | keep the catalogue on a local disk, which SQLite needs too, or run two promotes of a test roll on the real mount |
 | Two uploads of one roll at once. The rename of `READY` keeps them apart, and only one of them wins it. `--retry`, or a `READY` added by hand, on a roll that is still uploading starts a second immich-go | check `pgrep immich-go` before either |
 | The path unit and `UPLOADED`. No test ran systemd. The unit watches `READY` only, so a roll left with `UPLOADED`, or with an archive that stopped, waits for the next run (§9) | stop an upload between its two steps on the host and watch the next run |
 | The archive on the real dataset. Every archive test ran on one local disk. Three things depend on the mount: hard links (`link`), flushing a folder (`fsync` on a directory), and whether `30_done/` and `library/` are one file system. The archive falls back when a hard link is refused (§13.5) and stops with the `30_done` copy intact when a flush fails | archive a test roll on the NFS mount, read `library/` back with `sha256sum`, and repeat with `30_done/` and `library/` on two datasets |
+| The close on the real dataset. Every close test ran on one local disk. Three things depend on the mount: whether `chmod` works (the close needs the inbox roll's folders writable to remove files from them, and makes `library/` files read-only), whether `00_inbox/` and `_rejected/` are one file system (the close renames, and stops when they are not), and whether a rename survives a power cut | close a test roll on the NFS mount, then check the modes under `library/` and that `_rejected/<roll>/` holds exactly the rejects |
 
 ## 12. Calling from code
 
@@ -242,12 +248,13 @@ from image_roll.upload.immich_go import upload_roll
 with Catalogue.open(settings.catalogue_db) as catalogue:
     result = promote_roll(catalogue, settings, "2026-12-01_x100vi_01")
     result.status  # PromoteStatus.PROMOTED, NOTHING_TO_UPLOAD or ALREADY_PROMOTED
+    result.roll.state  # approved, or nothing_kept after NOTHING_TO_UPLOAD
     result.outbox_path  # the roll's folder in the outbox, or None
 ```
 
 Both functions raise `ImageRollError` subclasses with a message and a hint, and both pass the catalogue's own errors through (`UnknownRollError` for a roll that does not exist). `promote_roll` raises `PromoteError` (`SourceChangedError`, `CopyVerificationError`, `OutboxConflictError`, and `PromoteRunningError` when another promote of the roll holds its lock). `upload_roll(catalogue, settings, name, retry=False, dry_run=False)` raises `UploadError` (`UploadSkippedError`, `UploadFailedError`). A second `promote_roll` on the same roll, after the first has returned, returns `ALREADY_PROMOTED` and raises nothing. `scan_outbox(settings)` sorts the outbox folders into `ready`, `skipped` and `unrecorded` (the folders that hold `UPLOADED`), and lists the other roll folders in `30_done/` as `in_done`.
 
-`upload_roll` raises `ArchiveError` when the upload is recorded and the archive stops. It is an `ImageRollError` and not an `UploadError`: the upload did not fail. The archive has its own entry points in `image_roll.upload.archive` (§13.9).
+`upload_roll` raises `ArchiveError` when the upload is recorded and the archive stops. It is an `ImageRollError` and not an `UploadError`: the upload did not fail. The archive has its own entry points in `image_roll.upload.archive` (§13.9). In the same way it raises `CloseError` when the roll is archived and the close stops (§14.7). `UploadResult.closed` says whether the roll is closed now, `files_set_aside` how many files this call set aside, and `close_warnings` what the close warned about (§14.2 step 3). The command prints each warning on stderr. `UploadStatus.NOTHING_TO_UPLOAD` is the answer for a `nothing_kept` roll.
 
 ## 13. The archive
 
@@ -306,7 +313,7 @@ The rule above every other: at every instant each kept file exists whole in `30_
 3. **No hard links.** Where the file system refuses hard links (`EPERM`, `ENOTSUP`, `EOPNOTSUPP`, `ENOSYS`, `EMLINK`), the archive checks that the name is free and renames the file. A rename is atomic, and `<source>` is gone the moment `<target>` exists. The check and the rename are two steps, so only the archive lock and the rule that nothing else writes to `library/` keep this path from replacing a file. A rename that fails with `EXDEV` falls back to the copy of item 2, and the copy gets its final name the same way.
 4. A `.part` file is the archive's own work name, and the only thing under `library/` the archive ever removes. A rerun removes the one it left and writes a new one. It never opens an old one for writing, because a crash can leave a work name that is a second name of a file already in the library. Once a file is in place, a work name left for it is removed. One case leaves a `.part` behind for a person to remove: a kill between the copy and its naming, followed by a run that picks another name because something else took the first.
 5. A name that appears in the folder between step 1 and step 3 stops the archive with an error, and the copy made for that name is removed. The next run picks a name again.
-6. A file in `library/` keeps the modification time and the mode it had in `30_done/`. The archive does not make it read-only.
+6. A file in `library/` keeps the modification time and the mode it had in `30_done/`. The archive does not make it read-only. The close does (§14.2).
 7. On one file system each file is read once, for the check of step 2. Across two file systems it is read three times: the check, the copy, and the copy read back.
 
 ### 13.6 Crash points
@@ -367,3 +374,104 @@ verify_library_copy(settings, record)  # the same path, after reading it back ag
 1. `archive_roll` raises `ArchiveError` (an `ImageRollError`) with a message and a hint, and passes the catalogue's own errors through (`UnknownRollError` for a roll that does not exist).
 2. `library_file` raises `ArchiveError` for a file the catalogue has not archived. `verify_library_copy` raises it when the copy is missing, is not a regular file or does not match.
 3. `capture_day(roll, shot)` gives the date of §13.2, and `sha256_of(path)` reads a file and gives its checksum.
+
+## 14. The close
+
+Closing is the last step for a roll. It is the only code that removes a file from an inbox roll ([ADR-0010](adr/0010-keep-only-the-keepers.md)). `image-roll close <roll>` runs it alone, `image-roll upload` runs it after the archive, and `image-roll upload --all-ready` runs it for every roll that is ready (§5).
+
+The rule above every other: a kept file's inbox copy is removed only after its `library/` copy has been read back in the same run and matches the catalogue's SHA-256. Every kept file of the roll is read back before the first one is removed. One failure stops the close with the inbox roll as it was.
+
+### 14.1 Which rolls close
+
+1. The roll must be `uploaded` or `nothing_kept`: its upload is recorded, or every shot was rejected and the reviewer confirmed it (§2.2). Any other roll is refused and nothing changes.
+2. Every file must be at stage `archived` or `rejected`. A file at `uploaded` means the archive has not finished: the close refuses and names the file.
+3. The close reads a file's stage and never the shot's decision. A roll promoted with "keep everything" has no file at `rejected`, so nothing of it is set aside, whatever its decisions say.
+4. A roll that is already `closed` is left alone. The command says so and exits 0.
+5. One close runs at a time, and never beside an archive: the close holds the archive's lock (§13.4 item 4).
+
+### 14.2 The steps
+
+`<inbox>` is `00_inbox/<roll>/` and `<aside>` is `_rejected/<roll>/`.
+
+| Step | What happens | A crash right after it leaves | The next run |
+| --- | --- | --- | --- |
+| 1 | Check the roll's state, every file's stage and the two folders (§14.4). Nothing is changed | nothing changed | starts again |
+| 2 | Read every kept file back from `library/` and compare its size and SHA-256 with the catalogue (`verify_library_copy`). One mismatch stops the close (§14.5) | nothing changed | starts again |
+| 3 | Make the verified `library/` files read-only (their write bits are removed). A file system that refuses or ignores the change gives a warning, never an error | `library/` files read-only, or some of them | reads them back again and repeats the change |
+| 4 | Give the folders of `<inbox>` their owner's write bit, then remove the inbox copy of each kept file. Files keep their modes | `<inbox>` lacks some or all kept files. Every one of them is whole in `library/` | step 2 reads every kept file back again, then removes the copies that are left |
+| 5 | Remove the folders of `<inbox>` that are now empty, `<inbox>` itself included | as step 4, with fewer folders | removes the rest |
+| 6 | When `<inbox>` still exists, rename it to `<aside>` in one step | `<aside>` holds the rejects. The catalogue still says `rejected` and `uploaded` or `nothing_kept` | recognises `<aside>` as its own (§14.4) and carries on at step 7 |
+| 7 | Remove the cached previews of the rejected files from `10_cull/previews/` | as step 6, with fewer previews | removes the rest |
+| 8 | `Catalogue.close_roll`: every `rejected` file becomes `set_aside` with the time, and the roll becomes `closed`, in one transaction | the roll is `closed` | says the roll is closed and changes nothing |
+| 9 | Log a `roll_closed` event (§10) | | |
+
+1. The 14 days before a reject is deleted count from step 8 ([catalogue.md](catalogue.md) §11.2). `REJECT_RETENTION` in `catalogue/models.py` holds the number.
+2. Steps 1 and 2 change nothing, so a close that stops there leaves the roll exactly as the archive left it.
+3. A roll with no rejected file has an empty folder after step 4. Step 5 removes it, step 6 has nothing to rename, and the roll closes with nothing set aside.
+4. A `nothing_kept` roll has no kept file. Steps 2 to 5 do nothing and the whole folder is renamed.
+5. Two catalogue rows can share one `library/` file: two sidecars of one name and day with the same bytes. Each row's inbox copy is removed after that one file has read back.
+6. Step 4 changes the modes of this roll's folders only. An inbox roll is read-only from ingest ([ingest.md](ingest.md) §1 step 11), and a file can be removed only from a folder its owner may write to. The folders stay writable in `<aside>`, so a file can be taken out by hand and the deletion after 14 days can remove it.
+7. Kept shots keep their previews. A set-aside shot's preview URLs are null in the API ([api.md](api.md) §4.3).
+
+### 14.3 What is in the folder
+
+Ingest writes nothing into a roll folder but the files it catalogued, and no later step writes there.
+
+| In `<inbox>` | What the close does | Why |
+| --- | --- | --- |
+| a file at stage `archived` | removes it, after step 2 | its copy in `library/` read back with the catalogue's checksum |
+| a file at stage `rejected` | leaves it. It moves with the folder to `<aside>` | the close never deletes a reject |
+| a file the catalogue does not list for the roll | leaves it. It moves with the folder, and the message and the `roll_closed` event name it as `unlisted` | it may be the only copy of something. The close deletes only what it can account for |
+| something that is not a regular file at a kept file's path | the same | the same |
+| a `rejected` file that is missing, or not the size the catalogue recorded | carries on. The message and the event name it as `rejects_missing` | the file was bound for deletion, and every kept file is safe in `library/` |
+| a folder left empty | removes it | |
+
+### 14.4 When `_rejected/<roll>/` already exists
+
+The close never merges into or replaces a folder it did not make.
+
+1. **Both folders exist.** The rename of step 6 is one step, so the close never leaves both. `<aside>` is then something else that carries the roll's name. The close stops at step 1, before it removes anything.
+2. **Only `<aside>` exists.** An earlier close may have stopped between steps 6 and 8. The close takes the folder as its own when it holds no kept file of the roll and at least one of the roll's rejected files, at its path, with the catalogued size and SHA-256. Otherwise it stops.
+3. **Neither exists** and the roll has a rejected file: the roll's folder is lost. The close stops.
+4. A roll with no rejected file needs no `<aside>`. With `<inbox>` gone it closes, whatever sits at `<aside>`, and the close does not touch that folder.
+5. The way out of 1 to 3 is in each error: move the stray folder aside, or put the roll's folder back at `00_inbox/<roll>/`, then run `image-roll close <roll>`.
+
+### 14.5 Errors
+
+Every error says what failed, why, what to do and which copies are intact.
+
+| What stops it | What the error says is intact | What to do |
+| --- | --- | --- |
+| a `library/` copy is missing, is not a regular file, or does not match the catalogue's size or checksum | the error names the file and its place in `library/`. No file was removed and nothing was renamed in this run. It says whether the inbox copy of that file is still there and whether it matches its checksum | check the disk that holds `library/`, restore the file from the inbox copy or a snapshot, then run the close again |
+| a file is at a stage other than `archived` or `rejected` | everything: nothing was changed | finish the archive: `image-roll archive <roll>` |
+| the roll's upload is not recorded | everything: nothing was changed | upload the roll first |
+| the folders do not fit (§14.4) | everything: nothing was changed | follow the hint |
+| a file operation fails (permissions, `00_inbox/` and `_rejected/` on two file systems) | every kept file, in `library/`. The rejects, in `<inbox>` or in `<aside>` | fix the cause, then run the close again |
+| the clock reads earlier than the newest event ([catalogue.md](catalogue.md) §11.2) | every kept file, in `library/`. The rejects, in `<aside>`. The roll is not `closed` and no retention has started | fix the clock, then run the close again |
+
+When the close stops inside `image-roll upload`, the upload and the archive stay recorded and the error says so. `image-roll close <roll>` finishes it without immich-go.
+
+### 14.6 After the close
+
+1. `00_inbox/<roll>/` is gone. `library/` holds the roll's kept files, read-only. `_rejected/<roll>/` holds its rejected files at the paths they had in the roll, and exists only when the roll had something to set aside.
+2. A file at stage `set_aside` is at `_rejected/<roll>/<rel_path>`, where `<roll>` is its roll's name and `<rel_path>` its path in the catalogue. `set_aside_file(settings, roll_name, rel_path)` in `image_roll.upload.close` gives the path, and `set_aside_folder(settings, roll_name)` the folder.
+3. The rejected files keep the read-only mode ingest gave them. The folders under `_rejected/<roll>/` are writable by their owner.
+4. The app has no Restore. To rescue a wrong reject within the 14 days, copy or move the file out of `_rejected/<roll>/` by hand. The review API gives the path and the date ([api.md](api.md) §4.2.1).
+5. Inserting the roll's card again imports nothing ([ingest.md](ingest.md) §3.2).
+
+### 14.7 Calling from code
+
+```python
+from image_roll.upload.close import close_roll, set_aside_file, set_aside_folder
+
+result = close_roll(catalogue, settings, "2026-12-01_x100vi_01")
+result.status  # CloseStatus.CLOSED or ALREADY_CLOSED
+result.keepers_verified  # how many library copies read back
+result.inbox_copies_removed  # how many inbox copies this call removed
+result.files_set_aside  # how many files are now at stage set_aside
+result.set_aside_path  # _rejected/<roll>, or None when the roll has no such folder
+result.unlisted, result.rejects_missing  # §14.3
+result.warnings  # for example: library files could not be made read-only
+```
+
+`close_roll` raises `CloseError` (an `ImageRollError`) with a message and a hint, and passes the catalogue's own errors through: `UnknownRollError`, and `ClockBehindError` from step 8.
