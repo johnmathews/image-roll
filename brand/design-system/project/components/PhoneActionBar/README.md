@@ -13,7 +13,7 @@ Keep, reject and edit by thumb, on a screen under 640px wide.
 
 - **Hover, focus, busy:** as the Button.
 - **On an approved roll:** the bar is absent.
-- Edit shot is listed only when the edit view exists.
+- **Edit shot** is faded to 40% and marked `aria-disabled="true"`. It stays focusable, and a tap shows "Edit is coming. Nothing changed." in the Toast and changes nothing.
 
 ## You provide
 

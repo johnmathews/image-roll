@@ -19,7 +19,7 @@
   .btn-primary:hover, .btn-primary.is-hover { opacity: 0.88; }
   .btn-secondary { border-color: var(--control-border); }
   .btn-secondary:hover, .btn-secondary.is-hover, .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
-  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
   kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
   /* A tag over a photo is solid, so its contrast never depends on the photo. */
   .tag { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); white-space: nowrap; }
@@ -138,11 +138,11 @@
 <div class="detail-actions">
 <button class="btn btn-secondary label" type="button">Keep shot<kbd>P</kbd></button>
 <button class="btn btn-secondary label" type="button">Reject shot<kbd>X</kbd></button>
-<button class="btn btn-secondary label" type="button">Edit shot<kbd>E</kbd></button>
+<button class="btn btn-secondary label" type="button" aria-disabled="true">Edit shot<kbd>E</kbd></button>
 </div>
 </aside>
 </div>
-<div class="touch"><button class="btn btn-secondary label" type="button">Keep shot</button><button class="btn btn-secondary label" type="button">Reject shot</button><button class="btn btn-secondary label" type="button">Edit shot</button></div>
+<div class="touch"><button class="btn btn-secondary label" type="button">Keep shot</button><button class="btn btn-secondary label" type="button">Reject shot</button><button class="btn btn-secondary label" type="button" aria-disabled="true">Edit shot</button></div>
 </div>
 <div class="eg-block"><p class="eg caption">The side panel of a rejected shot. The large photo is never dimmed or drawn over</p>
 <aside class="detail-side is-alone" aria-label="About this shot, rejected">

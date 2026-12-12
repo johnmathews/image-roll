@@ -231,7 +231,9 @@ test('a phone has Keep shot and Reject shot as buttons, acting on the tapped sho
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Rejected')
   await page.getByRole('button', { name: 'Keep shot' }).click()
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Kept')
-  await expect(page.getByRole('button', { name: /Edit/ })).toHaveCount(0)
+  const edit = page.getByRole('button', { name: /Edit shot/ })
+  await expect(edit).toHaveAttribute('aria-disabled', 'true')
+  await expect(edit).not.toHaveAttribute('disabled')
 })
 
 test.describe('the words on screen', () => {
@@ -246,10 +248,9 @@ test.describe('the words on screen', () => {
       expect(text, `${screen} says "${word}"`).not.toMatch(new RegExp(`\\b${word}\\b`))
     }
     expect(text, `${screen} has an exclamation mark`).not.toContain('!')
-    expect(text, `${screen} offers Edit`).not.toMatch(/\bedit\b/)
   }
 
-  test('no screen says a banned word, shouts or offers Edit', async ({ page, freshDemo }) => {
+  test('no screen says a banned word or shouts', async ({ page, freshDemo }) => {
     await openSheet(page, freshDemo)
     await page.keyboard.press('x')
     await heldToTheVoice(page, 'the contact sheet')

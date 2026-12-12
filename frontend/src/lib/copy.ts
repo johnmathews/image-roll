@@ -362,6 +362,18 @@ export const toast = {
   undoAlt: 'Press Z to undo',
 } as const
 
+/** Edit, shown as coming until the edit view exists (issue #14). */
+export const edit = {
+  /** The button and the palette row. */
+  shot: 'Edit shot',
+  /** The shortcut bar's verb. */
+  key: 'Edit',
+  /** What a press says, in the toast. */
+  message: 'Edit is coming. Nothing changed.',
+  /** What a screen reader reads as the control's description. */
+  description: 'Edit is coming.',
+} as const
+
 export const detail = {
   about: 'About this shot',
   score: 'Score',

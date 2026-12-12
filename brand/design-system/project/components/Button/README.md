@@ -15,6 +15,7 @@ The button, in three kinds: primary for the one main action, secondary for the r
 - **Hover:** the primary fades to 88%. The secondary and the quiet take a `tile` fill.
 - **Focus:** a solid 2px `focus` ring at a 2px offset.
 - **Busy:** the label says what is happening ("Approving…") with `aria-busy="true"`, at full colour.
+- **Coming:** a control for something not built yet is marked `aria-disabled="true"`, never the `disabled` attribute, and takes the same 40% opacity. It stays in the tab order, so a keyboard and a screen reader find it. A press changes nothing and shows a Toast that says so. "Edit shot" is the one case.
 - **Disabled:** 40% opacity. Rare: leave a control out when it cannot act. "Log in" is switched off while the server holds logins back, and the message above it says why and counts the seconds left.
 
 ## Never

@@ -13,6 +13,8 @@ export interface Command {
   label: string
   /** The key that does the same, shown as a keycap. */
   key?: { k: string; name?: string }
+  /** True for a command that is not built yet: faded, `aria-disabled`, and it says so. */
+  soon?: boolean
   /** A roll's state, shown beside its name. */
   meta?: string
   /** True for a roll: its name is set in the mono face. */
@@ -44,6 +46,7 @@ export interface CommandContext {
   actions: {
     keep: () => void
     reject: () => void
+    edit: () => void
     open: () => void
     back: () => void
     undo: () => void
@@ -65,6 +68,7 @@ export function buildCommands(context: CommandContext): CommandSection[] {
     shot.push(
       { id: 'keep', label: copy.actions.keepShot, key: { k: 'P' }, run: actions.keep },
       { id: 'reject', label: copy.actions.rejectShot, key: { k: 'X' }, run: actions.reject },
+      { id: 'edit', label: copy.edit.shot, key: { k: 'E' }, soon: true, run: actions.edit },
     )
   }
   if (hasShot && screen === 'sheet') {

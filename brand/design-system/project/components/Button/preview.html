@@ -19,7 +19,7 @@
   .btn-primary:hover, .btn-primary.is-hover { opacity: 0.88; }
   .btn-secondary { border-color: var(--control-border); }
   .btn-secondary:hover, .btn-secondary.is-hover, .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
-  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
   kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
   .stack { display: grid; gap: var(--space-4); }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
@@ -42,6 +42,7 @@
 <button class="btn btn-secondary label is-focus" type="button">Focus</button>
 <button class="btn btn-secondary label" type="button" aria-busy="true">Loading preview…</button>
 <button class="btn btn-secondary label" type="button" disabled>Disabled</button>
+<button class="btn btn-secondary label" type="button" aria-disabled="true">Edit shot<kbd>E</kbd></button>
 </div>
 <div class="row"><span class="eg caption w">Quiet</span>
 <button class="btn btn-quiet label" type="button">Back to contact sheet</button>

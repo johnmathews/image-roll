@@ -22,6 +22,7 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
     actions: {
       keep: noop,
       reject: noop,
+      edit: noop,
       open: noop,
       back: noop,
       undo: noop,
@@ -46,6 +47,7 @@ describe('the command palette’s list', () => {
     expect(labels(context())).toEqual([
       'Keep shot',
       'Reject shot',
+      'Edit shot',
       'Open shot',
       'Undo last decision',
       'Keep picks',
@@ -56,8 +58,20 @@ describe('the command palette’s list', () => {
     ])
   })
 
-  it('has no Edit command', () => {
-    expect(labels(context()).some((label) => /edit/i.test(label))).toBe(false)
+  it('lists Edit shot as coming, after Reject shot, and runs the action that says so', () => {
+    const edit = vi.fn()
+    const sections = buildCommands(context({ actions: { ...context().actions, edit } }))
+    const command = sections[0]!.commands.find((each) => each.id === 'edit')
+    expect(command).toMatchObject({ label: 'Edit shot', key: { k: 'E' }, soon: true })
+    command!.run()
+    expect(edit).toHaveBeenCalledOnce()
+  })
+
+  it('marks no other command as coming', () => {
+    const soon = buildCommands(context()).flatMap((section) =>
+      section.commands.filter((command) => command.soon).map((command) => command.id),
+    )
+    expect(soon).toEqual(['edit'])
   })
 
   it('leaves out keep, reject, undo and approve on an approved roll', () => {
@@ -126,6 +140,6 @@ describe('the command palette’s list', () => {
     expect(found('uploaded')).toEqual(['2026-12-02_x100vi_02'])
     expect(found('theme light')).toEqual(['Switch to light theme'])
     expect(found('aprove')).toEqual([])
-    expect(found('  ')).toHaveLength(9)
+    expect(found('  ')).toHaveLength(10)
   })
 })
