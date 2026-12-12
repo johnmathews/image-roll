@@ -126,6 +126,15 @@ class Event:
 
 
 @dataclass(frozen=True, slots=True)
+class DecisionChange:
+    """One shot's decision before and after a call to :meth:`Catalogue.set_decisions`."""
+
+    shot_id: int
+    old: Decision
+    new: Decision
+
+
+@dataclass(frozen=True, slots=True)
 class CataloguedCopy:
     """Where the catalogue says a file with some content is.
 
@@ -454,7 +463,7 @@ class Catalogue:
                 raise RollNotReviewableError(
                     f"Couldn't set the decision on shot {shot.id} ({shot.key}): its roll "
                     f"{roll.name!r} is {roll.state}, and decisions change only while a roll is "
-                    f"{' or '.join(s for s in RollState if s in REVIEWABLE_ROLL_STATES)}.",
+                    f"{_reviewable_states()}.",
                     hint="Decisions are fixed once a roll is approved. To drop a photo after "
                     "upload, remove it in Immich.",
                 )
@@ -472,6 +481,87 @@ class Catalogue:
                 new=decision.value,
             )
         return replace(shot, decision=decision)
+
+    def set_decisions(
+        self,
+        roll_id: int,
+        decisions: Sequence[tuple[int, Decision]],
+        *,
+        actor: str,
+        action: str,
+        detail: Mapping[str, Any] | None = None,
+        always_record: bool = False,
+    ) -> tuple[DecisionChange, ...]:
+        """Set the decisions of several shots of one roll and log them as one action.
+
+        One transaction makes every change, writes a ``decision_changed`` event
+        for each and then one event named ``action`` for the roll. That event's
+        detail is ``detail`` plus ``changes``: each real change as ``shot_id``,
+        ``old`` and ``new``, in the order given. So a decision and the record of
+        the action it belongs to exist together or not at all: any failure
+        leaves no decision changed and no event written.
+
+        Returns the real changes. A shot that already has its decision is not
+        one. When nothing changes, nothing is logged, unless ``always_record``
+        asks for the ``action`` event anyway.
+
+        Raises :class:`RollNotReviewableError` when the roll is not in
+        ``REVIEWABLE_ROLL_STATES`` and :class:`UnknownShotError` for an unknown
+        shot. A shot of another roll, and an ``action`` that is empty or in
+        ``STATE_CHANGE_ACTIONS``, are faults in the caller: ``ValueError``.
+        """
+        _require_actor(actor)
+        _require_recordable(action)
+        changes: list[DecisionChange] = []
+        with self._transaction():
+            roll = self.get_roll_by_id(roll_id)
+            if roll.state not in REVIEWABLE_ROLL_STATES:
+                raise RollNotReviewableError(
+                    f"Couldn't set the decision on {_count(len(decisions), 'shot')} of roll "
+                    f"{roll.name!r}: the roll is {roll.state}, and decisions change only while "
+                    f"a roll is {_reviewable_states()}. Nothing was changed.",
+                    hint="Decisions are fixed once a roll is approved. To drop a photo after "
+                    "upload, remove it in Immich.",
+                )
+            for shot_id, decision in decisions:
+                shot = self.get_shot(shot_id)
+                if shot.roll_id != roll.id:
+                    raise ValueError(
+                        f"shot {shot.id} ({shot.key}) belongs to another roll than "
+                        f"{roll.name!r}: one call changes shots of one roll"
+                    )
+                if shot.decision is decision:
+                    continue
+                self._connection.execute(
+                    "UPDATE shots SET decision = ? WHERE id = ?", (decision.value, shot.id)
+                )
+                self._log(
+                    DECISION_CHANGED,
+                    actor,
+                    roll_id=roll.id,
+                    shot_id=shot.id,
+                    old=shot.decision.value,
+                    new=decision.value,
+                )
+                changes.append(DecisionChange(shot.id, shot.decision, decision))
+            if changes or always_record:
+                self._log(
+                    action,
+                    actor,
+                    roll_id=roll.id,
+                    detail={
+                        **(detail or {}),
+                        "changes": [
+                            {
+                                "shot_id": change.shot_id,
+                                "old": change.old.value,
+                                "new": change.new.value,
+                            }
+                            for change in changes
+                        ],
+                    },
+                )
+        return tuple(changes)
 
     def move_shot_files(self, shot_id: int, to: Stage, *, actor: str) -> None:
         """Move every file of a shot to stage ``to``, logging one event per file.
@@ -529,11 +619,7 @@ class Catalogue:
         ``STATE_CHANGE_ACTIONS`` are refused: only a real change writes those.
         """
         _require_actor(actor)
-        if not action.strip() or action in STATE_CHANGE_ACTIONS:
-            raise ValueError(
-                f"action {action!r} cannot be recorded: it is empty or reserved for the "
-                "store's own state changes"
-            )
+        _require_recordable(action)
         with self._transaction():
             if roll_id is not None:
                 self.get_roll_by_id(roll_id)
@@ -816,6 +902,22 @@ class Catalogue:
 def _require_actor(actor: str) -> None:
     if not actor.strip():
         raise ValueError("actor is empty: every catalogue change records who or what made it")
+
+
+def _require_recordable(action: str) -> None:
+    if not action.strip() or action in STATE_CHANGE_ACTIONS:
+        raise ValueError(
+            f"action {action!r} cannot be recorded: it is empty or reserved for the "
+            "store's own state changes"
+        )
+
+
+def _reviewable_states() -> str:
+    return " or ".join(state for state in RollState if state in REVIEWABLE_ROLL_STATES)
+
+
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
 
 
 def _check_new_roll(name: str, shots: Sequence[ShotDraft]) -> None:

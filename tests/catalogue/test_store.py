@@ -33,7 +33,9 @@ from image_roll.catalogue.models import (
     Stage,
 )
 from image_roll.catalogue.store import (
+    STATE_CHANGE_ACTIONS,
     Catalogue,
+    DecisionChange,
     DuplicateChecksumError,
     DuplicateRollError,
     Event,
@@ -744,6 +746,179 @@ def test_a_decision_on_an_unknown_shot_is_refused(catalogue: Catalogue, db_path:
     with pytest.raises(UnknownShotError):
         catalogue.set_decision(7, Decision.KEEP, actor="web")
     assert snapshot(db_path)["events"] == []
+
+
+# --- several decisions and their record in one transaction ---------------------------------
+
+
+def both_shots(catalogue: Catalogue, roll: Roll) -> tuple[Shot, Shot]:
+    a, b = sorted(catalogue.list_shots(roll.id), key=lambda found: found.key)
+    return a, b
+
+
+def test_set_decisions_changes_each_shot_and_logs_the_action_after_the_changes(
+    catalogue: Catalogue, roll: Roll
+) -> None:
+    a, b = both_shots(catalogue, roll)
+    catalogue.set_decision(b.id, Decision.REJECT, actor="web")
+    earlier = len(catalogue.events())
+
+    changed = catalogue.set_decisions(
+        roll.id,
+        [(a.id, Decision.REJECT), (b.id, Decision.REJECT)],
+        actor="web",
+        action="decision_action",
+        detail={"id": "abc"},
+    )
+
+    assert changed == (DecisionChange(a.id, Decision.UNDECIDED, Decision.REJECT),)
+    assert catalogue.get_shot(a.id).decision is Decision.REJECT
+    change, action = catalogue.events()[earlier:]
+    assert (change.action, change.actor, change.shot_id) == ("decision_changed", "web", a.id)
+    assert (change.old, change.new) == ("undecided", "reject")
+    assert (action.action, action.actor) == ("decision_action", "web")
+    assert (action.roll_id, action.shot_id, action.file_id) == (roll.id, None, None)
+    assert action.detail == {
+        "id": "abc",
+        "changes": [{"shot_id": a.id, "old": "undecided", "new": "reject"}],
+    }
+
+
+def test_set_decisions_takes_a_decision_per_shot_and_keeps_the_order_given(
+    catalogue: Catalogue, roll: Roll
+) -> None:
+    a, b = both_shots(catalogue, roll)
+
+    changed = catalogue.set_decisions(
+        roll.id, [(b.id, Decision.KEEP), (a.id, Decision.REJECT)], actor="web", action="batch"
+    )
+
+    assert changed == (
+        DecisionChange(b.id, Decision.UNDECIDED, Decision.KEEP),
+        DecisionChange(a.id, Decision.UNDECIDED, Decision.REJECT),
+    )
+    assert [entry["shot_id"] for entry in catalogue.events()[-1].detail["changes"]] == [b.id, a.id]
+
+
+def test_set_decisions_that_changes_nothing_logs_nothing_unless_asked_to(
+    catalogue: Catalogue, roll: Roll, db_path: Path
+) -> None:
+    a, b = both_shots(catalogue, roll)
+    before = snapshot(db_path)
+    same = [(a.id, Decision.UNDECIDED), (b.id, Decision.UNDECIDED)]
+
+    assert catalogue.set_decisions(roll.id, same, actor="web", action="batch") == ()
+    assert snapshot(db_path) == before
+
+    closed = catalogue.set_decisions(
+        roll.id, same, actor="web", action="undone", detail={"undoes": "abc"}, always_record=True
+    )
+
+    assert closed == ()
+    (event,) = catalogue.events()[len(before["events"]) :]
+    assert (event.action, event.roll_id) == ("undone", roll.id)
+    assert event.detail == {"undoes": "abc", "changes": []}
+
+
+def test_set_decisions_whose_action_event_fails_changes_no_decision_and_writes_no_event(
+    catalogue: Catalogue, roll: Roll, db_path: Path
+) -> None:
+    """Issue #5: the decisions and the record that undo reads are one transaction."""
+    a, b = both_shots(catalogue, roll)
+    execute(
+        db_path,
+        "CREATE TRIGGER forced_failure BEFORE INSERT ON events WHEN NEW.action = 'batch' "
+        "BEGIN SELECT RAISE(ABORT, 'forced failure'); END",
+    )
+    before = snapshot(db_path)
+
+    with pytest.raises(sqlite3.IntegrityError, match="forced failure"):
+        catalogue.set_decisions(
+            roll.id, [(a.id, Decision.REJECT), (b.id, Decision.REJECT)], actor="web", action="batch"
+        )
+
+    assert snapshot(db_path) == before
+    assert {shot.decision for shot in catalogue.list_shots(roll.id)} == {Decision.UNDECIDED}
+
+    execute(db_path, "DROP TRIGGER forced_failure")
+    catalogue.set_decisions(roll.id, [(a.id, Decision.REJECT)], actor="web", action="batch")
+    assert catalogue.get_shot(a.id).decision is Decision.REJECT
+
+
+def test_set_decisions_that_meets_an_unknown_shot_part_way_changes_nothing(
+    catalogue: Catalogue, roll: Roll, db_path: Path
+) -> None:
+    a, b = both_shots(catalogue, roll)
+    before = snapshot(db_path)
+
+    with pytest.raises(UnknownShotError):
+        catalogue.set_decisions(
+            roll.id,
+            [(a.id, Decision.REJECT), (a.id + b.id + 1, Decision.REJECT), (b.id, Decision.REJECT)],
+            actor="web",
+            action="batch",
+        )
+
+    assert snapshot(db_path) == before
+
+
+def test_set_decisions_refuses_a_shot_of_another_roll_and_changes_nothing(
+    catalogue: Catalogue, roll: Roll, db_path: Path
+) -> None:
+    a, _ = both_shots(catalogue, roll)
+    other = catalogue.create_roll("2026-12-02_test_01", "test", [draft("c")], actor="ingest")
+    (stranger,) = catalogue.list_shots(other.id)
+    before = snapshot(db_path)
+
+    with pytest.raises(ValueError, match="belongs to another roll"):
+        catalogue.set_decisions(
+            roll.id,
+            [(a.id, Decision.REJECT), (stranger.id, Decision.REJECT)],
+            actor="web",
+            action="batch",
+        )
+
+    assert snapshot(db_path) == before
+
+
+@pytest.mark.parametrize("state", sorted(set(RollState) - REVIEWABLE_ROLL_STATES))
+def test_set_decisions_on_a_roll_past_review_is_refused(
+    catalogue: Catalogue, roll: Roll, db_path: Path, state: RollState
+) -> None:
+    a, _ = both_shots(catalogue, roll)
+    for step in STATE_ROUTES[state]:
+        catalogue.set_roll_state(roll.id, step, actor="t")
+    before = snapshot(db_path)
+
+    with pytest.raises(RollNotReviewableError) as caught:
+        catalogue.set_decisions(
+            roll.id, [(a.id, Decision.UNDECIDED)], actor="web", action="batch", always_record=True
+        )
+
+    assert roll.name in caught.value.message
+    assert state.value in caught.value.message
+    assert caught.value.hint is not None
+    assert snapshot(db_path) == before
+
+
+@pytest.mark.parametrize("action", ["", "  ", *sorted(STATE_CHANGE_ACTIONS)])
+def test_set_decisions_cannot_log_an_empty_action_or_claim_a_state_change(
+    catalogue: Catalogue, roll: Roll, db_path: Path, action: str
+) -> None:
+    a, _ = both_shots(catalogue, roll)
+    before = snapshot(db_path)
+
+    with pytest.raises(ValueError, match="cannot be recorded"):
+        catalogue.set_decisions(roll.id, [(a.id, Decision.KEEP)], actor="web", action=action)
+    with pytest.raises(ValueError, match="actor is empty"):
+        catalogue.set_decisions(roll.id, [(a.id, Decision.KEEP)], actor=" ", action="batch")
+
+    assert snapshot(db_path) == before
+
+
+def test_set_decisions_on_an_unknown_roll_is_refused(catalogue: Catalogue) -> None:
+    with pytest.raises(UnknownRollError):
+        catalogue.set_decisions(7, [], actor="web", action="batch")
 
 
 # --- acceptance criteria 2 and 3: stage moves ----------------------------------------------
