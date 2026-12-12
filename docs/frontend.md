@@ -107,7 +107,7 @@ The app is keyboard first. `src/composables/shortcuts.ts` handles the keys once 
 3. On a roll past review (approved, uploaded, nothing kept or closed) P, X and Z do nothing. The first press says why in a toast.
 4. Between the two presses of Approve roll P, X and Z do nothing either, and every press says why in a toast: "Approve roll is waiting for its second press. Cancel it to change a decision." The same holds for the palette's decision commands, the phone's buttons and the shot detail. J, K, the arrows, ⏎ and Esc work as usual. The shortcut bar drops Keep and Reject while the step shows.
 5. The palette also holds "Keep picks" and "Reject suggested rejects". Each is one action on the batch route, so one Undo reverses all of it.
-6. E for Edit is in the design system and absent from the app until editing is built.
+6. E for Edit says "Edit is coming. Nothing changed." in a toast and does nothing else, until editing is built (issue #14). Edit is drawn at 40% opacity with `aria-disabled="true"`, never `disabled`, so it stays focusable: `ComingButton.vue` in the side panel and the phone bar, a faded hint in `ShortcutBar.vue`, a faded row in the palette. `composables/editComing.ts` holds the sentence's shortcut and its toast. Edit is absent where Keep and Reject are.
 7. A held key repeats for movement only: J, K and the arrows. P, X, Z, ⏎, Esc and the palette shortcut act once per press, however long the key stays down. A held Z would otherwise undo every action, and nothing brings an undone action back. `resolve` and `onPaletteKey` in `shortcuts.ts` drop the repeats.
 8. A held ⏎ on a button presses it once, for the same reason. A browser clicks a focused button again on every repeat, so `AppButton.vue` stops the repeats.
 

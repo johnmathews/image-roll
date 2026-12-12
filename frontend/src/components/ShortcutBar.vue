@@ -9,6 +9,8 @@ export interface KeyHint {
   /** One keycap, or two for a pair such as J and K. */
   keys: { k: string; name?: string }[]
   does: string
+  /** True for a key that is not built yet: faded and `aria-disabled`, and it says so when pressed. */
+  soon?: boolean
 }
 
 defineProps<{ hints: KeyHint[] }>()
@@ -20,6 +22,8 @@ defineProps<{ hints: KeyHint[] }>()
       v-for="hint in hints"
       :key="hint.does"
       class="caption text-ink-secondary inline-flex items-center gap-1.5 leading-5! whitespace-nowrap"
+      :class="{ 'opacity-40': hint.soon }"
+      :aria-disabled="hint.soon ? 'true' : undefined"
     >
       <KeyCap
         v-for="(key, index) in hint.keys"

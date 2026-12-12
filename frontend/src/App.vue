@@ -12,6 +12,7 @@ import AppShell from '@/components/AppShell.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
 import InlineError from '@/components/InlineError.vue'
 import PencilFilter from '@/components/PencilFilter.vue'
+import { sayEditComing } from '@/composables/editComing'
 import { onPaletteKey, paletteOpen } from '@/composables/shortcuts'
 import { useTheme } from '@/composables/theme'
 import { buildCommands } from '@/lib/commands'
@@ -80,6 +81,7 @@ const sections = computed(() =>
     actions: {
       keep: () => void sheet.decide('keep'),
       reject: () => void sheet.decide('reject'),
+      edit: sayEditComing,
       open: () => {
         if (sheet.name !== null && sheet.focusedId !== null) {
           void router.push({ name: 'shot', params: { name: sheet.name, id: sheet.focusedId } })

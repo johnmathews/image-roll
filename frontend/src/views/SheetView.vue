@@ -16,6 +16,7 @@ import RefusedDecisions from '@/components/RefusedDecisions.vue'
 import SheetHeader from '@/components/SheetHeader.vue'
 import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
 import UndoToast from '@/components/UndoToast.vue'
+import { useEditShortcut } from '@/composables/editComing'
 import { onControl, paletteKeycap, useShortcuts } from '@/composables/shortcuts'
 import { ENTER_KEY } from '@/lib/commands'
 import * as copy from '@/lib/copy'
@@ -78,6 +79,7 @@ const hints = computed<KeyHint[]>(() => [
     ? [
         { keys: [{ k: 'P' }], does: copy.keys.keep },
         { keys: [{ k: 'X' }], does: copy.keys.reject },
+        { keys: [{ k: 'E' }], does: copy.edit.key, soon: true },
       ]
     : []),
   { keys: [ENTER_KEY], does: copy.keys.open },
@@ -93,6 +95,7 @@ const taking =
     action()
   }
 
+useEditShortcut()
 useShortcuts({
   j: taking(() => sheet.move(1)),
   k: taking(() => sheet.move(-1)),

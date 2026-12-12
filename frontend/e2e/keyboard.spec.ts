@@ -193,7 +193,10 @@ test('the command palette opens on the keyboard, runs a command and gives focus 
   await expect(palette).toBeVisible()
   await expect(palette.getByRole('textbox')).toBeFocused()
   await expect(palette.getByRole('option').first()).toHaveAttribute('data-highlighted', '')
-  await expect(palette.getByRole('option', { name: /edit/i })).toHaveCount(0)
+  await expect(palette.getByRole('option', { name: 'Edit shot' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
 
   // Typing in the field is typing: J, K, P and X do nothing to the sheet.
   await page.keyboard.type('jkpx')
