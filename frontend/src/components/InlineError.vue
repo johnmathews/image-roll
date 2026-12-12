@@ -14,6 +14,7 @@ defineProps<{ copy: ErrorCopy }>()
   <div
     class="bg-panel border-line grid content-start justify-items-start gap-2 rounded-lg border px-4 pt-3 pb-4"
     role="alert"
+    data-part="error"
   >
     <p class="label text-error-ink flex items-start gap-1.5">
       <StateGlyph name="error" class="mt-0.5" />

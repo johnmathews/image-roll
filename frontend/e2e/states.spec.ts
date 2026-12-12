@@ -10,6 +10,7 @@ import { REPO, startDemo } from './support/demo.ts'
 import {
   DEMO_ROLL,
   apiRoll,
+  errorBanners,
   expect,
   openSheet,
   readingOrder,
@@ -26,7 +27,7 @@ test('before the first roll, the app says what will appear and how', async ({ pa
       'No rolls yet. Plug a card into the server and the roll appears here once the copy is verified.',
     )
     await expect(page.getByRole('navigation', { name: 'Rolls' })).toContainText('No rolls yet')
-    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(errorBanners(page)).toHaveCount(0)
   } finally {
     await empty.stop()
   }
@@ -66,7 +67,7 @@ test('a roll that does not load is said, and Retry roll recovers', async ({ page
   await page.unroute(`**/api/rolls/${DEMO_ROLL}`)
   await alert.getByRole('button', { name: 'Retry roll' }).click()
   await expect(page.locator('[data-shot-id]').first()).toBeVisible()
-  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(errorBanners(page)).toHaveCount(0)
 })
 
 test('the header keeps its place while the roll loads', async ({ page, demo }) => {

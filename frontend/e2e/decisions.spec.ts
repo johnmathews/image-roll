@@ -4,9 +4,8 @@ import type { Page } from '@playwright/test'
 
 import { DEMO_ROLL, eventLog } from './support/demo.ts'
 import {
-  type ApiRoll,
-  type ApiShot,
   apiRoll,
+  errorBanners,
   expect,
   focusedShot,
   openSheet,
@@ -14,6 +13,8 @@ import {
   shotOf,
   test,
   tile,
+  type ApiRoll,
+  type ApiShot,
 } from './support/fixtures.ts'
 
 /** The word under a shot for its decision. A video with no decision reads "Video". */
@@ -168,7 +169,7 @@ test('a decision the server never got is taken back, said, and can be retried', 
   await alert.getByRole('button', { name: 'Retry decision' }).click()
 
   await expect(tile(page, shot.id).locator('[data-part="state"]')).toHaveText('Kept')
-  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(errorBanners(page)).toHaveCount(0)
   await expect.poll(async () => shotOf(await apiRoll(freshDemo), shot.id).decision).toBe('keep')
 })
 

@@ -56,6 +56,12 @@ export async function focusedId(page: Page): Promise<number> {
   return Number(await focusedShot(page).getAttribute('data-shot-id'))
 }
 
+/**
+ * The error banners on screen. Asking for every `alert` would also count the undo toast,
+ * whose text the toast library repeats in a hidden `alert` for screen readers.
+ */
+export const errorBanners = (page: Page) => page.locator('[data-part="error"]')
+
 export const tile = (page: Page, id: number) => page.locator(`[data-shot-id="${id}"]`)
 
 /** The roll as the API has it now. */
