@@ -27,7 +27,12 @@ type Subparsers = argparse._SubParsersAction[argparse.ArgumentParser]
 type Handler = Callable[[argparse.Namespace, Settings], int]
 
 #: Modules that expose ``register(subparsers)``. The lead adds one when a unit lands.
-COMMAND_MODULES: tuple[str, ...] = ("image_roll.catalogue.cli",)
+COMMAND_MODULES: tuple[str, ...] = (
+    "image_roll.catalogue.cli",
+    "image_roll.analysis.cli",
+    "image_roll.promote.cli",
+    "image_roll.upload.cli",
+)
 
 
 def build_parser() -> argparse.ArgumentParser:

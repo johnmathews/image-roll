@@ -1,0 +1,1252 @@
+"""Upload: one roll through a fake immich-go, judged by exit code and log (ADR-0006)."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from image_roll.catalogue.models import Decision, RollState, Stage
+from image_roll.catalogue.store import (
+    ROLL_STATE_CHANGED,
+    STAGE_CHANGED,
+    Catalogue,
+    UnknownRollError,
+)
+from image_roll.config import ENV_IMMICH_API_KEY, ENV_IMMICH_GO, ENV_IMMICH_SERVER, Settings
+from image_roll.promote import promote as promote_module
+from image_roll.upload import immich_go
+from image_roll.upload.immich_go import (
+    ACTOR,
+    FAILED_MARKER,
+    READY_MARKER,
+    UPLOADING_MARKER,
+    UploadError,
+    UploadFailedError,
+    UploadSkippedError,
+    UploadStatus,
+    build_command,
+    fail_ready_rolls,
+    scan_log,
+    scan_outbox,
+    upload_roll,
+)
+from tests.promote.rolls import (
+    VIDEO,
+    BuiltRoll,
+    Crash,
+    build_roll,
+    snapshot,
+    stages,
+    tree,
+)
+from tests.upload.conftest import API_KEY, SERVER, FakeImmichGo, promoted_roll
+
+ROLL = "2026-12-01_test_01"
+
+
+def markers(folder: Path) -> list[str]:
+    return sorted(
+        name for name in (READY_MARKER, UPLOADING_MARKER, FAILED_MARKER) if (folder / name).exists()
+    )
+
+
+def actions(catalogue: Catalogue, built: BuiltRoll, *, since: int = 0) -> list[str]:
+    return [event.action for event in catalogue.events(roll_id=built.roll.id)[since:]]
+
+
+def logs(settings: Settings) -> list[Path]:
+    folder = settings.outbox / ".logs"
+    return sorted(folder.iterdir()) if folder.is_dir() else []
+
+
+def everything_shown(capsys: pytest.CaptureFixture[str], catalogue: Catalogue, *more: str) -> str:
+    """Every text a person or a later reader could see: output, events and ``more``."""
+    captured = capsys.readouterr()
+    events = json.dumps(
+        [[event.action, event.old, event.new, dict(event.detail)] for event in catalogue.events()]
+    )
+    return "\n".join([captured.out, captured.err, events, *more])
+
+
+# --- a successful upload -------------------------------------------------------------------
+
+
+def test_a_clean_upload_moves_the_roll_to_done_and_its_files_to_uploaded(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    promoted = {path for path, stage in stages(catalogue, ready).items() if stage is Stage.PROMOTED}
+    inbox_before = snapshot(settings.inbox)
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert ROLL in result.message
+    assert str(settings.done / ROLL) in result.message
+    assert not (settings.outbox / ROLL).exists()
+    done = tree(settings.done / ROLL)
+    assert done == {path: ready.contents[path] for path in promoted}  # and no marker
+    now = stages(catalogue, ready)
+    assert {path for path, stage in now.items() if stage is Stage.UPLOADED} == promoted
+    assert {now[path] for path in ready.paths_of(VIDEO)} == {Stage.REJECTED}
+    assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+    assert snapshot(settings.inbox) == inbox_before
+    assert len(fake.calls) == 1
+
+
+def test_the_immich_go_command_line_carries_the_flags_and_the_key_stays_off_it(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    upload_roll(catalogue, settings, ROLL)
+
+    call = fake.calls[0]
+    (log,) = logs(settings)
+    assert call["argv"] == [
+        "upload",
+        "from-folder",
+        f"--server={SERVER}",
+        "--no-ui",
+        "--pause-immich-jobs=false",
+        "--manage-raw-jpeg=StackCoverJPG",
+        f"--log-file={log}",
+        "--log-type=JSON",
+        str(settings.outbox / ROLL),
+    ]
+    # The key reaches immich-go through the variable v0.32.0 reads for --api-key,
+    # so it is not on a command line that `ps` shows to every user.
+    assert call["env"]["IMMICH_GO_UPLOAD_API_KEY"] == API_KEY
+    assert API_KEY not in " ".join(call["argv"])
+    assert call["stdin_is_a_terminal"] is False
+
+
+def test_build_command_is_the_documented_command_line(settings: Settings, tmp_path: Path) -> None:
+    command = build_command(settings, tmp_path / "roll", tmp_path / "a.log", dry_run=True)
+
+    assert command == [
+        settings.immich_go,
+        "upload",
+        "from-folder",
+        f"--server={SERVER}",
+        "--no-ui",
+        "--pause-immich-jobs=false",
+        "--manage-raw-jpeg=StackCoverJPG",
+        f"--log-file={tmp_path / 'a.log'}",
+        "--log-type=JSON",
+        "--dry-run",
+        str(tmp_path / "roll"),
+    ]
+
+
+def test_ready_is_gone_before_immich_go_starts(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    """The fake exits 97 when it sees ``READY``; here it must not, and it records what it saw."""
+    assert markers(settings.outbox / ROLL) == [READY_MARKER]
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert fake.calls[0]["markers"] == [UPLOADING_MARKER]
+
+
+def test_the_log_sits_outside_the_roll_folder(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    result = upload_roll(catalogue, settings, ROLL)
+
+    (log,) = logs(settings)
+    assert result.log_path == log
+    assert log.parent == settings.outbox / ".logs"
+    assert log.name.startswith(f"{ROLL}_")
+    assert log.suffix == ".log"
+    assert not any(name.endswith(".log") for name in fake.calls[0]["files"])
+    assert not any(path.endswith(".log") for path in tree(settings.done / ROLL))
+
+
+def test_every_stage_change_of_an_upload_is_in_the_event_log(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    before = len(catalogue.events())
+    promoted = [r for r in catalogue.list_files(roll_id=ready.roll.id) if r.stage is Stage.PROMOTED]
+
+    upload_roll(catalogue, settings, ROLL)
+
+    events = catalogue.events()[before:]
+    assert ACTOR == "upload"
+    assert {event.actor for event in events} == {ACTOR}
+    changes = {e.file_id: (e.old, e.new) for e in events if e.action == STAGE_CHANGED}
+    assert changes == {record.id: ("promoted", "uploaded") for record in promoted}
+    assert len([e for e in events if e.action == STAGE_CHANGED]) == len(promoted)
+    states = [(e.old, e.new) for e in events if e.action == ROLL_STATE_CHANGED]
+    assert states == [("approved", "uploaded")]
+    (log,) = logs(settings)
+    started = [e.detail for e in events if e.action == "upload_started"]
+    assert started == [{"log": str(log), "retry": False}]
+    succeeded = [e.detail for e in events if e.action == "upload_succeeded"]
+    assert succeeded == [
+        {
+            "log": str(log),
+            "warnings": 1,
+            "files_not_accepted": 0,
+            "files": len(promoted),
+            "done": str(settings.done / ROLL),
+        }
+    ]
+
+
+def test_the_warning_about_the_marker_file_is_not_a_file_immich_go_did_not_accept(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    """The fake logs one WARN for the marker file it finds, as immich-go would."""
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert result.warnings == 1
+    assert result.files_not_accepted == 0
+    assert "did not accept" not in result.message
+    assert "immich-go logged" not in result.message
+    assert str(result.log_path) not in result.message
+
+
+def test_files_immich_go_did_not_accept_are_in_the_message_and_the_event(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    """The upload still succeeds and the files still go to ``uploaded``: the gap is shown."""
+    fake.behave(
+        file_events=[
+            ("WARN", "discovered unsupported file", f"{ROLL}:DCIM/100TEST/MISC/notes.bin"),
+            ("WARN", "discarded filtered", "DCIM/100TEST/IMG_0002.DNG"),
+            ("WARN", "discarded filtered", "DCIM/100TEST/IMG_0002.DNG"),  # logged twice
+            ("INFO", "server has duplicate", "DCIM/100TEST/IMG_0003.HEIC"),
+            ("INFO", "discovered sidecar", "DCIM/100TEST/IMG_0001.RAF.xmp"),
+        ]
+    )
+    promoted = [r for r in catalogue.list_files(roll_id=ready.roll.id) if r.stage is Stage.PROMOTED]
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert result.files_not_accepted == 2
+    assert result.warnings == 4  # every WARN entry, the marker's included
+    assert "did not accept 2 files" in result.message
+    assert str(result.log_path) in result.message
+    (detail,) = [e.detail for e in catalogue.events() if e.action == "upload_succeeded"]
+    assert detail["files_not_accepted"] == 2
+    assert detail["log"] == str(result.log_path)
+    assert detail["warnings"] == 4
+    assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+    now = stages(catalogue, ready)
+    assert {now[str(record.rel_path)] for record in promoted} == {Stage.UPLOADED}
+
+
+def test_one_file_not_accepted_and_another_warning_are_both_named(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    fake.behave(
+        file_events=[
+            ("WARN", "discovered banned file", "DCIM/100TEST/.DS_Store"),
+            ("WARN", "missing metadata", "DCIM/100TEST/IMG_0003.HEIC"),
+        ]
+    )
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.files_not_accepted == 1
+    assert "did not accept 1 file " in result.message
+    assert "1 other warning" in result.message
+    assert result.message.count(str(result.log_path)) == 1
+
+
+def test_a_dry_run_reports_the_files_immich_go_would_not_accept(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    fake.behave(
+        file_events=[("WARN", "discovered unsupported file", "DCIM/100TEST/MISC/notes.bin")]
+    )
+
+    result = upload_roll(catalogue, settings, ROLL, dry_run=True)
+
+    assert result.status is UploadStatus.DRY_RUN_PASSED
+    assert result.files_not_accepted == 1
+    assert "did not accept 1 file " in result.message
+    assert str(result.log_path) in result.message
+
+
+# --- a failed upload -----------------------------------------------------------------------
+
+
+def assert_failed(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, error: UploadFailedError
+) -> str:
+    """The roll is where a failed upload leaves it. Returns the text of ``FAILED``."""
+    folder = settings.outbox / built.name
+    assert markers(folder) == [FAILED_MARKER]
+    assert not (settings.done / built.name).exists()
+    now = stages(catalogue, built)
+    assert Stage.UPLOADED not in now.values()
+    assert {now[path] for path in built.paths_of(VIDEO)} == {Stage.REJECTED}
+    assert Stage.PROMOTED in now.values()
+    assert catalogue.get_roll(built.name).state is RollState.APPROVED
+    assert error.hint is not None
+    assert f"image-roll upload {built.name} --retry" in error.hint
+    return (folder / FAILED_MARKER).read_text()
+
+
+def test_a_non_zero_exit_leaves_the_roll_in_the_outbox_marked_failed(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    fake.behave(exit_code=3, stderr="first line\ncan't reach the server: connection refused\n")
+    files_before = tree(settings.outbox / ROLL)
+    del files_before[READY_MARKER]
+
+    with pytest.raises(UploadFailedError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    error = caught.value
+    failed = assert_failed(settings, catalogue, ready, error)
+    (log,) = logs(settings)
+    assert error.exit_code == 3
+    assert "exited with code 3" in error.message
+    assert "can't reach the server: connection refused" in error.message  # immich-go's stderr
+    assert error.stderr == "first line\ncan't reach the server: connection refused\n"
+    assert error.log_path == log
+    assert "exited with code 3" in failed
+    assert "exit code: 3" in failed
+    assert "can't reach the server: connection refused" in failed
+    assert str(log) in failed
+    remaining = tree(settings.outbox / ROLL)
+    del remaining[FAILED_MARKER]
+    assert remaining == files_before
+    detail = [e.detail for e in catalogue.events() if e.action == "upload_failed"]
+    assert detail == [{"reason": error.reason, "exit_code": 3, "log": str(log)}]
+
+
+def test_exit_0_with_an_error_entry_in_the_log_is_a_failure(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    fake.behave(exit_code=0, log="error", log_error="stack creation failed: 500")
+
+    with pytest.raises(UploadFailedError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    failed = assert_failed(settings, catalogue, ready, caught.value)
+    assert caught.value.exit_code == 0
+    assert "exited 0" in caught.value.message
+    assert "1 error" in caught.value.message
+    assert "Can't create stack" in caught.value.message
+    assert "stack creation failed: 500" in caught.value.message
+    assert "Can't create stack" in failed
+    assert "exit code: 0" in failed
+
+
+@pytest.mark.parametrize(
+    ("log", "why"),
+    [
+        ("severe", "error"),
+        ("missing", "no log"),
+        ("empty", "empty"),
+        ("text", "not a JSON"),
+        ("truncated", "not a JSON"),
+    ],
+)
+def test_exit_0_with_a_log_that_cannot_prove_success_is_a_failure(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    log: str,
+    why: str,
+) -> None:
+    fake.behave(exit_code=0, log=log)
+
+    with pytest.raises(UploadFailedError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    assert_failed(settings, catalogue, ready, caught.value)
+    assert why in caught.value.message
+
+
+def test_a_non_zero_exit_fails_even_with_a_clean_log(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    fake.behave(exit_code=1, log="clean")
+
+    with pytest.raises(UploadFailedError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    assert_failed(settings, catalogue, ready, caught.value)
+    assert "no output on stderr" in caught.value.message
+
+
+def test_an_immich_go_killed_by_a_signal_is_a_failure_that_names_the_signal(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    fake.behave(exit_code=-9, stderr="about to be killed\n")
+
+    with pytest.raises(UploadFailedError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    assert_failed(settings, catalogue, ready, caught.value)
+    assert "stopped by signal 9" in caught.value.message
+    assert "about to be killed" in caught.value.message
+    assert caught.value.exit_code == -9
+
+
+def test_more_error_entries_than_are_quoted_are_still_counted(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(immich_go, "ERRORS_QUOTED", 0)
+    fake.behave(log="error")
+
+    with pytest.raises(UploadFailedError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    assert "1 error entry" in caught.value.message
+    assert "(and 1 more)" in caught.value.message
+
+
+def test_the_api_key_appears_in_nothing_a_person_can_read(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """immich-go itself repeats the key on stderr and in an error entry. Upload hides it."""
+    fake.behave(
+        exit_code=2,
+        stderr="401 Unauthorized for key {key}\n",
+        log="error",
+        log_error="rejected api key {key}",
+    )
+
+    with pytest.raises(UploadFailedError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    assert fake.calls[0]["env"]["IMMICH_GO_UPLOAD_API_KEY"] == API_KEY  # it did receive the key
+    error = caught.value
+    failed = (settings.outbox / ROLL / FAILED_MARKER).read_text()
+    shown = everything_shown(
+        capsys,
+        catalogue,
+        str(error),
+        repr(error),
+        error.stderr,
+        error.reason,
+        failed,
+        repr(settings),
+    )
+    assert API_KEY not in shown
+    assert "401 Unauthorized for key ***" in error.message
+    assert "401 Unauthorized for key ***" in failed
+
+    fake.behave(exit_code=0, log="error", log_error="rejected api key {key}")
+    with pytest.raises(UploadFailedError) as caught:
+        upload_roll(catalogue, settings, ROLL, retry=True)
+
+    failed = (settings.outbox / ROLL / FAILED_MARKER).read_text()
+    shown = everything_shown(capsys, catalogue, str(caught.value), caught.value.reason, failed)
+    assert API_KEY not in shown
+    assert "rejected api key ***" in caught.value.message
+
+
+def test_a_successful_upload_shows_no_key_either(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake.behave(stderr="warning: key {key} expires soon\n")
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert fake.calls[0]["env"]["IMMICH_GO_UPLOAD_API_KEY"] == API_KEY
+    shown = everything_shown(capsys, catalogue, result.message, repr(result))
+    assert "upload_succeeded" in shown
+    assert API_KEY not in shown
+
+
+def test_only_the_end_of_a_long_stderr_is_kept(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    fake.behave(exit_code=1, stderr="".join(f"line {number}\n" for number in range(1, 501)))
+
+    with pytest.raises(UploadFailedError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    kept = caught.value.stderr.splitlines()
+    assert len(kept) == immich_go.STDERR_LINES_KEPT
+    assert kept[-1] == "line 500"
+    failed = (settings.outbox / ROLL / FAILED_MARKER).read_text()
+    assert "line 500" in failed
+    assert "line 400\n" not in failed  # FAILED holds the last lines only
+
+
+# --- settings and the binary ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("missing", "named"),
+    [
+        ({"immich_server": None}, "server"),
+        ({"immich_api_key": None}, "API key"),
+        ({"immich_server": None, "immich_api_key": None}, "server"),
+    ],
+)
+def test_a_missing_server_or_key_is_an_error_that_names_the_variables(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    missing: dict[str, Any],
+    named: str,
+) -> None:
+    with pytest.raises(UploadFailedError) as caught:
+        upload_roll(catalogue, replace(settings, **missing), ROLL)
+
+    error = caught.value
+    assert named in error.message
+    assert error.hint is not None
+    assert ENV_IMMICH_SERVER in error.hint
+    assert ENV_IMMICH_API_KEY in error.hint
+    assert fake.calls == []
+    # READY never survives a failed attempt, so the path unit cannot start again.
+    failed = assert_failed(settings, catalogue, ready, error)
+    assert ENV_IMMICH_SERVER in failed
+    assert error.exit_code is None
+
+
+def test_a_missing_immich_go_binary_is_an_error_with_a_hint(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, tmp_path: Path
+) -> None:
+    absent = tmp_path / "bin" / "immich-go"
+
+    with pytest.raises(UploadFailedError) as caught:
+        upload_roll(catalogue, replace(settings, immich_go=str(absent)), ROLL)
+
+    error = caught.value
+    assert str(absent) in error.message
+    assert "start" in error.message
+    assert error.hint is not None
+    assert ENV_IMMICH_GO in error.hint
+    assert "v0.32.0" in error.hint
+    assert_failed(settings, catalogue, ready, error)
+    assert API_KEY not in str(error)
+
+
+def test_an_immich_go_that_is_not_executable_is_the_same_error(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, tmp_path: Path
+) -> None:
+    not_executable = tmp_path / "immich-go"
+    not_executable.write_text("not a program")
+
+    with pytest.raises(UploadFailedError) as caught:
+        upload_roll(catalogue, replace(settings, immich_go=str(not_executable)), ROLL)
+
+    assert str(not_executable) in caught.value.message
+    assert_failed(settings, catalogue, ready, caught.value)
+
+
+# --- retry ---------------------------------------------------------------------------------
+
+
+def test_a_failed_roll_is_skipped_without_retry_and_uploaded_with_it(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    fake.behave(exit_code=0, log="error", log_error="stack creation failed: 500")
+    with pytest.raises(UploadFailedError):
+        upload_roll(catalogue, settings, ROLL)
+    fake.behave()  # the cause is fixed
+    events_before = len(catalogue.events())
+
+    with pytest.raises(UploadSkippedError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    skipped = caught.value
+    assert "Skipped" in skipped.message
+    assert FAILED_MARKER in skipped.message
+    assert "1 error" in skipped.message  # the reason the earlier attempt recorded
+    assert skipped.hint is not None
+    assert f"image-roll upload {ROLL} --retry" in skipped.hint
+    assert len(fake.calls) == 1  # immich-go did not run again
+    assert markers(settings.outbox / ROLL) == [FAILED_MARKER]
+    assert len(catalogue.events()) == events_before
+
+    result = upload_roll(catalogue, settings, ROLL, retry=True)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert len(fake.calls) == 2
+    assert fake.calls[1]["markers"] == [UPLOADING_MARKER]
+    assert markers(settings.done / ROLL) == []
+    assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+    assert set(stages(catalogue, ready).values()) == {Stage.UPLOADED, Stage.REJECTED}
+    started = [e.detail["retry"] for e in catalogue.events() if e.action == "upload_started"]
+    assert started == [False, True]
+
+
+def test_each_attempt_writes_its_own_log_so_old_errors_do_not_fail_a_retry(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    """immich-go appends to its log file. A reused file would carry the first attempt's error."""
+    fake.behave(log="error")
+    with pytest.raises(UploadFailedError):
+        upload_roll(catalogue, settings, ROLL)
+    fake.behave()
+
+    upload_roll(catalogue, settings, ROLL, retry=True)
+
+    first, second = logs(settings)
+    assert '"level": "ERROR"' in first.read_text()
+    assert '"level": "ERROR"' not in second.read_text()
+    assert fake.calls[0]["argv"] != fake.calls[1]["argv"]
+
+
+def test_a_stale_uploading_marker_needs_retry_and_the_message_says_why(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    folder = settings.outbox / ROLL
+    (folder / READY_MARKER).rename(folder / UPLOADING_MARKER)  # an upload died here
+
+    with pytest.raises(UploadSkippedError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    assert UPLOADING_MARKER in caught.value.message
+    assert "did not finish" in caught.value.message
+    assert "still running" in caught.value.message
+    assert caught.value.hint is not None
+    assert "--retry" in caught.value.hint
+    assert fake.calls == []
+    assert markers(folder) == [UPLOADING_MARKER]
+
+    result = upload_roll(catalogue, settings, ROLL, retry=True)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+
+
+def test_retry_on_a_ready_roll_just_uploads_it(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    result = upload_roll(catalogue, settings, ROLL, retry=True)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert len(fake.calls) == 1
+    assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+    started = [e.detail["retry"] for e in catalogue.events() if e.action == "upload_started"]
+    assert started == [False]
+
+
+# --- run twice, and rolls that are not ready -----------------------------------------------
+
+
+def test_uploading_twice_changes_nothing_the_second_time(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    upload_roll(catalogue, settings, ROLL)
+    done_before = snapshot(settings.done)
+    events_before = len(catalogue.events())
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.ALREADY_UPLOADED
+    assert "already uploaded" in result.message
+    assert ROLL in result.message
+    assert len(fake.calls) == 1
+    assert snapshot(settings.done) == done_before
+    assert len(catalogue.events()) == events_before
+
+
+def test_a_roll_that_is_not_promoted_is_refused_with_the_next_step(
+    settings: Settings, catalogue: Catalogue, fake: FakeImmichGo
+) -> None:
+    build_roll(settings, catalogue, ROLL)
+
+    with pytest.raises(UploadError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    assert "not promoted" in caught.value.message
+    assert caught.value.hint is not None
+    assert f"image-roll promote {ROLL}" in caught.value.hint
+    assert fake.calls == []
+
+
+def test_an_unknown_roll_is_an_error(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    with pytest.raises(UnknownRollError) as caught:
+        upload_roll(catalogue, settings, "2026-01-01_nothing_01")
+
+    assert "2026-01-01_nothing_01" in caught.value.message
+    assert fake.calls == []
+    assert markers(settings.outbox / ROLL) == [READY_MARKER]  # another roll is not touched
+
+
+def test_an_approved_roll_without_a_marker_points_back_to_promote(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    (settings.outbox / ROLL / READY_MARKER).unlink()  # as if promote died before READY
+
+    with pytest.raises(UploadError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    assert READY_MARKER in caught.value.message
+    assert caught.value.hint is not None
+    assert f"image-roll promote {ROLL}" in caught.value.hint
+    assert fake.calls == []
+    assert markers(settings.outbox / ROLL) == []
+
+
+def test_an_approved_roll_with_no_folder_anywhere_is_refused(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    (settings.outbox / ROLL).rename(settings.photos_root / "moved-away-by-hand")
+
+    with pytest.raises(UploadError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    assert str(settings.outbox / ROLL) in caught.value.message
+    assert caught.value.hint
+    assert fake.calls == []
+
+
+def test_a_roll_with_nothing_to_upload_is_already_uploaded(
+    settings: Settings, catalogue: Catalogue, fake: FakeImmichGo
+) -> None:
+    built = build_roll(settings, catalogue, ROLL, shots=[VIDEO])
+    catalogue.set_decision(built.shots[VIDEO].id, Decision.REJECT, actor="test")
+    promote_module.promote_roll(catalogue, settings, ROLL)
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.ALREADY_UPLOADED
+    assert fake.calls == []
+
+
+def test_an_uploaded_roll_still_in_the_outbox_is_refused_and_ready_does_not_survive(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    """The catalogue and the outbox disagree. Upload does not guess, and it takes READY away."""
+    catalogue.set_roll_state(ready.roll.id, RollState.UPLOADED, actor="test")
+
+    with pytest.raises(UploadError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    assert "uploaded" in caught.value.message
+    assert str(settings.outbox / ROLL) in caught.value.message
+    assert fake.calls == []
+    assert markers(settings.outbox / ROLL) == [FAILED_MARKER]
+    assert "uploaded" in (settings.outbox / ROLL / FAILED_MARKER).read_text()
+
+
+# --- the move to done ----------------------------------------------------------------------
+
+
+def test_a_folder_already_in_done_fails_the_attempt_and_says_what_to_move(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    in_the_way = settings.done / ROLL
+    in_the_way.mkdir()
+    (in_the_way / "old.jpg").write_bytes(b"from an earlier roll")
+
+    with pytest.raises(UploadFailedError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    assert str(in_the_way) in caught.value.message
+    assert "already exists" in caught.value.message
+    assert fake.calls == []  # found before immich-go runs
+    assert markers(settings.outbox / ROLL) == [FAILED_MARKER]
+    assert tree(in_the_way) == {"old.jpg": b"from an earlier roll"}
+    assert catalogue.get_roll(ROLL).state is RollState.APPROVED
+    assert Stage.UPLOADED not in stages(catalogue, ready).values()
+
+
+def test_a_move_to_done_that_fails_after_a_good_upload_marks_the_roll_failed(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(folder: Path, done: Path) -> None:
+        raise PermissionError(13, "Permission denied", str(done))
+
+    monkeypatch.setattr(immich_go, "_move_to_done", refuse)
+
+    with pytest.raises(UploadFailedError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    assert_failed(settings, catalogue, ready, caught.value)
+    assert "could not be moved" in caught.value.message
+    assert "Permission denied" in caught.value.message
+    assert caught.value.hint is not None
+    assert str(settings.done) in caught.value.hint
+    assert caught.value.exit_code == 0
+    assert len(fake.calls) == 1
+
+
+def test_a_log_folder_that_cannot_be_made_is_an_error_and_ready_does_not_survive(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    (settings.outbox / ".logs").write_text("a file where the log folder belongs")
+
+    with pytest.raises(UploadError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    assert str(settings.outbox / ".logs") in caught.value.message
+    assert caught.value.hint is not None
+    assert f"image-roll upload {ROLL} --retry" in caught.value.hint
+    assert fake.calls == []
+    assert markers(settings.outbox / ROLL) == [FAILED_MARKER]
+    assert ".logs" in (settings.outbox / ROLL / FAILED_MARKER).read_text()
+
+
+def test_a_roll_name_that_is_a_path_touches_nothing_outside_the_outbox(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    outside = settings.photos_root / "elsewhere"
+    outside.mkdir()
+    (outside / READY_MARKER).write_text("not a roll of ours")
+
+    for name in ("../elsewhere", ".staging", str(outside)):
+        with pytest.raises(UnknownRollError):
+            upload_roll(catalogue, settings, name)
+
+    assert markers(outside) == [READY_MARKER]
+    assert fake.calls == []
+
+
+def test_two_attempts_in_the_same_instant_still_get_separate_logs(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frozen = immich_go._now()
+    monkeypatch.setattr(immich_go, "_now", lambda: frozen)
+    fake.behave(exit_code=1)
+    for retry in (False, True, True):
+        with pytest.raises(UploadFailedError):
+            upload_roll(catalogue, settings, ROLL, retry=retry)
+
+    names = [path.name for path in logs(settings)]
+    assert len(set(names)) == 3
+    stem = f"{ROLL}_{frozen:%Y%m%dT%H%M%S.%fZ}"
+    assert names == [f"{stem}.log", f"{stem}_2.log", f"{stem}_3.log"]
+
+
+def test_a_crash_after_the_move_to_done_is_finished_without_running_immich_go_again(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = Catalogue.move_shot_files
+    calls = 0
+
+    def dying(self: Catalogue, shot_id: int, to: Stage, *, actor: str) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise Crash("after the move to done")
+        real(self, shot_id, to, actor=actor)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Catalogue, "move_shot_files", dying)
+        with pytest.raises(Crash):
+            upload_roll(catalogue, settings, ROLL)
+    assert not (settings.outbox / ROLL).exists()
+    assert (settings.done / ROLL).is_dir()
+    assert catalogue.get_roll(ROLL).state is RollState.APPROVED
+    assert Stage.PROMOTED in stages(catalogue, ready).values()
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert "30_done" in result.message
+    assert len(fake.calls) == 1
+    assert markers(settings.done / ROLL) == []
+    assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+    assert set(stages(catalogue, ready).values()) == {Stage.UPLOADED, Stage.REJECTED}
+    changed = [e for e in catalogue.events() if e.action == STAGE_CHANGED and e.new == "uploaded"]
+    assert len(changed) == len(ready.contents) - len(ready.paths_of(VIDEO))
+
+
+def test_a_crash_between_the_move_and_removing_the_marker_is_finished_too(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    folder = settings.outbox / ROLL
+    (folder / READY_MARKER).rename(folder / UPLOADING_MARKER)
+    folder.rename(settings.done / ROLL)  # the state right after the move
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert fake.calls == []
+    assert markers(settings.done / ROLL) == []
+    assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+
+
+def test_a_dry_run_of_a_roll_already_moved_to_done_changes_nothing_and_says_what_to_run(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    folder = settings.outbox / ROLL
+    (folder / READY_MARKER).rename(folder / UPLOADING_MARKER)
+    folder.rename(settings.done / ROLL)
+    events_before = len(catalogue.events())
+
+    with pytest.raises(UploadError) as caught:
+        upload_roll(catalogue, settings, ROLL, dry_run=True)
+
+    assert str(settings.done / ROLL) in caught.value.message
+    assert caught.value.hint is not None
+    assert f"image-roll upload {ROLL}" in caught.value.hint
+    assert markers(settings.done / ROLL) == [UPLOADING_MARKER]
+    assert catalogue.get_roll(ROLL).state is RollState.APPROVED
+    assert len(catalogue.events()) == events_before
+    assert fake.calls == []
+
+
+# --- dry run -------------------------------------------------------------------------------
+
+
+def test_a_dry_run_passes_the_flag_and_changes_nothing(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    outbox_before = snapshot(settings.outbox / ROLL)
+    stages_before = stages(catalogue, ready)
+    events_before = len(catalogue.events())
+
+    result = upload_roll(catalogue, settings, ROLL, dry_run=True)
+
+    assert result.status is UploadStatus.DRY_RUN_PASSED
+    assert "Nothing was changed" in result.message
+    call = fake.calls[0]
+    assert "--dry-run" in call["argv"]
+    assert call["argv"][-1] == str(settings.outbox / ROLL)
+    assert call["markers"] == [READY_MARKER]
+    assert snapshot(settings.outbox / ROLL) == outbox_before
+    assert stages(catalogue, ready) == stages_before
+    assert catalogue.get_roll(ROLL).state is RollState.APPROVED
+    assert len(catalogue.events()) == events_before
+    assert not (settings.done / ROLL).exists()
+    (log,) = logs(settings)
+    assert log.name.endswith("_dry-run.log")
+
+    # The roll is still ready, and a real upload follows as if nothing had happened.
+    assert upload_roll(catalogue, settings, ROLL).status is UploadStatus.UPLOADED
+
+
+def test_a_failing_dry_run_reports_the_failure_and_still_changes_nothing(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    fake.behave(exit_code=4, stderr="bad flag\n")
+    outbox_before = snapshot(settings.outbox / ROLL)
+    events_before = len(catalogue.events())
+
+    with pytest.raises(UploadFailedError) as caught:
+        upload_roll(catalogue, settings, ROLL, dry_run=True)
+
+    assert "Dry run" in caught.value.message
+    assert "bad flag" in caught.value.message
+    assert caught.value.hint is not None
+    assert "Nothing was changed" in caught.value.hint
+    assert snapshot(settings.outbox / ROLL) == outbox_before
+    assert markers(settings.outbox / ROLL) == [READY_MARKER]
+    assert len(catalogue.events()) == events_before
+
+
+def test_a_dry_run_without_settings_is_an_error_that_leaves_ready(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    with pytest.raises(UploadFailedError) as caught:
+        upload_roll(catalogue, replace(settings, immich_api_key=None), ROLL, dry_run=True)
+
+    assert caught.value.hint is not None
+    assert ENV_IMMICH_API_KEY in caught.value.hint
+    assert markers(settings.outbox / ROLL) == [READY_MARKER]
+    assert fake.calls == []
+
+
+def test_a_dry_run_of_a_failed_roll_needs_retry_and_keeps_the_marker(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    fake.behave(exit_code=1)
+    with pytest.raises(UploadFailedError):
+        upload_roll(catalogue, settings, ROLL)
+    fake.behave()
+    failed_before = (settings.outbox / ROLL / FAILED_MARKER).read_text()
+
+    with pytest.raises(UploadSkippedError):
+        upload_roll(catalogue, settings, ROLL, dry_run=True)
+    result = upload_roll(catalogue, settings, ROLL, retry=True, dry_run=True)
+
+    assert result.status is UploadStatus.DRY_RUN_PASSED
+    assert (settings.outbox / ROLL / FAILED_MARKER).read_text() == failed_before
+
+
+# --- scanning the outbox -------------------------------------------------------------------
+
+
+def test_scan_outbox_lists_ready_rolls_in_name_order_and_says_why_others_are_skipped(
+    settings: Settings, catalogue: Catalogue, fake: FakeImmichGo
+) -> None:
+    for name in ("2026-12-03_c_01", "2026-12-01_a_01", "2026-12-02_b_01", "2026-12-04_d_01"):
+        promoted_roll(settings, catalogue, name)
+    failed = settings.outbox / "2026-12-02_b_01"
+    (failed / READY_MARKER).unlink()
+    (failed / FAILED_MARKER).write_text("Upload failed.\nReason: the server was down.\n")
+    uploading = settings.outbox / "2026-12-04_d_01"
+    (uploading / READY_MARKER).rename(uploading / UPLOADING_MARKER)
+    (settings.outbox / ".hidden").mkdir()
+    (settings.outbox / ".hidden" / READY_MARKER).write_text("")
+    (settings.staging / "half-copied").mkdir()
+    (settings.staging / "half-copied" / READY_MARKER).write_text("")
+    (settings.outbox / "unmarked").mkdir()
+    (settings.outbox / "a-file").write_text("not a roll")
+
+    scan = scan_outbox(settings)
+
+    assert scan.ready == ("2026-12-01_a_01", "2026-12-03_c_01")
+    skipped = dict(scan.skipped)
+    assert sorted(skipped) == ["2026-12-02_b_01", "2026-12-04_d_01", "unmarked"]
+    assert FAILED_MARKER in skipped["2026-12-02_b_01"]
+    assert "the server was down" in skipped["2026-12-02_b_01"]
+    assert "--retry" in skipped["2026-12-02_b_01"]
+    assert UPLOADING_MARKER in skipped["2026-12-04_d_01"]
+    assert "--retry" in skipped["2026-12-04_d_01"]
+    assert "image-roll promote unmarked" in skipped["unmarked"]
+
+
+@pytest.mark.parametrize(
+    ("content", "reason"),
+    [
+        ("Upload failed.\nReason: the server was down.\n", "the server was down"),
+        ("somebody wrote this by hand\n", "somebody wrote this by hand"),
+        ("", "no reason was recorded"),
+        (None, "its reason can't be read"),
+    ],
+)
+def test_a_failed_folder_is_skipped_with_whatever_reason_its_marker_holds(
+    settings: Settings, content: str | None, reason: str
+) -> None:
+    folder = settings.outbox / "2026-12-02_b_01"
+    folder.mkdir()
+    if content is None:
+        (folder / FAILED_MARKER).mkdir()  # not a file, so it cannot be read
+    else:
+        (folder / FAILED_MARKER).write_text(content)
+
+    scan = scan_outbox(settings)
+
+    assert scan.ready == ()
+    ((name, why),) = scan.skipped
+    assert name == "2026-12-02_b_01"
+    assert f"({reason})" in why
+
+
+def test_fail_ready_rolls_marks_only_folders_that_hold_ready_and_says_which(
+    settings: Settings, catalogue: Catalogue, fake: FakeImmichGo
+) -> None:
+    for name in ("2026-12-01_a_01", "2026-12-02_b_01", "2026-12-03_c_01"):
+        promoted_roll(settings, catalogue, name)
+    uploading = settings.outbox / "2026-12-02_b_01"
+    (uploading / READY_MARKER).rename(uploading / UPLOADING_MARKER)
+    outside = settings.photos_root / "elsewhere"
+    outside.mkdir()
+    (outside / READY_MARKER).write_text("not a roll of ours")
+    error = UploadError("Couldn't open the catalogue.", hint="Free some disk space.")
+
+    marked = fail_ready_rolls(
+        settings,
+        ["2026-12-01_a_01", "2026-12-02_b_01", "2026-12-03_c_01", "no-such-roll", "../elsewhere"],
+        error,
+    )
+
+    assert marked == ("2026-12-01_a_01", "2026-12-03_c_01")
+    for name in marked:
+        assert markers(settings.outbox / name) == [FAILED_MARKER]
+        failed = (settings.outbox / name / FAILED_MARKER).read_text()
+        assert "Reason: Couldn't open the catalogue." in failed
+        assert "Free some disk space." in failed
+        assert f"image-roll upload {name} --retry" in failed
+    assert markers(uploading) == [UPLOADING_MARKER]
+    assert markers(outside) == [READY_MARKER]
+    skipped = dict(scan_outbox(settings).skipped)
+    assert "(Couldn't open the catalogue)" in skipped["2026-12-01_a_01"]
+
+
+def test_fail_ready_rolls_leaves_out_a_roll_it_could_not_mark(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(folder: Path, text: str) -> None:
+        raise PermissionError(13, "Permission denied", str(folder))
+
+    monkeypatch.setattr(immich_go, "_mark_failed", refuse)
+
+    assert fail_ready_rolls(settings, [ROLL], UploadError("It broke.")) == ()
+    assert markers(settings.outbox / ROLL) == [READY_MARKER]
+
+
+def test_scan_outbox_of_a_dataset_without_an_outbox_is_empty(tmp_path: Path) -> None:
+    scan = scan_outbox(Settings(photos_root=tmp_path / "nothing-here"))
+
+    assert scan.ready == ()
+    assert scan.skipped == ()
+
+
+# --- the log -------------------------------------------------------------------------------
+
+
+def write_log(tmp_path: Path, *lines: str) -> Path:
+    path = tmp_path / "immich-go.log"
+    path.write_text("".join(line + "\n" for line in lines))
+    return path
+
+
+def test_scan_log_counts_entries_warnings_and_errors(tmp_path: Path) -> None:
+    path = write_log(
+        tmp_path,
+        '{"time":"2026-12-12T10:00:00.1+01:00","level":"INFO","msg":"immich-go version:0.32.0"}',
+        "",
+        '{"time":"2026-12-12T10:00:01.1+01:00","level":"WARN","msg":"unsupported","file":"a.bin"}',
+        '{"time":"2026-12-12T10:00:02.1+01:00","level":"ERROR","msg":"Can\'t create stack",'
+        '"error":"500"}',
+        '{"time":"2026-12-12T10:00:03.1+01:00","level":"ERROR+4","msg":"worse"}',
+        '{"time":"2026-12-12T10:00:04.1+01:00","level":"DEBUG","msg":"detail"}',
+    )
+
+    scan = scan_log(path)
+
+    assert scan.problem is None
+    assert (scan.entries, scan.warnings, scan.error_count) == (5, 1, 2)
+    assert scan.errors == ("Can't create stack (error: 500)", "worse")
+    assert (scan.not_accepted, scan.other_warnings) == (0, 1)
+
+
+def test_scan_log_counts_the_files_immich_go_did_not_accept(tmp_path: Path) -> None:
+    """One per file, by the event names of immich-go v0.32.0's ``fileevents.go``."""
+
+    def event(level: str, msg: str, **fields: object) -> str:
+        return json.dumps(
+            {"time": "2026-12-12T10:00:00+01:00", "level": level, "msg": msg, **fields}
+        )
+
+    path = write_log(
+        tmp_path,
+        event("WARN", "discovered unsupported file", file="roll:DCIM/notes.bin", reason="x"),
+        event("WARN", "discovered unknown file", file="DCIM/Thumbs.db"),
+        event("WARN", "discovered banned file", file="DCIM/.DS_Store"),
+        event("WARN", "discarded banned", file="DCIM/a.jpg"),
+        event("WARN", "discarded unsupported", file="DCIM/b.jpg"),
+        event("WARN", "discarded filtered", file="DCIM/c.jpg"),
+        event("WARN", "discarded local duplicate", file="DCIM/d.jpg"),
+        event("WARN", "discarded not selected", file="DCIM/e.jpg"),
+        event("WARN", "not handled", file="DCIM/f.jpg"),
+        event("WARN", "discarded filtered", file="DCIM/c.jpg"),  # the same file again
+        # the roll folder's own marker, with and without the folder name in front
+        event("WARN", "discovered unsupported file", file="roll:UPLOADING"),
+        event("WARN", "discovered unsupported file", file="READY"),
+        event("WARN", "discovered unsupported file", file="/data/20_outbox/roll/FAILED"),
+        # not about a file immich-go refused
+        event("INFO", "server has duplicate", file="DCIM/g.jpg"),
+        event("INFO", "discarded server better", file="DCIM/h.jpg"),
+        event("INFO", "discovered unsupported file", file="DCIM/i.jpg"),
+        event("WARN", "missing metadata", file="DCIM/j.jpg"),
+        event("WARN", "JSON file detected but not from immich-go", file="DCIM/k.json"),
+        event("WARN", "discovered unsupported file"),  # names no file
+        event("WARN", "discovered unsupported file", file=["not", "text"]),
+    )
+
+    scan = scan_log(path)
+
+    assert scan.problem is None
+    assert scan.not_accepted == 9
+    assert scan.other_warnings == 4
+    assert scan.warnings == 17
+    assert scan.error_count == 0
+
+
+def test_scan_log_keeps_only_the_first_few_errors_but_counts_them_all(tmp_path: Path) -> None:
+    path = write_log(
+        tmp_path,
+        *(json.dumps({"level": "ERROR", "msg": f"failure {number}"}) for number in range(1, 41)),
+    )
+
+    scan = scan_log(path)
+
+    assert scan.error_count == 40
+    assert scan.errors == tuple(f"failure {number}" for number in range(1, 6))
+
+
+@pytest.mark.parametrize(
+    ("lines", "why"),
+    [
+        ((), "empty"),
+        (("", "  "), "empty"),
+        (("2026-12-12 10:00:00 INF immich-go version:0.32.0",), "line 1 of the log is not a JSON"),
+        (('{"level":"INFO","msg":"ok"}', '{"level":"INF'), "line 2 of the log is not a JSON"),
+        (('{"level":"INFO","msg":"ok"}', "[1, 2]"), "line 2 of the log is not a JSON"),
+        (('{"msg":"no level"}',), "line 1 of the log has no level"),
+        (('{"level":7,"msg":"numeric level"}',), "line 1 of the log has no level"),
+    ],
+)
+def test_scan_log_reports_a_log_it_cannot_read(
+    tmp_path: Path, lines: tuple[str, ...], why: str
+) -> None:
+    scan = scan_log(write_log(tmp_path, *lines))
+
+    assert scan.problem is not None
+    assert why in scan.problem
+
+
+def test_scan_log_reports_a_missing_log(tmp_path: Path) -> None:
+    scan = scan_log(tmp_path / "never-written.log")
+
+    assert scan.problem is not None
+    assert "no log" in scan.problem
+    assert str(tmp_path / "never-written.log") in scan.problem
+
+
+def test_scan_log_reports_a_log_it_cannot_open(tmp_path: Path) -> None:
+    folder = tmp_path / "a-folder.log"
+    folder.mkdir()
+
+    scan = scan_log(folder)
+
+    assert scan.problem is not None
+    assert "can't be read" in scan.problem
+    assert str(folder) in scan.problem
+
+
+def test_scan_log_reports_a_log_that_is_not_text(tmp_path: Path) -> None:
+    path = tmp_path / "immich-go.log"
+    path.write_bytes(b'{"level":"INFO","msg":"ok"}\n\xff\xfe\x00binary\n')
+
+    scan = scan_log(path)
+
+    assert scan.problem is not None
+    assert "line 2 of the log is not a JSON" in scan.problem
+
+
+# --- promote and upload agree --------------------------------------------------------------
+
+
+def test_promote_and_upload_agree_on_the_marker_names() -> None:
+    """The two packages do not import each other, so each names the markers itself."""
+    assert immich_go.READY_MARKER == promote_module.READY_MARKER == "READY"
+    assert immich_go.UPLOADING_MARKER == promote_module.UPLOADING_MARKER == "UPLOADING"
+    assert immich_go.FAILED_MARKER == promote_module.FAILED_MARKER == "FAILED"

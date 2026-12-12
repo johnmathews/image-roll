@@ -84,8 +84,9 @@ The safety net is ZFS snapshots on the dataset plus an offsite copy (e.g. TrueNA
 4. **Promote**: copies every file of each kept shot (all formats, plus sidecars) and all videos to `.staging`, then atomically renames the roll into `20_outbox` and writes `READY`. The fallback is "keep everything": if the culler breaks, the whole roll goes through.
 5. **Upload**: a systemd `.path` unit watches for `READY` (`PathExistsGlob=…/20_outbox/*/READY`) and runs `image-roll upload --all-ready`, which renames `READY` and then runs:
    ```
-   immich-go upload from-folder --server=<url> --api-key=<key> --no-ui \
-     --pause-immich-jobs=false --manage-raw-jpeg=StackCoverJPG --log-file=<log> <batch>
+   IMMICH_GO_UPLOAD_API_KEY=<key> immich-go upload from-folder --server=<url> --no-ui \
+     --pause-immich-jobs=false --manage-raw-jpeg=StackCoverJPG \
+     --log-file=<log> --log-type=JSON <batch>
    ```
    The batch moves to `30_done` only when immich-go exits 0 and its log holds no error. A failed batch stays in the outbox with a `FAILED` marker. Flags checked against immich-go v0.32.0.
 
