@@ -7,7 +7,7 @@ import { DEMO_LOGIN, type Demo, startDemo } from './support/demo.ts'
 import { DEMO_ROLL, apiRoll, expect, readingOrder, test } from './support/fixtures.ts'
 
 const DECISIONS = ['keep', 'reject', 'undecided']
-const STATES = ['ingested', 'analysed', 'approved', 'uploaded']
+const STATES = ['ingested', 'analysed', 'approved', 'uploaded', 'nothing_kept', 'closed']
 const UPLOADS = ['none', 'ready', 'uploading', 'failed']
 const KINDS = ['burst', 'similar', 'single']
 const SUGGESTIONS = ['pick', 'reject', 'none']
@@ -40,9 +40,16 @@ test('the roll list has the fields the app reads', async ({ demo }) => {
         'created_at',
         'counts',
         'upload',
+        'closed',
+        'retention_days',
+        'set_aside',
       ]),
     )
     expect(STATES).toContain(roll.state)
+    // The approve line's days and the closed roll's folder and day come from these.
+    expect(roll.closed).toBe(false)
+    expect(Number.isInteger(roll.retention_days)).toBe(true)
+    expect(roll.set_aside).toBeNull()
     expect(Object.keys(roll.counts as object).sort()).toEqual([
       'kept',
       'rejected',

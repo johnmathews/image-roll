@@ -113,7 +113,7 @@ test('P keeps, X rejects and Z undoes, and the counts and the toast follow', asy
   await expect(count('undecided')).toHaveText(String(order.length - 2))
   await expect(page.locator('[data-part="toast"]')).toContainText('Rejected 1 shot.')
   await expect(page.locator('[data-part="approve-note"]')).toContainText(
-    `Approving sends ${order.length - 1} shots to Immich, undecided shots included. 1 rejected shot stays in the inbox.`,
+    `Approving sends ${order.length - 1} shots to Immich, undecided shots included. 1 rejected shot is set aside and deleted 14 days after the upload finishes.`,
   )
 
   await page.keyboard.press('z')

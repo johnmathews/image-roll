@@ -1,14 +1,16 @@
 <script setup lang="ts">
 /**
  * One shot on the contact sheet (components/ShotTile/README.md, VideoTile/README.md): its photo
- * with the mark and the tags over it, and a caption of two or three lines.
+ * with the mark and the tags over it, and a caption of two or three lines. A decision the
+ * server refused adds a line, and a shot of a closed roll whose files were set aside says so
+ * where its photo was.
  *
  * The tile holds no watcher. Everything it shows is computed from its props, and the sheet moves
  * focus. Its one piece of state is whether the thumbnail failed to load.
  */
 import { computed, ref } from 'vue'
 
-import type { Shot } from '@/api/types'
+import type { Decision, Shot } from '@/api/types'
 import * as copy from '@/lib/copy'
 import { isVideo } from '@/lib/navigation'
 import { lengthOf, rankOf, reasonsOf, scoreOf, stateOf, suggestionOf, unscoredOf } from '@/lib/shot'
@@ -23,6 +25,10 @@ const props = defineProps<{
   /** How many shots of its group have a rank: the "5" in "2 of 5". */
   ranked: number
   focused: boolean
+  /** The decision the server refused for this shot. The caption says so until it is dealt with. */
+  refused?: Decision
+  /** True when the shot's files are in `_rejected/<roll>/`: there is no photo to show. */
+  setAside?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -62,6 +68,10 @@ const label = computed(() =>
     rank: rank.value,
     suggestion: suggestion.value?.text ?? null,
     video: video.value,
+    notes: [
+      ...(props.setAside ? [copy.tile.setAside] : []),
+      ...(props.refused ? [copy.tile.refused(props.refused)] : []),
+    ],
   }),
 )
 </script>
@@ -106,6 +116,17 @@ const label = computed(() =>
             {{ copy.tile.retryPreview }}
           </AppButton>
         </div>
+        <!-- The files are set aside on the server: nothing is missing and nothing failed. A
+             set-aside shot is always a rejected one, so the words sit on a patch of the box's
+             own colour, over the cross that would otherwise run through them. -->
+        <p
+          v-else-if="setAside"
+          class="caption text-ink-secondary absolute inset-0 z-10 grid place-content-center px-1 pb-5.5 text-center"
+          :class="video ? 'pt-14' : 'pt-1'"
+          data-part="set-aside"
+        >
+          <span class="bg-canvas rounded-xs px-1.5 py-0.5">{{ copy.tile.setAside }}</span>
+        </p>
         <!-- A video has no poster to show when the API gives none: the words sit under the disc. -->
         <p
           v-else
@@ -162,6 +183,16 @@ const label = computed(() =>
       </div>
       <p v-if="reasons" class="caption" data-part="reasons">{{ reasons }}</p>
       <p v-else-if="unscored && !video" class="caption text-ink-secondary">{{ unscored }}</p>
+      <!-- An error, so the error colour and glyph: never the red of a rejected shot. -->
+      <p
+        v-if="refused"
+        class="caption-strong text-error-ink flex items-start gap-1"
+        data-part="refused"
+      >
+        <StateGlyph name="error" class="mt-0.5 size-3!" /><span>{{
+          copy.tile.refused(refused)
+        }}</span>
+      </p>
     </div>
   </article>
 </template>

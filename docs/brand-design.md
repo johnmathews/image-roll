@@ -11,7 +11,7 @@
 
 ## 1. What is decided and what awaits review
 
-The owner decided five things on 2026-12-12. This spec does not reopen them.
+The owner decided seven things on 2026-12-12. This spec does not reopen them.
 
 | Decision | The owner's words | Where recorded |
 | --- | --- | --- |
@@ -20,6 +20,8 @@ The owner decided five things on 2026-12-12. This spec does not reopen them.
 | Voice | "2. plain words (b)". The screen says Group, shot, Edit, Retry preview, "Rejected 3 shots." | Mockup README |
 | Framework | "3. vue 3, vite, tailwind v4." | [ADR-0007](adr/0007-the-review-front-end-is-vue-3.md) |
 | Login screen | "3a": a panel in the middle of the window, with the message above it as the app's error panel. | [Mockup README](../brand/design-system/mockups/261212-login/README.md) |
+| Approve | "1a": one line in the header with the counts and when the rejected shots are deleted, and "Show rejected" filters the sheet. Approve stays two presses. | [Mockup README](../brand/design-system/mockups/261212-approve/README.md) |
+| A refused decision | "2c": a message pinned above the sheet with the server's reason and Retry, Show shot and Dismiss, and a line on the shot's caption. | [Mockup README](../brand/design-system/mockups/261212-refused-decisions/README.md) |
 
 Everything else in this spec is a call made while building the design system. Section 10 lists each one with its reason. All of it awaits the owner's review, and section 12 lists the four questions that most need his answer.
 
@@ -175,7 +177,7 @@ Each row is a call for the owner to confirm or correct.
 | 8 | A quiet button with no border. Primary hover fades to 88%. Disabled is 40%. | Navigation ("Back to contact sheet") needs less weight than an action. Hover text contrast measures 7.21:1 dark and 4.82:1 light at worst. |
 | 9 | Approve roll takes two presses and has no dialog and no Undo. The first press swaps the button for "Approve N shots" and "Cancel", with a line that says it can't be undone. A result message replaces both after the second. | Approving cannot be undone (`LEGAL_ROLL_MOVES` has no move out of `approved`), and the README keeps confirmation for exactly that. See section 12. |
 | 10 | A failed upload shows the server command to run. | No API retries an upload today. The CLI does (`image-roll upload <roll> --retry`). |
-| 11 | Roll states in the list: waiting for analysis, analysing with figures, in review, waiting for upload, upload failed, uploaded. | They follow the catalogue's roll states. Progress is words and figures, as the mockup drew it. |
+| 11 | Roll states in the list: waiting for analysis, analysing with figures, in review, waiting for upload, upload failed, uploaded, nothing kept, closed. | They follow the catalogue's roll states. Progress is words and figures, as the mockup drew it. |
 | 12 | Below 1000px the roll list becomes a top bar with "Rolls" and "Commands". | The mockup hid the list on narrow screens with no way back to it. |
 | 13 | The shot detail view shows its photo clean: no pencil mark, no dimming. | The reviewer opens a shot to judge it. The state is in the side panel's words. |
 | 14 | Format tags: RAW from any camera reads "RAW", a rendered file reads its format, joined by a plus sign. A video reads its container and resolution. | Camera-agnostic (project rule 3) and short enough for a 157px tile. |
@@ -198,6 +200,14 @@ Each row is a call for the owner to confirm or correct.
 | 31 | A login the server holds back counts down. The message reads "The login is paused.", says why and what to do, and its last line is the count in words: "4 seconds left". The button is switched off until zero. The count is read out once, then at each multiple of 10 seconds and at zero. | The API refuses a held login at once with the seconds left, so the figure is the server's. The mockup drew the count in the headline as "0:32". It is a line of its own because the headline is read out as an alert, and an alert that changed every second would be read out every second. |
 | 32 | The messages of a login: "The login didn't work." for a wrong pair, never naming which. "The login wasn't sent." for an empty field. "The login wasn't checked." when too many wait. "The login didn't reach the server." when it is silent. | Each says what happened and what to do. The server does not say which of the two was wrong, and the screen does not guess. |
 | 33 | "Log out" is a palette command under a fifth heading, Login, and only on a server that asks for a login. A logout the server did not confirm shows an InlineError above the screen with "Retry log out". | No extra chrome for an action used rarely (call 18). A reader who believes they logged out and did not must be told. |
+| 34 | The confirm line names three figures: the kept shots, the undecided shots kept with them (only when there are any), and the rejected shots that are set aside and deleted. Every figure is the API's. | The owner's pick, 1a, and his question about undecided shots. An undecided shot is kept at Approve like a kept one, and the line says so in place of "undecided shots included". |
+| 35 | Before the approval the line gives days ("deleted 14 days after the upload finishes") and never a date. A closed roll gives the date. | The days count from the end of the upload. A date before that would be a made-up figure, as with the login's countdown (call 31). The days and the date both come from the API. |
+| 36 | Between the two presses nothing changes a decision: P, X, Z, the phone's buttons, the shot detail's buttons and the palette's commands do nothing, and a toast says why. A change that arrives all the same closes the step with an InlineError, "Approve roll was cancelled." | The figure on the button must be the figure that was read. Blocking is plain for a key press. A refusal or another window's change cannot be blocked, so the step ends and says so. |
+| 37 | A roll with every shot rejected takes a third press, "Approve and keep nothing", after the server asks for it. "Show rejected" is absent when it would change nothing. | The API refuses the first approval of such a roll and takes an explicit confirmation ([api.md](api.md) §4.9). The app asks the reviewer in the same place, with no dialog. |
+| 38 | A closed roll's result names the folder in mono, the number of files, the day they are deleted and one sentence on rescuing a file by hand. No Restore action. A set-aside shot says "Set aside" where its photo was, on a patch of `canvas` over its cross. | The owner's decision: the app has no Restore. The words "Set aside" must stay readable under the pencil cross a rejected shot always carries. |
+| 39 | A refused decision's message names the decision and the shot ("The keep for DSCF4129 wasn't saved."), says what the shot still is, and gives the server's reason in `caption` and `ink-secondary`. It stays until its retry is saved, a later decision on the shot is saved, or it is dismissed. | The owner's pick, 2c. A message the next key press removed let a roll be approved with a shot rejected that the reviewer had kept. |
+| 40 | Several refused decisions stack, one panel each, the newest first. A second refusal for the same shot replaces the first. The stack is pinned and scrolls in itself past half the window's height. | Each has its own Retry. One per shot keeps the newest wish. The sheet must stay in view under a long stack. |
+| 41 | Approve roll is off while a change that wasn't saved has its message on screen. The button is disabled and the line under it, in `ink`, says why and what to do. | Of the two safe designs (block, or say that the shots stand as the server has them), blocking leaves no way to approve past a warning unread. Dismiss is the explicit "leave it as the server has it". |
 
 ## 11. Mockup values changed
 
@@ -217,7 +227,7 @@ None. Every colour pair the system uses passes in both themes with the mockup's 
 
 ## 12. Questions for the owner
 
-1. **Approve roll's confirm step.** The README says confirmation is for actions that cannot be undone, and approving is one. The build asks for a second press in place ("Approve 43 shots" or "Cancel"), with no dialog. Is that right, or should one press be enough?
+1. **Approve roll's confirm step.** Answered 2026-12-12: option 1a of [261212-approve](../brand/design-system/mockups/261212-approve/README.md). Approve stays two presses in place, with no dialog. Calls 34 to 38 of section 10 say how it is built.
 2. **Edit before the edit view exists.** The build hides "Edit" in the shortcut bar, the palette and the phone bar until E does something. Should it show from the first release?
 3. **Videos in the counts.** "48 shots" includes the 2 videos. Should the header count photos and videos apart?
 4. **The reason shown for a blurry shot.** Answered 2026-12-12: option 6a of [261212-blurry-and-soft](../brand/design-system/mockups/261212-blurry-and-soft/README.md). The words are exactly "Blurry" (below the blur floor) and "Soft" (from the floor to the soft threshold), never both, set like any other reason with no special weight. The voice file's example "Subject soft" became "Soft". Built in [analysis.md](analysis.md) §5.1.

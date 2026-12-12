@@ -1,4 +1,4 @@
-<!-- @dsCard group="Sheet" height=1064 subtitle="Two presses, no dialog: what it will do, then what it did" -->
+<!-- @dsCard group="Sheet" height=1837 subtitle="Two presses, no dialog: what it will do, then what it did" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -34,6 +34,10 @@
   /* The second step of Approve roll: two buttons in the button's place, and the line in ink. */
   .head-confirm { display: flex; flex-wrap: wrap; gap: var(--space-2); }
   .head-note.is-confirm { color: var(--ink); }
+  .head-result code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+  .btn[aria-pressed="true"] { background: var(--tile); }
+  /* Above the grid while the rejected shots show alone. */
+  .showing { padding: var(--space-3) var(--space-5) var(--space-4); color: var(--ink-secondary); border-top: 1px solid var(--line); }
   @media (max-width: 639px) {
     .head { padding: var(--space-3); gap: var(--space-2) var(--space-3); }
     .counts { order: 3; width: 100%; gap: var(--space-0-5) var(--space-3); }
@@ -54,7 +58,7 @@
 </head>
 <body>
 <div class="stack">
-<div class="eg-block"><p class="eg caption">1. Before: the line under the button says what the press does</p>
+<div class="eg-block"><p class="eg caption">1. Before: the line under the button says what the press does, and what is deleted</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
 <ul class="counts caption">
@@ -65,7 +69,7 @@
 <li><b class="title-3">2</b>videos</li>
 </ul>
 <button class="btn btn-primary label" type="button">Approve roll</button>
-<p class="head-note caption">Approving sends 39 shots to Immich, undecided shots included. 9 rejected shots stay in the inbox.</p>
+<p class="head-note caption">Approving sends 39 shots to Immich, undecided shots included. 9 rejected shots are set aside and deleted 14 days after the upload finishes.</p>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">2. First press: nothing is sent. The second step takes the button’s place, with focus on Cancel</p>
@@ -78,11 +82,25 @@
 <li><b class="title-3">22</b>undecided</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
-<div class="head-confirm"><button class="btn btn-primary label" type="button">Approve 39 shots</button><button class="btn btn-secondary label is-focus" type="button">Cancel</button></div>
-<p class="head-note is-confirm caption">This can’t be undone. 39 shots go to Immich, undecided shots included. 9 rejected shots stay in the inbox.</p>
+<div class="head-confirm"><button class="btn btn-primary label" type="button">Approve 39 shots</button><button class="btn btn-secondary label" type="button">Show rejected</button><button class="btn btn-secondary label is-focus" type="button">Cancel</button></div>
+<p class="head-note is-confirm caption">This can’t be undone. 17 kept shots go to Immich, and 22 undecided shots are kept with them. 9 rejected shots are set aside and deleted 14 days after the upload finishes.</p>
 </header></div>
 </div>
-<div class="eg-block"><p class="eg caption">3. Second press: the label says what is happening</p>
+<div class="eg-block"><p class="eg caption">3. Show rejected: the sheet shows the rejected shots alone, and a line above the grid says so</p>
+<div class="boxed"><header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">9</b>rejected</li>
+<li><b class="title-3">22</b>undecided</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+<div class="head-confirm"><button class="btn btn-primary label" type="button">Approve 39 shots</button><button class="btn btn-secondary label" type="button" aria-pressed="true">Show all shots</button><button class="btn btn-secondary label" type="button">Cancel</button></div>
+<p class="head-note is-confirm caption">This can’t be undone. 17 kept shots go to Immich, and 22 undecided shots are kept with them. 9 rejected shots are set aside and deleted 14 days after the upload finishes.</p>
+</header><p class="showing caption" role="status">Showing the 9 rejected shots. To change a decision, cancel first.</p></div>
+</div>
+<div class="eg-block"><p class="eg caption">4. Second press: the label says what is happening</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
 <ul class="counts caption">
@@ -93,10 +111,10 @@
 <li><b class="title-3">2</b>videos</li>
 </ul>
 <button class="btn btn-primary label" type="button" aria-busy="true">Approving…</button>
-<p class="head-note is-confirm caption">This can’t be undone. 39 shots go to Immich, undecided shots included. 9 rejected shots stay in the inbox.</p>
+<p class="head-note is-confirm caption">This can’t be undone. 17 kept shots go to Immich, and 22 undecided shots are kept with them. 9 rejected shots are set aside and deleted 14 days after the upload finishes.</p>
 </header></div>
 </div>
-<div class="eg-block"><p class="eg caption">4. Approved: the result takes the button’s place</p>
+<div class="eg-block"><p class="eg caption">5. Approved: the result takes the button’s place</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
 <ul class="counts caption">
@@ -106,10 +124,10 @@
 <li><b class="title-3">22</b>undecided</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
-<p class="head-result" role="status"><span>Approved. 39 shots are queued for upload to Immich. 9 rejected shots stay in the inbox. Decisions on this roll can no longer change.</span></p>
+<p class="head-result" role="status"><span>Approved. 39 shots are queued for upload to Immich. 9 rejected shots are set aside when the upload finishes, and deleted 14 days later. Decisions on this roll can no longer change.</span></p>
 </header></div>
 </div>
-<div class="eg-block"><p class="eg caption">5. Uploaded</p>
+<div class="eg-block"><p class="eg caption">6. Uploaded, not closed yet</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
 <ul class="counts caption">
@@ -119,10 +137,37 @@
 <li><b class="title-3">22</b>undecided</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
-<p class="head-result"><span>Uploaded 39 shots to Immich. 9 rejected shots stay in the inbox.</span></p>
+<p class="head-result"><span>Uploaded 39 shots to Immich. The roll isn’t closed yet: 9 rejected shots are set aside when it is, and deleted 14 days later.</span></p>
 </header></div>
 </div>
-<div class="eg-block"><p class="eg caption">Every shot rejected</p>
+<div class="eg-block"><p class="eg caption">7. Closed: the folder, the files, the day, and how to rescue one</p>
+<div class="boxed"><header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">9</b>rejected</li>
+<li><b class="title-3">22</b>undecided</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+<p class="head-result"><span>Uploaded 39 shots to Immich. 9 rejected shots (14 files) are in <code>_rejected/2026-12-11_x100vi_01/</code> on the server until 2026-12-26, then deleted. To rescue one, copy it out of that folder before then.</span></p>
+</header></div>
+</div>
+<div class="eg-block"><p class="eg caption">Off: a change wasn’t saved. The line says why, in full colour</p>
+<div class="boxed"><header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">9</b>rejected</li>
+<li><b class="title-3">22</b>undecided</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+<button class="btn btn-primary label" type="button" disabled>Approve roll</button>
+<p class="head-note is-confirm caption">Approve roll is off: 1 change wasn’t saved. Retry it, or dismiss its message, first.</p>
+</header></div>
+</div>
+<div class="eg-block"><p class="eg caption">Every shot rejected: the first press</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
 <ul class="counts caption">
@@ -132,7 +177,48 @@
 <li><b class="title-3">0</b>undecided</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
-<p class="head-result" role="status"><span>Approved. Nothing was uploaded. All 48 shots are rejected and stay in the inbox.</span></p>
+<div class="head-confirm"><button class="btn btn-primary label" type="button">Approve and upload nothing</button><button class="btn btn-secondary label is-focus" type="button">Cancel</button></div>
+<p class="head-note is-confirm caption">This can’t be undone. Nothing goes to Immich. All 48 shots are rejected: they are set aside and deleted 14 days later.</p>
+</header></div>
+</div>
+<div class="eg-block"><p class="eg caption">Every shot rejected: the server asks once more</p>
+<div class="boxed"><header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">0</b>kept</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">48</b>rejected</li>
+<li><b class="title-3">0</b>undecided</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+<div class="head-confirm"><button class="btn btn-primary label" type="button">Approve and keep nothing</button><button class="btn btn-secondary label is-focus" type="button">Cancel</button></div>
+<p class="head-note is-confirm caption">Every shot on this roll is rejected. Nothing goes to Immich, and all 48 shots are set aside and deleted 14 days later. Press again to approve.</p>
+</header></div>
+</div>
+<div class="eg-block"><p class="eg caption">Every shot rejected: approved</p>
+<div class="boxed"><header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">0</b>kept</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">48</b>rejected</li>
+<li><b class="title-3">0</b>undecided</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+<p class="head-result" role="status"><span>Approved. Nothing goes to Immich. All 48 shots are rejected: they are set aside when the roll is closed, and deleted 14 days later.</span></p>
+</header></div>
+</div>
+<div class="eg-block"><p class="eg caption">Every shot rejected: closed</p>
+<div class="boxed"><header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">0</b>kept</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">48</b>rejected</li>
+<li><b class="title-3">0</b>undecided</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+<p class="head-result"><span>Nothing was uploaded. All 48 shots (80 files) are in <code>_rejected/2026-12-11_x100vi_01/</code> on the server until 2026-12-26, then deleted. To rescue one, copy it out of that folder before then.</span></p>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">The approval failed</p>

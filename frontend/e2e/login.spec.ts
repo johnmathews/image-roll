@@ -168,12 +168,12 @@ test('a session that ends during a review sends the reader to log in, and the un
   // Back on the sheet: the shot shows what the server holds, and the screen says what was lost.
   await expect(page).toHaveURL(sheetUrl(freshDemo))
   await expect(tile(page, id)).toHaveAttribute('data-state', 'undecided')
-  await expect(errorBanners(page)).toContainText('The decision wasn’t saved.')
+  await expect(errorBanners(page)).toContainText('The reject for DEMO0001 wasn’t saved.')
   expect(shotOf(await apiRoll(freshDemo), id).decision).toBe('undecided')
   expect((await apiRoll(freshDemo)).roll.counts.rejected).toBe(0)
 
-  // Retry decision now saves it.
-  await errorBanners(page).getByRole('button', { name: 'Retry decision' }).click()
+  // Retry reject now saves it.
+  await errorBanners(page).getByRole('button', { name: 'Retry reject' }).click()
   await expect.poll(async () => shotOf(await apiRoll(freshDemo), id).decision).toBe('reject')
   await expect(tile(page, id)).toHaveAttribute('data-state', 'reject')
   await expect(errorBanners(page)).toHaveCount(0)

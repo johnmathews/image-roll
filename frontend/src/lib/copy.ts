@@ -4,9 +4,9 @@
  * marks, a button is a verb and its object, an error says what failed, what is safe and what to
  * do. `src/__tests__/copy.spec.ts` holds these strings to the design system's banned words.
  */
-import type { Decision, GroupKind, RollState, RollSummary, UploadStatus } from '@/api/types'
+import type { Counts, Decision, GroupKind, RollState, RollSummary } from '@/api/types'
 
-import { count } from './format'
+import { count, localDay } from './format'
 
 const shots = (n: number): string => count(n, 'shot')
 
@@ -42,6 +42,8 @@ export function rollStatus(roll: RollSummary): { text: string; error: boolean } 
     analysed: `${n} · in review`,
     approved: `${n} · waiting for upload`,
     uploaded: `${n} · uploaded`,
+    nothing_kept: `${n} · nothing kept`,
+    closed: `${n} · closed`,
   }
   if (roll.state === 'approved' && roll.upload.status === 'failed') {
     return { text: 'Upload failed', error: true }
@@ -62,6 +64,9 @@ export const header = {
   approve: 'Approve roll',
   approving: 'Approving…',
   cancel: 'Cancel',
+  /** The one filter of the sheet: the confirm step's look at the rejected shots. */
+  showRejected: 'Show rejected',
+  showAll: 'Show all shots',
   counts: {
     shots: (n: number): string => (n === 1 ? 'shot' : 'shots'),
     kept: 'kept',
@@ -71,65 +76,200 @@ export const header = {
   },
 } as const
 
-/** " 9 rejected shots stay in the inbox.", or nothing when no shot is rejected. */
-function staying(rejected: number): string {
-  if (rejected === 0) return ''
-  return rejected === 1
-    ? ' 1 rejected shot stays in the inbox.'
-    : ` ${rejected} rejected shots stay in the inbox.`
-}
-
-const allRejected = (total: number): string =>
-  total === 1
-    ? 'The 1 shot is rejected and stays in the inbox.'
-    : `All ${total} shots are rejected and stay in the inbox.`
-
+/**
+ * What approving a roll does, in figures. Every sentence about Approve is built from these.
+ */
 export interface ApproveFigures {
   /** Every shot on the roll. */
   total: number
-  /** The shots that go to Immich: every shot that is not rejected. */
-  sending: number
-  rejected: number
+  kept: number
   undecided: number
+  rejected: number
+  /** The shots that go to Immich. */
+  sending: number
+  /** How many days a rejected shot stays set aside before it is deleted. */
+  days: number
+}
+
+/**
+ * The figures of the approve line, from the counts and the `retention_days` the API gave.
+ *
+ * This function and `approve` below are the only places that know what Approve does with each
+ * decision: a kept shot goes to Immich, an undecided shot is kept with the kept ones, and a
+ * rejected shot is set aside and deleted. A change to that rule changes these two and their
+ * tests in `copy.spec.ts`, and nothing else.
+ */
+export function approveFigures(counts: Counts, retentionDays: number): ApproveFigures {
+  return {
+    total: counts.shots,
+    kept: counts.kept,
+    undecided: counts.undecided,
+    rejected: counts.rejected,
+    sending: counts.shots - counts.rejected,
+    days: retentionDays,
+  }
+}
+
+const days = (n: number): string => count(n, 'day')
+const are = (n: number): string => (n === 1 ? 'is' : 'are')
+const rejectedShots = (n: number): string => count(n, 'rejected shot')
+
+/** " 9 rejected shots are set aside and deleted 14 days after the upload finishes.", or nothing. */
+function setAside({ rejected, days: n }: ApproveFigures): string {
+  if (rejected === 0) return ''
+  return ` ${rejectedShots(rejected)} ${are(rejected)} set aside and deleted ${days(n)} after the upload finishes.`
+}
+
+/** " 9 rejected shots are set aside when the upload finishes, and deleted 14 days later." */
+function setAsideWhen({ rejected, days: n }: ApproveFigures, when: string): string {
+  if (rejected === 0) return ''
+  return ` ${rejectedShots(rejected)} ${are(rejected)} set aside ${when}, and deleted ${days(n)} later.`
+}
+
+/** A roll with no shot to send. `when` says when the shots are set aside, if that is known. */
+function allRejected({ total, days: n }: ApproveFigures, when = ''): string {
+  const aside = when === '' ? 'set aside and' : `set aside ${when}, and`
+  return total === 1
+    ? `The 1 shot is rejected: it is ${aside} deleted ${days(n)} later.`
+    : `All ${total} shots are rejected: they are ${aside} deleted ${days(n)} later.`
+}
+
+/**
+ * What goes to Immich, said outright: the kept shots, and the undecided shots kept with them.
+ * "17 kept shots go to Immich, and 22 undecided shots are kept with them."
+ */
+function going({ kept, undecided }: ApproveFigures): string {
+  const go = (n: number): string => (n === 1 ? 'goes' : 'go')
+  if (kept === 0)
+    return `${count(undecided, 'undecided shot')} ${are(undecided)} kept and ${go(undecided)} to Immich.`
+  const sent = `${count(kept, 'kept shot')} ${go(kept)} to Immich`
+  if (undecided === 0) return `${sent}.`
+  return `${sent}, and ${count(undecided, 'undecided shot')} ${are(undecided)} kept with ${kept === 1 ? 'it' : 'them'}.`
+}
+
+/** What the header says once a roll is past review. `path` is set in the mono face. */
+export interface ResultCopy {
+  text: string
+  /** The folder that holds the set-aside files, relative to the photos root. */
+  path?: string
+  /** What follows the folder. */
+  rest?: string
 }
 
 export const approve = {
   /** The line under the button, before any press. */
-  note({ total, sending, rejected, undecided }: ApproveFigures): string {
-    if (sending === 0) return `Approving sends nothing to Immich. ${allRejected(total)}`
+  note(figures: ApproveFigures): string {
+    const { sending, undecided } = figures
+    if (sending === 0) return `Approving sends nothing to Immich. ${allRejected(figures)}`
     const included = undecided > 0 ? ', undecided shots included' : ''
-    return `Approving sends ${shots(sending)} to Immich${included}.${staying(rejected)}`
+    return `Approving sends ${shots(sending)} to Immich${included}.${setAside(figures)}`
   },
   /** The line of the second step. Approving is the one action Undo cannot reverse. */
-  confirmNote({ total, sending, rejected, undecided }: ApproveFigures): string {
-    if (sending === 0) return `This can’t be undone. Nothing goes to Immich. ${allRejected(total)}`
-    const included = undecided > 0 ? ', undecided shots included' : ''
-    const verb = sending === 1 ? 'goes' : 'go'
-    return `This can’t be undone. ${shots(sending)} ${verb} to Immich${included}.${staying(rejected)}`
+  confirmNote(figures: ApproveFigures): string {
+    if (figures.sending === 0) {
+      return `This can’t be undone. Nothing goes to Immich. ${allRejected(figures)}`
+    }
+    return `This can’t be undone. ${going(figures)}${setAside(figures)}`
   },
   confirm: ({ sending }: ApproveFigures): string =>
     sending === 0 ? 'Approve and upload nothing' : `Approve ${shots(sending)}`,
-  /** A failed upload is said beside this line, so the shots are then "in the outbox". */
-  approved({ total, sending, rejected }: ApproveFigures, upload?: UploadStatus): string {
-    if (sending === 0) return `Approved. Nothing was uploaded. ${allRejected(total)}`
-    const verb = sending === 1 ? 'is' : 'are'
-    const where = upload === 'failed' ? 'in the outbox' : 'queued for upload to Immich'
-    return (
-      `Approved. ${shots(sending)} ${verb} ${where}.${staying(rejected)}` +
-      ' Decisions on this roll can no longer change.'
-    )
+  /** The line of the second confirmation, for a roll with every shot rejected. */
+  confirmNothingNote({ total, days: n }: ApproveFigures): string {
+    const every =
+      total === 1
+        ? 'The 1 shot on this roll is rejected. Nothing goes to Immich, and it is'
+        : `Every shot on this roll is rejected. Nothing goes to Immich, and all ${total} shots are`
+    return `${every} set aside and deleted ${days(n)} later. Press again to approve.`
   },
-  uploaded({ total, sending, rejected }: ApproveFigures): string {
-    if (sending === 0) return `Nothing was uploaded. ${allRejected(total)}`
-    return `Uploaded ${shots(sending)} to Immich.${staying(rejected)}`
+  confirmNothing: 'Approve and keep nothing',
+  /** The line above the grid while only the rejected shots show. */
+  showing: ({ rejected }: ApproveFigures): string =>
+    `Showing the ${rejectedShots(rejected)}. To change a decision, cancel first.`,
+  /** Under the button while a change that wasn't saved still has its message on screen. */
+  blocked: (unsaved: number): string =>
+    unsaved === 1
+      ? 'Approve roll is off: 1 change wasn’t saved. Retry it, or dismiss its message, first.'
+      : `Approve roll is off: ${unsaved} changes weren’t saved. Retry each, or dismiss its message, first.`,
+  /**
+   * What became of a roll that is past review, or null while it is in review. One case for
+   * each state: a new state does not compile until it has a sentence here.
+   */
+  result(roll: RollSummary): ResultCopy | null {
+    const figures = approveFigures(roll.counts, roll.retention_days)
+    const { total, sending } = figures
+    switch (roll.state) {
+      case 'ingested':
+      case 'analysed':
+        return null
+      case 'approved': {
+        // A failed upload is said beside this line, so the shots are then "in the outbox".
+        const where =
+          roll.upload.status === 'failed' ? 'in the outbox' : 'queued for upload to Immich'
+        return {
+          text:
+            `Approved. ${shots(sending)} ${are(sending)} ${where}.` +
+            `${setAsideWhen(figures, 'when the upload finishes')} Decisions on this roll can no longer change.`,
+        }
+      }
+      case 'nothing_kept':
+        return {
+          text: `Approved. Nothing goes to Immich. ${allRejected(figures, 'when the roll is closed')}`,
+        }
+      case 'uploaded':
+        return {
+          text:
+            `Uploaded ${shots(sending)} to Immich. The roll isn’t closed yet` +
+            (figures.rejected === 0 ? '.' : `:${setAsideWhen(figures, 'when it is')}`),
+        }
+      case 'closed': {
+        const aside = roll.set_aside
+        if (aside === null) {
+          // No rejected shot: every shot went up. With rejected shots the API does not say
+          // which it was (kept after all with keep_all, or set aside and since deleted), so
+          // the sentence gives no figure it cannot know (docs/api.md §4.2.1, 3).
+          return {
+            text:
+              figures.rejected === 0
+                ? `Uploaded ${shots(total)} to Immich. Nothing is set aside.`
+                : 'The roll is closed. None of its files is set aside on the server.',
+          }
+        }
+        // The files' stages say what was set aside, never the decisions (docs/api.md §4.2.1).
+        const uploaded = total - aside.shots
+        const files = `(${count(aside.files, 'file')})`
+        const text =
+          uploaded > 0
+            ? `Uploaded ${shots(uploaded)} to Immich. ${rejectedShots(aside.shots)} ${files} ${are(aside.shots)} in`
+            : total === 1
+              ? `Nothing was uploaded. The 1 shot ${files} is in`
+              : `Nothing was uploaded. All ${total} shots ${files} are in`
+        return {
+          text,
+          path: `${aside.path}/`,
+          rest: `on the server until ${localDay(aside.delete_after)}, then deleted. To rescue one, copy it out of that folder before then.`,
+        }
+      }
+      default:
+        return unreachable(roll.state)
+    }
   },
 } as const
+
+/** Stops the build when a `switch` leaves out a case. */
+function unreachable(value: never): never {
+  throw new Error(`unhandled value: ${String(value)}`)
+}
 
 const KINDS: Record<GroupKind, string> = { burst: 'Burst', similar: 'Similar', single: 'Single' }
 
 export const group = {
   name: (position: number): string => `Group ${position + 1}`,
   kind: (kind: GroupKind): string => KINDS[kind],
+  /** While some of a group's shots are hidden: "Burst · 3 of 6 shots · 14:02". */
+  metaShowing(kind: string | null, shown: number, of: number, time: string | null): string {
+    const some = of === 1 ? null : `${shown} of ${shots(of)}`
+    return [kind, some, time].filter((part) => part !== null).join(' · ')
+  },
   /** "Burst · 5 shots · 14:02", "Single · 14:30". */
   meta(kind: GroupKind, n: number, time: string | null): string {
     return [KINDS[kind], kind === 'single' ? null : shots(n), time]
@@ -148,6 +288,8 @@ export const STATE_WORDS: Record<Decision, string> = {
   undecided: 'Undecided',
 }
 
+const REFUSED: Record<Decision, string> = { keep: 'Keep', reject: 'Reject', undecided: 'Change' }
+
 export const tile = {
   score: 'Score',
   pick: 'Pick',
@@ -158,6 +300,10 @@ export const tile = {
   noPreview: 'No preview',
   previewFailed: 'Preview didn’t load.',
   retryPreview: 'Retry preview',
+  /** In the photo's place on a closed roll, for a shot whose files are in `_rejected/`. */
+  setAside: 'Set aside',
+  /** The caption's line for a decision the server refused: "Keep wasn’t saved". */
+  refused: (decision: Decision): string => `${REFUSED[decision]} wasn’t saved`,
   rank: (rank: number, of: number): string => `${rank} of ${of}`,
 } as const
 
@@ -208,6 +354,8 @@ export const toast = {
   /** Z pressed after a decision or an undo that then failed: the undo was meant to follow it. */
   undoDropped: 'Nothing was undone, because the change before it wasn’t saved.',
   readOnly: 'Decisions on this roll can no longer change.',
+  /** P, X or Z between the two presses of Approve roll. The confirm line stays as it was read. */
+  confirming: 'Approve roll is waiting for its second press. Cancel it to change a decision.',
   /** What a screen reader calls the place toasts appear. */
   label: 'Notification',
   /** How to undo for someone who cannot reach the button in time. */
@@ -226,6 +374,10 @@ export const detail = {
   notScored: 'Not scored',
   notScoredYet: 'Not scored yet',
   noPreview: 'No preview',
+  setAside: 'Set aside',
+  /** Under "Set aside": where the shot's files are, and until when. */
+  setAsideWhere: (path: string, deleteAfter: string): string =>
+    `The files are in ${path}/ on the server until ${localDay(deleteAfter)}, then deleted.`,
   loading: 'Loading…',
   /** "Group 8 · Similar · shot 1 of 4" */
   where: (groupName: string, kind: string | null, index: number, of: number): string =>
@@ -252,6 +404,21 @@ export interface ErrorCopy {
   reason?: string
 }
 
+const REFUSED_NOUN: Record<Decision, string> = {
+  keep: 'keep',
+  reject: 'reject',
+  undecided: 'change',
+}
+const lowerFirst = (text: string): string => text.slice(0, 1).toLowerCase() + text.slice(1)
+
+/** "The keep for DSCF4129", "The reject for 3 shots". */
+function refusedWhat(decision: Decision, names: readonly string[]): string {
+  const whom = names.length === 1 ? names[0] : shots(names.length)
+  return decision === 'undecided'
+    ? `The change to ${whom}`
+    : `The ${REFUSED_NOUN[decision]} for ${whom}`
+}
+
 const SERVER_SILENT = 'The server didn’t answer.'
 const SERVER_LATE = 'The server didn’t answer in time.'
 const NOTHING_CHANGED = 'Nothing on it has changed.'
@@ -260,7 +427,6 @@ export const errors = {
   retryRolls: 'Retry rolls',
   retryRoll: 'Retry roll',
   retryShot: 'Retry shot',
-  retryDecision: 'Retry decision',
   retryUndo: 'Retry undo',
   rollsUnreachable: {
     failed: 'The rolls didn’t load.',
@@ -305,29 +471,43 @@ export const errors = {
   }),
   preview: (name: string): ErrorCopy => ({
     failed: `The preview for ${name} didn’t load.`,
-    detail: 'The original is safe in the inbox.',
+    detail: 'The original is safe on the server.',
   }),
-  /** A decision the server refused. The shots on screen are back as the server has them. */
-  decision: (names: readonly string[], serverSays: string | null): ErrorCopy => ({
-    failed: names.length === 1 ? 'The decision wasn’t saved.' : 'The decisions weren’t saved.',
-    detail:
-      (names.length === 1
-        ? `${names[0]} is back as it was.`
-        : `${shots(names.length)} are back as they were.`) +
-      (serverSays === null ? ` ${SERVER_SILENT} Check that it is running, then try again.` : ''),
-    ...(serverSays === null ? {} : { reason: serverSays }),
-  }),
+  /**
+   * A decision the server refused. It names the decision and the shot, and says what the shot
+   * is now, which is what an approval would act on. `now` is the one shot's state.
+   */
+  refusedDecision(
+    decision: Decision,
+    names: readonly string[],
+    now: Decision | null,
+    serverSays: string | null,
+  ): ErrorCopy {
+    const one = names.length === 1 && now !== null
+    return {
+      failed: `${refusedWhat(decision, names)} wasn’t saved.`,
+      detail:
+        (one
+          ? `${names[0]} is still ${STATE_WORDS[now].toLowerCase()}.`
+          : `The ${shots(names.length)} are as the server has them.`) +
+        (serverSays === null ? ` ${SERVER_SILENT} Check that it is running, then retry.` : ''),
+      ...(serverSays === null ? {} : { reason: serverSays }),
+    }
+  },
   /** A decision the server did not answer in time. It may have saved it all the same. */
-  decisionUnknown: (names: readonly string[]): ErrorCopy => ({
-    failed:
-      names.length === 1
-        ? 'It isn’t known whether the decision was saved.'
-        : 'It isn’t known whether the decisions were saved.',
+  refusedUnknown: (decision: Decision, names: readonly string[]): ErrorCopy => ({
+    failed: `It isn’t known whether ${lowerFirst(refusedWhat(decision, names))} was saved.`,
     detail:
       names.length === 1
-        ? `${SERVER_LATE} ${names[0]} shows what the server last confirmed. Check it, then try again.`
-        : `${SERVER_LATE} The ${shots(names.length)} show what the server last confirmed. Check them, then try again.`,
+        ? `${SERVER_LATE} ${names[0]} shows what the server last confirmed. Check it, then retry or dismiss this message.`
+        : `${SERVER_LATE} The ${shots(names.length)} show what the server last confirmed. Check them, then retry or dismiss this message.`,
   }),
+  /** "Retry keep", "Retry reject". */
+  retryRefused: (decision: Decision): string => `Retry ${REFUSED_NOUN[decision]}`,
+  showShot: 'Show shot',
+  dismiss: 'Dismiss message',
+  /** What a screen reader calls the place the refused decisions are listed. */
+  refusedLabel: 'Changes that weren’t saved',
   decisionOnApprovedRoll: {
     failed: 'The decision wasn’t saved.',
     detail: 'This roll has been approved, and its decisions can no longer change.',
@@ -356,6 +536,17 @@ export const errors = {
     detail:
       'The server holds other decisions than the ones on screen when Approve was pressed. The counts now show the server’s. Check them, then approve again.',
   },
+  /** The confirm step closed by itself: a decision changed between the two presses. */
+  approvalCancelled: {
+    failed: 'Approve roll was cancelled.',
+    detail:
+      'The decisions changed while it waited for the second press. Check the counts, then approve again.',
+  },
+  /** The server refused the confirmation of an all-rejected roll: a shot is no longer rejected. */
+  approvalNotAllRejected: (counts: Counts): ErrorCopy => ({
+    failed: 'The roll wasn’t approved.',
+    detail: `Not every shot is rejected any more: the server now holds ${count(counts.kept, 'kept shot')} and ${count(counts.undecided, 'undecided shot')}. The counts show the server’s. Check them, then approve again.`,
+  }),
   /** An approval the server did not answer in time. It may still be copying the files. */
   approvalUnknown: {
     failed: 'It isn’t known whether the roll was approved.',
@@ -435,7 +626,7 @@ export const errors = {
   /** An approved roll whose upload needs a hand, in the server's words. */
   uploadWaiting: (reason: string): ErrorCopy => ({
     failed: 'The upload isn’t finished.',
-    detail: 'The roll is approved, and the originals are safe in the inbox.',
+    detail: 'The roll is approved, and every original is safe on the server.',
     reason,
   }),
 } as const
@@ -449,6 +640,8 @@ export function shotLabel(parts: {
   rank: string | null
   suggestion: string | null
   video: boolean
+  /** "set aside", "keep wasn’t saved": what the tile says beyond its caption's first lines. */
+  notes?: readonly string[]
 }): string {
   return [
     `Shot ${parts.number}`,
@@ -458,6 +651,7 @@ export function shotLabel(parts: {
     parts.score === null ? 'not scored' : `score ${parts.score}`,
     parts.rank === null ? null : `${parts.rank} in its group`,
     parts.suggestion?.toLowerCase() ?? null,
+    ...(parts.notes ?? []).map((note) => note.toLowerCase()),
   ]
     .filter((part) => part !== null)
     .join(', ')

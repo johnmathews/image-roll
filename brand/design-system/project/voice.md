@@ -25,8 +25,8 @@ The owner chose this voice on 2026-12-12 from three options ("plain words (b)").
 - **A state is one word.** Kept, Rejected, Undecided. A roll's state is a short phrase after its count: "48 shots · in review".
 - **A reason names what the analysis saw.** Two or three words, sentence case, no full stop: "Eyes closed", "Soft", "Flat depth". A reason never says what to do. The reviewer decides.
 - **A suggestion is labelled as one.** The analysis suggests and never decides: "Pick" and "Suggested reject". The words Kept and Rejected belong to the reviewer's decisions.
-- **An error says what failed, what is safe, and what to do.** "The preview for DSCF4138 didn't load. The original is safe in the inbox." Then one button, "Retry preview". When a fix needs the server, the message gives the command to run.
-- **A consequence is stated before the button.** Approving a roll cannot be undone, and no dialog asks first. The line by the button says what the press does: "Approving sends 39 shots to Immich, undecided shots included."
+- **An error says what failed, what is safe, and what to do.** "The preview for DSCF4138 didn't load. The original is safe on the server." Then one button, "Retry preview". When a fix needs the server, the message gives the command to run.
+- **A consequence is stated before the button.** Approving a roll cannot be undone, and no dialog asks first. The line by the button says what the press does, and says outright what is deleted: "Approving sends 39 shots to Immich, undecided shots included. 9 rejected shots are set aside and deleted 14 days after the upload finishes."
 - **Undo in place of a question.** A decision happens at once and a toast offers Undo. The app never asks "Are you sure?" about something Undo reverses.
 - **A toast is one sentence, a fact in the past tense.** "Rejected 3 shots." The caption under each photo holds the same fact, so nothing is lost when the toast goes.
 - **Progress says what is happening, with figures.** "Analysing 64 of 112 shots", "Approving…". The words keep full colour.
@@ -46,7 +46,9 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | The preview for frame 33 didn't develop. | The preview for DSCF4138 didn't load. |
 | Develop preview again | Retry preview |
 | Are you sure you want to reject 3 shots? | Rejected 3 shots. (With an Undo button.) |
-| Success! Your roll was approved successfully. | Approved. 39 shots are queued for upload to Immich. 9 rejected shots stay in the inbox. |
+| Success! Your roll was approved successfully. | Approved. 39 shots are queued for upload to Immich. 9 rejected shots are set aside when the upload finishes, and deleted 14 days later. |
+| 9 rejected shots stay in the inbox. | 9 rejected shots are set aside and deleted 14 days after the upload finishes. |
+| Save failed. Try again. | The keep for DSCF4129 wasn't saved. DSCF4129 is still rejected. (With "Retry keep", "Show shot" and "Dismiss message".) |
 | Submit | Approve roll |
 | Processing… | Analysing 64 of 112 shots |
 | Upload error (code 1) | The upload to Immich failed. The 39 shots are safe in the outbox. On the server, run `image-roll upload 2026-12-11_x100vi_01 --retry` |
@@ -69,7 +71,9 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Pick, Suggested reject | The analysis's two suggestions. |
 | Score, reasons | What the analysis measured, as a number from 0 to 100, and what it saw. |
 | Approve | Send every shot that is not rejected to the outbox for upload. Decisions are final after it. |
-| Inbox, outbox | Where the originals stay, and where approved shots wait for upload. |
+| Set aside | What happens to a rejected shot's files once the roll's upload has finished: they move to `_rejected/<roll>/` on the server and are deleted a set number of days later. The app never says a file "stays" anywhere. |
+| Closed | A roll whose kept files are in the library and whose rejected files are set aside. |
+| Outbox | Where approved shots wait for upload. |
 | Log in, log out | Start and end a session with the one user name and password set on the server. "Login" is the noun: "The login didn't work." |
 
 ## Banned words

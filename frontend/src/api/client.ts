@@ -171,7 +171,8 @@ export interface Client {
   /** One shot goes to the shot's own route. Several go to the roll's batch route as one action. */
   setDecision(roll: string, shotIds: readonly number[], decision: Decision): Promise<DecisionResult>
   undo(roll: string): Promise<UndoResult>
-  approve(roll: string): Promise<ApproveResult>
+  /** `rejectAll` confirms that every shot of the roll is rejected (docs/api.md §4.9). */
+  approve(roll: string, options?: { rejectAll?: boolean }): Promise<ApproveResult>
   /** Who is logged in. Fails with `login_required` when nobody is, on a server with a login. */
   getSession(): Promise<Session>
   logIn(username: string, password: string): Promise<Session>
@@ -288,8 +289,13 @@ export function createClient(
           })
     },
     undo: (name) => request<UndoResult>('POST', `${roll(name)}/undo`, {}),
-    approve: (name) =>
-      request<ApproveResult>('POST', `${roll(name)}/approve`, {}, TIMEOUTS_MS.approve),
+    approve: (name, options) =>
+      request<ApproveResult>(
+        'POST',
+        `${roll(name)}/approve`,
+        options?.rejectAll ? { reject_all: true } : {},
+        TIMEOUTS_MS.approve,
+      ),
     getSession: () => request<Session>('GET', SESSION_PATH),
     logIn: (username, password) => request<Session>('POST', SESSION_PATH, { username, password }),
     logOut: () => request<Session>('DELETE', SESSION_PATH),

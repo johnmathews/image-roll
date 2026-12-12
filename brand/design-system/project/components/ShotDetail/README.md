@@ -25,7 +25,10 @@ J and K move to the next and the previous shot. P keeps, X rejects, E edits, Esc
 - **A video:** the poster, and in place of Signals one line: "Videos are not scored."
 - **Not scored yet:** Score, Rank and Signals give way to one line: "Not scored yet".
 - **No preview:** the photo's place says "No preview" and, under it, the reason the analysis gave. Score, Rank and Signals give way to "Not scored".
+- **Set aside:** on a closed roll, a rejected shot's photo is gone from the server's cache with its files. The photo's place says "Set aside" and, under it in `caption`, "The files are in _rejected/2026-12-11_x100vi_01/ on the server until 2026-12-26, then deleted."
 - **The preview failed:** an InlineError takes the photo's place.
+- **A decision that wasn't saved:** its InlineError sits above the photo, as on the ContactSheet.
+- **Between the two presses of ApproveRoll:** the Keep and Reject buttons are absent, as on an approved roll.
 - **On an approved roll:** the three buttons are absent.
 
 ## You provide

@@ -17,6 +17,16 @@ export function clock(captureTime: string | null): string | null {
   return match?.[1] ?? null
 }
 
+/**
+ * The day of an instant the server gave in UTC, in the reader's own zone and as the pipeline
+ * writes a day: "2026-12-26".
+ */
+export function localDay(iso: string): string {
+  const at = new Date(iso)
+  const two = (n: number): string => String(n).padStart(2, '0')
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`
+}
+
 /** A video's length: "0:42", "1:15", "1:02:03". */
 export function videoLength(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds))

@@ -56,9 +56,15 @@ A visual change starts as a mockup and waits for a pick before any code. Each qu
 | Mockup | Question | Decision |
 | --- | --- | --- |
 | [261212-brand-directions](../brand/design-system/mockups/261212-brand-directions/README.md) | Which brand direction, and which voice | Safelight with grease-pencil marks, and the plain voice (2026-12-12) |
+<<<<<<< HEAD
 | [261212-approve](../brand/design-system/mockups/261212-approve/README.md) | What the Approve step says about rejects, and how to look them over | Waiting for John's pick |
 | [261212-refused-decisions](../brand/design-system/mockups/261212-refused-decisions/README.md) | Where a refused decision's message sits | Waiting for John's pick |
 | [261212-login](../brand/design-system/mockups/261212-login/README.md) | What the login screen looks like | 3a: a panel in the middle, with the message above it as an InlineError (2026-12-12). Built with the countdown, in seconds as words under the message: the API gives the seconds left |
+=======
+| [261212-approve](../brand/design-system/mockups/261212-approve/README.md) | What the Approve step says about rejects, and how to look them over | 1a: one line in the header with the counts and the days, and "Show rejected" filters the sheet (2026-12-12). Built with days in place of a date: no date exists before the upload ends |
+| [261212-refused-decisions](../brand/design-system/mockups/261212-refused-decisions/README.md) | Where a refused decision's message sits | 2c: a message pinned above the sheet with the server's reason and three buttons, and a line on the shot's caption (2026-12-12) |
+| [261212-login](../brand/design-system/mockups/261212-login/README.md) | What the login screen looks like | 3a: a panel in the middle, with the message above it as an InlineError (2026-12-12). Built without the countdown: the API gives no time to count |
+>>>>>>> eng-keepers-only-h
 | [261212-opening-a-shot](../brand/design-system/mockups/261212-opening-a-shot/README.md) | How a tap opens a shot, and where next and previous sit on a phone | Waiting for John's pick |
 | [261212-edit-coming](../brand/design-system/mockups/261212-edit-coming/README.md) | How Edit shows before it is built | Waiting for John's pick |
 | [261212-blurry-and-soft](../brand/design-system/mockups/261212-blurry-and-soft/README.md) | How a tile says Blurry or Soft | 6a: "Blurry" and "Soft", set like any other reason (2026-12-12) |

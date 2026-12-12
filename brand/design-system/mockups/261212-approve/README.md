@@ -2,7 +2,7 @@
 
 **Question:** how the Approve step shows that rejected shots are set aside and deleted 14 days after the upload finishes: the count, the date, a look at the rejected shots, the second confirmation for a roll with every shot rejected, and the approved roll afterwards. Stays as it is: Approve is two presses in the header with no dialog, and the app has no Restore.
 
-**Status:** open
+**Status:** decided (2026-12-12): 1a. One line in the header, and a filter.
 
 **Link:** not published yet. The page is built and checked locally (`dist/preview.html`).
 
@@ -25,8 +25,25 @@ Recommended: **1a.** It keeps the step in the header with the whole sheet in vie
 
 ## Decision
 
-Pending. When the owner picks: the option, the owner's words, the date, and the line it became in
+**1a. One line in the header, and a filter**, picked by the owner on 2026-12-12 by its number: "1a".
+Approve stays two presses in the header. It is built as the ApproveRoll card's second step with
+"Show rejected", the ContactSheet's state that shows the rejected shots alone, and
+`frontend/src/components/ApproveRoll.vue`. It is rows 34 to 38 of section 10 in
 [docs/brand-design.md](../../../../docs/brand-design.md).
+
+The owner asked one thing of the line when he picked: "whats the difference between accepted and
+nothing?" An undecided shot is kept at Approve exactly like a kept one, so the line says so
+outright. It names the kept shots, the undecided shots that are kept with them (only when there
+are any) and the rejected shots that are set aside and deleted.
+
+Two parts of 1a are built differently from the drawing.
+
+1. **Days, never a date, before the approval.** The mockup drew a date on the line. The 14 days
+   count from the end of the upload, which has not happened at Approve, so a date there would be
+   made up. The line says "deleted 14 days after the upload finishes", with the number of days the
+   API gives. A closed roll shows the date, which the API then gives.
+2. **The rejected photos keep their marks and their dimming** under "Show rejected", as 1a drew
+   them. The mix the page offered (1a with the photos drawn clean) was not picked.
 
 ## Rounds
 
