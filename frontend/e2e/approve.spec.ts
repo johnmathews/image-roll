@@ -253,7 +253,13 @@ test('an approval is not sent when the server holds other decisions than the con
   const order = readingOrder(await apiRoll(freshDemo))
   const total = order.length
   await openSheet(page, freshDemo)
+  // This page's own keep is answered first: an answer that comes after the other window's
+  // write shows the page the server's counts, and the confirm line would then be right.
+  const saved = page.waitForResponse(
+    (answer) => answer.url().endsWith('/decision') && answer.request().method() === 'PUT',
+  )
   await page.keyboard.press('p')
+  await saved
   await expect(page.locator('[data-part="toast"]')).toContainText('Kept 1 shot.')
   // Another window keeps a shot. This page is not told.
   const keptElsewhere = await page.evaluate(async (id) => {
