@@ -5,10 +5,15 @@
  * styles/main.css (.shot-group) and never named on screen.
  */
 import type { Section } from '@/lib/sections'
+import type { ShotNote } from '@/stores/sheet'
 
 import ShotTile from './ShotTile.vue'
 
-defineProps<{ section: Section; focusedId: number | null }>()
+defineProps<{
+  section: Section
+  focusedId: number | null
+  notes?: ReadonlyMap<number, ShotNote>
+}>()
 const emit = defineEmits<{ pick: [id: number]; open: [id: number]; retry: [id: number] }>()
 </script>
 
@@ -24,6 +29,8 @@ const emit = defineEmits<{ pick: [id: number]; open: [id: number]; retry: [id: n
       :shot="shot"
       :ranked="section.ranked"
       :focused="shot.id === focusedId"
+      :refused="notes?.get(shot.id)?.refused"
+      :set-aside="notes?.get(shot.id)?.setAside"
       @pick="emit('pick', $event)"
       @open="emit('open', $event)"
       @retry="emit('retry', $event)"

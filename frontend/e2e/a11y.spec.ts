@@ -14,15 +14,18 @@ import type { Page } from '@playwright/test'
 
 import { type Demo, startDemo } from './support/demo.ts'
 import {
+  apiRoll,
   DEMO_ROLL,
   expect,
   openSheet,
+  readingOrder,
   settled,
   sheetUrl,
   signIn,
   signOut,
   test,
 } from './support/fixtures.ts'
+import { approve, close, decide, uploadedNotClosed } from './support/pipeline.ts'
 
 const DARK = { attribute: 'data-theme' } as const
 const THEMES = ['light', 'dark'] as const
@@ -85,6 +88,60 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
       await openSheet(page, demo)
       await page.getByRole('button', { name: 'Approve roll' }).click()
       await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    },
+  },
+  {
+    name: 'the second step of Approve roll, showing the rejected shots alone',
+    open: async (page, demo) => {
+      await openSheet(page, demo)
+      await page.keyboard.press('x')
+      await page.keyboard.press('j')
+      await page.keyboard.press('x')
+      await expect(page.locator('[data-count="rejected"] b')).toHaveText('2')
+      await page.getByRole('button', { name: 'Approve roll' }).click()
+      await page.getByRole('button', { name: 'Show rejected' }).click()
+      await expect(page.locator('[data-part="showing"]')).toBeVisible()
+      await expect(page.locator('[data-shot-id]')).toHaveCount(2)
+    },
+  },
+  {
+    name: 'the second confirmation of a roll with every shot rejected',
+    open: async (page, demo) => {
+      const roll = await apiRoll(demo)
+      await decide(
+        demo,
+        readingOrder(roll).map((shot) => shot.id),
+        'reject',
+      )
+      await openSheet(page, demo)
+      await page.getByRole('button', { name: 'Approve roll' }).click()
+      await page.getByRole('button', { name: 'Approve and upload nothing' }).click()
+      await expect(page.getByRole('button', { name: 'Approve and keep nothing' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    },
+  },
+  {
+    name: 'two decisions that were not saved, with Approve roll off',
+    open: async (page, demo) => {
+      await openSheet(page, demo)
+      await page.route('**/api/shots/*/decision', (route) =>
+        route.fulfill({
+          status: 503,
+          json: {
+            error: {
+              code: 'catalogue_busy',
+              message: 'Another process holds the catalogue.',
+              hint: 'Try again.',
+            },
+          },
+        }),
+      )
+      await page.keyboard.press('p')
+      await page.keyboard.press('j')
+      await page.keyboard.press('x')
+      await expect(page.getByRole('alert')).toHaveCount(2)
+      await expect(page.locator('[data-part="refused"]')).toHaveCount(2)
+      await expect(page.getByRole('button', { name: 'Approve roll' })).toBeDisabled()
     },
   },
   {
@@ -253,6 +310,58 @@ test.describe('an approved roll', () => {
     await openSheet(page, approved)
     expect(await fitsItsWidth(page)).toBe(true)
   })
+})
+
+test.describe('a closed roll', () => {
+  let closed: Demo
+  let setAside: number
+
+  test.beforeAll(async () => {
+    closed = await startDemo()
+    setAside = readingOrder(await apiRoll(closed))[1]!.id
+    await decide(closed, [setAside], 'reject')
+    await approve(closed)
+    await uploadedNotClosed(closed)
+    await close(closed)
+  })
+  test.afterAll(async () => {
+    await closed.stop()
+  })
+
+  const screens = [
+    {
+      name: 'the sheet',
+      open: async (page: Page) => {
+        await openSheet(page, closed)
+        await expect(page.locator('[data-part="set-aside-path"]')).toBeVisible()
+        await expect(page.locator('[data-shot-id] [data-part="set-aside"]')).toHaveCount(1)
+      },
+    },
+    {
+      name: 'a shot that was set aside',
+      open: async (page: Page) => {
+        await signIn(page.context(), closed)
+        await page.goto(`${closed.url}/rolls/${DEMO_ROLL}/shots/${setAside}`)
+        await expect(page.locator('[data-part="detail"] [data-part="set-aside"]')).toBeVisible()
+      },
+    },
+  ]
+  for (const screen of screens) {
+    for (const theme of THEMES) {
+      test(`${screen.name}: no WCAG A or AA violation in ${theme}`, async ({ page }) => {
+        await screen.open(page)
+        await setTheme(page, theme)
+        expect(await violations(page)).toEqual([])
+      })
+    }
+
+    test(`${screen.name}: does not scroll sideways at 375px`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 760 })
+      await screen.open(page)
+      await settled(page)
+      expect(await fitsItsWidth(page)).toBe(true)
+    })
+  }
 })
 
 test.describe('before the first roll', () => {

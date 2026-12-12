@@ -8,7 +8,20 @@
  */
 
 export type Decision = 'keep' | 'reject' | 'undecided'
-export type RollState = 'ingested' | 'analysed' | 'approved' | 'uploaded'
+/**
+ * A roll's states, in the order a roll goes through them (docs/catalogue.md §4). `nothing_kept`
+ * is an approved roll with every shot rejected. A roll is `closed` once its kept files are in
+ * the library and its rejected files are set aside.
+ */
+export const ROLL_STATES = [
+  'ingested',
+  'analysed',
+  'approved',
+  'uploaded',
+  'nothing_kept',
+  'closed',
+] as const
+export type RollState = (typeof ROLL_STATES)[number]
 export type UploadStatus = 'none' | 'ready' | 'uploading' | 'failed'
 export type GroupKind = 'burst' | 'similar' | 'single'
 export type Suggestion = 'pick' | 'reject' | 'none'
@@ -39,6 +52,24 @@ export interface RollSummary {
   created_at: string
   counts: Counts
   upload: UploadInfo
+  /** True when `state` is `closed`. */
+  closed: boolean
+  /** How many days a rejected file stays set aside before it is deleted. */
+  retention_days: number
+  /** Where the roll's rejected files are and when they go. Null unless closed with files set aside. */
+  set_aside: SetAside | null
+}
+
+/** What became of a closed roll's rejected files (§4.2.1). */
+export interface SetAside {
+  /** The folder that holds them, relative to the photos root: `_rejected/<roll name>`. */
+  path: string
+  files: number
+  shots: number
+  /** ISO 8601, in UTC with its offset. */
+  set_aside_at: string
+  /** The earliest time the files may be deleted, in the same form. */
+  delete_after: string
 }
 
 /** The roll inside `GET /api/rolls/{name}` (§4.3). */

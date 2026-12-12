@@ -121,6 +121,15 @@ export interface ApiRoll {
     undoable: number
     counts: Record<'shots' | 'kept' | 'rejected' | 'undecided' | 'videos', number>
     upload: { status: string; reason: string | null }
+    closed: boolean
+    retention_days: number
+    set_aside: null | {
+      path: string
+      files: number
+      shots: number
+      set_aside_at: string
+      delete_after: string
+    }
   }
   groups: { id: number; position: number; kind: string; shots: ApiShot[] }[]
   not_scored: ApiShot[]

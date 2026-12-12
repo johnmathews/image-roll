@@ -27,7 +27,10 @@ Exactly one shot has focus. A click or a tap on a shot moves focus to it.
 
 - **In review:** as above.
 - **Being analysed:** shots appear as they are copied. A shot the analysis has not reached says "Not scored yet".
-- **Approved or uploaded:** read-only. P, X and E do nothing, and the ShortcutBar and the PhoneActionBar drop them.
+- **Approved, uploaded or closed:** read-only. P, X and E do nothing, and the ShortcutBar and the PhoneActionBar drop them. On a closed roll a rejected shot's ShotTile says "Set aside".
+- **Between the two presses of ApproveRoll:** P, X and Z do nothing and a Toast says why. The ShortcutBar drops Keep and Reject and the PhoneActionBar is absent. J, K and ⏎ work as usual.
+- **Showing the rejected shots:** ApproveRoll's "Show rejected" leaves only the rejected shots on the grid, in their groups, with their marks and their dimming. One line above the grid, in `caption` and `ink-secondary` with `role="status"`, says "Showing the 9 rejected shots. To change a decision, cancel first." A group's line says how many of its shots show: "Burst · 2 of 5 shots · 14:02". A group with none is absent. J and K walk the shots that show. "Show all shots", Cancel or the approval brings every shot back. It is the sheet's only filter.
+- **A decision that wasn't saved:** its InlineError is pinned above the grid, and stays in view while the sheet scrolls.
 - **A roll with one failure:** an InlineError sits above the grid.
 
 ## You provide

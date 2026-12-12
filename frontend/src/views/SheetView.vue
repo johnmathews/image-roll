@@ -12,6 +12,7 @@ import ContactSheet from '@/components/ContactSheet.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import InlineError from '@/components/InlineError.vue'
 import PhoneActionBar from '@/components/PhoneActionBar.vue'
+import RefusedDecisions from '@/components/RefusedDecisions.vue'
 import SheetHeader from '@/components/SheetHeader.vue'
 import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
 import UndoToast from '@/components/UndoToast.vue'
@@ -54,6 +55,7 @@ const loadFailure = computed(() =>
 /** What an approved roll's upload needs, when it needs anything. */
 const uploadProblem = computed(() => {
   const roll = sheet.roll
+  // Only an approved roll waits for an upload. Every later state has had it.
   if (!roll || roll.state !== 'approved') return null
   if (roll.upload.status === 'failed') {
     return copy.errors.upload(roll.name, sheet.figures.sending, roll.upload.reason)
@@ -68,9 +70,11 @@ function open(id: number | null = sheet.focusedId): void {
 }
 
 const key = paletteKeycap()
+/** True while P, X and Z act: the roll is in review and Approve roll is not between presses. */
+const deciding = computed(() => sheet.reviewable && sheet.approval.step === 'idle')
 const hints = computed<KeyHint[]>(() => [
   { keys: [{ k: 'J' }, { k: 'K' }], does: copy.keys.move },
-  ...(sheet.reviewable
+  ...(deciding.value
     ? [
         { keys: [{ k: 'P' }], does: copy.keys.keep },
         { keys: [{ k: 'X' }], does: copy.keys.reject },
@@ -106,11 +110,28 @@ useShortcuts({
     open()
   },
   Escape: (event) => {
-    if (sheet.approval.step !== 'confirming') return
+    if (sheet.approval.step !== 'confirming' && sheet.approval.step !== 'confirmingNothing') return
     event.preventDefault()
     sheet.cancelApprove()
   },
 })
+
+/** Show shot: focus goes to the refused decision's shot, and the sheet scrolls to it. */
+function showRefused(id: number): void {
+  sheet.showRefusal(id)
+  void nextTick(() => grid.value?.focusCurrent('center'))
+}
+
+// A confirm step that closed by itself leaves Approve roll switched off, and a switched-off
+// button cannot hold focus. Focus goes back to the shot.
+watch(
+  () => sheet.approval.step,
+  (step, before) => {
+    if (step === 'idle' && before !== 'approving' && sheet.blocked > 0) {
+      void nextTick(() => grid.value?.focusCurrent())
+    }
+  },
+)
 
 // When the approval ends, its buttons are gone. Focus goes back to the shot.
 watch(
@@ -129,15 +150,16 @@ watch(
     <SheetHeader :name="name" :counts="counts">
       <ApproveRoll
         v-if="ready && sheet.roll"
-        :state="sheet.roll.state"
-        :reviewable="sheet.reviewable"
+        :roll="sheet.roll"
         :step="sheet.approval.step"
         :figures="sheet.figures"
-        :upload="sheet.roll.upload"
+        :showing="sheet.approval.showing"
+        :blocked="sheet.blocked"
         :just-approved="sheet.approval.justApproved"
         @begin="sheet.beginApprove()"
         @cancel="sheet.cancelApprove()"
         @confirm="sheet.confirmApprove()"
+        @toggle-rejected="sheet.toggleRejected()"
       />
       <!-- While the roll loads, the button and its line keep their room, so nothing jumps. -->
       <template v-else-if="sheet.status === 'loading'">
@@ -147,10 +169,31 @@ watch(
     </SheetHeader>
 
     <div class="flex-none sm:min-h-0 sm:flex-1 sm:overflow-y-auto" data-part="sheet-region">
+      <!-- Pinned: a change that wasn't saved stays in view while the sheet scrolls under it.
+           Past half the window's height the block scrolls in itself, so the sheet still shows. -->
+      <div
+        v-if="sheet.refusals.length > 0 || sheet.problem"
+        class="bg-canvas border-line sticky top-0 z-10 grid max-h-[50dvh] gap-3 overflow-y-auto border-b px-3 py-3 sm:px-6"
+        data-part="unsaved"
+      >
+        <RefusedDecisions
+          :refusals="sheet.refusals"
+          @retry="sheet.retryRefusal($event)"
+          @show="showRefused($event)"
+          @dismiss="sheet.dismissRefusal($event)"
+        />
+        <InlineError v-if="sheet.problem" :copy="sheet.problem.copy">
+          <div class="flex flex-wrap gap-2">
+            <AppButton v-if="sheet.problem.retry" @click="sheet.problem.retry()">
+              {{ sheet.problem.retryLabel }}
+            </AppButton>
+            <AppButton @click="sheet.dismissProblem()">{{ copy.errors.dismiss }}</AppButton>
+          </div>
+        </InlineError>
+      </div>
       <div
         v-if="
           loadFailure ||
-          sheet.problem ||
           sheet.approval.failed ||
           uploadProblem ||
           (ready && sheet.roll?.state === 'ingested')
@@ -165,22 +208,26 @@ watch(
         </InlineError>
         <InlineError v-if="sheet.approval.failed" :copy="sheet.approval.failed" />
         <InlineError v-if="uploadProblem" :copy="uploadProblem" />
-        <InlineError v-if="sheet.problem" :copy="sheet.problem.copy">
-          <AppButton v-if="sheet.problem.retry" @click="sheet.problem.retry()">
-            {{ sheet.problem.retryLabel }}
-          </AppButton>
-        </InlineError>
         <EmptyState v-if="ready && sheet.roll?.state === 'ingested'">
           {{ copy.empty.notAnalysed }} {{ copy.empty.notAnalysedCommand }}
           <code class="font-mono text-xs wrap-anywhere">{{ copy.empty.analyseCommand(name) }}</code>
         </EmptyState>
       </div>
 
+      <p
+        v-if="ready && sheet.approval.showing === 'rejected'"
+        class="caption text-ink-secondary px-3 pt-3 sm:px-6 sm:pt-4"
+        role="status"
+        data-part="showing"
+      >
+        {{ copy.approve.showing(sheet.figures) }}
+      </p>
       <ContactSheet
         v-if="ready"
         ref="grid"
         :sections="sheet.sections"
         :focused-id="sheet.focusedId"
+        :notes="sheet.notes"
         @pick="sheet.focus($event)"
         @focus="sheet.focus($event)"
         @open="open($event)"
@@ -198,7 +245,7 @@ watch(
   <UndoToast :toast="sheet.toast" @undo="sheet.undo()" @dismiss="sheet.dismissToast($event)" />
   <ShortcutBar class="hidden sm:flex" :hints="hints" />
   <PhoneActionBar
-    v-if="ready && sheet.reviewable"
+    v-if="ready && deciding"
     class="sm:hidden"
     @keep="sheet.decide('keep')"
     @reject="sheet.decide('reject')"

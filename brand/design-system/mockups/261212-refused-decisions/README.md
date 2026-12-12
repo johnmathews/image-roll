@@ -2,7 +2,7 @@
 
 **Question:** where the message for a keep or reject the server refused sits, now that it stays until dismissed and names the shot. Stays as it is: the message is an error in `error-ink` with the error glyph, and the shot shows the state the server holds.
 
-**Status:** open
+**Status:** decided (2026-12-12): 2c. Both.
 
 **Link:** not published yet. The page is built and checked locally (`dist/preview.html`).
 
@@ -24,8 +24,15 @@ Recommended: **2c.** The message cannot be scrolled away or missed, and the line
 
 ## Decision
 
-Pending. When the owner picks: the option, the owner's words, the date, and the line it became in
+**2c. Both**, picked by the owner on 2026-12-12 by its number: "2c". The message is pinned above
+the sheet with the server's reason and "Retry keep", "Show shot" and "Dismiss message", and the
+shot's caption says "Keep wasn’t saved". It is built as a state of the InlineError card, the
+"Decision not saved" state of the ShotTile card, `frontend/src/components/RefusedDecisions.vue` and
+`ShotTile.vue`. It is rows 39 to 41 of section 10 in
 [docs/brand-design.md](../../../../docs/brand-design.md).
+
+The line on the shot has no buttons of its own. 2b drew Retry and Dismiss under it, and 2c puts
+them in the message above, one place for the actions.
 
 ## Rounds
 

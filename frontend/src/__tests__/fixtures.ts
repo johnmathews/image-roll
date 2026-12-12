@@ -67,6 +67,9 @@ export function rollHead(overrides: Partial<RollHead> = {}): RollHead {
     created_at: '2026-12-12T00:41:07.123456+00:00',
     counts: { shots: 0, kept: 0, rejected: 0, undecided: 0, videos: 0 },
     upload: { status: 'none', reason: null },
+    closed: false,
+    retention_days: 14,
+    set_aside: null,
     undoable: 0,
     ...overrides,
   }

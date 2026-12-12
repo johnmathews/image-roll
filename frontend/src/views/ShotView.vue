@@ -17,6 +17,7 @@ import InlineError from '@/components/InlineError.vue'
 import KeyCap from '@/components/KeyCap.vue'
 import PhoneActionBar from '@/components/PhoneActionBar.vue'
 import PhotoTag from '@/components/PhotoTag.vue'
+import RefusedDecisions from '@/components/RefusedDecisions.vue'
 import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
 import StateGlyph from '@/components/StateGlyph.vue'
 import UndoToast from '@/components/UndoToast.vue'
@@ -130,6 +131,22 @@ const unscored = computed(() => {
   return shot.value.analysis.score === null ? copy.detail.notScored : null
 })
 const signals = computed(() => full.value?.analysis?.signals ?? [])
+/**
+ * Where the shot's files are when they were set aside, or null. The shot's own files say so
+ * once they have loaded (every one at stage `set_aside`). Until then the sheet's note does.
+ */
+const setAside = computed(() => {
+  const aside = sheet.roll?.set_aside ?? null
+  if (!shot.value || aside === null) return null
+  const files = full.value?.id === shot.value.id ? full.value.files : null
+  const is =
+    files !== null && files.length > 0
+      ? files.every((file) => file.stage === 'set_aside')
+      : sheet.notes.get(shot.value.id)?.setAside === true
+  return is ? aside : null
+})
+/** True while P and X act: the roll is in review and Approve roll is not between presses. */
+const deciding = computed(() => sheet.reviewable && sheet.approval.step === 'idle')
 
 const loadFailure = computed(() => {
   if (sheet.status === 'missing') return copy.errors.unknownRoll(props.name)
@@ -148,7 +165,7 @@ function back(): void {
 const key = paletteKeycap()
 const hints = computed<KeyHint[]>(() => [
   { keys: [{ k: 'J' }, { k: 'K' }], does: copy.keys.nextAndPrevious },
-  ...(sheet.reviewable
+  ...(deciding.value
     ? [
         { keys: [{ k: 'P' }], does: copy.keys.keep },
         { keys: [{ k: 'X' }], does: copy.keys.reject },
@@ -192,7 +209,11 @@ useShortcuts({
       <p v-if="where" class="caption text-ink-secondary">{{ where }}</p>
     </header>
 
-    <div v-if="loadFailure || sheet.problem" class="grid gap-3 px-3 pt-3">
+    <div
+      v-if="loadFailure || sheet.problem || sheet.refusals.length > 0"
+      class="bg-canvas sticky top-0 z-10 grid gap-3 px-3 pt-3"
+      data-part="unsaved"
+    >
       <InlineError v-if="loadFailure" :copy="loadFailure">
         <AppButton v-if="sheet.status === 'failed'" @click="sheet.load(name, shotId ?? undefined)">
           {{ copy.errors.retryRoll }}
@@ -204,10 +225,19 @@ useShortcuts({
           {{ copy.actions.backToSheet }}
         </AppButton>
       </InlineError>
+      <RefusedDecisions
+        :refusals="sheet.refusals"
+        @retry="sheet.retryRefusal($event)"
+        @show="sheet.showRefusal($event)"
+        @dismiss="sheet.dismissRefusal($event)"
+      />
       <InlineError v-if="sheet.problem" :copy="sheet.problem.copy">
-        <AppButton v-if="sheet.problem.retry" @click="sheet.problem.retry()">
-          {{ sheet.problem.retryLabel }}
-        </AppButton>
+        <div class="flex flex-wrap gap-2">
+          <AppButton v-if="sheet.problem.retry" @click="sheet.problem.retry()">
+            {{ sheet.problem.retryLabel }}
+          </AppButton>
+          <AppButton @click="sheet.dismissProblem()">{{ copy.errors.dismiss }}</AppButton>
+        </div>
       </InlineError>
     </div>
 
@@ -229,6 +259,18 @@ useShortcuts({
               class="block size-full object-contain"
               @error="previewFailed = true"
             />
+            <!-- Set aside on the server: nothing is missing and nothing failed. -->
+            <div
+              v-else-if="setAside"
+              class="text-ink-secondary absolute inset-0 grid place-content-center justify-items-center gap-1 p-4 text-center"
+              :class="{ 'pt-24': video }"
+              data-part="set-aside"
+            >
+              <p>{{ copy.detail.setAside }}</p>
+              <p class="caption max-w-[48ch] wrap-anywhere">
+                {{ copy.detail.setAsideWhere(setAside.path, setAside.delete_after) }}
+              </p>
+            </div>
             <div
               v-else
               class="text-ink-secondary absolute inset-0 grid place-content-center justify-items-center gap-1 p-4 text-center"
@@ -337,7 +379,7 @@ useShortcuts({
           <AppButton @click="loadDetails">{{ copy.errors.retryShot }}</AppButton>
         </InlineError>
 
-        <div v-if="sheet.reviewable" class="hidden gap-2 sm:grid">
+        <div v-if="deciding" class="hidden gap-2 sm:grid">
           <AppButton class="justify-between!" @click="sheet.decide('keep')">
             {{ copy.actions.keepShot }}<KeyCap k="P" />
           </AppButton>
@@ -355,7 +397,7 @@ useShortcuts({
   <UndoToast :toast="sheet.toast" @undo="sheet.undo()" @dismiss="sheet.dismissToast($event)" />
   <ShortcutBar class="hidden sm:flex" :hints="hints" />
   <PhoneActionBar
-    v-if="shot && sheet.reviewable"
+    v-if="shot && deciding"
     class="sm:hidden"
     @keep="sheet.decide('keep')"
     @reject="sheet.decide('reject')"

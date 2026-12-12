@@ -180,6 +180,21 @@ describe('the API client', () => {
     }
   })
 
+  it('confirms a roll with every shot rejected with reject_all, and only when asked', async () => {
+    const fetcher = vi.fn<Fetcher>(async () => answer(200, {}))
+    const api = createClient(fetcher)
+
+    await api.approve('2026-12-11_demo_01', { rejectAll: true })
+    await api.approve('2026-12-11_demo_01', { rejectAll: false })
+    await api.approve('2026-12-11_demo_01', {})
+
+    expect(fetcher.mock.calls.map((call) => call[1]?.body)).toEqual([
+      '{"reject_all":true}',
+      '{}',
+      '{}',
+    ])
+  })
+
   it('sends no body and no content type with a read', async () => {
     const fetcher = vi.fn<Fetcher>(async () => answer(200, { rolls: [] }))
     await createClient(fetcher).listRolls()
