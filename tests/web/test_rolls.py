@@ -371,7 +371,10 @@ def test_analysis_carries_score_reasons_suggestion_and_preview_state(detail: Jso
         for shot in grouped
         if shot["analysis"]["suggestion"] == "reject"
     }
-    assert rejects == {"Blurred", "Exact duplicate"}
+    assert rejects == {"Blurry", "Exact duplicate"}
+    blurry = [s["analysis"] for s in grouped if s["analysis"]["suggestion_reason"] == "Blurry"]
+    assert blurry
+    assert all("Soft" not in analysis["reasons"] for analysis in blurry)  # one word, never both
     assert any(not shot["analysis"]["has_preview"] for shot in grouped if shot["shape"] == "raw")
 
 

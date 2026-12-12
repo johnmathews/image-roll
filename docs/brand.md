@@ -61,4 +61,4 @@ A visual change starts as a mockup and waits for a pick before any code. Each qu
 | [261212-login](../brand/design-system/mockups/261212-login/README.md) | What the login screen looks like | 3a: a panel in the middle, with the message above it as an InlineError (2026-12-12). Built without the countdown: the API gives no time to count |
 | [261212-opening-a-shot](../brand/design-system/mockups/261212-opening-a-shot/README.md) | How a tap opens a shot, and where next and previous sit on a phone | Waiting for John's pick |
 | [261212-edit-coming](../brand/design-system/mockups/261212-edit-coming/README.md) | How Edit shows before it is built | Waiting for John's pick |
-| [261212-blurry-and-soft](../brand/design-system/mockups/261212-blurry-and-soft/README.md) | How a tile says Blurry or Soft | Waiting for John's pick |
+| [261212-blurry-and-soft](../brand/design-system/mockups/261212-blurry-and-soft/README.md) | How a tile says Blurry or Soft | 6a: "Blurry" and "Soft", set like any other reason (2026-12-12) |

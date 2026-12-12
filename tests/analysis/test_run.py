@@ -37,7 +37,7 @@ from image_roll.analysis.run import (
     rerank_roll,
 )
 from image_roll.analysis.scoring import (
-    REASON_BLURRED,
+    REASON_BLURRY,
     REASON_DUPLICATE,
     default_tuning,
     load_tuning,
@@ -154,8 +154,8 @@ def test_a_frame_blurred_past_the_floor_is_a_suggested_reject_with_a_reason(
     summary = analyse_roll(settings, catalogue, ROLL)
 
     worst = result_for(catalogue, roll.id, "burst4")
-    assert (worst.suggestion, worst.suggestion_reason) == (Suggestion.REJECT, REASON_BLURRED)
-    assert worst.reasons == ("Soft",)
+    assert (worst.suggestion, worst.suggestion_reason) == (Suggestion.REJECT, REASON_BLURRY)
+    assert worst.reasons == ("Soft",)  # stored as measured; shown as "Blurry" only
     assert worst.score is not None  # a suggested reject is still scored and ranked
     mild = result_for(catalogue, roll.id, "burst2")
     assert (mild.suggestion, mild.suggestion_reason) == (Suggestion.NONE, None)

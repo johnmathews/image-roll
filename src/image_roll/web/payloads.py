@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from image_roll.analysis.preview import ProxySize
+from image_roll.analysis.scoring import displayed_reasons
 from image_roll.catalogue.analysis_models import AnalysisGroup, ShotAnalysis, ShotRanking
 from image_roll.catalogue.models import (
     REVIEWABLE_ROLL_STATES,
@@ -213,7 +214,7 @@ def _analysis_json(analysis: ShotAnalysis, ranking: ShotRanking | None) -> Json:
         "position": analysis.position,
         "rank": ranked.rank,
         "score": ranked.score,
-        "reasons": list(analysis.reasons),
+        "reasons": list(displayed_reasons(analysis.reasons, ranked.suggestion_reason)),
         "suggestion": ranked.suggestion.value,
         "suggestion_reason": ranked.suggestion_reason,
         "has_preview": analysis.has_preview,
