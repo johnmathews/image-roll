@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from image_roll.config import Settings
 from image_roll.web.app import create_app
 from tests.demo import support
+from tests.web.support import BASE_URL
 
 
 @pytest.fixture(scope="session")
@@ -28,7 +29,7 @@ def shared(demo: Settings, tmp_path_factory: pytest.TempPathFactory) -> Settings
 @pytest.fixture(scope="module")
 def reader(shared: Settings) -> Iterator[TestClient]:
     """A client for requests that change nothing."""
-    with TestClient(create_app(shared, static_dir=None)) as client:
+    with TestClient(create_app(shared, static_dir=None), base_url=BASE_URL) as client:
         yield client
 
 
@@ -41,5 +42,5 @@ def dataset(demo: Settings, tmp_path: Path) -> Settings:
 @pytest.fixture
 def client(dataset: Settings) -> Iterator[TestClient]:
     """A client on a dataset of the test's own."""
-    with TestClient(create_app(dataset, static_dir=None)) as opened:
+    with TestClient(create_app(dataset, static_dir=None), base_url=BASE_URL) as opened:
         yield opened

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import image_roll.cli
+from image_roll.catalogue.db import busy_error
 from image_roll.catalogue.models import RollState, Stage
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import (
@@ -21,7 +22,13 @@ from image_roll.config import (
 )
 from image_roll.errors import ImageRollError
 from image_roll.upload import cli as upload_cli
-from image_roll.upload.immich_go import FAILED_MARKER, READY_MARKER, UPLOADING_MARKER
+from image_roll.upload.immich_go import (
+    FAILED_MARKER,
+    MARKERS,
+    READY_MARKER,
+    UPLOADED_MARKER,
+    UPLOADING_MARKER,
+)
 from tests.promote.rolls import BuiltRoll, snapshot, stages
 from tests.upload.conftest import API_KEY, SERVER, FakeImmichGo, promoted_roll
 
@@ -352,6 +359,143 @@ def test_all_ready_never_leaves_ready_behind_on_a_roll_it_could_not_upload(
     assert (stray / "photo.jpg").read_bytes() == b"dropped here by hand"
     assert catalogue.get_roll(ROLL).state is RollState.UPLOADED  # the real roll still went
     assert "2026-11-30_stray_01" in capsys.readouterr().err
+
+
+# --- READY beside another marker, and uploads that finished without their record -------------
+
+
+@pytest.mark.parametrize("stale", [FAILED_MARKER, UPLOADING_MARKER])
+def test_all_ready_takes_ready_beside_a_stale_marker_as_due_and_never_exits_with_it_there(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    capsys: pytest.CaptureFixture[str],
+    stale: str,
+) -> None:
+    """The path unit starts a run for as long as a READY exists: one left behind is a loop."""
+    folder = settings.outbox / ROLL
+    fake.behave(exit_code=3, stderr="boom\n")
+    assert run(["upload", "--all-ready"], settings) == 1
+    assert sorted(name for name in MARKERS if (folder / name).exists()) == [FAILED_MARKER]
+    if stale == UPLOADING_MARKER:
+        (folder / FAILED_MARKER).rename(folder / UPLOADING_MARKER)
+    (folder / READY_MARKER).write_text("retry please\n")  # a person asks for another try
+
+    assert run(["upload", "--all-ready"], settings) == 1  # the server is still down
+
+    assert len(fake.calls) == 2  # the roll was due, so immich-go ran again
+    assert sorted(name for name in MARKERS if (folder / name).exists()) == [FAILED_MARKER]
+    capsys.readouterr()
+
+    assert run(["upload", "--all-ready"], settings) == 0  # nothing is due any more
+
+    assert len(fake.calls) == 2
+    assert "No roll is ready for upload" in capsys.readouterr().out
+    (folder / READY_MARKER).write_text("retry please\n")
+    fake.behave()
+
+    assert run(["upload", "--all-ready"], settings) == 0  # and with the server back it uploads
+
+    assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+    assert not folder.exists()
+    assert [name for name in MARKERS if (settings.done / ROLL / name).exists()] == []
+
+
+@pytest.mark.parametrize("others", [(), (FAILED_MARKER,), (UPLOADING_MARKER,), (UPLOADED_MARKER,)])
+@pytest.mark.parametrize("exit_code", [0, 4])
+def test_no_all_ready_run_exits_with_a_ready_it_saw_unless_it_uploaded_the_roll(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    others: tuple[str, ...],
+    exit_code: int,
+) -> None:
+    folder = settings.outbox / ROLL
+    for name in others:
+        (folder / name).write_text("left by an earlier run\n")
+    fake.behave(exit_code=exit_code)
+
+    run(["upload", "--all-ready"], settings)
+
+    uploaded = catalogue.get_roll(ROLL).state is RollState.UPLOADED
+    assert uploaded == (exit_code == 0 or UPLOADED_MARKER in others)
+    assert uploaded != folder.exists()
+    assert not (folder / READY_MARKER).exists()
+    assert not (settings.done / ROLL / READY_MARKER).exists()
+
+
+def test_all_ready_finishes_a_clean_upload_a_busy_catalogue_left_unrecorded(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def busy(self: Catalogue, shot_id: int, to: Stage, *, actor: str) -> None:
+        raise busy_error(settings.catalogue_db)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Catalogue, "move_shot_files", busy)
+        assert run(["upload", "--all-ready"], settings) == 1
+    assert catalogue.get_roll(ROLL).state is RollState.APPROVED
+    assert (settings.done / ROLL / UPLOADED_MARKER).is_file()  # moved, and out of the outbox
+    assert not (settings.outbox / ROLL).exists()
+    assert "catalogue" in capsys.readouterr().err
+
+    assert run(["upload", "--all-ready"], settings) == 0
+
+    assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+    assert set(stages(catalogue, ready).values()) == {Stage.UPLOADED, Stage.REJECTED}
+    assert not (settings.done / ROLL / UPLOADED_MARKER).exists()
+    assert len(fake.calls) == 1  # immich-go did not run again
+    out = capsys.readouterr().out
+    assert f"Uploaded roll '{ROLL}'" in out
+    assert "No roll is ready for upload" in out
+
+    assert run(["upload", "--all-ready"], settings) == 0  # and nothing is left to finish
+    assert f"Uploaded roll '{ROLL}'" not in capsys.readouterr().out
+
+
+def test_all_ready_reports_an_upload_it_cannot_record_and_exits_non_zero(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    stray = settings.done / "2026-11-30_stray_01"
+    stray.mkdir()
+    (stray / UPLOADED_MARKER).write_text("a folder the catalogue does not know\n")
+
+    assert run(["upload", "--all-ready"], settings) == 1
+
+    captured = capsys.readouterr()
+    assert "2026-11-30_stray_01" in captured.err
+    assert "1 of 1 uploads that finished earlier could not be recorded" in captured.err
+    assert (stray / UPLOADED_MARKER).is_file()
+    assert catalogue.get_roll(ROLL).state is RollState.UPLOADED  # the ready roll still went
+
+
+def test_all_ready_dry_run_leaves_an_unrecorded_upload_alone_and_says_so(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folder = settings.outbox / ROLL
+    (folder / READY_MARKER).rename(folder / UPLOADED_MARKER)
+    before = snapshot(settings.outbox)
+
+    assert run(["upload", "--all-ready", "--dry-run"], settings) == 0
+
+    assert f"Skipped {ROLL}" in capsys.readouterr().out
+    assert snapshot(settings.outbox) == before
+    assert catalogue.get_roll(ROLL).state is RollState.APPROVED
+    assert fake.calls == []
 
 
 # --- a run that dies before or between rolls -----------------------------------------------

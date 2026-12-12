@@ -1,5 +1,10 @@
 # image-roll: ingest the card partition /dev/%I.
 # Started by deploy/udev/99-image-roll.rules when a card partition appears.
+#
+# This unit runs as root, because mounting needs root. It loads no environment file:
+# a variable such as PATH or LD_PRELOAD in a file the service user could change would
+# run that user's code as root. The script reads /etc/image-roll/image-roll.env itself,
+# in a shell that has already dropped to the service user.
 [Unit]
 Description=image-roll: ingest card %I
 Documentation=https://github.com/johnmathews/image-roll/blob/main/docs/runbook.md
@@ -7,9 +12,9 @@ After=local-fs.target
 
 [Service]
 Type=oneshot
-EnvironmentFile=/etc/image-roll/image-roll.env
 ExecStart=/usr/local/sbin/image-roll-ingest-card %I
-# A large card takes a while to copy and verify.
+# A large card takes a while to copy and verify, and the analysis follows in the same run.
 TimeoutStartSec=4h
-# The script unmounts on every exit path. This is the backstop if it is killed.
+# The script unmounts as soon as the ingest ends and again on every exit path. This is
+# the backstop if it is killed.
 ExecStopPost=-/usr/bin/umount /run/image-roll/card-%I

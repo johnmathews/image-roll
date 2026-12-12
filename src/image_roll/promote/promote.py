@@ -1,10 +1,17 @@
 """Promote: copy the kept shots of a reviewed roll to the outbox.
 
 The inbox is read and never written. Promote copies every file of every kept
-shot to ``20_outbox/.staging/<roll>/``, checks each copy against the
-catalogue's checksum, renames the folder into ``20_outbox/`` in one step, then
-records the change in the catalogue and writes ``READY`` last. Rejected shots
-change stage in the catalogue and their files stay where they are (ADR-0004).
+shot to ``20_outbox/.staging/<roll>/`` and checks each copy against the
+catalogue's checksum. It then approves the roll, which freezes its decisions,
+and makes the copy again when a decision changed while the first one ran. Only
+then does it rename the folder into ``20_outbox/`` in one step, record the
+stage changes and write ``READY`` last. Rejected shots change stage in the
+catalogue and their files stay where they are (ADR-0004).
+
+What reaches the outbox is therefore decided by the decisions the roll was
+approved with and by nothing else: the outbox folder is checked against them
+before ``READY`` is written. One promote of a roll runs at a time, kept apart
+by a lock file.
 
 The order makes a crash at any point recoverable by running promote again:
 ``docs/promote-upload.md`` lists the crash points. ``READY`` exists only when
@@ -14,9 +21,11 @@ the catalogue already records the roll as approved.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import hashlib
 import os
 import shutil
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -31,12 +40,18 @@ from image_roll.errors import ImageRollError
 ACTOR = "promote"
 
 #: Marker files in an outbox roll folder. Promote writes ``READY``. Upload renames it
-#: to ``UPLOADING`` and leaves ``FAILED`` when an attempt fails. The upload package
-#: names them too, because the two packages do not import each other.
+#: to ``UPLOADING``, leaves ``FAILED`` when an attempt fails and ``UPLOADED`` when one
+#: succeeds. The upload package names them too, because the two packages do not import
+#: each other.
 READY_MARKER = "READY"
 UPLOADING_MARKER = "UPLOADING"
 FAILED_MARKER = "FAILED"
-MARKERS: tuple[str, ...] = (FAILED_MARKER, UPLOADING_MARKER, READY_MARKER)
+UPLOADED_MARKER = "UPLOADED"
+MARKERS: tuple[str, ...] = (UPLOADED_MARKER, READY_MARKER, FAILED_MARKER, UPLOADING_MARKER)
+
+#: The event promote records just before it approves a roll. Its detail holds
+#: ``keep_all``, so a run that finishes an interrupted promote keeps the same shots.
+APPROVING = "promote_approving"
 
 _CHUNK = 1024 * 1024
 
@@ -55,6 +70,10 @@ class CopyVerificationError(PromoteError):
 
 class OutboxConflictError(PromoteError):
     """The outbox and the catalogue disagree about a roll in a way promote will not guess at."""
+
+
+class PromoteRunningError(PromoteError):
+    """Another promote of the same roll holds the roll's lock. Nothing was changed."""
 
 
 class PromoteStatus(StrEnum):
@@ -94,55 +113,47 @@ def promote_roll(
     an approved or uploaded roll changes nothing, unless an earlier run was
     interrupted, which this call then finishes.
 
+    One promote of a roll runs at a time. A second call while the first runs
+    raises :class:`PromoteRunningError` and changes nothing.
+
     Raises :class:`~image_roll.catalogue.store.UnknownRollError` for an unknown
     roll and :class:`PromoteError` when the promote cannot go ahead.
     """
     roll = catalogue.get_roll(roll_name)
-    if roll.state is RollState.UPLOADED:
-        return _already(roll, None, f"Roll {roll.name!r} is already uploaded.")
-    if roll.state is RollState.APPROVED:
-        return _resume_approved(catalogue, settings, roll)
-    return _promote_reviewable(catalogue, settings, roll, keep_all=keep_all)
+    with _roll_lock(settings, roll):
+        roll = catalogue.get_roll_by_id(roll.id)  # as it is now that no other promote runs
+        if roll.state is RollState.UPLOADED:
+            return _already(roll, None, f"Roll {roll.name!r} is already uploaded.")
+        if roll.state is RollState.APPROVED:
+            return _resume_approved(catalogue, settings, roll)
+        return _promote_reviewable(catalogue, settings, roll, keep_all=keep_all)
 
 
 def _promote_reviewable(
     catalogue: Catalogue, settings: Settings, roll: Roll, *, keep_all: bool
 ) -> PromoteResult:
-    """The whole promote, for a roll whose decisions can still change."""
-    shots = catalogue.list_shots(roll.id)
+    """The whole promote, for a roll whose decisions can still change.
+
+    The copy comes before the approval, so a source file that is missing or
+    changed stops the promote while the roll can still be reviewed. A decision
+    can change while the copy runs: :func:`_complete` reads the decisions again
+    once the approval has frozen them, and nothing reaches the outbox before that.
+    """
     records = catalogue.list_files(roll_id=roll.id)
     folder = settings.outbox / roll.name
-    staged = settings.staging / roll.name
-    source_root = settings.inbox / roll.name
     _check_untouched(roll, records, folder)
-    kept = {shot.id for shot in shots if keep_all or shot.decision is not Decision.REJECT}
-    try:
-        cleared = _clear_leftovers(roll, records, staged, folder)
+    with _staging(settings, roll, approved=False):
+        cleared = _clear_leftovers(roll, records, settings.staging / roll.name, folder)
         if cleared:
             catalogue.record_event(
                 "promote_restarted", actor=ACTOR, roll_id=roll.id, detail={"cleared": cleared}
             )
-        if not kept:
-            return _nothing_to_upload(catalogue, roll, shots)
-        for record in records:
-            if record.shot_id in kept:
-                _copy_verified(_inside(source_root, record), _inside(staged, record), record)
-        _sync_tree(staged)
-        _publish(staged, folder)
-    except PromoteError:
-        shutil.rmtree(staged, ignore_errors=True)
-        raise
-    except OSError as error:
-        shutil.rmtree(staged, ignore_errors=True)
-        raise PromoteError(
-            f"Couldn't copy roll {roll.name!r} to {staged}: {error}. Nothing reached the outbox "
-            "and the catalogue is unchanged.",
-            hint=f"Check that this user can write to {settings.outbox} and that the disk has "
-            f"room, then run: image-roll promote {roll.name}",
-        ) from error
-    # From here the roll's decisions are frozen, so what is in the outbox stays true.
+        staged_for = _kept(catalogue.list_shots(roll.id), keep_all)
+        _stage(settings, roll, records, staged_for)
+    catalogue.record_event(APPROVING, actor=ACTOR, roll_id=roll.id, detail={"keep_all": keep_all})
+    # From here the roll's decisions are frozen, so what reaches the outbox stays true.
     roll = catalogue.set_roll_state(roll.id, RollState.APPROVED, actor=ACTOR)
-    return _finish(catalogue, settings, roll, keep_all=keep_all)
+    return _complete(catalogue, settings, roll, keep_all=keep_all, staged_for=staged_for)
 
 
 def _resume_approved(catalogue: Catalogue, settings: Settings, roll: Roll) -> PromoteResult:
@@ -151,72 +162,115 @@ def _resume_approved(catalogue: Catalogue, settings: Settings, roll: Roll) -> Pr
     done = settings.done / roll.name
     if folder.is_dir():
         marker = _marker(folder)
-        if marker is None:
-            return _finish(catalogue, settings, roll, keep_all=None)
-        state = {
-            READY_MARKER: f"and waits for upload in {folder} ({READY_MARKER}).",
-            UPLOADING_MARKER: f"and its folder {folder} is marked {UPLOADING_MARKER}.",
-            FAILED_MARKER: f"and its last upload failed ({FAILED_MARKER} in {folder}). To "
-            f"upload it again: image-roll upload {roll.name} --retry.",
-        }[marker]
-        return _already(roll, folder, f"Roll {roll.name!r} is already promoted {state}")
-    if done.is_dir():
+        if marker is not None:
+            state = {
+                READY_MARKER: f"and waits for upload in {folder} ({READY_MARKER}).",
+                UPLOADING_MARKER: f"and its folder {folder} is marked {UPLOADING_MARKER}.",
+                FAILED_MARKER: f"and its last upload failed ({FAILED_MARKER} in {folder}). To "
+                f"upload it again: image-roll upload {roll.name} --retry.",
+                UPLOADED_MARKER: f"and its upload finished ({UPLOADED_MARKER} in {folder}). To "
+                f"finish recording the upload: image-roll upload {roll.name}.",
+            }[marker]
+            return _already(roll, folder, f"Roll {roll.name!r} is already promoted {state}")
+    elif done.is_dir():
         return _already(
             roll,
             None,
             f"Roll {roll.name!r} is already promoted and its folder is in {done}. To finish "
             f"recording the upload: image-roll upload {roll.name}.",
         )
+    keep_all = _approved_with_keep_all(catalogue, roll)
+    records = catalogue.list_files(roll_id=roll.id)
+    if folder.exists():
+        # No marker: an earlier promote stopped between the rename and READY.
+        _refuse_strangers(roll, records, folder)
+        kept = _kept(catalogue.list_shots(roll.id), keep_all)
+        if not _missing_from_outbox(roll, records, folder, kept, verify=True):
+            return _finish(catalogue, settings, roll, keep_all=keep_all)
+        # A kept file is absent or does not read back with its checksum. Every file in the
+        # folder is a copy of one in the inbox, so the folder is made again from there.
+        with _staging(settings, roll, approved=True):
+            shutil.rmtree(folder)
+        catalogue.record_event(
+            "promote_restarted", actor=ACTOR, roll_id=roll.id, detail={"cleared": ["outbox"]}
+        )
+    elif any(record.stage not in (Stage.INBOX, Stage.REJECTED) for record in records):
+        # READY was written once: the stage changes come after the rename into the outbox.
+        raise OutboxConflictError(
+            f"Couldn't finish promoting roll {roll.name!r}: the catalogue records it as approved "
+            f"and its files as promoted, but {folder} does not exist and neither does {done}. "
+            "Nothing was changed.",
+            hint="The folder was removed or renamed by hand. Put it back, from a snapshot of the "
+            "dataset if need be. The originals are still in the inbox.",
+        )
+    return _complete(catalogue, settings, roll, keep_all=keep_all, staged_for=None)
+
+
+def _complete(
+    catalogue: Catalogue,
+    settings: Settings,
+    roll: Roll,
+    *,
+    keep_all: bool,
+    staged_for: frozenset[int] | None,
+) -> PromoteResult:
+    """Bring an approved roll that has no outbox folder to ``READY``.
+
+    The roll's decisions are frozen, so the shots read here are the ones it was
+    approved with. ``staged_for`` holds the ids of the shots whose verified
+    copies this run put in the staging folder, and is ``None`` when the run
+    finishes another one. The staging folder is made again when it was built
+    from other decisions.
+    """
     shots = catalogue.list_shots(roll.id)
-    if all(shot.decision is Decision.REJECT for shot in shots):
+    kept = _kept(shots, keep_all)
+    staged = settings.staging / roll.name
+    with _staging(settings, roll, approved=True):
+        if staged_for != kept:
+            if staged.exists():
+                shutil.rmtree(staged)
+            _stage(settings, roll, catalogue.list_files(roll_id=roll.id), kept)
+        if kept:
+            _publish(staged, settings.outbox / roll.name)
+    if not kept:
         return _nothing_to_upload(catalogue, roll, shots)
-    raise OutboxConflictError(
-        f"Couldn't finish promoting roll {roll.name!r}: the catalogue records it as approved, "
-        f"but {folder} does not exist and neither does {done}. Nothing was changed.",
-        hint="The folder was removed or renamed by hand. Put it back, from a snapshot of the "
-        "dataset if need be. The originals are still in the inbox.",
-    )
+    return _finish(catalogue, settings, roll, keep_all=keep_all)
 
 
 def _finish(
-    catalogue: Catalogue, settings: Settings, roll: Roll, *, keep_all: bool | None
+    catalogue: Catalogue, settings: Settings, roll: Roll, *, keep_all: bool
 ) -> PromoteResult:
-    """Bring the catalogue in line with the outbox folder, then write ``READY``.
+    """Check the outbox folder against the decisions, record the stages, then write ``READY``.
 
-    The roll is approved and its folder is in the outbox. A shot whose files are
-    in the folder is promoted and every other shot is rejected. A first run and
-    a run that finishes an interrupted one (``keep_all`` is ``None``) take the
-    same path, and a stage change already made is not made or logged twice.
+    The roll is approved and its folder is in the outbox. A kept shot must be in
+    the folder whole and a rejected shot must be absent from it: anything else is
+    refused and ``READY`` is not written. A first run and a run that finishes an
+    interrupted one take the same path, and a stage change already made is not
+    made or logged twice.
     """
     folder = settings.outbox / roll.name
-    promoted: list[tuple[Shot, list[FileRecord]]] = []
-    rejected: list[tuple[Shot, list[FileRecord]]] = []
-    for shot in catalogue.list_shots(roll.id):
-        records = catalogue.list_files(shot_id=shot.id)
-        absent = [record for record in records if not _inside(folder, record).is_file()]
-        if not absent:
-            promoted.append((shot, records))
-        elif len(absent) == len(records):
-            rejected.append((shot, records))
-        else:
-            raise OutboxConflictError(
-                f"Couldn't finish promoting roll {roll.name!r}: {folder} holds only part of "
-                f"shot {shot.key}. Missing: "
-                f"{', '.join(str(record.rel_path) for record in absent)}. {READY_MARKER} was "
-                "not written.",
-                hint=f"Promote copies a shot whole, so files were removed from {folder} "
-                f"afterwards. Copy them back from {settings.inbox / roll.name}, then run: "
-                f"image-roll promote {roll.name}",
-            )
-    for shot, records in promoted:
-        if any(record.stage is Stage.REJECTED for record in records):
+    shots = catalogue.list_shots(roll.id)
+    records = catalogue.list_files(roll_id=roll.id)
+    kept = _kept(shots, keep_all)
+    absent = _missing_from_outbox(roll, records, folder, kept, verify=False)
+    if absent:
+        raise OutboxConflictError(
+            f"Couldn't finish promoting roll {roll.name!r}: {folder} lacks "
+            f"{_count(len(absent), 'file')} of its kept shots. Missing: "
+            f"{', '.join(str(record.rel_path) for record in absent[:3])}"
+            f"{' and more' if len(absent) > 3 else ''}. {READY_MARKER} was not written.",
+            hint=f"Files were removed from {folder} while promote ran. Run it again, and it "
+            f"copies them from the inbox: image-roll promote {roll.name}",
+        )
+    promoted = [shot for shot in shots if shot.id in kept]
+    rejected = [shot for shot in shots if shot.id not in kept]
+    for shot in promoted:
+        if any(record.stage is Stage.REJECTED for record in records if record.shot_id == shot.id):
             catalogue.move_shot_files(shot.id, Stage.INBOX, actor=ACTOR)
         catalogue.move_shot_files(shot.id, Stage.PROMOTED, actor=ACTOR)
-    for shot, _ in rejected:
+    for shot in rejected:
         catalogue.move_shot_files(shot.id, Stage.REJECTED, actor=ACTOR)
-    files = sum(len(records) for _, records in promoted)
-    if keep_all is None:
-        keep_all = any(shot.decision is Decision.REJECT for shot, _ in promoted)
+    files = sum(1 for record in records if record.shot_id in kept)
     catalogue.record_event(
         "roll_promoted",
         actor=ACTOR,
@@ -315,22 +369,178 @@ def _clear_leftovers(
         shutil.rmtree(staged)
         cleared.append("staging")
     if folder.exists():
-        known = {str(record.rel_path) for record in records}
-        strangers = sorted(
-            path.relative_to(folder).as_posix()
-            for path in folder.rglob("*")
-            if not path.is_dir() and path.relative_to(folder).as_posix() not in known
-        )
-        if not folder.is_dir() or strangers:
-            raise OutboxConflictError(
-                f"Couldn't promote roll {roll.name!r}: {folder} already exists and holds "
-                f"something that is not a file of this roll ({', '.join(strangers[:3]) or 'it'}"
-                f"{' and more' if len(strangers) > 3 else ''}). Nothing in it was changed.",
-                hint=f"Move it out of {folder.parent}, then run: image-roll promote {roll.name}",
-            )
+        _refuse_strangers(roll, records, folder)
         shutil.rmtree(folder)
         cleared.append("outbox")
     return cleared
+
+
+def _refuse_strangers(roll: Roll, records: list[FileRecord], folder: Path) -> None:
+    """Refuse an outbox folder that is no folder, or holds a file that is not the roll's."""
+    known = {str(record.rel_path) for record in records}
+    strangers = sorted(
+        path.relative_to(folder).as_posix()
+        for path in folder.rglob("*")
+        if not path.is_dir() and path.relative_to(folder).as_posix() not in known
+    )
+    if not folder.is_dir() or strangers:
+        raise OutboxConflictError(
+            f"Couldn't promote roll {roll.name!r}: {folder} already exists and holds "
+            f"something that is not a file of this roll ({', '.join(strangers[:3]) or 'it'}"
+            f"{' and more' if len(strangers) > 3 else ''}). Nothing in it was changed.",
+            hint=f"Move it out of {folder.parent}, then run: image-roll promote {roll.name}",
+        )
+
+
+def _missing_from_outbox(
+    roll: Roll, records: list[FileRecord], folder: Path, kept: frozenset[int], *, verify: bool
+) -> list[FileRecord]:
+    """The files of kept shots that ``folder`` lacks. Refuses a folder that holds a rejected shot.
+
+    With ``verify`` a file that does not read back with the catalogue's checksum
+    counts as missing too.
+    """
+    missing: list[FileRecord] = []
+    for record in records:
+        path = _inside(folder, record)
+        if record.shot_id not in kept:
+            if path.exists():
+                raise OutboxConflictError(
+                    f"Couldn't finish promoting roll {roll.name!r}: {folder} holds "
+                    f"{record.rel_path}, a file of a shot that was rejected when the roll was "
+                    f"approved. {READY_MARKER} was not written and nothing in the folder was "
+                    "changed.",
+                    hint="Promote copies kept shots only, so something else put the file "
+                    f"there. Move it out of {folder}, then run: image-roll promote {roll.name}",
+                )
+        elif not path.is_file() or (verify and not _reads_back(path, record)):
+            missing.append(record)
+    return missing
+
+
+def _reads_back(path: Path, record: FileRecord) -> bool:
+    try:
+        return _sha256_of(path) == record.sha256
+    except OSError:
+        return False
+
+
+def _kept(shots: list[Shot], keep_all: bool) -> frozenset[int]:
+    """The ids of the shots a promote keeps: every one that is not rejected, or every one."""
+    return frozenset(shot.id for shot in shots if keep_all or shot.decision is not Decision.REJECT)
+
+
+def _approved_with_keep_all(catalogue: Catalogue, roll: Roll) -> bool:
+    """Whether the promote that approved the roll kept every shot. ``False`` when not recorded."""
+    recorded = [event for event in catalogue.events(roll_id=roll.id) if event.action == APPROVING]
+    return bool(recorded and recorded[-1].detail.get("keep_all"))
+
+
+def _stage(settings: Settings, roll: Roll, records: list[FileRecord], kept: frozenset[int]) -> None:
+    """Copy every file of the kept shots to the staging folder, verified and flushed."""
+    source_root = settings.inbox / roll.name
+    staged = settings.staging / roll.name
+    for record in records:
+        if record.shot_id in kept:
+            _copy_verified(_inside(source_root, record), _inside(staged, record), record)
+    _sync_tree(staged)
+
+
+@contextlib.contextmanager
+def _staging(settings: Settings, roll: Roll, *, approved: bool) -> Iterator[None]:
+    """Run the copy steps: on a failure, clear the staging folder and say where the roll stands.
+
+    ``approved`` says whether the roll's decisions are frozen already. Before the
+    approval a failed copy leaves the catalogue unchanged. After it the roll
+    stays approved and running promote again finishes it.
+    """
+    staged = settings.staging / roll.name
+    again = f"image-roll promote {roll.name}"
+    try:
+        yield
+    except SourceChangedError as error:
+        shutil.rmtree(staged, ignore_errors=True)
+        if not approved:
+            raise
+        raise SourceChangedError(
+            f"{error.message} The roll is approved already, so its decisions are fixed.",
+            hint="Restore the original from a snapshot of the dataset or from the card, then "
+            f"run: {again}",
+        ) from error
+    except PromoteError:
+        shutil.rmtree(staged, ignore_errors=True)
+        raise
+    except OSError as error:
+        shutil.rmtree(staged, ignore_errors=True)
+        stands = (
+            "The roll is approved and its promote is not finished."
+            if approved
+            else "The catalogue is unchanged."
+        )
+        raise PromoteError(
+            f"Couldn't copy roll {roll.name!r} to {staged}: {error}. Nothing reached the "
+            f"outbox. {stands}",
+            hint=f"Check that this user can write to {settings.outbox} and that the disk has "
+            f"room, then run: {again}",
+        ) from error
+
+
+@contextlib.contextmanager
+def _roll_lock(settings: Settings, roll: Roll) -> Iterator[None]:
+    """Hold the roll's promote lock, or raise when another promote of the roll holds it.
+
+    The lock is an exclusive ``flock`` on a file beside the catalogue. It keeps
+    apart two commands, two threads, and a command and the review API. Nobody
+    waits for it. The kernel drops it when its process dies, and the file is
+    removed on the way out.
+    """
+    path = settings.promote_lock(roll.name)
+    try:
+        descriptor = _lock(path)
+    except OSError as error:
+        raise PromoteError(
+            f"Couldn't promote roll {roll.name!r}: its lock file {path} could not be made or "
+            f"locked ({error.strerror or error}). Nothing was changed.",
+            hint=f"Check that this user can write to {path.parent}, then run: "
+            f"image-roll promote {roll.name}",
+        ) from error
+    if descriptor is None:
+        raise PromoteRunningError(
+            f"Couldn't promote roll {roll.name!r}: another promote of this roll is running "
+            f"(it holds the lock {path}). Nothing was changed.",
+            hint="Wait for it to finish. If the roll is then still not promoted, run: "
+            f"image-roll promote {roll.name}. The lock ends with the process that holds it, "
+            "so a promote that died does not keep it.",
+        )
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            path.unlink()
+        os.close(descriptor)
+
+
+def _lock(path: Path) -> int | None:
+    """A descriptor that holds the lock on ``path``, or ``None`` when another one holds it."""
+    while True:
+        descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # The last holder removes the file on its way out. A lock on a removed file
+            # keeps nobody out, so only a lock on the file that is there now counts.
+            held = os.fstat(descriptor)
+            current = path.stat()
+            if (held.st_dev, held.st_ino) == (current.st_dev, current.st_ino):
+                return descriptor
+        except BlockingIOError:
+            os.close(descriptor)
+            return None
+        except FileNotFoundError:
+            pass
+        except BaseException:
+            os.close(descriptor)
+            raise
+        os.close(descriptor)
 
 
 def _copy_verified(source: Path, target: Path, record: FileRecord) -> None:

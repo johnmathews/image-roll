@@ -83,7 +83,7 @@ def test_a_second_approve_is_a_409_that_says_where_the_roll_is(
 ) -> None:
     """Acceptance criterion 3, second half."""
     roll = roll_of(dataset)
-    assert client.post(f"/api/rolls/{roll.name}/approve").status_code == 200
+    assert client.post(f"/api/rolls/{roll.name}/approve", json={}).status_code == 200
     outbox_before = tree(dataset.outbox)
     events_before = events(dataset)
 
@@ -103,7 +103,7 @@ def test_approve_needs_no_body_and_keeps_undecided_shots(
     roll = roll_of(dataset)
     total = len(shots_of(dataset))
 
-    body = client.post(f"/api/rolls/{roll.name}/approve").json()
+    body = client.post(f"/api/rolls/{roll.name}/approve", json={}).json()
 
     assert body["status"] == "promoted"
     assert body["counts"]["shots_promoted"] == total
@@ -134,7 +134,7 @@ def test_approving_a_roll_with_every_shot_rejected_uploads_nothing(
         f"/api/rolls/{roll.name}/decisions", json={"decision": "reject", "shot_ids": everything}
     )
 
-    response = client.post(f"/api/rolls/{roll.name}/approve")
+    response = client.post(f"/api/rolls/{roll.name}/approve", json={})
 
     assert response.status_code == 200
     body = response.json()
@@ -149,7 +149,9 @@ def test_approving_a_roll_with_every_shot_rejected_uploads_nothing(
     assert body["roll"]["upload"] == {"status": "none", "reason": None}
     assert not (dataset.outbox / roll.name).exists()
     # The roll is closed, so a second approve has nothing to do either.
-    error = error_of(client.post(f"/api/rolls/{roll.name}/approve"), 409, "already_approved")
+    error = error_of(
+        client.post(f"/api/rolls/{roll.name}/approve", json={}), 409, "already_approved"
+    )
     assert "uploaded" in error["message"]
 
 
@@ -158,10 +160,10 @@ def test_approve_finishes_a_promote_that_was_interrupted(
 ) -> None:
     """An approved roll whose outbox folder has no marker: promote stopped before READY."""
     roll = roll_of(dataset)
-    assert client.post(f"/api/rolls/{roll.name}/approve").status_code == 200
+    assert client.post(f"/api/rolls/{roll.name}/approve", json={}).status_code == 200
     (dataset.outbox / roll.name / "READY").unlink()
 
-    response = client.post(f"/api/rolls/{roll.name}/approve")
+    response = client.post(f"/api/rolls/{roll.name}/approve", json={})
 
     assert response.status_code == 200
     assert response.json()["status"] == "promoted"
@@ -175,10 +177,10 @@ def test_after_approve_decisions_and_undo_are_refused(
     roll = roll_of(dataset)
     first, second = stills(dataset, 2)
     client.put(f"/api/shots/{first}/decision", json={"decision": "keep"})
-    client.post(f"/api/rolls/{roll.name}/approve")
+    client.post(f"/api/rolls/{roll.name}/approve", json={})
 
     decision = client.put(f"/api/shots/{second}/decision", json={"decision": "reject"})
-    undo = client.post(f"/api/rolls/{roll.name}/undo")
+    undo = client.post(f"/api/rolls/{roll.name}/undo", json={})
 
     for response in (decision, undo):
         error = error_of(response, 409, "roll_not_reviewable")
@@ -191,7 +193,7 @@ def test_after_approve_decisions_and_undo_are_refused(
 
 
 def test_approve_of_an_unknown_roll_is_a_404(client: TestClient) -> None:
-    error_of(client.post("/api/rolls/no-such-roll/approve"), 404, "unknown_roll")
+    error_of(client.post("/api/rolls/no-such-roll/approve", json={}), 404, "unknown_roll")
 
 
 def test_a_file_missing_from_the_inbox_stops_approve_with_an_error_that_names_it(
@@ -204,7 +206,7 @@ def test_a_file_missing_from_the_inbox_stops_approve_with_an_error_that_names_it
     victim.parent.chmod(0o755)
     victim.unlink()
 
-    response = client.post(f"/api/rolls/{roll.name}/approve")
+    response = client.post(f"/api/rolls/{roll.name}/approve", json={})
 
     error = error_of(response, 500, "operation_failed")
     assert path in error["message"]
@@ -221,7 +223,7 @@ def test_an_outbox_the_catalogue_cannot_explain_is_a_409(
     folder.mkdir()
     (folder / "READY").write_text("left by hand\n")
 
-    response = client.post(f"/api/rolls/{roll.name}/approve")
+    response = client.post(f"/api/rolls/{roll.name}/approve", json={})
 
     error = error_of(response, 409, "outbox_conflict")
     assert str(folder) in error["message"]

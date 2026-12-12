@@ -17,6 +17,9 @@ from fastapi.responses import FileResponse, PlainTextResponse
 INDEX = "index.html"
 API_PREFIX = "/api"
 
+#: Types named here, because a slim container has no system table to guess them from.
+MEDIA_TYPES = {".woff2": "font/woff2"}
+
 NOT_BUILT = (
     "image-roll review API. The front end is not built into this install, so there is no "
     "page here. The API is under /api, and /api/docs lists its endpoints.\n"
@@ -40,11 +43,13 @@ def page_response(static_dir: Path, path: str) -> Response | None:
     if not index.is_file():
         return PlainTextResponse(NOT_BUILT) if path == "/" else None
     relative = PurePosixPath(path.lstrip("/"))
+    if "\x00" in path:
+        return None  # no file and no route has such a name, and the file system refuses it
     if relative.parts and ".." not in relative.parts:
         root = static_dir.resolve()
         candidate = (root / relative).resolve()
         if candidate.is_relative_to(root) and candidate.is_file():
-            return FileResponse(candidate)
+            return FileResponse(candidate, media_type=MEDIA_TYPES.get(candidate.suffix))
     if PurePosixPath(path).suffix:
         return None
     # The page is small and names hashed assets, so a browser must always ask for it again.

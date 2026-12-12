@@ -19,9 +19,22 @@ curl http://127.0.0.1:8420/api/rolls
 ```
 
 1. `image-roll serve [--host 127.0.0.1] [--port 8420]` runs the API with uvicorn in one process.
-2. The API has no login. It listens on `127.0.0.1` by default. Put Traefik or Tailscale in front of it before anything else can reach it.
-3. The API sends no CORS headers. It serves the front end from its own origin (§7). A front-end dev server on another port has to proxy `/api`.
+2. The API has no login. It listens on `127.0.0.1` by default. Put Traefik or Tailscale in front of it before anything else can reach it, and list the name the app is then opened under in `IMAGE_ROLL_ALLOWED_HOSTS` (§1.1).
+3. The API sends no CORS headers. It serves the front end from its own origin (§7). A front-end dev server on another port has to proxy `/api` and send the API a `Host` header and an `Origin` header that name the same host and port (§1.1). `frontend/vite.config.ts` sets both to the API's own address.
 4. FastAPI's own pages are at `/api/docs` and `/api/openapi.json`.
+5. `serve` prints the host names it answers to when it starts.
+
+### 1.1 Who may call it
+
+A proxy in front of the app does not keep other web pages out. A page from any site, open in a browser that can reach the app, can send the app requests. Three checks stand where a login would. `src/image_roll/web/guard.py` holds them.
+
+1. **Host names.** Every request, for a page or for the API, must carry a `Host` header whose name is in `IMAGE_ROLL_ALLOWED_HOSTS`. The setting is a comma-separated list of names without ports, and defaults to `localhost,127.0.0.1,::1`. The port and the letter case of the header are ignored. Any other host gets `400 host_not_allowed`: the message names the host and the hint names the setting and its current names. This stops a page that points its own host name at the server's address (DNS rebinding). A lone `*` turns the check off, for use behind a proxy that checks the name itself.
+2. **Other sites.** A request with any method but `GET` or `HEAD` gets `403 cross_site_request` when its `Sec-Fetch-Site` header is `cross-site` or `same-site`, or when its `Origin` header names a host and port other than the request's own `Host`. The scheme is not compared, because a proxy that ends TLS hands the app plain HTTP. A missing port counts as the default port of the origin's scheme. A request with neither header passes: `curl` and scripts send neither, and a browser sends `Origin` with every write.
+3. **JSON only.** Every `PUT` and `POST` endpoint takes `Content-Type: application/json` and nothing else. Any other type, or none, gets `415 unsupported_media_type` before the body is read. An HTML form cannot send that type, and a script on another site cannot send it without a preflight request, which the API refuses.
+
+A `GET` from another site is still answered once its host passes check 1. A read changes nothing, and without CORS headers the other site's script cannot see the answer.
+
+A reverse proxy must pass the browser's `Host` header on. Traefik does unless `passHostHeader` is turned off. When the proxy replaces `Host` and leaves `Origin` as the browser sent it, every write answers `403 cross_site_request`.
 
 ## 2. The demo roll
 
@@ -49,6 +62,8 @@ Every error has one shape, FastAPI's own validation errors included.
 
 | Status | `code` | When |
 | --- | --- | --- |
+| 400 | `host_not_allowed` | the request's `Host` header names a host that is not in `IMAGE_ROLL_ALLOWED_HOSTS` (§1.1). Any path, pages included |
+| 403 | `cross_site_request` | a request that is not a `GET` or `HEAD` came from another site (§1.1) |
 | 404 | `unknown_roll`, `unknown_shot` | no roll has that name, no shot has that id |
 | 404 | `no_preview` | the shot has no cached preview. The message gives the reason |
 | 404 | `not_found` | no such path |
@@ -58,6 +73,8 @@ Every error has one shape, FastAPI's own validation errors included.
 | 409 | `nothing_to_undo` | the roll has no decision action left to undo |
 | 409 | `roll_not_analysed` | a ranking was asked for a roll that is still `ingested` |
 | 409 | `outbox_conflict` | the outbox and the catalogue disagree about the roll |
+| 409 | `promote_running` | approve while another promote of the same roll runs, from the command or from another request. Nothing changed. Ask for the roll again to see how it ended |
+| 415 | `unsupported_media_type` | a `PUT` or `POST` endpoint got a `Content-Type` other than `application/json`, or none (§1.1) |
 | 422 | `invalid_request` | a field is missing, has the wrong type or is out of range. The message names the field |
 | 500 | `operation_failed` | an expected failure with its own message and hint, for example a file missing from the inbox |
 | 500 | `internal_error` | anything unexpected. The body carries a reference and no detail. The server log holds the traceback under the same reference |
@@ -66,7 +83,7 @@ Every error has one shape, FastAPI's own validation errors included.
 
 ## 4. Endpoints
 
-All paths start with `/api`. Bodies are JSON.
+All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the header `Content-Type: application/json` and a JSON object as its body, `{}` when it has nothing to say.
 
 | Method and path | Does |
 | --- | --- |
@@ -104,6 +121,7 @@ It opens no file and creates none. `dataset_ready` is false until the catalogue 
 
 1. Rolls come newest first. `state` is `ingested`, `analysed`, `approved` or `uploaded`. `reviewable` is true while decisions can change.
 2. `upload.status` comes from the marker file in the roll's outbox folder: `ready`, `uploading`, `failed` or `none`. `reason` is text for a person when the roll needs attention: why the upload failed and the command that retries it, what an `UPLOADING` marker means, or that a promote did not finish.
+3. An approved roll whose upload finished and whose record did not (an `UPLOADED` marker, in the outbox or in `30_done/`) shows `uploading`. Its `reason` gives the command that finishes the record ([promote-upload.md](promote-upload.md) §9).
 
 ### 4.3 `GET /api/rolls/{name}`
 
@@ -200,7 +218,7 @@ The fields of 4.3, plus `roll`, `make`, `model`, `files` and, inside `analysis`,
 
 ### 4.7 `POST /api/rolls/{name}/undo`
 
-No body. It reverses the most recent decision action of the roll that has not been undone. A batch is one action. A second call goes one action further back.
+The body is `{}`, sent as JSON. Any key in it is a `422`. It reverses the most recent decision action of the roll that has not been undone. A batch is one action. A second call goes one action further back.
 
 ```json
 {
@@ -239,7 +257,7 @@ With nothing left the answer is `409` with code `nothing_to_undo`. On a roll pas
 
 ### 4.9 `POST /api/rolls/{name}/approve`
 
-The body is optional. `{"keep_all": true}` keeps every shot whatever its decision.
+The body is a JSON object: `{}`, or `{"keep_all": true}` to keep every shot whatever its decision. A request with no body is a `422`.
 
 ```json
 {
@@ -254,6 +272,8 @@ The body is optional. `{"keep_all": true}` keeps every shot whatever its decisio
 2. `status` is `promoted` or `nothing_to_upload`. In the second case every shot was rejected, `outbox_path` is `null` and the roll is recorded as `uploaded`.
 3. A second approve is `409` with code `already_approved`. The message says where the roll is, and the hint names the upload command.
 4. A call on an approved roll whose earlier promote was interrupted finishes that promote and answers `200`.
+5. An approve while another promote of the roll runs is `409` with code `promote_running` and changes nothing. One promote of a roll runs at a time, whoever starts it ([promote-upload.md](promote-upload.md) §2.1).
+6. A decision that arrives while the copy runs is either part of the approval or refused with `409 roll_not_reviewable`. The outbox always matches the decisions the roll was approved with.
 
 ## 5. How undo works
 
@@ -279,7 +299,7 @@ The body is optional. `{"keep_all": true}` keeps every shot whatever its decisio
 `create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI` in `image_roll.web.app` builds the app. Tests and `serve` share it.
 
 1. `static_dir` is a folder of built front-end files. When it is left out the app looks in `DEFAULT_STATIC_DIR`, the folder `static/` inside the installed `image_roll.web` package (`src/image_roll/web/static/` in the repo).
-2. When the folder holds `index.html`, the app serves its files at `/`. A path with no file extension that matches no file gets `index.html` with `Cache-Control: no-cache`, so client-side routes load. A missing file with an extension is a `404`. A link in the folder that leads outside it is not followed.
+2. When the folder holds `index.html`, the app serves its files at `/`. A path with no file extension that matches no file gets `index.html` with `Cache-Control: no-cache`, so client-side routes load. A missing file with an extension is a `404`. So is a path that holds a NUL character (`%00`). A link in the folder that leads outside it is not followed.
 3. When the folder or its `index.html` is missing, `/` answers with one line of plain text that says the front end is not built and where the API is.
 4. `/api/*` always goes to the API. An unknown API path is a JSON `404` and never `index.html`.
 
@@ -305,7 +325,7 @@ docker run --rm -p 127.0.0.1:8420:8420 -v /path/to/photos:/photos image-roll
 docker exec <container> image-roll demo-roll
 ```
 
-1. Inside a container the server listens on every interface, and the published port decides who can reach it. Publish the port on `127.0.0.1` or behind the proxy only.
+1. Inside a container the server listens on every interface, and the published port decides who can reach it. Publish the port on `127.0.0.1` or behind the proxy only. The host-name check of §1.1 applies inside the container too: opened as `http://127.0.0.1:8420` or `http://localhost:8420` the app answers, and any other name needs `-e IMAGE_ROLL_ALLOWED_HOSTS=<names>`. The image's health check asks `127.0.0.1`. A list that leaves that name out makes the container report unhealthy, so keep `127.0.0.1` in it.
 2. The mounted dataset must be writable by uid 10001.
 3. Every `IMAGE_ROLL_*` variable in [development.md](development.md) §3 applies. Set `IMAGE_ROLL_CATALOGUE_DB` to a path on local disk when `/photos` is a network share.
 4. `.github/workflows/image.yml` builds the image on every pull request, starts it and asks `/api/health`. On a push to `main` it pushes `ghcr.io/johnmathews/image-roll` with the tags `latest` and the commit SHA.
@@ -320,4 +340,5 @@ docker exec <container> image-roll demo-roll
 4. **Load.** No timing exists for a roll of several hundred shots. `GET /api/rolls/{name}` reads the roll's whole event log to count undoable actions.
 5. **The image on `amd64`, and the push to GHCR.** The image was built and run on `arm64` only. The workflow has not run, so the `amd64` download of immich-go and the push have never happened.
 6. **The image against a real dataset.** It ran with an empty scratch volume and the demo roll only. immich-go inside the image was started for its version and uploaded nothing.
-7. **Two server processes on one dataset.** The undo lock is per process.
+7. **Two server processes on one dataset.** The undo lock is per process. The promote lock is a file lock and holds across processes.
+8. **A real browser and a real proxy against the checks of §1.1.** The tests send the headers a browser sends (`Origin`, `Sec-Fetch-Site`, `Host`) through the test client. No browser, no Traefik and no Tailscale has been run against them.

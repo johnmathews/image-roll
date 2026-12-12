@@ -20,6 +20,10 @@ ENV_IMMICH_GO = "IMAGE_ROLL_IMMICH_GO"
 ENV_IMMICH_SERVER = "IMAGE_ROLL_IMMICH_SERVER"
 ENV_IMMICH_API_KEY = "IMAGE_ROLL_IMMICH_API_KEY"
 ENV_NTFY_URL = "IMAGE_ROLL_NTFY_URL"
+ENV_ALLOWED_HOSTS = "IMAGE_ROLL_ALLOWED_HOSTS"
+
+#: The host names the review app answers to when the setting is left out: this machine only.
+DEFAULT_ALLOWED_HOSTS: tuple[str, ...] = ("localhost", "127.0.0.1", "::1")
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +40,9 @@ class Settings:
     # Never shown in a repr, a log line or an error message.
     immich_api_key: str | None = field(default=None, repr=False)
     ntfy_url: str | None = None
+    #: The host names the review app answers to, without ports. A request whose ``Host``
+    #: header names another host is refused. ``*`` turns the check off.
+    allowed_hosts: tuple[str, ...] = DEFAULT_ALLOWED_HOSTS
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -49,6 +56,11 @@ class Settings:
                 hint=f"Set it to the dataset root: export {ENV_PHOTOS_ROOT}=/mnt/photos",
             )
         catalogue_db = source.get(ENV_CATALOGUE_DB, "").strip()
+        hosts = tuple(
+            host.strip().lower()
+            for host in source.get(ENV_ALLOWED_HOSTS, "").split(",")
+            if host.strip()
+        )
         return cls(
             photos_root=Path(root).expanduser(),
             catalogue_db_override=Path(catalogue_db).expanduser() if catalogue_db else None,
@@ -57,6 +69,7 @@ class Settings:
             immich_server=source.get(ENV_IMMICH_SERVER, "").strip() or None,
             immich_api_key=source.get(ENV_IMMICH_API_KEY, "").strip() or None,
             ntfy_url=source.get(ENV_NTFY_URL, "").strip() or None,
+            allowed_hosts=hosts or DEFAULT_ALLOWED_HOSTS,
         )
 
     @property
@@ -77,6 +90,14 @@ class Settings:
     @property
     def catalogue_db(self) -> Path:
         return self.catalogue_db_override or self.cull / "catalogue.db"
+
+    def promote_lock(self, roll_name: str) -> Path:
+        """The file a promote of this roll locks while it runs.
+
+        It sits beside the catalogue: SQLite needs working file locks there, so the
+        folder is known to have them.
+        """
+        return self.catalogue_db.parent / f".promote-{roll_name}.lock"
 
     @property
     def previews(self) -> Path:

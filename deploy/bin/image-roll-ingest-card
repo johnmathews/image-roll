@@ -1,20 +1,33 @@
 #!/bin/sh
-# image-roll: mount a card partition read-only, ingest it, and unmount it.
+# image-roll: mount a card partition read-only, ingest it, unmount it, then analyse.
 #
 # Usage: image-roll-ingest-card <kernel-device-name>     e.g. sdb1
 #
 # Runs as root from image-roll-ingest@.service, because mounting needs root. The
-# ingest itself runs as the unprivileged service user.
+# ingest and the analysis run as the unprivileged service user.
+#
+# That user reads card files nobody has checked and serves the web app, so nothing
+# here that runs as root may come from a place it can write. The user, the
+# image-roll binary and PATH are fixed below and are never taken from the
+# environment. The settings file is read by a shell that already runs as the
+# service user, never by root and never by the root unit, and nothing in it is
+# run: each NAME=value line becomes one variable.
 #
 # The card is never written to: it is mounted with -o ro, and image-roll only reads
 # the source. The card is never wiped. Format it in the camera.
 set -eu
 
+# The install paths of docs/runbook.md. For another install, edit them here: this
+# script must stay owned by root and writable by root only.
+run_as="image-roll"
+image_roll="/opt/image-roll/bin/image-roll"
+settings_file="/etc/image-roll/image-roll.env"
+PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH
+
 device_name="${1:?usage: image-roll-ingest-card <kernel-device-name>}"
 device="/dev/${device_name}"
 mount_point="/run/image-roll/card-${device_name}"
-run_as="${IMAGE_ROLL_USER:-image-roll}"
-image_roll="${IMAGE_ROLL_BIN:-/opt/image-roll/bin/image-roll}"
 
 if [ ! -b "$device" ]; then
     echo "image-roll: $device is not a block device, so there is nothing to ingest." >&2
@@ -23,13 +36,63 @@ fi
 
 mkdir -p "$mount_point"
 
+# Safe to call more than once: with nothing mounted it only removes the empty folder.
 unmount() {
     if mountpoint -q "$mount_point"; then
         umount "$mount_point" || echo "image-roll: could not unmount $mount_point. Unmount it by hand before removing the card." >&2
     fi
     rmdir "$mount_point" 2>/dev/null || true
 }
-trap unmount EXIT INT TERM
+# The backstop for every way out. A signal ends the script, which runs the EXIT trap.
+trap unmount EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# What the service user's shell runs: $1 is the settings file, the rest is the command.
+# It reads the file the way systemd reads an EnvironmentFile for the other units: one
+# NAME=value per line, # and ; start a comment, and one pair of quotes around a whole
+# value is dropped. It evaluates nothing, so a value may hold & or $ or a space.
+# shellcheck disable=SC2016  # the service user's shell expands these, not this one
+with_settings='
+settings_file=$1
+shift
+if [ ! -r "$settings_file" ]; then
+    echo "image-roll: $(id -un) cannot read the settings file $settings_file, so nothing was ingested. It must be owned by root, with the group image-roll and mode 640." >&2
+    exit 78
+fi
+single_quote=$(printf "\047")
+while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+        "" | "#"* | ";"* | [!A-Za-z_]*) continue ;;
+        *=*) ;;
+        *) continue ;;
+    esac
+    name=${line%%=*}
+    value=${line#*=}
+    case "$name" in
+        *[!A-Za-z0-9_]*) continue ;;
+    esac
+    case "$value" in
+        \"*\")
+            value=${value#\"}
+            value=${value%\"}
+            ;;
+        "$single_quote"*"$single_quote")
+            value=${value#"$single_quote"}
+            value=${value%"$single_quote"}
+            ;;
+    esac
+    export "$name=$value"
+done <"$settings_file"
+exec "$@"
+'
+
+# Run image-roll as the service user with the settings file's variables. The shell
+# that reads the file has already dropped to that user.
+as_service_user() {
+    runuser -u "$run_as" -- /bin/sh -c "$with_settings" image-roll-settings \
+        "$settings_file" "$image_roll" "$@"
+}
 
 mount -o ro,nosuid,nodev,noexec "$device" "$mount_point"
 
@@ -38,9 +101,19 @@ if [ ! -d "$mount_point/DCIM" ]; then
     exit 0
 fi
 
-# The environment (IMAGE_ROLL_PHOTOS_ROOT and friends) comes from the unit's EnvironmentFile.
-runuser -u "$run_as" --preserve-environment -- "$image_roll" ingest "$mount_point"
+ingest_status=0
+as_service_user ingest "$mount_point" || ingest_status=$?
+
+# The ingest is over, whatever its result, and nothing below reads the card. Release it
+# now: the analysis can run for a long time, and the card can come out meanwhile.
+unmount
+mountpoint -q "$mount_point" || echo "image-roll: $device is unmounted. The card can be removed."
+
+if [ "$ingest_status" -ne 0 ]; then
+    echo "image-roll: the ingest of $device failed with exit code $ingest_status. Nothing was written to the card." >&2
+    exit "$ingest_status"
+fi
 
 # Analysis is optional: if it fails, the roll is still ingested and can be approved as it is.
-runuser -u "$run_as" --preserve-environment -- "$image_roll" analyse --pending ||
+as_service_user analyse --pending ||
     echo "image-roll: analysis failed. The roll is ingested. Run 'image-roll analyse --pending' to try again." >&2

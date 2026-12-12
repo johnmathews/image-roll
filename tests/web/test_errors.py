@@ -15,7 +15,7 @@ from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.web.app import create_app
 from image_roll.web.errors import http_error
-from tests.web.support import error_of, roll_of
+from tests.web.support import BASE_URL, error_of, roll_of
 
 
 def test_an_unknown_api_path_is_a_json_404(reader: TestClient) -> None:
@@ -49,7 +49,9 @@ def test_an_unexpected_failure_is_a_500_with_a_reference_and_no_internals(
     monkeypatch.setattr(Catalogue, "list_rolls", explode)
     caplog.set_level(logging.ERROR, logger="image_roll.web")
 
-    with TestClient(create_app(dataset), raise_server_exceptions=False) as client:
+    with TestClient(
+        create_app(dataset), raise_server_exceptions=False, base_url=BASE_URL
+    ) as client:
         response = client.get("/api/rolls")
 
     error = error_of(response, 500, "internal_error")
@@ -79,7 +81,7 @@ def test_an_expected_failure_with_no_status_of_its_own_is_a_500_with_its_message
 
     monkeypatch.setattr(Catalogue, "list_rolls", refuse)
 
-    with TestClient(create_app(dataset)) as client:
+    with TestClient(create_app(dataset), base_url=BASE_URL) as client:
         error = error_of(client.get("/api/rolls"), 500, "operation_failed")
 
     assert error == {
@@ -100,7 +102,7 @@ def test_a_busy_catalogue_is_a_503_that_says_to_try_again(
 
     monkeypatch.setattr(Catalogue, "list_rolls", busy)
 
-    with TestClient(create_app(dataset)) as client:
+    with TestClient(create_app(dataset), base_url=BASE_URL) as client:
         error = error_of(client.get("/api/rolls"), 503, "catalogue_busy")
 
     assert "try again" in error["hint"]
@@ -111,7 +113,7 @@ def test_a_catalogue_that_is_no_database_is_an_error_that_names_the_file(
 ) -> None:
     dataset.catalogue_db.write_bytes(b"not a database at all" * 400)
 
-    with TestClient(create_app(dataset)) as client:
+    with TestClient(create_app(dataset), base_url=BASE_URL) as client:
         error = error_of(client.get("/api/rolls"), 500, "operation_failed")
 
     assert str(dataset.catalogue_db) in error["message"]

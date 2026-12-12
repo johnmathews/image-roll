@@ -13,7 +13,7 @@ import threading
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi import Path as PathParameter
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
@@ -47,6 +47,7 @@ from image_roll.web.errors import (
     invalid_request,
     unexpected_error,
 )
+from image_roll.web.guard import RequestGuard, require_json
 from image_roll.web.previews import preview_response
 from image_roll.web.static import page_response
 
@@ -81,6 +82,10 @@ class DecisionsBody(_Body):
         list[Annotated[int, Field(ge=1, le=_MAX_ID, strict=True)]],
         Field(min_length=1, max_length=MAX_BATCH),
     ]
+
+
+class EmptyBody(_Body):
+    """The body of a write with nothing to say: ``{}``."""
 
 
 class ApproveBody(_Body):
@@ -165,6 +170,10 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             )
         return Catalogue.open(settings.catalogue_db)
 
+    # The app has no login. The guard and JSON-only writes keep other sites out (guard.py).
+    app.add_middleware(RequestGuard, allowed_hosts=settings.allowed_hosts)
+    json_only = [Depends(require_json)]
+
     app.add_exception_handler(ImageRollError, expected_error)
     app.add_exception_handler(RequestValidationError, invalid_request)
     app.add_exception_handler(Exception, unexpected_error)
@@ -221,14 +230,14 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             "undoable": review.undoable(catalogue, roll),
         }
 
-    @app.put("/api/shots/{shot_id}/decision")
+    @app.put("/api/shots/{shot_id}/decision", dependencies=json_only)
     def set_decision(shot_id: ShotId, body: DecisionBody) -> Json:
         with writing, open_catalogue() as catalogue:
             shot = catalogue.get_shot(shot_id)
             roll = catalogue.get_roll_by_id(shot.roll_id)
             return decided(catalogue, roll, [shot], body.decision)
 
-    @app.put("/api/rolls/{name}/decisions")
+    @app.put("/api/rolls/{name}/decisions", dependencies=json_only)
     def set_decisions(name: str, body: DecisionsBody) -> Json:
         with writing, open_catalogue() as catalogue:
             roll = catalogue.get_roll(name)
@@ -247,8 +256,8 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
                     )
             return decided(catalogue, roll, shots, body.decision)
 
-    @app.post("/api/rolls/{name}/undo")
-    def undo(name: str) -> Json:
+    @app.post("/api/rolls/{name}/undo", dependencies=json_only)
+    def undo(name: str, body: EmptyBody) -> Json:
         with writing, open_catalogue() as catalogue:
             roll = catalogue.get_roll(name)
             action, restored = review.undo(catalogue, roll)
@@ -293,7 +302,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             )
         return roll
 
-    @app.put("/api/tuning")
+    @app.put("/api/tuning", dependencies=json_only)
     def put_tuning(body: TuningWrite) -> Json:
         with writing, open_catalogue() as catalogue:
             tuning = body.tuning.onto(load_tuning(settings.weights_file))
@@ -306,7 +315,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
                 result.update(payloads.roll_detail(settings, catalogue, roll))
             return result
 
-    @app.post("/api/tuning/preview")
+    @app.post("/api/tuning/preview", dependencies=json_only)
     def preview_tuning(body: TuningPreview) -> Json:
         with open_catalogue() as catalogue:
             tuning = body.tuning.onto(load_tuning(settings.weights_file))
@@ -325,11 +334,10 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
                 **payloads.roll_detail(settings, catalogue, roll, rankings),
             }
 
-    @app.post("/api/rolls/{name}/approve")
-    def approve(name: str, body: ApproveBody | None = None) -> Json:
-        keep_all = body.keep_all if body is not None else False
+    @app.post("/api/rolls/{name}/approve", dependencies=json_only)
+    def approve(name: str, body: ApproveBody) -> Json:
         with writing, open_catalogue() as catalogue:
-            result = promote_roll(catalogue, settings, name, keep_all=keep_all)
+            result = promote_roll(catalogue, settings, name, keep_all=body.keep_all)
             if result.status is PromoteStatus.ALREADY_PROMOTED:
                 raise ApiError(
                     409,

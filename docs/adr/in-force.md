@@ -32,7 +32,9 @@
 
 - A roll is uploaded only when immich-go exits 0 with a clean log. `READY` is renamed before immich-go starts, and a failure leaves a `FAILED` marker and waits for a person. (0006)
 
-- **In force:** 0006
+- A later run records a roll as uploaded only when its folder carries the `UPLOADED` marker a clean run wrote. `READY` beside `FAILED` asks for a retry. One promote of a roll runs at a time, and it ships exactly the shots that were not rejected when the roll became `approved`. (0009)
+
+- **In force:** 0006, 0009
 
 ## 5. Review app
 

@@ -1,6 +1,6 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-12. **Last verified:** not yet — no step here has been run on the homelab. **Supersedes:** none. **Covers:** `deploy/`.
+**Status:** draft. **Last updated:** 2026-12-12. **Last verified:** not yet. No step here has been run on the homelab. **Supersedes:** none. **Covers:** `deploy/`.
 
 > Purpose
 >
@@ -45,23 +45,25 @@ sudo uv pip install --python /opt/image-roll/bin/python "git+https://github.com/
 ## 4. Configure
 
 ```bash
-sudo mkdir -p /etc/image-roll
-sudo cp deploy/image-roll.env.example /etc/image-roll/image-roll.env
-sudo chmod 600 /etc/image-roll/image-roll.env
-sudo chown image-roll: /etc/image-roll/image-roll.env
-sudoedit /etc/image-roll/image-roll.env      # set the root, the Immich server and the API key
+sudo install -d -o root -g root -m 755 /etc/image-roll
+sudo install -o root -g image-roll -m 640 deploy/image-roll.env.example /etc/image-roll/image-roll.env
+sudoedit /etc/image-roll/image-roll.env      # set the root, the Immich server, the API key and the host names
 
 # Create the dataset folders and the catalogue
 sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll init'
 sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll paths'
 ```
 
-The Immich API key needs permission to upload assets and create stacks.
+1. The Immich API key needs permission to upload assets and create stacks.
+2. **Root owns the settings file and the service user only reads it**, through the group `image-roll` (mode 640). The same holds for the folder `/etc/image-roll`, for `/usr/local/sbin/image-roll-ingest-card` and for `/opt/image-roll`. The service user reads card files nobody has checked and serves the web app. The card ingest runs as root, so a file that user could change must never decide what root runs.
+3. The card ingest unit loads no environment file. Its script takes the user (`image-roll`), the binary (`/opt/image-roll/bin/image-roll`) and `PATH` from its own first lines. For another install path, edit those lines in the installed script.
+4. systemd and the card script read the settings file as plain `NAME=value` lines and run nothing in it. The two `sh -c` lines above read it with the shell, so they need values with no spaces and no shell characters. For a value that has them, give the variables on the command line instead.
+5. Set `IMAGE_ROLL_ALLOWED_HOSTS` to every host name a browser uses to open the app, comma-separated and without ports: the name Traefik serves, the Tailscale name. Keep `localhost` and `127.0.0.1` in the list for use on the host itself. The app answers `400 host_not_allowed` to any other name, and the answer names the host it refused ([api.md](api.md) §1.1).
 
 ## 5. Install the units
 
 ```bash
-sudo install -m 755 deploy/bin/image-roll-ingest-card /usr/local/sbin/
+sudo install -o root -g root -m 755 deploy/bin/image-roll-ingest-card /usr/local/sbin/
 sudo install -m 644 deploy/systemd/image-roll-ingest@.service /etc/systemd/system/
 sudo install -m 644 deploy/systemd/image-roll-upload.service /etc/systemd/system/
 sudo install -m 644 deploy/systemd/image-roll-upload.path /etc/systemd/system/
@@ -77,7 +79,7 @@ sudo udevadm control --reload
 sudo systemctl enable --now image-roll-upload.path image-roll-web.service
 ```
 
-The web app listens on `127.0.0.1:8420` and has no login. Put Traefik or Tailscale in front of it.
+The web app listens on `127.0.0.1:8420` and has no login. Put Traefik or Tailscale in front of it, and name the proxy's host in `IMAGE_ROLL_ALLOWED_HOSTS` (§4). The proxy must pass the browser's `Host` header on. When every change in the app answers `403 cross_site_request`, the proxy replaces that header.
 
 The path unit starts one upload run when any roll in the outbox has a `READY` file. The upload renames `READY` before it starts immich-go, so a failed upload cannot start the unit again in a loop.
 
@@ -97,6 +99,8 @@ journalctl -fu 'image-roll-ingest@*'
 
 A partition that is not a camera card (no `DCIM` folder) is mounted read-only, reported and unmounted. Nothing is copied.
 
+The script unmounts the card as soon as the ingest ends, whether it succeeded or failed, and then runs the analysis. The journal line "is unmounted. The card can be removed." says when the card can come out. The analysis reads the roll in the inbox and never the card.
+
 ## 7. When something fails
 
 ### 7.1 An ingest failed
@@ -108,8 +112,9 @@ ls <root>/00_inbox/.incoming/                # a partial copy stays here, never 
 ```
 
 1. The error names the file and the reason. A checksum mismatch means the copy did not match the card: check the card and the reader.
-2. Run the ingest again with the card still inserted: `sudo systemctl start image-roll-ingest@sdb1`. It skips files that are already catalogued.
+2. Run the ingest again with the card still inserted: `sudo systemctl start image-roll-ingest@sdb1`. The unit mounts the card again, since the failed run unmounted it. It skips files that are already catalogued.
 3. The card is never written to and never wiped. Format it in the camera once the roll is in Immich.
+4. Exit code 78 with "cannot read the settings file" means the service user cannot read `/etc/image-roll/image-roll.env`. Set its owner and mode as in §4.
 
 ### 7.2 An upload failed
 
@@ -121,6 +126,9 @@ cat <root>/20_outbox/<roll>/FAILED            # the reason
 1. A failed roll stays in the outbox with a `FAILED` marker. It does not retry by itself.
 2. Fix the cause (server down, bad key), then run `image-roll upload <roll> --retry`.
 3. immich-go skips files Immich already has, so a retry is safe.
+4. `touch <root>/20_outbox/<roll>/READY` asks for the same retry through the path unit. Check first that no upload is running: `pgrep immich-go`.
+5. Leave the folder in the outbox. A folder moved to `30_done/` by hand is never recorded as uploaded: `image-roll upload <roll>` refuses it and prints the `mv` command that puts it back.
+6. A folder that holds `UPLOADED` was uploaded cleanly and the catalogue does not record it yet. `image-roll upload <roll>` finishes the record without running immich-go, and so does the next run of the upload unit ([promote-upload.md](promote-upload.md) §9).
 
 ### 7.3 Back out a roll
 
@@ -128,7 +136,7 @@ A roll that should never have been ingested (wrong card, test files) can be remo
 
 1. Remove its outbox copy if it was promoted: `rm -r <root>/20_outbox/<roll>`.
 2. Its inbox folder is read-only. Deleting it is the one deliberate exception to "originals are sacred": do it only when the files are still on the card or wanted nowhere. `chmod -R u+w <root>/00_inbox/<roll> && rm -r <root>/00_inbox/<roll>`.
-3. There is no command yet to remove a roll's catalogue rows. Until there is, the roll stays in the catalogue, and its files' checksums stay known, so the same files will be skipped as duplicates on a later ingest. Tell the developer before doing this on real photos.
+3. There is no command yet to remove a roll's catalogue rows. Until there is, the roll stays in the catalogue with no files on disk. Every ingest then names it in a warning and in its notification. A card that holds any of that roll's files is refused whole, with a non-zero exit, because the catalogue lists copies the dataset no longer has ([ADR-0008](adr/0008-a-duplicate-needs-its-copy-on-disk.md)). Tell the developer before doing this on real photos.
 
 ## 8. Not yet tested on real hardware
 
@@ -142,3 +150,6 @@ Nothing in this runbook has been run on the homelab. These checks settle the ope
 | RAF+HIF pairs in immich-go | `immich-go upload from-folder --dry-run` on a RAF+HIF pair | whether the pair stacks with the rendered file as cover |
 | immich-go against Immich v4 | upload a test roll to a v4 test instance | whether an Immich upgrade is safe |
 | The path unit with two rolls, one failing | approve two rolls with the server unreachable for one | that a failure does not loop the unit |
+| The card script under systemd | insert a card and read `journalctl -u 'image-roll-ingest@*'` and `findmnt /run/image-roll/card-<name>` during the analysis | that `runuser` drops to the service user, that the settings reach image-roll, and that the card is unmounted before the analysis starts. Stub commands stood in for `mount`, `umount`, `mountpoint` and `runuser` in every test so far |
+| The settings file's owner and mode | `sudo -u image-roll test -w /etc/image-roll/image-roll.env` must fail and `test -r` must pass | that the service user reads the file and cannot change it |
+| The host-name list behind the proxy | open the app through Traefik and through Tailscale, then approve a test roll | that both names are listed and that the proxy passes the `Host` header on |

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,7 @@ import image_roll.cli
 from image_roll.config import ENV_CATALOGUE_DB, ENV_PHOTOS_ROOT, Settings
 from image_roll.web import cli as web_cli
 from tests.demo.support import new_settings
+from tests.web.support import BASE_URL
 
 
 @pytest.fixture
@@ -47,7 +49,7 @@ def test_serve_listens_on_localhost_port_8420_by_default(
     assert (call["host"], call["port"]) == ("127.0.0.1", 8420)
     assert isinstance(call["app"], FastAPI)
     # The app it serves is the review API on this dataset.
-    with TestClient(call["app"]) as client:
+    with TestClient(call["app"], base_url=BASE_URL) as client:
         assert client.get("/api/health").json()["dataset_ready"] is True
         assert len(client.get("/api/rolls").json()["rolls"]) == 1
 
@@ -93,6 +95,26 @@ def test_serve_on_a_dataset_that_is_not_set_up_says_so_and_still_starts(
     assert "image-roll init" in err
     assert len(served) == 1
     assert not settings.photos_root.exists()
+
+
+def test_serve_says_which_host_names_it_answers_to(
+    shared: Settings, served: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Inside a container it listens on every address, and still serves this machine's names."""
+    run(["serve", "--host", "0.0.0.0"], shared)
+    by_default = capsys.readouterr().err
+    run(["serve"], replace(shared, allowed_hosts=("photos.example.com",)))
+    named = capsys.readouterr().err
+    run(["serve"], replace(shared, allowed_hosts=("*",)))
+    any_host = capsys.readouterr().err
+
+    assert "localhost, 127.0.0.1, ::1" in by_default
+    assert "IMAGE_ROLL_ALLOWED_HOSTS" in by_default
+    assert "photos.example.com" in named
+    assert "whatever host name" in any_host
+    with TestClient(served[1]["app"], base_url=BASE_URL) as client:
+        assert client.get("/api/health").status_code == 400
+        assert client.get("/api/health", headers={"Host": "photos.example.com"}).status_code == 200
 
 
 def test_serve_registers_with_the_image_roll_command(

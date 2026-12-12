@@ -22,6 +22,9 @@ from image_roll.config import Settings
 
 type Json = dict[str, Any]
 
+#: Where the tests reach the app: a host name the app answers to (``IMAGE_ROLL_ALLOWED_HOSTS``).
+BASE_URL = "http://127.0.0.1:8420"
+
 
 def error_of(response: httpx.Response, status: int, code: str) -> Json:
     """The error body, after checking the status, the code and the one shape every error has."""

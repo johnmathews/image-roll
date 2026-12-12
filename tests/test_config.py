@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 
 from image_roll.config import (
+    DEFAULT_ALLOWED_HOSTS,
+    ENV_ALLOWED_HOSTS,
     ENV_CATALOGUE_DB,
     ENV_IMMICH_API_KEY,
     ENV_PHOTOS_ROOT,
@@ -64,3 +66,39 @@ def test_the_catalogue_can_live_outside_the_dataset(tmp_path: Path) -> None:
         {ENV_PHOTOS_ROOT: str(tmp_path / "photos"), ENV_CATALOGUE_DB: str(local)}
     )
     assert settings.catalogue_db == local
+
+
+def test_the_review_app_answers_to_this_machine_only_unless_told_otherwise(tmp_path: Path) -> None:
+    root = {ENV_PHOTOS_ROOT: str(tmp_path)}
+
+    assert DEFAULT_ALLOWED_HOSTS == ("localhost", "127.0.0.1", "::1")
+    assert Settings(photos_root=tmp_path).allowed_hosts == DEFAULT_ALLOWED_HOSTS
+    assert Settings.from_env(root).allowed_hosts == DEFAULT_ALLOWED_HOSTS
+    for blank in ("", "  ", " , ,"):
+        assert Settings.from_env({**root, ENV_ALLOWED_HOSTS: blank}).allowed_hosts == (
+            DEFAULT_ALLOWED_HOSTS
+        )
+
+
+def test_allowed_hosts_is_a_comma_separated_list_of_names(tmp_path: Path) -> None:
+    settings = Settings.from_env(
+        {
+            ENV_PHOTOS_ROOT: str(tmp_path),
+            ENV_ALLOWED_HOSTS: " Photos.Example.com, nas.tailnet.ts.net ,,localhost ",
+        }
+    )
+
+    assert settings.allowed_hosts == ("photos.example.com", "nas.tailnet.ts.net", "localhost")
+    assert Settings.from_env(
+        {ENV_PHOTOS_ROOT: str(tmp_path), ENV_ALLOWED_HOSTS: "*"}
+    ).allowed_hosts == ("*",)
+
+
+def test_the_promote_lock_sits_beside_the_catalogue(tmp_path: Path) -> None:
+    inside = Settings(photos_root=tmp_path / "photos")
+    moved = Settings(
+        photos_root=tmp_path / "photos", catalogue_db_override=tmp_path / "db" / "c.db"
+    )
+
+    assert inside.promote_lock("2026-12-01_x_01") == inside.cull / ".promote-2026-12-01_x_01.lock"
+    assert moved.promote_lock("2026-12-01_x_01").parent == tmp_path / "db"

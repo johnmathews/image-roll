@@ -4,7 +4,9 @@ A roll counts as uploaded only when immich-go exits 0 and its log holds no
 error entry (ADR-0006). ``READY`` is renamed to ``UPLOADING`` before immich-go
 starts, so the systemd path unit that watches for ``READY`` cannot start a
 second run. A failed attempt leaves ``FAILED`` with the reason, and no failed
-attempt leaves ``READY`` behind.
+attempt leaves ``READY`` behind. A clean run leaves ``UPLOADED``, written
+before the folder moves to ``30_done``: it is the only thing that lets a later
+run record an upload without running immich-go again.
 
 The command line, the ``IMMICH_GO_UPLOAD_API_KEY`` variable and the JSON log
 format come from immich-go v0.32.0's documentation and source. No real
@@ -14,6 +16,7 @@ unverified.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
@@ -32,12 +35,18 @@ from image_roll.errors import ImageRollError
 #: Who the event log names for every change upload makes.
 ACTOR = "upload"
 
-#: Marker files in an outbox roll folder. The promote package names them too,
-#: because the two packages do not import each other.
+#: Marker files in a roll folder. The promote package names them too, because the two
+#: packages do not import each other.
 READY_MARKER = "READY"
 UPLOADING_MARKER = "UPLOADING"
 FAILED_MARKER = "FAILED"
-MARKERS: tuple[str, ...] = (FAILED_MARKER, UPLOADING_MARKER, READY_MARKER)
+#: Written only when immich-go has exited 0 with a clean log, before the folder moves to
+#: ``30_done``, and removed once the catalogue records the upload.
+UPLOADED_MARKER = "UPLOADED"
+#: Every marker, in the order that decides which one counts when a folder holds several.
+#: ``UPLOADED`` says the upload is done, so it comes first. ``READY`` beside ``FAILED`` or
+#: ``UPLOADING`` is a person asking for another upload, so it comes before them.
+MARKERS: tuple[str, ...] = (UPLOADED_MARKER, READY_MARKER, FAILED_MARKER, UPLOADING_MARKER)
 
 #: immich-go's logs go to this folder in the outbox, outside every roll folder:
 #: immich-go scans the roll folder it is given.
@@ -72,6 +81,8 @@ NOT_ACCEPTED_MESSAGES: frozenset[str] = frozenset(
 )
 
 _REDACTED = "***"
+#: How an ``UPLOADED`` file starts the line that names the log of the clean run.
+_LOG_LINE = "immich-go log: "
 
 
 class UploadError(ImageRollError):
@@ -139,10 +150,13 @@ class UploadResult:
 class OutboxScan:
     """What sits in the outbox: the rolls to upload and the folders left alone."""
 
-    #: Names of the folders that hold ``READY``, in name order.
+    #: Names of the folders that hold ``READY`` (and no ``UPLOADED``), in name order.
     ready: tuple[str, ...] = ()
     #: Every other roll folder, each with the reason it is skipped and what to do.
     skipped: tuple[tuple[str, str], ...] = ()
+    #: Names of the folders that hold ``UPLOADED``, in the outbox or in ``30_done``: an
+    #: upload that finished cleanly and whose record in the catalogue did not.
+    unrecorded: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,7 +206,9 @@ def upload_roll(
     The roll must be approved and its outbox folder must hold ``READY``. With
     ``retry`` a folder marked ``FAILED`` or ``UPLOADING`` is uploaded too.
     ``dry_run`` passes ``--dry-run`` to immich-go and changes nothing. Uploading
-    a roll that is already uploaded changes nothing.
+    a roll that is already uploaded changes nothing. A roll whose folder holds
+    ``UPLOADED`` was uploaded cleanly by an earlier run that stopped early: this
+    call finishes its record and does not run immich-go.
 
     Raises :class:`UploadFailedError` when the attempt fails,
     :class:`UploadSkippedError` when the marker says the roll is not ready,
@@ -249,25 +265,39 @@ def fail_ready_rolls(
 
 
 def scan_outbox(settings: Settings) -> OutboxScan:
-    """Sort the outbox's roll folders into ready and skipped. Dot folders are ignored."""
-    try:
-        folders = sorted(
-            path
-            for path in settings.outbox.iterdir()
-            if path.is_dir() and not path.name.startswith(".")
-        )
-    except FileNotFoundError:
-        return OutboxScan()
+    """Sort the outbox's roll folders into ready, skipped and unrecorded.
+
+    Dot folders are ignored. A folder in ``30_done`` that still holds
+    ``UPLOADED`` is unrecorded too.
+    """
     ready: list[str] = []
     skipped: list[tuple[str, str]] = []
-    for folder in folders:
+    unrecorded: list[str] = []
+    for folder in _roll_folders(settings.outbox):
         marker = _marker(folder)
-        if marker == READY_MARKER:
+        if marker == UPLOADED_MARKER:
+            unrecorded.append(folder.name)
+        elif marker == READY_MARKER:
             ready.append(folder.name)
         else:
             why, step = _why_not_ready(folder, marker)
             skipped.append((folder.name, f"{why}. {step}"))
-    return OutboxScan(ready=tuple(ready), skipped=tuple(skipped))
+    unrecorded += [
+        folder.name
+        for folder in _roll_folders(settings.done)
+        if folder.name not in unrecorded and (folder / UPLOADED_MARKER).exists()
+    ]
+    return OutboxScan(ready=tuple(ready), skipped=tuple(skipped), unrecorded=tuple(unrecorded))
+
+
+def _roll_folders(parent: Path) -> list[Path]:
+    """The roll folders directly in ``parent``, in name order. None when it does not exist."""
+    try:
+        return sorted(
+            path for path in parent.iterdir() if path.is_dir() and not path.name.startswith(".")
+        )
+    except FileNotFoundError:
+        return []
 
 
 def build_command(
@@ -291,13 +321,15 @@ def build_command(
     return command
 
 
-def scan_log(path: Path) -> LogScan:
+def scan_log(path: Path, *, secret: str | None = None) -> LogScan:
     """Read an immich-go JSON log line by line and count its warnings and errors.
 
     Every line must be a JSON object with a string ``level``, as Go's ``slog``
     JSON handler writes it. Anything else makes the log unreadable, and an
     unreadable log is a failed upload (ADR-0006). A warning does not fail an
     upload. The warnings that say a file was left out are counted by file.
+    ``secret`` is the API key: it is replaced in every entry quoted, before the
+    entry is cut to length.
     """
     entries = warnings = other_warnings = error_count = 0
     errors: list[str] = []
@@ -320,7 +352,7 @@ def scan_log(path: Path) -> LogScan:
                 if level.startswith("ERROR"):
                     error_count += 1
                     if len(errors) < ERRORS_QUOTED:
-                        errors.append(_one_line(entry))
+                        errors.append(_one_line(entry, secret))
                 elif level.startswith("WARN"):
                     warnings += 1
                     message, file = entry.get("msg"), entry.get("file")
@@ -365,9 +397,14 @@ def _upload_roll(
             raise UploadError(
                 f"Couldn't upload roll {roll.name!r}: the catalogue records it as uploaded, "
                 f"but {folder} is still in the outbox. Nothing was sent to Immich.",
-                hint="Check in Immich whether the roll's photos are there. If they are, move "
-                f"the folder to {done} by hand.",
+                hint="The roll's events in the catalogue say when and how it was uploaded. "
+                f"Nothing more is sent for an uploaded roll. Move {folder} out of "
+                f"{folder.parent} if it is a leftover: the originals stay in the inbox.",
             )
+        if not dry_run:
+            # A run that stopped right after its last catalogue change leaves the marker.
+            with contextlib.suppress(OSError):
+                (done / UPLOADED_MARKER).unlink(missing_ok=True)
         return UploadResult(
             roll.name,
             UploadStatus.ALREADY_UPLOADED,
@@ -387,15 +424,25 @@ def _upload_roll(
                 f"{done}. Nothing was changed.",
                 hint=f"To finish recording that upload, run: image-roll upload {roll.name}",
             )
-        # An earlier run uploaded the roll and moved it, then stopped before the catalogue.
-        files = _record_uploaded(catalogue, roll, done, log_path=None, outcome=None)
-        return UploadResult(
-            roll.name,
-            UploadStatus.UPLOADED,
-            f"Uploaded roll {roll.name!r}: an earlier run had already moved it to {done}. "
-            f"The catalogue now records its {_count(files, 'file')} as uploaded.",
-        )
+        return _finish_record(catalogue, roll, folder, done)
     marker = _marker(folder)
+    if marker == UPLOADED_MARKER:
+        # An earlier run uploaded the roll cleanly and stopped before the move.
+        if dry_run:
+            raise UploadError(
+                f"Couldn't dry-run roll {roll.name!r}: an earlier upload of it already "
+                f"finished cleanly ({UPLOADED_MARKER} in {folder}). Nothing was changed.",
+                hint=f"To finish recording that upload, run: image-roll upload {roll.name}",
+            )
+        if done.exists():
+            raise UploadError(
+                f"Couldn't finish the upload of roll {roll.name!r}: it was uploaded cleanly "
+                f"({UPLOADED_MARKER} in {folder}), but {done} already exists, so the folder "
+                "has nowhere to go. Nothing was changed.",
+                hint=f"Move {done} aside, then run: image-roll upload {roll.name}",
+            )
+        _move_to_done(folder, done)
+        return _finish_record(catalogue, roll, folder, done)
     if marker is None or (marker != READY_MARKER and not retry):
         why, step = _why_not_ready(folder, marker)
         raise UploadSkippedError(
@@ -406,6 +453,9 @@ def _upload_roll(
     if not dry_run:
         if marker != UPLOADING_MARKER:
             (folder / marker).rename(folder / UPLOADING_MARKER)
+        # READY beside another marker asks for a new attempt, which this one is.
+        for stale in (READY_MARKER, FAILED_MARKER):
+            (folder / stale).unlink(missing_ok=True)
         (folder / UPLOADING_MARKER).write_text(
             f"Upload started at {_stamp()} by process {os.getpid()}.\n"
         )
@@ -418,13 +468,23 @@ def _upload_roll(
     outcome = _run_immich_go(settings, folder, done, log_path, dry_run=dry_run)
     if outcome.problem is None and not dry_run:
         try:
+            # The proof of a clean run, written before the move: a later run finishes the
+            # record from it and from nothing else.
+            (folder / UPLOADED_MARKER).write_text(
+                f"Upload of roll {roll.name} finished at {_stamp()}: immich-go exited 0 with "
+                "no error in its log.\n"
+                f"{_LOG_LINE}{log_path}\n"
+                "The catalogue does not record the upload yet. To finish it, run: "
+                f"image-roll upload {roll.name}\n"
+            )
+            (folder / UPLOADING_MARKER).unlink(missing_ok=True)
             _move_to_done(folder, done)
         except OSError as error:
             outcome = replace(
                 outcome,
                 problem=f"immich-go finished, but {folder} could not be moved to {done} "
                 f"({error.strerror or error})",
-                fix=f"Check that this user can write to {done.parent}",
+                fix=f"Check that this user can write to {folder} and to {done.parent}",
             )
     if outcome.problem is not None:
         raise _failure(catalogue, roll, folder, outcome, dry_run=dry_run)
@@ -511,7 +571,7 @@ def _run_immich_go(
     with process:
         assert process.stderr is not None  # stderr=PIPE
         for line in process.stderr:
-            kept.append(line.replace(key, _REDACTED))
+            kept.append(_redact(line, key))
     outcome = _Outcome(exit_code=process.returncode, stderr="".join(kept), log_path=log_path)
     if outcome.exit_code != 0:
         how = (
@@ -520,7 +580,7 @@ def _run_immich_go(
             else f"exited with code {process.returncode}"
         )
         return replace(outcome, problem=f"immich-go {how}")
-    scan = scan_log(log_path)
+    scan = scan_log(log_path, secret=key)
     if scan.problem is not None:
         return replace(
             outcome,
@@ -528,7 +588,7 @@ def _run_immich_go(
             "complete",
         )
     if scan.error_count:
-        quoted = "; ".join(scan.errors).replace(key, _REDACTED)
+        quoted = "; ".join(scan.errors)
         more = scan.error_count - len(scan.errors)
         return replace(
             outcome,
@@ -599,6 +659,40 @@ def _failure(
     )
 
 
+def _finish_record(catalogue: Catalogue, roll: Roll, folder: Path, done: Path) -> UploadResult:
+    """Record an approved roll whose folder is in ``30_done`` as uploaded, when that is proven.
+
+    The proof is ``UPLOADED``, which only a clean run of immich-go writes
+    (ADR-0006). A folder that reached ``30_done`` any other way is refused.
+    """
+    marker = _marker(done)
+    if marker != UPLOADED_MARKER:
+        holds = "no marker" if marker is None else f"a {marker} marker"
+        after = (
+            f"image-roll promote {roll.name}, which checks the folder and marks it "
+            f"{READY_MARKER} for upload"
+            if marker is None
+            else f"image-roll upload {roll.name} --retry"
+        )
+        raise UploadError(
+            f"Couldn't record roll {roll.name!r} as uploaded: its folder is in {done}, but it "
+            f"holds {holds} and no {UPLOADED_MARKER}, so nothing shows that an upload of it "
+            "finished cleanly. Nothing was changed.",
+            hint=f"Only a clean run of immich-go leaves {UPLOADED_MARKER}. To upload the roll, "
+            f"move the folder back with: mv {done} {folder}. Then run: {after}",
+        )
+    log = _recorded_log(done / UPLOADED_MARKER)
+    files = _record_uploaded(catalogue, roll, done, log_path=log, outcome=None)
+    return UploadResult(
+        roll.name,
+        UploadStatus.UPLOADED,
+        f"Uploaded roll {roll.name!r}: an earlier run had already uploaded it cleanly "
+        f"({UPLOADED_MARKER} in {done}). The catalogue now records its "
+        f"{_count(files, 'file')} as uploaded.",
+        log_path=log,
+    )
+
+
 def _record_uploaded(
     catalogue: Catalogue,
     roll: Roll,
@@ -607,15 +701,14 @@ def _record_uploaded(
     log_path: Path | None,
     outcome: _Outcome | None,
 ) -> int:
-    """The roll's folder is in ``30_done``: clear its marker and bring the catalogue in line.
+    """The roll's folder is in ``30_done`` with ``UPLOADED``: bring the catalogue in line.
 
     Returns the number of files now at stage ``uploaded``. Safe to run again
     after an interruption: a change already made is not made or logged twice.
     ``outcome`` is ``None`` when an earlier run uploaded the roll and this one
-    only finishes the record, so the log's counts are not known.
+    only finishes the record, so the log's counts are not known. The marker goes
+    last: until the catalogue holds the record, it is what proves the upload.
     """
-    for name in MARKERS:
-        (done / name).unlink(missing_ok=True)
     files = 0
     for shot in catalogue.list_shots(roll.id):
         records = catalogue.list_files(shot_id=shot.id)
@@ -635,6 +728,10 @@ def _record_uploaded(
         },
     )
     catalogue.set_roll_state(roll.id, RollState.UPLOADED, actor=ACTOR)
+    for name in MARKERS:
+        # A marker that stays is cleared by the next upload of the roll.
+        with contextlib.suppress(OSError):
+            (done / name).unlink(missing_ok=True)
     return files
 
 
@@ -659,7 +756,7 @@ def _is_marker(logged_file: str) -> bool:
 
 
 def _marker(folder: Path) -> str | None:
-    """The marker file a roll folder holds, if any. ``FAILED`` wins over the others."""
+    """The marker that counts in a roll folder, if it holds any: the first of ``MARKERS``."""
     return next((name for name in MARKERS if (folder / name).exists()), None)
 
 
@@ -697,6 +794,16 @@ def _recorded_reason(failed: Path) -> str:
     return reason.strip().rstrip(".")[:300]
 
 
+def _recorded_log(uploaded: Path) -> Path | None:
+    """The log an ``UPLOADED`` file names, when it can be read."""
+    try:
+        lines = uploaded.read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+    named = next((line[len(_LOG_LINE) :] for line in lines if line.startswith(_LOG_LINE)), "")
+    return Path(named.strip()) if named.strip() else None
+
+
 def _new_log_path(settings: Settings, roll_name: str, *, dry_run: bool) -> Path:
     """A log file name no earlier attempt used. immich-go appends to an existing log."""
     folder = settings.outbox / LOG_FOLDER
@@ -711,13 +818,23 @@ def _new_log_path(settings: Settings, roll_name: str, *, dry_run: bool) -> Path:
     return path
 
 
-def _one_line(entry: dict[str, object]) -> str:
-    """A log entry as one line: its message, then its other fields."""
+def _one_line(entry: dict[str, object], secret: str | None) -> str:
+    """A log entry as one line: its message, then its other fields. Redacted, then cut."""
     message = str(entry.get("msg") or "(no message)").strip()
     fields = ", ".join(
         f"{key}: {value}" for key, value in entry.items() if key not in ("time", "level", "msg")
     )
-    return (f"{message} ({fields})" if fields else message)[:300]
+    return _redact(f"{message} ({fields})" if fields else message, secret)[:300]
+
+
+def _redact(text: str, secret: str | None) -> str:
+    """``text`` with the API key replaced.
+
+    Everything that comes from immich-go, a line of its stderr or an entry of
+    its log, passes through here before it is cut to length, kept or shown: a
+    cut made first can leave the start of the key behind.
+    """
+    return text.replace(secret, _REDACTED) if secret else text
 
 
 def _count(number: int, noun: str, plural: str | None = None) -> str:

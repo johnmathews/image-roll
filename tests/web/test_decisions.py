@@ -104,7 +104,7 @@ def test_undo_restores_the_decision_and_the_log_shows_the_action_and_its_reversa
     client.put(f"/api/shots/{shot}/decision", json={"decision": "keep"})
     set_reject = client.put(f"/api/shots/{shot}/decision", json={"decision": "reject"}).json()
 
-    response = client.post(f"/api/rolls/{roll.name}/undo")
+    response = client.post(f"/api/rolls/{roll.name}/undo", json={})
 
     assert response.status_code == 200
     body = response.json()
@@ -159,7 +159,7 @@ def test_a_batch_is_one_action_and_one_undo_restores_all_of_it(
     assert batch["undoable"] == 2
     assert len(events(dataset, DECISION_ACTION)) == 2
 
-    undone = client.post(f"/api/rolls/{roll.name}/undo").json()
+    undone = client.post(f"/api/rolls/{roll.name}/undo", json={}).json()
 
     assert undone["action"] == batch["action"]
     assert {change["shot_id"]: (change["from"], change["to"]) for change in undone["restored"]} == {
@@ -189,14 +189,14 @@ def test_each_undo_goes_one_action_further_back_until_nothing_is_left(
     ).json()
     three = client.put(f"/api/shots/{first}/decision", json={"decision": "reject"}).json()
 
-    undone = [client.post(f"/api/rolls/{roll.name}/undo").json() for _ in range(3)]
+    undone = [client.post(f"/api/rolls/{roll.name}/undo", json={}).json() for _ in range(3)]
 
     assert [body["action"] for body in undone] == [three["action"], two["action"], one["action"]]
     assert [body["undoable"] for body in undone] == [2, 1, 0]
     assert set(decisions(dataset).values()) == {Decision.UNDECIDED}
 
     before = events(dataset)
-    error = error_of(client.post(f"/api/rolls/{roll.name}/undo"), 409, "nothing_to_undo")
+    error = error_of(client.post(f"/api/rolls/{roll.name}/undo", json={}), 409, "nothing_to_undo")
     assert roll.name in error["message"]
     assert events(dataset) == before
 
@@ -207,14 +207,14 @@ def test_an_undone_action_stays_undone_when_a_new_action_follows(
     roll = roll_of(dataset)
     first, second = stills(dataset, 2)
     client.put(f"/api/shots/{first}/decision", json={"decision": "keep"})
-    client.post(f"/api/rolls/{roll.name}/undo")
+    client.post(f"/api/rolls/{roll.name}/undo", json={})
     later = client.put(f"/api/shots/{second}/decision", json={"decision": "reject"}).json()
 
     assert later["undoable"] == 1
-    undone = client.post(f"/api/rolls/{roll.name}/undo").json()
+    undone = client.post(f"/api/rolls/{roll.name}/undo", json={}).json()
 
     assert undone["action"] == later["action"]
-    error_of(client.post(f"/api/rolls/{roll.name}/undo"), 409, "nothing_to_undo")
+    error_of(client.post(f"/api/rolls/{roll.name}/undo", json={}), 409, "nothing_to_undo")
     assert set(decisions(dataset).values()) == {Decision.UNDECIDED}
 
 
@@ -242,7 +242,7 @@ def test_undo_is_per_roll(client: TestClient, dataset: Settings) -> None:
     client.put(f"/api/shots/{demo_shot}/decision", json={"decision": "keep"})
     client.put(f"/api/shots/{plain_shot}/decision", json={"decision": "reject"})
 
-    undone = client.post(f"/api/rolls/{demo.name}/undo").json()
+    undone = client.post(f"/api/rolls/{demo.name}/undo", json={}).json()
 
     assert undone["restored"] == [{"shot_id": demo_shot, "from": "keep", "to": "undecided"}]
     assert shots_of(dataset, plain)[0].decision is Decision.REJECT
@@ -357,7 +357,7 @@ def test_a_decision_for_an_unknown_shot_or_roll_is_a_404(
         404,
         "unknown_roll",
     )
-    error_of(client.post("/api/rolls/no-such-roll/undo"), 404, "unknown_roll")
+    error_of(client.post("/api/rolls/no-such-roll/undo", json={}), 404, "unknown_roll")
     assert events(dataset, DECISION_CHANGED) == []
 
 
@@ -375,7 +375,7 @@ def test_a_decision_on_an_approved_roll_is_a_409_that_says_what_to_do(
     batch = client.put(
         f"/api/rolls/{roll.name}/decisions", json={"decision": "reject", "shot_ids": [second]}
     )
-    undo = client.post(f"/api/rolls/{roll.name}/undo")
+    undo = client.post(f"/api/rolls/{roll.name}/undo", json={})
 
     for response in (single, batch, undo):
         error = error_of(response, 409, "roll_not_reviewable")
@@ -416,7 +416,7 @@ def test_a_batch_that_fails_part_way_records_what_it_changed_so_undo_reaches_it(
     (action,) = events(dataset, DECISION_ACTION)
     assert action.detail["changes"] == [{"shot_id": first, "old": "undecided", "new": "reject"}]
 
-    undone = client.post(f"/api/rolls/{roll.name}/undo").json()
+    undone = client.post(f"/api/rolls/{roll.name}/undo", json={}).json()
 
     assert undone["restored"] == [{"shot_id": first, "from": "reject", "to": "undecided"}]
     assert set(decisions(dataset).values()) == {Decision.UNDECIDED}
@@ -432,7 +432,7 @@ def test_undo_restores_the_recorded_value_whatever_the_shot_holds_now(
     with Catalogue.open(dataset.catalogue_db) as catalogue:
         catalogue.set_decision(shot, Decision.REJECT, actor="another-tool")
 
-    undone = client.post(f"/api/rolls/{roll.name}/undo").json()
+    undone = client.post(f"/api/rolls/{roll.name}/undo", json={}).json()
 
     assert undone["restored"] == [{"shot_id": shot, "from": "reject", "to": "undecided"}]
     assert decisions(dataset)[shot] is Decision.UNDECIDED
@@ -447,11 +447,11 @@ def test_an_undo_that_finds_every_shot_already_back_still_closes_the_action(
     with Catalogue.open(dataset.catalogue_db) as catalogue:
         catalogue.set_decision(shot, Decision.UNDECIDED, actor="another-tool")
 
-    undone = client.post(f"/api/rolls/{roll.name}/undo").json()
+    undone = client.post(f"/api/rolls/{roll.name}/undo", json={}).json()
 
     assert undone["restored"] == []
     assert undone["undoable"] == 0
-    error_of(client.post(f"/api/rolls/{roll.name}/undo"), 409, "nothing_to_undo")
+    error_of(client.post(f"/api/rolls/{roll.name}/undo", json={}), 409, "nothing_to_undo")
 
 
 def test_undo_on_an_approved_roll_with_nothing_pending_says_the_roll_is_past_review(
@@ -460,7 +460,9 @@ def test_undo_on_an_approved_roll_with_nothing_pending_says_the_roll_is_past_rev
     roll = roll_of(dataset)
     approve_directly(dataset)
 
-    error = error_of(client.post(f"/api/rolls/{roll.name}/undo"), 409, "roll_not_reviewable")
+    error = error_of(
+        client.post(f"/api/rolls/{roll.name}/undo", json={}), 409, "roll_not_reviewable"
+    )
 
     assert "approved" in error["message"]
     assert client.get(f"/api/rolls/{roll.name}").json()["roll"]["undoable"] == 0

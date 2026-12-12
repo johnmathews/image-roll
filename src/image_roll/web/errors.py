@@ -23,7 +23,7 @@ from image_roll.analysis.errors import RollNotAnalysableError, RollNotAnalysedEr
 from image_roll.catalogue.db import CatalogueBusyError
 from image_roll.catalogue.store import RollNotReviewableError, UnknownRollError, UnknownShotError
 from image_roll.errors import ImageRollError
-from image_roll.promote.promote import OutboxConflictError
+from image_roll.promote.promote import OutboxConflictError, PromoteRunningError
 
 logger = logging.getLogger("image_roll.web")
 
@@ -53,6 +53,7 @@ _MAPPED: tuple[tuple[type[ImageRollError], int, str], ...] = (
     (RollNotAnalysableError, 409, "roll_not_reviewable"),
     (RollNotAnalysedError, 409, "roll_not_analysed"),
     (OutboxConflictError, 409, "outbox_conflict"),
+    (PromoteRunningError, 409, "promote_running"),
     (CatalogueBusyError, 503, "catalogue_busy"),
 )
 

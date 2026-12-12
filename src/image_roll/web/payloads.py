@@ -18,6 +18,7 @@ from image_roll.catalogue.models import (
     FileKind,
     FileRecord,
     Roll,
+    RollState,
     Shot,
     ShotShape,
 )
@@ -27,6 +28,7 @@ from image_roll.upload.immich_go import (
     FAILED_MARKER,
     MARKERS,
     READY_MARKER,
+    UPLOADED_MARKER,
     UPLOADING_MARKER,
     OutboxScan,
     scan_outbox,
@@ -41,6 +43,8 @@ _UPLOAD_STATUS: Mapping[str, str] = {
     READY_MARKER: "ready",
     UPLOADING_MARKER: "uploading",
     FAILED_MARKER: "failed",
+    # The upload itself is done. Until the catalogue records it, the roll is not finished.
+    UPLOADED_MARKER: "uploading",
 }
 
 
@@ -56,10 +60,21 @@ def counts(shots: Sequence[Shot]) -> Json:
 
 
 def upload_status(settings: Settings, roll: Roll, scan: OutboxScan) -> Json:
-    """Where the roll's upload stands, from the marker file in its outbox folder."""
+    """Where the roll's upload stands, from the marker file in its outbox folder.
+
+    A roll whose upload finished and was not recorded (``UPLOADED``, in the
+    outbox or in ``30_done``) shows as ``uploading`` with the command that
+    finishes it, while the catalogue still has it as approved.
+    """
     folder = settings.outbox / roll.name
     marker = next((name for name in MARKERS if (folder / name).exists()), None)
     reason = dict(scan.skipped).get(roll.name)
+    if roll.name in scan.unrecorded and roll.state is RollState.APPROVED:
+        marker = UPLOADED_MARKER
+        reason = (
+            "its upload finished and the catalogue does not record it yet. Run: "
+            f"image-roll upload {roll.name}"
+        )
     return {
         "status": _UPLOAD_STATUS.get(marker or "", "none"),
         "reason": None if reason is None else reason[:1].upper() + reason[1:],

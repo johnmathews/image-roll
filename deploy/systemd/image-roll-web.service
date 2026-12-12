@@ -1,5 +1,7 @@
 # image-roll: the review web app.
 # It listens on localhost. Put Traefik or Tailscale in front of it: the app has no login.
+# List the host name the proxy serves in IMAGE_ROLL_ALLOWED_HOSTS, in the environment
+# file: the app refuses a request for any host name that is not listed.
 [Unit]
 Description=image-roll: review web app
 Documentation=https://github.com/johnmathews/image-roll/blob/main/docs/runbook.md

@@ -63,7 +63,9 @@ def test_two_undos_at_once_never_undo_the_same_action(
         client.put(f"/api/shots/{shot}/decision", json={"decision": "keep"})
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = [pool.submit(client.post, f"/api/rolls/{roll.name}/undo") for _ in range(8)]
+        futures = [
+            pool.submit(client.post, f"/api/rolls/{roll.name}/undo", json={}) for _ in range(8)
+        ]
         responses = [future.result(timeout=60) for future in futures]
 
     assert Counter(response.status_code for response in responses) == {200: 6, 409: 2}

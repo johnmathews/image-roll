@@ -16,7 +16,7 @@ from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.web.app import create_app
 from image_roll.web.previews import inside
-from tests.web.support import add_plain_roll, error_of, roll_of, shots_of
+from tests.web.support import BASE_URL, add_plain_roll, error_of, roll_of, shots_of
 
 
 def shot_of(settings: Settings, shape: ShotShape) -> Shot:
@@ -295,7 +295,9 @@ def test_a_path_that_climbs_out_serves_no_file(
     secret.write_text("the secret outside the cache")
     (dataset.photos_root / "secret.txt").write_text("the secret outside the cache")
 
-    with TestClient(create_app(dataset)) as client:
+    # No front end here: a built one would answer a path that leaves /api with its own page.
+    app = create_app(dataset, static_dir=tmp_path / "not-built")
+    with TestClient(app, base_url=BASE_URL) as client:
         response = client.get(path)
 
     assert response.status_code in (404, 422)

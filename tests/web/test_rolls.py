@@ -8,14 +8,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 import image_roll
-from image_roll.catalogue.models import FileKind, FileRecord, ShotShape, Stage
+from image_roll.catalogue.models import FileKind, FileRecord, RollState, ShotShape, Stage
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.demo.build import DEMO_SHOTS
 from image_roll.web.app import create_app
 from image_roll.web.payloads import format_label
 from tests.demo.support import new_settings
-from tests.web.support import Json, add_plain_roll, all_shots, error_of, roll_of, shots_of
+from tests.web.support import BASE_URL, Json, add_plain_roll, all_shots, error_of, roll_of, shots_of
 
 # --- health --------------------------------------------------------------------------------
 
@@ -34,7 +34,7 @@ def test_health_says_the_server_is_up(reader: TestClient) -> None:
 def test_health_on_a_dataset_that_is_not_set_up_creates_nothing(tmp_path: Path) -> None:
     settings = new_settings(tmp_path / "photos")
 
-    with TestClient(create_app(settings)) as client:
+    with TestClient(create_app(settings), base_url=BASE_URL) as client:
         response = client.get("/api/health")
 
     assert response.status_code == 200
@@ -45,15 +45,15 @@ def test_health_on_a_dataset_that_is_not_set_up_creates_nothing(tmp_path: Path) 
 def test_a_dataset_with_no_catalogue_is_a_503_that_says_to_run_init(tmp_path: Path) -> None:
     settings = new_settings(tmp_path / "photos")
 
-    with TestClient(create_app(settings)) as client:
+    with TestClient(create_app(settings), base_url=BASE_URL) as client:
         responses = [
             client.get("/api/rolls"),
             client.get("/api/rolls/anything"),
             client.get("/api/shots/1"),
             client.get("/api/shots/1/preview"),
             client.put("/api/shots/1/decision", json={"decision": "keep"}),
-            client.post("/api/rolls/anything/undo"),
-            client.post("/api/rolls/anything/approve"),
+            client.post("/api/rolls/anything/undo", json={}),
+            client.post("/api/rolls/anything/approve", json={}),
             client.get("/api/tuning"),
             client.put("/api/tuning", json={"tuning": {"blur_floor": 0.1}}),
             client.post("/api/tuning/preview", json={"tuning": {}, "roll": "anything"}),
@@ -165,6 +165,26 @@ def test_the_upload_status_comes_from_the_marker_in_the_outbox(
             assert f"image-roll upload {roll.name} --retry" in reason
     # The roll's own page says the same.
     assert client.get(f"/api/rolls/{roll.name}").json()["roll"]["upload"] == upload
+
+
+@pytest.mark.parametrize("place", ["outbox", "done"])
+def test_an_upload_that_finished_and_was_not_recorded_shows_the_command_that_finishes_it(
+    client: TestClient, dataset: Settings, place: str
+) -> None:
+    """UPLOADED is in the folder and the roll is still approved: the record did not finish."""
+    roll = roll_of(dataset)
+    with Catalogue.open(dataset.catalogue_db) as catalogue:
+        catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="test")
+    folder = (dataset.outbox if place == "outbox" else dataset.done) / roll.name
+    folder.mkdir()
+    (folder / "UPLOADED").write_text("Upload of the roll finished.\n")
+
+    upload = client.get("/api/rolls").json()["rolls"][0]["upload"]
+
+    assert upload["status"] == "uploading"
+    assert upload["reason"].startswith("Its upload finished")
+    assert f"image-roll upload {roll.name}" in upload["reason"]
+    assert "--retry" not in upload["reason"]
 
 
 # --- one roll ------------------------------------------------------------------------------

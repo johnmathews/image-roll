@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 import image_roll.web
 from image_roll.config import Settings
 from image_roll.web.app import DEFAULT_STATIC_DIR, create_app
-from tests.web.support import error_of
+from tests.web.support import BASE_URL, error_of
 
 INDEX = "<!doctype html><title>image-roll</title><div id=app></div>"
 
@@ -31,14 +31,16 @@ def built(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def site(shared: Settings, built: Path) -> Iterator[TestClient]:
-    with TestClient(create_app(shared, static_dir=built)) as client:
+    with TestClient(create_app(shared, static_dir=built), base_url=BASE_URL) as client:
         yield client
 
 
 def test_without_built_files_the_root_says_so_in_plain_text(
     shared: Settings, tmp_path: Path
 ) -> None:
-    with TestClient(create_app(shared, static_dir=tmp_path / "not-built")) as client:
+    with TestClient(
+        create_app(shared, static_dir=tmp_path / "not-built"), base_url=BASE_URL
+    ) as client:
         root = client.get("/")
         route = client.get("/rolls/2026-12-11_demo_01")
         health = client.get("/api/health")
@@ -55,12 +57,12 @@ def test_without_built_files_the_root_says_so_in_plain_text(
 def test_the_default_folder_is_static_inside_the_web_package(shared: Settings) -> None:
     assert Path(image_roll.web.__file__).parent / "static" == DEFAULT_STATIC_DIR
 
-    with TestClient(create_app(shared)) as client:
+    with TestClient(create_app(shared), base_url=BASE_URL) as client:
         root = client.get("/")
 
-    # W11 has not built the front end into the package yet.
-    assert not DEFAULT_STATIC_DIR.exists()
-    assert root.headers["content-type"].startswith("text/plain")
+    # The folder is a build output: a checkout holds it only once the front end has been built.
+    built = (DEFAULT_STATIC_DIR / "index.html").is_file()
+    assert root.headers["content-type"].startswith("text/html" if built else "text/plain")
 
 
 def test_built_files_are_served_at_the_root(site: TestClient) -> None:
@@ -154,8 +156,32 @@ def test_a_link_in_the_built_files_that_points_outside_is_not_followed(
     assert "outside the built files" not in response.text
 
 
+@pytest.mark.parametrize("path", ["/a%00b", "/assets/app%00.js", "/%00", "/rolls/x%00/shots"])
+def test_a_path_with_a_nul_character_is_a_404_and_not_a_server_error(
+    site: TestClient, path: str
+) -> None:
+    """No file has such a name, and asking the file system for one raises."""
+    error = error_of(site.get(path), 404, "not_found")
+
+    assert "Nothing is served" in error["message"]
+
+
 def test_other_methods_on_a_page_path_are_refused(site: TestClient) -> None:
     response = site.post("/rolls")
 
     assert response.status_code in (404, 405)
     assert set(response.json()) == {"error"}
+
+
+def test_a_font_is_served_as_a_font_whatever_the_system_knows_about_types(
+    site: TestClient, built: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A slim container has no system type table, and a guess there gave octet-stream."""
+    (built / "fonts").mkdir()
+    (built / "fonts" / "plex.woff2").write_bytes(b"wOF2")
+    monkeypatch.setattr("starlette.responses.guess_type", lambda *args, **kwargs: (None, None))
+
+    response = site.get("/fonts/plex.woff2")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "font/woff2"

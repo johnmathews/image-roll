@@ -36,7 +36,8 @@ def register(subparsers: Subparsers) -> None:
     parser.add_argument(
         "--all-ready",
         action="store_true",
-        help="upload every roll in the outbox that holds a READY marker",
+        help="upload every roll in the outbox that holds a READY marker, and finish the "
+        "record of every roll an earlier run uploaded cleanly",
     )
     parser.add_argument(
         "--retry",
@@ -80,7 +81,7 @@ def run_upload(args: argparse.Namespace, settings: Settings) -> int:
     try:
         if args.all_ready:
             scan = scan_outbox(settings)
-            due = scan.ready
+            due = (*scan.unrecorded, *scan.ready)
             with Catalogue.open(settings.catalogue_db) as catalogue:
                 return _upload_all_ready(catalogue, settings, scan, dry_run=args.dry_run)
         with Catalogue.open(settings.catalogue_db) as catalogue:
@@ -134,26 +135,48 @@ def _fault(error: Exception) -> UploadError:
 def _upload_all_ready(
     catalogue: Catalogue, settings: Settings, scan: OutboxScan, *, dry_run: bool
 ) -> int:
-    """Upload every ready roll in name order. One failure does not stop the others."""
+    """Upload every ready roll in name order. One failure does not stop the others.
+
+    A roll an earlier run uploaded cleanly and did not record (``UPLOADED`` in
+    its folder) is finished first, without running immich-go.
+    """
     for name, why in scan.skipped:
         print(f"Skipped {name}: {why}", flush=True)
+    unfinished = 0
+    for name in scan.unrecorded:
+        if dry_run:
+            print(
+                f"Skipped {name}: an earlier run uploaded it cleanly and did not record it. "
+                "A run without --dry-run finishes the record.",
+                flush=True,
+            )
+        elif not _upload_one(catalogue, settings, name, dry_run=False):
+            unfinished += 1
+    if unfinished:
+        print(
+            f"{unfinished} of {len(scan.unrecorded)} uploads that finished earlier could not "
+            "be recorded. Each error is above.",
+            file=sys.stderr,
+        )
     if not scan.ready:
         print("No roll is ready for upload.")
-        return 0
-    failed = 0
-    for name in scan.ready:
-        try:
-            result = upload_roll(catalogue, settings, name, dry_run=dry_run)
-        except ImageRollError as error:
-            print(f"error: {error}", file=sys.stderr, flush=True)
-            failed += 1
-        else:
-            print(result.message, flush=True)
+        return 1 if unfinished else 0
+    failed = sum(not _upload_one(catalogue, settings, name, dry_run=dry_run) for name in scan.ready)
     if failed:
         print(
             f"{failed} of {len(scan.ready)} ready rolls did not upload. Each is marked FAILED "
             "with its reason.",
             file=sys.stderr,
         )
-        return 1
-    return 0
+    return 1 if failed or unfinished else 0
+
+
+def _upload_one(catalogue: Catalogue, settings: Settings, name: str, *, dry_run: bool) -> bool:
+    """Upload one roll of an ``--all-ready`` run and print what happened. False when it failed."""
+    try:
+        result = upload_roll(catalogue, settings, name, dry_run=dry_run)
+    except ImageRollError as error:
+        print(f"error: {error}", file=sys.stderr, flush=True)
+        return False
+    print(result.message, flush=True)
+    return True
