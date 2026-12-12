@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import errno
 import fcntl
+import sqlite3
 import stat
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +28,8 @@ from image_roll.promote.promote import (
     READY_MARKER,
     UPLOADING_MARKER,
     CopyVerificationError,
+    NoShotKeptError,
+    NotAllRejectedError,
     OutboxConflictError,
     PromoteError,
     PromoteRunningError,
@@ -51,6 +55,12 @@ from tests.promote.rolls import (
 )
 
 ALL_SHOTS = (RAW_RENDERED, RAW_ONLY, RENDERED_ONLY, LIVE_PHOTO, VIDEO, OTHER)
+
+
+def set_stage_behind_the_store(settings: Settings, shot_id: int, stage: Stage) -> None:
+    """Put a shot's files at a stage the store refuses to give them while the roll is in review."""
+    with closing(sqlite3.connect(settings.catalogue_db, autocommit=True)) as connection:
+        connection.execute("UPDATE files SET stage = ? WHERE shot_id = ?", (stage.value, shot_id))
 
 
 def reject(catalogue: Catalogue, built: BuiltRoll, *keys: str) -> None:
@@ -291,9 +301,9 @@ def test_an_analysed_roll_is_promoted_too(
 def test_a_kept_shot_whose_files_were_marked_rejected_is_promoted_through_the_inbox(
     settings: Settings, catalogue: Catalogue, built: BuiltRoll
 ) -> None:
-    """Another unit may move a shot to ``rejected`` at decision time and the owner may undo it."""
+    """The store moves no file before the approval. Promote still copes with one that was."""
     shot = built.shots[RAW_ONLY]
-    catalogue.move_shot_files(shot.id, Stage.REJECTED, actor="test")
+    set_stage_behind_the_store(settings, shot.id, Stage.REJECTED)
 
     promote_roll(catalogue, settings, ROLL)
 
@@ -303,7 +313,7 @@ def test_a_kept_shot_whose_files_were_marked_rejected_is_promoted_through_the_in
         for event in catalogue.events(shot_id=shot.id)
         if event.action == STAGE_CHANGED
     ]
-    assert moves == [("inbox", "rejected"), ("rejected", "inbox"), ("inbox", "promoted")]
+    assert moves == [("rejected", "inbox"), ("inbox", "promoted")]
     assert "DCIM/100TEST/IMG_0002.DNG" in outbox_files(settings, built)
 
 
@@ -715,12 +725,13 @@ def test_a_decision_changed_while_the_copy_runs_is_what_reaches_the_outbox(
     assert snapshot(settings.inbox) == before
 
 
-def test_every_shot_rejected_while_the_copy_runs_leaves_nothing_to_upload(
+def test_every_shot_rejected_while_the_copy_runs_stops_at_approved_until_it_is_confirmed(
     settings: Settings,
     catalogue: Catalogue,
     built: BuiltRoll,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """F2: the check before the copy cannot see this, so the approved roll waits for a yes."""
     real = promote_module._sync_tree
 
     def reject_everything(root: Path) -> None:
@@ -731,13 +742,33 @@ def test_every_shot_rejected_while_the_copy_runs_leaves_nothing_to_upload(
         real(root)
 
     monkeypatch.setattr(promote_module, "_sync_tree", reject_everything)
+    before = snapshot(settings.inbox)
 
-    result = promote_roll(catalogue, settings, ROLL)
+    with pytest.raises(NoShotKeptError) as caught:
+        promote_roll(catalogue, settings, ROLL)
 
-    assert result.status is PromoteStatus.NOTHING_TO_UPLOAD
+    assert caught.value.approved is True
+    assert "every one of its 6 shots is rejected" in caught.value.message
+    assert "approved already" in caught.value.message
+    assert caught.value.hint is not None
+    assert f"image-roll promote {ROLL} --reject-all" in caught.value.hint
+    assert str(settings.inbox / ROLL) in caught.value.hint
+    assert catalogue.get_roll(ROLL).state is RollState.APPROVED
+    assert set(stages(catalogue, built).values()) == {Stage.INBOX}
     assert outbox_entries(settings) == [".staging"]
     assert list(settings.staging.iterdir()) == []
+
+    with pytest.raises(NoShotKeptError):
+        promote_roll(catalogue, settings, ROLL)
+    assert catalogue.get_roll(ROLL).state is RollState.APPROVED
+
+    result = promote_roll(catalogue, settings, ROLL, reject_all=True)
+
+    assert result.status is PromoteStatus.NOTHING_TO_UPLOAD
+    assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+    assert outbox_entries(settings) == [".staging"]
     assert set(stages(catalogue, built).values()) == {Stage.REJECTED}
+    assert snapshot(settings.inbox) == before
 
 
 def test_a_decision_is_refused_from_the_approval_on_so_the_outbox_stays_true(
@@ -770,7 +801,7 @@ def test_a_decision_is_refused_from_the_approval_on_so_the_outbox_stays_true(
 #: Every point between "approved" and "READY written" at which a promote can die: the
 #: object to patch, the function, and which call of it dies.
 CRASH_POINTS: tuple[tuple[str, str, str, int], ...] = (
-    ("right after the approval", "catalogue", "list_shots", 2),
+    ("right after the approval", "catalogue", "list_shots", 3),
     ("before the rename into the outbox", "promote", "_publish", 1),
     ("after the rename, before any stage change", "catalogue", "move_shot_files", 1),
     ("between the stage changes of kept shots", "catalogue", "move_shot_files", 3),
@@ -1158,25 +1189,59 @@ def test_an_unknown_roll_is_an_error_that_lists_the_rolls(
 # --- nothing to upload ---------------------------------------------------------------------
 
 
-def test_a_roll_with_every_shot_rejected_makes_no_outbox_folder_and_no_ready(
+def test_a_roll_with_every_shot_rejected_is_refused_until_reject_all_confirms_it(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll
+) -> None:
+    """F2: a roll with no kept shot is never closed, or recorded as uploaded, unasked."""
+    reject(catalogue, built, *ALL_SHOTS)
+    before = snapshot(settings.inbox)
+    events_before = len(catalogue.events())
+
+    with pytest.raises(NoShotKeptError) as caught:
+        promote_roll(catalogue, settings, ROLL)
+
+    assert (caught.value.shots, caught.value.approved) == (6, False)
+    assert ROLL in caught.value.message
+    assert "every one of its 6 shots is rejected" in caught.value.message
+    assert "Nothing was changed" in caught.value.message
+    assert caught.value.hint is not None
+    assert f"image-roll promote {ROLL} --reject-all" in caught.value.hint
+    assert catalogue.get_roll(ROLL).state is RollState.INGESTED
+    assert set(stages(catalogue, built).values()) == {Stage.INBOX}
+    assert len(catalogue.events()) == events_before
+    assert outbox_entries(settings) == [".staging"]
+    assert list(settings.staging.iterdir()) == []
+    assert not settings.promote_lock(ROLL).exists()
+    assert snapshot(settings.inbox) == before
+    # The roll is still under review: keeping one shot makes it an ordinary promote.
+    keep(catalogue, built, VIDEO)
+    assert promote_roll(catalogue, settings, ROLL).status is PromoteStatus.PROMOTED
+
+
+def test_reject_all_records_the_rejections_and_closes_the_roll_with_no_outbox_folder(
     settings: Settings, catalogue: Catalogue, built: BuiltRoll
 ) -> None:
     reject(catalogue, built, *ALL_SHOTS)
     before = snapshot(settings.inbox)
 
-    result = promote_roll(catalogue, settings, ROLL)
+    result = promote_roll(catalogue, settings, ROLL, reject_all=True)
 
     assert result.status is PromoteStatus.NOTHING_TO_UPLOAD
     assert result.outbox_path is None
     assert (result.shots_promoted, result.shots_rejected, result.files_promoted) == (0, 6, 0)
     assert "nothing" in result.message.lower()
+    assert "stage 'rejected'" in result.message
     assert outbox_entries(settings) == [".staging"]
     assert list(settings.staging.iterdir()) == []
     assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
     assert set(stages(catalogue, built).values()) == {Stage.REJECTED}
     events = catalogue.events(roll_id=built.roll.id)
+    approving = [event for event in events if event.action == promote_module.APPROVING]
+    assert [event.detail for event in approving] == [{"keep_all": False, "reject_all": True}]
     facts = [event for event in events if event.action == "nothing_to_upload"]
-    assert [(event.actor, event.detail) for event in facts] == [(ACTOR, {"shots_rejected": 6})]
+    assert [(event.actor, event.detail) for event in facts] == [
+        (ACTOR, {"shots_rejected": 6, "reject_all": True})
+    ]
     states = [(e.old, e.new) for e in events if e.action == ROLL_STATE_CHANGED]
     assert states == [("ingested", "approved"), ("approved", "uploaded")]
     assert snapshot(settings.inbox) == before
@@ -1185,29 +1250,67 @@ def test_a_roll_with_every_shot_rejected_makes_no_outbox_folder_and_no_ready(
     assert again.status is PromoteStatus.ALREADY_PROMOTED
 
 
-def test_a_roll_with_no_shots_has_nothing_to_upload(
+@pytest.mark.parametrize("keys", [(VIDEO,), ALL_SHOTS[1:]], ids=["one kept", "one rejected"])
+def test_reject_all_on_a_roll_with_a_kept_shot_is_refused_and_rejects_nothing(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, keys: tuple[str, ...]
+) -> None:
+    """The flag confirms the decisions. It never makes one: undecided shots count as kept."""
+    reject(catalogue, built, *(key for key in ALL_SHOTS if key not in keys))
+    kept = len(keys)
+    events_before = len(catalogue.events())
+
+    with pytest.raises(NotAllRejectedError) as caught:
+        promote_roll(catalogue, settings, ROLL, reject_all=True)
+
+    expected = "1 of its 6 shots is not rejected" if kept == 1 else "5 of its 6 shots are not"
+    assert expected in caught.value.message
+    assert "Nothing was changed" in caught.value.message
+    assert caught.value.hint is not None
+    assert f"image-roll promote {ROLL}" in caught.value.hint
+    assert catalogue.get_roll(ROLL).state is RollState.INGESTED
+    assert len(catalogue.events()) == events_before
+    assert outbox_entries(settings) == [".staging"]
+
+
+def test_keep_all_with_reject_all_is_a_fault_in_the_caller(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll
+) -> None:
+    with pytest.raises(ValueError, match="contradict"):
+        promote_roll(catalogue, settings, ROLL, keep_all=True, reject_all=True)
+    assert catalogue.get_roll(ROLL).state is RollState.INGESTED
+
+
+def test_a_roll_with_no_shots_is_refused_until_reject_all_confirms_it(
     settings: Settings, catalogue: Catalogue
 ) -> None:
     build_roll(settings, catalogue, shots=[])
 
-    result = promote_roll(catalogue, settings, ROLL)
+    with pytest.raises(NoShotKeptError) as caught:
+        promote_roll(catalogue, settings, ROLL)
+
+    assert "it has no shots" in caught.value.message
+    assert catalogue.get_roll(ROLL).state is RollState.INGESTED
+
+    result = promote_roll(catalogue, settings, ROLL, reject_all=True)
 
     assert result.status is PromoteStatus.NOTHING_TO_UPLOAD
+    assert "it has no shots" in result.message
     assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
     assert outbox_entries(settings) == [".staging"]
 
 
-def test_a_crash_in_the_all_rejected_case_is_finished_by_a_rerun(
+def test_a_crash_in_the_all_rejected_case_is_finished_by_a_rerun_that_needs_no_flag(
     settings: Settings,
     catalogue: Catalogue,
     built: BuiltRoll,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """The confirmation is in the log with the approval, so the rerun does not ask again."""
     reject(catalogue, built, *ALL_SHOTS)
     with monkeypatch.context() as patch:
         crash_in(patch, Catalogue, "move_shot_files", on_call=4)
         with pytest.raises(Crash):
-            promote_roll(catalogue, settings, ROLL)
+            promote_roll(catalogue, settings, ROLL, reject_all=True)
     assert catalogue.get_roll(ROLL).state is RollState.APPROVED
     assert Stage.INBOX in stages(catalogue, built).values()
 
@@ -1217,6 +1320,8 @@ def test_a_crash_in_the_all_rejected_case_is_finished_by_a_rerun(
     assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
     assert set(stages(catalogue, built).values()) == {Stage.REJECTED}
     assert outbox_entries(settings) == [".staging"]
+    changed = [event for event in catalogue.events() if event.action == STAGE_CHANGED]
+    assert len(changed) == len(built.contents)  # one change per file, none repeated
 
 
 def test_an_all_rejected_rerun_clears_the_staging_folder_an_earlier_crash_left(
@@ -1232,18 +1337,78 @@ def test_an_all_rejected_rerun_clears_the_staging_folder_an_earlier_crash_left(
     assert (settings.staging / ROLL).is_dir()
     reject(catalogue, built, *ALL_SHOTS)
 
-    result = promote_roll(catalogue, settings, ROLL)
+    result = promote_roll(catalogue, settings, ROLL, reject_all=True)
 
     assert result.status is PromoteStatus.NOTHING_TO_UPLOAD
     assert outbox_entries(settings) == [".staging"]
     assert list(settings.staging.iterdir()) == []
 
 
+def test_a_shot_kept_while_a_reject_all_promote_runs_is_promoted(
+    settings: Settings,
+    catalogue: Catalogue,
+    built: BuiltRoll,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``reject_all`` only confirms: it never drops a shot that is kept when the roll freezes."""
+    reject(catalogue, built, *ALL_SHOTS)
+    real = promote_module._sync_tree
+
+    def keep_one(root: Path) -> None:
+        with Catalogue.open(settings.catalogue_db) as other:
+            other.set_decision(built.shots[VIDEO].id, Decision.KEEP, actor="web")
+        monkeypatch.setattr(promote_module, "_sync_tree", real)
+        real(root)
+
+    monkeypatch.setattr(promote_module, "_sync_tree", keep_one)
+
+    result = promote_roll(catalogue, settings, ROLL, reject_all=True)
+
+    assert result.status is PromoteStatus.PROMOTED
+    assert (result.shots_promoted, result.shots_rejected) == (1, 5)
+    assert_outbox_matches_decisions(settings, catalogue, built)
+
+
+def test_reject_all_on_an_approved_roll_with_kept_shots_finishes_the_promote_as_it_was(
+    settings: Settings,
+    catalogue: Catalogue,
+    built: BuiltRoll,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reject(catalogue, built, VIDEO)
+    with monkeypatch.context() as patch:
+        crash_in(patch, promote_module, "_publish")
+        with pytest.raises(Crash):
+            promote_roll(catalogue, settings, ROLL)
+    assert catalogue.get_roll(ROLL).state is RollState.APPROVED
+
+    result = promote_roll(catalogue, settings, ROLL, reject_all=True)
+
+    assert result.status is PromoteStatus.PROMOTED
+    assert (result.shots_promoted, result.shots_rejected) == (5, 1)
+    assert_outbox_matches_decisions(settings, catalogue, built)
+
+
+def test_an_uploaded_roll_s_rejected_shot_stays_rejected_whatever_promote_is_asked(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll
+) -> None:
+    """F8 from promote's side: a closed roll is not reopened by any flag."""
+    reject(catalogue, built, *ALL_SHOTS)
+    promote_roll(catalogue, settings, ROLL, reject_all=True)
+    events_before = len(catalogue.events())
+
+    again = promote_roll(catalogue, settings, ROLL, keep_all=True)
+
+    assert again.status is PromoteStatus.ALREADY_PROMOTED
+    assert set(stages(catalogue, built).values()) == {Stage.REJECTED}
+    assert len(catalogue.events()) == events_before
+
+
 def test_a_file_already_past_the_inbox_in_a_roll_under_review_is_refused_before_any_change(
     settings: Settings, catalogue: Catalogue, built: BuiltRoll
 ) -> None:
     """Promote never produces this state. It refuses it before it copies anything."""
-    catalogue.move_shot_files(built.shots[VIDEO].id, Stage.PROMOTED, actor="test")
+    set_stage_behind_the_store(settings, built.shots[VIDEO].id, Stage.PROMOTED)
     events_before = len(catalogue.events())
 
     with pytest.raises(PromoteError) as caught:

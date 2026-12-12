@@ -40,6 +40,7 @@ from image_roll.catalogue.models import (
     LEGAL_ROLL_MOVES,
     LEGAL_STAGE_MOVES,
     REVIEWABLE_ROLL_STATES,
+    STAGE_MOVES_BY_ROLL_STATE,
     Decision,
     FileKind,
     FileMetadata,
@@ -92,7 +93,7 @@ class DuplicateChecksumError(CatalogueError):
 
 
 class IllegalStageMoveError(CatalogueError):
-    """A stage move outside ``LEGAL_STAGE_MOVES``."""
+    """A stage move outside ``LEGAL_STAGE_MOVES``, or one the roll's state does not allow."""
 
 
 class IllegalRollMoveError(CatalogueError):
@@ -123,6 +124,15 @@ class Event:
     old: str | None = None
     new: str | None = None
     detail: Mapping[str, Any] = field(default_factory=dict, hash=False)
+
+
+@dataclass(frozen=True, slots=True)
+class DecisionChange:
+    """One shot's decision before and after a call to :meth:`Catalogue.set_decisions`."""
+
+    shot_id: int
+    old: Decision
+    new: Decision
 
 
 @dataclass(frozen=True, slots=True)
@@ -454,7 +464,7 @@ class Catalogue:
                 raise RollNotReviewableError(
                     f"Couldn't set the decision on shot {shot.id} ({shot.key}): its roll "
                     f"{roll.name!r} is {roll.state}, and decisions change only while a roll is "
-                    f"{' or '.join(s for s in RollState if s in REVIEWABLE_ROLL_STATES)}.",
+                    f"{_reviewable_states()}.",
                     hint="Decisions are fixed once a roll is approved. To drop a photo after "
                     "upload, remove it in Immich.",
                 )
@@ -473,12 +483,95 @@ class Catalogue:
             )
         return replace(shot, decision=decision)
 
+    def set_decisions(
+        self,
+        roll_id: int,
+        decisions: Sequence[tuple[int, Decision]],
+        *,
+        actor: str,
+        action: str,
+        detail: Mapping[str, Any] | None = None,
+        always_record: bool = False,
+    ) -> tuple[DecisionChange, ...]:
+        """Set the decisions of several shots of one roll and log them as one action.
+
+        One transaction makes every change, writes a ``decision_changed`` event
+        for each and then one event named ``action`` for the roll. That event's
+        detail is ``detail`` plus ``changes``: each real change as ``shot_id``,
+        ``old`` and ``new``, in the order given. So a decision and the record of
+        the action it belongs to exist together or not at all: any failure
+        leaves no decision changed and no event written.
+
+        Returns the real changes. A shot that already has its decision is not
+        one. When nothing changes, nothing is logged, unless ``always_record``
+        asks for the ``action`` event anyway.
+
+        Raises :class:`RollNotReviewableError` when the roll is not in
+        ``REVIEWABLE_ROLL_STATES`` and :class:`UnknownShotError` for an unknown
+        shot. A shot of another roll, and an ``action`` that is empty or in
+        ``STATE_CHANGE_ACTIONS``, are faults in the caller: ``ValueError``.
+        """
+        _require_actor(actor)
+        _require_recordable(action)
+        changes: list[DecisionChange] = []
+        with self._transaction():
+            roll = self.get_roll_by_id(roll_id)
+            if roll.state not in REVIEWABLE_ROLL_STATES:
+                raise RollNotReviewableError(
+                    f"Couldn't set the decision on {_count(len(decisions), 'shot')} of roll "
+                    f"{roll.name!r}: the roll is {roll.state}, and decisions change only while "
+                    f"a roll is {_reviewable_states()}. Nothing was changed.",
+                    hint="Decisions are fixed once a roll is approved. To drop a photo after "
+                    "upload, remove it in Immich.",
+                )
+            for shot_id, decision in decisions:
+                shot = self.get_shot(shot_id)
+                if shot.roll_id != roll.id:
+                    raise ValueError(
+                        f"shot {shot.id} ({shot.key}) belongs to another roll than "
+                        f"{roll.name!r}: one call changes shots of one roll"
+                    )
+                if shot.decision is decision:
+                    continue
+                self._connection.execute(
+                    "UPDATE shots SET decision = ? WHERE id = ?", (decision.value, shot.id)
+                )
+                self._log(
+                    DECISION_CHANGED,
+                    actor,
+                    roll_id=roll.id,
+                    shot_id=shot.id,
+                    old=shot.decision.value,
+                    new=decision.value,
+                )
+                changes.append(DecisionChange(shot.id, shot.decision, decision))
+            if changes or always_record:
+                self._log(
+                    action,
+                    actor,
+                    roll_id=roll.id,
+                    detail={
+                        **(detail or {}),
+                        "changes": [
+                            {
+                                "shot_id": change.shot_id,
+                                "old": change.old.value,
+                                "new": change.new.value,
+                            }
+                            for change in changes
+                        ],
+                    },
+                )
+        return tuple(changes)
+
     def move_shot_files(self, shot_id: int, to: Stage, *, actor: str) -> None:
         """Move every file of a shot to stage ``to``, logging one event per file.
 
-        All or nothing: when any file's move is outside ``LEGAL_STAGE_MOVES`` it
-        raises :class:`IllegalStageMoveError` and no file moves. A shot whose
-        files are all at ``to`` already is left alone and nothing is logged.
+        All or nothing: when any file's move is outside ``LEGAL_STAGE_MOVES``, or
+        is not among the moves ``STAGE_MOVES_BY_ROLL_STATE`` allows for the state
+        of the shot's roll, it raises :class:`IllegalStageMoveError` and no file
+        moves. A shot whose files are all at ``to`` already is left alone and
+        nothing is logged.
         """
         _require_actor(actor)
         with self._transaction():
@@ -486,6 +579,8 @@ class Catalogue:
             files = self.list_files(shot_id=shot.id)
             if all(record.stage is to for record in files):
                 return
+            roll = self.get_roll_by_id(shot.roll_id)
+            allowed = STAGE_MOVES_BY_ROLL_STATE[roll.state]
             for record in files:
                 if (record.stage, to) not in LEGAL_STAGE_MOVES:
                     onward = [new for new in Stage if (record.stage, new) in LEGAL_STAGE_MOVES]
@@ -498,6 +593,15 @@ class Catalogue:
                         if onward
                         else f"Nothing leaves '{record.stage}'. A file at this stage has "
                         "finished the pipeline.",
+                    )
+                if (record.stage, to) not in allowed:
+                    raise IllegalStageMoveError(
+                        f"Couldn't move shot {shot.id} ({shot.key}) to stage '{to}': its file "
+                        f"{record.rel_path} is at stage '{record.stage}' and its roll "
+                        f"{roll.name!r} is {roll.state}, and a file does not move from "
+                        f"'{record.stage}' to '{to}' while its roll is {roll.state}. No file "
+                        "of the shot was moved.",
+                        hint=_stage_move_hint(roll, allowed),
                     )
             for record in files:
                 self._connection.execute(
@@ -529,11 +633,7 @@ class Catalogue:
         ``STATE_CHANGE_ACTIONS`` are refused: only a real change writes those.
         """
         _require_actor(actor)
-        if not action.strip() or action in STATE_CHANGE_ACTIONS:
-            raise ValueError(
-                f"action {action!r} cannot be recorded: it is empty or reserved for the "
-                "store's own state changes"
-            )
+        _require_recordable(action)
         with self._transaction():
             if roll_id is not None:
                 self.get_roll_by_id(roll_id)
@@ -816,6 +916,41 @@ class Catalogue:
 def _require_actor(actor: str) -> None:
     if not actor.strip():
         raise ValueError("actor is empty: every catalogue change records who or what made it")
+
+
+def _require_recordable(action: str) -> None:
+    if not action.strip() or action in STATE_CHANGE_ACTIONS:
+        raise ValueError(
+            f"action {action!r} cannot be recorded: it is empty or reserved for the "
+            "store's own state changes"
+        )
+
+
+def _stage_move_hint(roll: Roll, allowed: frozenset[tuple[Stage, Stage]]) -> str:
+    """What to do about a stage move the roll's state refuses."""
+    if allowed:
+        moves = ", ".join(
+            f"'{old}' to '{new}'" for old in Stage for new in Stage if (old, new) in allowed
+        )
+        return f"While a roll is {roll.state} its files can make these moves: {moves}."
+    if roll.state in REVIEWABLE_ROLL_STATES:
+        return (
+            "A file's stage changes once its roll is approved. To approve the roll, run: "
+            f"image-roll promote {roll.name}"
+        )
+    return (
+        f"A roll that is {roll.state} has finished the pipeline, and its files stay at the "
+        "stage it finished with. The roll's events in the catalogue say how each file got "
+        "there."
+    )
+
+
+def _reviewable_states() -> str:
+    return " or ".join(state for state in RollState if state in REVIEWABLE_ROLL_STATES)
+
+
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
 
 
 def _check_new_roll(name: str, shots: Sequence[ShotDraft]) -> None:

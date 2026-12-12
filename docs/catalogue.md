@@ -82,22 +82,38 @@ One row per change or recorded fact. Section 5 describes it.
 ## 3. Stage moves
 
 1. A file is at one stage. A new file starts at `inbox`.
-2. `Catalogue.move_shot_files(shot_id, to, actor=...)` moves every file of a shot together. The allowed moves are the pairs in `LEGAL_STAGE_MOVES` in `models.py`:
+2. `Catalogue.move_shot_files(shot_id, to, actor=...)` moves every file of a shot together. The moves that exist are the pairs in `LEGAL_STAGE_MOVES` in `models.py`:
 
 ```
 inbox ──▶ rejected ──▶ inbox
 inbox ──▶ promoted ──▶ uploaded
 ```
 
-3. Any other move raises `IllegalStageMoveError` and changes nothing. If one file of the shot cannot make the move, no file moves.
-4. Nothing leaves `uploaded`.
-5. Moving a shot whose files are already at the target stage changes nothing and writes no event.
+3. The state of the file's roll decides which of those moves the store makes. `STAGE_MOVES_BY_ROLL_STATE` in `models.py` holds the table:
+
+| Roll state | Moves allowed | Who makes them |
+| --- | --- | --- |
+| `ingested`, `analysed` | none | nobody. Review changes decisions, never stages |
+| `approved` | `inbox` to `rejected`, `rejected` to `inbox`, `inbox` to `promoted`, `promoted` to `uploaded` | promote, upload, and a rerun of either after a crash |
+| `uploaded` | none | nobody. The roll has finished |
+
+4. Promote approves a roll before it changes a stage, and upload sets the roll to `uploaded` after its last stage change ([promote-upload.md](promote-upload.md) §2 and §5). So every stage change of the pipeline falls in `approved`, and a file of a finished roll cannot be walked back to `inbox` and on to `promoted` without a copy.
+5. A move outside the table raises `IllegalStageMoveError` and changes nothing. The message names the file, its stage and the roll's state. If one file of the shot cannot make the move, no file moves.
+6. Nothing leaves `uploaded`.
+7. Moving a shot whose files are already at the target stage changes nothing and writes no event, whatever the roll's state.
+8. A new stage adds its pairs to `LEGAL_STAGE_MOVES` and to the roll state they belong to in `STAGE_MOVES_BY_ROLL_STATE`. A test holds the two together: the table has an entry for every roll state, and its pairs are exactly the legal moves.
 
 ## 4. Decisions and roll states
 
 1. `Catalogue.set_decision` changes a shot's decision while its roll is `ingested` or `analysed` (`REVIEWABLE_ROLL_STATES`). On any other roll it raises `RollNotReviewableError`, whatever the value.
-2. `Catalogue.set_roll_state` accepts the moves in `LEGAL_ROLL_MOVES` and raises `IllegalRollMoveError` for any other.
-3. Setting a decision or a roll state to the value it already has changes nothing and writes no event. This holds for `analysed` to `analysed` too. A unit that wants a record of a repeated analysis calls `record_event`.
+2. `Catalogue.set_decisions(roll_id, decisions, actor=..., action=...)` sets the decisions of several shots of one roll and logs one event named `action` for the roll, all in one transaction. `decisions` is a sequence of `(shot_id, decision)` pairs. The review API uses it for a batch and for an undo, so a decision and the record that undo reads exist together or not at all.
+   1. Each real change writes its own `decision_changed` event, as `set_decision` does. The `action` event follows them. Its detail is the caller's `detail` plus `changes`: one `{"shot_id", "old", "new"}` entry per real change, in the order given.
+   2. It returns the real changes as `DecisionChange` values. A shot that already has the decision is not a change.
+   3. When no decision changes, it logs nothing. `always_record=True` logs the `action` event even then, with an empty `changes` list: an undo uses it to close an action whose shots are already back.
+   4. Any failure rolls the whole call back: no decision changes and no event is written. A roll past review raises `RollNotReviewableError`, and an unknown shot raises `UnknownShotError`.
+   5. A shot of another roll, an empty action name and a name in `STATE_CHANGE_ACTIONS` are faults in the caller and raise `ValueError`.
+3. `Catalogue.set_roll_state` accepts the moves in `LEGAL_ROLL_MOVES` and raises `IllegalRollMoveError` for any other.
+4. Setting a decision or a roll state to the value it already has changes nothing and writes no event. This holds for `analysed` to `analysed` too. A unit that wants a record of a repeated analysis calls `record_event`.
 
 ## 5. The event log
 
@@ -107,13 +123,14 @@ inbox ──▶ promoted ──▶ uploaded
 | Action | Written by | Names | `old` and `new` |
 | --- | --- | --- | --- |
 | `roll_created` | `create_roll` | the roll | null. `detail` holds the source and the shot and file counts |
-| `decision_changed` | `set_decision` | the roll and the shot | the decision before and after |
+| `decision_changed` | `set_decision`, `set_decisions` | the roll and the shot | the decision before and after |
 | `stage_changed` | `move_shot_files` | the roll, the shot and the file, one event per file | the stage before and after |
 | `roll_state_changed` | `set_roll_state` | the roll | the state before and after |
 
 3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the four action names above, so an event with one of those names always stands for a real change.
-4. Events are append-only. Two triggers in the schema abort any `UPDATE` or `DELETE` on the table.
-5. `Catalogue.events(roll_id=..., shot_id=..., file_id=...)` returns matching events, oldest first. An undo is a new event, so the log shows the action and its reversal.
+4. `set_decisions` also writes one event under the name its caller gives, for example the review API's `decision_action`. It refuses the four action names above too.
+5. Events are append-only. Two triggers in the schema abort any `UPDATE` or `DELETE` on the table.
+6. `Catalogue.events(roll_id=..., shot_id=..., file_id=...)` returns matching events, oldest first. An undo is a new event, so the log shows the action and its reversal.
 
 ## 6. Using the store
 
@@ -171,7 +188,8 @@ Every error below is an `ImageRollError` with a message and a hint. `CatalogueEr
 | `InvalidRollError` | a new roll has an unusable name, a repeated shot key or an unusable file path |
 | `DuplicateRollError` | a roll with that name exists |
 | `DuplicateChecksumError` | the catalogue already holds a file with that content, and neither file is a sidecar |
-| `IllegalStageMoveError`, `IllegalRollMoveError` | the move is outside the legal set |
+| `IllegalStageMoveError` | the stage move is outside the legal set, or the roll's state does not allow it (§3) |
+| `IllegalRollMoveError` | the roll state move is outside the legal set |
 | `RollNotReviewableError` | a caller sets a decision on a roll past review |
 
 ## 10. Analysis results

@@ -72,6 +72,8 @@ Every error has one shape, FastAPI's own validation errors included.
 | 405 | `method_not_allowed` | the path exists and does not take that method |
 | 409 | `roll_not_reviewable` | a decision, an undo or a re-rank on a roll that is `approved` or `uploaded` |
 | 409 | `already_approved` | approve on a roll that is `approved` or `uploaded` |
+| 409 | `all_rejected` | approve on a roll with no kept shot, without `reject_all`. Nothing changed. Send it again with `{"reject_all": true}` to confirm (§4.9) |
+| 409 | `not_all_rejected` | approve with `reject_all` on a roll under review that has a kept shot. Nothing changed. Read the roll again (§4.9) |
 | 409 | `nothing_to_undo` | the roll has no decision action left to undo |
 | 409 | `roll_not_analysed` | a ranking was asked for a roll that is still `ingested` |
 | 409 | `outbox_conflict` | the outbox and the catalogue disagree about the roll |
@@ -216,7 +218,7 @@ The fields of 4.3, plus `roll`, `make`, `model`, `files` and, inside `analysis`,
 
 1. `changed` lists the shots whose decision moved. `unchanged` lists the shots that already had it.
 2. `action` identifies the action for undo. It is `null` when nothing changed, and such a request leaves nothing to undo.
-3. Every change is made by `Catalogue.set_decision` with the actor `web`.
+3. One request is one call to `Catalogue.set_decisions` with the actor `web`. It saves every change of the request or none (§5).
 
 ### 4.7 `POST /api/rolls/{name}/undo`
 
@@ -259,7 +261,14 @@ With nothing left the answer is `409` with code `nothing_to_undo`. On a roll pas
 
 ### 4.9 `POST /api/rolls/{name}/approve`
 
-The body is a JSON object: `{}`, or `{"keep_all": true}` to keep every shot whatever its decision. A request with no body is a `422`.
+The body is a JSON object with two optional fields. A request with no body is a `422`.
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `keep_all` | boolean | `false` | keep every shot whatever its decision |
+| `reject_all` | boolean | `false` | the confirmation that every shot of the roll is rejected. It rejects no shot |
+
+Both are strict booleans: `"yes"` or `1` is a `422`. Both `true` in one request is a `422`.
 
 ```json
 {
@@ -271,24 +280,38 @@ The body is a JSON object: `{}`, or `{"keep_all": true}` to keep every shot what
 ```
 
 1. It runs `promote_roll` ([promote-upload.md](promote-upload.md) §2). Undecided shots are kept.
-2. `status` is `promoted` or `nothing_to_upload`. In the second case every shot was rejected, `outbox_path` is `null` and the roll is recorded as `uploaded`.
+2. `status` is `promoted` or `nothing_to_upload`. The second comes only from a request with `reject_all` (items 7 to 10): every shot was rejected, `outbox_path` is `null`, `counts.shots_promoted` is 0 and the roll's `state` is `uploaded` ([promote-upload.md](promote-upload.md) §2.2).
 3. A second approve is `409` with code `already_approved`. The message says where the roll is, and the hint names the upload command.
 4. A call on an approved roll whose earlier promote was interrupted finishes that promote and answers `200`.
 5. An approve while another promote of the roll runs is `409` with code `promote_running` and changes nothing. One promote of a roll runs at a time, whoever starts it ([promote-upload.md](promote-upload.md) §2.1).
 6. A decision that arrives while the copy runs is either part of the approval or refused with `409 roll_not_reviewable`. The outbox always matches the decisions the roll was approved with.
+7. **A roll with no kept shot.** When every shot of the roll is rejected, or the roll has no shots, an approve without `reject_all` is refused and changes nothing:
+
+```json
+{"error": {
+  "code": "all_rejected",
+  "message": "Couldn't promote roll '2026-12-11_demo_01': every one of its 43 shots is rejected, so nothing would go to Immich. Nothing was changed and the roll is still under review.",
+  "hint": "To confirm that the whole roll is rejected, send the approve again with the body {\"reject_all\": true}. To keep a shot, change its decision first."
+}}
+```
+
+   The status is `409`. The code `all_rejected` is stable: a client acts on the code and shows the message. The roll stays under review, so decisions and undo still work.
+8. The same request with `{"reject_all": true}` goes ahead. It answers `200` with `status` `nothing_to_upload`, as in item 2. The roll is then closed, and a further approve is `409 already_approved`.
+9. `reject_all` on a roll under review that has a kept shot, undecided shots included, is `409` with code `not_all_rejected` and changes nothing. It means the decisions changed after the client asked for the confirmation. The client reads the roll again.
+10. A roll can be `approved` and still have no kept shot and no confirmation: `image-roll promote` ran from the command line while the last kept shots were rejected in the app. An approve of that roll is `409 all_rejected` too. Its message says the roll is approved already, and its hint names only `reject_all`, because the decisions are fixed. `{"reject_all": true}` closes the roll with `200`.
+11. On a roll that is approved with kept shots, or already closed, `reject_all` changes nothing about the answer: items 3 and 4 apply.
 
 ## 5. How undo works
 
 `Catalogue` has no undo of its own. The API keeps the record in the event log through the store's public methods.
 
-1. A decision request calls `set_decision` once per shot. Each real change writes the store's own `decision_changed` event.
-2. The API then records one `decision_action` event for the roll with the actor `web`. Its detail holds an action id, the decision, and each change as `shot_id`, `old` and `new`.
-3. An undo reads the roll's events, takes the newest `decision_action` whose id no `decision_undone` event names, sets each shot back to its `old` value with `set_decision`, and records a `decision_undone` event whose detail names the action in `undoes`.
+1. A decision request is one call to `Catalogue.set_decisions` ([catalogue.md](catalogue.md) §4). Each real change writes the store's own `decision_changed` event.
+2. The same call records one `decision_action` event for the roll with the actor `web`. Its detail holds an action id, the decision, and each change as `shot_id`, `old` and `new`.
+3. An undo reads the roll's events, takes the newest `decision_action` whose id no `decision_undone` event names, and makes a second call to `set_decisions`: it sets each shot back to its `old` value and records a `decision_undone` event whose detail names the action in `undoes`.
 4. The log therefore shows the action and its reversal: two `decision_changed` events per shot, one `decision_action` and one `decision_undone`.
 5. An undone action stays undone. There is no redo.
 6. One lock inside the server process runs decision requests, undo, approve and tuning writes one at a time, so two requests never undo the same action. The lock covers one process, which is how `serve` runs.
-7. A batch that fails part-way records the changes it made as its action before the error is returned, so undo reaches them.
-8. The changes and their `decision_action` event are separate transactions. A server killed between them leaves decisions that are in the log as `decision_changed` and that undo does not reach. One store method that sets several decisions and records the action in one transaction would close that gap.
+7. The changes of a request and their `decision_action` event are one transaction, and so are the changes of an undo and its `decision_undone` event. A request that fails part-way, or a server killed during it, saves no decision and no event. No decision exists that undo cannot reach.
 
 ## 6. Requests and the catalogue
 
