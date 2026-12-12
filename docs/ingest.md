@@ -114,7 +114,7 @@ The design keeps four promises at every point.
 ### 6.1 Leftover folders
 
 1. A run never deletes a file the catalogue does not know, and never deletes a copy of a catalogued file whose catalogued copy is missing from the dataset.
-2. When a run ends well, it looks at each folder in `.incoming/` that belongs to no catalogued roll and reads its files. It removes the folder when every file in it has a checksum in the catalogue and the catalogued copy is on the dataset (§6.3).
+2. When a run ends well, it looks at each folder in `.incoming/` that belongs to no catalogued roll and reads its files. It removes the folder when every file in it has a checksum in the catalogue and the catalogued copy is on the dataset somewhere other than this folder (§6.3). The folder's own files never count as that copy, so a roll that another run catalogued a moment ago is kept and named as waiting to move into the inbox.
 3. Otherwise it keeps the folder and names it in the summary with the first file that gave the reason. Such a folder can hold the only copy of a photo, for example when a card failed halfway. For a file that is not catalogued, `image-roll ingest <that folder>` adds the folder's files to a roll. For a file whose catalogued copy is missing, the summary names the roll and says to rename the folder to `.incoming/<roll>/` when it holds that roll's files.
 4. A file named `<name>.image-roll-part` counts as no file. It never keeps a folder, it is removed with the folder, and an ingest of the folder leaves it out and names it (§2).
 5. A folder that holds only unfinished copies is kept and named, because a run that is copying its first file looks the same. The summary says to remove it when no other ingest is running.
