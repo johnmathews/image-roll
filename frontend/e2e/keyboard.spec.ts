@@ -1,4 +1,6 @@
 // W11 criterion 1, second half: J, K, P, X, Z and ⏎ work without a mouse. No test here clicks.
+import type { Page } from '@playwright/test'
+
 import {
   DEMO_ROLL,
   apiRoll,
@@ -11,6 +13,13 @@ import {
   test,
   tile,
 } from './support/fixtures.ts'
+
+/** Holds a key down: one press, then the repeats a keyboard sends until the key is let go. */
+async function hold(page: Page, key: string, repeats: number): Promise<void> {
+  await page.keyboard.down(key)
+  for (let repeat = 0; repeat < repeats; repeat += 1) await page.keyboard.down(key)
+  await page.keyboard.up(key)
+}
 
 test('J and K walk every shot across the groups and stop at the ends', async ({ page, demo }) => {
   const order = readingOrder(await apiRoll(demo)).map((shot) => shot.id)
@@ -216,4 +225,105 @@ test('the theme switches from the palette and is remembered', async ({ page, dem
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await page.keyboard.press('Control+k')
   await expect(page.getByRole('option', { name: 'Switch to dark theme' })).toBeVisible()
+})
+
+test('a held Z undoes one action, not every action', async ({ page, freshDemo }) => {
+  const order = readingOrder(await apiRoll(freshDemo))
+  await openSheet(page, freshDemo)
+  for (let shot = 0; shot < 3; shot += 1) {
+    await page.keyboard.press('x')
+    await page.keyboard.press('j')
+  }
+  await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.rejected).toBe(3)
+  const undos: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/undo')) undos.push(request.method())
+  })
+
+  await hold(page, 'z', 8)
+  await expect(page.locator('[data-part="toast"]')).toContainText('Undone.')
+  // Writes go to the server in order, so once this keep is saved every undo before it has run.
+  await page.keyboard.press('p')
+  await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(1)
+
+  const after = await apiRoll(freshDemo)
+  expect(undos).toEqual(['POST'])
+  expect(after.roll.counts.rejected).toBe(2)
+  expect(
+    readingOrder(after)
+      .map((shot) => shot.decision)
+      .slice(0, 3),
+  ).toEqual([
+    'reject',
+    'reject',
+    'keep', // the third reject was undone, and focus went to its shot
+  ])
+  await expect(page.locator('[data-count="rejected"] b')).toHaveText('2')
+  await expect(tile(page, order[0]!.id).locator('[data-part="state"]')).toHaveText('Rejected')
+})
+
+test('a held ⏎ on a button presses it once: Retry undo undoes one action', async ({
+  page,
+  freshDemo,
+}) => {
+  await openSheet(page, freshDemo)
+  for (let shot = 0; shot < 3; shot += 1) {
+    await page.keyboard.press('x')
+    await page.keyboard.press('j')
+  }
+  await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.rejected).toBe(3)
+  await page.route('**/undo', (route) => route.abort())
+  await page.keyboard.press('z')
+  const retry = page.getByRole('button', { name: 'Retry undo' })
+  await expect(retry).toBeVisible()
+  await page.unroute('**/undo')
+  const undos: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/undo')) undos.push(request.method())
+  })
+
+  await retry.focus()
+  await hold(page, 'Enter', 6)
+  await expect(page.locator('[data-part="toast"]')).toContainText('Undone.')
+  await page.keyboard.press('p')
+  await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(1)
+
+  expect(undos).toEqual(['POST'])
+  expect((await apiRoll(freshDemo)).roll.counts.rejected).toBe(2)
+})
+
+test('a held J keeps walking, and a held P, X or ⏎ acts once', async ({ page, freshDemo }) => {
+  const order = readingOrder(await apiRoll(freshDemo))
+  await openSheet(page, freshDemo)
+
+  await hold(page, 'j', 4)
+  expect(await focusedId(page)).toBe(order[5]!.id)
+  await hold(page, 'k', 2)
+  expect(await focusedId(page)).toBe(order[2]!.id)
+
+  const writes: string[] = []
+  page.on('request', (request) => {
+    if (request.method() !== 'GET') writes.push(new URL(request.url()).pathname)
+  })
+  await hold(page, 'x', 6)
+  await hold(page, 'p', 6)
+  await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(1)
+  expect(writes).toEqual([
+    `/api/shots/${order[2]!.id}/decision`,
+    `/api/shots/${order[2]!.id}/decision`,
+  ])
+
+  // A held ⏎ opens the shot and goes no further.
+  await hold(page, 'Enter', 6)
+  await expect(page).toHaveURL(new RegExp(`/shots/${order[2]!.id}$`))
+})
+
+test('a held palette shortcut opens the palette once', async ({ page, demo }) => {
+  await openSheet(page, demo)
+
+  await page.keyboard.down('Control')
+  await hold(page, 'k', 3) // one press and three repeats: four toggles would close it again
+  await page.keyboard.up('Control')
+
+  await expect(page.getByRole('dialog', { name: 'Search and commands' })).toBeVisible()
 })

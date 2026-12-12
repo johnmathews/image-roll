@@ -31,6 +31,7 @@ npm run dev                                # terminal 2, from frontend/, on port
 
 3. The dev server sends `/api` to `http://127.0.0.1:8420`. `IMAGE_ROLL_API` names another address. The API refuses a write whose `Origin` is another site ([api.md](api.md) §1), so the proxy in `vite.config.ts` sends the API's own host and origin with each request. The built app is served by the API itself and needs no proxy.
 4. The local stack has no login, so the standard demo login does not apply.
+5. `npm run demo` and the end-to-end servers hand `image-roll` no `IMAGE_ROLL_*` variable from the shell. They set `IMAGE_ROLL_PHOTOS_ROOT` to the temporary dataset and nothing else, so every other setting falls back to its default under that folder. A dataset, a catalogue (`IMAGE_ROLL_CATALOGUE_DB`) or an Immich key that the shell names is never read or written. `demoEnv` in `e2e/support/demo.ts` builds that environment.
 
 ## 2. Commands
 
@@ -103,14 +104,26 @@ The app is keyboard first. `src/composables/shortcuts.ts` handles the keys once 
 3. On an approved or uploaded roll P, X and Z do nothing. The first press says why in a toast.
 4. The palette also holds "Keep picks" and "Reject suggested rejects". Each is one action on the batch route, so one Undo reverses all of it.
 5. E for Edit is in the design system and absent from the app until editing is built.
+6. A held key repeats for movement only: J, K and the arrows. P, X, Z, ⏎, Esc and the palette shortcut act once per press, however long the key stays down. A held Z would otherwise undo every action, and nothing brings an undone action back. `resolve` and `onPaletteKey` in `shortcuts.ts` drop the repeats.
+7. A held ⏎ on a button presses it once, for the same reason. A browser clicks a focused button again on every repeat, so `AppButton.vue` stops the repeats.
 
-## 6. How a decision travels
+## 6. How a change reaches the server
 
-1. `stores/sheet.ts` changes the shot on screen at once, shows the toast, then sends the request. Requests that change a roll go to the server one at a time in the order they were made, so an undo always follows the decision it was pressed after.
-2. When the server refuses or does not answer, the shots that action set go back as they were, the toast goes, and an inline error says what failed with a retry. After a refusal the store reads the roll again, because the server may hold another state.
-3. Undo is never shown before the server answers. The server says which shots it restored, and the screen follows that answer.
-4. Approve takes two presses. The second sends `POST /api/rolls/<name>/approve`. From then on the roll is read-only on screen.
-5. Every write is sent as JSON with `Content-Type: application/json`, and `{}` when there is nothing to say.
+`stores/sheet.ts` holds the roll on screen and sends every change to it. A decision, an undo and an approval are writes. `api/client.ts` sends them.
+
+1. **One queue.** The store sends writes one at a time, in the order the reviewer made them. Each write knows whether the writes that were waiting ahead of it worked.
+2. **What a shot shows.** The store keeps, for every shot, the decision the server last confirmed: in a read of the roll or in a write's answer. A shot shows the newest decision still waiting for it, or else the confirmed one. The header counts the shots on screen. A decision therefore shows at once, with its toast and its count.
+3. **A failed decision.** When the server refuses a decision or does not answer, the write leaves the queue. Its shots then show the next decision still waiting for them, or else what the server last confirmed. They never go back to an earlier decision that the server did not accept. The toast goes, and an inline error says what failed and offers Retry decision.
+4. **Reading the roll again.** The store reads the roll again after a failed decision or undo, and when the reviewer goes back from a shot to the sheet. It sends a read only while no write is waiting, and it shows the answer only if the reviewer made no write between the asking and the answer. Any other answer may be older than the screen. The store drops it and reads the roll once when the server has answered the last write. With the queue empty and that read shown, the screen is what the server holds.
+5. **Undo.** The screen never shows an undo before the server answers. The server says which shots it restored, and the screen follows that answer. The store does not send an undo that waited behind a failed write, because it would take back an older action. A toast says that nothing was undone.
+6. **Approve.** Approving takes two presses and cannot be undone. At the second press the store notes the counts on the confirm line. In its turn the approval makes three checks before it sends anything.
+   1. A write ahead of it failed: the store drops the approval.
+   2. The store reads the roll. If that read fails, the store drops the approval.
+   3. The server's counts differ from the noted ones, or a shot's decision on the server differs from the one on screen: the store drops the approval and shows the server's roll.
+7. Only an approval that passes all three sends `POST /api/rolls/<name>/approve`. A dropped approval closes the confirm step and leaves an error that says the roll was not approved, why, and to check the counts and approve again. The error of the failed write stays beside it. While an approval waits or runs, P, X and Z do nothing. After it, the roll is read-only on screen.
+8. **Time limits.** The client gives every request a time limit through an `AbortSignal`: 15 seconds for a read, 30 for a decision or an undo, and 120 for an approval, which copies the roll's files before it answers. `TIMEOUTS_MS` in `api/client.ts` holds the three numbers. A request past its limit fails with the code `timeout`, and the app treats it as a server that did not answer. No request can hold the queue for longer than its limit.
+9. **A write that timed out.** The server may have saved it all the same. Its error says that the outcome is not known, and the read in step 4 shows what the server holds. A timed-out decision offers Retry decision, which is safe to send twice. A timed-out undo offers no retry, because a second undo would take back one more action. After an approval that got no answer, or that the server refused with a `409`, the store reads the roll in the approval's own turn and shows it as approved when the server says so.
+10. The client sends every write as JSON with `Content-Type: application/json`, and `{}` when there is nothing to say.
 
 ## 7. How to add a component
 
@@ -125,10 +138,11 @@ The design system comes first ([CLAUDE.md](../CLAUDE.md) §5).
 
 ## 8. Tests
 
-1. **Unit tests** (`src/__tests__/`, Vitest with jsdom) cover the logic with no browser: focus movement across groups and rows, the sheet store (optimistic decisions, rollback, undo, request order, approval, read-only), the API client's requests and failures, the command list, the theme, the keyboard guard, the copy against the design system's banned words, and the pencil paths against the design system's own generator for 602 shot numbers.
-2. **End-to-end tests** (`e2e/`, Playwright) run the built app against a real `image-roll serve`. `e2e/support/demo.ts` makes a fresh dataset with the demo roll and starts the server on a free port. A test that decides, undoes or approves gets a dataset of its own.
-3. `sheet.spec.ts` checks every group and shot against the API's answer. `keyboard.spec.ts` uses no mouse. `decisions.spec.ts` reads the catalogue's event log through `Catalogue` after a decision and after an undo. `approve.spec.ts` approves the roll and checks that the screen is read-only. `a11y.spec.ts` runs axe on each screen in dark and light and checks that nothing scrolls sideways at 375px. `states.spec.ts` covers the empty, failed and unknown states. `api-contract.spec.ts` checks the client's endpoints against `/api/openapi.json` and the response fields the app reads.
-4. The end-to-end tests need uv and Chromium and no exiftool. They leave nothing behind: each server stops and each dataset is deleted when its test ends.
+1. **Unit tests** (`src/__tests__/`, Vitest with jsdom) cover the logic with no browser: focus movement across groups and rows, the sheet store, the API client's requests, failures and time limits, the command list, the theme, the keyboard guard and its repeat rule, the button's held ⏎, the copy against the design system's banned words, and the pencil paths against the design system's own generator for 602 shot numbers.
+2. The sheet store's tests (`sheet.spec.ts`) cover optimistic decisions, undo, approval and read-only rolls with canned answers. Its write-queue tests run against a fake server that holds the roll and answers each write when the test says so: accept it, refuse it, or do it and lose the answer. Each of those tests ends by comparing the screen and the counts with what that server holds.
+3. **End-to-end tests** (`e2e/`, Playwright) run the built app against a real `image-roll serve`. `e2e/support/demo.ts` makes a fresh dataset with the demo roll and starts the server on a free port. A test that decides, undoes or approves gets a dataset of its own.
+4. `sheet.spec.ts` checks every group and shot against the API's answer. `keyboard.spec.ts` uses no mouse, and holds Z, ⏎, J, P, X and the palette shortcut down. `decisions.spec.ts` reads the catalogue's event log through `Catalogue` after a decision and after an undo. It also delays one decision's answer, goes back to the sheet, decides on the next shot, and compares every shot and count on screen with `GET /api/rolls/<name>`. `approve.spec.ts` approves the roll and checks that the screen is read-only. `a11y.spec.ts` runs axe on each screen in dark and light and checks that nothing scrolls sideways at 375px. `states.spec.ts` covers the empty, failed and unknown states. `api-contract.spec.ts` checks the client's endpoints against `/api/openapi.json` and the response fields the app reads. `demo-env.spec.ts` checks that a demo command gets no `IMAGE_ROLL_*` variable from the shell.
+5. The end-to-end tests need uv and Chromium and no exiftool. They leave nothing behind: each server stops and each dataset is deleted when its test ends.
 
 ## 9. What is unverified
 
@@ -141,3 +155,5 @@ The design system comes first ([CLAUDE.md](../CLAUDE.md) §5).
 7. **A failed upload.** That state is tested with the API's answer replaced in the browser. No upload ran.
 8. **The CI jobs.** The `frontend` and `e2e` jobs ran as commands on a development machine. They have not run on GitHub yet.
 9. **The scoring weights.** The app has no sliders for them. The API's three tuning routes ([api.md](api.md)) have no client yet.
+10. **A slow or broken network.** The time limits are tested with a fake clock and a request that never ends. The lost answer is tested with a fake server. No test waited out a real limit or dropped a real connection.
+11. **Two windows on one roll.** The approval's check against the server is tested with a fake server that another window changed. Two real browsers on one roll have not been tried.

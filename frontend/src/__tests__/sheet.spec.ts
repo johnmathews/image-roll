@@ -2,7 +2,16 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/client'
-import type { ApproveResult, DecisionResult, RollDetail, UndoResult } from '@/api/types'
+import type {
+  ApproveResult,
+  Counts,
+  Decision,
+  DecisionChange,
+  DecisionResult,
+  RollDetail,
+  Shot,
+  UndoResult,
+} from '@/api/types'
 import { useRollsStore } from '@/stores/rolls'
 import { useSheetStore } from '@/stores/sheet'
 
@@ -69,6 +78,132 @@ async function loaded(roll: RollDetail = demoRoll()) {
   await sheet.load(ROLL)
   return sheet
 }
+
+/** One write the fake server has been sent and has not answered yet. */
+interface Sent {
+  what: string
+  /** The server does it and says so. */
+  accept: () => void
+  /** The server answers with an error and changes nothing. */
+  refuse: (error: ApiError) => void
+  /** The server does it, and its answer never arrives. */
+  lose: (error: ApiError) => void
+}
+
+/**
+ * A server that holds the roll, so a test can compare the screen with it. Each write waits until
+ * the test answers it. A read is answered at once with what the server holds then.
+ */
+function server(detail: RollDetail = demoRoll()) {
+  const actions: { id: number; was: Decision }[][] = []
+  const sent: Sent[] = []
+  let approvedWith: Record<number, Decision> | null = null
+  const shots = (): Shot[] => [...detail.groups.flatMap((each) => each.shots), ...detail.not_scored]
+  const decisions = (): Record<number, Decision> =>
+    Object.fromEntries(shots().map((each) => [each.id, each.decision]))
+  const counts = (): Counts => {
+    const all = shots()
+    const rejected = all.filter((each) => each.decision === 'reject').length
+    const kept = all.filter((each) => each.decision === 'keep').length
+    return {
+      shots: all.length,
+      kept,
+      rejected,
+      undecided: all.length - kept - rejected,
+      videos: all.filter((each) => each.shape === 'video').length,
+    }
+  }
+  const read = (): RollDetail => {
+    detail.roll.counts = counts()
+    detail.roll.undoable = actions.length
+    return JSON.parse(JSON.stringify(detail)) as RollDetail
+  }
+  const set = (ids: readonly number[], decision: Decision): void => {
+    const action = shots()
+      .filter((each) => ids.includes(each.id) && each.decision !== decision)
+      .map((each) => ({ id: each.id, was: each.decision }))
+    for (const each of shots()) if (ids.includes(each.id)) each.decision = decision
+    if (action.length > 0) actions.push(action)
+  }
+  const answer = (what: string): Promise<{ done: boolean; error?: ApiError }> =>
+    new Promise((resolve) =>
+      sent.push({
+        what,
+        accept: () => resolve({ done: true }),
+        refuse: (error) => resolve({ done: false, error }),
+        lose: (error) => resolve({ done: true, error }),
+      }),
+    )
+
+  fake.getRoll.mockImplementation(async () => read())
+  fake.setDecision.mockImplementation(
+    async (_roll: string, ids: readonly number[], decision: Decision) => {
+      const { done, error } = await answer(`${decision} ${ids.join(',')}`)
+      if (done) set(ids, decision)
+      if (error) throw error
+      return decided({ decision, counts: counts(), undoable: actions.length })
+    },
+  )
+  fake.undo.mockImplementation(async () => {
+    const { done, error } = await answer('undo')
+    const restored: DecisionChange[] = []
+    if (done) {
+      const action = actions.pop()
+      if (!action) throw new ApiError(409, 'nothing_to_undo', 'Nothing to undo.')
+      for (const { id, was } of action) {
+        const restoredShot = shots().find((each) => each.id === id)!
+        restored.push({ shot_id: id, from: restoredShot.decision, to: was })
+        restoredShot.decision = was
+      }
+    }
+    if (error) throw error
+    return undone({ restored, counts: counts(), undoable: actions.length })
+  })
+  fake.approve.mockImplementation(async () => {
+    const { done, error } = await answer('approve')
+    if (done) {
+      approvedWith = decisions()
+      detail.roll.state = 'approved'
+      detail.roll.reviewable = false
+      detail.roll.upload = { status: 'ready', reason: null }
+    }
+    if (error) throw error
+    const result: ApproveResult = {
+      roll: read().roll,
+      status: 'promoted',
+      outbox_path: '/photos/20_outbox/2026-12-11_demo_01',
+      counts: { shots_promoted: 0, shots_rejected: 0, files_promoted: 0 },
+      message: 'Promoted roll',
+    }
+    return result
+  })
+
+  return {
+    /** Every write sent so far, answered or not, in the order it arrived. */
+    sent,
+    whats: (): string[] => sent.map((each) => each.what),
+    decisions,
+    counts,
+    /** A change made from another window: the app is not told. */
+    change: (id: number, decision: Decision): void => set([id], decision),
+    /** The decisions the roll was approved with, or null while it is not approved. */
+    approvedWith: (): Record<number, Decision> | null => approvedWith,
+  }
+}
+
+async function opened() {
+  const sheet = useSheetStore()
+  await sheet.load(ROLL)
+  return sheet
+}
+
+const onScreen = (sheet: ReturnType<typeof useSheetStore>): Record<number, Decision> =>
+  Object.fromEntries(sheet.order.map((each) => [each.id, each.decision]))
+/** Lets every answer that has arrived be dealt with. */
+const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
+const busy = (): ApiError => new ApiError(503, 'catalogue_busy', 'The catalogue is busy.')
+const down = (): ApiError => new ApiError(0, 'unreachable', 'no answer')
+const late = (): ApiError => new ApiError(0, 'timeout', 'no answer in time')
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -270,19 +405,25 @@ describe('reading the roll again', () => {
   })
 
   it('keeps a decision made while the answer was on its way', async () => {
-    const sheet = await loaded()
-    const answer = deferred<RollDetail>()
-    fake.getRoll.mockReturnValue(answer.promise)
-    fake.setDecision.mockResolvedValue(decided())
+    const srv = server()
+    const sheet = await opened()
+    const old = deferred<RollDetail>()
+    fake.getRoll.mockReturnValueOnce(old.promise)
 
     const reading = sheet.load(ROLL)
     await vi.waitFor(() => expect(fake.getRoll).toHaveBeenCalledTimes(2))
-    await sheet.decide('keep')
-    answer.resolve(demoRoll()) // read before the decision: every shot undecided
+    void sheet.decide('keep')
+    await settle()
+    srv.sent[0]!.accept()
+    await settle()
+    old.resolve(demoRoll()) // read before the decision: every shot undecided
     await reading
+    await settle()
 
     expect(sheet.shot(3)?.decision).toBe('keep')
+    expect(onScreen(sheet)).toEqual(srv.decisions())
     expect(sheet.status).toBe('ready')
+    expect(fake.getRoll).toHaveBeenCalledTimes(3) // the old answer was dropped and the roll read again
   })
 })
 
@@ -451,12 +592,31 @@ describe('approve', () => {
     expect(sheet.approval.failed?.reason).toBe(
       'The roll is being approved by another request. Wait.',
     )
-    expect(fake.getRoll).toHaveBeenCalledTimes(2)
+    // Opening the roll, the check before the approval, and the read after the refusal.
+    expect(fake.getRoll).toHaveBeenCalledTimes(3)
   })
 
   it('shows the roll as approved when the server says it already is', async () => {
     const sheet = await loaded()
     fake.approve.mockRejectedValue(new ApiError(409, 'already_approved', 'The roll is approved.'))
+    const approved = demoRoll({
+      state: 'approved',
+      reviewable: false,
+      upload: { status: 'ready', reason: null },
+    })
+    // In review at the check before the approval, approved by the time the approval arrives.
+    fake.getRoll.mockResolvedValueOnce(demoRoll()).mockResolvedValue(approved)
+
+    sheet.beginApprove()
+    await sheet.confirmApprove()
+
+    expect(fake.approve).toHaveBeenCalledTimes(1)
+    expect(sheet.reviewable).toBe(false)
+    expect(sheet.approval.failed).toBeNull()
+  })
+
+  it('sends no approval when the roll turns out to be approved already', async () => {
+    const sheet = await loaded()
     fake.getRoll.mockResolvedValue(
       demoRoll({ state: 'approved', reviewable: false, upload: { status: 'ready', reason: null } }),
     )
@@ -464,8 +624,9 @@ describe('approve', () => {
     sheet.beginApprove()
     await sheet.confirmApprove()
 
+    expect(fake.approve).not.toHaveBeenCalled()
     expect(sheet.reviewable).toBe(false)
-    expect(sheet.approval.failed).toBeNull()
+    expect(sheet.approval).toMatchObject({ step: 'idle', failed: null, justApproved: false })
   })
 
   it('gives the figures the approve line states', async () => {
@@ -525,5 +686,360 @@ describe('an approved roll', () => {
     expect(sheet.focused?.decision).toBe('undecided')
     expect(sheet.problem?.copy.detail).toContain('approved')
     expect(sheet.problem?.retry).toBeNull()
+  })
+})
+
+describe('the write queue', () => {
+  // The reviewer's probes P1 to P5, then the cases beside them.
+  it('keeps a queued decision on screen when the write before it is refused (P1)', async () => {
+    const srv = server()
+    const sheet = await opened()
+    void sheet.decide('keep', [3])
+    void sheet.decide('reject', [4])
+    await settle()
+    expect(srv.whats()).toEqual(['keep 3'])
+
+    srv.sent[0]!.refuse(busy())
+    await settle()
+    expect(sheet.shot(3)?.decision).toBe('undecided')
+    expect(sheet.shot(4)?.decision).toBe('reject') // still waiting, so still shown
+    expect(sheet.counts.rejected).toBe(1)
+    expect(fake.getRoll).toHaveBeenCalledTimes(1) // no read while a write waits
+
+    srv.sent[1]!.accept()
+    await settle()
+    expect(onScreen(sheet)).toEqual(srv.decisions())
+    expect(sheet.counts).toEqual(srv.counts())
+    expect(fake.getRoll).toHaveBeenCalledTimes(2) // one read, once the queue drained
+    expect(sheet.problem?.copy.failed).toBe('The decision wasn’t saved.')
+  })
+
+  it('goes back to the decision the server last confirmed when two on one shot both fail (P2)', async () => {
+    const srv = server()
+    const sheet = await opened()
+    fake.getRoll.mockRejectedValue(down()) // the server is gone: no read can put the screen right
+    void sheet.decide('reject', [3])
+    void sheet.decide('keep', [3])
+    await settle()
+
+    srv.sent[0]!.refuse(down())
+    await settle()
+    expect(sheet.shot(3)?.decision).toBe('keep') // the second decision is still waiting
+    srv.sent[1]!.refuse(down())
+    await settle()
+
+    expect(sheet.shot(3)?.decision).toBe('undecided')
+    expect(onScreen(sheet)).toEqual(srv.decisions())
+    expect(sheet.counts).toEqual(srv.counts())
+    expect(sheet.status).toBe('ready')
+  })
+
+  it('does not approve when the decision queued before it was refused (P3)', async () => {
+    const srv = server()
+    const sheet = await opened()
+    void sheet.decide('reject', [3])
+    await settle()
+    sheet.beginApprove()
+    expect(sheet.figures).toEqual({ total: 8, sending: 7, rejected: 1, undecided: 7 })
+    void sheet.confirmApprove()
+    await settle()
+
+    srv.sent[0]!.refuse(busy())
+    await settle()
+
+    expect(srv.whats()).toEqual(['reject 3']) // the approval never went out
+    expect(srv.approvedWith()).toBeNull()
+    expect(sheet.roll?.state).toBe('analysed')
+    expect(sheet.approval).toMatchObject({ step: 'idle', justApproved: false })
+    expect(sheet.approval.failed?.failed).toBe('The roll wasn’t approved.')
+    expect(sheet.approval.failed?.detail).toBe(
+      'A change made just before it wasn’t saved. Check the counts, then approve again.',
+    )
+    expect(sheet.problem?.copy.failed).toBe('The decision wasn’t saved.')
+    expect(sheet.figures).toEqual({ total: 8, sending: 8, rejected: 0, undecided: 8 })
+  })
+
+  it('drops an undo queued behind a decision that was refused, and says so (P4)', async () => {
+    const srv = server()
+    const sheet = await opened()
+    void sheet.decide('reject', [7]) // an earlier decision, saved
+    await settle()
+    srv.sent[0]!.accept()
+    await settle()
+
+    void sheet.decide('keep', [3])
+    void sheet.undo() // Z, meant for the keep
+    await settle()
+    srv.sent[1]!.refuse(busy())
+    await settle()
+
+    expect(srv.whats()).toEqual(['reject 7', 'keep 3']) // the undo never went out
+    expect(srv.decisions()[7]).toBe('reject')
+    expect(sheet.shot(7)?.decision).toBe('reject')
+    expect(sheet.toast).toMatchObject({
+      text: 'Nothing was undone, because the change before it wasn’t saved.',
+      undo: false,
+    })
+    expect(sheet.problem?.copy.failed).toBe('The decision wasn’t saved.')
+  })
+
+  it('keeps a decision made while going back to the sheet reads the roll again (P5)', async () => {
+    const srv = server()
+    const sheet = await opened()
+    void sheet.decide('keep', [3]) // in the detail view
+    await settle()
+    const back = sheet.load(ROLL) // Esc: the sheet reads the same roll again
+    void sheet.decide('reject', [4]) // pressed before the first answer
+    await settle()
+
+    srv.sent[0]!.accept()
+    await back
+    await settle()
+    expect(sheet.shot(4)?.decision).toBe('reject')
+    expect(sheet.counts).toMatchObject({ kept: 1, rejected: 1 })
+
+    srv.sent[1]!.accept()
+    await settle()
+    expect(onScreen(sheet)).toEqual(srv.decisions())
+    expect(sheet.counts).toEqual(srv.counts())
+    expect(sheet.status).toBe('ready')
+  })
+
+  it('drops a read asked while a write waits, and reads once when the last one is answered', async () => {
+    const srv = server()
+    const sheet = await opened()
+    void sheet.decide('keep', [3])
+    await settle()
+
+    void sheet.refresh()
+    void sheet.refresh()
+    void sheet.load(ROLL)
+    await settle()
+    expect(fake.getRoll).toHaveBeenCalledTimes(1)
+
+    srv.sent[0]!.accept()
+    await settle()
+    expect(fake.getRoll).toHaveBeenCalledTimes(2)
+    expect(onScreen(sheet)).toEqual(srv.decisions())
+  })
+
+  it('drops the answer to a read asked before a write began, and reads again', async () => {
+    const srv = server()
+    const sheet = await opened()
+    const old = deferred<RollDetail>()
+    fake.getRoll.mockReturnValueOnce(old.promise)
+
+    const reading = sheet.refresh()
+    void sheet.decide('reject', [3])
+    await settle()
+    srv.sent[0]!.accept()
+    await settle()
+    old.resolve(demoRoll()) // read before the decision: every shot undecided
+    await reading
+    await settle()
+
+    expect(sheet.shot(3)?.decision).toBe('reject')
+    expect(onScreen(sheet)).toEqual(srv.decisions())
+  })
+
+  it('shows a later decision on a shot while an earlier one is confirmed', async () => {
+    const srv = server()
+    const sheet = await opened()
+    void sheet.decide('reject', [3])
+    void sheet.decide('keep', [3])
+    await settle()
+
+    srv.sent[0]!.accept()
+    await settle()
+    expect(sheet.shot(3)?.decision).toBe('keep')
+    srv.sent[1]!.refuse(busy())
+    await settle()
+
+    expect(sheet.shot(3)?.decision).toBe('reject') // what the server confirmed, not what it was at first
+    expect(onScreen(sheet)).toEqual(srv.decisions())
+  })
+
+  it('says it isn’t known whether a decision was saved when the answer is too late, then shows what the server holds', async () => {
+    const srv = server()
+    const sheet = await opened()
+    void sheet.decide('reject', [3])
+    await settle()
+
+    srv.sent[0]!.lose(late()) // the server took it, and the app never heard
+    await settle()
+
+    expect(sheet.problem?.copy.failed).toBe('It isn’t known whether the decision was saved.')
+    expect(sheet.problem?.copy.detail).toBe(
+      'The server didn’t answer in time. DEMO0003 shows what the server last confirmed. Check it, then try again.',
+    )
+    expect(sheet.problem?.retry).not.toBeNull()
+    expect(fake.getRoll).toHaveBeenCalledTimes(2)
+    expect(sheet.shot(3)?.decision).toBe('reject')
+    expect(onScreen(sheet)).toEqual(srv.decisions())
+    expect(sheet.counts).toEqual(srv.counts())
+  })
+
+  it('drops an undo queued behind a decision the server answered too late', async () => {
+    const srv = server()
+    const sheet = await opened()
+    void sheet.decide('reject', [3])
+    void sheet.undo()
+    await settle()
+
+    srv.sent[0]!.lose(late())
+    await settle()
+
+    expect(srv.whats()).toEqual(['reject 3'])
+    expect(srv.decisions()[3]).toBe('reject')
+    expect(onScreen(sheet)).toEqual(srv.decisions())
+    expect(sheet.toast?.text).toBe('Nothing was undone, because the change before it wasn’t saved.')
+  })
+
+  it('says it isn’t known whether an undo happened when the answer is too late', async () => {
+    const srv = server()
+    const sheet = await opened()
+    void sheet.decide('reject', [3])
+    await settle()
+    srv.sent[0]!.accept()
+    await settle()
+
+    void sheet.undo()
+    await settle()
+    srv.sent[1]!.lose(late())
+    await settle()
+
+    expect(sheet.problem?.copy.failed).toBe('It isn’t known whether the last decision was undone.')
+    expect(sheet.shot(3)?.decision).toBe('undecided')
+    expect(onScreen(sheet)).toEqual(srv.decisions())
+  })
+})
+
+describe('approve checks the roll first', () => {
+  it('approves with the decisions queued before it once the server holds them', async () => {
+    const srv = server()
+    const sheet = await opened()
+    void sheet.decide('reject', [3])
+    await settle()
+    sheet.beginApprove()
+    void sheet.confirmApprove()
+    await settle()
+    expect(srv.whats()).toEqual(['reject 3'])
+
+    srv.sent[0]!.accept()
+    await settle()
+    expect(srv.whats()).toEqual(['reject 3', 'approve'])
+    expect(fake.getRoll).toHaveBeenCalledTimes(2) // the roll is read before the approval goes
+    srv.sent[1]!.accept()
+    await settle()
+
+    expect(srv.approvedWith()?.[3]).toBe('reject')
+    expect(sheet.roll?.state).toBe('approved')
+    expect(sheet.approval).toMatchObject({ step: 'idle', failed: null, justApproved: true })
+  })
+
+  it('does not approve when the server’s counts are not the ones confirmed', async () => {
+    const srv = server()
+    const sheet = await opened()
+    srv.change(4, 'reject') // rejected from another window
+    sheet.beginApprove()
+    expect(sheet.figures).toEqual({ total: 8, sending: 8, rejected: 0, undecided: 8 })
+
+    void sheet.confirmApprove()
+    await settle()
+
+    expect(srv.whats()).toEqual([]) // nothing was sent
+    expect(srv.approvedWith()).toBeNull()
+    expect(sheet.approval.step).toBe('idle')
+    expect(sheet.approval.failed).toEqual({
+      failed: 'The roll wasn’t approved.',
+      detail:
+        'The server holds other decisions than the ones on screen when Approve was pressed. The counts now show the server’s. Check them, then approve again.',
+    })
+    expect(onScreen(sheet)).toEqual(srv.decisions())
+    expect(sheet.figures).toEqual({ total: 8, sending: 7, rejected: 1, undecided: 7 })
+  })
+
+  it('does not approve when the counts match and the shots differ', async () => {
+    const srv = server()
+    const sheet = await opened()
+    void sheet.decide('reject', [3])
+    await settle()
+    srv.sent[0]!.accept()
+    await settle()
+    srv.change(3, 'undecided') // another window moved the reject to another shot
+    srv.change(4, 'reject')
+    sheet.beginApprove()
+
+    void sheet.confirmApprove()
+    await settle()
+
+    expect(srv.whats()).toEqual(['reject 3'])
+    expect(sheet.approval.failed?.failed).toBe('The roll wasn’t approved.')
+    expect(onScreen(sheet)).toEqual(srv.decisions())
+  })
+
+  it('does not approve when the roll cannot be read first', async () => {
+    const srv = server()
+    const sheet = await opened()
+    fake.getRoll.mockRejectedValue(down())
+    sheet.beginApprove()
+
+    void sheet.confirmApprove()
+    await settle()
+
+    expect(srv.whats()).toEqual([])
+    expect(sheet.approval.step).toBe('idle')
+    expect(sheet.approval.failed?.failed).toBe('The roll wasn’t approved.')
+    expect(sheet.approval.failed?.detail).toContain('The server didn’t answer.')
+  })
+
+  it('takes no decision and no undo while the approval is on its way', async () => {
+    const srv = server()
+    const sheet = await opened()
+    sheet.beginApprove()
+    void sheet.confirmApprove()
+    await settle()
+    expect(srv.whats()).toEqual(['approve'])
+
+    void sheet.decide('reject', [3])
+    void sheet.undo()
+    await settle()
+    expect(sheet.shot(3)?.decision).toBe('undecided')
+
+    srv.sent[0]!.accept()
+    await settle()
+    expect(srv.whats()).toEqual(['approve'])
+    expect(srv.approvedWith()?.[3]).toBe('undecided')
+    expect(sheet.roll?.state).toBe('approved')
+  })
+
+  it('says it isn’t known whether the roll was approved when the answer is too late and the roll is still in review', async () => {
+    const srv = server()
+    const sheet = await opened()
+    sheet.beginApprove()
+    void sheet.confirmApprove()
+    await settle()
+
+    srv.sent[0]!.refuse(late()) // the server is still copying, or never got it
+    await settle()
+
+    expect(sheet.approval.step).toBe('idle')
+    expect(sheet.approval.failed?.failed).toBe('It isn’t known whether the roll was approved.')
+    expect(sheet.reviewable).toBe(true)
+  })
+
+  it('shows the roll as approved when the answer is too late and the server did approve it', async () => {
+    const srv = server()
+    const sheet = await opened()
+    sheet.beginApprove()
+    void sheet.confirmApprove()
+    await settle()
+
+    srv.sent[0]!.lose(late())
+    await settle()
+
+    expect(sheet.reviewable).toBe(false)
+    expect(sheet.roll?.state).toBe('approved')
+    expect(sheet.approval).toMatchObject({ step: 'idle', failed: null })
   })
 })

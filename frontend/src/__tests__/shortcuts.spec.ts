@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { isPaletteKey, keyName, onControl, paletteOpen, resolve } from '@/composables/shortcuts'
+import {
+  isPaletteKey,
+  keyName,
+  onControl,
+  onPaletteKey,
+  paletteOpen,
+  resolve,
+} from '@/composables/shortcuts'
 
 function press(key: string, init: KeyboardEventInit = {}, target: Element = document.body) {
   const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })
@@ -53,6 +60,49 @@ describe('the keyboard', () => {
       '<button id="b"><span id="inner">Retry</span></button><article id="shot"></article>'
     expect(onControl(press('Enter', {}, document.getElementById('inner')!))).toBe(true)
     expect(onControl(press('Enter', {}, document.getElementById('shot')!))).toBe(false)
+  })
+
+  it('repeats a held key for movement, and for nothing else', () => {
+    const held = {
+      j: vi.fn(),
+      k: vi.fn(),
+      ArrowLeft: vi.fn(),
+      ArrowRight: vi.fn(),
+      ArrowUp: vi.fn(),
+      ArrowDown: vi.fn(),
+      p: vi.fn(),
+      x: vi.fn(),
+      z: vi.fn(),
+      Enter: vi.fn(),
+      Escape: vi.fn(),
+    }
+    const moves = ['j', 'k', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const
+    const acts = ['p', 'x', 'z', 'Enter', 'Escape'] as const
+
+    for (const key of moves) expect(resolve(held, press(key, { repeat: true }))).toBe(held[key])
+    for (const key of acts) {
+      expect(resolve(held, press(key)), key).toBe(held[key])
+      expect(resolve(held, press(key, { repeat: true })), key).toBeNull()
+    }
+    expect(resolve(held, press('Z', { repeat: true, shiftKey: true }))).toBeNull()
+  })
+
+  it('toggles the palette once for a held ⌘K, and keeps the key from the browser', () => {
+    const first = press('k', { metaKey: true })
+    onPaletteKey(first)
+    expect(paletteOpen.value).toBe(true)
+    expect(first.defaultPrevented).toBe(true)
+
+    const repeat = press('k', { metaKey: true, repeat: true })
+    onPaletteKey(repeat)
+    onPaletteKey(press('k', { ctrlKey: true, repeat: true }))
+    expect(paletteOpen.value).toBe(true)
+    expect(repeat.defaultPrevented).toBe(true)
+
+    onPaletteKey(press('k', { metaKey: true }))
+    expect(paletteOpen.value).toBe(false)
+    onPaletteKey(press('k'))
+    expect(paletteOpen.value).toBe(false)
   })
 
   it('opens the palette on ⌘K and Ctrl+K, in a field too', () => {

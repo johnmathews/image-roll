@@ -159,3 +159,103 @@ test('a failed approval brings the button back and says why', async ({ page, fre
   await expect(page.getByRole('button', { name: 'Approve roll' })).toBeVisible()
   expect((await apiRoll(freshDemo)).roll.state).toBe('analysed')
 })
+
+// Approving cannot be undone and sends every shot that is not rejected. It must never go out
+// with other decisions than the ones on the confirm line.
+test('an approval is not sent when the decision made just before it is refused', async ({
+  page,
+  freshDemo,
+}) => {
+  const order = readingOrder(await apiRoll(freshDemo))
+  const total = order.length
+  await openSheet(page, freshDemo)
+  // The reject is answered only when the test says so, and then with a refusal.
+  let answer!: () => void
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await page.route('**/api/shots/*/decision', async (route) => {
+    await held
+    await route.fulfill({
+      status: 503,
+      json: {
+        error: {
+          code: 'catalogue_busy',
+          message: 'Another process holds the catalogue.',
+          hint: 'Try again.',
+        },
+      },
+    })
+  })
+  const approvals: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/approve')) approvals.push(request.method())
+  })
+
+  await page.keyboard.press('x')
+  await page.getByRole('button', { name: 'Approve roll' }).click()
+  await page.getByRole('button', { name: `Approve ${total - 1} shots` }).click()
+  await expect(page.getByRole('button', { name: 'Approving…' })).toBeVisible()
+  answer()
+
+  const notApproved = page.getByRole('alert').filter({ hasText: 'The roll wasn’t approved.' })
+  await expect(notApproved).toContainText(
+    'A change made just before it wasn’t saved. Check the counts, then approve again.',
+  )
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'The decision wasn’t saved.' }),
+  ).toContainText('Another process holds the catalogue. Try again.')
+  await expect(page.getByRole('button', { name: 'Approve roll' })).toBeVisible()
+  await expect(page.locator('[data-part="approve-note"]')).toHaveText(
+    `Approving sends ${total} shots to Immich, undecided shots included.`,
+  )
+  await expect(tile(page, order[0]!.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  expect(approvals).toEqual([])
+  const after = await apiRoll(freshDemo)
+  expect(after.roll.state).toBe('analysed')
+  expect(existsSync(join(freshDemo.root, '20_outbox', DEMO_ROLL))).toBe(false)
+})
+
+test('an approval is not sent when the server holds other decisions than the confirm line', async ({
+  page,
+  freshDemo,
+}) => {
+  const order = readingOrder(await apiRoll(freshDemo))
+  const total = order.length
+  await openSheet(page, freshDemo)
+  // Another window rejects a shot. This page is not told.
+  const rejected = await page.evaluate(async (id) => {
+    const answer = await fetch(`/api/shots/${id}/decision`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'reject' }),
+    })
+    return answer.status
+  }, order[3]!.id)
+  expect(rejected).toBe(200)
+  const approvals: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/approve')) approvals.push(request.method())
+  })
+
+  await page.getByRole('button', { name: 'Approve roll' }).click()
+  await page.getByRole('button', { name: `Approve ${total} shots` }).click()
+
+  await expect(page.getByRole('alert')).toContainText('The roll wasn’t approved.')
+  await expect(page.getByRole('alert')).toContainText(
+    'The server holds other decisions than the ones on screen when Approve was pressed. The counts now show the server’s. Check them, then approve again.',
+  )
+  await expect(page.locator('[data-count="rejected"] b')).toHaveText('1')
+  await expect(tile(page, order[3]!.id).locator('[data-part="state"]')).toHaveText('Rejected')
+  await expect(page.locator('[data-part="approve-note"]')).toHaveText(
+    `Approving sends ${total - 1} shots to Immich, undecided shots included. 1 rejected shot stays in the inbox.`,
+  )
+  expect(approvals).toEqual([])
+  expect((await apiRoll(freshDemo)).roll.state).toBe('analysed')
+
+  // The counts are now the server's, so approving again goes through.
+  await page.getByRole('button', { name: 'Approve roll' }).click()
+  await page.getByRole('button', { name: `Approve ${total - 1} shots` }).click()
+  await expect(page.locator('[data-part="approve-result"]')).toContainText(
+    `Approved. ${total - 1} shots are queued for upload to Immich.`,
+  )
+  expect(approvals).toEqual(['POST'])
+})

@@ -189,6 +189,8 @@ export const toast = {
       ? `Undone. ${shots(n)} are back as they were.`
       : `Undone. ${shots(n)} are ${AGAIN[now]}.`,
   nothingToUndo: 'Nothing to undo.',
+  /** Z pressed after a decision or an undo that then failed: the undo was meant to follow it. */
+  undoDropped: 'Nothing was undone, because the change before it wasn’t saved.',
   readOnly: 'Decisions on this roll can no longer change.',
   /** What a screen reader calls the place toasts appear. */
   label: 'Notification',
@@ -235,6 +237,7 @@ export interface ErrorCopy {
 }
 
 const SERVER_SILENT = 'The server didn’t answer.'
+const SERVER_LATE = 'The server didn’t answer in time.'
 const NOTHING_CHANGED = 'Nothing on it has changed.'
 
 export const errors = {
@@ -298,6 +301,17 @@ export const errors = {
       (serverSays === null ? ` ${SERVER_SILENT} Check that it is running, then try again.` : ''),
     ...(serverSays === null ? {} : { reason: serverSays }),
   }),
+  /** A decision the server did not answer in time. It may have saved it all the same. */
+  decisionUnknown: (names: readonly string[]): ErrorCopy => ({
+    failed:
+      names.length === 1
+        ? 'It isn’t known whether the decision was saved.'
+        : 'It isn’t known whether the decisions were saved.',
+    detail:
+      names.length === 1
+        ? `${SERVER_LATE} ${names[0]} shows what the server last confirmed. Check it, then try again.`
+        : `${SERVER_LATE} The ${shots(names.length)} show what the server last confirmed. Check them, then try again.`,
+  }),
   decisionOnApprovedRoll: {
     failed: 'The decision wasn’t saved.',
     detail: 'This roll has been approved, and its decisions can no longer change.',
@@ -310,6 +324,27 @@ export const errors = {
         : 'Every decision is as it was.',
     ...(serverSays === null ? {} : { reason: serverSays }),
   }),
+  /** An undo the server did not answer in time. Undoing twice would take back two actions. */
+  undoUnknown: {
+    failed: 'It isn’t known whether the last decision was undone.',
+    detail: `${SERVER_LATE} The shots show what the server last confirmed. Check them, then press Z again if the decision is still there.`,
+  },
+  /** An approval that was never sent, because a write made before it failed. */
+  approvalDropped: {
+    failed: 'The roll wasn’t approved.',
+    detail: 'A change made just before it wasn’t saved. Check the counts, then approve again.',
+  },
+  /** An approval that was never sent, because the server's decisions are not the ones confirmed. */
+  approvalChanged: {
+    failed: 'The roll wasn’t approved.',
+    detail:
+      'The server holds other decisions than the ones on screen when Approve was pressed. The counts now show the server’s. Check them, then approve again.',
+  },
+  /** An approval the server did not answer in time. It may still be copying the files. */
+  approvalUnknown: {
+    failed: 'It isn’t known whether the roll was approved.',
+    detail: `${SERVER_LATE} It may still be copying the files. Every decision is kept. Wait a minute, then approve again.`,
+  },
   approval: (serverSays: string | null): ErrorCopy => ({
     failed: 'The roll wasn’t approved.',
     detail:

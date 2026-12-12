@@ -2,8 +2,12 @@
  * The one module that talks to the review API (docs/api.md).
  *
  * Every failure comes out as an {@link ApiError}: the API's own error body when there is one,
- * `unreachable` when the server did not answer, and `bad_response` when the answer is not the
- * API's (a proxy's error page, or the plain-text page of a server with no front end).
+ * `unreachable` when the server did not answer, `timeout` when it did not answer in time, and
+ * `bad_response` when the answer is not the API's (a proxy's error page, or the plain-text page
+ * of a server with no front end).
+ *
+ * Every request has a time limit ({@link TIMEOUTS_MS}). A request that is never answered would
+ * hold every later change to the roll behind it, because the store sends those one at a time.
  *
  * Every write is sent as JSON, with `{}` when there is nothing to say: the API refuses a write
  * that does not declare `Content-Type: application/json` (docs/api.md). Requests go to the
@@ -34,11 +38,17 @@ export const ENDPOINTS = [
 
 type Method = (typeof ENDPOINTS)[number]['method']
 
+/**
+ * How long a request may take, in milliseconds, before it is given up. An approval copies the
+ * roll's files to the outbox before it answers, so it gets the longest.
+ */
+export const TIMEOUTS_MS = { read: 15_000, write: 30_000, approve: 120_000 } as const
+
 /** A request the API refused or never answered. */
 export class ApiError extends Error {
   /** The HTTP status, or 0 when the server did not answer. */
   readonly status: number
-  /** The API's error code (docs/api.md §3), or `unreachable` or `bad_response`. */
+  /** The API's error code (docs/api.md §3), or `unreachable`, `timeout` or `bad_response`. */
   readonly code: string
   /** What to do, in the server's words, when it said. */
   readonly hint: string | null
@@ -52,9 +62,13 @@ export class ApiError extends Error {
   }
 }
 
-/** True when the server did not answer at all. */
+/** True when the server did not answer within the request's time limit. */
+export const isTimeout = (error: unknown): boolean =>
+  error instanceof ApiError && error.code === 'timeout'
+
+/** True when the server did not answer at all, or not in time. */
 export const isUnreachable = (error: unknown): boolean =>
-  error instanceof ApiError && error.code === 'unreachable'
+  error instanceof ApiError && (error.code === 'unreachable' || error.code === 'timeout')
 
 /** True when the API answered that the thing asked for does not exist. */
 export const isNotFound = (error: unknown): boolean =>
@@ -90,7 +104,13 @@ export interface Client {
 }
 
 export function createClient(fetcher: Fetcher = (input, init) => fetch(input, init)): Client {
-  async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  /** Sends one request and reads its answer. `signal` gives the request up when it aborts. */
+  async function send<T>(
+    method: Method,
+    path: string,
+    body: unknown,
+    signal: AbortSignal,
+  ): Promise<T> {
     let response: Response
     try {
       response = await fetcher(path, {
@@ -100,6 +120,7 @@ export function createClient(fetcher: Fetcher = (input, init) => fetch(input, in
             ? { Accept: 'application/json' }
             : { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body),
+        signal,
       })
     } catch {
       throw new ApiError(0, 'unreachable', `The server did not answer ${method} ${path}.`)
@@ -128,6 +149,36 @@ export function createClient(fetcher: Fetcher = (input, init) => fetch(input, in
     return parsed as T
   }
 
+  /**
+   * One request with its time limit, which covers the answer's body too. When the time is up
+   * the request is aborted and the failure is a `timeout`, whatever the fetcher then does.
+   */
+  async function request<T>(
+    method: Method,
+    path: string,
+    body?: unknown,
+    limit: number = method === 'GET' ? TIMEOUTS_MS.read : TIMEOUTS_MS.write,
+  ): Promise<T> {
+    const controller = new AbortController()
+    const timeUp = new Promise<never>((_resolve, reject) => {
+      controller.signal.addEventListener('abort', () =>
+        reject(
+          new ApiError(
+            0,
+            'timeout',
+            `The server did not answer ${method} ${path} within ${limit / 1000} seconds.`,
+          ),
+        ),
+      )
+    })
+    const timer = setTimeout(() => controller.abort(), limit)
+    try {
+      return await Promise.race([send<T>(method, path, body, controller.signal), timeUp])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   const roll = (name: string): string => `/api/rolls/${encodeURIComponent(name)}`
 
   return {
@@ -144,7 +195,8 @@ export function createClient(fetcher: Fetcher = (input, init) => fetch(input, in
           })
     },
     undo: (name) => request<UndoResult>('POST', `${roll(name)}/undo`, {}),
-    approve: (name) => request<ApproveResult>('POST', `${roll(name)}/approve`, {}),
+    approve: (name) =>
+      request<ApproveResult>('POST', `${roll(name)}/approve`, {}, TIMEOUTS_MS.approve),
   }
 }
 

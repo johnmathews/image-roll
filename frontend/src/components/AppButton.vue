@@ -2,6 +2,9 @@
 /**
  * The button, in three kinds (components/Button/README.md): primary for the one main action,
  * secondary for the rest, quiet for getting about. With `to` it is a link that looks the same.
+ *
+ * One press is one action. A browser clicks a focused button again for every repeat of a held
+ * ⏎, which on Retry undo would undo every action, so the repeats are stopped here.
  */
 import { computed } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
@@ -30,6 +33,10 @@ const SIZES = {
   phone: 'h-9 flex-1 px-1.5',
 } as const
 
+function onKeydown(event: KeyboardEvent): void {
+  if (event.repeat && event.key === 'Enter') event.preventDefault()
+}
+
 const classes = computed(() => [
   'label inline-flex cursor-pointer items-center justify-center gap-2 rounded-sm border whitespace-nowrap no-underline',
   'disabled:cursor-not-allowed disabled:opacity-40',
@@ -46,6 +53,7 @@ const classes = computed(() => [
     :class="classes"
     :disabled="disabled"
     :aria-busy="busy ? 'true' : undefined"
+    @keydown="onKeydown"
   >
     <slot />
   </button>

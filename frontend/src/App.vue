@@ -9,7 +9,7 @@ import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
 import PencilFilter from '@/components/PencilFilter.vue'
-import { isPaletteKey, paletteOpen } from '@/composables/shortcuts'
+import { onPaletteKey, paletteOpen } from '@/composables/shortcuts'
 import { useTheme } from '@/composables/theme'
 import { buildCommands } from '@/lib/commands'
 import { useRollsStore } from '@/stores/rolls'
@@ -88,12 +88,6 @@ function restoreFocus(): void {
   }, 0)
 }
 
-function onKeydown(event: KeyboardEvent): void {
-  if (!isPaletteKey(event)) return
-  event.preventDefault()
-  paletteOpen.value = !paletteOpen.value
-}
-
 /** The server changes rolls by itself: an analysis ends, an upload ends. Look again on return. */
 function onVisible(): void {
   if (document.visibilityState === 'visible') void rolls.load()
@@ -101,11 +95,11 @@ function onVisible(): void {
 
 onMounted(() => {
   void rolls.load()
-  window.addEventListener('keydown', onKeydown)
+  window.addEventListener('keydown', onPaletteKey)
   document.addEventListener('visibilitychange', onVisible)
 })
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('keydown', onPaletteKey)
   document.removeEventListener('visibilitychange', onVisible)
 })
 </script>

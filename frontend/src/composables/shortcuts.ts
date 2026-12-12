@@ -2,6 +2,9 @@
  * The keyboard, handled once per screen. A screen names its keys and what each does. Nothing
  * runs while the reviewer types in a field, while the command palette is open, or with ⌘, Ctrl
  * or Alt held, so the browser's own shortcuts keep working.
+ *
+ * A held key repeats for movement only. Every other key acts once per press: a held Z would
+ * undo every action, and nothing brings an undone action back.
  */
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
@@ -9,6 +12,16 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 export const paletteOpen = ref(false)
 
 export type KeyMap = Record<string, (event: KeyboardEvent) => void>
+
+/** The keys that move focus. Holding one walks the sheet. */
+const MOVES: ReadonlySet<string> = new Set([
+  'j',
+  'k',
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+])
 
 const FIELDS = 'input, textarea, select, [contenteditable="true"]'
 const CONTROLS = 'button, a[href], summary'
@@ -33,7 +46,9 @@ export function resolve(
   if (event.defaultPrevented || paletteOpen.value) return null
   if (event.metaKey || event.ctrlKey || event.altKey) return null
   if (isTyping(event)) return null
-  return keys[keyName(event)] ?? null
+  const key = keyName(event)
+  if (event.repeat && !MOVES.has(key)) return null
+  return keys[key] ?? null
 }
 
 /** Listens for the screen's keys while the screen is shown. */
@@ -50,6 +65,16 @@ export function useShortcuts(keys: KeyMap): void {
 /** ⌘K on a Mac, Ctrl+K elsewhere. It works everywhere, a field included. */
 export const isPaletteKey = (event: KeyboardEvent): boolean =>
   (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k'
+
+/**
+ * The palette's shortcut: opens it, or closes it, once per press. A held shortcut is still
+ * taken from the browser, and does nothing more.
+ */
+export function onPaletteKey(event: KeyboardEvent): void {
+  if (!isPaletteKey(event)) return
+  event.preventDefault()
+  if (!event.repeat) paletteOpen.value = !paletteOpen.value
+}
 
 /** What the keycap for the palette shows on this machine. */
 export function paletteKeycap(): { k: string; name: string } {

@@ -82,11 +82,28 @@ async function answers(url: string, server: ChildProcess, log: () => string): Pr
   throw new Error(`image-roll serve did not answer at ${url} within 30 seconds.\n${log()}`)
 }
 
+/**
+ * The environment of every command run against a demo dataset: the parent's, without any
+ * `IMAGE_ROLL_*` variable, and with the dataset's root. A developer's shell often names a real
+ * dataset, a catalogue on local disk (`IMAGE_ROLL_CATALOGUE_DB`) or an Immich key. None of them
+ * may reach a demo, which must read and write its own temporary folder only. Everything else
+ * the settings read then falls back to its default, which lies under the root.
+ */
+export function demoEnv(
+  root: string,
+  parent: Record<string, string | undefined> = process.env,
+): Record<string, string | undefined> {
+  const inherited = Object.fromEntries(
+    Object.entries(parent).filter(([name]) => !name.startsWith('IMAGE_ROLL_')),
+  )
+  return { ...inherited, IMAGE_ROLL_PHOTOS_ROOT: root }
+}
+
 /** Runs one image-roll command against a dataset and returns what it printed. */
 export async function imageRoll(root: string, args: string[]): Promise<string> {
   const { stdout } = await run('uv', ['run', '--quiet', 'image-roll', ...args], {
     cwd: REPO,
-    env: { ...process.env, IMAGE_ROLL_PHOTOS_ROOT: root },
+    env: demoEnv(root),
   })
   return stdout
 }
@@ -110,7 +127,7 @@ export async function startDemo(options: DemoOptions = {}): Promise<Demo> {
     ['run', '--quiet', 'image-roll', 'serve', '--host', '127.0.0.1', '--port', String(port)],
     {
       cwd: REPO,
-      env: { ...process.env, IMAGE_ROLL_PHOTOS_ROOT: root },
+      env: demoEnv(root),
       stdio: ['ignore', 'pipe', 'pipe'],
     },
   )
@@ -163,7 +180,7 @@ export async function eventLog(root: string, roll: string): Promise<LoggedEvent[
   ].join('\n')
   const { stdout } = await run('uv', ['run', '--quiet', 'python', '-c', code, roll], {
     cwd: REPO,
-    env: { ...process.env, IMAGE_ROLL_PHOTOS_ROOT: root },
+    env: demoEnv(root),
   })
   return JSON.parse(stdout) as LoggedEvent[]
 }
