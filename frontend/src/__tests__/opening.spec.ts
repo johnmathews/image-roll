@@ -67,21 +67,27 @@ describe('a shot with no preview', () => {
 })
 
 describe('the phone’s bar', () => {
+  // Edit shot carries its hidden description ("Edit is coming."): only its label is read here.
   const labels = (props: { deciding: boolean; canOpen?: boolean }): string[] =>
     mount(PhoneActionBar, { props })
       .findAll('button')
-      .map((button) => button.text())
+      .map((button) => {
+        const copyOf = button.element.cloneNode(true) as HTMLElement
+        copyOf.querySelector('.sr-only')?.remove()
+        return (copyOf.textContent ?? '').trim()
+      })
 
-  it('has Keep shot, Reject shot and Open shot under the contact sheet', () => {
+  it('has Keep shot, Reject shot, Open shot and Edit shot under the contact sheet', () => {
     expect(labels({ deciding: true, canOpen: true })).toEqual([
       'Keep shot',
       'Reject shot',
       'Open shot',
+      'Edit shot',
     ])
   })
 
-  it('has Keep shot and Reject shot under the shot detail view', () => {
-    expect(labels({ deciding: true })).toEqual(['Keep shot', 'Reject shot'])
+  it('has Keep shot, Reject shot and Edit shot under the shot detail view', () => {
+    expect(labels({ deciding: true })).toEqual(['Keep shot', 'Reject shot', 'Edit shot'])
   })
 
   it('keeps Open shot alone on a roll that takes no decision', () => {
@@ -90,7 +96,9 @@ describe('the phone’s bar', () => {
 
   it('says which button was pressed', async () => {
     const wrapper = mount(PhoneActionBar, { props: { deciding: true, canOpen: true } })
-    for (const button of wrapper.findAll('button')) await button.trigger('click')
+    // Edit shot is left out: its press goes to the toast, which needs the store.
+    const real = wrapper.findAll('button').filter((b) => b.attributes('aria-disabled') !== 'true')
+    for (const button of real) await button.trigger('click')
     expect(Object.keys(wrapper.emitted())).toEqual(
       expect.arrayContaining(['keep', 'reject', 'open']),
     )

@@ -18,9 +18,11 @@ card or folder ──ingest──▶ 00_inbox/<roll>/   read-only once complete
                ──promote─▶ 20_outbox/<roll>/  + READY
                ──upload──▶ 30_done/<roll>/    after immich-go succeeds
                ──archive─▶ library/YYYY/MM/DD/ kept files, by capture date
+               ──close───▶ _rejected/<roll>/  rejected files, for 14 days
+               ──sweep───▶ (deleted)          and the roll leaves the catalogue's live tables
 ```
 
-`30_done/<roll>/` is a stop on the way: the archive moves each kept file on to `library/` and removes the folder once it is empty ([promote-upload.md](promote-upload.md) §13). `00_inbox/.incoming/` and `20_outbox/.staging/` hold work in progress. A folder appears in `00_inbox/` or `20_outbox/` only by an atomic rename, so a half-copied roll is never mistaken for a complete one.
+`30_done/<roll>/` is a stop on the way: the archive moves each kept file on to `library/` and removes the folder once it is empty ([promote-upload.md](promote-upload.md) §13). The close removes the keepers' inbox copies and renames what remains of the inbox roll to `_rejected/<roll>/` (§14). The daily sweep deletes those files 14 days later and retires the roll (§15). So a finished roll leaves two things: its kept files in `library/` and a short record in the catalogue. `00_inbox/.incoming/` and `20_outbox/.staging/` hold work in progress. A folder appears in `00_inbox/` or `20_outbox/` only by an atomic rename, so a half-copied roll is never mistaken for a complete one.
 
 ## 2. Modules
 
@@ -33,7 +35,8 @@ card or folder ──ingest──▶ 00_inbox/<roll>/   read-only once complete
 | `image_roll.ingest` | copy, verify, and turn a card or folder into a roll | [ingest.md](ingest.md) |
 | `image_roll.analysis` | previews, burst grouping, signals, scoring | [analysis.md](analysis.md) |
 | `image_roll.promote` | copy kept shots to the outbox | [promote-upload.md](promote-upload.md) |
-| `image_roll.upload` | run immich-go, record the upload, and archive the kept files into `library/` | [promote-upload.md](promote-upload.md) |
+| `image_roll.upload` | run immich-go, record the upload, archive the kept files into `library/`, and close the roll | [promote-upload.md](promote-upload.md) |
+| `image_roll.retention` | the daily sweep, which deletes set-aside rejects after 14 days and retires finished rolls, and `remove-roll` | [promote-upload.md](promote-upload.md) §15 and §16 |
 | `image_roll.web` | the review API, and serving the built front end | [api.md](api.md) |
 | `image_roll.demo` | a drawn demo roll with every shot shape | [api.md](api.md) |
 
@@ -43,29 +46,29 @@ Outside the package:
 | --- | --- | --- |
 | `frontend/` | the review app (Vue 3, Vite, Tailwind v4). Its build lands in `src/image_roll/web/static/` | [frontend.md](frontend.md) |
 | `brand/design-system/` | the brand, its tokens and components | [brand.md](brand.md) |
-| `deploy/` | the udev rule, the card-ingest script and the systemd units | [runbook.md](runbook.md) |
+| `deploy/` | the udev rule, the card-ingest script and the systemd units, the sweep's timer among them | [runbook.md](runbook.md) |
 
 ## 3. The catalogue is the record
 
-1. Every ingested file has a row: its roll, its shot, its checksum and its stage.
+1. Every file of a live roll has a row: its roll, its shot, its checksum and its stage. A roll that is finished and swept is retired: its rows leave the live tables, and `retired_rolls` and `retired_files` keep its name and each file's checksum, fate and times ([catalogue.md](catalogue.md) §11).
 2. The unit of work is a shot. A file always belongs to exactly one shot, and a decision applies to the whole shot.
-3. A file's stage changes only through `Catalogue`, which accepts the moves in `LEGAL_STAGE_MOVES` and writes an event row in the same transaction ([ADR-0003](adr/0003-stage-changes-go-through-the-catalogue.md)).
+3. A file's stage changes only through `Catalogue`, which accepts the moves in `LEGAL_STAGE_MOVES` and writes an event row in the same transaction ([ADR-0003](adr/0003-stage-changes-go-through-the-catalogue.md)). The retention methods are `mark_archived`, `close_roll`, `deletable_files`, `mark_deleted`, `retire_roll` and `remove_roll`. `deletable_files` alone says which files may be deleted.
 4. The types in `image_roll.catalogue.models` carry no I/O. Every other module imports them.
 
 ## 4. Dependencies between modules
 
-`errors` and `catalogue.models` depend on nothing in the package. `config` depends on `errors` only. `catalogue.store` depends on the models. `ingest`, `analysis`, `promote` and `upload` depend on the catalogue and on `config`, and they do not import each other. `web` may call any of them. `demo` calls `ingest` and `analysis`. The front end reaches the pipeline only through the API under `/api`.
+`errors` and `catalogue.models` depend on nothing in the package. `config` depends on `errors` only. `catalogue.store` depends on the models. `ingest`, `analysis`, `promote` and `upload` depend on the catalogue and on `config`, and they do not import each other. `retention` runs after all of them and imports two things from them: the close and the library lock from `upload`, and the notification sender from `ingest`. `web` may call any of the four. `demo` calls `ingest` and `analysis`. The front end reaches the pipeline only through the API under `/api`.
 
 ## 5. How each rule is enforced
 
 | Rule | Check |
 | --- | --- |
-| Originals are sacred | Rolls are read-only on disk after ingest. Tests compare the inbox tree before and after each operation. The systemd unit mounts the card read-only. |
-| No silent loss | `Catalogue` refuses illegal stage moves and logs every change. Tests assert one event row per change. |
+| Originals are sacred | Rolls are read-only on disk after ingest. Tests compare the inbox tree before and after each operation. The systemd unit mounts the card read-only. Every sweep test compares `library/` and every open inbox roll before and after the sweep. |
+| No silent loss | `Catalogue` refuses illegal stage moves and logs every change. Tests assert one event row per change. The sweep deletes only what `Catalogue.deletable_files` returns, after it checks each file's place, size and checksum. |
 | Camera-agnostic | Tests fail if a camera make or model appears in the catalogue, ingest or analysis code. |
 | Shots, not files | Fixture rolls cover every shot shape and each stage's tests run on them. |
 | Decisions are written down | CI fails when an ADR is missing from the digest. |
 
-Rules 1 and 2 were reworded on 2026-12-12 ([ADR-0010](adr/0010-keep-only-the-keepers.md)): an inbox roll is read-only until its roll is closed, and a file is deleted only when it is a verified duplicate of a `library/` copy, or it is rejected, its roll's upload is recorded and 14 days have passed. The archive is built: its tests show that a kill at each step leaves a whole copy of every kept file in `30_done/` or `library/`, and that a second run changes nothing in `library/`. Close and the deletion are not yet built, so for the inbox the checks above are the ones that run today. The change that builds each of them brings its check: close stops when a `library/` copy fails its checksum, the catalogue hands the deleter only files that meet all three conditions, and a test compares `library/` and every open inbox roll before and after a sweep.
+Rules 1 and 2 were reworded on 2026-12-12 ([ADR-0010](adr/0010-keep-only-the-keepers.md)): an inbox roll is read-only until its roll is closed, and a file is deleted only when it is a verified duplicate of a `library/` copy, or it is rejected, its roll's upload is recorded and 14 days have passed. The archive, the close and the deletion are built, each with its check. The archive's tests show that a kill at each step leaves a whole copy of every kept file in `30_done/` or `library/`, and that a second run changes nothing in `library/`. The close stops when a `library/` copy fails its checksum. The catalogue hands the sweep only files that meet all three conditions, and the sweep leaves any file that is not at its catalogued place with its catalogued size and checksum ([promote-upload.md](promote-upload.md) §15).
 
 No check has run against a real card, a real camera's files or a real Immich server. [runbook.md](runbook.md) §8 lists what the first real run has to show.

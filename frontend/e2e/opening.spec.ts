@@ -93,7 +93,12 @@ test.describe('on a phone, by touch', () => {
     const order = readingOrder(await apiRoll(demo)).map((shot) => shot.id)
     await openSheet(page, demo)
     const bar = page.locator('[data-part="phone-bar"]')
-    await expect(bar.getByRole('button')).toHaveText(['Keep shot', 'Reject shot', 'Open shot'])
+    await expect(bar.getByRole('button')).toHaveText([
+      'Keep shot',
+      'Reject shot',
+      'Open shot',
+      /^Edit shot/,
+    ])
 
     await tile(page, order[3]!).tap()
     await bar.getByRole('button', { name: 'Open shot' }).tap()
@@ -183,6 +188,7 @@ test.describe('on a phone, by touch', () => {
     await expect(page.locator('[data-part="phone-bar"]').getByRole('button')).toHaveText([
       'Keep shot',
       'Reject shot',
+      /^Edit shot/,
     ])
   })
 

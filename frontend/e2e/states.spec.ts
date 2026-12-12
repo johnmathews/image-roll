@@ -232,14 +232,16 @@ test('a phone has Keep shot, Reject shot and Open shot as buttons, acting on the
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Rejected')
   await page.getByRole('button', { name: 'Keep shot' }).click()
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Kept')
-  await expect(page.getByRole('button', { name: /Edit/ })).toHaveCount(0)
-  // The three share the bar's width equally, and none is cut.
+  const edit = page.getByRole('button', { name: /Edit shot/ })
+  await expect(edit).toHaveAttribute('aria-disabled', 'true')
+  await expect(edit).not.toHaveAttribute('disabled')
+  // The four share the bar's width equally, and none is cut.
   const widths = await page
     .locator('[data-part="phone-bar"] button')
     .evaluateAll((buttons) =>
       buttons.map((button) => [button.clientWidth, button.scrollWidth] as const),
     )
-  expect(widths).toHaveLength(3)
+  expect(widths).toHaveLength(4)
   for (const [shown, needed] of widths) {
     expect(shown).toBe(widths[0]![0])
     expect(needed).toBeLessThanOrEqual(shown)
@@ -296,10 +298,9 @@ test.describe('the words on screen', () => {
       expect(text, `${screen} says "${word}"`).not.toMatch(new RegExp(`\\b${word}\\b`))
     }
     expect(text, `${screen} has an exclamation mark`).not.toContain('!')
-    expect(text, `${screen} offers Edit`).not.toMatch(/\bedit\b/)
   }
 
-  test('no screen says a banned word, shouts or offers Edit', async ({ page, freshDemo }) => {
+  test('no screen says a banned word or shouts', async ({ page, freshDemo }) => {
     await openSheet(page, freshDemo)
     await page.keyboard.press('x')
     await heldToTheVoice(page, 'the contact sheet')

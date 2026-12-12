@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Keep, reject and open as buttons, where a phone has no keyboard
+ * Keep, reject, open and edit (shown as coming) as buttons, where a phone has no keyboard
  * (components/PhoneActionBar/README.md). The buttons act on the focused shot. A tap on a shot
  * moves focus to it.
  *
@@ -9,7 +9,10 @@
  */
 import * as copy from '@/lib/copy'
 
+import { sayEditComing } from '@/composables/editComing'
+
 import AppButton from './AppButton.vue'
+import ComingButton from './ComingButton.vue'
 
 defineProps<{
   /** True while the roll takes decisions: Keep shot and Reject shot show. */
@@ -32,5 +35,8 @@ const emit = defineEmits<{ keep: []; reject: []; open: [] }>()
     <AppButton v-if="canOpen" size="phone" @click="emit('open')">
       {{ copy.actions.openShot }}
     </AppButton>
+    <ComingButton v-if="deciding" size="phone" @press="sayEditComing">
+      {{ copy.edit.shot }}
+    </ComingButton>
   </div>
 </template>

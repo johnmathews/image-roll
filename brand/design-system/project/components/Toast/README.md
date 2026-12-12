@@ -13,6 +13,7 @@ One sentence about what just changed, with Undo beside it.
 
 - **After a decision:** the fact and Undo.
 - **After Undo:** the fact alone, with no button: "Undone. DSCF4129 is undecided again."
+- **After a press on Edit:** one sentence and no button, because nothing changed: "Edit is coming. Nothing changed."
 
 ## Never
 

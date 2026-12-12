@@ -4,7 +4,8 @@
 -- library/), 'set_aside' (a reject in _rejected/) and 'deleted'. Two roll states
 -- follow 'approved' and 'uploaded': 'nothing_kept' (every shot rejected, confirmed)
 -- and 'closed'. A finished roll leaves the live tables for retired_rolls and
--- retired_files. The lists mirror the enums in models.py
+-- retired_files, and so does a roll that is removed while it is under review
+-- (ADR-0003 section 5). The lists mirror the enums in models.py
 -- (tests/catalogue/test_db.py fails when they drift).
 --
 -- SQLite changes a CHECK only by making the table again, so rolls and files are
@@ -25,6 +26,7 @@ DROP TRIGGER IF EXISTS rolls_no_delete;
 DROP TRIGGER IF EXISTS rolls_not_retired;
 DROP TRIGGER IF EXISTS files_no_delete;
 DROP TRIGGER IF EXISTS retired_rolls_only_finished;
+DROP TRIGGER IF EXISTS retired_rolls_only_under_review;
 DROP TRIGGER IF EXISTS retired_rolls_no_update;
 DROP TRIGGER IF EXISTS retired_rolls_no_delete;
 DROP TRIGGER IF EXISTS retired_files_match;
@@ -113,7 +115,9 @@ CREATE INDEX IF NOT EXISTS files_shot ON files (shot_id);
 CREATE INDEX IF NOT EXISTS files_sha256 ON files (sha256);
 CREATE UNIQUE INDEX IF NOT EXISTS files_content_once ON files (sha256) WHERE kind <> 'sidecar';
 
--- What is left of a roll once it has finished and its rows are gone.
+-- What is left of a roll once its rows are gone. The outcome says why it left:
+-- 'finished' (closed, every file archived or deleted) or 'removed' (backed out
+-- while under review, every file left in the inbox).
 CREATE TABLE IF NOT EXISTS retired_rolls (
     id                 INTEGER PRIMARY KEY,  -- the id the roll had in rolls
     name               TEXT NOT NULL UNIQUE,
@@ -126,11 +130,17 @@ CREATE TABLE IF NOT EXISTS retired_rolls (
     shots              INTEGER NOT NULL CHECK (shots >= 0),
     files_archived     INTEGER NOT NULL CHECK (files_archived >= 0),
     files_deleted      INTEGER NOT NULL CHECK (files_deleted >= 0),
-    events             INTEGER NOT NULL CHECK (events >= 0)
+    events             INTEGER NOT NULL CHECK (events >= 0),
+    files_removed      INTEGER NOT NULL DEFAULT 0 CHECK (files_removed >= 0),
+    outcome            TEXT NOT NULL DEFAULT 'finished' CHECK (outcome IN ('finished', 'removed')),
+    CHECK (outcome = 'removed' OR files_removed = 0),
+    CHECK (outcome = 'finished' OR (files_archived = 0 AND files_deleted = 0))
 ) STRICT;
 
 -- What became of each of its files. Ingest reads this by checksum when a card is
 -- inserted again, so a file image-roll has finished with is not imported twice.
+-- A file with fate 'removed' was left where it was when its roll was removed:
+-- nothing was decided about it, and ingest imports its content again.
 CREATE TABLE IF NOT EXISTS retired_files (
     id              INTEGER PRIMARY KEY,
     retired_roll_id INTEGER NOT NULL REFERENCES retired_rolls (id),
@@ -139,7 +149,7 @@ CREATE TABLE IF NOT EXISTS retired_files (
     sha256          TEXT NOT NULL,
     kind            TEXT NOT NULL,
     format          TEXT NOT NULL,
-    fate            TEXT NOT NULL CHECK (fate IN ('archived', 'deleted')),
+    fate            TEXT NOT NULL CHECK (fate IN ('archived', 'deleted', 'removed')),
     library_path    TEXT,
     set_aside_at    TEXT,
     fate_at         TEXT NOT NULL,
@@ -151,10 +161,12 @@ CREATE TABLE IF NOT EXISTS retired_files (
 CREATE INDEX IF NOT EXISTS retired_files_sha256 ON retired_files (sha256);
 
 -- The log stays append-only (ADR-0003). An event goes in one case: its roll has a
--- row in retired_rolls, and the triggers below accept that row only for a closed
--- roll whose files are all archived or deleted. There is no switch to turn on, so
--- none can be left on. After a retirement commits, no event of that roll is left
--- and its id is never used again, so nothing matches the exception.
+-- row in retired_rolls. The two triggers below accept that row only for a closed
+-- roll whose files are all archived or deleted (outcome 'finished'), or for a
+-- roll under review whose files are all in the inbox (outcome 'removed'). There
+-- is no switch to turn on, so none can be left on. After a retirement commits,
+-- no event of that roll is left and its id is never used again, so nothing
+-- matches the exception.
 CREATE TRIGGER events_no_delete BEFORE DELETE ON events
 WHEN OLD.roll_id IS NULL
     OR NOT EXISTS (SELECT 1 FROM retired_rolls WHERE retired_rolls.id = OLD.roll_id)
@@ -163,19 +175,45 @@ BEGIN
 END;
 
 CREATE TRIGGER retired_rolls_only_finished BEFORE INSERT ON retired_rolls
-WHEN NOT EXISTS (
-        SELECT 1 FROM rolls
-        WHERE rolls.id = NEW.id AND rolls.name = NEW.name AND rolls.state = 'closed'
-    )
-    OR EXISTS (
-        SELECT 1 FROM files
-        WHERE files.roll_id = NEW.id AND files.stage NOT IN ('archived', 'deleted')
+WHEN NEW.outcome <> 'removed'
+    AND (
+        NOT EXISTS (
+            SELECT 1 FROM rolls
+            WHERE rolls.id = NEW.id AND rolls.name = NEW.name AND rolls.state = 'closed'
+        )
+        OR EXISTS (
+            SELECT 1 FROM files
+            WHERE files.roll_id = NEW.id AND files.stage NOT IN ('archived', 'deleted')
+        )
     )
 BEGIN
     SELECT RAISE(ABORT, 'a roll is retired only when it is closed and every file of it is archived or deleted');
 END;
 
--- A retired file is a copy of a finished file's row, never an invention.
+-- A roll is removed only before anything of it has left the inbox: nothing was
+-- promoted, uploaded, archived, set aside or deleted, so its rows are the record
+-- of no file's whereabouts.
+CREATE TRIGGER retired_rolls_only_under_review BEFORE INSERT ON retired_rolls
+WHEN NEW.outcome = 'removed'
+    AND (
+        NOT EXISTS (
+            SELECT 1 FROM rolls
+            WHERE rolls.id = NEW.id AND rolls.name = NEW.name
+              AND rolls.state IN ('ingested', 'analysed')
+        )
+        OR EXISTS (
+            SELECT 1 FROM files
+            WHERE files.roll_id = NEW.id AND files.stage <> 'inbox'
+        )
+    )
+BEGIN
+    SELECT RAISE(ABORT, 'a roll is removed only while it is under review and every file of it is in the inbox');
+END;
+
+-- A retired file is a copy of a file's row, never an invention. A finished roll's
+-- file says 'archived' or 'deleted' as its row does, with that row's time. A
+-- removed roll's file says 'removed', for a row in the inbox, with the time of
+-- the removal. Neither fate is accepted in the other kind of roll.
 CREATE TRIGGER retired_files_match BEFORE INSERT ON retired_files
 WHEN NOT EXISTS (
         SELECT 1 FROM files
@@ -185,13 +223,33 @@ WHEN NOT EXISTS (
           AND files.sha256 = NEW.sha256
           AND files.kind = NEW.kind
           AND files.format = NEW.format
-          AND files.stage = NEW.fate
           AND files.library_path IS NEW.library_path
           AND files.set_aside_at IS NEW.set_aside_at
-          AND coalesce(files.deleted_at, files.archived_at) = NEW.fate_at
+          AND (
+              (
+                  NEW.fate IN ('archived', 'deleted')
+                  AND files.stage = NEW.fate
+                  AND coalesce(files.deleted_at, files.archived_at) = NEW.fate_at
+                  AND EXISTS (
+                      SELECT 1 FROM retired_rolls
+                      WHERE retired_rolls.id = NEW.retired_roll_id
+                        AND retired_rolls.outcome = 'finished'
+                  )
+              )
+              OR (
+                  NEW.fate = 'removed'
+                  AND files.stage = 'inbox'
+                  AND EXISTS (
+                      SELECT 1 FROM retired_rolls
+                      WHERE retired_rolls.id = NEW.retired_roll_id
+                        AND retired_rolls.outcome = 'removed'
+                        AND retired_rolls.retired_at = NEW.fate_at
+                  )
+              )
+          )
     )
 BEGIN
-    SELECT RAISE(ABORT, 'a retired file is the copy of a file row that is archived or deleted');
+    SELECT RAISE(ABORT, 'a retired file is the copy of a file row that is archived or deleted, or of an inbox file row of a removed roll');
 END;
 
 -- No silent loss: a file row or a roll row goes only once its retired row is written.

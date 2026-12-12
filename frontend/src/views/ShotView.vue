@@ -15,12 +15,14 @@ import type { ShotFull } from '@/api/types'
 import AppButton from '@/components/AppButton.vue'
 import InlineError from '@/components/InlineError.vue'
 import KeyCap from '@/components/KeyCap.vue'
+import ComingButton from '@/components/ComingButton.vue'
 import PhoneActionBar from '@/components/PhoneActionBar.vue'
 import PhotoTag from '@/components/PhotoTag.vue'
 import RefusedDecisions from '@/components/RefusedDecisions.vue'
 import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
 import StateGlyph from '@/components/StateGlyph.vue'
 import UndoToast from '@/components/UndoToast.vue'
+import { sayEditComing, useEditShortcut } from '@/composables/editComing'
 import { paletteKeycap, useShortcuts } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
 import { rollFailure, serverSays } from '@/lib/failures'
@@ -187,6 +189,7 @@ const hints = computed<KeyHint[]>(() => [
     ? [
         { keys: [{ k: 'P' }], does: copy.keys.keep },
         { keys: [{ k: 'X' }], does: copy.keys.reject },
+        { keys: [{ k: 'E' }], does: copy.edit.key, soon: true },
       ]
     : []),
   { keys: [{ k: 'Esc' }], does: copy.keys.back },
@@ -201,6 +204,7 @@ const taking =
     action()
   }
 
+useEditShortcut()
 useShortcuts({
   j: taking(() => sheet.move(1)),
   k: taking(() => sheet.move(-1)),
@@ -424,6 +428,9 @@ useShortcuts({
           <AppButton class="justify-between!" @click="sheet.decide('reject')">
             {{ copy.actions.rejectShot }}<KeyCap k="X" />
           </AppButton>
+          <ComingButton class="justify-between!" @press="sayEditComing">
+            {{ copy.edit.shot }}<KeyCap k="E" />
+          </ComingButton>
         </div>
       </aside>
     </div>

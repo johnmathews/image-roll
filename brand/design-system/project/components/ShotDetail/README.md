@@ -11,14 +11,14 @@ One shot, large: its photo, its files, what the analysis measured and saw, and k
   3. **Reasons:** one per line in `body`. With none: "No problems found."
   4. **Signals:** each signal's name in `body` and its figure in `code` on the right, as a whole number from 0 to 100. The list holds whatever signals the analysis returns, in its order.
   5. **Files:** each file's name in `code`, and its kind and size in `caption` and `ink-secondary` on the right.
-  6. Three secondary Buttons, full width, each with its Keycap: "Keep shot", "Reject shot", "Edit shot".
+  6. Three secondary Buttons, full width, each with its Keycap: "Keep shot", "Reject shot", "Edit shot". Edit shot is faded to 40% and marked `aria-disabled="true"` while editing is not built: it stays focusable, and a press shows "Edit is coming. Nothing changed." in the Toast.
 - Section headings are `caption` in `ink-secondary`.
 - Below 640px the three buttons leave the panel and the PhoneActionBar takes their place.
 - **Below 640px, next and previous:** a row under the photo, `space-3` below it and in line with its sides. "Previous shot" on the left and "Next shot" on the right, secondary Buttons of equal width at the PhoneActionBar's 36px, each with a touch target 52px tall. Between them, the shot's place in its group in `caption` and `ink-secondary`: "1 of 4". They do what K and J do, so a whole roll can be reviewed from this view. "Previous shot" is disabled on the first shot the sheet shows and "Next shot" on the last. At 640px and wider the row is absent: J and K are in the ShortcutBar.
 
 ## Keys
 
-J and K move to the next and the previous shot. P keeps, X rejects, E edits, Esc goes back to the sheet with the same shot focused.
+J and K move to the next and the previous shot. P keeps, X rejects, E says "Edit is coming. Nothing changed." until editing is built, Esc goes back to the sheet with the same shot focused.
 
 ## States
 

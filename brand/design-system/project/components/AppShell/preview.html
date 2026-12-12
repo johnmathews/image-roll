@@ -55,6 +55,7 @@
   .keys { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); }
   .key { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; color: var(--ink-secondary); line-height: 20px; }
   .key kbd + kbd { margin-left: calc(-1 * var(--space-0-5)); }
+  .key[aria-disabled="true"] { opacity: 0.4; }
   .msg { display: grid; gap: var(--space-2); align-content: start; justify-items: start; padding: var(--space-3) var(--space-4) var(--space-4); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
   .msg p { max-width: 60ch; }
   .msg-error { display: flex; align-items: flex-start; gap: var(--space-1-5); color: var(--error-ink); }
@@ -108,7 +109,7 @@
 </header>
 <p class="fills eg caption">The contact sheet or the shot detail view fills this space.</p>
 <footer class="keys">
-<span class="key caption"><kbd>J</kbd><kbd>K</kbd>Move</span><span class="key caption"><kbd>P</kbd>Keep</span><span class="key caption"><kbd>X</kbd>Reject</span><span class="key caption"><kbd>E</kbd>Edit</span><span class="key caption"><kbd>⏎</kbd>Open</span><span class="key caption"><kbd>⌘K</kbd>Commands</span>
+<span class="key caption"><kbd>J</kbd><kbd>K</kbd>Move</span><span class="key caption"><kbd>P</kbd>Keep</span><span class="key caption"><kbd>X</kbd>Reject</span><span class="key caption" aria-disabled="true"><kbd>E</kbd>Edit</span><span class="key caption"><kbd>⏎</kbd>Open</span><span class="key caption"><kbd>⌘K</kbd>Commands</span>
 </footer>
 </main>
 </div>

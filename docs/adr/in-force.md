@@ -19,6 +19,7 @@
 - The catalogue is one SQLite database with numbered SQL migrations, opened with the rollback journal. Its path can be moved to local disk. Only `Catalogue` runs SQL. (0002)
 - A file's stage, a shot's decision and a roll's state change only through `Catalogue`, which refuses illegal moves and logs every change in the same transaction. (0003)
 - `Catalogue.deletable_files` alone says which files may be deleted. An event is deleted only when `retire_roll` moves a finished roll into the retired tables, which keep each file's checksum, fate and times. (0003, amended 2026-12-12)
+- A roll under review, with every file at `inbox`, can be removed from the catalogue (`image-roll remove-roll`). It leaves through the same retired tables, marked `removed`. Its name stays taken, its files are not touched, and ingest imports them again. (0003, amended 2026-12-12)
 - File metadata comes from exiftool 12.88 or later, behind a `MetadataReader` protocol. (0005)
 
 - A card file is a duplicate only while its catalogued copy is on disk with its recorded size: in the inbox, or in `library/` once it is archived. Otherwise ingest stops before it copies anything. Sidecars may share content. (0008)
@@ -31,7 +32,7 @@
 - A card is never written to. A roll in the inbox is read-only until it is closed. Promote copies. (0010)
 - After a roll's upload is recorded, each kept original moves to `library/YYYY/MM/DD/` by capture date. Closing the roll verifies those copies, removes the keepers' inbox copies and renames what remains, the rejects, to `_rejected/<roll>/`. (0010)
 - A file is deleted only when it is a verified duplicate of a `library/` copy, or it is rejected, its roll's upload is recorded and 14 days have passed. The app has no Restore. (0010)
-- The archive and the close are built ([promote-upload.md](../promote-upload.md) §13 and §14). The deletion after 14 days is not yet. Replaced: 0004 → 0010.
+- The archive and the close are built ([promote-upload.md](../promote-upload.md) §13 and §14), and so is the deletion after 14 days: the daily sweep ([promote-upload.md](../promote-upload.md) §15). Replaced: 0004 → 0010.
 
 - **In force:** 0010
 - **Superseded:** 0004

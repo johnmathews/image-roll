@@ -1,0 +1,27 @@
+# image-roll: the daily retention sweep. Started by image-roll-sweep.timer.
+#
+# One run closes every roll that is ready, deletes the rejected files that were set
+# aside 14 days ago or more, and retires the rolls that are finished. It is the only
+# part of image-roll that deletes a photo for good (docs/promote-upload.md, section 15).
+#
+# Edit RequiresMountsFor to match IMAGE_ROLL_PHOTOS_ROOT, so the sweep never runs
+# while the dataset is not mounted. A unit cannot read that path from the
+# environment file.
+#
+# The deletion is decided by the clock, so the run waits for time synchronisation.
+# time-sync.target delays the run only when a service that waits for the sync is
+# enabled (systemd-time-wait-sync.service, or chrony-wait.service): runbook §5.
+[Unit]
+Description=image-roll: delete rejected files after 14 days and retire finished rolls
+Documentation=https://github.com/johnmathews/image-roll/blob/main/docs/runbook.md
+RequiresMountsFor=/mnt/photos
+After=time-sync.target
+Wants=time-sync.target
+
+[Service]
+Type=oneshot
+User=image-roll
+Group=image-roll
+EnvironmentFile=/etc/image-roll/image-roll.env
+ExecStart=/opt/image-roll/bin/image-roll sweep
+TimeoutStartSec=6h

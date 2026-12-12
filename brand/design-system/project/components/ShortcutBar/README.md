@@ -16,7 +16,7 @@ The keys for the current screen, always in view along the bottom.
 | Shot detail view | J K Next and previous, P Keep, X Reject, E Edit, Esc Back, ⌘K Commands |
 | An approved roll | Keep, Reject and Edit are absent |
 
-A hint is listed only when its key works. Edit joins the bar when the edit view exists.
+A hint is listed only when its key works. Edit is the one exception: its hint shows at 40% opacity and is marked `aria-disabled="true"`, because E answers with "Edit is coming. Nothing changed." and does nothing else. A faded hint is below 4.5:1, which the contrast rule allows for a control that is switched off.
 
 ## You provide
 

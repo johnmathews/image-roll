@@ -17,7 +17,8 @@ Every action and every roll, reached from the keyboard with ⌘K.
 - **Open:** the first row is highlighted and the field has focus.
 - **Typing:** the list narrows to rows that match. The first match is highlighted.
 - **Nothing matches:** one line in `body`: "No command or roll matches “aprove”."
-- **On an approved roll:** Keep shot, Reject shot and Approve roll are absent.
+- **Edit shot** is listed under Shot at 40% opacity with `aria-disabled="true"`. Running it closes the palette and shows "Edit is coming. Nothing changed." in the Toast.
+- **On an approved roll:** Keep shot, Reject shot, Edit shot and Approve roll are absent.
 - **On a server that asks for a login:** "Log out" is listed under Login. It ends the session and shows the LoginScreen. A server with no login has no Login section.
 
 ## You provide
