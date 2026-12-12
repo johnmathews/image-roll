@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import Any
@@ -45,29 +45,59 @@ class Stage(StrEnum):
     """Where a file is in the pipeline. It changes only through the catalogue."""
 
     INBOX = "inbox"
+    #: Its shot was not kept when the roll was promoted. The name is from the time a shot
+    #: could be rejected, and stays (ADR-0013). The file is still in the inbox roll.
     REJECTED = "rejected"
     PROMOTED = "promoted"
     UPLOADED = "uploaded"
+    ARCHIVED = "archived"  # a keeper in ``library/``
+    SET_ASIDE = "set_aside"  # not kept: in ``_rejected/``, waiting out the retention
+    DELETED = "deleted"  # not kept: gone from disk
 
 
 #: The only stage moves the catalogue accepts. Anything else is a bug or an attempt
-#: to lose a file silently, and the store refuses it.
+#: to lose a file silently, and the store refuses it. Nothing leaves ``ARCHIVED`` or
+#: ``DELETED``.
 LEGAL_STAGE_MOVES: frozenset[tuple[Stage, Stage]] = frozenset(
     {
         (Stage.INBOX, Stage.REJECTED),
         (Stage.REJECTED, Stage.INBOX),
         (Stage.INBOX, Stage.PROMOTED),
         (Stage.PROMOTED, Stage.UPLOADED),
+        (Stage.UPLOADED, Stage.ARCHIVED),
+        (Stage.REJECTED, Stage.SET_ASIDE),
+        (Stage.SET_ASIDE, Stage.DELETED),
     }
 )
 
+#: Stages that carry a place or a time with them (ADR-0010). A file reaches each one
+#: through its own ``Catalogue`` method, which records that fact in the same change:
+#: ``mark_archived``, ``close_roll`` and ``mark_deleted``. ``move_shot_files`` refuses them.
+RETENTION_STAGES: frozenset[Stage] = frozenset({Stage.ARCHIVED, Stage.SET_ASIDE, Stage.DELETED})
+
+#: How long a file that was not kept stays in ``_rejected/`` after it is set aside. The
+#: one place the 14 days are written: ``Catalogue.deletable_files`` reads it, and so does
+#: anything that shows a deletion date.
+REJECT_RETENTION: timedelta = timedelta(days=14)
+
 
 class Decision(StrEnum):
-    """The reviewer's call on a shot. Analysis never sets it."""
+    """The reviewer's call on a shot. Analysis never sets it.
+
+    A shot is undecided or keep, and only a shot marked keep goes on (ADR-0013).
+    """
 
     UNDECIDED = "undecided"
     KEEP = "keep"
+    #: Read only. A release before ADR-0013 stored it, and a row that holds it is not
+    #: rewritten. It means what undecided means: the shot is not kept. ``Catalogue``
+    #: refuses to set it.
     REJECT = "reject"
+
+    @property
+    def shown(self) -> Decision:
+        """The decision as the review app and its API give it: keep or undecided."""
+        return Decision.KEEP if self is Decision.KEEP else Decision.UNDECIDED
 
 
 class RollState(StrEnum):
@@ -76,7 +106,9 @@ class RollState(StrEnum):
     INGESTED = "ingested"
     ANALYSED = "analysed"
     APPROVED = "approved"  # promoted to the outbox, waiting for upload
-    UPLOADED = "uploaded"
+    UPLOADED = "uploaded"  # the upload is recorded: Immich holds every kept file
+    NOTHING_KEPT = "nothing_kept"  # no shot kept, and that was confirmed: nothing to upload
+    CLOSED = "closed"  # every keeper archived, every other file set aside, the inbox roll gone
 
 
 #: Roll states in which shot decisions may still change.
@@ -91,15 +123,25 @@ LEGAL_ROLL_MOVES: frozenset[tuple[RollState, RollState]] = frozenset(
         (RollState.INGESTED, RollState.APPROVED),
         (RollState.ANALYSED, RollState.APPROVED),
         (RollState.APPROVED, RollState.UPLOADED),
+        (RollState.APPROVED, RollState.NOTHING_KEPT),
+        (RollState.UPLOADED, RollState.CLOSED),
+        (RollState.NOTHING_KEPT, RollState.CLOSED),
     }
 )
 
+#: Roll states from which a roll can be closed. Each one records that nothing of the
+#: roll is still on its way to Immich: the upload is recorded, or no shot was kept and
+#: the reviewer confirmed it. ``CLOSED`` is reached only from these, so a closed roll's
+#: files that were not kept are safe to count down to deletion.
+CLOSABLE_ROLL_STATES: frozenset[RollState] = frozenset({RollState.UPLOADED, RollState.NOTHING_KEPT})
+
 #: The stage moves a file may make while its roll is in each state. The store refuses a
 #: move in ``LEGAL_STAGE_MOVES`` that the roll's state does not list here. A roll under
-#: review has made no promise about any shot yet, and a roll recorded as uploaded has
-#: finished, so only an approved roll's files move: promote and upload do their work
-#: between the approval and the record of the upload. A new stage adds its moves to the
-#: state they belong to. Every roll state has an entry.
+#: review has made no promise about any shot yet. Promote and upload do their work on
+#: an approved roll, between the approval and the record of the upload. Once the upload
+#: is recorded, keepers are archived and the close sets every other file aside. Only a
+#: closed roll's set-aside files are deleted. A new stage adds its moves to the state they
+#: belong to. Every roll state has an entry.
 STAGE_MOVES_BY_ROLL_STATE: Mapping[RollState, frozenset[tuple[Stage, Stage]]] = {
     RollState.INGESTED: frozenset(),
     RollState.ANALYSED: frozenset(),
@@ -111,7 +153,14 @@ STAGE_MOVES_BY_ROLL_STATE: Mapping[RollState, frozenset[tuple[Stage, Stage]]] = 
             (Stage.PROMOTED, Stage.UPLOADED),
         }
     ),
-    RollState.UPLOADED: frozenset(),
+    RollState.UPLOADED: frozenset(
+        {
+            (Stage.UPLOADED, Stage.ARCHIVED),
+            (Stage.REJECTED, Stage.SET_ASIDE),
+        }
+    ),
+    RollState.NOTHING_KEPT: frozenset({(Stage.REJECTED, Stage.SET_ASIDE)}),
+    RollState.CLOSED: frozenset({(Stage.SET_ASIDE, Stage.DELETED)}),
 }
 
 
@@ -215,3 +264,98 @@ class FileRecord:
     format: str
     stage: Stage
     metadata: FileMetadata = field(default_factory=FileMetadata)
+    #: Where the keeper is under ``library/``, relative to it. Set while ``ARCHIVED``.
+    library_path: PurePosixPath | None = None
+    #: Time zone aware, UTC. Set while ``ARCHIVED``.
+    archived_at: datetime | None = None
+    #: Time zone aware, UTC. Set while ``SET_ASIDE`` or ``DELETED``. The retention counts from it.
+    set_aside_at: datetime | None = None
+    #: Time zone aware, UTC. Set while ``DELETED``.
+    deleted_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DeletableFile:
+    """A set-aside file that ``Catalogue.deletable_files`` says may be deleted now.
+
+    The file belongs at ``_rejected/<roll>/<rel_path>``.
+    """
+
+    file_id: int
+    roll_id: int
+    #: The name of the file's roll, which is also the roll's folder name.
+    roll: str
+    rel_path: PurePosixPath
+    size: int
+    sha256: str
+    kind: FileKind
+    #: Time zone aware, UTC.
+    set_aside_at: datetime
+
+
+class FileFate(StrEnum):
+    """What became of a file of a retired roll."""
+
+    ARCHIVED = "archived"  # kept: a copy is in ``library/``
+    DELETED = "deleted"  # not kept, set aside and deleted after the retention
+    #: Its roll was removed from the catalogue while under review. The file was left where
+    #: it was, nothing was decided about it, and ingest imports its content again.
+    REMOVED = "removed"
+
+
+class RetiredOutcome(StrEnum):
+    """Why a roll left the live tables."""
+
+    FINISHED = "finished"  # closed, every file archived or deleted: ``Catalogue.retire_roll``
+    REMOVED = "removed"  # backed out while under review: ``Catalogue.remove_roll``
+
+
+@dataclass(frozen=True, slots=True)
+class RetiredRoll:
+    """What the catalogue keeps of a roll that has left the live tables: one that finished,
+    or one that was removed while under review (``outcome`` says which).
+
+    Every time is time zone aware, UTC.
+    """
+
+    #: The id the roll had while it was live. It is never given to another roll.
+    id: int
+    name: str
+    source: str
+    created_at: datetime
+    #: When the roll became ``approved``, when its upload was recorded (or it was
+    #: confirmed as ``nothing_kept``) and when it was closed. ``None`` when the
+    #: roll's events did not say.
+    approved_at: datetime | None
+    upload_recorded_at: datetime | None
+    closed_at: datetime | None
+    retired_at: datetime
+    shots: int
+    files_archived: int
+    files_deleted: int
+    #: How many events of the roll the retirement removed.
+    events: int
+    #: How many files a removal left where they were. 0 for a finished roll.
+    files_removed: int = 0
+    outcome: RetiredOutcome = RetiredOutcome.FINISHED
+
+
+@dataclass(frozen=True, slots=True)
+class RetiredFile:
+    """What became of one file of a retired roll, and when."""
+
+    sha256: str
+    #: The name of the retired roll.
+    roll: str
+    rel_path: PurePosixPath
+    size: int
+    kind: FileKind
+    format: str
+    fate: FileFate
+    #: When the file was recorded as archived or as deleted, or when its roll was removed.
+    #: Time zone aware, UTC.
+    fate_at: datetime
+    #: Where the keeper is under ``library/``. Set when the fate is ``ARCHIVED``.
+    library_path: PurePosixPath | None = None
+    #: When the file was set aside. Set when the fate is ``DELETED``.
+    set_aside_at: datetime | None = None

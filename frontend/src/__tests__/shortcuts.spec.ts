@@ -71,13 +71,13 @@ describe('the keyboard', () => {
       ArrowUp: vi.fn(),
       ArrowDown: vi.fn(),
       p: vi.fn(),
-      x: vi.fn(),
+      u: vi.fn(),
       z: vi.fn(),
       Enter: vi.fn(),
       Escape: vi.fn(),
     }
     const moves = ['j', 'k', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const
-    const acts = ['p', 'x', 'z', 'Enter', 'Escape'] as const
+    const acts = ['p', 'u', 'z', 'Enter', 'Escape'] as const
 
     for (const key of moves) expect(resolve(held, press(key, { repeat: true }))).toBe(held[key])
     for (const key of acts) {

@@ -13,8 +13,10 @@ It is a ShotTile with these differences.
 ## States
 
 - **Undecided:** as above.
-- **Kept or rejected by hand:** the PencilMark and the state word, exactly as on a photo. The mark is drawn under the disc and the tags. "Not scored" stays.
-- **Focused, no preview, preview error:** as the ShotTile.
+- **Kept by hand:** the PencilMark and the state word, exactly as on a photo. The mark is drawn under the disc and the tags. "Not scored" stays.
+- **Focused:** as the ShotTile.
+- **Preview error:** as the ShotTile. The error and "Retry preview" take the disc's place.
+- **No preview:** the box has no poster. The play disc takes a 1px `control-border`, so it shows on the `canvas` box, and "No preview" sits `space-1` under it in `caption` and `ink-secondary`. The two are centred together in the room above the tags, and never overlap.
 
 ## You provide
 

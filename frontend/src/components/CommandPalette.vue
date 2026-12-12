@@ -98,21 +98,26 @@ function onCloseAutoFocus(event: Event): void {
                 v-for="command in section.commands"
                 :key="command.id"
                 :value="command.id"
+                as-child
+                :class="{ 'opacity-40': command.soon }"
                 class="flex min-h-7 cursor-default items-center justify-between gap-3 rounded-sm px-2 outline-none data-highlighted:bg-tile data-highlighted:shadow-[inset_2px_0_0_var(--accent)]"
                 @select.prevent="run(command)"
               >
-                <span class="min-w-0 truncate" :class="{ code: command.roll }">{{
-                  command.label
-                }}</span>
-                <span class="inline-flex flex-none gap-0.5">
-                  <KeyCap v-if="command.key" :k="command.key.k" :name="command.key.name" />
-                  <span
-                    v-if="command.meta"
-                    class="caption text-ink-secondary hidden whitespace-nowrap sm:inline"
-                  >
-                    {{ command.meta }}
+                <!-- A command that is coming is aria-disabled, never disabled: it still runs. -->
+                <div :aria-disabled="command.soon ? 'true' : undefined">
+                  <span class="min-w-0 truncate" :class="{ code: command.roll }">{{
+                    command.label
+                  }}</span>
+                  <span class="inline-flex flex-none gap-0.5">
+                    <KeyCap v-if="command.key" :k="command.key.k" :name="command.key.name" />
+                    <span
+                      v-if="command.meta"
+                      class="caption text-ink-secondary hidden whitespace-nowrap sm:inline"
+                    >
+                      {{ command.meta }}
+                    </span>
                   </span>
-                </span>
+                </div>
               </ListboxItem>
             </ListboxGroup>
           </ListboxContent>

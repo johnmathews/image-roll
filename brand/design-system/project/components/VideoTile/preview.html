@@ -24,13 +24,14 @@
   .shot-photo { position: relative; aspect-ratio: 3 / 2; }
   .photo { position: absolute; inset: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--canvas); }
   .photo > svg { display: block; width: 100%; height: 100%; }
-  /* A rejected shot recedes: only the photo dims. Its caption keeps full colour. */
-  .shot[data-state="rejected"] .photo > svg { opacity: 0.36; filter: grayscale(0.75); }
   .shot-photo .tag { position: absolute; }
   .shot-photo .at-top { top: var(--space-2); left: var(--space-2); }
   .shot-photo .at-bottom { left: var(--space-2); bottom: var(--space-2); }
   .shot-photo .at-end { right: var(--space-2); bottom: var(--space-2); }
   .shot-photo .tag-play { top: 50%; left: 50%; margin: -15px 0 0 -15px; }
+  /* No poster: the disc and the words are one centred stack above the tags, so they never overlap. */
+  .photo-note { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-1) 22px; text-align: center; color: var(--ink-secondary); }
+  .shot-photo .photo-note .tag-play { position: static; margin: 0; border: 1px solid var(--control-border); color: var(--ink); }
   .cap { display: grid; gap: var(--space-0-5); min-width: 0; }
   .cap-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; }
   .shot-id { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -40,7 +41,6 @@
   .score .caption { margin-right: var(--space-1); color: var(--ink-secondary); }
   .state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
   .state[data-state="kept"] { color: var(--keep); }
-  .state[data-state="rejected"] { color: var(--reject); }
   .state[data-state="undecided"], .state[data-state="video"] { color: var(--ink-secondary); }
   .rank, .unscored { color: var(--ink-secondary); white-space: nowrap; }
   /* The pencil mark: a canvas-coloured halo under the wax keeps the line visible on any photo. */
@@ -49,7 +49,6 @@
   .pencil .halo { stroke: var(--canvas); stroke-width: 9.5; opacity: 0.55; }
   .pencil .lead { stroke-width: 4.4; }
   .pencil[data-state="kept"] .lead { stroke: var(--keep); }
-  .pencil[data-state="rejected"] .lead { stroke: var(--reject); }
   .stack { display: grid; gap: var(--space-4); }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
   .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
@@ -77,15 +76,6 @@
   </div>
 </article>
 </div>
-<div class="eg-block"><p class="eg caption">Rejected by hand</p>
-<article class="shot" data-state="rejected">
-  <div class="shot-photo"><div class="photo"><svg viewBox="0 0 320 180" aria-hidden="true" focusable="false"><use href="#ph-v2"/></svg></div><svg class="pencil" data-state="rejected" viewBox="0 0 312 212" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="halo" d="M29.4 23.4 C44.4 32.2 90.5 58.3 119 76.5 C147.5 94.6 172.2 113.1 200.5 132.3 C228.7 151.5 273.9 181.8 288.6 191.7"/><path class="halo" d="M281.4 32.3 C266.7 40.8 221.2 65.4 193.4 83.1 C165.6 100.8 141.9 120.6 114.6 138.8 C87.3 157 43.8 183.5 29.7 192.5"/><g filter="url(#wax)"><path class="lead" d="M29.4 23.4 C44.4 32.2 90.5 58.3 119 76.5 C147.5 94.6 172.2 113.1 200.5 132.3 C228.7 151.5 273.9 181.8 288.6 191.7"/><path class="lead" d="M281.4 32.3 C266.7 40.8 221.2 65.4 193.4 83.1 C165.6 100.8 141.9 120.6 114.6 138.8 C87.3 157 43.8 183.5 29.7 192.5"/></g></svg><span class="tag at-bottom code-small">MOV 4K</span><span class="tag tag-play"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.4v7.2L9.6 6z" fill="currentColor"/></svg></span><span class="tag at-end code-small">1:15</span></div>
-  <div class="cap">
-    <div class="cap-row"><span class="shot-id code"><span class="shot-no">34</span><span class="shot-file">DSCF4139</span></span><span class="score code">1:15</span></div>
-    <div class="cap-row"><span class="state caption-strong" data-state="rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Rejected</span><span class="rank caption">Not scored</span></div>
-  </div>
-</article>
-</div>
 <div class="eg-block"><p class="eg caption">Kept</p>
 <article class="shot" data-state="kept">
   <div class="shot-photo"><div class="photo"><svg viewBox="0 0 320 180" aria-hidden="true" focusable="false"><use href="#ph-v1"/></svg></div><svg class="pencil" data-state="kept" viewBox="0 0 312 212" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="halo" d="M26.8 38.5 C27.7 37.4 30.1 34.1 32.2 32.1 C34.3 30.2 36.7 28.5 39.4 27 C42.1 25.4 45 24 48.3 22.7 C51.6 21.4 55 20.3 59 19.2 C63 18.1 67 17.1 72 16.2 C77 15.3 81.7 14.4 88.9 13.5 C96 12.7 97.5 12.1 114.9 11.2 C132.4 10.4 175.7 9 193.3 8.4 C210.9 7.8 213.1 7.7 220.7 7.7 C228.3 7.8 233.6 8 239 8.5 C244.4 9 248.9 9.7 253 10.6 C257.2 11.6 260.8 12.7 264.1 14 C267.4 15.3 270.2 16.8 272.9 18.5 C275.5 20.1 277.8 21.9 280 23.9 C282.2 25.8 284.2 27.9 286 30.1 C287.8 32.4 289.5 34.8 291 37.5 C292.6 40.2 294 43 295.2 46.4 C296.4 49.9 297.4 53.2 298.2 58.1 C299 63 299.5 64.2 300 76 C300.5 87.7 301.1 116.9 301.1 128.6 C301.1 140.4 300.5 141.7 299.8 146.6 C299.2 151.6 298.2 154.9 297.1 158.4 C296 161.8 294.7 164.7 293.3 167.4 C291.9 170.2 290.4 172.6 288.7 175 C287 177.4 285.3 179.5 283.3 181.7 C281.3 183.8 279.3 185.7 276.9 187.6 C274.5 189.5 271.9 191.3 268.9 192.9 C265.9 194.6 262.6 196.1 258.7 197.5 C254.8 198.8 250.6 200 245.4 201 C240.2 202.1 235.1 202.9 227.5 203.6 C220 204.3 218.3 204.6 200.1 205.2 C182 205.8 136.9 206.8 118.6 207.1 C100.2 207.4 98.1 207.1 90.2 206.9 C82.4 206.7 77.1 206.4 71.5 205.9 C65.9 205.4 61.2 204.8 56.6 204.1 C52.1 203.4 48 202.5 44.2 201.5 C40.4 200.5 36.9 199.3 33.8 197.9 C30.6 196.4 27.8 194.8 25.2 192.9 C22.7 191 20.5 188.9 18.7 186.5 C16.8 184.1 15.3 181.4 14 178.4 C12.7 175.4 11.8 172.2 11 168.4 C10.2 164.7 9.7 161 9.3 155.9 C8.8 150.7 8.7 149.6 8.4 137.6 C8 125.5 7.4 95.8 7.3 83.6 C7.1 71.4 7.3 69.8 7.6 64.5 C7.9 59.2 8.3 55.6 8.9 51.8 C9.5 47.9 10.3 44.7 11.4 41.6 C12.5 38.5 13.8 35.8 15.5 33.2 C17.1 30.7 19 28.4 21.3 26.3 C23.5 24.2 26.1 22.3 29 20.6 C31.9 18.8 35 17.3 38.5 15.9 C42 14.5 48.1 12.7 50 12.1"/><g filter="url(#wax)"><path class="lead" d="M26.8 38.5 C27.7 37.4 30.1 34.1 32.2 32.1 C34.3 30.2 36.7 28.5 39.4 27 C42.1 25.4 45 24 48.3 22.7 C51.6 21.4 55 20.3 59 19.2 C63 18.1 67 17.1 72 16.2 C77 15.3 81.7 14.4 88.9 13.5 C96 12.7 97.5 12.1 114.9 11.2 C132.4 10.4 175.7 9 193.3 8.4 C210.9 7.8 213.1 7.7 220.7 7.7 C228.3 7.8 233.6 8 239 8.5 C244.4 9 248.9 9.7 253 10.6 C257.2 11.6 260.8 12.7 264.1 14 C267.4 15.3 270.2 16.8 272.9 18.5 C275.5 20.1 277.8 21.9 280 23.9 C282.2 25.8 284.2 27.9 286 30.1 C287.8 32.4 289.5 34.8 291 37.5 C292.6 40.2 294 43 295.2 46.4 C296.4 49.9 297.4 53.2 298.2 58.1 C299 63 299.5 64.2 300 76 C300.5 87.7 301.1 116.9 301.1 128.6 C301.1 140.4 300.5 141.7 299.8 146.6 C299.2 151.6 298.2 154.9 297.1 158.4 C296 161.8 294.7 164.7 293.3 167.4 C291.9 170.2 290.4 172.6 288.7 175 C287 177.4 285.3 179.5 283.3 181.7 C281.3 183.8 279.3 185.7 276.9 187.6 C274.5 189.5 271.9 191.3 268.9 192.9 C265.9 194.6 262.6 196.1 258.7 197.5 C254.8 198.8 250.6 200 245.4 201 C240.2 202.1 235.1 202.9 227.5 203.6 C220 204.3 218.3 204.6 200.1 205.2 C182 205.8 136.9 206.8 118.6 207.1 C100.2 207.4 98.1 207.1 90.2 206.9 C82.4 206.7 77.1 206.4 71.5 205.9 C65.9 205.4 61.2 204.8 56.6 204.1 C52.1 203.4 48 202.5 44.2 201.5 C40.4 200.5 36.9 199.3 33.8 197.9 C30.6 196.4 27.8 194.8 25.2 192.9 C22.7 191 20.5 188.9 18.7 186.5 C16.8 184.1 15.3 181.4 14 178.4 C12.7 175.4 11.8 172.2 11 168.4 C10.2 164.7 9.7 161 9.3 155.9 C8.8 150.7 8.7 149.6 8.4 137.6 C8 125.5 7.4 95.8 7.3 83.6 C7.1 71.4 7.3 69.8 7.6 64.5 C7.9 59.2 8.3 55.6 8.9 51.8 C9.5 47.9 10.3 44.7 11.4 41.6 C12.5 38.5 13.8 35.8 15.5 33.2 C17.1 30.7 19 28.4 21.3 26.3 C23.5 24.2 26.1 22.3 29 20.6 C31.9 18.8 35 17.3 38.5 15.9 C42 14.5 48.1 12.7 50 12.1"/></g></svg><span class="tag at-bottom code-small">MOV 4K</span><span class="tag tag-play"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.4v7.2L9.6 6z" fill="currentColor"/></svg></span><span class="tag at-end code-small">0:42</span></div>
@@ -100,6 +90,15 @@
   <div class="shot-photo"><div class="photo"><svg viewBox="0 0 320 180" aria-hidden="true" focusable="false"><use href="#ph-v2"/></svg></div><span class="tag at-bottom code-small">MOV 4K</span><span class="tag tag-play"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.4v7.2L9.6 6z" fill="currentColor"/></svg></span><span class="tag at-end code-small">1:15</span></div>
   <div class="cap">
     <div class="cap-row"><span class="shot-id code"><span class="shot-no">34</span><span class="shot-file">DSCF4139</span></span><span class="score code">1:15</span></div>
+    <div class="cap-row"><span class="state caption" data-state="video">Video</span><span class="rank caption">Not scored</span></div>
+  </div>
+</article>
+</div>
+<div class="eg-block"><p class="eg caption">No preview</p>
+<article class="shot" data-state="video">
+  <div class="shot-photo"><div class="photo"><div class="photo-note"><span class="tag tag-play is-bare"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.4v7.2L9.6 6z" fill="currentColor"/></svg></span><p class="caption">No preview</p></div></div><span class="tag at-bottom code-small">MOV</span><span class="tag at-end code-small">0:08</span></div>
+  <div class="cap">
+    <div class="cap-row"><span class="shot-id code"><span class="shot-no">41</span><span class="shot-file">DSCF4146</span></span><span class="score code">0:08</span></div>
     <div class="cap-row"><span class="state caption" data-state="video">Video</span><span class="rank caption">Not scored</span></div>
   </div>
 </article>

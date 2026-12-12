@@ -8,7 +8,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 import image_roll
-from image_roll.catalogue.models import FileKind, FileRecord, RollState, ShotShape, Stage
+from image_roll.catalogue.models import (
+    REJECT_RETENTION,
+    FileKind,
+    FileRecord,
+    RollState,
+    ShotShape,
+    Stage,
+)
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.demo.build import DEMO_SHOTS
@@ -90,11 +97,14 @@ def test_rolls_lists_the_demo_roll_with_its_state_and_counts(
         "counts": {
             "shots": len(DEMO_SHOTS),
             "kept": 0,
-            "rejected": 0,
-            "undecided": len(DEMO_SHOTS),
+            "not_kept": len(DEMO_SHOTS),
+            "deleted": 0,
             "videos": videos,
         },
         "upload": {"status": "none", "reason": None},
+        "closed": False,
+        "retention_days": REJECT_RETENTION.days,
+        "set_aside": None,
     }
     assert videos >= 2
 
@@ -104,8 +114,9 @@ def test_rolls_come_newest_first_and_count_decisions(client: TestClient, dataset
     newer = add_plain_roll(dataset, shots=3)
     first, second, third = (shot.id for shot in shots_of(dataset)[:3])
     client.put(f"/api/shots/{first}/decision", json={"decision": "keep"})
-    client.put(f"/api/shots/{second}/decision", json={"decision": "reject"})
-    client.put(f"/api/shots/{third}/decision", json={"decision": "reject"})
+    client.put(f"/api/shots/{second}/decision", json={"decision": "keep"})
+    client.put(f"/api/shots/{third}/decision", json={"decision": "keep"})
+    client.put(f"/api/shots/{third}/decision", json={"decision": "undecided"})
 
     rolls = client.get("/api/rolls").json()["rolls"]
 
@@ -114,13 +125,13 @@ def test_rolls_come_newest_first_and_count_decisions(client: TestClient, dataset
     assert rolls[0]["counts"] == {
         "shots": 3,
         "kept": 0,
-        "rejected": 0,
-        "undecided": 3,
+        "not_kept": 3,
+        "deleted": 0,
         "videos": 0,
     }
     counts = rolls[1]["counts"]
-    assert (counts["kept"], counts["rejected"]) == (1, 2)
-    assert counts["undecided"] == counts["shots"] - 3
+    assert (counts["kept"], counts["deleted"]) == (2, 0)
+    assert counts["not_kept"] == counts["shots"] - 2
 
 
 @pytest.mark.parametrize(
@@ -276,6 +287,7 @@ def test_a_shot_carries_what_the_contact_sheet_draws(detail: Json, shared: Setti
             "frame",
             "shape",
             "decision",
+            "outcome",
             "capture_time",
             "format_label",
             "formats",
@@ -288,6 +300,7 @@ def test_a_shot_carries_what_the_contact_sheet_draws(detail: Json, shared: Setti
         assert listed["name"] == shot.key.rsplit("/", 1)[-1]
         assert listed["shape"] == shot.shape.value
         assert listed["decision"] == "undecided"
+        assert listed["outcome"] is None  # the roll is under review
         assert listed["capture_time"] == (
             None if shot.capture_time is None else shot.capture_time.isoformat()
         )
@@ -366,12 +379,17 @@ def test_analysis_carries_score_reasons_suggestion_and_preview_state(detail: Jso
             assert analysis["no_preview_reason"]
             assert analysis["score"] is None
     assert any("Highlights clipped" in shot["analysis"]["reasons"] for shot in grouped)
-    rejects = {
+    # The wire word for the suggestion is "skip": the stored one is still ``reject``.
+    assert {shot["analysis"]["suggestion"] for shot in grouped} == {"pick", "skip", "none"}
+    skips = {
         shot["analysis"]["suggestion_reason"]
         for shot in grouped
-        if shot["analysis"]["suggestion"] == "reject"
+        if shot["analysis"]["suggestion"] == "skip"
     }
-    assert rejects == {"Blurred", "Exact duplicate"}
+    assert skips == {"Blurry", "Exact duplicate"}
+    blurry = [s["analysis"] for s in grouped if s["analysis"]["suggestion_reason"] == "Blurry"]
+    assert blurry
+    assert all("Soft" not in analysis["reasons"] for analysis in blurry)  # one word, never both
     assert any(not shot["analysis"]["has_preview"] for shot in grouped if shot["shape"] == "raw")
 
 

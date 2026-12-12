@@ -24,8 +24,6 @@
   .shot-photo { position: relative; aspect-ratio: 3 / 2; }
   .photo { position: absolute; inset: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--canvas); }
   .photo > svg { display: block; width: 100%; height: 100%; }
-  /* A rejected shot recedes: only the photo dims. Its caption keeps full colour. */
-  .shot[data-state="rejected"] .photo > svg { opacity: 0.36; filter: grayscale(0.75); }
   .shot-photo .tag { position: absolute; }
   .shot-photo .at-top { top: var(--space-2); left: var(--space-2); }
   .shot-photo .at-bottom { left: var(--space-2); bottom: var(--space-2); }
@@ -40,7 +38,6 @@
   .score .caption { margin-right: var(--space-1); color: var(--ink-secondary); }
   .state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
   .state[data-state="kept"] { color: var(--keep); }
-  .state[data-state="rejected"] { color: var(--reject); }
   .state[data-state="undecided"], .state[data-state="video"] { color: var(--ink-secondary); }
   .rank, .unscored { color: var(--ink-secondary); white-space: nowrap; }
   .stack { display: grid; gap: var(--space-4); }
@@ -63,7 +60,7 @@
 <div class="stack">
 <div class="row">
 <span class="tag tag-pick label-small">Pick</span>
-<span class="tag code-small">Suggested reject</span>
+<span class="tag code-small">Suggested skip</span>
 <span class="tag code-small">RAW+JPG</span>
 <span class="tag code-small">RAW</span>
 <span class="tag code-small">JPG</span>
@@ -77,8 +74,8 @@
 <div class="eg-block"><p class="eg caption">Pick at the top, the formats at the bottom</p>
 <div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-s1"/></svg></div><span class="tag tag-pick at-top label-small">Pick</span><span class="tag at-bottom code-small">RAW+JPG</span></div>
 </div>
-<div class="eg-block"><p class="eg caption">The analysis suggests a reject</p>
-<div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-p5"/></svg></div><span class="tag at-top code-small">Suggested reject</span><span class="tag at-bottom code-small">HEIC+MOV</span></div>
+<div class="eg-block"><p class="eg caption">The analysis suggests a skip</p>
+<div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-p5"/></svg></div><span class="tag at-top code-small">Suggested skip</span><span class="tag at-bottom code-small">HEIC+MOV</span></div>
 </div>
 <div class="eg-block"><p class="eg caption">A video: the play disc and its length</p>
 <div class="shot-photo"><div class="photo"><svg viewBox="0 0 320 180" aria-hidden="true" focusable="false"><use href="#ph-v1"/></svg></div><span class="tag at-bottom code-small">MOV 4K</span><span class="tag tag-play"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.4v7.2L9.6 6z" fill="currentColor"/></svg></span><span class="tag at-end code-small">0:42</span></div>

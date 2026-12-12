@@ -1,5 +1,5 @@
 /**
- * The seeded grease-pencil marks: a loop round a kept shot, a cross through a rejected one.
+ * The seeded grease-pencil mark: a loop round a kept shot.
  *
  * A port of `brand/design-system/project/components/bundle.js`, which is the source of the rule.
  * `src/__tests__/pencil.spec.ts` runs that file and compares every path, so the two cannot
@@ -70,23 +70,4 @@ export function pencilLoop(seed: number): string[] {
     points.push([156 + x - y * lean, 106 + y + x * lean])
   }
   return [through(points)]
-}
-
-/** Rejected: two strokes, corner to corner, each a little off. */
-export function pencilCross(seed: number): string[] {
-  const r = random(seed)
-  const j = (): number => (r() - 0.5) * 14
-  const stroke = (x1: number, y1: number, x2: number, y2: number): string =>
-    through(
-      [0, 0.33, 0.66, 1].map((t): Point => [
-        x1 + (x2 - x1) * t + j() * 0.5,
-        y1 + (y2 - y1) * t + j() * 0.5,
-      ]),
-    )
-  // The order of the calls to j() is the design system's: the four corners first, then the
-  // wobble along the stroke. JavaScript evaluates arguments left to right, as bundle.js relies on.
-  return [
-    stroke(30 + j(), 24 + j(), 284 + j(), 190 + j()),
-    stroke(282 + j(), 26 + j(), 34 + j(), 188 + j()),
-  ]
 }

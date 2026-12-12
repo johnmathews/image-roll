@@ -5,9 +5,12 @@ import {
   ENDPOINTS,
   type Fetcher,
   TIMEOUTS_MS,
+  api,
   createClient,
+  isLoginRequired,
   isTimeout,
   isUnreachable,
+  onLoginRequired,
 } from '@/api/client'
 
 function answer(status: number, body: unknown, contentType = 'application/json'): Response {
@@ -79,12 +82,12 @@ describe('the API client', () => {
     )
     const api = createClient(fetcher)
 
-    await api.setDecision('2026-12-11_demo_01', [4], 'reject')
+    await api.setDecision('2026-12-11_demo_01', [4], 'undecided')
     await api.setDecision('2026-12-11_demo_01', [4, 5, 6], 'keep')
 
     expect(fetcher.mock.calls[0]).toEqual([
       '/api/shots/4/decision',
-      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ decision: 'reject' }) }),
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ decision: 'undecided' }) }),
     ])
     expect(fetcher.mock.calls[1]).toEqual([
       '/api/rolls/2026-12-11_demo_01/decisions',
@@ -175,6 +178,21 @@ describe('the API client', () => {
     for (const call of fetcher.mock.calls) {
       expect(new Headers(call[1]?.headers).get('Content-Type')).toBe('application/json')
     }
+  })
+
+  it('confirms a roll with no shot kept with keep_nothing, and only when asked', async () => {
+    const fetcher = vi.fn<Fetcher>(async () => answer(200, {}))
+    const api = createClient(fetcher)
+
+    await api.approve('2026-12-11_demo_01', { keepNothing: true })
+    await api.approve('2026-12-11_demo_01', { keepNothing: false })
+    await api.approve('2026-12-11_demo_01', {})
+
+    expect(fetcher.mock.calls.map((call) => call[1]?.body)).toEqual([
+      '{"keep_nothing":true}',
+      '{}',
+      '{}',
+    ])
   })
 
   it('sends no body and no content type with a read', async () => {
@@ -272,6 +290,184 @@ describe('the API client', () => {
       'PUT /api/rolls/{name}/decisions',
       'POST /api/rolls/{name}/undo',
       'POST /api/rolls/{name}/approve',
+      'GET /api/session',
+      'POST /api/session',
+      'DELETE /api/session',
     ])
+  })
+})
+
+describe('the session calls', () => {
+  it('asks who is logged in', async () => {
+    const fetcher = vi.fn<Fetcher>(async () =>
+      answer(200, { username: 'demo', login_required: true }),
+    )
+
+    expect(await createClient(fetcher).getSession()).toEqual({
+      username: 'demo',
+      login_required: true,
+    })
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/session')
+    expect(fetcher.mock.calls[0]![1]).toMatchObject({ method: 'GET' })
+  })
+
+  it('logs in with the user name and the password as JSON', async () => {
+    const fetcher = vi.fn<Fetcher>(async () =>
+      answer(200, { username: 'demo', login_required: true }),
+    )
+
+    await createClient(fetcher).logIn('demo', 'demo-password')
+
+    const [path, init] = fetcher.mock.calls[0]!
+    expect(path).toBe('/api/session')
+    expect(init).toMatchObject({
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    })
+    expect(JSON.parse(init!.body as string)).toEqual({
+      username: 'demo',
+      password: 'demo-password',
+    })
+  })
+
+  it('gives a login the time of any other write: the server answers a held login at once', async () => {
+    vi.useFakeTimers()
+    const { fetcher } = silent()
+    const seen = outcome(createClient(fetcher).logIn('demo', 'wrong'))
+
+    await vi.advanceTimersByTimeAsync(TIMEOUTS_MS.write - 1)
+    expect(seen.error).toBeNull()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(seen.error?.code).toBe('timeout')
+  })
+
+  it('reads the wait a refused login carries, and the failures that start one', async () => {
+    const refused = (status: number, code: string, seconds: number): Fetcher => {
+      return async () =>
+        answer(status, {
+          error: {
+            code,
+            message: 'Couldn’t log in.',
+            hint: 'Wait, then try again.',
+            retry_after_seconds: seconds,
+            failures_before_wait: 5,
+          },
+        })
+    }
+
+    const failed = await failure(createClient(refused(401, 'login_failed', 4)).logIn('demo', 'x'))
+    expect(failed.code).toBe('login_failed')
+    expect(failed.loginWait).toEqual({ seconds: 4, afterFailures: 5 })
+
+    const held = await failure(createClient(refused(429, 'login_held', 30)).logIn('demo', 'x'))
+    expect(held.code).toBe('login_held')
+    expect(held.loginWait).toEqual({ seconds: 30, afterFailures: 5 })
+
+    const free = await failure(createClient(refused(401, 'login_failed', 0)).logIn('demo', 'x'))
+    expect(free.loginWait).toEqual({ seconds: 0, afterFailures: 5 })
+  })
+
+  it.each([
+    ['no wait at all', {}],
+    ['a wait that is not a number', { retry_after_seconds: '4', failures_before_wait: 5 }],
+    ['a wait below zero', { retry_after_seconds: -1, failures_before_wait: 5 }],
+    ['a wait that is not whole', { retry_after_seconds: 1.5, failures_before_wait: 5 }],
+    ['no count of failures', { retry_after_seconds: 4 }],
+    ['a count that is not a number', { retry_after_seconds: 4, failures_before_wait: null }],
+  ])('makes up no wait from an answer with %s', async (_name, more) => {
+    const api = createClient(async () =>
+      answer(401, {
+        error: { code: 'login_failed', message: 'Couldn’t log in.', hint: null, ...more },
+      }),
+    )
+
+    expect((await failure(api.logIn('demo', 'x'))).loginWait).toBeNull()
+  })
+
+  it('logs out with a DELETE and no body', async () => {
+    const fetcher = vi.fn<Fetcher>(async () =>
+      answer(200, { username: null, login_required: true }),
+    )
+
+    await createClient(fetcher).logOut()
+
+    const [path, init] = fetcher.mock.calls[0]!
+    expect(path).toBe('/api/session')
+    expect(init).toMatchObject({ method: 'DELETE' })
+    expect(init!.body).toBeUndefined()
+  })
+})
+
+describe('a request the server refuses for want of a login', () => {
+  const refused = (): Response =>
+    answer(401, {
+      error: {
+        code: 'login_required',
+        message: 'The request GET /api/rolls was not answered: it carries no login.',
+        hint: 'Log in on the review app’s login page, then try again.',
+      },
+    })
+
+  it('tells the listener, and still fails with the server’s words', async () => {
+    const loginRequired = vi.fn()
+    const api = createClient(async () => refused(), loginRequired)
+
+    const error = await failure(api.listRolls())
+
+    expect(error.status).toBe(401)
+    expect(error.code).toBe('login_required')
+    expect(isLoginRequired(error)).toBe(true)
+    expect(loginRequired).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells the listener for a write too', async () => {
+    const loginRequired = vi.fn()
+    const api = createClient(async () => refused(), loginRequired)
+
+    await failure(api.setDecision('2026-12-11_demo_01', [4], 'undecided'))
+
+    expect(loginRequired).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not tell the listener about the session calls, whose callers deal with it', async () => {
+    const loginRequired = vi.fn()
+    const api = createClient(async () => refused(), loginRequired)
+
+    expect(isLoginRequired(await failure(api.getSession()))).toBe(true)
+    await failure(api.logOut())
+
+    expect(loginRequired).not.toHaveBeenCalled()
+  })
+
+  it('does not tell the listener about any other failure', async () => {
+    const loginRequired = vi.fn()
+    const failed = answer(401, {
+      error: { code: 'login_failed', message: 'Couldn’t log in.', hint: null },
+    })
+    const api = createClient(async () => failed.clone(), loginRequired)
+
+    await failure(api.logIn('demo', 'wrong'))
+    await failure(api.listRolls())
+
+    expect(loginRequired).not.toHaveBeenCalled()
+  })
+
+  it('reaches whoever listens to the app’s own client', async () => {
+    const heard = vi.fn()
+    const stop = onLoginRequired(heard)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => refused()),
+    )
+    try {
+      await failure(api.listRolls())
+      expect(heard).toHaveBeenCalledTimes(1)
+      stop()
+      await failure(api.listRolls())
+      expect(heard).toHaveBeenCalledTimes(1)
+    } finally {
+      stop()
+      vi.unstubAllGlobals()
+    }
   })
 })

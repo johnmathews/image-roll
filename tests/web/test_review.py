@@ -33,7 +33,7 @@ def test_a_batch_whose_action_record_fails_changes_no_decision(dataset: Settings
     with Catalogue.open(dataset.catalogue_db) as catalogue:
         shots = [catalogue.get_shot(first), catalogue.get_shot(second)]
         with pytest.raises(sqlite3.IntegrityError, match="forced failure"):
-            review.set_decisions(catalogue, roll, shots, Decision.REJECT)
+            review.set_decisions(catalogue, roll, shots, Decision.KEEP)
         undoable = review.undoable(catalogue, roll)
 
     assert set(decisions(dataset).values()) == {Decision.UNDECIDED}
@@ -47,7 +47,7 @@ def test_an_undo_whose_record_fails_restores_no_decision(dataset: Settings) -> N
     first, second = stills(dataset, 2)
     with Catalogue.open(dataset.catalogue_db) as catalogue:
         shots = [catalogue.get_shot(first), catalogue.get_shot(second)]
-        review.set_decisions(catalogue, roll, shots, Decision.REJECT)
+        review.set_decisions(catalogue, roll, shots, Decision.KEEP)
     fail_event(dataset, review.DECISION_UNDONE)
     before = events(dataset)
 
@@ -56,7 +56,7 @@ def test_an_undo_whose_record_fails_restores_no_decision(dataset: Settings) -> N
             review.undo(catalogue, roll)
         undoable = review.undoable(catalogue, roll)
 
-    assert decisions(dataset)[first] is Decision.REJECT
-    assert decisions(dataset)[second] is Decision.REJECT
+    assert decisions(dataset)[first] is Decision.KEEP
+    assert decisions(dataset)[second] is Decision.KEEP
     assert events(dataset) == before
     assert undoable == 1

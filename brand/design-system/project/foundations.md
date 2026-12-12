@@ -8,9 +8,8 @@ Warm browns close to black, cream text, and one accent: the amber of a darkroom 
 - Set text in `ink`. Supporting text goes in `ink-secondary`. Both read on `canvas`, `panel` and `tile` in both themes.
 - **Amber means "this is where you are, and this is the main action".** `accent` fills the primary button (with `on-accent` text), draws the 2px marker on the current roll and on the highlighted command, and is the focus ring's colour. It appears nowhere else. One primary button per screen.
 - **Green means kept.** `keep` colours the pencil loop, the word Kept with its tick, and the tick beside the kept count. Nothing else is green.
-- **Red means rejected.** `reject` colours the pencil cross, the word Rejected with its cross, and the cross beside the rejected count. Nothing else takes this red.
-- **An error is a different red.** `error-ink` is for something that failed, always with the error glyph and a sentence that says what to do. A rejected shot is a decision and never takes `error-ink`.
-- A suggestion from the analysis is neutral. The Pick tag is `ink` with `on-ink` text. The Suggested reject tag is `canvas` with `ink` text. Neither takes `keep` or `reject`, because nothing is kept or rejected until the reviewer says so.
+- **Red means an error.** `error-ink` is for something that failed, always with the error glyph and a sentence that says what to do. A shot that is not kept is no error and takes no colour: it reads "Undecided" in `ink-secondary`.
+- A suggestion from the analysis is neutral. The Pick tag is `ink` with `on-ink` text. The Suggested skip tag is `canvas` with `ink` text. Neither takes `keep`, because nothing is kept until the reviewer says so.
 - `line` is for dividers only. Controls take `control-border`, which holds 3:1 on `canvas`, `panel` and `tile`.
 - The focus ring is a solid 2px `focus` outline at a 2px offset, on the focused shot and on every control, in both themes.
 
@@ -33,7 +32,7 @@ Two typefaces from one family, both under the SIL Open Font License 1.1 (`licens
 | `body` | Sans | Running text: messages, the toast, lists. |
 | `label` | Sans | Button labels. The first sentence of an error. |
 | `caption` | Sans | Supporting lines, mostly in `ink-secondary`. Reasons, in `ink`. |
-| `caption-strong` | Sans | The words Kept and Rejected. |
+| `caption-strong` | Sans | The word Kept. |
 | `label-small` | Sans | The Pick tag. |
 
 - The largest type in the app is 15px. Hierarchy comes from the typeface, the weight and `ink` against `ink-secondary`. Size plays almost no part.
@@ -50,17 +49,17 @@ Two typefaces from one family, both under the SIL Open Font License 1.1 (`licens
 - Five corner sizes. A photo takes `radius-xs`. Buttons, tags, a group's band and list rows take `radius-sm`. Keycaps, the toast and the focus ring round a shot take `radius-md`. Panels take `radius-lg`. `radius-full` is for the play disc on a video and nothing else.
 - One shadow, `shadow-overlay`, under the toast and the command palette. Everything else is flat.
 
-## The pencil marks
+## The pencil mark
 
-A kept shot gets a loop drawn round its photo. A rejected shot gets a cross drawn through it. They are the app's signature, and they follow five rules.
+A kept shot gets a loop drawn round its photo. A shot that is not kept gets no mark. The loop is the app's signature, and it follows five rules.
 
-1. **The mark and the word go together.** The caption under the photo always says Kept or Rejected, with its glyph, in the same colour. A mark's contrast against a photo depends on the photo, so the word carries the state.
+1. **The mark and the word go together.** The caption under a marked photo always says Kept, with its tick, in the same colour. A mark's contrast against a photo depends on the photo, so the word carries the state.
 2. **A halo keeps the mark visible.** Under the coloured stroke lies the same path in `canvas`, more than twice as wide, at 55% opacity. On a dark photo in the dark theme the halo vanishes and the bright stroke does the work. On a light photo the halo outlines the stroke.
-3. **Every mark is a little different, and always the same.** The path is drawn from a seed, the number under the photo. `components/bundle.js` holds the two functions.
+3. **Every mark is a little different, and always the same.** The path is drawn from a seed, the number under the photo. `components/bundle.js` holds the function.
 4. **The mark goes under the tags.** The Pick tag and the format tag stay readable on top of it.
 5. **Only the sheet is marked.** On the shot detail view the large photo is clean, so the reviewer can judge it. The state is in the side panel's words.
 
-The sizes, the wax texture and the dimming of a rejected photo are in the PencilMark component. The assets hold one loop and one cross per theme.
+The sizes and the wax texture are in the PencilMark component. The assets hold one loop per theme.
 
 ## The film band
 
@@ -68,7 +67,7 @@ Each group of shots sits on a band of film: a `tile` fill, `radius-sm` corners, 
 
 ## Glyphs
 
-Five small glyphs, drawn for this system at a 12px box (14px for the error): a tick for kept, a cross for rejected, a ring for undecided, a triangle for a video, a circled exclamation mark for an error. A glyph always sits beside its word and takes the word's colour. None stands alone as a button. The set is under Assets, in Icons.
+Four small glyphs, drawn for this system at a 12px box (14px for the error): a tick for kept, a ring for undecided, a triangle for a video, a circled exclamation mark for an error. A glyph always sits beside its word and takes the word's colour. None stands alone as a button. The set is under Assets, in Icons.
 
 ## Themes
 

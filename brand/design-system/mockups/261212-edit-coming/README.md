@@ -2,7 +2,7 @@
 
 **Question:** how Edit looks while it is switched off in its three places (the shortcut bar, the shot view's side panel and the phone's bar), and what the screen says when E is pressed. Stays as it is: the word is Edit, a press changes nothing, and the sentence shows where a toast shows.
 
-**Status:** open
+**Status:** decided, 2026-12-12
 
 **Link:** not published yet. The page is built and checked locally (`dist/preview.html`).
 
@@ -25,8 +25,9 @@ Recommended: **5b.** The reason is readable before any press, nothing falls belo
 
 ## Decision
 
-Pending. When the owner picks: the option, the owner's words, the date, and the line it became in
-[docs/brand-design.md](../../../../docs/brand-design.md).
+**5a**, picked by the owner on 2026-12-12: Edit is faded to 40%, and a press says "Edit is coming. Nothing changed." The owner's requirement with the pick: the control is `aria-disabled="true"`, never the `disabled` attribute, so it stays focusable and a keyboard or screen reader user can find out that Edit is coming. The faded label is below 4.5:1, which the contrast rule allows for a control that is switched off.
+
+Built as unit W15. It became call 48 of [docs/brand-design.md](../../../../docs/brand-design.md) section 10.
 
 ## Rounds
 
@@ -47,3 +48,5 @@ node ~/.claude/skills/design-system/scripts/render_mockup.mjs brand/design-syste
 Open `dist/preview.html` in a browser, or serve `brand/design-system/` and open
 `mockups/261212-edit-coming/dist/preview.html`. The page is 1440px wide at most: a desktop screen and a
 phone screen sit side by side.
+
+After this pick, the reject state was removed (ADR-0013, 2026-12-12): a shot is kept or undecided, and what the mockup calls rejected is now every shot not kept.

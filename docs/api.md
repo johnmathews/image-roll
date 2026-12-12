@@ -38,7 +38,7 @@ Every response, pages and refusals included, carries four headers:
 
 | Header | Why |
 | --- | --- |
-| `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` | a page on another site cannot show the app in a frame, so it cannot have its visitor click Keep, Reject or Approve unseen |
+| `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` | a page on another site cannot show the app in a frame, so it cannot have its visitor click Keep or Approve unseen |
 | `X-Content-Type-Options: nosniff` | a browser uses the type the server names and never guesses another from the bytes |
 | `Referrer-Policy: same-origin` | a link out of the app tells the other site nothing, a roll's name included |
 
@@ -54,7 +54,7 @@ The app has one user. `src/image_roll/web/auth.py` and `session.py` hold the log
 4. **The session** is a signed cookie, `image_roll_session`: `HttpOnly`, `SameSite=Lax`, `Path=/api`, and `Secure` whenever a name in the list is not this machine's own. A browser sends a `Secure` cookie over HTTPS only, so such a server needs HTTPS in front of it. The cookie lasts 7 days from the last request and 30 days from the login at most. Changing the password hash or the session secret ends every session.
 5. **Log out** (`DELETE /api/session`) clears the cookie in the browser. The server keeps no list of sessions, so a copy of the cookie made before stays good until it runs out. Change `IMAGE_ROLL_SESSION_SECRET` to end every session at once.
 6. **The password** is stored as an scrypt hash with its own salt and cost: `scrypt:<n>:<r>:<p>:<salt>:<key>`, the last two in hexadecimal. A login runs the same scrypt work whether the user name is right or not, and compares both in constant time. The answer to a failed login never says which of the two was wrong.
-7. **Failed logins back off.** One counter covers the whole server. After five failures in a row every further attempt waits first: 1 second, then 2, doubling to 30. A success sets the counter back to zero. Attempts are checked one at a time, and when eight wait the next gets `429 login_busy`. Other requests are not held up.
+7. **Failed logins start a hold.** One counter covers the whole server. The fifth failure in a row starts a hold of 1 second, and each further failure one of double that: 2, 4, 8, 16, then 30 seconds each time. During a hold the server checks no login, the right password included: it answers `429 login_held` at once, so a hold ties up no request. A login refused that way changes neither the counter nor the hold, so asking early neither shortens the wait nor lengthens it. Every refused login says how many whole seconds are left (§4.10). A success sets the counter back to zero. Logins are checked one at a time, and when eight wait for the one being checked the next gets `429 login_busy`.
 8. **The demo login** is `demo` with the password `demo-password`, for a server on this machine only. `image-roll serve --demo-login` sets it, with a session secret made for that run. The server refuses to start with that password, however it was set, when a name in `IMAGE_ROLL_ALLOWED_HOSTS` is not this machine's own.
 9. `--host` is the address the server listens on, and the login does not depend on it. A server without a login that listens on another address than this machine's own (as the container image does) answers anyone who can reach the port and sends `Host: localhost`. `serve` says so when it starts. Publish that port on `127.0.0.1` only, or set the login.
 
@@ -88,22 +88,22 @@ Every error has one shape, FastAPI's own validation errors included.
 {"error": {"code": "unknown_roll", "message": "No roll named 'x' is in the catalogue at …", "hint": "The newest rolls are: 2026-12-11_demo_01."}}
 ```
 
-`message` says what failed and why. `hint` says what to do, and is `null` when there is nothing to do. Paths in both are relative to the photos root (§1.3).
+`message` says what failed and why. `hint` says what to do, and is `null` when there is nothing to do. Paths in both are relative to the photos root (§1.3). Two errors carry two more fields beside the three: `login_failed` and `login_held` (§4.10).
 
 | Status | `code` | When |
 | --- | --- | --- |
 | 400 | `host_not_allowed` | the request's `Host` header names a host that is not in `IMAGE_ROLL_ALLOWED_HOSTS` (§1.1). Any path, pages included |
 | 401 | `login_required` | a path under `/api` was asked without a session, or with one that has run out (§1.2) |
-| 401 | `login_failed` | `POST /api/session` with a user name or password that is not right. The body is the same for both |
+| 401 | `login_failed` | `POST /api/session` with a user name or password that is not right. The body is the same for both, and carries the wait before the next login (§4.10) |
 | 403 | `cross_site_request` | a request that is not a `GET` or `HEAD` came from another site (§1.1) |
 | 404 | `unknown_roll`, `unknown_shot` | no roll has that name, no shot has that id |
 | 404 | `no_preview` | the shot has no cached preview. The message gives the reason |
 | 404 | `not_found` | no such path |
 | 405 | `method_not_allowed` | the path exists and does not take that method |
-| 409 | `roll_not_reviewable` | a decision, an undo or a re-rank on a roll that is `approved` or `uploaded` |
-| 409 | `already_approved` | approve on a roll that is `approved` or `uploaded` |
-| 409 | `all_rejected` | approve on a roll with no kept shot, without `reject_all`. Nothing changed. Send it again with `{"reject_all": true}` to confirm (§4.9) |
-| 409 | `not_all_rejected` | approve with `reject_all` on a roll under review that has a kept shot. Nothing changed. Read the roll again (§4.9) |
+| 409 | `roll_not_reviewable` | a decision, an undo or a re-rank on a roll that is no longer under review: `approved`, `uploaded`, `nothing_kept` or `closed` |
+| 409 | `already_approved` | approve on a roll that is `approved`, `uploaded`, `nothing_kept` or `closed` |
+| 409 | `no_shot_kept` | approve on a roll with no shot marked keep, without `keep_nothing`. Nothing changed. Send it again with `{"keep_nothing": true}` to confirm (§4.9) |
+| 409 | `shots_kept` | approve with `keep_nothing` on a roll under review that has a shot marked keep. Nothing changed. Read the roll again (§4.9) |
 | 409 | `nothing_to_undo` | the roll has no decision action left to undo |
 | 409 | `roll_not_analysed` | a ranking was asked for a roll that is still `ingested` |
 | 409 | `outbox_conflict` | the outbox and the catalogue disagree about the roll |
@@ -111,8 +111,9 @@ Every error has one shape, FastAPI's own validation errors included.
 | 409 | `promote_running` | approve while another promote of the same roll runs, from the command or from another request. Nothing changed. Ask for the roll again to see how it ended |
 | 413 | `body_too_large` | the request body is larger than 64 KiB (§1.3) |
 | 415 | `unsupported_media_type` | a `PUT` or `POST` endpoint got a `Content-Type` other than `application/json`, or none (§1.1) |
-| 422 | `invalid_request` | a field is missing, has the wrong type or is out of range. The message names the field |
-| 429 | `login_busy` | eight login attempts already wait their turn (§1.2) |
+| 422 | `invalid_request` | a field is missing, has the wrong type or is out of range. The message names the field. A decision of `reject` is one of these, with a message of its own (§4.6) |
+| 429 | `login_held` | `POST /api/session` during a hold after failed logins in a row. The login was not checked. The body and `Retry-After` carry the seconds left (§1.2, §4.10) |
+| 429 | `login_busy` | eight logins already wait for the one being checked (§1.2) |
 | 500 | `operation_failed` | an expected failure with its own message and hint, for example a file missing from the inbox |
 | 500 | `internal_error` | anything unexpected. The body carries a reference and no detail. The server log holds the traceback under the same reference |
 | 503 | `dataset_not_ready` | the dataset has no catalogue yet. Run `image-roll init` |
@@ -154,14 +155,48 @@ It opens no file and creates none. `dataset_ready` is false until the catalogue 
 {"rolls": [{
   "name": "2026-12-11_demo_01", "source": "demo", "state": "analysed", "reviewable": true,
   "created_at": "2026-12-12T00:41:07.123456+00:00",
-  "counts": {"shots": 43, "kept": 0, "rejected": 0, "undecided": 43, "videos": 2},
-  "upload": {"status": "none", "reason": null}
+  "counts": {"shots": 43, "kept": 0, "not_kept": 43, "deleted": 0, "videos": 2},
+  "upload": {"status": "none", "reason": null},
+  "closed": false, "retention_days": 14, "set_aside": null
 }]}
 ```
 
-1. Rolls come newest first. `state` is `ingested`, `analysed`, `approved` or `uploaded`. `reviewable` is true while decisions can change.
+1. Rolls come newest first. `state` is `ingested`, `analysed`, `approved`, `uploaded`, `nothing_kept` or `closed` ([catalogue.md](catalogue.md) §4). `reviewable` is true while decisions can change.
 2. `upload.status` comes from the marker file in the roll's outbox folder: `ready`, `uploading`, `failed` or `none`. `reason` is text for a person when the roll needs attention: why the upload failed and the command that retries it, what an `UPLOADING` marker means, or that a promote did not finish.
 3. An approved roll whose upload finished and whose record did not (an `UPLOADED` marker, in the outbox or in `30_done/`) shows `uploading`. Its `reason` gives the command that finishes the record ([promote-upload.md](promote-upload.md) §9).
+4. `counts` follow the roll ([ADR-0013](adr/0013-keep-or-nothing.md)). While the roll is under review, `kept` is the shots marked keep and `not_kept` is every other shot: what an approval now would keep and would not. `deleted` is 0. Once the roll is approved they say what the approval did. For an `approved` roll that is the rule it was approved with, so a roll promoted with `keep_all`, or approved by a release before ADR-0013, counts its undecided shots as kept. From `uploaded` on they are read from the files' stages. `deleted` is how many of the shots not kept have every file deleted. `kept` plus `not_kept` is always `shots`. `videos` is how many of the shots are videos.
+
+#### 4.2.1 What becomes of the shots not kept
+
+Three fields say what becomes of the files a roll did not keep ([ADR-0010](adr/0010-keep-only-the-keepers.md), [promote-upload.md](promote-upload.md) §14). They are part of every roll object the API returns: here, in 4.3 and in 4.9.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `closed` | boolean | true when `state` is `closed`: the kept files are in `library/`, the roll has left the inbox and the files it did not keep are set aside |
+| `retention_days` | integer | how many days a file that was not kept stays in `_rejected/` after it is set aside, before it is deleted. Today 14. Always present, on every roll |
+| `set_aside` | object or `null` | where the roll's set-aside files are and when they go. `null` unless the roll is closed and at least one of its files is at stage `set_aside` |
+
+`set_aside`, when it is an object:
+
+```json
+{"path": "_rejected/2026-12-11_demo_01", "files": 3, "shots": 2,
+ "set_aside_at": "2026-12-12T09:30:00.123456+00:00",
+ "delete_after": "2026-12-26T09:30:00.123456+00:00"}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `path` | string | the folder that holds the set-aside files, relative to the photos root. Always `_rejected/<roll name>`, never an absolute path |
+| `files` | integer | how many of the roll's files are at stage `set_aside` |
+| `shots` | integer | how many of the roll's shots have a file at stage `set_aside` |
+| `set_aside_at` | string | when the files were set aside: an ISO 8601 time in UTC with its offset |
+| `delete_after` | string | the earliest time the files may be deleted: `set_aside_at` plus `retention_days` days, in the same form. A file is deleted by the first retention run at or after this time, not at this instant |
+
+1. **Before the close** `closed` is false and `set_aside` is `null`. The number of shots that will be set aside is `counts.not_kept`, and they are deleted `retention_days` days after the roll is closed, which follows the upload. A front end has what it needs to say "N shots are not kept: they are set aside and deleted 14 days after the upload finishes" from `counts.not_kept` and `retention_days`. It never writes the number 14 itself.
+2. **After the close** of a roll with files that were not kept, `closed` is true and `set_aside` is the object above. The app has no Restore: a person rescues a file from `path` by hand before `delete_after`.
+3. A closed roll with nothing set aside has `closed` true and `set_aside` `null`. `counts` tell the two cases apart: `not_kept` is 0 when every shot was kept, and `deleted` is above 0 when the set-aside files have been deleted.
+4. The fields read each file's stage, never a shot's decision, and past review so do `counts` (item 4 of §4.2). A roll promoted with `keep_all` has undecided shots, `counts.not_kept` 0 and nothing set aside.
+5. `retention_days` comes from `REJECT_RETENTION` in `image_roll.catalogue.models`, the one place the number is written.
 
 ### 4.3 `GET /api/rolls/{name}`
 
@@ -173,7 +208,7 @@ It opens no file and creates none. `dataset_ready` is false until the catalogue 
     "pick_shot_id": 3,
     "shots": [{
       "id": 3, "key": "DCIM/100DEMO/DEMO0003", "name": "DEMO0003", "frame": 3,
-      "shape": "raw+rendered", "decision": "undecided",
+      "shape": "raw+rendered", "decision": "undecided", "outcome": null,
       "capture_time": "2026-12-11T13:35:00.600000",
       "format_label": "RAW+JPG",
       "formats": [{"kind": "rendered", "format": "jpeg"}, {"kind": "raw", "format": "dng"}],
@@ -197,9 +232,18 @@ It opens no file and creates none. `dataset_ready` is false until the catalogue 
 4. `frame` is the shot's place in the roll by capture time, from 1. A decision or a new ranking never changes it. `name` is the last part of `key`.
 5. `format_label` joins the shot's formats for a badge: `RAW` for any RAW file, then each rendered and video format (`JPG`, `HEIC`, `MOV`), as in `RAW+JPG` and `JPG+MOV`. Sidecars are left out. `formats` gives every file's kind and format for a front end that draws its own.
 6. `capture_time` is the camera's local time with no zone. `duration_seconds` is the length of the shot's video file, or `null`.
-7. `score` runs from 0 to 100. `reasons` are the signals' reasons. `suggestion` is `pick`, `reject` or `none`, and `suggestion_reason` says why a frame is a suggested reject. A suggestion never changes `decision`.
-8. `thumb_url` and `preview_url` are `null` when `has_preview` is false or the shot was not analysed. `no_preview_reason` says why in plain words.
+7. `score` runs from 0 to 100. `reasons` are the signals' reasons. `suggestion` is `pick`, `skip` or `none`, and `suggestion_reason` says why a frame is a suggested skip. The catalogue stores `skip` under an older name ([analysis.md](analysis.md) §6). A suggestion is a hint and never changes `decision`.
+8. `thumb_url` and `preview_url` are `null` when `has_preview` is false or the shot was not analysed. `no_preview_reason` says why in plain words. Both are also `null` for a shot whose files are all set aside or deleted: the close removes those previews from the cache ([promote-upload.md](promote-upload.md) §14.2). `has_preview` still says whether analysis made one.
 9. `roll.undoable` is the number of decision actions an undo can still reverse.
+10. `decision` is `keep` or `undecided`. Every shot starts `undecided`. A `reject` that an earlier release stored reads as `undecided`, and no read rewrites the row.
+11. `outcome` says what became of the shot once its roll is past review. It is `null` while the roll is under review.
+
+| `outcome` | Meaning |
+| --- | --- |
+| `kept` | the approval kept the shot: its files are in the outbox, in Immich or in `library/`. On an `approved` roll this follows the rule the roll was approved with (item 4 of §4.2) |
+| `not_kept` | the approval did not keep the shot. Its files are still in the inbox, until the roll is closed |
+| `set_aside` | its files are in `set_aside.path` |
+| `deleted` | its files are deleted |
 
 ### 4.4 `GET /api/shots/{id}`
 
@@ -222,7 +266,7 @@ The fields of 4.3, plus `roll`, `make`, `model`, `files` and, inside `analysis`,
 }}
 ```
 
-`path` is relative to the roll's folder. `files` come in the catalogue's order. Each signal's `score` runs from 0 to 1, and `value` is the raw reading ([analysis.md](analysis.md)).
+`path` is relative to the roll's folder. `stage` is `inbox`, `not_kept`, `promoted`, `uploaded`, `archived`, `set_aside` or `deleted`. `not_kept` is the catalogue's stage `rejected` under the API's name: the file of a shot the approval did not keep, still in the inbox. Every other stage keeps the catalogue's name. `files` come in the catalogue's order. Each signal's `score` runs from 0 to 1, and `value` is the raw reading ([analysis.md](analysis.md)).
 
 ### 4.5 `GET /api/shots/{id}/preview`
 
@@ -230,24 +274,24 @@ The fields of 4.3, plus `roll`, `make`, `model`, `files` and, inside `analysis`,
 
 1. The response carries `ETag` and `Cache-Control: private, no-cache`. A browser keeps the image and asks again with `If-None-Match` each time. The answer is `304` with no body while the image is unchanged.
 2. The `ETag` is built from the cache version, the checksum of the source file, the size name, and the cached file's modification time and length. A new analysis that rebuilds the file or sees the shot through another file changes the tag, so a stale image is never shown.
-3. With no proxy to serve, the answer is `404` with code `no_preview`. The message gives the reason: the shot is a video, the roll is not analysed, no file of the shot could be decoded, the cache file is missing, or the cache entry is a link that leads outside the cache. Except for a video, the hint names the `image-roll analyse` command that makes the preview.
+3. With no proxy to serve, the answer is `404` with code `no_preview`. The message gives the reason: the shot is a video, the roll is not analysed, no file of the shot could be decoded, the cache file is missing (which includes a set-aside shot of a closed roll), or the cache entry is a link that leads outside the cache. While the roll is under review the hint names the `image-roll analyse` command that makes the preview, except for a video. The hint also says where the shot's original is: in the inbox, in `library/`, or set aside in `_rejected/<roll>`. For a shot whose files were deleted the message says so.
 4. The endpoint reads only inside `10_cull/previews/`. The path comes from the shot's catalogue rows, never from the request. The server resolves it and refuses a file that lies outside the cache, a symbolic link included. Any `size` other than the two names is a `422`.
 
 ### 4.6 `PUT /api/shots/{id}/decision` and `PUT /api/rolls/{name}/decisions`
 
 ```json
-{"decision": "reject"}
-{"decision": "reject", "shot_ids": [4, 5, 6]}
+{"decision": "keep"}
+{"decision": "keep", "shot_ids": [4, 5, 6]}
 ```
 
-`decision` is `keep`, `reject` or `undecided`. The second form takes 1 to 500 shots of the roll in the path and is one action. An id given twice counts once. A shot of another roll is a `422` and an unknown shot is a `404`. In both cases nothing changes.
+`decision` is `keep` or `undecided`: `undecided` clears a keep. `reject` is a `422 invalid_request` whose message begins "'reject' is no longer a decision" and names the two values. The second form takes 1 to 500 shots of the roll in the path and is one action. An id given twice counts once. A shot of another roll is a `422` and an unknown shot is a `404`. In both cases nothing changes.
 
 ```json
 {
-  "roll": "2026-12-11_demo_01", "action": "3f9c1a2b4d5e", "decision": "reject",
-  "changed": [{"shot_id": 4, "from": "undecided", "to": "reject"}],
+  "roll": "2026-12-11_demo_01", "action": "3f9c1a2b4d5e", "decision": "keep",
+  "changed": [{"shot_id": 4, "from": "undecided", "to": "keep"}],
   "unchanged": [5],
-  "counts": {"shots": 43, "kept": 0, "rejected": 2, "undecided": 41, "videos": 2},
+  "counts": {"shots": 43, "kept": 2, "not_kept": 41, "deleted": 0, "videos": 2},
   "undoable": 1
 }
 ```
@@ -255,6 +299,7 @@ The fields of 4.3, plus `roll`, `make`, `model`, `files` and, inside `analysis`,
 1. `changed` lists the shots whose decision moved. `unchanged` lists the shots that already had it.
 2. `action` identifies the action for undo. It is `null` when nothing changed, and such a request leaves nothing to undo.
 3. One request is one call to `Catalogue.set_decisions` with the actor `web`. It saves every change of the request or none (§5).
+4. `from` and `to` are `keep` or `undecided`. A shot that held an old `reject` reads `undecided` in `from`, and `undecided` sent for it counts as a change, shown as `undecided` to `undecided`: the stored value becomes `undecided`.
 
 ### 4.7 `POST /api/rolls/{name}/undo`
 
@@ -263,11 +308,13 @@ The body is `{}`, sent as JSON. Any key in it is a `422`. It reverses the most r
 ```json
 {
   "roll": "2026-12-11_demo_01", "action": "3f9c1a2b4d5e",
-  "restored": [{"shot_id": 4, "from": "reject", "to": "undecided"}],
-  "counts": {"shots": 43, "kept": 0, "rejected": 1, "undecided": 42, "videos": 2},
+  "restored": [{"shot_id": 4, "from": "keep", "to": "undecided"}],
+  "counts": {"shots": 43, "kept": 1, "not_kept": 42, "deleted": 0, "videos": 2},
   "undoable": 0
 }
 ```
+
+An action that an earlier release recorded can have `reject` as its old value. Undoing it sets the shot to `undecided`. Where the row itself still held an old `reject`, `restored` shows that change as `undecided` to `undecided`.
 
 With nothing left the answer is `409` with code `nothing_to_undo`. On a roll past review it is `409` with code `roll_not_reviewable`. Section 5 describes the record behind it.
 
@@ -302,7 +349,7 @@ The body is a JSON object with two optional fields. A request with no body is a 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `keep_all` | boolean | `false` | keep every shot whatever its decision |
-| `reject_all` | boolean | `false` | the confirmation that every shot of the roll is rejected. It rejects no shot |
+| `keep_nothing` | boolean | `false` | the confirmation that no shot of the roll is kept. It clears no keep |
 
 Both are strict booleans: `"yes"` or `1` is a `422`. Both `true` in one request is a `422`.
 
@@ -310,32 +357,33 @@ Both are strict booleans: `"yes"` or `1` is a `422`. Both `true` in one request 
 {
   "roll": {"name": "…", "state": "approved", "…": "as in 4.2"},
   "status": "promoted", "outbox_path": "20_outbox/2026-12-11_demo_01",
-  "counts": {"shots_promoted": 41, "shots_rejected": 2, "files_promoted": 66},
+  "counts": {"shots_promoted": 3, "shots_not_kept": 40, "files_promoted": 6},
   "message": "Promoted roll '2026-12-11_demo_01': …"
 }
 ```
 
-1. It runs `promote_roll` ([promote-upload.md](promote-upload.md) §2). Undecided shots are kept.
-2. `status` is `promoted` or `nothing_to_upload`. The second comes only from a request with `reject_all` (items 7 to 10): every shot was rejected, `outbox_path` is `null`, `counts.shots_promoted` is 0 and the roll's `state` is `uploaded` ([promote-upload.md](promote-upload.md) §2.2). `outbox_path` is relative to the photos root.
-3. A second approve is `409` with code `already_approved`. The message says where the roll is, and the hint names the upload command.
+1. It runs `promote_roll` ([promote-upload.md](promote-upload.md) §2). Only the shots marked keep are kept. An undecided shot is not kept: its files are set aside when the roll is closed and deleted `retention_days` days later. `counts.shots_not_kept` and `message` say how many.
+2. `status` is `promoted` or `nothing_to_upload`. The second comes only from a request with `keep_nothing` (items 7 to 10): no shot was kept, `outbox_path` is `null`, `counts.shots_promoted` is 0 and the roll's `state` is `nothing_kept` ([promote-upload.md](promote-upload.md) §2.2). The roll's files stay in the inbox until the roll is closed, which the next upload run or `image-roll close` does. They are then set aside and deleted `retention_days` days later (§4.2.1). `outbox_path` is relative to the photos root.
+3. A second approve is `409` with code `already_approved`. The message says where the roll is, and the hint says what happens to the roll next: the upload command for an `approved` roll, the close and the 14 days for one that is `nothing_kept`, and where the files are for one that is `closed`.
 4. A call on an approved roll whose earlier promote was interrupted finishes that promote and answers `200`.
 5. An approve while another promote of the roll runs is `409` with code `promote_running` and changes nothing. One promote of a roll runs at a time, whoever starts it ([promote-upload.md](promote-upload.md) §2.1).
 6. A decision that arrives while the copy runs is either part of the approval or refused with `409 roll_not_reviewable`. The outbox always matches the decisions the roll was approved with.
-7. **A roll with no kept shot.** When every shot of the roll is rejected, or the roll has no shots, an approve without `reject_all` is refused and changes nothing:
+7. **A roll with no kept shot.** When no shot of the roll is marked keep, or the roll has no shots, an approve without `keep_nothing` or `keep_all` is refused and changes nothing. A roll nobody has touched is such a roll.
 
 ```json
 {"error": {
-  "code": "all_rejected",
-  "message": "Couldn't promote roll '2026-12-11_demo_01': every one of its 43 shots is rejected, so nothing would go to Immich. Nothing was changed and the roll is still under review.",
-  "hint": "To confirm that the whole roll is rejected, send the approve again with the body {\"reject_all\": true}. To keep a shot, change its decision first."
+  "code": "no_shot_kept",
+  "message": "Couldn't promote roll '2026-12-11_demo_01': no shot of its 43 shots is marked keep, so nothing would go to Immich and every file of the roll would be set aside and deleted 14 days later. Nothing was changed and the roll is still under review.",
+  "hint": "To confirm that nothing of the roll is kept, send the approve again with the body {\"keep_nothing\": true}. To keep a shot, mark it keep first."
 }}
 ```
 
-   The status is `409`. The code `all_rejected` is stable: a client acts on the code and shows the message. The roll stays under review, so decisions and undo still work.
-8. The same request with `{"reject_all": true}` goes ahead. It answers `200` with `status` `nothing_to_upload`, as in item 2. The roll is then closed, and a further approve is `409 already_approved`.
-9. `reject_all` on a roll under review that has a kept shot, undecided shots included, is `409` with code `not_all_rejected` and changes nothing. It means the decisions changed after the client asked for the confirmation. The client reads the roll again.
-10. A roll can be `approved` and still have no kept shot and no confirmation: `image-roll promote` ran from the command line while the last kept shots were rejected in the app. An approve of that roll is `409 all_rejected` too. Its message says the roll is approved already, and its hint names only `reject_all`, because the decisions are fixed. `{"reject_all": true}` closes the roll with `200`.
-11. On a roll that is approved with kept shots, or already closed, `reject_all` changes nothing about the answer: items 3 and 4 apply.
+   The status is `409`. The code `no_shot_kept` is stable: a client acts on the code and shows the message. The roll stays under review, so decisions and undo still work.
+8. The same request with `{"keep_nothing": true}` goes ahead. It answers `200` with `status` `nothing_to_upload`, as in item 2. The roll is then `nothing_kept`, and a further approve is `409 already_approved`.
+9. `keep_nothing` on a roll under review that has a shot marked keep is `409` with code `shots_kept` and changes nothing. It means the decisions changed after the client asked for the confirmation. The client reads the roll again.
+10. A roll can be `approved` and still have no kept shot and no confirmation: `image-roll promote` ran from the command line while the last keep was cleared in the app. An approve of that roll is `409 no_shot_kept` too. Its message says the roll is approved already, and its hint names only `keep_nothing`, because the decisions are fixed. `{"keep_nothing": true}` confirms it with `200`, and the roll is `nothing_kept`.
+11. On a roll that is approved with kept shots, or already `uploaded`, `nothing_kept` or `closed`, `keep_nothing` changes nothing about the answer: items 3 and 4 apply.
+12. No other share of a roll asks twice. A roll with one keep among 43 shots is approved at the first request, and `counts.shots_not_kept` is 42.
 
 ### 4.10 `GET`, `POST` and `DELETE /api/session`
 
@@ -350,19 +398,31 @@ Both are strict booleans: `"yes"` or `1` is a `422`. Both `true` in one request 
 ```
 
 1. `GET` answers the same shape for the session the request carries. On a server with a login it is `401 login_required` without one, which is how the front end learns to show the login screen. On a server with no login it answers `{"username": null, "login_required": false}`.
-2. A wrong user name or password is `401 login_failed`. The message says that one of the two is not right and never which. The hint describes the back-off. A user name or password longer than 1024 characters fails the same way.
-3. `DELETE` takes no body and answers `{"username": null, "login_required": true}` with a cookie that has run out. Without a session it is `401 login_required`.
-4. `POST` on a server with no login is `409 login_not_set_up`, and `DELETE` there changes nothing.
-5. A `POST` or `DELETE` from another site is `403 cross_site_request` (§1.1), so a page elsewhere can neither log a browser in nor out.
-6. A failed login is written to the server's log with the caller's address and the count of failures in a row. The user name and the password are never logged.
+2. A wrong user name or password is `401 login_failed`. The message says that one of the two is not right and never which. A user name or password longer than 1024 characters fails the same way.
+3. **A refused login says how long the next one waits.** `login_failed` and `login_held` carry two more fields in `error`:
+
+   ```json
+   {"error": {"code": "login_held", "message": "…", "hint": "…", "retry_after_seconds": 4, "failures_before_wait": 5}}
+   ```
+
+   1. `retry_after_seconds` is the whole seconds until the server checks a login again, rounded up, so a client that waits that long is never early. It is `0` while no hold runs: after the first four failures in a row.
+   2. `failures_before_wait` is how many failures in a row start a hold. It is always 5.
+   3. With a wait above 0 the answer also has the header `Retry-After` with the same figure.
+   4. `429 login_held` is the answer to any login sent during a hold (§1.2 item 7). The login was not checked, so the answer is the same for a right password and a wrong one.
+   5. Neither field depends on the user name or the password sent. After the same earlier logins, a wrong password, an unknown user and an empty pair get the same status, body and headers.
+   6. The wait is the server's to keep. A client counts it down to show it, and the server refuses a login sent early whatever the client shows.
+4. `DELETE` takes no body and answers `{"username": null, "login_required": true}` with a cookie that has run out. Without a session it is `401 login_required`.
+5. `POST` on a server with no login is `409 login_not_set_up`, and `DELETE` there changes nothing.
+6. A `POST` or `DELETE` from another site is `403 cross_site_request` (§1.1), so a page elsewhere can neither log a browser in nor out.
+7. A failed login is written to the server's log with the caller's address and the count of failures in a row. The user name and the password are never logged. A login refused during a hold was not checked and is not logged.
 
 ## 5. How undo works
 
 `Catalogue` has no undo of its own. The API keeps the record in the event log through the store's public methods.
 
 1. A decision request is one call to `Catalogue.set_decisions` ([catalogue.md](catalogue.md) §4). Each real change writes the store's own `decision_changed` event.
-2. The same call records one `decision_action` event for the roll with the actor `web`. Its detail holds an action id, the decision, and each change as `shot_id`, `old` and `new`.
-3. An undo reads the roll's events, takes the newest `decision_action` whose id no `decision_undone` event names, and makes a second call to `set_decisions`: it sets each shot back to its `old` value and records a `decision_undone` event whose detail names the action in `undoes`.
+2. The same call records one `decision_action` event for the roll with the actor `web`. Its detail holds an action id, the decision, and each change as `shot_id`, `old` and `new`. These are the stored values, so `old` is `reject` where the shot held an earlier release's reject.
+3. An undo reads the roll's events, takes the newest `decision_action` whose id no `decision_undone` event names, and makes a second call to `set_decisions`: it sets each shot back to its `old` value (`undecided` where an earlier release recorded `reject`) and records a `decision_undone` event whose detail names the action in `undoes`.
 4. The log therefore shows the action and its reversal: two `decision_changed` events per shot, one `decision_action` and one `decision_undone`.
 5. An undone action stays undone. There is no redo.
 6. One lock inside the server process runs decision requests, undo, approve and tuning writes one at a time, so two requests never undo the same action. The lock covers one process, which is how `serve` runs.
@@ -423,4 +483,4 @@ docker exec <container> image-roll demo-roll
 6. **The image against a real dataset.** It ran with an empty scratch volume and the demo roll only. immich-go inside the image was started for its version and uploaded nothing.
 7. **Two server processes on one dataset.** The undo lock is per process. The promote lock is a file lock and holds across processes.
 8. **A real browser and a real proxy against the checks of §1.1.** The tests send the headers a browser sends (`Origin`, `Sec-Fetch-Site`, `Host`) through the test client. No browser, no Traefik and no Tailscale has been run against them.
-9. **The login from a browser.** The front end has no login screen yet, and its end-to-end tests run on a server with no login. The session cookie, its `Secure` flag behind a proxy that ends TLS, and the back-off have been driven through the test client only.
+9. **The login behind a proxy.** The front end's end-to-end tests log in from a browser on `127.0.0.1` over plain HTTP, and run a hold of 4 seconds against the real server. The cookie's `Secure` flag behind a proxy that ends TLS and a hold of 30 seconds have been driven through the test client only, the hold with a clock moved by hand.

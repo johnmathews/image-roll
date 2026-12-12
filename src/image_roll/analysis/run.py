@@ -36,6 +36,7 @@ from image_roll.catalogue.analysis_models import (
     Suggestion,
 )
 from image_roll.catalogue.models import (
+    REJECT_RETENTION,
     REVIEWABLE_ROLL_STATES,
     FileRecord,
     Roll,
@@ -73,6 +74,12 @@ class RollSummary:
         return {name: value for name, value in asdict(self).items() if name != "roll"}
 
 
+#: The states of a roll whose review is over and whose files leave the inbox.
+_FINISHED_STATES: frozenset[RollState] = frozenset(
+    {RollState.UPLOADED, RollState.NOTHING_KEPT, RollState.CLOSED}
+)
+
+
 def pending_rolls(catalogue: Catalogue) -> list[Roll]:
     """The rolls still waiting for their first analysis, oldest first."""
     return [roll for roll in reversed(catalogue.list_rolls()) if roll.state is RollState.INGESTED]
@@ -91,7 +98,7 @@ def analyse_roll(
     A first analysis moves the roll from ``ingested`` to ``analysed``. Videos
     are skipped. A shot that gives no image is stored with the reason and no
     score. Raises an :class:`~image_roll.analysis.errors.AnalysisError` for a
-    roll that is approved or uploaded, a missing roll folder, an unusable
+    roll that is past review (approved, uploaded, closed), a missing roll folder, an unusable
     tuning file or a preview cache that cannot be written.
     """
     roll = _reviewable(catalogue, roll_name, "analyse")
@@ -101,7 +108,7 @@ def analyse_roll(
             f"Couldn't analyse roll {roll.name!r}: its folder {folder} is missing, so there "
             "are no files to look at.",
             hint="Check that the photos dataset is mounted and that the roll's folder is "
-            "still in 00_inbox.",
+            "still in 00_inbox. A roll under review keeps its folder there until it is closed.",
         )
     tuning = load_tuning(settings.weights_file, signals)
     decoder = raw_decoder if raw_decoder is not None else RawpyDecoder()
@@ -208,11 +215,22 @@ def _reviewable(catalogue: Catalogue, roll_name: str, doing: str) -> Roll:
     """The roll, when its analysis results may still change."""
     roll = catalogue.get_roll(roll_name)
     if roll.state not in REVIEWABLE_ROLL_STATES:
+        hint = (
+            "Analysis only feeds the review. This roll has been reviewed, and its stored "
+            "results can still be read."
+        )
+        if roll.state in _FINISHED_STATES:
+            # Its files have left the inbox, or are about to: nobody should look for them there.
+            hint += (
+                " Its kept files are under library/. The files of its shots that were not "
+                "kept are in "
+                f"_rejected/{roll.name} for {REJECT_RETENTION.days} days from the close, "
+                "and are then deleted."
+            )
         raise RollNotAnalysableError(
             f"Couldn't {doing} roll {roll.name!r}: it is '{roll.state}', and a roll's analysis "
             "is fixed once the roll is approved. Nothing was changed.",
-            hint="Analysis only feeds the review. This roll has been reviewed, and its stored "
-            "results can still be read.",
+            hint=hint,
         )
     return roll
 

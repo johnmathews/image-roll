@@ -236,7 +236,7 @@ def test_a_write_without_a_session_changes_nothing_and_its_body_is_not_read(
 
     with TestClient(create_app(dataset, static_dir=None), base_url=BASE_URL) as client:
         refused = [
-            client.put(f"/api/shots/{shot}/decision", json={"decision": "reject"}),
+            client.put(f"/api/shots/{shot}/decision", json={"decision": "keep"}),
             client.post(f"/api/rolls/{roll.name}/approve", json={}),
             # Not JSON at all: a 401 and no 415 or 422 shows that nothing looked at it.
             client.post(f"/api/rolls/{roll.name}/approve", content=b"\xff not json"),
@@ -478,19 +478,38 @@ def test_the_gate_reads_the_clock_it_is_given(shared: Settings) -> None:
 # --- criteria 2 and 4: a failed login ---------------------------------------------------------
 
 
+class Clock:
+    """The throttle's clock, moved by hand. No test of the hold waits for real time."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def pass_(self, seconds: float) -> None:
+        self.now += seconds
+
+
 @pytest.fixture
-def door(shared: Settings) -> Iterator[tuple[TestClient, list[float]]]:
-    """A logged-out client, and the waits its server asked for in place of sleeping."""
+def door(shared: Settings) -> Iterator[tuple[TestClient, Clock]]:
+    """A logged-out client, and the clock its server's login throttle reads."""
     app = create_app(shared, static_dir=None)
-    waits: list[float] = []
-
-    async def no_sleep(seconds: float) -> None:
-        waits.append(seconds)
-
+    clock = Clock()
     throttle: LoginThrottle = app.state.login_throttle
-    throttle.sleep = no_sleep
+    throttle.clock = clock
     with TestClient(app, base_url=BASE_URL) as client:
-        yield client, waits
+        yield client, clock
+
+
+def fail(client: TestClient, clock: Clock, times: int) -> Any:
+    """Fail that many logins, each sent the moment the server takes one. The last answer."""
+    answer = None
+    for _ in range(times):
+        answer = attempt(client, TEST_USER, "wrong")
+        wait = error_of(answer, 401, "login_failed")["retry_after_seconds"]
+        clock.pass_(wait)
+    return answer
 
 
 def attempt(client: TestClient, username: str, password: str) -> Any:
@@ -498,7 +517,7 @@ def attempt(client: TestClient, username: str, password: str) -> Any:
 
 
 def test_a_wrong_password_and_an_unknown_user_get_the_same_answer(
-    door: tuple[TestClient, list[float]],
+    door: tuple[TestClient, Clock],
 ) -> None:
     """Acceptance criteria 2 and 4: one body, and it never says which of the two was wrong."""
     client, _ = door
@@ -525,7 +544,7 @@ def test_a_wrong_password_and_an_unknown_user_get_the_same_answer(
 
 
 def test_a_wrong_password_and_an_unknown_user_cost_the_same_scrypt_work(
-    door: tuple[TestClient, list[float]], monkeypatch: pytest.MonkeyPatch
+    door: tuple[TestClient, Clock], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Acceptance criterion 2, the timing class: one scrypt run each, on the stored cost."""
     client, _ = door
@@ -553,7 +572,7 @@ def test_a_wrong_password_and_an_unknown_user_cost_the_same_scrypt_work(
 
 
 def test_a_user_name_or_password_too_long_to_be_real_fails_like_any_other(
-    door: tuple[TestClient, list[float]],
+    door: tuple[TestClient, Clock],
 ) -> None:
     client, _ = door
 
@@ -565,7 +584,7 @@ def test_a_user_name_or_password_too_long_to_be_real_fails_like_any_other(
 
 
 def test_text_that_is_not_valid_unicode_fails_like_any_other(
-    door: tuple[TestClient, list[float]],
+    door: tuple[TestClient, Clock],
 ) -> None:
     """JSON can carry half of a surrogate pair. It is a wrong password, not a server error."""
     client, _ = door
@@ -580,7 +599,7 @@ def test_text_that_is_not_valid_unicode_fails_like_any_other(
 
 
 def test_the_right_user_with_the_right_password_in_another_case_is_wrong(
-    door: tuple[TestClient, list[float]],
+    door: tuple[TestClient, Clock],
 ) -> None:
     client, _ = door
 
@@ -590,49 +609,214 @@ def test_the_right_user_with_the_right_password_in_another_case_is_wrong(
     assert attempt(client, TEST_USER, TEST_PASSWORD).status_code == 200
 
 
-def test_the_sixth_failure_in_a_row_is_delayed_and_the_delay_doubles_to_a_cap(
-    door: tuple[TestClient, list[float]],
+def test_a_failed_login_says_how_long_the_next_one_is_refused(
+    door: tuple[TestClient, Clock],
 ) -> None:
-    """Acceptance criterion 2: five free failures, then 1, 2, 4, 8, 16, 30, 30 seconds."""
-    client, waits = door
+    """W23: four failures earn no wait, then 1, 2, 4, 8, 16, 30, 30 seconds, as whole seconds."""
+    client, clock = door
+    told: list[int] = []
 
-    for _ in range(5):
-        error_of(attempt(client, TEST_USER, "wrong"), 401, "login_failed")
-    assert waits == []
+    for _ in range(11):
+        answer = attempt(client, TEST_USER, "wrong")
+        error = error_of(answer, 401, "login_failed")
+        told.append(error["retry_after_seconds"])
+        # The count the screen's words use is the server's own.
+        assert error["failures_before_wait"] == LoginThrottle.FREE_FAILURES == 5
+        # The header says the same as the body, and is absent when there is no wait.
+        assert answer.headers.get("retry-after") == (str(told[-1]) if told[-1] else None)
+        clock.pass_(told[-1])
 
-    error_of(attempt(client, TEST_USER, "wrong"), 401, "login_failed")
-    assert waits == [1.0]
-
-    for _ in range(7):
-        error_of(attempt(client, "nobody", "wrong"), 401, "login_failed")
-    assert waits == [1.0, 2.0, 4.0, 8.0, 16.0, 30.0, 30.0, 30.0]
+    assert told == [0, 0, 0, 0, 1, 2, 4, 8, 16, 30, 30]
+    assert all(type(seconds) is int for seconds in told)
 
 
-def test_a_success_is_delayed_like_a_failure_and_sets_the_count_back(
-    door: tuple[TestClient, list[float]],
+def test_the_hint_of_a_failed_login_gives_the_wait_in_words(
+    door: tuple[TestClient, Clock],
 ) -> None:
-    client, waits = door
+    client, clock = door
+
+    free = error_of(attempt(client, TEST_USER, "wrong"), 401, "login_failed")
+    assert "Check both and try again." in free["hint"]
+    assert "5 failures in a row" in free["hint"]
+
+    fail(client, clock, 5)
+    held = error_of(attempt(client, TEST_USER, "wrong"), 401, "login_failed")
+    assert held["retry_after_seconds"] == 4
+    assert "wait 4 seconds" in held["hint"]
+
+
+def test_an_attempt_sent_early_is_refused_unchecked_with_the_time_left(
+    door: tuple[TestClient, Clock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """W23 criterion 2: the hold is the server's. An early attempt is not checked at all."""
+    client, clock = door
     for _ in range(7):
+        clock.pass_(60)
         attempt(client, TEST_USER, "wrong")
-    assert waits == [1.0, 2.0]
+    # The seventh failure: 4 seconds.
+    runs: list[bytes] = []
+    real = hashlib.scrypt
 
-    # The right password waits its turn too: the wait must not tell right from wrong.
+    def counted(password: bytes, **options: Any) -> bytes:
+        runs.append(password)
+        return real(password, **options)
+
+    monkeypatch.setattr(hashlib, "scrypt", counted)
+
+    early = attempt(client, TEST_USER, "wrong")
+
+    error = error_of(early, 429, "login_held")
+    assert error["retry_after_seconds"] == 4
+    assert error["failures_before_wait"] == 5
+    assert early.headers["retry-after"] == "4"
+    assert "set-cookie" not in early.headers
+    # What failed, why, and what to do.
+    assert "was not checked" in error["message"]
+    assert "4 seconds" in error["message"]
+    assert "Wait 4 seconds, then try again." in error["hint"]
+    assert runs == []
+
+    # The time left is rounded up, so a caller who waits that long is never early.
+    clock.pass_(2.5)
+    assert (
+        error_of(attempt(client, TEST_USER, "wrong"), 429, "login_held")["retry_after_seconds"] == 2
+    )
+    clock.pass_(1.4)
+    assert (
+        error_of(attempt(client, TEST_USER, "wrong"), 429, "login_held")["retry_after_seconds"] == 1
+    )
+    assert runs == []
+
+
+def test_early_attempts_neither_lengthen_the_hold_nor_shorten_it_nor_count(
+    door: tuple[TestClient, Clock],
+) -> None:
+    """W23 constraint 2: asking early is no way to reset the throttle, or to hold the door shut."""
+    client, clock = door
+    for _ in range(6):
+        clock.pass_(60)
+        attempt(client, TEST_USER, "wrong")
+    throttle: LoginThrottle = client.app.state.login_throttle  # type: ignore[attr-defined]
+    assert throttle.failures == 6
+
+    for _ in range(50):
+        error_of(attempt(client, "nobody", "x"), 429, "login_held")
+    assert throttle.failures == 6
+    assert throttle.wait() == 2
+
+    # At the time the first answer gave, and not before, an attempt is checked again. The
+    # next failure earns the next step: 4 seconds, not 1 and not 30.
+    clock.pass_(1.9)
+    error_of(attempt(client, TEST_USER, "wrong"), 429, "login_held")
+    clock.pass_(0.2)
+    after = error_of(attempt(client, TEST_USER, "wrong"), 401, "login_failed")
+    assert after["retry_after_seconds"] == 4
+    assert throttle.failures == 7
+
+
+def test_the_right_password_during_the_hold_is_not_let_through_early(
+    door: tuple[TestClient, Clock],
+) -> None:
+    """W23 criterion 2: the hold must not tell right from wrong, so it lets neither in."""
+    client, clock = door
+    fail(client, clock, 6)
+    last = attempt(client, TEST_USER, "wrong")
+    assert error_of(last, 401, "login_failed")["retry_after_seconds"] == 4
+
+    clock.pass_(3.9)
+    right = attempt(client, TEST_USER, TEST_PASSWORD)
+    wrong = attempt(client, TEST_USER, "wrong")
+
+    error_of(right, 429, "login_held")
+    assert right.json() == wrong.json()
+    assert right.headers.keys() == wrong.headers.keys()
+    assert "set-cookie" not in right.headers
+    error_of(client.get("/api/rolls"), 401, "login_required")
+
+    # When the time is up the right password works, and the count starts again.
+    clock.pass_(0.2)
     assert attempt(client, TEST_USER, TEST_PASSWORD).status_code == 200
-    assert waits == [1.0, 2.0, 4.0]
-
     client.delete("/api/session")
-    for _ in range(5):
-        attempt(client, TEST_USER, "wrong")
-    assert waits == [1.0, 2.0, 4.0]
-    attempt(client, TEST_USER, "wrong")
-    assert waits == [1.0, 2.0, 4.0, 1.0]
+    assert fail(client, clock, 4).json()["error"]["retry_after_seconds"] == 0
+    assert attempt(client, TEST_USER, "wrong").json()["error"]["retry_after_seconds"] == 1
+
+
+@pytest.mark.parametrize("failures_first", [0, 4, 5, 9])
+def test_the_wait_says_nothing_about_which_of_the_two_was_wrong(
+    shared: Settings, failures_first: int
+) -> None:
+    """W23 criterion 3: after the same history, every kind of wrong login gets the same answer.
+
+    Each kind gets a server of its own with the same failures behind it, so the answers
+    compared are the ones a caller could tell apart: body, status and headers, wait included.
+    """
+    kinds = {
+        "wrong password": (TEST_USER, "not the password"),
+        "unknown user": ("nobody", TEST_PASSWORD),
+        "both wrong": ("nobody", "not the password"),
+        "empty": ("", ""),
+        "too long": (TEST_USER, "p" * 1025),
+    }
+    failed: dict[str, Any] = {}
+    held: dict[str, Any] = {}
+    for kind, (username, password) in kinds.items():
+        app = create_app(shared, static_dir=None)
+        clock = Clock()
+        app.state.login_throttle.clock = clock
+        with TestClient(app, base_url=BASE_URL) as client:
+            fail(client, clock, failures_first)
+            failed[kind] = attempt(client, username, password)
+            held[kind] = attempt(client, username, password)
+
+    def seen(answer: Any) -> tuple[int, Any, dict[str, str]]:
+        return answer.status_code, answer.json(), dict(answer.headers)
+
+    first = seen(failed["wrong password"])
+    assert first[0] == 401
+    assert all(seen(answer) == first for answer in failed.values())
+    second = seen(held["wrong password"])
+    assert second[0] == (429 if failures_first >= 4 else 401)
+    assert all(seen(answer) == second for answer in held.values())
+
+
+def test_attempts_sent_together_are_checked_one_at_a_time_and_the_hold_refuses_the_rest() -> None:
+    """Many attempts at the moment a hold ends buy one check, not one each."""
+
+    async def scenario() -> tuple[int, list[str]]:
+        checked = 0
+
+        async def wrong() -> bool:
+            nonlocal checked
+            checked += 1
+            await asyncio.sleep(0)
+            return False
+
+        clock = Clock()
+        throttle = LoginThrottle(clock=clock)
+        for _ in range(5):
+            clock.pass_(60)
+            await throttle.attempt(wrong)
+        clock.pass_(60)
+        checked = 0
+
+        results = await asyncio.gather(
+            *(throttle.attempt(wrong) for _ in range(6)), return_exceptions=True
+        )
+        return checked, [
+            result.code if isinstance(result, ApiError) else str(result) for result in results
+        ]
+
+    checked, results = asyncio.run(scenario())
+
+    assert checked == 1
+    assert results == ["False"] + ["login_held"] * 5
 
 
 def test_a_request_that_is_no_login_attempt_does_not_count(
-    door: tuple[TestClient, list[float]],
+    door: tuple[TestClient, Clock],
 ) -> None:
-    client, waits = door
-    for _ in range(4):
+    client, _ = door
+    for _ in range(3):
         attempt(client, TEST_USER, "wrong")
 
     error_of(client.post("/api/session", json={"username": TEST_USER}), 422, "invalid_request")
@@ -641,13 +825,27 @@ def test_a_request_that_is_no_login_attempt_does_not_count(
     )
     error_of(client.post("/api/session", content=b"x"), 415, "unsupported_media_type")
     error_of(client.get("/api/rolls"), 401, "login_required")
-    attempt(client, TEST_USER, "wrong")
-    assert waits == []
-    attempt(client, TEST_USER, "wrong")
-    assert waits == [1.0]
+    fourth = error_of(attempt(client, TEST_USER, "wrong"), 401, "login_failed")
+    assert fourth["retry_after_seconds"] == 0
+    fifth = error_of(attempt(client, TEST_USER, "wrong"), 401, "login_failed")
+    assert fifth["retry_after_seconds"] == 1
 
 
-def test_a_refused_body_names_no_password(door: tuple[TestClient, list[float]]) -> None:
+def test_a_held_login_ties_up_no_request(door: tuple[TestClient, Clock]) -> None:
+    """The server answers a held login at once: nothing sleeps, and other requests go on."""
+    client, clock = door
+    fail(client, clock, 10)
+    attempt(client, TEST_USER, "wrong")
+    throttle: LoginThrottle = client.app.state.login_throttle  # type: ignore[attr-defined]
+    assert throttle.wait() == 30
+
+    # The clock stands still. A server that slept for the hold would never answer these.
+    for _ in range(20):
+        error_of(attempt(client, TEST_USER, TEST_PASSWORD), 429, "login_held")
+    assert client.get("/api/health").status_code == 200
+
+
+def test_a_refused_body_names_no_password(door: tuple[TestClient, Clock]) -> None:
     """A validation error quotes the value it refused. The password is never among them."""
     client, _ = door
 
@@ -662,7 +860,7 @@ def test_a_refused_body_names_no_password(door: tuple[TestClient, list[float]]) 
 
 
 def test_a_failed_login_is_logged_without_the_user_name_or_the_password(
-    door: tuple[TestClient, list[float]], caplog: pytest.LogCaptureFixture
+    door: tuple[TestClient, Clock], caplog: pytest.LogCaptureFixture
 ) -> None:
     client, _ = door
     caplog.set_level("WARNING", logger="image_roll.web")
@@ -675,78 +873,35 @@ def test_a_failed_login_is_logged_without_the_user_name_or_the_password(
     assert "hunter2-secret" not in caplog.text
 
 
-def test_the_wait_holds_up_no_other_request_and_attempts_take_turns() -> None:
-    """The back-off sleeps on the event loop, so the rest of the app keeps answering."""
-
-    async def scenario() -> list[str]:
-        seen: list[str] = []
-        release = asyncio.Event()
-
-        async def held(seconds: float) -> None:
-            seen.append(f"waiting {seconds}")
-            await release.wait()
-
-        async def wrong() -> bool:
-            seen.append("checked")
-            return False
-
-        throttle = LoginThrottle(sleep=held)
-        for _ in range(5):
-            await throttle.attempt(wrong)
-        seen.clear()
-
-        first = asyncio.create_task(throttle.attempt(wrong))
-        second = asyncio.create_task(throttle.attempt(wrong))
-        await asyncio.sleep(0)
-        await asyncio.sleep(0)
-        seen.append("another request answered")
-        release.set()
-        await first
-        await second
-        return seen
-
-    assert asyncio.run(scenario()) == [
-        "waiting 1.0",
-        "another request answered",
-        "checked",
-        "waiting 2.0",
-        "checked",
-    ]
-
-
-def test_when_eight_attempts_wait_the_next_is_turned_away_unchecked() -> None:
+def test_when_eight_attempts_wait_for_a_check_the_next_is_turned_away_unchecked() -> None:
     async def scenario() -> tuple[ApiError, int, list[bool]]:
         release = asyncio.Event()
         checked = 0
 
-        async def held(seconds: float) -> None:
-            await release.wait()
-
-        async def wrong() -> bool:
+        async def slow() -> bool:
             nonlocal checked
             checked += 1
-            return False
+            await release.wait()
+            return True
 
-        throttle = LoginThrottle(sleep=held)
-        for _ in range(5):
-            await throttle.attempt(wrong)
-        waiting = [asyncio.create_task(throttle.attempt(wrong)) for _ in range(8)]
+        throttle = LoginThrottle(clock=Clock())
+        waiting = [asyncio.create_task(throttle.attempt(slow)) for _ in range(8)]
         await asyncio.sleep(0)
         with pytest.raises(ApiError) as turned_away:
             # A ninth attempt that queued instead would wait for ever: fail in a second.
-            await asyncio.wait_for(throttle.attempt(wrong), timeout=1)
+            await asyncio.wait_for(throttle.attempt(slow), timeout=1)
         release.set()
         results = [await task for task in waiting]
         # With the queue empty again, an attempt is taken.
-        await throttle.attempt(wrong)
+        await throttle.attempt(slow)
         return turned_away.value, checked, results
 
     error, checked, results = asyncio.run(scenario())
 
     assert (error.status, error.code) == (429, "login_busy")
-    assert "Wait" in (error.hint or "")
-    assert results == [False] * 8
-    assert checked == 5 + 8 + 1
+    assert "try again" in (error.hint or "")
+    assert results == [True] * 8
+    assert checked == 8 + 1
 
 
 # --- other sites ------------------------------------------------------------------------------

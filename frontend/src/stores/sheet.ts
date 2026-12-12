@@ -15,17 +15,21 @@
  *    dropped, and the roll is read once when the last write has been answered.
  * 4. An undo or an approval that follows a failed write is never sent. An approval also reads
  *    the roll first, and is sent only when the server holds the decisions that were confirmed.
+ * 5. Between the two presses of Approve roll nothing changes a decision: a decision and an undo
+ *    are not taken, and a change that arrives all the same (a refusal, a read) cancels the step.
+ * 6. A decision the server refused stays on screen until it is retried or dismissed, and the
+ *    roll cannot be approved while it does.
  */
 import { defineStore } from 'pinia'
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 
 import { type ApiError, api, asApiError, isNotFound, isTimeout, isUnreachable } from '@/api/client'
 import type { Counts, Decision, Group, RollDetail, RollHead, Shot } from '@/api/types'
 import * as copy from '@/lib/copy'
-import type { ApproveFigures, ErrorCopy } from '@/lib/copy'
+import { type ApproveFigures, type ErrorCopy, approveFigures } from '@/lib/copy'
 import { serverSays } from '@/lib/failures'
 import { isVideo, readingOrder, step } from '@/lib/navigation'
-import { type Section, buildSections } from '@/lib/sections'
+import { type Section, buildSections, onlyShots } from '@/lib/sections'
 
 import { useRollsStore } from './rolls'
 
@@ -44,7 +48,34 @@ export interface Problem {
   retry: (() => Promise<void>) | null
 }
 
-export type ApprovalStep = 'idle' | 'confirming' | 'approving'
+/**
+ * A decision the server refused or did not answer. It stays until it is retried and saved, a
+ * later decision on its shots is saved, or it is dismissed.
+ */
+export interface Refusal {
+  id: number
+  decision: Decision
+  /** The shots it was for, which still show what the server last confirmed. */
+  shotIds: readonly number[]
+  copy: ErrorCopy
+  retryLabel: string
+}
+
+/** What a shot's tile says beyond its decision. */
+export interface ShotNote {
+  /** The decision the server refused for it. */
+  refused?: Decision
+  /** True when its files are in `_rejected/<roll>/`: the roll is closed and the shot was not kept. */
+  setAside?: boolean
+  /** True when those files have been deleted. */
+  deleted?: boolean
+}
+
+/**
+ * Where Approve roll is: before the first press, between the two presses, with the server, or
+ * at the second confirmation of a roll with no shot kept.
+ */
+export type ApprovalStep = 'idle' | 'confirming' | 'confirmingNothing' | 'approving'
 
 /** A request that changes a roll, from the press until the server has answered it. */
 interface Write {
@@ -55,19 +86,8 @@ interface Write {
   clean: boolean
 }
 
-/** What the approve line states, from a roll's counts. */
-const figuresOf = (counts: Counts): ApproveFigures => ({
-  total: counts.shots,
-  sending: counts.shots - counts.rejected,
-  rejected: counts.rejected,
-  undecided: counts.undecided,
-})
-
 const sameFigures = (one: ApproveFigures, other: ApproveFigures): boolean =>
-  one.total === other.total &&
-  one.sending === other.sending &&
-  one.rejected === other.rejected &&
-  one.undecided === other.undecided
+  one.total === other.total && one.kept === other.kept && one.notKept === other.notKept
 
 export const useSheetStore = defineStore('sheet', () => {
   const name = ref<string | null>(null)
@@ -79,14 +99,25 @@ export const useSheetStore = defineStore('sheet', () => {
   const focusedId = ref<number | null>(null)
   const toast = ref<Toast | null>(null)
   const problem = ref<Problem | null>(null)
+  /** The decisions the server refused, the newest first. */
+  const refused = ref<
+    { id: number; decision: Decision; shotIds: number[]; unknown: boolean; says: string | null }[]
+  >([])
   const approval = reactive({
     step: 'idle' as ApprovalStep,
     failed: null as ErrorCopy | null,
     /** True when the approval happened on this screen, so the result is announced. */
     justApproved: false,
+    /** The sheet's one filter, for the confirm step: every shot, or only the shots not kept. */
+    showing: 'all' as 'all' | 'notKept',
   })
+  /** How many writes of any roll are not answered yet. `waiting` holds them. */
+  const unanswered = ref(0)
 
   let toastId = 0
+  let refusalId = 0
+  /** The figures on the confirm line when the first press was made. */
+  let noted: ApproveFigures | null = null
   let saidReadOnly = false
   /** The writes not answered yet, in the order they were made. The first is with the server. */
   let waiting: Write[] = []
@@ -99,9 +130,20 @@ export const useSheetStore = defineStore('sheet', () => {
   /** Each shot's decision as the server last confirmed it: in a read, or in a write's answer. */
   const confirmed = new Map<number, Decision>()
 
-  const sections = computed<Section[]>(() => buildSections(groups.value, notScored.value))
-  const order = computed<Shot[]>(() => readingOrder(groups.value, notScored.value))
-  const byId = computed(() => new Map(order.value.map((shot) => [shot.id, shot])))
+  /** Every shot of the roll, in reading order, whatever the sheet shows. */
+  const all = computed<Shot[]>(() => readingOrder(groups.value, notScored.value))
+  const byId = computed(() => new Map(all.value.map((shot) => [shot.id, shot])))
+  const sections = computed<Section[]>(() => {
+    const every = buildSections(groups.value, notScored.value)
+    // The filter exists only in the confirm step, on a roll in review: not kept is not marked keep.
+    return approval.showing === 'notKept'
+      ? onlyShots(every, (shot) => shot.decision !== 'keep')
+      : every
+  })
+  /** The shots the sheet shows, in the order J and K walk them. */
+  const order = computed<Shot[]>(() =>
+    approval.showing === 'all' ? all.value : sections.value.flatMap((section) => section.shots),
+  )
   const reviewable = computed(() => roll.value?.reviewable ?? false)
   const focused = computed<Shot | null>(() =>
     focusedId.value === null ? null : (byId.value.get(focusedId.value) ?? null),
@@ -109,18 +151,69 @@ export const useSheetStore = defineStore('sheet', () => {
 
   /** The header's counts, from the shots on screen, so they follow a decision at once. */
   const counts = computed<Counts>(() => {
-    const tally: Counts = { shots: 0, kept: 0, rejected: 0, undecided: 0, videos: 0 }
-    for (const shot of order.value) {
+    // Past review the decisions no longer say what was kept: the API's counts do (§4.2).
+    if (roll.value !== null && !roll.value.reviewable) return roll.value.counts
+    const tally: Counts = { shots: 0, kept: 0, not_kept: 0, deleted: 0, videos: 0 }
+    for (const shot of all.value) {
       tally.shots += 1
       if (shot.decision === 'keep') tally.kept += 1
-      else if (shot.decision === 'reject') tally.rejected += 1
-      else tally.undecided += 1
+      else tally.not_kept += 1
       if (isVideo(shot)) tally.videos += 1
     }
     return tally
   })
 
-  const figures = computed<ApproveFigures>(() => figuresOf(counts.value))
+  /**
+   * What the approve line states. The counts are the API's own, from the last read of the roll
+   * or the last write's answer. Only while a write is not answered yet, and the API has no
+   * count to give, are they counted from the screen.
+   */
+  const figures = computed<ApproveFigures>(() =>
+    approveFigures(
+      roll.value !== null && unanswered.value === 0 ? roll.value.counts : counts.value,
+      roll.value?.retention_days ?? 0,
+    ),
+  )
+
+  /** The refused decisions as the screen says them, the newest first. */
+  const refusals = computed<Refusal[]>(() =>
+    refused.value.map((each) => {
+      const names = each.shotIds.map((id) => byId.value.get(id)?.name ?? String(id))
+      const one = each.shotIds.length === 1 ? byId.value.get(each.shotIds[0]!) : undefined
+      return {
+        id: each.id,
+        decision: each.decision,
+        shotIds: each.shotIds,
+        copy: each.unknown
+          ? copy.errors.refusedUnknown(each.decision, names)
+          : copy.errors.refusedDecision(each.decision, names, one?.decision ?? null, each.says),
+        retryLabel: copy.errors.retryRefused(each.decision),
+      }
+    }),
+  )
+
+  /**
+   * How many changes were not saved and still have their message on screen: the refused
+   * decisions, and an undo that failed. Approve roll is off while there is one.
+   */
+  const blocked = computed(
+    () => refused.value.length + (problem.value !== null && reviewable.value ? 1 : 0),
+  )
+
+  /** What each shot's tile says beyond its decision. Only shots with something to say are in it. */
+  const notes = computed(() => {
+    const found = new Map<number, ShotNote>()
+    // Oldest first, so the newest refusal of a shot is the one its tile names.
+    for (const each of [...refused.value].reverse()) {
+      for (const id of each.shotIds) found.set(id, { refused: each.decision })
+    }
+    // What became of a shot's files is the API's to say (`outcome`), never guessed here.
+    for (const shot of all.value) {
+      if (shot.outcome === 'set_aside') found.set(shot.id, { setAside: true })
+      else if (shot.outcome === 'deleted') found.set(shot.id, { deleted: true })
+    }
+    return found
+  })
 
   const shot = (id: number): Shot | null => byId.value.get(id) ?? null
 
@@ -133,6 +226,14 @@ export const useSheetStore = defineStore('sheet', () => {
   /** Clears the toast. With an id, only if that toast is still the one showing. */
   function dismissToast(id?: number): void {
     if (id === undefined || toast.value?.id === id) toast.value = null
+  }
+
+  /** Takes shots out of the refused decisions. A refusal left with no shot goes. */
+  function resolveRefusals(ids: readonly number[]): void {
+    if (refused.value.length === 0) return
+    refused.value = refused.value
+      .map((each) => ({ ...each, shotIds: each.shotIds.filter((id) => !ids.includes(id)) }))
+      .filter((each) => each.shotIds.length > 0)
   }
 
   /** True while a write of the roll on screen has not been answered. */
@@ -162,9 +263,14 @@ export const useSheetStore = defineStore('sheet', () => {
     groups.value = detail.groups
     notScored.value = detail.not_scored
     confirmed.clear()
-    for (const each of order.value) confirmed.set(each.id, each.decision)
+    for (const each of all.value) confirmed.set(each.id, each.decision)
     draw(waiting.flatMap((write) => write.sets?.ids ?? []))
-    if (focusedId.value === null || !byId.value.has(focusedId.value)) {
+    if (!detail.roll.reviewable) {
+      // Nothing can be retried on a roll past review, and nothing is waiting to be confirmed.
+      refused.value = []
+      leaveConfirm()
+    }
+    if (focusedId.value === null || !order.value.some((each) => each.id === focusedId.value)) {
       focusedId.value = order.value[0]?.id ?? null
     }
   }
@@ -176,6 +282,7 @@ export const useSheetStore = defineStore('sheet', () => {
    */
   function inTurn(write: Write, send: (clean: boolean) => Promise<boolean>): Promise<void> {
     waiting.push(write)
+    unanswered.value = waiting.length
     writesMade += 1
     if (write.sets) draw(write.sets.ids)
 
@@ -190,6 +297,7 @@ export const useSheetStore = defineStore('sheet', () => {
         }
         // Its shots now show the next waiting decision, or what the server confirmed.
         if (write.sets) draw(write.sets.ids)
+        unanswered.value = waiting.length
       }
     }
     const turn = lastWrite.then(run, run)
@@ -246,8 +354,9 @@ export const useSheetStore = defineStore('sheet', () => {
       confirmed.clear()
       toast.value = null
       problem.value = null
+      refused.value = []
       saidReadOnly = false
-      approval.step = 'idle'
+      leaveConfirm()
       approval.failed = null
       approval.justApproved = false
       // A write of this roll can still be waiting: the roll failed to load and is tried again.
@@ -275,7 +384,7 @@ export const useSheetStore = defineStore('sheet', () => {
   }
 
   function focus(id: number): void {
-    if (byId.value.has(id)) focusedId.value = id
+    if (order.value.some((each) => each.id === id)) focusedId.value = id
   }
 
   /** J and K: the next or the previous shot, across groups. */
@@ -287,7 +396,7 @@ export const useSheetStore = defineStore('sheet', () => {
     )
   }
 
-  /** P, X and Z on a roll past review do nothing, and say why the first time. */
+  /** P, U and Z on a roll past review do nothing, and say why the first time. */
   function sayReadOnly(): void {
     if (saidReadOnly) return
     saidReadOnly = true
@@ -295,7 +404,7 @@ export const useSheetStore = defineStore('sheet', () => {
   }
 
   /**
-   * Keep or reject: the focused shot, or the shots named. The screen changes at once. If the
+   * Keep, or clear a keep: the focused shot, or the shots named. The screen changes at once. If the
    * server refuses or does not answer, the shots show what the server last confirmed and an
    * error says why.
    */
@@ -305,14 +414,14 @@ export const useSheetStore = defineStore('sheet', () => {
     if (!reviewable.value) return sayReadOnly()
     // The approval was confirmed with the decisions as they were.
     if (approval.step === 'approving') return
+    // The confirm line was read with the decisions as they are.
+    if (approval.step !== 'idle') return sayConfirming()
     const wanted = ids ?? (focusedId.value === null ? [] : [focusedId.value])
     const targets = wanted
       .map((id) => byId.value.get(id))
       .filter((each): each is Shot => each !== undefined && each.decision !== decision)
     if (targets.length === 0) return
     const targetIds = targets.map((each) => each.id)
-    const names = targets.map((each) => each.name)
-    problem.value = null
     const shown = show(copy.toast.decided(decision, targets.length), true)
 
     await inTurn({ roll: rollName, sets: { ids: targetIds, decision }, clean: true }, async () => {
@@ -320,7 +429,12 @@ export const useSheetStore = defineStore('sheet', () => {
         const result = await api.setDecision(rollName, targetIds, decision)
         if (name.value !== rollName) return true
         for (const id of targetIds) confirmed.set(id, decision)
-        if (roll.value) roll.value.undoable = result.undoable
+        if (roll.value) {
+          roll.value.undoable = result.undoable
+          roll.value.counts = result.counts
+        }
+        // The shots now hold a decision the reviewer made after any refusal for them.
+        resolveRefusals(targetIds)
         return true
       } catch (failure) {
         if (name.value !== rollName) return false
@@ -336,21 +450,57 @@ export const useSheetStore = defineStore('sheet', () => {
             retry: null,
           }
         } else {
-          problem.value = {
-            copy: isTimeout(error)
-              ? copy.errors.decisionUnknown(names)
-              : copy.errors.decision(names, serverSays(error)),
-            retryLabel: copy.errors.retryDecision,
-            // A retry with nothing left to change (the server had saved it) clears the error.
-            retry: () => {
-              problem.value = null
-              return decide(decision, targetIds)
-            },
-          }
+          // The newest refusal of a shot is the one that stands for it.
+          resolveRefusals(targetIds)
+          refusalId += 1
+          refused.value.unshift({
+            id: refusalId,
+            decision,
+            shotIds: targetIds,
+            unknown: isTimeout(error),
+            says: serverSays(error),
+          })
         }
         return false
       }
     })
+  }
+
+  /**
+   * Sends a refused decision again. It goes when the server saves it, and also when nothing is
+   * left to change: the server had saved it after all.
+   */
+  async function retryRefusal(id: number): Promise<void> {
+    const refusal = refused.value.find((each) => each.id === id)
+    if (refusal === undefined) return
+    if (approval.step !== 'idle') return sayConfirming()
+    const left = refusal.shotIds.filter(
+      (each) => byId.value.get(each)?.decision !== refusal.decision,
+    )
+    if (left.length === 0) return dismissRefusal(id)
+    await decide(refusal.decision, left)
+    // A shot that got the decision some other way meanwhile has nothing left to retry.
+    if (left.length < refusal.shotIds.length) {
+      resolveRefusals(refusal.shotIds.filter((each) => !left.includes(each)))
+    }
+  }
+
+  /** Takes a refused decision's message away. Its shots stand as the server has them. */
+  function dismissRefusal(id: number): void {
+    refused.value = refused.value.filter((each) => each.id !== id)
+  }
+
+  /** Puts focus on the first shot of a refused decision. */
+  function showRefusal(id: number): void {
+    const first = refused.value.find((each) => each.id === id)?.shotIds[0]
+    if (first === undefined) return
+    if (!order.value.some((each) => each.id === first)) approval.showing = 'all'
+    focus(first)
+  }
+
+  /** Takes away the message of an undo that failed, or of a decision on an approved roll. */
+  function dismissProblem(): void {
+    problem.value = null
   }
 
   /** Z: undo the last decision action, whichever shots it changed. */
@@ -359,6 +509,7 @@ export const useSheetStore = defineStore('sheet', () => {
     if (rollName === null || roll.value === null) return
     if (!reviewable.value) return sayReadOnly()
     if (approval.step === 'approving') return
+    if (approval.step !== 'idle') return sayConfirming()
 
     await inTurn({ roll: rollName, sets: null, clean: true }, async (clean) => {
       if (name.value !== rollName || roll.value === null) return false
@@ -377,7 +528,10 @@ export const useSheetStore = defineStore('sheet', () => {
         if (name.value !== rollName) return true
         for (const change of result.restored) confirmed.set(change.shot_id, change.to)
         draw(result.restored.map((change) => change.shot_id))
-        if (roll.value) roll.value.undoable = result.undoable
+        if (roll.value) {
+          roll.value.undoable = result.undoable
+          roll.value.counts = result.counts
+        }
         problem.value = null
         const [first] = result.restored
         if (first === undefined) return true
@@ -421,16 +575,65 @@ export const useSheetStore = defineStore('sheet', () => {
     })
   }
 
-  /** The first press of Approve roll. Nothing is sent: the second step asks once more. */
+  /** P, U or Z between the two presses of Approve roll: nothing changes, and a toast says why. */
+  function sayConfirming(): void {
+    show(copy.toast.confirming, false)
+  }
+
+  /** Ends the confirm step, whichever way it ended. The sheet shows every shot again. */
+  function leaveConfirm(): void {
+    approval.step = 'idle'
+    approval.showing = 'all'
+    noted = null
+  }
+
+  /**
+   * The first press of Approve roll. Nothing is sent: the second step asks once more. It is not
+   * taken while a change that wasn't saved still has its message on screen: the roll would be
+   * approved with a decision the reviewer did not mean.
+   */
   function beginApprove(): void {
     if (!reviewable.value || approval.step !== 'idle') return
+    if (blocked.value > 0) {
+      show(copy.approve.blocked(blocked.value), false)
+      return
+    }
     approval.failed = null
+    noted = { ...figures.value }
     approval.step = 'confirming'
   }
 
   function cancelApprove(): void {
-    if (approval.step === 'confirming') approval.step = 'idle'
+    if (approval.step === 'confirming' || approval.step === 'confirmingNothing') leaveConfirm()
   }
+
+  /** "Show not kept" and "Show all shots": the confirm step's look at what will be deleted. */
+  function toggleNotKept(): void {
+    if (approval.step !== 'confirming' && approval.step !== 'confirmingNothing') return
+    approval.showing = approval.showing === 'all' ? 'notKept' : 'all'
+    if (!order.value.some((each) => each.id === focusedId.value)) {
+      focusedId.value = order.value[0]?.id ?? null
+    }
+  }
+
+  // Between the two presses the confirm line must stay as it was read. No decision and no undo
+  // is taken then, so a change of the figures came from elsewhere: a decision made before the
+  // first press was refused, or a read showed another window's change. A change that was not
+  // saved (a refusal, a failed undo) ends it too, whatever the figures. The step closes and a
+  // message says why.
+  watch(
+    () => [figures.value, blocked.value] as const,
+    ([now, unsaved]) => {
+      if (approval.step !== 'confirming' && approval.step !== 'confirmingNothing') return
+      if (noted !== null && sameFigures(now, noted) && unsaved === 0) return
+      leaveConfirm()
+      approval.failed = copy.errors.approvalCancelled
+    },
+    { flush: 'sync' },
+  )
+
+  /** True when the server answered an approval with `no_shot_kept`: ask the reviewer once more. */
+  let askNothing = false
 
   /**
    * Reads the roll from inside a write's turn and answers it, or the failure. Nothing else is
@@ -445,14 +648,15 @@ export const useSheetStore = defineStore('sheet', () => {
   }
 
   /**
-   * The approval's turn. Approving cannot be undone and sends every shot that is not rejected,
-   * so it is sent only when every write before it worked and the server holds the decisions
-   * the reviewer confirmed. Answers whether the roll is approved.
+   * The approval's turn. Approving cannot be undone, and every shot that is not marked keep is
+   * deleted after it, so it is sent only when every write before it worked and the server holds
+   * the decisions the reviewer confirmed. Answers whether the roll is approved.
    */
   async function approveInTurn(
     rollName: string,
     confirmedFigures: ApproveFigures,
     clean: boolean,
+    keepNothing: boolean,
   ): Promise<boolean> {
     if (name.value !== rollName) return false
     if (!clean) {
@@ -467,8 +671,11 @@ export const useSheetStore = defineStore('sheet', () => {
     }
     const serverShots = readingOrder(detail.groups, detail.not_scored)
     const asConfirmed =
-      sameFigures(confirmedFigures, figuresOf(detail.roll.counts)) &&
-      serverShots.length === order.value.length &&
+      sameFigures(
+        confirmedFigures,
+        approveFigures(detail.roll.counts, detail.roll.retention_days),
+      ) &&
+      serverShots.length === all.value.length &&
       serverShots.every((each) => byId.value.get(each.id)?.decision === each.decision)
     take(detail)
     if (!detail.roll.reviewable) return true // approved from another window: the screen says so
@@ -477,10 +684,17 @@ export const useSheetStore = defineStore('sheet', () => {
       return false
     }
     try {
-      const result = await api.approve(rollName)
+      const result = keepNothing
+        ? await api.approve(rollName, { keepNothing: true })
+        : await api.approve(rollName)
       if (name.value !== rollName) return true
       roll.value = { ...result.roll, undoable: 0 }
+      // The decisions were read a moment ago and are what the server approved: a shot marked
+      // keep is kept, and every other shot is not (the app never asks to keep everything).
+      // The next read of the roll brings the server's own answer.
+      for (const shot of all.value) shot.outcome = shot.decision === 'keep' ? 'kept' : 'not_kept'
       approval.justApproved = true
+      refused.value = []
       toast.value = null
       // Any error still shown is older than the second press, and its retry can no longer run.
       problem.value = null
@@ -499,6 +713,17 @@ export const useSheetStore = defineStore('sheet', () => {
         else take(now)
       }
       if (!reviewable.value) return true
+      if (error.code === 'no_shot_kept' && !keepNothing) {
+        // Nothing was approved. The server asks for an explicit confirmation that nothing of
+        // the roll is kept, so the app asks the reviewer once more (docs/api.md §4.9).
+        askNothing = true
+        return true
+      }
+      if (error.code === 'shots_kept' && roll.value !== null) {
+        // The confirmation went stale: a shot is marked keep now. The roll was read again.
+        approval.failed = copy.errors.approvalShotsKept(roll.value.counts)
+        return false
+      }
       approval.failed = isTimeout(error)
         ? copy.errors.approvalUnknown
         : copy.errors.approval(serverSays(error))
@@ -509,16 +734,28 @@ export const useSheetStore = defineStore('sheet', () => {
   /** The second press. Approving cannot be undone, so it never runs without the first. */
   async function confirmApprove(): Promise<void> {
     const rollName = name.value
-    if (rollName === null || approval.step !== 'confirming' || !reviewable.value) return
-    approval.step = 'approving'
+    if (rollName === null || !reviewable.value) return
+    if (approval.step !== 'confirming' && approval.step !== 'confirmingNothing') return
+    // The press at the second confirmation says that nothing of the roll is kept.
+    const keepNothing = approval.step === 'confirmingNothing'
     // What the confirm line said when it was pressed.
     const confirmedFigures = { ...figures.value }
+    approval.step = 'approving'
+    approval.showing = 'all'
+    askNothing = false
 
     await inTurn({ roll: rollName, sets: null, clean: true }, async (clean) => {
       try {
-        return await approveInTurn(rollName, confirmedFigures, clean)
+        return await approveInTurn(rollName, confirmedFigures, clean, keepNothing)
       } finally {
-        if (name.value === rollName) approval.step = 'idle'
+        if (name.value === rollName) {
+          if (askNothing && reviewable.value && blocked.value === 0) {
+            noted = { ...figures.value }
+            approval.step = 'confirmingNothing'
+          } else {
+            leaveConfirm()
+          }
+        }
       }
     })
     // The roll list shows the roll's new state.
@@ -535,9 +772,13 @@ export const useSheetStore = defineStore('sheet', () => {
     focusedId,
     toast,
     problem,
+    refusals,
+    blocked,
+    notes,
     approval,
     sections,
     order,
+    all,
     counts,
     figures,
     reviewable,
@@ -549,8 +790,13 @@ export const useSheetStore = defineStore('sheet', () => {
     move,
     decide,
     undo,
+    retryRefusal,
+    dismissRefusal,
+    showRefusal,
+    dismissProblem,
     beginApprove,
     cancelApprove,
+    toggleNotKept,
     confirmApprove,
     dismissToast,
   }

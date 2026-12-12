@@ -95,6 +95,11 @@ def format_summary(result: IngestResult) -> list[str]:
         )
 
     lines.append(_count("duplicates skipped", len(result.duplicates)))
+    if result.already_kept or result.already_rejected:
+        lines.append(
+            f"    {_files(result.already_kept)} already kept, {result.already_rejected} already "
+            "set aside or deleted: not imported again."
+        )
     lines.extend(
         f"    {duplicate.rel_path}: same content as {duplicate.same_as}"
         for duplicate in result.duplicates
@@ -121,6 +126,10 @@ def format_summary(result: IngestResult) -> list[str]:
         for leftover in result.leftovers_kept
     )
     return lines
+
+
+def _files(count: int) -> str:
+    return f"{count} file" if count == 1 else f"{count} files"
 
 
 def _count(label: str, count: int, detail: str = "") -> str:

@@ -17,10 +17,10 @@ from typing import Any
 
 from image_roll.analysis.errors import TuningFileError
 from image_roll.analysis.grouping import HASH_BITS
-from image_roll.analysis.signals import DEFAULT_SIGNALS, SHARPNESS, Signal
+from image_roll.analysis.signals import DEFAULT_SIGNALS, REASON_SOFT, SHARPNESS, Signal
 from image_roll.catalogue.analysis_models import ShotRanking, SignalValue, Suggestion
 
-REASON_BLURRED = "Blurred"
+REASON_BLURRY = "Blurry"
 REASON_DUPLICATE = "Exact duplicate"
 
 _WEIGHTS = "weights"
@@ -219,11 +219,27 @@ def _score(candidate: Candidate, tuning: Tuning) -> float:
     return round(100.0 * sum(weight * score for weight, score in weighted) / total, 2)
 
 
+def displayed_reasons(
+    signal_reasons: Sequence[str], suggestion_reason: str | None
+) -> tuple[str, ...]:
+    """The signal reasons a shot shows, given why the ranking suggests a reject.
+
+    Sharpness gives one word, not two. Below the blur floor the ranking says
+    "Blurry" (:func:`_reject_reason`, which follows the tuned floor), and the
+    signal's "Soft" is dropped. From the floor up to the soft threshold the
+    signal's "Soft" stands alone. The boundaries: a score exactly at the floor
+    is "Soft", and a score exactly at the soft threshold has neither.
+    """
+    if suggestion_reason == REASON_BLURRY:
+        return tuple(reason for reason in signal_reasons if reason != REASON_SOFT)
+    return tuple(signal_reasons)
+
+
 def _reject_reason(candidate: Candidate, tuning: Tuning, better: set[str | None]) -> str | None:
     """Why this frame is a clear failure, or ``None``. ``better`` holds better-ranked digests."""
     for signal in candidate.signals:
         if signal.name == SHARPNESS and signal.score < tuning.blur_floor:
-            return REASON_BLURRED
+            return REASON_BLURRY
     if candidate.proxy_digest is not None and candidate.proxy_digest in better:
         return REASON_DUPLICATE
     return None

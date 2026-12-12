@@ -48,7 +48,7 @@ _QUOTED = 80
 
 
 #: Sent on every response. A page on another site that showed the app in a frame could
-#: have its visitor click Keep, Reject or Approve without seeing them, and those clicks
+#: have its visitor click Keep or Approve without seeing them, and those clicks
 #: are same-origin requests. No page of the app is ever meant to be framed.
 NO_FRAMING = {"Content-Security-Policy": "frame-ancestors 'none'", "X-Frame-Options": "DENY"}
 #: Sent on every response. ``nosniff``: a browser uses the type the server names and never

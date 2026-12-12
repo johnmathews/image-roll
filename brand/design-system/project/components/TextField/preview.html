@@ -1,0 +1,43 @@
+<!-- @dsCard group="Controls" height=300 subtitle="A label over one line of typed text" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TextField — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph { width: 12px; height: 12px; flex: none; }
+  .glyph-error { width: 14px; height: 14px; flex: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .field { display: grid; gap: var(--space-1); min-width: 0; }
+  .field > span { color: var(--ink-secondary); }
+  .field input { width: 100%; height: 32px; padding: 0 var(--space-2); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); }
+  /* Under 640px a field is 44px tall, and its text is 16px so a phone does not zoom the page.
+     The preview shows that size by name, so each example keeps its size at any card width. */
+  .field.is-touch input { height: 44px; font-size: 16px; }
+  .stack { display: grid; gap: var(--space-4); }
+  .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3) var(--space-4); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  .eg-block { width: 240px; max-width: 100%; }
+</style>
+</head>
+<body>
+<div class="stack">
+<div class="row">
+<div class="eg-block"><p class="eg caption">Empty</p><label class="field"><span class="caption">User name</span><input class="body" type="text" value="" autocomplete="off"></label></div>
+<div class="eg-block"><p class="eg caption">With focus</p><label class="field"><span class="caption">User name</span><input class="body is-focus" type="text" value="" autocomplete="off"></label></div>
+<div class="eg-block"><p class="eg caption">Filled in</p><label class="field"><span class="caption">User name</span><input class="body" type="text" value="demo" autocomplete="off"></label></div>
+<div class="eg-block"><p class="eg caption">A password shows as dots</p><label class="field"><span class="caption">Password</span><input class="body" type="password" value="demo-password" autocomplete="off"></label></div>
+</div>
+<div class="row">
+<div class="eg-block"><p class="eg caption">Under 640px: 44px tall, with 16px text</p><label class="field is-touch"><span class="caption">User name</span><input class="body" type="text" value="demo" autocomplete="off"></label></div>
+</div>
+</div>
+<script></script>
+</body>
+</html>

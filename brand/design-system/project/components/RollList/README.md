@@ -16,7 +16,9 @@ Every roll on the server, newest first, each with its state in words.
 | Ready for review, or part reviewed | "48 shots · in review" |
 | Approved, upload not finished | "52 shots · waiting for upload" |
 | Approved, upload failed | The error glyph and "Upload failed", both in `error-ink` |
-| Uploaded | "81 shots · uploaded" |
+| Uploaded, not closed yet | "81 shots · uploaded" |
+| Approved with no shot kept | "12 shots · nothing kept" |
+| Closed: kept files in the library, other files set aside | "36 shots · closed" |
 
 - **Current:** a `tile` fill and a 2px `accent` marker down the left edge, with `aria-current="page"`.
 - **Hover:** a `tile` fill.

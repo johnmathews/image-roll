@@ -133,7 +133,7 @@ def _say_login(args: argparse.Namespace, settings: Settings) -> None:
         if not is_loopback(args.host):
             print(
                 f"warning: with no login, the server listens on {args.host}, so anyone who can "
-                "reach this port can read, reject and approve photos by sending "
+                "reach this port can read photos and approve rolls by sending "
                 "Host: localhost. Publish the port on this machine only (as a container "
                 f"with -p 127.0.0.1:{args.port}:{args.port}), or set {ENV_LOGIN_USER}, "
                 f"{ENV_LOGIN_PASSWORD_HASH} and {ENV_SESSION_SECRET}.",

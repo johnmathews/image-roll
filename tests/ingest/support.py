@@ -4,15 +4,29 @@ from __future__ import annotations
 
 import errno
 import os
+import shutil
 import socket
 import stat
+from collections.abc import Collection
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
-from image_roll.catalogue.models import FileRecord, Roll, Shot
+from image_roll.catalogue.models import (
+    REJECT_RETENTION,
+    FileRecord,
+    Roll,
+    RollState,
+    Shot,
+    Stage,
+)
 from image_roll.catalogue.store import Catalogue, Event
 from image_roll.config import Settings
+from image_roll.promote.promote import READY_MARKER, promote_roll
+from image_roll.upload.archive import archive_roll
+from image_roll.upload.close import close_roll
+from tests.support.decisions import keep_all_but
 
 #: The roll the synthetic card becomes: its earliest capture date and its commonest model.
 ROLL = "2026-12-11_ec-1_01"
@@ -98,6 +112,64 @@ def events(settings: Settings, action: str | None = None) -> list[Event]:
     """Every event, or those with one action, oldest first."""
     with Catalogue.open(settings.catalogue_db) as catalogue:
         return [event for event in catalogue.events() if action in (None, event.action)]
+
+
+def finish_roll(
+    settings: Settings,
+    name: str,
+    *,
+    not_kept: Collection[str] = (),
+    keep_all: bool = False,
+    close: bool = True,
+) -> None:
+    """Take an ingested roll to the end of the pipeline with the real promote, archive and
+    close. Only immich-go is left out: its clean run is recorded by hand.
+
+    Every shot is marked keep, except the shots ``not_kept`` names by key, which stay
+    undecided. A roll with no shot kept ends as ``nothing_kept``. ``keep_all`` promotes
+    the undecided shots too, as the fallback for a cull that went wrong does.
+    ``close=False`` stops after the archive.
+    """
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        roll = catalogue.get_roll(name)
+        keep_all_but(catalogue, roll.id, not_kept)
+        shots = catalogue.list_shots(roll.id)
+        kept = [shot for shot in shots if keep_all or shot.key not in not_kept]
+        if kept:
+            promote_roll(catalogue, settings, name, keep_all=keep_all)
+            folder = settings.outbox / name
+            (folder / READY_MARKER).unlink()
+            folder.rename(settings.done / name)
+            for shot in kept:
+                catalogue.move_shot_files(shot.id, Stage.UPLOADED, actor="upload")
+            catalogue.set_roll_state(roll.id, RollState.UPLOADED, actor="upload")
+            archive_roll(catalogue, settings, name)
+        else:
+            promote_roll(catalogue, settings, name, keep_nothing=True)
+        if close:
+            close_roll(catalogue, settings, name)
+
+
+def delete_set_aside(settings: Settings, name: str) -> int:
+    """What the deletion after the retention does: every set-aside file of the roll goes
+    from disk, with its folder, and the catalogue records it. Returns how many went."""
+    later = datetime.now(UTC) + REJECT_RETENTION + timedelta(days=1)
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        roll = catalogue.get_roll(name)
+        due = [each for each in catalogue.deletable_files(later) if each.roll_id == roll.id]
+        for each in due:
+            catalogue.mark_deleted(each.file_id, now=later, actor="sweep")
+    folder = settings.rejected / name
+    if folder.is_dir():
+        unlock(folder)
+        shutil.rmtree(folder)
+    return len(due)
+
+
+def retire(settings: Settings, name: str) -> None:
+    """Move a closed roll whose set-aside files are deleted out of the live tables."""
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        catalogue.retire_roll(catalogue.get_roll(name).id, actor="sweep")
 
 
 class FailingReader:

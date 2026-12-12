@@ -13,7 +13,19 @@ import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 
 import { type Demo, startDemo } from './support/demo.ts'
-import { DEMO_ROLL, expect, openSheet, settled, sheetUrl, test } from './support/fixtures.ts'
+import {
+  apiRoll,
+  DEMO_ROLL,
+  expect,
+  openSheet,
+  readingOrder,
+  settled,
+  sheetUrl,
+  signIn,
+  signOut,
+  test,
+} from './support/fixtures.ts'
+import { approve, close, decide, keepAllBut, uploadedNotClosed } from './support/pipeline.ts'
 
 const DARK = { attribute: 'data-theme' } as const
 const THEMES = ['light', 'dark'] as const
@@ -51,14 +63,24 @@ const fitsItsWidth = (page: Page): Promise<boolean> =>
 /** Each screen of the app, and how to get it on the page. */
 const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }[] = [
   {
-    name: 'the contact sheet, with a kept shot, a rejected shot and the toast',
+    name: 'the contact sheet, with two kept shots and the toast',
     open: async (page, demo) => {
       await openSheet(page, demo)
       await page.keyboard.press('p')
       await page.keyboard.press('j')
-      await page.keyboard.press('x')
+      await page.keyboard.press('p')
       await expect(page.locator('[data-part="toast"]')).toBeVisible()
       await expect(page.locator('svg.pencil')).toHaveCount(2)
+    },
+  },
+  {
+    name: 'the contact sheet after a keep is cleared, with its toast',
+    open: async (page, demo) => {
+      await openSheet(page, demo)
+      await page.keyboard.press('p')
+      await page.keyboard.press('u')
+      await expect(page.locator('[data-part="toast"]')).toContainText('Cleared the keep')
+      await expect(page.locator('svg.pencil')).toHaveCount(0)
     },
   },
   {
@@ -71,11 +93,71 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     },
   },
   {
-    name: 'the second step of Approve roll',
+    name: 'the second step of Approve roll, with three shots kept',
+    open: async (page, demo) => {
+      const order = readingOrder(await apiRoll(demo))
+      await decide(demo, [order[0]!.id, order[2]!.id, order[5]!.id], 'keep')
+      await openSheet(page, demo)
+      await page.getByRole('button', { name: 'Approve roll' }).click()
+      await expect(page.getByRole('button', { name: 'Approve 3 shots' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Show not kept' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    },
+  },
+  {
+    name: 'the second step of Approve roll, with no shot kept',
     open: async (page, demo) => {
       await openSheet(page, demo)
       await page.getByRole('button', { name: 'Approve roll' }).click()
+      await expect(page.getByRole('button', { name: 'Approve and upload nothing' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    },
+  },
+  {
+    name: 'the second step of Approve roll, showing only the shots not kept',
+    open: async (page, demo) => {
+      const order = readingOrder(await apiRoll(demo))
+      await keepAllBut(demo, order, [order[0]!.id, order[1]!.id])
+      await openSheet(page, demo)
+      await expect(page.locator('[data-count="not-kept"] b')).toHaveText('2')
+      await page.getByRole('button', { name: 'Approve roll' }).click()
+      await page.getByRole('button', { name: 'Show not kept' }).click()
+      await expect(page.locator('[data-part="showing"]')).toBeVisible()
+      await expect(page.locator('[data-shot-id]')).toHaveCount(2)
+    },
+  },
+  {
+    name: 'the second confirmation of a roll with no shot kept',
+    open: async (page, demo) => {
+      await openSheet(page, demo)
+      await page.getByRole('button', { name: 'Approve roll' }).click()
+      await page.getByRole('button', { name: 'Approve and upload nothing' }).click()
+      await expect(page.getByRole('button', { name: 'Approve and keep nothing' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    },
+  },
+  {
+    name: 'two decisions that were not saved, with Approve roll off',
+    open: async (page, demo) => {
+      await openSheet(page, demo)
+      await page.route('**/api/shots/*/decision', (route) =>
+        route.fulfill({
+          status: 503,
+          json: {
+            error: {
+              code: 'catalogue_busy',
+              message: 'Another process holds the catalogue.',
+              hint: 'Try again.',
+            },
+          },
+        }),
+      )
+      await page.keyboard.press('p')
+      await page.keyboard.press('j')
+      await page.keyboard.press('p')
+      await expect(page.getByRole('alert')).toHaveCount(2)
+      await expect(page.locator('[data-part="refused"]')).toHaveCount(2)
+      await expect(page.getByRole('button', { name: 'Approve roll' })).toBeDisabled()
     },
   },
   {
@@ -134,7 +216,7 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
       await openSheet(page, demo)
       await page.route('**/api/shots/*/decision', (route) => route.abort())
       await page.keyboard.press('k')
-      await page.keyboard.press('x')
+      await page.keyboard.press('p')
       await expect(page.getByRole('alert')).toBeVisible()
     },
   },
@@ -144,6 +226,58 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
       await page.route('**/api/**', (route) => route.abort())
       await page.goto(demo.url)
       await expect(page.getByRole('alert')).toBeVisible()
+    },
+  },
+  {
+    name: 'the login screen',
+    open: async (page, demo) => {
+      await signOut(page.context())
+      await page.goto(demo.url)
+      await expect(page.getByLabel('User name')).toBeFocused()
+    },
+  },
+  {
+    name: 'the login screen after a failed login',
+    open: async (page, demo) => {
+      await signOut(page.context())
+      await page.goto(demo.url)
+      await page.getByLabel('User name').fill('demo')
+      await page.getByLabel('Password').fill('not-the-password')
+      await page.getByRole('button', { name: 'Log in' }).click()
+      await expect(page.getByRole('alert')).toContainText('The login didn’t work.')
+      await expect(page.getByLabel('Password')).toBeFocused()
+    },
+  },
+  {
+    name: 'the login screen while the server holds logins back',
+    open: async (page, demo) => {
+      await signOut(page.context())
+      await page.goto(demo.url)
+      // The server's own refusal of a held login (docs/api.md §4.10), with a wait long enough
+      // to look at. login.spec.ts counts a real hold down against the real server.
+      await page.route('**/api/session', (route) =>
+        route.request().method() === 'POST'
+          ? route.fulfill({
+              status: 429,
+              headers: { 'Retry-After': '30' },
+              json: {
+                error: {
+                  code: 'login_held',
+                  message: 'Couldn’t log in: the server takes no login for another 30 seconds.',
+                  hint: 'Wait 30 seconds, then try again.',
+                  retry_after_seconds: 30,
+                  failures_before_wait: 5,
+                },
+              },
+            })
+          : route.continue(),
+      )
+      await page.getByLabel('User name').fill('demo')
+      await page.getByLabel('Password').fill('demo-password')
+      await page.getByLabel('Password').press('Enter')
+      await expect(page.getByRole('alert')).toContainText('The login is paused.')
+      await expect(page.locator('#login-countdown')).toContainText('seconds left')
+      await expect(page.getByRole('button', { name: 'Log in' })).toBeDisabled()
     },
   },
 ]
@@ -178,12 +312,166 @@ for (const screen of SCREENS) {
   })
 }
 
+// The phone's own controls exist only below 640px: the bar with "Open shot", and next and
+// previous under the photo. The screens above are audited at a desktop's width.
+test.describe('at 390px', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  const screens: { name: string; open: (page: Page, demo: Demo) => Promise<void> }[] = [
+    {
+      name: 'the contact sheet with the phone’s bar',
+      open: async (page, demo) => {
+        await openSheet(page, demo)
+        await expect(page.getByRole('button', { name: 'Open shot' })).toBeVisible()
+      },
+    },
+    {
+      name: 'the shot detail view with next and previous under the photo',
+      open: async (page, demo) => {
+        await openSheet(page, demo)
+        await page.keyboard.press('Enter')
+        await expect(page.getByRole('button', { name: 'Previous shot' })).toBeDisabled()
+        await expect(page.getByRole('button', { name: 'Next shot' })).toBeEnabled()
+        await expect(page.getByText('Sharpness')).toBeVisible()
+      },
+    },
+  ]
+  for (const screen of screens) {
+    for (const theme of THEMES) {
+      test(`${screen.name}: no WCAG A or AA violation in ${theme}`, async ({ page, demo }) => {
+        await screen.open(page, demo)
+        await setTheme(page, theme)
+        expect(await violations(page)).toEqual([])
+      })
+    }
+
+    test(`${screen.name}: does not scroll sideways at 375px`, async ({ page, demo }) => {
+      await page.setViewportSize({ width: 375, height: 760 })
+      await screen.open(page, demo)
+      await settled(page)
+      expect(await fitsItsWidth(page)).toBe(true)
+    })
+  }
+})
+
+/** Every link and button of the top bar, the sheet's header and the shot view's head. */
+const HEADER_CONTROLS = 'aside a, aside button, main header a, main header button'
+
+/**
+ * The controls whose press target is under 44px tall (or `least`), one "label, width x height" each: empty
+ * when every one is tall enough. The height is measured, not read from a style: it is how far
+ * above and below its middle the control is what a press lands on. A control may look smaller
+ * than its target (components/Button/README.md).
+ */
+const smallTargets = (page: Page, selector: string, least = 44): Promise<string[]> =>
+  page.evaluate(
+    ([selector, least]) => {
+      const found: string[] = []
+      for (const control of document.querySelectorAll<HTMLElement>(selector)) {
+        const box = control.getBoundingClientRect()
+        if (box.width === 0 || box.height === 0) continue
+        const x = box.left + box.width / 2
+        const middle = box.top + box.height / 2
+        const takes = (y: number): boolean => {
+          const hit = document.elementFromPoint(x, y)
+          return hit !== null && control.contains(hit)
+        }
+        let above = 0
+        while (above < 60 && takes(middle - above - 1)) above += 1
+        let below = 0
+        while (below < 60 && takes(middle + below)) below += 1
+        if (above + below < least) {
+          found.push(`${control.textContent.trim()}, ${Math.round(box.width)} x ${above + below}`)
+        }
+      }
+      return found
+    },
+    [selector, least] as const,
+  )
+
+test.describe('touch targets at 390px', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('every header control takes a press over 44px of height or more', async ({
+    page,
+    freshDemo,
+  }) => {
+    await openSheet(page, freshDemo)
+    await expect(page.locator(HEADER_CONTROLS).filter({ visible: true })).toHaveText([
+      'image-roll',
+      'Rolls',
+      'Commands',
+      'Approve roll',
+    ])
+    expect(await smallTargets(page, HEADER_CONTROLS), 'the contact sheet').toEqual([])
+
+    // The confirm step has the most buttons a header holds, on two rows.
+    await page.keyboard.press('p')
+    await expect(page.locator('[data-count="kept"] b')).toHaveText('1')
+    await page.getByRole('button', { name: 'Approve roll' }).click()
+    await expect(page.locator('[data-part="approve-confirm"]').getByRole('button')).toHaveCount(3)
+    expect(await smallTargets(page, HEADER_CONTROLS), 'the confirm step').toEqual([])
+    await page.getByRole('button', { name: 'Cancel' }).click()
+
+    await page.locator('[data-shot-id][aria-current="true"]').click()
+    await expect(page.getByRole('button', { name: 'Back to contact sheet' })).toBeVisible()
+    expect(await smallTargets(page, HEADER_CONTROLS), 'the shot detail view').toEqual([])
+  })
+
+  test('no two header controls share a press: each target is its own', async ({
+    page,
+    freshDemo,
+  }) => {
+    await openSheet(page, freshDemo)
+    await page.keyboard.press('p')
+    await page.getByRole('button', { name: 'Approve roll' }).click()
+    const buttons = page.locator('[data-part="approve-confirm"]').getByRole('button')
+    await expect(buttons).toHaveCount(3)
+    // A press 21px above or below a button's middle still lands on that button.
+    for (const button of await buttons.all()) {
+      const box = (await button.boundingBox())!
+      for (const dy of [-21, 21]) {
+        const hit = await page.evaluate(
+          ([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.id ?? null,
+          [box.x + box.width / 2, box.y + box.height / 2 + dy],
+        )
+        expect(hit).toBe(await button.getAttribute('id'))
+      }
+    }
+  })
+
+  test('the phone’s own buttons take a press over the 52px of their row', async ({
+    page,
+    demo,
+  }) => {
+    await openSheet(page, demo)
+    expect(await smallTargets(page, '[data-part="phone-bar"] button', 52)).toEqual([])
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('button', { name: 'Next shot' })).toBeVisible()
+    expect(
+      await smallTargets(page, '[data-part="phone-bar"] button, [data-part="shot-nav"] button', 52),
+    ).toEqual([])
+  })
+
+  // The check itself: it must fail when a control is too small, or it proves nothing.
+  test('the check names a header control whose target is under 44px', async ({ page, demo }) => {
+    await openSheet(page, demo)
+    await page.addStyleTag({ content: 'aside a[href="/rolls"]::after { display: none }' })
+    // The width is the text's, and differs by a pixel between machines. The height is the fault.
+    const named = await smallTargets(page, HEADER_CONTROLS)
+    expect(named).toHaveLength(1)
+    expect(named[0]).toMatch(/^Rolls, \d+ x 28$/)
+  })
+})
+
 test.describe('an approved roll', () => {
   let approved: Demo
 
   test.beforeAll(async () => {
     approved = await startDemo()
-    const answer = await fetch(`${approved.url}/api/rolls/${DEMO_ROLL}/approve`, {
+    const order = readingOrder(await apiRoll(approved))
+    await decide(approved, [order[0]!.id, order[2]!.id], 'keep')
+    const answer = await approved.fetch(`/api/rolls/${DEMO_ROLL}/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{}',
@@ -210,6 +498,59 @@ test.describe('an approved roll', () => {
   })
 })
 
+test.describe('a closed roll', () => {
+  let closed: Demo
+  let setAside: number
+
+  test.beforeAll(async () => {
+    closed = await startDemo()
+    const order = readingOrder(await apiRoll(closed))
+    setAside = order[1]!.id
+    await keepAllBut(closed, order, [setAside])
+    await approve(closed)
+    await uploadedNotClosed(closed)
+    await close(closed)
+  })
+  test.afterAll(async () => {
+    await closed.stop()
+  })
+
+  const screens = [
+    {
+      name: 'the sheet',
+      open: async (page: Page) => {
+        await openSheet(page, closed)
+        await expect(page.locator('[data-part="set-aside-path"]')).toBeVisible()
+        await expect(page.locator('[data-shot-id] [data-part="set-aside"]')).toHaveCount(1)
+      },
+    },
+    {
+      name: 'a shot that was set aside',
+      open: async (page: Page) => {
+        await signIn(page.context(), closed)
+        await page.goto(`${closed.url}/rolls/${DEMO_ROLL}/shots/${setAside}`)
+        await expect(page.locator('[data-part="detail"] [data-part="set-aside"]')).toBeVisible()
+      },
+    },
+  ]
+  for (const screen of screens) {
+    for (const theme of THEMES) {
+      test(`${screen.name}: no WCAG A or AA violation in ${theme}`, async ({ page }) => {
+        await screen.open(page)
+        await setTheme(page, theme)
+        expect(await violations(page)).toEqual([])
+      })
+    }
+
+    test(`${screen.name}: does not scroll sideways at 375px`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 760 })
+      await screen.open(page)
+      await settled(page)
+      expect(await fitsItsWidth(page)).toBe(true)
+    })
+  }
+})
+
 test.describe('before the first roll', () => {
   let empty: Demo
 
@@ -222,6 +563,7 @@ test.describe('before the first roll', () => {
 
   for (const theme of THEMES) {
     test(`no WCAG A or AA violation in ${theme}`, async ({ page }) => {
+      await signIn(page.context(), empty)
       await page.goto(empty.url)
       await expect(page.getByRole('main')).toContainText('No rolls yet.')
       await setTheme(page, theme)
@@ -231,6 +573,7 @@ test.describe('before the first roll', () => {
 
   test('does not scroll sideways at 375px', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 760 })
+    await signIn(page.context(), empty)
     await page.goto(empty.url)
     await expect(page.getByRole('main')).toContainText('No rolls yet.')
     expect(await fitsItsWidth(page)).toBe(true)

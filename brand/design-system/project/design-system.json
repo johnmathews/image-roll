@@ -19,9 +19,7 @@
       "tile": "l",
       "order": [
         "pencil-loop-dark.svg",
-        "pencil-cross-dark.svg",
-        "pencil-loop-light.svg",
-        "pencil-cross-light.svg"
+        "pencil-loop-light.svg"
       ],
       "files": {
         "pencil-loop-dark.svg": {
@@ -30,22 +28,10 @@
           "size": 3984,
           "type": "image/svg+xml"
         },
-        "pencil-cross-dark.svg": {
-          "name": "pencil-cross-dark.svg",
-          "blob": "54358bae71d946eb71d7d5a8d48e24ac",
-          "size": 1133,
-          "type": "image/svg+xml"
-        },
         "pencil-loop-light.svg": {
           "name": "pencil-loop-light.svg",
           "blob": "773eaf92213bd58775b2ee4de0ce4454",
           "size": 3984,
-          "type": "image/svg+xml"
-        },
-        "pencil-cross-light.svg": {
-          "name": "pencil-cross-light.svg",
-          "blob": "872107cf05ef1f64c4f175219b667f27",
-          "size": 1133,
           "type": "image/svg+xml"
         }
       }
@@ -55,7 +41,6 @@
       "tile": "xs",
       "order": [
         "kept.svg",
-        "rejected.svg",
         "undecided.svg",
         "video.svg",
         "error.svg"
@@ -65,12 +50,6 @@
           "name": "kept.svg",
           "blob": "fd14090ca7f70b1d45b183c0d05e6e05",
           "size": 226,
-          "type": "image/svg+xml"
-        },
-        "rejected.svg": {
-          "name": "rejected.svg",
-          "blob": "176d6092ea0ff437c4d26446dc17cd5e",
-          "size": 195,
           "type": "image/svg+xml"
         },
         "undecided.svg": {

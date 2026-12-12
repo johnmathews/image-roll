@@ -1,9 +1,9 @@
 {
   "required_components": [
-    "AppShell", "RollList", "CommandPalette",
+    "AppShell", "RollList", "CommandPalette", "LoginScreen",
     "SheetHeader", "ContactSheet", "ShotGroup", "ApproveRoll",
     "ShotTile", "VideoTile", "PhotoTag", "PencilMark", "ShotDetail",
-    "Button", "Keycap", "ShortcutBar", "PhoneActionBar",
+    "Button", "TextField", "Keycap", "ShortcutBar", "PhoneActionBar",
     "Toast", "EmptyState", "InlineError",
     "Cover"
   ],
@@ -13,8 +13,7 @@
     ["focus", "tile", 3.0],
     ["control-border", "tile", 3.0],
     ["error-ink", "tile", 4.5],
-    ["keep", "canvas", 4.5], ["keep", "panel", 4.5], ["keep", "tile", 4.5],
-    ["reject", "canvas", 4.5], ["reject", "panel", 4.5], ["reject", "tile", 4.5]
+    ["keep", "canvas", 4.5], ["keep", "panel", 4.5], ["keep", "tile", 4.5]
   ],
   "forbidden_words": [
     "strip", "frame", "develop", "darkroom",

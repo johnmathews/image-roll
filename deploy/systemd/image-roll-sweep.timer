@@ -1,0 +1,15 @@
+# image-roll: run the retention sweep once a day.
+#
+# Persistent=true runs a missed sweep soon after the next boot. A late sweep only
+# keeps set-aside files longer: nothing is deleted before its 14 days are up.
+[Unit]
+Description=image-roll: daily retention sweep
+Documentation=https://github.com/johnmathews/image-roll/blob/main/docs/runbook.md
+
+[Timer]
+OnCalendar=*-*-* 04:30:00
+Persistent=true
+Unit=image-roll-sweep.service
+
+[Install]
+WantedBy=timers.target

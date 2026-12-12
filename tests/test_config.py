@@ -49,6 +49,18 @@ def test_every_pipeline_path_hangs_off_the_root(tmp_path: Path) -> None:
     assert settings.staging == tmp_path / "20_outbox" / ".staging"
     assert settings.done == tmp_path / "30_done"
     assert settings.rejected == tmp_path / "_rejected"
+    assert settings.library == tmp_path / "library"
+    assert settings.archive_lock == tmp_path / "10_cull" / ".archive.lock"
+
+
+def test_the_archive_lock_sits_beside_a_catalogue_that_was_moved(tmp_path: Path) -> None:
+    settings = Settings(photos_root=tmp_path, catalogue_db_override=tmp_path / "local" / "c.db")
+    assert settings.archive_lock == tmp_path / "local" / ".archive.lock"
+
+
+def test_the_library_is_part_of_the_layout(tmp_path: Path) -> None:
+    settings = Settings(photos_root=tmp_path / "photos")
+    assert settings.library in settings.layout()
 
 
 def test_ensure_layout_creates_every_folder_and_is_repeatable(tmp_path: Path) -> None:

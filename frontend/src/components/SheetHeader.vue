@@ -9,7 +9,12 @@ import * as copy from '@/lib/copy'
 
 import StateGlyph from './StateGlyph.vue'
 
-defineProps<{ name: string; counts: Counts | null }>()
+defineProps<{
+  name: string
+  counts: Counts | null
+  /** True once the roll is approved: the shots not marked keep are then "not kept". */
+  pastReview?: boolean
+}>()
 </script>
 
 <template>
@@ -34,14 +39,10 @@ defineProps<{ name: string; counts: Counts | null }>()
         <StateGlyph name="kept" class="text-keep" /><b class="title-3 text-ink">{{ counts.kept }}</b
         >{{ copy.header.counts.kept }}
       </li>
-      <li class="inline-flex items-center gap-1 whitespace-nowrap" data-count="rejected">
-        <StateGlyph name="rejected" class="text-reject" /><b class="title-3 text-ink">{{
-          counts.rejected
-        }}</b
-        >{{ copy.header.counts.rejected }}
-      </li>
-      <li class="inline-flex items-center gap-1 whitespace-nowrap" data-count="undecided">
-        <b class="title-3 text-ink">{{ counts.undecided }}</b>{{ copy.header.counts.undecided }}
+      <li class="inline-flex items-center gap-1 whitespace-nowrap" data-count="not-kept">
+        <b class="title-3 text-ink">{{ counts.not_kept }}</b>{{
+          pastReview ? copy.header.counts.notKept : copy.header.counts.undecided
+        }}
       </li>
       <li class="inline-flex items-center gap-1 whitespace-nowrap" data-count="videos">
         <b class="title-3 text-ink">{{ counts.videos }}</b>{{

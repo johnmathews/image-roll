@@ -24,8 +24,6 @@
   .shot-photo { position: relative; aspect-ratio: 3 / 2; }
   .photo { position: absolute; inset: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--canvas); }
   .photo > svg { display: block; width: 100%; height: 100%; }
-  /* A rejected shot recedes: only the photo dims. Its caption keeps full colour. */
-  .shot[data-state="rejected"] .photo > svg { opacity: 0.36; filter: grayscale(0.75); }
   .shot-photo .tag { position: absolute; }
   .shot-photo .at-top { top: var(--space-2); left: var(--space-2); }
   .shot-photo .at-bottom { left: var(--space-2); bottom: var(--space-2); }
@@ -40,7 +38,6 @@
   .score .caption { margin-right: var(--space-1); color: var(--ink-secondary); }
   .state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
   .state[data-state="kept"] { color: var(--keep); }
-  .state[data-state="rejected"] { color: var(--reject); }
   .state[data-state="undecided"], .state[data-state="video"] { color: var(--ink-secondary); }
   .rank, .unscored { color: var(--ink-secondary); white-space: nowrap; }
   /* The pencil mark: a canvas-coloured halo under the wax keeps the line visible on any photo. */
@@ -49,7 +46,6 @@
   .pencil .halo { stroke: var(--canvas); stroke-width: 9.5; opacity: 0.55; }
   .pencil .lead { stroke-width: 4.4; }
   .pencil[data-state="kept"] .lead { stroke: var(--keep); }
-  .pencil[data-state="rejected"] .lead { stroke: var(--reject); }
   /* A group is a band of film: a tile fill with a row of sprocket holes along both edges. */
   .group { position: relative; display: grid; gap: var(--space-2) var(--space-4); align-content: start; min-width: 0; padding: var(--space-5) var(--space-1-5); background: var(--tile); border-radius: var(--radius-sm); }
   .group::before, .group::after { content: ""; position: absolute; left: var(--space-2); right: var(--space-2); height: 5px; background: repeating-linear-gradient(90deg, var(--canvas) 0 8px, transparent 8px 18px); }
@@ -114,23 +110,23 @@
   <div class="cap">
     <div class="cap-row"><span class="shot-id code"><span class="shot-no">21</span><span class="shot-file">DSCF4126</span></span><span class="score code"><span class="caption">Score</span>74</span></div>
     <div class="cap-row"><span class="state caption" data-state="undecided"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Undecided</span><span class="rank caption">3 of 5</span></div>
-    <p class="reasons caption">Subject soft</p>
+    <p class="reasons caption">Soft</p>
   </div>
 </article>
-<article class="shot" data-state="rejected">
-  <div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-p4"/></svg></div><svg class="pencil" data-state="rejected" viewBox="0 0 312 212" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="halo" d="M27.9 21.7 C42.2 31.3 85.1 60.5 114 79.4 C142.8 98.3 172.4 115.4 201 135.2 C229.5 155 271.4 187.7 285.5 198.1"/><path class="halo" d="M283.7 30.4 C270.2 38.5 230.1 61.1 202.6 78.9 C175.2 96.6 146.8 118.9 119.1 136.9 C91.3 154.9 50 178.6 36.1 187"/><g filter="url(#wax)"><path class="lead" d="M27.9 21.7 C42.2 31.3 85.1 60.5 114 79.4 C142.8 98.3 172.4 115.4 201 135.2 C229.5 155 271.4 187.7 285.5 198.1"/><path class="lead" d="M283.7 30.4 C270.2 38.5 230.1 61.1 202.6 78.9 C175.2 96.6 146.8 118.9 119.1 136.9 C91.3 154.9 50 178.6 36.1 187"/></g></svg><span class="tag at-bottom code-small">RAW+JPG</span></div>
+<article class="shot" data-state="undecided">
+  <div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-p4"/></svg></div><span class="tag at-bottom code-small">RAW+JPG</span></div>
   <div class="cap">
     <div class="cap-row"><span class="shot-id code"><span class="shot-no">24</span><span class="shot-file">DSCF4129</span></span><span class="score code"><span class="caption">Score</span>41</span></div>
-    <div class="cap-row"><span class="state caption-strong" data-state="rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Rejected</span><span class="rank caption">4 of 5</span></div>
+    <div class="cap-row"><span class="state caption" data-state="undecided"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Undecided</span><span class="rank caption">4 of 5</span></div>
     <p class="reasons caption">Eyes closed</p>
   </div>
 </article>
-<article class="shot" data-state="rejected">
-  <div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-p5"/></svg></div><svg class="pencil" data-state="rejected" viewBox="0 0 312 212" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="halo" d="M25.9 22.5 C40 31.2 82.8 56 110.3 74.7 C137.9 93.3 163.3 115.5 191.2 134.4 C219 153.4 263 179.4 277.4 188.4"/><path class="halo" d="M279.3 17.3 C266.2 26.7 227.4 54.4 200.8 73.7 C174.1 92.9 146.6 113.5 119.5 132.8 C92.5 152.1 51.8 180.2 38.3 189.6"/><g filter="url(#wax)"><path class="lead" d="M25.9 22.5 C40 31.2 82.8 56 110.3 74.7 C137.9 93.3 163.3 115.5 191.2 134.4 C219 153.4 263 179.4 277.4 188.4"/><path class="lead" d="M279.3 17.3 C266.2 26.7 227.4 54.4 200.8 73.7 C174.1 92.9 146.6 113.5 119.5 132.8 C92.5 152.1 51.8 180.2 38.3 189.6"/></g></svg><span class="tag at-bottom code-small">RAW+JPG</span></div>
+<article class="shot" data-state="undecided">
+  <div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-p5"/></svg></div><span class="tag at-bottom code-small">RAW+JPG</span></div>
   <div class="cap">
     <div class="cap-row"><span class="shot-id code"><span class="shot-no">25</span><span class="shot-file">DSCF4130</span></span><span class="score code"><span class="caption">Score</span>38</span></div>
-    <div class="cap-row"><span class="state caption-strong" data-state="rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Rejected</span><span class="rank caption">5 of 5</span></div>
-    <p class="reasons caption">Eyes closed · Subject soft</p>
+    <div class="cap-row"><span class="state caption" data-state="undecided"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Undecided</span><span class="rank caption">5 of 5</span></div>
+    <p class="reasons caption">Eyes closed · Soft</p>
   </div>
 </article>
 </section>
@@ -158,11 +154,11 @@
     <p class="reasons caption">Flat depth</p>
   </div>
 </article>
-<article class="shot" data-state="rejected">
-  <div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-c4"/></svg></div><svg class="pencil" data-state="rejected" viewBox="0 0 312 212" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path class="halo" d="M30.2 19.9 C44 29.4 84.9 57.9 112.8 76.7 C140.8 95.6 170.2 114.3 197.9 133 C225.6 151.7 265.5 179.4 279 188.7"/><path class="halo" d="M278.1 28.8 C264.5 37.4 223 62.6 196.2 80.5 C169.4 98.4 144.2 116.9 117.3 136.1 C90.5 155.4 48.8 185.9 35.1 195.9"/><g filter="url(#wax)"><path class="lead" d="M30.2 19.9 C44 29.4 84.9 57.9 112.8 76.7 C140.8 95.6 170.2 114.3 197.9 133 C225.6 151.7 265.5 179.4 279 188.7"/><path class="lead" d="M278.1 28.8 C264.5 37.4 223 62.6 196.2 80.5 C169.4 98.4 144.2 116.9 117.3 136.1 C90.5 155.4 48.8 185.9 35.1 195.9"/></g></svg><span class="tag at-bottom code-small">RAW+JPG</span></div>
+<article class="shot" data-state="undecided">
+  <div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-c4"/></svg></div><span class="tag at-bottom code-small">RAW+JPG</span></div>
   <div class="cap">
     <div class="cap-row"><span class="shot-id code"><span class="shot-no">30</span><span class="shot-file">DSCF4135</span></span><span class="score code"><span class="caption">Score</span>55</span></div>
-    <div class="cap-row"><span class="state caption-strong" data-state="rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Rejected</span><span class="rank caption">4 of 4</span></div>
+    <div class="cap-row"><span class="state caption" data-state="undecided"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Undecided</span><span class="rank caption">4 of 4</span></div>
     <p class="reasons caption">Subject cut off</p>
   </div>
 </article>

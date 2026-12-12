@@ -1,4 +1,4 @@
-<!-- @dsCard group="Controls" height=108 subtitle="Keep, reject and edit by thumb, below 640px" -->
+<!-- @dsCard group="Controls" height=280 subtitle="Keep, open and edit by thumb, below 640px" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -19,7 +19,7 @@
   .btn-primary:hover, .btn-primary.is-hover { opacity: 0.88; }
   .btn-secondary { border-color: var(--control-border); }
   .btn-secondary:hover, .btn-secondary.is-hover, .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
-  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
   .touch { display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); background: var(--canvas); }
   .touch .btn { flex: 1; height: 36px; padding: 0 var(--space-1-5); }
   .stack { display: grid; gap: var(--space-4); }
@@ -31,8 +31,17 @@
 </head>
 <body>
 <div class="stack">
-<div class="eg-block"><p class="eg caption">Under the contact sheet and the shot detail view, on a phone</p>
-<div class="phone"><div class="touch"><button class="btn btn-secondary label" type="button">Keep shot</button><button class="btn btn-secondary label" type="button">Reject shot</button><button class="btn btn-secondary label" type="button">Edit shot</button></div></div>
+<div class="eg-block"><p class="eg caption">Under the contact sheet, on a phone</p>
+<div class="phone"><div class="touch"><button class="btn btn-secondary label" type="button">Keep shot</button><button class="btn btn-secondary label" type="button">Open shot</button><button class="btn btn-secondary label" type="button" aria-disabled="true">Edit shot</button></div></div>
+</div>
+<div class="eg-block"><p class="eg caption">Under the contact sheet, on a kept shot</p>
+<div class="phone"><div class="touch"><button class="btn btn-secondary label" type="button">Clear keep</button><button class="btn btn-secondary label" type="button">Open shot</button><button class="btn btn-secondary label" type="button" aria-disabled="true">Edit shot</button></div></div>
+</div>
+<div class="eg-block"><p class="eg caption">Under the shot detail view</p>
+<div class="phone"><div class="touch"><button class="btn btn-secondary label" type="button">Keep shot</button><button class="btn btn-secondary label" type="button" aria-disabled="true">Edit shot</button></div></div>
+</div>
+<div class="eg-block"><p class="eg caption">Under the contact sheet of a roll past review</p>
+<div class="phone"><div class="touch"><button class="btn btn-secondary label" type="button">Open shot</button></div></div>
 </div>
 </div>
 <script></script>

@@ -10,14 +10,20 @@ import { nextTick, onMounted, useTemplateRef, watch } from 'vue'
 
 import { type Box, rowStep } from '@/lib/navigation'
 import type { Section } from '@/lib/sections'
+import type { ShotNote } from '@/stores/sheet'
 
 import ShotGroup from './ShotGroup.vue'
 
-const props = defineProps<{ sections: Section[]; focusedId: number | null }>()
+const props = defineProps<{
+  sections: Section[]
+  focusedId: number | null
+  /** What a shot's tile says beyond its decision: a refused decision, or that it is set aside. */
+  notes?: ReadonlyMap<number, ShotNote>
+}>()
 const emit = defineEmits<{
-  /** A shot was clicked or tapped. */
+  /** A shot without focus was clicked or tapped. */
   pick: [id: number]
-  /** A shot was double clicked. */
+  /** The focused shot was clicked or tapped. */
   open: [id: number]
   /** An arrow key moved focus by a row. */
   focus: [id: number]
@@ -77,6 +83,7 @@ defineExpose({ focusCurrent, moveRow })
       :key="section.key"
       :section="section"
       :focused-id="focusedId"
+      :notes="notes"
       @pick="emit('pick', $event)"
       @open="emit('open', $event)"
       @retry="() => focusCurrent()"

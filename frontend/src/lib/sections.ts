@@ -19,6 +19,31 @@ export interface Section {
   ranked: number
   /** The middle of the detail view's "Group 8 · Similar · shot 1 of 4". Null where there is none. */
   kind: string | null
+  /** When the group's first shot was taken: "14:02". Null where there is none. */
+  time: string | null
+}
+
+/**
+ * The sections with only the shots that pass `only`, and without the sections left empty. Each
+ * says how many of its shots show: "Burst · 3 of 6 shots · 14:02". A rank stays "4 of 6".
+ */
+export function onlyShots(sections: readonly Section[], only: (shot: Shot) => boolean): Section[] {
+  return sections
+    .map((section) => {
+      const shots = section.shots.filter(only)
+      return {
+        ...section,
+        shots,
+        span: span(shots),
+        meta: copy.group.metaShowing(
+          section.kind,
+          shots.length,
+          section.shots.length,
+          section.time,
+        ),
+      }
+    })
+    .filter((section) => section.shots.length > 0)
 }
 
 const span = (shots: readonly Shot[]): number => Math.max(1, Math.min(MAX_SPAN, shots.length))
@@ -32,6 +57,7 @@ export function buildSections(groups: readonly Group[], notScored: readonly Shot
     span: span(group.shots),
     ranked: group.shots.filter((shot) => shot.analysis?.rank != null).length,
     kind: copy.group.kind(group.kind),
+    time: clock(group.capture_time),
   }))
   const waiting = notScored.filter((shot) => !isVideo(shot))
   if (waiting.length > 0) {
@@ -43,6 +69,7 @@ export function buildSections(groups: readonly Group[], notScored: readonly Shot
       span: span(waiting),
       ranked: 0,
       kind: null,
+      time: null,
     })
   }
   const videos = notScored.filter(isVideo)
@@ -55,6 +82,7 @@ export function buildSections(groups: readonly Group[], notScored: readonly Shot
       span: span(videos),
       ranked: 0,
       kind: null,
+      time: null,
     })
   }
   return sections

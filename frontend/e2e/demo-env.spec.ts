@@ -9,7 +9,7 @@ import { expect, test } from '@playwright/test'
 
 import { demoEnv, imageRoll } from './support/demo.ts'
 
-test('a demo command is given no IMAGE_ROLL_ variable from the shell but its own dataset', () => {
+test('a demo command is given no IMAGE_ROLL_ variable from the shell: only its own dataset and the debug setting', () => {
   const env = demoEnv('/tmp/demo-dataset', {
     PATH: '/usr/bin',
     HOME: '/home/someone',
@@ -20,12 +20,18 @@ test('a demo command is given no IMAGE_ROLL_ variable from the shell but its own
     IMAGE_ROLL_NTFY_URL: 'https://ntfy.example/topic',
     IMAGE_ROLL_ALLOWED_HOSTS: '*',
     IMAGE_ROLL_REQUIRE_TOOLS: '1',
+    IMAGE_ROLL_DEBUG: '0',
+    IMAGE_ROLL_LOGIN_USER: 'someone',
+    IMAGE_ROLL_LOGIN_PASSWORD_HASH: 'scrypt:a-real-hash',
+    IMAGE_ROLL_SESSION_SECRET: 'a-real-secret',
   })
 
   expect(env).toEqual({
     PATH: '/usr/bin',
     HOME: '/home/someone',
     IMAGE_ROLL_PHOTOS_ROOT: '/tmp/demo-dataset',
+    // A server with a login serves /api/openapi.json only with this (docs/api.md §1.3).
+    IMAGE_ROLL_DEBUG: '1',
   })
 })
 

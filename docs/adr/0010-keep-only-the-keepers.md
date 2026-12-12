@@ -1,6 +1,6 @@
 # Keep only the keepers
 
-**Status:** accepted (2026-12-12). Supersedes [ADR-0004](0004-rejected-files-stay-in-the-inbox.md).
+**Status:** accepted (2026-12-12). Supersedes [ADR-0004](0004-rejected-files-stay-in-the-inbox.md). Amended by [ADR-0013](0013-keep-or-nothing.md) (2026-12-12): a "reject" is now every shot not marked keep, and "rejected" in section 2.5 reads "not kept".
 
 This is a point-in-time decision record. It is not kept in step with the code.
 

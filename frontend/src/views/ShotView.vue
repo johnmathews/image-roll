@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * One shot, large (components/ShotDetail/README.md): its photo, what the analysis measured and
- * saw, its files, and keep and reject. The photo is never dimmed or drawn over: the reviewer
- * opened it to judge it.
+ * saw, its files, and Keep shot and Clear keep. The photo is never drawn over: the reviewer
+ * opened it to judge it. Below 640px "Previous shot" and "Next shot" sit under the photo.
  *
  * The shot on screen is the sheet's focused shot, so Esc goes back with the same shot focused,
  * and J and K walk the roll in the sheet's own order.
@@ -15,17 +15,20 @@ import type { ShotFull } from '@/api/types'
 import AppButton from '@/components/AppButton.vue'
 import InlineError from '@/components/InlineError.vue'
 import KeyCap from '@/components/KeyCap.vue'
+import ComingButton from '@/components/ComingButton.vue'
 import PhoneActionBar from '@/components/PhoneActionBar.vue'
 import PhotoTag from '@/components/PhotoTag.vue'
+import RefusedDecisions from '@/components/RefusedDecisions.vue'
 import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
 import StateGlyph from '@/components/StateGlyph.vue'
 import UndoToast from '@/components/UndoToast.vue'
+import { sayEditComing, useEditShortcut } from '@/composables/editComing'
 import { paletteKeycap, useShortcuts } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
 import { rollFailure, serverSays } from '@/lib/failures'
 import { fileLabel, fileSize, sentenceCase, signalScore } from '@/lib/format'
 import { isVideo } from '@/lib/navigation'
-import { lengthOf, rankOf, reasonsOf, scoreOf, stateOf, suggestionOf } from '@/lib/shot'
+import { isKept, lengthOf, rankOf, reasonsOf, scoreOf, stateOf, suggestionOf } from '@/lib/shot'
 import { useSheetStore } from '@/stores/sheet'
 
 const props = defineProps<{ name: string; id: string }>()
@@ -94,7 +97,9 @@ watch(
     previewFailed.value = false
     if (id === undefined) return
     void loadDetails()
-    void nextTick(() => title.value?.focus())
+    // Focus says which shot this is. The page does not scroll for it: on a phone the next and
+    // previous buttons must stay where the thumb is.
+    void nextTick(() => title.value?.focus({ preventScroll: true }))
   },
   { immediate: true },
 )
@@ -123,6 +128,22 @@ const where = computed(() => {
     section.value.shots.length,
   )
 })
+/**
+ * For the phone's next and previous: whether the shot is the first or the last the sheet shows,
+ * and its place in its group, "1 of 4".
+ */
+const place = computed(() => {
+  const index = sheet.order.findIndex((each) => each.id === shot.value?.id)
+  const inGroup = section.value?.shots.findIndex((each) => each.id === shot.value?.id) ?? -1
+  return {
+    first: index <= 0,
+    last: index === -1 || index === sheet.order.length - 1,
+    inGroup:
+      section.value && inGroup !== -1
+        ? copy.tile.rank(inGroup + 1, section.value.shots.length)
+        : null,
+  }
+})
 /** Why there is no score: a video is never scored, a roll may be waiting, a file may not decode. */
 const unscored = computed(() => {
   if (!shot.value || video.value) return null
@@ -130,6 +151,16 @@ const unscored = computed(() => {
   return shot.value.analysis.score === null ? copy.detail.notScored : null
 })
 const signals = computed(() => full.value?.analysis?.signals ?? [])
+/** Where the shot's files are when they were set aside, or null. The API says (`outcome`). */
+const setAside = computed(() => {
+  const aside = sheet.roll?.set_aside ?? null
+  if (!shot.value || aside === null) return null
+  return shot.value.outcome === 'set_aside' ? aside : null
+})
+/** True when the shot was not kept and its files have been deleted. */
+const deleted = computed(() => shot.value?.outcome === 'deleted')
+/** True while P and U act: the roll is in review and Approve roll is not between presses. */
+const deciding = computed(() => sheet.reviewable && sheet.approval.step === 'idle')
 
 const loadFailure = computed(() => {
   if (sheet.status === 'missing') return copy.errors.unknownRoll(props.name)
@@ -148,10 +179,11 @@ function back(): void {
 const key = paletteKeycap()
 const hints = computed<KeyHint[]>(() => [
   { keys: [{ k: 'J' }, { k: 'K' }], does: copy.keys.nextAndPrevious },
-  ...(sheet.reviewable
+  ...(deciding.value
     ? [
         { keys: [{ k: 'P' }], does: copy.keys.keep },
-        { keys: [{ k: 'X' }], does: copy.keys.reject },
+        { keys: [{ k: 'U' }], does: copy.keys.clear },
+        { keys: [{ k: 'E' }], does: copy.edit.key, soon: true },
       ]
     : []),
   { keys: [{ k: 'Esc' }], does: copy.keys.back },
@@ -166,13 +198,14 @@ const taking =
     action()
   }
 
+useEditShortcut()
 useShortcuts({
   j: taking(() => sheet.move(1)),
   k: taking(() => sheet.move(-1)),
   ArrowRight: taking(() => sheet.move(1)),
   ArrowLeft: taking(() => sheet.move(-1)),
   p: taking(() => void sheet.decide('keep')),
-  x: taking(() => void sheet.decide('reject')),
+  u: taking(() => void sheet.decide('undecided')),
   z: taking(() => void sheet.undo()),
   Escape: (event) => {
     event.preventDefault()
@@ -186,13 +219,17 @@ useShortcuts({
     <header
       class="border-line flex flex-none flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-3 py-2"
     >
-      <AppButton kind="quiet" @click="back">
+      <AppButton kind="quiet" reach @click="back">
         {{ copy.actions.backToSheet }}<KeyCap k="Esc" />
       </AppButton>
       <p v-if="where" class="caption text-ink-secondary">{{ where }}</p>
     </header>
 
-    <div v-if="loadFailure || sheet.problem" class="grid gap-3 px-3 pt-3">
+    <div
+      v-if="loadFailure || sheet.problem || sheet.refusals.length > 0"
+      class="bg-canvas sticky top-0 z-10 grid gap-3 px-3 pt-3"
+      data-part="unsaved"
+    >
       <InlineError v-if="loadFailure" :copy="loadFailure">
         <AppButton v-if="sheet.status === 'failed'" @click="sheet.load(name, shotId ?? undefined)">
           {{ copy.errors.retryRoll }}
@@ -204,10 +241,19 @@ useShortcuts({
           {{ copy.actions.backToSheet }}
         </AppButton>
       </InlineError>
+      <RefusedDecisions
+        :refusals="sheet.refusals"
+        @retry="sheet.retryRefusal($event)"
+        @show="sheet.showRefusal($event)"
+        @dismiss="sheet.dismissRefusal($event)"
+      />
       <InlineError v-if="sheet.problem" :copy="sheet.problem.copy">
-        <AppButton v-if="sheet.problem.retry" @click="sheet.problem.retry()">
-          {{ sheet.problem.retryLabel }}
-        </AppButton>
+        <div class="flex flex-wrap gap-2">
+          <AppButton v-if="sheet.problem.retry" @click="sheet.problem.retry()">
+            {{ sheet.problem.retryLabel }}
+          </AppButton>
+          <AppButton @click="sheet.dismissProblem()">{{ copy.errors.dismiss }}</AppButton>
+        </div>
       </InlineError>
     </div>
 
@@ -229,28 +275,65 @@ useShortcuts({
               class="block size-full object-contain"
               @error="previewFailed = true"
             />
+            <!-- No photo to show. Set aside: the files are in `_rejected/` on the server, and
+                 nothing is missing or failed. Deleted: they are gone. A video's disc heads the
+                 words, in one stack. -->
             <div
               v-else
               class="text-ink-secondary absolute inset-0 grid place-content-center justify-items-center gap-1 p-4 text-center"
-              :class="{ 'pt-24': video }"
+              :data-part="setAside ? 'set-aside' : deleted ? 'deleted' : 'no-preview'"
             >
-              <p>{{ copy.detail.noPreview }}</p>
-              <p v-if="shot.analysis?.no_preview_reason" class="caption max-w-[48ch]">
-                {{ shot.analysis.no_preview_reason }}
-              </p>
+              <span
+                v-if="video"
+                class="bg-canvas text-ink border-control-border mb-1 inline-flex size-7.5 items-center justify-center rounded-full border"
+                data-part="play"
+              >
+                <StateGlyph name="video" class="ml-0.5" />
+              </span>
+              <template v-if="setAside">
+                <p>{{ copy.detail.setAside }}</p>
+                <p class="caption max-w-[48ch] wrap-anywhere">
+                  {{ copy.detail.setAsideWhere(setAside.path, setAside.delete_after) }}
+                </p>
+              </template>
+              <template v-else-if="deleted">
+                <p>{{ copy.detail.deleted }}</p>
+                <p class="caption max-w-[48ch]">{{ copy.detail.deletedWhy }}</p>
+              </template>
+              <template v-else>
+                <p data-part="no-preview-words">{{ copy.detail.noPreview }}</p>
+                <p v-if="shot.analysis?.no_preview_reason" class="caption max-w-[48ch]">
+                  {{ shot.analysis.no_preview_reason }}
+                </p>
+              </template>
             </div>
           </div>
           <PhotoTag class="absolute bottom-2 left-2">{{ shot.format_label }}</PhotoTag>
-          <template v-if="video">
-            <span
-              class="bg-canvas text-ink absolute top-1/2 left-1/2 -mt-3.75 -ml-3.75 inline-flex size-7.5 items-center justify-center rounded-full"
-              :class="{ 'border-control-border border': !shot.preview_url }"
-            >
-              <StateGlyph name="video" class="ml-0.5" />
-            </span>
-            <PhotoTag v-if="length" class="absolute right-2 bottom-2">{{ length }}</PhotoTag>
-          </template>
+          <span
+            v-if="video && shot.preview_url"
+            class="bg-canvas text-ink absolute top-1/2 left-1/2 -mt-3.75 -ml-3.75 inline-flex size-7.5 items-center justify-center rounded-full"
+            data-part="play"
+          >
+            <StateGlyph name="video" class="ml-0.5" />
+          </span>
+          <PhotoTag v-if="video && length" class="absolute right-2 bottom-2">{{ length }}</PhotoTag>
         </figure>
+        <!-- A phone has no J and K: next and previous sit under the photo, where the thumb is. -->
+        <div class="mt-3 flex items-center gap-2 sm:hidden" data-part="shot-nav">
+          <AppButton size="phone" :disabled="place.first" @click="sheet.move(-1)">
+            {{ copy.actions.previousShot }}
+          </AppButton>
+          <span
+            v-if="place.inGroup"
+            class="caption text-ink-secondary flex-none"
+            data-part="shot-place"
+          >
+            {{ place.inGroup }}
+          </span>
+          <AppButton size="phone" :disabled="place.last" @click="sheet.move(1)">
+            {{ copy.actions.nextShot }}
+          </AppButton>
+        </div>
       </div>
 
       <aside
@@ -266,9 +349,8 @@ useShortcuts({
               v-if="state"
               class="inline-flex items-center gap-1 whitespace-nowrap"
               :class="{
-                'caption-strong text-keep': shot.decision === 'keep',
-                'caption-strong text-reject': shot.decision === 'reject',
-                'caption text-ink-secondary': shot.decision === 'undecided',
+                'caption-strong text-keep': isKept(shot),
+                'caption text-ink-secondary': !isKept(shot),
               }"
               data-part="state"
             >
@@ -337,13 +419,20 @@ useShortcuts({
           <AppButton @click="loadDetails">{{ copy.errors.retryShot }}</AppButton>
         </InlineError>
 
-        <div v-if="sheet.reviewable" class="hidden gap-2 sm:grid">
+        <div v-if="deciding" class="hidden gap-2 sm:grid">
           <AppButton class="justify-between!" @click="sheet.decide('keep')">
             {{ copy.actions.keepShot }}<KeyCap k="P" />
           </AppButton>
-          <AppButton class="justify-between!" @click="sheet.decide('reject')">
-            {{ copy.actions.rejectShot }}<KeyCap k="X" />
+          <AppButton
+            class="justify-between!"
+            :disabled="shot.decision !== 'keep'"
+            @click="sheet.decide('undecided')"
+          >
+            {{ copy.actions.clearKeep }}<KeyCap k="U" />
           </AppButton>
+          <ComingButton class="justify-between!" @press="sayEditComing">
+            {{ copy.edit.shot }}<KeyCap k="E" />
+          </ComingButton>
         </div>
       </aside>
     </div>
@@ -355,9 +444,11 @@ useShortcuts({
   <UndoToast :toast="sheet.toast" @undo="sheet.undo()" @dismiss="sheet.dismissToast($event)" />
   <ShortcutBar class="hidden sm:flex" :hints="hints" />
   <PhoneActionBar
-    v-if="shot && sheet.reviewable"
+    v-if="shot && deciding"
     class="sm:hidden"
+    deciding
+    :kept="shot.decision === 'keep'"
     @keep="sheet.decide('keep')"
-    @reject="sheet.decide('reject')"
+    @clear="sheet.decide('undecided')"
   />
 </template>

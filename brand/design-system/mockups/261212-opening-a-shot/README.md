@@ -2,7 +2,7 @@
 
 **Question:** what the screen shows for two changes: a tap or click on the focused shot opens it (the double click goes), and the phone's shot view gains next and previous controls. Stays as it is: the first tap gives focus, Enter opens, and J and K move on a desktop.
 
-**Status:** open
+**Status:** decided, 4c (2026-12-12)
 
 **Link:** not published yet. The page is built and checked locally (`dist/preview.html`).
 
@@ -27,8 +27,14 @@ Recommended: **4b.** The second tap is announced where the eye already is, and a
 
 ## Decision
 
-Pending. When the owner picks: the option, the owner's words, the date, and the line it became in
-[docs/brand-design.md](../../../../docs/brand-design.md).
+**4c**, on 2026-12-12. The owner's words: "4c". Both halves are 4c: "Open shot" is a third button in the phone's bar, and "Previous shot" and "Next shot" sit under the photo with the shot's place in its group between them. The recommendation was 4b.
+
+It became the row "Opening a shot" in [docs/brand-design.md](../../../../docs/brand-design.md) §1 and calls 42 to 44 of its §10. Built in work unit W14: the PhoneActionBar, ShotDetail, ShotTile, ContactSheet and CommandPalette guidelines hold the rules.
+
+Two things the build settled that the page left open:
+
+- A roll past review, and the step between the two presses of Approve roll, keep the bar on the contact sheet with "Open shot" alone.
+- "Previous shot" is off on the first shot the sheet shows and "Next shot" on the last, and the palette leaves the same command out there.
 
 ## Rounds
 
@@ -49,3 +55,5 @@ node ~/.claude/skills/design-system/scripts/render_mockup.mjs brand/design-syste
 Open `dist/preview.html` in a browser, or serve `brand/design-system/` and open
 `mockups/261212-opening-a-shot/dist/preview.html`. The page is 1440px wide at most: a desktop screen and a
 phone screen sit side by side.
+
+After this pick, the reject state was removed (ADR-0013, 2026-12-12): a shot is kept or undecided, and what the mockup calls rejected is now every shot not kept.

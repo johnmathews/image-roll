@@ -15,6 +15,8 @@ import {
   openSheet,
   readingOrder,
   sheetUrl,
+  signIn,
+  signOut,
   test,
   tile,
 } from './support/fixtures.ts'
@@ -22,6 +24,7 @@ import {
 test('before the first roll, the app says what will appear and how', async ({ page }) => {
   const empty = await startDemo({ roll: false })
   try {
+    await signIn(page.context(), empty)
     await page.goto(empty.url)
     await expect(page.getByRole('main')).toContainText(
       'No rolls yet. Plug a card into the server and the roll appears here once the copy is verified.',
@@ -36,6 +39,7 @@ test('before the first roll, the app says what will appear and how', async ({ pa
 test('a dataset that is not set up says so and gives the command', async ({ page }) => {
   const bare = await startDemo({ init: false })
   try {
+    await signIn(page.context(), bare)
     await page.goto(bare.url)
     const alert = page.getByRole('alert')
     await expect(alert).toContainText('The photos dataset isn’t set up.')
@@ -184,7 +188,9 @@ test('a failed upload is said on the sheet and in the roll list', async ({ page,
     status: 'failed',
     reason: 'Immich refused the API key. Run: image-roll upload x --retry',
   }
-  const head = { ...roll.roll, state: 'approved', reviewable: false, upload }
+  // Past review the counts say what the approval kept: here, every shot.
+  const counts = { ...roll.roll.counts, kept: roll.roll.counts.shots, not_kept: 0 }
+  const head = { ...roll.roll, state: 'approved', reviewable: false, upload, counts }
   await page.route(`**/api/rolls/${DEMO_ROLL}`, (route) =>
     route.fulfill({ json: { ...roll, roll: head } }),
   )
@@ -215,7 +221,7 @@ test('below 1000px the roll list is one press away', async ({ page, demo }) => {
   await expect(page.getByRole('dialog', { name: 'Search and commands' })).toBeVisible()
 })
 
-test('a phone has Keep shot and Reject shot as buttons, acting on the tapped shot', async ({
+test('a phone has Keep shot, Open shot and Edit shot as buttons, acting on the tapped shot', async ({
   page,
   freshDemo,
 }) => {
@@ -224,11 +230,74 @@ test('a phone has Keep shot and Reject shot as buttons, acting on the tapped sho
   await openSheet(page, freshDemo)
 
   await tile(page, order[1]!.id).click()
-  await page.getByRole('button', { name: 'Reject shot' }).click()
-  await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Rejected')
+  const bar = page.locator('[data-part="phone-bar"]')
+  await expect(bar.getByRole('button')).toHaveText(['Keep shot', 'Open shot', /^Edit shot/])
   await page.getByRole('button', { name: 'Keep shot' }).click()
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Kept')
-  await expect(page.getByRole('button', { name: /Edit/ })).toHaveCount(0)
+  // On a kept shot the first button clears the keep, and says so.
+  await expect(bar.getByRole('button')).toHaveText(['Clear keep', 'Open shot', /^Edit shot/])
+  await page.getByRole('button', { name: 'Clear keep' }).click()
+  await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  await page.getByRole('button', { name: 'Keep shot' }).click()
+  await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Kept')
+  // The button follows the shot that has focus: the next one is undecided.
+  await tile(page, order[2]!.id).click()
+  await expect(bar.getByRole('button')).toHaveText(['Keep shot', 'Open shot', /^Edit shot/])
+  await tile(page, order[1]!.id).click()
+  await expect(bar.getByRole('button')).toHaveText(['Clear keep', 'Open shot', /^Edit shot/])
+  const edit = page.getByRole('button', { name: /Edit shot/ })
+  await expect(edit).toHaveAttribute('aria-disabled', 'true')
+  await expect(edit).not.toHaveAttribute('disabled')
+  // The three share the bar's width equally, and none is cut. (a11y.spec.ts measures the
+  // height their row gives a press.)
+  const widths = await page
+    .locator('[data-part="phone-bar"] button')
+    .evaluateAll((buttons) =>
+      buttons.map((button) => [button.clientWidth, button.scrollWidth] as const),
+    )
+  expect(widths).toHaveLength(3)
+  for (const [shown, needed] of widths) {
+    expect(Math.abs(shown - widths[0]![0])).toBeLessThanOrEqual(1)
+    expect(needed).toBeLessThanOrEqual(shown)
+  }
+
+  await page.getByRole('button', { name: 'Open shot' }).click()
+  await expect(page).toHaveURL(new RegExp(`/rolls/${DEMO_ROLL}/shots/${order[1]!.id}$`))
+})
+
+// F25: a page with no icon makes the browser ask for /favicon.ico, and the 404 is an error in
+// the console, where a real error would be looked for.
+test('a page load logs no console error, and the tab has its icon', async ({ page, demo }) => {
+  const errors: string[] = []
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('response', (response) => {
+    if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`)
+  })
+
+  await openSheet(page, demo)
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Files')).toBeVisible()
+  await page.goto(`${demo.url}/rolls`)
+  await expect(page.getByRole('main').getByRole('link')).toHaveCount(1)
+
+  const icon = await page.locator('link[rel="icon"]').getAttribute('href')
+  expect(icon).toBe('/favicon.svg')
+  const answer = await page.request.get(`${demo.url}${icon}`)
+  expect(answer.status()).toBe(200)
+  expect(answer.headers()['content-type']).toContain('image/svg+xml')
+  // What a browser asks for when a page names no icon is still not there: the page names one.
+  expect(errors).toEqual([])
+})
+
+test('the login screen has the tab icon too, with no session', async ({ page, demo }) => {
+  await signOut(page.context())
+  await page.goto(demo.url)
+  await expect(page.getByLabel('User name')).toBeVisible()
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', '/favicon.svg')
+  expect((await page.request.get(`${demo.url}/favicon.svg`)).status()).toBe(200)
 })
 
 test.describe('the words on screen', () => {
@@ -243,12 +312,11 @@ test.describe('the words on screen', () => {
       expect(text, `${screen} says "${word}"`).not.toMatch(new RegExp(`\\b${word}\\b`))
     }
     expect(text, `${screen} has an exclamation mark`).not.toContain('!')
-    expect(text, `${screen} offers Edit`).not.toMatch(/\bedit\b/)
   }
 
-  test('no screen says a banned word, shouts or offers Edit', async ({ page, freshDemo }) => {
+  test('no screen says a banned word or shouts', async ({ page, freshDemo }) => {
     await openSheet(page, freshDemo)
-    await page.keyboard.press('x')
+    await page.keyboard.press('p')
     await heldToTheVoice(page, 'the contact sheet')
 
     await page.keyboard.press('Control+k')
@@ -263,7 +331,7 @@ test.describe('the words on screen', () => {
 
     await page.getByRole('button', { name: 'Approve roll' }).click()
     await heldToTheVoice(page, 'the second step of Approve roll')
-    await page.getByRole('button', { name: /^Approve \d+ shots$/ }).click()
+    await page.getByRole('button', { name: /^Approve \d+ shots?$/ }).click()
     await expect(page.locator('[data-part="approve-result"]')).toBeVisible()
     await heldToTheVoice(page, 'the approved roll')
   })

@@ -131,3 +131,5 @@ Round 1 also shipped Geist, Geist Mono, Instrument Sans and DM Mono (all OFL-1.1
 that were ruled out. Those files are gone from this folder.
 
 The page frame uses the viewer's system font, so the frame is not mistaken for an option.
+
+After this pick, the reject state was removed (ADR-0013, 2026-12-12): a shot is kept or undecided, and what the mockup calls rejected is now every shot not kept.

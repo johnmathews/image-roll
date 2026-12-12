@@ -94,13 +94,24 @@ def install_login(app: FastAPI, login: Login | None) -> None:
         if not await throttle.attempt(check):
             caller = request.client.host if request.client else "an unknown address"
             logger.warning("Failed login from %s: %d in a row.", caller, throttle.failures)
+            wait = throttle.wait()
+            seconds = "1 second" if wait == 1 else f"{wait} seconds"
             raise ApiError(
                 401,
                 LOGIN_FAILED,
                 "Couldn't log in: the user name or the password is not right. No session "
                 "was started.",
-                hint="Check both and try again. After five failures in a row the server "
-                "makes each further attempt wait, up to 30 seconds.",
+                hint=(
+                    f"Check both, wait {seconds}, then try again. That was "
+                    f"{throttle.FREE_FAILURES} or more failures in a row, so until then the "
+                    "server takes no login, the right password included."
+                    if wait
+                    else f"Check both and try again. After {throttle.FREE_FAILURES} failures "
+                    "in a row the server takes no login for a while, the right password "
+                    f"included: 1 second, then double, up to {throttle.MAX_DELAY:.0f} seconds."
+                ),
+                details=throttle.told(wait),
+                headers=throttle.headers(wait),
             )
         request.session.clear()
         request.session.update(account.session(time.time()))

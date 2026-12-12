@@ -13,7 +13,7 @@
 
 `analyse_roll(settings, catalogue, roll_name)` in `run.py` works through one roll in one process, one image at a time. No worker processes exist, because rawpy can deadlock in a forked worker.
 
-1. Refuse a roll that is `approved` or `uploaded`, and a roll whose inbox folder is missing.
+1. Refuse a roll that is past review (`approved`, `uploaded`, `nothing_kept` or `closed`), and a roll whose inbox folder is missing. For a roll that is `uploaded`, `nothing_kept` or `closed` the hint says where its files went: the close empties the inbox folder ([promote-upload.md](promote-upload.md) §14).
 2. Read the tuning file (§5). A malformed file stops the run before any image is opened.
 3. Skip every shot of shape `video`. A video gets no analysis row.
 4. For each other shot, make or reuse its two cached proxies (§2), then open the cached preview once and measure it: a difference hash, a digest of the preview file, and one reading per signal (§4).
@@ -87,7 +87,7 @@ A signal measures one thing about a decoded proxy. `Signal` in `signals.py` is a
 
 | Signal | Raw value | Score | Reasons |
 | --- | --- | --- | --- |
-| `sharpness` | variance of the 4-neighbour Laplacian of the greyscale frame | `value / (value + 100)` | "Soft" below a score of 0.15 |
+| `sharpness` | variance of the 4-neighbour Laplacian of the greyscale frame | `value / (value + 100)` | "Soft" below a score of 0.15, which §5 trims to the band above the blur floor |
 | `exposure` | fraction of pixels at 250 or above, plus the fraction at 5 or below | `1 - value / 0.5`, floored at 0 | "Highlights clipped" at 5% or more bright pixels. "Shadows crushed" at 25% or more dark pixels |
 
 The store keeps each reading per shot (value, score and reasons), so ranking needs no image.
@@ -110,7 +110,7 @@ Sharpness covers the whole frame. Measuring it inside the subject needs a salien
 | Key | Meaning | Takes effect |
 | --- | --- | --- |
 | `weights` | one number of 0 or more per signal. A signal left out keeps its default | on `--rerank` and `analyse` |
-| `blur_floor` | a sharpness score from 0 to 1. A frame below it is a suggested reject | on `--rerank` and `analyse` |
+| `blur_floor` | a sharpness score from 0 to 1 (default 0.05). A frame below it is "Blurry" and a suggested skip | on `--rerank` and `analyse` |
 | `burst_gap_seconds` | the largest gap between neighbours in a burst, 0 or more | on `analyse` |
 | `similar_distance` | the largest hash distance that merges two shots, a whole number from 0 to 64 | on `analyse` |
 
@@ -120,15 +120,32 @@ An unknown key, an unknown signal name or a value outside its range raises `Tuni
 
 1. A shot's score is `100 × Σ(weight × signal score) / Σ(weight)`, rounded to two places. With every weight at 0 each score is 0.
 2. Shots rank by score, best first. Capture order breaks a tie. A shot with no preview has no score and no rank.
-3. A frame whose sharpness score is below `blur_floor` is a suggested reject with the reason "Blurred".
-4. A frame whose preview file is byte-identical to a better-ranked frame in its group is a suggested reject with the reason "Exact duplicate".
-5. The best-ranked frame that is no suggested reject is the suggested pick. A group of one normal frame has that frame as its pick. A group where every frame is a suggested reject or has no preview has no pick.
+3. A frame whose sharpness score is below `blur_floor` is a suggested skip with the reason "Blurry".
+4. A frame whose preview file is byte-identical to a better-ranked frame in its group is a suggested skip with the reason "Exact duplicate".
+5. The best-ranked frame that is no suggested skip is the suggested pick. A group of one normal frame has that frame as its pick. A group where every frame is a suggested skip or has no preview has no pick.
+
+### 5.1 Blurry and Soft
+
+One sharpness score gives one word. John picked the plain words "Blurry" and "Soft", set like any other reason.
+
+| Sharpness score | The tile reads |
+| --- | --- |
+| below `blur_floor` (default 0.05) | "Blurry" |
+| from `blur_floor` up to, but not including, 0.15 (`Sharpness.SOFT_BELOW`) | "Soft" |
+| 0.15 or more | neither |
+
+1. A score exactly at `blur_floor` is "Soft". A score exactly at 0.15 has neither.
+2. The decision has one home. `rank_group` says "Blurry" with the tuned floor. `displayed_reasons` in `scoring.py` then drops the signal's "Soft" for that shot, and the review API sends the result. The two cannot disagree, because "Soft" is only dropped when the ranking said "Blurry".
+3. Because the floor is tuned, the boundary moves with it. A floor above 0.15 leaves no "Soft" band: below the floor is "Blurry", above it neither.
+4. The sharpness signal stores "Soft" for every score under 0.15, whatever the floor, so a re-rank alone moves the boundary. `displayed_reasons` does the rest at read time.
+5. A "Blurry" shot is still a suggested skip. Only the word changed. The old reason was the past participle of "blur".
+6. Existing rows. Analysis rows made before this change keep the old word in `analysis_shots.suggestion_reason` until the roll is analysed again or re-ranked (`analyse --rerank` rewrites it). Until then such a shot shows the old two-word reading. The stored signal reasons need no change. No migration was written.
 
 ## 6. What a suggestion is
 
-1. `suggestion` is `pick`, `reject` or `none`, stored in `analysis_shots` with a `suggestion_reason`.
+1. `suggestion` is `pick`, `reject` or `none`, stored in `analysis_shots` with a `suggestion_reason`. The stored value `reject` keeps its name ([ADR-0013](adr/0013-keep-or-nothing.md)). The API sends it as `skip` and the app shows "Suggested skip". A suggestion is a hint and never sets a decision: a suggested skip is not kept only because the reviewer did not mark it keep.
 2. A suggestion is the starting point the contact sheet shows. The reviewer's answer is `shots.decision`, which only `Catalogue.set_decision` changes. After `analyse`, every decision is exactly what it was before.
-3. Exposure never produces a suggested reject. It only moves a frame up or down the ranking.
+3. Exposure never produces a suggested skip. It only moves a frame up or down the ranking.
 4. Promote reads decisions. It never reads suggestions.
 
 ## 7. Re-ranking
@@ -136,7 +153,7 @@ An unknown key, an unknown signal name or a value outside its range raises `Tuni
 `rerank_roll(settings, catalogue, roll_name)` reads the stored readings and the tuning file, runs `rank_group` on every group and rewrites rank, score and suggestion. It opens no image, leaves groups and positions alone, and logs one `roll_reranked` event.
 
 1. A roll still `ingested` has nothing to re-rank. The error says to run `analyse` first.
-2. A roll that is `approved` or `uploaded` is refused, as for `analyse`.
+2. A roll that is past review is refused, as for `analyse`.
 3. A caller that wants a ranking without storing it (a live slider, for one) calls `rank_group` with a `Tuning` of its own.
 
 ## 8. Commands
@@ -175,7 +192,7 @@ Each is an `ImageRollError` with a message and a hint. `AnalysisError` is their 
 
 | Error | Raised when |
 | --- | --- |
-| `RollNotAnalysableError` | the roll is `approved` or `uploaded` |
+| `RollNotAnalysableError` | the roll is past review: `approved`, `uploaded`, `nothing_kept` or `closed` |
 | `RollNotAnalysedError` | `--rerank` names a roll that is still `ingested` |
 | `RollFolderMissingError` | `00_inbox/<roll>/` is not a folder |
 | `TuningFileError` | the tuning file is unreadable or holds an unusable value |

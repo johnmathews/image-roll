@@ -6,8 +6,8 @@ image-roll moves photos and video from a camera card into Immich: ingest to a re
 
 These are the README's rules. Each one has a check behind it or is on the way to one ([docs/architecture.md](docs/architecture.md) §5).
 
-1. **Originals are sacred.** Nothing writes to, moves or deletes a file on a card. A roll in `00_inbox/<roll>/` is read-only until its roll is closed, and tests compare the inbox before and after every operation that is not a close. A file is deleted only under [ADR-0010](docs/adr/0010-keep-only-the-keepers.md)'s conditions: it is a verified duplicate of a `library/` copy, or it is rejected, its roll's upload is recorded and 14 days have passed. Close and the deletion were decided on 2026-12-12 and are not yet built: until they are, no code changes or removes a file in an inbox roll.
-2. **No silent loss.** A file changes stage only through `Catalogue`, which logs the change. That covers setting a reject aside and deleting it: no file leaves the disk without a logged change, and no code deletes a file outside rule 1's conditions.
+1. **Originals are sacred.** Nothing writes to, moves or deletes a file on a card. A roll in `00_inbox/<roll>/` is read-only until its roll is closed, and tests compare the inbox before and after every operation that is not a close. A file is deleted only under [ADR-0010](docs/adr/0010-keep-only-the-keepers.md)'s conditions: it is a verified duplicate of a `library/` copy, or its shot is not kept, its roll's upload is recorded and 14 days have passed. Two modules act on those conditions and no other code changes or removes a file of a roll: the close (`image_roll.upload.close`), which removes a keeper's inbox copy once its `library/` copy has read back, and the sweep (`image_roll.retention.sweep`), which deletes a set-aside file of a shot that was not kept. A shot is kept only when it is marked keep ([ADR-0013](docs/adr/0013-keep-or-nothing.md)): the app has no reject.
+2. **No silent loss.** A file changes stage only through `Catalogue`, which logs the change. That covers setting a shot that was not kept aside and deleting it: no file leaves the disk without a logged change, and no code deletes a file outside rule 1's conditions.
 3. **Camera-agnostic.** No camera model, make or format assumption in pipeline code. Camera-specific behaviour is keyed by EXIF make and model.
 4. **Shots, not files.** Every feature works on shots of every shape, including single-file shots, Live Photos and videos.
 5. **Small, reviewed changes.** Tests included, independently reviewed before merge.
@@ -55,8 +55,9 @@ CI runs the checks among these on every push and pull request (`.github/workflow
 | How the review app is built, run and tested, its keyboard map and how to add a component | [docs/frontend.md](docs/frontend.md) |
 | How a card becomes a roll, and what a rerun does after a crash | [docs/ingest.md](docs/ingest.md) |
 | How analysis previews, groups, scores and ranks a roll | [docs/analysis.md](docs/analysis.md) |
-| How a roll is promoted and uploaded, and the markers in the outbox | [docs/promote-upload.md](docs/promote-upload.md) |
-| How to install, configure and recover on the homelab | [docs/runbook.md](docs/runbook.md) |
+| How a roll is promoted, uploaded, archived and closed, and the markers in the outbox | [docs/promote-upload.md](docs/promote-upload.md) |
+| How the daily sweep deletes the files not kept after 14 days, and how a roll is removed before approval | [docs/promote-upload.md](docs/promote-upload.md) §15 and §16 |
+| How to install, upgrade, configure and recover on the homelab, and how to rescue a shot that was not kept | [docs/runbook.md](docs/runbook.md) |
 | How to set up, test and add a command | [docs/development.md](docs/development.md) |
 | What happened and why | `journal/` |
 

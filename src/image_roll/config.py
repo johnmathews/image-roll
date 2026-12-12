@@ -156,6 +156,20 @@ class Settings:
         return self.photos_root / "30_done"
 
     @property
+    def library(self) -> Path:
+        """The kept originals, in ``YYYY/MM/DD`` folders by capture date (ADR-0010)."""
+        return self.photos_root / "library"
+
+    @property
+    def archive_lock(self) -> Path:
+        """The file an archive locks while it moves files into the library.
+
+        One lock for every roll, because rolls share the library's day folders. It
+        sits beside the catalogue for the reason :meth:`promote_lock` gives.
+        """
+        return self.catalogue_db.parent / ".archive.lock"
+
+    @property
     def rejected(self) -> Path:
         return self.photos_root / "_rejected"
 
@@ -170,6 +184,7 @@ class Settings:
             self.outbox,
             self.staging,
             self.done,
+            self.library,
             self.rejected,
         )
 

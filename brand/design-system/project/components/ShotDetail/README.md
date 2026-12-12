@@ -1,31 +1,37 @@
-One shot, large: its photo, its files, what the analysis measured and saw, and keep and reject.
+One shot, large: its photo, its files, what the analysis measured and saw, and keep and clear.
 
 ## Use
 
 - **The head:** a quiet Button "Back to contact sheet" with the Esc Keycap on the left. On the right, where the shot sits, in `caption` and `ink-secondary`: "Group 8 · Similar · shot 1 of 4". A `line` rule underneath.
 - **At 800px and wider:** the photo on the left with `space-8` round it, and a side panel 280px wide on the right, on `panel` behind a `line` rule. Below 800px the panel moves under the photo, and the photo has `space-3` round it.
-- **The photo** is fitted whole. It carries the formats tag and nothing else: no PencilMark, and no dimming when the shot is rejected. The reviewer opened it to judge it.
+- **The photo** is fitted whole. It carries the formats tag and nothing else: no PencilMark. The reviewer opened it to judge it.
 - **The side panel**, its sections `space-4` apart:
-  1. The shot's number and file name in `title-1`. Under it the state word with its glyph, and the Pick or Suggested reject tag.
+  1. The shot's number and file name in `title-1`. Under it the state word with its glyph, and the Pick or Suggested skip tag.
   2. "Score" and "Rank in its group", each a `caption` label in `ink-secondary` with its figure in `code` on the right.
   3. **Reasons:** one per line in `body`. With none: "No problems found."
   4. **Signals:** each signal's name in `body` and its figure in `code` on the right, as a whole number from 0 to 100. The list holds whatever signals the analysis returns, in its order.
   5. **Files:** each file's name in `code`, and its kind and size in `caption` and `ink-secondary` on the right.
-  6. Three secondary Buttons, full width, each with its Keycap: "Keep shot", "Reject shot", "Edit shot".
+  6. Three secondary Buttons, full width, each with its Keycap: "Keep shot" with P, "Clear keep" with U, "Edit shot" with E. Edit shot is faded to 40% and marked `aria-disabled="true"` while editing is not built: it stays focusable, and a press shows "Edit is coming. Nothing changed." in the Toast.
 - Section headings are `caption` in `ink-secondary`.
 - Below 640px the three buttons leave the panel and the PhoneActionBar takes their place.
+- **Below 640px, next and previous:** a row under the photo, `space-3` below it and in line with its sides. "Previous shot" on the left and "Next shot" on the right, secondary Buttons of equal width at the PhoneActionBar's 36px, each with a touch target 52px tall. Between them, the shot's place in its group in `caption` and `ink-secondary`: "1 of 4". They do what K and J do, so a whole roll can be reviewed from this view. "Previous shot" is disabled on the first shot the sheet shows and "Next shot" on the last. At 640px and wider the row is absent: J and K are in the ShortcutBar.
 
 ## Keys
 
-J and K move to the next and the previous shot. P keeps, X rejects, E edits, Esc goes back to the sheet with the same shot focused.
+J and K move to the next and the previous shot. P keeps, U clears the keep, E says "Edit is coming. Nothing changed." until editing is built, Esc goes back to the sheet with the same shot focused.
 
 ## States
 
-- **Undecided, kept, rejected:** the state word changes. The photo does not.
+- **Undecided, kept:** the state word changes. The photo does not.
+- **Past review:** the state word is "Kept" for a shot the approval kept and "Not kept" for every other shot. No shot of an approved roll says "Undecided".
+- **Deleted:** the photo's place says "Deleted" and, under it in `caption`, "This shot was not kept. Its files were deleted after the roll was closed."
 - **A video:** the poster, and in place of Signals one line: "Videos are not scored."
 - **Not scored yet:** Score, Rank and Signals give way to one line: "Not scored yet".
 - **No preview:** the photo's place says "No preview" and, under it, the reason the analysis gave. Score, Rank and Signals give way to "Not scored".
+- **Set aside:** on a closed roll, the photo of a shot that was not kept is gone from the server's cache with its files. The photo's place says "Set aside" and, under it in `caption`, "The files are in _rejected/2026-12-11_x100vi_01/ on the server until 2026-12-26, then deleted."
 - **The preview failed:** an InlineError takes the photo's place.
+- **A decision that wasn't saved:** its InlineError sits above the photo, as on the ContactSheet.
+- **Between the two presses of ApproveRoll:** the Keep and Clear buttons are absent, as on an approved roll.
 - **On an approved roll:** the three buttons are absent.
 
 ## You provide

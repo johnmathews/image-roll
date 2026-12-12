@@ -9,6 +9,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from image_roll.catalogue.models import Decision
+from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.web.review import DECISION_ACTION, DECISION_UNDONE
 from tests.web.support import decisions, events, roll_of, stills
@@ -19,9 +20,14 @@ def test_reads_and_writes_at_the_same_time_all_succeed_and_none_is_lost(
 ) -> None:
     roll = roll_of(dataset)
     shots = stills(dataset, 16)
+    # Half the writes mark a keep and half clear one, so every write is a real change.
+    with Catalogue.open(dataset.catalogue_db) as catalogue:
+        for shot in shots:
+            if shot % 2 == 0:
+                catalogue.set_decision(shot, Decision.KEEP, actor="test")
 
     def write(shot: int) -> httpx.Response:
-        decision = "keep" if shot % 2 else "reject"
+        decision = "keep" if shot % 2 else "undecided"
         response: httpx.Response = client.put(
             f"/api/shots/{shot}/decision", json={"decision": decision}
         )
@@ -45,9 +51,10 @@ def test_reads_and_writes_at_the_same_time_all_succeed_and_none_is_lost(
     assert Counter(response.status_code for response in responses) == {200: len(responses)}
     now = decisions(dataset)
     assert {shot: now[shot] for shot in shots} == {
-        shot: Decision.KEEP if shot % 2 else Decision.REJECT for shot in shots
+        shot: Decision.KEEP if shot % 2 else Decision.UNDECIDED for shot in shots
     }
-    assert len(events(dataset, "decision_changed")) == len(shots)
+    changed = [event for event in events(dataset, "decision_changed") if event.actor == "web"]
+    assert len(changed) == len(shots)
     # Every write is one action with an id of its own, and every one can be undone.
     actions = [event.detail["id"] for event in events(dataset, DECISION_ACTION)]
     assert len(set(actions)) == len(shots)

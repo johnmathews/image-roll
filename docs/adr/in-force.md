@@ -18,18 +18,21 @@
 
 - The catalogue is one SQLite database with numbered SQL migrations, opened with the rollback journal. Its path can be moved to local disk. Only `Catalogue` runs SQL. (0002)
 - A file's stage, a shot's decision and a roll's state change only through `Catalogue`, which refuses illegal moves and logs every change in the same transaction. (0003)
+- `Catalogue.deletable_files` alone says which files may be deleted. An event is deleted only when `retire_roll` moves a finished roll into the retired tables, which keep each file's checksum, fate and times. (0003, amended 2026-12-12)
+- A roll under review, with every file at `inbox`, can be removed from the catalogue (`image-roll remove-roll`). It leaves through the same retired tables, marked `removed`. Its name stays taken, its files are not touched, and ingest imports them again. (0003, amended 2026-12-12)
 - File metadata comes from exiftool 12.88 or later, behind a `MetadataReader` protocol. (0005)
 
-- A card file is a duplicate only while its catalogued copy is on disk with its recorded size. Otherwise ingest stops before it copies anything. Sidecars may share content. (0008)
+- A card file is a duplicate only while its catalogued copy is on disk with its recorded size: in the inbox, or in `library/` once it is archived. Otherwise ingest stops before it copies anything. Sidecars may share content. (0008)
+- A card file that was set aside or deleted, in a live roll or a retired one, is known and discarded: ingest skips and counts it. A file of a roll backed out before approval is imported again. A closed roll has no inbox folder and gives no warning. (0008, amended 2026-12-12)
 
 - **In force:** 0002, 0003, 0005, 0008
 
 ## 3. Files on disk
 
 - A card is never written to. A roll in the inbox is read-only until it is closed. Promote copies. (0010)
-- After a roll's upload is recorded, each kept original moves to `library/YYYY/MM/DD/` by capture date. Closing the roll verifies those copies, removes the keepers' inbox copies and renames what remains, the rejects, to `_rejected/<roll>/`. (0010)
-- A file is deleted only when it is a verified duplicate of a `library/` copy, or it is rejected, its roll's upload is recorded and 14 days have passed. The app has no Restore. (0010)
-- Decided 2026-12-12, not yet built. [promote-upload.md](../promote-upload.md) says what the code does today. Replaced: 0004 → 0010.
+- After a roll's upload is recorded, each kept original moves to `library/YYYY/MM/DD/` by capture date. Closing the roll verifies those copies, removes the keepers' inbox copies and renames what remains, the files of the shots not kept, to `_rejected/<roll>/`. (0010)
+- A file is deleted only when it is a verified duplicate of a `library/` copy, or its shot was not kept, its roll's upload is recorded and 14 days have passed. The app has no Restore. (0010, 0013)
+- The archive and the close are built ([promote-upload.md](../promote-upload.md) §13 and §14), and so is the deletion after 14 days: the daily sweep ([promote-upload.md](../promote-upload.md) §15). Replaced: 0004 → 0010.
 
 - **In force:** 0010
 - **Superseded:** 0004
@@ -38,7 +41,7 @@
 
 - A roll is uploaded only when immich-go exits 0 with a clean log. `READY` is renamed before immich-go starts, and a failure leaves a `FAILED` marker and waits for a person. (0006)
 
-- A later run records a roll as uploaded only when its folder carries the `UPLOADED` marker a clean run wrote. `READY` beside `FAILED` asks for a retry. One promote of a roll runs at a time, and it ships exactly the shots that were not rejected when the roll became `approved`. (0009)
+- A later run records a roll as uploaded only when its folder carries the `UPLOADED` marker a clean run wrote. `READY` beside `FAILED` asks for a retry. One promote of a roll runs at a time, and it ships exactly the shots that were marked keep when the roll became `approved`. (0009, 0013)
 
 - **In force:** 0006, 0009
 
@@ -46,9 +49,11 @@
 
 - The review front end is a Vue 3 single-page app (Vite, Tailwind v4, TypeScript) in `frontend/`. It talks to the FastAPI review API over JSON, and FastAPI serves its built files. (0007)
 
-- The app has its own login for one user: a signed session cookie, a scrypt password hash, and the credentials in the environment file. Every route under `/api` needs a session, except the health check and the log-in route. The API side is built; the login screen is not yet. (0011)
+- The app has its own login for one user: a signed session cookie, a scrypt password hash, and the credentials in the environment file. Every route under `/api` needs a session, except the health check and the log-in route. The API side and the login screen are built. A login that the server holds back is refused at once with the seconds left, and the login screen counts them down. (0011)
 
-- **In force:** 0007, 0011
+- A shot is undecided or keep, and there is no rejected state. Promote and Approve keep only the shots marked keep; every other shot is set aside at close and deleted 14 days later. A roll with nothing kept needs a second confirmation (`--keep-nothing`, `keep_nothing`), and `--keep-all` keeps everything. The names `rejected`, `set_aside`, `_rejected/` and the stored value `reject` stay as internal names; an old `reject` decision reads as undecided. A roll approved before this rule keeps what it kept. (0013)
+
+- **In force:** 0007, 0011, 0013
 
 ## 6. Versions
 

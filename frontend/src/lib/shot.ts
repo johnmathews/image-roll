@@ -8,21 +8,21 @@ import { isVideo } from './navigation'
 /** The tag at the top left of the photo: the analysis's suggestion, or none. */
 export function suggestionOf(shot: Pick<Shot, 'analysis'>): { text: string; pick: boolean } | null {
   if (shot.analysis?.suggestion === 'pick') return { text: copy.tile.pick, pick: true }
-  if (shot.analysis?.suggestion === 'reject') {
-    return { text: copy.tile.suggestedReject, pick: false }
+  if (shot.analysis?.suggestion === 'skip') {
+    return { text: copy.tile.suggestedSkip, pick: false }
   }
   return null
 }
 
 /**
  * The reasons, as the API returns them: each signal's reason, then why the analysis suggests a
- * reject when that says something more ("Exact duplicate").
+ * skip when that says something more ("Exact duplicate").
  */
 export function reasonsOf(shot: Pick<Shot, 'analysis'>): string[] {
   const analysis = shot.analysis
   if (!analysis) return []
   const reasons = [...analysis.reasons]
-  const why = analysis.suggestion === 'reject' ? analysis.suggestion_reason : null
+  const why = analysis.suggestion === 'skip' ? analysis.suggestion_reason : null
   if (why && !reasons.includes(why)) reasons.push(why)
   return reasons
 }
@@ -51,13 +51,24 @@ export function unscoredOf(shot: Pick<Shot, 'analysis' | 'shape'>): string | nul
   return shot.analysis.score === null ? copy.tile.notScored : null
 }
 
-/** The word and the glyph for a shot's state. An undecided video says "Video". */
-export function stateOf(shot: Pick<Shot, 'decision' | 'shape'>): {
+/**
+ * True when the shot is kept. In review that is its decision. Past review it is what the
+ * approval did (`outcome`): a roll approved with keep everything, or by a release before
+ * ADR-0013, kept shots that were never marked keep.
+ */
+export const isKept = (shot: Pick<Shot, 'decision' | 'outcome'>): boolean =>
+  shot.outcome === null ? shot.decision === 'keep' : shot.outcome === 'kept'
+
+/**
+ * The word and the glyph for a shot's state. An undecided video says "Video". Past review no
+ * shot is undecided any more: it was kept, or it says "Not kept".
+ */
+export function stateOf(shot: Pick<Shot, 'decision' | 'outcome' | 'shape'>): {
   word: string
-  glyph: 'kept' | 'rejected' | 'undecided' | null
+  glyph: 'kept' | 'undecided' | null
 } {
-  if (shot.decision === 'keep') return { word: copy.STATE_WORDS.keep, glyph: 'kept' }
-  if (shot.decision === 'reject') return { word: copy.STATE_WORDS.reject, glyph: 'rejected' }
+  if (isKept(shot)) return { word: copy.STATE_WORDS.keep, glyph: 'kept' }
+  if (shot.outcome !== null) return { word: copy.tile.notKept, glyph: null }
   if (isVideo(shot)) return { word: copy.tile.video, glyph: null }
   return { word: copy.STATE_WORDS.undecided, glyph: 'undecided' }
 }

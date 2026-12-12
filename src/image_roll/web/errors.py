@@ -2,7 +2,9 @@
 
     {"error": {"code": "...", "message": "...", "hint": "..."}}
 
-``message`` says what failed and why. ``hint`` says what to do next. Expected
+``message`` says what failed and why. ``hint`` says what to do next. An error
+may carry more named values beside the three, for a client that acts on them:
+a refused login carries the seconds until the next one is taken. Expected
 failures arrive as :class:`~image_roll.errors.ImageRollError`, whose text was
 written for a person, and pass through. Anything unexpected becomes a 500 that
 carries a reference and no detail: the detail goes to the server's log.
@@ -12,7 +14,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from fastapi import Request
@@ -39,10 +41,23 @@ _QUOTED = 80
 class ApiError(ImageRollError):
     """A failure the API itself reports, with its HTTP status and its code."""
 
-    def __init__(self, status: int, code: str, message: str, *, hint: str | None = None) -> None:
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        message: str,
+        *,
+        hint: str | None = None,
+        details: Mapping[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> None:
         super().__init__(message, hint=hint)
         self.status = status
         self.code = code
+        #: More values for the error's body, beside the code, the message and the hint.
+        self.details: Mapping[str, Any] = details or {}
+        #: Headers for the answer.
+        self.headers: Mapping[str, str] = headers or {}
 
 
 #: The status and code of each named error. The first class that matches wins.
@@ -58,9 +73,19 @@ _MAPPED: tuple[tuple[type[ImageRollError], int, str], ...] = (
 )
 
 
-def error_response(status: int, code: str, message: str, hint: str | None) -> JSONResponse:
+def error_response(
+    status: int,
+    code: str,
+    message: str,
+    hint: str | None,
+    *,
+    details: Mapping[str, Any] | None = None,
+    headers: Mapping[str, str] | None = None,
+) -> JSONResponse:
     return JSONResponse(
-        {"error": {"code": code, "message": message, "hint": hint}}, status_code=status
+        {"error": {**(details or {}), "code": code, "message": message, "hint": hint}},
+        status_code=status,
+        headers=dict(headers or {}),
     )
 
 
@@ -79,6 +104,10 @@ def expected_error(request: Request, error: Exception) -> JSONResponse:
     message, hint = error.message, error.hint
     if paths is not None:
         message, hint = paths.text(message), None if hint is None else paths.text(hint)
+    if isinstance(error, ApiError):
+        return error_response(
+            status, code, message, hint, details=error.details, headers=error.headers
+        )
     return error_response(status, code, message, hint)
 
 

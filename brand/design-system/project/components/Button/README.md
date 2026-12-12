@@ -3,23 +3,25 @@ The button, in three kinds: primary for the one main action, secondary for the r
 ## Use
 
 - All three are 28px tall with `space-3` of padding at the sides, `radius-sm` corners and the `label` type style.
-- **Primary:** an `accent` fill with `on-accent` text. One per screen, and today there is one in the app: "Approve roll".
+- **Primary:** an `accent` fill with `on-accent` text. One per screen: "Approve roll" on the contact sheet, "Log in" on the LoginScreen.
 - **Secondary:** a 1px `control-border`, `ink` text, no fill. "Retry preview", "Undo", "Keep shot".
 - **Quiet:** no border and no fill, `ink` text. "Back to contact sheet", and "Rolls" and "Commands" in the top bar.
 - **With a key:** the Keycap follows the label, `space-2` away. "Undo" with Z.
 - The label is a verb and its object, in sentence case.
-- Two other heights exist: 26px inside a Toast and on a ShotTile, and 36px in the PhoneActionBar.
+- Three other heights exist: 26px inside a Toast and on a ShotTile, 36px in the PhoneActionBar, and 44px for "Log in" under 640px, where it is as wide as its panel.
+- **The touch target under 640px.** A button in the top bar, the SheetHeader or the ShotDetail's head keeps its 28px and takes presses 8px above and below it, 44px in all. A 36px button takes them over 52px, the height of its bar. The button looks the same: only the area that takes the press grows. Rows of these buttons sit at least 16px apart, so two targets never overlap.
 
 ## States
 
 - **Hover:** the primary fades to 88%. The secondary and the quiet take a `tile` fill.
 - **Focus:** a solid 2px `focus` ring at a 2px offset.
 - **Busy:** the label says what is happening ("Approving…") with `aria-busy="true"`, at full colour.
-- **Disabled:** 40% opacity. Rare: leave a control out when it cannot act.
+- **Coming:** a control for something not built yet is marked `aria-disabled="true"`, never the `disabled` attribute, and takes the same 40% opacity. It stays in the tab order, so a keyboard and a screen reader find it. A press changes nothing and shows a Toast that says so. "Edit shot" is the one case.
+- **Disabled:** 40% opacity. Rare: leave a control out when it cannot act. "Log in" is switched off while the server holds logins back, and the message above it says why and counts the seconds left.
 
 ## Never
 
-A `keep` or `reject` fill. A red button for a destructive action. A button that is only a glyph. Two primaries on one screen.
+A `keep` fill. A red button for a destructive action. A button that is only a glyph. Two primaries on one screen.
 
 ## You provide
 

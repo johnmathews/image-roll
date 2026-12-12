@@ -44,7 +44,6 @@
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
   --color-keep: var(--keep);
-  --color-reject: var(--reject);
   --color-transparent: transparent;
   --color-current: currentColor;
 
@@ -202,8 +201,5 @@
   }
   .pencil[data-state='keep'] .wax {
     stroke: var(--keep);
-  }
-  .pencil[data-state='reject'] .wax {
-    stroke: var(--reject);
   }
 }

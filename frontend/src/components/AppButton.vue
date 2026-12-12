@@ -3,6 +3,9 @@
  * The button, in three kinds (components/Button/README.md): primary for the one main action,
  * secondary for the rest, quiet for getting about. With `to` it is a link that looks the same.
  *
+ * On a phone a button takes presses over more height than it shows (`reach`, and the 36px
+ * size always): 44px for a 28px button, 52px for a 36px one. Only the target grows.
+ *
  * One press is one action. A browser clicks a focused button again for every repeat of a held
  * ⏎, which on Retry undo would undo every action, so the repeats are stopped here.
  */
@@ -14,12 +17,24 @@ const props = withDefaults(
     kind?: 'primary' | 'secondary' | 'quiet'
     /** 28px by default. 26px inside a toast and on a shot. 36px in the phone bar. */
     size?: 'default' | 'small' | 'phone'
+    /** Below 640px the button takes presses 8px above and below itself: 44px in all. */
+    reach?: boolean
     /** True while the action runs. The label says what is happening, at full colour. */
     busy?: boolean
     disabled?: boolean
+    /** `submit` for the one button that sends a form. */
+    type?: 'button' | 'submit'
     to?: RouteLocationRaw
   }>(),
-  { kind: 'secondary', size: 'default', busy: false, disabled: false, to: undefined },
+  {
+    kind: 'secondary',
+    size: 'default',
+    reach: false,
+    busy: false,
+    disabled: false,
+    type: 'button',
+    to: undefined,
+  },
 )
 
 const KINDS = {
@@ -30,18 +45,25 @@ const KINDS = {
 const SIZES = {
   default: 'h-7 px-3',
   small: 'h-6.5 px-2',
-  phone: 'h-9 flex-1 px-1.5',
+  // The press target runs the 52px of the row: the bar's 8px above and below the button.
+  phone: 'h-9 min-w-0 flex-1 px-1.5 after:absolute after:inset-x-0 after:-inset-y-[9px]',
 } as const
+/**
+ * The same 8px for a 28px button, where a thumb is what presses it. The target is placed from
+ * inside the button's 1px border, so it reaches 9px.
+ */
+const REACH = 'max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-[9px]'
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.repeat && event.key === 'Enter') event.preventDefault()
 }
 
 const classes = computed(() => [
-  'label inline-flex cursor-pointer items-center justify-center gap-2 rounded-sm border whitespace-nowrap no-underline',
+  'label relative inline-flex cursor-pointer items-center justify-center gap-2 rounded-sm border whitespace-nowrap no-underline',
   'disabled:cursor-not-allowed disabled:opacity-40',
   KINDS[props.kind],
   SIZES[props.size],
+  props.reach ? REACH : '',
 ])
 </script>
 
@@ -49,7 +71,7 @@ const classes = computed(() => [
   <RouterLink v-if="to" :to="to" :class="classes"><slot /></RouterLink>
   <button
     v-else
-    type="button"
+    :type="type"
     :class="classes"
     :disabled="disabled"
     :aria-busy="busy ? 'true' : undefined"

@@ -12,6 +12,7 @@ defineProps<{
 
 <template>
   <span
+    data-part="tag"
     class="inline-flex h-4.5 items-center justify-center gap-1 rounded-sm px-1.5 whitespace-nowrap"
     :class="pick ? 'label-small bg-ink text-on-ink' : 'code-small bg-canvas text-ink'"
   >

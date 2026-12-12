@@ -113,12 +113,14 @@ def test_a_write_keeps_what_the_request_leaves_out(client: TestClient, dataset: 
     assert events(dataset, ROLL_RERANKED) == []
 
 
-def test_a_higher_blur_floor_suggests_more_rejects(client: TestClient, dataset: Settings) -> None:
+def test_a_higher_blur_floor_suggests_skipping_more_shots(
+    client: TestClient, dataset: Settings
+) -> None:
     roll = roll_of(dataset)
 
     def blurred(detail: Json) -> int:
         return sum(
-            shot["analysis"]["suggestion_reason"] == "Blurred"
+            shot["analysis"]["suggestion_reason"] == "Blurry"
             for group in detail["groups"]
             for shot in group["shots"]
         )

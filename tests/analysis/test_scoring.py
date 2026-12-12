@@ -10,15 +10,17 @@ import pytest
 
 from image_roll.analysis.errors import TuningFileError
 from image_roll.analysis.scoring import (
-    REASON_BLURRED,
+    REASON_BLURRY,
     REASON_DUPLICATE,
     Candidate,
     Tuning,
     default_tuning,
+    displayed_reasons,
     load_tuning,
     rank_group,
     save_tuning,
 )
+from image_roll.analysis.signals import REASON_SOFT, Sharpness
 from image_roll.catalogue.analysis_models import ShotRanking, SignalValue, Suggestion
 from image_roll.errors import ImageRollError
 
@@ -339,20 +341,20 @@ def test_a_group_of_one_normal_frame_picks_it() -> None:
     assert ranking == ShotRanking(shot_id=7, rank=1, score=60.0, suggestion=Suggestion.PICK)
 
 
-def test_a_frame_below_the_blur_floor_is_a_suggested_reject() -> None:
+def test_a_frame_below_the_blur_floor_is_a_suggested_skip() -> None:
     rankings = by_shot(
         rank_group([candidate(1, 0.04), candidate(2, 0.05), candidate(3, 0.9)], tuning())
     )
 
     assert (rankings[1].suggestion, rankings[1].suggestion_reason) == (
         Suggestion.REJECT,
-        REASON_BLURRED,
+        REASON_BLURRY,
     )
     assert rankings[2].suggestion is Suggestion.NONE  # at the floor, not below it
     assert rankings[3].suggestion is Suggestion.PICK
     assert rankings[1].rank == 3  # still ranked and scored
     assert rankings[1].score is not None
-    assert REASON_BLURRED == "Blurred"
+    assert REASON_BLURRY == "Blurry"
 
 
 def test_the_blur_floor_comes_from_the_tuning() -> None:
@@ -365,13 +367,13 @@ def test_the_blur_floor_comes_from_the_tuning() -> None:
     assert off[1].suggestion is Suggestion.NONE
 
 
-def test_exposure_alone_never_suggests_a_reject() -> None:
+def test_exposure_alone_never_suggests_a_skip() -> None:
     (ranking,) = rank_group([candidate(1, sharpness=0.9, exposure=0.0)], tuning())
 
     assert ranking.suggestion is Suggestion.PICK
 
 
-def test_a_frame_identical_to_a_better_ranked_one_is_a_suggested_reject() -> None:
+def test_a_frame_identical_to_a_better_ranked_one_is_a_suggested_skip() -> None:
     rankings = by_shot(
         rank_group(
             [
@@ -397,11 +399,11 @@ def test_a_blurred_duplicate_is_reported_as_blurred() -> None:
         rank_group([candidate(1, 0.01, digest="same"), candidate(2, 0.01, digest="same")], tuning())
     )
 
-    assert [rankings[i].suggestion_reason for i in (1, 2)] == [REASON_BLURRED, REASON_BLURRED]
+    assert [rankings[i].suggestion_reason for i in (1, 2)] == [REASON_BLURRY, REASON_BLURRY]
 
 
-def test_when_the_top_frame_is_a_reject_the_next_one_is_the_pick() -> None:
-    # Sharp but below a strict floor on purpose: the pick skips a suggested reject.
+def test_when_the_top_frame_is_a_suggested_skip_the_next_one_is_the_pick() -> None:
+    # Sharp but below a strict floor on purpose: the pick passes over a suggested skip.
     rankings = by_shot(
         rank_group(
             [candidate(1, 0.4, exposure=1.0), candidate(2, 0.6, exposure=0.0)],
@@ -423,3 +425,52 @@ def test_a_group_with_nothing_worth_picking_has_no_pick() -> None:
 
 def test_ranking_no_shots_gives_nothing() -> None:
     assert rank_group([], tuning()) == []
+
+
+# --- one word for one measurement: Blurry below the floor, Soft up to the soft threshold -------
+
+
+def shown(sharpness: float, floor: float = 0.05) -> tuple[str, ...]:
+    """The reasons a shot shows for one sharpness score, through ranking and display."""
+    reading = SignalValue(
+        "sharpness",
+        value=sharpness * 1000,
+        score=sharpness,
+        reasons=(REASON_SOFT,) if sharpness < Sharpness.SOFT_BELOW else (),
+    )
+    (ranking,) = rank_group([Candidate(1, (reading,), "digest-1")], tuning(blur_floor=floor))
+    reasons = displayed_reasons(reading.reasons, ranking.suggestion_reason)
+    if ranking.suggestion is Suggestion.REJECT and ranking.suggestion_reason:
+        reasons = (*reasons, ranking.suggestion_reason)
+    return reasons
+
+
+def test_a_blurry_shot_reads_blurry_only() -> None:
+    assert shown(0.03) == ("Blurry",)
+
+
+def test_a_soft_shot_reads_soft_only() -> None:
+    assert shown(0.07) == ("Soft",)
+
+
+def test_a_sharp_shot_reads_neither() -> None:
+    assert shown(0.5) == ()
+
+
+def test_the_boundaries_have_one_answer_each() -> None:
+    assert shown(0.05) == ("Soft",)  # at the blur floor: soft, not blurry
+    assert shown(0.15) == ()  # at the soft threshold: neither
+
+
+def test_the_tuned_blur_floor_moves_the_blurry_soft_boundary() -> None:
+    assert shown(0.07, floor=0.1) == ("Blurry",)
+    assert shown(0.07, floor=0.02) == ("Soft",)
+    assert shown(0.03, floor=0.0) == ("Soft",)
+
+
+def test_only_a_blurry_ranking_hides_the_soft_reason() -> None:
+    assert displayed_reasons(("Soft", "Highlights clipped"), REASON_BLURRY) == (
+        "Highlights clipped",
+    )
+    assert displayed_reasons(("Soft",), REASON_DUPLICATE) == ("Soft",)
+    assert displayed_reasons(("Soft",), None) == ("Soft",)
