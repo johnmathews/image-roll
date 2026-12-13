@@ -8,6 +8,11 @@ attempt leaves ``READY`` behind. A clean run leaves ``UPLOADED``, written
 before the folder moves to ``30_done``: it is the only thing that lets a later
 run record an upload without running immich-go again.
 
+immich-go exits 0 after it leaves a file out of the upload, so a clean run is
+read for those files too: each one of the roll is recorded as not in Immich, in
+the transaction that records the upload (ADR-0014). ``UPLOADED`` carries the
+list, so a later run that finishes the record records the same files.
+
 Once the catalogue records the upload, the roll's kept files move on from
 ``30_done`` to ``library/YYYY/MM/DD`` (``image_roll.upload.archive``). A roll
 that is uploaded and not yet archived is finished by the next call.
@@ -25,14 +30,20 @@ import json
 import os
 import subprocess
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
-from pathlib import Path, PurePath
+from pathlib import Path, PurePath, PurePosixPath
 from typing import TypedDict
 
-from image_roll.catalogue.models import REVIEWABLE_ROLL_STATES, Roll, RollState, Stage
+from image_roll.catalogue.models import (
+    REVIEWABLE_ROLL_STATES,
+    FileRecord,
+    Roll,
+    RollState,
+    Stage,
+)
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import ENV_IMMICH_API_KEY, ENV_IMMICH_GO, ENV_IMMICH_SERVER, Settings
 from image_roll.errors import ImageRollError
@@ -68,11 +79,15 @@ STDERR_LINES_KEPT = 200
 STDERR_LINES_SHOWN = 20
 #: How many of the log's error entries are quoted in a failure.
 ERRORS_QUOTED = 5
+#: How many files left out of the upload a message names before it gives a count.
+FILES_NAMED = 10
 
 #: The ``msg`` of a log entry that says immich-go v0.32.0 left a file out of the upload.
 #: They are the names of its file events (``internal/fileevent/fileevents.go``) that are
 #: logged at ``WARN``: a file type it does not know, a banned name, a filtered-out file, a
-#: second copy of a file in the same folder. Each entry names the file in ``file``.
+#: second copy of a file in the same folder. Each entry names the file in ``file``. A file
+#: Immich already holds (``server has duplicate``, ``discarded server better``) is logged
+#: at ``INFO`` and is in Immich, so it is not one of them.
 NOT_ACCEPTED_MESSAGES: frozenset[str] = frozenset(
     {
         "not handled",
@@ -90,6 +105,13 @@ NOT_ACCEPTED_MESSAGES: frozenset[str] = frozenset(
 _REDACTED = "***"
 #: How an ``UPLOADED`` file starts the line that names the log of the clean run.
 _LOG_LINE = "immich-go log: "
+#: How an ``UPLOADED`` file starts the line that counts the files the run left out, and
+#: each line that gives one of them as JSON. An ``UPLOADED`` written before ADR-0014 has
+#: neither.
+_LEFT_OUT_COUNT_LINE = "Files immich-go left out: "
+_LEFT_OUT_LINE = "Left out: "
+#: How long a reason from the log may be once kept.
+_REASON_LENGTH = 300
 
 
 #: The roll states upload has nothing to send for, each with how the catalogue records it.
@@ -160,9 +182,13 @@ class UploadResult:
     log_path: Path | None = None
     #: How many ``WARN`` entries immich-go's log holds, of every kind.
     warnings: int = 0
-    #: How many of the roll's files immich-go left out of the upload, by its log. The
-    #: catalogue records them as uploaded with the rest of the roll.
+    #: How many files immich-go's log names as left out of the upload: files of the roll,
+    #: and any name that is no file of it. Its marker files are not counted.
     files_not_accepted: int = 0
+    #: The roll's files immich-go left out of the upload, by their path in the roll, in the
+    #: order catalogued. The catalogue records them as not in Immich (ADR-0014). After a
+    #: dry run, the files an upload would leave out: nothing is recorded.
+    not_in_immich: tuple[str, ...] = ()
     #: How many files this call moved into the library and recorded as archived.
     files_archived: int = 0
     #: The day folders under the library that hold the roll's kept files.
@@ -193,6 +219,16 @@ class OutboxScan:
 
 
 @dataclass(frozen=True, slots=True)
+class LeftOut:
+    """A file immich-go's log says it left out of the upload."""
+
+    #: The file as the log names it, usually ``<roll folder>:<path in the folder>``.
+    file: str
+    #: What the log said: the entry's ``msg``, and its ``reason`` when it gives one.
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
 class LogScan:
     """What an immich-go log file holds."""
 
@@ -200,8 +236,10 @@ class LogScan:
     #: Every ``WARN`` entry.
     warnings: int = 0
     #: Files immich-go left out of the upload (:data:`NOT_ACCEPTED_MESSAGES`), each
-    #: counted once. The roll folder's own marker file is not one of them.
+    #: counted once. The roll folder's own marker files are not among them.
     not_accepted: int = 0
+    #: Those files, each once with what its first entry said, in the log's order.
+    left_out: tuple[LeftOut, ...] = ()
     #: ``WARN`` entries that are not about a file left out.
     other_warnings: int = 0
     error_count: int = 0
@@ -224,6 +262,20 @@ class _Outcome:
     warnings: int = 0
     not_accepted: int = 0
     other_warnings: int = 0
+    left_out: tuple[LeftOut, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _Recorded:
+    """What :func:`_record_uploaded` recorded."""
+
+    #: How many files are now at stage ``uploaded``.
+    files: int
+    #: The roll's files recorded as not in Immich: each path in the roll, and what the log
+    #: said, in the order catalogued.
+    not_in_immich: tuple[tuple[str, str], ...] = ()
+    #: Names the log gives as left out that are no file of the roll.
+    not_in_roll: tuple[str, ...] = ()
 
 
 def upload_roll(
@@ -376,13 +428,14 @@ def scan_log(path: Path, *, secret: str | None = None) -> LogScan:
     Every line must be a JSON object with a string ``level``, as Go's ``slog``
     JSON handler writes it. Anything else makes the log unreadable, and an
     unreadable log is a failed upload (ADR-0006). A warning does not fail an
-    upload. The warnings that say a file was left out are counted by file.
-    ``secret`` is the API key: it is replaced in every entry quoted, before the
-    entry is cut to length.
+    upload. The warnings that say a file was left out are counted by file, and
+    each such file is kept with what the log said about it. ``secret`` is the
+    API key: it is replaced in every entry quoted or kept, before the entry is
+    cut to length.
     """
     entries = warnings = other_warnings = error_count = 0
     errors: list[str] = []
-    refused: set[str] = set()
+    refused: dict[str, str] = {}
     try:
         with path.open(encoding="utf-8", errors="replace") as lines:
             for number, line in enumerate(lines, start=1):
@@ -412,7 +465,9 @@ def scan_log(path: Path, *, secret: str | None = None) -> LogScan:
                     ):
                         other_warnings += 1
                     elif not _is_marker(file):
-                        refused.add(file)
+                        refused.setdefault(
+                            _redact(file, secret), _left_out_reason(message, entry, secret)
+                        )
     except FileNotFoundError:
         return LogScan(problem=f"immich-go wrote no log at {path}")
     except OSError as error:
@@ -423,6 +478,7 @@ def scan_log(path: Path, *, secret: str | None = None) -> LogScan:
         entries=entries,
         warnings=warnings,
         not_accepted=len(refused),
+        left_out=tuple(LeftOut(file, reason) for file, reason in refused.items()),
         other_warnings=other_warnings,
         error_count=error_count,
         errors=tuple(errors),
@@ -557,6 +613,11 @@ def _upload_roll(
                 f"{_LOG_LINE}{log_path}\n"
                 "The catalogue does not record the upload yet. To finish it, run: "
                 f"image-roll upload {roll.name}\n"
+                f"{_LEFT_OUT_COUNT_LINE}{len(outcome.left_out)}\n"
+                + "".join(
+                    f"{_LEFT_OUT_LINE}{json.dumps({'file': each.file, 'reason': each.reason})}\n"
+                    for each in outcome.left_out
+                )
             )
             (folder / UPLOADING_MARKER).unlink(missing_ok=True)
             _move_to_done(folder, done)
@@ -570,8 +631,10 @@ def _upload_roll(
     if outcome.problem is not None:
         raise _failure(catalogue, roll, folder, outcome, dry_run=dry_run)
 
-    noted = _noted(outcome, log_path, dry_run=dry_run)
     if dry_run:
+        matched, not_in_roll = _match_left_out(catalogue, roll, outcome.left_out)
+        found = _found(matched)
+        noted = _noted(found, not_in_roll, outcome.other_warnings, log_path, dry_run=True)
         return UploadResult(
             roll.name,
             UploadStatus.DRY_RUN_PASSED,
@@ -580,19 +643,29 @@ def _upload_roll(
             log_path=log_path,
             warnings=outcome.warnings,
             files_not_accepted=outcome.not_accepted,
+            not_in_immich=tuple(path for path, _ in found),
         )
-    files = _record_uploaded(catalogue, roll, done, log_path=log_path, outcome=outcome)
+    recorded = _record_uploaded(
+        catalogue,
+        roll,
+        done,
+        log_path=log_path,
+        warnings=outcome.warnings,
+        left_out=outcome.left_out,
+    )
+    noted = _noted(recorded.not_in_immich, recorded.not_in_roll, outcome.other_warnings, log_path)
     archived = _archive(catalogue, settings, roll)
     closed = _close(catalogue, settings, roll)
     return UploadResult(
         roll.name,
         UploadStatus.UPLOADED,
         f"Uploaded roll {roll.name!r}: immich-go exited 0 with no error in its log. "
-        f"{_count(files, 'file')} recorded as uploaded.{noted} {archived.message} "
+        f"{_count(recorded.files, 'file')} recorded as uploaded.{noted} {archived.message} "
         f"{closed.message}",
         log_path=log_path,
         warnings=outcome.warnings,
         files_not_accepted=outcome.not_accepted,
+        not_in_immich=tuple(path for path, _ in recorded.not_in_immich),
         files_archived=archived.files_archived,
         library_folders=archived.folders,
         **_closed_fields(closed),
@@ -643,25 +716,64 @@ def _closed_fields(closed: CloseResult) -> _ClosedFields:
     }
 
 
-def _noted(outcome: _Outcome, log_path: Path, *, dry_run: bool) -> str:
-    """What to add to a success message about the warnings in immich-go's log."""
+def _noted(
+    not_in_immich: Sequence[tuple[str, str]],
+    not_in_roll: Sequence[str],
+    other_warnings: int,
+    log_path: Path | None,
+    *,
+    dry_run: bool = False,
+) -> str:
+    """What to add to a success message about the files left out and the other warnings
+    in immich-go's log."""
     parts: list[str] = []
-    if outcome.not_accepted:
-        effect = (
-            "an upload would leave them out of Immich"
-            if dry_run
-            else "Immich may not hold them although the catalogue records them as uploaded"
-        )
+    if not_in_immich:
+        parts.append(_not_in_immich_said(not_in_immich, dry_run=dry_run))
+    if not_in_roll:
+        one = len(not_in_roll) == 1
         parts.append(
-            f"immich-go did not accept {_count(outcome.not_accepted, 'file')} of this roll "
-            f"(a file type it does not support, a banned name or a duplicate), so {effect}."
+            f"immich-go's log names {_count(len(not_in_roll), 'file')} "
+            f"{'it would leave' if dry_run else 'left'} out that "
+            f"{'is not a file' if one else 'are not files'} of this roll: "
+            f"{_first_few(not_in_roll)}. Nothing {'would be' if dry_run else 'is'} recorded "
+            f"for {'it' if one else 'them'}: compare the log with the roll."
         )
-    if outcome.other_warnings:
+    if other_warnings:
         also, other = ("also ", "other ") if parts else ("", "")
-        parts.append(f"immich-go {also}logged {_count(outcome.other_warnings, f'{other}warning')}.")
+        parts.append(f"immich-go {also}logged {_count(other_warnings, f'{other}warning')}.")
     if not parts:
         return ""
-    return " " + " ".join(parts) + f" Its log has the details: {log_path}"
+    said = " " + " ".join(parts)
+    return f"{said} Its log has the details: {log_path}" if log_path is not None else said
+
+
+def _not_in_immich_said(listed: Sequence[tuple[str, str]], *, dry_run: bool) -> str:
+    """The sentences that name the roll's files left out of the upload, and what to do."""
+    count = len(listed)
+    named = _first_few([f"{path} ({reason})" for path, reason in listed])
+    if dry_run:
+        return (
+            f"{_count(count, 'file')} would not be in Immich: immich-go would leave "
+            f"{'it' if count == 1 else 'them'} out of the upload: {named}."
+        )
+    if count == 1:
+        return (
+            "1 file is not in Immich: immich-go left it out of the upload, and the catalogue "
+            f"records it as not in Immich: {named}. It is in the library with the roll's other "
+            "kept files. If it belongs in Immich, upload it from there by hand."
+        )
+    return (
+        f"{count} files are not in Immich: immich-go left them out of the upload, and the "
+        f"catalogue records them as not in Immich: {named}. They are in the library with the "
+        "roll's other kept files. If one belongs in Immich, upload it from there by hand."
+    )
+
+
+def _first_few(names: Sequence[str]) -> str:
+    """The first :data:`FILES_NAMED` names, then how many more there are."""
+    shown = ", ".join(names[:FILES_NAMED])
+    more = len(names) - FILES_NAMED
+    return f"{shown} and {more} more" if more > 0 else shown
 
 
 def _run_immich_go(
@@ -732,6 +844,7 @@ def _run_immich_go(
         warnings=scan.warnings,
         not_accepted=scan.not_accepted,
         other_warnings=scan.other_warnings,
+        left_out=scan.left_out,
     )
 
 
@@ -816,7 +929,28 @@ def _finish_record(
             f"move the folder back with: mv {done} {folder}. Then run: {after}",
         )
     log = _recorded_log(done / UPLOADED_MARKER)
-    files = _record_uploaded(catalogue, roll, done, log_path=log, outcome=None)
+    left_out = _recorded_left_out(done / UPLOADED_MARKER)
+    unknown = ""
+    if left_out is None:
+        # An UPLOADED written before ADR-0014 holds no list: the log it names has it.
+        scan = (
+            scan_log(log, secret=settings.immich_api_key)
+            if log is not None
+            else LogScan(problem="it names no log")
+        )
+        if scan.problem is None:
+            left_out = scan.left_out
+        else:
+            unknown = (
+                " Which files immich-go left out of the upload is not known: "
+                f"{UPLOADED_MARKER} lists none, and {scan.problem}. The catalogue records "
+                "every kept file as in Immich: compare the roll with Immich, and upload any "
+                "file Immich lacks from the library by hand."
+            )
+    recorded = _record_uploaded(
+        catalogue, roll, done, log_path=log, warnings=None, left_out=left_out
+    )
+    noted = _noted(recorded.not_in_immich, recorded.not_in_roll, 0, log)
     archived = _archive(catalogue, settings, roll)
     closed = _close(catalogue, settings, roll)
     return UploadResult(
@@ -824,8 +958,11 @@ def _finish_record(
         UploadStatus.UPLOADED,
         f"Uploaded roll {roll.name!r}: an earlier run had already uploaded it cleanly "
         f"({UPLOADED_MARKER} in {done}). The catalogue now records its "
-        f"{_count(files, 'file')} as uploaded. {archived.message} {closed.message}",
+        f"{_count(recorded.files, 'file')} as uploaded.{noted}{unknown} {archived.message} "
+        f"{closed.message}",
         log_path=log,
+        files_not_accepted=0 if left_out is None else len(left_out),
+        not_in_immich=tuple(path for path, _ in recorded.not_in_immich),
         files_archived=archived.files_archived,
         library_folders=archived.folders,
         **_closed_fields(closed),
@@ -838,16 +975,19 @@ def _record_uploaded(
     done: Path,
     *,
     log_path: Path | None,
-    outcome: _Outcome | None,
-) -> int:
+    warnings: int | None,
+    left_out: tuple[LeftOut, ...] | None,
+) -> _Recorded:
     """The roll's folder is in ``30_done`` with ``UPLOADED``: bring the catalogue in line.
 
-    Returns the number of files now at stage ``uploaded``. Safe to run again
-    after an interruption: a change already made is not made or logged twice.
-    ``outcome`` is ``None`` when an earlier run uploaded the roll and this one
-    only finishes the record, so the log's counts are not known. The marker goes
-    last: until the catalogue holds the record, it is what proves the upload.
-    The caller archives the roll next.
+    Moves the kept files to ``uploaded``, then records the upload: the roll's files
+    in ``left_out`` as not in Immich, the ``upload_succeeded`` event and the roll's
+    move to ``uploaded``, in one transaction (ADR-0014). Safe to run again after an
+    interruption: a change already made is not made or logged twice. ``warnings``
+    is ``None`` when an earlier run uploaded the roll and this one only finishes
+    the record, and ``left_out`` is ``None`` when which files that run left out is
+    not known. The marker goes last: until the catalogue holds the record, it is
+    what proves the upload. The caller archives the roll next.
     """
     files = 0
     for shot in catalogue.list_shots(roll.id):
@@ -855,24 +995,79 @@ def _record_uploaded(
         if all(record.stage in (Stage.PROMOTED, Stage.UPLOADED) for record in records):
             catalogue.move_shot_files(shot.id, Stage.UPLOADED, actor=ACTOR)
             files += len(records)
-    catalogue.record_event(
-        "upload_succeeded",
+    matched, not_in_roll = _match_left_out(catalogue, roll, left_out or ())
+    catalogue.record_upload(
+        roll.id,
+        {record.id: reason for record, reason in matched},
         actor=ACTOR,
-        roll_id=roll.id,
+        action="upload_succeeded",
         detail={
             "log": None if log_path is None else str(log_path),
-            "warnings": None if outcome is None else outcome.warnings,
-            "files_not_accepted": None if outcome is None else outcome.not_accepted,
+            "warnings": warnings,
+            "files_not_accepted": None if left_out is None else len(left_out),
             "files": files,
             "done": str(done),
+            "left_out_not_in_roll": list(not_in_roll),
         },
     )
-    catalogue.set_roll_state(roll.id, RollState.UPLOADED, actor=ACTOR)
     for name in MARKERS:
         # A marker that stays is cleared by the next upload of the roll.
         with contextlib.suppress(OSError):
             (done / name).unlink(missing_ok=True)
-    return files
+    return _Recorded(files, _found(matched), not_in_roll)
+
+
+def _match_left_out(
+    catalogue: Catalogue, roll: Roll, left_out: Iterable[LeftOut]
+) -> tuple[list[tuple[FileRecord, str]], tuple[str, ...]]:
+    """Each file the log names as left out, matched to a file of the roll in the upload.
+
+    The files in the upload are the roll's files at ``promoted`` or ``uploaded``. A name
+    is matched by the file's path in the roll (:func:`_paths_in_roll`), never by its
+    name alone. Returns the files matched, each once with what the log said, in the
+    order catalogued, and the names that match no file in the upload.
+    """
+    sent = {
+        str(record.rel_path): record
+        for record in catalogue.list_files(roll_id=roll.id)
+        if record.stage in (Stage.PROMOTED, Stage.UPLOADED)
+    }
+    matched: dict[int, tuple[FileRecord, str]] = {}
+    not_in_roll: list[str] = []
+    for each in left_out:
+        record = next(
+            (sent[path] for path in _paths_in_roll(each.file, roll.name) if path in sent), None
+        )
+        if record is None:
+            not_in_roll.append(each.file)
+        else:
+            matched.setdefault(record.id, (record, each.reason))
+    return [matched[file_id] for file_id in sorted(matched)], tuple(not_in_roll)
+
+
+def _paths_in_roll(logged_file: str, folder_name: str) -> list[str]:
+    """The paths in the roll folder that a file named in immich-go's log can be.
+
+    immich-go names a file as ``<folder>:<path in the folder>`` (the real run of
+    2026-12-13), where ``<folder>`` is the roll folder's name or its full path. A
+    name with no colon is a path in the folder, or a full path through it.
+    """
+    paths: list[str] = []
+    if ":" in logged_file:
+        folder, rest = logged_file.split(":", 1)
+        if PurePosixPath(folder).name == folder_name:
+            paths.append(rest)
+    parts = PurePosixPath(logged_file).parts
+    if folder_name in parts:
+        last = len(parts) - 1 - parts[::-1].index(folder_name)
+        paths.append(PurePosixPath(*parts[last + 1 :]).as_posix() if last + 1 < len(parts) else "")
+    paths.append(logged_file)
+    return [PurePosixPath(path).as_posix() for path in paths if path.strip()]
+
+
+def _found(matched: Sequence[tuple[FileRecord, str]]) -> tuple[tuple[str, str], ...]:
+    """The files matched, each as its path in the roll and what the log said."""
+    return tuple((str(record.rel_path), reason) for record, reason in matched)
 
 
 def _move_to_done(folder: Path, done: Path) -> None:
@@ -944,6 +1139,44 @@ def _recorded_log(uploaded: Path) -> Path | None:
     return Path(named.strip()) if named.strip() else None
 
 
+def _recorded_left_out(uploaded: Path) -> tuple[LeftOut, ...] | None:
+    """The files left out of the upload that an ``UPLOADED`` file lists.
+
+    ``None`` when the file holds no list (one written before ADR-0014), when it can't
+    be read, or when its list is not whole.
+    """
+    try:
+        lines = uploaded.read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+    counted = next(
+        (
+            line[len(_LEFT_OUT_COUNT_LINE) :]
+            for line in lines
+            if line.startswith(_LEFT_OUT_COUNT_LINE)
+        ),
+        None,
+    )
+    if counted is None or not counted.strip().isdigit():
+        return None
+    left_out: list[LeftOut] = []
+    for line in lines:
+        if not line.startswith(_LEFT_OUT_LINE):
+            continue
+        try:
+            entry = json.loads(line[len(_LEFT_OUT_LINE) :])
+        except ValueError:
+            return None
+        if not (
+            isinstance(entry, dict)
+            and isinstance(entry.get("file"), str)
+            and isinstance(entry.get("reason"), str)
+        ):
+            return None
+        left_out.append(LeftOut(entry["file"], entry["reason"]))
+    return tuple(left_out) if len(left_out) == int(counted) else None
+
+
 def _new_log_path(settings: Settings, roll_name: str, *, dry_run: bool) -> Path:
     """A log file name no earlier attempt used. immich-go appends to an existing log."""
     folder = settings.outbox / LOG_FOLDER
@@ -965,6 +1198,14 @@ def _one_line(entry: dict[str, object], secret: str | None) -> str:
         f"{key}: {value}" for key, value in entry.items() if key not in ("time", "level", "msg")
     )
     return _redact(f"{message} ({fields})" if fields else message, secret)[:300]
+
+
+def _left_out_reason(message: str, entry: dict[str, object], secret: str | None) -> str:
+    """What a log entry about a file left out says: its message, and its reason when it
+    gives one. Redacted, then cut."""
+    reason = entry.get("reason")
+    said = f"{message}: {reason.strip()}" if isinstance(reason, str) and reason.strip() else message
+    return _redact(said, secret)[:_REASON_LENGTH]
 
 
 def _redact(text: str, secret: str | None) -> str:

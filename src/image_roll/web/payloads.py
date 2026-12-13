@@ -165,8 +165,8 @@ def roll_summary(
     """One roll as the roll list shows it.
 
     ``files`` are the roll's files, when the caller has read them already. A
-    roll past review needs them: its counts and ``set_aside`` are read from
-    their stages. A roll under review does not, and they are not read for it.
+    roll past review needs them: its counts, ``set_aside`` and ``not_in_immich``
+    are read from them. A roll under review does not, and they are not read for it.
     """
     closed = roll.state is RollState.CLOSED
     if files is None:
@@ -185,7 +185,36 @@ def roll_summary(
         "closed": closed,
         "retention_days": REJECT_RETENTION.days,
         "set_aside": _set_aside(settings, roll, files) if closed else None,
+        "not_in_immich": _not_in_immich(settings, files)
+        if roll.state in _UPLOAD_RECORDED
+        else None,
     }
+
+
+#: The roll states whose upload the catalogue records, so whose files not in Immich are known.
+_UPLOAD_RECORDED = frozenset({RollState.UPLOADED, RollState.CLOSED})
+
+
+def _not_in_immich(settings: Settings, files: Sequence[FileRecord]) -> Json:
+    """The roll's kept files Immich does not hold (ADR-0014), as the catalogue records them.
+
+    Read from each file's row, never from immich-go's log. A copy's place is given
+    relative to the photos root, never as a path on the server.
+    """
+    listed = [
+        {
+            "path": str(record.rel_path),
+            "library_path": None
+            if record.library_path is None
+            else (settings.library / record.library_path)
+            .relative_to(settings.photos_root)
+            .as_posix(),
+            "reason": record.not_in_immich,
+        }
+        for record in files
+        if record.not_in_immich is not None
+    ]
+    return {"count": len(listed), "files": listed}
 
 
 def _set_aside(settings: Settings, roll: Roll, files: Sequence[FileRecord]) -> Json | None:

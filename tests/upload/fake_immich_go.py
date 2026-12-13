@@ -11,6 +11,10 @@ named ``immich-go``, beside a ``config.json`` that says how to behave. Each run:
    with ``--log-type=JSON``: one object per line with ``time``, ``level`` and ``msg``.
    A file immich-go does not accept is a ``WARN`` entry whose ``msg`` is the event's
    name (``internal/fileevent/fileevents.go``) and whose ``file`` is the file's name,
+   with a ``reason`` when the test gives one. The marker file in the roll folder is
+   logged as the real immich-go 0.32.0 logged ``UPLOADING`` against Immich 3.4.2 on
+   2026-12-13: ``discovered unknown file``, ``<folder>:<name>``, ``useless file``.
+   The log ends with summary lines, as the real one does,
 4. prints progress lines to stdout, writes the configured text to stderr and
    exits with the configured code. A negative code kills the process with that signal.
 """
@@ -38,6 +42,7 @@ def log_lines(
     log_error: str,
     file_events: list[list[str]],
 ) -> list[str]:
+    """The log's lines. Each file event is a level, a message, a file and maybe a reason."""
     lines: list[str] = []
     if kind in ("clean", "error", "severe"):
         lines += [
@@ -50,16 +55,17 @@ def log_lines(
         ]
         # A marker file has no extension immich-go knows, so it is logged and skipped.
         lines += [
-            entry(
-                "WARN",
-                "discovered unsupported file",
-                file=f"{folder}:{name}",
-                reason="unsupported file type",
-            )
+            entry("WARN", "discovered unknown file", file=f"{folder}:{name}", reason="useless file")
             for name in markers
         ]
-        lines += [entry(level, msg, file=file) for level, msg, file in file_events]
+        for level, msg, file, *reason in file_events:
+            lines.append(entry(level, msg, file=file, **({"reason": reason[0]} if reason else {})))
         lines.append(entry("INFO", "uploaded", file="DCIM/100TEST/IMG_0001.JPG"))
+        lines += [
+            entry("INFO", "Upload summary:"),
+            entry("INFO", "  Uploaded:            7  (1.2 MB)"),
+            entry("INFO", "  Discarded:           0  (0 B)"),
+        ]
     if kind == "error":
         lines.append(entry("ERROR", "Can't create stack", error=log_error.replace("{key}", key)))
     if kind == "severe":

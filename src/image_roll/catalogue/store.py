@@ -13,6 +13,8 @@ Retention (ADR-0010) has its own methods: :meth:`Catalogue.mark_archived`,
 :meth:`Catalogue.mark_deleted` and :meth:`Catalogue.retire_roll`.
 ``deletable_files`` is the single source of truth for which files may be deleted.
 :meth:`Catalogue.remove_roll` backs a roll out while it is under review.
+:meth:`Catalogue.record_upload` records a roll's upload together with the files
+immich-go left out of it, which are not in Immich (ADR-0014).
 
 ``docs/catalogue.md`` describes the tables and the event log.
 """
@@ -508,6 +510,73 @@ class Catalogue:
             new=state.value,
             at=at,
         )
+
+    def record_upload(
+        self,
+        roll_id: int,
+        not_in_immich: Mapping[int, str],
+        *,
+        actor: str,
+        action: str,
+        detail: Mapping[str, Any] | None = None,
+    ) -> Roll:
+        """Record a roll's clean upload in one transaction (ADR-0014). Returns the roll as
+        it now is.
+
+        Marks each file ``not_in_immich`` names (a file id, and the reason immich-go's log
+        gave for leaving it out) as not in Immich, logs ``action`` with ``detail`` and the
+        list of those files, and moves the roll from ``approved`` to ``uploaded``. Every
+        other file of the roll reads as in Immich. Each file named must be the roll's and at
+        ``uploaded``: the caller moves the kept files there first.
+
+        Raises :class:`IllegalRollMoveError` when the roll is not ``approved``,
+        :class:`UnknownFileError` for a file id the catalogue does not have, and
+        ``ValueError`` for a file of another roll, a file not at ``uploaded``, an empty
+        reason or an action :meth:`record_event` refuses. A refusal changes nothing.
+        """
+        _require_actor(actor)
+        _require_recordable(action)
+        with self._transaction():
+            roll = self.get_roll_by_id(roll_id)
+            if roll.state is not RollState.APPROVED:
+                raise IllegalRollMoveError(
+                    f"Couldn't record the upload of roll {roll.name!r}: the roll is "
+                    f"'{roll.state}', and an upload is recorded only for a roll that is "
+                    "'approved'. Nothing was changed.",
+                    hint="The upload of this roll is recorded already."
+                    if roll.state is RollState.UPLOADED
+                    else "This is a fault in the calling code: a roll is uploaded only after "
+                    "its approval.",
+                )
+            listed: list[dict[str, object]] = []
+            for file_id in sorted(not_in_immich):
+                reason = not_in_immich[file_id]
+                record = self.get_file(file_id)
+                if record.roll_id != roll.id:
+                    raise ValueError(
+                        f"file {file_id} ({record.rel_path}) is not a file of roll {roll.name!r}"
+                    )
+                if record.stage is not Stage.UPLOADED:
+                    raise ValueError(
+                        f"file {file_id} ({record.rel_path}) is at '{record.stage}': only a "
+                        "file at 'uploaded' is recorded as not in Immich"
+                    )
+                if not reason.strip():
+                    raise ValueError(
+                        f"file {file_id} ({record.rel_path}) has an empty reason: say what "
+                        "immich-go's log gave for leaving it out"
+                    )
+                listed.append({"file_id": file_id, "path": str(record.rel_path), "reason": reason})
+            for each in listed:
+                self._connection.execute(
+                    "UPDATE files SET not_in_immich = ? WHERE id = ?",
+                    (each["reason"], each["file_id"]),
+                )
+            self._log(
+                action, actor, roll_id=roll.id, detail={**(detail or {}), "not_in_immich": listed}
+            )
+            self._set_roll_state(roll, RollState.UPLOADED, actor)
+        return replace(roll, state=RollState.UPLOADED)
 
     # --- shots and files -------------------------------------------------------------------
 
@@ -1824,6 +1893,7 @@ def _file(row: sqlite3.Row) -> FileRecord:
         archived_at=_optional_datetime(row["archived_at"]),
         set_aside_at=_optional_datetime(row["set_aside_at"]),
         deleted_at=_optional_datetime(row["deleted_at"]),
+        not_in_immich=row["not_in_immich"],
     )
 
 
