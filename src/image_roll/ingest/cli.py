@@ -114,6 +114,16 @@ def format_summary(result: IngestResult) -> list[str]:
             ", ".join(names) + (f" and {more} more" if more else ""),
         )
     )
+    if result.outside_dcim:
+        names = [str(rel_path) for rel_path in result.outside_dcim[:_NAMES_SHOWN]]
+        more = len(result.outside_dcim) - len(names)
+        lines.append(
+            _count(
+                "left out beside DCIM",
+                len(result.outside_dcim),
+                ", ".join(names) + (f" and {more} more" if more else ""),
+            )
+        )
     lines.append(_count("not copied", len(result.not_copied)))
     lines.extend(f"    {entry.rel_path}: {entry.reason}" for entry in result.not_copied)
 

@@ -101,7 +101,7 @@ class DemoShot:
     @property
     def folder(self) -> PurePosixPath:
         if self.seconds is None:
-            return PurePosixPath("MISC")
+            return PurePosixPath("DCIM/MISC")
         return _PHONE_FOLDER if self.phone else _CAMERA_FOLDER
 
     @property
