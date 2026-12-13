@@ -18,6 +18,7 @@ from image_roll.ingest.errors import SourceError, VerificationError
 from image_roll.ingest.run import ingest
 from image_roll.progress.record import RunKind
 from image_roll.progress.writer import ProgressWriter
+from tests.ingest.support import lock, unlock
 from tests.progress.support import START, only_record
 from tests.support.rolls import Card
 
@@ -83,25 +84,17 @@ def test_an_ingest_moves_through_the_phases_in_order_and_ends_finished(
     clock.look()
 
     assert result.roll is not None
-    assert phases(clock.seen) == [
-        "scanning",
-        "checksumming",
-        "copying",
-        "reading_metadata",
-        "saving",
-        "finished",
-    ]
-    on_card = (len(card.files), card_bytes(card))
+    # A new card has no file the catalogue knows, so nothing is checked before the copy.
+    assert phases(clock.seen) == ["scanning", "copying", "reading_metadata", "saving", "finished"]
     copied = (result.files_copied, result.bytes_copied)
-    for phase, total in (("checksumming", on_card), ("copying", copied)):
-        counts = [(d["files_done"], d["bytes_done"]) for d in clock.seen if d["phase"] == phase]
-        assert counts == sorted(counts), f"{phase} went backwards: {counts}"
-        assert counts[0] == (0, 0)
-        assert counts[-1] == total
-        bytes_seen = {nbytes for _, nbytes in counts}
-        assert len(bytes_seen) > total[0] + 1, f"{phase} counted whole files, not chunks"
-        totals = {(d["files_total"], d["bytes_total"]) for d in clock.seen if d["phase"] == phase}
-        assert totals == {total}
+    assert copied == (len(card.files), card_bytes(card))
+    counts = [(d["files_done"], d["bytes_done"]) for d in clock.seen if d["phase"] == "copying"]
+    assert counts == sorted(counts), f"the copy went backwards: {counts}"
+    assert counts[0] == (0, 0)
+    assert counts[-1] == copied
+    assert len({nbytes for _, nbytes in counts}) > copied[0] + 1, "counted whole files, not chunks"
+    totals = {(d["files_total"], d["bytes_total"]) for d in clock.seen if d["phase"] == "copying"}
+    assert totals == {copied}
     reading = [d["files_done"] for d in clock.seen if d["phase"] == "reading_metadata"]
     expected = [*range(0, result.files_copied, 3), result.files_copied]
     assert reading == expected
@@ -114,23 +107,47 @@ def test_an_ingest_moves_through_the_phases_in_order_and_ends_finished(
     assert final["error"] is None
 
 
-def test_while_checksumming_the_whole_card_is_still_to_copy(card: Card, dataset: Settings) -> None:
+def test_while_checking_the_files_it_did_not_match_are_still_to_copy(
+    card: Card, dataset: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The check reads the card's known files. The ETA counts them and the new files' copy."""
+    monkeypatch.setattr(copy_module, "CHUNK", 64)
+    ingest(card.root, dataset, reader=card.metadata_reader)
+    new = {"DCIM/102MEDIA/NEW_1.BIN": b"a" * 300, "DCIM/102MEDIA/NEW_2.BIN": b"b" * 500}
+    unlock(card.root)
+    card.path("DCIM/102MEDIA").mkdir()
+    for rel_path, data in new.items():
+        card.path(rel_path).write_bytes(data)
+    lock(card.root)
     writer, clock = watched_writer(dataset, card)
 
     result = ingest(card.root, dataset, reader=card.metadata_reader, progress=writer)
+    clock.look()
 
-    total_bytes = card_bytes(card)
-    checksumming = [d for d in clock.seen if d["phase"] == "checksumming"]
-    assert {(d["later_files"], d["later_bytes"]) for d in checksumming} == {
-        (len(card.files), total_bytes)
+    assert result.files_copied == 2
+    assert phases(clock.seen) == [
+        "scanning",
+        "checking",
+        "copying",
+        "reading_metadata",
+        "saving",
+        "finished",
+    ]
+    checking = [d for d in clock.seen if d["phase"] == "checking"]
+    assert {(d["files_total"], d["bytes_total"]) for d in checking} == {
+        (len(card.files), card_bytes(card))
     }
+    assert {(d["later_files"], d["later_bytes"]) for d in checking} == {(2, 800)}
+    counts = [(d["files_done"], d["bytes_done"]) for d in checking]
+    assert counts == sorted(counts)
+    assert counts[-1] == (len(card.files), card_bytes(card))
+    assert len({nbytes for _, nbytes in counts}) > len(card.files) + 1, "counted whole files"
     copying = [d for d in clock.seen if d["phase"] == "copying"]
-    assert {(d["later_files"], d["later_bytes"]) for d in copying} == {(result.files_copied, 0)}
+    assert {(d["files_total"], d["bytes_total"]) for d in copying} == {(2, 800)}
+    assert {(d["later_files"], d["later_bytes"]) for d in copying} == {(2, 0)}
 
 
-def test_a_card_with_nothing_new_goes_from_checksumming_to_saving(
-    card: Card, dataset: Settings
-) -> None:
+def test_a_card_inserted_again_goes_from_checking_to_saving(card: Card, dataset: Settings) -> None:
     ingest(card.root, dataset, reader=card.metadata_reader)
     writer, clock = watched_writer(dataset, card)
 
@@ -138,7 +155,7 @@ def test_a_card_with_nothing_new_goes_from_checksumming_to_saving(
     clock.look()
 
     assert result.roll is None
-    assert phases(clock.seen) == ["scanning", "checksumming", "saving", "finished"]
+    assert phases(clock.seen) == ["scanning", "checking", "saving", "finished"]
     final = clock.seen[-1]
     assert (final["files_done"], final["bytes_done"], final["roll"]) == (0, 0, None)
 

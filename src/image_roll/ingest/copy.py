@@ -1,22 +1,29 @@
 """Hash a file, and copy one file with verification.
 
 ``copy_verified`` is how every original enters the dataset. It reads the source
-for reading only, never replaces an existing file, flushes the copy to disk and
-then reads the copy back. The copy counts only when its SHA-256 equals the one
-the caller computed from the source beforehand. ``docs/ingest.md`` §5 says why
-each file is read three times.
+once, for reading only, computes the SHA-256 of the bytes as it writes them,
+never replaces an existing file, flushes the copy to disk and then reads the
+copy back. The copy counts only when the read-back has the same SHA-256. Before
+it reads, the read-back asks the kernel to drop the copy's cached pages, so that
+on a network share the bytes come from the server and not from this machine's
+memory. ``docs/ingest.md`` §5 and ADR-0015 say why.
 
-Until that check passes the copy is named ``<name>.image-roll-part``. A file
-that carries its real name is therefore always a whole, verified copy, even
+A copy comes in two halves, :func:`start_copy` and :func:`finish_copy`, so that
+ingest can read one copy back while it writes the next.
+
+Until the read-back matches, the copy is named ``<name>.image-roll-part``. A
+file that carries its real name is therefore always a whole, verified copy, even
 after a run that was killed in the middle of a file.
 """
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import os
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
@@ -38,21 +45,43 @@ type OnChunk = Callable[[int], None]
 _READ_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
 
 
+@dataclass(frozen=True, slots=True)
+class Copied:
+    """A verified copy: the SHA-256 of its bytes, and how many there are."""
+
+    sha256: str
+    size: int
+
+
+@dataclass(frozen=True, slots=True)
+class Unverified:
+    """A copy written and flushed under its unfinished name, not yet read back.
+
+    :func:`finish_copy` verifies it and gives it its real name. :meth:`discard`
+    removes it.
+    """
+
+    source: Path
+    destination: Path
+    unfinished: Path
+    #: Of the bytes read from the source and written.
+    sha256: str
+    size: int
+
+    def discard(self) -> None:
+        """Remove the unfinished copy. Ours alone, under ``.incoming``: the source is untouched."""
+        with suppress(OSError):
+            self.unfinished.unlink()
+
+
 def hash_file(path: Path, *, on_chunk: OnChunk | None = None) -> tuple[str, int]:
     """The SHA-256 of a file's bytes and how many bytes there are, read in pieces.
 
     ``on_chunk`` is told the size of each piece once it is read. Raises
     ``OSError`` when the file cannot be read or is a symbolic link.
     """
-    digest = hashlib.sha256()
-    size = 0
     with _open_source(path) as handle:
-        while chunk := handle.read(CHUNK):
-            digest.update(chunk)
-            size += len(chunk)
-            if on_chunk is not None:
-                on_chunk(len(chunk))
-    return digest.hexdigest(), size
+        return _hash(handle, on_chunk)
 
 
 def is_unfinished(name: str) -> bool:
@@ -74,15 +103,19 @@ def unfinished_name(name: str) -> str:
 
 
 def copy_verified(
-    source: Path, destination: Path, *, sha256: str, on_chunk: OnChunk | None = None
-) -> int:
-    """Copy ``source`` to ``destination`` and prove the copy has the checksum ``sha256``.
+    source: Path,
+    destination: Path,
+    *,
+    sha256: str | None = None,
+    on_chunk: OnChunk | None = None,
+) -> Copied:
+    """Copy ``source`` to ``destination`` in one read of the source, and verify the copy.
 
-    ``sha256`` is what an earlier read of ``source`` gave. The copy keeps the
-    source's modification time. Returns the number of bytes copied.
-
-    ``on_chunk`` is told the size of each chunk as it is written, and ``0`` for
-    each chunk read back, so that a long read-back still shows the run is alive.
+    The copy keeps the source's modification time. ``sha256``, when given, is
+    what an earlier read of ``source`` gave, and the bytes read now must have
+    it too. ``on_chunk`` is told the size of each chunk as it is written, and
+    ``0`` for each chunk read back, so that a long read-back still shows the run
+    is alive.
 
     The bytes are written and read back under an unfinished name
     (:func:`unfinished_name`), and the file gets its real name only once it is
@@ -93,14 +126,30 @@ def copy_verified(
 
     Raises :class:`SourceReadError` when the source cannot be read,
     :class:`DestinationError` when the copy cannot be written or read back, and
-    :class:`VerificationError` when the bytes read now, or the bytes on disk, do
-    not have the checksum ``sha256``.
+    :class:`VerificationError` when the bytes read do not have the checksum
+    ``sha256``, or the copy read back does not have the checksum of the bytes
+    written.
+    """
+    started = start_copy(source, destination, sha256=sha256, on_chunk=on_chunk)
+    return finish_copy(started, on_chunk=_alive(on_chunk))
+
+
+def start_copy(
+    source: Path,
+    destination: Path,
+    *,
+    sha256: str | None = None,
+    on_chunk: OnChunk | None = None,
+) -> Unverified:
+    """The first half of :func:`copy_verified`: read the source once, write and flush the copy.
+
+    The copy stays under its unfinished name. On any failure it is removed.
     """
     unfinished = destination.with_name(unfinished_name(destination.name))
     _reserve(destination, unfinished)
     try:
         read_digest, size = _write_copy(source, unfinished, on_chunk)
-        if read_digest != sha256:
+        if sha256 is not None and read_digest != sha256:
             raise VerificationError(
                 f"Couldn't verify the copy of {source}: the file read differently the second "
                 f"time (sha256 {sha256[:12]}… at first, {read_digest[:12]}… while copying). "
@@ -108,29 +157,45 @@ def copy_verified(
                 hint="The card or the card reader returned different data on two reads. Run "
                 "the ingest again. If it happens again, try another reader and check the card.",
             )
-        try:
-            copy_digest, _ = hash_file(unfinished, on_chunk=_alive(on_chunk))
-        except OSError as error:
-            raise DestinationError(
-                f"Couldn't read back the copy at {destination} to verify it: {_reason(error)}. "
-                "The copy was removed.",
-                hint="Check the disk that holds the dataset, then run the ingest again.",
-            ) from error
-        if copy_digest != sha256:
-            raise VerificationError(
-                f"Couldn't verify the copy of {source}: the copy at {destination} does not "
-                f"match the source (sha256 {sha256[:12]}… on the source, {copy_digest[:12]}… "
-                "in the copy). The copy was removed.",
-                hint="The data changed on its way to the dataset's disk. Run the ingest again. "
-                "If it happens again, check the dataset's disk and the card reader.",
-            )
-        _give_real_name(unfinished, destination)
     except BaseException:
         # Our own unfinished file under .incoming. The source is never touched.
         with suppress(OSError):
             unfinished.unlink()
         raise
-    return size
+    return Unverified(source, destination, unfinished, read_digest, size)
+
+
+def finish_copy(started: Unverified, *, on_chunk: OnChunk | None = None) -> Copied:
+    """The second half of :func:`copy_verified`: read the copy back, and name it when it matches.
+
+    The read-back bypasses the page cache where the system allows
+    (:func:`_read_back`). ``on_chunk`` is told the size of each chunk read
+    back. On any failure the unfinished copy is removed. Safe to run in a
+    thread of its own: it touches the copy alone.
+    """
+    try:
+        try:
+            copy_digest = _read_back(started.unfinished, on_chunk)
+        except OSError as error:
+            raise DestinationError(
+                f"Couldn't read back the copy at {started.destination} to verify it: "
+                f"{_reason(error)}. The copy was removed.",
+                hint="Check the disk that holds the dataset, then run the ingest again.",
+            ) from error
+        if copy_digest != started.sha256:
+            raise VerificationError(
+                f"Couldn't verify the copy of {started.source}: the copy at "
+                f"{started.destination} does not match the source (sha256 "
+                f"{started.sha256[:12]}… on the source, {copy_digest[:12]}… in the copy). "
+                "The copy was removed.",
+                hint="The data changed on its way to the dataset's disk. Run the ingest again. "
+                "If it happens again, check the dataset's disk and the card reader.",
+            )
+        _give_real_name(started.unfinished, started.destination)
+    except BaseException:
+        started.discard()
+        raise
+    return Copied(started.sha256, started.size)
 
 
 def source_read_error(path: Path, error: OSError) -> SourceReadError:
@@ -146,6 +211,52 @@ def source_read_error(path: Path, error: OSError) -> SourceReadError:
 def _open_source(path: Path) -> BinaryIO:
     """Open a file for reading only. A symbolic link is refused."""
     return os.fdopen(os.open(path, _READ_FLAGS), "rb")
+
+
+def _hash(handle: BinaryIO, on_chunk: OnChunk | None) -> tuple[str, int]:
+    digest = hashlib.sha256()
+    size = 0
+    while chunk := handle.read(CHUNK):
+        digest.update(chunk)
+        size += len(chunk)
+        if on_chunk is not None:
+            on_chunk(len(chunk))
+    return digest.hexdigest(), size
+
+
+def _read_back(path: Path, on_chunk: OnChunk | None = None) -> str:
+    """The SHA-256 of a copy as the disk or the file server holds it. Raises ``OSError``.
+
+    The page cache still holds the bytes the copy just wrote, so a plain read
+    would only read this machine's memory. The cache is dropped for the file
+    first (:func:`_drop_cache`).
+    """
+    with _open_source(path) as handle:
+        _drop_cache(handle.fileno())
+        digest, _ = _hash(handle, on_chunk)
+    return digest
+
+
+def _drop_cache(descriptor: int) -> None:
+    """Ask the kernel to read a file from its disk or its server, not from the page cache.
+
+    Linux: ``posix_fadvise(POSIX_FADV_DONTNEED)`` drops the file's clean cached
+    pages, which every page is after the copy's ``fsync``; the NFS client then
+    reads the file from the server. macOS has no ``posix_fadvise``:
+    ``F_NOCACHE`` turns caching off for this descriptor, which may still serve
+    pages that are already cached. A system with neither, or a refusal, leaves
+    the read-back to the cache: it still proves the bytes were written whole.
+    """
+    advise = getattr(os, "posix_fadvise", None)
+    dont_need = getattr(os, "POSIX_FADV_DONTNEED", None)
+    if advise is not None and dont_need is not None:
+        with suppress(OSError):
+            advise(descriptor, 0, 0, dont_need)
+        return
+    no_cache = getattr(fcntl, "F_NOCACHE", None)
+    if no_cache is not None:
+        with suppress(OSError):
+            fcntl.fcntl(descriptor, no_cache, 1)
 
 
 def _reserve(destination: Path, unfinished: Path) -> None:
@@ -196,8 +307,8 @@ def _write_copy(
 ) -> tuple[str, int]:
     """Stream ``source`` into ``destination``, the file ``_reserve`` made, and flush it to disk.
 
-    Returns the SHA-256 and the count of the bytes read from ``source``.
-    ``on_chunk`` is told the size of each chunk once it is written.
+    Returns the SHA-256 and the count of the bytes read from ``source``: its
+    one read. ``on_chunk`` is told the size of each chunk once it is written.
     """
     digest = hashlib.sha256()
     size = 0

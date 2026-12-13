@@ -33,7 +33,7 @@ def at(seconds: float) -> datetime:
 
 
 def a_record(**changes: Any) -> ProgressRecord:
-    """An ingest checksumming a card of 10 files and 100 MB, as it is at ``START``."""
+    """An ingest checking 10 files and 100 MB, with as much still to copy, as it is at ``START``."""
     record = ProgressRecord(
         run_id="20261213T100000Z-ingest-000001",
         kind=RunKind.INGEST,
@@ -43,7 +43,7 @@ def a_record(**changes: Any) -> ProgressRecord:
         started_at=START,
         updated_at=START,
         ended_at=None,
-        phase=Phase.CHECKSUMMING,
+        phase=Phase.CHECKING,
         files_done=0,
         files_total=10,
         bytes_done=0,

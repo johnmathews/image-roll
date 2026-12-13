@@ -1264,6 +1264,32 @@ class Catalogue:
                 found.setdefault(row["sha256"], []).append(_retired_file(row))
         return {sha256: tuple(copies) for sha256, copies in found.items()}
 
+    def recorded_sizes(
+        self, rel_paths: Iterable[PurePosixPath]
+    ) -> dict[PurePosixPath, frozenset[int]]:
+        """The sizes the catalogue records for files at these paths, by path.
+
+        A file of a live roll counts at any stage, and so does a retired file
+        that was archived or deleted. A retired file with fate ``removed`` does
+        not: its content is not known (:meth:`retired_copies`). A path no such
+        file has gets no entry. Ingest asks this before it reads a card, to
+        choose the files to read before the copy (``docs/ingest.md`` §3.3).
+        """
+        wanted = sorted({rel_path.as_posix() for rel_path in rel_paths})
+        found: dict[PurePosixPath, set[int]] = {}
+        for start in range(0, len(wanted), _CHUNK):
+            chunk = wanted[start : start + _CHUNK]
+            marks = ", ".join("?" * len(chunk))
+            rows = self._select(
+                f"SELECT rel_path, size FROM files WHERE rel_path IN ({marks}) "
+                "UNION SELECT rel_path, size FROM retired_files "
+                f"WHERE rel_path IN ({marks}) AND fate IN ('archived', 'deleted')",
+                [*chunk, *chunk],
+            )
+            for row in rows:
+                found.setdefault(PurePosixPath(row["rel_path"]), set()).add(row["size"])
+        return {rel_path: frozenset(sizes) for rel_path, sizes in found.items()}
+
     def check_clock(self, now: datetime, doing: str) -> None:
         """Raise :class:`ClockBehindError` when ``now`` is earlier than the newest event.
 
