@@ -110,6 +110,7 @@ def test_the_route_table_holds_the_api_and_nothing_outside_it() -> None:
         "/api/shots/1/preview",
         "/api/tuning",
         "/api/tuning/preview",
+        "/api/progress",
         "/api/docs",
         "/api/openapi.json",
     } <= paths

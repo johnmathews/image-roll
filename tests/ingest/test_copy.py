@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from image_roll.ingest import copy as copy_module
-from image_roll.ingest.copy import UNFINISHED_SUFFIX, copy_verified, hash_file
+from image_roll.ingest.copy import UNFINISHED_SUFFIX, OnChunk, copy_verified, hash_file
 from image_roll.ingest.errors import DestinationError, SourceReadError, VerificationError
 from tests.ingest.support import Crash, FailingReader, entries
 
@@ -41,8 +41,10 @@ def corrupting(monkeypatch: pytest.MonkeyPatch) -> None:
     """Flip one byte of every copy after it is written and before it is verified."""
     real = copy_module._write_copy
 
-    def write_then_corrupt(source: Path, destination: Path) -> tuple[str, int]:
-        result = real(source, destination)
+    def write_then_corrupt(
+        source: Path, destination: Path, on_chunk: OnChunk | None = None
+    ) -> tuple[str, int]:
+        result = real(source, destination, on_chunk)
         data = bytearray(destination.read_bytes())
         data[100] ^= 0xFF
         destination.write_bytes(data)
@@ -53,6 +55,28 @@ def corrupting(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_hash_file_gives_the_sha256_and_the_size(original: Path, small_chunks: None) -> None:
     assert hash_file(original) == (DIGEST, len(DATA))
+
+
+def test_hash_file_tells_progress_each_piece_it_reads(original: Path, small_chunks: None) -> None:
+    sizes: list[int] = []
+
+    hash_file(original, on_chunk=sizes.append)
+
+    assert sizes == [1024] * 10
+
+
+def test_a_copy_tells_progress_each_chunk_written_and_each_chunk_read_back_as_zero(
+    tmp_path: Path, original: Path, small_chunks: None
+) -> None:
+    sizes: list[int] = []
+
+    copy_verified(
+        original, tmp_path / "work" / "IMG_0001.RAF", sha256=DIGEST, on_chunk=sizes.append
+    )
+
+    # Ten chunks counted as they are written, then ten reads of the copy that only show the
+    # run is alive: the bytes are counted once.
+    assert sizes == [1024] * 10 + [0] * 10
 
 
 def test_hash_file_of_an_empty_file(tmp_path: Path) -> None:
@@ -116,9 +140,9 @@ def test_a_copy_carries_a_name_that_marks_it_unfinished_until_it_is_verified(
         seen.append(entries(destination.parent))
         real_fsync(descriptor)
 
-    def reading_back(path: Path) -> tuple[str, int]:
+    def reading_back(path: Path, *, on_chunk: OnChunk | None = None) -> tuple[str, int]:
         seen.append(entries(destination.parent))
-        return real_hash(path)
+        return real_hash(path, on_chunk=on_chunk)
 
     monkeypatch.setattr(os, "fsync", flushing)
     monkeypatch.setattr(copy_module, "hash_file", reading_back)
@@ -174,9 +198,9 @@ def test_a_file_that_takes_the_name_during_the_copy_is_never_replaced(
     real = copy_module.hash_file
     destination = tmp_path / "work" / "IMG_0001.RAF"
 
-    def someone_writes_meanwhile(path: Path) -> tuple[str, int]:
+    def someone_writes_meanwhile(path: Path, *, on_chunk: OnChunk | None = None) -> tuple[str, int]:
         destination.write_bytes(b"put here by another program")
-        return real(path)
+        return real(path, on_chunk=on_chunk)
 
     monkeypatch.setattr(copy_module, "hash_file", someone_writes_meanwhile)
 
@@ -305,10 +329,10 @@ def test_a_copy_that_cannot_be_read_back_is_a_destination_error(
     real = copy_module.hash_file
     destination = tmp_path / "work" / "IMG_0001.RAF"
 
-    def unreadable(path: Path) -> tuple[str, int]:
+    def unreadable(path: Path, *, on_chunk: OnChunk | None = None) -> tuple[str, int]:
         if path.parent == destination.parent:
             raise OSError(errno.EIO, "Input/output error")
-        return real(path)
+        return real(path, on_chunk=on_chunk)
 
     monkeypatch.setattr(copy_module, "hash_file", unreadable)
 

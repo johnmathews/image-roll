@@ -10,6 +10,7 @@ another thread than the endpoint. ``docs/api.md`` describes every endpoint.
 from __future__ import annotations
 
 import threading
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -52,6 +53,7 @@ from image_roll.catalogue.models import (
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
+from image_roll.progress.reader import read_progress
 from image_roll.promote.promote import (
     NoShotKeptError,
     PromoteStatus,
@@ -260,6 +262,12 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             "version": image_roll.__version__,
             "dataset_ready": settings.catalogue_db.is_file(),
         }
+
+    @app.get("/api/progress")
+    def progress() -> Json:
+        # The runs' own files, beside the catalogue. No catalogue is opened (docs/api.md §4.11).
+        runs = read_progress(settings.progress_dir, datetime.now(UTC))
+        return {"runs": [run.as_json() for run in runs]}
 
     @app.get("/api/rolls")
     def list_rolls() -> Json:

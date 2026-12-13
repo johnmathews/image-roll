@@ -11,6 +11,8 @@ from image_roll.analysis.run import RollSummary, analyse_roll, pending_rolls, re
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
+from image_roll.progress.record import Phase, RunKind
+from image_roll.progress.writer import ProgressWriter
 
 if TYPE_CHECKING:
     from image_roll.cli import Subparsers
@@ -41,7 +43,11 @@ def register(subparsers: Subparsers) -> None:
 
 
 def run_analyse(args: argparse.Namespace, settings: Settings) -> int:
-    """Run the command. Returns 0, or 1 when ``--pending`` met a roll it could not analyse."""
+    """Run the command. Returns 0, or 1 when ``--pending`` met a roll it could not analyse.
+
+    Each roll analysed writes its progress to ``settings.progress_dir`` for the app, and so
+    does a ``--pending`` that finds no roll waiting (``docs/analysis.md`` §1).
+    """
     if args.pending and args.rerank:
         raise AnalysisError(
             "Couldn't run analyse with both --pending and --rerank: --pending names rolls that "
@@ -53,16 +59,21 @@ def run_analyse(args: argparse.Namespace, settings: Settings) -> int:
             if args.rerank:
                 print(_reranked(rerank_roll(settings, catalogue, args.roll)))
             else:
-                print(_analysed(analyse_roll(settings, catalogue, args.roll)))
+                print(_analysed(_analyse(settings, catalogue, args.roll)))
             return 0
         waiting = pending_rolls(catalogue)
         if not waiting:
+            # The card script runs this right after its unmount: the record says it got here.
+            nothing = _progress(settings, None)
+            nothing.start(Phase.ANALYSING)
+            nothing.finish(files=0)
+            _warn(nothing)
             print("No roll is waiting for analysis.")
             return 0
         failed: list[str] = []
         for roll in waiting:
             try:
-                print(_analysed(analyse_roll(settings, catalogue, roll.name)))
+                print(_analysed(_analyse(settings, catalogue, roll.name)))
             except ImageRollError as error:
                 # One roll that cannot be analysed must not hold up the ones behind it.
                 failed.append(roll.name)
@@ -76,6 +87,24 @@ def run_analyse(args: argparse.Namespace, settings: Settings) -> int:
             )
             return 1
         return 0
+
+
+def _progress(settings: Settings, roll: str | None) -> ProgressWriter:
+    return ProgressWriter(settings.progress_dir, RunKind.ANALYSIS, roll=roll)
+
+
+def _analyse(settings: Settings, catalogue: Catalogue, roll: str) -> RollSummary:
+    """Analyse one roll, writing its progress, and warn once when that could not be written."""
+    progress = _progress(settings, roll)
+    try:
+        return analyse_roll(settings, catalogue, roll, progress=progress)
+    finally:
+        _warn(progress)
+
+
+def _warn(progress: ProgressWriter) -> None:
+    if progress.warning is not None:
+        print(f"warning: {progress.warning}", file=sys.stderr)
 
 
 def _count(number: int, noun: str) -> str:

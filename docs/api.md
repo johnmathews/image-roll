@@ -140,6 +140,7 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `PUT /api/tuning` | writes them and re-ranks one roll |
 | `POST /api/tuning/preview` | ranks one roll with unsaved values and writes nothing |
 | `POST /api/rolls/{name}/approve` | promotes the roll to the outbox |
+| `GET /api/progress` | the ingests and analyses running now or ended in the last 10 minutes |
 
 ### 4.1 `GET /api/health`
 
@@ -442,6 +443,39 @@ Both are strict booleans: `"yes"` or `1` is a `422`. Both `true` in one request 
 6. A `POST` or `DELETE` from another site is `403 cross_site_request` (§1.1), so a page elsewhere can neither log a browser in nor out.
 7. A failed login is written to the server's log with the caller's address and the count of failures in a row. The user name and the password are never logged. A login refused during a hold was not checked and is not logged.
 
+### 4.11 `GET /api/progress`
+
+The runs of `image-roll ingest` and `image-roll analyse` that are running, or that ended in the last 10 minutes, oldest first. Each run writes its own record ([ingest.md](ingest.md) §9), and this endpoint reads them. It opens no catalogue.
+
+```json
+{"runs": [{
+  "run_id": "20261213T101500Z-ingest-3f2a1c", "kind": "ingest",
+  "source_label": "card-sdb1", "source_path": "/run/image-roll/card-sdb1",
+  "roll": null,
+  "started_at": "2026-12-13T10:15:00.120000+00:00",
+  "updated_at": "2026-12-13T10:20:31.004000+00:00",
+  "ended_at": null,
+  "phase": "checksumming",
+  "files_done": 412, "files_total": 1850,
+  "bytes_done": 28120000000, "bytes_total": 109000000000,
+  "later_files": 1850, "later_bytes": 109000000000,
+  "bytes_per_second": 85000000.0, "files_per_second": 1.2,
+  "error": null,
+  "stalled": false, "eta_seconds": 2516, "card_removable": false
+}]}
+```
+
+1. `kind` is `ingest` or `analysis`. `phase` is one of `scanning`, `checksumming`, `copying`, `reading_metadata`, `saving` (ingest), `analysing` (analysis), then `finished` or `failed`. [ingest.md](ingest.md) §9 says what each phase counts.
+2. `files_done`, `files_total`, `bytes_done` and `bytes_total` count the current phase, and are null where it counts nothing. An analysis counts shots in `files_*`. A finished ingest counts the files and bytes it copied. `later_files` and `later_bytes` are the work of the ingest phases still to come.
+3. `roll` is the roll's name once it is known: an ingest names it in `saving`, an analysis from the start. An analysis record with `roll` null and `phase` `finished` is an `analyse --pending` that found no roll waiting.
+4. `error` is null, or for a `failed` run `{"message": "…", "hint": "…", "phase": "copying"}`: the message and hint the command printed, and the phase it stopped in.
+5. `bytes_per_second` and `files_per_second` are measured by the run over its last 30 seconds. They are null for its first 3 seconds and once it has ended.
+6. `eta_seconds` is the whole seconds left, rounded up, counted from the moment of the answer. For an ingest it covers the bytes still to checksum, every byte still to copy and an allowance for metadata, so it does not jump when the copy starts. It is null until there is a rate, for a stalled run and for an ended one. A client counts it down between two requests.
+7. `stalled` is true for a run that has not ended and whose record has not changed for 60 seconds: it was killed, or a read is hanging.
+8. `card_removable` is null for an analysis. For an ingest it is true once the ingest has finished and an analysis record exists for its roll, or an analysis started after the ingest ended. The card script unmounts the card between the two (`deploy/bin/image-roll-ingest-card`), so either means the card is out of use. It stays false for an ingest that failed: the script unmounts after a failure too, and nothing reports it.
+9. Paths follow §1.3's rule: a path under the photos root or the catalogue's folder is made relative. A card's mount point is outside both and is shown as it is.
+10. The reader removes an ended record older than 10 minutes. A record that cannot be read is left out.
+
 ## 5. How undo works
 
 `Catalogue` has no undo of its own. The API keeps the record in the event log through the store's public methods.
@@ -501,7 +535,7 @@ docker exec <container> image-roll demo-roll
 
 ## 9. What is unverified
 
-1. **One client.** The review app in `frontend/` is the only client, and its end-to-end tests are the only thing that has driven the API from a browser. It found three gaps: no video poster or resolution, no analysis progress, and no route for the event log.
+1. **One client.** The review app in `frontend/` is the only client, and its end-to-end tests are the only thing that has driven the API from a browser. It found three gaps: no video poster or resolution, no analysis progress, and no route for the event log. Analysis and ingest progress are served by `GET /api/progress` (§4.11), which the app does not read yet.
 2. **No real roll.** Every test runs on the demo roll: drawn pictures, stand-in RAW files and metadata from the demo's own reader. No camera file has been served.
 3. **Videos have no poster frame.** Analysis skips videos, so a video has no `thumb_url`.
 4. **Load.** No timing exists for a roll of several hundred shots. `GET /api/rolls/{name}` reads the roll's whole event log to count undoable actions.

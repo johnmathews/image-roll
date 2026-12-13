@@ -58,6 +58,19 @@ def test_the_archive_lock_sits_beside_a_catalogue_that_was_moved(tmp_path: Path)
     assert settings.archive_lock == tmp_path / "local" / ".archive.lock"
 
 
+def test_progress_sits_beside_the_catalogue(tmp_path: Path) -> None:
+    assert Settings(photos_root=tmp_path).progress_dir == tmp_path / "10_cull" / "progress"
+
+
+def test_progress_follows_a_catalogue_moved_to_local_disk(tmp_path: Path) -> None:
+    settings = Settings(
+        photos_root=tmp_path / "nfs", catalogue_db_override=tmp_path / "local" / "c.db"
+    )
+    assert settings.progress_dir == tmp_path / "local" / "progress"
+    # It is no pipeline folder: the first run that writes progress makes it.
+    assert settings.progress_dir not in settings.layout()
+
+
 def test_the_library_is_part_of_the_layout(tmp_path: Path) -> None:
     settings = Settings(photos_root=tmp_path / "photos")
     assert settings.library in settings.layout()
