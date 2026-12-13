@@ -1,6 +1,6 @@
 # Decisions in force
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
+**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
 
 > Purpose
 >
@@ -22,7 +22,7 @@
 - A roll under review, with every file at `inbox`, can be removed from the catalogue (`image-roll remove-roll`). It leaves through the same retired tables, marked `removed`. Its name stays taken, its files are not touched, and ingest imports them again. (0003, amended 2026-12-12)
 - File metadata comes from exiftool 12.88 or later, behind a `MetadataReader` protocol. (0005)
 
-- A card file is a duplicate only while its catalogued copy is on disk with its recorded size: in the inbox, or in `library/` once it is archived. Otherwise ingest stops before it copies anything. Sidecars may share content. (0008)
+- A card file is a duplicate only while its catalogued copy is on disk with its recorded size: in the inbox, or in `library/` once it is archived. Otherwise ingest stops and makes no roll: before it copies anything when the card file's path and size match the catalogued file, and after the copy, which it removes, when they do not. Sidecars may share content. (0008, amended by 0015)
 - A card file that was set aside or deleted, in a live roll or a retired one, is known and discarded: ingest skips and counts it. A file of a roll backed out before approval is imported again. A closed roll has no inbox folder and gives no warning. (0008, amended 2026-12-12)
 
 - **In force:** 0002, 0003, 0005, 0008
@@ -34,7 +34,9 @@
 - A file is deleted only when it is a verified duplicate of a `library/` copy, or its shot was not kept, its roll's upload is recorded and 14 days have passed. The app has no Restore. (0010, 0013)
 - The archive and the close are built ([promote-upload.md](../promote-upload.md) §13 and §14), and so is the deletion after 14 days: the daily sweep ([promote-upload.md](../promote-upload.md) §15). Replaced: 0004 → 0010.
 
-- **In force:** 0010
+- Ingest reads a new card file once: it checksums the bytes as it writes the copy, then reads the copy back from the NAS, past the page cache, while it copies the next file. A card file whose path and size match a catalogued file is read and checksummed before any copy, and written only when its content is new. A copied duplicate is removed from `.incoming`. Two reads of the card no longer have to agree. ([ingest.md](../ingest.md) §3.3 and §5.) (0015)
+
+- **In force:** 0010, 0015
 - **Superseded:** 0004
 
 ## 4. Upload
@@ -43,7 +45,9 @@
 
 - A later run records a roll as uploaded only when its folder carries the `UPLOADED` marker a clean run wrote. `READY` beside `FAILED` asks for a retry. One promote of a roll runs at a time, and it ships exactly the shots that were marked keep when the roll became `approved`. (0009, 0013)
 
-- **In force:** 0006, 0009
+- A file immich-go leaves out of a clean upload (a `WARN` file event such as `discovered unknown file`) is recorded as not in Immich, in the same transaction that records the upload. A duplicate of an asset Immich holds counts as in Immich. The file still moves to `uploaded`, is archived into `library/` and loses its inbox copy at the close. The summary and the review API name it. (0014)
+
+- **In force:** 0006, 0009, 0014
 
 ## 5. Review app
 

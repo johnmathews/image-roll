@@ -11,6 +11,8 @@ from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.ingest.notify import NotificationError, failure_message, roll_message, send
 from image_roll.ingest.run import IngestResult, Repair, format_size, ingest
+from image_roll.progress.record import RunKind
+from image_roll.progress.writer import ProgressWriter
 
 if TYPE_CHECKING:
     from image_roll.cli import Subparsers
@@ -38,10 +40,19 @@ def register(subparsers: Subparsers) -> None:
 
 
 def run_ingest(args: argparse.Namespace, settings: Settings) -> int:
-    """Ingest ``args.path``, print what happened, and notify when an ntfy URL is set."""
+    """Ingest ``args.path``, print what happened, and notify when an ntfy URL is set.
+
+    The run's progress goes to ``settings.progress_dir`` for the app (``docs/ingest.md`` §9).
+    """
     source: Path = args.path
+    progress = ProgressWriter(
+        settings.progress_dir,
+        RunKind.INGEST,
+        source_path=source,
+        source_label=args.source or source.name,
+    )
     try:
-        result = ingest(source, settings, source_name=args.source)
+        result = ingest(source, settings, source_name=args.source, progress=progress)
     except ImageRollError as error:
         _notify(settings, failure_message(source, error.message))
         raise
@@ -114,6 +125,16 @@ def format_summary(result: IngestResult) -> list[str]:
             ", ".join(names) + (f" and {more} more" if more else ""),
         )
     )
+    if result.outside_dcim:
+        names = [str(rel_path) for rel_path in result.outside_dcim[:_NAMES_SHOWN]]
+        more = len(result.outside_dcim) - len(names)
+        lines.append(
+            _count(
+                "left out beside DCIM",
+                len(result.outside_dcim),
+                ", ".join(names) + (f" and {more} more" if more else ""),
+            )
+        )
     lines.append(_count("not copied", len(result.not_copied)))
     lines.extend(f"    {entry.rel_path}: {entry.reason}" for entry in result.not_copied)
 

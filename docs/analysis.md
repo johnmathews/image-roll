@@ -1,6 +1,6 @@
 # Analysis
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([tests](../tests/analysis/), on generated images, with no real camera file analysed). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
+**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([tests](../tests/analysis/), on generated images, with no real camera file analysed). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
 
 > Purpose
 >
@@ -19,6 +19,8 @@
 4. For each other shot, make or reuse its two cached proxies (§2), then open the cached preview once and measure it: a difference hash, a digest of the preview file, and one reading per signal (§4).
 5. Group the shots (§3) and rank each group (§5).
 6. Replace the roll's previous results in one transaction, move the roll from `ingested` to `analysed`, and log one `roll_analysed` event with the counts.
+
+`image-roll analyse` reports its progress per roll the way ingest does ([ingest.md](ingest.md) §9): a record of kind `analysis` named for the roll, in phase `analysing` with shots done and total in `files_done` and `files_total`, then `finished` or `failed`. `--pending` with no roll waiting writes one finished record with no roll, so the app can tell that the card script has passed its unmount. `--rerank` writes none.
 
 Analysis opens files under `00_inbox/<roll>/` for reading only. It writes to the preview cache, the tuning file and its own three tables. It never sets a decision: `shots.decision` belongs to the reviewer.
 

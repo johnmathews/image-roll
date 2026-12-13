@@ -293,7 +293,29 @@ describe('the API client', () => {
       'GET /api/session',
       'POST /api/session',
       'DELETE /api/session',
+      'GET /api/progress',
     ])
+  })
+})
+
+describe('the progress call', () => {
+  it('reads the runs of GET /api/progress', async () => {
+    const run = { run_id: 'r1', kind: 'ingest', phase: 'copying' }
+    const fetcher = vi.fn<Fetcher>(async () => answer(200, { runs: [run] }))
+
+    expect(await createClient(fetcher).getProgress()).toEqual([run])
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/progress')
+    expect(fetcher.mock.calls[0]![1]).toMatchObject({ method: 'GET' })
+  })
+
+  it('fails as any read does when the server is silent', async () => {
+    const fetcher = vi.fn<Fetcher>(async () => {
+      throw new TypeError('network')
+    })
+
+    await expect(createClient(fetcher).getProgress()).rejects.toMatchObject({
+      code: 'unreachable',
+    })
   })
 })
 

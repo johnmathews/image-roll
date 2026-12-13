@@ -1,0 +1,340 @@
+<title>A card copy in progress</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="screen.css">
+<!--
+  A mockup (design-system skill, references/mockups.md) for work unit W28, round 2.
+  Option A, a band at the top of every screen, was picked on 2026-12-13. This round asks one
+  question: the band's background. The screens are drawn by screen.js in the markup of the
+  components' own previews, styled by screen.css, both linked from ../shared/. This page draws
+  the shell and the header itself, because the shared files still draw the withdrawn reject
+  state. A proposed value is a --candidate-* property on the band. Everything else is a token.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8) var(--space-12);
+    max-width: 1440px; margin: 0 auto; display: grid; gap: var(--space-12);
+  }
+  .mockup-head { display: grid; gap: var(--space-2); max-width: 78ch; }
+  .mockup-head h1, .option h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .option { display: grid; gap: var(--space-4); min-width: 0; }
+  .option > p, .option > ol, .option > ul { max-width: 78ch; }
+  .option > ol, .option > ul { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-1); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 2px var(--space-2); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  .choice-measures { display: grid; gap: var(--space-2); }
+  .choice-measures h3 { margin: 0; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .run-table { border-collapse: collapse; max-width: 78ch; font-variant-numeric: tabular-nums; }
+  .run-table th, .run-table td { text-align: left; vertical-align: top; padding: var(--space-1) var(--space-4) var(--space-1) 0; border-bottom: 1px solid var(--line); }
+  .run-table th { color: var(--ink-secondary); font-weight: 400; }
+  .run-wrap { overflow-x: auto; max-width: 100%; }
+  .row-label { color: var(--ink-secondary); margin: 0; }
+
+  /* ---- The progress bar (proposed: the system lacks one, W29 adds it first) ----
+     4px, radius-xs, a track and a fill that each background below sets. */
+  .pbar { display: flex; height: var(--candidate-bar-height, 4px); min-width: 0; }
+  .pbar-seg { position: relative; flex: 1; overflow: hidden; border-radius: var(--radius-xs); background: var(--candidate-bar-track); }
+  .pbar-seg > i { position: absolute; inset: 0 auto 0 0; width: var(--p); background: var(--candidate-bar-fill); }
+
+  /* Shared pieces of the screens */
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .device-screen code { font-family: var(--font-mono); font-size: 12px; }
+  .counts .is-kept .glyph { color: var(--keep); }
+
+  /* ---- The band: a plain band (round 2's choice 1, no edge) in a new pair of roles ----
+     Proposed roles: --candidate-notice (the band) and --candidate-on-notice (its text, figures,
+     the bar's fill and its buttons' text and border). The bar's track is an existing token that
+     holds 3:1 under the fill. Three shades, each with a light and a dark value. */
+  .band { --candidate-bar-height: 4px; --candidate-bar-fill: var(--candidate-on-notice); display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-5); background: var(--candidate-notice); color: var(--candidate-on-notice); }
+  .band-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-4); }
+  .band-what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); min-width: 0; }
+  .band-eta { text-align: right; }
+  .band .btn { color: var(--candidate-on-notice); }
+  .band .btn-secondary { border-color: var(--candidate-on-notice); }
+  @container device (max-width: 639px) {
+    .band { padding: var(--space-3); }
+    .band-eta { text-align: left; width: 100%; }
+  }
+  /* Shade 1: pale yellow in light; a deep amber with light text in dark. */
+  [data-theme="light"] .band.sh-1 { --candidate-notice: #fcf1c4; --candidate-on-notice: #2e2006; --candidate-bar-track: var(--control-border); }
+  [data-theme="dark"] .band.sh-1 { --candidate-notice: #4a330b; --candidate-on-notice: #f8e8c8; --candidate-bar-track: var(--canvas); }
+  /* Shade 2: a pale amber-yellow in light; a warmer deep amber with light text in dark. */
+  [data-theme="light"] .band.sh-2 { --candidate-notice: #fae3a5; --candidate-on-notice: #2e2006; --candidate-bar-track: var(--control-border); }
+  [data-theme="dark"] .band.sh-2 { --candidate-notice: #65430e; --candidate-on-notice: #fcefd6; --candidate-bar-track: var(--canvas); }
+  /* Shade 3: pale amber in light; a pale amber band with dark text in dark too. */
+  [data-theme="light"] .band.sh-3 { --candidate-notice: #f7d595; --candidate-on-notice: #2e2006; --candidate-bar-track: var(--control-border); }
+  [data-theme="dark"] .band.sh-3 { --candidate-notice: #edc777; --candidate-on-notice: #2e2006; --candidate-bar-track: var(--ink); }
+  /* A failure is no work under way: the band turns to the usual InlineError on panel. */
+  .band.is-failed { background: var(--panel); color: var(--ink); border-bottom: 1px solid var(--line); padding-bottom: var(--space-4); }
+  .band.is-failed .btn { color: var(--ink); }
+  .band.is-failed .btn-secondary { border-color: var(--control-border); }
+  .band .msg { background: transparent; border: 0; padding: 0; }
+  .band .msg-figs { color: var(--ink-secondary); }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-13 · image-roll · work unit W28 · round 3</p>
+    <h1 class="title-1">A card copy in progress</h1>
+    <p class="body">A plain band at the top of every screen shows a card copy (option A, background choice 1, both picked on 2026-12-13). The copy reads the card once. The open question is the band’s colour: a pale yellow or amber that says “something is under way, be aware of it”.</p>
+    <p class="body mockup-answer">Answer with the shade’s number: <b>1</b>, <b>2</b> or <b>3</b>.</p>
+  </header>
+
+  <section class="option" id="bg" aria-labelledby="bg-h">
+    <h2 class="title-2" id="bg-h">1. The band’s colour (open)</h2>
+    <p class="body">The colour is a new pair of roles, named for its job: <code>notice</code> for the band and <code>on-notice</code> for everything on it (text, figures, the bar’s fill, the buttons’ text and border). It means one thing: work under way that the reader should be aware of. It is the one exception to “one accent”, and it never fills a button: <code>accent</code> stays the solid amber of Approve roll, the current-roll marker and the focus ring. Every screen below shows the band above Approve roll.</p>
+    <ol class="body">
+      <li><b>1. Pale yellow, deep amber in dark.</b> Light <code>#fcf1c4</code> with <code>#2e2006</code> text. Dark <code>#4a330b</code> with <code>#f8e8c8</code> text.</li>
+      <li><b>2. Pale amber-yellow, warmer deep amber in dark</b> (recommended). Light <code>#fae3a5</code> with <code>#2e2006</code> text. Dark <code>#65430e</code> with <code>#fcefd6</code> text.</li>
+      <li><b>3. Pale amber in both themes.</b> Light <code>#f7d595</code>, dark <code>#edc777</code>, both with <code>#2e2006</code> text. In dark it is brighter than most photos and sits close to the Approve button’s amber.</li>
+    </ol>
+    <p class="body">Recommended: <b>2</b>. In light it reads as amber, not cream, and stays far from the burnt amber of the Approve button. In dark the band is a deep amber that is plainly amber and still darker than the photos, so the solid Approve button stays the strongest thing on the screen. Every pair passes in both themes.</p>
+    <p class="body">The bar’s fill is <code>on-notice</code>. Its track is <code>control-border</code> in light and <code>canvas</code> in dark (<code>ink</code> on shade 3’s pale dark band), so the empty part shows and the fill holds 3:1 on it. A failure is no work under way, so it is not a notice: the band turns to the usual error panel, <code>error-ink</code> on <code>panel</code>.</p>
+    <div class="choice-measures" id="bg-measures"></div>
+    <div class="option-states" id="bg-states"></div>
+  </section>
+
+  <section class="option" id="all" aria-labelledby="all-h">
+    <h2 class="title-2" id="all-h">2. Every state of the band, with shade 2 (decided: A, a plain band)</h2>
+    <ul class="body">
+      <li>The figures are the real card: an X100VI card of 109 GB, 1,844 files (908 RAF, 908 JPG and 28 MOV), 936 shots, copied at about 85 MB/s. The card is read once. It can be removed about 22 minutes after the copy starts.</li>
+      <li>The time left is said as people say it, never as a clock: “about 22 minutes”, then down to “about 2 minutes”, “about 1 minute”, “under a minute”. It counts down each second between the server’s updates, and each update replaces the count. Until the server has a speed it reads “Measuring the speed”.</li>
+      <li>One bar: the bytes copied. It is empty while the card is checked and full while the files are grouped into shots. Then it follows the analysis.</li>
+      <li>When the card is unmounted the band says “The card can be removed. Don’t format it until the roll is in Immich.” in <code>ink</code>. Nothing turns green: green means kept.</li>
+      <li>The band is <code>notice</code> with <code>on-notice</code> text in every state of work under way, the roll ready included, and in a stall, which is no error. A failure is an error: the band turns to <code>panel</code> with <code>error-ink</code>, the server’s message and hint. With no card in the reader, nothing is shown.</li>
+    </ul>
+    <div class="run-wrap">
+      <table class="run-table caption">
+        <caption class="sr">The steps of a card copy, as the app gets them</caption>
+        <thead><tr><th scope="col">The server’s phase</th><th scope="col">The band says</th><th scope="col">On this card</th></tr></thead>
+        <tbody>
+          <tr><td><code>scanning</code></td><td>Listing the card’s files</td><td>Seconds</td></tr>
+          <tr><td><code>checking</code></td><td>Checking for files already in a roll · 46 of 120 files</td><td>Only when the card may hold files an earlier roll has. A quick read, no copy</td></tr>
+          <tr><td><code>copying</code></td><td>Copying the card</td><td>About 21 minutes</td></tr>
+          <tr><td><code>reading_metadata</code></td><td>Grouping the files into shots</td><td>1 to 2 minutes</td></tr>
+          <tr><td><code>saving</code></td><td>Saving the roll</td><td>Seconds, then the card is unmounted</td></tr>
+          <tr><td><code>analysing</code></td><td>The card can be removed · Analysing 412 of 936 shots</td><td>About 10 minutes</td></tr>
+          <tr><td><code>finished</code></td><td>The roll is ready for review, with “Open roll”</td><td>Shown for 10 minutes</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="option-states" id="all-states"></div>
+  </section>
+</main>
+
+<script src="photos.js"></script>
+<script src="screen.js"></script>
+<script>
+(() => {
+  const { btn, glyph, group, stage, two, mount } = IR
+
+  // ---- The run: the real card of 2026-12-13, read once ----
+  const CARD = { files: 1844, gb: 109, shots: 936 }
+  const NEW_ROLL = '2026-12-13_x100vi_01'
+  const n = (x) => x.toLocaleString('en-GB')
+  // The time until the card can be removed: the bytes left to copy at the rate, plus 90 seconds
+  // to group the files into shots and save the roll.
+  const etaCopy = (copiedGb, mbps) => Math.round((CARD.gb - copiedGb) * 1000 / mbps + 90)
+
+  const S = {
+    checking: { phase: 'checking', checked: 46, toCheck: 120, copied: 0, eta: null },
+    early:    { phase: 'copying', files: 21, copied: 1.3, rate: null, eta: null },
+    copying:  { phase: 'copying', files: 81, copied: 4.8, rate: 85, eta: etaCopy(4.8, 85) },
+    later:    { phase: 'copying', files: 1203, copied: 71.1, rate: 84, eta: etaCopy(71.1, 84) },
+    metadata: { phase: 'reading_metadata', files: 1120, copied: CARD.gb, eta: 75 },
+    removable:{ phase: 'analysing', shots: 412, eta: 336 },
+    done:     { phase: 'finished' },
+    stalled:  { phase: 'copying', files: 1203, copied: 71.1, rate: null, eta: null, stalled: 3 },
+    failed:   { phase: 'failed' },
+  }
+  const FAIL = {
+    message: 'Couldn’t read /run/image-roll/card-sdb1/DCIM/107_FUJI/DSCF4127.RAF: Input/output error. No roll was made and the catalogue is unchanged.',
+    hint: 'Check that the card or folder is still connected and that this user may read it, then run the ingest again. If the same file fails again, the card or the reader may be faulty.',
+  }
+  const REMOVE = 'The card can be removed.'
+  const FORMAT = 'Don’t format it until the roll is in Immich.'
+  const LOG_CMD = 'journalctl -u \'image-roll-ingest@*\' -n 20'
+
+  // ---- The time left, in words, counted down each second ----
+  const about = (s) => {
+    if (s >= 3600) { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 300) * 5; return `about ${h} hour${h > 1 ? 's' : ''}${m ? ` ${m} minutes` : ''}` }
+    if (s >= 90) return `about ${Math.round(s / 60)} minutes`
+    if (s >= 60) return 'about 1 minute'
+    return 'under a minute'
+  }
+  const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1)
+  const SAY = {
+    card: (s) => (s == null ? 'Measuring the speed' : `The card can be removed in ${about(s)}`),
+    left: (s) => (s == null ? 'Measuring the speed' : `${cap(about(s))} left`),
+  }
+  const eta = (s, form) => `<span data-eta="${s ?? ''}" data-form="${form}">${SAY[form](s)}</span>`
+  setInterval(() => {
+    for (const el of document.querySelectorAll('[data-eta]')) {
+      if (el.dataset.eta === '') continue
+      const s = Math.max(0, Number(el.dataset.eta) - 1)
+      el.dataset.eta = s
+      el.textContent = SAY[el.dataset.form](s)
+    }
+  }, 1000)
+
+  // ---- The progress bar ----
+  const pct = (part, whole) => `${Math.min(100, (part / whole) * 100).toFixed(1)}%`
+  const bar = (p, label) => `<div class="pbar" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(parseFloat(p))}"><span class="pbar-seg"><i style="--p:${p}"></i></span></div>`
+  const copyBar = (s) => bar(pct(s.copied, CARD.gb), 'Card copy')
+
+  // ---- The screen behind: the shell, the header and the sheet, with no reject state ----
+  const ROLLS = [
+    ['2026-12-11_x100vi_01', '48 shots · in review'],
+    ['2026-12-09_iphone_01', '112 shots · in review'],
+    ['2026-12-02_x100vi_02', '36 shots · closed'],
+    ['2026-11-28_x100vi_01', '81 shots · closed'],
+  ]
+  const rollRow = ([name, meta], current) => `<li><a class="roll"${current ? ' aria-current="page"' : ''}><span class="roll-name code">${name}</span><span class="roll-meta caption">${meta}</span></a></li>`
+  const shell = (rows, current, main) => `<div class="app">
+<aside class="side">
+<p class="side-name title-2">image-roll</p>
+<nav aria-label="Rolls"><p class="rolls-h caption">Rolls</p><ul class="rolls">${rows.map((r, i) => rollRow(r, i === current)).join('')}</ul></nav>
+<div class="side-narrow">${btn('Rolls', 'quiet')}${btn('Commands', 'quiet')}</div>
+<p class="side-foot caption"><kbd>⌘K</kbd>Search and commands</p>
+</aside>
+<main class="main">${main}</main>
+</div>`
+  const head = () => `<header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept">${glyph.kept}<b class="title-3">17</b>kept</li>
+<li><b class="title-3">31</b>undecided</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+${btn('Approve roll', 'primary')}
+</header>`
+  const sheet = () => {
+    const list = IR.groups().map((g) => ({ ...g, shots: g.shots.map((s) => (s.state === 'rejected' ? { ...s, state: 'undecided' } : s)) }))
+    return `<div class="sheet">${list.map(group).join('')}</div>`
+  }
+  const keys = () => `<footer class="keys">${[[['J', 'K'], 'Move'], [['P'], 'Keep'], [['⏎'], 'Open'], [['⌘K'], 'Commands']].map(([k, label]) => `<span class="key caption">${k.map((x) => `<kbd>${x}</kbd>`).join('')}${label}</span>`).join('')}</footer>`
+  const touchBar = () => `<div class="touch">${btn('Keep shot')}${btn('Open shot')}</div>`
+
+  // ---- The band ----
+  const bandRow = (what, right) => `<div class="band-row"><p class="band-what"><span class="label">${what}</span></p>${right ? `<p class="band-eta body">${right}</p>` : ''}</div>`
+  const band = (s, bg) => {
+    if (!s) return ''
+    const open = (extra = '', role = '') => `<section class="band sh-${bg}${extra}" aria-label="Card copy"${role}>`
+    if (s.phase === 'failed') return `${open(' is-failed')}<div class="msg" role="alert">
+<p class="msg-error label">${glyph.error}<span>The card wasn’t copied.</span></p>
+<p>Nothing on the card changed, and the card can be removed. Put it back in to copy it again.</p>
+<p class="caption msg-figs">${FAIL.message}</p>
+<p>${FAIL.hint}</p>
+<div class="msg-actions">${btn('Dismiss message', 'secondary', { small: true })}</div>
+</div></section>`
+    if (s.phase === 'finished') return `${open('', ' role="status"')}
+<div class="band-row"><p class="band-what"><span class="label"><code>${NEW_ROLL}</code> is ready for review.</span><span class="caption band-step">${n(CARD.shots)} shots</span></p><div class="band-actions">${btn('Open roll', 'secondary', { small: true })}${btn('Dismiss message', 'quiet', { small: true })}</div></div>
+<p class="caption band-figs">${REMOVE} ${FORMAT}</p></section>`
+    if (s.phase === 'analysing') return `${open()}
+<div class="band-row"><p class="band-what" role="status"><span class="label">${REMOVE}</span><span class="body">${FORMAT}</span></p></div>
+${bar(pct(s.shots, CARD.shots), 'Analysis')}
+<div class="band-row"><p class="caption band-figs">Analysing ${n(s.shots)} of ${n(CARD.shots)} shots of <code>${NEW_ROLL}</code></p><p class="band-eta body">${eta(s.eta, 'left')}</p></div></section>`
+    if (s.phase === 'checking') return `${open()}
+${bandRow('Checking for files already in a roll', eta(s.eta, 'card'))}
+${copyBar(s)}
+<p class="caption band-figs">${n(s.checked)} of ${n(s.toCheck)} files</p></section>`
+    if (s.phase === 'reading_metadata') return `${open()}
+${bandRow('Grouping the files into shots', eta(s.eta, 'card'))}
+${copyBar(s)}
+<p class="caption band-figs">${n(s.files)} of ${n(CARD.files)} files</p></section>`
+    return `${open()}
+${bandRow('Copying the card', s.stalled ? `<span class="label">No progress for ${s.stalled} minutes</span>` : eta(s.eta, 'card'))}
+${copyBar(s)}
+<p class="caption band-figs">${n(s.files)} of ${n(CARD.files)} files · ${s.copied} of ${CARD.gb} GB${s.rate ? ` · ${s.rate} MB/s` : ''}</p>
+${s.stalled ? `<p class="body">The card reader may have stopped answering. Nothing on the card changed. To see why, on the server run:</p><p><code>${LOG_CMD}</code></p>` : ''}</section>`
+  }
+  const withNewRoll = (meta) => [[NEW_ROLL, meta], ...ROLLS]
+  const rowsFor = (s) => (s && s.phase === 'analysing' ? withNewRoll('Analysing 412 of 936 shots') : s && s.phase === 'finished' ? withNewRoll('936 shots · in review') : ROLLS)
+  const screen = (s, bg) => {
+    const rows = rowsFor(s)
+    return shell(rows, rows === ROLLS ? 0 : 1, `${band(s, bg)}${head()}${sheet()}${keys()}${touchBar()}`)
+  }
+
+  // ---- A device with the choice in its caption ----
+  const NAMES = { 1: 'Shade 1, pale yellow', 2: 'Shade 2, pale amber-yellow', 3: 'Shade 3, pale amber' }
+  const device = (kind, theme, html, h, label) => `<figure class="device device-${kind}">
+<figcaption class="caption">${label ? `${label} · ` : ''}${kind === 'phone' ? 'Phone, 390px' : 'Desktop'} · ${theme}</figcaption>
+<div class="device-scroll" tabindex="0" role="group" aria-label="${label ? `${label}, ` : ''}${kind === 'phone' ? 'phone' : 'desktop'} screen, ${theme} theme"><div class="device-screen" data-theme="${theme}" style="--h:${h}px">${html}</div></div>
+</figure>`
+  const devices = (list) => `<div class="devices">${list.join('')}</div>`
+  // One state with the three choices side by side: the phones in a row per theme, then each
+  // choice's desktop in both themes.
+  const compare = (title, note, s, h = { desktop: 300, phone: 380 }) => `<div class="stage">
+<div class="stage-head"><h3 class="label">${title}</h3>${note ? `<p class="caption stage-note">${note}</p>` : ''}</div>
+${['dark', 'light'].map((theme) => devices([1, 2, 3].map((bg) => device('phone', theme, screen(s, bg), h.phone, NAMES[bg])))).join('')}
+${[1, 2, 3].map((bg) => devices(['dark', 'light'].map((theme) => device('desktop', theme, screen(s, bg), h.desktop, NAMES[bg])))).join('')}
+</div>`
+  mount('bg-states', [
+    compare('Copying the card, with the time left', 'The time counts down each second between updates.', S.copying),
+    compare('The card can be removed while the analysis runs', 'The new roll is in the list, with its analysis in figures.', S.removable),
+    compare('The roll is ready', '“Open roll” and “Dismiss message” take on-notice text, and “Open roll” an on-notice border.', S.done),
+    compare('The copy failed', 'A failure is no work under way, so the band turns to the usual error panel on every shade.', S.failed, { desktop: 380, phone: 600 }),
+  ].join(''))
+
+  // ---- The measures, one list per shade, resolved inside a band of that shade in each theme ----
+  const rgbIn = (value, theme, shade) => {
+    const wrap = document.createElement('div')
+    wrap.dataset.theme = theme
+    wrap.style.cssText = 'position:absolute;visibility:hidden'
+    wrap.innerHTML = `<section class="band sh-${shade}"><span></span></section>`
+    const probe = wrap.querySelector('span')
+    probe.style.color = value
+    document.body.append(wrap)
+    const computed = getComputedStyle(probe).color
+    wrap.remove()
+    const parts = computed.match(/-?[\d.]+(e-?\d+)?/g).map(Number)
+    return computed.startsWith('color(') ? parts.slice(0, 3).map((c) => c * 255) : parts.slice(0, 3)
+  }
+  const lum = (c3) => c3.map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+  const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+  const NOTICE = 'var(--candidate-notice)', ON = 'var(--candidate-on-notice)', TRACK = 'var(--candidate-bar-track)'
+  const PAIRS = [
+    ['Text and figures, on-notice on notice', ON, NOTICE, 4.5],
+    ['Bar fill on its track', ON, TRACK, 3],
+    ['Bar fill on the band', ON, NOTICE, 3],
+    ['Bar track on the band (no minimum)', TRACK, NOTICE, 0],
+    ['“Open roll”: text and border on the band', ON, NOTICE, 4.5],
+    ['Approve roll’s accent against the band (no minimum: how far apart they read)', 'var(--accent)', NOTICE, 0],
+    ['The band against the canvas (no minimum)', NOTICE, 'var(--canvas)', 0],
+    ['A failure, error-ink on panel (the band turns to panel)', 'var(--error-ink)', 'var(--panel)', 4.5],
+    ['error-ink on notice, for comparison (not used)', 'var(--error-ink)', NOTICE, 0],
+  ]
+  document.getElementById('bg-measures').innerHTML = [1, 2, 3].map((shade) => {
+    const items = PAIRS.map(([label, fg, bg, min]) => {
+      const res = ['dark', 'light'].map((theme) => { const r = ratio(rgbIn(fg, theme, shade), rgbIn(bg, theme, shade)); return { theme, r, ok: !min || r >= min } })
+      return `<li data-pass="${res.every((x) => x.ok) ? 'yes' : 'no'}">${label}: ${res.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.ok ? '' : ` (below ${min}:1)`}`).join(', ')}</li>`
+    })
+    return `<div><h3 class="label">${NAMES[shade]}</h3><ul class="measures caption">${items.join('')}</ul></div>`
+  }).join('')
+
+  // ---- Every state, with shade 2 ----
+  const H = { desktop: 340, phone: 460 }
+  const st = (s, h = H) => two(() => screen(s, 2), h)
+  mount('all-states', [
+    stage('No card in the reader', 'Nothing is shown. The screen is as it is today.', st(null)),
+    stage('Checking for files already in a roll', 'Only when the card may hold files an earlier roll has, for example a card put back in after a failure. A quick read of those files, no copy. The bar stays empty.', st(S.checking)),
+    stage('Copying the card, before there is a speed', 'The first 30 seconds or so.', st(S.early)),
+    stage('Copying the card, with the time left', 'About 22 minutes until the card can be removed. The time counts down each second between updates.', st(S.copying)),
+    stage('Copying the card, later', 'The bar fills with the bytes copied.', st(S.later)),
+    stage('Grouping the files into shots', 'The copy is done. A minute or two, then the roll is saved and the card unmounted.', st(S.metadata)),
+    stage('The card can be removed while the analysis runs', 'The new roll is in the list, with its analysis in figures as the list already says it.', st(S.removable)),
+    stage('The roll is ready', '“Open roll” opens its contact sheet and the band goes. Otherwise the band goes after 10 minutes, or on “Dismiss message”.', st(S.done)),
+    stage('The copy has stalled', 'No update from the server for 60 seconds while it runs. The bar and the figures stay where they stopped.', st(S.stalled, { desktop: 400, phone: 560 })),
+    stage('The copy failed', 'The server’s message and hint, with what is safe first. The band stays until “Dismiss message”.', st(S.failed, { desktop: 400, phone: 600 })),
+  ].join(''))
+
+})()
+</script>

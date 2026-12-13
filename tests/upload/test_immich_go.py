@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from dataclasses import dataclass, replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
 
 from image_roll.catalogue.db import busy_error
-from image_roll.catalogue.models import RollState, Stage
+from image_roll.catalogue.models import (
+    FileKind,
+    RollState,
+    ScannedFile,
+    ShotDraft,
+    ShotShape,
+    Stage,
+)
 from image_roll.catalogue.store import (
     ROLL_STATE_CHANGED,
     STAGE_CHANGED,
@@ -21,6 +29,7 @@ from image_roll.catalogue.store import (
 from image_roll.config import ENV_IMMICH_API_KEY, ENV_IMMICH_GO, ENV_IMMICH_SERVER, Settings
 from image_roll.errors import ImageRollError
 from image_roll.promote import promote as promote_module
+from image_roll.promote.promote import promote_roll
 from image_roll.upload import archive, close, immich_go
 from image_roll.upload.immich_go import (
     ACTOR,
@@ -47,6 +56,7 @@ from tests.promote.rolls import (
     stages,
     tree,
 )
+from tests.support.decisions import keep_all_but
 from tests.upload.conftest import API_KEY, SERVER, FakeImmichGo, promoted_roll
 
 ROLL = "2026-12-01_test_01"
@@ -147,6 +157,28 @@ def uploaded_and_not_archived(
             upload_roll(catalogue, settings, ROLL)
     assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
     assert (settings.done / ROLL).is_dir()
+
+
+#: What the real immich-go 0.32.0 logged against Immich 3.4.2 on 2026-12-13 for a text file of
+#: the roll, as the fake writes it: it skipped the file and exited 0.
+SKIPPED = ("WARN", "discovered unknown file", f"{ROLL}:MISC/notes.bin", "useless file")
+#: What the catalogue keeps of that entry, and how the summary names the file.
+SKIP_REASON = "discovered unknown file: useless file"
+NAMED = f"MISC/notes.bin ({SKIP_REASON})"
+
+
+def not_in_immich(catalogue: Catalogue, built: BuiltRoll) -> dict[str, str]:
+    """The roll's files the catalogue records as not in Immich, with what the log said."""
+    return {
+        str(record.rel_path): record.not_in_immich
+        for record in catalogue.list_files(roll_id=built.roll.id)
+        if record.not_in_immich is not None
+    }
+
+
+def upload_succeeded(catalogue: Catalogue) -> dict[str, Any]:
+    (detail,) = [dict(e.detail) for e in catalogue.events() if e.action == "upload_succeeded"]
+    return detail
 
 
 def everything_shown(capsys: pytest.CaptureFixture[str], catalogue: Catalogue, *more: str) -> str:
@@ -300,6 +332,8 @@ def test_every_stage_change_of_an_upload_is_in_the_event_log(
             "files_not_accepted": 0,
             "files": len(promoted),
             "done": str(settings.done / ROLL),
+            "left_out_not_in_roll": [],
+            "not_in_immich": [],
         }
     ]
 
@@ -307,13 +341,15 @@ def test_every_stage_change_of_an_upload_is_in_the_event_log(
 def test_the_warning_about_the_marker_file_is_not_a_file_immich_go_did_not_accept(
     settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
 ) -> None:
-    """The fake logs one WARN for the marker file it finds, as immich-go would."""
+    """The fake logs one WARN for the marker file it finds, as immich-go 0.32.0 did."""
     result = upload_roll(catalogue, settings, ROLL)
 
     assert result.status is UploadStatus.UPLOADED
     assert result.warnings == 1
     assert result.files_not_accepted == 0
-    assert "did not accept" not in result.message
+    assert result.not_in_immich == ()
+    assert not_in_immich(catalogue, ready) == {}
+    assert "not in Immich" not in result.message
     assert "immich-go logged" not in result.message
     assert str(result.log_path) not in result.message
 
@@ -328,7 +364,7 @@ def test_files_immich_go_did_not_accept_are_in_the_message_and_the_event(
     """The upload still succeeds and the files still go to ``uploaded``: the gap is shown."""
     fake.behave(
         file_events=[
-            ("WARN", "discovered unsupported file", f"{ROLL}:DCIM/100TEST/MISC/notes.bin"),
+            ("WARN", "discovered unsupported file", f"{ROLL}:MISC/notes.bin"),
             ("WARN", "discarded filtered", "DCIM/100TEST/IMG_0002.DNG"),
             ("WARN", "discarded filtered", "DCIM/100TEST/IMG_0002.DNG"),  # logged twice
             ("INFO", "server has duplicate", "DCIM/100TEST/IMG_0003.HEIC"),
@@ -342,7 +378,12 @@ def test_files_immich_go_did_not_accept_are_in_the_message_and_the_event(
     assert result.status is UploadStatus.UPLOADED
     assert result.files_not_accepted == 2
     assert result.warnings == 4  # every WARN entry, the marker's included
-    assert "did not accept 2 files" in result.message
+    assert "2 files are not in Immich" in result.message
+    assert result.not_in_immich == ("DCIM/100TEST/IMG_0002.DNG", "MISC/notes.bin")
+    assert not_in_immich(catalogue, ready) == {
+        "DCIM/100TEST/IMG_0002.DNG": "discarded filtered",
+        "MISC/notes.bin": "discovered unsupported file",
+    }
     assert str(result.log_path) in result.message
     (detail,) = [e.detail for e in catalogue.events() if e.action == "upload_succeeded"]
     assert detail["files_not_accepted"] == 2
@@ -370,7 +411,11 @@ def test_one_file_not_accepted_and_another_warning_are_both_named(
     result = upload_roll(catalogue, settings, ROLL)
 
     assert result.files_not_accepted == 1
-    assert "did not accept 1 file " in result.message
+    # The roll has no .DS_Store: the name is said, and nothing is recorded for it.
+    assert "names 1 file left out that is not a file of this roll: DCIM/100TEST/.DS_Store" in (
+        result.message
+    )
+    assert not_in_immich(catalogue, ready) == {}
     assert "1 other warning" in result.message
     assert result.message.count(str(result.log_path)) == 1
 
@@ -378,16 +423,350 @@ def test_one_file_not_accepted_and_another_warning_are_both_named(
 def test_a_dry_run_reports_the_files_immich_go_would_not_accept(
     settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
 ) -> None:
-    fake.behave(
-        file_events=[("WARN", "discovered unsupported file", "DCIM/100TEST/MISC/notes.bin")]
-    )
+    fake.behave(file_events=[SKIPPED])
 
     result = upload_roll(catalogue, settings, ROLL, dry_run=True)
 
     assert result.status is UploadStatus.DRY_RUN_PASSED
     assert result.files_not_accepted == 1
-    assert "did not accept 1 file " in result.message
+    assert result.not_in_immich == ("MISC/notes.bin",)
+    assert (
+        f"1 file would not be in Immich: immich-go would leave it out of the upload: {NAMED}."
+        in (result.message)
+    )
     assert str(result.log_path) in result.message
+    assert not_in_immich(catalogue, ready) == {}  # a dry run records nothing
+
+
+# --- files not in Immich (ADR-0014) ---------------------------------------------------------
+
+
+def test_a_file_immich_go_skips_is_recorded_as_not_in_immich_and_the_roll_closes_as_before(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    left: list[Left],
+    before_close: list[Snapshot],
+) -> None:
+    """W18's real run: immich-go skipped a file and exited 0, and the catalogue said nothing."""
+    fake.behave(file_events=[SKIPPED])
+    promoted = {path for path, stage in stages(catalogue, ready).items() if stage is Stage.PROMOTED}
+    notes = next(r for r in catalogue.list_files(roll_id=ready.roll.id) if r.kind.value == "other")
+    inbox_before = snapshot(settings.inbox)
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    # That one file is not in Immich. Every other file is.
+    assert not_in_immich(catalogue, ready) == {"MISC/notes.bin": SKIP_REASON}
+    assert result.not_in_immich == ("MISC/notes.bin",)
+    # Recorded with the upload: the event lists it, and the roll's move follows it.
+    events = catalogue.events(roll_id=ready.roll.id)
+    (at,) = [index for index, event in enumerate(events) if event.action == "upload_succeeded"]
+    assert events[at].detail["not_in_immich"] == [
+        {"file_id": notes.id, "path": "MISC/notes.bin", "reason": SKIP_REASON}
+    ]
+    assert (events[at + 1].action, events[at + 1].old, events[at + 1].new) == (
+        ROLL_STATE_CHANGED,
+        "approved",
+        "uploaded",
+    )
+    # The roll goes on as before: uploaded, archived, closed.
+    assert result.status is UploadStatus.UPLOADED
+    (upload,) = left
+    assert {upload.stages[path] for path in promoted} == {Stage.UPLOADED}
+    now = stages(catalogue, ready)
+    assert {now[path] for path in promoted} == {Stage.ARCHIVED}
+    assert (settings.library / DAY / "notes.bin").read_bytes() == ready.contents["MISC/notes.bin"]
+    assert catalogue.get_roll(ROLL).state is RollState.CLOSED
+    assert before_close == [inbox_before]
+    assert_closed_on_disk(settings, ready)
+    assert len(fake.calls) == 1
+
+
+@pytest.mark.parametrize("level", ["INFO", "WARN"])
+def test_a_file_immich_go_reports_as_a_duplicate_of_an_immich_asset_is_recorded_as_in_immich(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo, level: str
+) -> None:
+    """Immich holds that content already, whatever level the entry has."""
+    fake.behave(
+        file_events=[
+            (level, "server has duplicate", f"{ROLL}:DCIM/100TEST/IMG_0003.HEIC"),
+            (level, "discarded server better", f"{ROLL}:DCIM/100TEST/IMG_0002.DNG"),
+        ]
+    )
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert not_in_immich(catalogue, ready) == {}
+    assert result.not_in_immich == ()
+    assert result.files_not_accepted == 0
+    assert "not in Immich" not in result.message
+    assert upload_succeeded(catalogue)["not_in_immich"] == []
+    assert catalogue.get_roll(ROLL).state is RollState.CLOSED
+
+
+def test_the_markers_immich_go_logs_are_never_files_of_the_roll(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    """The fake logs UPLOADING as the real run did. READY and UPLOADED, logged too, are the same."""
+    fake.behave(
+        file_events=[
+            ("WARN", "discovered unknown file", f"{ROLL}:{READY_MARKER}", "useless file"),
+            ("WARN", "discovered unknown file", f"{ROLL}:{UPLOADED_MARKER}", "useless file"),
+            SKIPPED,
+        ]
+    )
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert fake.calls[0]["markers"] == [UPLOADING_MARKER]
+    assert not_in_immich(catalogue, ready) == {"MISC/notes.bin": SKIP_REASON}
+    assert upload_succeeded(catalogue)["left_out_not_in_roll"] == []
+    assert "not a file of this roll" not in result.message
+
+
+def test_the_summary_names_the_file_not_in_immich_and_says_what_to_do(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    fake.behave(file_events=[SKIPPED])
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert (
+        "1 file is not in Immich: immich-go left it out of the upload, and the catalogue records "
+        f"it as not in Immich: {NAMED}. It is in the library with the roll's other kept files. "
+        "If it belongs in Immich, upload it from there by hand."
+    ) in result.message
+    assert f"Its log has the details: {result.log_path}" in result.message
+
+
+@pytest.mark.parametrize(
+    "logged",
+    [
+        "{roll}:MISC/notes.bin",
+        "MISC/notes.bin",
+        "{outbox}/{roll}/MISC/notes.bin",
+        "{outbox}/{roll}:MISC/notes.bin",
+    ],
+)
+def test_the_file_is_found_however_the_log_names_it(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo, logged: str
+) -> None:
+    name = logged.format(roll=ROLL, outbox=settings.outbox)
+    fake.behave(file_events=[("WARN", "discarded banned", name)])
+
+    upload_roll(catalogue, settings, ROLL)
+
+    assert not_in_immich(catalogue, ready) == {"MISC/notes.bin": "discarded banned"}
+
+
+@pytest.mark.parametrize(
+    "stray",
+    [
+        f"{ROLL}:DCIM/100TEST/Thumbs.db",
+        # A bare name is no path in the roll: it is not guessed at.
+        "notes.bin",
+        # A file of the roll that was not kept, so not in the upload.
+        f"{ROLL}:DCIM/100TEST/MOV_0005.MP4",
+    ],
+)
+def test_a_name_the_log_gives_that_is_no_file_of_the_roll_is_said_and_recorded_nowhere(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo, stray: str
+) -> None:
+    fake.behave(file_events=[("WARN", "discovered banned file", stray)])
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert not_in_immich(catalogue, ready) == {}
+    assert result.not_in_immich == ()
+    assert (
+        f"immich-go's log names 1 file left out that is not a file of this roll: {stray}. "
+        "Nothing is recorded for it: compare the log with the roll."
+    ) in result.message
+    detail = upload_succeeded(catalogue)
+    assert (detail["files_not_accepted"], detail["left_out_not_in_roll"]) == (1, [stray])
+    assert catalogue.get_roll(ROLL).state is RollState.CLOSED
+
+
+def a_roll_of_notes(settings: Settings, catalogue: Catalogue, name: str, count: int) -> BuiltRoll:
+    """A roll of ``count`` text files, every one marked keep, promoted and ``READY``."""
+    folder = settings.inbox / name
+    contents: dict[str, bytes] = {}
+    drafts: list[ShotDraft] = []
+    for number in range(count):
+        path = f"MISC/note_{number:02d}.txt"
+        content = f"{name}:{path}".encode()
+        contents[path] = content
+        (folder / "MISC").mkdir(parents=True, exist_ok=True)
+        (folder / path).write_bytes(content)
+        scanned = ScannedFile(
+            rel_path=PurePosixPath(path),
+            size=len(content),
+            sha256=hashlib.sha256(content).hexdigest(),
+            kind=FileKind.OTHER,
+            format="txt",
+        )
+        drafts.append(ShotDraft(key=path[:-4], shape=ShotShape.OTHER, files=(scanned,)))
+    roll = catalogue.create_roll(name, "test", drafts, actor="test")
+    keep_all_but(catalogue, roll.id)
+    promote_roll(catalogue, settings, name)
+    shots = {shot.key: shot for shot in catalogue.list_shots(roll.id)}
+    return BuiltRoll(roll=roll, shots=shots, contents=contents)
+
+
+def test_the_summary_names_the_first_ten_files_and_counts_the_rest(
+    settings: Settings, catalogue: Catalogue, fake: FakeImmichGo
+) -> None:
+    name = "2026-12-02_notes_01"
+    built = a_roll_of_notes(settings, catalogue, name, 12)
+    fake.behave(
+        roll=name,
+        file_events=[
+            (
+                "WARN",
+                "discovered unknown file",
+                f"{name}:MISC/note_{number:02d}.txt",
+                "useless file",
+            )
+            for number in range(12)
+        ],
+    )
+
+    result = upload_roll(catalogue, settings, name)
+
+    assert len(not_in_immich(catalogue, built)) == 12
+    assert len(result.not_in_immich) == 12
+    named = ", ".join(f"MISC/note_{number:02d}.txt ({SKIP_REASON})" for number in range(10))
+    assert (
+        "12 files are not in Immich: immich-go left them out of the upload, and the catalogue "
+        f"records them as not in Immich: {named} and 2 more. They are in the library with the "
+        "roll's other kept files. If one belongs in Immich, upload it from there by hand."
+    ) in result.message
+    assert "note_10" not in result.message
+    assert len(upload_succeeded(catalogue)["not_in_immich"]) == 12
+
+
+def test_a_run_that_finishes_the_record_takes_the_files_left_out_from_uploaded(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The list a clean run wrote beside its proof, not the log, which is gone by then."""
+    fake.behave(file_events=[SKIPPED])
+
+    def dying(folder: Path, done: Path) -> None:
+        raise Crash("before the move to done")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(immich_go, "_move_to_done", dying)
+        with pytest.raises(Crash):
+            upload_roll(catalogue, settings, ROLL)
+    assert not_in_immich(catalogue, ready) == {}
+    (log,) = logs(settings)
+    log.unlink()
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert len(fake.calls) == 1
+    assert not_in_immich(catalogue, ready) == {"MISC/notes.bin": SKIP_REASON}
+    assert result.not_in_immich == ("MISC/notes.bin",)
+    assert NAMED in result.message
+    assert upload_succeeded(catalogue)["files_not_accepted"] == 1
+    assert catalogue.get_roll(ROLL).state is RollState.CLOSED
+
+
+def test_a_crash_inside_the_record_marks_nothing_and_the_next_run_records_it(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The marks are written in the transaction that moves the roll to ``uploaded``."""
+    fake.behave(file_events=[SKIPPED])
+
+    def dying(*args: object, **kwargs: object) -> None:
+        raise Crash("inside the record")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Catalogue, "_set_roll_state", dying)
+        with pytest.raises(Crash):
+            upload_roll(catalogue, settings, ROLL)
+    assert catalogue.get_roll(ROLL).state is RollState.APPROVED
+    assert not_in_immich(catalogue, ready) == {}
+    assert not [e for e in catalogue.events() if e.action == "upload_succeeded"]
+    assert markers(settings.done / ROLL) == [UPLOADED_MARKER]
+
+    upload_roll(catalogue, settings, ROLL)
+
+    assert len(fake.calls) == 1
+    assert not_in_immich(catalogue, ready) == {"MISC/notes.bin": SKIP_REASON}
+    assert catalogue.get_roll(ROLL).state is RollState.CLOSED
+
+
+def uploaded_without_a_list(
+    settings: Settings, catalogue: Catalogue, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """A clean upload that stopped before the move, its ``UPLOADED`` as a release before
+    ADR-0014 wrote it: no list of the files left out. Returns the log."""
+
+    def dying(folder: Path, done: Path) -> None:
+        raise Crash("before the move to done")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(immich_go, "_move_to_done", dying)
+        with pytest.raises(Crash):
+            upload_roll(catalogue, settings, ROLL)
+    marker = settings.outbox / ROLL / UPLOADED_MARKER
+    lines = marker.read_text().splitlines()
+    marker.write_text(
+        "".join(f"{line}\n" for line in lines if not line.startswith(("Files ", "Left ")))
+    )
+    assert "left out" not in marker.read_text()
+    (log,) = logs(settings)
+    return log
+
+
+def test_an_uploaded_marker_with_no_list_is_finished_from_the_log_it_names(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake.behave(file_events=[SKIPPED])
+    uploaded_without_a_list(settings, catalogue, monkeypatch)
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert len(fake.calls) == 1
+    assert not_in_immich(catalogue, ready) == {"MISC/notes.bin": SKIP_REASON}
+    assert NAMED in result.message
+
+
+def test_an_uploaded_marker_with_no_list_and_no_log_says_the_files_left_out_are_not_known(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake.behave(file_events=[SKIPPED])
+    uploaded_without_a_list(settings, catalogue, monkeypatch).unlink()
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert not_in_immich(catalogue, ready) == {}
+    assert "Which files immich-go left out of the upload is not known" in result.message
+    assert "compare the roll with Immich" in result.message
+    assert upload_succeeded(catalogue)["files_not_accepted"] is None
+    assert catalogue.get_roll(ROLL).state is RollState.CLOSED
 
 
 # --- a failed upload -----------------------------------------------------------------------
@@ -1107,7 +1486,7 @@ def test_a_crash_between_the_proof_and_the_move_is_finished_without_running_immi
     assert set(stages(catalogue, ready).values()) == {Stage.ARCHIVED, Stage.SET_ASIDE}
     succeeded = [e.detail for e in catalogue.events() if e.action == "upload_succeeded"]
     assert [(d["log"], d["warnings"], d["files_not_accepted"]) for d in succeeded] == [
-        (str(log), None, None)
+        (str(log), None, 0)
     ]
 
 

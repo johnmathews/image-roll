@@ -7,7 +7,9 @@ What failed, what is safe, and the one thing to do about it, shown where the fai
 - **Second line:** what is safe, or why, in `body` and `ink`: "The original is safe on the server."
 - **Then one action:** a secondary Button that says "Retry" and the thing that failed ("Retry preview"). When the fix needs the server, the action is the command to run, in IBM Plex Mono.
 - It carries `role="alert"` and stays until the failure is dealt with.
-- It sits in the place of the thing that failed: the photo's place in the ShotDetail, above the grid of the ContactSheet, under the SheetHeader after a failed approval, above the panel of the LoginScreen.
+- **A hint** may follow the reason, in `body` and `ink`: what the server says to do. A failed card copy has one.
+- It sits in the place of the thing that failed: the photo's place in the ShotDetail, above the grid of the ContactSheet, under the SheetHeader after a failed approval, above the panel of the LoginScreen, and in the CardProgress band's place after a failed card copy.
+- **In the CardProgress band** the band is the panel: `panel` edge to edge with a 1px `line` rule below. The lines sit on it with no border, corners or padding of their own.
 
 ## States
 
@@ -22,6 +24,8 @@ What failed, what is safe, and the one thing to do about it, shown where the fai
 | An upload | "The upload to Immich failed." "The 36 shots are safe in the outbox." | The command: `image-roll upload <roll> --retry` |
 | A login | "The login didn’t work." "The user name or the password is wrong. Check both, then log in again." | None in the panel: the form is under it |
 | A login the server holds back | "The login is paused." Then why and what to do, and the seconds left as the last line: "4 seconds left" (LoginScreen) | None: it goes when the count ends |
+| A card copy | "The card wasn’t copied." "Nothing on the card changed, and the card can be removed. Put it back in to copy it again." (the second part only when the server says the card can be removed). Then the server's message in `caption` and `ink-secondary`, and its hint | "Dismiss message" |
+| An analysis after a card copy | "The analysis of 2026-12-13_x100vi_01 didn’t finish." "The roll is saved, and the card can be removed." Then the server's message and hint | "Dismiss message" |
 | A logout | "The logout didn’t work." "The server didn’t answer, so this browser is still logged in." Then what to check | "Retry log out" |
 
 ## A refused decision

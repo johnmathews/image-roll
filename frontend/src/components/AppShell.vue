@@ -8,6 +8,7 @@
 import { RouterLink } from 'vue-router'
 
 import type { RollSummary } from '@/api/types'
+import type { Figures } from '@/lib/card'
 import { paletteKeycap } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
 
@@ -19,6 +20,8 @@ defineProps<{
   rolls: RollSummary[]
   current: string | null
   status: 'loading' | 'ready' | 'failed'
+  /** The figures of each roll whose analysis runs. */
+  analysing?: Record<string, Figures>
 }>()
 const emit = defineEmits<{ commands: [] }>()
 
@@ -43,6 +46,7 @@ const key = paletteKeycap()
         :rolls="rolls"
         :current="current"
         :status="status"
+        :analysing="analysing"
       />
       <div class="ml-auto flex gap-1 lg:hidden">
         <AppButton kind="quiet" reach :to="{ name: 'rolls' }">{{ copy.app.rolls }}</AppButton>

@@ -23,6 +23,7 @@ import type {
   Decision,
   DecisionResult,
   ErrorBody,
+  ProgressRun,
   RollDetail,
   RollSummary,
   Session,
@@ -43,6 +44,7 @@ export const ENDPOINTS = [
   { method: 'GET', path: '/api/session' },
   { method: 'POST', path: '/api/session' },
   { method: 'DELETE', path: '/api/session' },
+  { method: 'GET', path: '/api/progress' },
 ] as const
 
 type Method = (typeof ENDPOINTS)[number]['method']
@@ -177,6 +179,8 @@ export interface Client {
   getSession(): Promise<Session>
   logIn(username: string, password: string): Promise<Session>
   logOut(): Promise<Session>
+  /** The card copies and analyses that run, or that ended in the last 10 minutes. */
+  getProgress(): Promise<ProgressRun[]>
 }
 
 const SESSION_PATH = '/api/session'
@@ -299,6 +303,7 @@ export function createClient(
     getSession: () => request<Session>('GET', SESSION_PATH),
     logIn: (username, password) => request<Session>('POST', SESSION_PATH, { username, password }),
     logOut: () => request<Session>('DELETE', SESSION_PATH),
+    getProgress: async () => (await request<{ runs: ProgressRun[] }>('GET', '/api/progress')).runs,
   }
 }
 

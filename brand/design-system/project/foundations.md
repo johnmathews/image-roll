@@ -8,6 +8,7 @@ Warm browns close to black, cream text, and one accent: the amber of a darkroom 
 - Set text in `ink`. Supporting text goes in `ink-secondary`. Both read on `canvas`, `panel` and `tile` in both themes.
 - **Amber means "this is where you are, and this is the main action".** `accent` fills the primary button (with `on-accent` text), draws the 2px marker on the current roll and on the highlighted command, and is the focus ring's colour. It appears nowhere else. One primary button per screen.
 - **Green means kept.** `keep` colours the pencil loop, the word Kept with its tick, and the tick beside the kept count. Nothing else is green.
+- **Pale amber means work under way.** `notice` fills the CardProgress band while a card is copied and its roll analysed, with `on-notice` for everything on it. It is the one exception to one accent: a pale band, never a button, a state of a shot, an error or decoration. A stall keeps it. A failure does not: it is an InlineError on `panel`.
 - **Red means an error.** `error-ink` is for something that failed, always with the error glyph and a sentence that says what to do. A shot that is not kept is no error and takes no colour: it reads "Undecided" in `ink-secondary`.
 - A suggestion from the analysis is neutral. The Pick tag is `ink` with `on-ink` text. The Suggested skip tag is `canvas` with `ink` text. Neither takes `keep`, because nothing is kept until the reviewer says so.
 - `line` is for dividers only. Controls take `control-border`, which holds 3:1 on `canvas`, `panel` and `tile`.

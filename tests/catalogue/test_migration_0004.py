@@ -32,6 +32,8 @@ from tests.catalogue.test_db import (
 
 SHIPPED = db.discover_migrations()
 RETENTION = next(migration for migration in SHIPPED if migration.version == 4)
+#: The migrations up to this one: the tests of 0004 stop there, whatever comes later.
+UP_TO_4 = SHIPPED[:4]
 
 TRIGGERS = {
     "events_no_update",
@@ -354,7 +356,7 @@ def test_migration_0004_keeps_every_row_of_every_table(
     with raw(db_path) as connection:
         counted = counts(connection, set(schema_3))
 
-    opened, applied = db.open_database(db_path)
+    opened, applied = db.open_database(db_path, migrations=UP_TO_4)
 
     with closing(opened):
         assert applied == (4,)
@@ -391,7 +393,8 @@ def test_the_store_reads_a_migrated_catalogue(
     schema_3: dict[str, list[tuple[object, ...]]], db_path: Path
 ) -> None:
     with Catalogue.open(db_path) as catalogue:
-        assert catalogue.migrations_applied == (4,)
+        # 0004 and every migration after it.
+        assert catalogue.migrations_applied == tuple(m.version for m in SHIPPED[3:])
         rolls = {roll.name[-2:]: roll for roll in catalogue.list_rolls()}
         assert [rolls[number].state for number in ("01", "02", "03", "04", "05")] == [
             RollState.INGESTED,
@@ -460,7 +463,7 @@ def test_migration_0004_finishes_or_changes_nothing_from_any_partial_state(
     """
     clean = tmp_path / "clean.db"
     shutil.copy(db_path, clean)
-    db.open_database(clean)[0].close()
+    db.open_database(clean, migrations=UP_TO_4)[0].close()
     with raw(db_path) as by_hand:
         for statement in STATEMENTS[:done]:
             by_hand.execute(statement)
@@ -468,7 +471,7 @@ def test_migration_0004_finishes_or_changes_nothing_from_any_partial_state(
     assert version(db_path) == 3
 
     if {"rolls", "files"} <= tables(db_path):
-        opened, applied = db.open_database(db_path)
+        opened, applied = db.open_database(db_path, migrations=UP_TO_4)
         with closing(opened):
             assert applied == (4,)
             assert_rows_carried(schema_3, rows(opened))
@@ -479,7 +482,7 @@ def test_migration_0004_finishes_or_changes_nothing_from_any_partial_state(
     # The run stopped between dropping a table and renaming its copy: the copy holds
     # the only rows, and the migration must not touch it.
     with pytest.raises(db.MigrationError) as caught:
-        db.open_database(db_path)
+        db.open_database(db_path, migrations=UP_TO_4)
     assert "rolled back" in caught.value.message
     assert "no such table" in caught.value.message
     assert caught.value.hint is not None
@@ -516,7 +519,7 @@ def test_migration_0004_drops_a_stray_table_only_while_the_real_one_is_there(
         by_hand.execute("CREATE TABLE files_new (id INTEGER PRIMARY KEY, stage TEXT)")
         by_hand.execute("INSERT INTO files_new VALUES (999, 'set_aside')")
 
-    opened, applied = db.open_database(db_path)
+    opened, applied = db.open_database(db_path, migrations=UP_TO_4)
 
     with closing(opened):
         assert applied == (4,)
@@ -572,7 +575,7 @@ def test_a_process_killed_part_way_through_0004_leaves_a_catalogue_the_next_open
     assert journal.stat().st_size > 0
     assert db_path.read_bytes() != untouched  # the file really was left half-written
 
-    opened, applied = db.open_database(db_path)
+    opened, applied = db.open_database(db_path, migrations=UP_TO_4)
 
     with closing(opened):
         assert applied == (4,)
@@ -607,8 +610,8 @@ def test_a_failure_inside_0004_leaves_the_catalogue_at_schema_3_untouched(
 
 def test_the_schema_holds_every_trigger_and_index(connection: sqlite3.Connection) -> None:
     """A later migration that makes a table again drops its triggers: this fails until
-    that migration creates them again."""
-    assert names(connection, "trigger") == TRIGGERS
+    that migration creates them again. 0005 adds one of its own."""
+    assert names(connection, "trigger") == TRIGGERS | {"files_not_in_immich_kept"}
     assert names(connection, "index") == INDEXES
 
 

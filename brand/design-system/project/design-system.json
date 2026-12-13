@@ -43,7 +43,8 @@
         "kept.svg",
         "undecided.svg",
         "video.svg",
-        "error.svg"
+        "error.svg",
+        "tab-icon.svg"
       ],
       "files": {
         "kept.svg": {
@@ -69,6 +70,12 @@
           "blob": "815851d8b993e807f25f5a1e58dbc58b",
           "size": 314,
           "type": "image/svg+xml"
+        },
+        "tab-icon.svg": {
+          "name": "tab-icon.svg",
+          "blob": "a82111ec425a651f94e021be7168530f",
+          "size": 257,
+          "type": "image/svg+xml"
         }
       }
     }
@@ -83,8 +90,8 @@
   },
   "lastChange": {
     "by": "John Mathews",
-    "at": "2026-12-12T00:40:00Z",
+    "at": "2026-12-12T21:38:00Z",
     "via": "Claude Code",
-    "note": "First version: Safelight with grease-pencil marks, the plain voice, 19 components and the cover."
+    "note": "Keep or nothing: the reject colour, glyph and pencil cross are withdrawn. Adds LoginScreen, TextField and the tab icon. 21 components and the cover."
   }
 }

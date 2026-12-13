@@ -1,6 +1,6 @@
 # An upload succeeds only with exit code 0 and a clean log
 
-**Status:** accepted (2026-12-12).
+**Status:** accepted (2026-12-12). Amended by [ADR-0009](0009-the-uploaded-marker-proves-an-upload.md) (2026-12-12) and [ADR-0014](0014-a-file-immich-go-leaves-out-is-not-in-immich.md) (2026-12-13): a file immich-go leaves out is recorded as not in Immich.
 
 This is a point-in-time decision record. It is not kept in step with the code.
 

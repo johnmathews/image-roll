@@ -25,6 +25,11 @@ const props = withDefaults(
     /** `submit` for the one button that sends a form. */
     type?: 'button' | 'submit'
     to?: RouteLocationRaw
+    /**
+     * `notice` for a button on the card copy's band: `on-notice` text and border, and an
+     * `on-notice` fill with `notice` text on hover, since `tile` would not show on `notice`.
+     */
+    tone?: 'default' | 'notice'
   }>(),
   {
     kind: 'secondary',
@@ -34,6 +39,7 @@ const props = withDefaults(
     disabled: false,
     type: 'button',
     to: undefined,
+    tone: 'default',
   },
 )
 
@@ -41,6 +47,12 @@ const KINDS = {
   primary: 'border-transparent bg-accent text-on-accent hover:opacity-88',
   secondary: 'border-control-border bg-transparent text-ink hover:bg-tile',
   quiet: 'border-transparent bg-transparent text-ink hover:bg-tile',
+} as const
+/** The secondary and the quiet on the `notice` band (components/Button/README.md). */
+const ON_NOTICE = {
+  primary: KINDS.primary,
+  secondary: 'border-on-notice bg-transparent text-on-notice hover:bg-on-notice hover:text-notice',
+  quiet: 'border-transparent bg-transparent text-on-notice hover:bg-on-notice hover:text-notice',
 } as const
 const SIZES = {
   default: 'h-7 px-3',
@@ -53,6 +65,8 @@ const SIZES = {
  * inside the button's 1px border, so it reaches 9px.
  */
 const REACH = 'max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-[9px]'
+/** A 26px button needs 10px more above and below for its 44px: the card copy's band. */
+const REACH_SMALL = 'max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-[10px]'
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.repeat && event.key === 'Enter') event.preventDefault()
@@ -61,9 +75,9 @@ function onKeydown(event: KeyboardEvent): void {
 const classes = computed(() => [
   'label relative inline-flex cursor-pointer items-center justify-center gap-2 rounded-sm border whitespace-nowrap no-underline',
   'disabled:cursor-not-allowed disabled:opacity-40',
-  KINDS[props.kind],
+  (props.tone === 'notice' ? ON_NOTICE : KINDS)[props.kind],
   SIZES[props.size],
-  props.reach ? REACH : '',
+  props.reach ? (props.size === 'small' ? REACH_SMALL : REACH) : '',
 ])
 </script>
 

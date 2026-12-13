@@ -13,7 +13,7 @@ The owner chose this voice on 2026-12-12 from three options ("plain words (b)").
 | Language | English only. |
 | Numbers | Always figures: "Kept 3 shots.", "1 of 5", "Score 91". |
 | Exclamation marks | None. |
-| Times and dates | As the pipeline writes them: "14:02", "2026-12-11". A video's length is "0:42". |
+| Times and dates | As the pipeline writes them: "14:02", "2026-12-11". A video's length is "0:42". A time left is words, never a clock: "about 22 minutes", "under a minute". |
 | The product as a subject | "image-roll" for the app. "The server" for the machine it runs on. |
 
 ## Rules
@@ -29,7 +29,8 @@ The owner chose this voice on 2026-12-12 from three options ("plain words (b)").
 - **A consequence is stated before the button.** Approving a roll cannot be undone, and no dialog asks first. The line by the button says what the press does, and says outright what is deleted: "Approving sends 17 kept shots to Immich and the library. 31 shots are not kept: they are set aside and deleted 14 days after the upload finishes."
 - **Undo in place of a question.** A decision happens at once and a toast offers Undo. The app never asks "Are you sure?" about something Undo reverses.
 - **A toast is one sentence, a fact in the past tense.** "Kept 3 shots." The caption under each photo holds the same fact, so nothing is lost when the toast goes.
-- **Progress says what is happening, with figures.** "Analysing 64 of 112 shots", "Approving…". The words keep full colour.
+- **Progress says what is happening, with figures.** "Analysing 64 of 112 shots", "Approving…", "Copying the card · 81 of 1,844 files · 4.8 of 109 GB". The words keep full colour.
+- **The time left is said as people say it.** "The card can be removed in about 22 minutes", down to "about 1 minute" and "under a minute". Until there is a speed it says "Measuring the speed". It is never a clock and never a promise to the second.
 - **Sentence case, full stops on sentences, none on labels.** Contractions are welcome: "didn't", "wasn't".
 
 ## Instead of, write
@@ -52,6 +53,8 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Save failed. Try again. | The keep for DSCF4129 wasn't saved. DSCF4129 is still undecided. (With "Retry keep", "Show shot" and "Dismiss message".) |
 | Submit | Approve roll |
 | Processing… | Analysing 64 of 112 shots |
+| Ingesting… 42% (ETA 00:21:43) | Copying the card. The card can be removed in about 22 minutes |
+| Safe to eject | The card can be removed. Don't format it until the roll is in Immich. |
 | Upload error (code 1) | The upload to Immich failed. The 17 shots are safe in the outbox. On the server, run `image-roll upload 2026-12-11_x100vi_01 --retry` |
 | Checksum mismatch | The roll wasn't approved. DSCF4127.RAF in the inbox no longer matches its checksum, so nothing was copied. |
 | No results found | No command or roll matches "aprove". |

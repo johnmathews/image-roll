@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([tests](../tests/web/), against a demo roll). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([tests](../tests/web/), against a demo roll). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -80,6 +80,26 @@ The app has one user. `src/image_roll/web/auth.py` and `session.py` hold the log
 9. To start again, delete the folder `IMAGE_ROLL_PHOTOS_ROOT` names and run the command again.
 10. The command ends by naming the two ways to serve the roll: `image-roll serve`, and `image-roll serve --demo-login` for the demo login of §1.2.
 
+### 2.1 A demo card copy
+
+`image-roll demo-card STATE [--once]` writes progress records (§4.11) for a made-up card into the dataset's progress folder, so the app's band can be seen and tested without a card. Only a real ingest or analysis writes progress otherwise. The records go through `image_roll.progress.writer.save_record`, the same writer the commands use. Each run first removes the records an earlier `demo-card` wrote (run ids that start `demo-`) and touches no other record.
+
+| `STATE` | What `GET /api/progress` then returns |
+| --- | --- |
+| `live` | A whole card copy, played in about two minutes: listing, copying 1,844 files of 5.1 GB at 85 MB/s, grouping, saving, then the analysis of 936 shots and both runs finished. The command exits at the end |
+| `checking`, `copying`, `measuring`, `metadata` | A running ingest of the 109 GB card in that step. `measuring` is the copy before it has a speed |
+| `removable` | The ingest finished and its analysis running: `card_removable` true |
+| `ready` | The ingest and its analysis both finished |
+| `nothing-new` | An ingest that found no new file, and the analysis after it |
+| `stalled` | A copy whose record last changed 3 minutes ago |
+| `failed` | An ingest that failed while copying, with a message and a hint |
+| `analysis-failed` | The ingest finished and its analysis failed |
+| `clear` | Nothing: the demo's records are removed |
+
+1. A running state is written again every second until Ctrl+C, so it never reads as stalled. `--once` writes it once and exits, as the end-to-end tests do: a record then reads as stalled 60 seconds later.
+2. The ingest's roll is the demo roll, `2026-12-11_demo_01`, so "Open roll" opens it.
+3. The other states are written once. An ended run is shown for 10 minutes, as any run is.
+
 ## 3. Errors
 
 Every error has one shape, FastAPI's own validation errors included.
@@ -140,6 +160,7 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `PUT /api/tuning` | writes them and re-ranks one roll |
 | `POST /api/tuning/preview` | ranks one roll with unsaved values and writes nothing |
 | `POST /api/rolls/{name}/approve` | promotes the roll to the outbox |
+| `GET /api/progress` | the ingests and analyses running now or ended in the last 10 minutes |
 
 ### 4.1 `GET /api/health`
 
@@ -157,7 +178,8 @@ It opens no file and creates none. `dataset_ready` is false until the catalogue 
   "created_at": "2026-12-12T00:41:07.123456+00:00",
   "counts": {"shots": 43, "kept": 0, "not_kept": 43, "deleted": 0, "videos": 2},
   "upload": {"status": "none", "reason": null},
-  "closed": false, "retention_days": 14, "set_aside": null
+  "closed": false, "retention_days": 14, "set_aside": null,
+  "not_in_immich": null
 }]}
 ```
 
@@ -197,6 +219,31 @@ Three fields say what becomes of the files a roll did not keep ([ADR-0010](adr/0
 3. A closed roll with nothing set aside has `closed` true and `set_aside` `null`. `counts` tell the two cases apart: `not_kept` is 0 when every shot was kept, and `deleted` is above 0 when the set-aside files have been deleted.
 4. The fields read each file's stage, never a shot's decision, and past review so do `counts` (item 4 of §4.2). A roll promoted with `keep_all` has undecided shots, `counts.not_kept` 0 and nothing set aside.
 5. `retention_days` comes from `REJECT_RETENTION` in `image_roll.catalogue.models`, the one place the number is written.
+
+#### 4.2.2 Files not in Immich
+
+`not_in_immich` names the kept files that Immich does not hold although the upload finished cleanly: immich-go left them out, for example a file type it does not take ([ADR-0014](adr/0014-a-file-immich-go-leaves-out-is-not-in-immich.md), [promote-upload.md](promote-upload.md) §7.1). It is part of every roll object the API returns, as the fields of 4.2.1 are.
+
+It is `null` until the roll's upload is recorded: under review, `approved` and `nothing_kept`. For an `uploaded` or `closed` roll it is an object, with an empty list when Immich holds every kept file:
+
+```json
+{"count": 1, "files": [
+  {"path": "DCIM/100_FUJI/NOTES.TXT", "library_path": "library/2026/05/25/NOTES.TXT",
+   "reason": "discovered unknown file: useless file"}
+]}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `count` | integer | how many of the roll's files are not in Immich |
+| `files` | array | every one of them, in the order catalogued |
+| `files[].path` | string | the file's path in the roll |
+| `files[].library_path` | string or `null` | where its copy is, relative to the photos root: `library/YYYY/MM/DD/<name>`. `null` until the archive has moved it there |
+| `files[].reason` | string | what immich-go's log said about the file: the event's name, and its reason when the log gives one |
+
+1. A file Immich already held as a duplicate counts as in Immich and is not listed.
+2. The list is read from the catalogue, never from immich-go's log. A roll uploaded before the catalogue kept the fact lists nothing.
+3. Such a file is a kept file like the others: it is archived into `library/`, and `counts` count its shot as kept. To put it in Immich, a person uploads it from `library_path` by hand.
 
 ### 4.3 `GET /api/rolls/{name}`
 
@@ -416,6 +463,39 @@ Both are strict booleans: `"yes"` or `1` is a `422`. Both `true` in one request 
 6. A `POST` or `DELETE` from another site is `403 cross_site_request` (§1.1), so a page elsewhere can neither log a browser in nor out.
 7. A failed login is written to the server's log with the caller's address and the count of failures in a row. The user name and the password are never logged. A login refused during a hold was not checked and is not logged.
 
+### 4.11 `GET /api/progress`
+
+The runs of `image-roll ingest` and `image-roll analyse` that are running, or that ended in the last 10 minutes, oldest first. Each run writes its own record ([ingest.md](ingest.md) §9), and this endpoint reads them. It opens no catalogue. The review app asks for it every few seconds and shows the newest card copy in a band on every screen ([frontend.md](frontend.md) §11). `image-roll demo-card` writes demo records (§2.1).
+
+```json
+{"runs": [{
+  "run_id": "20261213T101500Z-ingest-3f2a1c", "kind": "ingest",
+  "source_label": "card-sdb1", "source_path": "/run/image-roll/card-sdb1",
+  "roll": null,
+  "started_at": "2026-12-13T10:15:00.120000+00:00",
+  "updated_at": "2026-12-13T10:20:31.004000+00:00",
+  "ended_at": null,
+  "phase": "copying",
+  "files_done": 412, "files_total": 1850,
+  "bytes_done": 28120000000, "bytes_total": 109000000000,
+  "later_files": 1850, "later_bytes": 0,
+  "bytes_per_second": 85000000.0, "files_per_second": 1.2,
+  "error": null,
+  "stalled": false, "eta_seconds": 1045, "card_removable": false
+}]}
+```
+
+1. `kind` is `ingest` or `analysis`. `phase` is one of `scanning`, `checking`, `copying`, `reading_metadata`, `saving` (ingest), `analysing` (analysis), then `finished` or `failed`. A record written by an ingest from before [ADR-0015](adr/0015-a-card-file-is-read-once.md) can carry `checksumming` in place of `checking`. [ingest.md](ingest.md) §9 says what each phase counts.
+2. `files_done`, `files_total`, `bytes_done` and `bytes_total` count the current phase, and are null where it counts nothing. An analysis counts shots in `files_*`. A finished ingest counts the files and bytes it copied. `later_files` and `later_bytes` are the work of the ingest phases still to come.
+3. `roll` is the roll's name once it is known: an ingest names it in `saving`, an analysis from the start. An analysis record with `roll` null and `phase` `finished` is an `analyse --pending` that found no roll waiting.
+4. `error` is null, or for a `failed` run `{"message": "…", "hint": "…", "phase": "copying"}`: the message and hint the command printed, and the phase it stopped in.
+5. `bytes_per_second` and `files_per_second` are measured by the run over its last 30 seconds. They are null for its first 3 seconds and once it has ended.
+6. `eta_seconds` is the whole seconds left, rounded up, counted from the moment of the answer. For an ingest it covers the bytes still to check, every byte still to copy and an allowance for metadata, so it does not jump when the copy starts. It is null until there is a rate, for a stalled run and for an ended one. A client counts it down between two requests.
+7. `stalled` is true for a run that has not ended and whose record has not changed for 60 seconds: it was killed, or a read is hanging.
+8. `card_removable` is null for an analysis. For an ingest it is true once the ingest has finished and an analysis record exists for its roll, or an analysis started after the ingest ended. The card script unmounts the card between the two (`deploy/bin/image-roll-ingest-card`), so either means the card is out of use. It stays false for an ingest that failed: the script unmounts after a failure too, and nothing reports it.
+9. Paths follow §1.3's rule: a path under the photos root or the catalogue's folder is made relative. A card's mount point is outside both and is shown as it is.
+10. The reader removes an ended record older than 10 minutes. A record that cannot be read is left out.
+
 ## 5. How undo works
 
 `Catalogue` has no undo of its own. The API keeps the record in the event log through the store's public methods.
@@ -475,7 +555,7 @@ docker exec <container> image-roll demo-roll
 
 ## 9. What is unverified
 
-1. **One client.** The review app in `frontend/` is the only client, and its end-to-end tests are the only thing that has driven the API from a browser. It found three gaps: no video poster or resolution, no analysis progress, and no route for the event log.
+1. **One client.** The review app in `frontend/` is the only client, and its end-to-end tests are the only thing that has driven the API from a browser. It found three gaps: no video poster or resolution, no analysis progress, and no route for the event log. Analysis and ingest progress are now served by `GET /api/progress` (§4.11), which the app reads for its card copy band ([frontend.md](frontend.md) §11). The band has been driven only by the records `image-roll demo-card` writes (§2.1).
 2. **No real roll.** Every test runs on the demo roll: drawn pictures, stand-in RAW files and metadata from the demo's own reader. No camera file has been served.
 3. **Videos have no poster frame.** Analysis skips videos, so a video has no `thumb_url`.
 4. **Load.** No timing exists for a roll of several hundred shots. `GET /api/rolls/{name}` reads the roll's whole event log to count undoable actions.

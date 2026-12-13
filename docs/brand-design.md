@@ -1,6 +1,6 @@
 # Brand design
 
-**Status:** draft for the owner's review. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([the design-system gate](../scripts/check_design_system.py), and the built app's screenshots compared with the system's previews). **Supersedes:** none. **Covers:** `brand/design-system/`.
+**Status:** draft for the owner's review. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([the design-system gate](../scripts/check_design_system.py), and the built app's screenshots compared with the system's previews). **Supersedes:** none. **Covers:** `brand/design-system/`.
 
 > Purpose
 >
@@ -11,7 +11,7 @@
 
 ## 1. What is decided and what awaits review
 
-The owner decided nine things on 2026-12-12. This spec does not reopen them.
+The owner decided nine things on 2026-12-12, and the band of a card copy on 2026-12-13. This spec does not reopen them.
 
 | Decision | The owner's words | Where recorded |
 | --- | --- | --- |
@@ -22,6 +22,7 @@ The owner decided nine things on 2026-12-12. This spec does not reopen them.
 | Login screen | "3a": a panel in the middle of the window, with the message above it as the app's error panel. | [Mockup README](../brand/design-system/mockups/261212-login/README.md) |
 | Approve | "1a": one line in the header with the counts and when the shots not kept are deleted, and a filter on the sheet for those shots, now "Show not kept". Approve stays two presses. | [Mockup README](../brand/design-system/mockups/261212-approve/README.md) |
 | A refused decision | "2c": a message pinned above the sheet with the server's reason and Retry, Show shot and Dismiss, and a line on the shot's caption. | [Mockup README](../brand/design-system/mockups/261212-refused-decisions/README.md) |
+| A card copy | "A is good, but lets give the band a different background color so that it stands out a bit", then "2: amber-yellow (Recommended)": a plain band at the top of every screen in a pale amber role of its own, `notice`. | [Mockup README](../brand/design-system/mockups/261213-card-copy-progress/README.md) |
 | Opening a shot | "4c": a click or a tap on the focused shot opens it and the double click goes, "Open shot" is a third button in the phone's bar, and "Previous shot" and "Next shot" sit under the photo on a phone, with the shot's place in its group between them. | [Mockup README](../brand/design-system/mockups/261212-opening-a-shot/README.md) |
 
 Everything else in this spec is a call made while building the design system. Section 10 lists each one with its reason. All of it awaits the owner's review, and section 12 lists the questions that most need his answer.
@@ -77,8 +78,10 @@ Dark is the first theme. Light is the second.
 | `accent` | `#f5a23a` | `#9a4600` | The primary button, the current-roll marker, the highlighted command |
 | `on-accent` | `#1a0f05` | `#fff8ee` | Text on `accent` |
 | `keep` | `#8fd3a0` | `#286443` | A kept shot: the loop, the word, the count's tick |
+| `notice` | `#65430e` | `#fae3a5` | The CardProgress band: a card copy and its analysis under way |
+| `on-notice` | `#fcefd6` | `#2e2006` | Everything on `notice`: text, figures, the ProgressBar's fill, the band's buttons |
 
-1. One accent. Amber marks the main action and where the reviewer is, and nothing else.
+1. One accent. Amber marks the main action and where the reviewer is, and nothing else. The one exception is `notice`, a pale amber band for work under way (a card copy and its analysis): never a button, a state or decoration (section 10, call 56).
 2. A state colour means one thing. `keep` appears only on a kept shot. The system has no second state colour: `reject` was withdrawn with the rejected state (section 10, call 49). An error takes `error-ink`.
 3. A suggestion from the analysis is neutral. It never takes `keep`, because the analysis never sets a decision (`src/image_roll/catalogue/models.py`, `Decision`).
 4. Every state shown by a mark or a colour is also said in words.
@@ -124,15 +127,15 @@ image-roll writes in plain words: short, exact and calm. The full rules, the "In
 
 ## 6. Components
 
-The system holds 21 components and a cover, for the four screens that exist: the login screen, the roll list, the contact sheet and the shot detail view.
+The system holds 23 components and a cover, for the four screens that exist (the login screen, the roll list, the contact sheet and the shot detail view) and the band of a card copy above them.
 
 | Group | Components |
 | --- | --- |
-| Shell | AppShell, RollList, CommandPalette, LoginScreen |
+| Shell | AppShell, RollList, CommandPalette, LoginScreen, CardProgress |
 | Sheet | SheetHeader, ContactSheet, ShotGroup, ApproveRoll |
 | Shot | ShotTile, VideoTile, PhotoTag, PencilMark, ShotDetail |
 | Controls | Button, TextField, Keycap, ShortcutBar, PhoneActionBar |
-| Messages | Toast, EmptyState, InlineError |
+| Messages | Toast, EmptyState, InlineError, ProgressBar |
 
 Each has a README (use, states, what the consumer provides) and a preview in real copy, in both themes. The assets hold one pencil loop per theme and four glyphs.
 
@@ -140,7 +143,7 @@ Each has a README (use, states, what the consumer provides) and a preview in rea
 
 1. The edit view that the E key opens. Its design waits for the RAW development work.
 2. Settings and multi-user screens. The app has one user, whose user name and password are set on the server. The login screen has no "forgot password" link and no "remember me" box.
-3. An ingest or card-progress screen. Ingest runs on the server, and the roll list shows its result.
+3. Withdrawn on 2026-12-13: an ingest or card-progress screen. The server reports each card copy and analysis (`GET /api/progress`), and the owner asked to see it in the app. It is a band at the top of every screen, CardProgress, not a screen of its own (section 10, calls 56 to 59).
 4. Email, a landing page, a logo and an app icon. The browser tab has a small icon (section 10, call 46), used nowhere else.
 5. Languages other than English.
 
@@ -223,6 +226,10 @@ Each row is a call for the owner to confirm or correct.
 | 53 | The header's third count reads "undecided" while the roll is in review and "not kept" once it is approved. | It is the same figure, every shot not marked keep. Before the approval the reviewer can still change it. After it the figure says what the approval did. |
 | 54 | A shot whose files are deleted says "Deleted" where its photo was, as a set-aside shot says "Set aside". | The API now says what became of each shot ([api.md](api.md) §4.2), so the tile need not fall back to "No preview" for a file that is gone on purpose. |
 | 55 | Past review a shot's state line follows what the approval did, not its decision: "Kept" with the loop for a shot the approval kept, "Not kept" for every other shot. In review the two states are Kept and Undecided. | Once a roll is approved no shot is undecided any more. "Undecided" beside "Set aside", or on an uploaded shot that keep everything or the earlier rule kept, would misstate what happened. |
+| 56 | A card copy is a `notice` band (`#65430e` dark, `#fae3a5` light) with `on-notice` text (`#fcefd6`, `#2e2006`), at the top of the main column on every screen. It is the one exception to rule 1 of section 4.1: it fills no button and marks no state. `accent` stays Approve roll's alone. | The owner's picks in [261213-card-copy-progress](../brand/design-system/mockups/261213-card-copy-progress/README.md): "lets give the band a different background color so that it stands out a bit", then "let it be a pale yellow or amber to show its something to be considered and aware of", then shade 2. `on-notice` on `notice` measures 7.81:1 dark and 12.52:1 light. |
+| 57 | A button on the band takes `on-notice` text, the secondary an `on-notice` border, and on hover an `on-notice` fill with `notice` text. | The mockup left the hover open. `tile`, the usual hover fill, sits within 1.04:1 of `notice` in light and would not show. The inverted pair measures 7.81:1 dark and 12.52:1 light, and the `focus` ring holds 4.28:1 and 5.11:1 on the band. |
+| 58 | The ProgressBar's track is `control-border` in light and `canvas` in dark, with no token of its own. | The mockup's measure: the fill holds 3:1 on its track in both themes (3.75:1 light, 16.96:1 dark), and the empty part shows on the band. The gate measures both pairs in both themes. |
+| 59 | Four states the mockup did not draw take its words where they fit: an ingest finished before its analysis starts ("`<roll>` is saved." "The analysis starts next."), a card with no new file ("The card holds no new files." "No roll was made."), a failed analysis ("The analysis of `<roll>` didn't finish." as an InlineError), and a stalled analysis ("The analysis may have stopped. The roll's files are safe."). A failure's lines sit on a `panel` band, not in a panel of their own. | The server reports them (`GET /api/progress`), and a band that showed nothing or a wrong step for them would mislead. The failure's band follows the mockup's drawing of the failed copy. |
 
 ## 11. Mockup values changed
 
@@ -237,6 +244,9 @@ None. Every colour pair the system uses passes in both themes with the mockup's 
 | `on-accent` on `accent` | 4.5 | 9.07 | 6.13 |
 | `on-ink` on `ink` | 4.5 | 15.79 | 16.65 |
 | `accent` and `focus` on `canvas`, `panel`, `tile` | 3.0 | 9.29, 8.83, 8.11 | 5.55, 6.05, 4.90 |
+| `on-notice` on `notice`, and `notice` on `on-notice` | 4.5 | 7.81 | 12.52 |
+| `on-notice` on the bar's track: `canvas` in dark, `control-border` in light | 3.0 | 16.96 | 3.75 |
+| `focus` on `notice` | 3.0 | 4.28 | 5.11 |
 | `control-border` on `canvas`, `panel`, `tile` | 3.0 | 4.10, 3.90, 3.58 | 3.62, 3.95, 3.20 |
 
 ## 12. Questions for the owner

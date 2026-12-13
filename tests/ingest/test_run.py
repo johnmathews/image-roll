@@ -35,7 +35,7 @@ from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.ingest import copy as copy_module
 from image_roll.ingest import run as run_module
-from image_roll.ingest.copy import UNFINISHED_SUFFIX
+from image_roll.ingest.copy import UNFINISHED_SUFFIX, OnChunk
 from image_roll.ingest.errors import (
     DestinationError,
     DestinationFullError,
@@ -490,9 +490,9 @@ def test_the_housekeeping_list_is_short_and_exact(name: str, is_file: bool, expe
 
 def test_an_unknown_file_is_ingested_never_dropped(card: Card, dataset: Settings) -> None:
     unknown = {
-        "MISC/INDEX.DAT": b"the camera's own index",
+        "DCIM/MISC/INDEX.DAT": b"the camera's own index",
         "DCIM/CAMERA_SETTINGS": b"no extension at all",
-        ".hidden_note": b"a dot-file that is no housekeeping",
+        "DCIM/.hidden_note": b"a dot-file that is no housekeeping",
         "DCIM/100MEDIA/._": b"too short to be a resource fork",
     }
     add_files(card, unknown)
@@ -880,8 +880,10 @@ def corrupt_copies_of(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     """Flip a byte of the copy of ``name`` after it is written and before it is verified."""
     real = copy_module._write_copy
 
-    def write_then_corrupt(source: Path, destination: Path) -> tuple[str, int]:
-        result = real(source, destination)
+    def write_then_corrupt(
+        source: Path, destination: Path, on_chunk: OnChunk | None = None
+    ) -> tuple[str, int]:
+        result = real(source, destination, on_chunk)
         if source.name == name:
             data = bytearray(destination.read_bytes())
             data[len(data) // 2] ^= 0xFF
@@ -910,6 +912,13 @@ def test_a_copy_that_fails_verification_aborts_and_leaves_no_roll_and_no_rows(
     assert left
     assert left < set(card.rel_paths)
     assert PurePosixPath("DCIM/100MEDIA/IMG_0008.RAF") not in left
+    # The file copied while the bad copy was read back is gone too: no unfinished copy is left.
+    assert not [path for path in left if copy_module.is_unfinished(path.name)]
+    assert not [
+        path
+        for path in (dataset.incoming / work).rglob("*")
+        if copy_module.is_unfinished(path.name)
+    ]
     assert str(dataset.incoming / work) in caught.value.hint
     assert tree_snapshot(card.root) == before
 
@@ -940,14 +949,14 @@ def test_a_failed_verification_of_the_first_file_leaves_no_work_folder(
 
 
 def pull_card_while_copying(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
-    """The first read of ``name`` (hashing) works. The second (the copy) fails partway."""
+    """The one read of ``name``, the copy's, fails partway."""
     real = copy_module._open_source
     opened: Counter[str] = Counter()
 
     def open_source(path: Path) -> BinaryIO | FailingReader:
         opened[path.name] += 1
         handle = real(path)
-        if path.name == name and opened[path.name] == 2:
+        if path.name == name and opened[path.name] == 1:
             return FailingReader(handle, good_reads=0)
         return handle
 
@@ -992,17 +1001,23 @@ def test_a_read_failure_during_the_copy_leaves_a_partial_folder_under_incoming_o
 def test_a_run_killed_during_the_copy_leaves_a_partial_folder_and_the_next_run_completes(
     card: Card, dataset: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    real = copy_module.copy_verified
+    real = copy_module.start_copy
     copied: list[Path] = []
 
-    def killed_at_the_tenth_file(source: Path, destination: Path, *, sha256: str) -> int:
+    def killed_at_the_tenth_file(
+        source: Path,
+        destination: Path,
+        *,
+        sha256: str | None = None,
+        on_chunk: OnChunk | None = None,
+    ) -> copy_module.Unverified:
         if len(copied) == 9:
             raise Crash
         copied.append(destination)
-        return real(source, destination, sha256=sha256)
+        return real(source, destination, sha256=sha256, on_chunk=on_chunk)
 
     with monkeypatch.context() as patch:
-        patch.setattr("image_roll.ingest.run.copy_verified", killed_at_the_tenth_file)
+        patch.setattr("image_roll.ingest.run.start_copy", killed_at_the_tenth_file)
         with pytest.raises(Crash):
             run(card, dataset)
 
@@ -1171,8 +1186,11 @@ def test_a_run_killed_for_real_in_the_middle_of_a_file_leaves_no_file_that_passe
     cut = f"{victim}{UNFINISHED_SUFFIX}"
     assert 0 < left[cut][0] < on_card[victim.as_posix()][0]  # the file was cut short
     assert victim.as_posix() not in left
-    # Every file that carries a whole name is a whole, verified copy.
-    assert all(on_card[rel_path] == entry for rel_path, entry in left.items() if rel_path != cut)
+    # Every file that carries a whole name is a whole, verified copy. Beside the cut file
+    # there can be one more unfinished copy: the file before it, killed while read back.
+    whole = {path: entry for path, entry in left.items() if not copy_module.is_unfinished(path)}
+    assert all(on_card[rel_path] == entry for rel_path, entry in whole.items())
+    assert len(left) - len(whole) in (1, 2)
 
     result = run(card, dataset)
 
@@ -1739,17 +1757,23 @@ def test_two_runs_at_once_use_separate_work_folders_and_both_finish(
     }
     both_copying = threading.Barrier(2, timeout=30)
     work_folders: dict[str, set[str]] = {}
-    real = copy_module.copy_verified
+    real = copy_module.start_copy
 
-    def meet_then_copy(source: Path, destination: Path, *, sha256: str) -> int:
+    def meet_then_copy(
+        source: Path,
+        destination: Path,
+        *,
+        sha256: str | None = None,
+        on_chunk: OnChunk | None = None,
+    ) -> copy_module.Unverified:
         name = threading.current_thread().name
         if name not in work_folders:
             work_folders[name] = set()
             both_copying.wait()  # neither run copies until both have a work folder
         work_folders[name].add(destination.relative_to(dataset.incoming).parts[0])
-        return real(source, destination, sha256=sha256)
+        return real(source, destination, sha256=sha256, on_chunk=on_chunk)
 
-    monkeypatch.setattr("image_roll.ingest.run.copy_verified", meet_then_copy)
+    monkeypatch.setattr("image_roll.ingest.run.start_copy", meet_then_copy)
     results: dict[str, IngestResult] = {}
     failures: list[BaseException] = []
 
@@ -1971,9 +1995,10 @@ def test_a_dataset_without_a_catalogue_is_an_error_that_names_init(
 
 
 @unprivileged
-def test_a_file_that_cannot_be_read_stops_the_run_before_anything_is_copied(
+def test_a_file_that_cannot_be_read_stops_the_run_and_the_copies_before_it_wait(
     card: Card, dataset: Settings
 ) -> None:
+    """A new file is read once, by the copy (ADR-0015), so the run stops there."""
     locked = card.path("DCIM/100MEDIA/IMG_0007.RAF")
     locked.chmod(0)
 
@@ -1982,8 +2007,40 @@ def test_a_file_that_cannot_be_read_stops_the_run_before_anything_is_copied(
 
     assert str(locked) in caught.value.message
     assert caught.value.hint
-    assert entries(dataset.incoming) == []
     assert_nothing_ingested(dataset)
+    [work] = entries(dataset.incoming)
+    assert str(dataset.incoming / work) in caught.value.hint
+    left = tree_snapshot(dataset.incoming / work)
+    assert left
+    assert "DCIM/100MEDIA/IMG_0007.RAF" not in left
+    # Readable again, the card is ingested whole and the copies of the failed run go.
+    locked.chmod(FILE_MODE)
+    on_card = tree_snapshot(card.root)
+    assert all(on_card[rel_path] == entry for rel_path, entry in left.items())
+
+    result = run(card, dataset)
+
+    assert result.roll is not None
+    assert tree_snapshot(dataset.inbox / ROLL) == tree_snapshot(card.root)
+    assert result.leftovers_removed == (dataset.incoming / work,)
+
+
+@unprivileged
+def test_a_known_file_that_cannot_be_read_stops_the_run_before_anything_is_copied(
+    card: Card, dataset: Settings
+) -> None:
+    """A card inserted again: its files are read before the copy (``docs/ingest.md`` §3.3)."""
+    run(card, dataset)
+    add_files(card, {"DCIM/102MEDIA/NEW.BIN": b"a file the catalogue has never seen"})
+    locked = card.path("DCIM/100MEDIA/IMG_0007.RAF")
+    locked.chmod(0)
+
+    with pytest.raises(SourceReadError) as caught:
+        run(card, dataset)
+
+    assert str(locked) in caught.value.message
+    assert entries(dataset.incoming) == []
+    assert [roll.name for roll in rolls(dataset)] == [ROLL]
 
 
 @unprivileged
@@ -2070,12 +2127,14 @@ def test_a_write_failure_during_the_copy_names_the_file_and_the_partial_folder(
 ) -> None:
     real = copy_module._write_copy
 
-    def disk_fills_up(source: Path, destination: Path) -> tuple[str, int]:
+    def disk_fills_up(
+        source: Path, destination: Path, on_chunk: OnChunk | None = None
+    ) -> tuple[str, int]:
         if source.name == "IMG_0004.JPG":
             raise DestinationError(
                 f"Couldn't write {destination}: No space left on device.", hint="Free space."
             )
-        return real(source, destination)
+        return real(source, destination, on_chunk)
 
     monkeypatch.setattr(copy_module, "_write_copy", disk_fills_up)
 

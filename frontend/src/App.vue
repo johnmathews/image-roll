@@ -9,6 +9,7 @@ import { RouterView, useRoute, useRouter } from 'vue-router'
 
 import AppButton from '@/components/AppButton.vue'
 import AppShell from '@/components/AppShell.vue'
+import CardProgress from '@/components/CardProgress.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
 import InlineError from '@/components/InlineError.vue'
 import PencilFilter from '@/components/PencilFilter.vue'
@@ -18,6 +19,7 @@ import { useTheme } from '@/composables/theme'
 import { buildCommands } from '@/lib/commands'
 import * as copy from '@/lib/copy'
 import { serverSays } from '@/lib/failures'
+import { useProgressStore } from '@/stores/progress'
 import { useRollsStore } from '@/stores/rolls'
 import { useSessionStore } from '@/stores/session'
 import { useSheetStore } from '@/stores/sheet'
@@ -27,6 +29,7 @@ const router = useRouter()
 const rolls = useRollsStore()
 const session = useSessionStore()
 const sheet = useSheetStore()
+const progress = useProgressStore()
 const { other, toggle } = useTheme()
 
 /**
@@ -129,8 +132,38 @@ function restoreFocus(): void {
 
 /** The server changes rolls by itself: an analysis ends, an upload ends. Look again on return. */
 function onVisible(): void {
-  if (document.visibilityState === 'visible' && inApp.value) void rolls.load()
+  if (document.visibilityState === 'visible' && inApp.value) {
+    void rolls.load()
+    void progress.poll()
+  }
 }
+
+/** The ready roll's shots, from the roll list. */
+const readyShots = computed(() => {
+  const view = progress.view
+  if (view?.state !== 'ready') return null
+  return rolls.rolls.find((roll) => roll.name === view.roll)?.counts.shots ?? null
+})
+
+/** "Open roll" opens the roll's contact sheet, and the band goes. */
+function openCardRoll(roll: string, runId: string): void {
+  progress.dismiss(runId)
+  void toSheet(roll)
+}
+
+/**
+ * A card copy changes the roll list: its roll appears once it is saved, and its state changes
+ * when its analysis ends. Read the list again at each of those moments.
+ */
+const rollMoments = computed(() =>
+  progress.runs
+    .filter((run) => run.roll !== null && (run.phase === 'finished' || run.phase === 'failed'))
+    .map((run) => `${run.run_id}:${run.phase}`)
+    .join(' '),
+)
+watch(rollMoments, (now, before) => {
+  if (inApp.value && now !== before && now !== '') void rolls.load()
+})
 
 // The rolls are read when the app shows: at the start, and again after each login. The palette
 // starts closed on either side: its shortcut does nothing visible on the login screen, and a
@@ -139,7 +172,10 @@ watch(
   inApp,
   (shown) => {
     paletteOpen.value = false
-    if (shown) void rolls.load()
+    if (shown) {
+      void rolls.load()
+      progress.start()
+    } else progress.stop()
   },
   { immediate: true },
 )
@@ -151,6 +187,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onPaletteKey)
   document.removeEventListener('visibilitychange', onVisible)
+  progress.stop()
 })
 </script>
 
@@ -165,8 +202,17 @@ onBeforeUnmount(() => {
       :rolls="rolls.rolls"
       :current="currentRoll"
       :status="rolls.status"
+      :analysing="progress.analysing"
       @commands="paletteOpen = true"
     >
+      <CardProgress
+        :view="progress.view"
+        :seconds-left="progress.secondsLeft"
+        :stalled-minutes="progress.stalledMinutes"
+        :shots="readyShots"
+        @open="openCardRoll"
+        @dismiss="progress.dismiss"
+      />
       <div v-if="logoutFailure" class="flex-none p-3 pb-0">
         <InlineError id="logout-message" :copy="logoutFailure">
           <AppButton @click="logOut()">{{ copy.errors.retryLogOut }}</AppButton>

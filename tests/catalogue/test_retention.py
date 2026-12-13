@@ -1028,6 +1028,40 @@ def test_retired_copies_reports_only_checksums_a_retired_file_has(
     assert catalogue.retired_copies([]) == {}
 
 
+def test_recorded_sizes_reads_live_files_at_every_stage_and_finished_retired_ones(
+    catalogue: Catalogue, roll: Roll, clock: Clock
+) -> None:
+    """What ingest asks before it reads a card (``docs/ingest.md`` §3.3): path and size only."""
+    finish(catalogue, roll, clock)
+    catalogue.retire_roll(roll.id, actor="sweep")  # archived: keep.*, also.jpg. Deleted: the rest
+    closed = new_roll(catalogue, "2026-12-01_test_02", prefix="c-")
+    close(catalogue, closed)  # c-keep.* archived, c-drop.jpg and c-clip.MOV set aside
+    catalogue.create_roll(
+        "2026-12-01_test_03",
+        "test",
+        [draft("also", scanned("also.jpg", sha256="a" * 64, size=7)), draft("new")],
+        actor="ingest",
+    )
+    removed = catalogue.create_roll(
+        "2026-12-01_test_04", "test", [draft("gone", scanned("gone.jpg", size=3))], actor="ingest"
+    )
+    catalogue.remove_roll(removed.id, actor="remove-roll")
+    asked = ["keep.RAF", "also.jpg", "drop.jpg", "c-keep.JPG", "c-drop.jpg", "new.jpg"]
+    asked += ["gone.jpg", "never.jpg", *(f"x/{number}.jpg" for number in range(1200))]
+
+    found = catalogue.recorded_sizes(PurePosixPath(path) for path in asked)
+
+    assert found == {
+        PurePosixPath("keep.RAF"): frozenset({1}),  # retired, archived
+        PurePosixPath("also.jpg"): frozenset({1, 7}),  # retired, and live in another roll
+        PurePosixPath("drop.jpg"): frozenset({1}),  # retired, deleted
+        PurePosixPath("c-keep.JPG"): frozenset({1}),  # live, archived
+        PurePosixPath("c-drop.jpg"): frozenset({1}),  # live, set aside
+        PurePosixPath("new.jpg"): frozenset({1}),  # live, in the inbox
+    }
+    assert catalogue.recorded_sizes([]) == {}
+
+
 @pytest.mark.parametrize("state", sorted(set(RollState) - {RollState.CLOSED}))
 def test_only_a_closed_roll_is_retired(
     catalogue: Catalogue, roll: Roll, db_path: Path, clock: Clock, state: RollState

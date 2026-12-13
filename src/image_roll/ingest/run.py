@@ -7,6 +7,10 @@ verifies every copy, reads metadata, groups the files into shots, writes the
 roll to the catalogue, and only then renames the folder into ``00_inbox/`` and
 makes it read-only.
 
+A new file is read once, by its copy. Only a file whose path and size match a
+catalogued file is read before the copy, so a card inserted again is read once
+and nothing is written (ADR-0015).
+
 Two rules shape every step (README, "Rules for every agent"):
 
 * **Originals are sacred.** The source is opened for reading and nothing else.
@@ -26,7 +30,8 @@ import stat
 import tempfile
 import unicodedata
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -54,10 +59,13 @@ from image_roll.catalogue.store import Catalogue, CataloguedCopy, DuplicateRollE
 from image_roll.config import ENV_CATALOGUE_DB, Settings
 from image_roll.ingest.copy import (
     UNFINISHED_SUFFIX,
-    copy_verified,
+    Copied,
+    Unverified,
+    finish_copy,
     hash_file,
     is_unfinished,
     source_read_error,
+    start_copy,
 )
 from image_roll.ingest.errors import (
     DestinationError,
@@ -68,6 +76,8 @@ from image_roll.ingest.errors import (
     SourceError,
     SourceNameError,
 )
+from image_roll.progress.record import Phase
+from image_roll.progress.writer import Progress
 
 #: Who the event log names for everything ingest writes.
 ACTOR = "ingest"
@@ -83,6 +93,10 @@ MAX_SOURCE_LENGTH = 40
 NAME_ATTEMPTS = 50
 FILE_MODE = 0o444
 FOLDER_MODE = 0o555
+#: How many files' metadata one exiftool call reads, so progress moves while it reads.
+METADATA_BATCH = 100
+#: Seconds between the signs of life a run gives while it waits for a copy to be read back.
+READ_BACK_TICK = 1.0
 
 #: The stages of a file that was rejected on purpose and has left its roll's folder. Its
 #: content is known and nothing on the dataset has to prove it.
@@ -118,6 +132,9 @@ HOUSEKEEPING_NAMES: frozenset[str] = frozenset(
 _LINUX_TRASH = re.compile(r"\.trash-\d+")
 #: AppleDouble files, which macOS writes beside every file on a card: ``._NAME``.
 _APPLEDOUBLE_PREFIX = "._"
+#: The folder every camera writes its pictures to (DCF). Matched in any letter case.
+DCIM_FOLDER = "dcim"
+
 _SOURCE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 _SOURCE_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-")
 
@@ -209,6 +226,8 @@ class IngestResult:
     duplicates: tuple[Duplicate, ...] = ()
     #: Housekeeping entries left out. A folder counts once.
     housekeeping: tuple[PurePosixPath, ...] = ()
+    #: Top-level entries left out because the source has a ``DCIM`` folder. A folder counts once.
+    outside_dcim: tuple[PurePosixPath, ...] = ()
     not_copied: tuple[NotCopied, ...] = ()
     finished: tuple[FinishedRoll, ...] = ()
     leftovers_removed: tuple[Path, ...] = ()
@@ -245,12 +264,16 @@ def ingest(
     source_name: str | None = None,
     reader: MetadataReader | None = None,
     today: date | None = None,
+    progress: Progress | None = None,
 ) -> IngestResult:
     """Ingest the folder ``source`` into a new roll and say what happened.
 
     ``source_name`` replaces the device name in the roll's name. ``reader``
     reads the copies' metadata and defaults to exiftool. ``today`` dates a roll
     whose files carry no capture time and defaults to the current date.
+    ``progress`` is told each phase and each file and chunk done, and how the
+    run ended (``docs/ingest.md`` §9). Left out, nothing is reported. A
+    progress write that fails is one warning in the result.
 
     Nothing under ``source`` is written, renamed, deleted or given another mode.
     Raises an :class:`~image_roll.errors.ImageRollError` when the run cannot
@@ -260,6 +283,27 @@ def ingest(
     were left (``docs/ingest.md`` §6). A roll that cannot be made read-only is
     a warning in the result and never an error.
     """
+    report = Progress() if progress is None else progress
+    report.start(Phase.SCANNING)
+    try:
+        result = _ingest(source, settings, source_name, reader, today, report)
+    except BaseException as error:
+        report.fail(error)
+        raise
+    report.finish(files=result.files_copied, nbytes=result.bytes_copied)
+    if report.warning is not None:
+        result = replace(result, warnings=(*result.warnings, report.warning))
+    return result
+
+
+def _ingest(
+    source: Path,
+    settings: Settings,
+    source_name: str | None,
+    reader: MetadataReader | None,
+    today: date | None,
+    report: Progress,
+) -> IngestResult:
     label = _checked_source_name(source_name)
     _check_source(source, settings)
     _check_dataset(settings)
@@ -271,14 +315,43 @@ def ingest(
     with Catalogue.open(settings.catalogue_db) as catalogue:
         finished, warnings, missing = _finish_interrupted(settings, catalogue)
         found = _scan(source)
-        hashed = _hash_source(source, found.files)
-        fresh, duplicates = _split_duplicates(source, hashed, settings, catalogue)
-        if fresh:
-            _check_free_space(source, settings, fresh)
-            work = _new_work_folder(settings)
-            _copy_all(source, work, fresh)
-            scanned = _scanned_files(work, fresh, metadata_reader)
+        sizes = _sizes(source, found.files)
+        recorded = catalogue.recorded_sizes(found.files)
+        candidates = [
+            rel_path for rel_path in found.files if sizes[rel_path] in recorded.get(rel_path, ())
+        ]
+        others = sorted(set(found.files) - set(candidates))
+        checked: list[_SourceFile] = []
+        if candidates:
+            report.phase(
+                Phase.CHECKING,
+                files_total=len(candidates),
+                bytes_total=_bytes(sizes, candidates),
+                # Every file the catalogue does not know is still to copy.
+                later_files=len(others),
+                later_bytes=_bytes(sizes, others),
+            )
+            checked = _hash_source(source, candidates, report)
+        new_by_check, duplicates = _split_duplicates(
+            source,
+            checked,
+            settings,
+            catalogue,
+            presumed_new=[path for path in others if classify(path)[0] is not FileKind.SIDECAR],
+        )
+        expected = {file.rel_path: file.sha256 for file in new_by_check}
+        to_copy = sorted([*others, *expected])
+        work: Path | None = None
+        fresh: list[_SourceFile] = []
+        if to_copy:
+            work, fresh, duplicates = _copy_new(
+                source, settings, catalogue, to_copy, checked, expected, sizes, report
+            )
+        if work is not None:
+            report.phase(Phase.READING_METADATA, files_total=len(fresh))
+            scanned = _scanned_files(work, fresh, metadata_reader, report)
             shots = group_into_shots(scanned)
+            report.phase(Phase.SAVING)
             _check_copies(work, fresh)
             roll, pending = _catalogue_roll(
                 settings,
@@ -288,13 +361,16 @@ def ingest(
                 day=_roll_date(scanned, today),
                 source=label or _commonest_model(scanned),
             )
+            report.name_roll(roll.name)
             roll_path = settings.inbox / roll.name
             _move_into_inbox(pending, roll_path)
             if not _make_read_only(roll_path):
                 warnings.append(_still_writable(roll.name, roll_path))
             shapes.update(shot.shape for shot in shots)
+        else:
+            report.phase(Phase.SAVING)
         _log_duplicates(catalogue, duplicates, source, roll)
-        removed, kept = _sweep_leftovers(settings, catalogue, source)
+        removed, kept = _sweep_leftovers(settings, catalogue, source, report)
 
     return IngestResult(
         source=source,
@@ -306,6 +382,7 @@ def ingest(
         shots_by_shape={shape: shapes[shape] for shape in ShotShape if shapes[shape]},
         duplicates=tuple(duplicates),
         housekeeping=tuple(found.housekeeping),
+        outside_dcim=tuple(found.outside_dcim),
         not_copied=tuple(found.not_copied),
         finished=tuple(finished),
         leftovers_removed=tuple(removed),
@@ -551,6 +628,7 @@ class _Found:
 
     files: list[PurePosixPath] = field(default_factory=list)
     housekeeping: list[PurePosixPath] = field(default_factory=list)
+    outside_dcim: list[PurePosixPath] = field(default_factory=list)
     not_copied: list[NotCopied] = field(default_factory=list)
 
 
@@ -561,9 +639,27 @@ class _SourceFile:
     size: int
 
 
+def _has_dcim(root: Path) -> bool:
+    """Whether the top of the source holds a ``DCIM`` folder, in any letter case."""
+    try:
+        with os.scandir(root) as listing:
+            return any(_is_dcim(entry) for entry in listing)
+    except OSError as error:
+        raise source_read_error(root, error) from error
+
+
+def _is_dcim(entry: os.DirEntry[str]) -> bool:
+    return entry.name.casefold() == DCIM_FOLDER and entry.is_dir(follow_symlinks=False)
+
+
 def _scan(root: Path) -> _Found:
-    """Walk the source without following symbolic links and sort every entry into a pile."""
+    """Walk the source without following symbolic links and sort every entry into a pile.
+
+    A source with a ``DCIM`` folder at its top is walked through that folder only. The
+    other regular files and folders at its top go to ``outside_dcim``.
+    """
     found = _Found()
+    dcim_only = _has_dcim(root)
     folders = [PurePosixPath()]
     while folders:
         folder = folders.pop()
@@ -579,12 +675,16 @@ def _scan(root: Path) -> _Found:
                     elif entry.is_dir(follow_symlinks=False):
                         if is_housekeeping(entry.name, is_file=False):
                             found.housekeeping.append(rel_path)
+                        elif dcim_only and not folder.parts and not _is_dcim(entry):
+                            found.outside_dcim.append(rel_path)
                         else:
                             folders.append(rel_path)
                     elif not entry.is_file(follow_symlinks=False):
                         found.not_copied.append(NotCopied(rel_path, _SPECIAL_REASON))
                     elif is_housekeeping(entry.name, is_file=True):
                         found.housekeeping.append(rel_path)
+                    elif dcim_only and not folder.parts:
+                        found.outside_dcim.append(rel_path)
                     elif is_unfinished(entry.name):
                         found.not_copied.append(NotCopied(rel_path, _UNFINISHED_REASON))
                     else:
@@ -594,6 +694,7 @@ def _scan(root: Path) -> _Found:
             raise source_read_error(root / folder, error) from error
     found.files.sort()
     found.housekeeping.sort()
+    found.outside_dcim.sort()
     found.not_copied.sort(key=lambda entry: entry.rel_path)
     return found
 
@@ -616,14 +717,36 @@ def _printable(text: str) -> str:
     return text.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
-def _hash_source(root: Path, rel_paths: Sequence[PurePosixPath]) -> list[_SourceFile]:
+def _sizes(root: Path, rel_paths: Sequence[PurePosixPath]) -> dict[PurePosixPath, int | None]:
+    """Each file's size: one ``lstat`` each and no read.
+
+    A file that cannot be looked up gets ``None``, matches no catalogued file and
+    counts 0 for progress. Reading it stops the run with the error a person reads.
+    """
+    sizes: dict[PurePosixPath, int | None] = {}
+    for rel_path in rel_paths:
+        try:
+            sizes[rel_path] = (root / rel_path).lstat().st_size
+        except OSError:
+            sizes[rel_path] = None
+    return sizes
+
+
+def _bytes(sizes: Mapping[PurePosixPath, int | None], rel_paths: Iterable[PurePosixPath]) -> int:
+    return sum(sizes[rel_path] or 0 for rel_path in rel_paths)
+
+
+def _hash_source(
+    root: Path, rel_paths: Sequence[PurePosixPath], report: Progress
+) -> list[_SourceFile]:
     hashed: list[_SourceFile] = []
     for rel_path in rel_paths:
         try:
-            digest, size = hash_file(root / rel_path)
+            digest, size = hash_file(root / rel_path, on_chunk=report.advance)
         except OSError as error:
             raise source_read_error(root / rel_path, error) from error
         hashed.append(_SourceFile(rel_path, digest, size))
+        report.advance(files=1)
     return hashed
 
 
@@ -642,7 +765,13 @@ class _Lost:
 
 
 def _split_duplicates(
-    source: Path, hashed: Sequence[_SourceFile], settings: Settings, catalogue: Catalogue
+    source: Path,
+    hashed: Sequence[_SourceFile],
+    settings: Settings,
+    catalogue: Catalogue,
+    *,
+    presumed_new: Iterable[PurePosixPath] = (),
+    after_copy: bool = False,
 ) -> tuple[list[_SourceFile], list[Duplicate]]:
     """The files to ingest, and the ones whose content is already known. Both in path order.
 
@@ -658,6 +787,11 @@ def _split_duplicates(
     byte-identical sidecars each keep their own. It is skipped only when the
     catalogue holds a sidecar with its bytes at its path and no file it could
     belong to is new.
+
+    ``presumed_new`` are files not read yet that count as new for that rule:
+    the files the check before the copy passed over (``docs/ingest.md`` §3.3).
+    ``after_copy`` says the error is raised after the copy, whose files the run
+    removes.
     """
     checksums = [file.sha256 for file in hashed]
     live = catalogue.catalogued_copies(checksums)
@@ -699,6 +833,7 @@ def _split_duplicates(
             first_with[file.sha256] = file.rel_path
             fresh.append(file)
     new_places = {place_of(file.rel_path) for file in fresh}
+    new_places.update(place_of(rel_path) for rel_path in presumed_new)
     for file in sidecars:
         if place_of(file.rel_path) in new_places or not decide(
             file,
@@ -715,7 +850,7 @@ def _split_duplicates(
         ):
             fresh.append(file)
     if missing:
-        raise _missing_copies(source, settings, missing)
+        raise _missing_copies(source, settings, missing, after_copy=after_copy)
     fresh.sort(key=lambda file: file.rel_path)
     duplicates.sort(key=lambda duplicate: duplicate.rel_path)
     return fresh, duplicates
@@ -820,7 +955,9 @@ def _is_file_of_size(path: Path, size: int) -> bool:
     return stat.S_ISREG(found.st_mode) and found.st_size == size
 
 
-def _missing_copies(source: Path, settings: Settings, missing: Sequence[_Lost]) -> MissingCopyError:
+def _missing_copies(
+    source: Path, settings: Settings, missing: Sequence[_Lost], *, after_copy: bool = False
+) -> MissingCopyError:
     rolls = sorted({lost.roll for lost in missing})
     one = len(missing) == 1
     named = [
@@ -853,7 +990,12 @@ def _missing_copies(source: Path, settings: Settings, missing: Sequence[_Lost]) 
         f"Couldn't ingest {source}: {len(missing)} of its files {'is' if one else 'are'} in the "
         f"catalogue as part of {_some([f'roll {name}' for name in rolls])}, and the catalogued "
         f"{'copy is' if one else 'copies are'} missing from the dataset or no longer the "
-        f"size recorded ({_some(named)}). Nothing was copied and no file was skipped.",
+        f"size recorded ({_some(named)}). "
+        + (
+            "The run removed the copies it had made, and no file was skipped."
+            if after_copy
+            else "Nothing was copied and no file was skipped."
+        ),
         hint=f"{source} may hold the only copy of these files: keep it and do not format it. "
         f"{' '.join(steps)} Then run the ingest again.",
     )
@@ -862,8 +1004,7 @@ def _missing_copies(source: Path, settings: Settings, missing: Sequence[_Lost]) 
 # --- copying -------------------------------------------------------------------------------
 
 
-def _check_free_space(source: Path, settings: Settings, fresh: Sequence[_SourceFile]) -> None:
-    needed = sum(file.size for file in fresh)
+def _check_free_space(source: Path, settings: Settings, needed: int) -> None:
     free = shutil.disk_usage(settings.incoming).free
     if needed > free:
         raise DestinationFullError(
@@ -887,18 +1028,150 @@ def _new_work_folder(settings: Settings) -> Path:
         ) from error
 
 
-def _copy_all(root: Path, work: Path, fresh: Sequence[_SourceFile]) -> None:
-    """Copy and verify every new file. On a failure the verified copies stay in ``work``."""
+def _copy_new(
+    source: Path,
+    settings: Settings,
+    catalogue: Catalogue,
+    to_copy: Sequence[PurePosixPath],
+    checked: Sequence[_SourceFile],
+    expected: Mapping[PurePosixPath, str],
+    sizes: Mapping[PurePosixPath, int | None],
+    report: Progress,
+) -> tuple[Path | None, list[_SourceFile], list[Duplicate]]:
+    """Copy the files, split the source again with every checksum, and keep the new copies.
+
+    Returns the work folder, which then holds the new files' copies alone, or
+    ``None`` when no copied file was new and the folder is gone. Then the new
+    files and the duplicates, as :func:`_split_duplicates` gives them.
+    """
+    needed = _bytes(sizes, to_copy)
+    report.phase(
+        Phase.COPYING, files_total=len(to_copy), bytes_total=needed, later_files=len(to_copy)
+    )
+    _check_free_space(source, settings, needed)
+    work = _new_work_folder(settings)
+    copies = {copy.rel_path: copy for copy in _copy_all(source, work, to_copy, expected, report)}
+    fresh, duplicates = _after_copy(source, work, checked, copies, settings, catalogue)
+    late = [file for file in fresh if file.rel_path not in copies]
+    if late:
+        # The catalogue changed between the check and now, for example a roll was removed.
+        report.phase(
+            Phase.COPYING,
+            files_total=len(late),
+            bytes_total=sum(file.size for file in late),
+            later_files=len(fresh),
+        )
+        late_expected = {file.rel_path: file.sha256 for file in late}
+        _copy_all(source, work, list(late_expected), late_expected, report)
+    if not fresh:
+        shutil.rmtree(work, ignore_errors=True)
+        return None, fresh, duplicates
+    new = {file.rel_path for file in fresh}
+    _discard_copies(work, [rel_path for rel_path in copies if rel_path not in new])
+    return work, fresh, duplicates
+
+
+def _copy_all(
+    root: Path,
+    work: Path,
+    rel_paths: Sequence[PurePosixPath],
+    expected: Mapping[PurePosixPath, str],
+    report: Progress,
+) -> list[_SourceFile]:
+    """Copy and verify each file, in order, and say what each copy holds.
+
+    Each file is read once, by its copy. A file read before the copy has its
+    checksum in ``expected``, and the copy must have it too. One copy is read
+    back in a second thread while the next file is copied, so the card and the
+    dataset work at the same time (``docs/ingest.md`` §5). Only this thread
+    reports progress. On a failure the verified copies stay in ``work``, and no
+    unfinished copy is left.
+    """
+    copies: list[_SourceFile] = []
+    started: Unverified | None = None
     try:
-        for file in fresh:
-            copy_verified(root / file.rel_path, work / file.rel_path, sha256=file.sha256)
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="read-back") as reading:
+            reading_back: tuple[PurePosixPath, Future[Copied]] | None = None
+            for rel_path in rel_paths:
+                started = start_copy(
+                    root / rel_path,
+                    work / rel_path,
+                    sha256=expected.get(rel_path),
+                    on_chunk=report.advance,
+                )
+                if reading_back is not None:
+                    copies.append(_read_back(*reading_back, report))
+                reading_back = (rel_path, reading.submit(finish_copy, started))
+                started = None
+            if reading_back is not None:
+                copies.append(_read_back(*reading_back, report))
     except BaseException as error:
+        if started is not None:
+            started.discard()
         copied = sum(not is_unfinished(entry.name) for entry in _entries_under(work))
         if not copied:
             shutil.rmtree(work, ignore_errors=True)
         if isinstance(error, IngestError):
             raise _with_what_is_left(error, work, copied) from error
         raise
+    return copies
+
+
+def _read_back(
+    rel_path: PurePosixPath, reading_back: Future[Copied], report: Progress
+) -> _SourceFile:
+    """Wait for a copy's read-back, showing the run is alive, and count the file done."""
+    while not wait([reading_back], timeout=READ_BACK_TICK).done:
+        report.tick()
+    copied = reading_back.result()
+    report.advance(files=1)
+    return _SourceFile(rel_path, copied.sha256, copied.size)
+
+
+def _after_copy(
+    source: Path,
+    work: Path,
+    checked: Sequence[_SourceFile],
+    copies: Mapping[PurePosixPath, _SourceFile],
+    settings: Settings,
+    catalogue: Catalogue,
+) -> tuple[list[_SourceFile], list[Duplicate]]:
+    """Split the source again, now that the copies have given every file's checksum.
+
+    A copied file whose content is known is a duplicate after all. One whose
+    catalogued copy is missing stops the run, which first removes ``work``: the
+    source may hold the only copy (:func:`_split_duplicates`).
+    """
+    hashed = [*copies.values(), *(file for file in checked if file.rel_path not in copies)]
+    hashed.sort(key=lambda file: file.rel_path)
+    try:
+        return _split_duplicates(source, hashed, settings, catalogue, after_copy=True)
+    except MissingCopyError:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+
+
+def _discard_copies(work: Path, rel_paths: Sequence[PurePosixPath]) -> None:
+    """Remove the copies of files whose content turned out to be known, and the folders they
+    leave empty. Only the run's own work folder is touched: the source never is."""
+    for rel_path in rel_paths:
+        copy = work / rel_path
+        try:
+            copy.unlink()
+        except OSError as error:
+            raise DestinationError(
+                f"Couldn't remove {copy}, the copy of a file the catalogue already holds: "
+                f"{error.strerror or error}. No roll was made and the catalogue is unchanged.",
+                hint=f"Check the permissions of {work.parent}, then run the ingest again. The "
+                f"next run that succeeds removes {work}.",
+            ) from error
+        folder = copy.parent
+        while folder != work:
+            try:
+                folder.rmdir()
+            except OSError:
+                break  # it holds another copy
+            folder = folder.parent
 
 
 def _with_what_is_left(error: IngestError, work: Path, copied: int) -> IngestError:
@@ -915,11 +1188,19 @@ def _with_what_is_left(error: IngestError, work: Path, copied: int) -> IngestErr
 
 
 def _scanned_files(
-    work: Path, fresh: Sequence[_SourceFile], reader: MetadataReader
+    work: Path, fresh: Sequence[_SourceFile], reader: MetadataReader, report: Progress
 ) -> list[ScannedFile]:
-    """The copies as the catalogue will record them, with metadata read from the copies."""
+    """The copies as the catalogue will record them, with metadata read from the copies.
+
+    The reader is asked ``METADATA_BATCH`` files at a time, so progress moves while it reads.
+    """
     paths = {file.rel_path: work / file.rel_path for file in fresh}
-    metadata = reader.read(list(paths.values()))
+    copies = list(paths.values())
+    metadata: dict[Path, FileMetadata] = {}
+    for start in range(0, len(copies), METADATA_BATCH):
+        batch = copies[start : start + METADATA_BATCH]
+        metadata.update(reader.read(batch))
+        report.advance(files=len(batch))
     scanned: list[ScannedFile] = []
     for file in fresh:
         kind, format_name = classify(file.rel_path)
@@ -1104,7 +1385,7 @@ def _reason(duplicate: Duplicate) -> str:
 
 
 def _sweep_leftovers(
-    settings: Settings, catalogue: Catalogue, source: Path
+    settings: Settings, catalogue: Catalogue, source: Path, report: Progress | None = None
 ) -> tuple[list[Path], list[Leftover]]:
     """Remove folders under ``.incoming`` whose every file has a catalogued copy on the dataset.
 
@@ -1116,8 +1397,10 @@ def _sweep_leftovers(
     run catalogues a roll after this run listed the rolls. An unfinished
     copy counts as no file: it never keeps a folder, and it goes when the folder
     goes. A folder with no file in it is left alone, because a run that has just
-    started looks like that.
+    started looks like that. ``report`` hears a tick for each chunk of a leftover read: a big
+    leftover takes a while, and the run must not look stalled meanwhile.
     """
+    alive = Progress() if report is None else report
     catalogued = {roll.name for roll in catalogue.list_rolls()}
     origin = source.resolve()
     removed: list[Path] = []
@@ -1151,7 +1434,7 @@ def _sweep_leftovers(
                 )
             )
             continue
-        needed = _needed_leftover(folder, whole, settings, catalogue)
+        needed = _needed_leftover(folder, whole, settings, catalogue, alive)
         if needed is not None:
             kept.append(needed)
             continue
@@ -1171,7 +1454,11 @@ def _sweep_leftovers(
 
 
 def _needed_leftover(
-    folder: Path, entries: Sequence[PurePosixPath], settings: Settings, catalogue: Catalogue
+    folder: Path,
+    entries: Sequence[PurePosixPath],
+    settings: Settings,
+    catalogue: Catalogue,
+    alive: Progress,
 ) -> Leftover | None:
     """Why a leftover folder must stay, for the first entry that gives a reason.
 
@@ -1183,7 +1470,7 @@ def _needed_leftover(
         copies: Sequence[CataloguedCopy] = ()
         with suppress(OSError):
             if stat.S_ISREG(path.lstat().st_mode):
-                digest, _ = hash_file(path)
+                digest, _ = hash_file(path, on_chunk=lambda size: alive.tick())
                 copies = catalogue.catalogued_copies([digest]).get(digest, ())
                 if not copies:
                     was = [

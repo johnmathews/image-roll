@@ -57,6 +57,7 @@ This README records the design discussion and the decisions made so far (Decembe
 | 30 | Runs in one Proxmox guest, a VM first, with the card reader passed through. The photos are on an NFS dataset on the NAS, with the originals on a mirrored pool. The catalogue is on the guest's local disk and has its own backup. | Decided |
 | 31 | Edit is shown as a disabled control that says it is coming, until the first edit view exists. Not yet built. | Decided |
 | 32 | **Keep or nothing.** A shot is undecided or keep. Every shot starts undecided, and only a shot marked keep goes to Immich and `library/`. Every other shot is set aside at close and deleted 14 days later. The app has no reject. A roll with nothing kept needs a second confirmation ([ADR-0013](docs/adr/0013-keep-or-nothing.md), which amends ADR-0010). | Decided |
+| 33 | **Read the card once.** Ingest checksums each new card file as it writes the copy, then reads the copy back from the NAS, not from the guest's memory. A card inserted again is read but nothing is written: a file whose path and size match a catalogued file is checksummed before any copy. The check that the card reads the same twice is gone ([ADR-0015](docs/adr/0015-a-card-file-is-read-once.md)). | Decided |
 
 ---
 
@@ -100,7 +101,7 @@ The safety net is ZFS snapshots on the dataset plus an offsite copy (e.g. TrueNA
    ```
    The batch moves to `30_done` only when immich-go exits 0 and its log holds no error. A failed batch stays in the outbox with a `FAILED` marker. Flags checked against immich-go v0.32.0.
 
-6. **Archive**: after the upload is recorded, each kept original moves from `30_done` to `library/YYYY/MM/DD/`, by the shot's capture date in local time. Immich holds one copy and `library/` holds the second.
+6. **Archive**: after the upload is recorded, each kept original moves from `30_done` to `library/YYYY/MM/DD/`, by the shot's capture date in local time. Immich holds one copy and `library/` holds the second. A file immich-go left out of the upload is in `library/` alone: the catalogue records it as not in Immich, and the upload summary and the app name it ([ADR-0014](docs/adr/0014-a-file-immich-go-leaves-out-is-not-in-immich.md)).
 7. **Close**: each keeper's `library/` copy is verified against its catalogued checksum, then its inbox copy is removed. What remains in the inbox roll is the files of the shots not kept, and the folder is renamed to `_rejected/<roll>/`. A keeper that fails verification stops the close with nothing renamed.
 8. **Sweep**: a daily timer runs `image-roll sweep`, which deletes set-aside files 14 days after they were set aside and then retires the finished roll from the catalogue. A file is deleted only when it is a verified duplicate of a `library/` copy, or its shot is not kept, its roll's upload is recorded and 14 days have passed.
 

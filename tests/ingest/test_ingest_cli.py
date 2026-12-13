@@ -18,6 +18,7 @@ from image_roll.config import ENV_CATALOGUE_DB, ENV_NTFY_URL, ENV_PHOTOS_ROOT, S
 from image_roll.ingest import cli as ingest_cli
 from image_roll.ingest import copy as copy_module
 from image_roll.ingest import run as run_module
+from image_roll.ingest.copy import OnChunk
 from image_roll.ingest.errors import SourceError, SourceNameError
 from tests.ingest.support import (
     ROLL,
@@ -63,8 +64,10 @@ def through_main(dataset: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
 def corrupt_copies_of(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     real = copy_module._write_copy
 
-    def write_then_corrupt(source: Path, destination: Path) -> tuple[str, int]:
-        result = real(source, destination)
+    def write_then_corrupt(
+        source: Path, destination: Path, on_chunk: OnChunk | None = None
+    ) -> tuple[str, int]:
+        result = real(source, destination, on_chunk)
         if source.name == name:
             destination.write_bytes(b"not what the card holds")
         return result

@@ -133,6 +133,15 @@ class Settings:
         return self.catalogue_db.parent / f".promote-{roll_name}.lock"
 
     @property
+    def progress_dir(self) -> Path:
+        """One JSON file per running ingest or analysis, for the app (``docs/ingest.md`` §9).
+
+        Beside the catalogue, so on local disk when the catalogue is moved there. It is
+        no pipeline folder: the first run that writes progress makes it.
+        """
+        return self.catalogue_db.parent / "progress"
+
+    @property
     def previews(self) -> Path:
         return self.cull / "previews"
 
