@@ -1,6 +1,6 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-12. **Last verified:** not yet. No step here has been run on the homelab. **Supersedes:** none. **Covers:** `deploy/`.
+**Status:** draft. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and the §8 checks whose Result says so; a card has not yet gone all the way to Immich. **Supersedes:** none. **Covers:** `deploy/`.
 
 > Purpose
 >
@@ -296,19 +296,20 @@ An ingest that stops with "the catalogued copy is missing from the dataset" and 
 4. Run the ingest again. It checks the restored file's size and skips the card file as already kept.
 5. Find out why the file went missing before trusting the disk: a pool error, a deletion by hand, a sync job that removes files.
 
-## 8. Not yet tested on real hardware
+## 8. Checks on real hardware
 
-Nothing in this runbook has been run on the homelab. These checks settle the open points.
+The first run was on 2026-12-13, on a Proxmox VM guest (Debian 13) with the card reader passed through, the dataset on a NAS over NFS 4.2, the catalogue on the guest's disk and a test Immich 3.4.2. The Result column says what it showed. A check that has not run says why.
 
-| Check | How | Settles |
-| --- | --- | --- |
-| The udev rule fires for the card reader | insert a card and watch `udevadm monitor --property` | whether the match (`ID_BUS`, `ID_FS_TYPE`) fits the reader |
-| Hotplug in an LXC | pass the reader to a container and insert a card | whether a VM is required |
-| Real camera files | ingest a short X100VI roll (RAF+JPG, a video) and a few iPhone files (HEIC, a Live Photo), then compare the catalogue with the card | the metadata mapping and shot grouping on real files |
-| RAF+HIF pairs in immich-go | `immich-go upload from-folder --dry-run` on a RAF+HIF pair | whether the pair stacks with the rendered file as cover |
-| immich-go against Immich v4 | upload a test roll to a v4 test instance | whether an Immich upgrade is safe |
-| The path unit with two rolls, one failing | approve two rolls with the server unreachable for one | that a failure does not loop the unit |
-| The card script under systemd | insert a card and read `journalctl -u 'image-roll-ingest@*'` and `findmnt /run/image-roll/card-<name>` during the analysis | that `runuser` drops to the service user, that the settings reach image-roll, and that the card is unmounted before the analysis starts. Stub commands stood in for `mount`, `umount`, `mountpoint` and `runuser` in every test so far |
-| The settings file's owner and mode | `sudo -u image-roll test -w /etc/image-roll/image-roll.env` must fail and `test -r` must pass | that the service user reads the file and cannot change it |
-| The sweep timer | enable the timer, finish a test roll with shots not kept, run `image-roll sweep --dry-run` each day and read the journal on day 14 | that the timer fires, that the service user can delete under `_rejected/`, that the sweep waits for the dataset and the clock after a boot, and that a snapshot still holds a deleted file |
-| The host-name list behind the proxy | open the app through Traefik and through Tailscale, then approve a test roll | that both names are listed and that the proxy passes the `Host` header on |
+| Check | How | Settles | Result |
+| --- | --- | --- | --- |
+| The udev rule fires for the card reader | insert a card and watch `udevadm monitor --property` | whether the match (`ID_BUS`, `ID_FS_TYPE`) fits the reader | Passed: `add` for the partition with `ID_BUS=usb`, `ID_FS_TYPE=exfat`, and the ingest unit started |
+| Hotplug in an LXC | pass the reader to a container and insert a card | whether a VM is required | Not run: a VM was chosen |
+| Real camera files | ingest a short X100VI roll (RAF+JPG, a video) and a few iPhone files (HEIC, a Live Photo), then compare the catalogue with the card | the metadata mapping and shot grouping on real files | Passed: pairs, videos, Live Photos, HEIC, capture times and orientation. A card's files beside `DCIM` are now left out ([ingest.md](ingest.md) §2.1) |
+| RAF+HIF pairs in immich-go | `immich-go upload from-folder --dry-run` on a RAF+HIF pair | whether the pair stacks with the rendered file as cover | Not run: no HIF file yet. RAF+JPG pairs stacked with the JPG as cover |
+| immich-go against Immich v4 | upload a test roll to a v4 test instance | whether an Immich upgrade is safe | Not run: the test instance runs 3.4.2, where upload, stacks and checksums passed. A file immich-go skips is now recorded as not in Immich ([ADR-0014](adr/0014-a-file-immich-go-leaves-out-is-not-in-immich.md)) |
+| The path unit with two rolls, one failing | approve two rolls with the server unreachable for one | that a failure does not loop the unit | Not run yet: needs two approved rolls |
+| The card script under systemd | insert a card and read `journalctl -u 'image-roll-ingest@*'` and `findmnt /run/image-roll/card-<name>` during the analysis | that `runuser` drops to the service user, that the settings reach image-roll, and that the card is unmounted before the analysis starts | Passed in part: the card mounts read-only, `runuser` runs the ingest as the service user with the settings, and stopping the unit unmounts the card and makes no roll. The unmount before the analysis is not yet seen |
+| The settings file's owner and mode | `sudo -u image-roll test -w /etc/image-roll/image-roll.env` must fail and `test -r` must pass | that the service user reads the file and cannot change it | Passed |
+| Write speed to the dataset | `dd if=/dev/urandom of=<root>/speed bs=1M count=1024 conv=fsync`, then delete the file | that the dataset takes a card in reasonable time: aim for 60 MB/s or more | Failed on the first run: about 2 to 8 MB/s over NFS while the card read at 85 MB/s, so a 117 GB card would take hours. The cause is on the NAS side and is being fixed there. Run this check before the first card |
+| The sweep timer | enable the timer, finish a test roll with shots not kept, run `image-roll sweep --dry-run` each day and read the journal on day 14 | that the timer fires, that the service user can delete under `_rejected/`, that the sweep waits for the dataset and the clock after a boot, and that a snapshot still holds a deleted file | Timer enabled; day 14 not reached |
+| The host-name list behind the proxy | open the app through the proxy, then approve a test roll | that the name is listed and that the proxy passes the `Host` header on | The app answers the proxy's name and refuses others; approving through it is not yet done |

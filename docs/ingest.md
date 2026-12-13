@@ -1,6 +1,6 @@
 # Ingest
 
-**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([tests](../tests/ingest/test_run.py), [one-read tests](../tests/ingest/test_one_read.py), [copy tests](../tests/ingest/test_copy.py), [re-insert tests](../tests/ingest/test_reinsert.py), [progress tests](../tests/progress/), on a synthetic card, with no real card ingested). **Supersedes:** none. **Covers:** `src/image_roll/ingest/`, `src/image_roll/progress/`.
+**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([tests](../tests/ingest/test_run.py), [one-read tests](../tests/ingest/test_one_read.py), [copy tests](../tests/ingest/test_copy.py), [re-insert tests](../tests/ingest/test_reinsert.py), [progress tests](../tests/progress/), on a synthetic card, and on a real 117 GB card on a VM guest with an NFS dataset, where the read pass and the copy's read-back were measured (the full card run waits on the dataset's write speed, [runbook.md](runbook.md) §8)). **Supersedes:** none. **Covers:** `src/image_roll/ingest/`, `src/image_roll/progress/`.
 
 > Purpose
 >
