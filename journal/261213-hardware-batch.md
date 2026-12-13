@@ -25,8 +25,18 @@
 2. **The write speed is the NAS's, not image-roll's.** `dd` to the dataset gave 1.9 MB/s with one fsync and 0.4 MB/s with every MiB forced, against 156 MB/s on the guest's disk. Reading the card once does not help while the dataset writes at this speed. The runbook now has a write-speed check before the first card.
 3. **Path and size, not time.** The catalogue does not store a file's modification time, so W30's pre-check for a reinserted card matches path and size. A wrong match costs a read; the checksum still decides what is a duplicate.
 
-## 4. Left for the next run
+## 4. The card run, after the NAS fix
 
-1. The NAS's write path, on the homelab side. Then the card again: a full ingest, a review, an upload to the test Immich and an archive to `library/YYYY/MM/DD`, which is the run's last open item.
-2. The §8 checks that need a finished roll: the path unit with a failing roll, the sweep on day 14, approving through the proxy. RAF+HIF and Immich v4 wait for a file and a release.
-3. W26's mockup, for showing the files that are not in Immich, waits for John's pick.
+1. **The NAS.** The slow writes came from the pool's sync-write log devices. With `logbias=throughput` on the dataset a synced 4 GiB write from the guest ran at 167 MB/s. The runbook's dataset setup now says so.
+2. **Ingest.** Card in at 19:35 CET, "the card can be removed" at 20:12: 1844 files, 117 GB, one roll of 936 shots. The copy took 33 minutes at about 59 MB/s; the three camera folders beside `DCIM` were left out; the partial copy from the stopped afternoon run was removed. The analysis of 908 photos took 11 minutes.
+3. **Review and approve** through the proxy and the app's login: 10 shots kept, no videos, because the test Immich lives on the guest's small disk.
+4. **Upload, archive, close** in under a minute: all 20 files byte-identical in Immich by SHA-1, each pair stacked with the JPG as cover, the files in `library/2026/05/04` and `library/2026/05/24`, and 1824 files set aside until 2026-12-27.
+5. **A defect.** The upload did not start on its own: promote writes `READY` inside a folder already in the outbox, and the path unit's glob does not see it (#43). The upload ran when started by hand.
+6. **W30 fell short of half.** A two-pass ingest would have read the card twice, at least 46 minutes at the card's 85 MB/s; one pass took 33. That is at least 28% faster, not 50%: the single pass ran below the card's speed. Why is not yet known.
+
+## 5. Left for the next run
+
+1. #43, then the path-unit check with two rolls.
+2. The sweep's first real day 14, on 2026-12-27.
+3. RAF+HIF and Immich v4 wait for a file and a release.
+4. John's requests from the review: auto-advance after a decision, `E` for full screen, a fully keyboard-driven app, `?` for a shortcut sheet, `/` for search, log out, settings and a password change, and lists instead of prose in the app's messages. Each starts as a mockup.
