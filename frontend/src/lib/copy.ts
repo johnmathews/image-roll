@@ -333,6 +333,36 @@ export const approve = {
   },
 } as const
 
+/**
+ * The note of an uploaded or closed roll's files that immich-go left out of the upload
+ * (components/NotInImmich/README.md, brand-design.md §10, calls 60 and 61). What happened, what
+ * is safe and what to do. Nothing failed, so it never says "warning".
+ */
+export const notInImmich = {
+  label: 'Files not in Immich',
+  title: (n: number): string =>
+    n === 1 ? '1 file isn’t in Immich' : `${n} files aren’t in Immich`,
+  /** `archived` is false while a file is not in the library yet: the roll is not closed. */
+  detail(n: number, archived: boolean): string {
+    const one = n === 1
+    const what = one
+      ? 'immich-go left it out of the upload.'
+      : 'immich-go left them out of the upload.'
+    if (archived) {
+      return one
+        ? `${what} It’s in the library with the other kept files. To put it in Immich, upload it from there by hand.`
+        : `${what} They’re in the library with the other kept files. To put one in Immich, upload it from there by hand.`
+    }
+    return one
+      ? `${what} It goes into the library with the other kept files when the roll is closed. Once it’s there, upload it by hand to put it in Immich. The list gives the path in the roll.`
+      : `${what} They go into the library with the other kept files when the roll is closed. Once they’re there, upload one by hand to put it in Immich. The list gives their paths in the roll.`
+  },
+  more: (n: number): string => `and ${n} more`,
+  showAll: (n: number): string => `Show all ${n} files`,
+  /** How many files show before "Show all". */
+  shown: 10,
+} as const
+
 /** Stops the build when a `switch` leaves out a case. */
 function unreachable(value: never): never {
   throw new Error(`unhandled value: ${String(value)}`)

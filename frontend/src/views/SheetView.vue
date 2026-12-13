@@ -12,6 +12,7 @@ import ApproveRoll from '@/components/ApproveRoll.vue'
 import ContactSheet from '@/components/ContactSheet.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import InlineError from '@/components/InlineError.vue'
+import NotInImmich from '@/components/NotInImmich.vue'
 import PhoneActionBar from '@/components/PhoneActionBar.vue'
 import RefusedDecisions from '@/components/RefusedDecisions.vue'
 import SheetHeader from '@/components/SheetHeader.vue'
@@ -59,6 +60,9 @@ const pastReview = computed(() => {
   const roll = ready.value ? sheet.roll : rolls.rolls.find((each) => each.name === props.name)
   return roll ? !roll.reviewable : false
 })
+
+/** The files immich-go left out of an uploaded or closed roll's upload. None before that. */
+const notInImmich = computed(() => (ready.value ? (sheet.roll?.not_in_immich?.files ?? []) : []))
 
 /** What an approved roll's upload needs, when it needs anything. */
 const uploadProblem = computed(() => {
@@ -200,6 +204,11 @@ watch(
             <AppButton @click="sheet.dismissProblem()">{{ copy.errors.dismiss }}</AppButton>
           </div>
         </InlineError>
+      </div>
+      <!-- Under the header, where a refused decision's message sits, and scrolls with the sheet:
+           the files immich-go left out. It has no Dismiss, because the fact does not change. -->
+      <div v-if="notInImmich.length > 0" class="px-3 pt-3 sm:px-6">
+        <NotInImmich :key="name" :files="notInImmich" />
       </div>
       <div
         v-if="

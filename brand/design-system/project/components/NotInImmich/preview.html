@@ -1,0 +1,99 @@
+<!-- @dsCard group="Messages" height=1040 subtitle="The files immich-go left out of the upload, named under the header" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NotInImmich — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-small { height: 26px; padding: 0 var(--space-2); }
+  .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
+  /* The note: drawn like an InlineError without the error. */
+  .note { display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-3) var(--space-4) var(--space-4); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+  .note code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+  /* Each file: its place in the library, and beside it what the log said. */
+  .files { width: 100%; display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--space-1-5) var(--space-6); }
+  .files li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
+  .files li > code { max-width: 26rem; }
+  .why { color: var(--ink-secondary); }
+  .more, .files .more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); color: var(--ink-secondary); }
+  .stack { display: grid; gap: var(--space-4); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; }
+  @media (max-width: 639px) {
+    .files, .files li { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="stack">
+
+<div class="eg-block">
+<p class="caption eg">One file, on a closed roll</p>
+<section class="note" aria-label="Files not in Immich">
+<p class="label">1 file isn’t in Immich</p>
+<p>immich-go left it out of the upload. It’s in the library with the other kept files. To put it in Immich, upload it from there by hand.</p>
+<ul class="files">
+<li><code>library/2026/12/11/NOTES.TXT</code><span class="caption why">discovered unknown file: useless file</span></li>
+</ul>
+</section>
+</div>
+
+<div class="eg-block">
+<p class="caption eg">14 files: the first 10, then the rest behind one press</p>
+<section class="note" aria-label="Files not in Immich">
+<p class="label">14 files aren’t in Immich</p>
+<p>immich-go left them out of the upload. They’re in the library with the other kept files. To put one in Immich, upload it from there by hand.</p>
+<ul class="files">
+<li><code>library/2026/12/05/._DSCF4127.JPG</code><span class="caption why">discovered banned file: banned name</span></li>
+<li><code>library/2026/12/05/20261201.LOG</code><span class="caption why">discovered unknown file: useless file</span></li>
+<li><code>library/2026/12/05/20261202.LOG</code><span class="caption why">discovered unknown file: useless file</span></li>
+<li><code>library/2026/12/05/20261203.LOG</code><span class="caption why">discovered unknown file: useless file</span></li>
+<li><code>library/2026/12/05/20261204.LOG</code><span class="caption why">discovered unknown file: useless file</span></li>
+<li><code>library/2026/12/05/20261205.LOG</code><span class="caption why">discovered unknown file: useless file</span></li>
+<li><code>library/2026/12/05/FFDB0001.DB</code><span class="caption why">discovered unknown file: useless file</span></li>
+<li><code>library/2026/12/05/FFDB0002.DB</code><span class="caption why">discovered unknown file: useless file</span></li>
+<li><code>library/2026/12/05/FFXFER.DAT</code><span class="caption why">discovered unknown file: useless file</span></li>
+<li><code>library/2026/12/05/CLIP0007.BRAW</code><span class="caption why">discovered unsupported file: unsupported file type</span></li>
+<li class="more caption"><span>and 4 more</span><button class="btn btn-quiet btn-small label" type="button">Show all 14 files</button></li>
+</ul>
+</section>
+</div>
+
+<div class="eg-block">
+<p class="caption eg">A long reason and a long name</p>
+<section class="note" aria-label="Files not in Immich">
+<p class="label">1 file isn’t in Immich</p>
+<p>immich-go left it out of the upload. It’s in the library with the other kept files. To put it in Immich, upload it from there by hand.</p>
+<ul class="files">
+<li><code>library/2026/12/11/A001C007_261211_SIDECAM_PROXY_0001.MXF</code><span class="caption why">discarded unsupported file: the server does not accept the media type application/mxf, so immich-go did not send the file and logged it as left out</span></li>
+</ul>
+</section>
+</div>
+
+<div class="eg-block">
+<p class="caption eg">Uploaded, not in the library yet: the path in the roll</p>
+<section class="note" aria-label="Files not in Immich">
+<p class="label">1 file isn’t in Immich</p>
+<p>immich-go left it out of the upload. It goes into the library with the other kept files when the roll is closed. Once it’s there, upload it by hand to put it in Immich. The list gives the path in the roll.</p>
+<ul class="files">
+<li><code>DCIM/100_FUJI/NOTES.TXT</code><span class="caption why">discovered unknown file: useless file</span></li>
+</ul>
+</section>
+</div>
+
+<div class="eg-block">
+<p class="caption eg">“Show all 14 files” hovered and focused</p>
+<p class="more caption"><span>and 4 more</span><button class="btn btn-quiet btn-small label is-hover is-focus" type="button">Show all 14 files</button></p>
+</div>
+
+</div>
+<script></script>
+</body>
+</html>

@@ -74,6 +74,27 @@ export interface RollSummary {
   retention_days: number
   /** Where the roll's set-aside files are and when they go. Null unless closed with files set aside. */
   set_aside: SetAside | null
+  /**
+   * The kept files Immich does not hold although the upload finished: immich-go left them out
+   * (§4.2.2, ADR-0014). Null until the upload is recorded: under review, approved, nothing kept.
+   */
+  not_in_immich: NotInImmich | null
+}
+
+/** The files of an uploaded or closed roll that immich-go left out of the upload (§4.2.2). */
+export interface NotInImmich {
+  count: number
+  /** Every one of them, in the order catalogued. */
+  files: NotInImmichFile[]
+}
+
+export interface NotInImmichFile {
+  /** The file's path in the roll. */
+  path: string
+  /** Where its copy is, relative to the photos root: `library/YYYY/MM/DD/<name>`. Null until archived. */
+  library_path: string | null
+  /** What immich-go's log said about it: the event's name, and its reason when the log gives one. */
+  reason: string
 }
 
 /** What became of the files a closed roll did not keep (§4.2.1). */

@@ -71,6 +71,7 @@ export function rollHead(overrides: Partial<RollHead> = {}): RollHead {
     closed: false,
     retention_days: 14,
     set_aside: null,
+    not_in_immich: null,
     undoable: 0,
     ...overrides,
   }

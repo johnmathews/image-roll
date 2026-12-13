@@ -1,4 +1,5 @@
-"""``image-roll demo-roll`` and ``image-roll demo-card``: a roll and a card copy, for development.
+"""``image-roll demo-roll``, ``demo-card`` and ``demo-upload``: a roll, a card copy and an
+upload with files not in Immich, for development.
 
 Both write only into the dataset the settings name.
 """
@@ -12,6 +13,7 @@ from image_roll.config import Settings
 from image_roll.demo import card
 from image_roll.demo.build import DEFAULT_SEED, build_demo_roll
 from image_roll.demo.login import DEMO_PASSWORD, DEMO_USER
+from image_roll.demo.upload import LEFT_OUT, upload_demo_roll
 from image_roll.progress.writer import utc_now
 
 if TYPE_CHECKING:
@@ -57,6 +59,20 @@ def register(subparsers: Subparsers) -> None:
         help="Write a running state once and exit. It reads as stalled 60 seconds later.",
     )
     card_parser.set_defaults(handler=run_demo_card)
+
+    upload_parser = subparsers.add_parser(
+        "demo-upload",
+        help="Keep, approve, upload, archive and close the demo roll with a stand-in for "
+        "immich-go that contacts no server, so the app shows files not in Immich "
+        "(docs/api.md section 2.2).",
+    )
+    upload_parser.add_argument(
+        "left_out",
+        choices=LEFT_OUT,
+        help="How many files the stand-in leaves out of the upload: none, one (the file of "
+        "an unknown type) or many (every kept file that is not a JPEG or a HEIC).",
+    )
+    upload_parser.set_defaults(handler=run_demo_upload)
 
 
 def _seed(text: str) -> int:
@@ -114,4 +130,15 @@ def run_demo_card(args: argparse.Namespace, settings: Settings) -> int:
             print(f"Wrote the demo card's {state} records to {folder}.")
     except KeyboardInterrupt:
         print("Stopped.")
+    return 0
+
+
+def run_demo_upload(args: argparse.Namespace, settings: Settings) -> int:
+    """Take the demo roll past review and print the upload's own summary."""
+    result = upload_demo_roll(settings, args.left_out)
+    print(
+        f"Kept the best shot of each burst and every single of the demo roll {result.roll_name}, "
+        "approved it and uploaded it with a stand-in for immich-go that contacts no server."
+    )
+    print(result.message)
     return 0

@@ -109,8 +109,11 @@ Every option uses the same three sentences: what happened, what is safe, what to
 
 ## Decision
 
-Pending. When the owner picks: the option, his words, the date, and the call it became in
-[docs/brand-design.md](../../../../docs/brand-design.md) §10.
+**B**, a note of its own under the header with the list open. The owner's words, 2026-12-13:
+"B: note under the header". It became calls 60 and 61 of
+[docs/brand-design.md](../../../../docs/brand-design.md) §10, and the design system's NotInImmich
+component (`project/components/NotInImmich/`). Built in the app as `NotInImmich.vue`
+([docs/frontend.md](../../../../docs/frontend.md) §12).
 
 ## Rounds
 
