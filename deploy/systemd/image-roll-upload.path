@@ -5,9 +5,11 @@
 #
 # systemd watches the deepest folder of the glob that exists, 20_outbox/ itself. It
 # checks the glob when this unit starts, when the service it starts goes inactive, and
-# on any event on that folder. A READY created inside a roll folder triggers none of
-# these, so promote touches 20_outbox/ right after it writes READY (issue #43). A READY written by hand needs the same touch:
-#   touch <root>/20_outbox/<roll>/READY && touch <root>/20_outbox
+# on any event on that folder: a name created or moved into it (systemd 257 does not
+# count a change to the folder's times). A READY created inside a roll folder triggers
+# none of these, so right after it writes READY promote makes and removes a dot file,
+# 20_outbox/.nudge-<random> (issue #43). After a READY written by hand, start the
+# service: sudo systemctl start image-roll-upload.service
 # image-roll-upload.timer starts the upload every 15 minutes as a fallback.
 #
 # PathExistsGlob is checked again as soon as the service exits. image-roll renames

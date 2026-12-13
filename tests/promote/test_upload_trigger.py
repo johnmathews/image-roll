@@ -4,7 +4,8 @@
 systemd (``path_spec_watch`` in ``src/core/path.c``) adds an inotify watch on
 each prefix of that path that exists. ``20_outbox/*`` does not exist as a
 literal name, so the deepest watch is on ``20_outbox/`` itself, with
-``IN_MOVE_SELF | IN_DELETE_SELF | IN_ATTRIB | IN_CREATE | IN_MOVED_TO``. It checks
+``IN_MOVE_SELF | IN_DELETE_SELF | IN_CREATE | IN_MOVED_TO`` (see
+:data:`SYSTEMD_PREFIX_MASK` for the versions). It checks
 the glob when the unit starts, when the service it starts goes inactive
 (``path_trigger_notify``, then ``path_enter_waiting``), and on any event on that
 watch (``path_dispatch_io``, then ``path_enter_waiting``). A ``READY`` made inside
@@ -46,7 +47,6 @@ from tests.promote.rolls import ROLL, BuiltRoll
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="inotify is Linux only")
 
 # From <sys/inotify.h>.
-IN_ATTRIB = 0x00000004
 IN_MOVED_TO = 0x00000080
 IN_CREATE = 0x00000100
 IN_DELETE_SELF = 0x00000400
@@ -55,8 +55,11 @@ IN_ISDIR = 0x40000000  # set on an event whose subject is a folder
 IN_NONBLOCK = os.O_NONBLOCK
 IN_CLOEXEC = os.O_CLOEXEC
 
-#: The mask systemd's path unit puts on the deepest existing prefix of its path.
-SYSTEMD_PREFIX_MASK = IN_MOVE_SELF | IN_DELETE_SELF | IN_ATTRIB | IN_CREATE | IN_MOVED_TO
+#: The mask systemd's path unit puts on the deepest existing prefix of its path: the part
+#: v252 and v257 share. ``path_spec_watch`` in v252 adds ``IN_ATTRIB`` to these four; v257
+#: (the guest's version) drops it, so a change to the outbox folder's times starts nothing
+#: there. A nudge has to raise ``IN_CREATE`` or ``IN_MOVED_TO``.
+SYSTEMD_PREFIX_MASK = IN_MOVE_SELF | IN_DELETE_SELF | IN_CREATE | IN_MOVED_TO
 
 #: ``struct inotify_event`` without its name: wd, mask, cookie, len.
 _EVENT = struct.Struct("iIII")
@@ -149,7 +152,7 @@ def test_a_promote_starts_the_upload_path_unit(
     assert result.status is PromoteStatus.PROMOTED
     [after_rename, after_ready] = unit.checks
     assert after_rename == ([IN_MOVED_TO], False)  # READY is not written yet
-    assert after_ready == ([IN_ATTRIB], True)  # the nudge after READY
+    assert after_ready == ([IN_CREATE], True)  # the nudge's dot file, after READY
     assert unit.started_the_upload()
 
 
@@ -189,13 +192,31 @@ def test_a_rerun_of_promote_starts_the_upload_path_unit_for_a_roll_that_holds_re
 
     assert result.status is PromoteStatus.ALREADY_PROMOTED
     assert unit.events_then_glob()
-    assert unit.checks == [([IN_ATTRIB], True)]
+    assert unit.checks == [([IN_CREATE], True)]
 
 
-def test_ready_touched_by_hand_in_a_roll_folder_alone_does_not_start_the_unit(
+def test_the_first_fixs_change_of_the_outbox_folders_times_does_not_start_the_unit(
+    settings: Settings,
+    catalogue: Catalogue,
+    kept_roll: BuiltRoll,
+    unit: PathUnit,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The nudge of the first fix for #43, ``os.utime`` on the outbox, under v257's mask."""
+    check_right_after_the_rename(monkeypatch, unit)
+    monkeypatch.setattr(promote_module, "_nudge_outbox", lambda outbox: os.utime(outbox))
+
+    promote_roll(catalogue, settings, ROLL)
+    unit.events_then_glob()
+
+    assert unit.checks == [([IN_MOVED_TO], False)]
+    assert not unit.started_the_upload()
+
+
+def test_ready_touched_by_hand_in_a_roll_folder_does_not_start_the_unit(
     settings: Settings, unit: PathUnit
 ) -> None:
-    """Why the manual retry touches the outbox folder too (runbook §7.2)."""
+    """Why the manual retry starts the service itself (runbook §7.2)."""
     folder = settings.outbox / ROLL
     folder.mkdir()
     (folder / FAILED_MARKER).write_text("Reason: the server was down.\n")
@@ -203,10 +224,11 @@ def test_ready_touched_by_hand_in_a_roll_folder_alone_does_not_start_the_unit(
     unit.checks.clear()
 
     (folder / READY_MARKER).touch()
+    os.utime(settings.outbox)  # touching the outbox folder does not help either
 
     assert not unit.events_then_glob()
     assert unit.checks == []
 
-    os.utime(settings.outbox)
+    promote_module._nudge_outbox(settings.outbox)
 
     assert unit.events_then_glob()

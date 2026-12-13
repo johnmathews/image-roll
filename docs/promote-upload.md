@@ -43,7 +43,7 @@ Promote runs on a roll in state `ingested` or `analysed`. The review app's appro
 8. It renames the staging folder to `20_outbox/<roll>/` in one step.
 9. It checks the outbox folder against the frozen decisions. Every file of every kept shot must be there and no file of a shot that is not kept may be. Otherwise it stops and writes no `READY` (§4).
 10. It moves the kept shots' files to stage `promoted` and every other shot's files to stage `rejected`. Those files stay in the inbox until the roll is closed (§14).
-11. It logs a `roll_promoted` event and writes `READY` in the outbox folder, last. Only a touch of `20_outbox/` itself follows, so the upload path unit sees the marker (§3.1).
+11. It logs a `roll_promoted` event and writes `READY` in the outbox folder, last. Only a nudge follows: a short-lived dot file made and removed in `20_outbox/` itself, so the upload path unit sees the marker (§3.1).
 12. Its message always states how many shots are not kept: "40 shots are not kept: once the upload is recorded and the roll is closed, their files are set aside in `<root>/_rejected/<roll>` and deleted 14 days later.", or "Every shot is kept." Forgetting to mark a shot deletes it after 14 days, so the count is said before anything is uploaded.
 
 `READY` exists only when the catalogue already records the roll as approved, every stage change is logged, and the folder holds the shots the roll was approved with. The decisions the roll was approved with decide what is uploaded. The contents of the outbox folder never decide a shot's stage.
@@ -100,13 +100,14 @@ The systemd path unit starts the upload service for as long as any `READY` exist
 
 ### 3.1 How the path unit sees `READY`
 
-1. `image-roll-upload.path` holds `PathExistsGlob=<root>/20_outbox/*/READY`. systemd watches the deepest folder of that path that exists, which is `20_outbox/` itself. It checks the glob when the path unit starts, when the service it starts goes inactive, and on any event on the watched folder: a name created or moved into it, or a change to its own times or mode.
+1. `image-roll-upload.path` holds `PathExistsGlob=<root>/20_outbox/*/READY`. systemd watches the deepest folder of that path that exists, which is `20_outbox/` itself. It checks the glob when the path unit starts, when the service it starts goes inactive, and on any event on the watched folder: a name created or moved into it, or the folder itself moved or deleted. systemd v252 also counted a change to the folder's times or mode (`IN_ATTRIB`); v257 does not.
 2. A `READY` created inside a roll folder triggers none of these. The rename of the roll folder into the outbox does, but it comes before `READY`, so the check it causes finds no marker. Before the fix an approved roll therefore waited until something else started the upload ([#43](https://github.com/johnmathews/image-roll/issues/43)).
-3. Promote touches `20_outbox/` right after it writes `READY`. The change to the folder's times raises the event, and the check then finds the marker. A touch that fails does not fail the promote: promote logs a warning and `image-roll-upload.timer` starts the upload.
-4. A rerun of promote on a roll that holds `READY` touches `20_outbox/` again. That covers a crash between `READY` and the touch.
-5. `image-roll-upload.timer` starts the upload service 5 minutes after boot and 15 minutes after each run ends, whatever the path unit saw. A run with nothing ready skips every folder without `READY` with one line each, retries no `FAILED` roll and starts no immich-go (§5). systemd never runs the service twice at once.
-6. A `READY` written by hand needs the same touch: `touch <root>/20_outbox/<roll>/READY && touch <root>/20_outbox`. Without the second touch the timer starts the upload within 15 minutes.
-7. `tests/promote/test_upload_trigger.py` reproduces the watch with real inotify on Linux: it puts systemd's mask on the outbox, checks the glob after each batch of events, and shows that a promote without the touch never leads to a match. No test runs systemd itself ([runbook.md](runbook.md) §8).
+3. Promote nudges the path unit right after it writes `READY`: it makes a file named `.nudge-<random>` in `20_outbox/` and removes it at once. The creation raises the event, and the check then finds the marker. A nudge that fails does not fail the promote: promote logs a warning and `image-roll-upload.timer` starts the upload.
+4. A rerun of promote on a roll that holds `READY` nudges again. That covers a crash between `READY` and the nudge.
+5. A `.nudge-` file that a crash leaves behind is harmless. The path unit's glob does not match a dot name, the upload's scan passes over dot entries, and every other reader of the outbox opens `20_outbox/<roll>/` by name. Remove it by hand when convenient.
+6. `image-roll-upload.timer` starts the upload service 5 minutes after boot and 15 minutes after each run ends, whatever the path unit saw. A run with nothing ready skips every folder without `READY` with one line each, retries no `FAILED` roll and starts no immich-go (§5). systemd never runs the service twice at once.
+7. A `READY` written by hand raises no event the path unit sees. Start the service after it: `touch <root>/20_outbox/<roll>/READY`, then `sudo systemctl start image-roll-upload.service`. Without that the timer starts the upload within 15 minutes.
+8. `tests/promote/test_upload_trigger.py` reproduces the watch with real inotify on Linux: it puts the mask systemd v252 and v257 share on the outbox, checks the glob after each batch of events, and shows that a promote with no nudge, or with a change to the folder's times as the nudge, never leads to a match. No test runs systemd itself ([runbook.md](runbook.md) §8).
 
 ## 4. Promote crash points
 
@@ -120,7 +121,7 @@ Running `image-roll promote <roll>` again recovers every case. A run that finish
 | after the roll is approved, before the rename | roll `approved`. A staging folder, which may match older decisions. Nothing in the outbox. No stage changed | copies again from the frozen decisions, renames and finishes |
 | after the rename, before `READY` | `20_outbox/<roll>/` with no marker. Some or all stage changes made | checks the folder: every file of a kept shot is there and reads back with its checksum, and nothing else is there. Then it finishes the stage changes and writes `READY` |
 | the same, and a kept file is missing from the folder or damaged | as above | removes the folder, logs `promote_restarted`, copies again from the inbox and finishes |
-| after `READY`, before the touch of `20_outbox/` | `READY` written. The path unit may not have seen it (§3.1) | says the roll is already promoted and touches `20_outbox/`, which starts the upload. Without a rerun the timer starts it within 15 minutes |
+| after `READY`, before or during the nudge | `READY` written. The path unit may not have seen it, and a `.nudge-` dot file may be left in `20_outbox/` (§3.1) | says the roll is already promoted and nudges again, which starts the upload. Without a rerun the timer starts it within 15 minutes |
 | in the confirmed nothing-kept case (`--keep-nothing`), after the roll is approved | no outbox folder. Some files at `rejected` | finishes the stage changes and sets the roll to `nothing_kept`, with or without the flag |
 | the last keep cleared while the copy ran, with no `--keep-nothing` | roll `approved`. No outbox folder. Every file at `inbox` | stops with the same error until it is run with `--keep-nothing` (§2.2) |
 
@@ -209,7 +210,7 @@ immich-go exits 0 after it leaves a file out, so upload reads each such file fro
 1. A failed roll stays in the outbox with `FAILED`. Nothing retries it automatically.
 2. `image-roll upload <roll>` on a `FAILED` roll skips it, prints the reason and exits non-zero. `image-roll upload <roll> --retry` uploads it again. immich-go skips files Immich already has.
 3. A roll left with `UPLOADING` is treated the same way. Check that no upload is running (`pgrep immich-go`), then use `--retry`.
-4. A `READY` file added by hand to a `FAILED` or `UPLOADING` folder asks for the same retry: `touch 20_outbox/<roll>/READY && touch 20_outbox`. The second touch makes the path unit see the marker (§3.1). Without it the timer starts the upload within 15 minutes. The attempt removes the older marker. Check that no upload is running first.
+4. A `READY` file added by hand to a `FAILED` or `UPLOADING` folder asks for the same retry: `touch 20_outbox/<roll>/READY`, then `sudo systemctl start image-roll-upload.service`. The path unit does not see a `READY` made inside a roll folder (§3.1). Without the start the timer starts the upload within 15 minutes. The attempt removes the older marker. Check that no upload is running first.
 5. A missing server address, API key or immich-go binary is a failed attempt like any other. The roll gets `FAILED` with the reason. The error names `IMAGE_ROLL_IMMICH_SERVER`, `IMAGE_ROLL_IMMICH_API_KEY` or `IMAGE_ROLL_IMMICH_GO`.
 6. `READY` never survives a real upload of a roll that did not succeed. Whatever stopped it (a roll the catalogue does not know, a locked catalogue, a folder already in `30_done/`), the marker becomes `FAILED` holding the error.
 7. A clean upload whose folder cannot move to `30_done/` is a failed attempt too. The folder keeps `UPLOADED` beside `FAILED`. Once the cause is fixed, `image-roll upload <roll>` moves the folder and finishes the record. immich-go does not run again.
