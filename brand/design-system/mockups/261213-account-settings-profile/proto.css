@@ -1,0 +1,122 @@
+/* The account mockup's own parts: the foot of the side column in three options, the account
+   menu, the Profile, Settings and Account pages, and the LoginScreen after a logout. Every
+   colour, size of type, space and corner is a token from tokens.css: the question proposes no
+   colour. Folds at the device's width (@container device), as ../shared/screen.css does. */
+
+/* ---- The side column: room for a foot that holds the account ---- */
+.side { position: relative; min-height: 0; }
+.side nav[aria-label="Rolls"] { min-height: 0; overflow: hidden; }
+.side-acct { margin-top: auto; display: grid; gap: var(--space-0-5); padding-top: var(--space-3); border-top: 1px solid var(--line); position: relative; }
+.side-acct ~ .side-foot { margin-top: 0; }
+.side-acct ul { display: grid; gap: var(--space-0-5); }
+
+/* A: three rows, drawn as the roll list's rows are */
+.acct-row { display: flex; align-items: center; width: 100%; box-sizing: border-box; min-height: 28px; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.acct-row:hover, .acct-row.is-hover { background: var(--tile); }
+.acct-row[aria-current="page"] { background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
+
+/* B: one row, the user name, that opens the account menu */
+.acct-me { display: grid; gap: 0; width: 100%; box-sizing: border-box; padding: var(--space-1-5) var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.acct-me:hover, .acct-me.is-hover, .acct-me[aria-expanded="true"] { background: var(--tile); }
+.acct-me.is-current { background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
+.acct-me .acct-sub { color: var(--ink-secondary); }
+
+/* The account menu: drawn as the command palette is (panel, control-border, radius-lg,
+   shadow-overlay), its highlighted row as the palette's. */
+.menu { position: absolute; z-index: 3; display: grid; gap: var(--space-0-5); padding: var(--space-1); background: var(--panel); border: 1px solid var(--control-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-overlay); text-align: left; }
+.menu-side { left: 0; right: 0; bottom: calc(100% + var(--space-1)); }
+.menu-bar { top: calc(100% + var(--space-1)); right: 0; width: 232px; }
+.menu-who { padding: var(--space-1) var(--space-2) var(--space-1-5); color: var(--ink-secondary); }
+.menu-who .code { color: var(--ink); }
+.menu-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; box-sizing: border-box; min-height: 28px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.menu-item:hover, .menu-item[data-highlighted] { background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
+.menu-item:focus-visible { outline: none; }
+.menu-sep { height: 1px; margin: var(--space-0-5) var(--space-1); background: var(--line); }
+.bar-acct { position: relative; display: inline-flex; }
+
+/* C: three glyph buttons in a row, each named on focus or hover */
+.acct-icons { display: flex; gap: var(--space-1); padding: 0 var(--space-1); }
+.icon-btn { position: relative; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }
+.icon-btn:hover, .icon-btn.is-hover { background: var(--tile); }
+.icon-btn[aria-current="page"] { background: var(--tile); box-shadow: inset 0 -2px 0 var(--accent); }
+.icon-btn svg { width: 14px; height: 14px; }
+.icon-tip { position: absolute; z-index: 3; bottom: calc(100% + var(--space-1-5)); left: 50%; transform: translateX(-50%); padding: var(--space-0-5) var(--space-1-5); background: var(--panel); border: 1px solid var(--control-border); border-radius: var(--radius-sm); color: var(--ink); white-space: nowrap; pointer-events: none; }
+.side-narrow .icon-tip { bottom: auto; top: calc(100% + var(--space-1-5)); left: auto; right: 0; transform: none; }
+
+/* Below 1000px the foot gives way to the top bar */
+.side-narrow { align-items: center; }
+@container device (max-width: 999px) {
+  .app .side .side-acct { display: none; }
+}
+@container device (max-width: 639px) {
+  .menu-item { min-height: 44px; }
+  .menu-who { padding-block: var(--space-2); }
+}
+
+/* ---- The roll list as a screen of its own (below 1000px), with A's rows at its foot ---- */
+.rolls-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-3); }
+.rolls-screen .side-acct { display: grid; margin-top: auto; }
+.rolls-screen .acct-row { min-height: 44px; }
+.rolls-screen .roll { padding-block: var(--space-2); }
+
+/* ---- The pages: Profile, Settings, Account ---- */
+.page { flex: 1; min-height: 0; overflow: hidden; display: grid; gap: var(--space-6); align-content: start; padding: var(--space-5) var(--space-5) var(--space-6); }
+.page > * { max-width: 640px; min-width: 0; }
+.page-sec { display: grid; gap: var(--space-2); min-width: 0; }
+.page-sec > .detail-h { margin: 0; }
+.head .btn-quiet { flex: none; }
+.page-sec > .btn { justify-self: start; }
+
+/* Facts: a name, its value, and where it is changed */
+.facts-list { display: grid; margin: 0; border-top: 1px solid var(--line); }
+.fact { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: var(--space-1) var(--space-4); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+.fact dt { color: var(--ink); }
+.fact dd { display: grid; gap: var(--space-1); justify-items: start; min-width: 0; margin: 0; }
+.fact dd .code, .fact dd code { overflow-wrap: anywhere; }
+.fact-where { color: var(--ink-secondary); }
+.fact-where code { font-size: 11px; }
+.fact-state { display: inline-flex; align-items: flex-start; gap: var(--space-1); }
+.fact-state.is-down { color: var(--error-ink); }
+.fact-state .glyph-error { margin-top: 2px; }
+@container device (max-width: 639px) {
+  .page { padding: var(--space-3) var(--space-3) var(--space-5); gap: var(--space-5); }
+  .fact { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The password form: the LoginScreen's column and TextField, with a hint under a field */
+.pw-form { display: grid; gap: var(--space-4); max-width: 320px; }
+.pw-form .btn { justify-self: start; }
+.field { display: grid; gap: var(--space-1); min-width: 0; }
+.field > span { color: var(--ink-secondary); }
+.field input { width: 100%; height: 32px; padding: 0 var(--space-2); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); font: inherit; }
+.field input.is-focus, .field input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.field-hint { color: var(--ink-secondary); }
+@container device (max-width: 639px) {
+  .field input { height: 44px; font-size: 16px; }
+  .pw-form { max-width: none; }
+  .pw-form .btn { justify-self: stretch; height: 44px; }
+}
+
+/* A message above the form: InlineError for a failure, a plain note for the result */
+.msg-list, .note-list { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-0-5); }
+.device-screen .note-list, .device-screen .msg-list { list-style: disc; padding-left: var(--space-4); }
+.note { display: grid; gap: var(--space-2); align-content: start; justify-items: start; padding: var(--space-3) var(--space-4) var(--space-4); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.note code, .msg code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.page .msg, .page .note { max-width: 520px; }
+
+/* ---- The LoginScreen, from its preview ---- */
+.login { height: 100%; display: grid; place-content: center; grid-template-columns: minmax(0, 320px); gap: var(--space-3); padding: var(--space-4); box-sizing: border-box; }
+.login-form { display: grid; gap: var(--space-4); padding: var(--space-6); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.login-form .btn { justify-self: start; }
+@container device (max-width: 639px) {
+  .login-form .btn { justify-self: stretch; height: 44px; }
+}
+
+/* ---- The live prototype (try.html) ---- */
+.try-body { display: flex; flex-direction: column; height: 100dvh; margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+.try-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-height: 44px; padding: var(--space-1-5) var(--space-3); box-sizing: border-box; border-bottom: 1px solid var(--line); background: var(--panel); }
+.try-bar fieldset { display: flex; align-items: center; gap: var(--space-1); margin: 0; padding: 0; border: 0; }
+.try-bar legend { float: left; margin-right: var(--space-1-5); color: var(--ink-secondary); }
+.try-bar .btn[aria-pressed="true"] { background: var(--tile); box-shadow: inset 0 -2px 0 var(--accent); }
+.try-bar .try-hint { color: var(--ink-secondary); }
+.try-screen { flex: 1; min-height: 0; height: auto !important; width: 100%; border: 0 !important; border-radius: 0 !important; }

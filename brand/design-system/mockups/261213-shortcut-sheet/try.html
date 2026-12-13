@@ -1,0 +1,55 @@
+<title>Try it: keyboard shortcuts</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="screen.css">
+<link rel="stylesheet" href="proto.css">
+<!-- The live prototype of 261213-shortcut-sheet: the contact sheet at the window's own size,
+     with ?, ⌘K (⌘J in B), the filter, Esc and G sequences wired. The other keys say what they
+     would do. The switch at the bottom right changes the option and the theme. -->
+<style>
+  html, body { margin: 0; height: 100%; background: var(--canvas); }
+  .try-screen { width: 100%; height: 100vh; height: 100dvh; border: 0; border-radius: 0; }
+  .try-switch { position: fixed; right: var(--space-3); bottom: 56px; z-index: 9; display: flex; gap: var(--space-2); align-items: center; padding: var(--space-1) var(--space-2); background: var(--panel); color: var(--ink); border: 1px solid var(--control-border); border-radius: var(--radius-md); font: 12px/16px var(--font-sans); }
+  @media (max-width: 639px) { .try-switch { bottom: 64px; left: var(--space-3); right: auto; flex-wrap: wrap; } }
+  .try-switch select { font: inherit; color: var(--ink); background: var(--canvas); border: 1px solid var(--control-border); border-radius: var(--radius-sm); }
+</style>
+<div class="try-switch" data-theme="dark" id="switch">
+  <label>Option <select id="opt"><option value="a">A: ? sheet, ⌘K palette</option><option value="b">B: ⌘K and ? sheet, ⌘J palette</option><option value="c">C: one window, two tabs</option></select></label>
+  <label>Theme <select id="theme"><option>dark</option><option>light</option></select></label>
+</div>
+<div class="device-screen try-screen" id="root" data-theme="dark"></div>
+<script src="photos.js"></script>
+<script src="screen.js"></script>
+<script src="proto.js"></script>
+<script>
+(() => {
+  const { btn, glyph } = IR
+  const params = new URLSearchParams(location.search)
+  const state = { option: ['a', 'b', 'c'].includes(params.get('option')) ? params.get('option') : 'a' }
+  const ROLLS = [
+    ['2026-12-11_x100vi_01', '48 shots · in review'], ['2026-12-09_iphone_01', 'Analysing 64 of 112 shots'],
+    ['2026-12-02_x100vi_02', '36 shots · uploaded'], ['2026-11-28_x100vi_01', '81 shots · closed'],
+  ]
+  const tile = (s) => IR.shot({ ...s, focused: s.no === 28, reasons: s.reasons && s.reasons.replace('Subject soft', 'Soft'), state: s.state === 'kept' ? 'kept' : 'undecided' })
+  const draw = () => `<div class="app">
+<aside class="side"><p class="side-name title-2">image-roll</p>
+<nav aria-label="Rolls"><p class="rolls-h caption">Rolls</p><ul class="rolls">${ROLLS.map(([n, m], i) => `<li><a class="roll"${i === 0 ? ' aria-current="page"' : ''}><span class="roll-name code">${n}</span><span class="roll-meta caption">${m}</span></a></li>`).join('')}</ul></nav>
+<div class="side-narrow">${btn('Rolls', 'quiet')}${btn('Commands', 'quiet')}</div>
+<p class="side-foot caption"><kbd>${SS.PALETTE[state.option]}</kbd>Search and commands</p></aside>
+<main class="main"><header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption"><li><b class="title-3">48</b>shots</li><li class="is-kept">${glyph.kept}<b class="title-3">17</b>kept</li><li><b class="title-3">31</b>undecided</li><li><b class="title-3">2</b>videos</li></ul>
+${btn('Approve roll', 'primary')}</header>
+<div class="sheet" style="overflow:auto">${IR.groups().map((g) => `<section class="group" style="--n:${g.shots.length}"><header class="group-head"><h3 class="title-3">${g.name}</h3><span class="group-meta caption">${g.meta}</span></header>${g.shots.map(tile).join('')}</section>`).join('')}</div>
+${SS.bar(state.option)}
+<div class="touch">${btn('Keep shot')}${btn('Open shot')}</div>
+</main></div>`
+  const root = document.getElementById('root')
+  root.innerHTML = draw()
+  const ctl = SS.live(root, () => state)
+  const opt = document.getElementById('opt'), theme = document.getElementById('theme')
+  opt.value = state.option
+  opt.addEventListener('change', () => { state.option = opt.value; ctl.close(); root.innerHTML = draw(); opt.blur() })
+  theme.addEventListener('change', () => { root.dataset.theme = theme.value; document.getElementById('switch').dataset.theme = theme.value; theme.blur() })
+})()
+</script>

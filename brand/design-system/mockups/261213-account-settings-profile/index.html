@@ -1,0 +1,243 @@
+<title>Log out, Settings and Profile at the foot of the side column</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="screen.css">
+<link rel="stylesheet" href="proto.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). Two questions:
+  1. What sits at the foot of the side column for Profile, Settings and Log out, and where they go
+     below 1000px and on a phone.
+  2. What the Profile and Settings screens hold, and whether they are one page or two.
+  The screens are drawn by proto.js (window.ACC) in the markup of the components' own previews,
+  styled by ../shared/screen.css and proto.css. try.html is the same code, live. Every colour is an
+  existing token: the question proposes no colour.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8) var(--space-12);
+    max-width: 1440px; margin: 0 auto; display: grid; gap: var(--space-12);
+  }
+  .mockup-head { display: grid; gap: var(--space-2); max-width: 78ch; }
+  .mockup-head h1, .option h2, .question h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p, .question p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .question { display: grid; gap: var(--space-4); max-width: 78ch; padding-top: var(--space-4); border-top: 1px solid var(--line); }
+  .option { display: grid; gap: var(--space-4); min-width: 0; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  .option > p, .option > ol, .option > ul:not(.measures) { max-width: 78ch; }
+  .option > ol, .option > ul:not(.measures), .mockup-head ul, .question ul { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-1); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 2px var(--space-2); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .mockup-page a { color: var(--ink); }
+  .copy-table { border-collapse: collapse; max-width: 100%; font-variant-numeric: tabular-nums; }
+  .copy-table th, .copy-table td { text-align: left; vertical-align: top; padding: var(--space-1) var(--space-4) var(--space-1) 0; border-bottom: 1px solid var(--line); }
+  .copy-table th { color: var(--ink-secondary); font-weight: 400; }
+  .copy-wrap { overflow-x: auto; max-width: 100%; }
+  .mockup-page > * code, .option code, .question code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+  .device-tablet .device-screen { width: 802px; }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-13 · image-roll</p>
+    <h1 class="title-1">Log out, Settings and Profile at the foot of the side column</h1>
+    <p class="body">The owner asked for “a <code>log out</code> and <code>settings</code> and <code>profile</code> section in the bottom of the sidebar. The <code>profile</code> section should let me change my password.” Decided already: the new password is stored in the catalogue, and changing it logs out every other session. Stays as it is: the roll list, the “Search and commands” hint, the contact sheet, the LoginScreen, and “Log out” in the command palette.</p>
+    <p class="body">Two questions, each answered by letter. Every colour is an existing token. Try it live: <a href="try.html">try.html</a> (switch the options and the theme at the top; log in again with <code>demo</code> and <code>demo-password</code>).</p>
+    <p class="body mockup-answer">Answer with two letters, one per question: <b>1. A, B or C</b> (B recommended) and <b>2. A or B</b> (A recommended).</p>
+  </header>
+
+  <section class="question" aria-labelledby="q1-h">
+    <h2 class="title-2" id="q1-h">1. The foot of the side column</h2>
+    <p class="body">What sits under the roll list, above the “Search and commands” hint, and where the same things go below 1000px, where the side column is a top bar with “Rolls” and “Commands”. The screens behind are the contact sheet as it is today. In every option the command palette also lists “Open profile” and “Open settings” under Go to, and “Log out” under Login as today, so the keyboard reaches each with ⌘K.</p>
+  </section>
+
+  <section class="option" id="a1" aria-labelledby="a1-h">
+    <div class="option-head"><h2 class="title-2" id="a1-h">1A. Three rows above the hint</h2><span class="label option-tag">Option 1A</span></div>
+    <p class="body">Profile, Settings and Log out, one row each, drawn as the roll list’s rows: <code>body</code> in <code>ink</code>, a <code>tile</code> fill on hover, and on the page that is open the <code>tile</code> fill with the 2px <code>accent</code> marker of the current roll. A <code>line</code> rule separates them from the roll list, which scrolls above them. Below 1000px the top bar does not change: the three rows sit at the foot of the “Rolls” screen. Cost: Log out is always one press away, so a stray click logs out; on a phone it is two presses deep, behind “Rolls”, where no one looks for it. The side column loses 100px of rolls.</p>
+    <ul class="measures caption">
+      <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="4.5">A row, ink on panel</li>
+      <li data-fg="var(--ink)" data-bg="var(--tile)" data-min="4.5">Hover and open page, ink on tile</li>
+      <li data-fg="var(--accent)" data-bg="var(--tile)" data-min="3">The open page’s marker, accent on tile</li>
+      <li data-fg="var(--focus)" data-bg="var(--panel)" data-min="3">Focus ring on panel</li>
+    </ul>
+    <div class="option-states" id="a1-states"></div>
+  </section>
+
+  <section class="option" id="b1" data-recommended aria-labelledby="b1-h">
+    <div class="option-head"><h2 class="title-2" id="b1-h">1B. One account row that opens a menu</h2><span class="label option-tag">Option 1B</span></div>
+    <p class="body">One row: the user name in <code>code</code>, and under it “Profile, settings, log out” in <code>caption</code> and <code>ink-secondary</code>, so the row says what it holds. A press, ⏎ or Space opens a small menu above it, drawn as the command palette is (<code>panel</code>, a <code>control-border</code> edge, <code>radius-lg</code>, <code>shadow-overlay</code>): “Logged in as demo”, then Profile, Settings, a rule, and Log out. ↑ and ↓ move, ⏎ runs, Esc closes and gives focus back to the row. Below 1000px the top bar gains a third quiet button, “Account”, that opens the same menu under it; on a phone its rows are 44px tall. Cost: Profile and Settings are two presses away instead of one, and the menu is one more pattern in the system.</p>
+    <ul class="measures caption">
+      <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="4.5">The user name and the menu’s rows, ink on panel</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="4.5">“Profile, settings, log out”, ink-secondary on panel</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--tile)" data-min="4.5">The same line on the open row, ink-secondary on tile</li>
+      <li data-fg="var(--ink)" data-bg="var(--tile)" data-min="4.5">The highlighted item, ink on tile</li>
+      <li data-fg="var(--accent)" data-bg="var(--tile)" data-min="3">Its marker, accent on tile</li>
+      <li data-fg="var(--control-border)" data-bg="var(--panel)" data-min="3">The menu’s edge, control-border on panel</li>
+      <li data-fg="var(--focus)" data-bg="var(--panel)" data-min="3">Focus ring on panel</li>
+    </ul>
+    <div class="option-states" id="b1-states"></div>
+  </section>
+
+  <section class="option" id="c1" aria-labelledby="c1-h">
+    <div class="option-head"><h2 class="title-2" id="c1-h">1C. Three glyph buttons in a row</h2><span class="label option-tag">Option 1C</span></div>
+    <p class="body">A person, a gear and a door with an arrow, each a 28px quiet button with an accessible name, in one row above the hint. The name shows in a small label on hover and on focus. Below 1000px the same three sit in the top bar beside “Rolls” and “Commands”. Cost: it breaks two rules of the system, “a button that is only a glyph” (Button, Never) and “a glyph always sits beside its word” (Foundations, Glyphs); it needs three new glyphs; and the gear and the door are a guess until the label shows.</p>
+    <ul class="measures caption">
+      <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="3">A glyph, ink on panel (3:1 for a graphic)</li>
+      <li data-fg="var(--ink)" data-bg="var(--tile)" data-min="3">A glyph on hover, ink on tile</li>
+      <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="4.5">Its name, ink on panel</li>
+      <li data-fg="var(--focus)" data-bg="var(--panel)" data-min="3">Focus ring on panel</li>
+    </ul>
+    <div class="option-states" id="c1-states"></div>
+  </section>
+
+  <section class="question" aria-labelledby="q2-h">
+    <h2 class="title-2" id="q2-h">2. The Profile and Settings screens</h2>
+    <p class="body">What the pages hold, and whether they are two pages or one. The side column is drawn with option 1B. Every page opens in the main column with the roll list beside it; Esc or “Back to contact sheet” returns to the roll that was open.</p>
+    <ul class="body">
+      <li><b>The password form:</b> current password, new password, the new password again, and “Change password”. The rule is under the new password: at least 15 characters, nothing else asked (NIST SP 800-63B). ⏎ in any field sends it. A failure is an InlineError above the form; the result is a plain note in its place, as a list.</li>
+      <li><b>Settings:</b> facts from the settings file on the server, read-only, each with where it is changed. The theme is the one thing changed here.</li>
+      <li><b>Log out</b> asks nothing. It ends the session in this browser and shows the LoginScreen as it is today, with focus in “User name”. Logging in again opens where the reader was. No confirmation: nothing is lost, and logging in again takes one form.</li>
+    </ul>
+  </section>
+
+  <section class="option" id="copy" aria-labelledby="copy-h">
+    <h2 class="title-2" id="copy-h">The words of the password form</h2>
+    <div class="copy-wrap">
+      <table class="copy-table caption">
+        <thead><tr><th scope="col">Case</th><th scope="col">Says</th><th scope="col">The fields after it</th></tr></thead>
+        <tbody>
+          <tr><td>The current password is wrong (the server’s check)</td><td>“The password wasn’t changed.” “The current password is wrong. Type it again, then change the password.”</td><td>Current emptied, with focus. The two new ones stay</td></tr>
+          <tr><td>The new password is too short</td><td>“The password wasn’t changed.” “The new password has 9 characters. It needs at least 15.”</td><td>Both new ones emptied, focus in the first</td></tr>
+          <tr><td>The two new passwords differ</td><td>“The password wasn’t changed.” “The two new passwords aren’t the same. Type the new password in both fields again.”</td><td>Both new ones emptied, focus in the first</td></tr>
+          <tr><td>A field is empty</td><td>“The password wasn’t changed.” “A field is empty. Fill in all three, then change the password.”</td><td>Focus in the first empty field</td></tr>
+          <tr><td>The server holds the check back (the login’s count of failures)</td><td>“The password change is paused.” Then why and the seconds left, as the LoginScreen says them</td><td>“Change password” is switched off until zero</td></tr>
+          <tr><td>The server does not answer</td><td>“It isn’t known whether the password changed.” “The server didn’t answer. Check that image-roll is running on the server. Then log in elsewhere with the new password to see whether it took.”</td><td>All three keep what was typed</td></tr>
+          <tr><td>Sent</td><td>“Changing…” on the button, with <code>aria-busy</code></td><td>All three keep what was typed</td></tr>
+          <tr><td>Changed</td><td>“Password changed.” then a list: “This browser stays logged in.” “Every other browser and device is logged out.” “Each of them logs in again with the new password.”</td><td>All three emptied. Focus stays on the button</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="option" id="a2" data-recommended aria-labelledby="a2-h">
+    <div class="option-head"><h2 class="title-2" id="a2-h">2A. Profile and Settings, two pages</h2><span class="label option-tag">Option 2A</span></div>
+    <p class="body"><b>Profile</b> holds the login: the user name, where the password came from, and the form. <b>Settings</b> holds the theme for this browser and the server’s facts: the photos folder, the Immich server and whether it answered, the API key (set or not, never shown), the documentation server (not set until its search is built), the 14 days before rejected shots are deleted, and how long a session lasts. A note above the facts says, as a list, where they come from and how to change one. Each page is short and does one job. Cost: two items in the menu where one would do; Settings is a page of facts the owner can only read.</p>
+    <ul class="measures caption">
+      <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="4.5">A fact, ink on canvas</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--canvas)" data-min="4.5">Where it is changed and the field labels, ink-secondary on canvas</li>
+      <li data-fg="var(--control-border)" data-bg="var(--canvas)" data-min="3">A field’s edge, control-border on canvas</li>
+      <li data-fg="var(--on-accent)" data-bg="var(--accent)" data-min="4.5">“Change password”, on-accent on accent</li>
+      <li data-fg="var(--error-ink)" data-bg="var(--panel)" data-min="4.5">An error’s first line, error-ink on panel</li>
+      <li data-fg="var(--error-ink)" data-bg="var(--canvas)" data-min="4.5">“Didn’t answer at 14:02.”, error-ink on canvas</li>
+      <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="4.5">The note and the result, ink on panel</li>
+      <li data-fg="var(--focus)" data-bg="var(--canvas)" data-min="3">Focus ring on canvas</li>
+    </ul>
+    <div class="option-states" id="a2-states"></div>
+  </section>
+
+  <section class="option" id="b2" aria-labelledby="b2-h">
+    <div class="option-head"><h2 class="title-2" id="b2-h">2B. One Account page</h2><span class="label option-tag">Option 2B</span></div>
+    <p class="body">Profile and Settings are one page, Account: the login and the form first, then the theme, then the server’s facts, then “Log out” with a line on what it does. The account menu (or 1A’s rows) holds two items, Account and Log out. Cost: a long page; on a phone the server’s facts are three screens below the form, and the page mixes the one thing the owner does (the password) with facts they only read.</p>
+    <ul class="measures caption">
+      <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="4.5">A fact, ink on canvas</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--canvas)" data-min="4.5">Where it is changed, ink-secondary on canvas</li>
+      <li data-fg="var(--control-border)" data-bg="var(--canvas)" data-min="3">“Log out”’s edge, control-border on canvas</li>
+    </ul>
+    <div class="option-states" id="b2-states"></div>
+  </section>
+
+  <section class="option" id="out" aria-labelledby="out-h">
+    <h2 class="title-2" id="out-h">After Log out, in every option</h2>
+    <p class="body">No question asked: the session ends and the LoginScreen shows as it is today, with focus in “User name”. A logout the server did not confirm keeps the reader where they were, with the InlineError “The logout didn’t work.” and “Retry log out”, as today.</p>
+    <div class="option-states" id="out-states"></div>
+  </section>
+</main>
+
+<script src="photos.js"></script>
+<script src="screen.js"></script>
+<script src="proto.js"></script>
+<script>
+(() => {
+  const { stage, mount } = IR
+  const draw = (o) => ACC.screen(o)
+  // A device: desktop (1000px inside its border), tablet (800px: the top bar, wider than a phone) or phone (390px).
+  const NAMES = { desktop: 'Desktop', tablet: 'Below 1000px, 800px', phone: 'Phone, 390px' }
+  const device = (kind, theme, html, h) => `<figure class="device device-${kind}">
+<figcaption class="caption">${NAMES[kind]} · ${theme}</figcaption>
+<div class="device-scroll" tabindex="0" role="group" aria-label="${NAMES[kind]} screen, ${theme} theme"><div class="device-screen" data-theme="${theme}" style="--h:${h || (kind === 'phone' ? 720 : 620)}px">${html}</div></div>
+</figure>`
+  const st = (title, note, devices) => `<div class="stage">
+<div class="stage-head"><h3 class="label">${title}</h3>${note ? `<p class="caption stage-note">${note}</p>` : ''}</div>
+<div class="devices">${devices.map((d) => device(...d)).join('\n')}</div>
+</div>`
+  // Desktop and phone in both themes; or a list of [kind, theme, state, height].
+  const four = (o, h = {}, phoneO = o) => [
+    ['desktop', 'dark', draw({ ...o, theme: 'dark' }), h.desktop], ['phone', 'dark', draw({ ...phoneO, theme: 'dark' }), h.phone],
+    ['desktop', 'light', draw({ ...o, theme: 'light' }), h.desktop], ['phone', 'light', draw({ ...phoneO, theme: 'light' }), h.phone],
+  ]
+  const two = (o, h = {}, phoneO = o) => [
+    ['desktop', 'dark', draw({ ...o, theme: 'dark' }), h.desktop], ['phone', 'light', draw({ ...phoneO, theme: 'light' }), h.phone],
+  ]
+
+  // ---- Question 1 ----
+  mount('a1-states', [
+    st('On the contact sheet', 'The rows sit under the roll list. On a phone nothing changes in the top bar.', four({ side: 'A', page: 'sheet' })),
+    st('Hover on Log out, and Profile open', 'Hover takes the tile fill. The open page takes the current roll’s marker; no roll is current while Profile is open.', [
+      ['desktop', 'dark', draw({ side: 'A', page: 'sheet', hl: 'logout' }), 620],
+      ['desktop', 'light', draw({ side: 'A', page: 'profile', theme: 'light' }), 620],
+    ]),
+    st('Below 1000px: the Rolls screen', '“Rolls” opens the roll list as a screen of its own, and the three rows sit at its foot, 44px tall on a phone.', [
+      ['phone', 'dark', draw({ side: 'A', page: 'rolls' }), 620], ['phone', 'light', draw({ side: 'A', page: 'rolls', theme: 'light' }), 620],
+      ['tablet', 'dark', draw({ side: 'A', page: 'rolls' }), 560],
+    ]),
+  ].join(''))
+
+  mount('b1-states', [
+    st('On the contact sheet', 'One row under the roll list. Below 1000px the top bar gains “Account”.', four({ side: 'B', page: 'sheet' })),
+    st('The menu open', 'Above the row on a desktop, under “Account” in the top bar. Profile is highlighted: ↑ and ↓ move, ⏎ runs it, Esc closes.', four({ side: 'B', page: 'sheet', menu: true, hl: 'profile' })),
+    st('The menu below 1000px', 'The same menu under “Account”, with 28px rows: the 44px rows are for a phone.', [
+      ['tablet', 'dark', draw({ side: 'B', page: 'sheet', menu: true, hl: 'settings' }), 560],
+      ['tablet', 'light', draw({ side: 'B', page: 'sheet', menu: true, hl: 'settings', theme: 'light' }), 560],
+    ]),
+    st('Profile open', 'The row takes the current roll’s marker while a page of the account is open. No roll is current.', two({ side: 'B', page: 'profile' })),
+  ].join(''))
+
+  mount('c1-states', [
+    st('On the contact sheet', 'Three glyph buttons above the hint; in the top bar below 1000px.', four({ side: 'C', page: 'sheet' })),
+    st('Focus on the gear, with its name', 'The name shows on hover and on focus only.', two({ side: 'C', page: 'sheet', tip: 'settings' })),
+  ].join(''))
+
+  // ---- Question 2 ----
+  const P = { side: 'B', pages: 'A', page: 'profile' }
+  const ph = { desktop: 620, phone: 900 }
+  mount('a2-states', [
+    st('Profile, before a change', 'The user name and where the password came from, then the form. No field has focus until the reader moves there.', four({ ...P, form: { state: 'idle' } }, ph)),
+    st('The current password is wrong', 'The server’s check. The current password field is emptied and takes focus.', two({ ...P, form: { state: 'wrong' } }, { desktop: 680, phone: 980 })),
+    st('Too short, and the two new passwords differ', 'The browser checks both before sending; the server checks again.', [
+      ['desktop', 'light', draw({ ...P, form: { state: 'short', shortBy: 9 }, theme: 'light' }), 680],
+      ['phone', 'dark', draw({ ...P, form: { state: 'mismatch' } }), 980],
+    ]),
+    st('Changed', 'A plain note, no colour and no glyph: nothing failed, and green is for a kept shot only. The password line now says where it came from.', four({ ...P, form: { state: 'success', changed: '2026-12-13 at 14:02' } }, { desktop: 680, phone: 1000 })),
+    st('Settings', 'The theme, then the server’s facts with the note on where they come from. Only the theme changes here.', four({ side: 'B', pages: 'A', page: 'settings' }, { desktop: 860, phone: 1200 })),
+    st('Settings, Immich not answering', 'The server asks Immich when the page opens. A failure is said in error-ink beside the server’s address, with what it means.', two({ side: 'B', pages: 'A', page: 'settings', immich: 'down' }, { desktop: 900, phone: 1260 })),
+  ].join(''))
+
+  mount('b2-states', [
+    st('Account', 'One page: the login and the form, the theme, the server’s facts, and Log out at the foot.', four({ side: 'B', pages: 'B', page: 'account' }, { desktop: 1400, phone: 1740 })),
+    st('The menu with Account', 'Two items where 2A has three.', two({ side: 'B', pages: 'B', page: 'sheet', menu: true, hl: 'account' })),
+  ].join(''))
+
+  mount('out-states', [
+    st('The LoginScreen after Log out', 'As it is today. Focus is in “User name”.', two({ page: 'login' }, { desktop: 520, phone: 620 })),
+  ].join(''))
+
+  IR.measure()
+})()
+</script>

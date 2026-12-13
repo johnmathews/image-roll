@@ -1,0 +1,59 @@
+/* The live prototype's own pieces (proto.js), on top of ../shared/screen.css. Colours, type,
+   space and corners come from tokens.css only: the question proposes no colour. The screen is
+   drawn at its real size and a page scales it to fit (index.html), so every size here is the
+   app's own. */
+
+/* ---- The screen as a live thing: it takes keys, and the sheet scrolls ---- */
+.proto-root { outline: none; }
+.proto-root:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
+.proto-root .sheet { overflow-y: auto; overscroll-behavior: contain; }
+.proto-root .shot { cursor: pointer; }
+.proto-root .shot-photo, .proto-root .detail-photo, .proto-root .large-photo { cursor: zoom-in; }
+.proto-root .large-photo, .proto-root .is-folded .detail-photo { cursor: zoom-out; }
+
+/* From the ShortcutBar and Button previews: Edit is faded while it is coming (call 48). */
+.key[aria-disabled="true"] { opacity: 0.4; }
+.btn[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* ---- ShotDetail, from its preview: next and previous under the photo on a phone ---- */
+.detail { position: relative; }
+.detail .touch { display: none; }
+.shot-nav { display: none; gap: var(--space-2); align-items: center; padding: 0 var(--space-3) var(--space-3); }
+.shot-nav .btn { flex: 1; min-width: 0; height: 36px; padding: 0 var(--space-1-5); }
+.shot-nav-where { flex: none; color: var(--ink-secondary); }
+@container device (max-width: 639px) {
+  .detail-body { overflow-y: auto; }
+  .detail .touch { display: flex; }
+  .shot-nav { display: flex; }
+}
+
+/* ---- The shot's name and state, where the large view and option C's head show them ---- */
+.large-id, .folded-id { display: inline-flex; align-items: baseline; gap: var(--space-3); min-width: 0; white-space: nowrap; }
+.large-id .shot-id, .folded-id .shot-id { overflow: visible; }
+.large-where { color: var(--ink-secondary); }
+
+/* ---- Options A and B: the photo filling the app's window (B: the browser's full screen) ---- */
+.large { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--canvas); }
+.large-stage { flex: 1; min-height: 0; container-type: size; display: grid; place-items: center; }
+.large-photo { position: relative; width: min(calc(100cqw - 32px), calc((100cqh - 32px) * 1.5)); aspect-ratio: 3 / 2; }
+.large-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); background: var(--canvas); }
+.large-id { margin-right: auto; }
+.large-keys { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); }
+.large-toast { position: absolute; right: var(--space-5); bottom: 52px; }
+@container device (max-width: 639px) {
+  .large-bar { padding: var(--space-2) var(--space-3); }
+  .large-toast { left: var(--space-3); right: var(--space-3); }
+  .large-toast .toast { justify-content: space-between; }
+}
+/* Option B, drawn: the browser's own message on entering full screen. The browser draws it in its
+   own colours; the page draws it in the app's, and says so in the caption. */
+.browser-note { position: absolute; top: var(--space-4); left: 50%; transform: translateX(-50%); z-index: 1; display: inline-flex; align-items: center; gap: var(--space-1-5); padding: var(--space-2) var(--space-4); background: var(--panel); color: var(--ink); border: 1px solid var(--control-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-overlay); white-space: nowrap; }
+
+/* ---- Option C: the shot detail with its side panel folded away ---- */
+.detail.is-folded .detail-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.detail.is-folded .detail-side { display: none; }
+.detail.is-folded .detail-main { container-type: size; display: grid; place-items: center; min-height: 0; }
+.detail.is-folded .detail-photo { margin: 0; align-self: center; width: min(calc(100cqw - 64px), calc((100cqh - 64px) * 1.5)); }
+.detail.is-folded .shot-nav { display: none; }
+.detail-head .folded-id { margin-right: auto; }
