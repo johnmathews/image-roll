@@ -34,8 +34,17 @@ export const login = {
   waitOver: 'The wait is over. Log in again.',
 } as const
 
-/** The second line of a roll in the list. `error` marks the one state drawn in `error-ink`. */
-export function rollStatus(roll: RollSummary): { text: string; error: boolean } {
+/**
+ * The second line of a roll in the list. `error` marks the one state drawn in `error-ink`.
+ * `analysing` is the figures of the roll's running analysis, from GET /api/progress.
+ */
+export function rollStatus(
+  roll: RollSummary,
+  analysing?: { done: number; total: number },
+): { text: string; error: boolean } {
+  if (analysing !== undefined) {
+    return { text: card.analysing(analysing.done, analysing.total), error: false }
+  }
   const n = shots(roll.counts.shots)
   const states: Record<RollState, string> = {
     ingested: `${n} · waiting for analysis`,
@@ -50,6 +59,80 @@ export function rollStatus(roll: RollSummary): { text: string; error: boolean } 
   }
   return { text: states[roll.state], error: false }
 }
+
+const thousands = (n: number): string => n.toLocaleString('en-GB')
+const upperFirst = (text: string): string => text.slice(0, 1).toUpperCase() + text.slice(1)
+
+/**
+ * A time left in words, as people say it and never as a clock: "about 22 minutes", down to
+ * "about 2 minutes", "about 1 minute" and "under a minute"; over an hour "about 1 hour 5
+ * minutes", to the nearest 5 minutes.
+ */
+export function timeLeft(seconds: number): string {
+  if (seconds >= 3600) {
+    const fives = Math.round(seconds / 300) * 5
+    const hours = Math.floor(fives / 60)
+    const minutes = fives % 60
+    return `about ${count(hours, 'hour')}${minutes ? ` ${count(minutes, 'minute')}` : ''}`
+  }
+  if (seconds >= 90) return `about ${Math.round(seconds / 60)} minutes`
+  if (seconds >= 60) return 'about 1 minute'
+  return 'under a minute'
+}
+
+/** An amount in a unit: one decimal under 100, a whole number from there. */
+const amount = (value: number): string =>
+  value < 100 ? value.toFixed(1) : thousands(Math.round(value))
+
+/** The card copy's band (components/CardProgress/README.md, docs/frontend.md §11). */
+export const card = {
+  /** The band's name for a screen reader. */
+  name: 'Card copy',
+  bar: { copy: 'Card copy', analysis: 'Analysis' },
+  steps: {
+    scanning: 'Listing the card’s files',
+    checking: 'Checking for files already in a roll',
+    copying: 'Copying the card',
+    reading_metadata: 'Grouping the files into shots',
+    saving: 'Saving the roll',
+  },
+  /** The time until the card can be removed, while the card is read. */
+  removeIn: (seconds: number | null): string =>
+    seconds === null ? 'Measuring the speed' : `The card can be removed in ${timeLeft(seconds)}`,
+  /** The analysis's own time left. */
+  left: (seconds: number | null): string =>
+    seconds === null ? 'Measuring the speed' : `${upperFirst(timeLeft(seconds))} left`,
+  files: (done: number, total: number): string =>
+    `${thousands(done)} of ${thousands(total)} ${total === 1 ? 'file' : 'files'}`,
+  /** "4.8 of 109 GB", in the unit the total needs. */
+  bytes: (done: number, total: number): string => {
+    const [size, unit] = total >= 1e9 ? [1e9, 'GB'] : total >= 1e6 ? [1e6, 'MB'] : [1e3, 'kB']
+    return `${amount(done / size)} of ${amount(total / size)} ${unit}`
+  },
+  speed: (bytesPerSecond: number): string => `${thousands(Math.round(bytesPerSecond / 1e6))} MB/s`,
+  /** The figures of an analysis, in the band and in the roll list. */
+  analysing: (done: number, total: number): string =>
+    `Analysing ${thousands(done)} of ${thousands(total)} ${total === 1 ? 'shot' : 'shots'}`,
+  /** Follows the figures of an analysis in the band, before the roll's name. */
+  ofRoll: 'of',
+  removable: 'The card can be removed.',
+  noFormat: 'Don’t format it until the roll is in Immich.',
+  /** Follows the roll's name. */
+  saved: 'is saved.',
+  analysisNext: 'The analysis starts next.',
+  /** Follows the roll's name. */
+  ready: 'is ready for review.',
+  shots: (n: number): string => shots(n),
+  nothingNew: 'The card holds no new files.',
+  noRoll: 'No roll was made.',
+  openRoll: 'Open roll',
+  dismiss: 'Dismiss message',
+  /** In place of the time left, for a run whose record has not changed for a while. */
+  noProgress: (minutes: number): string => `No progress for ${count(minutes, 'minute')}`,
+  stalledCopy: 'The card reader may have stopped answering. Nothing on the card changed.',
+  stalledAnalysis: 'The analysis may have stopped. The roll’s files are safe.',
+  seeWhy: 'To see why, on the server run:',
+} as const
 
 export const empty = {
   noRolls:
@@ -418,6 +501,8 @@ export interface ErrorCopy {
   command?: string
   /** A third line: the reason in the server's own words. */
   reason?: string
+  /** A last line: what the server says to do. */
+  hint?: string
 }
 
 const REFUSED_NOUN: Record<Decision, string> = {
@@ -637,6 +722,32 @@ export const errors = {
         ? `${SERVER_SILENT} This browser is still logged in. Check that image-roll is running on the server, then log out again.`
         : 'This browser is still logged in.',
     ...(serverSays === null ? {} : { reason: serverSays }),
+  }),
+  /** A card copy that failed. The card is said to be free only when the server says so. */
+  cardCopy: (failure: { removable: boolean; message: string; hint: string | null }): ErrorCopy => ({
+    failed: 'The card wasn’t copied.',
+    detail: failure.removable
+      ? 'Nothing on the card changed, and the card can be removed. Put it back in to copy it again.'
+      : 'Nothing on the card changed.',
+    reason: failure.message,
+    ...(failure.hint ? { hint: failure.hint } : {}),
+  }),
+  /** The analysis after a card copy failed. The roll is saved all the same. */
+  cardAnalysis: (failure: {
+    roll: string | null
+    removable: boolean
+    message: string
+    hint: string | null
+  }): ErrorCopy => ({
+    failed:
+      failure.roll === null
+        ? 'The analysis didn’t finish.'
+        : `The analysis of ${failure.roll} didn’t finish.`,
+    detail: failure.removable
+      ? 'The roll is saved, and the card can be removed.'
+      : 'The roll is saved.',
+    reason: failure.message,
+    ...(failure.hint ? { hint: failure.hint } : {}),
   }),
   /** An approved roll whose upload needs a hand, in the server's words. */
   uploadWaiting: (reason: string): ErrorCopy => ({

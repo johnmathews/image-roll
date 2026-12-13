@@ -13,6 +13,8 @@
   --accent: #f5a23a;
   --on-accent: #1a0f05;
   --keep: #8fd3a0;
+  --notice: #65430e;
+  --on-notice: #fcefd6;
   --shadow-overlay: 0 10px 28px rgba(0, 0, 0, 0.3);
 }
 [data-theme="light"] {
@@ -29,6 +31,8 @@
   --accent: #9a4600;
   --on-accent: #fff8ee;
   --keep: #286443;
+  --notice: #fae3a5;
+  --on-notice: #2e2006;
   --shadow-overlay: 0 10px 28px rgba(0, 0, 0, 0.3);
 }
 :root {

@@ -6,16 +6,24 @@
 import { RouterLink } from 'vue-router'
 
 import type { RollSummary } from '@/api/types'
+import type { Figures } from '@/lib/card'
 import * as copy from '@/lib/copy'
 
 import StateGlyph from './StateGlyph.vue'
 
-defineProps<{
-  rolls: RollSummary[]
-  /** The name of the roll on screen. */
-  current: string | null
-  status: 'loading' | 'ready' | 'failed'
-}>()
+const props = withDefaults(
+  defineProps<{
+    rolls: RollSummary[]
+    /** The name of the roll on screen. */
+    current: string | null
+    status: 'loading' | 'ready' | 'failed'
+    /** The figures of each roll whose analysis runs, from GET /api/progress. */
+    analysing?: Record<string, Figures>
+  }>(),
+  { analysing: () => ({}) },
+)
+
+const statusOf = (roll: RollSummary) => copy.rollStatus(roll, props.analysing[roll.name])
 </script>
 
 <template>
@@ -30,13 +38,10 @@ defineProps<{
           :aria-current="roll.name === current ? 'page' : undefined"
         >
           <span class="code truncate">{{ roll.name }}</span>
-          <span
-            v-if="copy.rollStatus(roll).error"
-            class="caption text-error-ink flex items-center gap-1"
-          >
-            <StateGlyph name="error" class="size-3!" />{{ copy.rollStatus(roll).text }}
+          <span v-if="statusOf(roll).error" class="caption text-error-ink flex items-center gap-1">
+            <StateGlyph name="error" class="size-3!" />{{ statusOf(roll).text }}
           </span>
-          <span v-else class="caption text-ink-secondary">{{ copy.rollStatus(roll).text }}</span>
+          <span v-else class="caption text-ink-secondary">{{ statusOf(roll).text }}</span>
         </RouterLink>
       </li>
     </ul>

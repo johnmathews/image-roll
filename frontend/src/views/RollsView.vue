@@ -11,9 +11,11 @@ import InlineError from '@/components/InlineError.vue'
 import RollList from '@/components/RollList.vue'
 import * as copy from '@/lib/copy'
 import { rollsFailure } from '@/lib/failures'
+import { useProgressStore } from '@/stores/progress'
 import { useRollsStore } from '@/stores/rolls'
 
 const rolls = useRollsStore()
+const progress = useProgressStore()
 const failure = computed(() => (rolls.error ? rollsFailure(rolls.error) : null))
 </script>
 
@@ -26,6 +28,12 @@ const failure = computed(() => (rolls.error ? rollsFailure(rolls.error) : null))
     <EmptyState v-else-if="rolls.status === 'ready' && rolls.rolls.length === 0">
       {{ copy.empty.noRolls }}
     </EmptyState>
-    <RollList v-else :rolls="rolls.rolls" :current="null" :status="rolls.status" />
+    <RollList
+      v-else
+      :rolls="rolls.rolls"
+      :current="null"
+      :status="rolls.status"
+      :analysing="progress.analysing"
+    />
   </div>
 </template>
