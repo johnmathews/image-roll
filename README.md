@@ -100,7 +100,7 @@ The safety net is ZFS snapshots on the dataset plus an offsite copy (e.g. TrueNA
    ```
    The batch moves to `30_done` only when immich-go exits 0 and its log holds no error. A failed batch stays in the outbox with a `FAILED` marker. Flags checked against immich-go v0.32.0.
 
-6. **Archive**: after the upload is recorded, each kept original moves from `30_done` to `library/YYYY/MM/DD/`, by the shot's capture date in local time. Immich holds one copy and `library/` holds the second.
+6. **Archive**: after the upload is recorded, each kept original moves from `30_done` to `library/YYYY/MM/DD/`, by the shot's capture date in local time. Immich holds one copy and `library/` holds the second. A file immich-go left out of the upload is in `library/` alone: the catalogue records it as not in Immich, and the upload summary and the app name it ([ADR-0014](docs/adr/0014-a-file-immich-go-leaves-out-is-not-in-immich.md)).
 7. **Close**: each keeper's `library/` copy is verified against its catalogued checksum, then its inbox copy is removed. What remains in the inbox roll is the files of the shots not kept, and the folder is renamed to `_rejected/<roll>/`. A keeper that fails verification stops the close with nothing renamed.
 8. **Sweep**: a daily timer runs `image-roll sweep`, which deletes set-aside files 14 days after they were set aside and then retires the finished roll from the catalogue. A file is deleted only when it is a verified duplicate of a `library/` copy, or its shot is not kept, its roll's upload is recorded and 14 days have passed.
 
