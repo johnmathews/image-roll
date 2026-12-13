@@ -118,6 +118,9 @@ HOUSEKEEPING_NAMES: frozenset[str] = frozenset(
 _LINUX_TRASH = re.compile(r"\.trash-\d+")
 #: AppleDouble files, which macOS writes beside every file on a card: ``._NAME``.
 _APPLEDOUBLE_PREFIX = "._"
+#: The folder every camera writes its pictures to (DCF). Matched in any letter case.
+DCIM_FOLDER = "dcim"
+
 _SOURCE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 _SOURCE_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-")
 
@@ -209,6 +212,8 @@ class IngestResult:
     duplicates: tuple[Duplicate, ...] = ()
     #: Housekeeping entries left out. A folder counts once.
     housekeeping: tuple[PurePosixPath, ...] = ()
+    #: Top-level entries left out because the source has a ``DCIM`` folder. A folder counts once.
+    outside_dcim: tuple[PurePosixPath, ...] = ()
     not_copied: tuple[NotCopied, ...] = ()
     finished: tuple[FinishedRoll, ...] = ()
     leftovers_removed: tuple[Path, ...] = ()
@@ -306,6 +311,7 @@ def ingest(
         shots_by_shape={shape: shapes[shape] for shape in ShotShape if shapes[shape]},
         duplicates=tuple(duplicates),
         housekeeping=tuple(found.housekeeping),
+        outside_dcim=tuple(found.outside_dcim),
         not_copied=tuple(found.not_copied),
         finished=tuple(finished),
         leftovers_removed=tuple(removed),
@@ -551,6 +557,7 @@ class _Found:
 
     files: list[PurePosixPath] = field(default_factory=list)
     housekeeping: list[PurePosixPath] = field(default_factory=list)
+    outside_dcim: list[PurePosixPath] = field(default_factory=list)
     not_copied: list[NotCopied] = field(default_factory=list)
 
 
@@ -561,9 +568,27 @@ class _SourceFile:
     size: int
 
 
+def _has_dcim(root: Path) -> bool:
+    """Whether the top of the source holds a ``DCIM`` folder, in any letter case."""
+    try:
+        with os.scandir(root) as listing:
+            return any(_is_dcim(entry) for entry in listing)
+    except OSError as error:
+        raise source_read_error(root, error) from error
+
+
+def _is_dcim(entry: os.DirEntry[str]) -> bool:
+    return entry.name.casefold() == DCIM_FOLDER and entry.is_dir(follow_symlinks=False)
+
+
 def _scan(root: Path) -> _Found:
-    """Walk the source without following symbolic links and sort every entry into a pile."""
+    """Walk the source without following symbolic links and sort every entry into a pile.
+
+    A source with a ``DCIM`` folder at its top is walked through that folder only. The
+    other regular files and folders at its top go to ``outside_dcim``.
+    """
     found = _Found()
+    dcim_only = _has_dcim(root)
     folders = [PurePosixPath()]
     while folders:
         folder = folders.pop()
@@ -579,12 +604,16 @@ def _scan(root: Path) -> _Found:
                     elif entry.is_dir(follow_symlinks=False):
                         if is_housekeeping(entry.name, is_file=False):
                             found.housekeeping.append(rel_path)
+                        elif dcim_only and not folder.parts and not _is_dcim(entry):
+                            found.outside_dcim.append(rel_path)
                         else:
                             folders.append(rel_path)
                     elif not entry.is_file(follow_symlinks=False):
                         found.not_copied.append(NotCopied(rel_path, _SPECIAL_REASON))
                     elif is_housekeeping(entry.name, is_file=True):
                         found.housekeeping.append(rel_path)
+                    elif dcim_only and not folder.parts:
+                        found.outside_dcim.append(rel_path)
                     elif is_unfinished(entry.name):
                         found.not_copied.append(NotCopied(rel_path, _UNFINISHED_REASON))
                     else:
@@ -594,6 +623,7 @@ def _scan(root: Path) -> _Found:
             raise source_read_error(root / folder, error) from error
     found.files.sort()
     found.housekeeping.sort()
+    found.outside_dcim.sort()
     found.not_copied.sort(key=lambda entry: entry.rel_path)
     return found
 

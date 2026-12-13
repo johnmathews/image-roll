@@ -490,9 +490,9 @@ def test_the_housekeeping_list_is_short_and_exact(name: str, is_file: bool, expe
 
 def test_an_unknown_file_is_ingested_never_dropped(card: Card, dataset: Settings) -> None:
     unknown = {
-        "MISC/INDEX.DAT": b"the camera's own index",
+        "DCIM/MISC/INDEX.DAT": b"the camera's own index",
         "DCIM/CAMERA_SETTINGS": b"no extension at all",
-        ".hidden_note": b"a dot-file that is no housekeeping",
+        "DCIM/.hidden_note": b"a dot-file that is no housekeeping",
         "DCIM/100MEDIA/._": b"too short to be a resource fork",
     }
     add_files(card, unknown)

@@ -1,6 +1,6 @@
 # Ingest
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([tests](../tests/ingest/test_run.py), [re-insert tests](../tests/ingest/test_reinsert.py), on a synthetic card, with no real card ingested). **Supersedes:** none. **Covers:** `src/image_roll/ingest/`.
+**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([tests](../tests/ingest/test_run.py), [re-insert tests](../tests/ingest/test_reinsert.py), on a synthetic card, with no real card ingested). **Supersedes:** none. **Covers:** `src/image_roll/ingest/`.
 
 > Purpose
 >
@@ -11,11 +11,11 @@
 
 ## 1. What a run does
 
-`image-roll ingest <path> [--source NAME]` reads one folder, which may be a mounted card. It opens source files for reading only. It never writes to, renames, changes the mode of or deletes anything under `<path>`. Its actor in the event log is `ingest`.
+`image-roll ingest <path> [--source NAME]` reads one folder, which may be a mounted card. When the folder holds a `DCIM` folder at its top (§2.1), the run reads that folder only. It opens source files for reading only. It never writes to, renames, changes the mode of or deletes anything under `<path>`. Its actor in the event log is `ingest`.
 
 1. It checks the arguments and the dataset. `<path>` must be a readable folder that does not hold the dataset. The dataset must have been set up with `image-roll init`. exiftool must be installed.
 2. It finishes any roll an earlier run left half done (§6). It warns about every catalogued roll whose folder is missing from the dataset (§6.3). A closed roll has no inbox folder and gives no warning.
-3. It walks the folder without following symbolic links and sorts what it finds into files to ingest, housekeeping (§2) and entries it cannot copy (§2).
+3. It walks the folder without following symbolic links and sorts what it finds into files to ingest, housekeeping (§2), entries outside `DCIM` (§2.1) and entries it cannot copy (§2). When the folder has a top-level `DCIM`, the walk goes into that folder alone.
 4. It reads every file to ingest and computes its SHA-256.
 5. It sets aside duplicates (§3) and the files the catalogue has already kept, set aside or deleted (§3.2), and checks that the catalogued copy of each file it relies on is on the dataset (§6.3). When no file is left, it makes no roll, prints "Nothing new" with the counts and exits 0.
 6. It checks that the new files fit in the free space of the dataset.
@@ -25,13 +25,13 @@
 10. It writes the roll, its shots and its files to the catalogue in one transaction.
 11. It renames the folder to `00_inbox/<roll>/` in one step and makes it read-only: files `0444`, folders `0555`, the roll folder itself last. A filesystem that refuses or ignores the mode change gives a warning, never an error: the roll is complete.
 12. It logs one `duplicate_skipped` event per duplicate and clears leftover folders of earlier runs (§6).
-13. It prints a summary: the roll, files copied, shots by shape, duplicates skipped, how many of those were already kept and how many already set aside or deleted, housekeeping left out, and each entry it did not copy with the reason.
+13. It prints a summary: the roll, files copied, shots by shape, duplicates skipped, how many of those were already kept and how many already set aside or deleted, housekeeping left out, the entries left out beside `DCIM` when there are any, and each entry it did not copy with the reason.
 
 A catalogued file is at `00_inbox/<roll>/<rel_path>` until its roll is closed, where `rel_path` is the file's path on the source in POSIX form with its case kept. The close removes the roll from the inbox ([promote-upload.md](promote-upload.md) §14): a kept file is then at `library/<library_path>` and one that was not kept at `_rejected/<roll>/<rel_path>` until it is deleted.
 
 ## 2. What is left out
 
-Every regular file is ingested, including files of an unknown type such as a camera's own index and settings files. They become shots of shape `other`. Five kinds of entry stay behind.
+Every regular file is ingested, including files of an unknown type such as a camera's own index and settings files. They become shots of shape `other`. Five kinds of entry stay behind. A folder with a top-level `DCIM` also leaves out everything beside it (§2.1).
 
 1. **Operating-system housekeeping.** The summary counts these entries and names the first five. The list is `HOUSEKEEPING_NAMES` in `run.py`. A name matches as a whole, in any letter case, at any depth, for a file or a folder. A housekeeping folder counts as one entry and ingest does not look inside it.
 
@@ -48,6 +48,16 @@ Every regular file is ingested, including files of an unknown type such as a cam
 5. **Unfinished copies.** A file whose name ends in `.image-roll-part`, in any letter case, is a copy that an interrupted ingest never verified (§5). The summary names it with the reason. Such a file appears when a leftover folder under `.incoming/` is the source (§6.1). The suffix is image-roll's own.
 
 A file or folder that cannot be read stops the run with an error (§8). Ingest never skips an unreadable file.
+
+### 2.1 Cards with a DCIM folder
+
+`DCIM` is the folder every camera writes its pictures to (the DCF standard), so the rule names no camera. A card also holds files of its own beside it: logs, index databases, firmware folders. Some of them change each day the camera is used, so ingesting them would bring a new `other` shot with every card.
+
+1. When the folder given to ingest holds a folder named `DCIM` at its top, in any letter case and not a symbolic link, ingest walks only that folder (each one, when a case-sensitive card holds two spellings). Every other entry at the top is left out and not opened. A folder counts as one entry.
+2. Paths in the roll keep the `DCIM/...` prefix, in the case the card uses. The duplicate check, the free-space check and the roll's source name see only the files ingest copies.
+3. The summary counts the entries left out and names the first five, as it does for housekeeping: `left out beside DCIM  3 (ACTIVITY, FFDB, UPD)`. The line is absent when nothing was left out. Housekeeping at the top (`.Trashes`) stays in the housekeeping count. A link, a special file or a name that is not valid UTF-8 at the top is still named under "not copied" (the list in §2 above), so nothing goes unreported.
+4. A folder with no top-level `DCIM`, such as a phone export or a folder of files, is ingested whole. So is a folder where `DCIM` is a file or sits deeper, such as `backup/DCIM`.
+5. A card inserted again after the camera wrote a new log beside `DCIM` imports nothing and makes no roll.
 
 ## 3. Duplicates
 
