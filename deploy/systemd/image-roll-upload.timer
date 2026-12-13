@@ -1,0 +1,30 @@
+# image-roll: start the upload every 15 minutes, as a fallback for the path unit.
+#
+# image-roll-upload.path starts the upload when READY appears, but it checks its
+# glob only when an event arrives on the outbox folder itself. Promote touches the
+# outbox folder after it writes READY for that reason (issue #43). This timer
+# catches what the path unit can still miss:
+#   - a READY written inside a roll folder with no event on the outbox folder,
+#     such as a READY touched by hand for a retry,
+#   - a promote that died between writing READY and touching the outbox folder,
+#   - any other miss of the same kind.
+#
+# A run with nothing READY is safe and cheap: it skips every folder without READY
+# (a promote still running, FAILED, UPLOADING) with one line each, retries no
+# failed roll, starts no immich-go, and finishes any record, archive or close that
+# an earlier run left (docs/promote-upload.md, section 5). systemd never runs the
+# service twice at once, so the timer and the path unit cannot start two uploads.
+#
+# Persistent= applies to calendar timers only. After a boot, OnBootSec starts the
+# first run, and each later run starts 15 minutes after the previous one ended.
+[Unit]
+Description=image-roll: start the upload every 15 minutes, in case the path unit missed READY
+Documentation=https://github.com/johnmathews/image-roll/blob/main/docs/runbook.md
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=15min
+Unit=image-roll-upload.service
+
+[Install]
+WantedBy=timers.target
