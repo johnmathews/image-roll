@@ -131,6 +131,11 @@ export interface ApiRoll {
       set_aside_at: string
       delete_after: string
     }
+    /** Null until the upload is recorded (docs/api.md §4.2.2). */
+    not_in_immich: null | {
+      count: number
+      files: { path: string; library_path: string | null; reason: string }[]
+    }
   }
   groups: { id: number; position: number; kind: string; shots: ApiShot[] }[]
   not_scored: ApiShot[]

@@ -100,6 +100,19 @@ The app has one user. `src/image_roll/web/auth.py` and `session.py` hold the log
 2. The ingest's roll is the demo roll, `2026-12-11_demo_01`, so "Open roll" opens it.
 3. The other states are written once. An ended run is shown for 10 minutes, as any run is.
 
+### 2.2 A demo roll with files not in Immich
+
+`image-roll demo-upload LEFT_OUT` takes the demo roll past review, so the app's note of files not in Immich (§4.2.2) can be seen and tested without Immich. It marks keep the best shot of each burst and every single, approves the roll, then runs the real upload, archive and close. The one stand-in is immich-go: a script the command writes into a temporary folder, which contacts no server and writes a log that names the files to leave out, as immich-go 0.32.0 names a file it does not upload.
+
+| `LEFT_OUT` | The roll's `not_in_immich` then lists |
+| --- | --- |
+| `none` | no file |
+| `one` | `DCIM/MISC/INDEX.BIN`, "discovered unknown file: useless file" |
+| `many` | 14 files: every kept file that is not a JPEG or a HEIC. The RAW stand-ins and the videos read "discovered unsupported file: unsupported file type", the sidecar and `INDEX.BIN` "discovered unknown file: useless file". These reasons are the demo's, not a real log's |
+
+1. The roll ends `closed`, its kept files in `library/2026/12/11/` and the others set aside.
+2. Only the demo roll is touched, and only while it is under review. On a dataset with no demo roll, or one already approved, the command changes nothing and says what to do.
+
 ## 3. Errors
 
 Every error has one shape, FastAPI's own validation errors included.

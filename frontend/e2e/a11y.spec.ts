@@ -551,6 +551,62 @@ test.describe('a closed roll', () => {
   }
 })
 
+// W31: the note that names the files immich-go left out, on a closed roll that
+// `image-roll demo-upload` took past review with one file and with 14 left out.
+test.describe('files not in Immich', () => {
+  const rolls = { one: null as Demo | null, many: null as Demo | null }
+
+  test.beforeAll(async () => {
+    for (const leftOut of ['one', 'many'] as const) {
+      const demo = await startDemo()
+      await imageRoll(demo.root, ['demo-upload', leftOut])
+      rolls[leftOut] = demo
+    }
+  })
+  test.afterAll(async () => {
+    await rolls.one?.stop()
+    await rolls.many?.stop()
+  })
+
+  const openWith = async (page: Page, leftOut: 'one' | 'many'): Promise<void> => {
+    await openSheet(page, rolls[leftOut]!)
+    await expect(page.locator('#not-in-immich [data-part="not-in-immich-file"]')).toHaveCount(
+      leftOut === 'one' ? 1 : 10,
+    )
+  }
+  for (const leftOut of ['one', 'many'] as const) {
+    for (const theme of THEMES) {
+      test(`the note, ${leftOut}: no WCAG A or AA violation in ${theme}`, async ({ page }) => {
+        await openWith(page, leftOut)
+        await setTheme(page, theme)
+        expect(await violations(page)).toEqual([])
+      })
+    }
+
+    test(`the note, ${leftOut}: does not scroll sideways at 375px`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 760 })
+      await openWith(page, leftOut)
+      await settled(page)
+      expect(await fitsItsWidth(page)).toBe(true)
+    })
+  }
+
+  test('the note with every file shown: no violation in either theme', async ({ page }) => {
+    await openWith(page, 'many')
+    await page.getByRole('button', { name: 'Show all 14 files' }).click()
+    for (const theme of THEMES) {
+      await setTheme(page, theme)
+      expect(await violations(page), theme).toEqual([])
+    }
+  })
+
+  test('“Show all 14 files” takes a press over 44px of height on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await openWith(page, 'many')
+    expect(await smallTargets(page, '#not-in-immich button')).toEqual([])
+  })
+})
+
 test.describe('a card copy in progress', () => {
   let copying: Demo
 

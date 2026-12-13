@@ -32,6 +32,7 @@ Exactly one shot has focus. A click or a tap on a shot moves focus to it. A clic
 - **Showing the shots not kept:** ApproveRoll's "Show not kept" leaves only the undecided shots on the grid, in their groups. One line above the grid, in `caption` and `ink-secondary` with `role="status"`, says "Showing the 31 shots not kept. To change a decision, cancel first." A group's line says how many of its shots show: "Burst · 2 of 5 shots · 14:02". A group with none is absent. J and K walk the shots that show. "Show all shots", Cancel or the approval brings every shot back. It is the sheet's only filter.
 - **A decision that wasn't saved:** its InlineError is pinned above the grid, and stays in view while the sheet scrolls.
 - **A roll with one failure:** an InlineError sits above the grid.
+- **An uploaded or closed roll with files not in Immich:** the NotInImmich note sits above the grid, where a refused decision's InlineError sits, and scrolls with the sheet. With none, the sheet is as above.
 
 ## You provide
 
