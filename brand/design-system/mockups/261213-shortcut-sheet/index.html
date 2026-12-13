@@ -1,0 +1,293 @@
+<title>Keyboard shortcuts: the ? sheet and the full keyboard map</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="screen.css">
+<link rel="stylesheet" href="proto.css">
+<!--
+  A mockup (design-system skill, references/mockups.md) for the 2026-12-13 review.
+  The question: what ? and ⌘K open, now that the app is to be driven from the keyboard alone, and
+  what the keyboard shortcut sheet holds and looks like. The contact sheet behind it is drawn by
+  screen.js (linked from ../shared/) with every shot kept or undecided, because the shared files
+  still draw the withdrawn reject state. The sheet, the palette and the bar are drawn by proto.js
+  and proto.css, which try.html wires to the keyboard. Every colour is an existing token.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8) var(--space-12);
+    max-width: 1480px; margin: 0 auto; display: grid; gap: var(--space-12);
+  }
+  .mockup-head { display: grid; gap: var(--space-2); max-width: 78ch; }
+  .mockup-head h1, .option h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-head blockquote { margin: 0; padding-left: var(--space-3); border-left: 2px solid var(--line); color: var(--ink-secondary); }
+  .mockup-meta { color: var(--ink-secondary); }
+  .option { display: grid; gap: var(--space-4); min-width: 0; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  .option > p, .option > ol, .option > ul:not(.measures) { max-width: 78ch; }
+  .option > ol, .option > ul:not(.measures), .mockup-head ul, .mockup-head ol { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-1); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 2px var(--space-2); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .mockup-page code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+    .try a { color: var(--ink); }
+  .map-table { border-collapse: collapse; width: 100%; max-width: 1000px; font-variant-numeric: tabular-nums; }
+  .map-table th, .map-table td { text-align: left; vertical-align: top; padding: var(--space-1) var(--space-4) var(--space-1) 0; border-bottom: 1px solid var(--line); }
+  .map-table thead th { color: var(--ink-secondary); font-weight: 400; }
+  .map-table tbody th { font-weight: 500; padding-top: var(--space-3); color: var(--ink-secondary); }
+  .map-table td:first-child { white-space: nowrap; }
+  .map-table .is-new { color: var(--ink); font-weight: 500; }
+  .map-wrap { overflow-x: auto; max-width: 100%; }
+  .map-keys { display: inline-flex; align-items: center; gap: var(--space-1); }
+
+  /* ---- A 1440px desktop, scaled to the page when the page is narrower ---- */
+  .device-wide .device-screen { width: 1442px; transform-origin: top left; }
+  .device-wide .device-scroll { overflow: hidden; }
+  .devices > .device-wide { flex-basis: 100%; }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-13 · image-roll · review of 2026-12-13</p>
+    <h1 class="title-1">Keyboard shortcuts: the ? sheet and the full keyboard map</h1>
+    <p class="body">What <kbd>?</kbd> and <kbd>⌘K</kbd> open, now that the app is to be driven from the keyboard alone, and what the sheet of keyboard shortcuts holds and looks like. Stays as it is: the contact sheet, the shot view, the command palette’s look, and every key the app has today, except E and where focus goes after P and U.</p>
+    <blockquote class="body"><p>“Generally we want this to be able to be completely keyboard driven (like linear.app).” “The <code>?</code> key (as well as cmnd-k) should bring up a modal of keyboard shortcuts, on a wide desktop screen the modal can be arranged in columns to make good use of space. It should have a search filter at the top too.” John, 2026-12-13</p></blockquote>
+    <p class="body"><b>The conflict.</b> <kbd>⌘K</kbd> already opens the command palette, which lists every command with its key and runs it. One key cannot open two things, so the options below differ in what <kbd>⌘K</kbd> opens. The sheet itself, its content and its columns are the same in all three.</p>
+    <p class="body">Every colour is an existing token: the question proposes no new value. No scrim, as the palette has none (brand design §10, call 5): the contact sheet stays in view round the panel.</p>
+    <p class="body try">Try it with a keyboard: <a href="try.html?option=a">try.html, option A</a> · <a href="try.html?option=b">B</a> · <a href="try.html?option=c">C</a>. Press <kbd>?</kbd>, <kbd>⌘K</kbd>, type to filter, <kbd>G</kbd> then a letter.</p>
+    <p class="body mockup-answer">Answer with the option’s letter, <b>A</b>, <b>B</b> or <b>C</b>, and the four choices in “Questions besides the letter” at the end.</p>
+  </header>
+
+  <section class="option" id="sheet" aria-labelledby="sheet-h">
+    <h2 class="title-2" id="sheet-h">The sheet every option shares</h2>
+    <ol class="body">
+      <li>A panel like the palette’s (<code>panel</code>, a 1px <code>control-border</code>, <code>radius-lg</code>, <code>shadow-overlay</code>), up to 1240px wide, 56px from the top. The keys flow into columns at least 200px wide: <b>five at 1440px</b>, four at 1000px, one on a phone. A group never breaks across two columns.</li>
+      <li>Five groups: <b>Moving, Deciding, Viewing, Going to, App</b>. A row is the command’s name in <code>body</code>, a note in <code>caption</code> and <code>ink-secondary</code> where the key works on one screen only or does something more, and its keys on the right. Two keys that do one job read “J or →”. A sequence reads “G then R”.</li>
+      <li><b>The filter</b> at the top has focus when the sheet opens, as the palette’s field does. Each word typed narrows the rows to those that hold it in the name, the note, the group or a key’s name (“escape”, “shift”, “slash”); the words are set in weight 600 and underlined, with no colour. <b>One character finds its key</b>: <kbd>g</kbd> lists every G sequence, <kbd>p</kbd> Keep shot and Profile, and that keycap takes an <code>ink</code> border. Groups with no row left go, and the columns close up.</li>
+      <li>The sheet is a list, not a menu: a row is not a button and ⏎ runs nothing. Running commands is the palette’s job. Edit is faded to 40% with <code>aria-disabled</code>, as everywhere (call 48).</li>
+      <li>It lists every key of the app, the same on every screen, so it can be learnt. Log out is listed only on a server that asks for a login, as in the palette.</li>
+      <li><b>Close</b> (a quiet button with <kbd>Esc</kbd>) or <kbd>Esc</kbd> closes it and gives focus back to the shot that had it.</li>
+      <li><b>On a phone</b> nothing opens it: a phone has no keys, so no button, bar or palette row offers it, and the phone’s buttons stay as they are (frontend §5.1). <kbd>?</kbd> still opens it in a window under 640px wide that has a keyboard (a desktop browser made narrow, an iPad with a keyboard in split view), as one column over the whole screen, with the field at the TextField’s phone size (44px, 16px text). That is the phone drawn here.</li>
+    </ol>
+    <ul class="measures caption">
+      <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="4.5">A row’s name, ink on panel</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="4.5">A note, a heading, “then” and “or”, ink-secondary on panel</li>
+      <li data-fg="var(--ink)" data-bg="var(--tile)" data-min="4.5">A keycap, ink on tile</li>
+      <li data-fg="var(--control-border)" data-bg="var(--panel)" data-min="3">The panel’s and a keycap’s border, control-border on panel</li>
+      <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="3">A found keycap’s border, ink on panel</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--canvas)" data-min="4.5">The field’s placeholder, ink-secondary on canvas</li>
+      <li data-fg="var(--focus)" data-bg="var(--panel)" data-min="3">The field’s focus ring on panel</li>
+    </ul>
+    <div class="option-states" id="sheet-states"></div>
+  </section>
+
+  <section class="option" id="map" aria-labelledby="map-h">
+    <h2 class="title-2" id="map-h">The full keyboard map</h2>
+    <p class="body">What the sheet lists. <b>Bold</b> marks a key this review proposes or changes; the rest is the app today (frontend §5). The palette’s commands with no key (Keep picks, a roll by name) stay in the palette.</p>
+    <div class="map-wrap"><table class="map-table caption" id="map-table"></table></div>
+  </section>
+
+  <section class="option" id="a" data-recommended aria-labelledby="a-h">
+    <div class="option-head">
+      <h2 class="title-2" id="a-h">A. <kbd>?</kbd> opens the sheet, <kbd>⌘K</kbd> stays the palette</h2>
+      <span class="label option-tag">Option A</span>
+    </div>
+    <p class="body"><kbd>?</kbd> opens the sheet. <kbd>⌘K</kbd> opens the command palette as today, which gains a last heading, Help, with one row, “Keyboard shortcuts” and its <kbd>?</kbd>: typing “short”, “keys” or “help” finds it. The palette’s rows show the new keys too (Full screen <kbd>E</kbd>, Approve roll <kbd>⇧A</kbd>, Roll list G then R). The sheet’s foot names the palette, so each leads to the other. The shortcut bar gains “? Shortcuts”. This is how Linear splits them.</p>
+    <p class="body option-cost">Cost: two windows to learn, one key each. The palette’s heading list grows to six.</p>
+    <p class="body try"><a href="try.html?option=a">Try A</a></p>
+    <ul class="measures caption">
+      <li data-fg="var(--ink)" data-bg="var(--tile)" data-min="4.5">The highlighted row, ink on tile</li>
+      <li data-fg="var(--accent)" data-bg="var(--tile)" data-min="3">Its marker, accent on tile</li>
+    </ul>
+    <div class="option-states" id="a-states"></div>
+  </section>
+
+  <section class="option" id="b" aria-labelledby="b-h">
+    <div class="option-head">
+      <h2 class="title-2" id="b-h">B. <kbd>⌘K</kbd> and <kbd>?</kbd> open the sheet, the palette moves to <kbd>⌘J</kbd></h2>
+      <span class="label option-tag">Option B</span>
+    </div>
+    <p class="body">Both keys open the sheet, exactly as John’s words say. The palette is unchanged but opens with <kbd>⌘J</kbd> (Ctrl J off a Mac). The shortcut bar, the roll list’s foot, the Keycap card and the sheet’s foot all say <kbd>⌘J</kbd>.</p>
+    <p class="body option-cost">Cost: <kbd>⌘K</kbd> means “run a command” in Linear, Slack and GitHub, and in this app since the first build, so the habit breaks. Ctrl J opens the downloads list in Chrome on Windows and Linux, so the page must take it first. Every hint, test and doc that names ⌘K changes. Two keys for one window, and none of the two the obvious one for the palette.</p>
+    <p class="body try"><a href="try.html?option=b">Try B</a></p>
+    <div class="option-states" id="b-states"></div>
+  </section>
+
+  <section class="option" id="c" aria-labelledby="c-h">
+    <div class="option-head">
+      <h2 class="title-2" id="c-h">C. One window, two tabs: Commands and Shortcuts</h2>
+      <span class="label option-tag">Option C</span>
+    </div>
+    <p class="body">The palette and the sheet become one wide window with two tabs above one field. <kbd>⌘K</kbd> opens it on Commands, <kbd>?</kbd> on Shortcuts. Inside, <kbd>⌘K</kbd> goes to Commands, and <kbd>?</kbd> in an empty field goes to Shortcuts; a click on a tab works too. What is typed stays when the tab changes. On Commands the list flows into columns like the sheet, and <kbd>↑</kbd> <kbd>↓</kbd> walk down each column, then the next.</p>
+    <p class="body option-cost">Cost: the palette is rebuilt and loses its narrow, one-column list in the upper third: a quick command now opens a window across the screen. Arrow keys in columns are harder to follow than in one list. A <kbd>?</kbd> typed into a filled field is a character, so the key does two things inside the window.</p>
+    <p class="body try"><a href="try.html?option=c">Try C</a></p>
+    <ul class="measures caption">
+      <li data-fg="var(--ink)" data-bg="var(--tile)" data-min="4.5">The selected tab, ink on tile</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="4.5">The other tab, ink-secondary on panel</li>
+    </ul>
+    <div class="option-states" id="c-states"></div>
+  </section>
+
+  <section class="option" id="questions" aria-labelledby="q-h">
+    <h2 class="title-2" id="q-h">Questions besides the letter</h2>
+    <ol class="body">
+      <li><b>Edit’s new key</b>, now that E is Full screen: <b>D</b> (recommended: Lightroom’s key for its edit view, and free), <kbd>⇧E</kbd>, or no key until editing is built.</li>
+      <li><b>Approve roll from the keyboard</b>: <b><kbd>⇧A</kbd></b> starts the two presses and ⏎ is the second (recommended: Shift keeps it from a stray press, and the second press stays a deliberate one), or no key, only the palette’s row.</li>
+      <li><b>Next and previous roll</b>: <b><kbd>⇧J</kbd> and <kbd>⇧K</kbd></b> (recommended: the shot keys, one level up), or <kbd>]</kbd> and <kbd>[</kbd>, which need AltGr on some European keyboards.</li>
+      <li><b>The theme</b>: <b><kbd>⇧T</kbd></b> (recommended: a second press undoes it), or the palette only, as today (call 18).</li>
+    </ol>
+  </section>
+</main>
+
+<script src="photos.js"></script>
+<script src="screen.js"></script>
+<script src="proto.js"></script>
+<script>
+(() => {
+  const { btn, glyph, mount } = IR
+
+  // ---- The screen behind: a roll in review, every shot kept or undecided ----
+  const ROLLS = [
+    ['2026-12-11_x100vi_01', '48 shots · in review'],
+    ['2026-12-09_iphone_01', 'Analysing 64 of 112 shots'],
+    ['2026-12-02_x100vi_02', '36 shots · uploaded'],
+    ['2026-11-28_x100vi_01', '81 shots · closed'],
+  ]
+  const shell = (option, main) => `<div class="app">
+<aside class="side">
+<p class="side-name title-2">image-roll</p>
+<nav aria-label="Rolls"><p class="rolls-h caption">Rolls</p><ul class="rolls">${ROLLS.map(([n, m], i) => `<li><a class="roll"${i === 0 ? ' aria-current="page"' : ''}><span class="roll-name code">${n}</span><span class="roll-meta caption">${m}</span></a></li>`).join('')}</ul></nav>
+<div class="side-narrow">${btn('Rolls', 'quiet')}${btn('Commands', 'quiet')}</div>
+<p class="side-foot caption"><kbd>${SS.PALETTE[option]}</kbd>Search and commands</p>
+</aside>
+<main class="main">${main}</main>
+</div>`
+  const head = () => `<header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept">${glyph.kept}<b class="title-3">17</b>kept</li>
+<li><b class="title-3">31</b>undecided</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+${btn('Approve roll', 'primary')}
+</header>`
+  const tile = (s) => IR.shot({ ...s, focused: s.no === 28, reasons: s.reasons && s.reasons.replace('Subject soft', 'Soft'), state: s.state === 'kept' ? 'kept' : 'undecided' })
+  const sheetHtml = () => `<div class="sheet">${IR.groups().map((g) => `<section class="group" style="--n:${g.shots.length}">
+<header class="group-head"><h3 class="title-3">${g.name}</h3><span class="group-meta caption">${g.meta}</span></header>
+${g.shots.map(tile).join('\n')}
+</section>`).join('')}</div>`
+  const touch = () => `<div class="touch">${btn('Keep shot')}${btn('Open shot')}${btn('Edit shot', 'secondary', { attrs: 'aria-disabled="true" style="opacity:.4"' })}</div>`
+  // over: the layer drawn on top (the sheet or the palette). barState: 'sheet' or 'g'.
+  const screen = (option, over = '', barState = 'sheet') => shell(option, `${head()}${sheetHtml()}${SS.bar(option, barState)}${touch()}`).replace(/<\/div>$/, `${over}</div>`)
+
+  // ---- Devices: a 1440px desktop besides the shared 1000px desktop and 390px phone ----
+  const LABEL = { wide: 'Desktop, 1440px', desktop: 'Desktop, 1000px', phone: 'Phone, 390px' }
+  const device = (kind, theme, html, h) => `<figure class="device device-${kind}">
+<figcaption class="caption">${LABEL[kind]} · ${theme}</figcaption>
+<div class="device-scroll" tabindex="0" role="group" aria-label="${LABEL[kind]} screen, ${theme} theme"><div class="device-screen" data-theme="${theme}" style="--h:${h}px">${html}</div></div>
+</figure>`
+  const H = { wide: 860, desktop: 700, phone: 760 }
+  const stage = (title, note, screens) => `<div class="stage">
+<div class="stage-head"><h3 class="label">${title}</h3>${note ? `<p class="caption stage-note">${note}</p>` : ''}</div>
+<div class="devices">${screens.map(([k, t, html, h]) => device(k, t, html, h || H[k])).join('\n')}</div>
+</div>`
+
+  // ---- The sheet every option shares (drawn with A's App rows) ----
+  const S = (q, kind) => screen('a', SS.sheet({ option: 'a', query: q, id: `q-${kind}-${Math.random().toString(36).slice(2, 7)}` }))
+  mount('sheet-states', [
+    stage('Open, 1440px', 'Five columns, one per group. The filter has focus. The contact sheet stays in view round the panel.',
+      [['wide', 'dark', S('', 'w')], ['wide', 'light', S('', 'w')]]),
+    stage('Open, 1000px', 'Four columns: Deciding moves under Moving to balance the heights. The panel scrolls inside when the window is short.',
+      [['desktop', 'dark', S('', 'd')], ['desktop', 'light', S('', 'd')]]),
+    stage('Open, a narrow window with a keyboard', 'One column over the whole screen, a Close button at the top. A phone itself never opens it.',
+      [['phone', 'dark', S('', 'p')], ['phone', 'light', S('', 'p')]]),
+    stage('Typed “keep”', 'Only Deciding has rows that hold the word, so one group is left and the columns close up.',
+      [['wide', 'dark', S('keep', 'w'), 520], ['desktop', 'light', S('keep', 'd'), 460], ['phone', 'light', S('keep', 'p'), 520]]),
+    stage('Typed “g”: one character finds its key', 'Every G sequence, with the G keycap marked.',
+      [['desktop', 'dark', S('g', 'd'), 520], ['phone', 'light', S('g', 'p'), 620]]),
+    stage('Typed “sheet”', 'Words match the notes too: four rows hold “sheet”, two of them only in their note, “Contact sheet”.',
+      [['desktop', 'light', S('sheet', 'd'), 460]]),
+    stage('Nothing matches “rotate”', 'One line, and where the commands without a key are.',
+      [['desktop', 'dark', S('rotate', 'd'), 420], ['phone', 'light', S('rotate', 'p'), 520]]),
+    stage('After G', 'Not the sheet, but part of the same map: after G the shortcut bar lists where G goes, for 1.5 seconds or until the second key. Esc cancels. A screen reader hears it once (a polite live region).',
+      [['desktop', 'dark', screen('a', '', 'g'), 460], ['desktop', 'light', screen('a', '', 'g'), 460]]),
+  ].join(''))
+
+  // ---- The full map, as a table ----
+  const NEW = new Set(['Keep shot', 'Clear keep', 'Approve roll', 'Edit shot', 'Full screen', 'Roll list', 'Contact sheet', 'Settings', 'Profile', 'Next roll', 'Previous roll', 'Search', 'Keyboard shortcuts', 'Switch to light theme', 'Log out'])
+  const WHAT = {
+    'Keep shot': 'Changed: focus moves on to the next shot after the keep.',
+    'Clear keep': 'Changed: focus moves on after the clear too.',
+    'Approve roll': 'New: the first of the two presses. Focus goes to “Approve 17 shots”, so ⏎ is the second; Esc cancels.',
+    'Edit shot': 'Moved off E. Still “Edit is coming. Nothing changed.” Question 1.',
+    'Full screen': 'New, on E: the shot alone, from the sheet or the shot view.',
+    'Roll list': 'New. On a phone the roll list is behind “Rolls”.',
+    'Contact sheet': 'New: back to the sheet of the roll last open.',
+    Settings: 'New: lands on the Settings screen another mockup of this review proposes.',
+    Profile: 'New: the Profile screen, where the password changes.',
+    'Next roll': 'New: the next roll’s contact sheet. Question 3.',
+    'Previous roll': 'New.',
+    Search: 'New: shots, rolls and the docs; no tags or people for now.',
+    'Keyboard shortcuts': 'New: this sheet.',
+    'Switch to light theme': 'New key; the palette row stays. Reads “Switch to dark theme” in light. Question 4.',
+    'Log out': 'No key of its own: through the palette, or on Profile. Only on a server that asks for a login.',
+  }
+  const rowsHtml = SS.groups('a').map((g) => `<tbody><tr><th colspan="3" scope="colgroup">${g.title}</th></tr>${g.rows.map((r) => {
+    const isNew = NEW.has(r.label) && !r.now
+    return `<tr><td><span class="map-keys">${SS.keysHtml(r.keys)}</span></td><td${isNew ? ' class="is-new"' : ''}>${r.label}${r.where ? ` <span class="mockup-meta">· ${r.where}</span>` : ''}</td><td>${WHAT[r.label] || 'As today.'}</td></tr>`
+  }).join('')}</tbody>`).join('')
+  document.getElementById('map-table').innerHTML = `<thead><tr><th scope="col">Keys</th><th scope="col">Does</th><th scope="col">Today, or what changes</th></tr></thead>${rowsHtml}
+<tbody><tr><th colspan="3" scope="colgroup">Every screen, as today</th></tr><tr><td colspan="3">No key runs while the field of the sheet or the palette has the text, while a window is open (except its own keys), or with ⌘, Ctrl or Alt held, except the palette’s. J, K and the arrows repeat when held; nothing else does.</td></tr></tbody>`
+
+  // ---- A ----
+  const P = (option, q, sel) => SS.palette({ option, query: q, sel, id: `p-${Math.random().toString(36).slice(2, 7)}` })
+  mount('a-states', [
+    stage('⌘K: the palette as built, with the new keys on its rows', 'The rows that gained a key show it. The Help heading is last, below Login, so it shows when the list is scrolled or filtered.',
+      [['desktop', 'dark', screen('a', P('a', '')), 700], ['desktop', 'light', screen('a', P('a', '')), 700]]),
+    stage('⌘K, typed “short”', 'The palette finds the sheet. ⏎ closes the palette and opens the sheet.',
+      [['desktop', 'dark', screen('a', P('a', 'short')), 420], ['phone', 'light', screen('a', P('a', 'short')), 520]]),
+    stage('?: the sheet', 'Its foot names the palette and its key.',
+      [['desktop', 'light', screen('a', SS.sheet({ option: 'a', id: 'qa1' }))]]),
+  ].join(''))
+
+  // ---- B ----
+  mount('b-states', [
+    stage('⌘K or ?: the sheet', 'The App group lists both keys for the sheet and ⌘J for the palette. The foot and the roll list’s foot say ⌘J.',
+      [['desktop', 'dark', screen('b', SS.sheet({ option: 'b', id: 'qb1' }))], ['wide', 'light', screen('b', SS.sheet({ option: 'b', id: 'qb2' }))]]),
+    stage('⌘J: the palette, unchanged but for its key', 'No Help row: the sheet has two keys of its own.',
+      [['desktop', 'light', screen('b', P('b', '')), 700]]),
+  ].join(''))
+
+  // ---- C ----
+  const C = (tab, q = '') => screen('c', tab === 'commands' ? P('c', q) : SS.sheet({ option: 'c', query: q, id: `qc-${Math.random().toString(36).slice(2, 7)}` }))
+  mount('c-states', [
+    stage('?: the Shortcuts tab', 'The tabs take the place of the title. The window is the sheet’s, so the Commands tab is as wide.',
+      [['desktop', 'dark', C('shortcuts')], ['desktop', 'light', C('shortcuts')]]),
+    stage('⌘K: the Commands tab', 'The palette’s list in columns: Shot, Roll and Go to side by side. The highlighted row keeps its amber marker.',
+      [['desktop', 'dark', C('commands'), 520], ['wide', 'light', C('commands'), 520]]),
+    stage('Typed “keep”, then a switch of tab', 'What is typed stays: two commands on Commands, two keys on Shortcuts.',
+      [['desktop', 'dark', C('commands', 'keep'), 360], ['desktop', 'light', C('shortcuts', 'keep'), 420], ['phone', 'light', C('shortcuts', 'keep'), 560]]),
+  ].join(''))
+
+  // The 1440px screens: scale to the page when it is narrower.
+  const fit = () => {
+    for (const fig of document.querySelectorAll('.device-wide')) {
+      const scr = fig.querySelector('.device-screen')
+      const box = fig.parentElement.clientWidth
+      const s = Math.min(1, box / 1442)
+      scr.style.transform = s < 1 ? `scale(${s})` : ''
+      fig.querySelector('.device-scroll').style.height = `${parseFloat(scr.style.getPropertyValue('--h')) * s}px`
+      fig.querySelector('.device-scroll').style.width = `${1442 * s}px`
+    }
+  }
+  fit()
+  addEventListener('resize', fit)
+  IR.measure()
+})()
+</script>

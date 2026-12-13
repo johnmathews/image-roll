@@ -1,0 +1,264 @@
+<title>Where focus goes after a decision, and what E opens</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="screen.css">
+<link rel="stylesheet" href="proto.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). The question is about behaviour, so every
+  screen on this page is the live prototype in proto.js: the contact sheet, the shot detail and the
+  large view of a drawn roll of 12 shots in 3 groups, in the markup of the components' previews
+  (../shared/screen.js and screen.css), drawn at real size and scaled to fit. try.html is the same
+  prototype at full size with a switch for each option and the theme. Every colour is an existing
+  token: the question proposes no colour.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8) var(--space-12);
+    max-width: 1440px; margin: 0 auto; display: grid; gap: var(--space-12);
+  }
+  .mockup-head { display: grid; gap: var(--space-2); max-width: 78ch; }
+  .mockup-head h1, .option h2, .question h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p, .question p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .question { display: grid; gap: var(--space-6); min-width: 0; }
+  .question-head { display: grid; gap: var(--space-2); max-width: 78ch; }
+  .option { display: grid; gap: var(--space-3); min-width: 0; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  .option > p, .option > ul:not(.measures), .question-head ul, .question-head ol, .mockup-head ul { max-width: 78ch; }
+  .option > ul:not(.measures), .question-head ul, .question-head ol, .mockup-head ul, .sub ul { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-1); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 2px var(--space-2); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .mockup-page code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+  .mockup-page a { color: var(--ink); }
+  .copy-table { border-collapse: collapse; max-width: 100%; font-variant-numeric: tabular-nums; }
+  .copy-table th, .copy-table td { text-align: left; vertical-align: top; padding: var(--space-1) var(--space-4) var(--space-1) 0; border-bottom: 1px solid var(--line); }
+  .copy-table th { color: var(--ink-secondary); font-weight: 400; }
+  .copy-wrap { overflow-x: auto; max-width: 100%; }
+  .sub { display: grid; gap: var(--space-2); max-width: 78ch; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+  .sub h3 { margin: 0; }
+  .keys-inline kbd { margin-inline: 1px; }
+
+  /* ---- The live screens: drawn at real size, scaled to the column ---- */
+  .protos { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-4); min-width: 0; }
+  .proto-fig { margin: 0; display: grid; gap: var(--space-1-5); min-width: 0; }
+  .proto-fig[data-kind="desktop"] { flex: 1 1 640px; max-width: 1002px; }
+  .proto-fig[data-kind="phone"] { flex: 0 1 390px; }
+  .proto-fig figcaption { color: var(--ink-secondary); display: flex; flex-wrap: wrap; gap: 0 var(--space-2); }
+  .proto-echo { flex-basis: 100%; color: var(--ink); min-height: 18px; }
+  .proto-box { position: relative; width: 100%; overflow: hidden; border-radius: var(--radius-lg); }
+  .proto-box > .proto-root { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+  .bar-sample { container: barsample / inline-size; border: 1px solid var(--control-border); border-radius: var(--radius-lg); overflow: hidden; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; }
+  .bar-sample .keys { border-top: 0; }
+  .bar-samples { display: grid; gap: var(--space-2); max-width: 820px; }
+  .bar-samples p { color: var(--ink-secondary); }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-13 · image-roll · live prototype</p>
+    <h1 class="title-1">Where focus goes after a decision, and what E opens</h1>
+    <p class="body">Two of the owner’s requests of 2026-12-13. “When I pick or don’t pick an image, I want the focus to move to the next image automatically.” And: “It would be useful to be able to press E to make an image full screen, so that I can see it in more detail before choosing if I pick it or not. If I pick or don’t pick a full screen image, I want the next image that is loaded to also be full screen.”</p>
+    <p class="body">Stays as it is: the sheet, the tiles and the pencil loop, the shot detail and its side panel, J and K, ⏎ to open, Esc to go back, Z to undo, the toast and its 8 seconds, and the phone’s buttons.</p>
+    <p class="body"><b>Every screen on this page is live.</b> Click one, then press the keys: <span class="keys-inline"><kbd>J</kbd> <kbd>K</kbd> move, <kbd>P</kbd> keep, <kbd>U</kbd> clear the keep, <kbd>Z</kbd> undo, <kbd>E</kbd> full screen, <kbd>Esc</kbd> back, <kbd>⏎</kbd> open, <kbd>⇧E</kbd> Edit</span>. A click on a shot gives it focus, a second click opens it. On a phone screen, tap the buttons. Each screen starts after a scripted press, and the line above it says what the last press did. “Open full size” opens <code>try.html</code>, the same prototype filling the window, with a switch for every option and the theme.</p>
+    <p class="body mockup-answer">Answer with two letters, one per question: <b>1A</b>, <b>1B</b> or <b>1C</b>, then <b>2A</b>, <b>2B</b> or <b>2C</b>. The smaller choices under each question have a recommendation, so only a different pick needs a word.</p>
+  </header>
+
+  <section class="question" id="q1" aria-labelledby="q1-h">
+    <div class="question-head">
+      <h2 class="title-1" id="q1-h">1. Where focus goes after P or U</h2>
+      <p class="body">P and U become the two presses that decide and move on. “Don’t pick” has no key of its own, because the app has no reject (ADR-0013): a shot not marked keep is discarded when the roll is approved. So U is “don’t pick”:</p>
+      <ul class="body">
+        <li><b>P</b> keeps the shot and moves on. On a shot already kept it changes nothing and moves on.</li>
+        <li><b>U</b> clears the keep and moves on. On an undecided shot it changes nothing and moves on, as J does.</li>
+        <li>The same on every screen: the contact sheet, the shot detail and the full screen view. The palette’s “Keep shot” and “Clear keep” and the phone’s buttons do what the keys do.</li>
+        <li>A held P still acts once (frontend.md §5 item 7). A quick double press now keeps two shots, and the toast names the second, so Z undoes it.</li>
+        <li>The toast names the shot, because focus has left it: “Kept DSCF4135.” in place of “Kept 1 shot.”, like the Undo toast’s “Undone. DSCF4129 is undecided again.”</li>
+      </ul>
+      <p class="body">Each screen below starts on shot 30, DSCF4135, the last shot of Group 8, and presses P once. Shot 32, the first of Group 9, is already kept.</p>
+    </div>
+
+    <section class="option" id="q1a" data-recommended aria-labelledby="q1a-h">
+      <div class="option-head"><h3 class="title-2" id="q1a-h">1A. The next shot in order, across groups</h3><span class="label option-tag">Option 1A</span></div>
+      <p class="body">Focus moves to the next shot the sheet shows, as J does, into the next group at a group’s end. P is “keep and J”, U is “clear and J”. Cost: on a second pass a kept shot gets focus again, and a reviewer who keeps one shot of a burst passes over the rest with J or U.</p>
+      <div class="protos" id="q1a-protos"></div>
+    </section>
+
+    <section class="option" id="q1b" aria-labelledby="q1b-h">
+      <div class="option-head"><h3 class="title-2" id="q1b-h">1B. The next undecided shot</h3><span class="label option-tag">Option 1B</span></div>
+      <p class="body">Focus moves to the next shot that is not kept, passing over every kept shot, across groups. Cost: focus can jump a long way, a burst’s kept shot is out of the comparison, and a pass that clears keeps needs J between them, because U lands on the next undecided shot and not on the next kept one.</p>
+      <div class="protos" id="q1b-protos"></div>
+    </section>
+
+    <section class="option" id="q1c" aria-labelledby="q1c-h">
+      <div class="option-head"><h3 class="title-2" id="q1c-h">1C. The next shot in order, stopping at the end of a group</h3><span class="label option-tag">Option 1C</span></div>
+      <p class="body">As 1A inside a group. On a group’s last shot the decision is made and focus stays, so the reviewer can look back over the burst. J moves into the next group. Cost: one more press per group, and a P that seems to do nothing at a group’s end.</p>
+      <div class="protos" id="q1c-protos"></div>
+    </section>
+
+    <div class="sub">
+      <h3 class="title-3">Also in question 1</h3>
+      <ul class="body">
+        <li><b>On the last shot of the roll</b> (1A and 1B): the decision is made and focus <b>stays</b> (recommended), or it goes to the first undecided shot from the top. Staying is what J does on the last shot. Going to the top could take a reviewer who thinks the roll is done back to a shot reviewed long ago.</li>
+        <li><b>Z</b> undoes the last decision and <b>puts focus back on the shot it undid</b> (recommended), in the full screen view too, or leaves focus where it is. With auto-advance the undone shot is always behind focus, so the reviewer sees what changed back.</li>
+      </ul>
+      <p class="caption mockup-meta">Both alternatives are in try.html: “Last shot” and “Z”.</p>
+    </div>
+  </section>
+
+  <section class="question" id="q2" aria-labelledby="q2-h">
+    <div class="question-head">
+      <h2 class="title-1" id="q2-h">2. What E opens</h2>
+      <p class="body">In every option:</p>
+      <ul class="body">
+        <li>E on the contact sheet or in the shot detail shows the focused shot large.</li>
+        <li>P or U decides and loads the next shot, still large, where question 1 says. J and K move without deciding.</li>
+        <li>E or Esc goes back to where E was pressed, with the shot now on screen focused, so the sheet has scrolled to it.</li>
+        <li>The photo is clean, as in the shot detail (call 13), so the shot’s name and state are in words beside it. The toast sits above the bar.</li>
+        <li>By pointer: a click on the photo in the shot detail shows it large, and a click on the large photo goes back. The palette gains “View full screen”.</li>
+        <li>A video shows its poster, as the shot detail does today.</li>
+      </ul>
+      <p class="body">Each screen below starts on shot 28, DSCF4133, presses E, then P: 28 is kept and shot 27 loads, still large. Sizes on a 1440 by 900 window: 2A 1246 by 831px; 2B as large as 2A plus the height of the browser’s own tabs and bars, about 80px more on a laptop; 2C 1131 by 754px.</p>
+    </div>
+
+    <section class="option" id="q2a" data-recommended aria-labelledby="q2a-h">
+      <div class="option-head"><h3 class="title-2" id="q2a-h">2A. The photo filling the app’s window</h3><span class="label option-tag">Option 2A</span></div>
+      <p class="body">The photo is fitted whole on <code>canvas</code> over the whole window, the roll list and the header included. A bar along the bottom, drawn like the ShortcutBar, holds the shot’s number and file name, its state with its glyph, its place in its group, and the keys. The browser stays as it is, so the browser’s own full screen (⌃⌘F, F11) makes it larger still. Cost: a new view to build and keep, about the size of the ShotDetail’s photo part.</p>
+      <div class="protos" id="q2a-protos"></div>
+    </section>
+
+    <section class="option" id="q2b" aria-labelledby="q2b-h">
+      <div class="option-head"><h3 class="title-2" id="q2b-h">2B. The browser’s real full screen, with the same bar</h3><span class="label option-tag">Option 2B</span></div>
+      <p class="body">As 2A, and E also asks the browser for full screen (the Fullscreen API), so the browser’s tabs and bars go too. Cost: the browser shows its own message, “Press Esc to exit full screen”, on every entry, drawn here in the app’s colours. Esc belongs to the browser while it is full screen: the app learns of it afterwards and goes back. Safari on an iPhone has no full screen for a page. In try.html, E asks the real browser.</p>
+      <div class="protos" id="q2b-protos"></div>
+    </section>
+
+    <section class="option" id="q2c" aria-labelledby="q2c-h">
+      <div class="option-head"><h3 class="title-2" id="q2c-h">2C. The shot detail, its side panel folded away</h3><span class="label option-tag">Option 2C</span></div>
+      <p class="body">E opens the shot detail with the side panel hidden, so the photo takes the whole main column. The roll list, the head with “Back to contact sheet” and the ShortcutBar stay, and the head gains the shot’s name and state. Cost: the smallest photo of the three, about 9% narrower than 2A on a 1440px window, with the roll list still beside it. The least to build: a state of the ShotDetail.</p>
+      <div class="protos" id="q2c-protos"></div>
+    </section>
+
+    <div class="sub">
+      <h3 class="title-3">Also in question 2: Edit’s key</h3>
+      <p class="body">E has said “Edit is coming. Nothing changed.” until editing is built (issue #14, call 48). Taking E for full screen leaves Edit two ways:</p>
+      <ul class="body">
+        <li><b>⇧E for Edit</b> (recommended). The faded hint in the ShortcutBar reads <kbd>⇧E</kbd> Edit, the side panel’s button carries ⇧E, and ⇧E says “Edit is coming. Nothing changed.” Call 48 stands as it is, with one key changed. The shortcut handler drops ⌘, Ctrl and Alt, not Shift, so ⇧E is free.</li>
+        <li><b>No key until Edit is built.</b> The faded hint leaves the ShortcutBar, and Edit stays faded in the side panel, the palette and the phone’s bar. The key is chosen when Edit is built. Cost: a keyboard reader no longer meets Edit in the bar.</li>
+      </ul>
+      <div class="bar-samples" id="bar-samples"></div>
+    </div>
+  </section>
+
+  <section class="question" id="phone" aria-labelledby="phone-h">
+    <div class="question-head">
+      <h2 class="title-1" id="phone-h">On a phone</h2>
+      <p class="body">A phone has no keys, so the same behaviour goes on the PhoneActionBar’s buttons, and nothing new is drawn:</p>
+      <ul class="body">
+        <li><b>Full screen is “Open shot”.</b> At 390px the shot detail already shows the photo the full width of the screen, with “Previous shot” and “Next shot” under it, so E’s view adds nothing there in any option. The phone keeps “Edit shot (coming)” as it is.</li>
+        <li><b>Auto-advance is “Keep shot” and “Clear keep”.</b> In the shot detail they decide and load the next shot where question 1 says. “Next shot” passes over a shot and leaves it undecided, which is U on an undecided shot. On the contact sheet they decide and move focus to the next tile, scrolling it into view.</li>
+      </ul>
+      <p class="body">Left: the sheet after “Keep shot” on shot 23. Right: the shot detail after “Open shot” on shot 28, then “Keep shot”: shot 27 loads.</p>
+    </div>
+    <div class="protos" id="phone-protos"></div>
+  </section>
+
+  <section class="question" id="colour" aria-labelledby="colour-h">
+    <div class="question-head">
+      <h2 class="title-1" id="colour-h">The colour</h2>
+      <p class="body">No new colour. The large view is <code>canvas</code>, the darkest surface, so nothing beside the photo is brighter than it. Its bar uses the ShortcutBar’s pairs, and the state uses <code>keep</code> and <code>ink-secondary</code> as the tile’s caption does. Measured on the page (dark, light):</p>
+    </div>
+    <ul class="measures caption">
+      <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="4.5">The shot’s number, ink on canvas</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--canvas)" data-min="4.5">File name, place and key labels, ink-secondary on canvas</li>
+      <li data-fg="var(--keep)" data-bg="var(--canvas)" data-min="4.5">Kept, keep on canvas</li>
+      <li data-fg="var(--ink)" data-bg="var(--tile)" data-min="4.5">A keycap, ink on tile</li>
+      <li data-fg="var(--control-border)" data-bg="var(--canvas)" data-min="3">A keycap’s edge, control-border on canvas</li>
+      <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="4.5">The toast and 2B’s drawn message, ink on panel</li>
+      <li data-fg="var(--focus)" data-bg="var(--tile)" data-min="3">The focus ring on a group’s band, focus on tile</li>
+      <li data-fg="color-mix(in srgb, var(--ink-secondary) 40%, var(--canvas))" data-bg="var(--canvas)" data-min="0">The faded ⇧E Edit hint at 40% (no minimum: switched off, call 48)</li>
+    </ul>
+  </section>
+
+  <section class="question" id="words" aria-labelledby="words-h">
+    <div class="question-head">
+      <h2 class="title-1" id="words-h">The words</h2>
+    </div>
+    <div class="copy-wrap">
+      <table class="copy-table caption">
+        <thead><tr><th scope="col">Where</th><th scope="col">Today</th><th scope="col">Proposed</th></tr></thead>
+        <tbody>
+          <tr><td>The toast after P</td><td>Kept 1 shot.</td><td>Kept DSCF4135.</td></tr>
+          <tr><td>The toast after U on a kept shot</td><td>Cleared the keep on 1 shot.</td><td>Cleared the keep on DSCF4135.</td></tr>
+          <tr><td>P on a kept shot, U on an undecided one</td><td>Nothing</td><td>No toast: nothing changed. Focus moves on</td></tr>
+          <tr><td>ShortcutBar, the contact sheet</td><td>J K Move · P Keep · U Clear · E Edit · ⏎ Open · ⌘K Commands</td><td>J K Move · P Keep · U Clear · E Full screen · ⏎ Open · ⇧E Edit (faded) · ⌘K Commands</td></tr>
+          <tr><td>ShortcutBar, the shot detail</td><td>J K Next and previous · P Keep · U Clear · E Edit · Esc Back · ⌘K Commands</td><td>J K Next and previous · P Keep · U Clear · E Full screen · Esc Back · ⇧E Edit (faded) · ⌘K Commands</td></tr>
+          <tr><td>The large view’s bar (2A, 2B)</td><td></td><td><code>28</code> DSCF4133 · Undecided · Group 8 · 1 of 4, then J K Next and previous · P Keep · U Clear · E Esc Back</td></tr>
+          <tr><td>The palette</td><td></td><td>View full screen (E), and on the large view “Leave full screen” (Esc)</td></tr>
+          <tr><td>The side panel’s Edit button</td><td>Edit shot E</td><td>Edit shot ⇧E (faded)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script src="photos.js"></script>
+<script src="screen.js"></script>
+<script src="proto.js"></script>
+<script>
+(() => {
+  const W = { desktop: 1002, phone: 390 }, H = { desktop: 640, phone: 720 }
+  const mounts = []
+  let n = 0
+  // A live screen: a figure with a caption, a box the screen is scaled into, and the screen.
+  const screen = (kind, theme, opts) => {
+    const id = `proto-${++n}`
+    const q = new URLSearchParams({ adv: opts.advance, view: opts.view, theme, focus: opts.focus })
+    mounts.push({ id, opts })
+    return `<figure class="proto-fig" data-kind="${kind}">
+<figcaption class="caption"><span>${kind === 'phone' ? 'Phone, 390px' : 'Desktop'} · ${theme}</span><a href="try.html?${q}">Open full size</a><span class="proto-echo" id="${id}-echo" aria-live="polite"></span></figcaption>
+<div class="proto-box" data-w="${W[kind]}" data-h="${H[kind]}"><div class="device-screen proto-root" id="${id}" data-theme="${theme}" tabindex="0" role="application" aria-label="${kind === 'phone' ? 'Phone' : 'Desktop'} screen, ${theme} theme" style="width:${W[kind]}px;height:${H[kind]}px"></div></div>
+</figure>`
+  }
+  const put = (id, html) => { document.getElementById(id).innerHTML = html }
+
+  for (const adv of ['a', 'b', 'c']) {
+    const o = { advance: adv, view: 'a', focus: 30 }
+    put(`q1${adv}-protos`, screen('desktop', 'dark', { ...o, script: ['p'] }) + screen('phone', 'light', { ...o, script: ['press:keep'] }))
+  }
+  for (const view of ['a', 'b', 'c']) {
+    const o = { advance: 'a', view, focus: 28, script: ['e', 'p'] }
+    put(`q2${view}-protos`, screen('desktop', 'dark', o) + screen('desktop', 'light', o))
+  }
+  put('phone-protos',
+    screen('phone', 'dark', { advance: 'a', view: 'a', focus: 23, script: ['press:keep'] }) +
+    screen('phone', 'light', { advance: 'a', view: 'a', focus: 28, script: ['press:open', 'press:keep'] }))
+
+  // Edit's key: the contact sheet's ShortcutBar both ways, in both themes.
+  const k = (keys, label, off) => `<span class="key caption"${off ? ' aria-disabled="true"' : ''}>${keys.map((x) => `<kbd>${x}</kbd>`).join('')}${label}</span>`
+  const bar = (edit) => `<footer class="keys">${k(['J', 'K'], 'Move')}${k(['P'], 'Keep')}${k(['U'], 'Clear')}${k(['E'], 'Full screen')}${k(['⏎'], 'Open')}${edit ? k(['⇧E'], 'Edit', true) : ''}${k(['⌘K'], 'Commands')}</footer>`
+  put('bar-samples', ['dark', 'light'].map((t) =>
+    `<p class="caption">${t}: ⇧E for Edit (recommended), then no key until Edit is built</p><div class="bar-sample" data-theme="${t}">${bar(true)}</div><div class="bar-sample" data-theme="${t}">${bar(false)}</div>`).join(''))
+
+  // Scale each screen to its box, and mount the prototype in it.
+  const fit = (box) => {
+    const w = Number(box.dataset.w), h = Number(box.dataset.h)
+    const s = Math.min(1, box.clientWidth / w)
+    box.firstElementChild.style.transform = s < 1 ? `scale(${s})` : ''
+    box.style.height = `${Math.round(h * s)}px`
+  }
+  const ro = new ResizeObserver((entries) => entries.forEach((e) => fit(e.target)))
+  for (const box of document.querySelectorAll('.proto-box')) { fit(box); ro.observe(box) }
+  for (const { id, opts } of mounts) {
+    const echo = document.getElementById(`${id}-echo`)
+    window.Proto.mount(document.getElementById(id), { ...opts, onEcho: (text) => { echo.textContent = `Last press: ${text}` } })
+  }
+  window.IR.measure()
+})()
+</script>

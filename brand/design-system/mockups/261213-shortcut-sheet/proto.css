@@ -1,0 +1,83 @@
+/* The keyboard shortcut sheet and the command palette over the contact sheet, for the
+   261213-shortcut-sheet mockup. Colours, type, space and corners come from tokens.css only: the
+   question proposes no new value. The palette's rules are copied from
+   ../../project/components/CommandPalette/preview.html; the sheet is new and built from the same
+   parts (the palette's panel, field, headings and rows, Keycap, ShortcutBar's hints).
+   Like screen.css, a rule folds at the width of the device it is drawn in (@container device). */
+
+/* ---- The layer: no scrim, as the palette has none (brand design §10, call 5) ---- */
+.ks-layer, .palette-layer { position: absolute; inset: 0; z-index: 5; display: grid; justify-items: center; align-content: start; }
+.ks-layer { padding: 56px var(--space-6) var(--space-6); }
+.palette-layer { padding: 72px var(--space-4) var(--space-4); }
+
+/* ---- The sheet: the palette's panel, wider, with the keys in columns ---- */
+.ks { width: min(100%, 1240px); max-height: 100%; box-sizing: border-box; display: flex; flex-direction: column; min-height: 0; background: var(--panel); color: var(--ink); border: 1px solid var(--control-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-overlay); overflow: hidden; }
+.ks-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-2) 0 var(--space-4); min-height: 36px; }
+.ks-head h2 { margin: 0; }
+.ks-search { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-4) var(--space-3); border-bottom: 1px solid var(--line); }
+.ks-search label { color: var(--ink-secondary); }
+.ks-search input { width: 100%; height: 32px; padding: 0 var(--space-2); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); outline: 2px solid var(--focus); outline-offset: 2px; }
+.ks-search input::placeholder { color: var(--ink-secondary); opacity: 1; }
+.ks-body { flex: 1; min-height: 0; overflow: auto; columns: 12.5rem; column-gap: var(--space-8); padding: var(--space-3) var(--space-4) var(--space-2); }
+.ks-group { break-inside: avoid; padding-bottom: var(--space-4); }
+.ks-h { margin: 0; padding: var(--space-1-5) var(--space-2) var(--space-0-5); color: var(--ink-secondary); }
+.ks-group ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-0-5); }
+.ks-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); min-height: 28px; padding: var(--space-0-5) var(--space-2); box-sizing: border-box; }
+.ks-row[aria-disabled="true"] { opacity: 0.4; }
+.ks-what { display: grid; min-width: 0; }
+.ks-where { color: var(--ink-secondary); }
+.ks-keys { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; white-space: nowrap; }
+.ks-then { color: var(--ink-secondary); }
+/* The words typed, where they appear: weight and an underline, no colour. */
+.ks-hit { background: none; color: inherit; font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+/* One character typed finds its key: that keycap takes an ink border. */
+kbd.is-hit { border-color: var(--ink); }
+.ks-none { display: grid; gap: var(--space-1); padding: var(--space-4) var(--space-4) var(--space-5); }
+.ks .keys, .palette .keys { padding: var(--space-2) var(--space-4); background: none; }
+
+/* ---- C: two tabs in one window ---- */
+.ks-tabs { display: flex; gap: var(--space-1); margin-left: calc(-1 * var(--space-2)); }
+.ks-tab { display: inline-flex; align-items: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-2); box-sizing: border-box; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-secondary); cursor: pointer; font-family: var(--font-sans); }
+.ks-tab[aria-selected="true"] { background: var(--tile); color: var(--ink); }
+.ks-tab:hover { color: var(--ink); }
+.ks-commands { flex: 1; min-height: 0; overflow: auto; }
+.ks-commands .palette-list { display: block; columns: 15rem; column-gap: var(--space-6); }
+.ks-commands .palette-row { break-inside: avoid; margin-bottom: var(--space-0-5); }
+.ks-commands .palette-h { break-after: avoid; }
+
+/* ---- The command palette, as CommandPalette's preview draws it ---- */
+.palette { width: min(100%, 520px); max-height: 100%; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--control-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-overlay); overflow: hidden; }
+.palette-search { display: grid; gap: var(--space-1); padding: var(--space-3); border-bottom: 1px solid var(--line); }
+.palette-search label { color: var(--ink-secondary); }
+.palette-search input { height: 32px; padding: 0 var(--space-2); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); outline: 2px solid var(--focus); outline-offset: 2px; }
+.palette-search input::placeholder { color: var(--ink-secondary); opacity: 1; }
+.palette-list { display: grid; gap: var(--space-0-5); padding: var(--space-2); margin: 0; list-style: none; overflow: auto; min-height: 0; }
+.palette-h { padding: var(--space-1-5) var(--space-2) var(--space-0-5); color: var(--ink-secondary); }
+.palette-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 28px; padding: 0 var(--space-2); border-radius: var(--radius-sm); cursor: default; }
+.palette-row[aria-disabled="true"] { opacity: 0.4; }
+.palette-row[aria-selected="true"] { background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
+.palette-row > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-keys { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; }
+.palette-meta { color: var(--ink-secondary); white-space: nowrap; }
+.palette-none, .device-screen .palette-none { padding: var(--space-4) var(--space-3); }
+
+/* ---- The shortcut bar: a faded hint, and the bar after G ---- */
+.key[aria-disabled="true"] { opacity: 0.4; }
+.ks-gbar .ks-gnow { color: var(--ink); }
+.key .ks-then { margin-right: var(--space-0-5); }
+
+/* ---- 640px to 999px: the sheet takes more of the width ---- */
+@container device (max-width: 999px) {
+  .ks-layer { padding: 48px var(--space-4) var(--space-4); }
+  .ks-body { column-gap: var(--space-6); }
+}
+/* ---- Under 640px: one column, the whole screen, and the TextField's phone size ---- */
+@container device (max-width: 639px) {
+  .ks-layer { padding: var(--space-2); align-content: stretch; grid-template-rows: minmax(0, 1fr); }
+  .ks-search input { height: 44px; font-size: 16px; }
+  .ks-body { columns: auto; padding: var(--space-2) var(--space-2) var(--space-2); }
+  .ks .ks-foot { display: none; }
+  .palette-meta { display: none; }
+  .palette-layer { padding: var(--space-2); }
+  .palette-search input { font-size: 16px; }
+}

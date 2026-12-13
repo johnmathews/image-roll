@@ -1,0 +1,100 @@
+/* The search panel that / opens (mockup 261213-search). The panel, the field, the rows, the
+   highlighted row and the foot are the CommandPalette's, copied from
+   ../../project/components/CommandPalette/preview.html, so / and ⌘K share one look. What is new:
+   two-line rows (a shot with its photo, a passage with its snippet), the Ask row and the answer. Every value is a token. The panel folds at the width
+   of the device it is drawn in (@container device), as screen.css does. */
+
+/* ---- The layer over the screen: no scrim, the sheet stays visible behind ---- */
+.sr-layer { position: absolute; inset: 0; z-index: 5; display: grid; justify-items: center; align-items: start; padding: 72px var(--space-4) var(--space-6); box-sizing: border-box; pointer-events: none; }
+.sr-layer > * { pointer-events: auto; }
+
+/* ---- CommandPalette, as its preview draws it ---- */
+.palette { width: min(100%, 520px); max-height: 100%; display: flex; flex-direction: column; background: var(--panel); color: var(--ink); border: 1px solid var(--control-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-overlay); overflow: hidden; font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.palette p, .palette h3, .palette ul, .palette ol { margin: 0; padding: 0; }
+.palette ul, .palette ol { list-style: none; }
+.palette-search { display: grid; gap: var(--space-1); padding: var(--space-3); border-bottom: 1px solid var(--line); }
+.palette-search label { color: var(--ink-secondary); }
+.palette-search input { width: 100%; height: 32px; padding: 0 var(--space-2); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); font: inherit; }
+.palette-search input::placeholder { color: var(--ink-secondary); opacity: 1; }
+.palette-search input:focus-visible, .palette-search input.is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+.palette-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--space-0-5); padding: var(--space-2); }
+.palette-list > * { flex: none; }
+.palette-h { padding: var(--space-1-5) var(--space-2) var(--space-0-5); color: var(--ink-secondary); font-weight: 400; }
+.palette-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 28px; padding: 0 var(--space-2); border-radius: var(--radius-sm); cursor: pointer; }
+.palette-row[aria-selected="true"] { background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
+.palette-row > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-keys { display: inline-flex; gap: var(--space-0-5); flex: none; }
+.palette-meta { color: var(--ink-secondary); white-space: nowrap; }
+.palette-none { padding: var(--space-4) var(--space-3); }
+.palette .keys { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); background: transparent; }
+
+/* ---- What search adds ---- */
+.sr-sub { color: var(--ink-secondary); }
+.sr-field-row { display: flex; gap: var(--space-2); align-items: center; }
+.sr-field-row input { flex: 1; min-width: 0; }
+.sr-close { display: none; }
+.sr-try code, .sr-answer code { font-family: var(--font-mono); font-size: 12px; }
+
+/* A shot: its photo, its number and file, where it is, its state. */
+.palette-row.sr-shot { min-height: 44px; padding-block: var(--space-1-5); gap: var(--space-3); justify-content: flex-start; }
+.sr-thumb { position: relative; flex: none; width: 48px; height: 32px; border-radius: var(--radius-xs); overflow: hidden; background: var(--canvas); }
+.sr-thumb svg { display: block; width: 100%; height: 100%; }
+.sr-thumb .sr-thumb-note { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-secondary); font-size: 10px; line-height: 12px; text-align: center; }
+.sr-shot-text { flex: 1; min-width: 0; display: grid; gap: 0; }
+.sr-shot-text > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sr-shot-text .shot-no { margin-right: var(--space-1-5); }
+.sr-shot-text .shot-file { color: var(--ink); }
+.sr-shot-text .sr-why { color: var(--ink); }
+.sr-shot .state { flex: none; align-self: start; padding-top: 1px; }
+.sr-shot .state[data-state="kept"] { color: var(--keep); }
+.sr-shot .state[data-state="undecided"], .sr-shot .state[data-state="video"], .sr-shot .state[data-state="rejected"] { color: var(--ink-secondary); }
+
+/* A passage: the doc's title and section, then the snippet in two lines. */
+.palette-row.sr-doc { min-height: 0; padding-block: var(--space-1-5); align-items: start; }
+.palette-row.sr-doc > span:first-child { white-space: normal; overflow: visible; }
+.sr-doc-text { display: grid; gap: var(--space-0-5); min-width: 0; }
+.sr-doc-head { display: flex; gap: var(--space-2); align-items: baseline; min-width: 0; white-space: nowrap; overflow: hidden; }
+.sr-doc-head .sr-sub { overflow: hidden; text-overflow: ellipsis; }
+.sr-snippet { color: var(--ink-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* The Ask row. */
+.sr-ask b { font-weight: 500; }
+
+/* A line in place of a section: the documentation server is down. */
+.sr-down { display: flex; align-items: flex-start; gap: var(--space-1-5); padding: var(--space-1) var(--space-2) var(--space-1-5); color: var(--error-ink); }
+.sr-down .glyph-error { margin-top: 2px; flex: none; }
+
+/* The empty state: recent searches, then what search finds. */
+.sr-try + .sr-try { padding-top: 0; }
+.sr-try { display: grid; gap: var(--space-1); padding: var(--space-1-5) var(--space-2) var(--space-2); }
+.sr-try ul { display: grid; gap: var(--space-0-5); padding-left: var(--space-4) !important; list-style: disc !important; color: var(--ink-secondary); }
+.sr-try li span { color: var(--ink); }
+
+/* The answer, streamed from the documentation server's chat. */
+.sr-answer { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-3); }
+.sr-answer-head { display: grid; gap: var(--space-0-5); }
+.sr-answer-body { display: grid; gap: var(--space-2); max-width: 62ch; }
+.sr-cite { color: var(--ink-secondary); font-family: var(--font-mono); font-size: 11px; text-decoration: none; margin-left: 1px; }
+.sr-cite:hover { color: var(--ink); }
+.sr-writing { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.sr-sources { display: grid; gap: var(--space-0-5); margin: 0 calc(-1 * var(--space-2)) !important; }
+.sr-sources .palette-h { padding-left: var(--space-2); }
+.sr-cite-no { display: inline-block; min-width: 14px; margin-right: var(--space-1-5); color: var(--ink-secondary); font-family: var(--font-mono); font-size: 11px; }
+
+/* ---- On a phone: the panel takes the width, the foot's keys give way to a Close button ---- */
+@container device (max-width: 639px) {
+  .sr-layer { padding: var(--space-2); }
+  .palette { width: 100%; }
+  .palette-search input { font-size: 16px; height: 36px; }
+  .sr-close { display: inline-flex; }
+  .palette .keys { display: none; }
+  .palette-meta { display: none; }
+  .palette-row { min-height: 36px; }
+  .sr-shot-text .sr-sub { white-space: normal; }
+}
+
+/* ---- The side column's foot lists both panels' keys (the shell, not the panel) ---- */
+.sr-foot { flex-direction: column; align-items: flex-start; gap: var(--space-1-5); }
+.sr-foot span { display: flex; align-items: center; gap: var(--space-2); }
+.side-name { white-space: nowrap; }
+.sr-answer > * { flex: none; }

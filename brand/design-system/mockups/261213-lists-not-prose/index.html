@@ -1,0 +1,355 @@
+<title>Lists, not prose, in the app's messages</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="screen.css">
+<!--
+  A mockup (design-system skill, references/mockups.md).
+  The question: the form of the app's multi-fact messages once each is a short heading and one fact
+  per bullet (the owner's decision of 2026-12-13, "lists, not prose"). The screens are drawn by
+  screen.js in the markup of the components' own previews, styled by screen.css, both linked from
+  ../shared/. This page draws the shell, the header and the tiles itself, because the shared files
+  still draw the withdrawn reject state. Every colour is an existing token: the question proposes
+  no colour. words.js holds every message, today's text and the proposal.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8) var(--space-12);
+    max-width: 1440px; margin: 0 auto; display: grid; gap: var(--space-12);
+  }
+  .mockup-head { display: grid; gap: var(--space-2); max-width: 78ch; }
+  .mockup-head h1, .option h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .option { display: grid; gap: var(--space-4); min-width: 0; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  .option > p, .option > ol, .option > ul:not(.measures) { max-width: 78ch; }
+  .option > ol, .option > ul:not(.measures), .mockup-head ul { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-1); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 2px var(--space-2); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .mockup-page code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+  .copy-wrap { overflow-x: auto; max-width: 100%; }
+  .copy-table { border-collapse: collapse; width: 100%; min-width: 760px; font-variant-numeric: tabular-nums; }
+  .copy-table th, .copy-table td { text-align: left; vertical-align: top; padding: var(--space-2) var(--space-4) var(--space-2) 0; border-bottom: 1px solid var(--line); }
+  .copy-table th { color: var(--ink-secondary); font-weight: 400; }
+  .copy-table td:first-child { width: 18%; }
+  .copy-table td:nth-child(2) { width: 36%; }
+  .copy-table .where { display: block; color: var(--ink-secondary); }
+  .copy-table .stays { color: var(--ink-secondary); }
+  .copy-table ul, .copy-table p { margin: 0; padding: 0; list-style: none; }
+
+  /* ---- ShotTile's photo notes, from its preview ---- */
+  .photo-note { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--space-1-5); padding: var(--space-1) var(--space-1) 22px; text-align: center; color: var(--ink-secondary); }
+  .photo-note.is-over { z-index: 1; }
+  .photo-note.is-over span { padding: var(--space-0-5) var(--space-1-5); border-radius: var(--radius-xs); background: var(--canvas); }
+  .roll-meta.is-error { color: var(--error-ink); }
+  .is-coming { opacity: 0.4; }
+
+  /* ---- NotInImmich, from its preview ---- */
+  .nii-note { display: grid; gap: var(--space-2); justify-items: start; padding: var(--space-3) var(--space-4) var(--space-4); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+  .nii-list { width: 100%; display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--space-1-5) var(--space-6); }
+  .nii-list li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
+  .nii-list li > code { max-width: 26rem; }
+  .nii-list .why { color: var(--ink-secondary); }
+  @container device (max-width: 639px) { .nii-list, .nii-list li { grid-template-columns: minmax(0, 1fr); } }
+
+  /* ---- CardProgress, from its preview ---- */
+  .card { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-5); background: var(--notice); color: var(--on-notice); }
+  .card-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-4); }
+  .card-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .card .btn { height: 26px; padding: 0 var(--space-2); color: var(--on-notice); }
+  .card .btn-secondary { border-color: var(--on-notice); }
+  @container device (max-width: 639px) { .card { padding-inline: var(--space-3); } }
+
+  /* ---- The message: a heading, one fact per item, then what to do. Shared by every option. ---- */
+  .m { display: grid; gap: var(--space-1); justify-items: start; min-width: 0; text-align: left; }
+  .m-items { display: grid; gap: var(--space-0-5); min-width: 0; }
+  .m-todo { margin-top: var(--space-0-5); }
+  .m-why { color: var(--ink-secondary); }
+  .msg .m-head { color: var(--error-ink); display: flex; align-items: flex-start; gap: var(--space-1-5); }
+  .msg .m-head .glyph-error { margin-top: 2px; }
+  .card .m, .card .m-why { color: var(--on-notice); }
+  /* The header's line before the press sits at the right on a desktop, as the line does today;
+     the list keeps its left edge. */
+  .head-note { display: flex; justify-content: flex-end; }
+  .head-result { display: block; }
+  @container device (max-width: 639px) { .head-note { justify-content: flex-start; } }
+
+  /* A: plain bullets. The heading in `label`, each fact a sentence in `body`, a bullet in
+     `ink-secondary` (on the card band, `on-notice`). */
+  .is-a .m-items li { position: relative; padding-left: var(--space-4); }
+  .is-a .m-items li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
+  .card .is-a .m-items li::before { color: var(--on-notice); }
+
+  /* B: the figure first. A column of figures in IBM Plex Mono (`title-3`, as the header's counts,
+     `code` in a caption-sized line), right-aligned and tabular; a fact with no figure takes a
+     bullet in that column. Each fact is a fragment with no full stop. */
+  .is-b .m-items { grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--space-2); }
+  .is-b .m-items li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
+  .is-b .m-fig { text-align: right; color: var(--ink); }
+  .is-b .m-fig.is-dot { color: var(--ink-secondary); font-family: var(--font-sans); font-weight: 400; }
+  .card .is-b .m-fig, .card .is-b .m-fig.is-dot { color: var(--on-notice); }
+
+  /* C: a definition list. The term in `caption` and `ink-secondary`, the value in `body` and
+     `ink`, as the shot view's facts. On the card band both are `on-notice`. */
+  .is-c .m-items { grid-template-columns: fit-content(45%) minmax(0, 1fr); column-gap: var(--space-4); }
+  .is-c .m-items > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
+  .is-c dt { color: var(--ink-secondary); }
+  .card .is-c dt { color: var(--on-notice); }
+  .is-c dd { margin: 0; }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-13 · image-roll</p>
+    <h1 class="title-1">Lists, not prose, in the app’s messages</h1>
+    <p class="body">The owner’s decision of 2026-12-13: a message that holds several facts becomes a short heading and one fact per bullet. The question is the form of that list, drawn where it lands: the SheetHeader of an approved, an upload-failed, an uploaded, a closed and a nothing-kept roll, and the Approve roll confirmation, with an InlineError, the card copy band and the NotInImmich note beside them. Stays as it is: every component’s place, size and colour, the counts, the buttons and the sheet.</p>
+    <p class="body">The rule every option follows:</p>
+    <ul class="body">
+      <li><b>Two or more facts</b> make a list: the heading says what happened, each bullet holds one fact, and what to do follows the list as one line. A command to run keeps its own line in <code>code</code>, and the server’s words keep their <code>caption</code> line.</li>
+      <li><b>One fact</b>, or one fact and what to do, stays as it is. Every toast stays one sentence: “Kept 3 shots.” The table at the end lists each message.</li>
+      <li><b>The words:</b> “discarded” for a shot not kept while the roll is in review, “rejected” once the roll is approved. Figures stay exact. The deletion counts its 14 days from the end of the upload, or from the close of a roll that uploads nothing, as today.</li>
+    </ul>
+    <p class="body">The colour: <b>none new</b>. Headings and facts in <code>ink</code>, bullets and terms in <code>ink-secondary</code>, an error’s heading in <code>error-ink</code>, everything on the card band in <code>on-notice</code>. Every pair is one the gate already measures.</p>
+    <p class="body mockup-answer">Answer with the option’s letter: <b>A</b>, <b>B</b> or <b>C</b>.</p>
+  </header>
+
+  <section class="option" id="a" data-recommended aria-labelledby="a-h">
+    <div class="option-head">
+      <h2 class="title-2" id="a-h">A. A heading and plain bullets</h2>
+      <span class="label option-tag">Option A</span>
+    </div>
+    <p class="body">The heading in <code>label</code>, then one sentence per bullet in <code>body</code> with a full stop, a “•” in <code>ink-secondary</code> before each. The owner’s own example, word for word where it applies. Cost: the longest of the three, about 18px a fact; the approved roll’s header grows from 1 line to 5. A screen reader reads “list, 4 items” and each sentence whole.</p>
+    <ul class="measures caption">
+      <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="4.5">Heading and facts, ink on canvas</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--canvas)" data-min="3">The bullet, ink-secondary on canvas</li>
+      <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="4.5">Facts in a message, ink on panel</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="3">The bullet on panel</li>
+      <li data-fg="var(--error-ink)" data-bg="var(--panel)" data-min="4.5">An error’s heading, error-ink on panel</li>
+      <li data-fg="var(--on-notice)" data-bg="var(--notice)" data-min="4.5">The card band’s list, on-notice on notice</li>
+    </ul>
+    <div class="option-states" id="a-states"></div>
+  </section>
+
+  <section class="option" id="b" aria-labelledby="b-h">
+    <div class="option-head">
+      <h2 class="title-2" id="b-h">B. A heading and the figure first</h2>
+      <span class="label option-tag">Option B</span>
+    </div>
+    <p class="body">Each fact starts with its figure, set in IBM Plex Mono like the header’s counts, right-aligned in a column of tabular figures: “10 shots queued for upload to Immich”. A fact with no figure takes a “•” in that column. Each fact is a fragment with no full stop. Cost: the figures scan down one edge, but a fact is bent to start with a number (“14 days after the upload finishes, rejected shots are deleted”), and an error, which has no figures, is option A without its full stops.</p>
+    <ul class="measures caption">
+      <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="4.5">Figures and facts, ink on canvas</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--canvas)" data-min="3">The bullet, ink-secondary on canvas</li>
+      <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="4.5">Facts in a message, ink on panel</li>
+      <li data-fg="var(--error-ink)" data-bg="var(--panel)" data-min="4.5">An error’s heading, error-ink on panel</li>
+      <li data-fg="var(--on-notice)" data-bg="var(--notice)" data-min="4.5">The card band’s list, on-notice on notice</li>
+    </ul>
+    <div class="option-states" id="b-states"></div>
+  </section>
+
+  <section class="option" id="c" aria-labelledby="c-h">
+    <div class="option-head">
+      <h2 class="title-2" id="c-h">C. A heading and a definition list</h2>
+      <span class="label option-tag">Option C</span>
+    </div>
+    <p class="body">Two columns, as the shot view’s Score and Rank: a term in <code>caption</code> and <code>ink-secondary</code>, its value in <code>body</code> and <code>ink</code>: “Rejected · 926 shots”. The densest, and a pattern the app already has. Cost: a sentence becomes a label and a value, so a fact that is no figure reads stiffly (“Decisions · Can no longer change”, “Server · Didn’t answer in time”), and the terms sit in the smaller, quieter type while they carry half the meaning.</p>
+    <ul class="measures caption">
+      <li data-fg="var(--ink-secondary)" data-bg="var(--canvas)" data-min="4.5">Terms, ink-secondary on canvas</li>
+      <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="4.5">Values, ink on canvas</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="4.5">Terms in a message, ink-secondary on panel</li>
+      <li data-fg="var(--error-ink)" data-bg="var(--panel)" data-min="4.5">An error’s heading, error-ink on panel</li>
+      <li data-fg="var(--on-notice)" data-bg="var(--notice)" data-min="4.5">The card band’s terms and values, on-notice on notice</li>
+    </ul>
+    <div class="option-states" id="c-states"></div>
+  </section>
+
+  <section class="option" id="stays" aria-labelledby="stays-h">
+    <h2 class="title-2" id="stays-h">What stays one sentence</h2>
+    <p class="body">A toast is one fact in the past tense, and the caption under the photo holds it too (voice.md). Every option leaves every toast as it is: “Kept 3 shots.”, “Undone. DSCF4129 is undecided again.”, “Decisions on this roll can no longer change.” So do an error with one fact (“The preview for DSCF4138 didn’t load.” “The original is safe on the server.”), the line “Approving sends 48 kept shots to Immich and the library.” of a roll with every shot kept, and the empty states.</p>
+    <div class="option-states" id="stays-states"></div>
+  </section>
+
+  <section class="option" id="words" aria-labelledby="words-h">
+    <h2 class="title-2" id="words-h">Every message, today and as a list</h2>
+    <p class="body">From <code>frontend/src/lib/copy.ts</code>, in option A’s words. Options B and C take the same facts in their own form. A line of today’s text that the app draws apart is split by “/”.</p>
+    <div class="copy-wrap"><table class="copy-table caption" id="words-table"></table></div>
+  </section>
+</main>
+
+<script src="photos.js"></script>
+<script src="screen.js"></script>
+<script src="words.js"></script>
+<script>
+(() => {
+  const { btn, glyph, stage, four, two, mount } = IR
+  const code = (s) => s.replace(/`([^`]+)`/g, '<code>$1</code>')
+
+  // ---- The rolls ----
+  const R = { name: '2026-12-13_x100vi_01', shots: 936, kept: 10, notKept: 926, videos: 4 }
+  const NOTHING = { name: '2026-12-12_iphone_01', shots: 48, kept: 0, notKept: 48, videos: 3 }
+  const PATH = '`_rejected/2026-12-13_x100vi_01/`'
+
+  // ---- The messages. Each fact in the three forms: a (a sentence), b ([figure, fragment]),
+  //      c ([term, value]). ----
+  const F = {
+    queued: { a: '10 shots are queued for upload to Immich.', b: ['10', 'shots queued for upload to Immich'], c: ['Queued for upload to Immich', '10 shots'] },
+    outbox: { a: '10 shots are in the outbox.', b: ['10', 'shots in the outbox'], c: ['In the outbox', '10 shots'] },
+    rejected: { a: '926 shots are rejected.', b: ['926', 'shots rejected'], c: ['Rejected', '926 shots'] },
+    delUpload: { a: 'Rejected shots are deleted 14 days after the upload finishes.', b: ['14', 'days after the upload finishes, rejected shots are deleted'], c: ['Deleted', '14 days after the upload finishes'] },
+    delClose: { a: 'Rejected shots are deleted 14 days after the roll is closed.', b: ['14', 'days after the roll is closed, rejected shots are deleted'], c: ['Deleted', '14 days after the roll is closed'] },
+    final: { a: 'Decisions on this roll can no longer change.', b: [null, 'Decisions on this roll can no longer change'], c: ['Decisions', 'Can no longer change'] },
+    inImmich: { a: '10 shots are in Immich.', b: ['10', 'shots in Immich'], c: ['In Immich', '10 shots'] },
+    notClosed: { a: 'The roll isn’t closed yet.', b: [null, 'The roll isn’t closed yet'], c: ['Roll', 'Not closed yet'] },
+    files: { a: `Their 1,838 files are in ${PATH} on the server.`, b: ['1,838', `files in ${PATH} on the server`], c: ['On the server', `1,838 files in ${PATH}`] },
+    until: { a: 'They are deleted on 2026-12-27.', b: ['2026-12-27', 'the day they are deleted'], c: ['Deleted on', '2026-12-27'] },
+    nothingGoes: { a: 'Nothing goes to Immich.', b: [null, 'Nothing goes to Immich'], c: ['To Immich', 'Nothing'] },
+    allRejected: { a: 'All 48 shots are rejected.', b: ['48', 'shots rejected, every shot on the roll'], c: ['Rejected', 'All 48 shots'] },
+    goKept: { a: '10 kept shots go to Immich and the library.', b: ['10', 'kept shots to Immich and the library'], c: ['To Immich and the library', '10 kept shots'] },
+    goDiscarded: { a: '926 discarded shots are deleted 14 days after the upload finishes.', b: ['926', 'discarded shots deleted 14 days after the upload finishes'], c: ['Deleted 14 days after the upload', '926 discarded shots'] },
+    silentLate: { a: 'The server didn’t answer in time.', b: [null, 'The server didn’t answer in time'], c: ['Server', 'Didn’t answer in time'] },
+    copying: { a: 'It may still be copying the files.', b: [null, 'It may still be copying the files'], c: ['Approval', 'May still be copying the files'] },
+    decisionsKept: { a: 'Every decision is kept.', b: [null, 'Every decision is kept'], c: ['Decisions', 'Kept as they were'] },
+    holds: { a: 'It holds 412 shots.', b: ['412', 'shots'], c: ['Shots', '412'] },
+    removable: { a: 'The card can be removed.', b: [null, 'The card can be removed'], c: ['Card', 'Can be removed'] },
+    leftOut: { a: 'immich-go left it out of the upload.', b: [null, 'immich-go left it out of the upload'], c: ['Left out by', 'immich-go'] },
+    inLibrary: { a: 'It’s in the library with the other kept files.', b: [null, 'In the library with the other kept files'], c: ['Where', 'In the library with the other kept files'] },
+  }
+
+  // ---- The three forms. m: { head, items: [F...], todo, small (the header's caption-sized
+  //      line), headHtml (replaces the heading's markup) } ----
+  const form = {
+    a: (items) => `<ul class="m-items">${items.map((f) => `<li>${code(f.a)}</li>`).join('')}</ul>`,
+    b: (items, small) => `<ul class="m-items">${items.map((f) => {
+      const [fig, text] = f.b
+      return `<li>${fig === null ? '<span class="m-fig is-dot">•</span>' : `<span class="m-fig ${small ? 'code' : 'title-3'}">${fig}</span>`}<span>${code(text)}</span></li>`
+    }).join('')}</ul>`,
+    c: (items) => `<dl class="m-items">${items.map((f) => `<div><dt class="caption">${f.c[0]}</dt><dd>${code(f.c[1])}</dd></div>`).join('')}</dl>`,
+  }
+  const message = (opt, m) => {
+    const headClass = m.small ? 'caption-strong' : 'label'
+    const head = m.headHtml ?? (m.head ? `<p class="m-head ${headClass}">${code(m.head)}</p>` : '')
+    return `<div class="m is-${opt}${m.small ? ' caption' : ' body'}">${head}${form[opt](m.items, m.small)}${m.todo ? `<p class="m-todo">${code(m.todo)}</p>` : ''}${m.after || ''}</div>`
+  }
+
+  // ---- The screen behind: the shell, the header, the sheet ----
+  const others = [['2026-12-11_x100vi_01', '48 shots · in review'], ['2026-12-09_iphone_01', '112 shots · in review'], ['2026-12-02_x100vi_02', '36 shots · closed']]
+  const shell = (current, main) => `<div class="app">
+<aside class="side">
+<p class="side-name title-2">image-roll</p>
+<nav aria-label="Rolls"><p class="rolls-h caption">Rolls</p><ul class="rolls">${[current, ...others.filter(([name]) => name !== current[0])].map(([name, meta, error], i) => `<li><a class="roll"${i === 0 ? ' aria-current="page"' : ''}><span class="roll-name code">${name}</span><span class="roll-meta caption${error ? ' is-error' : ''}">${meta}</span></a></li>`).join('')}</ul></nav>
+<div class="side-narrow">${btn('Rolls', 'quiet')}${btn('Commands', 'quiet')}</div>
+<p class="side-foot caption"><kbd>⌘K</kbd>Search and commands</p>
+</aside>
+<main class="main">${main}</main>
+</div>`
+  const countsHtml = (r, review) => `<ul class="counts caption">
+<li><b class="title-3">${r.shots}</b>shots</li>
+<li class="is-kept">${glyph.kept}<b class="title-3">${r.kept}</b>kept</li>
+<li><b class="title-3">${r.notKept}</b>${review ? 'undecided' : 'rejected'}</li>
+<li><b class="title-3">${r.videos}</b>videos</li>
+</ul>`
+  const headPast = (r, result) => `<header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">${r.name}</h1></div>
+${countsHtml(r, false)}
+<div class="head-result" role="status">${result}</div>
+</header>`
+  const headReview = (r, action, note) => `<header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">${r.name}</h1></div>
+${countsHtml(r, true)}
+${action}
+<div class="head-note${note.confirm ? ' is-confirm' : ''}">${note.html}</div>
+</header>`
+
+  // A tile. In review a shot is kept or undecided. Past review a shot not kept says "Rejected";
+  // on a closed roll its photo gives way to "Set aside" (call 38).
+  const tile = (phase) => (s) => {
+    const html = IR.shot({ ...s, reasons: s.reasons && s.reasons.replace('Subject soft', 'Soft'), state: s.state === 'kept' ? 'kept' : 'undecided' })
+    if (s.state === 'kept' || phase === 'review') return html
+    return (phase === 'closed' ? html.replace(/<div class="photo">[\s\S]*?<\/svg><\/div>/, '<div class="photo"></div><p class="photo-note is-over caption"><span>Set aside</span></p>').replace(/<span class="tag tag-pick[^>]*>Pick<\/span>/, '') : html)
+      .replace(/<span class="state caption" data-state="undecided">[\s\S]*?Undecided<\/span>/, '<span class="state caption" data-state="undecided">Rejected</span>')
+  }
+  const groupOf = (g, draw) => `<section class="group" style="--n:${g.span || g.shots.length}">
+<header class="group-head"><h3 class="title-3">${g.name}</h3><span class="group-meta caption">${g.meta}</span></header>
+${g.shots.map(draw).join('\n')}
+</section>`
+  const sheet = (phase) => `<div class="sheet">${IR.groups().map((g) => groupOf(g, tile(phase))).join('')}</div>`
+  const key = (k, label, coming) => `<span class="key caption${coming ? ' is-coming' : ''}">${k.map((x) => `<kbd>${x}</kbd>`).join('')}${label}</span>`
+  const keysPast = () => `<footer class="keys">${key(['J', 'K'], 'Move')}${key(['⏎'], 'Open')}${key(['⌘K'], 'Commands')}</footer>`
+  const keysReview = () => `<footer class="keys">${key(['J', 'K'], 'Move')}${key(['P'], 'Keep')}${key(['U'], 'Clear')}${key(['E'], 'Edit', true)}${key(['⏎'], 'Open')}${key(['⌘K'], 'Commands')}</footer>`
+  const touchPast = () => `<div class="touch">${btn('Open shot')}</div>`
+  const touchReview = () => `<div class="touch">${btn('Keep shot')}${btn('Open shot')}${btn('Edit shot', 'secondary', { cls: 'is-coming', attrs: 'aria-disabled="true"' })}</div>`
+  const under = (html) => `<div class="under-head">${html}</div>`
+
+  // ---- The states, for an option ----
+  const S = {
+    approved: (o) => shell([R.name, '936 shots · waiting for upload'],
+      headPast(R, message(o, { head: 'Approved.', items: [F.queued, F.rejected, F.delUpload, F.final] })) + sheet('approved') + keysPast() + touchPast()),
+    failed: (o) => shell([R.name, 'Upload failed', true],
+      headPast(R, message(o, { head: 'Approved.', items: [F.outbox, F.rejected, F.delUpload, F.final] }))
+      + under(`<div class="msg" role="alert"><p class="msg-error label">${glyph.error}<span>The upload to Immich failed.</span></p><p>The 10 shots are safe in the outbox.</p><p>On the server, run <code>image-roll upload ${R.name} --retry</code></p></div>`)
+      + sheet('approved') + keysPast() + touchPast()),
+    uploaded: (o) => shell([R.name, '936 shots · uploaded'],
+      headPast(R, message(o, { head: 'Uploaded.', items: [F.inImmich, F.notClosed, F.rejected, F.delClose] })) + sheet('approved') + keysPast() + touchPast()),
+    closed: (o) => shell([R.name, '936 shots · closed'],
+      headPast(R, message(o, { head: 'Closed.', items: [F.inImmich, F.rejected, F.files, F.until], todo: 'To rescue one, copy it out of that folder before then.' }))
+      + under(`<section class="nii-note" aria-label="Files not in Immich">${message(o, { head: '1 file isn’t in Immich', items: [F.leftOut, F.inLibrary], todo: 'To put it in Immich, upload it from there by hand.' })}<ul class="nii-list"><li><code>library/2026/12/13/NOTES.TXT</code><span class="caption why">discovered unknown file: useless file</span></li></ul></section>`)
+      + sheet('closed') + keysPast() + touchPast()),
+    nothing: (o) => shell([NOTHING.name, '48 shots · nothing kept'],
+      headPast(NOTHING, message(o, { head: 'Approved.', items: [F.nothingGoes, F.allRejected, F.delClose, F.final] })) + sheet('approved') + keysPast() + touchPast()),
+    before: (o) => shell([R.name, '936 shots · in review'],
+      headReview(R, btn('Approve roll', 'primary'), { html: message(o, { head: 'Approving this roll', items: [F.goKept, F.goDiscarded], small: true }) })
+      + sheet('review') + keysReview() + touchReview()),
+    confirm: (o) => shell([R.name, '936 shots · in review'],
+      headReview(R, `<div class="head-confirm">${btn('Approve 10 shots', 'primary')}${btn('Show discarded')}${btn('Cancel', 'secondary', { focus: true })}</div>`,
+        { confirm: true, html: message(o, { head: 'This can’t be undone.', items: [F.goKept, F.goDiscarded], small: true }) })
+      + sheet('review') + `<footer class="keys">${key(['J', 'K'], 'Move')}${key(['⏎'], 'Open')}${key(['Esc'], 'Cancel')}${key(['⌘K'], 'Commands')}</footer>` + touchPast()),
+    error: (o) => shell([R.name, '936 shots · in review'],
+      headReview(R, btn('Approve roll', 'primary'), { html: message(o, { head: 'Approving this roll', items: [F.goKept, F.goDiscarded], small: true }) })
+      + under(`<div class="msg" role="alert">${message(o, { headHtml: `<p class="m-head label">${glyph.error}<span>It isn’t known whether the roll was approved.</span></p>`, items: [F.silentLate, F.copying, F.decisionsKept], todo: 'Wait a minute, then approve again.' })}</div>`)
+      + sheet('review') + keysReview() + touchReview()),
+    card: (o) => shell(['2026-12-11_x100vi_01', '48 shots · in review'],
+      `<section class="card" aria-label="Card copy">${message(o, { headHtml: `<div class="card-row" style="width:100%"><p class="m-head label"><code>2026-12-13_x100vi_02</code> is ready for review.</p><div class="card-actions">${btn('Open roll', 'secondary')}${btn('Dismiss message', 'quiet')}</div></div>`, items: [F.holds, F.removable], todo: 'Don’t format it until the roll is in Immich.' })}</section>`
+      + `<header class="head"><div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>${countsHtml({ shots: 48, kept: 17, notKept: 31, videos: 2 }, true)}${btn('Approve roll', 'primary')}<div class="head-note">${message(o, { head: 'Approving this roll', items: [{ a: '17 kept shots go to Immich and the library.', b: ['17', 'kept shots to Immich and the library'], c: ['To Immich and the library', '17 kept shots'] }, { a: '31 discarded shots are deleted 14 days after the upload finishes.', b: ['31', 'discarded shots deleted 14 days after the upload finishes'], c: ['Deleted 14 days after the upload', '31 discarded shots'] }], small: true })}</div></header>`
+      + sheet('review') + keysReview() + touchReview()),
+  }
+
+  const st = (title, note, screens) => stage(title, code(note), screens)
+  const states = (o) => [
+    st('An approved roll', 'The owner’s example. The upload has not started: the days count from its end.', four(() => S.approved(o), { desktop: 400, phone: 560 })),
+    st('An upload that failed', 'The result says where the shots are. The InlineError keeps one fact and the command, so it keeps its lines and takes no bullet.', four(() => S.failed(o), { desktop: 470, phone: 760 })),
+    st('An uploaded roll', 'Uploaded, not yet closed: the shots not kept still have their photos.', two(() => S.uploaded(o), { desktop: 400, phone: 560 })),
+    st('A closed roll, with a file not in Immich', 'The folder in IBM Plex Mono, the day of deletion, and the rescue as the line after the list. The NotInImmich note under it takes the same form above its list of files.', four(() => S.closed(o), { desktop: 600, phone: 820 })),
+    st('A roll with no shot kept', '“Decisions on this roll can no longer change.” is added, as the approved roll says it.', two(() => S.nothing(o), { desktop: 400, phone: 560 })),
+    st('Approve roll, before the press', 'The line under the button, in `caption` as today, its heading in `caption-strong`. On a desktop the list sits at the right, where the line sits today.', two(() => S.before(o), { desktop: 380, phone: 560 })),
+    st('Approve roll, the confirmation', 'The second step: the line in `ink`, focus on Cancel. “Show discarded” is the filter’s decided name.', four(() => S.confirm(o), { desktop: 380, phone: 580 })),
+    st('An InlineError with several facts', 'An approval the server did not answer in time. The heading keeps the error glyph and `error-ink`.', two(() => S.error(o), { desktop: 470, phone: 820 })),
+    st('The card copy band, finished', 'Everything on the band in `on-notice`.', two(() => S.card(o), { desktop: 380, phone: 640 })),
+  ].join('')
+  mount('a-states', states('a'))
+  mount('b-states', states('b'))
+  mount('c-states', states('c'))
+
+  // ---- What stays: a toast ----
+  const toastScreen = () => shell(['2026-12-11_x100vi_01', '48 shots · in review'],
+    `<header class="head"><div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>${countsHtml({ shots: 48, kept: 20, notKept: 28, videos: 2 }, true)}${btn('Approve roll', 'primary')}</header>`
+    + sheet('review') + IR.toast('Kept 3 shots.') + keysReview() + touchReview())
+  mount('stays-states', stage('A toast stays one sentence', 'One fact in the past tense, with Undo. Every option leaves it as it is.', four(toastScreen, { desktop: 330, phone: 560 })))
+
+  // ---- The table of every message ----
+  const proposal = (p) => {
+    if (p.stays) return `<span class="stays">Stays. ${code(p.stays)}</span>`
+    const items = p.one ? `<p>${code(p.b[0])}</p>` : `<ul class="m-items">${p.b.map((x) => `<li>${code(x)}</li>`).join('')}</ul>`
+    return `<div class="m is-a"><p class="m-head label">${code(p.h)}</p>${items}${p.t ? `<p class="m-todo">${code(p.t)}</p>` : ''}${p.r ? `<p class="m-why caption">${p.r}</p>` : ''}</div>`
+  }
+  document.getElementById('words-table').innerHTML = `<thead><tr><th scope="col">Message</th><th scope="col">Today</th><th scope="col">As a list</th></tr></thead><tbody>${
+    WORDS.map(([what, where, today, p]) => `<tr><td>${what}<span class="where">${where}</span></td><td>${code(today)}</td><td>${proposal(p)}</td></tr>`).join('')}</tbody>`
+
+  IR.measure()
+})()
+</script>

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Try it: the account at the foot of the side column</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="screen.css">
+<link rel="stylesheet" href="proto.css">
+</head>
+<body class="try-body" data-theme="dark">
+<div class="try-bar caption" role="toolbar" aria-label="Mockup options">
+  <fieldset><legend>1. Foot</legend><span data-set="side" data-v="A"></span><span data-set="side" data-v="B"></span><span data-set="side" data-v="C"></span></fieldset>
+  <fieldset><legend>2. Pages</legend><span data-set="pages" data-v="A"></span><span data-set="pages" data-v="B"></span></fieldset>
+  <fieldset><legend>Immich</legend><span data-set="immich" data-v="ok"></span><span data-set="immich" data-v="down"></span></fieldset>
+  <span class="try-hint">Current password: <code>demo-password</code>. Not the app: nothing is sent.</span>
+</div>
+<div class="device-screen try-screen" id="screen" data-theme="dark"></div>
+
+<script src="photos.js"></script>
+<script src="screen.js"></script>
+<script src="proto.js"></script>
+<script>
+(() => {
+  'use strict'
+  const params = new URLSearchParams(location.search)
+  const S = {
+    side: ['A', 'B', 'C'].includes(params.get('side')) ? params.get('side') : 'B', pages: ['A', 'B'].includes(params.get('pages')) ? params.get('pages') : 'A', immich: 'ok',
+    theme: params.get('theme') === 'light' ? 'light' : 'dark',
+    page: 'sheet', menu: false, menuWhere: 'side', hl: null, live: true,
+    form: { state: 'idle', changed: null }, values: {}, password: 'demo-password', loginError: false,
+  }
+  let back = 'sheet'
+  const screenEl = document.getElementById('screen')
+  const LABELS = { A: 'A', B: 'B', C: 'C', ok: 'Answers', down: 'Silent' }
+
+  // The switches at the top.
+  for (const slot of document.querySelectorAll('[data-set]')) {
+    slot.outerHTML = IR.btn(LABELS[slot.dataset.v], 'quiet', { small: true, attrs: `data-set="${slot.dataset.set}" data-v="${slot.dataset.v}"` })
+  }
+  const bar = document.querySelector('.try-bar')
+  const syncBar = () => bar.querySelectorAll('[data-set]').forEach((b) => b.setAttribute('aria-pressed', String(S[b.dataset.set] === b.dataset.v)))
+
+  const render = (focus) => {
+    document.body.dataset.theme = S.theme
+    screenEl.dataset.theme = S.theme
+    screenEl.innerHTML = ACC.screen(S)
+    syncBar()
+    if (focus) { const el = screenEl.querySelector(focus); if (el) el.focus({ preventScroll: true }) }
+  }
+  const menuItems = () => [...screenEl.querySelectorAll('.menu .menu-item')].filter((el) => el.offsetParent !== null)
+  const visibleTrigger = () => [...screenEl.querySelectorAll('[data-act="menu"]')].find((el) => el.offsetParent !== null)
+
+  const go = (page) => {
+    if (['profile', 'settings', 'account'].includes(page) && !['profile', 'settings', 'account'].includes(S.page)) back = S.page
+    S.page = page === 'back' ? back : page
+    S.menu = false
+    if (page !== S.page || page === 'profile' || page === 'account') S.form = { ...S.form, state: S.form.state === 'success' ? 'idle' : S.form.state }
+    render('.head-name')
+    const h = screenEl.querySelector('.head-name'); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }) }
+  }
+  const openMenu = (where, first = true) => {
+    S.menu = true; S.menuWhere = where; S.hl = null
+    render()
+    const list = menuItems()
+    if (first && list[0]) { list[0].focus(); list[0].setAttribute('data-highlighted', '') }
+  }
+  const closeMenu = (refocus = true) => {
+    S.menu = false; render()
+    if (refocus) { const t = visibleTrigger(); if (t) t.focus() }
+  }
+  const logout = () => { S.menu = false; S.page = 'login'; S.loginError = false; render('input[name="user"]') }
+
+  // The password form, checked as the app would: the browser checks the length and the match,
+  // the server checks the current password.
+  const changePassword = (form) => {
+    const v = Object.fromEntries(new FormData(form))
+    S.values = { ...v }
+    const empty = ['current', 'new', 'again'].find((k) => !v[k])
+    let state
+    if (empty) state = 'empty'
+    else if (v.new.length < ACC.MIN) state = 'short'
+    else if (v.new !== v.again) state = 'mismatch'
+    else state = 'busy'
+    if (state === 'short' || state === 'mismatch') { S.values.new = ''; S.values.again = '' }
+    S.form = { ...S.form, state, shortBy: v.new.length }
+    render(state === 'empty' ? `input[name="${empty}"]` : state === 'busy' ? null : 'input[name="new"]')
+    if (state !== 'busy') return
+    setTimeout(() => {
+      if (v.current !== S.password) {
+        S.values.current = ''
+        S.form = { ...S.form, state: 'wrong' }
+        render('input[name="current"]')
+        return
+      }
+      S.password = v.new
+      S.values = {}
+      const now = new Date()
+      const pad = (n) => String(n).padStart(2, '0')
+      S.form = { state: 'success', changed: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} at ${pad(now.getHours())}:${pad(now.getMinutes())}` }
+      render('[data-form="password"] [type="submit"]')
+    }, 600)
+  }
+  const logIn = (form) => {
+    const v = Object.fromEntries(new FormData(form))
+    if (v.user === ACC.USER && v.password === S.password) { S.loginError = false; S.page = back === 'login' ? 'sheet' : 'sheet'; render(); return }
+    S.loginError = true; render('input[name="password"]')
+    const u = screenEl.querySelector('input[name="user"]'); if (u) u.value = v.user || ''
+  }
+
+  bar.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-set]'); if (!b) return
+    S[b.dataset.set] = b.dataset.v
+    if (b.dataset.set === 'pages') { if (S.page === 'account' && S.pages === 'A') S.page = 'profile'; if (['profile', 'settings'].includes(S.page) && S.pages === 'B') S.page = 'account' }
+    if (b.dataset.set === 'side' && S.page === 'rolls' && S.side !== 'A') S.page = 'sheet'
+    S.menu = false
+    render()
+  })
+
+  screenEl.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-act], [data-go]')
+    if (!t) { if (S.menu && !e.target.closest('.menu')) closeMenu(false); return }
+    e.preventDefault()
+    if (t.dataset.act === 'menu') { S.menu ? closeMenu() : openMenu(t.dataset.where, e.detail === 0); return }
+    if (t.dataset.act === 'logout') { logout(); return }
+    if (t.dataset.act === 'theme') { S.theme = S.theme === 'dark' ? 'light' : 'dark'; render('[data-act="theme"]'); return }
+    if (t.dataset.go) go(t.dataset.go === 'sheet' && S.page === 'rolls' ? 'sheet' : t.dataset.go)
+  })
+  screenEl.addEventListener('submit', (e) => {
+    e.preventDefault()
+    if (e.target.dataset.form === 'password') changePassword(e.target)
+    if (e.target.dataset.form === 'login') logIn(e.target)
+  })
+
+  document.addEventListener('keydown', (e) => {
+    if (S.menu) {
+      const list = menuItems()
+      const i = list.indexOf(document.activeElement)
+      const move = (n) => { e.preventDefault(); list.forEach((el) => el.removeAttribute('data-highlighted')); const next = list[(n + list.length) % list.length]; next.setAttribute('data-highlighted', ''); next.focus() }
+      if (e.key === 'ArrowDown') return move(i + 1)
+      if (e.key === 'ArrowUp') return move(i < 0 ? list.length - 1 : i - 1)
+      if (e.key === 'Home') return move(0)
+      if (e.key === 'End') return move(list.length - 1)
+      if (e.key === 'Escape') { e.preventDefault(); return closeMenu() }
+      if (e.key === 'Tab') { S.menu = false; render(); return }
+      return
+    }
+    const trigger = e.target.closest && e.target.closest('[data-act="menu"]')
+    if (trigger && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); openMenu(trigger.dataset.where) }
+    if (e.key === 'Escape' && ['profile', 'settings', 'account'].includes(S.page) && !e.target.closest('input')) { e.preventDefault(); go('back') }
+  })
+  screenEl.addEventListener('mouseover', (e) => {
+    const item = e.target.closest('.menu-item'); if (!item) return
+    menuItems().forEach((el) => el.removeAttribute('data-highlighted')); item.setAttribute('data-highlighted', ''); item.focus({ preventScroll: true })
+  })
+  // Option C: the glyph's name shows on focus and on hover.
+  const tip = (el, on) => {
+    const b = el && el.closest('.icon-btn'); if (!b) return
+    const old = b.querySelector('.icon-tip'); if (old) old.remove()
+    if (on) b.insertAdjacentHTML('beforeend', `<span class="icon-tip caption" aria-hidden="true">${b.getAttribute('aria-label')}</span>`)
+  }
+  screenEl.addEventListener('focusin', (e) => tip(e.target, true))
+  screenEl.addEventListener('focusout', (e) => tip(e.target, false))
+  screenEl.addEventListener('mouseover', (e) => tip(e.target, true))
+  screenEl.addEventListener('mouseout', (e) => { if (document.activeElement !== e.target.closest('.icon-btn')) tip(e.target, false) })
+
+  render()
+})()
+</script>
+</body>
+</html>

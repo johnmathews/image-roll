@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Try it: where focus goes after a decision, and what E opens</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="screen.css">
+<link rel="stylesheet" href="proto.css">
+<!-- The prototype of 261213-keyboard-review-flow at full size (proto.js). The switch at the top
+     picks each option and the theme; the keys go to the screen below it. -->
+<style>
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; flex-direction: column; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .switch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-4); padding: var(--space-1-5) max(var(--space-3), env(safe-area-inset-left, 0px)); border-bottom: 1px solid var(--line); background: var(--panel); color: var(--ink-secondary); }
+  .switch label { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; }
+  .switch select { font: inherit; color: var(--ink); background: var(--canvas); border: 1px solid var(--control-border); border-radius: var(--radius-sm); height: 26px; padding: 0 var(--space-1); }
+  .switch select:focus-visible, .switch a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .switch a { color: var(--ink); margin-left: auto; }
+  .switch .echo { flex-basis: 100%; color: var(--ink); min-height: 18px; }
+  .stage { flex: 1; min-height: 0; position: relative; }
+  .stage > .device-screen { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: 0; }
+  .stage > .device-screen:focus-visible { box-shadow: none; }
+  @media (max-width: 639px) { .switch .opt-more { display: none; } }
+</style>
+</head>
+<body>
+<form class="switch caption" id="switch" aria-label="Options">
+  <label>After P or U <select name="adv"><option value="a">1A next in order</option><option value="b">1B next undecided</option><option value="c">1C stop at a group’s end</option></select></label>
+  <label>E opens <select name="view"><option value="a">2A the app’s window</option><option value="b">2B the browser’s full screen</option><option value="c">2C the shot detail, panel folded</option></select></label>
+  <label>Theme <select name="theme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+  <label class="opt-more">Last shot <select name="end"><option value="stay">Stay</option><option value="wrap">First undecided</option></select></label>
+  <label class="opt-more">Z <select name="undo"><option value="back">Back to the undone shot</option><option value="stay">Focus stays</option></select></label>
+  <label class="opt-more">Edit’s key <select name="edit"><option value="shift">⇧E</option><option value="none">None until built</option></select></label>
+  <a href="index.html">Back to the mockup</a>
+  <span class="echo" id="echo" aria-live="polite">Press J, K, P, U, Z, E, Esc, ⏎ or ⇧E. On a phone, tap.</span>
+</form>
+<div class="stage" id="stage"></div>
+<script src="photos.js"></script>
+<script src="screen.js"></script>
+<script src="proto.js"></script>
+<script>
+(() => {
+  const form = document.getElementById('switch')
+  const stage = document.getElementById('stage')
+  const echo = document.getElementById('echo')
+  const DEFAULTS = { adv: 'a', view: 'a', theme: 'dark', end: 'stay', undo: 'back', edit: 'shift', focus: '22' }
+  const params = new URLSearchParams(location.search)
+  // Only known values are taken from the address: anything else falls back to the default.
+  const ALLOWED = {
+    adv: ['a', 'b', 'c'], view: ['a', 'b', 'c'], theme: ['dark', 'light'],
+    end: ['stay', 'wrap'], undo: ['back', 'stay'], edit: ['shift', 'none'],
+  }
+  const allowed = (k, v) => (k === 'focus' ? /^\d{1,3}$/.test(v) : ALLOWED[k].includes(v))
+  const pick = Object.fromEntries(Object.keys(DEFAULTS).map((k) => {
+    const v = params.get(k)
+    return [k, v !== null && allowed(k, v) ? v : DEFAULTS[k]]
+  }))
+  let ctl = null, root = null
+
+  function start() {
+    for (const el of form.elements) if (el.name && pick[el.name]) el.value = pick[el.name]
+    document.documentElement.dataset.theme = pick.theme
+    stage.innerHTML = `<div class="device-screen proto-root" data-theme="${pick.theme}" tabindex="0" role="application" aria-label="image-roll, the prototype"></div>`
+    root = stage.firstElementChild
+    ctl = window.Proto.mount(root, {
+      advance: pick.adv, view: pick.view, end: pick.end, undo: pick.undo, edit: pick.edit,
+      focus: Number(pick.focus), realFullscreen: true,
+      onEcho: (text) => { echo.textContent = `Last press: ${text}` },
+    })
+    root.focus({ preventScroll: true })
+  }
+  form.addEventListener('change', (event) => {
+    pick[event.target.name] = event.target.value
+    const q = new URLSearchParams(pick)
+    history.replaceState(null, '', `?${q}`)
+    start()
+  })
+  form.addEventListener('submit', (event) => event.preventDefault())
+  // Keys pressed anywhere but in the switch go to the screen.
+  document.addEventListener('keydown', (event) => {
+    if (!ctl || root.contains(event.target) || event.target.closest('select, a')) return
+    ctl.key(event)
+  })
+  start()
+})()
+</script>
+</body>
+</html>

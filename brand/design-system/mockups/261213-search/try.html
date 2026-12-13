@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Search with / · live</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="screen.css">
+<link rel="stylesheet" href="proto.css">
+<!-- The search panel of mockup 261213-search, live, over the contact sheet at the window's own
+     size. Press / to open it. The switch at the top is the mockup's, never the app's. -->
+<style>
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; flex-direction: column; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; }
+  .try-bar { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); color: var(--ink-secondary); }
+  .try-bar label { display: inline-flex; gap: var(--space-1-5); align-items: center; }
+  .try-bar select { font: inherit; color: var(--ink); background: var(--canvas); border: 1px solid var(--control-border); border-radius: var(--radius-sm); height: 26px; }
+  .try-bar .btn { height: 26px; }
+  .try-bar code { font-family: var(--font-mono); font-size: 12px; color: var(--ink); }
+  .try-app { flex: 1; min-height: 0; position: relative; container: device / inline-size; overflow: hidden; background: var(--canvas); color: var(--ink); -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
+  .try-app .app { height: 100%; }
+  .try-app p, .try-app h1, .try-app h3, .try-app ul { margin: 0; padding: 0; }
+  .try-app ul { list-style: none; }
+  .try-app .sheet { overflow: auto; }
+  .is-coming { opacity: 0.4; }
+  .sr-toast { z-index: 6; }
+</style>
+</head>
+<body>
+<div class="try-bar caption">
+  <label>Theme <select id="theme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+  <label>Documentation server <select id="docs"><option value="ok">Answers</option><option value="down">Doesn’t answer</option><option value="off">Not set</option></select></label>
+  <span>Press <kbd>/</kbd> to search. Try <code>docs: sharpness</code>, <code>image: blurry</code>, <code>file: DSCF41</code></span>
+</div>
+<div class="try-app" id="app" data-theme="dark"></div>
+<script src="photos.js"></script>
+<script src="screen.js"></script>
+<script src="proto.js"></script>
+<script>
+(() => {
+  const { btn, glyph } = IR
+  const app = document.getElementById('app')
+  const by = (no) => SR.HERE.find((s) => s.no === no)
+  const tile = (no) => { const s = by(no); return IR.shot({ no: s.no, file: s.file, photo: s.photo, state: s.state, score: s.score, rank: '', reasons: s.reasons.join(' · '), tag: s.pick ? 'pick' : '' }) }
+  const GROUPS = [['Group 7', 'Burst · 5 shots · 14:02', [22, 23, 21, 24, 25]], ['Group 8', 'Similar · 4 shots · 14:10', [28, 27, 29, 30]], ['Group 9', 'Similar · 3 shots · 14:21', [32, 33, 31]]]
+  app.innerHTML = `<div class="app">
+<aside class="side">
+<p class="side-name title-2">image-roll</p>
+<nav aria-label="Rolls"><p class="rolls-h caption">Rolls</p><ul class="rolls">${SR.ROLLS.map(([n, m], i) => `<li><a class="roll"${i === 0 ? ' aria-current="page"' : ''}><span class="roll-name code">${n}</span><span class="roll-meta caption">${m}</span></a></li>`).join('')}</ul></nav>
+<div class="side-narrow">${btn('Rolls', 'quiet')}${btn('Search', 'quiet', { cls: 'try-search' })}${btn('Commands', 'quiet')}</div>
+<p class="side-foot sr-foot caption"><span><kbd>/</kbd>Search</span><span><kbd>⌘K</kbd>Commands</span></p>
+</aside>
+<main class="main">
+<header class="head"><div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">${SR.ROLL}</h1></div>
+<ul class="counts caption"><li><b class="title-3">48</b>shots</li><li class="is-kept">${glyph.kept}<b class="title-3">17</b>kept</li><li><b class="title-3">31</b>undecided</li><li><b class="title-3">2</b>videos</li></ul>${btn('Approve roll', 'primary')}</header>
+<div class="sheet">${GROUPS.map(([name, meta, nos]) => `<section class="group" style="--n:${nos.length}"><header class="group-head"><h3 class="title-3">${name}</h3><span class="group-meta caption">${meta}</span></header>${nos.map(tile).join('')}</section>`).join('')}</div>
+${IR.keys([[['J', 'K'], 'Move'], [['P'], 'Keep'], [['U'], 'Clear'], [['⏎'], 'Open'], [['/'], 'Search'], [['⌘K'], 'Commands']])}
+<div class="touch">${btn('Keep shot')}${btn('Open shot')}${btn('Edit shot', 'secondary', { cls: 'is-coming', attrs: 'aria-disabled="true"' })}</div>
+</main>
+</div>`
+  const params = new URLSearchParams(location.search)
+  const theme = document.getElementById('theme'), docs = document.getElementById('docs')
+  // Each value from the address is checked against its known values; anything else keeps the default.
+  const pick = (name, allowed, fallback) => { const v = params.get(name); return allowed.includes(v) ? v : fallback }
+  theme.value = pick('theme', ['dark', 'light'], 'dark')
+  docs.value = pick('docs', ['ok', 'down', 'off'], 'ok')
+  const search = SR.live(app, { docs: docs.value })
+  const apply = () => { document.documentElement.dataset.theme = theme.value; app.dataset.theme = theme.value }
+  apply()
+  docs.addEventListener('change', () => search.set({ docs: docs.value }))
+  theme.addEventListener('change', apply)
+  app.querySelector('.try-search').addEventListener('click', () => search.open())
+})()
+</script>
+</body>
+</html>
