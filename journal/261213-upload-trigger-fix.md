@@ -4,6 +4,8 @@
 
 **Date:** 2026-12-13
 
+**Corrected:** the nudge in §3 did not work under systemd 257. §6 says why and what replaced it.
+
 ## 1. The defect
 
 On the guest, approving a real roll made `20_outbox/<roll>/` and its `READY` within 4 ms, and `image-roll-upload.path` stayed `active (waiting)` until the service was started by hand (#43). The unit holds `PathExistsGlob=<root>/20_outbox/*/READY`.
@@ -35,3 +37,11 @@ Writing `READY` before the rename, or a top-level marker, would also have worked
 ## 5. Still to do
 
 1. On the guest: approve a roll and see `image-roll-upload.service` start within seconds, then the runbook §8 check with two rolls, one failing. Until then the §8 row says fixed in code, not passed.
+
+## 6. Correction (2026-12-13)
+
+The first fix (merged as #47) assumed systemd v252's mask. The guest runs systemd 257, and its `path_spec_watch` puts `IN_MOVE_SELF | IN_DELETE_SELF | IN_CREATE | IN_MOVED_TO` on the parent components, without the `IN_ATTRIB` v252 had (v252 `src/core/path.c` line 83, v257 line 84). Probe path units on the guest, on NFS and on a local disk, never fired on `os.utime` of the watched folder, and fired within 1 s on a file made and then removed in it. #43 was reopened.
+
+1. **The nudge now creates a file.** `_nudge_outbox` makes `20_outbox/.nudge-<random>` with `tempfile.mkstemp`, closes it and removes it, which raises `IN_CREATE`. Failure handling is unchanged: a failed create is logged and the promote succeeds. A failed remove is logged too and leaves a dot file that nothing reads: the upload's scan skips dot entries, and every other reader opens `20_outbox/<roll>/` by name.
+2. **The manual retry starts the service.** `touch …/READY && touch <root>/20_outbox` relied on `IN_ATTRIB` too. It is now `touch <root>/20_outbox/<roll>/READY`, then `sudo systemctl start image-roll-upload.service`, which works for any sudoer.
+3. **The test uses the shared mask.** `tests/promote/test_upload_trigger.py` now watches with the four flags both versions use. A test there runs promote with the first fix's `os.utime` nudge and shows the unit never starts. Sections 1 to 4 above stay as they were written, so the history is kept.

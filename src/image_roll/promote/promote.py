@@ -8,7 +8,7 @@ shot to ``20_outbox/.staging/<roll>/`` and checks each copy against the
 catalogue's checksum. It then approves the roll, which freezes its decisions,
 and makes the copy again when a decision changed while the first one ran. Only
 then does it rename the folder into ``20_outbox/`` in one step, record the
-stage changes and write ``READY`` last, followed only by a touch of the outbox
+stage changes and write ``READY`` last, followed only by a nudge of the outbox
 folder. The files of a shot that is not kept go to the stage ``rejected`` in the
 catalogue and stay where they are until the roll is closed after its upload,
 which sets them aside (ADR-0010).
@@ -33,8 +33,9 @@ the catalogue already records the roll as approved.
 
 The systemd path unit that starts the upload watches the outbox folder itself
 and not the roll folders in it, so writing ``READY`` inside a roll folder raises
-no event it sees (#43). Promote therefore touches the outbox folder right after
-``READY``, and does so again when a rerun finds ``READY`` already written.
+no event it sees (#43). Promote therefore makes and removes a short-lived dot
+file in the outbox folder right after ``READY``, and does so again when a rerun
+finds ``READY`` already written.
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ import hashlib
 import logging
 import os
 import shutil
+import tempfile
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -77,6 +79,9 @@ READY_MARKER = "READY"
 UPLOADING_MARKER = "UPLOADING"
 FAILED_MARKER = "FAILED"
 UPLOADED_MARKER = "UPLOADED"
+#: The start of the name of the short-lived file a nudge makes in the outbox. A dot
+#: name, so every reader of the outbox passes over one that a crash left behind.
+NUDGE_PREFIX = ".nudge-"
 MARKERS: tuple[str, ...] = (UPLOADED_MARKER, READY_MARKER, FAILED_MARKER, UPLOADING_MARKER)
 
 #: The event promote records just before it approves a roll. Its detail holds
@@ -858,26 +863,43 @@ def _write_ready(folder: Path, text: str) -> None:
 
 
 def _nudge_outbox(outbox: Path) -> None:
-    """Touch the outbox folder, so the systemd path unit checks its glob again (#43).
+    """Make and remove a dot file in the outbox, so the systemd path unit checks its glob (#43).
 
     The path unit's glob is ``20_outbox/*/READY``. systemd watches the deepest folder
     of it that exists, ``20_outbox/`` itself. It checks the glob when the unit starts,
     when the service it starts goes inactive, and on any event on that folder.
     ``READY`` written inside a roll folder triggers none of these, and the rename of
-    the roll folder into the outbox comes before ``READY``. Setting the
-    outbox folder's times raises ``IN_ATTRIB`` on it after ``READY`` exists.
+    the roll folder into the outbox comes before ``READY``. Creating a file in the
+    outbox raises ``IN_CREATE`` there after ``READY`` exists. systemd v252 and v257
+    both watch for ``IN_CREATE``; v257 no longer watches ``IN_ATTRIB``, so a change to
+    the folder's times is not enough.
 
-    A nudge that fails does not fail the promote: ``READY`` is written, and
-    ``image-roll-upload.timer`` starts the upload within its interval.
+    The file's name starts with :data:`NUDGE_PREFIX`. A dot name matches no glob of
+    the path unit and every reader of the outbox skips it, so one that a crash leaves
+    behind is harmless. A nudge that fails does not fail the promote: ``READY`` is
+    written, and ``image-roll-upload.timer`` starts the upload within its interval.
     """
     try:
-        os.utime(outbox)
+        descriptor, name = tempfile.mkstemp(dir=outbox, prefix=NUDGE_PREFIX)
     except OSError as error:
         logger.warning(
-            "READY is written, but the outbox folder %s could not be touched (%s), so the "
-            "upload path unit may not see it. image-roll-upload.timer starts the upload "
+            "READY is written, but no file could be made in the outbox folder %s (%s), so "
+            "the upload path unit may not see it. image-roll-upload.timer starts the upload "
             "within 15 minutes. To start it now: systemctl start image-roll-upload.service",
             outbox,
+            error.strerror or error,
+        )
+        return
+    with contextlib.suppress(OSError):
+        os.close(descriptor)
+    try:
+        Path(name).unlink()
+    except OSError as error:
+        logger.warning(
+            "The upload path unit was nudged, but its file %s could not be removed (%s). "
+            "Every reader of the outbox skips a dot file, so it is harmless: remove it by "
+            "hand.",
+            name,
             error.strerror or error,
         )
 

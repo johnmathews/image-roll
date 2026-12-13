@@ -5,9 +5,9 @@ from __future__ import annotations
 import errno
 import fcntl
 import logging
-import os
 import sqlite3
 import stat
+import tempfile
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -27,6 +27,7 @@ from image_roll.promote import promote as promote_module
 from image_roll.promote.promote import (
     ACTOR,
     FAILED_MARKER,
+    NUDGE_PREFIX,
     READY_MARKER,
     UPLOADING_MARKER,
     CopyVerificationError,
@@ -39,6 +40,7 @@ from image_roll.promote.promote import (
     SourceChangedError,
     promote_roll,
 )
+from image_roll.upload.immich_go import scan_outbox
 from tests.promote.rolls import (
     LIVE_PHOTO,
     MTIME,
@@ -263,7 +265,7 @@ def test_ready_is_written_last(
 
 
 def spy_on_nudge(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> list[tuple[Path, bool]]:
-    """Record each nudge of the outbox: the folder touched and whether ``READY`` existed."""
+    """Record each nudge of the outbox: the folder nudged and whether ``READY`` existed."""
     calls: list[tuple[Path, bool]] = []
     real = promote_module._nudge_outbox
 
@@ -275,45 +277,73 @@ def spy_on_nudge(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> list[tu
     return calls
 
 
-def test_the_outbox_folder_is_touched_after_ready_is_written(
+def spy_on_nudge_files(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> list[Path]:
+    """Record each file a nudge makes. Its creation is the event the path unit sees."""
+    made: list[Path] = []
+    real = tempfile.mkstemp
+
+    def spy(*args: Any, **kwargs: Any) -> tuple[int, str]:
+        descriptor, name = real(*args, **kwargs)
+        assert (settings.outbox / ROLL / READY_MARKER).is_file()  # READY comes first
+        made.append(Path(name))
+        return descriptor, name
+
+    monkeypatch.setattr(tempfile, "mkstemp", spy)
+    return made
+
+
+def test_a_dot_file_is_made_and_removed_in_the_outbox_after_ready_is_written(
     settings: Settings,
     catalogue: Catalogue,
     kept_roll: BuiltRoll,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = spy_on_nudge(monkeypatch, settings)
+    made = spy_on_nudge_files(monkeypatch, settings)
 
     promote_roll(catalogue, settings, ROLL)
 
-    # The path unit watches 20_outbox/ itself, so READY needs an event there after it (#43).
+    # The path unit watches 20_outbox/ itself, so READY needs an event there after it (#43):
+    # a file created in it raises IN_CREATE.
     assert calls == [(settings.outbox, True)]
-    ready = (settings.outbox / ROLL / READY_MARKER).stat()
-    assert settings.outbox.stat().st_mtime_ns >= ready.st_mtime_ns
+    [nudge] = made
+    assert nudge.parent == settings.outbox
+    assert nudge.name.startswith(NUDGE_PREFIX)
+    assert not nudge.exists()
+    assert outbox_entries(settings) == [".staging", ROLL]
 
 
-def test_a_nudge_sets_the_outbox_folders_times_to_now(settings: Settings) -> None:
-    os.utime(settings.outbox, (MTIME, MTIME))
+def test_a_nudge_leaves_the_outbox_as_it_was(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made: list[str] = []
+    real = tempfile.mkstemp
+
+    def spy(*args: Any, **kwargs: Any) -> tuple[int, str]:
+        descriptor, name = real(*args, **kwargs)
+        made.append(name)
+        return descriptor, name
+
+    monkeypatch.setattr(tempfile, "mkstemp", spy)
+    before = outbox_entries(settings)
 
     promote_module._nudge_outbox(settings.outbox)
 
-    assert settings.outbox.stat().st_mtime > MTIME + 1_000_000
+    assert len(made) == 1
+    assert outbox_entries(settings) == before
 
 
-def test_a_nudge_that_fails_does_not_fail_the_promote_and_is_logged(
+def test_a_nudge_that_cannot_make_its_file_does_not_fail_the_promote_and_is_logged(
     settings: Settings,
     catalogue: Catalogue,
     kept_roll: BuiltRoll,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    real = os.utime
+    def refused(*args: Any, **kwargs: Any) -> tuple[int, str]:
+        raise PermissionError(errno.EACCES, "Permission denied")
 
-    def refused_on_the_outbox(path: Any, *args: Any, **kwargs: Any) -> None:
-        if Path(path) == settings.outbox:
-            raise PermissionError(errno.EPERM, "Operation not permitted")
-        real(path, *args, **kwargs)
-
-    monkeypatch.setattr(os, "utime", refused_on_the_outbox)
+    monkeypatch.setattr(tempfile, "mkstemp", refused)
 
     with caplog.at_level(logging.WARNING, logger="image_roll.promote"):
         result = promote_roll(catalogue, settings, ROLL)
@@ -322,8 +352,37 @@ def test_a_nudge_that_fails_does_not_fail_the_promote_and_is_logged(
     assert (settings.outbox / ROLL / READY_MARKER).is_file()
     [record] = caplog.records
     assert str(settings.outbox) in record.getMessage()
-    assert "Operation not permitted" in record.getMessage()
+    assert "Permission denied" in record.getMessage()
     assert "image-roll-upload.timer" in record.getMessage()
+
+
+def test_a_nudge_file_left_behind_is_logged_and_harmless(
+    settings: Settings,
+    catalogue: Catalogue,
+    kept_roll: BuiltRoll,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    real = Path.unlink
+
+    def refused_for_the_nudge(path: Path, missing_ok: bool = False) -> None:
+        if path.name.startswith(NUDGE_PREFIX):
+            raise PermissionError(errno.EACCES, "Permission denied")
+        real(path, missing_ok=missing_ok)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", refused_for_the_nudge)
+        with caplog.at_level(logging.WARNING, logger="image_roll.promote"):
+            result = promote_roll(catalogue, settings, ROLL)
+
+    assert result.status is PromoteStatus.PROMOTED
+    [left] = [path for path in settings.outbox.iterdir() if path.name.startswith(NUDGE_PREFIX)]
+    [record] = caplog.records
+    assert str(left) in record.getMessage()
+    # Every reader of the outbox passes over a dot file: the roll is ready, nothing is skipped.
+    scan = scan_outbox(settings)
+    assert (scan.ready, scan.skipped) == ((ROLL,), ())
+    assert promote_roll(catalogue, settings, ROLL).status is PromoteStatus.ALREADY_PROMOTED
 
 
 def test_a_rerun_on_a_roll_that_holds_ready_nudges_the_outbox_again(
@@ -338,15 +397,17 @@ def test_a_rerun_on_a_roll_that_holds_ready_nudges_the_outbox_again(
         with pytest.raises(Crash):
             promote_roll(catalogue, settings, ROLL)
     assert (settings.outbox / ROLL / READY_MARKER).is_file()
-    os.utime(settings.outbox, (MTIME, MTIME))
     events_before = len(catalogue.events())
     calls = spy_on_nudge(monkeypatch, settings)
+    made = spy_on_nudge_files(monkeypatch, settings)
 
     result = promote_roll(catalogue, settings, ROLL)
 
     assert result.status is PromoteStatus.ALREADY_PROMOTED
     assert calls == [(settings.outbox, True)]
-    assert settings.outbox.stat().st_mtime > MTIME
+    [nudge] = made
+    assert nudge.parent == settings.outbox
+    assert not nudge.exists()
     assert len(catalogue.events()) == events_before  # the nudge changes nothing else
 
 
