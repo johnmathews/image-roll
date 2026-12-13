@@ -1,6 +1,6 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. **Supersedes:** none. **Covers:** `deploy/`.
+**Status:** draft. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. `image-roll-upload.timer` and the outbox touch after `READY` came later and are still to verify on the guest. **Supersedes:** none. **Covers:** `deploy/`.
 
 > Purpose
 >
@@ -40,7 +40,7 @@
    sudo -u image-roll sqlite3 <root>/10_cull/backup/catalogue.db "PRAGMA integrity_check"    # expect: ok
    ```
 
-   `<catalogue.db>` is the value of `IMAGE_ROLL_CATALOGUE_DB` in the settings file (§4). `.backup` is safe while the app runs. Put the third line in the service user's crontab (`sudo crontab -u image-roll -e`) to run it daily. To restore, stop the web app, the upload unit and the sweep timer, copy the backup over `<catalogue.db>` and start them again. A restored catalogue is older than the dataset: a roll closed or swept since the backup is `uploaded` or `closed` again in it. Run `image-roll sweep --dry-run` before the timer starts again and read what it would do: files the sweep deleted since the backup show as "already gone", and a roll the sweep finished since the backup shows as a roll whose folder does not exist (§7.5 item 8). No test covers a restore, so tell the developer when the dry run lists anything else that was not expected.
+   `<catalogue.db>` is the value of `IMAGE_ROLL_CATALOGUE_DB` in the settings file (§4). `.backup` is safe while the app runs. Put the third line in the service user's crontab (`sudo crontab -u image-roll -e`) to run it daily. To restore, stop the units with `sudo systemctl stop image-roll-web.service image-roll-upload.path image-roll-upload.timer image-roll-sweep.timer`, copy the backup over `<catalogue.db>` and start them again. A restored catalogue is older than the dataset: a roll closed or swept since the backup is `uploaded` or `closed` again in it. Run `image-roll sweep --dry-run` before either timer starts again and read what it would do: files the sweep deleted since the backup show as "already gone", and a roll the sweep finished since the backup shows as a roll whose folder does not exist (§7.5 item 8). No test covers a restore, so tell the developer when the dry run lists anything else that was not expected.
 
 image-roll creates the folders inside the dataset (§4). `00_inbox/<roll>/` is read-only once a roll is complete, and is removed when the roll is closed: its kept files are then in `library/`, read-only, and the files it did not keep in `_rejected/<roll>/` for 14 days ([promote-upload.md](promote-upload.md) §14 and §15).
 
@@ -144,6 +144,7 @@ sudo install -m 644 deploy/udev/99-image-roll.rules /etc/udev/rules.d/
 # Point the path unit at the real outbox, then check the units
 sudoedit /etc/systemd/system/image-roll-upload.path       # PathExistsGlob=<root>/20_outbox/*/READY
 sudoedit /etc/systemd/system/image-roll-sweep.service     # RequiresMountsFor=<root>
+sudoedit /etc/systemd/system/image-roll-upload.service    # RequiresMountsFor=<root>
 sudo systemd-analyze verify /etc/systemd/system/image-roll-*.service /etc/systemd/system/image-roll-upload.path /etc/systemd/system/image-roll-*.timer
 
 sudo systemctl daemon-reload
@@ -178,7 +179,7 @@ The path unit starts one upload run when any roll in the outbox has a `READY` fi
    ```
 
    With chrony in place of systemd-timesyncd, enable `chrony-wait.service` instead. A VM restored from a snapshot or resumed from suspend starts with an old clock: check the first line before the next sweep.
-5. To pause the deletion, stop the timer: `sudo systemctl disable --now image-roll-sweep.timer`. Nothing else deletes a set-aside file. Rolls then close only through `image-roll upload`, and `nothing_kept` rolls stay open.
+5. To pause the deletion, stop the timer: `sudo systemctl disable --now image-roll-sweep.timer`. Nothing else deletes a set-aside file. That pauses deletion only: every run of the upload service still closes the rolls that are ready, `nothing_kept` rolls included, and `image-roll-upload.timer` starts one every 15 minutes (§5). To pause closes as well, also run `sudo systemctl disable --now image-roll-upload.timer`, and approve no roll meanwhile, because the path unit starts the same run.
 
 ## 6. Pass the card reader to the VM (Proxmox)
 

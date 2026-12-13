@@ -19,6 +19,14 @@ def test_the_service_uploads_every_ready_roll_and_nothing_else() -> None:
     assert (command, args.all_ready, args.retry, args.dry_run) == ("upload", True, False, False)
 
 
+def test_the_service_waits_for_the_dataset_like_the_sweep() -> None:
+    """The timer starts the upload at boot: it must not run before the dataset is mounted."""
+    mounts = unit(SERVICE)["Unit"]["RequiresMountsFor"]
+
+    assert mounts.startswith("/")
+    assert mounts == unit(UNITS / "image-roll-sweep.service")["Unit"]["RequiresMountsFor"]
+
+
 def test_the_path_unit_watches_ready_in_each_outbox_roll_folder() -> None:
     path = unit(PATH)
 

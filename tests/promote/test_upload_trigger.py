@@ -4,9 +4,11 @@
 systemd (``path_spec_watch`` in ``src/core/path.c``) adds an inotify watch on
 each prefix of that path that exists. ``20_outbox/*`` does not exist as a
 literal name, so the deepest watch is on ``20_outbox/`` itself, with
-``IN_MOVE_SELF | IN_DELETE_SELF | IN_ATTRIB | IN_CREATE | IN_MOVED_TO``. Any event
-on that watch makes it check the glob again (``path_dispatch_io``, then
-``path_enter_waiting``), and nothing else does.
+``IN_MOVE_SELF | IN_DELETE_SELF | IN_ATTRIB | IN_CREATE | IN_MOVED_TO``. It checks
+the glob when the unit starts, when the service it starts goes inactive
+(``path_trigger_notify``, then ``path_enter_waiting``), and on any event on that
+watch (``path_dispatch_io``, then ``path_enter_waiting``). A ``READY`` made inside
+a roll folder triggers none of these, so while promote runs only events matter.
 
 :class:`PathUnit` models that: :meth:`PathUnit.events_then_glob` reads every
 queued event and, when there was one, checks the glob, as systemd does once it

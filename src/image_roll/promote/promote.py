@@ -861,9 +861,10 @@ def _nudge_outbox(outbox: Path) -> None:
     """Touch the outbox folder, so the systemd path unit checks its glob again (#43).
 
     The path unit's glob is ``20_outbox/*/READY``. systemd watches the deepest folder
-    of it that exists, ``20_outbox/`` itself, and checks the glob only when an event
-    arrives on that folder. ``READY`` written inside a roll folder raises none, and
-    the rename of the roll folder into the outbox comes before ``READY``. Setting the
+    of it that exists, ``20_outbox/`` itself. It checks the glob when the unit starts,
+    when the service it starts goes inactive, and on any event on that folder.
+    ``READY`` written inside a roll folder triggers none of these, and the rename of
+    the roll folder into the outbox comes before ``READY``. Setting the
     outbox folder's times raises ``IN_ATTRIB`` on it after ``READY`` exists.
 
     A nudge that fails does not fail the promote: ``READY`` is written, and

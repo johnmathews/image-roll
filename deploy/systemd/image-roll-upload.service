@@ -2,9 +2,14 @@
 # Started by image-roll-upload.path when READY appears, and by image-roll-upload.timer
 # every 15 minutes in case the path unit missed it. One run handles every roll that has
 # a READY file.
+#
+# Edit RequiresMountsFor to match IMAGE_ROLL_PHOTOS_ROOT. A unit cannot read that path
+# from the environment file.
 [Unit]
 Description=image-roll: upload approved rolls to Immich
 Documentation=https://github.com/johnmathews/image-roll/blob/main/docs/runbook.md
+# The timer starts this at boot: never run before the dataset is mounted.
+RequiresMountsFor=/mnt/photos
 After=network-online.target
 Wants=network-online.target
 
