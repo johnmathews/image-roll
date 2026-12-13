@@ -8,9 +8,10 @@ shot to ``20_outbox/.staging/<roll>/`` and checks each copy against the
 catalogue's checksum. It then approves the roll, which freezes its decisions,
 and makes the copy again when a decision changed while the first one ran. Only
 then does it rename the folder into ``20_outbox/`` in one step, record the
-stage changes and write ``READY`` last. The files of a shot that is not kept go
-to the stage ``rejected`` in the catalogue and stay where they are until the roll
-is closed after its upload, which sets them aside (ADR-0010).
+stage changes and write ``READY`` last, followed only by a touch of the outbox
+folder. The files of a shot that is not kept go to the stage ``rejected`` in the
+catalogue and stay where they are until the roll is closed after its upload,
+which sets them aside (ADR-0010).
 
 What reaches the outbox is therefore decided by the decisions the roll was
 approved with and by nothing else: the outbox folder is checked against them
@@ -29,6 +30,11 @@ such a roll keeps its undecided shots, as that release did.
 The order makes a crash at any point recoverable by running promote again:
 ``docs/promote-upload.md`` lists the crash points. ``READY`` exists only when
 the catalogue already records the roll as approved.
+
+The systemd path unit that starts the upload watches the outbox folder itself
+and not the roll folders in it, so writing ``READY`` inside a roll folder raises
+no event it sees (#43). Promote therefore touches the outbox folder right after
+``READY``, and does so again when a rerun finds ``READY`` already written.
 """
 
 from __future__ import annotations
@@ -36,6 +42,7 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import hashlib
+import logging
 import os
 import shutil
 from collections.abc import Iterator
@@ -59,6 +66,8 @@ from image_roll.errors import ImageRollError
 
 #: Who the event log names for every change promote makes.
 ACTOR = "promote"
+
+logger = logging.getLogger("image_roll.promote")
 
 #: Marker files in an outbox roll folder. Promote writes ``READY``. Upload renames it
 #: to ``UPLOADING``, leaves ``FAILED`` when an attempt fails and ``UPLOADED`` when one
@@ -253,6 +262,10 @@ def _resume_approved(
     done = settings.done / roll.name
     if folder.is_dir():
         marker = _marker(folder)
+        if marker == READY_MARKER:
+            # A crash between READY and the nudge, or a nudge the path unit missed: nudge
+            # again, so running promote again starts the upload (#43).
+            _nudge_outbox(settings.outbox)
         if marker is not None:
             state = {
                 READY_MARKER: f"and waits for upload in {folder} ({READY_MARKER}).",
@@ -836,8 +849,37 @@ def _publish(staged: Path, folder: Path) -> None:
 
 
 def _write_ready(folder: Path, text: str) -> None:
-    """Write ``READY``. Nothing may follow this call: the upload unit starts on it."""
+    """Write ``READY``, then nudge the outbox. Nothing may follow: the upload unit starts on it.
+
+    ``folder`` is the roll's folder in the outbox, so its parent is the outbox.
+    """
     (folder / READY_MARKER).write_text(text)
+    _nudge_outbox(folder.parent)
+
+
+def _nudge_outbox(outbox: Path) -> None:
+    """Touch the outbox folder, so the systemd path unit checks its glob again (#43).
+
+    The path unit's glob is ``20_outbox/*/READY``. systemd watches the deepest folder
+    of it that exists, ``20_outbox/`` itself. It checks the glob when the unit starts,
+    when the service it starts goes inactive, and on any event on that folder.
+    ``READY`` written inside a roll folder triggers none of these, and the rename of
+    the roll folder into the outbox comes before ``READY``. Setting the
+    outbox folder's times raises ``IN_ATTRIB`` on it after ``READY`` exists.
+
+    A nudge that fails does not fail the promote: ``READY`` is written, and
+    ``image-roll-upload.timer`` starts the upload within its interval.
+    """
+    try:
+        os.utime(outbox)
+    except OSError as error:
+        logger.warning(
+            "READY is written, but the outbox folder %s could not be touched (%s), so the "
+            "upload path unit may not see it. image-roll-upload.timer starts the upload "
+            "within 15 minutes. To start it now: systemctl start image-roll-upload.service",
+            outbox,
+            error.strerror or error,
+        )
 
 
 def _sync_tree(root: Path) -> None:

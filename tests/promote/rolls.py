@@ -167,6 +167,18 @@ def snapshot(root: Path) -> Snapshot:
     return result
 
 
+def outbox_snapshot(settings: Settings) -> Snapshot:
+    """:func:`snapshot` of the outbox, the outbox folder's own entry left out.
+
+    Promote touches the outbox folder after ``READY``, and a rerun on a roll that holds
+    ``READY`` touches it again, so the upload path unit sees the marker (#43). Every
+    path inside the outbox is still compared.
+    """
+    result = snapshot(settings.outbox)
+    del result["."]
+    return result
+
+
 def tree(root: Path) -> dict[str, bytes]:
     """The files under ``root`` by relative path, with their bytes. Empty when it is absent."""
     if not root.is_dir():

@@ -47,7 +47,7 @@ Outside the package:
 | --- | --- | --- |
 | `frontend/` | the review app (Vue 3, Vite, Tailwind v4). Its build lands in `src/image_roll/web/static/` | [frontend.md](frontend.md) |
 | `brand/design-system/` | the brand, its tokens and components | [brand.md](brand.md) |
-| `deploy/` | the udev rule, the card-ingest script and the systemd units, the sweep's timer among them | [runbook.md](runbook.md) |
+| `deploy/` | the udev rule, the card-ingest script and the systemd units: the upload's path unit with its fallback timer ([promote-upload.md](promote-upload.md) §3.1), and the sweep's timer | [runbook.md](runbook.md) |
 
 ## 3. The catalogue is the record
 

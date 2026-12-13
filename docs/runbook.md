@@ -1,6 +1,6 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. **Supersedes:** none. **Covers:** `deploy/`.
+**Status:** draft. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. `image-roll-upload.timer` and the outbox touch after `READY` came later and are still to verify on the guest. **Supersedes:** none. **Covers:** `deploy/`.
 
 > Purpose
 >
@@ -40,7 +40,7 @@
    sudo -u image-roll sqlite3 <root>/10_cull/backup/catalogue.db "PRAGMA integrity_check"    # expect: ok
    ```
 
-   `<catalogue.db>` is the value of `IMAGE_ROLL_CATALOGUE_DB` in the settings file (§4). `.backup` is safe while the app runs. Put the third line in the service user's crontab (`sudo crontab -u image-roll -e`) to run it daily. To restore, stop the web app, the upload unit and the sweep timer, copy the backup over `<catalogue.db>` and start them again. A restored catalogue is older than the dataset: a roll closed or swept since the backup is `uploaded` or `closed` again in it. Run `image-roll sweep --dry-run` before the timer starts again and read what it would do: files the sweep deleted since the backup show as "already gone", and a roll the sweep finished since the backup shows as a roll whose folder does not exist (§7.5 item 8). No test covers a restore, so tell the developer when the dry run lists anything else that was not expected.
+   `<catalogue.db>` is the value of `IMAGE_ROLL_CATALOGUE_DB` in the settings file (§4). `.backup` is safe while the app runs. Put the third line in the service user's crontab (`sudo crontab -u image-roll -e`) to run it daily. To restore, stop the units with `sudo systemctl stop image-roll-web.service image-roll-upload.path image-roll-upload.timer image-roll-sweep.timer`, copy the backup over `<catalogue.db>` and start them again. A restored catalogue is older than the dataset: a roll closed or swept since the backup is `uploaded` or `closed` again in it. Run `image-roll sweep --dry-run` before either timer starts again and read what it would do: files the sweep deleted since the backup show as "already gone", and a roll the sweep finished since the backup shows as a roll whose folder does not exist (§7.5 item 8). No test covers a restore, so tell the developer when the dry run lists anything else that was not expected.
 
 image-roll creates the folders inside the dataset (§4). `00_inbox/<roll>/` is read-only once a roll is complete, and is removed when the roll is closed: its kept files are then in `library/`, read-only, and the files it did not keep in `_rejected/<roll>/` for 14 days ([promote-upload.md](promote-upload.md) §14 and §15).
 
@@ -73,7 +73,7 @@ The container image (`ghcr.io/johnmathews/image-roll`, [api.md](api.md) §8) hol
 ### 3.1 Upgrade
 
 ```bash
-sudo systemctl stop image-roll-web.service image-roll-upload.path image-roll-upload.service image-roll-sweep.timer
+sudo systemctl stop image-roll-web.service image-roll-upload.path image-roll-upload.timer image-roll-upload.service image-roll-sweep.timer
 systemctl list-units 'image-roll-ingest@*'           # wait for a running ingest to end
 # back up the catalogue (§2 item 6), then:
 (cd /opt/image-roll-src && git pull && cd frontend && npm ci && npm run build-only)
@@ -82,9 +82,9 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
 ```
 
 1. Before the first start of a release that brings catalogue schema 4, stop the web app and the ingest and upload units and back up the catalogue with the `.backup` command in §2 item 6: the migration is one-way, and the previous release refuses to open a catalogue at schema 4, so that backup is the only way back.
-2. Schema 4 is the release that keeps only the keepers ([ADR-0010](adr/0010-keep-only-the-keepers.md)). The first `image-roll upload --all-ready` after that upgrade archives and closes every roll an earlier release uploaded: each kept file moves from `30_done/` to `library/`, its inbox copy is removed once the `library/` copy has read back, and the files not kept move to `_rejected/<roll>/`. Their 14 days start then. The upload unit runs that command when the next roll is approved. Run it by hand to do it now.
+2. Schema 4 is the release that keeps only the keepers ([ADR-0010](adr/0010-keep-only-the-keepers.md)). The first `image-roll upload --all-ready` after that upgrade archives and closes every roll an earlier release uploaded: each kept file moves from `30_done/` to `library/`, its inbox copy is removed once the `library/` copy has read back, and the files not kept move to `_rejected/<roll>/`. Their 14 days start then. The upload timer runs that command within 15 minutes of the units starting again (§5), and the path unit runs it when the next roll is approved. Run it by hand to do it now.
 3. The first `image-roll sweep` closes the rolls that need no archive: those with nothing kept. `image-roll sweep --dry-run` lists them ("Would close").
-4. To look at the files a roll did not keep before their 14 days start, do it before those first runs. Afterwards they are in `_rejected/<roll>/` (§7.4).
+4. To look at the files a roll did not keep before their 14 days start, do it before those first runs, so before the upload timer is started again. Afterwards they are in `_rejected/<roll>/` (§7.4).
 5. **The release that keeps only the shots marked keep** ([ADR-0013](adr/0013-keep-or-nothing.md)) brings no migration. What changes on the day of the upgrade:
    1. A roll approved before the upgrade finishes under the rule it was approved with. Its undecided shots were kept and stay kept, through upload, archive, close and sweep.
    2. A roll still in review after the upgrade follows the new rule. Every shot not marked keep is set aside at the close and deleted 14 days later. That includes a shot left undecided, which the earlier release would have kept, and a shot rejected under the earlier release, which now reads as undecided.
@@ -135,6 +135,7 @@ sudo install -o root -g root -m 755 deploy/bin/image-roll-ingest-card /usr/local
 sudo install -m 644 deploy/systemd/image-roll-ingest@.service /etc/systemd/system/
 sudo install -m 644 deploy/systemd/image-roll-upload.service /etc/systemd/system/
 sudo install -m 644 deploy/systemd/image-roll-upload.path /etc/systemd/system/
+sudo install -m 644 deploy/systemd/image-roll-upload.timer /etc/systemd/system/
 sudo install -m 644 deploy/systemd/image-roll-web.service /etc/systemd/system/
 sudo install -m 644 deploy/systemd/image-roll-sweep.service /etc/systemd/system/
 sudo install -m 644 deploy/systemd/image-roll-sweep.timer /etc/systemd/system/
@@ -143,16 +144,19 @@ sudo install -m 644 deploy/udev/99-image-roll.rules /etc/udev/rules.d/
 # Point the path unit at the real outbox, then check the units
 sudoedit /etc/systemd/system/image-roll-upload.path       # PathExistsGlob=<root>/20_outbox/*/READY
 sudoedit /etc/systemd/system/image-roll-sweep.service     # RequiresMountsFor=<root>
-sudo systemd-analyze verify /etc/systemd/system/image-roll-*.service /etc/systemd/system/image-roll-upload.path /etc/systemd/system/image-roll-sweep.timer
+sudoedit /etc/systemd/system/image-roll-upload.service    # RequiresMountsFor=<root>
+sudo systemd-analyze verify /etc/systemd/system/image-roll-*.service /etc/systemd/system/image-roll-upload.path /etc/systemd/system/image-roll-*.timer
 
 sudo systemctl daemon-reload
 sudo udevadm control --reload
-sudo systemctl enable --now image-roll-upload.path image-roll-web.service image-roll-sweep.timer
+sudo systemctl enable --now image-roll-upload.path image-roll-upload.timer image-roll-web.service image-roll-sweep.timer
 ```
 
 The web app listens on `127.0.0.1:8420` and has its own login (§4). Put Traefik or Tailscale in front of it for HTTPS, and name the proxy's host in `IMAGE_ROLL_ALLOWED_HOSTS` (§4). The proxy must pass the browser's `Host` header on. When every change in the app answers `403 cross_site_request`, the proxy replaces that header.
 
-The path unit starts one upload run when any roll in the outbox has a `READY` file. The upload renames `READY` before it starts immich-go, so a failed upload cannot start the unit again in a loop.
+The path unit starts one upload run when any roll in the outbox has a `READY` file. The upload renames `READY` before it starts immich-go, so a failed upload cannot start the unit again in a loop. The path unit sees a `READY` only when an event arrives on `20_outbox/` itself, so promote touches that folder after it writes the marker ([promote-upload.md](promote-upload.md) §3.1).
+
+`image-roll-upload.timer` starts the same service 5 minutes after boot and 15 minutes after each run ends, in case the path unit missed a `READY`. A run with nothing ready uploads nothing, retries no `FAILED` roll, and finishes any record, archive or close an earlier run left. `systemctl list-timers image-roll-upload.timer` shows the next run.
 
 ### 5.1 The sweep timer
 
@@ -175,7 +179,7 @@ The path unit starts one upload run when any roll in the outbox has a `READY` fi
    ```
 
    With chrony in place of systemd-timesyncd, enable `chrony-wait.service` instead. A VM restored from a snapshot or resumed from suspend starts with an old clock: check the first line before the next sweep.
-5. To pause the deletion, stop the timer: `sudo systemctl disable --now image-roll-sweep.timer`. Nothing else deletes a set-aside file. Rolls then close only through `image-roll upload`, and `nothing_kept` rolls stay open.
+5. To pause the deletion, stop the timer: `sudo systemctl disable --now image-roll-sweep.timer`. Nothing else deletes a set-aside file. That pauses deletion only: every run of the upload service still closes the rolls that are ready, `nothing_kept` rolls included, and `image-roll-upload.timer` starts one every 15 minutes (§5). To pause closes as well, also run `sudo systemctl disable --now image-roll-upload.timer`, and approve no roll meanwhile, because the path unit starts the same run.
 
 ## 6. Pass the card reader to the VM (Proxmox)
 
@@ -220,7 +224,7 @@ cat <root>/20_outbox/<roll>/FAILED            # the reason
 1. A failed roll stays in the outbox with a `FAILED` marker. It does not retry by itself.
 2. Fix the cause (server down, bad key), then run `image-roll upload <roll> --retry`.
 3. immich-go skips files Immich already has, so a retry is safe.
-4. `touch <root>/20_outbox/<roll>/READY` asks for the same retry through the path unit. Check first that no upload is running: `pgrep immich-go`.
+4. `touch <root>/20_outbox/<roll>/READY && touch <root>/20_outbox` asks for the same retry through the path unit. The second touch is what the path unit sees ([promote-upload.md](promote-upload.md) §3.1). Without it the upload timer starts the retry within 15 minutes. Check first that no upload is running: `pgrep immich-go`.
 5. Leave the folder in the outbox. A folder moved to `30_done/` by hand is never recorded as uploaded: `image-roll upload <roll>` refuses it and prints the `mv` command that puts it back.
 6. A folder that holds `UPLOADED` was uploaded cleanly and the catalogue does not record it yet. `image-roll upload <roll>` finishes the record without running immich-go, and so does the next run of the upload unit ([promote-upload.md](promote-upload.md) §9).
 
@@ -308,7 +312,7 @@ The first run was on 2026-12-13, on a Proxmox VM guest (Debian 13) with the card
 | Real camera files | ingest a short X100VI roll (RAF+JPG, a video) and a few iPhone files (HEIC, a Live Photo), then compare the catalogue with the card | the metadata mapping and shot grouping on real files | Passed: pairs, videos, Live Photos, HEIC, capture times and orientation. A full card (1844 files, 117 GB) became one roll of 936 shots in 37 minutes from insert to "the card can be removed". A card's files beside `DCIM` are left out ([ingest.md](ingest.md) §2.1) |
 | RAF+HIF pairs in immich-go | `immich-go upload from-folder --dry-run` on a RAF+HIF pair | whether the pair stacks with the rendered file as cover | Not run: no HIF file yet. RAF+JPG pairs stacked with the JPG as cover |
 | immich-go against Immich v4 | upload a test roll to a v4 test instance | whether an Immich upgrade is safe | Not run: the test instance runs 3.4.2, where upload, stacks and checksums passed. A file immich-go skips is now recorded as not in Immich ([ADR-0014](adr/0014-a-file-immich-go-leaves-out-is-not-in-immich.md)) |
-| The path unit with two rolls, one failing | approve two rolls with the server unreachable for one | that a failure does not loop the unit | Failed: approving a roll writes `READY` inside a folder already in the outbox, and the unit does not see it, so the upload did not start ([#43](https://github.com/johnmathews/image-roll/issues/43)). Until it is fixed, start `image-roll-upload.service` after approving. The two-roll check waits for the fix |
+| The path unit with two rolls, one failing | approve two rolls with the server unreachable for one | that a failure does not loop the unit | Failed on the first run: approving a roll writes `READY` inside a folder already in the outbox, and the unit did not see it, so the upload did not start ([#43](https://github.com/johnmathews/image-roll/issues/43)). Fixed in code: promote now touches `20_outbox/` after `READY`, and `image-roll-upload.timer` starts the upload every 15 minutes as a fallback. A Linux test reproduces the unit's watch with inotify. Still to run on the guest: approve a roll and see the unit start within seconds, then the two-roll check |
 | The card script under systemd | insert a card and read `journalctl -u 'image-roll-ingest@*'` and `findmnt /run/image-roll/card-<name>` during the analysis | that `runuser` drops to the service user, that the settings reach image-roll, and that the card is unmounted before the analysis starts | Passed: the card mounts read-only, `runuser` runs the ingest as the service user with the settings, the card is unmounted before the analysis starts, and stopping the unit unmounts the card and makes no roll. Each run logs a stray `umount` line ([#37](https://github.com/johnmathews/image-roll/issues/37)) |
 | The settings file's owner and mode | `sudo -u image-roll test -w /etc/image-roll/image-roll.env` must fail and `test -r` must pass | that the service user reads the file and cannot change it | Passed |
 | Write speed to the dataset | `dd if=/dev/urandom of=<root>/speed bs=1M count=1024 conv=fsync`, then delete the file | that the dataset takes a card in reasonable time: aim for 60 MB/s or more | Passed after a fix on the NAS: 167 MB/s for 4 GiB. The first run measured 2 to 8 MB/s: the NAS's sync-write log devices were slow. The dataset now needs `logbias=throughput`, which the homelab's NAS configuration keeps. Run this check before the first card and after any change to the NAS |

@@ -3,6 +3,13 @@
 # Edit the path below to match IMAGE_ROLL_PHOTOS_ROOT. A path unit cannot read an
 # environment file.
 #
+# systemd watches the deepest folder of the glob that exists, 20_outbox/ itself. It
+# checks the glob when this unit starts, when the service it starts goes inactive, and
+# on any event on that folder. A READY created inside a roll folder triggers none of
+# these, so promote touches 20_outbox/ right after it writes READY (issue #43). A READY written by hand needs the same touch:
+#   touch <root>/20_outbox/<roll>/READY && touch <root>/20_outbox
+# image-roll-upload.timer starts the upload every 15 minutes as a fallback.
+#
 # PathExistsGlob is checked again as soon as the service exits. image-roll renames
 # READY before it starts immich-go, so a failed upload cannot re-trigger this unit.
 # Dot-folders such as .staging are not matched by the glob.

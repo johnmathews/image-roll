@@ -12,7 +12,7 @@ from image_roll.catalogue.store import Catalogue
 from image_roll.config import ENV_CATALOGUE_DB, ENV_PHOTOS_ROOT, Settings
 from image_roll.promote import cli as promote_cli
 from image_roll.promote.promote import READY_MARKER
-from tests.promote.rolls import ROLL, VIDEO, BuiltRoll, snapshot, stages
+from tests.promote.rolls import ROLL, VIDEO, BuiltRoll, outbox_snapshot, snapshot, stages
 
 
 def run(argv: list[str], settings: Settings) -> int:
@@ -69,7 +69,7 @@ def test_promote_twice_is_a_no_op_that_says_so_and_exits_0(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert run(["promote", ROLL], settings) == 0
-    before = snapshot(settings.outbox)
+    before = outbox_snapshot(settings)
     events = len(catalogue.events())
     capsys.readouterr()
 
@@ -78,7 +78,7 @@ def test_promote_twice_is_a_no_op_that_says_so_and_exits_0(
     out = capsys.readouterr().out
     assert "already" in out
     assert "Nothing was changed" in out
-    assert snapshot(settings.outbox) == before
+    assert outbox_snapshot(settings) == before
     assert len(catalogue.events()) == events
 
 
