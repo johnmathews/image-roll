@@ -43,8 +43,8 @@ RUN_KEYS = {
 }
 
 
-def checksumming(now: datetime) -> dict[str, object]:
-    """A card of 100 MB a third checksummed at 10 MB/s, last written a moment ago."""
+def checking(now: datetime) -> dict[str, object]:
+    """100 MB to check, a third done at 10 MB/s, last written a moment ago."""
     return {
         "run_id": "ingest-1",
         "started_at": now - timedelta(seconds=4),
@@ -63,12 +63,12 @@ def test_no_run_answers_an_empty_list(client: TestClient) -> None:
     assert response.json() == {"runs": []}
 
 
-def test_a_running_ingest_with_an_eta_that_counts_the_checksums_and_the_copy(
+def test_a_running_ingest_with_an_eta_that_counts_the_check_and_the_copy(
     client: TestClient, dataset: Settings
 ) -> None:
     dataset.progress_dir.mkdir()
     now = datetime.now(UTC)
-    save_record(dataset.progress_dir, a_record(**checksumming(now)))
+    save_record(dataset.progress_dir, a_record(**checking(now)))
 
     response = client.get("/api/progress")
 
@@ -76,14 +76,14 @@ def test_a_running_ingest_with_an_eta_that_counts_the_checksums_and_the_copy(
     [run] = response.json()["runs"]
     assert set(run) == RUN_KEYS
     assert run["kind"] == "ingest"
-    assert run["phase"] == "checksumming"
+    assert run["phase"] == "checking"
     assert run["stalled"] is False
     assert run["card_removable"] is False
     assert (run["files_done"], run["files_total"]) == (3, 10)
     assert (run["bytes_done"], run["bytes_total"]) == (30 * MB, 100 * MB)
     assert run["bytes_per_second"] == 10 * MB
-    # 70 MB still to checksum and all 100 MB to copy at 10 MB/s, and 10 files of metadata:
-    # 17.5 seconds. Checksums alone would be 7.
+    # 70 MB still to check and 100 MB to copy at 10 MB/s, and 10 files of metadata:
+    # 17.5 seconds. The check alone would be 7.
     assert 15 <= run["eta_seconds"] <= 18
     assert run["source_path"] == "/run/image-roll/card-sdb1"
 

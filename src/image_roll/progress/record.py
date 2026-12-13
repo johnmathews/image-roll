@@ -38,16 +38,23 @@ class RunKind(StrEnum):
 
 
 class Phase(StrEnum):
-    """Where a run is. An ingest goes through the first five in order, an analysis has one."""
+    """Where a run is. An ingest goes through the first five in order, an analysis has one.
+
+    An ingest checks only when the card holds files the catalogue may know
+    (``docs/ingest.md`` §3.3). ``CHECKSUMMING`` is no ingest's phase since
+    ADR-0015: a record written before it still reads.
+    """
 
     SCANNING = "scanning"
-    CHECKSUMMING = "checksumming"
+    CHECKING = "checking"
     COPYING = "copying"
     READING_METADATA = "reading_metadata"
     SAVING = "saving"
     ANALYSING = "analysing"
     FINISHED = "finished"
     FAILED = "failed"
+    #: Every file read before the copy, by an ingest from before ADR-0015.
+    CHECKSUMMING = "checksumming"
 
 
 #: The phases a run ends in.
@@ -169,7 +176,7 @@ def eta_seconds(record: ProgressRecord, now: datetime) -> int | None:
     """The whole seconds the run still needs, rounded up, or ``None`` when that is unknown.
 
     An ingest's ETA covers every phase still to come: the bytes still to
-    checksum and every byte still to copy, at the measured rate, plus
+    check and every byte still to copy, at the measured rate, plus
     ``METADATA_SECONDS_PER_FILE`` for each file whose metadata is still to be
     read. An analysis's covers its shots left at the measured shot rate. It is
     counted down from the record's last write to ``now``.

@@ -66,7 +66,7 @@ def test_a_running_ingest_is_read_with_its_eta(folder: Path) -> None:
 
     [run] = read_progress(folder, at(2))
 
-    assert run.record.phase is Phase.CHECKSUMMING
+    assert run.record.phase is Phase.CHECKING
     assert run.stalled is False
     assert run.eta_seconds == 15
     assert run.card_removable is False

@@ -57,6 +57,7 @@ This README records the design discussion and the decisions made so far (Decembe
 | 30 | Runs in one Proxmox guest, a VM first, with the card reader passed through. The photos are on an NFS dataset on the NAS, with the originals on a mirrored pool. The catalogue is on the guest's local disk and has its own backup. | Decided |
 | 31 | Edit is shown as a disabled control that says it is coming, until the first edit view exists. Not yet built. | Decided |
 | 32 | **Keep or nothing.** A shot is undecided or keep. Every shot starts undecided, and only a shot marked keep goes to Immich and `library/`. Every other shot is set aside at close and deleted 14 days later. The app has no reject. A roll with nothing kept needs a second confirmation ([ADR-0013](docs/adr/0013-keep-or-nothing.md), which amends ADR-0010). | Decided |
+| 33 | **Read the card once.** Ingest checksums each new card file as it writes the copy, then reads the copy back from the NAS, not from the guest's memory. A card inserted again is read but nothing is written: a file whose path and size match a catalogued file is checksummed before any copy. The check that the card reads the same twice is gone ([ADR-0015](docs/adr/0015-a-card-file-is-read-once.md)). | Decided |
 
 ---
 

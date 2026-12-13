@@ -120,8 +120,8 @@ class Progress:
         """Count bytes and files done in the current phase.
 
         It takes a chunk's size as its first argument, so it serves as the
-        callback of :func:`image_roll.ingest.copy.hash_file`. Called with
-        nothing, it only shows that the run is alive.
+        callback of :func:`image_roll.ingest.copy.hash_file` and of a copy.
+        Called with nothing, it only shows that the run is alive.
         """
 
     def tick(self) -> None:

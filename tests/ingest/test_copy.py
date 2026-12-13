@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import fcntl
 import hashlib
 import os
 from pathlib import Path
@@ -10,7 +11,14 @@ from pathlib import Path
 import pytest
 
 from image_roll.ingest import copy as copy_module
-from image_roll.ingest.copy import UNFINISHED_SUFFIX, OnChunk, copy_verified, hash_file
+from image_roll.ingest.copy import (
+    UNFINISHED_SUFFIX,
+    OnChunk,
+    copy_verified,
+    finish_copy,
+    hash_file,
+    start_copy,
+)
 from image_roll.ingest.errors import DestinationError, SourceReadError, VerificationError
 from tests.ingest.support import Crash, FailingReader, entries
 
@@ -70,9 +78,7 @@ def test_a_copy_tells_progress_each_chunk_written_and_each_chunk_read_back_as_ze
 ) -> None:
     sizes: list[int] = []
 
-    copy_verified(
-        original, tmp_path / "work" / "IMG_0001.RAF", sha256=DIGEST, on_chunk=sizes.append
-    )
+    copy_verified(original, tmp_path / "work" / "IMG_0001.RAF", on_chunk=sizes.append)
 
     # Ten chunks counted as they are written, then ten reads of the copy that only show the
     # run is alive: the bytes are counted once.
@@ -99,17 +105,37 @@ def test_copy_verified_copies_the_bytes_and_keeps_the_modification_time(
 ) -> None:
     destination = tmp_path / "work" / "DCIM" / "IMG_0001.RAF"
 
-    size = copy_verified(original, destination, sha256=DIGEST)
+    copied = copy_verified(original, destination)
 
-    assert size == len(DATA)
+    assert (copied.sha256, copied.size) == (DIGEST, len(DATA))
     assert destination.read_bytes() == DATA
     assert destination.stat().st_mtime_ns == MTIME_NS
+
+
+def test_a_copy_reads_the_source_once(
+    tmp_path: Path, original: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The checksum comes from the bytes as they are written: no read of the card before."""
+    real = copy_module._open_source
+    opened: list[Path] = []
+
+    def counting(path: Path) -> object:
+        opened.append(path)
+        return real(path)
+
+    monkeypatch.setattr(copy_module, "_open_source", counting)
+    destination = tmp_path / "work" / "IMG_0001.RAF"
+
+    copied = copy_verified(original, destination)
+
+    assert opened.count(original) == 1
+    assert copied.sha256 == DIGEST
 
 
 def test_copy_verified_leaves_the_source_as_it_was(tmp_path: Path, original: Path) -> None:
     before = (original.read_bytes(), original.stat().st_mtime_ns, original.stat().st_mode)
 
-    copy_verified(original, tmp_path / "work" / "IMG_0001.RAF", sha256=DIGEST)
+    copy_verified(original, tmp_path / "work" / "IMG_0001.RAF")
 
     assert (original.read_bytes(), original.stat().st_mtime_ns, original.stat().st_mode) == before
     assert [path.name for path in original.parent.iterdir()] == ["IMG_0001.RAF"]
@@ -134,20 +160,20 @@ def test_a_copy_carries_a_name_that_marks_it_unfinished_until_it_is_verified(
 ) -> None:
     destination = tmp_path / "work" / "IMG_0001.RAF"
     seen: list[list[str]] = []
-    real_fsync, real_hash = os.fsync, copy_module.hash_file
+    real_fsync, real_read_back = os.fsync, copy_module._read_back
 
     def flushing(descriptor: int) -> None:
         seen.append(entries(destination.parent))
         real_fsync(descriptor)
 
-    def reading_back(path: Path, *, on_chunk: OnChunk | None = None) -> tuple[str, int]:
+    def reading_back(path: Path, on_chunk: OnChunk | None = None) -> str:
         seen.append(entries(destination.parent))
-        return real_hash(path, on_chunk=on_chunk)
+        return real_read_back(path, on_chunk)
 
     monkeypatch.setattr(os, "fsync", flushing)
-    monkeypatch.setattr(copy_module, "hash_file", reading_back)
+    monkeypatch.setattr(copy_module, "_read_back", reading_back)
 
-    copy_verified(original, destination, sha256=DIGEST)
+    copy_verified(original, destination)
 
     # While it is written and while it is read back, the bytes sit under the unfinished name.
     assert seen == [[f"IMG_0001.RAF{UNFINISHED_SUFFIX}"]] * 2
@@ -195,14 +221,14 @@ def test_an_unfinished_copy_already_in_the_way_is_never_replaced(
 def test_a_file_that_takes_the_name_during_the_copy_is_never_replaced(
     tmp_path: Path, original: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    real = copy_module.hash_file
+    real = copy_module._read_back
     destination = tmp_path / "work" / "IMG_0001.RAF"
 
-    def someone_writes_meanwhile(path: Path, *, on_chunk: OnChunk | None = None) -> tuple[str, int]:
+    def someone_writes_meanwhile(path: Path, on_chunk: OnChunk | None = None) -> str:
         destination.write_bytes(b"put here by another program")
-        return real(path, on_chunk=on_chunk)
+        return real(path, on_chunk)
 
-    monkeypatch.setattr(copy_module, "hash_file", someone_writes_meanwhile)
+    monkeypatch.setattr(copy_module, "_read_back", someone_writes_meanwhile)
 
     with pytest.raises(DestinationError) as caught:
         copy_verified(original, destination, sha256=DIGEST)
@@ -250,7 +276,8 @@ def test_a_copy_corrupted_before_verification_is_refused_and_removed(
 def test_a_source_that_no_longer_matches_its_checksum_is_refused(
     tmp_path: Path, original: Path
 ) -> None:
-    """The card gave other bytes on the second read than on the first."""
+    """A file read before the copy, by the check of a card inserted again, gave other bytes
+    then than it gives now."""
     earlier = hashlib.sha256(b"what the first read saw").hexdigest()
     destination = tmp_path / "work" / "IMG_0001.RAF"
 
@@ -326,15 +353,12 @@ def test_a_destination_folder_that_cannot_be_created_is_a_destination_error(
 def test_a_copy_that_cannot_be_read_back_is_a_destination_error(
     tmp_path: Path, original: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    real = copy_module.hash_file
     destination = tmp_path / "work" / "IMG_0001.RAF"
 
-    def unreadable(path: Path, *, on_chunk: OnChunk | None = None) -> tuple[str, int]:
-        if path.parent == destination.parent:
-            raise OSError(errno.EIO, "Input/output error")
-        return real(path, on_chunk=on_chunk)
+    def unreadable(path: Path, on_chunk: OnChunk | None = None) -> str:
+        raise OSError(errno.EIO, "Input/output error")
 
-    monkeypatch.setattr(copy_module, "hash_file", unreadable)
+    monkeypatch.setattr(copy_module, "_read_back", unreadable)
 
     with pytest.raises(DestinationError) as caught:
         copy_verified(original, destination, sha256=DIGEST)
@@ -364,9 +388,9 @@ def test_a_name_at_the_file_systems_limit_is_still_copied(original: Path, tmp_pa
     name = "L" * 251 + ".JPG"  # 255 bytes, the limit of ext4, ZFS and APFS
     destination = tmp_path / "roll" / name
 
-    size = copy_verified(original, destination, sha256=hash_file(original)[0])
+    copied = copy_verified(original, destination)
 
-    assert size == original.stat().st_size
+    assert copied.size == original.stat().st_size
     assert entries(tmp_path / "roll") == [name]
     assert destination.read_bytes() == original.read_bytes()
 
@@ -377,8 +401,132 @@ def test_a_long_names_unfinished_copy_is_still_marked_unfinished(
     name = "L" * 251 + ".JPG"
     monkeypatch.setattr(copy_module, "_give_real_name", lambda unfinished, destination: None)
 
-    copy_verified(original, tmp_path / "roll" / name, sha256=hash_file(original)[0])
+    copy_verified(original, tmp_path / "roll" / name)
 
     [left] = entries(tmp_path / "roll")
     assert copy_module.is_unfinished(left)
     assert len(os.fsencode(left)) <= 255
+
+
+# --- the read-back reads the disk or the NAS, not the page cache (ADR-0015) ----------------
+
+
+def copy_inode(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The inode of each copy, seen when it is flushed after it is written."""
+    seen: list[int] = []
+    real_fsync = os.fsync
+
+    def flushing(descriptor: int) -> None:
+        seen.append(os.fstat(descriptor).st_ino)
+        real_fsync(descriptor)
+
+    monkeypatch.setattr(os, "fsync", flushing)
+    return seen
+
+
+def test_the_read_back_asks_the_kernel_to_drop_the_cached_copy_before_it_reads(
+    tmp_path: Path, original: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Linux: ``posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED)`` on the copy, at offset 0."""
+    calls: list[tuple[int, int, int, int, int]] = []
+
+    def fadvise(descriptor: int, offset: int, length: int, advice: int) -> None:
+        position = os.lseek(descriptor, 0, os.SEEK_CUR)
+        calls.append((os.fstat(descriptor).st_ino, position, offset, length, advice))
+
+    monkeypatch.setattr(os, "posix_fadvise", fadvise, raising=False)
+    monkeypatch.setattr(os, "POSIX_FADV_DONTNEED", 4, raising=False)
+    written = copy_inode(monkeypatch)
+    destination = tmp_path / "work" / "IMG_0001.RAF"
+
+    copied = copy_verified(original, destination)
+
+    # Once, on the copy just written, for the whole file, before a byte of it is read back.
+    [inode] = written
+    assert calls == [(inode, 0, 0, 0, 4)]
+    assert destination.stat().st_ino == inode
+    assert copied.sha256 == DIGEST
+
+
+def test_without_fadvise_the_read_back_turns_the_cache_off_with_fcntl(
+    tmp_path: Path, original: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """macOS: ``fcntl(fd, F_NOCACHE, 1)`` on the copy before it is read back."""
+    nocache = 48
+    calls: list[tuple[int, int, int]] = []
+    real_fcntl = fcntl.fcntl
+
+    def recording(descriptor: int, command: int, argument: int = 0) -> int:
+        if command != nocache:
+            return real_fcntl(descriptor, command, argument)
+        position = os.lseek(descriptor, 0, os.SEEK_CUR)
+        calls.append((os.fstat(descriptor).st_ino, position, argument))
+        return 0
+
+    monkeypatch.delattr(os, "posix_fadvise", raising=False)
+    monkeypatch.setattr(fcntl, "F_NOCACHE", nocache, raising=False)
+    monkeypatch.setattr(fcntl, "fcntl", recording)
+    written = copy_inode(monkeypatch)
+    destination = tmp_path / "work" / "IMG_0001.RAF"
+
+    copy_verified(original, destination)
+
+    [inode] = written
+    assert calls == [(inode, 0, 1)]
+
+
+def test_a_system_with_neither_call_still_reads_the_copy_back(
+    tmp_path: Path, original: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delattr(os, "posix_fadvise", raising=False)
+    monkeypatch.delattr(fcntl, "F_NOCACHE", raising=False)
+    corrupting(monkeypatch)
+
+    with pytest.raises(VerificationError):
+        copy_verified(original, tmp_path / "work" / "IMG_0001.RAF")
+
+
+def test_a_cache_drop_the_kernel_refuses_does_not_stop_the_copy(
+    tmp_path: Path, original: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(descriptor: int, offset: int, length: int, advice: int) -> None:
+        raise OSError(errno.EINVAL, "Invalid argument")
+
+    monkeypatch.setattr(os, "posix_fadvise", refused, raising=False)
+    monkeypatch.setattr(os, "POSIX_FADV_DONTNEED", 4, raising=False)
+    destination = tmp_path / "work" / "IMG_0001.RAF"
+
+    copied = copy_verified(original, destination)
+
+    assert copied.sha256 == DIGEST
+    assert destination.read_bytes() == DATA
+
+
+# --- a copy in two halves, for a read-back that runs beside the next copy ------------------
+
+
+def test_a_started_copy_waits_under_its_unfinished_name_until_it_is_finished(
+    tmp_path: Path, original: Path
+) -> None:
+    destination = tmp_path / "work" / "IMG_0001.RAF"
+
+    started = start_copy(original, destination)
+
+    assert (started.sha256, started.size) == (DIGEST, len(DATA))
+    assert entries(destination.parent) == [f"IMG_0001.RAF{UNFINISHED_SUFFIX}"]
+
+    copied = finish_copy(started)
+
+    assert (copied.sha256, copied.size) == (DIGEST, len(DATA))
+    assert entries(destination.parent) == ["IMG_0001.RAF"]
+    assert destination.read_bytes() == DATA
+
+
+def test_a_started_copy_that_is_discarded_leaves_nothing(tmp_path: Path, original: Path) -> None:
+    destination = tmp_path / "work" / "IMG_0001.RAF"
+    started = start_copy(original, destination)
+
+    started.discard()
+    started.discard()  # a second time finds nothing to remove, and is no error
+
+    assert entries(destination.parent) == []

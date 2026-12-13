@@ -68,11 +68,23 @@ def test_the_constants_are_the_plans_figures() -> None:
 # --- the ETA -------------------------------------------------------------------------------
 
 
-def test_the_eta_while_checksumming_counts_the_checksums_left_and_the_whole_copy() -> None:
-    # 60 MB still to checksum and 100 MB to copy at 10 MB/s, and 10 files of metadata.
+def test_the_eta_while_checking_counts_the_check_left_and_the_copy_to_come() -> None:
+    # 60 MB still to check and 100 MB to copy at 10 MB/s, and 10 files of metadata.
     record = a_record(bytes_done=40_000_000, bytes_per_second=10_000_000.0)
 
+    assert record.phase is Phase.CHECKING
     assert eta_seconds(record, START) == 17  # 16 s of reading, 0.5 s of metadata, rounded up
+
+
+def test_a_record_from_before_the_single_read_still_reads() -> None:
+    """An ingest from before ADR-0015 wrote ``checksumming`` for the read of the whole card."""
+    data = {**a_record(bytes_done=40_000_000, bytes_per_second=10_000_000.0).as_json()}
+    data["phase"] = "checksumming"
+
+    record = ProgressRecord.from_json(data)
+
+    assert record.phase is Phase.CHECKSUMMING
+    assert eta_seconds(record, START) == 17
 
 
 def test_the_eta_while_copying_counts_the_copy_left_and_the_metadata() -> None:

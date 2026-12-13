@@ -74,7 +74,7 @@ def test_each_write_replaces_the_file_whole_through_a_rename(
 
     monkeypatch.setattr(Path, "replace", refuse)
     clock.advance(2)
-    writer.phase(Phase.CHECKSUMMING, files_total=10, bytes_total=100 * MB)
+    writer.phase(Phase.CHECKING, files_total=10, bytes_total=100 * MB)
 
     # The record on disk is the last whole one, never a half-written new one.
     assert writer.warning is not None
@@ -85,7 +85,7 @@ def test_each_write_replaces_the_file_whole_through_a_rename(
 def test_writes_are_at_most_one_a_second(folder: Path, clock: FakeClock) -> None:
     writer = an_ingest(folder, clock)
     writer.start(Phase.SCANNING)
-    writer.phase(Phase.CHECKSUMMING, files_total=10, bytes_total=100 * MB)
+    writer.phase(Phase.CHECKING, files_total=10, bytes_total=100 * MB)
 
     for _ in range(9):
         clock.advance(0.1)
@@ -103,10 +103,10 @@ def test_a_phase_change_is_written_at_once(folder: Path, clock: FakeClock) -> No
     writer.start(Phase.SCANNING)
 
     clock.advance(0.01)
-    writer.phase(Phase.CHECKSUMMING, files_total=3, bytes_total=30, later_files=3, later_bytes=30)
+    writer.phase(Phase.CHECKING, files_total=3, bytes_total=30, later_files=3, later_bytes=30)
 
     data = only_record(folder)
-    assert data["phase"] == "checksumming"
+    assert data["phase"] == "checking"
     assert (data["files_done"], data["files_total"]) == (0, 3)
     assert (data["bytes_done"], data["bytes_total"]) == (0, 30)
     assert (data["later_files"], data["later_bytes"]) == (3, 30)
@@ -117,7 +117,7 @@ def test_the_phases_are_written_in_the_order_they_come(folder: Path, clock: Fake
     seen: list[str] = []
     writer.start(Phase.SCANNING)
     seen.append(only_record(folder)["phase"])
-    for phase in (Phase.CHECKSUMMING, Phase.COPYING, Phase.READING_METADATA, Phase.SAVING):
+    for phase in (Phase.CHECKING, Phase.COPYING, Phase.READING_METADATA, Phase.SAVING):
         writer.phase(phase, files_total=1)
         seen.append(only_record(folder)["phase"])
     writer.finish(files=1, nbytes=5)
@@ -125,7 +125,7 @@ def test_the_phases_are_written_in_the_order_they_come(folder: Path, clock: Fake
 
     assert seen == [
         "scanning",
-        "checksumming",
+        "checking",
         "copying",
         "reading_metadata",
         "saving",
@@ -147,7 +147,7 @@ def test_a_phase_that_counts_no_bytes_says_so_with_null(folder: Path, clock: Fak
 def test_a_file_done_is_counted(folder: Path, clock: FakeClock) -> None:
     writer = an_ingest(folder, clock)
     writer.start(Phase.SCANNING)
-    writer.phase(Phase.CHECKSUMMING, files_total=2, bytes_total=20)
+    writer.phase(Phase.CHECKING, files_total=2, bytes_total=20)
 
     clock.advance(1)
     writer.advance(10, files=1)
@@ -261,7 +261,7 @@ def test_an_interrupted_run_says_so(folder: Path, clock: FakeClock) -> None:
 def test_the_rate_is_null_for_the_first_seconds(folder: Path, clock: FakeClock) -> None:
     writer = an_ingest(folder, clock)
     writer.start(Phase.SCANNING)
-    writer.phase(Phase.CHECKSUMMING, files_total=1, bytes_total=1000 * MB)
+    writer.phase(Phase.CHECKING, files_total=1, bytes_total=1000 * MB)
 
     for _ in range(2):
         clock.advance(1)
@@ -276,7 +276,7 @@ def test_the_rate_is_null_for_the_first_seconds(folder: Path, clock: FakeClock) 
 def test_the_rate_is_measured_over_the_last_30_seconds(folder: Path, clock: FakeClock) -> None:
     writer = an_ingest(folder, clock)
     writer.start(Phase.SCANNING)
-    writer.phase(Phase.CHECKSUMMING, files_total=1, bytes_total=10_000 * MB)
+    writer.phase(Phase.CHECKING, files_total=1, bytes_total=10_000 * MB)
     for _ in range(40):
         clock.advance(1)
         writer.advance(10 * MB)
@@ -295,12 +295,10 @@ def test_the_rate_is_measured_over_the_last_30_seconds(folder: Path, clock: Fake
     assert only_record(folder)["bytes_per_second"] == 40 * MB
 
 
-def test_the_rate_carries_on_from_the_checksums_into_the_copy(
-    folder: Path, clock: FakeClock
-) -> None:
+def test_the_rate_carries_on_from_the_check_into_the_copy(folder: Path, clock: FakeClock) -> None:
     writer = an_ingest(folder, clock)
     writer.start(Phase.SCANNING)
-    writer.phase(Phase.CHECKSUMMING, files_total=1, bytes_total=100 * MB)
+    writer.phase(Phase.CHECKING, files_total=1, bytes_total=100 * MB)
     for _ in range(10):
         clock.advance(1)
         writer.advance(10 * MB, files=0)
@@ -349,7 +347,7 @@ def test_a_folder_that_cannot_be_written_gives_one_warning_and_no_error(
     monkeypatch.setattr(Path, "mkdir", counting_mkdir)
 
     writer.start(Phase.SCANNING)
-    writer.phase(Phase.CHECKSUMMING, files_total=1, bytes_total=10)
+    writer.phase(Phase.CHECKING, files_total=1, bytes_total=10)
     for _ in range(5):
         clock.advance(2)
         writer.advance(1)

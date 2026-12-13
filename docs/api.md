@@ -475,22 +475,22 @@ The runs of `image-roll ingest` and `image-roll analyse` that are running, or th
   "started_at": "2026-12-13T10:15:00.120000+00:00",
   "updated_at": "2026-12-13T10:20:31.004000+00:00",
   "ended_at": null,
-  "phase": "checksumming",
+  "phase": "copying",
   "files_done": 412, "files_total": 1850,
   "bytes_done": 28120000000, "bytes_total": 109000000000,
-  "later_files": 1850, "later_bytes": 109000000000,
+  "later_files": 1850, "later_bytes": 0,
   "bytes_per_second": 85000000.0, "files_per_second": 1.2,
   "error": null,
-  "stalled": false, "eta_seconds": 2516, "card_removable": false
+  "stalled": false, "eta_seconds": 1045, "card_removable": false
 }]}
 ```
 
-1. `kind` is `ingest` or `analysis`. `phase` is one of `scanning`, `checksumming`, `copying`, `reading_metadata`, `saving` (ingest), `analysing` (analysis), then `finished` or `failed`. [ingest.md](ingest.md) §9 says what each phase counts.
+1. `kind` is `ingest` or `analysis`. `phase` is one of `scanning`, `checking`, `copying`, `reading_metadata`, `saving` (ingest), `analysing` (analysis), then `finished` or `failed`. A record written by an ingest from before [ADR-0015](adr/0015-a-card-file-is-read-once.md) can carry `checksumming` in place of `checking`. [ingest.md](ingest.md) §9 says what each phase counts.
 2. `files_done`, `files_total`, `bytes_done` and `bytes_total` count the current phase, and are null where it counts nothing. An analysis counts shots in `files_*`. A finished ingest counts the files and bytes it copied. `later_files` and `later_bytes` are the work of the ingest phases still to come.
 3. `roll` is the roll's name once it is known: an ingest names it in `saving`, an analysis from the start. An analysis record with `roll` null and `phase` `finished` is an `analyse --pending` that found no roll waiting.
 4. `error` is null, or for a `failed` run `{"message": "…", "hint": "…", "phase": "copying"}`: the message and hint the command printed, and the phase it stopped in.
 5. `bytes_per_second` and `files_per_second` are measured by the run over its last 30 seconds. They are null for its first 3 seconds and once it has ended.
-6. `eta_seconds` is the whole seconds left, rounded up, counted from the moment of the answer. For an ingest it covers the bytes still to checksum, every byte still to copy and an allowance for metadata, so it does not jump when the copy starts. It is null until there is a rate, for a stalled run and for an ended one. A client counts it down between two requests.
+6. `eta_seconds` is the whole seconds left, rounded up, counted from the moment of the answer. For an ingest it covers the bytes still to check, every byte still to copy and an allowance for metadata, so it does not jump when the copy starts. It is null until there is a rate, for a stalled run and for an ended one. A client counts it down between two requests.
 7. `stalled` is true for a run that has not ended and whose record has not changed for 60 seconds: it was killed, or a read is hanging.
 8. `card_removable` is null for an analysis. For an ingest it is true once the ingest has finished and an analysis record exists for its roll, or an analysis started after the ingest ended. The card script unmounts the card between the two (`deploy/bin/image-roll-ingest-card`), so either means the card is out of use. It stays false for an ingest that failed: the script unmounts after a failure too, and nothing reports it.
 9. Paths follow §1.3's rule: a path under the photos root or the catalogue's folder is made relative. A card's mount point is outside both and is shown as it is.
