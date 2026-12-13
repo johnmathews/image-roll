@@ -44,12 +44,15 @@ function focusIsBusy(): boolean {
   )
 }
 
-/** Puts the browser's focus on the focused shot and brings it into view. */
-function focusCurrent(block: ScrollLogicalPosition = 'nearest'): void {
+/**
+ * Puts the browser's focus on the focused shot and brings it into view. `stay` focuses it and
+ * scrolls nothing.
+ */
+function focusCurrent(block: ScrollLogicalPosition | 'stay' = 'nearest'): void {
   const element = tile(props.focusedId)
   if (!element || focusIsBusy()) return
   element.focus({ preventScroll: true })
-  element.scrollIntoView({ block, inline: 'nearest' })
+  if (block !== 'stay') element.scrollIntoView({ block, inline: 'nearest' })
 }
 
 /** The up and down arrows: the shot above or below, by where the tiles are on the page. */
@@ -70,8 +73,16 @@ watch(
   () => void nextTick(focusCurrent),
   { flush: 'post' },
 )
-// Coming back from a shot's detail view, the same shot has focus and is in view.
-onMounted(() => void nextTick(() => focusCurrent('center')))
+// Coming back from a shot's detail view, the same shot has focus and is in view. The sheet's
+// first shot needs no scroll: the top of the sheet shows it, or shows what sits above the grid,
+// such as the note of files not in Immich, which the reader is meant to see first.
+onMounted(
+  () =>
+    void nextTick(() => {
+      const first = grid.value?.querySelector<HTMLElement>('[data-shot-id]')
+      focusCurrent(first && Number(first.dataset.shotId) === props.focusedId ? 'stay' : 'center')
+    }),
+)
 
 defineExpose({ focusCurrent, moveRow })
 </script>

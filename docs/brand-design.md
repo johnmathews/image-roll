@@ -11,7 +11,7 @@
 
 ## 1. What is decided and what awaits review
 
-The owner decided nine things on 2026-12-12, and the band of a card copy on 2026-12-13. This spec does not reopen them.
+The owner decided nine things on 2026-12-12, and the band of a card copy and the note of files not in Immich on 2026-12-13. This spec does not reopen them.
 
 | Decision | The owner's words | Where recorded |
 | --- | --- | --- |
@@ -23,6 +23,7 @@ The owner decided nine things on 2026-12-12, and the band of a card copy on 2026
 | Approve | "1a": one line in the header with the counts and when the shots not kept are deleted, and a filter on the sheet for those shots, now "Show not kept". Approve stays two presses. | [Mockup README](../brand/design-system/mockups/261212-approve/README.md) |
 | A refused decision | "2c": a message pinned above the sheet with the server's reason and Retry, Show shot and Dismiss, and a line on the shot's caption. | [Mockup README](../brand/design-system/mockups/261212-refused-decisions/README.md) |
 | A card copy | "A is good, but lets give the band a different background color so that it stands out a bit", then "2: amber-yellow (Recommended)": a plain band at the top of every screen in a pale amber role of its own, `notice`. | [Mockup README](../brand/design-system/mockups/261213-card-copy-progress/README.md) |
+| Files not in Immich | "B: note under the header": a note on `panel` between the header and the sheet of an uploaded or closed roll, with the list of files open and no Dismiss. | [Mockup README](../brand/design-system/mockups/261213-not-in-immich/README.md) |
 | Opening a shot | "4c": a click or a tap on the focused shot opens it and the double click goes, "Open shot" is a third button in the phone's bar, and "Previous shot" and "Next shot" sit under the photo on a phone, with the shot's place in its group between them. | [Mockup README](../brand/design-system/mockups/261212-opening-a-shot/README.md) |
 
 Everything else in this spec is a call made while building the design system. Section 10 lists each one with its reason. All of it awaits the owner's review, and section 12 lists the questions that most need his answer.
@@ -127,7 +128,7 @@ image-roll writes in plain words: short, exact and calm. The full rules, the "In
 
 ## 6. Components
 
-The system holds 23 components and a cover, for the four screens that exist (the login screen, the roll list, the contact sheet and the shot detail view) and the band of a card copy above them.
+The system holds 24 components and a cover, for the four screens that exist (the login screen, the roll list, the contact sheet and the shot detail view), the band of a card copy above them, and the note that names the files not in Immich.
 
 | Group | Components |
 | --- | --- |
@@ -135,7 +136,7 @@ The system holds 23 components and a cover, for the four screens that exist (the
 | Sheet | SheetHeader, ContactSheet, ShotGroup, ApproveRoll |
 | Shot | ShotTile, VideoTile, PhotoTag, PencilMark, ShotDetail |
 | Controls | Button, TextField, Keycap, ShortcutBar, PhoneActionBar |
-| Messages | Toast, EmptyState, InlineError, ProgressBar |
+| Messages | Toast, EmptyState, InlineError, NotInImmich, ProgressBar |
 
 Each has a README (use, states, what the consumer provides) and a preview in real copy, in both themes. The assets hold one pencil loop per theme and four glyphs.
 
@@ -230,6 +231,8 @@ Each row is a call for the owner to confirm or correct.
 | 57 | A button on the band takes `on-notice` text, the secondary an `on-notice` border, and on hover an `on-notice` fill with `notice` text. | The mockup left the hover open. `tile`, the usual hover fill, sits within 1.04:1 of `notice` in light and would not show. The inverted pair measures 7.81:1 dark and 12.52:1 light, and the `focus` ring holds 4.28:1 and 5.11:1 on the band. |
 | 58 | The ProgressBar's track is `control-border` in light and `canvas` in dark, with no token of its own. | The mockup's measure: the fill holds 3:1 on its track in both themes (3.75:1 light, 16.96:1 dark), and the empty part shows on the band. The gate measures both pairs in both themes. |
 | 59 | Four states the mockup did not draw take its words where they fit: an ingest finished before its analysis starts ("`<roll>` is saved." "The analysis starts next."), a card with no new file ("The card holds no new files." "No roll was made."), a failed analysis ("The analysis of `<roll>` didn't finish." as an InlineError), and a stalled analysis ("The analysis may have stopped. The roll's files are safe."). A failure's lines sit on a `panel` band, not in a panel of their own. | The server reports them (`GET /api/progress`), and a band that showed nothing or a wrong step for them would mislead. The failure's band follows the mockup's drawing of the failed copy. |
+| 60 | The files immich-go left out of an upload are named in a note of their own, NotInImmich, on `panel` between the SheetHeader and the grid of an uploaded or closed roll, with the list open and no Dismiss. It takes no meaningful colour and no glyph: `ink` for its lines and `ink-secondary` for the log's words. The paths are in IBM Plex Mono. | The owner's pick in [261213-not-in-immich](../brand/design-system/mockups/261213-not-in-immich/README.md): "B: note under the header". Nothing failed: the upload finished cleanly and the file is safe in the library. `error-ink` means a failure, `notice` work under way (call 56), `keep` a kept shot and `accent` the main action, so none fits (section 4.1). The fact does not change, so the note has nothing to dismiss. |
+| 61 | Three things option B did not draw. A roll uploaded and not yet in the library takes the words the mockup gave option A for it, with the list's paths in the roll and "The list gives the path in the roll." ("their paths" for several). "Show all 14 files" shows every file and puts focus on the first file it brought into view: the button is gone after its press and cannot keep focus. The note is a `section` named "Files not in Immich" with no live region. | The mockup's words table names the uploaded state for every option. A press that left focus on nothing would send a keyboard reader back to the top of the page. The mockup's accessibility note for B: nothing changes while the reader watches. |
 
 ## 11. Mockup values changed
 

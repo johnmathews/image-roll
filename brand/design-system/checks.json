@@ -4,7 +4,7 @@
     "SheetHeader", "ContactSheet", "ShotGroup", "ApproveRoll",
     "ShotTile", "VideoTile", "PhotoTag", "PencilMark", "ShotDetail",
     "Button", "TextField", "Keycap", "ShortcutBar", "PhoneActionBar",
-    "Toast", "EmptyState", "InlineError", "ProgressBar",
+    "Toast", "EmptyState", "InlineError", "NotInImmich", "ProgressBar",
     "Cover"
   ],
   "extra_contrast_pairs": [

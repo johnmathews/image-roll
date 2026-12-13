@@ -44,6 +44,7 @@ test('the roll list has the fields the app reads', async ({ demo }) => {
         'closed',
         'retention_days',
         'set_aside',
+        'not_in_immich',
       ]),
     )
     expect(STATES).toContain(roll.state)
@@ -51,6 +52,8 @@ test('the roll list has the fields the app reads', async ({ demo }) => {
     expect(roll.closed).toBe(false)
     expect(Number.isInteger(roll.retention_days)).toBe(true)
     expect(roll.set_aside).toBeNull()
+    // The note of files not in Immich reads this. Null until the upload is recorded.
+    expect(roll.not_in_immich).toBeNull()
     expect(Object.keys(roll.counts as object).sort()).toEqual([
       'deleted',
       'kept',
