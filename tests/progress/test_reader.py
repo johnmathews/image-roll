@@ -6,11 +6,11 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from tests.progress.support import START, a_record, at
 
 from image_roll.progress.reader import read_progress
 from image_roll.progress.record import KEPT_FOR, Phase, RunKind
 from image_roll.progress.writer import save_record
+from tests.progress.support import START, a_record, at
 
 ROLL = "2026-12-11_x100vi_01"
 

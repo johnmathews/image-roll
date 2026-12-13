@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
-from tests.progress.support import START, a_record, at
 
 from image_roll.progress.record import (
     ETA_WINDOW,
@@ -18,6 +17,7 @@ from image_roll.progress.record import (
     eta_seconds,
     is_stalled,
 )
+from tests.progress.support import START, a_record, at
 
 
 def test_a_record_survives_its_json_form() -> None:

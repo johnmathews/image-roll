@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 
 import pytest
-from tests.progress.support import START, FakeClock, a_record, at, only_record
 
 from image_roll.errors import ImageRollError
 from image_roll.progress.record import (
@@ -17,6 +16,7 @@ from image_roll.progress.record import (
     RunKind,
 )
 from image_roll.progress.writer import Progress, ProgressWriter, save_record
+from tests.progress.support import START, FakeClock, a_record, at, only_record
 
 MB = 1_000_000
 
