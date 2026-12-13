@@ -1,14 +1,15 @@
 # Catalogue
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
 
 > Purpose
 >
 > What the catalogue database holds and how code reads and changes it, for an engineer or agent
 > building on `image_roll.catalogue.store.Catalogue`. The reasons behind the design are in
 > [ADR-0002](adr/0002-sqlite-catalogue-with-numbered-migrations.md),
-> [ADR-0003](adr/0003-stage-changes-go-through-the-catalogue.md) and
-> [ADR-0010](adr/0010-keep-only-the-keepers.md).
+> [ADR-0003](adr/0003-stage-changes-go-through-the-catalogue.md),
+> [ADR-0010](adr/0010-keep-only-the-keepers.md) and
+> [ADR-0014](adr/0014-a-file-immich-go-leaves-out-is-not-in-immich.md).
 
 ## 1. What it is
 
@@ -19,7 +20,7 @@
 
 ## 2. Tables
 
-Every table is `STRICT`: the four of migration 0001, the three analysis tables of 0002 (§10) and the two retired tables of 0004 (§11.5). Times are ISO 8601 text in UTC with microseconds, for example `2026-12-12T09:15:49.123456+00:00`, so text order is time order. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3), and `0004_retention` made `rolls` and `files` again for the retention stages (§11).
+Every table is `STRICT`: the four of migration 0001, the three analysis tables of 0002 (§10) and the two retired tables of 0004 (§11.5). Times are ISO 8601 text in UTC with microseconds, for example `2026-12-12T09:15:49.123456+00:00`, so text order is time order. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3), `0004_retention` made `rolls` and `files` again for the retention stages (§11), and `0005_not_in_immich` added one column to `files` (§12).
 
 ### 2.1 `rolls`
 
@@ -65,10 +66,11 @@ One row per file of a roll that is still in the catalogue. A retired roll's file
 | `archived_at` | UTC time the file was recorded as archived. Set exactly while the stage is `archived` |
 | `set_aside_at` | UTC time the file was set aside. Set exactly while the stage is `set_aside` or `deleted`. The 14 days count from it |
 | `deleted_at` | UTC time the deletion was recorded. Set exactly while the stage is `deleted` |
+| `not_in_immich` | what immich-go's log said about a kept file it left out of the upload, for example `discovered unknown file: useless file`. Null for a file Immich holds and for a file that was never uploaded. Set only by `record_upload`, only at stage `uploaded` or `archived`, and never changed once set (§12) |
 
 `capture_time` is the camera's local wall-clock time and carries no zone. `FileMetadata` comes back from the store exactly as it went in.
 
-`CHECK` constraints tie each of the last four columns to the stage, so a row cannot say `set_aside` without a time or `archived` without a place. A fifth refuses a `set_aside_at` that is not in the time shape of §2: `deletable_files` compares that column as text.
+`CHECK` constraints tie each of the last four columns to the stage, so a row cannot say `set_aside` without a time or `archived` without a place. A fifth refuses a `set_aside_at` that is not in the time shape of §2: `deletable_files` compares that column as text. A sixth allows `not_in_immich` only on a file at `uploaded` or `archived`, and never as empty or blank text.
 
 Two indexes cover `sha256`. `files_content_once` is unique and leaves out rows of kind `sidecar`: two photos marked the same way have byte-identical sidecars, and each shot keeps its own. `files_sha256` is a plain index over every row, for lookups by checksum.
 
@@ -130,7 +132,7 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 | `ingested` | catalogued, under review | `analysed`, `approved` |
 | `analysed` | analysis results stored, under review | `analysed`, `approved` |
 | `approved` | decisions fixed. Promote and upload are at work | `uploaded`, `nothing_kept` |
-| `uploaded` | the upload is recorded: Immich holds every kept file | `closed` |
+| `uploaded` | the upload is recorded: immich-go finished cleanly. Immich holds every kept file except those marked `not_in_immich` (§12) | `closed` |
 | `nothing_kept` | no shot was kept and the reviewer confirmed it. Nothing was uploaded, and nothing is waiting to be | `closed` |
 | `closed` | every keeper is `archived` and every other file is set aside. The inbox roll is gone | nothing. `retire_roll` removes the roll (§11.4) |
 
@@ -152,12 +154,12 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 | `roll_created` | `create_roll` | the roll | null. `detail` holds the source and the shot and file counts |
 | `decision_changed` | `set_decision`, `set_decisions` | the roll and the shot | the decision before and after |
 | `stage_changed` | `move_shot_files`, `mark_archived`, `close_roll`, `mark_deleted` | the roll, the shot and the file, one event per file | the stage before and after. `detail` holds `library_path` for an archived file |
-| `roll_state_changed` | `set_roll_state`, `close_roll` | the roll | the state before and after |
+| `roll_state_changed` | `set_roll_state`, `close_roll`, `record_upload` | the roll | the state before and after |
 | `roll_retired` | `retire_roll` | nothing: the roll's rows are gone | null. `detail` holds the roll's name and its counts |
 | `roll_removed` | `remove_roll` | nothing: the roll's rows are gone | null. `detail` holds the roll's name and its counts |
 
 3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the six action names above, so an event with one of those names always stands for a real change.
-4. `set_decisions` also writes one event under the name its caller gives, for example the review API's `decision_action`. It refuses the six action names above too.
+4. `set_decisions` and `record_upload` also write one event under the name their caller gives, for example the review API's `decision_action` and upload's `upload_succeeded`. They refuse the six action names above too.
 5. Events are append-only. Two triggers in the schema abort any `UPDATE` on the table and any `DELETE` but one: the events of a roll that `retire_roll` is retiring (§11.4) or `remove_roll` is removing (§11.6).
 6. `Catalogue.events(roll_id=..., shot_id=..., file_id=...)` returns matching events, oldest first. An undo is a new event, so the log shows the action and its reversal.
 7. `Catalogue.newest_recorded_time()` is the newest `at` in the log, or `None` for an empty log. The clock check of §11.3 reads it. Retiring a roll writes a `roll_retired` event and removing one a `roll_removed` event, so the log never loses its newest time. `check_clock(now, doing)` raises `ClockBehindError` when `now` is earlier than that time: the sweep calls it before it changes anything.
@@ -204,6 +206,7 @@ with Catalogue.open(settings.catalogue_db) as catalogue:
 | `0002_analysis` | the three analysis tables (§10) |
 | `0003_sidecars_share_content` | makes `files` again without the column's `UNIQUE` on `sha256`, keeps every row and id, and adds the indexes `files_sha256` and `files_content_once` (§2.3) |
 | `0004_retention` | makes `rolls` and `files` again with the retention states, stages and columns, keeps every row and id, adds `retired_rolls` and `retired_files`, and replaces the delete trigger on `events` (§11). The retired tables also take a roll removed under review (§11.6). One-way: older code refuses a catalogue at version 4 |
+| `0005_not_in_immich` | adds the column `not_in_immich` to `files` with its `CHECK`, null in every row it keeps, and the trigger `files_not_in_immich_kept` (§12). A row written before it reads as in Immich. One-way: older code refuses a catalogue at version 5 |
 
 ## 9. Errors
 
@@ -222,7 +225,7 @@ Every error below is an `ImageRollError` with a message and a hint. `CatalogueEr
 | `DuplicateRollError` | a roll with that name exists |
 | `DuplicateChecksumError` | the catalogue already holds a file with that content, and neither file is a sidecar |
 | `IllegalStageMoveError` | the stage move is outside the legal set, or the roll's state does not allow it (§3) |
-| `IllegalRollMoveError` | the roll state move is outside the legal set, or `set_roll_state` is asked to close a roll |
+| `IllegalRollMoveError` | the roll state move is outside the legal set, `set_roll_state` is asked to close a roll, or `record_upload` meets a roll that is not `approved` |
 | `RollNotReviewableError` | a caller sets a decision on a roll past review |
 | `UnknownFileError` | no file has that id |
 | `InvalidLibraryPathError` | a path given to `mark_archived` is absolute, empty or climbs out with `..`, or the file is already archived somewhere else |
@@ -377,3 +380,16 @@ One row per signal per analysed shot, so a re-rank needs no image.
 4. The roll leaves through the exception of §11.4, and the schema holds the rule as it holds the other: `retired_rolls_only_under_review` accepts a `removed` record only for a live roll with that id and name that is `ingested` or `analysed` and has every file at `inbox`. A roll that is approved or further gets no such record, so none of its events can be deleted this way.
 5. The roll's name stays taken, and its id is never given out again.
 6. The store touches no file on disk. What is lost: the decisions, the analysis results and the roll's events.
+
+## 12. Files not in Immich
+
+[ADR-0014](adr/0014-a-file-immich-go-leaves-out-is-not-in-immich.md): immich-go can exit 0 with a file left out of the upload. The catalogue keeps that fact with the file, in `files.not_in_immich`. Upload decides which files those are ([promote-upload.md](promote-upload.md) §7.1).
+
+1. `record_upload(roll_id, not_in_immich, actor=..., action=..., detail=...)` records a roll's upload in one transaction: it sets `not_in_immich` on each file named, logs one event named `action` for the roll, then moves the roll from `approved` to `uploaded` and logs that. It returns the `Roll`. `not_in_immich` maps a file id to what immich-go's log said about the file.
+2. The event's detail is the caller's `detail` plus `not_in_immich`: one `{"file_id", "path", "reason"}` entry per file named, by file id. An empty mapping records an upload that left nothing out.
+3. It raises `IllegalRollMoveError` and changes nothing when the roll is not `approved`. An upload is recorded once: a roll already `uploaded` is refused too.
+4. A file of another roll, a file at any stage but `uploaded`, an empty or blank reason, and an `action` that is empty or one of the store's own names, are faults in the caller and raise `ValueError`. An unknown file raises `UnknownFileError`. Each leaves the catalogue as it was.
+5. Nothing else writes the column. The trigger `files_not_in_immich_kept` aborts any update that changes or clears a value once it is set, so a file stays not in Immich through `archived`. The archive and the close leave the column alone.
+6. A row written before migration 0005 has null there and reads as in Immich. So does every file that was never uploaded.
+7. `FileRecord.not_in_immich` carries the value, `None` for a file Immich holds. The review API lists the files of a roll that have one ([api.md](api.md) §4.2.2).
+8. Retiring a roll keeps no trace of the column: `retired_files` has no such field (§11.5).

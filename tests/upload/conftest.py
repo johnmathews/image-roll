@@ -40,7 +40,7 @@ class FakeImmichGo:
         stderr: str = "",
         log: str = "clean",
         log_error: str = "stack creation failed",
-        file_events: Sequence[tuple[str, str, str]] = (),
+        file_events: Sequence[tuple[str, str, str] | tuple[str, str, str, str]] = (),
     ) -> None:
         """Set how the fake behaves, for every roll or for the one named ``roll``.
 
@@ -49,7 +49,8 @@ class FakeImmichGo:
         ``text`` (the text format) or ``truncated`` (a cut-off last line). ``{key}``
         in ``stderr`` or ``log_error`` becomes the API key the fake received.
         A negative ``exit_code`` kills the fake with that signal. ``file_events``
-        are extra log entries about files, each a level, a message and a file name.
+        are extra log entries about files, each a level, a message, a file name and,
+        when a fourth item is given, the entry's ``reason``.
         """
         config = json.loads(self._config.read_text())
         behaviour = {

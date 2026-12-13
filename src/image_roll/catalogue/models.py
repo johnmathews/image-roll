@@ -272,6 +272,10 @@ class FileRecord:
     set_aside_at: datetime | None = None
     #: Time zone aware, UTC. Set while ``DELETED``.
     deleted_at: datetime | None = None
+    #: Why Immich does not hold this kept file: what immich-go's log said when it left the
+    #: file out of a clean upload (ADR-0014). ``None`` means the file is in Immich, or is
+    #: not uploaded yet. Set with the upload, at ``UPLOADED``, and kept from then on.
+    not_in_immich: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

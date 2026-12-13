@@ -105,6 +105,7 @@ def test_rolls_lists_the_demo_roll_with_its_state_and_counts(
         "closed": False,
         "retention_days": REJECT_RETENTION.days,
         "set_aside": None,
+        "not_in_immich": None,
     }
     assert videos >= 2
 

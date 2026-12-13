@@ -1,6 +1,6 @@
 # Promote, upload and retention
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([promote tests](../tests/promote/test_promote.py), [upload tests](../tests/upload/test_immich_go.py), [archive tests](../tests/upload/test_archive.py), [close tests](../tests/upload/test_close.py), [sweep tests](../tests/retention/test_sweep.py), [remove-roll tests](../tests/retention/test_remove_roll.py), against a fake immich-go and on one local disk. No real upload and no sweep of real photos has run). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`, `src/image_roll/retention/`.
+**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([promote tests](../tests/promote/test_promote.py), [upload tests](../tests/upload/test_immich_go.py), [archive tests](../tests/upload/test_archive.py), [close tests](../tests/upload/test_close.py), [sweep tests](../tests/retention/test_sweep.py), [remove-roll tests](../tests/retention/test_remove_roll.py), against a fake immich-go and on one local disk. No real upload and no sweep of real photos has run). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`, `src/image_roll/retention/`.
 
 > Purpose
 >
@@ -11,7 +11,8 @@
 > yet. §16 covers `image-roll remove-roll`, which backs a roll out before approval. Written for the operator and for an engineer changing
 > either command. The reasons are in [ADR-0003](adr/0003-stage-changes-go-through-the-catalogue.md),
 > [ADR-0006](adr/0006-an-upload-succeeds-only-with-a-clean-log.md), which
-> [ADR-0009](adr/0009-the-uploaded-marker-proves-an-upload.md) amends, and
+> [ADR-0009](adr/0009-the-uploaded-marker-proves-an-upload.md) and
+> [ADR-0014](adr/0014-a-file-immich-go-leaves-out-is-not-in-immich.md) amend, and
 > [ADR-0010](adr/0010-keep-only-the-keepers.md).
 
 ## 1. The commands
@@ -84,7 +85,7 @@ An outbox roll folder holds one marker file at most, except in the cases the sec
 | `READY` | promote, as its last step | the roll is approved and complete. The systemd path unit starts an upload |
 | `UPLOADING` | upload, by renaming `READY` (or `FAILED` on a retry) before immich-go starts | an upload is running, or it died without finishing. The file holds the start time and the process id |
 | `FAILED` | upload, when an attempt fails, or when a run stops before it reaches a roll that was due | the roll waits for a person. After an attempt the file holds the reason, immich-go's exit code, the last lines of its stderr and the log path. For a roll the run never reached it says the upload was not attempted, why the run stopped and the `--retry` command |
-| `UPLOADED` | upload, after immich-go exits 0 with a clean log (§7) and before the folder moves to `30_done/` | immich-go uploaded the roll and the catalogue does not record it yet. The file holds the finish time, the log path and the command that finishes the record. Upload removes it last, once the catalogue records the upload. It is the only proof of an upload that the next run accepts |
+| `UPLOADED` | upload, after immich-go exits 0 with a clean log (§7) and before the folder moves to `30_done/` | immich-go uploaded the roll and the catalogue does not record it yet. The file holds the finish time, the log path, the files immich-go left out (§7.1) and the command that finishes the record. Upload removes it last, once the catalogue records the upload. It is the only proof of an upload that the next run accepts |
 
 A folder with no marker belongs to a promote that did not finish.
 
@@ -132,8 +133,8 @@ For one roll:
 2. It renames the marker to `UPLOADING` and removes any other `READY` or `FAILED`. This happens before immich-go starts, so the path unit cannot start a second run for the same roll.
 3. It runs immich-go (§6) and waits. There is no timeout.
 4. It judges the result (§7).
-5. On success it writes `UPLOADED` in the folder and removes `UPLOADING`.
-6. It renames the folder to `30_done/<roll>/`, moves the promoted files to stage `uploaded`, logs `upload_succeeded`, sets the roll to `uploaded` and removes `UPLOADED`.
+5. On success it writes `UPLOADED` in the folder, with the files immich-go left out, and removes `UPLOADING`.
+6. It renames the folder to `30_done/<roll>/` and moves the promoted files to stage `uploaded`. Then one transaction records the files immich-go left out as not in Immich, logs `upload_succeeded` and sets the roll to `uploaded` (§7.1). It removes `UPLOADED`.
 7. It archives the roll (§13): each kept file moves from `30_done/<roll>/` to `library/YYYY/MM/DD/` and its stage becomes `archived`. `30_done/<roll>/` is removed once it is empty. The success message says how many files were archived and names the day folders.
 8. It closes the roll (§14): it reads every kept file back from `library/`, removes the kept files' inbox copies, renames what is left of `00_inbox/<roll>/` to `_rejected/<roll>/` and sets those files aside. The roll is then `closed`. The success message says how many files were set aside, where, and when they are deleted.
 9. On a failed upload it writes `FAILED`, removes `UPLOADING`, logs `upload_failed`, prints immich-go's stderr and exits non-zero. The files stay at stage `promoted` and the folder stays in the outbox. Nothing is archived and the roll is not closed.
@@ -176,9 +177,21 @@ An upload succeeds only when all of these hold ([ADR-0006](adr/0006-an-upload-su
 
 Anything else is a failure, an unreadable log included. Upload reads the log line by line.
 
-Entries at `WARN` do not fail the upload. Stage `uploaded` means the roll's upload finished cleanly. Immich can still lack a file of the roll.
+Entries at `WARN` do not fail the upload. Stage `uploaded` means the roll's upload finished cleanly. It does not mean Immich holds every file: a file immich-go left out is recorded as not in Immich (§7.1). Upload counts any other warning and mentions it with the log.
 
-immich-go logs a warning for each file it leaves out: a file type it does not support, a banned name, a filtered-out file or a second copy in the same folder. Upload counts those files, one per file, by the entry's `msg` (the list is `NOT_ACCEPTED_MESSAGES` in `src/image_roll/upload/immich_go.py`, taken from immich-go v0.32.0's `internal/fileevent/fileevents.go`). The count leaves out the roll folder's own marker file. When the count is above zero the success message says how many files immich-go did not accept and names the log, and the `upload_succeeded` event carries the count as `files_not_accepted` beside the log path. The catalogue still records those files as `uploaded` with the rest of the roll (§11), and the archive moves them to `library/` with the rest. Upload counts any other warning and mentions it with the log.
+### 7.1 Files not in Immich
+
+immich-go exits 0 after it leaves a file out, so upload reads each such file from the log and records it ([ADR-0014](adr/0014-a-file-immich-go-leaves-out-is-not-in-immich.md)).
+
+1. **Left out** is an entry at `WARN` whose `msg` is in `NOT_ACCEPTED_MESSAGES` in `src/image_roll/upload/immich_go.py`: the names of immich-go v0.32.0's file events for a file it did not upload (`internal/fileevent/fileevents.go`). They cover a file type it does not know or support, a banned name, a filtered-out file, a second copy in the same folder and a file not selected. The entry names the file in `file`, as `<roll folder>:<path in the folder>`. The real run of 2026-12-13 against Immich 3.4.2 logged `{"level":"WARN","msg":"discovered unknown file","file":"<roll>:NOTES.TXT","reason":"useless file"}` and exited 0.
+2. **In Immich** is every other file of the roll: an uploaded file, and a file Immich already holds. immich-go logs a duplicate of an asset on the server (`server has duplicate`, `discarded server better`) at `INFO`, and it counts as in Immich.
+3. image-roll's own marker files (`UPLOADING` and the others of §3) are logged as left out too. They are never files of the roll.
+4. Upload matches each name to a file of the roll by its path in the roll. A name that matches no file of the roll is said in the message and kept in the event as `left_out_not_in_roll`. Nothing is recorded for it.
+5. Once the files are at stage `uploaded`, `Catalogue.record_upload` sets each left-out file's `not_in_immich` to what the log said (the `msg`, and the `reason` when the entry gives one), logs `upload_succeeded` and sets the roll to `uploaded`, all in one transaction ([catalogue.md](catalogue.md) §12). The fact stays with the file. Nothing reads the log for it again.
+6. A clean run writes the left-out entries into `UPLOADED` before the folder moves. A later run that finishes the record (§9) records the same files from that list. An `UPLOADED` written before this list existed has none: that run reads the log the marker names, and when the log can no longer be read it records no file as not in Immich and says so.
+7. The stages do not change. A file not in Immich moves to `uploaded`, is archived into `library/` with the other kept files (§13), and the close removes its inbox copy once its `library/` copy reads back (§14).
+8. The success message names the files not in Immich, the first ten with what the log said and then a count, and says what to do: each is in `library/` with the roll's other kept files, and one that belongs in Immich is uploaded from there by hand. A dry run names the files an upload would leave out. The review API lists them on the roll ([api.md](api.md) §4.2.2).
+9. `upload_succeeded` also carries `files_not_accepted`: how many files the log names as left out, the roll's files and any others.
 
 ## 8. Failure and retry
 
@@ -222,7 +235,7 @@ Every stage and roll-state change is a `stage_changed` or `roll_state_changed` e
 | `nothing_to_upload` | `promote` | `shots_not_kept`, and `keep_nothing`, which is always true: the roll was closed on a confirmation (§2.2) |
 | `upload_started` | `upload` | the log path, whether it is a retry |
 | `upload_failed` | `upload` | the reason, the exit code, the log path |
-| `upload_succeeded` | `upload` | the log path, the warning count, `files_not_accepted` (the files immich-go left out, by its log), the file count, the `30_done` path. When a later run finishes the record of an earlier upload, the two counts are null and the log path is the one `UPLOADED` names |
+| `upload_succeeded` | `upload` | the log path, the warning count, `files_not_accepted` (how many files the log names as left out), the file count, the `30_done` path, `left_out_not_in_roll` (names the log gives that are no file of the roll) and `not_in_immich` (each file recorded as not in Immich: its id, its path and what the log said, §7.1). Written by `Catalogue.record_upload` in the transaction that sets the roll to `uploaded`. When a later run finishes the record of an earlier upload, the warning count is null and the log path is the one `UPLOADED` names. `files_not_accepted` is null too when that run could not tell which files were left out (§7.1 item 6) |
 | `roll_archived` | `archive` | `files` (how many of the roll's files are archived), `folders` (the day folders under `library/` that hold them), `library` (the library's path) and `done_removed`. Logged by each run that finished part of the archive (it archived a file, removed a leftover `30_done` copy or removed the folder), after every kept file is archived. A run that changes nothing logs nothing. Each file's own move is a `stage_changed` event by `archive` whose detail holds `library_path` |
 
 | `roll_closed` | `close` | `keepers_verified`, `inbox_copies_removed` (by this run), `files_set_aside`, `set_aside` (the `_rejected/<roll>` path, or null), `rejects_missing` and `unlisted` (lists of paths, §14.3), and `previews_removed`. Logged once, after the catalogue closed the roll. Each file's own move to `set_aside` is a `stage_changed` event by `close` |
@@ -238,7 +251,7 @@ No real immich-go binary and no Immich server took part in any test. A fake `imm
 | The command line, the `IMMICH_GO_UPLOAD_API_KEY` variable and the JSON log shape. They come from reading immich-go v0.32.0's docs and source | upload a test roll to a test Immich user and read the log |
 | Immich v4. immich-go v0.32.0 predates it. Stay on Immich 3.4.x | upload a test roll to a v4 test instance |
 | RAF+HIF pairs. immich-go may not stack a RAW with an HEIF as it does with a JPEG | `immich-go upload from-folder --dry-run` on a real RAF+HIF pair ([runbook.md](runbook.md) §8) |
-| Files immich-go does not accept. Such a file (an unknown type, perhaps an `.aae` sidecar) is recorded as `uploaded`, and then archived, although Immich does not hold it. It reaches `library/` like every other kept file, and its inbox copy is removed at the close. Upload reports the number of such files, counted from the specific file-event entries of v0.32.0 (§7) and from no other warning. The entry names and the `file` field come from reading the source. No real log has confirmed them, nor that immich-go logs the marker file the same way | upload a roll holding such a file, then compare the `WARN` entries in the log with the roll and with `files_not_accepted` |
+| Files immich-go leaves out (§7.1). One real run (2026-12-13, immich-go 0.32.0, Immich 3.4.2) confirmed `discovered unknown file` with the reason `useless file` for a text file and for the `UPLOADING` marker, the `file` field as `<roll folder>:<path>`, and exit code 0. The other names in `NOT_ACCEPTED_MESSAGES`, and the `INFO` names of a duplicate, come from reading the source: no real log has shown them. A skip under a name the list lacks is recorded as in Immich | upload a roll holding a banned name, a filtered file and a file Immich already holds, then compare the log with the roll's `not_in_immich` and with Immich's assets |
 | The promote lock on a network file system. The tests run two promotes at once, and a promote against the review API, on a local disk. `flock` over NFS or SMB depends on the mount | keep the catalogue on a local disk, which SQLite needs too, or run two promotes of a test roll on the real mount |
 | Two uploads of one roll at once. The rename of `READY` keeps them apart, and only one of them wins it. `--retry`, or a `READY` added by hand, on a roll that is still uploading starts a second immich-go | check `pgrep immich-go` before either |
 | The path unit and `UPLOADED`. No test ran systemd. The unit watches `READY` only, so a roll left with `UPLOADED`, or with an archive that stopped, waits for the next run (§9) | stop an upload between its two steps on the host and watch the next run |
@@ -260,6 +273,8 @@ with Catalogue.open(settings.catalogue_db) as catalogue:
 
 Both functions raise `ImageRollError` subclasses with a message and a hint, and both pass the catalogue's own errors through (`UnknownRollError` for a roll that does not exist). `promote_roll` raises `PromoteError` (`SourceChangedError`, `CopyVerificationError`, `OutboxConflictError`, and `PromoteRunningError` when another promote of the roll holds its lock). `upload_roll(catalogue, settings, name, retry=False, dry_run=False)` raises `UploadError` (`UploadSkippedError`, `UploadFailedError`). A second `promote_roll` on the same roll, after the first has returned, returns `ALREADY_PROMOTED` and raises nothing. `scan_outbox(settings)` sorts the outbox folders into `ready`, `skipped` and `unrecorded` (the folders that hold `UPLOADED`), and lists the other roll folders in `30_done/` as `in_done`.
 
+`UploadResult.not_in_immich` lists the paths in the roll of the files recorded as not in Immich, or, after a dry run, the files an upload would leave out. `files_not_accepted` is how many files the log names as left out (§7.1).
+
 `upload_roll` raises `ArchiveError` when the upload is recorded and the archive stops. It is an `ImageRollError` and not an `UploadError`: the upload did not fail. The archive has its own entry points in `image_roll.upload.archive` (§13.9). In the same way it raises `CloseError` when the roll is archived and the close stops (§14.7). `UploadResult.closed` says whether the roll is closed now, `files_set_aside` how many files this call set aside, and `close_warnings` what the close warned about (§14.2 step 3). The command prints each warning on stderr. `UploadStatus.NOTHING_TO_UPLOAD` is the answer for a `nothing_kept` roll.
 
 ## 13. The archive
@@ -271,7 +286,7 @@ The rule above every other: at every instant each kept file exists whole in `30_
 ### 13.1 What is archived
 
 1. The roll must be `uploaded`. A roll under review or `approved` is refused: its upload is not recorded. A `nothing_kept` roll has nothing to archive, and a `closed` roll is already archived. Both exit 0.
-2. Every file at stage `uploaded` is archived: RAW, rendered, video, sidecar and unknown types alike. A file immich-go did not accept is archived too. Files at `rejected` are not read.
+2. Every file at stage `uploaded` is archived: RAW, rendered, video, sidecar and unknown types alike. A file not in Immich (§7.1) is archived too, and keeps its `not_in_immich`. Files at `rejected` are not read.
 3. A roll promoted with "keep everything" is archived whole. The archive reads a file's stage and never the shot's decision.
 
 ### 13.2 The day folder

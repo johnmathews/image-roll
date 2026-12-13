@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([tests](../tests/web/), against a demo roll). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([tests](../tests/web/), against a demo roll). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -157,7 +157,8 @@ It opens no file and creates none. `dataset_ready` is false until the catalogue 
   "created_at": "2026-12-12T00:41:07.123456+00:00",
   "counts": {"shots": 43, "kept": 0, "not_kept": 43, "deleted": 0, "videos": 2},
   "upload": {"status": "none", "reason": null},
-  "closed": false, "retention_days": 14, "set_aside": null
+  "closed": false, "retention_days": 14, "set_aside": null,
+  "not_in_immich": null
 }]}
 ```
 
@@ -197,6 +198,31 @@ Three fields say what becomes of the files a roll did not keep ([ADR-0010](adr/0
 3. A closed roll with nothing set aside has `closed` true and `set_aside` `null`. `counts` tell the two cases apart: `not_kept` is 0 when every shot was kept, and `deleted` is above 0 when the set-aside files have been deleted.
 4. The fields read each file's stage, never a shot's decision, and past review so do `counts` (item 4 of §4.2). A roll promoted with `keep_all` has undecided shots, `counts.not_kept` 0 and nothing set aside.
 5. `retention_days` comes from `REJECT_RETENTION` in `image_roll.catalogue.models`, the one place the number is written.
+
+#### 4.2.2 Files not in Immich
+
+`not_in_immich` names the kept files that Immich does not hold although the upload finished cleanly: immich-go left them out, for example a file type it does not take ([ADR-0014](adr/0014-a-file-immich-go-leaves-out-is-not-in-immich.md), [promote-upload.md](promote-upload.md) §7.1). It is part of every roll object the API returns, as the fields of 4.2.1 are.
+
+It is `null` until the roll's upload is recorded: under review, `approved` and `nothing_kept`. For an `uploaded` or `closed` roll it is an object, with an empty list when Immich holds every kept file:
+
+```json
+{"count": 1, "files": [
+  {"path": "DCIM/100_FUJI/NOTES.TXT", "library_path": "library/2026/05/25/NOTES.TXT",
+   "reason": "discovered unknown file: useless file"}
+]}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `count` | integer | how many of the roll's files are not in Immich |
+| `files` | array | every one of them, in the order catalogued |
+| `files[].path` | string | the file's path in the roll |
+| `files[].library_path` | string or `null` | where its copy is, relative to the photos root: `library/YYYY/MM/DD/<name>`. `null` until the archive has moved it there |
+| `files[].reason` | string | what immich-go's log said about the file: the event's name, and its reason when the log gives one |
+
+1. A file Immich already held as a duplicate counts as in Immich and is not listed.
+2. The list is read from the catalogue, never from immich-go's log. A roll uploaded before the catalogue kept the fact lists nothing.
+3. Such a file is a kept file like the others: it is archived into `library/`, and `counts` count its shot as kept. To put it in Immich, a person uploads it from `library_path` by hand.
 
 ### 4.3 `GET /api/rolls/{name}`
 

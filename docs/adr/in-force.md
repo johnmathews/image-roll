@@ -1,6 +1,6 @@
 # Decisions in force
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
+**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
 
 > Purpose
 >
@@ -43,7 +43,9 @@
 
 - A later run records a roll as uploaded only when its folder carries the `UPLOADED` marker a clean run wrote. `READY` beside `FAILED` asks for a retry. One promote of a roll runs at a time, and it ships exactly the shots that were marked keep when the roll became `approved`. (0009, 0013)
 
-- **In force:** 0006, 0009
+- A file immich-go leaves out of a clean upload (a `WARN` file event such as `discovered unknown file`) is recorded as not in Immich, in the same transaction that records the upload. A duplicate of an asset Immich holds counts as in Immich. The file still moves to `uploaded`, is archived into `library/` and loses its inbox copy at the close. The summary and the review API name it. (0014)
+
+- **In force:** 0006, 0009, 0014
 
 ## 5. Review app
 
