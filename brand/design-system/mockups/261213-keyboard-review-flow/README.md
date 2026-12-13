@@ -8,7 +8,7 @@ image that is loaded to also be full screen." Stays as it is: the contact sheet,
 pencil loop, the shot detail and its side panel, J and K, ⏎, Esc, Z, the Toast and its 8 seconds,
 and the PhoneActionBar's buttons.
 
-**Status:** open
+**Status:** decided (2026-12-14): 1A, 2A, Edit on ⇧E, and the toast names the shot.
 
 **Link:** https://claude.ai/artifact/CwQBUc89zeCWWQtdLi13Bi (private, published 2026-12-13; slug `60acf972-92d0-416d-92d6-41885b952ca5`).
 
@@ -156,11 +156,14 @@ takes `keep` and `ink-secondary` as the tile's caption does. Measured on the pag
 
 ## Decision
 
-Pending.
+**1A, 2A, Edit on ⇧E, and the toast names the shot.** After P or U focus moves to the next shot in order, across groups. On the last shot focus stays, and Z puts focus back on the shot it undid. E opens the photo in the app's window with a thin bar. P or U there loads the next shot, still large. E or Esc goes back with that shot focused. Edit moves to ⇧E, shown faded until it is built. The toast names the shot ("Kept DSCF4135.").
+
+The owner's words, 2026-12-14: "1. a." and "2. a." (Edit's key: ⇧E). Asked about the rest: "Both as recommended" (E opens the app's window, the toast names the shot), and "Yes, all recommended" for the last shot and Z. The owner added: "the app is able to be completely keyboard driven, but mouse/pointer is also possible".
 
 ## Rounds
 
 - **1, 2026-12-13:** the first options, 1A to 1C and 2A to 2C, with the last shot, Z and Edit's key.
+- **Decided, 2026-12-14:** see Decision.
 
 ## How this mockup is built
 

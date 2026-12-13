@@ -16,6 +16,7 @@
   .try-bar label { display: inline-flex; gap: var(--space-1-5); align-items: center; }
   .try-bar select { font: inherit; color: var(--ink); background: var(--canvas); border: 1px solid var(--control-border); border-radius: var(--radius-sm); height: 26px; }
   .try-bar .btn { height: 26px; }
+  .try-bar code { font-family: var(--font-mono); font-size: 12px; color: var(--ink); }
   .try-app { flex: 1; min-height: 0; position: relative; container: device / inline-size; overflow: hidden; background: var(--canvas); color: var(--ink); -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
   .try-app .app { height: 100%; }
   .try-app p, .try-app h1, .try-app h3, .try-app ul { margin: 0; padding: 0; }
@@ -27,10 +28,9 @@
 </head>
 <body>
 <div class="try-bar caption">
-  <label>Option <select id="opt"><option value="A">A · one list</option><option value="B">B · two tabs</option><option value="C">C · a prefix</option></select></label>
   <label>Theme <select id="theme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
   <label>Documentation server <select id="docs"><option value="ok">Answers</option><option value="down">Doesn’t answer</option><option value="off">Not set</option></select></label>
-  <span>Press <kbd>/</kbd> to search</span>
+  <span>Press <kbd>/</kbd> to search. Try <code>docs: sharpness</code>, <code>image: blurry</code>, <code>file: DSCF41</code></span>
 </div>
 <div class="try-app" id="app" data-theme="dark"></div>
 <script src="photos.js"></script>
@@ -59,16 +59,14 @@ ${IR.keys([[['J', 'K'], 'Move'], [['P'], 'Keep'], [['U'], 'Clear'], [['⏎'], 'O
 </main>
 </div>`
   const params = new URLSearchParams(location.search)
-  const opt = document.getElementById('opt'), theme = document.getElementById('theme'), docs = document.getElementById('docs')
+  const theme = document.getElementById('theme'), docs = document.getElementById('docs')
   // Each value from the address is checked against its known values; anything else keeps the default.
   const pick = (name, allowed, fallback) => { const v = params.get(name); return allowed.includes(v) ? v : fallback }
-  opt.value = pick('option', ['A', 'B', 'C'], 'A')
   theme.value = pick('theme', ['dark', 'light'], 'dark')
   docs.value = pick('docs', ['ok', 'down', 'off'], 'ok')
-  const search = SR.live(app, { option: opt.value, docs: docs.value })
+  const search = SR.live(app, { docs: docs.value })
   const apply = () => { document.documentElement.dataset.theme = theme.value; app.dataset.theme = theme.value }
   apply()
-  opt.addEventListener('change', () => search.set({ option: opt.value }))
   docs.addEventListener('change', () => search.set({ docs: docs.value }))
   theme.addEventListener('change', apply)
   app.querySelector('.try-search').addEventListener('click', () => search.open())

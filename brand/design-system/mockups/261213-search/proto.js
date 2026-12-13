@@ -146,24 +146,28 @@ window.SR = (() => {
   const line = (html) => ({ html })
   const SHOWN = 6
 
-  // ---- What a query finds, by option ----
-  // st: { option 'A'|'B'|'C', q, sel, docs 'ok'|'down'|'off', scope 'roll'|'all', showAll, tab,
-  //       answer: null | { n (words written), done }, recent (bool), id }
+  // ---- What a query finds (option A, decided 2026-12-14) ----
+  // st: { q, sel, docs 'ok'|'down'|'off', scope 'roll'|'all', showAll, answer: null | { n (words
+  //       written), done }, id }
+  // A prefix narrows the search to one kind: `docs:` lists Docs alone, with the Ask row on top
+  // whatever the words; `file:` and `image:` are two names for the same thing, Shots alone. The
+  // prefix stays plain text in the field, typed and deleted like the rest, and the field's label
+  // says which kind is searched.
+  const PREFIX = /^\s*(docs|file|image):\s*/i
   const parse = (st) => {
-    if (st.option !== 'C') return { q: st.q, only: null }
-    const m = st.q.match(/^\s*(docs|shots):\s*/i)
-    return m ? { q: st.q.slice(m[0].length), only: m[1].toLowerCase() } : { q: st.q, only: null }
+    const m = st.q.match(PREFIX)
+    if (!m) return { q: st.q, only: null }
+    return { q: st.q.slice(m[0].length), only: m[1].toLowerCase() === 'docs' ? 'docs' : 'shots', prefix: m[1].toLowerCase() }
+  }
+  const labelFor = (st) => {
+    const { only } = parse(st)
+    return only === 'docs' ? 'Search docs' : only === 'shots' ? 'Search shots' : 'Search'
   }
   const items = (st) => {
     const { q, only } = parse(st)
     const docsOn = st.docs !== 'off'
     const out = []
-    if (!q.trim()) {
-      if (st.recent) {
-        out.push(heading('Recent'))
-        const recent = docsOn ? ['blurry', 'how does the blur floor work', 'DSCF4133'] : ['blurry', 'DSCF4133', '2026-12-09']
-        recent.forEach((r) => out.push(plain('recent', esc(r))))
-      }
+    if (!q.trim() && !only) {
       out.push(line(`<li class="sr-try caption" role="presentation"><p class="sr-sub">Search by</p><ul>
 <li>File name: <span class="code">DSCF4127</span></li>
 <li>Date: <span class="code">2026-12-11</span></li>
@@ -171,15 +175,29 @@ window.SR = (() => {
 <li>Reason or state: <span>Blurry, Soft, Exact duplicate, Kept</span></li>
 ${docsOn ? '<li>A question about image-roll: <span>how is a shot scored</span></li>' : ''}
 </ul></li>`))
-      return { out, counts: { shots: 0, docs: 0 } }
+      // With no documentation server every search is of shots, so the prefixes go unlisted
+      // (file: and image: are still read).
+      if (docsOn) out.push(line(`<li class="sr-try caption" role="presentation"><p class="sr-sub">Search one kind</p><ul>
+<li><span class="code">docs:</span> <span>documentation only</span></li>
+<li><span class="code">file:</span> or <span class="code">image:</span> <span>shots only, two names for the same</span></li>
+<li>No prefix: <span>shots and documentation</span></li>
+</ul></li>`))
+      return { out }
+    }
+    if (only === 'docs' && !docsOn) {
+      out.push(line('<li class="palette-none" role="presentation">No documentation server is set, so there are no docs to search.</li>'))
+      return { out }
+    }
+    if (!q.trim()) {
+      out.push(line(`<li class="palette-none sr-sub" role="presentation">${only === 'docs' ? 'Type a question or a few words about image-roll.' : 'Type a file name, a date, a camera or a reason.'}</li>`))
+      return { out }
     }
     const question = isQuestion(q)
-    const shots = matchShots(q, st.scope)
-    const docs = docsOn && st.docs === 'ok' ? passages(q) : []
-    const canAsk = st.docs === 'ok' && (question || docs.length > 0)
     const wantShots = only !== 'docs'
     const wantDocs = docsOn && only !== 'shots'
-    const counts = { shots: shots.list.length, docs: docs.length }
+    const shots = wantShots ? matchShots(q, st.scope) : { list: [], elsewhere: 0 }
+    const docs = wantDocs && st.docs === 'ok' ? passages(q) : []
+    const canAsk = wantDocs && st.docs === 'ok' && (question || docs.length > 0 || only === 'docs')
 
     const shotPart = () => {
       if (!shots.list.length && !(st.scope === 'roll' && shots.elsewhere)) return []
@@ -198,26 +216,13 @@ ${docsOn ? '<li>A question about image-roll: <span>how is a shot scored</span></
       if (withAsk) part.push(askRow(q))
       return part
     }
-
-    if (st.option === 'B') {
-      const tab = st.tab || (question && wantDocs ? 'docs' : 'shots')
-      if (tab === 'docs') {
-        if (st.docs === 'down') out.push(...docPart(false).slice(1))
-        else {
-          if (canAsk) out.push(askRow(q))
-          docs.forEach((p) => out.push(docRow(p)))
-        }
-      } else out.push(...shotPart())
-      return { out, counts, tab }
-    }
-
-    // A, and C without a prefix: the Ask row on top when the query reads like a question, then
-    // Shots, then Docs. A query that is no question can still be asked from the end of Docs.
-    const askTop = canAsk && question && wantDocs
+    // The Ask row on top when the query reads like a question or starts with docs:, then Shots,
+    // then Docs. A query that is no question can still be asked from the end of Docs.
+    const askTop = canAsk && (question || only === 'docs')
     if (askTop) out.push(askRow(q))
     if (wantShots) out.push(...shotPart())
     if (wantDocs) out.push(...docPart(canAsk && !askTop))
-    return { out, counts }
+    return { out }
   }
 
   // ---- The panel ----
@@ -225,16 +230,11 @@ ${docsOn ? '<li>A question about image-roll: <span>how is a shot scored</span></
     const docsOn = st.docs !== 'off'
     const placeholder = docsOn ? 'how is a shot scored' : 'DSCF4127'
     return `<div class="palette-search">
-<label class="caption" for="${st.id}-q">Search</label>
+<label class="caption" for="${st.id}-q">${labelFor(st)}</label>
 <div class="sr-field-row"><input id="${st.id}-q" class="body${st.live ? '' : ' is-focus'}" type="text" value="${esc(st.q)}" placeholder="${placeholder}" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="${st.id}-list">${btn('Close', 'quiet', { cls: 'sr-close' })}</div>
-${st.option === 'C' ? `<p class="caption sr-sub sr-hint">Start with <code>shots:</code>${docsOn ? ' or <code>docs:</code>' : ''} to search one kind</p>` : ''}
 </div>`
   }
-  const tabs = (st, found) => st.option !== 'B' || !parse(st).q.trim() ? '' : `<div class="sr-tabs" role="tablist" aria-label="Kind">
-<button class="sr-tab" role="tab" type="button" data-tab="shots" aria-selected="${found.tab === 'shots'}">Shots <span class="code">${found.counts.shots}</span></button>
-${st.docs !== 'off' ? `<button class="sr-tab" role="tab" type="button" data-tab="docs" aria-selected="${found.tab === 'docs'}">Docs <span class="code">${st.docs === 'down' ? '–' : found.counts.docs}</span></button>` : ''}
-</div>`
-  const ACTION = { shot: 'Open shot', doc: 'Open in a new tab', ask: 'Ask', more: 'Show all', scope: 'Search all rolls', recent: 'Search' }
+  const ACTION = { shot: 'Open shot', doc: 'Open in a new tab', ask: 'Ask', more: 'Show all', scope: 'Search all rolls' }
   const key = (keys, label) => `<span class="key caption">${keys.map((k) => `<kbd>${k}</kbd>`).join('')}${label}</span>`
   const foot = (parts) => `<footer class="keys">${parts.join('')}</footer>`
 
@@ -248,16 +248,15 @@ ${st.docs !== 'off' ? `<button class="sr-tab" role="tab" type="button" data-tab=
       const me = i++
       return `<li class="palette-row sr-${r.kind}" role="option" data-i="${me}" aria-selected="${me === sel}">${r.html}</li>`
     }).join('')
-    const { q } = parse(st)
-    const none = q.trim() && !selectable.length && !found.out.length
-      ? `<p class="palette-none">${st.docs === 'off' ? `No shot matches “${esc(q.trim())}”.` : `No shot or doc matches “${esc(q.trim())}”.`}</p>` : ''
+    const { q, only } = parse(st)
+    const none = q.trim() && !found.out.length
+      ? `<p class="palette-none">${only === 'shots' || st.docs === 'off' ? `No shot matches “${esc(q.trim())}”.` : only === 'docs' ? `No doc matches “${esc(q.trim())}”.` : `No shot or doc matches “${esc(q.trim())}”.`}</p>` : ''
     const body = none || `<ul class="palette-list" id="${st.id}-list" role="listbox" aria-label="Results">${html}</ul>`
     const row = selectable[sel]
     const keys = [key(['↑', '↓'], 'Move')]
     if (row) keys.push(key(['⏎'], ACTION[row.kind]))
-    if (st.option === 'B' && found.tab) keys.push(key(['Tab'], found.tab === 'shots' ? 'Docs' : 'Shots'))
     keys.push(key(['Esc'], 'Close'))
-    return { html: tabs(st, found) + body, foot: foot(keys), rows: selectable, sel, tab: found.tab }
+    return { html: body, foot: foot(keys), rows: selectable, sel }
   }
 
   const answer = (st) => {
@@ -276,7 +275,7 @@ ${sources}
     return { html, foot: foot(keys), rows: a.done ? SOURCES.map(() => ({ kind: 'source' })) : [] }
   }
 
-  const DEFAULTS = { option: 'A', q: '', sel: 0, docs: 'ok', scope: 'roll', showAll: false, tab: null, answer: null, recent: true, id: 'sr' }
+  const DEFAULTS = { q: '', sel: 0, docs: 'ok', scope: 'roll', showAll: false, answer: null, id: 'sr' }
   const body = (st) => (st.answer ? answer(st) : list(st))
   // A still: the whole panel's HTML, in its layer.
   const panel = (o) => {
@@ -298,6 +297,7 @@ ${sources}
     const draw = () => {
       const b = body(st)
       const pal = layer.querySelector('.palette')
+      pal.querySelector('label').textContent = labelFor(st)
       pal.querySelector('.sr-body').innerHTML = b.html
       pal.querySelector('footer')?.remove()
       pal.insertAdjacentHTML('beforeend', b.foot)
@@ -308,7 +308,7 @@ ${sources}
     const build = () => {
       layer.innerHTML = `<div class="palette" role="dialog" aria-label="Search">${field(st)}<div class="sr-body" style="display:contents"></div></div>`
       const input = layer.querySelector('input')
-      input.addEventListener('input', () => { st.q = input.value; st.sel = 0; st.showAll = false; st.tab = null; st.answer = null; stopStream(); draw() })
+      input.addEventListener('input', () => { st.q = input.value; st.sel = 0; st.showAll = false; st.answer = null; stopStream(); draw() })
       draw()
     }
     const toast = (text) => {
@@ -327,18 +327,12 @@ ${sources}
       }
       if (row.kind === 'more') { st.showAll = true; return draw() }
       if (row.kind === 'scope') { st.scope = 'all'; st.sel = 0; return draw() }
-      if (row.kind === 'recent') {
-        const text = layer.querySelectorAll('[data-i]')[st.sel].textContent
-        st.q = text; layer.querySelector('input').value = text; st.sel = 0; return draw()
-      }
       if (row.kind === 'shot') { close(); return toast(`In the app: ${row.label.replace('Open ', '')} opens in the shot view.`) }
       if (row.kind === 'doc' || row.kind === 'source') return toast('In the app: the doc opens in the documentation web app, in a new tab.')
     }
     layer.addEventListener('click', (e) => {
       if (e.target.closest('.sr-close')) return close()
       if (e.target.closest('.sr-writing .btn')) { stopStream(); st.answer = null; return draw() }
-      const tab = e.target.closest('[data-tab]')
-      if (tab) { st.tab = tab.dataset.tab; st.sel = 0; draw(); return layer.querySelector('input').focus() }
       const row = e.target.closest('[data-i]')
       if (row) { st.sel = Number(row.dataset.i); act(); layer.querySelector('input').focus() }
     })
@@ -359,17 +353,10 @@ ${sources}
       if (e.key === 'ArrowDown' && n) { e.preventDefault(); st.sel = (st.sel + 1) % n; return draw() }
       if (e.key === 'ArrowUp' && n) { e.preventDefault(); st.sel = (st.sel - 1 + n) % n; return draw() }
       if (e.key === 'Enter') { e.preventDefault(); return act() }
-      if (e.key === 'Tab' && st.option === 'B' && !st.answer) {
-        e.preventDefault()
-        const b = body(st)
-        st.tab = b.tab === 'docs' ? 'shots' : 'docs'; st.sel = 0
-        if (st.docs === 'off') st.tab = 'shots'
-        return draw()
-      }
     })
     return {
       open: openIt, close,
-      set(o2) { Object.assign(st, o2, { sel: 0, tab: null, answer: null, showAll: false }); stopStream(); if (open) build() },
+      set(o2) { Object.assign(st, o2, { sel: 0, answer: null, showAll: false }); stopStream(); if (open) build() },
     }
   }
 

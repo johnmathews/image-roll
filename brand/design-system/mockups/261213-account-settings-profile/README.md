@@ -9,7 +9,7 @@ an ADR), and changing it logs out every other session. Stays as it is: the roll 
 and commands" hint, the contact sheet, the LoginScreen, and "Log out" in the command palette
 (call 33).
 
-**Status:** open
+**Status:** decided (2026-12-14): A for the sidebar (three rows), A for the screens (separate Profile and Settings pages).
 
 **Link:** https://claude.ai/artifact/K2jd5nvT6pZpR6GJyUZiAz (private, published 2026-12-13; slug `920281a7-6b9d-4dd2-87cc-b32e6abaa677`).
 
@@ -163,11 +163,14 @@ Measured on the page (dark, light):
 
 ## Decision
 
-Pending.
+**Question 1: A, three rows** (Profile, Settings, Log out) above the search hint, not the recommended B. Below 1000px they sit at the bottom of the Rolls screen. **Question 2: A**, a Profile page with the password change and a Settings page with the theme and the read-only facts. New passwords need at least 15 characters. Log out does not ask to confirm.
+
+The owner's words, 2026-12-14: "4. a. then, next section (profile and settings screen) a. also". Asked which A meant for the sidebar: "A: three rows". Asked about the 15-character minimum: "Yes, all recommended".
 
 ## Rounds
 
 - **1, 2026-12-13:** the first options, 1A, 1B and 1C, and 2A and 2B.
+- **Decided, 2026-12-14:** see Decision.
 
 ## How this mockup is built
 

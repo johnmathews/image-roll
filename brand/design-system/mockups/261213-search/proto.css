@@ -1,8 +1,7 @@
 /* The search panel that / opens (mockup 261213-search). The panel, the field, the rows, the
    highlighted row and the foot are the CommandPalette's, copied from
    ../../project/components/CommandPalette/preview.html, so / and ⌘K share one look. What is new:
-   two-line rows (a shot with its photo, a passage with its snippet), the Ask row, the answer, the
-   tabs of option B and the hint of option C. Every value is a token. The panel folds at the width
+   two-line rows (a shot with its photo, a passage with its snippet), the Ask row and the answer. Every value is a token. The panel folds at the width
    of the device it is drawn in (@container device), as screen.css does. */
 
 /* ---- The layer over the screen: no scrim, the sheet stays visible behind ---- */
@@ -34,8 +33,7 @@
 .sr-field-row { display: flex; gap: var(--space-2); align-items: center; }
 .sr-field-row input { flex: 1; min-width: 0; }
 .sr-close { display: none; }
-.sr-hint { margin-top: var(--space-0-5); }
-.sr-hint code, .sr-try code, .sr-answer code { font-family: var(--font-mono); font-size: 12px; }
+.sr-try code, .sr-answer code { font-family: var(--font-mono); font-size: 12px; }
 
 /* A shot: its photo, its number and file, where it is, its state. */
 .palette-row.sr-shot { min-height: 44px; padding-block: var(--space-1-5); gap: var(--space-3); justify-content: flex-start; }
@@ -67,6 +65,7 @@
 .sr-down .glyph-error { margin-top: 2px; flex: none; }
 
 /* The empty state: recent searches, then what search finds. */
+.sr-try + .sr-try { padding-top: 0; }
 .sr-try { display: grid; gap: var(--space-1); padding: var(--space-1-5) var(--space-2) var(--space-2); }
 .sr-try ul { display: grid; gap: var(--space-0-5); padding-left: var(--space-4) !important; list-style: disc !important; color: var(--ink-secondary); }
 .sr-try li span { color: var(--ink); }
@@ -81,13 +80,6 @@
 .sr-sources { display: grid; gap: var(--space-0-5); margin: 0 calc(-1 * var(--space-2)) !important; }
 .sr-sources .palette-h { padding-left: var(--space-2); }
 .sr-cite-no { display: inline-block; min-width: 14px; margin-right: var(--space-1-5); color: var(--ink-secondary); font-family: var(--font-mono); font-size: 11px; }
-
-/* Option B: two tabs under the field. The open tab takes the highlighted row's fill and an
-   accent marker along its foot: "this is where you are". */
-.sr-tabs { display: flex; gap: var(--space-1); padding: var(--space-2) var(--space-2) 0; border-bottom: 1px solid var(--line); }
-.sr-tab { display: inline-flex; align-items: center; gap: var(--space-1-5); height: 28px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: transparent; color: var(--ink-secondary); font: inherit; cursor: pointer; }
-.sr-tab .code { color: inherit; }
-.sr-tab[aria-selected="true"] { background: var(--tile); color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
 
 /* ---- On a phone: the panel takes the width, the foot's keys give way to a Close button ---- */
 @container device (max-width: 639px) {

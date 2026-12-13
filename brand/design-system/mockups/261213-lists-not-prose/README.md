@@ -7,7 +7,7 @@ approved, an upload-failed, an uploaded, a closed and a nothing-kept roll, on th
 confirmation, and on an InlineError, the CardProgress band and the NotInImmich note. Stays as it
 is: each component's place, size and colour, the counts, the buttons and the sheet.
 
-**Status:** open
+**Status:** decided (2026-12-14): A, a heading and plain bullets.
 
 **Link:** https://claude.ai/artifact/FN3QZWrcazQAWyB8ApwXhs (private, published 2026-12-13; slug `74500b15-4f16-471a-b977-95aaf72d8b3a`).
 
@@ -170,11 +170,14 @@ table, and the page draws it from there. A "/" splits today's lines that the app
 
 ## Decision
 
-Pending.
+**A**, a heading in `label` and plain bullets in `body`. Also decided: "Rejected shots are deleted 14 days after the upload finishes" (the exact wording); a nothing-kept roll also says "Decisions on this roll can no longer change."; "Every decision is kept" becomes "Every decision is as it was." Words (2026-12-13): "discarded" during review, "rejected" once a roll is approved.
+
+The owner's words, 2026-12-14: "5. a". Asked about the 14 days, the nothing-kept line and "Every decision is kept": "Yes, all recommended".
 
 ## Rounds
 
 - **1, 2026-12-13:** the first options, A, B and C.
+- **Decided, 2026-12-14:** see Decision.
 
 ## How this mockup is built
 

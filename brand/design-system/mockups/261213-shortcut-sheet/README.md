@@ -11,7 +11,7 @@ The owner's words, 2026-12-13: "generally we want this to be able to be complete
 shortcuts, on a wide desktop screen the modal can be arranged in columns to make good use of space.
 it should have a search filter at the top too".
 
-**Status:** open.
+**Status:** decided (2026-12-14): A, with the recommended keys.
 
 **Link:** https://claude.ai/artifact/6mv3ZP3DgD5jxJX1Gvtc7g (private, published 2026-12-13; slug `2ec31bd8-8dbb-4c70-add4-0f90edb42617`).
 
@@ -170,9 +170,16 @@ The faded Edit row is below 4.5:1, which the contrast rule allows for a switched
 - **C:** CommandPalette is replaced by a window with two tabs: a new README and preview, its list
   in columns, and the tab row.
 
+## Decision
+
+**A.** `?` opens the shortcut sheet, and ⌘K stays the command palette, which gains a "Keyboard shortcuts" row. The palette runs commands; the sheet only lists the keys. New keys, all as recommended: ⇧A starts Approve roll and ⏎ confirms it, ⇧J and ⇧K go to the next and previous roll, ⇧T switches the theme, and G then R, C, S or P go to the roll list, the contact sheet, Settings and Profile. Edit's key is ⇧E (the keyboard review flow mockup), not D.
+
+The owner's words, 2026-12-14: "3. what is the difference between the palette and the sheet? option A for now. (the app is able to be completely keyboard driven, but mouse/pointer is also possible)." Asked about the keys: "Yes, all recommended". Edit's key: "2. a." (⇧E).
+
 ## Rounds
 
 - **1, 2026-12-13:** the first options, A, B and C, with the sheet and the full map.
+- **Decided, 2026-12-14:** see Decision.
 
 ## How this mockup is built
 

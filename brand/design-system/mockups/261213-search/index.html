@@ -6,6 +6,7 @@
 <!--
   A mockup (design-system skill, references/mockups.md). The question: how the search panel that /
   opens lays out shots and docs together, and how it sits beside ⌘K's CommandPalette.
+  Round 2 (2026-12-14): A decided, with no Recent section and the prefixes docs:, file: and image:.
   The panel is written once in proto.js and proto.css: this page draws its stills with
   SR.panel(state), and try.html runs it live. The screen behind is drawn by screen.js and
   screen.css (links to ../shared/), with this page's own shell, header and tiles, because the
@@ -47,24 +48,29 @@
 
 <main class="mockup-page">
   <header class="mockup-head">
-    <p class="caption mockup-meta">Mockup · 2026-12-13 · image-roll</p>
+    <p class="caption mockup-meta">Mockup · 2026-12-13, round 2 2026-12-14 · image-roll · decided</p>
     <h1 class="title-1">Search with /</h1>
-    <p class="body">Pressing <kbd>/</kbd> opens a search panel over the screen. It finds shots by what image-roll already knows (file name, date, camera, the analysis’s reasons and the states) in the current roll or in all rolls, and it finds passages of image-roll’s own docs through the documentation server. A row “Ask: …” sends the question to the documentation server’s chat, which writes an answer that cites the docs it used. The question here: how the panel lays out shots and docs together, and how it sits beside ⌘K. Stays as it is: the sheet, the shot view and the CommandPalette’s commands.</p>
-    <p class="body">Decided by John on 2026-12-13, and the same in every option:</p>
-    <ul class="body">
-      <li>No tags and no people for now. The panel leaves room for them as later sections.</li>
-      <li>Passages appear as the query is typed. Only Ask costs tokens, and only on <kbd>⏎</kbd>.</li>
-      <li>A passage opens the doc in the documentation web app, in a new tab.</li>
-      <li>With no address for the documentation server set, the Docs section and the Ask row are absent. When the server doesn’t answer, one line says so.</li>
-    </ul>
-    <p class="body">Try it: <a href="try.html">try.html</a> runs the panel live. Press <kbd>/</kbd>, type, move with <kbd>↑</kbd> <kbd>↓</kbd>, press <kbd>⏎</kbd>. A switch at the top changes the option, the theme and the documentation server’s state.</p>
-    <p class="body mockup-answer">Answer with the option’s letter: <b>A</b>, <b>B</b> or <b>C</b>, and the three questions at the end.</p>
+    <p class="body">Pressing <kbd>/</kbd> opens a search panel over the screen. It finds shots by what image-roll already knows (file name, date, camera, the analysis’s reasons and the states) in the current roll or in all rolls, and it finds passages of image-roll’s own docs through the documentation server. A row “Ask: …” sends the question to the documentation server’s chat, which writes an answer that cites the docs it used. A prefix narrows the search to one kind: <code>docs:</code> for the documentation alone, <code>file:</code> or <code>image:</code> for shots alone.</p>
+    <p class="body mockup-answer"><b>Decided 2026-12-14: A</b>, one list, with two changes: no Recent section, and the prefixes <code>docs:</code>, <code>file:</code> and <code>image:</code>. John’s words: “6. a. but: we dont need a "recent" section in the modal, the `docs:` prefix is a nice feature to cut straight to documentation, we can have `file:` and `image:` to ignore documentation.” And: <code>file:</code> and <code>image:</code> are “Same thing, two names”. B (two tabs) and C (a prefix as the only narrowing) are off the page.</p>
+    <p class="body">Try it: <a href="try.html">try.html</a> runs the panel live. Press <kbd>/</kbd>, type, move with <kbd>↑</kbd> <kbd>↓</kbd>, press <kbd>⏎</kbd>. Try <code>docs: sharpness</code>, <code>image: blurry</code> and <code>file: DSCF41</code>. A switch at the top changes the theme and the documentation server’s state.</p>
   </header>
 
+  <section class="option" id="decided" aria-labelledby="decided-h">
+    <h2 class="title-2" id="decided-h">Decided</h2>
+    <ol class="body">
+      <li><b>The layout (decided: A).</b> One list, always Shots then Docs; a section with nothing in it is left out. When the query reads like a question, the Ask row is on top.</li>
+      <li><b>No Recent section (decided 2026-12-14).</b> Nothing typed shows the help alone: what search finds, and the prefixes.</li>
+      <li><b>The prefixes (decided 2026-12-14).</b> <code>docs:</code> lists Docs alone, with the Ask row on top whatever the words. <code>file:</code> and <code>image:</code> are two names for the same thing: Shots alone, by everything image-roll knows, with no Docs section and no Ask row. No prefix searches both.</li>
+      <li><b>⌘K’s name (decided: a).</b> “Commands”. Search is the other panel.</li>
+      <li><b>The two panels’ look (decided: a).</b> One look: the CommandPalette’s panel, field, rows, highlighted row and foot.</li>
+      <li><b>The highlighted row for a question (decided: a).</b> The Ask row, so one <kbd>⏎</kbd> asks.</li>
+    </ol>
+  </section>
+
   <section class="option" id="same" aria-labelledby="same-h">
-    <h2 class="title-2" id="same-h">The same in every option</h2>
+    <h2 class="title-2" id="same-h">How it works</h2>
     <ul class="body">
-      <li><b>Two keys, one look.</b> <kbd>/</kbd> opens Search and <kbd>⌘K</kbd> opens the CommandPalette. They are two panels with one look: the palette’s panel, field, rows, highlighted row and foot. Search adds two-line rows. ⌘K keeps its commands and its Go to rolls, and its label becomes “Commands”, because “Search and commands” would name two panels.</li>
+      <li><b>The prefix in the field.</b> Plain text, typed and deleted like the rest of the query, with no chip. The field’s label says which kind is searched: “Search”, “Search docs” or “Search shots”. The headings under it say the same, so no new part is needed.</li>
       <li><b>Where it shows.</b> The shortcut bar gains <kbd>/</kbd> Search, and the side column’s foot lists <kbd>/</kbd> Search above <kbd>⌘K</kbd> Commands. A phone has no keys: its top bar gains a “Search” button between Rolls and Commands. <kbd>/</kbd> types a slash while a field has focus, as every key does.</li>
       <li><b>A shot row.</b> The photo at 48 by 32 px, the number and file name in <code>code</code>, where it is (the roll on all rolls, the group and the time) and its reasons in <code>caption</code>, and its state. <kbd>⏎</kbd> opens it in the shot view, on its own roll.</li>
       <li><b>A passage row.</b> The doc’s title in <code>body</code>, its section path in <code>caption</code> and <code>ink-secondary</code>, and the snippet in two lines. The snippet is the docs’ own words, markdown tables flattened to “·”. <kbd>⏎</kbd> opens the doc at that section in a new tab.</li>
@@ -75,34 +81,37 @@
       <table class="copy-table caption">
         <thead><tr><th scope="col">Case</th><th scope="col">The panel says</th></tr></thead>
         <tbody>
-          <tr><td>The field’s label and placeholder</td><td>“Search”, and the example “how is a shot scored”, or “DSCF4127” with no documentation server set</td></tr>
-          <tr><td>Nothing typed</td><td>“Recent”, the last three searches of this browser, then “Search by” and a list: File name: <code>DSCF4127</code>. Date: <code>2026-12-11</code>. Camera: <code>X100VI</code>. Reason or state: Blurry, Soft, Exact duplicate, Kept. A question about image-roll: how is a shot scored. With no recent search, the list alone</td></tr>
+          <tr><td>The field’s label</td><td>“Search”; “Search docs” after <code>docs:</code>; “Search shots” after <code>file:</code> or <code>image:</code></td></tr>
+          <tr><td>The placeholder</td><td>The example “how is a shot scored”, or “DSCF4127” with no documentation server set</td></tr>
+          <tr><td>Nothing typed</td><td>“Search by” and a list: File name: <code>DSCF4127</code>. Date: <code>2026-12-11</code>. Camera: <code>X100VI</code>. Reason or state: Blurry, Soft, Exact duplicate, Kept. A question about image-roll: how is a shot scored. Then “Search one kind” and a list: <code>docs:</code> documentation only. <code>file:</code> or <code>image:</code> shots only, two names for the same. No prefix: shots and documentation. With no documentation server set, the first list alone, without the question</td></tr>
+          <tr><td>A prefix and nothing after it</td><td>Type a question or a few words about image-roll. (after <code>docs:</code>) Type a file name, a date, a camera or a reason. (after <code>file:</code> or <code>image:</code>)</td></tr>
+          <tr><td><code>docs:</code> with no documentation server set</td><td>No documentation server is set, so there are no docs to search.</td></tr>
           <tr><td>Section headings</td><td>“Shots in this roll”, “Shots in all rolls”, “Docs”</td></tr>
-          <tr><td>The Ask row</td><td>“Ask: how is sharpness computed”, with “Written answer” at its end</td></tr>
+          <tr><td>The Ask row</td><td>“Ask: how is sharpness computed”, with “Written answer” at its end. After <code>docs:</code> the prefix is left out: “Ask: sharpness”</td></tr>
           <tr><td>More shots than 6</td><td>“Show all 15 shots”</td></tr>
           <tr><td>Matches in other rolls</td><td>“Search all rolls”, with “3 more matches” at its end</td></tr>
           <tr><td>The answer, while written</td><td>“Answer from the documentation server”, the question, the answer so far, “Writing the answer…” and a “Stop” button</td></tr>
           <tr><td>The answer, done</td><td>The same, then “Sources” and one row per doc cited: <span class="code">1</span> Analysis · 4. Signals</td></tr>
           <tr><td>The answer didn’t arrive</td><td>The documentation server stopped answering, so the answer isn’t complete. Press ⏎ to ask again.</td></tr>
           <tr><td>The documentation server doesn’t answer</td><td>Under “Docs”, one line in <code>error-ink</code> with the error glyph: The documentation server didn’t answer, so no docs are listed.</td></tr>
-          <tr><td>Nothing found</td><td>No shot or doc matches “aprove”. With no documentation server set: No shot matches “aprove”.</td></tr>
-          <tr><td>The foot</td><td><kbd>↑</kbd><kbd>↓</kbd> Move, <kbd>⏎</kbd> with the highlighted row’s verb (Open shot, Open in a new tab, Ask, Show all, Search all rolls, Search), <kbd>Esc</kbd> Close. On a phone, a Close button beside the field</td></tr>
+          <tr><td>Nothing found</td><td>No shot or doc matches “aprove”. After <code>docs:</code>: No doc matches “aprove”. After <code>file:</code> or <code>image:</code>, or with no documentation server set: No shot matches “aprove”.</td></tr>
+          <tr><td>The foot</td><td><kbd>↑</kbd><kbd>↓</kbd> Move, <kbd>⏎</kbd> with the highlighted row’s verb (Open shot, Open in a new tab, Ask, Show all, Search all rolls), <kbd>Esc</kbd> Close. On a phone, a Close button beside the field</td></tr>
           <tr><td>Words a shot is found by</td><td>Its file name, its capture date or time, its camera’s make and model, the reasons Blurry, Soft, Exact duplicate, Highlights clipped and Shadows crushed, the states Kept and Undecided (Rejected on an approved roll), Pick and Video</td></tr>
         </tbody>
       </table>
     </div>
   </section>
 
-  <section class="option" id="a" data-recommended aria-labelledby="a-h">
+  <section class="option" id="a" aria-labelledby="a-h">
     <div class="option-head">
       <h2 class="title-2" id="a-h">A. One list: Shots, then Docs, with Ask on top for a question</h2>
-      <span class="label option-tag">Option A</span>
+      <span class="label option-tag">Option A · decided</span>
     </div>
-    <p class="body">One list, always in the same order: Shots, then Docs. A section with nothing in it is left out. When the query reads like a question (it starts with how, what, why, when, does, can and the like, ends with “?”, or has four words or more), the Ask row goes on top and is highlighted, so one <kbd>⏎</kbd> asks. A query that is no question can still be asked from the last row of Docs, when Docs found passages. No key to learn. Cost: a query that finds both, such as “blurry”, puts the docs below the shots, so the reader moves past the shots to reach them.</p>
-    <p class="body try"><a href="try.html?option=A">Try A live</a></p>
+    <p class="body">One list, always in the same order: Shots, then Docs. A section with nothing in it is left out. When the query reads like a question (it starts with how, what, why, when, does, can and the like, ends with “?”, or has four words or more), the Ask row goes on top and is highlighted, so one <kbd>⏎</kbd> asks. A query that is no question can still be asked from the last row of Docs, when Docs found passages. A prefix narrows the list to one kind.</p>
+    <p class="body try"><a href="try.html">Try it live</a></p>
     <ul class="measures caption">
       <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="4.5">Rows, ink on panel</li>
-      <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="4.5">Headings, places and snippets, ink-secondary on panel</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="4.5">Headings, places, snippets and the label, ink-secondary on panel</li>
       <li data-fg="var(--ink)" data-bg="var(--tile)" data-min="4.5">The highlighted row, ink on tile</li>
       <li data-fg="var(--ink-secondary)" data-bg="var(--tile)" data-min="4.5">A snippet in the highlighted row, ink-secondary on tile</li>
       <li data-fg="var(--accent)" data-bg="var(--tile)" data-min="3">The row’s marker, accent on tile</li>
@@ -112,43 +121,6 @@
       <li data-fg="var(--focus)" data-bg="var(--panel)" data-min="3">The field’s focus ring on panel</li>
     </ul>
     <div class="option-states" id="a-states"></div>
-  </section>
-
-  <section class="option" id="b" aria-labelledby="b-h">
-    <div class="option-head">
-      <h2 class="title-2" id="b-h">B. Two tabs, Shots and Docs, with Tab to switch</h2>
-      <span class="label option-tag">Option B</span>
-    </div>
-    <p class="body">Two tabs under the field, each with its count: “Shots 15”, “Docs 4”. The panel opens on Docs when the query reads like a question and on Shots otherwise. <kbd>Tab</kbd> switches. The Ask row is the first row of Docs. The open tab takes the highlighted row’s <code>tile</code> and an <code>accent</code> marker along its foot. Cost: a tab hides half the results, so a query that finds both shows one kind until <kbd>Tab</kbd>; <kbd>Tab</kbd> no longer moves the browser’s focus inside the panel; and the tabs are a new part for the system.</p>
-    <p class="body try"><a href="try.html?option=B">Try B live</a></p>
-    <ul class="measures caption">
-      <li data-fg="var(--ink)" data-bg="var(--tile)" data-min="4.5">The open tab, ink on tile</li>
-      <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="4.5">A closed tab, ink-secondary on panel</li>
-      <li data-fg="var(--accent)" data-bg="var(--panel)" data-min="3">The open tab’s marker, accent on panel</li>
-    </ul>
-    <div class="option-states" id="b-states"></div>
-  </section>
-
-  <section class="option" id="c" aria-labelledby="c-h">
-    <div class="option-head">
-      <h2 class="title-2" id="c-h">C. A prefix for one kind: shots: or docs:</h2>
-      <span class="label option-tag">Option C</span>
-    </div>
-    <p class="body">With no prefix the panel is A’s one list. A query that starts with <code>docs:</code> lists Docs alone, with the Ask row on top whatever the words; <code>shots:</code> lists Shots alone. A line under the field says so. Cost: a syntax to remember and five more characters to type, for a narrowing that A’s sections mostly give already.</p>
-    <p class="body try"><a href="try.html?option=C">Try C live</a></p>
-    <ul class="measures caption">
-      <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="4.5">The hint, ink-secondary on panel</li>
-    </ul>
-    <div class="option-states" id="c-states"></div>
-  </section>
-
-  <section class="option" id="questions" aria-labelledby="q-h">
-    <h2 class="title-2" id="q-h">Three questions beside the option</h2>
-    <ol class="body">
-      <li><b>⌘K’s name.</b> (a) “Commands”, recommended: Search is the other panel. (b) Keep “Search and commands”.</li>
-      <li><b>The two panels’ look.</b> (a) One look, recommended: the palette’s panel, rows and foot, so the app has one kind of overlay. (b) A look of its own for Search, wider, to give snippets more room.</li>
-      <li><b>The highlighted row for a question.</b> (a) The Ask row, recommended: a question asks for an answer, and the passages stay in view under it. (b) The first passage, with Ask one <kbd>↑</kbd> away, so no <kbd>⏎</kbd> costs tokens by habit.</li>
-    </ol>
   </section>
 </main>
 
@@ -199,27 +171,19 @@ ${btn('Approve roll', 'primary')}
   const Q = 'how is sharpness computed'
 
   mount('a-states', [
-    stage('Nothing typed', 'The last three searches of this browser, then what search finds, as a list. Each recent row runs its search again.', four(screen({ id: 'a1' }), H)),
+    stage('Nothing typed', 'The help alone, as two lists: what search finds, and the prefixes that narrow it to one kind. No Recent section.', four(screen({ id: 'a1' }), H)),
     stage('A question: “how is sharpness computed”', 'It reads like a question, so the Ask row is on top and highlighted. No shot matches, so Shots is left out. The passages are what the documentation server’s search returned for these words on 2026-12-13.', four(screen({ id: 'a2', q: Q }), H)),
     stage('The answer, while it is written', 'After ⏎ on the Ask row. The answer appears as the documentation server’s chat writes it. Esc stops it and goes back to the results.', two(screen({ id: 'a3', q: Q, answer: { n: 46, done: false } }), H)),
     stage('The answer, done, with its sources', 'Each [1] links to its source. The sources are rows: ↑ ↓ to move, ⏎ to open the doc in a new tab. Esc goes back to the results.', four(screen({ id: 'a4', q: Q, answer: { done: true } }), { desktop: 640, phone: 860 })),
-    stage('A file name: “DSCF41”', 'Shots in this roll, the first 6 of 15, then “Show all 15 shots”. A file name finds no passage, so Docs is left out and so is Ask.', four(screen({ id: 'a5', q: 'DSCF41' }), H)),
-    stage('A reason: “blurry”', 'The 5 blurry shots of this roll, the reason in ink. “Search all rolls” adds 3 from other rolls. Docs follows with its passages, and Ask is its last row, as “blurry” is no question.', four(screen({ id: 'a6', q: 'blurry' }), { desktop: 700, phone: 860 })),
+    stage('“docs: sharpness”', 'The prefix stays plain text in the field, and the label reads “Search docs”. Docs alone, with the Ask row on top whatever the words. Ask leaves the prefix out.', four(screen({ id: 'p1', q: 'docs: sharpness' }), H)),
+    stage('“image: blurry”', 'The label reads “Search shots”. Shots alone: no Docs section and no Ask row, though the documentation server has passages for “blurry”.', four(screen({ id: 'p2', q: 'image: blurry' }), H)),
+    stage('“file: DSCF41”', 'file: is a second name for image:, and finds the same: shots by everything image-roll knows.', two(screen({ id: 'p3', q: 'file: DSCF41' }), H)),
+    stage('No prefix: “DSCF41”', 'Shots in this roll, the first 6 of 15, then “Show all 15 shots”. A file name finds no passage, so Docs is left out and so is Ask.', two(screen({ id: 'a5', q: 'DSCF41' }), H)),
+    stage('No prefix: “blurry”', 'The 5 blurry shots of this roll, the reason in ink. “Search all rolls” adds 3 from other rolls. Docs follows with its passages, and Ask is its last row, as “blurry” is no question.', four(screen({ id: 'a6', q: 'blurry' }), { desktop: 700, phone: 860 })),
     stage('“blurry” in all rolls', 'After ⏎ on “Search all rolls”. Each row names its roll. A shot of a closed roll says Rejected, and its photo is set aside.', two(screen({ id: 'a7', q: 'blurry', scope: 'all', showAll: true }), { desktop: 700, phone: 900 })),
     stage('The documentation server doesn’t answer', 'Shots search as usual. One line under Docs says the server didn’t answer. Ask is absent until it answers again.', two(screen({ id: 'a8', q: 'blurry', docs: 'down' }), H)),
-    stage('No documentation server set', 'No address is set, so the panel searches shots alone: no Docs, no Ask, no question in the list, and the placeholder is a file name.', two(screen({ id: 'a9', docs: 'off' }), H)),
-  ].join(''))
-
-  mount('b-states', [
-    stage('A question: “how is sharpness computed”', 'It reads like a question, so the panel opens on Docs, with Ask first. Shots found nothing: its tab says 0.', four(screen({ id: 'b1', option: 'B', q: Q }), H)),
-    stage('A file name: “DSCF41”', 'The panel opens on Shots. Docs says 0.', two(screen({ id: 'b2', option: 'B', q: 'DSCF41' }), H)),
-    stage('A reason: “blurry”', 'Shots is open. The 2 passages wait behind the Docs tab: Tab shows them.', two(screen({ id: 'b3', option: 'B', q: 'blurry' }), H)),
-  ].join(''))
-
-  mount('c-states', [
-    stage('Nothing typed', 'The hint under the field names the two prefixes.', two(screen({ id: 'c1', option: 'C' }), H)),
-    stage('“docs: how is sharpness computed”', 'Docs alone, with the Ask row on top.', four(screen({ id: 'c2', option: 'C', q: `docs: ${Q}` }), H)),
-    stage('“shots: blurry”', 'Shots alone: the passages that A would list under them are left out.', two(screen({ id: 'c3', option: 'C', q: 'shots: blurry' }), H)),
+    stage('No documentation server set', 'No address is set, so the panel searches shots alone: no Docs, no Ask, and a help list without the question or the prefixes (every search is of shots; file: and image: are still read). The placeholder is a file name.', two(screen({ id: 'a9', docs: 'off' }), H)),
+    stage('“docs:” with no documentation server set', 'One line says why nothing is listed.', two(screen({ id: 'a10', q: 'docs: sharpness', docs: 'off' }), { desktop: 420, phone: 480 })),
   ].join(''))
 
   IR.measure()
