@@ -1,6 +1,6 @@
 # Ingest
 
-**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([tests](../tests/ingest/test_run.py), [re-insert tests](../tests/ingest/test_reinsert.py), on a synthetic card, with no real card ingested). **Supersedes:** none. **Covers:** `src/image_roll/ingest/`.
+**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([tests](../tests/ingest/test_run.py), [re-insert tests](../tests/ingest/test_reinsert.py), [progress tests](../tests/progress/), on a synthetic card, with no real card ingested). **Supersedes:** none. **Covers:** `src/image_roll/ingest/`, `src/image_roll/progress/`.
 
 > Purpose
 >
@@ -212,12 +212,36 @@ After a failed copy the partial work folder stays in `00_inbox/.incoming/` ([run
 
 A full disk under the catalogue, or a catalogue that refuses writes, stops the run with `Couldn't write to the catalogue at …` ([catalogue.md](catalogue.md) §9).
 
-## 9. Calling ingest from code
+## 9. Progress
+
+A card of 100 GB takes 40 to 50 minutes: the card is read once for the checksums and once more for the copy. While it runs, the command reports its progress to a file that the review app reads (`GET /api/progress`, [api.md](api.md) §4.11). `image-roll analyse` reports the same way ([analysis.md](analysis.md) §1).
+
+1. **Where.** One JSON file per run, `<run id>.json`, in `progress/` beside the catalogue (`Settings.progress_dir`). With `IMAGE_ROLL_CATALOGUE_DB` set to local disk, as on an install whose dataset is a network share, the progress files are on local disk too. The folder is made at the first write.
+2. **How.** Each write goes to a temporary file in the same folder, which is then renamed over the record, so a reader never sees half a record. A run writes at most once a second, and at once at every phase change and at the end.
+3. **Phases**, in order. A phase with nothing to do is skipped: a card with nothing new goes from `checksumming` to `saving`.
+
+| Phase | Steps (§1) | Counts |
+| --- | --- | --- |
+| `scanning` | 1 to 3: the checks, the finishing of earlier rolls and the walk | none |
+| `checksumming` | 4 and 5: reading the card | files and bytes |
+| `copying` | 6 and 7: copying to the dataset and reading each copy back | files and bytes |
+| `reading_metadata` | 8: exiftool, 100 files at a time | files |
+| `saving` | 9 to 12 | none |
+| `finished` | the run ended well | the files and bytes copied |
+| `failed` | the run stopped | as in the phase it stopped in |
+
+4. **What a record holds.** The run id, `kind` (`ingest` or `analysis`), the source's label and path, the roll once it is named, the start, the last update and the end, the phase, and for the phase `files_done`, `files_total`, `bytes_done` and `bytes_total` (null where the phase does not count it). `later_bytes` and `later_files` are the work of the phases still to come: while the card is checksummed, every byte of it may still have to be copied. `bytes_per_second` and `files_per_second` are measured over the last 30 seconds (`ETA_WINDOW`), null for the first 3 (`RATE_MIN_SPAN`). A failed run carries the error's message, hint and the phase it stopped in. The totals are known after the walk: each file is looked up once (`lstat`) and nothing more is read for them.
+5. **The ETA** covers all the ingest work left: the bytes still to checksum, plus every byte still to copy, at the measured rate, plus 0.05 seconds a file for metadata and saving (`METADATA_SECONDS_PER_FILE`). It is null until there is a rate. The reader works it out from the record (`image_roll.progress.record.eta_seconds`). While the card is checksummed the rate is the card's read rate. The copy also writes to the dataset and reads each copy back, so it can run slower, and the ETA then grows as the copy's own rate fills the window.
+6. **A run that stops answering.** A record of a running run that has not changed for 60 seconds reads as stalled (`STALLED_AFTER`): the run was killed, or a read is hanging. The copy reports each chunk it writes and each chunk it reads back, so a large video never looks stalled.
+7. **Clean-up.** An ended record stays for 10 minutes (`KEPT_FOR`), so the app can show how the run ended. The reader drops it after that, and the next run's start removes it with any stalled record. A stalled run that is still alive writes its record again at its next update.
+8. **Never in the way.** A progress file that cannot be written gives one warning in the run's summary, and the run goes on without writing progress. Progress is not a stage change and has no catalogue table: rule 2 is about files changing stage. Only `image_roll.progress` writes and removes these files.
+
+## 10. Calling ingest from code
 
 ```python
 from image_roll.ingest.run import ingest
 
-result = ingest(folder, settings, source_name="demo", reader=None, today=None)
+result = ingest(folder, settings, source_name="demo", reader=None, today=None, progress=None)
 result.roll  # the new Roll, or None when nothing was new
 result.roll_path  # 00_inbox/<roll>
 ```
@@ -225,9 +249,10 @@ result.roll_path  # 00_inbox/<roll>
 1. `reader` is any `MetadataReader`. The default is `ExiftoolReader(settings.exiftool)`.
 2. The dataset folders and the catalogue must exist first. `settings.ensure_layout()` and one `Catalogue.open(settings.catalogue_db)` create them, as `image-roll init` does. Ingest refuses to create them itself: on a dataset whose mount is down, the photos would land on the disk underneath.
 3. `IngestResult` carries every count the summary prints. Each `Duplicate` in `result.duplicates` says why it was skipped (`known`), and `result.already_kept` and `result.already_rejected` count the files of §3.2. `image_roll.ingest.cli.format_summary(result)` gives the summary lines. `result.warnings` and `result.rolls_missing` carry what the command prints on stderr.
-4. `ingest()` raises an `ImageRollError` when the run cannot finish. A run that stops before the catalogue write leaves no new roll. A run that stops after it leaves a catalogued roll whose files are complete on disk, and the next run finishes it (§6).
+4. `progress` takes a `ProgressWriter(settings.progress_dir, RunKind.INGEST, source_path=folder)` from `image_roll.progress.writer` (§9). Left out, the run reports no progress, which is how the demo and the tests call it. The command passes one, labelled with `--source` or the folder's name.
+5. `ingest()` raises an `ImageRollError` when the run cannot finish. A run that stops before the catalogue write leaves no new roll. A run that stops after it leaves a catalogued roll whose files are complete on disk, and the next run finishes it (§6).
 
-## 10. Not verified on real hardware
+## 11. Not verified on real hardware
 
 1. No real card has been ingested. The tests use a synthetic card on the test machine's own disk, with the source made read-only by file mode.
 2. Read errors are simulated by a file object that raises. A card pulled from a real reader has not been tried.
@@ -239,3 +264,4 @@ result.roll_path  # 00_inbox/<roll>
 8. Two names on a source that differ only in letter case stop the run on a dataset whose filesystem ignores case. The error names the file. This has not been tried.
 9. The test of a run killed in the middle of a file sends SIGKILL to a real ingest process. A power cut has not been tried.
 10. The check for a catalogued copy (§6.3) costs one `lstat` per duplicate file. Its time on a card of thousands of files over a network share has not been measured.
+11. Progress (§9) has not been watched on a real card. The rate, the ETA and the 60-second stall rule are tested with a clock moved by hand, and `METADATA_SECONDS_PER_FILE` is an estimate, not a measurement.

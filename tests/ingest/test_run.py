@@ -35,7 +35,7 @@ from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.ingest import copy as copy_module
 from image_roll.ingest import run as run_module
-from image_roll.ingest.copy import UNFINISHED_SUFFIX
+from image_roll.ingest.copy import UNFINISHED_SUFFIX, OnChunk
 from image_roll.ingest.errors import (
     DestinationError,
     DestinationFullError,
@@ -880,8 +880,10 @@ def corrupt_copies_of(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     """Flip a byte of the copy of ``name`` after it is written and before it is verified."""
     real = copy_module._write_copy
 
-    def write_then_corrupt(source: Path, destination: Path) -> tuple[str, int]:
-        result = real(source, destination)
+    def write_then_corrupt(
+        source: Path, destination: Path, on_chunk: OnChunk | None = None
+    ) -> tuple[str, int]:
+        result = real(source, destination, on_chunk)
         if source.name == name:
             data = bytearray(destination.read_bytes())
             data[len(data) // 2] ^= 0xFF
@@ -995,11 +997,13 @@ def test_a_run_killed_during_the_copy_leaves_a_partial_folder_and_the_next_run_c
     real = copy_module.copy_verified
     copied: list[Path] = []
 
-    def killed_at_the_tenth_file(source: Path, destination: Path, *, sha256: str) -> int:
+    def killed_at_the_tenth_file(
+        source: Path, destination: Path, *, sha256: str, on_chunk: OnChunk | None = None
+    ) -> int:
         if len(copied) == 9:
             raise Crash
         copied.append(destination)
-        return real(source, destination, sha256=sha256)
+        return real(source, destination, sha256=sha256, on_chunk=on_chunk)
 
     with monkeypatch.context() as patch:
         patch.setattr("image_roll.ingest.run.copy_verified", killed_at_the_tenth_file)
@@ -1741,13 +1745,15 @@ def test_two_runs_at_once_use_separate_work_folders_and_both_finish(
     work_folders: dict[str, set[str]] = {}
     real = copy_module.copy_verified
 
-    def meet_then_copy(source: Path, destination: Path, *, sha256: str) -> int:
+    def meet_then_copy(
+        source: Path, destination: Path, *, sha256: str, on_chunk: OnChunk | None = None
+    ) -> int:
         name = threading.current_thread().name
         if name not in work_folders:
             work_folders[name] = set()
             both_copying.wait()  # neither run copies until both have a work folder
         work_folders[name].add(destination.relative_to(dataset.incoming).parts[0])
-        return real(source, destination, sha256=sha256)
+        return real(source, destination, sha256=sha256, on_chunk=on_chunk)
 
     monkeypatch.setattr("image_roll.ingest.run.copy_verified", meet_then_copy)
     results: dict[str, IngestResult] = {}
@@ -2070,12 +2076,14 @@ def test_a_write_failure_during_the_copy_names_the_file_and_the_partial_folder(
 ) -> None:
     real = copy_module._write_copy
 
-    def disk_fills_up(source: Path, destination: Path) -> tuple[str, int]:
+    def disk_fills_up(
+        source: Path, destination: Path, on_chunk: OnChunk | None = None
+    ) -> tuple[str, int]:
         if source.name == "IMG_0004.JPG":
             raise DestinationError(
                 f"Couldn't write {destination}: No space left on device.", hint="Free space."
             )
-        return real(source, destination)
+        return real(source, destination, on_chunk)
 
     monkeypatch.setattr(copy_module, "_write_copy", disk_fills_up)
 

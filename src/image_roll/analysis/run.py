@@ -46,6 +46,8 @@ from image_roll.catalogue.models import (
 )
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
+from image_roll.progress.record import Phase
+from image_roll.progress.writer import Progress
 
 #: The actor on every event analysis logs.
 ACTOR = "analysis"
@@ -92,6 +94,7 @@ def analyse_roll(
     *,
     signals: Sequence[Signal] = DEFAULT_SIGNALS,
     raw_decoder: RawDecoder | None = None,
+    progress: Progress | None = None,
 ) -> RollSummary:
     """Analyse a roll and store the results, replacing any it had.
 
@@ -100,7 +103,29 @@ def analyse_roll(
     score. Raises an :class:`~image_roll.analysis.errors.AnalysisError` for a
     roll that is past review (approved, uploaded, closed), a missing roll folder, an unusable
     tuning file or a preview cache that cannot be written.
+
+    ``progress`` is told each shot looked at and how the run ended
+    (``docs/ingest.md`` §9). Left out, nothing is reported.
     """
+    report = Progress() if progress is None else progress
+    report.start(Phase.ANALYSING)
+    try:
+        summary = _analyse(settings, catalogue, roll_name, signals, raw_decoder, report)
+    except BaseException as error:
+        report.fail(error)
+        raise
+    report.finish(files=summary.shots)
+    return summary
+
+
+def _analyse(
+    settings: Settings,
+    catalogue: Catalogue,
+    roll_name: str,
+    signals: Sequence[Signal],
+    raw_decoder: RawDecoder | None,
+    report: Progress,
+) -> RollSummary:
     roll = _reviewable(catalogue, roll_name, "analyse")
     folder = settings.inbox / roll.name
     if not folder.is_dir():
@@ -118,7 +143,11 @@ def analyse_roll(
         files.setdefault(record.shot_id, []).append(record)
     shots = catalogue.list_shots(roll.id)
     stills = [shot for shot in shots if shot.shape is not ShotShape.VIDEO]
-    seen = [_look_at(settings, roll, shot, files[shot.id], signals, decoder) for shot in stills]
+    report.phase(Phase.ANALYSING, files_total=len(stills))
+    seen: list[tuple[ShotAnalysisDraft, Proxies | None]] = []
+    for shot in stills:
+        seen.append(_look_at(settings, roll, shot, files[shot.id], signals, decoder))
+        report.advance(files=1)
 
     by_shot = {draft.shot_id: draft for draft, _ in seen}
     hashes = {shot_id: draft.dhash for shot_id, draft in by_shot.items()}

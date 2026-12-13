@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 from typing import BinaryIO
@@ -29,15 +30,19 @@ UNFINISHED_SUFFIX = ".image-roll-part"
 #: The longest file name, in bytes, on ext4, ZFS and APFS.
 _NAME_LIMIT = 255
 
+#: Told the size of each chunk as it is read or written, for progress (``docs/ingest.md`` §9).
+type OnChunk = Callable[[int], None]
+
 # Read-only, never through a symbolic link, and never waiting on a pipe that was
 # swapped in for a file. Platforms without a flag get 0.
 _READ_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
 
 
-def hash_file(path: Path) -> tuple[str, int]:
+def hash_file(path: Path, *, on_chunk: OnChunk | None = None) -> tuple[str, int]:
     """The SHA-256 of a file's bytes and how many bytes there are, read in pieces.
 
-    Raises ``OSError`` when the file cannot be read or is a symbolic link.
+    ``on_chunk`` is told the size of each piece once it is read. Raises
+    ``OSError`` when the file cannot be read or is a symbolic link.
     """
     digest = hashlib.sha256()
     size = 0
@@ -45,6 +50,8 @@ def hash_file(path: Path) -> tuple[str, int]:
         while chunk := handle.read(CHUNK):
             digest.update(chunk)
             size += len(chunk)
+            if on_chunk is not None:
+                on_chunk(len(chunk))
     return digest.hexdigest(), size
 
 
@@ -66,11 +73,16 @@ def unfinished_name(name: str) -> str:
     return hashlib.sha256(os.fsencode(name)).hexdigest()[:32] + UNFINISHED_SUFFIX
 
 
-def copy_verified(source: Path, destination: Path, *, sha256: str) -> int:
+def copy_verified(
+    source: Path, destination: Path, *, sha256: str, on_chunk: OnChunk | None = None
+) -> int:
     """Copy ``source`` to ``destination`` and prove the copy has the checksum ``sha256``.
 
     ``sha256`` is what an earlier read of ``source`` gave. The copy keeps the
     source's modification time. Returns the number of bytes copied.
+
+    ``on_chunk`` is told the size of each chunk as it is written, and ``0`` for
+    each chunk read back, so that a long read-back still shows the run is alive.
 
     The bytes are written and read back under an unfinished name
     (:func:`unfinished_name`), and the file gets its real name only once it is
@@ -87,7 +99,7 @@ def copy_verified(source: Path, destination: Path, *, sha256: str) -> int:
     unfinished = destination.with_name(unfinished_name(destination.name))
     _reserve(destination, unfinished)
     try:
-        read_digest, size = _write_copy(source, unfinished)
+        read_digest, size = _write_copy(source, unfinished, on_chunk)
         if read_digest != sha256:
             raise VerificationError(
                 f"Couldn't verify the copy of {source}: the file read differently the second "
@@ -97,7 +109,7 @@ def copy_verified(source: Path, destination: Path, *, sha256: str) -> int:
                 "the ingest again. If it happens again, try another reader and check the card.",
             )
         try:
-            copy_digest, _ = hash_file(unfinished)
+            copy_digest, _ = hash_file(unfinished, on_chunk=_alive(on_chunk))
         except OSError as error:
             raise DestinationError(
                 f"Couldn't read back the copy at {destination} to verify it: {_reason(error)}. "
@@ -171,10 +183,21 @@ def _in_the_way(path: Path) -> DestinationError:
     )
 
 
-def _write_copy(source: Path, destination: Path) -> tuple[str, int]:
+def _alive(on_chunk: OnChunk | None) -> OnChunk | None:
+    """A callback that passes on each chunk as ``0``: the run is alive, and no work is counted."""
+    if on_chunk is None:
+        return None
+    report = on_chunk
+    return lambda size: report(0)
+
+
+def _write_copy(
+    source: Path, destination: Path, on_chunk: OnChunk | None = None
+) -> tuple[str, int]:
     """Stream ``source`` into ``destination``, the file ``_reserve`` made, and flush it to disk.
 
     Returns the SHA-256 and the count of the bytes read from ``source``.
+    ``on_chunk`` is told the size of each chunk once it is written.
     """
     digest = hashlib.sha256()
     size = 0
@@ -197,6 +220,8 @@ def _write_copy(source: Path, destination: Path) -> tuple[str, int]:
                     digest.update(chunk)
                     size += len(chunk)
                     writer.write(chunk)
+                    if on_chunk is not None:
+                        on_chunk(len(chunk))
                 writer.flush()
                 os.fsync(writer.fileno())
             os.utime(destination, ns=(times.st_atime_ns, times.st_mtime_ns))
