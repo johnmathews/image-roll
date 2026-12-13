@@ -261,3 +261,63 @@ export interface ErrorBody {
     failures_before_wait?: number
   }
 }
+
+/**
+ * The phases of a run (docs/api.md §4.11). An ingest goes `scanning`, then the check for files
+ * an earlier roll may hold, then `copying`, `reading_metadata` and `saving`. The check is
+ * `checksumming` until the card is read once and `checking` after it: the app takes both. An
+ * analysis has `analysing`. Both end `finished` or `failed`.
+ */
+export const PROGRESS_PHASES = [
+  'scanning',
+  'checksumming',
+  'checking',
+  'copying',
+  'reading_metadata',
+  'saving',
+  'analysing',
+  'finished',
+  'failed',
+] as const
+export type ProgressPhase = (typeof PROGRESS_PHASES)[number]
+
+/** Why a run failed: what its command printed, and the phase it stopped in. */
+export interface ProgressError {
+  message: string
+  hint: string | null
+  phase: string
+}
+
+/**
+ * One run of `image-roll ingest` or `image-roll analyse`, as `GET /api/progress` gives it.
+ * The counts are for the current phase and are null where it counts nothing. An analysis
+ * counts shots in `files_*`.
+ */
+export interface ProgressRun {
+  run_id: string
+  kind: 'ingest' | 'analysis'
+  source_label: string | null
+  source_path: string | null
+  /** The roll's name once it is known. */
+  roll: string | null
+  started_at: string
+  updated_at: string
+  ended_at: string | null
+  /** A string the app does not know is possible: a newer server may add a phase. */
+  phase: ProgressPhase | (string & {})
+  files_done: number | null
+  files_total: number | null
+  bytes_done: number | null
+  bytes_total: number | null
+  later_files: number
+  later_bytes: number
+  bytes_per_second: number | null
+  files_per_second: number | null
+  error: ProgressError | null
+  /** A run that has not ended and whose record has not changed for 60 seconds. */
+  stalled: boolean
+  /** Whole seconds left, counted from the answer. Null until there is a rate. */
+  eta_seconds: number | null
+  /** Null for an analysis. True once the card script is done with the card. */
+  card_removable: boolean | null
+}

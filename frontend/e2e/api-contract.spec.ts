@@ -3,7 +3,8 @@
 // checked here against real answers: every field the app reads is there, with a value the types
 // allow.
 import { ENDPOINTS } from '../src/api/client.ts'
-import { DEMO_LOGIN, type Demo, startDemo } from './support/demo.ts'
+import { PROGRESS_PHASES } from '../src/api/types.ts'
+import { DEMO_LOGIN, type Demo, imageRoll, startDemo } from './support/demo.ts'
 import { DEMO_ROLL, apiRoll, expect, readingOrder, test } from './support/fixtures.ts'
 
 const DECISIONS = ['keep', 'undecided']
@@ -136,6 +137,49 @@ test('a shot has the fields the detail view reads', async ({ demo }) => {
     expect(signal.score as number).toBeGreaterThanOrEqual(0)
     expect(signal.score as number).toBeLessThanOrEqual(1)
   }
+})
+
+test('the progress runs have the fields the card copy band reads', async ({ freshDemo }) => {
+  const runs: Record<string, unknown>[] = []
+  for (const state of ['copying', 'removable', 'failed']) {
+    await imageRoll(freshDemo.root, ['demo-card', state, '--once'])
+    runs.push(
+      ...((await get(freshDemo, '/api/progress')) as { runs: Record<string, unknown>[] }).runs,
+    )
+  }
+  expect(runs.length).toBe(4)
+  for (const run of runs) {
+    expect(Object.keys(run).sort()).toEqual(
+      [
+        'run_id',
+        'kind',
+        'source_label',
+        'source_path',
+        'roll',
+        'started_at',
+        'updated_at',
+        'ended_at',
+        'phase',
+        'files_done',
+        'files_total',
+        'bytes_done',
+        'bytes_total',
+        'later_files',
+        'later_bytes',
+        'bytes_per_second',
+        'files_per_second',
+        'error',
+        'stalled',
+        'eta_seconds',
+        'card_removable',
+      ].sort(),
+    )
+    expect(['ingest', 'analysis']).toContain(run.kind)
+    expect(PROGRESS_PHASES).toContain(run.phase)
+    expect(typeof run.stalled).toBe('boolean')
+  }
+  const failed = runs.find((run) => run.phase === 'failed')!
+  expect(Object.keys(failed.error as object).sort()).toEqual(['hint', 'message', 'phase'])
 })
 
 test('an error has the one shape the client reads', async ({ demo }) => {

@@ -1,0 +1,34 @@
+<!-- @dsCard group="Messages" height=212 subtitle="One thin bar on the notice band: empty, under way, full" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProgressBar — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--on-notice); }
+  .notice { display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-5); background: var(--notice); color: var(--on-notice); }
+  .progress { position: relative; height: 4px; overflow: hidden; border-radius: var(--radius-xs); background: var(--control-border); }
+  [data-theme="dark"] .progress { background: var(--canvas); }
+  .progress > i { position: absolute; inset: 0 auto 0 0; width: var(--p); background: var(--on-notice); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; }
+</style>
+</head>
+<body>
+<div class="notice">
+<div class="eg-block"><p class="caption eg">Empty: the card is listed or checked</p>
+<div class="progress" role="progressbar" aria-label="Card copy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i style="--p:0%"></i></div></div>
+<div class="eg-block"><p class="caption eg">Under way: 4.8 of 109 GB copied</p>
+<div class="progress" role="progressbar" aria-label="Card copy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="4"><i style="--p:4.4%"></i></div></div>
+<div class="eg-block"><p class="caption eg">Under way: 412 of 936 shots analysed</p>
+<div class="progress" role="progressbar" aria-label="Analysis" aria-valuemin="0" aria-valuemax="100" aria-valuenow="44"><i style="--p:44%"></i></div></div>
+<div class="eg-block"><p class="caption eg">Full: the files are grouped into shots</p>
+<div class="progress" role="progressbar" aria-label="Card copy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i style="--p:100%"></i></div></div>
+</div>
+<script></script>
+</body>
+</html>

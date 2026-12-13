@@ -44,6 +44,9 @@
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
   --color-keep: var(--keep);
+  /* The card copy's band (components/CardProgress/README.md): the one exception to one accent. */
+  --color-notice: var(--notice);
+  --color-on-notice: var(--on-notice);
   --color-transparent: transparent;
   --color-current: currentColor;
 

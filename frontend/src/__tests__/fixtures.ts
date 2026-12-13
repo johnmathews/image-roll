@@ -1,4 +1,4 @@
-import type { Group, RollDetail, RollHead, Shot } from '@/api/types'
+import type { Group, ProgressRun, RollDetail, RollHead, Shot } from '@/api/types'
 
 let nextGroupId = 100
 
@@ -92,5 +92,57 @@ export function demoRoll(overrides: Partial<RollHead> = {}): RollDetail {
       group(2, [shot(10), shot(11)], { kind: 'similar' }),
     ],
     not_scored: [video(18), video(38)],
+  }
+}
+
+/** A running ingest of the card of 2026-12-13, copying: GET /api/progress's shape. */
+export function ingestRun(overrides: Partial<ProgressRun> = {}): ProgressRun {
+  return {
+    run_id: '20261213T095000Z-ingest-3f2a1c',
+    kind: 'ingest',
+    source_label: 'card-sdb1',
+    source_path: '/run/image-roll/card-sdb1',
+    roll: null,
+    started_at: '2026-12-13T09:50:00+00:00',
+    updated_at: '2026-12-13T09:59:59+00:00',
+    ended_at: null,
+    phase: 'copying',
+    files_done: 81,
+    files_total: 1844,
+    bytes_done: 4_800_000_000,
+    bytes_total: 109_000_000_000,
+    later_files: 1844,
+    later_bytes: 0,
+    bytes_per_second: 85_000_000,
+    files_per_second: 1.4,
+    error: null,
+    stalled: false,
+    eta_seconds: 1318,
+    card_removable: false,
+    ...overrides,
+  }
+}
+
+/** A running analysis: shots in `files_*`, and nothing about a card. */
+export function analysisRun(overrides: Partial<ProgressRun> = {}): ProgressRun {
+  return {
+    ...ingestRun(),
+    run_id: '20261213T100200Z-analysis-9b1d0e',
+    kind: 'analysis',
+    source_label: null,
+    source_path: null,
+    started_at: '2026-12-13T10:02:00+00:00',
+    updated_at: '2026-12-13T10:03:00+00:00',
+    phase: 'analysing',
+    files_done: 412,
+    files_total: 936,
+    bytes_done: null,
+    bytes_total: null,
+    later_files: 0,
+    bytes_per_second: null,
+    files_per_second: 1.56,
+    eta_seconds: 336,
+    card_removable: null,
+    ...overrides,
   }
 }

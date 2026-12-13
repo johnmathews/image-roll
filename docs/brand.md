@@ -1,6 +1,6 @@
 # Brand and design system
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 (`python3 scripts/check_design_system.py brand/design-system --complete`). **Supersedes:** none. **Covers:** `brand/design-system/`.
+**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 (`python3 scripts/check_design_system.py brand/design-system --complete`). **Supersedes:** none. **Covers:** `brand/design-system/`.
 
 > Purpose
 >
@@ -9,11 +9,11 @@
 
 ## 1. The direction
 
-The direction is Safelight with grease-pencil marks: warm near-black surfaces, one amber accent, groups of shots on bands of film, and a pencil loop round a kept shot. A shot is undecided or kept ([ADR-0013](adr/0013-keep-or-nothing.md)): the `reject` colour, the pencil cross, the rejected glyph and the dimmed photo of the first build are withdrawn ([brand design](brand-design.md) §10, call 49). Linear lends its density, its calm and its shortcuts kept in view. The darkroom lends the safelight, the contact sheet and the pencil. The app writes in plain words. The reasons, goals and anti-goals are in the [brand design](brand-design.md).
+The direction is Safelight with grease-pencil marks: warm near-black surfaces, one amber accent (and a pale amber `notice` band for a card copy under way, its one exception), groups of shots on bands of film, and a pencil loop round a kept shot. A shot is undecided or kept ([ADR-0013](adr/0013-keep-or-nothing.md)): the `reject` colour, the pencil cross, the rejected glyph and the dimmed photo of the first build are withdrawn ([brand design](brand-design.md) §10, call 49). Linear lends its density, its calm and its shortcuts kept in view. The darkroom lends the safelight, the contact sheet and the pencil. The app writes in plain words. The reasons, goals and anti-goals are in the [brand design](brand-design.md).
 
 ## 2. The design system
 
-The design system is a private claude.ai artifact: <https://claude.ai/artifact/PXMu14tLrbx2CHuyHdmbGb>. `brand/design-system/SYSTEM.md` records the same URL. It holds the brand book, the tokens in 2 themes (dark first, then light), 21 components with live previews and guidelines, a cover, and the assets. Agents designing for image-roll read its README first.
+The design system is a private claude.ai artifact: <https://claude.ai/artifact/PXMu14tLrbx2CHuyHdmbGb>. `brand/design-system/SYSTEM.md` records the same URL. It holds the brand book, the tokens in 2 themes (dark first, then light), 23 components with live previews and guidelines, a cover, and the assets. Agents designing for image-roll read its README first.
 
 Its source lives in this repository, at the same paths the artifact uses.
 
@@ -62,3 +62,4 @@ A visual change starts as a mockup and waits for a pick before any code. Each qu
 | [261212-opening-a-shot](../brand/design-system/mockups/261212-opening-a-shot/README.md) | How a tap opens a shot, and where next and previous sit on a phone | 4c: "Open shot" as a third button in the phone's bar, nothing drawn on the photo, and "Previous shot" and "Next shot" under the photo with the shot's place between them (2026-12-12) |
 | [261212-edit-coming](../brand/design-system/mockups/261212-edit-coming/README.md) | How Edit shows before it is built | 5a: Edit faded to 40% with `aria-disabled="true"`, and a press says "Edit is coming. Nothing changed." (2026-12-12) |
 | [261212-blurry-and-soft](../brand/design-system/mockups/261212-blurry-and-soft/README.md) | How a tile says Blurry or Soft | 6a: "Blurry" and "Soft", set like any other reason (2026-12-12) |
+| [261213-card-copy-progress](../brand/design-system/mockups/261213-card-copy-progress/README.md) | Where and how the app shows a card copy: its step, its progress, the time left, when the card can be removed, a stall and a failure | A: a plain band at the top of every screen, in a new pale amber role, `notice` shade 2 (2026-12-13). Built as CardProgress and ProgressBar, with the band's button hover chosen in the build ([brand design](brand-design.md) §10, calls 56 to 59) |

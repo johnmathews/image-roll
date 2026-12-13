@@ -80,6 +80,26 @@ The app has one user. `src/image_roll/web/auth.py` and `session.py` hold the log
 9. To start again, delete the folder `IMAGE_ROLL_PHOTOS_ROOT` names and run the command again.
 10. The command ends by naming the two ways to serve the roll: `image-roll serve`, and `image-roll serve --demo-login` for the demo login of §1.2.
 
+### 2.1 A demo card copy
+
+`image-roll demo-card STATE [--once]` writes progress records (§4.11) for a made-up card into the dataset's progress folder, so the app's band can be seen and tested without a card. Only a real ingest or analysis writes progress otherwise. The records go through `image_roll.progress.writer.save_record`, the same writer the commands use. Each run first removes the records an earlier `demo-card` wrote (run ids that start `demo-`) and touches no other record.
+
+| `STATE` | What `GET /api/progress` then returns |
+| --- | --- |
+| `live` | A whole card copy, played in about two minutes: listing, copying 1,844 files of 5.1 GB at 85 MB/s, grouping, saving, then the analysis of 936 shots and both runs finished. The command exits at the end |
+| `checking`, `copying`, `measuring`, `metadata` | A running ingest of the 109 GB card in that step. `measuring` is the copy before it has a speed |
+| `removable` | The ingest finished and its analysis running: `card_removable` true |
+| `ready` | The ingest and its analysis both finished |
+| `nothing-new` | An ingest that found no new file, and the analysis after it |
+| `stalled` | A copy whose record last changed 3 minutes ago |
+| `failed` | An ingest that failed while copying, with a message and a hint |
+| `analysis-failed` | The ingest finished and its analysis failed |
+| `clear` | Nothing: the demo's records are removed |
+
+1. A running state is written again every second until Ctrl+C, so it never reads as stalled. `--once` writes it once and exits, as the end-to-end tests do: a record then reads as stalled 60 seconds later.
+2. The ingest's roll is the demo roll, `2026-12-11_demo_01`, so "Open roll" opens it.
+3. The other states are written once. An ended run is shown for 10 minutes, as any run is.
+
 ## 3. Errors
 
 Every error has one shape, FastAPI's own validation errors included.
@@ -445,7 +465,7 @@ Both are strict booleans: `"yes"` or `1` is a `422`. Both `true` in one request 
 
 ### 4.11 `GET /api/progress`
 
-The runs of `image-roll ingest` and `image-roll analyse` that are running, or that ended in the last 10 minutes, oldest first. Each run writes its own record ([ingest.md](ingest.md) §9), and this endpoint reads them. It opens no catalogue.
+The runs of `image-roll ingest` and `image-roll analyse` that are running, or that ended in the last 10 minutes, oldest first. Each run writes its own record ([ingest.md](ingest.md) §9), and this endpoint reads them. It opens no catalogue. The review app asks for it every few seconds and shows the newest card copy in a band on every screen ([frontend.md](frontend.md) §11). `image-roll demo-card` writes demo records (§2.1).
 
 ```json
 {"runs": [{
@@ -535,7 +555,7 @@ docker exec <container> image-roll demo-roll
 
 ## 9. What is unverified
 
-1. **One client.** The review app in `frontend/` is the only client, and its end-to-end tests are the only thing that has driven the API from a browser. It found three gaps: no video poster or resolution, no analysis progress, and no route for the event log. Analysis and ingest progress are served by `GET /api/progress` (§4.11), which the app does not read yet.
+1. **One client.** The review app in `frontend/` is the only client, and its end-to-end tests are the only thing that has driven the API from a browser. It found three gaps: no video poster or resolution, no analysis progress, and no route for the event log. Analysis and ingest progress are now served by `GET /api/progress` (§4.11), which the app reads for its card copy band ([frontend.md](frontend.md) §11). The band has been driven only by the records `image-roll demo-card` writes (§2.1).
 2. **No real roll.** Every test runs on the demo roll: drawn pictures, stand-in RAW files and metadata from the demo's own reader. No camera file has been served.
 3. **Videos have no poster frame.** Analysis skips videos, so a video has no `thumb_url`.
 4. **Load.** No timing exists for a roll of several hundred shots. `GET /api/rolls/{name}` reads the roll's whole event log to count undoable actions.

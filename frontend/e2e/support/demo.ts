@@ -146,6 +146,14 @@ export async function imageRoll(root: string, args: string[]): Promise<string> {
   return stdout
 }
 
+/**
+ * Starts one image-roll command against a dataset and leaves it running, its output on this
+ * terminal. `npm run demo` plays the demo card copy this way. The caller stops it.
+ */
+export function startImageRoll(root: string, args: string[]): ChildProcess {
+  return spawn(venv('image-roll'), args, { cwd: REPO, env: demoEnv(root), stdio: 'inherit' })
+}
+
 /** Runs Python code against a dataset, with image_roll importable, and returns what it printed. */
 async function python(root: string, code: string, args: string[]): Promise<string> {
   const { stdout } = await run(venv('python'), ['-c', code, ...args], {

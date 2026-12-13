@@ -7,12 +7,20 @@ import type { ErrorCopy } from '@/lib/copy'
 
 import StateGlyph from './StateGlyph.vue'
 
-defineProps<{ copy: ErrorCopy }>()
+withDefaults(
+  defineProps<{
+    copy: ErrorCopy
+    /** Inside the card copy's band, which is its panel: no border, corners or padding. */
+    flush?: boolean
+  }>(),
+  { flush: false },
+)
 </script>
 
 <template>
   <div
-    class="bg-panel border-line grid content-start justify-items-start gap-2 rounded-lg border px-4 pt-3 pb-4"
+    class="grid content-start justify-items-start gap-2"
+    :class="flush ? '' : 'bg-panel border-line rounded-lg border px-4 pt-3 pb-4'"
     role="alert"
     data-part="error"
   >
@@ -27,6 +35,7 @@ defineProps<{ copy: ErrorCopy }>()
     <p v-if="copy.reason" class="caption text-ink-secondary max-w-[60ch] wrap-anywhere">
       {{ copy.reason }}
     </p>
+    <p v-if="copy.hint" class="max-w-[60ch] wrap-anywhere">{{ copy.hint }}</p>
     <slot />
   </div>
 </template>

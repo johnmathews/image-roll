@@ -12,7 +12,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 
-import { type Demo, startDemo } from './support/demo.ts'
+import { type Demo, imageRoll, startDemo } from './support/demo.ts'
 import {
   apiRoll,
   DEMO_ROLL,
@@ -549,6 +549,49 @@ test.describe('a closed roll', () => {
       expect(await fitsItsWidth(page)).toBe(true)
     })
   }
+})
+
+test.describe('a card copy in progress', () => {
+  let copying: Demo
+
+  test.beforeAll(async () => {
+    copying = await startDemo()
+  })
+  test.afterAll(async () => {
+    await copying.stop()
+  })
+
+  // Each test writes its state just before it opens the page: a running state written once
+  // reads as stalled 60 seconds later.
+  const states = ['copying', 'removable', 'ready', 'stalled', 'failed'] as const
+  const openWith = async (page: Page, state: (typeof states)[number]): Promise<void> => {
+    await imageRoll(copying.root, ['demo-card', state, '--once'])
+    await openSheet(page, copying)
+    const shown = state === 'removable' ? 'analysing' : state === 'stalled' ? 'copying' : state
+    await expect(page.locator('#card-progress')).toHaveAttribute('data-state', shown)
+  }
+  for (const state of states) {
+    for (const theme of THEMES) {
+      test(`the band, ${state}: no WCAG A or AA violation in ${theme}`, async ({ page }) => {
+        await openWith(page, state)
+        await setTheme(page, theme)
+        expect(await violations(page)).toEqual([])
+      })
+    }
+
+    test(`the band, ${state}: does not scroll sideways at 375px`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 760 })
+      await openWith(page, state)
+      await settled(page)
+      expect(await fitsItsWidth(page)).toBe(true)
+    })
+  }
+
+  test('the band’s buttons take a press over 44px of height on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await openWith(page, 'ready')
+    expect(await smallTargets(page, '#card-progress button')).toEqual([])
+  })
 })
 
 test.describe('before the first roll', () => {

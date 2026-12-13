@@ -1,0 +1,118 @@
+<!-- @dsCard group="Shell" height=1520 subtitle="A card copy at the top of every screen: the step, one bar, the time left, the card free" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CardProgress — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph-error { width: 14px; height: 14px; flex: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 26px; padding: 0 var(--space-2); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-secondary { border-color: var(--control-border); }
+  .btn-secondary:hover, .btn-secondary.is-hover, .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
+  code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+
+  .card { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-5); background: var(--notice); color: var(--on-notice); }
+  .card-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-4); }
+  .card-what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); min-width: 0; }
+  .card-left { text-align: right; }
+  .card-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .card .btn { color: var(--on-notice); }
+  .card .btn-secondary { border-color: var(--on-notice); }
+  .card .btn:hover, .card .btn.is-hover { background: var(--on-notice); color: var(--notice); }
+  .progress { position: relative; height: 4px; overflow: hidden; border-radius: var(--radius-xs); background: var(--control-border); }
+  [data-theme="dark"] .progress { background: var(--canvas); }
+  .progress > i { position: absolute; inset: 0 auto 0 0; width: var(--p); background: var(--on-notice); }
+  .card-failed { padding: var(--space-3) var(--space-5) var(--space-4); background: var(--panel); border-bottom: 1px solid var(--line); }
+  .msg { display: grid; gap: var(--space-2); align-content: start; justify-items: start; }
+  .msg p { max-width: 60ch; }
+  .msg-error { display: flex; align-items: flex-start; gap: var(--space-1-5); color: var(--error-ink); }
+  .msg-error .glyph-error { margin-top: 2px; }
+  .msg-reason { color: var(--ink-secondary); }
+  .stack { display: grid; gap: var(--space-4); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; }
+  @media (max-width: 639px) {
+    .card, .card-failed { padding-inline: var(--space-3); }
+    .card-left { text-align: left; width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="stack">
+
+<div class="eg-block"><p class="caption eg">Checking for files an earlier roll may hold: the bar stays empty</p>
+<section class="card" aria-label="Card copy">
+<div class="card-row"><p class="label">Checking for files already in a roll</p><p class="card-left body">The card can be removed in about 22 minutes</p></div>
+<div class="progress" role="progressbar" aria-label="Card copy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i style="--p:0%"></i></div>
+<p class="caption">46 of 120 files</p>
+</section></div>
+
+<div class="eg-block"><p class="caption eg">Copying, before the server has a speed</p>
+<section class="card" aria-label="Card copy">
+<div class="card-row"><p class="label">Copying the card</p><p class="card-left body">Measuring the speed</p></div>
+<div class="progress" role="progressbar" aria-label="Card copy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="1"><i style="--p:1.2%"></i></div>
+<p class="caption">21 of 1,844 files · 1.3 of 109 GB</p>
+</section></div>
+
+<div class="eg-block"><p class="caption eg">Copying, with the time left counting down</p>
+<section class="card" aria-label="Card copy">
+<div class="card-row"><p class="label">Copying the card</p><p class="card-left body">The card can be removed in about 22 minutes</p></div>
+<div class="progress" role="progressbar" aria-label="Card copy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="4"><i style="--p:4.4%"></i></div>
+<p class="caption">81 of 1,844 files · 4.8 of 109 GB · 85 MB/s</p>
+</section></div>
+
+<div class="eg-block"><p class="caption eg">Grouping the files: the bar is full</p>
+<section class="card" aria-label="Card copy">
+<div class="card-row"><p class="label">Grouping the files into shots</p><p class="card-left body">The card can be removed in about 1 minute</p></div>
+<div class="progress" role="progressbar" aria-label="Card copy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i style="--p:100%"></i></div>
+<p class="caption">1,120 of 1,844 files</p>
+</section></div>
+
+<div class="eg-block"><p class="caption eg">The card can be removed while the analysis runs</p>
+<section class="card" aria-label="Card copy">
+<div class="card-row"><p class="card-what"><span class="label">The card can be removed.</span><span class="body">Don’t format it until the roll is in Immich.</span></p></div>
+<div class="progress" role="progressbar" aria-label="Analysis" aria-valuemin="0" aria-valuemax="100" aria-valuenow="44"><i style="--p:44%"></i></div>
+<div class="card-row"><p class="caption">Analysing 412 of 936 shots of <code>2026-12-13_x100vi_01</code></p><p class="card-left body">About 6 minutes left</p></div>
+</section></div>
+
+<div class="eg-block"><p class="caption eg">The roll is ready, “Open roll” hovered</p>
+<section class="card" aria-label="Card copy">
+<div class="card-row"><p class="card-what"><span class="label"><code>2026-12-13_x100vi_01</code> is ready for review.</span><span class="caption">936 shots</span></p><div class="card-actions"><button class="btn btn-secondary label is-hover" type="button">Open roll</button><button class="btn btn-quiet label" type="button">Dismiss message</button></div></div>
+<p class="caption">The card can be removed. Don’t format it until the roll is in Immich.</p>
+</section></div>
+
+<div class="eg-block"><p class="caption eg">A card with nothing new on it</p>
+<section class="card" aria-label="Card copy">
+<div class="card-row"><p class="card-what"><span class="label">The card holds no new files.</span><span class="caption">No roll was made. The card can be removed.</span></p><div class="card-actions"><button class="btn btn-quiet label" type="button">Dismiss message</button></div></div>
+</section></div>
+
+<div class="eg-block"><p class="caption eg">The copy has stalled: no error, the figures stay where they stopped</p>
+<section class="card" aria-label="Card copy">
+<div class="card-row"><p class="label">Copying the card</p><p class="card-left label">No progress for 3 minutes</p></div>
+<div class="progress" role="progressbar" aria-label="Card copy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="65"><i style="--p:65.2%"></i></div>
+<p class="caption">1,203 of 1,844 files · 71.1 of 109 GB</p>
+<p class="body">The card reader may have stopped answering. Nothing on the card changed. To see why, on the server run:</p>
+<p><code>journalctl -u 'image-roll-ingest@*' -n 20</code></p>
+</section></div>
+
+<div class="eg-block"><p class="caption eg">The copy failed: the InlineError’s lines on a panel band</p>
+<section class="card-failed" aria-label="Card copy">
+<div class="msg" role="alert">
+<p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The card wasn’t copied.</span></p>
+<p>Nothing on the card changed, and the card can be removed. Put it back in to copy it again.</p>
+<p class="caption msg-reason">Couldn’t read /run/image-roll/card-sdb1/DCIM/107_FUJI/DSCF4127.RAF: Input/output error. No roll was made and the catalogue is unchanged.</p>
+<p>Check that the card or folder is still connected and that this user may read it, then run the ingest again.</p>
+<button class="btn btn-secondary label" type="button">Dismiss message</button>
+</div>
+</section></div>
+
+</div>
+<script></script>
+</body>
+</html>

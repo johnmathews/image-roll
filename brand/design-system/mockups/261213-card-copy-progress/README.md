@@ -123,7 +123,7 @@ Not chosen:
 7. **A failure says the card can be removed** only when the server says so (`card_removable`).
    Otherwise that sentence is left out.
 8. **The band's buttons** take `on-notice` text, and "Open roll" an `on-notice` border. Their hover
-   fill on `notice` is for W29 to choose and measure.
+   fill on `notice` is for W29 to choose and measure. W29 chose an `on-notice` fill with `notice` text (7.81:1 dark, 12.52:1 light), because `tile` sits within 1.04:1 of `notice` in light ([brand design](../../../../docs/brand-design.md) §10, call 57).
 9. **Accessibility for W29:** the bar is a `role="progressbar"` with a value; the step and the
    removal line are announced once as a status; the time left is not announced as it changes.
 
