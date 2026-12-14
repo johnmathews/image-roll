@@ -71,7 +71,7 @@ describe('the shortcut sheet', () => {
         (section) => document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent,
       ),
     ).toEqual(['Moving', 'Deciding', 'Viewing', 'Going to', 'App'])
-    expect(rows()).toHaveLength(20)
+    expect(rows()).toHaveLength(21)
   })
 
   it('is a list, not a menu: rows are list items, and no row is a button', async () => {
@@ -157,6 +157,39 @@ describe('the shortcut sheet', () => {
     document.querySelector<HTMLButtonElement>('#shortcut-sheet-close')!.click()
     await flushPromises()
     expect(wrapper.emitted('update:open')?.at(-1)).toEqual([false])
+  })
+})
+
+describe('the shortcut bar’s / Search (W7, mockup 261213-search)', () => {
+  it('stands before Commands on every bar that names Commands', () => {
+    const wrapper = mount(ShortcutBar, {
+      props: {
+        hints: [
+          { keys: [{ k: 'P' }], does: 'Keep' },
+          { keys: [{ k: '?', name: 'Question mark' }], does: 'Shortcuts' },
+          { keys: [{ k: '⌘K', name: 'Command K' }], does: 'Commands' },
+        ],
+      },
+    })
+    mounted.push(wrapper)
+    // What the bar shows: the keys' screen-reader names left out.
+    const shown = (each: Element): string => {
+      const copy = each.cloneNode(true) as Element
+      copy.querySelectorAll('.sr-only').forEach((name) => name.remove())
+      return (copy.textContent ?? '').replace(/\s+/g, '')
+    }
+    expect(wrapper.findAll('footer > span').map((each) => shown(each.element))).toEqual([
+      'PKeep',
+      '?Shortcuts',
+      '/Search',
+      '⌘KCommands',
+    ])
+  })
+
+  it('is absent from a bar that names no Commands', () => {
+    const wrapper = mount(ShortcutBar, { props: { hints: [{ keys: [{ k: 'P' }], does: 'Keep' }] } })
+    mounted.push(wrapper)
+    expect(wrapper.text()).not.toContain('Search')
   })
 })
 

@@ -1,7 +1,7 @@
 /**
  * The keyboard, handled once per screen. A screen names its keys and what each does. Nothing
- * runs while the reviewer types in a field, while the command palette or the shortcut sheet is
- * open, or with ⌘, Ctrl or Alt held, so the browser's own shortcuts keep working. Shift is let through: a letter
+ * runs while the reviewer types in a field, while the command palette, the search panel or the
+ * shortcut sheet is open, or with ⌘, Ctrl or Alt held, so the browser's own shortcuts keep working. Shift is let through: a letter
  * pressed with it is a key of its own, `shift+e` (⇧E, Edit) beside `e` (E, the large view).
  *
  * A held key repeats for movement only. Every other key acts once per press: a held Z would
@@ -16,6 +16,9 @@ export const paletteOpen = ref(false)
 
 /** True while the shortcut sheet is open. It takes the keyboard for itself too. */
 export const sheetOpen = ref(false)
+
+/** True while the search panel `/` opens is open (docs/frontend.md §14). It takes the keyboard too. */
+export const searchOpen = ref(false)
 
 /** True for the 1.5 seconds after G, while the next key is a place (docs/frontend.md §5). */
 export const goPending = ref(false)
@@ -69,7 +72,9 @@ export function resolve(
   keys: KeyMap,
   event: KeyboardEvent,
 ): ((event: KeyboardEvent) => void) | null {
-  if (event.defaultPrevented || paletteOpen.value || sheetOpen.value) return null
+  if (event.defaultPrevented || paletteOpen.value || sheetOpen.value || searchOpen.value) {
+    return null
+  }
   if (event.metaKey || event.ctrlKey || event.altKey) return null
   if (isTyping(event)) return null
   const key = keyName(event)
@@ -103,15 +108,16 @@ export const isPaletteKey = (event: KeyboardEvent): boolean =>
 
 /**
  * The palette's shortcut: opens it, or closes it, once per press. A held shortcut is still
- * taken from the browser, and does nothing more. Over the shortcut sheet it closes the sheet and
- * opens the palette: one window at a time.
+ * taken from the browser, and does nothing more. Over the shortcut sheet or the search panel it
+ * closes that and opens the palette: one window at a time.
  */
 export function onPaletteKey(event: KeyboardEvent): void {
   if (!isPaletteKey(event)) return
   event.preventDefault()
   if (event.repeat) return
-  if (sheetOpen.value) {
+  if (sheetOpen.value || searchOpen.value) {
     sheetOpen.value = false
+    searchOpen.value = false
     paletteOpen.value = true
   } else paletteOpen.value = !paletteOpen.value
 }
@@ -131,17 +137,17 @@ function endGo(): void {
   goPending.value = false
 }
 
-// The palette or the sheet opening ends the wait: what is typed there is typing, never a place.
+// A window opening ends the wait: what is typed there is typing, never a place.
 watch(
-  [paletteOpen, sheetOpen],
-  ([palette, sheet]) => {
-    if (palette || sheet) endGo()
+  [paletteOpen, sheetOpen, searchOpen],
+  ([palette, sheet, search]) => {
+    if (palette || sheet || search) endGo()
   },
   { flush: 'sync' },
 )
 
 /**
- * The app's own keys, ahead of the screen's: `?`, ⇧A, ⇧J, ⇧K, ⇧T, and G with its places. They
+ * The app's own keys, ahead of the screen's: `?`, `/`, ⇧A, ⇧J, ⇧K, ⇧T, and G with its places. They
  * follow `resolve`'s rules. After G the next key is a place and only that: a place in `places`
  * goes there, Esc or any other key ends the wait and does nothing else, and the 1.5 seconds end
  * it too. A held G's repeats leave the wait as it is. A key typed in a field, or in the palette
@@ -174,7 +180,7 @@ export function appKeydown(
       // A key with ⌘, Ctrl or Alt is the browser's or the palette's, as always, and a key in a
       // field or an open window is typing.
       if (event.metaKey || event.ctrlKey || event.altKey) return
-      if (isTyping(event) || paletteOpen.value || sheetOpen.value) return
+      if (isTyping(event) || paletteOpen.value || sheetOpen.value || searchOpen.value) return
       event.preventDefault()
       places[keyName(event)]?.(event)
       return

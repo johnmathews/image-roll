@@ -11,6 +11,7 @@ import {
   onPaletteKey,
   paletteOpen,
   resolve,
+  searchOpen,
   sheetOpen,
 } from '@/composables/shortcuts'
 
@@ -23,6 +24,7 @@ function press(key: string, init: KeyboardEventInit = {}, target: Element = docu
 afterEach(() => {
   paletteOpen.value = false
   sheetOpen.value = false
+  searchOpen.value = false
   goPending.value = false
   document.body.innerHTML = ''
   vi.useRealTimers()
@@ -63,6 +65,12 @@ describe('the keyboard', () => {
 
   it('does nothing while the shortcut sheet is open', () => {
     sheetOpen.value = true
+    expect(resolve(keys, press('j'))).toBeNull()
+    expect(resolve(keys, press('Escape'))).toBeNull()
+  })
+
+  it('does nothing while the search panel is open (W7)', () => {
+    searchOpen.value = true
     expect(resolve(keys, press('j'))).toBeNull()
     expect(resolve(keys, press('Escape'))).toBeNull()
   })
@@ -137,6 +145,13 @@ describe('the keyboard', () => {
     sheetOpen.value = true
     onPaletteKey(press('k', { metaKey: true }))
     expect(sheetOpen.value).toBe(false)
+    expect(paletteOpen.value).toBe(true)
+  })
+
+  it('closes the search panel and opens the palette on ⌘K (W7)', () => {
+    searchOpen.value = true
+    onPaletteKey(press('k', { metaKey: true }))
+    expect(searchOpen.value).toBe(false)
     expect(paletteOpen.value).toBe(true)
   })
 
@@ -324,6 +339,10 @@ describe('the app’s keys (mockup 261213-shortcut-sheet)', () => {
     paletteOpen.value = false
     handle(press('g'))
     sheetOpen.value = true
+    expect(goPending.value).toBe(false)
+    sheetOpen.value = false
+    handle(press('g'))
+    searchOpen.value = true
     expect(goPending.value).toBe(false)
   })
 })

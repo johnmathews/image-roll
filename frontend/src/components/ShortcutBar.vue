@@ -6,10 +6,15 @@
  * After G, for 1.5 seconds or until the second key, it lists where G goes in place of the
  * screen's keys, in a polite live region that is empty the rest of the time. The places come
  * from the keyboard map (`goPlaces` in lib/keymap.ts).
+ *
+ * "/ Search" stands before "⌘K Commands" on every screen whose bar names Commands: search works
+ * on each of them (mockup 261213-search), so the bar adds it and no screen lists it.
  */
+import { computed } from 'vue'
+
 import { goPending } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
-import { CAPS, goPlaces } from '@/lib/keymap'
+import { CAPS, goPlaces, keycap } from '@/lib/keymap'
 
 import KeyCap from './KeyCap.vue'
 
@@ -21,7 +26,16 @@ export interface KeyHint {
   soon?: boolean
 }
 
-defineProps<{ hints: KeyHint[] }>()
+const props = defineProps<{ hints: KeyHint[] }>()
+
+const SEARCH: KeyHint = { keys: [keycap('search')], does: copy.keys.search }
+
+/** The screen's hints, with "/ Search" before "⌘K Commands". */
+const shown = computed(() => {
+  const at = props.hints.findIndex((hint) => hint.does === copy.keys.commands)
+  if (at === -1) return props.hints
+  return [...props.hints.slice(0, at), SEARCH, ...props.hints.slice(at)]
+})
 
 const places = goPlaces()
 const HINT = 'caption inline-flex items-center gap-1.5 leading-5! whitespace-nowrap'
@@ -31,7 +45,7 @@ const HINT = 'caption inline-flex items-center gap-1.5 leading-5! whitespace-now
   <footer class="border-line flex flex-none flex-wrap gap-x-4 gap-y-1.5 border-t px-5 py-2">
     <template v-if="!goPending">
       <span
-        v-for="hint in hints"
+        v-for="hint in shown"
         :key="hint.does"
         :class="[HINT, 'text-ink-secondary', { 'opacity-40': hint.soon }]"
         :aria-disabled="hint.soon ? 'true' : undefined"

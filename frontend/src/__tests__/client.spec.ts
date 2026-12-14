@@ -297,6 +297,9 @@ describe('the API client', () => {
       'GET /api/account',
       'POST /api/account/password',
       'GET /api/settings',
+      'GET /api/search/shots',
+      'GET /api/search/docs',
+      'POST /api/search/ask',
     ])
   })
 })
