@@ -19,15 +19,22 @@
  * The browser sends the session cookie by itself: requests go to the page's own origin.
  */
 import type {
+  Account,
   ApproveResult,
+  AskAnswer,
+  AskSource,
   Decision,
   DecisionResult,
+  DocsSearch,
   ErrorBody,
+  PasswordChange,
   ProgressRun,
   RollDetail,
   RollSummary,
+  ServerSettings,
   Session,
   ShotFull,
+  ShotSearch,
   UndoResult,
 } from './types'
 
@@ -45,6 +52,12 @@ export const ENDPOINTS = [
   { method: 'POST', path: '/api/session' },
   { method: 'DELETE', path: '/api/session' },
   { method: 'GET', path: '/api/progress' },
+  { method: 'GET', path: '/api/account' },
+  { method: 'POST', path: '/api/account/password' },
+  { method: 'GET', path: '/api/settings' },
+  { method: 'GET', path: '/api/search/shots' },
+  { method: 'GET', path: '/api/search/docs' },
+  { method: 'POST', path: '/api/search/ask' },
 ] as const
 
 type Method = (typeof ENDPOINTS)[number]['method']
@@ -59,6 +72,23 @@ export const TIMEOUTS_MS = {
   write: 30_000,
   approve: 120_000,
 } as const
+
+/**
+ * The limits on an answer from the documentation server (docs/api.md §4.16): the whole answer,
+ * a silence (the server passes a keep-alive on every 15 seconds while the chat works), and the
+ * size of the stream. The server gives up at 180 seconds itself.
+ */
+export const ASK_LIMITS = {
+  wholeMs: 190_000,
+  silenceMs: 60_000,
+  bytes: 512 * 1024,
+} as const
+
+/** The code of a call given up because its caller aborted it: nothing to show. */
+export const ABORTED = 'aborted'
+
+/** The code of an Ask that ended with no answer, whatever the cause (docs/api.md §4.16). */
+export const NO_ANSWER = 'no_answer'
 
 /** The API's code for a request that carries no session, on a server with a login. */
 export const LOGIN_REQUIRED = 'login_required'
@@ -181,6 +211,102 @@ export interface Client {
   logOut(): Promise<Session>
   /** The card copies and analyses that run, or that ended in the last 10 minutes. */
   getProgress(): Promise<ProgressRun[]>
+  /** Who is logged in and where the password comes from (docs/api.md §4.12). */
+  getAccount(): Promise<Account>
+  /**
+   * Changes the password. A wrong current password fails with `current_password_wrong`, which
+   * counts toward the login's wait and carries it as a refused login does.
+   */
+  changePassword(change: PasswordChange): Promise<Account>
+  /** The server's settings, each with the setting that changes it (docs/api.md §4.13). */
+  getSettings(): Promise<ServerSettings>
+  /** Shots by file name, date, camera, reason or state, in one roll or, with `roll` null, all (§4.14). */
+  searchShots(query: string, roll: string | null, signal?: AbortSignal): Promise<ShotSearch>
+  /** Passages of image-roll's docs on the documentation server (§4.15). */
+  searchDocs(query: string, signal?: AbortSignal): Promise<DocsSearch>
+  /**
+   * Asks the documentation server's chat, and reads its stream of events to the answer (§4.16).
+   * Every way it can end without one fails with `no_answer`; an abort fails with `aborted`.
+   */
+  ask(question: string, signal?: AbortSignal): Promise<AskAnswer>
+}
+
+/** One event of a server-sent event stream. */
+export interface ServerEvent {
+  event: string
+  data: string
+}
+
+/**
+ * Reads a server-sent event stream as it arrives (the HTML standard's event stream format):
+ * each call takes the next piece of text and returns the events it completes. Lines end in
+ * CRLF, LF or CR; a line that starts with ":" is a comment; a blank line ends an event.
+ */
+export function readServerEvents(): (text: string) => ServerEvent[] {
+  let buffer = ''
+  let type = ''
+  let data: string[] = []
+  /** True when the last piece ended in a CR: an LF that starts the next one is its other half. */
+  let afterCr = false
+  return (text) => {
+    // A piece of bytes can decode to nothing (half a character): it changes nothing, and a CR
+    // before it still waits for its LF.
+    if (text === '') return []
+    buffer += text
+    if (afterCr && buffer.startsWith('\n')) buffer = buffer.slice(1)
+    afterCr = false
+    const events: ServerEvent[] = []
+    for (;;) {
+      const end = buffer.search(/\r\n|\r|\n/)
+      if (end === -1) break
+      const line = buffer.slice(0, end)
+      const crlf = buffer.startsWith('\r\n', end)
+      buffer = buffer.slice(end + (crlf ? 2 : 1))
+      // A lone CR that ends what has arrived may be the first half of a CRLF.
+      if (!crlf && buffer === '' && text.endsWith('\r')) afterCr = true
+      if (line === '') {
+        if (data.length > 0) events.push({ event: type || 'message', data: data.join('\n') })
+        type = ''
+        data = []
+        continue
+      }
+      if (line.startsWith(':')) continue
+      const colon = line.indexOf(':')
+      const field = colon === -1 ? line : line.slice(0, colon)
+      let value = colon === -1 ? '' : line.slice(colon + 1)
+      if (value.startsWith(' ')) value = value.slice(1)
+      if (field === 'event') type = value
+      else if (field === 'data') data.push(value)
+    }
+    return events
+  }
+}
+
+const isText = (value: unknown): value is string => typeof value === 'string'
+
+/** The answer event's data, when it has the shape §4.16 gives it. Sources of another shape go. */
+function readAnswer(data: string): AskAnswer | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(data)
+  } catch {
+    return null
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null
+  const { answer, sources } = parsed as { answer?: unknown; sources?: unknown }
+  if (!isText(answer)) return null
+  const listed = Array.isArray(sources) ? (sources as unknown[]) : []
+  return {
+    answer,
+    sources: listed.filter(
+      (each): each is AskSource =>
+        typeof each === 'object' &&
+        each !== null &&
+        isText((each as AskSource).source) &&
+        isText((each as AskSource).path) &&
+        isText((each as AskSource).link),
+    ),
+  }
 }
 
 const SESSION_PATH = '/api/session'
@@ -194,6 +320,16 @@ export function createClient(
   fetcher: Fetcher = (input, init) => fetch(input, init),
   loginRequired: () => void = notifyLoginRequired,
 ): Client {
+  /**
+   * A password change ends every session but the one it is sent with, and sets a new cookie for
+   * that one (ADR-0016). A request that left with the old cookie can then be refused for want
+   * of a login although this browser is still logged in. So a `login_required` is stale, and
+   * tells no listener, when a change was on its way as it was answered, or a change has
+   * succeeded since the request left. The next request finds out the truth.
+   */
+  let changing = 0
+  let changes = 0
+
   /** Sends one request and reads its answer. `signal` gives the request up when it aborts. */
   async function send<T>(
     method: Method,
@@ -201,6 +337,7 @@ export function createClient(
     body: unknown,
     signal: AbortSignal,
   ): Promise<T> {
+    const leftAfter = changes
     let response: Response
     try {
       response = await fetcher(path, {
@@ -235,7 +372,8 @@ export function createClient(
           hint ?? null,
           loginWaitOf(parsed.error),
         )
-        if (isLoginRequired(error) && path !== SESSION_PATH) loginRequired()
+        const stale = changing > 0 || changes !== leftAfter
+        if (isLoginRequired(error) && path !== SESSION_PATH && !stale) loginRequired()
         throw error
       }
       throw new ApiError(
@@ -256,24 +394,133 @@ export function createClient(
     path: string,
     body?: unknown,
     limit: number = method === 'GET' ? TIMEOUTS_MS.read : TIMEOUTS_MS.write,
+    outer?: AbortSignal,
   ): Promise<T> {
     const controller = new AbortController()
+    let stopped = false
     const timeUp = new Promise<never>((_resolve, fail) => {
       controller.signal.addEventListener('abort', () =>
         fail(
-          new ApiError(
-            0,
-            'timeout',
-            `The server did not answer ${method} ${path} within ${limit / 1000} seconds.`,
-          ),
+          stopped
+            ? new ApiError(0, ABORTED, `${method} ${path} was given up by its caller.`)
+            : new ApiError(
+                0,
+                'timeout',
+                `The server did not answer ${method} ${path} within ${limit / 1000} seconds.`,
+              ),
         ),
       )
     })
+    const stop = (): void => {
+      stopped = true
+      controller.abort()
+    }
+    if (outer?.aborted) stop()
+    outer?.addEventListener('abort', stop)
     const timer = setTimeout(() => controller.abort(), limit)
     try {
       return await Promise.race([send<T>(method, path, body, controller.signal), timeUp])
     } finally {
       clearTimeout(timer)
+      outer?.removeEventListener('abort', stop)
+    }
+  }
+
+  /** A search's query string: the words as typed, and the roll when there is one. */
+  const searchQuery = (query: string, roll?: string | null): string => {
+    const params = new URLSearchParams({ q: query })
+    if (roll) params.set('roll', roll)
+    return params.toString()
+  }
+
+  /** §4.16: posts the question, then reads events until the answer, an error or a limit. */
+  async function ask(question: string, outer?: AbortSignal): Promise<AskAnswer> {
+    const path = '/api/search/ask'
+    const leftAfter = changes
+    const controller = new AbortController()
+    let stopped = false
+    const noAnswer = (why: string): ApiError =>
+      stopped
+        ? new ApiError(0, ABORTED, 'The question was given up by its caller.')
+        : new ApiError(0, NO_ANSWER, `The documentation server gave no answer: ${why}`)
+    // Every wait below races this, so a limit or an abort ends the read whatever the body does.
+    let giveUp: (error: ApiError) => void = () => {}
+    const ended = new Promise<never>((_resolve, fail) => (giveUp = fail))
+    ended.catch(() => {})
+    const end = (why: string): void => {
+      giveUp(noAnswer(why))
+      controller.abort()
+    }
+    const stop = (): void => {
+      stopped = true
+      end('stopped')
+    }
+    if (outer?.aborted) stop()
+    outer?.addEventListener('abort', stop)
+    const whole = setTimeout(() => end('no answer in time'), ASK_LIMITS.wholeMs)
+    let silence: ReturnType<typeof setTimeout> | undefined
+    const listen = (): void => {
+      clearTimeout(silence)
+      silence = setTimeout(() => end('silent for too long'), ASK_LIMITS.silenceMs)
+    }
+    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null
+    try {
+      listen()
+      let response: Response
+      try {
+        response = await Promise.race([
+          fetcher(path, {
+            method: 'POST',
+            headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ question }),
+            signal: controller.signal,
+          }),
+          ended,
+        ])
+      } catch (error) {
+        if (error instanceof ApiError) throw error
+        throw noAnswer('the server did not answer')
+      }
+      if (!response.ok) {
+        let parsed: unknown = null
+        try {
+          parsed = await Promise.race([response.json(), ended])
+        } catch {
+          // Not the API's body: a proxy's page, or nothing.
+        }
+        if (isErrorBody(parsed) && parsed.error.code === LOGIN_REQUIRED) {
+          const error = new ApiError(response.status, LOGIN_REQUIRED, parsed.error.message)
+          if (changing === 0 && changes === leftAfter) loginRequired()
+          throw error
+        }
+        throw noAnswer(`the answer was ${response.status}`)
+      }
+      if (!response.body) throw noAnswer('the answer had no body')
+      reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      const read = readServerEvents()
+      let size = 0
+      for (;;) {
+        listen()
+        const chunk = await Promise.race([reader.read(), ended])
+        if (chunk.done) throw noAnswer('the stream ended without an answer')
+        size += chunk.value.byteLength
+        if (size > ASK_LIMITS.bytes) throw noAnswer('the stream was too large')
+        for (const event of read(decoder.decode(chunk.value, { stream: true }))) {
+          if (event.event === 'error') throw noAnswer('the server said so')
+          if (event.event !== 'answer') continue
+          const answer = readAnswer(event.data)
+          if (!answer) throw noAnswer('the answer was not the expected shape')
+          return answer
+        }
+      }
+    } finally {
+      clearTimeout(whole)
+      clearTimeout(silence)
+      outer?.removeEventListener('abort', stop)
+      // Closing the stream tells the server to stop reading the documentation server's.
+      reader?.cancel().catch(() => {})
+      controller.abort()
     }
   }
 
@@ -304,6 +551,39 @@ export function createClient(
     logIn: (username, password) => request<Session>('POST', SESSION_PATH, { username, password }),
     logOut: () => request<Session>('DELETE', SESSION_PATH),
     getProgress: async () => (await request<{ runs: ProgressRun[] }>('GET', '/api/progress')).runs,
+    getAccount: () => request<Account>('GET', '/api/account'),
+    changePassword: async (change) => {
+      changing += 1
+      try {
+        const account = await request<Account>('POST', '/api/account/password', {
+          current: change.current,
+          new: change.new,
+          again: change.again,
+        })
+        changes += 1
+        return account
+      } finally {
+        changing -= 1
+      }
+    },
+    getSettings: () => request<ServerSettings>('GET', '/api/settings'),
+    searchShots: (query, roll, signal) =>
+      request<ShotSearch>(
+        'GET',
+        `/api/search/shots?${searchQuery(query, roll)}`,
+        undefined,
+        TIMEOUTS_MS.read,
+        signal,
+      ),
+    searchDocs: (query, signal) =>
+      request<DocsSearch>(
+        'GET',
+        `/api/search/docs?${searchQuery(query)}`,
+        undefined,
+        TIMEOUTS_MS.read,
+        signal,
+      ),
+    ask,
   }
 }
 

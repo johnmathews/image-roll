@@ -1,4 +1,4 @@
-<!-- @dsCard group="Sheet" height=266 subtitle="The roll's name, its counts and Approve roll" -->
+<!-- @dsCard group="Sheet" height=360 subtitle="The roll's name, its counts and Approve roll" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -29,11 +29,18 @@
   .counts b { color: var(--ink); }
   .counts .is-kept .glyph { color: var(--keep); }
   .head-note { width: 100%; color: var(--ink-secondary); text-align: right; }
-  .head-result { width: 100%; display: flex; align-items: flex-start; gap: var(--space-1-5); }
+  .head-result { width: 100%; display: block; }
+  /* Two or more facts (foundations.md, Lists): a heading, one fact per item. Under the button
+     the block sits at the right on a desktop, and its text starts at the left. */
+  .head-note { display: flex; justify-content: flex-end; }
+  .m { display: grid; gap: var(--space-1); justify-items: start; min-width: 0; text-align: left; }
+  .m-items { display: grid; gap: var(--space-0-5); min-width: 0; }
+  .m-items li { position: relative; padding-left: var(--space-4); }
+  .m-items li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
   @media (max-width: 639px) {
     .head { padding: var(--space-3); gap: var(--space-2) var(--space-3); }
     .counts { order: 3; width: 100%; gap: var(--space-0-5) var(--space-3); }
-    .head-note { order: 4; text-align: left; }
+    .head-note { order: 4; text-align: left; justify-content: flex-start; }
     .head-result { order: 4; }
   }
   .stack { display: grid; gap: var(--space-4); }
@@ -55,7 +62,7 @@
 <li><b class="title-3">2</b>videos</li>
 </ul>
 <button class="btn btn-primary label" type="button">Approve roll</button>
-<p class="head-note caption">Approving sends 17 kept shots to Immich and the library. 31 shots are not kept: they are set aside and deleted 14 days after the upload finishes.</p>
+<div class="head-note caption"><div class="m"><p class="caption-strong">Approving this roll</p><ul class="m-items"><li>17 kept shots go to Immich and the library.</li><li>31 discarded shots are deleted 14 days after the upload finishes.</li></ul></div></div>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">Approved: the roll is read-only</p>
@@ -64,10 +71,10 @@
 <ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
-<li><b class="title-3">31</b>not kept</li>
+<li><b class="title-3">31</b>rejected</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
-<p class="head-result"><span>Approved. 17 shots are queued for upload to Immich. 31 shots not kept are set aside when the upload finishes, and deleted 14 days later. Decisions on this roll can no longer change.</span></p>
+<div class="head-result" role="status"><div class="m body"><p class="label">Approved.</p><ul class="m-items"><li>17 shots are queued for upload to Immich.</li><li>31 shots are rejected.</li><li>Rejected shots are deleted 14 days after the upload finishes.</li><li>Decisions on this roll can no longer change.</li></ul></div></div>
 </header></div>
 </div>
 </div>

@@ -363,3 +363,17 @@ class RetiredFile:
     library_path: PurePosixPath | None = None
     #: When the file was set aside. Set when the fate is ``DELETED``.
     set_aside_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StoredPassword:
+    """The login's password as the catalogue holds it once it was changed (ADR-0016)."""
+
+    #: The user name it was set for: ``IMAGE_ROLL_LOGIN_USER`` at the time.
+    user: str
+    #: The scrypt hash in the string form ``image-roll hash-password`` prints. Never shown.
+    password_hash: str = field(repr=False)
+    #: Time zone aware, UTC.
+    changed_at: datetime
+    #: What set it: ``web`` (the Profile page) or ``reset-password`` (the command).
+    changed_by: str

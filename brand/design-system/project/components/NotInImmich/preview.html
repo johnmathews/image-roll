@@ -1,4 +1,4 @@
-<!-- @dsCard group="Messages" height=1040 subtitle="The files immich-go left out of the upload, named under the header" -->
+<!-- @dsCard group="Messages" height=1180 subtitle="The files immich-go left out of the upload, named under the header" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -24,6 +24,12 @@
   .files li > code { max-width: 26rem; }
   .why { color: var(--ink-secondary); }
   .more, .files .more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); color: var(--ink-secondary); }
+  /* The first line and the facts (foundations.md, Lists), then what to do, above the files. */
+  .m { display: grid; gap: var(--space-1); justify-items: start; min-width: 0; }
+  .m-items { display: grid; gap: var(--space-0-5); min-width: 0; }
+  .m-items li { position: relative; padding-left: var(--space-4); }
+  .m-items li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
+  .m-todo { margin-top: var(--space-0-5); }
   .stack { display: grid; gap: var(--space-4); }
   .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; }
   @media (max-width: 639px) {
@@ -37,8 +43,11 @@
 <div class="eg-block">
 <p class="caption eg">One file, on a closed roll</p>
 <section class="note" aria-label="Files not in Immich">
+<div class="m">
 <p class="label">1 file isn’t in Immich</p>
-<p>immich-go left it out of the upload. It’s in the library with the other kept files. To put it in Immich, upload it from there by hand.</p>
+<ul class="m-items"><li>immich-go left it out of the upload.</li><li>It’s in the library with the other kept files.</li></ul>
+<p class="m-todo">To put it in Immich, upload it from there by hand.</p>
+</div>
 <ul class="files">
 <li><code>library/2026/12/11/NOTES.TXT</code><span class="caption why">discovered unknown file: useless file</span></li>
 </ul>
@@ -48,8 +57,11 @@
 <div class="eg-block">
 <p class="caption eg">14 files: the first 10, then the rest behind one press</p>
 <section class="note" aria-label="Files not in Immich">
+<div class="m">
 <p class="label">14 files aren’t in Immich</p>
-<p>immich-go left them out of the upload. They’re in the library with the other kept files. To put one in Immich, upload it from there by hand.</p>
+<ul class="m-items"><li>immich-go left them out of the upload.</li><li>They’re in the library with the other kept files.</li></ul>
+<p class="m-todo">To put one in Immich, upload it from there by hand.</p>
+</div>
 <ul class="files">
 <li><code>library/2026/12/05/._DSCF4127.JPG</code><span class="caption why">discovered banned file: banned name</span></li>
 <li><code>library/2026/12/05/20261201.LOG</code><span class="caption why">discovered unknown file: useless file</span></li>
@@ -69,8 +81,11 @@
 <div class="eg-block">
 <p class="caption eg">A long reason and a long name</p>
 <section class="note" aria-label="Files not in Immich">
+<div class="m">
 <p class="label">1 file isn’t in Immich</p>
-<p>immich-go left it out of the upload. It’s in the library with the other kept files. To put it in Immich, upload it from there by hand.</p>
+<ul class="m-items"><li>immich-go left it out of the upload.</li><li>It’s in the library with the other kept files.</li></ul>
+<p class="m-todo">To put it in Immich, upload it from there by hand.</p>
+</div>
 <ul class="files">
 <li><code>library/2026/12/11/A001C007_261211_SIDECAM_PROXY_0001.MXF</code><span class="caption why">discarded unsupported file: the server does not accept the media type application/mxf, so immich-go did not send the file and logged it as left out</span></li>
 </ul>
@@ -80,8 +95,11 @@
 <div class="eg-block">
 <p class="caption eg">Uploaded, not in the library yet: the path in the roll</p>
 <section class="note" aria-label="Files not in Immich">
+<div class="m">
 <p class="label">1 file isn’t in Immich</p>
-<p>immich-go left it out of the upload. It goes into the library with the other kept files when the roll is closed. Once it’s there, upload it by hand to put it in Immich. The list gives the path in the roll.</p>
+<ul class="m-items"><li>immich-go left it out of the upload.</li><li>It goes into the library with the other kept files when the roll is closed.</li><li>The list gives its path in the roll.</li></ul>
+<p class="m-todo">Once it’s there, upload it by hand to put it in Immich.</p>
+</div>
 <ul class="files">
 <li><code>DCIM/100_FUJI/NOTES.TXT</code><span class="caption why">discovered unknown file: useless file</span></li>
 </ul>

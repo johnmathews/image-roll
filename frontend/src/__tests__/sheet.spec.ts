@@ -299,7 +299,7 @@ describe('keep and clear', () => {
 
     expect(sheet.focused?.decision).toBe('keep')
     expect(sheet.counts).toEqual({ shots: 8, kept: 1, not_kept: 7, deleted: 0, videos: 2 })
-    expect(sheet.toast).toMatchObject({ text: 'Kept 1 shot.', undo: true })
+    expect(sheet.toast).toMatchObject({ text: 'Kept DEMO0003.', undo: true })
     await vi.waitFor(() => expect(fake.setDecision).toHaveBeenCalledWith(ROLL, [3], 'keep'))
     expect(sheet.roll?.undoable).toBe(0)
 
@@ -324,7 +324,7 @@ describe('keep and clear', () => {
     expect(fake.setDecision).toHaveBeenCalledWith(ROLL, [4], 'undecided')
     expect(sheet.shot(4)?.decision).toBe('undecided')
     expect(sheet.counts).toMatchObject({ kept: 0, not_kept: 8 })
-    expect(sheet.toast).toMatchObject({ text: 'Cleared the keep on 1 shot.', undo: true })
+    expect(sheet.toast).toMatchObject({ text: 'Cleared the keep on DEMO0004.', undo: true })
   })
 
   it('takes the decision back and says why when the server refuses', async () => {
@@ -346,7 +346,7 @@ describe('keep and clear', () => {
     expect(sheet.refusals).toHaveLength(1)
     expect(sheet.refusals[0]!.copy).toEqual({
       failed: 'The change to DEMO0003 wasn’t saved.',
-      detail: 'DEMO0003 is still kept.',
+      items: ['DEMO0003 is still kept.'],
       reason: 'The catalogue could not be written. Check the disk.',
     })
     expect(sheet.refusals[0]!.retryLabel).toBe('Retry change')
@@ -361,7 +361,7 @@ describe('keep and clear', () => {
     await sheet.decide('keep')
 
     expect(sheet.focused?.decision).toBe('undecided')
-    expect(sheet.refusals[0]!.copy.detail).toContain('The server didn’t answer.')
+    expect(sheet.refusals[0]!.copy.items).toContain('The server didn’t answer.')
     expect(sheet.refusals[0]!.retryLabel).toBe('Retry keep')
 
     fake.setDecision.mockResolvedValue(decided())
@@ -428,6 +428,121 @@ describe('keep and clear', () => {
     expect(fake.setDecision).not.toHaveBeenCalled()
     expect(sheet.toast).toBeNull()
     expect(sheet.roll?.undoable).toBe(0)
+  })
+})
+
+describe('the move after a decision (mockup 261213-keyboard-review-flow, 1A)', () => {
+  it('keeps the focused shot, names it in the toast and moves to the next, across groups', async () => {
+    const sheet = await loaded()
+    fake.setDecision.mockResolvedValue(decided())
+    sheet.focus(2) // the last shot of Group 1
+
+    sheet.decideAndMove('keep')
+
+    expect(sheet.shot(2)?.decision).toBe('keep')
+    expect(sheet.focusedId).toBe(7) // the first shot of Group 2
+    expect(sheet.toast).toMatchObject({ text: 'Kept DEMO0002.', undo: true })
+    await vi.waitFor(() => expect(fake.setDecision).toHaveBeenCalledWith(ROLL, [2], 'keep'))
+  })
+
+  it('clears a keep, names the shot and moves on', async () => {
+    const sheet = await loaded(kept(4))
+    fake.setDecision.mockResolvedValue(decided({ decision: 'undecided' }))
+    sheet.focus(4)
+
+    sheet.decideAndMove('undecided')
+
+    expect(sheet.shot(4)?.decision).toBe('undecided')
+    expect(sheet.focusedId).toBe(2)
+    expect(sheet.toast).toMatchObject({ text: 'Cleared the keep on DEMO0004.', undo: true })
+  })
+
+  it('moves on with no toast and no request when nothing changes', async () => {
+    const sheet = await loaded(kept(3))
+
+    sheet.decideAndMove('keep') // 3 is kept already
+    expect(sheet.focusedId).toBe(4)
+    sheet.decideAndMove('undecided') // 4 is undecided already
+    expect(sheet.focusedId).toBe(2)
+
+    await settle()
+    expect(sheet.toast).toBeNull()
+    expect(fake.setDecision).not.toHaveBeenCalled()
+  })
+
+  it('decides the last shot of the roll and leaves focus on it', async () => {
+    const sheet = await loaded()
+    fake.setDecision.mockResolvedValue(decided())
+    sheet.focus(38)
+
+    sheet.decideAndMove('keep')
+
+    expect(sheet.shot(38)?.decision).toBe('keep')
+    expect(sheet.focusedId).toBe(38)
+  })
+
+  it('keeps two shots on two quick presses, and the toast names the second', async () => {
+    const sheet = await loaded()
+    fake.setDecision.mockResolvedValue(decided())
+
+    sheet.decideAndMove('keep')
+    sheet.decideAndMove('keep')
+
+    expect(sheet.shot(3)?.decision).toBe('keep')
+    expect(sheet.shot(4)?.decision).toBe('keep')
+    expect(sheet.focusedId).toBe(2)
+    expect(sheet.toast?.text).toBe('Kept DEMO0004.')
+  })
+
+  it('leaves focus where it is on a roll past review, and says why', async () => {
+    const sheet = await loaded(
+      demoRoll({ state: 'approved', reviewable: false, upload: { status: 'ready', reason: null } }),
+    )
+
+    sheet.decideAndMove('keep')
+
+    expect(sheet.focusedId).toBe(3)
+    expect(sheet.toast?.text).toBe('Decisions on this roll can no longer change.')
+    expect(fake.setDecision).not.toHaveBeenCalled()
+  })
+
+  it('leaves focus where it is between the two presses of Approve roll', async () => {
+    const sheet = await loaded()
+    sheet.beginApprove()
+
+    sheet.decideAndMove('keep')
+
+    expect(sheet.focusedId).toBe(3)
+    expect(sheet.shot(3)?.decision).toBe('undecided')
+    expect(sheet.toast?.text).toBe(
+      'Approve roll is waiting for its second press. Cancel it to change a decision.',
+    )
+  })
+})
+
+describe('the large view', () => {
+  it('opens on the focused shot and closes again', async () => {
+    const sheet = await loaded()
+    expect(sheet.large).toBe(false)
+
+    sheet.openLarge()
+    expect(sheet.large).toBe(true)
+    sheet.closeLarge()
+    expect(sheet.large).toBe(false)
+  })
+
+  it('does not open with no shot to show', async () => {
+    const sheet = useSheetStore()
+    sheet.openLarge()
+    expect(sheet.large).toBe(false)
+  })
+
+  it('closes when another roll is opened', async () => {
+    const sheet = await loaded()
+    sheet.openLarge()
+    fake.getRoll.mockResolvedValue(demoRoll({ name: 'another' }))
+    await sheet.load('another')
+    expect(sheet.large).toBe(false)
   })
 })
 
@@ -752,7 +867,7 @@ describe('an approved roll', () => {
 
     expect(sheet.reviewable).toBe(false)
     expect(sheet.focused?.decision).toBe('undecided')
-    expect(sheet.problem?.copy.detail).toContain('approved')
+    expect(sheet.problem?.copy.items.join(' ')).toContain('approved')
     expect(sheet.problem?.retry).toBeNull()
   })
 })
@@ -825,9 +940,9 @@ describe('the write queue', () => {
     expect(sheet.roll?.state).toBe('analysed')
     expect(sheet.approval).toMatchObject({ step: 'idle', justApproved: false })
     expect(sheet.approval.failed?.failed).toBe('The roll wasn’t approved.')
-    expect(sheet.approval.failed?.detail).toBe(
+    expect(sheet.approval.failed?.items).toEqual([
       'A change made just before it wasn’t saved. Check the counts, then approve again.',
-    )
+    ])
     expect(sheet.refusals[0]?.copy.failed).toBe('The change to DEMO0003 wasn’t saved.')
     expect(sheet.figures).toMatchObject({ total: 8, kept: 2, notKept: 6 })
   })
@@ -944,9 +1059,13 @@ describe('the write queue', () => {
     expect(sheet.refusals[0]?.copy.failed).toBe(
       'It isn’t known whether the keep for DEMO0003 was saved.',
     )
-    expect(sheet.refusals[0]?.copy.detail).toBe(
-      'The server didn’t answer in time. DEMO0003 shows what the server last confirmed. Check it, then retry or dismiss this message.',
-    )
+    expect(sheet.refusals[0]?.copy).toMatchObject({
+      items: [
+        'The server didn’t answer in time.',
+        'DEMO0003 shows what the server last confirmed.',
+      ],
+      closing: 'Check it, then retry or dismiss this message.',
+    })
     // The server had saved it after all, so a retry has nothing left to send and the message goes.
     await sheet.retryRefusal(sheet.refusals[0]!.id)
     expect(sheet.refusals).toEqual([])
@@ -1040,8 +1159,11 @@ describe('approve checks the roll first', () => {
     expect(sheet.approval.step).toBe('idle')
     expect(sheet.approval.failed).toEqual({
       failed: 'The roll wasn’t approved.',
-      detail:
-        'The server holds other decisions than the ones on screen when Approve was pressed. The counts now show the server’s. Check them, then approve again.',
+      items: [
+        'The server holds other decisions than the ones on screen when Approve was pressed.',
+        'The counts now show the server’s.',
+      ],
+      closing: 'Check them, then approve again.',
     })
     expect(onScreen(sheet)).toEqual(srv.decisions())
     expect(sheet.figures).toMatchObject({ total: 8, kept: 1, notKept: 7 })
@@ -1079,7 +1201,7 @@ describe('approve checks the roll first', () => {
     expect(srv.whats()).toEqual([])
     expect(sheet.approval.step).toBe('idle')
     expect(sheet.approval.failed?.failed).toBe('The roll wasn’t approved.')
-    expect(sheet.approval.failed?.detail).toContain('The server didn’t answer.')
+    expect(sheet.approval.failed?.items).toContain('The server didn’t answer.')
   })
 
   it('takes no decision and no undo while the approval is on its way', async () => {
@@ -1189,8 +1311,9 @@ describe('the confirm step', () => {
     expect(sheet.approval.step).toBe('idle')
     expect(sheet.approval.failed).toEqual({
       failed: 'Approve roll was cancelled.',
-      detail:
+      items: [
         'The decisions changed while it waited for the second press. Check the counts, then approve again.',
+      ],
     })
     expect(sheet.refusals).toHaveLength(1)
     expect(sheet.figures.notKept).toBe(6)
@@ -1243,7 +1366,7 @@ describe('a refused decision', () => {
     const [refusal] = sheet.refusals
     expect(refusal!.copy).toEqual({
       failed: 'The keep for DEMO0003 wasn’t saved.',
-      detail: 'DEMO0003 is still undecided.',
+      items: ['DEMO0003 is still undecided.'],
       reason: 'The catalogue is busy.',
     })
     expect(refusal!.retryLabel).toBe('Retry keep')
@@ -1322,9 +1445,10 @@ describe('a refused decision', () => {
     await settle()
 
     expect(sheet.refusals).toHaveLength(1)
-    expect(sheet.refusals[0]!.copy.detail).toBe(
-      'DEMO0003 is still undecided. The server didn’t answer. Check that it is running, then retry.',
-    )
+    expect(sheet.refusals[0]!.copy).toMatchObject({
+      items: ['DEMO0003 is still undecided.', 'The server didn’t answer.'],
+      closing: 'Check that it is running, then retry.',
+    })
   })
 
   it('goes when a later decision on the same shot is saved', async () => {
@@ -1349,7 +1473,7 @@ describe('a refused decision', () => {
       'The change to 2 shots wasn’t saved.',
       'The keep for DEMO0003 wasn’t saved.',
     ])
-    expect(sheet.refusals[0]!.copy.detail).toBe('The 2 shots are as the server has them.')
+    expect(sheet.refusals[0]!.copy.items).toEqual(['The 2 shots are as the server has them.'])
     expect(sheet.refusals[0]!.retryLabel).toBe('Retry change')
     expect(sheet.blocked).toBe(2)
     expect([...sheet.notes.keys()].sort((a, b) => a - b)).toEqual([3, 7, 10])
@@ -1372,8 +1496,11 @@ describe('a refused decision', () => {
 
     expect(sheet.refusals[0]!.copy).toEqual({
       failed: 'It isn’t known whether the keep for DEMO0003 was saved.',
-      detail:
-        'The server didn’t answer in time. DEMO0003 shows what the server last confirmed. Check it, then retry or dismiss this message.',
+      items: [
+        'The server didn’t answer in time.',
+        'DEMO0003 shows what the server last confirmed.',
+      ],
+      closing: 'Check it, then retry or dismiss this message.',
     })
   })
 
@@ -1440,7 +1567,7 @@ describe('the approve line', () => {
   })
 })
 
-describe('show not kept', () => {
+describe('show discarded', () => {
   /** Six shots kept: shots 4 and 11 are left undecided, so they are not kept. */
   async function withKeeps() {
     const srv = server()
@@ -1452,7 +1579,7 @@ describe('show not kept', () => {
     return { srv, sheet }
   }
 
-  it('shows only the shots not kept, in their groups, and J and K walk those', async () => {
+  it('shows only the discarded shots, in their groups, and J and K walk those', async () => {
     const { sheet } = await withKeeps()
     sheet.beginApprove()
 
@@ -1630,8 +1757,8 @@ describe('a roll with no shot kept', () => {
     expect(sheet.approval.step).toBe('idle')
     expect(sheet.approval.failed).toEqual({
       failed: 'The roll wasn’t approved.',
-      detail:
-        'A shot is kept now: the server holds 1 kept shot. The counts show the server’s. Check them, then approve again.',
+      items: ['A shot is kept now: the server holds 1 kept shot.', 'The counts show the server’s.'],
+      closing: 'Check them, then approve again.',
     })
     expect(srv.approvedWith()).toBeNull()
     expect(onScreen(sheet)).toEqual(srv.decisions())

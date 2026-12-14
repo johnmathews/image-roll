@@ -1,6 +1,7 @@
 /**
  * Edit, shown as coming (mockup 261212-edit-coming, option 5a). Editing is not built: issue #14.
- * Pressing E or any control for it says so in the toast and changes nothing else. Nothing here
+ * Pressing ⇧E or any control for it says so in the toast and changes nothing else. E alone opens
+ * the large view (mockup 261213-keyboard-review-flow). Nothing here
  * adds a store action: the toast is the sheet's own, set from outside with ids of its own.
  */
 import { computed } from 'vue'
@@ -20,12 +21,12 @@ export function sayEditComing(): void {
   useSheetStore().toast = { id: editToastId, text: copy.edit.message, undo: false }
 }
 
-/** E on a screen where Keep shot works. Elsewhere the key does nothing. */
+/** ⇧E on a screen where Keep shot works, the large view included. Elsewhere the key does nothing. */
 export function useEditShortcut(): void {
   const sheet = useSheetStore()
   const deciding = computed(() => sheet.reviewable && sheet.approval.step === 'idle')
   useShortcuts({
-    e: (event) => {
+    'shift+e': (event) => {
       if (!deciding.value) return
       event.preventDefault()
       sayEditComing()

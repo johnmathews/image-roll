@@ -8,7 +8,9 @@ import {
   apiRoll,
   errorBanners,
   expect,
+  focusedId,
   focusedShot,
+  lines,
   openSheet,
   readingOrder,
   shotOf,
@@ -50,9 +52,11 @@ test('approving takes two presses, promotes the roll and shows the result', asyn
   const confirm = page.getByRole('button', { name: 'Approve 1 shot', exact: true })
   await expect(confirm).toBeVisible()
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused()
-  await expect(page.locator('[data-part="approve-note"]')).toHaveText(
-    `This can’t be undone. 1 kept shot goes to Immich and the library. ${total - 1} shots are not kept: they are set aside and deleted 14 days after the upload finishes.`,
-  )
+  await expect(lines(page.locator('[data-part="approve-note"]'))).toHaveText([
+    'This can’t be undone.',
+    '1 kept shot goes to Immich and the library.',
+    `${total - 1} discarded shots are deleted 14 days after the upload finishes.`,
+  ])
   expect((await apiRoll(freshDemo)).roll.state).toBe('analysed')
 
   // Esc cancels, and focus is back on the button.
@@ -65,9 +69,15 @@ test('approving takes two presses, promotes the roll and shows the result', asyn
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused()
   await confirm.click()
 
-  await expect(page.locator('[data-part="approve-result"]')).toHaveText(
-    `Approved. 1 shot is queued for upload to Immich. ${total - 1} shots not kept are set aside when the upload finishes, and deleted 14 days later. Decisions on this roll can no longer change.`,
-  )
+  // A heading and a list, the whole block a status (W1, mockup 261213-lists-not-prose).
+  await expect(lines(page.locator('[data-part="approve-result"]'))).toHaveText([
+    'Approved.',
+    '1 shot is queued for upload to Immich.',
+    `${total - 1} shots are rejected.`,
+    'Rejected shots are deleted 14 days after the upload finishes.',
+    'Decisions on this roll can no longer change.',
+  ])
+  await expect(page.locator('[data-part="approve-result"] ul li')).toHaveCount(4)
   await expect(page.locator('[data-part="approve-result"]')).toHaveAttribute('role', 'status')
   await expect(focusedShot(page)).toBeFocused()
 
@@ -75,8 +85,8 @@ test('approving takes two presses, promotes the roll and shows the result', asyn
   expect(after.roll.state).toBe('approved')
   expect(after.roll.reviewable).toBe(false)
   expect(after.roll.counts).toMatchObject({ kept: 1, not_kept: total - 1 })
-  // Past review the same count reads "not kept": nothing is undecided any more.
-  await expect(page.locator('[data-count="not-kept"]')).toHaveText(`${total - 1}not kept`)
+  // Past review the same count reads "rejected": nothing is undecided any more.
+  await expect(page.locator('[data-count="not-kept"]')).toHaveText(`${total - 1}rejected`)
   expect(existsSync(join(freshDemo.root, '20_outbox', DEMO_ROLL))).toBe(true)
   await expect(page.getByRole('navigation', { name: 'Rolls' })).toContainText('waiting for upload')
 })
@@ -100,12 +110,13 @@ test('an approved roll is read-only on screen', async ({ page, freshDemo }) => {
   await page.keyboard.press('u')
   await page.keyboard.press('z')
   // Past review the state line says what the approval did with the shot.
-  await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Not kept')
+  await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Rejected')
   await expect(tile(page, order[0]!.id).locator('[data-part="state"]')).toHaveText('Kept')
   const after = await apiRoll(freshDemo)
   expect(shotOf(after, order[1]!.id).decision).toBe('undecided')
   expect(shotOf(after, order[0]!.id).decision).toBe('keep')
-  await page.keyboard.press('j')
+  // P past review left focus where it was, so K brought it back to the second shot.
+  expect(await focusedId(page)).toBe(order[1]!.id)
 
   // The shortcut bar no longer offers Keep and Clear, and the palette has no such command.
   const bar = page.locator('footer').last()
@@ -160,7 +171,7 @@ test('a roll approved from another window turns read-only here, with the reason'
   await page.keyboard.press('p')
 
   await expect(page.getByRole('alert')).toContainText('This roll has been approved')
-  await expect(tile(page, shot!.id).locator('[data-part="state"]')).toHaveText('Not kept')
+  await expect(tile(page, shot!.id).locator('[data-part="state"]')).toHaveText('Rejected')
   await expect(tile(page, other!.id).locator('[data-part="state"]')).toHaveText('Kept')
   await expect(page.getByRole('button', { name: 'Approve roll' })).toHaveCount(0)
   await expect(page.locator('[data-part="approve-result"]')).toContainText('Approved.')
@@ -260,7 +271,7 @@ test('an approval is not sent when the server holds other decisions than the con
   )
   await page.keyboard.press('p')
   await saved
-  await expect(page.locator('[data-part="toast"]')).toContainText('Kept 1 shot.')
+  await expect(page.locator('[data-part="toast"]')).toContainText(`Kept ${order[0]!.name}.`)
   // Another window keeps a shot. This page is not told.
   const keptElsewhere = await page.evaluate(async (id) => {
     const answer = await fetch(`/api/shots/${id}/decision`, {
@@ -280,22 +291,27 @@ test('an approval is not sent when the server holds other decisions than the con
   await page.getByRole('button', { name: 'Approve 1 shot', exact: true }).click()
 
   await expect(errorBanners(page)).toContainText('The roll wasn’t approved.')
-  await expect(errorBanners(page)).toContainText(
-    'The server holds other decisions than the ones on screen when Approve was pressed. The counts now show the server’s. Check them, then approve again.',
-  )
+  await expect(lines(errorBanners(page))).toHaveText([
+    'The roll wasn’t approved.',
+    'The server holds other decisions than the ones on screen when Approve was pressed.',
+    'The counts now show the server’s.',
+    'Check them, then approve again.',
+  ])
   await expect(page.locator('[data-count="kept"] b')).toHaveText('2')
   await expect(tile(page, order[3]!.id).locator('[data-part="state"]')).toHaveText('Kept')
-  await expect(page.locator('[data-part="approve-note"]')).toHaveText(
-    `Approving sends 2 kept shots to Immich and the library. ${total - 2} shots are not kept: they are set aside and deleted 14 days after the upload finishes.`,
-  )
+  await expect(lines(page.locator('[data-part="approve-note"]'))).toHaveText([
+    'Approving this roll',
+    '2 kept shots go to Immich and the library.',
+    `${total - 2} discarded shots are deleted 14 days after the upload finishes.`,
+  ])
   expect(approvals).toEqual([])
   expect((await apiRoll(freshDemo)).roll.state).toBe('analysed')
 
   // The counts are now the server's, so approving again goes through.
   await page.getByRole('button', { name: 'Approve roll' }).click()
   await page.getByRole('button', { name: 'Approve 2 shots' }).click()
-  await expect(page.locator('[data-part="approve-result"]')).toContainText(
-    'Approved. 2 shots are queued for upload to Immich.',
+  await expect(lines(page.locator('[data-part="approve-result"]')).nth(1)).toHaveText(
+    '2 shots are queued for upload to Immich.',
   )
   expect(approvals).toEqual(['POST'])
 })
@@ -308,9 +324,10 @@ test('U, P and Z do nothing while the confirm step shows, and say why', async ({
 }) => {
   const order = readingOrder(await apiRoll(freshDemo))
   await openSheet(page, freshDemo)
+  // P keeps and moves on: the first two shots are kept, then K goes back to the second.
   await page.keyboard.press('p')
-  await page.keyboard.press('j')
   await page.keyboard.press('p')
+  await page.keyboard.press('k')
   await expect(page.locator('[data-count="kept"] b')).toHaveText('2')
   await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(2)
   const decisions: string[] = []
@@ -370,7 +387,7 @@ test('U, P and Z do nothing while the confirm step shows, and say why', async ({
 
 // W13 criterion 3: what the confirm step says comes from the API's counts and its
 // retention_days. The date is not known before the upload, so the line gives the days.
-test('the confirm line gives the counts and the days from the API, and Show not kept filters the sheet', async ({
+test('the confirm line gives the counts and the days from the API, and Show discarded filters the sheet', async ({
   page,
   freshDemo,
 }) => {
@@ -387,23 +404,30 @@ test('the confirm line gives the counts and the days from the API, and Show not 
   expect(days).toBeGreaterThan(0)
   await openSheet(page, freshDemo)
   const note = page.locator('[data-part="approve-note"]')
-  await expect(note).toHaveText(
-    `Approving sends ${counts.kept} kept shots to Immich and the library. 2 shots are not kept: they are set aside and deleted ${days} days after the upload finishes.`,
-  )
+  await expect(lines(note)).toHaveText([
+    'Approving this roll',
+    `${counts.kept} kept shots go to Immich and the library.`,
+    `2 discarded shots are deleted ${days} days after the upload finishes.`,
+  ])
+  // The heading and its list sit at the right on a desktop, their text at the left.
+  await expect(note).toHaveCSS('justify-content', /end$/)
+  await expect(note.locator('ul')).toHaveCSS('text-align', 'left')
 
   await page.getByRole('button', { name: 'Approve roll' }).click()
-  await expect(note).toHaveText(
-    `This can’t be undone. ${counts.kept} kept shots go to Immich and the library. 2 shots are not kept: they are set aside and deleted ${days} days after the upload finishes.`,
-  )
+  await expect(lines(note)).toHaveText([
+    'This can’t be undone.',
+    `${counts.kept} kept shots go to Immich and the library.`,
+    `2 discarded shots are deleted ${days} days after the upload finishes.`,
+  ])
   await expect(page.getByRole('button', { name: `Approve ${counts.kept} shots` })).toBeVisible()
 
-  // Show not kept: the two shots that will be deleted, in their groups.
-  await page.getByRole('button', { name: 'Show not kept' }).click()
+  // Show discarded: the two shots that will be deleted, in their groups.
+  await page.getByRole('button', { name: 'Show discarded' }).click()
   await expect(page.locator('[data-shot-id]')).toHaveCount(2)
   await expect(tile(page, left[0]!.id)).toBeVisible()
   await expect(tile(page, left[1]!.id)).toBeVisible()
   await expect(page.locator('[data-part="showing"]')).toHaveText(
-    'Showing the 2 shots not kept. To change a decision, cancel first.',
+    'Showing the 2 discarded shots. To change a decision, cancel first.',
   )
   await expect(page.locator('[data-count="shots"] b')).toHaveText(String(counts.shots))
   await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(left[0]!.id))
@@ -427,7 +451,7 @@ test('the confirm line gives the counts and the days from the API, and Show not 
   await expect(page.locator('[data-part="showing"]')).toHaveCount(0)
 
   // Cancel from the filtered sheet brings every shot back.
-  await page.getByRole('button', { name: 'Show not kept' }).click()
+  await page.getByRole('button', { name: 'Show discarded' }).click()
   await expect(page.locator('[data-shot-id]')).toHaveCount(2)
   await page.keyboard.press('Escape')
   await expect(page.locator('[data-shot-id]')).toHaveCount(counts.shots)
@@ -444,26 +468,32 @@ test('a roll with no shot kept takes a second confirmation, and closes with ever
   const days = (await apiRoll(freshDemo)).roll.retention_days
   await openSheet(page, freshDemo)
   const note = page.locator('[data-part="approve-note"]')
-  await expect(note).toHaveText(
-    `Approving sends nothing to Immich. No shot is kept: all ${total} shots are set aside and deleted ${days} days later.`,
-  )
+  await expect(lines(note)).toHaveText([
+    'Approving this roll',
+    'Nothing goes to Immich.',
+    `All ${total} shots are discarded.`,
+    `They are deleted ${days} days after the roll is closed.`,
+  ])
   const approvals: (string | null)[] = []
   page.on('request', (request) => {
     if (request.url().endsWith('/approve')) approvals.push(request.postData())
   })
 
   await page.getByRole('button', { name: 'Approve roll' }).click()
-  // Neither would change what shows: every shot is not kept.
-  await expect(page.getByRole('button', { name: 'Show not kept' })).toHaveCount(0)
+  // Neither would change what shows: every shot is discarded.
+  await expect(page.getByRole('button', { name: 'Show discarded' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Approve and upload nothing' }).click()
 
   // The server answered 409 no_shot_kept: nothing is approved, and the app asks once more.
   const second = page.getByRole('button', { name: 'Approve and keep nothing' })
   await expect(second).toBeVisible()
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused()
-  await expect(note).toHaveText(
-    `No shot on this roll is kept. Nothing goes to Immich, and all ${total} shots are set aside and deleted ${days} days later. Press again to approve.`,
-  )
+  await expect(lines(note)).toHaveText([
+    'No shot on this roll is kept.',
+    'Nothing goes to Immich.',
+    `All ${total} shots are deleted ${days} days after the roll is closed.`,
+    'Press again to approve.',
+  ])
   await expect(errorBanners(page)).toHaveCount(0)
   expect(approvals).toEqual(['{}'])
   expect((await apiRoll(freshDemo)).roll.state).toBe('analysed')
@@ -473,9 +503,13 @@ test('a roll with no shot kept takes a second confirmation, and closes with ever
   await second.click()
 
   const result = page.locator('[data-part="approve-result"]')
-  await expect(result).toHaveText(
-    `Approved. Nothing goes to Immich. No shot is kept: all ${total} shots are set aside when the roll is closed, and deleted ${days} days later.`,
-  )
+  await expect(lines(result)).toHaveText([
+    'Approved.',
+    'Nothing goes to Immich.',
+    `All ${total} shots are rejected.`,
+    `Rejected shots are deleted ${days} days after the roll is closed.`,
+    'Decisions on this roll can no longer change.',
+  ])
   expect(approvals).toEqual(['{}', '{"keep_nothing":true}'])
   expect((await apiRoll(freshDemo)).roll.state).toBe('nothing_kept')
   const list = page.getByRole('navigation', { name: 'Rolls' })
@@ -488,9 +522,14 @@ test('a roll with no shot kept takes a second confirmation, and closes with ever
   const closed = (await apiRoll(freshDemo)).roll
   expect(closed.state).toBe('closed')
   expect(closed.set_aside).not.toBeNull()
-  await expect(result).toHaveText(
-    `Nothing was uploaded. All ${total} shots (${closed.set_aside!.files} files) are in ${setAsidePath()}/ on the server until ${day(closed.set_aside!.delete_after)}, then deleted. To rescue one, copy it out of that folder before then.`,
-  )
+  await expect(lines(result)).toHaveText([
+    'Closed.',
+    'Nothing was uploaded.',
+    `All ${total} shots are rejected.`,
+    `Their ${closed.set_aside!.files} files are in ${setAsidePath()}/ on the server.`,
+    `They are deleted on ${day(closed.set_aside!.delete_after)}.`,
+    'To rescue one, copy it out of that folder before then.',
+  ])
   await expect(list).toContainText(`${total} shots · closed`)
   await expect(page.locator('[data-shot-id] [data-part="set-aside"]')).toHaveCount(total)
   await expect(page.locator('[data-shot-id] img')).toHaveCount(0)
@@ -512,9 +551,13 @@ test('an uploaded roll says it is not closed yet, and a closed roll names the fo
 
   await openSheet(page, freshDemo)
   const result = page.locator('[data-part="approve-result"]')
-  await expect(result).toHaveText(
-    `Uploaded ${total - 2} shots to Immich. The roll isn’t closed yet: 2 shots not kept are set aside when it is, and deleted ${uploaded.retention_days} days later.`,
-  )
+  await expect(lines(result)).toHaveText([
+    'Uploaded.',
+    `${total - 2} shots are in Immich.`,
+    'The roll isn’t closed yet.',
+    '2 shots are rejected.',
+    `Rejected shots are deleted ${uploaded.retention_days} days after the roll is closed.`,
+  ])
   const list = page.getByRole('navigation', { name: 'Rolls' })
   await expect(list).toContainText(`${total} shots · uploaded`)
   await expect(tile(page, gone.id).locator('img')).toBeVisible()
@@ -528,12 +571,17 @@ test('an uploaded roll says it is not closed yet, and a closed roll names the fo
   expect(aside).toMatchObject({ path: setAsidePath(), shots: 2 })
   expect(existsSync(join(freshDemo.root, aside.path))).toBe(true)
 
-  await expect(result).toHaveText(
-    `Uploaded ${total - 2} shots to Immich. 2 shots not kept (${aside.files} files) are in ${aside.path}/ on the server until ${day(aside.delete_after)}, then deleted. To rescue one, copy it out of that folder before then.`,
-  )
+  await expect(lines(result)).toHaveText([
+    'Closed.',
+    `${total - 2} shots are in Immich.`,
+    '2 shots are rejected.',
+    `Their ${aside.files} files are in ${aside.path}/ on the server.`,
+    `They are deleted on ${day(aside.delete_after)}.`,
+    'To rescue one, copy it out of that folder before then.',
+  ])
   await expect(result.locator('code')).toHaveText(`${aside.path}/`)
   await expect(list).toContainText(`${total} shots · closed`)
-  await expect(page.locator('[data-count="not-kept"]')).toHaveText('2not kept')
+  await expect(page.locator('[data-count="not-kept"]')).toHaveText('2rejected')
   await expect(page.getByRole('button', { name: /Approve|Restore/ })).toHaveCount(0)
 
   // A set-aside shot says so where its photo was: no image, and no failed preview.
@@ -547,7 +595,7 @@ test('an uploaded roll says it is not closed yet, and a closed roll names the fo
   await expect(tile(page, stays.id).locator('img')).toBeVisible()
   await expect(tile(page, stays.id).locator('[data-part="set-aside"]')).toHaveCount(0)
   await expect(tile(page, stays.id).locator('[data-part="state"]')).toHaveText('Kept')
-  await expect(setAside.locator('[data-part="state"]')).toHaveText('Not kept')
+  await expect(setAside.locator('[data-part="state"]')).toHaveText('Rejected')
 
   // The shot view says the same, with where the files are.
   await setAside.click()
@@ -555,9 +603,10 @@ test('an uploaded roll says it is not closed yet, and a closed roll names the fo
   await expect(page.getByRole('heading', { level: 1 })).toContainText(gone.name)
   const place = page.locator('[data-part="detail"] [data-part="set-aside"]')
   await expect(place).toContainText('Set aside')
-  await expect(place).toContainText(
-    `The files are in ${aside.path}/ on the server until ${day(aside.delete_after)}, then deleted.`,
-  )
+  await expect(lines(place)).toHaveText([
+    `The files are in ${aside.path}/ on the server.`,
+    `They are deleted on ${day(aside.delete_after)}.`,
+  ])
   await expect(page.locator('[data-part="detail"] figure img')).toHaveCount(0)
   await expect(errorBanners(page)).toHaveCount(0)
 })

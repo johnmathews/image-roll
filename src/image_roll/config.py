@@ -24,6 +24,9 @@ ENV_ALLOWED_HOSTS = "IMAGE_ROLL_ALLOWED_HOSTS"
 ENV_LOGIN_USER = "IMAGE_ROLL_LOGIN_USER"
 ENV_LOGIN_PASSWORD_HASH = "IMAGE_ROLL_LOGIN_PASSWORD_HASH"
 ENV_SESSION_SECRET = "IMAGE_ROLL_SESSION_SECRET"
+ENV_DOCS_SERVER = "IMAGE_ROLL_DOCS_SERVER"
+ENV_DOCS_TOKEN = "IMAGE_ROLL_DOCS_TOKEN"
+ENV_DOCS_LINK_BASE = "IMAGE_ROLL_DOCS_LINK_BASE"
 ENV_DEBUG = "IMAGE_ROLL_DEBUG"
 
 #: The host names the review app answers to when the setting is left out: this machine only.
@@ -70,6 +73,12 @@ class Settings:
     login_password_hash: str | None = field(default=None, repr=False)
     #: The key that signs the session cookie.
     session_secret: str | None = field(default=None, repr=False)
+    #: The documentation server's API address, its service token and the address of its
+    #: web app, which links open. All three or none: ``image_roll.search.docs`` checks them.
+    docs_server: str | None = None
+    #: Never shown in a repr, a log line, an error message or a response.
+    docs_token: str | None = field(default=None, repr=False)
+    docs_link_base: str | None = None
     #: Serves the API's own docs page and schema. Off on anything another machine reaches.
     debug: bool = False
 
@@ -102,6 +111,9 @@ class Settings:
             login_user=source.get(ENV_LOGIN_USER, "").strip() or None,
             login_password_hash=source.get(ENV_LOGIN_PASSWORD_HASH, "").strip() or None,
             session_secret=source.get(ENV_SESSION_SECRET, "").strip() or None,
+            docs_server=source.get(ENV_DOCS_SERVER, "").strip() or None,
+            docs_token=source.get(ENV_DOCS_TOKEN, "").strip() or None,
+            docs_link_base=source.get(ENV_DOCS_LINK_BASE, "").strip() or None,
             debug=_flag(source, ENV_DEBUG),
         )
 

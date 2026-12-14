@@ -27,9 +27,9 @@ Exactly one shot has focus. A click or a tap on a shot moves focus to it. A clic
 
 - **In review:** as above.
 - **Being analysed:** shots appear as they are copied. A shot the analysis has not reached says "Not scored yet".
-- **Approved, uploaded or closed:** read-only. P, U and E do nothing, and the ShortcutBar and the PhoneActionBar drop them. On a closed roll the ShotTile of a shot that was not kept says "Set aside", and "Deleted" once its files are gone.
+- **Approved, uploaded or closed:** read-only. P, U and E do nothing, and the ShortcutBar and the PhoneActionBar drop them. On a closed roll the ShotTile of a rejected shot says "Set aside", and "Deleted" once its files are gone.
 - **Between the two presses of ApproveRoll:** P, U and Z do nothing and a Toast says why. The ShortcutBar drops Keep and Clear, and the PhoneActionBar keeps "Open shot" alone. J, K and ⏎ work as usual.
-- **Showing the shots not kept:** ApproveRoll's "Show not kept" leaves only the undecided shots on the grid, in their groups. One line above the grid, in `caption` and `ink-secondary` with `role="status"`, says "Showing the 31 shots not kept. To change a decision, cancel first." A group's line says how many of its shots show: "Burst · 2 of 5 shots · 14:02". A group with none is absent. J and K walk the shots that show. "Show all shots", Cancel or the approval brings every shot back. It is the sheet's only filter.
+- **Showing the discarded shots:** ApproveRoll's "Show discarded" leaves only the undecided shots on the grid, in their groups. One line above the grid, in `caption` and `ink-secondary` with `role="status"`, says "Showing the 31 discarded shots. To change a decision, cancel first." A group's line says how many of its shots show: "Burst · 2 of 5 shots · 14:02". A group with none is absent. J and K walk the shots that show. "Show all shots", Cancel or the approval brings every shot back. It is the sheet's only filter.
 - **A decision that wasn't saved:** its InlineError is pinned above the grid, and stays in view while the sheet scrolls.
 - **A roll with one failure:** an InlineError sits above the grid.
 - **An uploaded or closed roll with files not in Immich:** the NotInImmich note sits above the grid, where a refused decision's InlineError sits, and scrolls with the sheet. With none, the sheet is as above.

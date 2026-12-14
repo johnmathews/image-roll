@@ -41,14 +41,34 @@ const MANY = (
   ] as const
 ).map(([path, reason]) => file(path, reason, '2026/12/05'))
 
-const ONE_SAYS =
-  'immich-go left it out of the upload. It’s in the library with the other kept files. To put it in Immich, upload it from there by hand.'
-const MANY_SAY =
-  'immich-go left them out of the upload. They’re in the library with the other kept files. To put one in Immich, upload it from there by hand.'
-const PENDING_SAYS =
-  'immich-go left it out of the upload. It goes into the library with the other kept files when the roll is closed. Once it’s there, upload it by hand to put it in Immich. The list gives the path in the roll.'
-const PENDING_MANY_SAY =
-  'immich-go left them out of the upload. They go into the library with the other kept files when the roll is closed. Once they’re there, upload one by hand to put it in Immich. The list gives their paths in the roll.'
+// The facts as a list, then what to do (W1, the mockup 261213-lists-not-prose).
+const ONE_SAYS = [
+  'immich-go left it out of the upload.',
+  'It’s in the library with the other kept files.',
+  'To put it in Immich, upload it from there by hand.',
+]
+const MANY_SAY = [
+  'immich-go left them out of the upload.',
+  'They’re in the library with the other kept files.',
+  'To put one in Immich, upload it from there by hand.',
+]
+const PENDING_SAYS = [
+  'immich-go left it out of the upload.',
+  'It goes into the library with the other kept files when the roll is closed.',
+  'The list gives its path in the roll.',
+  'Once it’s there, upload it by hand to put it in Immich.',
+]
+const PENDING_MANY_SAY = [
+  'immich-go left them out of the upload.',
+  'They go into the library with the other kept files when the roll is closed.',
+  'The list gives their paths in the roll.',
+  'Once they’re there, upload one by hand to put it in Immich.',
+]
+/** What the words of the copy module say, in the order the note shows them. */
+const flat = (facts: { items: readonly unknown[]; closing?: string }): unknown[] => [
+  ...facts.items,
+  ...(facts.closing ? [facts.closing] : []),
+]
 
 type Note = VueWrapper<InstanceType<typeof NotInImmich>>
 
@@ -63,6 +83,11 @@ function note(files: readonly NotInImmichFile[]): Note {
   return mounted
 }
 
+/** The note's first line, then its facts and what to do. */
+const heading = (wrapper: Note): string => wrapper.get('[data-part="heading"]').text()
+const says = (wrapper: Note): string[] =>
+  wrapper.findAll('[data-part="facts"] > li, [data-part="closing"]').map((each) => each.text())
+
 const rows = (wrapper: Note) =>
   wrapper.findAll('[data-part="not-in-immich-file"]').map((row) => ({
     path: row.get('code').text(),
@@ -74,10 +99,10 @@ describe('the words', () => {
     expect(copy.notInImmich.label).toBe('Files not in Immich')
     expect(copy.notInImmich.title(1)).toBe('1 file isn’t in Immich')
     expect(copy.notInImmich.title(14)).toBe('14 files aren’t in Immich')
-    expect(copy.notInImmich.detail(1, true)).toBe(ONE_SAYS)
-    expect(copy.notInImmich.detail(14, true)).toBe(MANY_SAY)
-    expect(copy.notInImmich.detail(1, false)).toBe(PENDING_SAYS)
-    expect(copy.notInImmich.detail(2, false)).toBe(PENDING_MANY_SAY)
+    expect(flat(copy.notInImmich.detail(1, true))).toEqual(ONE_SAYS)
+    expect(flat(copy.notInImmich.detail(14, true))).toEqual(MANY_SAY)
+    expect(flat(copy.notInImmich.detail(1, false))).toEqual(PENDING_SAYS)
+    expect(flat(copy.notInImmich.detail(2, false))).toEqual(PENDING_MANY_SAY)
     expect(copy.notInImmich.more(4)).toBe('and 4 more')
     expect(copy.notInImmich.showAll(14)).toBe('Show all 14 files')
     expect(copy.notInImmich.shown).toBe(10)
@@ -104,10 +129,10 @@ describe('the note', () => {
     expect(section.attributes('role')).toBeUndefined()
     expect(section.attributes('aria-live')).toBeUndefined()
     expect(section.html()).not.toMatch(/error|notice|accent|keep|alert|svg/)
-    const [first, second] = section.findAll(':scope > p')
-    expect(first!.text()).toBe('1 file isn’t in Immich')
-    expect(first!.classes()).toContain('label')
-    expect(second!.text()).toBe(ONE_SAYS)
+    expect(heading(wrapper)).toBe('1 file isn’t in Immich')
+    expect(section.get('[data-part="heading"]').classes()).toContain('label')
+    expect(section.get('ul[data-part="facts"]').findAll('li')).toHaveLength(2)
+    expect(says(wrapper)).toEqual(ONE_SAYS)
     expect(rows(wrapper)).toEqual([{ path: 'library/2026/12/11/NOTES.TXT', reason: UNKNOWN }])
     expect(section.get('code').classes()).toContain('font-mono')
     expect(section.get('[data-part="not-in-immich-reason"]').classes()).toEqual(
@@ -120,8 +145,8 @@ describe('the note', () => {
 
   it('shows the first 10 of 14, then “and 4 more” with “Show all 14 files”', () => {
     const wrapper = note(MANY)
-    expect(wrapper.get('#not-in-immich > p').text()).toBe('14 files aren’t in Immich')
-    expect(wrapper.findAll('#not-in-immich > p')[1]!.text()).toBe(MANY_SAY)
+    expect(heading(wrapper)).toBe('14 files aren’t in Immich')
+    expect(says(wrapper)).toEqual(MANY_SAY)
     expect(rows(wrapper)).toEqual(
       MANY.slice(0, 10).map((each) => ({ path: each.library_path, reason: each.reason })),
     )
@@ -162,13 +187,13 @@ describe('the note', () => {
 
   it('on a roll uploaded and not yet in the library, says where the file goes and gives its path in the roll', () => {
     const wrapper = note(ONE.map((each) => ({ ...each, library_path: null })))
-    expect(wrapper.findAll('#not-in-immich > p')[1]!.text()).toBe(PENDING_SAYS)
+    expect(says(wrapper)).toEqual(PENDING_SAYS)
     expect(rows(wrapper)).toEqual([{ path: 'DCIM/100_FUJI/NOTES.TXT', reason: UNKNOWN }])
   })
 
   it('with several files not in the library yet, says so for all of them', () => {
     const wrapper = note(MANY.slice(0, 2).map((each) => ({ ...each, library_path: null })))
-    expect(wrapper.findAll('#not-in-immich > p')[1]!.text()).toBe(PENDING_MANY_SAY)
+    expect(says(wrapper)).toEqual(PENDING_MANY_SAY)
     expect(rows(wrapper).map((row) => row.path)).toEqual([
       '._DSCF4127.JPG',
       'ACTIVITY/20261201.LOG',

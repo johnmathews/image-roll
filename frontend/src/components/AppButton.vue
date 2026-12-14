@@ -12,6 +12,8 @@
 import { computed } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 
+import { dropHeldEnter } from '@/composables/shortcuts'
+
 const props = withDefaults(
   defineProps<{
     kind?: 'primary' | 'secondary' | 'quiet'
@@ -68,10 +70,6 @@ const REACH = 'max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-
 /** A 26px button needs 10px more above and below for its 44px: the card copy's band. */
 const REACH_SMALL = 'max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-[10px]'
 
-function onKeydown(event: KeyboardEvent): void {
-  if (event.repeat && event.key === 'Enter') event.preventDefault()
-}
-
 const classes = computed(() => [
   'label relative inline-flex cursor-pointer items-center justify-center gap-2 rounded-sm border whitespace-nowrap no-underline',
   'disabled:cursor-not-allowed disabled:opacity-40',
@@ -89,7 +87,7 @@ const classes = computed(() => [
     :class="classes"
     :disabled="disabled"
     :aria-busy="busy ? 'true' : undefined"
-    @keydown="onKeydown"
+    @keydown="dropHeldEnter"
   >
     <slot />
   </button>

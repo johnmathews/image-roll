@@ -3,6 +3,11 @@
  * `brand/design-system/project/voice.md`: plain words, figures for numbers, no exclamation
  * marks, a button is a verb and its object, an error says what failed, what is safe and what to
  * do. `src/__tests__/copy.spec.ts` holds these strings to the design system's banned words.
+ *
+ * A message with two or more facts is never one string: it is a heading, one fact per item and
+ * what to do (`ListCopy`, `ResultCopy`, `ErrorCopy`), drawn as a heading and a list (voice.md,
+ * foundations.md "Lists", brand-design.md §10, call 62). A shot that is not marked keep is
+ * "discarded" while its roll is in review and "rejected" once the roll is approved (call 63).
  */
 import type { Counts, Decision, GroupKind, RollState, RollSummary } from '@/api/types'
 
@@ -10,11 +15,32 @@ import { count, localDay } from './format'
 
 const shots = (n: number): string => count(n, 'shot')
 
+/**
+ * One fact of a list. A folder or a command in it is set in IBM Plex Mono: `code`, between
+ * `before` and `after`.
+ */
+export type Fact = string | { before: string; code: string; after: string }
+
+/** The facts of a message, then what to do as one line, with a command at its end. */
+export interface Facts {
+  /** One fact per item. Two or more are drawn as a list; one is a line with no bullet. */
+  items: readonly Fact[]
+  /** What to do, a line after the facts. */
+  closing?: string
+  /** A command to run on the server, at the end of the closing line. */
+  command?: string
+}
+
+/** A message with several facts: a heading, then its facts. */
+export interface ListCopy extends Facts {
+  heading: string
+}
+
 export const app = {
   name: 'image-roll',
   rolls: 'Rolls',
+  /** ⌘K's name (mockup 261213-search, decision 5): `/` is Search, ⌘K runs commands. */
   commands: 'Commands',
-  searchAndCommands: 'Search and commands',
   noRolls: 'No rolls yet',
   loadingRolls: 'Loading rolls…',
   /** Before the app knows whether to show the login screen. */
@@ -32,6 +58,122 @@ export const login = {
     seconds === 1 ? '1 second left' : `${seconds} seconds left`,
   /** Read out when the count reaches zero. The screen shows it by switching the button on. */
   waitOver: 'The wait is over. Log in again.',
+} as const
+
+/** The settings file's own words for where a value is changed: "Change it in the settings file: X". */
+const inSettingsFile = (setting: string): Fact => ({
+  before: 'Change it in the settings file: ',
+  code: setting,
+  after: '',
+})
+
+/**
+ * The account: the side column's three rows, the Profile page and its password form
+ * (components/ProfileScreen/README.md, mockup 261213-account-settings-profile).
+ */
+export const account = {
+  /** What a screen reader calls the three rows. */
+  rows: 'Account',
+  profile: 'Profile',
+  settings: 'Settings',
+  openProfile: 'Open profile',
+  openSettings: 'Open settings',
+  /** More words that find "Open profile" in the palette. */
+  profileWords: 'password account',
+  /** The Profile page's title on a server with no login. */
+  noLogin: 'No login',
+  login: 'Login',
+  userName: 'User name',
+  userWhere: inSettingsFile('IMAGE_ROLL_LOGIN_USER'),
+  noUser: 'None. This server asks for no login.',
+  noUserWhere: {
+    before: 'Set one in the settings file: ',
+    code: 'IMAGE_ROLL_LOGIN_USER',
+    after: '',
+  } satisfies Fact,
+  password: 'Password',
+  fromSettingsFile: 'The one set in the settings file',
+  fromSettingsFileWhere: 'Change it below. The catalogue then holds it.',
+  /** "Changed here on 2026-12-13 at 14:02" */
+  changedHere: (when: string): string => `Changed here on ${when}`,
+  /** A password set with `image-roll reset-password`. */
+  resetOnServer: (when: string): string => `Reset on the server on ${when}`,
+  inCatalogueWhere: 'The catalogue holds it now. The settings file’s password no longer logs in.',
+  /** "2026-12-13 at 14:02" */
+  when: (day: string, time: string): string => `${day} at ${time}`,
+  changePassword: 'Change password',
+  changing: 'Changing…',
+  current: 'Current password',
+  new: 'New password',
+  again: 'New password again',
+  /** The hint under "New password". */
+  atLeast: (min: number): string => `At least ${min} characters.`,
+  /** The result note after a change (InlineError's plain sibling). */
+  changed: {
+    heading: 'Password changed.',
+    items: [
+      'This browser stays logged in.',
+      'Every other browser and device is logged out.',
+      'Each of them logs in again with the new password.',
+    ],
+  } satisfies ListCopy,
+  retryProfile: 'Retry profile',
+} as const
+
+/** The Settings page (components/SettingsScreen/README.md). */
+export const settings = {
+  /** "image-roll 0.1.0" */
+  title: (version: string | null): string =>
+    version === null ? app.name : `${app.name} ${version}`,
+  thisBrowser: 'This browser',
+  theme: 'Theme',
+  themeName: { dark: 'Dark', light: 'Light' },
+  themeWhere: 'Kept in this browser only. The command palette switches it too.',
+  server: 'The server',
+  note: {
+    heading: 'Set on the server, not here',
+    items: [
+      {
+        before: 'image-roll reads them from its settings file, ',
+        code: '/etc/image-roll/image-roll.env',
+        after: '.',
+      },
+      {
+        before: 'To change one, edit that file on the server, then restart image-roll: ',
+        code: 'sudo systemctl restart image-roll-web.service',
+        after: '',
+      },
+    ],
+  } satisfies ListCopy,
+  /** What a screen reader calls the note. */
+  noteLabel: 'Where these settings come from',
+  inSettingsFile,
+  /** Where several settings change one fact. */
+  inSettingsFileMany: 'Change them in the settings file: ',
+  photos: 'Photos',
+  immich: 'Immich server',
+  apiKey: 'Immich API key',
+  docs: 'Documentation server',
+  retention: 'Rejected shots',
+  sessions: 'Sessions',
+  notSet: 'Not set.',
+  answered: (time: string): string => `Answered at ${time}.`,
+  didNotAnswer: (time: string): string => `Didn’t answer at ${time}.`,
+  didNotAnswerMeans: 'An upload started now would fail. Approved shots wait in the outbox.',
+  keySet: 'Set. It is never shown.',
+  docsSet: (link: string): { before: string; code: string; after: string } => ({
+    before: 'Set. Passages link to ',
+    code: link,
+    after: '.',
+  }),
+  docsNotSet: 'Not set. The search finds shots only.',
+  deletedAfter: (days: number): string => `Deleted ${days} days after the upload finishes`,
+  sessionsEnd: (idle: number, lifetime: number): string =>
+    `End after ${idle} days unused, and ${lifetime} days after the login`,
+  fixedNoSetting: 'Fixed in image-roll. No setting changes it.',
+  fixed: 'Fixed in image-roll.',
+  loading: 'Loading…',
+  retry: 'Retry settings',
 } as const
 
 /**
@@ -122,16 +264,29 @@ export const card = {
   analysisNext: 'The analysis starts next.',
   /** Follows the roll's name. */
   ready: 'is ready for review.',
-  shots: (n: number): string => shots(n),
+  /** Under "<roll> is ready for review.": its shots and the card, then what not to do yet. */
+  readyFacts(n: number | null, removable: boolean): Facts {
+    const items = n === null ? [] : [`It holds ${many(n, 'shot')}.`]
+    return removable ? { items: [...items, card.removable], closing: card.noFormat } : { items }
+  },
   nothingNew: 'The card holds no new files.',
-  noRoll: 'No roll was made.',
+  /** Under "The card holds no new files.". */
+  nothingNewFacts: (removable: boolean): Facts => ({
+    items: removable ? ['No roll was made.', 'The card can be removed.'] : ['No roll was made.'],
+  }),
   openRoll: 'Open roll',
   dismiss: 'Dismiss message',
   /** In place of the time left, for a run whose record has not changed for a while. */
   noProgress: (minutes: number): string => `No progress for ${count(minutes, 'minute')}`,
-  stalledCopy: 'The card reader may have stopped answering. Nothing on the card changed.',
-  stalledAnalysis: 'The analysis may have stopped. The roll’s files are safe.',
-  seeWhy: 'To see why, on the server run:',
+  /** What is safe while a copy has stalled. The command that shows why follows the closing line. */
+  stalledCopy: {
+    items: ['The card reader may have stopped answering.', 'Nothing on the card changed.'],
+    closing: 'To see why, on the server run:',
+  } satisfies Facts,
+  stalledAnalysis: {
+    items: ['The analysis may have stopped.', 'The roll’s files are safe.'],
+    closing: 'To see why, on the server run:',
+  } satisfies Facts,
 } as const
 
 export const empty = {
@@ -147,8 +302,8 @@ export const header = {
   approve: 'Approve roll',
   approving: 'Approving…',
   cancel: 'Cancel',
-  /** The one filter of the sheet: the confirm step's look at the shots that are not kept. */
-  showNotKept: 'Show not kept',
+  /** The one filter of the sheet: the confirm step's look at the discarded shots. */
+  showDiscarded: 'Show discarded',
   showAll: 'Show all shots',
   counts: {
     shots: (n: number): string => (n === 1 ? 'shot' : 'shots'),
@@ -156,7 +311,7 @@ export const header = {
     /** Every shot not marked keep, while the roll is in review. */
     undecided: 'undecided',
     /** The same count once the roll is approved: what the approval did not keep. */
-    notKept: 'not kept',
+    rejected: 'rejected',
     videos: (n: number): string => (n === 1 ? 'video' : 'videos'),
   },
 } as const
@@ -171,7 +326,7 @@ export interface ApproveFigures {
   kept: number
   /** Every other shot: set aside when the roll is closed, then deleted. */
   notKept: number
-  /** How many days a shot that is not kept stays set aside before it is deleted. */
+  /** How many days a rejected shot stays set aside before it is deleted. */
   days: number
 }
 
@@ -194,71 +349,91 @@ export function approveFigures(counts: Counts, retentionDays: number): ApproveFi
 
 const days = (n: number): string => count(n, 'day')
 const are = (n: number): string => (n === 1 ? 'is' : 'are')
-/** "45 shots not kept", "1 shot not kept". */
-const shotsNotKept = (n: number): string => `${shots(n)} not kept`
+/** A figure as the lists write it: "936", "1,838". */
+const many = (n: number, one: string, more = `${one}s`): string =>
+  `${thousands(n)} ${n === 1 ? one : more}`
 
-/** " 45 shots are not kept: they are set aside and deleted 14 days after the upload finishes." */
-function notKept({ notKept: n, days: d }: ApproveFigures): string {
-  if (n === 0) return ''
-  return ` ${shots(n)} ${are(n)} not kept: ${n === 1 ? 'it is' : 'they are'} set aside and deleted ${days(d)} after the upload finishes.`
-}
-
-/** " 45 shots not kept are set aside when the upload finishes, and deleted 14 days later." */
-function notKeptWhen({ notKept: n, days: d }: ApproveFigures, when: string): string {
-  if (n === 0) return ''
-  return ` ${shotsNotKept(n)} ${are(n)} set aside ${when}, and deleted ${days(d)} later.`
-}
-
-/** A roll with no shot kept. `when` says when the shots are set aside, if that is known. */
-function nothingKept({ total, days: n }: ApproveFigures, when = ''): string {
-  const aside = when === '' ? 'set aside and' : `set aside ${when}, and`
-  return total === 1
-    ? `The 1 shot is not kept: it is ${aside} deleted ${days(n)} later.`
-    : `No shot is kept: all ${total} shots are ${aside} deleted ${days(n)} later.`
-}
+const FINAL = 'Decisions on this roll can no longer change.'
+const AFTER_UPLOAD = 'after the upload finishes'
+const AFTER_CLOSE = 'after the roll is closed'
 
 /** "3 kept shots go to Immich and the library." */
 function going({ kept }: ApproveFigures): string {
-  return `${count(kept, 'kept shot')} ${kept === 1 ? 'goes' : 'go'} to Immich and the library.`
+  return `${many(kept, 'kept shot')} ${kept === 1 ? 'goes' : 'go'} to Immich and the library.`
 }
 
-/** What the header says once a roll is past review. `path` is set in the mono face. */
-export interface ResultCopy {
-  text: string
-  /** The folder that holds the set-aside files, relative to the photos root. */
-  path?: string
-  /** What follows the folder. */
-  rest?: string
+/** "31 discarded shots are deleted 14 days after the upload finishes." */
+function discarded({ notKept: n, days: d }: ApproveFigures): string {
+  return `${many(n, 'discarded shot')} ${are(n)} deleted ${days(d)} ${AFTER_UPLOAD}.`
 }
+
+/** A roll with no shot kept, before the approval: what goes, what is discarded, and when. */
+function nothingDiscarded({ total, days: d }: ApproveFigures): string[] {
+  return total === 1
+    ? [
+        'Nothing goes to Immich.',
+        'The 1 shot is discarded.',
+        `It is deleted ${days(d)} ${AFTER_CLOSE}.`,
+      ]
+    : [
+        'Nothing goes to Immich.',
+        `All ${thousands(total)} shots are discarded.`,
+        `They are deleted ${days(d)} ${AFTER_CLOSE}.`,
+      ]
+}
+
+/** "31 shots are rejected." and when they are deleted, counted from `after`. */
+function rejected(n: number, d: number, after: string): string[] {
+  if (n === 0) return []
+  return n === 1
+    ? ['1 shot is rejected.', `The rejected shot is deleted ${days(d)} ${after}.`]
+    : [`${many(n, 'shot')} are rejected.`, `Rejected shots are deleted ${days(d)} ${after}.`]
+}
+
+/** "All 48 shots are rejected.", "The 1 shot is rejected.": a roll with no shot kept. */
+const allRejected = (total: number): string =>
+  total === 1 ? 'The 1 shot is rejected.' : `All ${thousands(total)} shots are rejected.`
+
+/** What the header says once a roll is past review: a heading and the facts of the roll. */
+export type ResultCopy = ListCopy
 
 export const approve = {
-  /** The line under the button, before any press. It always gives the count that is deleted. */
-  note(figures: ApproveFigures): string {
-    const { kept } = figures
-    if (kept === 0) return `Approving sends nothing to Immich. ${nothingKept(figures)}`
-    return `Approving sends ${count(kept, 'kept shot')} to Immich and the library.${notKept(figures)}`
+  /**
+   * The line under the button, before any press. It always gives the count that is deleted.
+   * With every shot kept it holds one fact, so it is one sentence.
+   */
+  note(figures: ApproveFigures): string | ListCopy {
+    const { kept, notKept } = figures
+    const heading = 'Approving this roll'
+    if (kept === 0) return { heading, items: nothingDiscarded(figures) }
+    if (notKept === 0)
+      return `Approving sends ${many(kept, 'kept shot')} to Immich and the library.`
+    return { heading, items: [going(figures), discarded(figures)] }
   },
   /** The line of the second step. Approving is the one action Undo cannot reverse. */
-  confirmNote(figures: ApproveFigures): string {
-    if (figures.kept === 0) {
-      return `This can’t be undone. Nothing goes to Immich. ${nothingKept(figures)}`
+  confirmNote(figures: ApproveFigures): ListCopy {
+    const heading = 'This can’t be undone.'
+    if (figures.kept === 0) return { heading, items: nothingDiscarded(figures) }
+    return {
+      heading,
+      items: figures.notKept === 0 ? [going(figures)] : [going(figures), discarded(figures)],
     }
-    return `This can’t be undone. ${going(figures)}${notKept(figures)}`
   },
   confirm: ({ kept }: ApproveFigures): string =>
     kept === 0 ? 'Approve and upload nothing' : `Approve ${shots(kept)}`,
   /** The line of the second confirmation, for a roll with no shot kept. */
-  confirmNothingNote({ total, days: n }: ApproveFigures): string {
-    const every =
-      total === 1
-        ? 'The 1 shot on this roll is not kept. Nothing goes to Immich, and it is'
-        : `No shot on this roll is kept. Nothing goes to Immich, and all ${total} shots are`
-    return `${every} set aside and deleted ${days(n)} later. Press again to approve.`
+  confirmNothingNote({ total, days: d }: ApproveFigures): ListCopy {
+    const every = total === 1 ? 'The 1 shot is' : `All ${thousands(total)} shots are`
+    return {
+      heading: 'No shot on this roll is kept.',
+      items: ['Nothing goes to Immich.', `${every} deleted ${days(d)} ${AFTER_CLOSE}.`],
+      closing: 'Press again to approve.',
+    }
   },
   confirmNothing: 'Approve and keep nothing',
-  /** The line above the grid while only the shots that are not kept show. */
+  /** The line above the grid while only the discarded shots show. */
   showing: ({ notKept: n }: ApproveFigures): string =>
-    `Showing the ${shotsNotKept(n)}. To change a decision, cancel first.`,
+    `Showing the ${many(n, 'discarded shot')}. To change a decision, cancel first.`,
   /** Under the button while a change that wasn't saved still has its message on screen. */
   blocked: (unsaved: number): string =>
     unsaved === 1
@@ -266,12 +441,12 @@ export const approve = {
       : `Approve roll is off: ${unsaved} changes weren’t saved. Retry each, or dismiss its message, first.`,
   /**
    * What became of a roll that is past review, or null while it is in review. One case for
-   * each state: a new state does not compile until it has a sentence here. The counts of a
+   * each state: a new state does not compile until it has its words here. The counts of a
    * roll past review are what the approval did, read from the files' stages (docs/api.md §4.2).
    */
   result(roll: RollSummary): ResultCopy | null {
     const figures = approveFigures(roll.counts, roll.retention_days)
-    const { total, kept } = figures
+    const { total, kept, notKept, days: d } = figures
     switch (roll.state) {
       case 'ingested':
       case 'analysed':
@@ -281,50 +456,76 @@ export const approve = {
         const where =
           roll.upload.status === 'failed' ? 'in the outbox' : 'queued for upload to Immich'
         return {
-          text:
-            `Approved. ${shots(kept)} ${are(kept)} ${where}.` +
-            `${notKeptWhen(figures, 'when the upload finishes')} Decisions on this roll can no longer change.`,
+          heading: 'Approved.',
+          items: [
+            `${many(kept, 'shot')} ${are(kept)} ${where}.`,
+            ...rejected(notKept, d, AFTER_UPLOAD),
+            FINAL,
+          ],
         }
       }
       case 'nothing_kept':
         return {
-          text: `Approved. Nothing goes to Immich. ${nothingKept(figures, 'when the roll is closed')}`,
+          heading: 'Approved.',
+          items: [
+            'Nothing goes to Immich.',
+            allRejected(total),
+            total === 1
+              ? `It is deleted ${days(d)} ${AFTER_CLOSE}.`
+              : `Rejected shots are deleted ${days(d)} ${AFTER_CLOSE}.`,
+            FINAL,
+          ],
         }
       case 'uploaded':
         return {
-          text:
-            `Uploaded ${shots(kept)} to Immich. The roll isn’t closed yet` +
-            (figures.notKept === 0 ? '.' : `:${notKeptWhen(figures, 'when it is')}`),
+          heading: 'Uploaded.',
+          items: [
+            `${many(kept, 'shot')} ${are(kept)} in Immich.`,
+            'The roll isn’t closed yet.',
+            ...rejected(notKept, d, AFTER_CLOSE),
+          ],
         }
       case 'closed': {
+        const uploaded =
+          kept > 0 ? `${many(kept, 'shot')} ${are(kept)} in Immich.` : 'Nothing was uploaded.'
         const aside = roll.set_aside
         if (aside === null) {
-          // Nothing is in `_rejected/`: every shot was kept, or the files of the shots that
-          // were not kept are deleted already. `counts.deleted` says which.
+          // Nothing is in `_rejected/`: every shot was kept, or the files of the rejected
+          // shots are deleted already. `counts.deleted` says which.
           const gone = roll.counts.deleted
-          const uploaded = kept > 0 ? `Uploaded ${shots(kept)} to Immich.` : 'Nothing was uploaded.'
           return {
-            text:
+            heading: 'Closed.',
+            items: [
+              uploaded,
               gone === 0
-                ? `${uploaded} Nothing is set aside.`
+                ? 'No shot is rejected.'
                 : gone === 1
-                  ? `${uploaded} The 1 shot not kept was deleted.`
-                  : `${uploaded} The ${shotsNotKept(gone)} were deleted.`,
+                  ? 'The 1 rejected shot was deleted.'
+                  : `The ${thousands(gone)} rejected shots were deleted.`,
+            ],
           }
         }
         // The files' stages say what was set aside, never the decisions (docs/api.md §4.2.1).
-        const uploaded = kept
-        const files = `(${count(aside.files, 'file')})`
-        const text =
-          uploaded > 0
-            ? `Uploaded ${shots(uploaded)} to Immich. ${shotsNotKept(aside.shots)} ${files} ${are(aside.shots)} in`
-            : total === 1
-              ? `Nothing was uploaded. The 1 shot ${files} is in`
-              : `Nothing was uploaded. All ${total} shots ${files} are in`
+        const which =
+          kept > 0
+            ? aside.shots === 1
+              ? '1 shot is rejected.'
+              : `${many(aside.shots, 'shot')} are rejected.`
+            : allRejected(total)
+        const one = kept > 0 ? aside.shots === 1 : total === 1
         return {
-          text,
-          path: `${aside.path}/`,
-          rest: `on the server until ${localDay(aside.delete_after)}, then deleted. To rescue one, copy it out of that folder before then.`,
+          heading: 'Closed.',
+          items: [
+            uploaded,
+            which,
+            {
+              before: `${one ? 'Its' : 'Their'} ${many(aside.files, 'file')} ${are(aside.files)} in `,
+              code: `${aside.path}/`,
+              after: ' on the server.',
+            },
+            `${aside.files === 1 ? 'It is' : 'They are'} deleted on ${localDay(aside.delete_after)}.`,
+          ],
+          closing: 'To rescue one, copy it out of that folder before then.',
         }
       }
       default:
@@ -343,19 +544,39 @@ export const notInImmich = {
   title: (n: number): string =>
     n === 1 ? '1 file isn’t in Immich' : `${n} files aren’t in Immich`,
   /** `archived` is false while a file is not in the library yet: the roll is not closed. */
-  detail(n: number, archived: boolean): string {
+  detail(n: number, archived: boolean): Facts {
     const one = n === 1
     const what = one
       ? 'immich-go left it out of the upload.'
       : 'immich-go left them out of the upload.'
     if (archived) {
       return one
-        ? `${what} It’s in the library with the other kept files. To put it in Immich, upload it from there by hand.`
-        : `${what} They’re in the library with the other kept files. To put one in Immich, upload it from there by hand.`
+        ? {
+            items: [what, 'It’s in the library with the other kept files.'],
+            closing: 'To put it in Immich, upload it from there by hand.',
+          }
+        : {
+            items: [what, 'They’re in the library with the other kept files.'],
+            closing: 'To put one in Immich, upload it from there by hand.',
+          }
     }
     return one
-      ? `${what} It goes into the library with the other kept files when the roll is closed. Once it’s there, upload it by hand to put it in Immich. The list gives the path in the roll.`
-      : `${what} They go into the library with the other kept files when the roll is closed. Once they’re there, upload one by hand to put it in Immich. The list gives their paths in the roll.`
+      ? {
+          items: [
+            what,
+            'It goes into the library with the other kept files when the roll is closed.',
+            'The list gives its path in the roll.',
+          ],
+          closing: 'Once it’s there, upload it by hand to put it in Immich.',
+        }
+      : {
+          items: [
+            what,
+            'They go into the library with the other kept files when the roll is closed.',
+            'The list gives their paths in the roll.',
+          ],
+          closing: 'Once they’re there, upload one by hand to put it in Immich.',
+        }
   },
   more: (n: number): string => `and ${n} more`,
   showAll: (n: number): string => `Show all ${n} files`,
@@ -411,7 +632,7 @@ export const tile = {
   /** In the photo's place on a closed roll, for a shot whose files are in `_rejected/`. */
   setAside: 'Set aside',
   /** The state line of a shot on a roll past review that the approval did not keep. */
-  notKept: 'Not kept',
+  rejected: 'Rejected',
   /** In the photo's place once those files are deleted. */
   deleted: 'Deleted',
   /** The caption's line for a decision the server refused: "Keep wasn’t saved". */
@@ -426,11 +647,22 @@ export const keys = {
   /** U: back to undecided. */
   clear: 'Clear',
   open: 'Open',
+  /** E: the large view (mockup 261213-keyboard-review-flow, 2A). */
+  fullScreen: 'Full screen',
   back: 'Back',
   commands: 'Commands',
   run: 'Run',
   close: 'Close',
   undo: 'Undo',
+  /** ?: the shortcut sheet. */
+  shortcuts: 'Shortcuts',
+  /** /: the search panel. */
+  search: 'Search',
+  /** Between the steps of a sequence, "G then R", and between alternatives, "J or →". */
+  then: 'then',
+  or: 'or',
+  /** After G: Esc ends the wait. */
+  cancel: 'Cancel',
 } as const
 
 export const actions = {
@@ -446,6 +678,66 @@ export const actions = {
   showRolls: 'Show rolls',
   logOut: 'Log out',
   switchTheme: (to: 'light' | 'dark'): string => `Switch to ${to} theme`,
+  /** E: the focused shot over the whole window. */
+  viewLarge: 'View full screen',
+  /** Esc in the large view: back to where E was pressed. */
+  leaveLarge: 'Leave full screen',
+  /** G then R. */
+  rollList: 'Roll list',
+  /** G then C: the contact sheet of the last roll open. */
+  contactSheet: 'Contact sheet',
+  /** ⇧J and ⇧K. */
+  nextRoll: 'Next roll',
+  previousRoll: 'Previous roll',
+  /** ?, and the palette's Help row. */
+  keyboardShortcuts: 'Keyboard shortcuts',
+  fullScreen: 'Full screen',
+  shotBelowOrAbove: 'Shot below or above',
+} as const
+
+/** The shortcut sheet (components/ShortcutSheet/README.md, mockup 261213-shortcut-sheet). */
+export const shortcuts = {
+  title: 'Keyboard shortcuts',
+  find: 'Find a shortcut',
+  placeholder: 'full screen',
+  close: 'Close',
+  groups: {
+    moving: 'Moving',
+    deciding: 'Deciding',
+    viewing: 'Viewing',
+    going: 'Going to',
+    app: 'App',
+  },
+  /** The notes under a row's name, where a key works on one screen only or does more. */
+  notes: {
+    contactSheet: 'Contact sheet',
+    thenNext: 'Then moves to the next shot',
+    approve: '⏎ approves, Esc cancels',
+    coming: 'Coming',
+    leaveLarge: 'E or Esc to leave',
+    shotView: 'Shot view',
+    lastRoll: 'The last roll open',
+    rollOrder: 'In the roll list’s order',
+    thisList: 'This list',
+    everyCommand: 'Every command, with a key or without',
+  },
+  none: (query: string): string => `No shortcut matches “${query}”.`,
+  /** After the nothing-found line, before the palette's keycap. */
+  noneWhere: 'Every command, with a key or without, is in Commands:',
+  /** Announced as the filter narrows. */
+  found: (n: number): string => (n === 1 ? '1 shortcut' : `${n} shortcuts`),
+} as const
+
+/** The large view (components/LargeView/README.md). */
+export const large = {
+  /** The dialog's name: "DSCF4133, full screen". */
+  label: (name: string): string => `${name}, full screen`,
+  /** "Group 8 · 1 of 4" */
+  place: (groupName: string, index: number, of: number): string =>
+    `${groupName} · ${index} of ${of}`,
+  /** What the bar's J and K buttons do, for a screen reader. */
+  next: 'Next shot',
+  previous: 'Previous shot',
 } as const
 
 const AGAIN: Record<Decision, string> = {
@@ -454,9 +746,14 @@ const AGAIN: Record<Decision, string> = {
 }
 
 export const toast = {
-  /** "Kept 1 shot.", "Cleared the keep on 3 shots." */
-  decided: (decision: Decision, n: number): string =>
-    decision === 'undecided' ? `Cleared the keep on ${shots(n)}.` : `Kept ${shots(n)}.`,
+  /**
+   * "Kept DSCF4135.", "Cleared the keep on DSCF4135.": one shot is named, because focus has moved
+   * on to the next shot by the time the toast shows. Many shots at once are counted: "Kept 3 shots."
+   */
+  decided: (decision: Decision, names: readonly string[]): string => {
+    const what = names.length === 1 ? names[0]! : shots(names.length)
+    return decision === 'undecided' ? `Cleared the keep on ${what}.` : `Kept ${what}.`
+  },
   /** "Undone. DSCF4129 is undecided again." */
   undoneOne: (name: string, now: Decision): string => `Undone. ${name} is ${AGAIN[now]}.`,
   /** "Undone. 3 shots are undecided again." When they differ, `now` is null. */
@@ -482,6 +779,8 @@ export const edit = {
   shot: 'Edit shot',
   /** The shortcut bar's verb. */
   key: 'Edit',
+  /** Its key, ⇧E, as a keycap with its name for a screen reader (call 66). */
+  keycap: { k: '⇧E', name: 'Shift E' },
   /** What a press says, in the toast. */
   message: 'Edit is coming. Nothing changed.',
   /** What a screen reader reads as the control's description. */
@@ -502,11 +801,16 @@ export const detail = {
   noPreview: 'No preview',
   setAside: 'Set aside',
   deleted: 'Deleted',
-  /** Under "Deleted": the shot was not kept, and its files are gone. */
-  deletedWhy: 'This shot was not kept. Its files were deleted after the roll was closed.',
-  /** Under "Set aside": where the shot's files are, and until when. */
-  setAsideWhere: (path: string, deleteAfter: string): string =>
-    `The files are in ${path}/ on the server until ${localDay(deleteAfter)}, then deleted.`,
+  /** Under "Deleted": the shot was rejected, and its files are gone. */
+  deletedWhy: [
+    'This shot was rejected.',
+    'Its files were deleted after the roll was closed.',
+  ] as readonly Fact[],
+  /** Under "Set aside": where the shot's files are, and the day they are deleted. */
+  setAsideWhere: (path: string, deleteAfter: string): readonly Fact[] => [
+    { before: 'The files are in ', code: `${path}/`, after: ' on the server.' },
+    `They are deleted on ${localDay(deleteAfter)}.`,
+  ],
   loading: 'Loading…',
   /** "Group 8 · Similar · shot 1 of 4" */
   where: (groupName: string, kind: string | null, index: number, of: number): string =>
@@ -514,22 +818,110 @@ export const detail = {
 } as const
 
 export const palette = {
-  label: app.searchAndCommands,
+  label: app.commands,
   placeholder: 'approve roll',
   list: 'Commands',
-  sections: { shot: 'Shot', roll: 'Roll', goTo: 'Go to', theme: 'Theme', login: 'Login' },
+  sections: {
+    shot: 'Shot',
+    roll: 'Roll',
+    goTo: 'Go to',
+    theme: 'Theme',
+    login: 'Login',
+    help: 'Help',
+  },
+  /** More words that find the Help row besides its name. */
+  helpWords: 'keys help',
   none: (query: string): string => `No command or roll matches “${query}”.`,
 } as const
 
-/** What an error panel says: what failed, then what is safe or why, then what to do. */
-export interface ErrorCopy {
-  /** The first line, in `error-ink`. */
+/**
+ * The search panel `/` opens (components/SearchPanel/README.md, mockup 261213-search, A). The
+ * snippets, the answer and the docs' titles are the documentation server's words, never these.
+ */
+export const search = {
+  /** The dialog's name, and the field's label with no prefix. */
+  title: 'Search',
+  /** The field's label after `docs:`, and after `file:` or `image:`. */
+  labelDocs: 'Search docs',
+  labelShots: 'Search shots',
+  placeholder: 'how is a shot scored',
+  /** With no documentation server set every search is of shots. */
+  placeholderNoDocs: 'DSCF4127',
+  results: 'Results',
+  /** The help, nothing typed: what search finds, then the prefixes. */
+  help: {
+    by: 'Search by',
+    fileName: 'File name: ',
+    fileExample: 'DSCF4127',
+    date: 'Date: ',
+    dateExample: '2026-12-11',
+    camera: 'Camera: ',
+    cameraExample: 'X100VI',
+    reason: 'Reason or state: ',
+    reasonExample: 'Blurry, Soft, Exact duplicate, Kept',
+    question: 'A question about image-roll: ',
+    questionExample: 'how is a shot scored',
+    kinds: 'Search one kind',
+    docsOnly: 'documentation only',
+    or: ' or ',
+    shotsOnly: 'shots only, two names for the same',
+    noPrefix: 'No prefix: ',
+    both: 'shots and documentation',
+  },
+  /** A prefix and nothing after it. */
+  typeDocs: 'Type a question or a few words about image-roll.',
+  typeShots: 'Type a file name, a date, a camera or a reason.',
+  docsNotSet: 'No documentation server is set, so there are no docs to search.',
+  shotsHere: 'Shots in this roll',
+  shotsAll: 'Shots in all rolls',
+  docs: 'Docs',
+  ask: (question: string): string => `Ask: ${question}`,
+  askMeta: 'Written answer',
+  showAll: (n: number): string => `Show all ${n} shots`,
+  allRolls: 'Search all rolls',
+  moreMatches: (n: number): string => (n === 1 ? '1 more match' : `${n} more matches`),
+  pick: 'Pick',
+  answerFrom: 'Answer from the documentation server',
+  writing: 'Writing the answer…',
+  stop: 'Stop',
+  sources: 'Sources',
+  /** The answer didn't arrive: a stream that ended early, an error, no answer in time. */
+  noAnswer: 'The documentation server stopped answering, so the answer isn’t complete.',
+  askAgain: 'Press ⏎ to ask again.',
+  /** The button beside it, for a pointer and a phone. */
+  retry: 'Ask again',
+  docsDown: 'The documentation server didn’t answer, so no docs are listed.',
+  shotsDown: 'The server didn’t answer, so no shots are listed.',
+  /** Nothing found, by the kind searched. */
+  none: (query: string, kind: 'both' | 'docs' | 'shots'): string =>
+    kind === 'docs'
+      ? `No doc matches “${query}”.`
+      : kind === 'shots'
+        ? `No shot matches “${query}”.`
+        : `No shot or doc matches “${query}”.`,
+  /** The foot's verb for the highlighted row. */
+  verbs: {
+    shot: 'Open shot',
+    doc: 'Open in a new tab',
+    ask: 'Ask',
+    more: 'Show all',
+    scope: 'Search all rolls',
+  },
+  back: 'Back to results',
+  close: 'Close',
+  /** The keyboard map's note on `/`. */
+  note: 'Shots and the docs',
+} as const
+
+/**
+ * What an error panel says: what failed, then what is safe or why (one fact is a line, two or
+ * more a list), then what to do with a command at its end, then the server's own words.
+ */
+export interface ErrorCopy extends Facts {
+  /** The first line, the heading, in `error-ink`. */
   failed: string
-  /** The second line. */
-  detail: string
-  /** A command to run on the server, shown after the second line. */
-  command?: string
-  /** A third line: the reason in the server's own words. */
+  items: readonly string[]
+  /** A line after the facts: the reason in the server's own words, as it wrote them. */
   reason?: string
   /** A last line: what the server says to do. */
   hint?: string
@@ -552,6 +944,8 @@ function refusedWhat(decision: Decision, names: readonly string[]): string {
 const SERVER_SILENT = 'The server didn’t answer.'
 const SERVER_LATE = 'The server didn’t answer in time.'
 const NOTHING_CHANGED = 'Nothing on it has changed.'
+const AS_IT_WAS = 'Every decision is as it was.'
+const CHECK_RUNNING = 'Check that image-roll is running on the server.'
 
 export const errors = {
   retryRolls: 'Retry rolls',
@@ -560,48 +954,49 @@ export const errors = {
   retryUndo: 'Retry undo',
   rollsUnreachable: {
     failed: 'The rolls didn’t load.',
-    detail: `${SERVER_SILENT} ${NOTHING_CHANGED} Check that image-roll is running on the server.`,
-  },
+    items: [SERVER_SILENT, NOTHING_CHANGED],
+    closing: CHECK_RUNNING,
+  } satisfies ErrorCopy,
   rollsFailed: (serverSays: string): ErrorCopy => ({
     failed: 'The rolls didn’t load.',
-    detail: NOTHING_CHANGED,
+    items: [NOTHING_CHANGED],
     reason: serverSays,
   }),
   datasetNotReady: {
     failed: 'The photos dataset isn’t set up.',
-    detail:
-      'The server is running and has no catalogue yet. Check that the dataset is mounted, then on the server run',
+    items: ['The server is running.', 'It has no catalogue yet.'],
+    closing: 'Check that the dataset is mounted, then on the server run',
     command: 'image-roll init',
-  },
+  } satisfies ErrorCopy,
   rollUnreachable: (name: string): ErrorCopy => ({
     failed: `The roll ${name} didn’t load.`,
-    detail: `${SERVER_SILENT} ${NOTHING_CHANGED}`,
+    items: [SERVER_SILENT, NOTHING_CHANGED],
   }),
   rollFailed: (name: string, serverSays: string): ErrorCopy => ({
     failed: `The roll ${name} didn’t load.`,
-    detail: NOTHING_CHANGED,
+    items: [NOTHING_CHANGED],
     reason: serverSays,
   }),
   unknownRoll: (name: string): ErrorCopy => ({
     failed: `There is no roll named ${name}.`,
-    detail: 'It may have been renamed or removed on the server. Choose a roll from the list.',
+    items: ['It may have been renamed or removed on the server. Choose a roll from the list.'],
   }),
   unknownShot: (id: string, roll: string): ErrorCopy => ({
     failed: `There is no shot ${id} on the roll ${roll}.`,
-    detail: 'The link may be old. Every shot of the roll is on its contact sheet.',
+    items: ['The link may be old. Every shot of the roll is on its contact sheet.'],
   }),
   unknownPage: (path: string): ErrorCopy => ({
     failed: `There is no page at ${path}.`,
-    detail: 'Nothing is wrong with the rolls. Choose one from the list.',
+    items: ['Nothing is wrong with the rolls. Choose one from the list.'],
   }),
   shotDetails: (name: string, serverSays: string | null): ErrorCopy => ({
     failed: `The details for ${name} didn’t load.`,
-    detail: serverSays === null ? `${SERVER_SILENT} ${NOTHING_CHANGED}` : NOTHING_CHANGED,
+    items: serverSays === null ? [SERVER_SILENT, NOTHING_CHANGED] : [NOTHING_CHANGED],
     ...(serverSays === null ? {} : { reason: serverSays }),
   }),
   preview: (name: string): ErrorCopy => ({
     failed: `The preview for ${name} didn’t load.`,
-    detail: 'The original is safe on the server.',
+    items: ['The original is safe on the server.'],
   }),
   /**
    * A decision the server refused. It names the decision and the shot, and says what the shot
@@ -614,23 +1009,28 @@ export const errors = {
     serverSays: string | null,
   ): ErrorCopy {
     const one = names.length === 1 && now !== null
+    const still = one
+      ? `${names[0]} is still ${STATE_WORDS[now].toLowerCase()}.`
+      : `The ${shots(names.length)} are as the server has them.`
     return {
       failed: `${refusedWhat(decision, names)} wasn’t saved.`,
-      detail:
-        (one
-          ? `${names[0]} is still ${STATE_WORDS[now].toLowerCase()}.`
-          : `The ${shots(names.length)} are as the server has them.`) +
-        (serverSays === null ? ` ${SERVER_SILENT} Check that it is running, then retry.` : ''),
-      ...(serverSays === null ? {} : { reason: serverSays }),
+      ...(serverSays === null
+        ? { items: [still, SERVER_SILENT], closing: 'Check that it is running, then retry.' }
+        : { items: [still], reason: serverSays }),
     }
   },
   /** A decision the server did not answer in time. It may have saved it all the same. */
   refusedUnknown: (decision: Decision, names: readonly string[]): ErrorCopy => ({
     failed: `It isn’t known whether ${lowerFirst(refusedWhat(decision, names))} was saved.`,
-    detail:
-      names.length === 1
-        ? `${SERVER_LATE} ${names[0]} shows what the server last confirmed. Check it, then retry or dismiss this message.`
-        : `${SERVER_LATE} The ${shots(names.length)} show what the server last confirmed. Check them, then retry or dismiss this message.`,
+    ...(names.length === 1
+      ? {
+          items: [SERVER_LATE, `${names[0]} shows what the server last confirmed.`],
+          closing: 'Check it, then retry or dismiss this message.',
+        }
+      : {
+          items: [SERVER_LATE, `The ${shots(names.length)} show what the server last confirmed.`],
+          closing: 'Check them, then retry or dismiss this message.',
+        }),
   }),
   /** "Retry keep", "Retry change". */
   retryRefused: (decision: Decision): string => `Retry ${REFUSED_NOUN[decision]}`,
@@ -640,125 +1040,219 @@ export const errors = {
   refusedLabel: 'Changes that weren’t saved',
   decisionOnApprovedRoll: {
     failed: 'The decision wasn’t saved.',
-    detail: 'This roll has been approved, and its decisions can no longer change.',
-  },
-  undo: (serverSays: string | null): ErrorCopy => ({
-    failed: 'The last decision wasn’t undone.',
-    detail:
-      serverSays === null
-        ? `${SERVER_SILENT} Every decision is as it was. Check that the server is running, then try again.`
-        : 'Every decision is as it was.',
-    ...(serverSays === null ? {} : { reason: serverSays }),
-  }),
+    items: ['This roll has been approved, and its decisions can no longer change.'],
+  } satisfies ErrorCopy,
+  undo: (serverSays: string | null): ErrorCopy =>
+    serverSays === null
+      ? {
+          failed: 'The last decision wasn’t undone.',
+          items: [SERVER_SILENT, AS_IT_WAS],
+          closing: 'Check that the server is running, then try again.',
+        }
+      : { failed: 'The last decision wasn’t undone.', items: [AS_IT_WAS], reason: serverSays },
   /** An undo the server did not answer in time. Undoing twice would take back two actions. */
   undoUnknown: {
     failed: 'It isn’t known whether the last decision was undone.',
-    detail: `${SERVER_LATE} The shots show what the server last confirmed. Check them, then press Z again if the decision is still there.`,
-  },
+    items: [SERVER_LATE, 'The shots show what the server last confirmed.'],
+    closing: 'Check them, then press Z again if the decision is still there.',
+  } satisfies ErrorCopy,
   /** An approval that was never sent, because a write made before it failed. */
   approvalDropped: {
     failed: 'The roll wasn’t approved.',
-    detail: 'A change made just before it wasn’t saved. Check the counts, then approve again.',
-  },
+    items: ['A change made just before it wasn’t saved. Check the counts, then approve again.'],
+  } satisfies ErrorCopy,
   /** An approval that was never sent, because the server's decisions are not the ones confirmed. */
   approvalChanged: {
     failed: 'The roll wasn’t approved.',
-    detail:
-      'The server holds other decisions than the ones on screen when Approve was pressed. The counts now show the server’s. Check them, then approve again.',
-  },
+    items: [
+      'The server holds other decisions than the ones on screen when Approve was pressed.',
+      'The counts now show the server’s.',
+    ],
+    closing: 'Check them, then approve again.',
+  } satisfies ErrorCopy,
   /** The confirm step closed by itself: a decision changed between the two presses. */
   approvalCancelled: {
     failed: 'Approve roll was cancelled.',
-    detail:
+    items: [
       'The decisions changed while it waited for the second press. Check the counts, then approve again.',
-  },
+    ],
+  } satisfies ErrorCopy,
   /** The server refused the confirmation that nothing is kept: a shot is marked keep now. */
   approvalShotsKept: (counts: Counts): ErrorCopy => ({
     failed: 'The roll wasn’t approved.',
-    detail: `A shot is kept now: the server holds ${count(counts.kept, 'kept shot')}. The counts show the server’s. Check them, then approve again.`,
+    items: [
+      `A shot is kept now: the server holds ${count(counts.kept, 'kept shot')}.`,
+      'The counts show the server’s.',
+    ],
+    closing: 'Check them, then approve again.',
   }),
   /** An approval the server did not answer in time. It may still be copying the files. */
   approvalUnknown: {
     failed: 'It isn’t known whether the roll was approved.',
-    detail: `${SERVER_LATE} It may still be copying the files. Every decision is kept. Wait a minute, then approve again.`,
-  },
-  approval: (serverSays: string | null): ErrorCopy => ({
-    failed: 'The roll wasn’t approved.',
-    detail:
-      serverSays === null
-        ? `${SERVER_SILENT} Every decision is kept. Check that the server is running, then approve again.`
-        : 'Every decision is kept. Check the cause on the server, then approve again.',
-    ...(serverSays === null ? {} : { reason: serverSays }),
-  }),
+    items: [SERVER_LATE, 'It may still be copying the files.', AS_IT_WAS],
+    closing: 'Wait a minute, then approve again.',
+  } satisfies ErrorCopy,
+  approval: (serverSays: string | null): ErrorCopy =>
+    serverSays === null
+      ? {
+          failed: 'The roll wasn’t approved.',
+          items: [SERVER_SILENT, AS_IT_WAS],
+          closing: 'Check that the server is running, then approve again.',
+        }
+      : {
+          failed: 'The roll wasn’t approved.',
+          items: [`${AS_IT_WAS} Check the cause on the server, then approve again.`],
+          reason: serverSays,
+        },
   /** A failed upload. The server's reason names the command itself. Without one, this does. */
   upload(name: string, sending: number, reason: string | null): ErrorCopy {
     const safe = `The ${shots(sending)} ${sending === 1 ? 'is' : 'are'} safe in the outbox.`
     return reason === null
       ? {
           failed: 'The upload to Immich failed.',
-          detail: `${safe} On the server, run`,
+          items: [safe],
+          closing: 'On the server, run',
           command: `image-roll upload ${name} --retry`,
         }
-      : { failed: 'The upload to Immich failed.', detail: safe, reason }
+      : { failed: 'The upload to Immich failed.', items: [safe], reason }
   },
   /** A wrong user name or password. It never says which of the two: the server does not either. */
   loginFailed: {
     failed: 'The login didn’t work.',
-    detail: 'The user name or the password is wrong. Check both, then log in again.',
-  },
+    items: ['The user name or the password is wrong. Check both, then log in again.'],
+  } satisfies ErrorCopy,
   /** Log in pressed with a field empty. Nothing was sent. */
   loginEmpty: {
     failed: 'The login wasn’t sent.',
-    detail: 'The user name or the password is empty. Fill in both, then log in.',
-  },
+    items: ['The user name or the password is empty. Fill in both, then log in.'],
+  } satisfies ErrorCopy,
   /**
    * The server takes no login for a while, after failed logins in a row. `afterFailures` is
    * the server's own count of the failures that start a wait. `checked` is false for a login
    * the server refused without checking it. The seconds left are counted under these lines.
    */
-  loginPaused: (afterFailures: number, checked: boolean): ErrorCopy => ({
-    failed: 'The login is paused.',
-    detail: checked
-      ? `The user name or the password is wrong. After ${afterFailures} failed logins in a row, the server makes the next one wait. Check both, then log in again when the time is up.`
-      : `This login wasn’t checked. After ${afterFailures} failed logins in a row, the server makes the next one wait. Log in again when the time is up.`,
-  }),
+  loginPaused: (afterFailures: number, checked: boolean): ErrorCopy => {
+    const wait = `After ${afterFailures} failed logins in a row, the server makes the next one wait.`
+    return checked
+      ? {
+          failed: 'The login is paused.',
+          items: ['The user name or the password is wrong.', wait],
+          closing: 'Check both, then log in again when the time is up.',
+        }
+      : {
+          failed: 'The login is paused.',
+          items: ['This login wasn’t checked.', wait],
+          closing: 'Log in again when the time is up.',
+        }
+  },
   /** The server turned the login away unchecked: too many are waiting their turn. */
   loginBusy: {
     failed: 'The login wasn’t checked.',
-    detail:
+    items: [
       'Other logins are already waiting their turn on the server. Wait a minute, then log in again.',
-  },
+    ],
+  } satisfies ErrorCopy,
   loginUnreachable: {
     failed: 'The login didn’t reach the server.',
-    detail: `${SERVER_SILENT} Check that image-roll is running on the server, then log in again.`,
-  },
+    items: [`${SERVER_SILENT} Check that image-roll is running on the server, then log in again.`],
+  } satisfies ErrorCopy,
   /** A login the server did not answer in time. It may have started the session all the same. */
   loginUnknown: {
     failed: 'It isn’t known whether the login worked.',
-    detail: `${SERVER_LATE} Check that image-roll is running on the server, then log in again.`,
-  },
+    items: [`${SERVER_LATE} Check that image-roll is running on the server, then log in again.`],
+  } satisfies ErrorCopy,
   /** Any other refusal, in the server's own words. */
   loginRefused: (serverSays: string): ErrorCopy => ({
     failed: 'The login didn’t work.',
-    detail: 'No session was started.',
+    items: ['No session was started.'],
     reason: serverSays,
   }),
   retryLogOut: 'Retry log out',
   /** A logout the server did not confirm. The session is still good. */
-  logOut: (serverSays: string | null): ErrorCopy => ({
-    failed: 'The logout didn’t work.',
-    detail:
-      serverSays === null
-        ? `${SERVER_SILENT} This browser is still logged in. Check that image-roll is running on the server, then log out again.`
-        : 'This browser is still logged in.',
-    ...(serverSays === null ? {} : { reason: serverSays }),
+  logOut: (serverSays: string | null): ErrorCopy =>
+    serverSays === null
+      ? {
+          failed: 'The logout didn’t work.',
+          items: [SERVER_SILENT, 'This browser is still logged in.'],
+          closing: 'Check that image-roll is running on the server, then log out again.',
+        }
+      : {
+          failed: 'The logout didn’t work.',
+          items: ['This browser is still logged in.'],
+          reason: serverSays,
+        },
+  /** A new password the browser or the server turned down: one fact under the heading. */
+  passwordNotChanged: (fact: string): ErrorCopy => ({
+    failed: 'The password wasn’t changed.',
+    items: [fact],
   }),
+  passwordFacts: {
+    wrong: 'The current password is wrong. Type it again, then change the password.',
+    empty: 'A field is empty. Fill in all three, then change the password.',
+    differ: 'The two new passwords aren’t the same. Type the new password in both fields again.',
+    short: (characters: number, min: number): string =>
+      `The new password has ${characters} characters. It needs at least ${min}.`,
+    long: (characters: number, max: number): string =>
+      `The new password has ${characters} characters. It can have at most ${max}.`,
+  },
+  /**
+   * The server holds the change back, as it holds logins after failures in a row: the current
+   * password counts toward the same wait. The seconds left are counted under these lines.
+   */
+  passwordPaused: (afterFailures: number, checked: boolean): ErrorCopy => {
+    const wait = `After ${afterFailures} failed logins in a row, the server makes the next one wait.`
+    return checked
+      ? {
+          failed: 'The password change is paused.',
+          items: ['The current password is wrong.', wait],
+          closing: 'Type it again when the time is up.',
+        }
+      : {
+          failed: 'The password change is paused.',
+          items: ['This change wasn’t checked.', wait],
+          closing: 'Change the password again when the time is up.',
+        }
+  },
+  /** A change the server did not answer. It may have stored the new password all the same. */
+  passwordUnknown: {
+    failed: 'It isn’t known whether the password changed.',
+    items: [SERVER_SILENT],
+    closing:
+      'Check that image-roll is running on the server. Then log in elsewhere with the new password to see whether it took.',
+  } satisfies ErrorCopy,
+  /** Any other refusal, in the server's own words. */
+  passwordRefused: (serverSays: string): ErrorCopy => ({
+    failed: 'The password wasn’t changed.',
+    items: ['The password that logs in is as it was.'],
+    reason: serverSays,
+  }),
+  /** The Profile page could not read the account. */
+  profile: (serverSays: string | null): ErrorCopy =>
+    serverSays === null
+      ? { failed: 'The profile didn’t load.', items: [SERVER_SILENT], closing: CHECK_RUNNING }
+      : { failed: 'The profile didn’t load.', items: ['Nothing has changed.'], reason: serverSays },
+  /** The Settings page could not read the server's settings. */
+  settings: (serverSays: string | null): ErrorCopy =>
+    serverSays === null
+      ? {
+          failed: 'The settings didn’t load.',
+          items: [SERVER_SILENT, 'Nothing has changed.'],
+          closing: CHECK_RUNNING,
+        }
+      : {
+          failed: 'The settings didn’t load.',
+          items: ['Nothing has changed.'],
+          reason: serverSays,
+        },
   /** A card copy that failed. The card is said to be free only when the server says so. */
   cardCopy: (failure: { removable: boolean; message: string; hint: string | null }): ErrorCopy => ({
     failed: 'The card wasn’t copied.',
-    detail: failure.removable
-      ? 'Nothing on the card changed, and the card can be removed. Put it back in to copy it again.'
-      : 'Nothing on the card changed.',
+    ...(failure.removable
+      ? {
+          items: ['Nothing on the card changed.', 'The card can be removed.'],
+          closing: 'Put it back in to copy it again.',
+        }
+      : { items: ['Nothing on the card changed.'] }),
     reason: failure.message,
     ...(failure.hint ? { hint: failure.hint } : {}),
   }),
@@ -773,16 +1267,16 @@ export const errors = {
       failure.roll === null
         ? 'The analysis didn’t finish.'
         : `The analysis of ${failure.roll} didn’t finish.`,
-    detail: failure.removable
-      ? 'The roll is saved, and the card can be removed.'
-      : 'The roll is saved.',
+    items: failure.removable
+      ? ['The roll is saved.', 'The card can be removed.']
+      : ['The roll is saved.'],
     reason: failure.message,
     ...(failure.hint ? { hint: failure.hint } : {}),
   }),
   /** An approved roll whose upload needs a hand, in the server's words. */
   uploadWaiting: (reason: string): ErrorCopy => ({
     failed: 'The upload isn’t finished.',
-    detail: 'The roll is approved, and every original is safe on the server.',
+    items: ['The roll is approved.', 'Every original is safe on the server.'],
     reason,
   }),
 } as const

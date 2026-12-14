@@ -12,7 +12,7 @@ import StateGlyph from './StateGlyph.vue'
 defineProps<{
   name: string
   counts: Counts | null
-  /** True once the roll is approved: the shots not marked keep are then "not kept". */
+  /** True once the roll is approved: the shots not marked keep are then "rejected". */
   pastReview?: boolean
 }>()
 </script>
@@ -41,7 +41,7 @@ defineProps<{
       </li>
       <li class="inline-flex items-center gap-1 whitespace-nowrap" data-count="not-kept">
         <b class="title-3 text-ink">{{ counts.not_kept }}</b>{{
-          pastReview ? copy.header.counts.notKept : copy.header.counts.undecided
+          pastReview ? copy.header.counts.rejected : copy.header.counts.undecided
         }}
       </li>
       <li class="inline-flex items-center gap-1 whitespace-nowrap" data-count="videos">

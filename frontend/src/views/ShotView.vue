@@ -5,16 +5,19 @@
  * opened it to judge it. Below 640px "Previous shot" and "Next shot" sit under the photo.
  *
  * The shot on screen is the sheet's focused shot, so Esc goes back with the same shot focused,
- * and J and K walk the roll in the sheet's own order.
+ * and J and K walk the roll in the sheet's own order. P and U decide and load the next shot.
+ * E, or from 640px up a click on the photo, shows the shot in the large view over this screen.
  */
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { api, asApiError } from '@/api/client'
 import type { ShotFull } from '@/api/types'
 import AppButton from '@/components/AppButton.vue'
+import FactList from '@/components/FactList.vue'
 import InlineError from '@/components/InlineError.vue'
 import KeyCap from '@/components/KeyCap.vue'
+import LargeView from '@/components/LargeView.vue'
 import ComingButton from '@/components/ComingButton.vue'
 import PhoneActionBar from '@/components/PhoneActionBar.vue'
 import PhotoTag from '@/components/PhotoTag.vue'
@@ -25,6 +28,7 @@ import UndoToast from '@/components/UndoToast.vue'
 import { sayEditComing, useEditShortcut } from '@/composables/editComing'
 import { paletteKeycap, useShortcuts } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
+import { keycap } from '@/lib/keymap'
 import { rollFailure, serverSays } from '@/lib/failures'
 import { fileLabel, fileSize, sentenceCase, signalScore } from '@/lib/format'
 import { isVideo } from '@/lib/navigation'
@@ -32,6 +36,9 @@ import { isKept, lengthOf, rankOf, reasonsOf, scoreOf, stateOf, suggestionOf } f
 import { useSheetStore } from '@/stores/sheet'
 
 const props = defineProps<{ name: string; id: string }>()
+
+/** The window width from which the large view opens on a click on the photo: Tailwind's `sm`. */
+const WIDE = '(min-width: 640px)'
 
 const sheet = useSheetStore()
 const router = useRouter()
@@ -98,8 +105,8 @@ watch(
     if (id === undefined) return
     void loadDetails()
     // Focus says which shot this is. The page does not scroll for it: on a phone the next and
-    // previous buttons must stay where the thumb is.
-    void nextTick(() => title.value?.focus({ preventScroll: true }))
+    // previous buttons must stay where the thumb is. In the large view focus stays in it.
+    if (!sheet.large) void nextTick(() => title.value?.focus({ preventScroll: true }))
   },
   { immediate: true },
 )
@@ -157,7 +164,7 @@ const setAside = computed(() => {
   if (!shot.value || aside === null) return null
   return shot.value.outcome === 'set_aside' ? aside : null
 })
-/** True when the shot was not kept and its files have been deleted. */
+/** True when the shot was rejected and its files have been deleted. */
 const deleted = computed(() => shot.value?.outcome === 'deleted')
 /** True while P and U act: the roll is in review and Approve roll is not between presses. */
 const deciding = computed(() => sheet.reviewable && sheet.approval.step === 'idle')
@@ -169,6 +176,17 @@ const loadFailure = computed(() => {
   return null
 })
 
+/**
+ * A click on the photo shows it in the large view, from 640px up. Below that the photo already
+ * fills the screen's width, so a tap does nothing new; the palette's "View full screen" is a
+ * phone's way in (components/LargeView/README.md).
+ */
+function viewLarge(): void {
+  // jsdom has no matchMedia: a window that cannot say is taken as a wide one.
+  const wide = typeof window.matchMedia !== 'function' || window.matchMedia(WIDE).matches
+  if (wide) sheet.openLarge()
+}
+
 /** Esc: back to the sheet. The sheet's address is reused when it is the one before this. */
 function back(): void {
   const sheetPath = router.resolve({ name: 'sheet', params: { name: props.name } }).fullPath
@@ -177,16 +195,19 @@ function back(): void {
 }
 
 const key = paletteKeycap()
+/** The keys come from the keyboard map (lib/keymap.ts), in the ShortcutBar's order. */
 const hints = computed<KeyHint[]>(() => [
-  { keys: [{ k: 'J' }, { k: 'K' }], does: copy.keys.nextAndPrevious },
+  { keys: [keycap('nextShot'), keycap('previousShot')], does: copy.keys.nextAndPrevious },
   ...(deciding.value
     ? [
-        { keys: [{ k: 'P' }], does: copy.keys.keep },
-        { keys: [{ k: 'U' }], does: copy.keys.clear },
-        { keys: [{ k: 'E' }], does: copy.edit.key, soon: true },
+        { keys: [keycap('keep')], does: copy.keys.keep },
+        { keys: [keycap('clear')], does: copy.keys.clear },
       ]
     : []),
-  { keys: [{ k: 'Esc' }], does: copy.keys.back },
+  { keys: [keycap('fullScreen')], does: copy.keys.fullScreen },
+  { keys: [keycap('back')], does: copy.keys.back },
+  ...(deciding.value ? [{ keys: [keycap('edit')], does: copy.edit.key, soon: true }] : []),
+  { keys: [keycap('shortcuts')], does: copy.keys.shortcuts },
   { keys: [key], does: copy.keys.commands },
 ])
 
@@ -204,14 +225,20 @@ useShortcuts({
   k: taking(() => sheet.move(-1)),
   ArrowRight: taking(() => sheet.move(1)),
   ArrowLeft: taking(() => sheet.move(-1)),
-  p: taking(() => void sheet.decide('keep')),
-  u: taking(() => void sheet.decide('undecided')),
+  p: taking(() => sheet.decideAndMove('keep')),
+  u: taking(() => sheet.decideAndMove('undecided')),
   z: taking(() => void sheet.undo()),
+  e: taking(() => (sheet.large ? sheet.closeLarge() : sheet.openLarge())),
+  // In the large view Esc is the dialog's: it goes back to this screen, not further.
   Escape: (event) => {
+    if (sheet.large) return
     event.preventDefault()
     back()
   },
 })
+
+// The large view lives over this screen only.
+onBeforeUnmount(() => sheet.closeLarge())
 </script>
 
 <template>
@@ -225,8 +252,9 @@ useShortcuts({
       <p v-if="where" class="caption text-ink-secondary">{{ where }}</p>
     </header>
 
+    <!-- While the large view covers this screen, the view shows these instead: one copy a page. -->
     <div
-      v-if="loadFailure || sheet.problem || sheet.refusals.length > 0"
+      v-if="(loadFailure || sheet.problem || sheet.refusals.length > 0) && !sheet.large"
       class="bg-canvas sticky top-0 z-10 grid gap-3 px-3 pt-3"
       data-part="unsaved"
     >
@@ -263,7 +291,15 @@ useShortcuts({
           <AppButton @click="retryPreview">{{ copy.tile.retryPreview }}</AppButton>
         </InlineError>
         <!-- The photo is fitted whole, and never taller than the window leaves room for. -->
-        <figure v-else class="relative mx-auto aspect-3/2 max-w-[calc((100dvh-11rem)*1.5)]">
+        <!-- From 640px up a click shows it in the large view: a pointer's way, beside E and the
+             palette. -->
+        <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/no-static-element-interactions -->
+        <figure
+          v-else
+          class="relative mx-auto aspect-3/2 max-w-[calc((100dvh-11rem)*1.5)] sm:cursor-zoom-in"
+          data-part="detail-photo"
+          @click="viewLarge"
+        >
           <div class="bg-canvas absolute inset-0 overflow-hidden rounded-xs">
             <img
               v-if="shot.preview_url"
@@ -290,15 +326,20 @@ useShortcuts({
               >
                 <StateGlyph name="video" class="ml-0.5" />
               </span>
+              <!-- The word, then its facts as a list whose text starts at the left. -->
               <template v-if="setAside">
                 <p>{{ copy.detail.setAside }}</p>
-                <p class="caption max-w-[48ch] wrap-anywhere">
-                  {{ copy.detail.setAsideWhere(setAside.path, setAside.delete_after) }}
-                </p>
+                <div class="caption grid max-w-[48ch] text-left wrap-anywhere">
+                  <FactList
+                    :items="copy.detail.setAsideWhere(setAside.path, setAside.delete_after)"
+                  />
+                </div>
               </template>
               <template v-else-if="deleted">
                 <p>{{ copy.detail.deleted }}</p>
-                <p class="caption max-w-[48ch]">{{ copy.detail.deletedWhy }}</p>
+                <div class="caption grid max-w-[48ch] text-left">
+                  <FactList :items="copy.detail.deletedWhy" />
+                </div>
               </template>
               <template v-else>
                 <p data-part="no-preview-words">{{ copy.detail.noPreview }}</p>
@@ -420,18 +461,18 @@ useShortcuts({
         </InlineError>
 
         <div v-if="deciding" class="hidden gap-2 sm:grid">
-          <AppButton class="justify-between!" @click="sheet.decide('keep')">
+          <AppButton class="justify-between!" @click="sheet.decideAndMove('keep')">
             {{ copy.actions.keepShot }}<KeyCap k="P" />
           </AppButton>
           <AppButton
             class="justify-between!"
             :disabled="shot.decision !== 'keep'"
-            @click="sheet.decide('undecided')"
+            @click="sheet.decideAndMove('undecided')"
           >
             {{ copy.actions.clearKeep }}<KeyCap k="U" />
           </AppButton>
           <ComingButton class="justify-between!" @press="sayEditComing">
-            {{ copy.edit.shot }}<KeyCap k="E" />
+            {{ copy.edit.shot }}<KeyCap :k="copy.edit.keycap.k" :name="copy.edit.keycap.name" />
           </ComingButton>
         </div>
       </aside>
@@ -441,14 +482,16 @@ useShortcuts({
     </p>
   </div>
 
+  <!-- While the large view is open this one toast moves into it, above its bar. -->
   <UndoToast :toast="sheet.toast" @undo="sheet.undo()" @dismiss="sheet.dismissToast($event)" />
   <ShortcutBar class="hidden sm:flex" :hints="hints" />
+  <LargeView @closed="title?.focus({ preventScroll: true })" />
   <PhoneActionBar
     v-if="shot && deciding"
     class="sm:hidden"
     deciding
     :kept="shot.decision === 'keep'"
-    @keep="sheet.decide('keep')"
-    @clear="sheet.decide('undecided')"
+    @keep="sheet.decideAndMove('keep')"
+    @clear="sheet.decideAndMove('undecided')"
   />
 </template>

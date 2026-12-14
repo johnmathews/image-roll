@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shell" height=785 subtitle="Every action and every roll, from the keyboard" -->
+<!-- @dsCard group="Shell" height=1500 subtitle="Every action and every roll, from the keyboard" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -32,7 +32,9 @@
   .palette-row[aria-disabled="true"] { opacity: 0.4; }
   .palette-row[aria-selected="true"] { background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
   .palette-row > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .palette-keys { display: inline-flex; gap: var(--space-0-5); flex: none; }
+  .palette-keys { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; }
+  .then { color: var(--ink-secondary); }
+  .hit { background: none; color: inherit; }
   .palette-meta { color: var(--ink-secondary); white-space: nowrap; }
   .palette-none { padding: var(--space-4) var(--space-3); }
   .palette .keys { padding: var(--space-2) var(--space-3); }
@@ -44,26 +46,63 @@
 <body>
 <div class="stack">
 <div class="eg-block"><p class="eg caption">Open, with the first row highlighted</p>
-<div class="palette" role="dialog" aria-label="Search and commands">
+<div class="palette" role="dialog" aria-label="Commands">
 <div class="palette-search">
-<label class="caption" for="q">Search and commands</label>
+<label class="caption" for="q">Commands</label>
 <input id="q" class="body" type="text" placeholder="approve roll" autocomplete="off">
 </div>
 <ul class="palette-list" role="listbox" aria-label="Commands">
 <li class="palette-h caption" role="presentation">Shot</li>
 <li class="palette-row" role="option" aria-selected="true"><span>Keep shot</span><span class="palette-keys"><kbd>P</kbd></span></li>
 <li class="palette-row" role="option" aria-selected="false"><span>Clear keep</span><span class="palette-keys"><kbd>U</kbd></span></li>
-<li class="palette-row" role="option" aria-selected="false" aria-disabled="true"><span>Edit shot</span><span class="palette-keys"><kbd>E</kbd></span></li>
+<li class="palette-row" role="option" aria-selected="false"><span>View full screen</span><span class="palette-keys"><kbd>E</kbd></span></li>
+<li class="palette-row" role="option" aria-selected="false" aria-disabled="true"><span>Edit shot</span><span class="palette-keys"><kbd>⇧E</kbd></span></li>
 <li class="palette-row" role="option" aria-selected="false"><span>Open shot</span><span class="palette-keys"><kbd>⏎</kbd></span></li>
 <li class="palette-h caption" role="presentation">Roll</li>
 <li class="palette-row" role="option" aria-selected="false"><span>Undo last decision</span><span class="palette-keys"><kbd>Z</kbd></span></li>
 <li class="palette-row" role="option" aria-selected="false"><span>Keep picks</span><span class="palette-keys"></span></li>
-<li class="palette-row" role="option" aria-selected="false"><span>Approve roll</span><span class="palette-keys"></span></li>
+<li class="palette-row" role="option" aria-selected="false"><span>Approve roll</span><span class="palette-keys"><kbd>⇧A</kbd></span></li>
 <li class="palette-h caption" role="presentation">Go to</li>
+<li class="palette-row" role="option" aria-selected="false"><span>Roll list</span><span class="palette-keys"><kbd>G</kbd><span class="then caption">then</span><kbd>R</kbd></span></li>
+<li class="palette-row" role="option" aria-selected="false"><span>Open profile</span><span class="palette-keys"><kbd>G</kbd><span class="then caption">then</span><kbd>P</kbd></span></li>
+<li class="palette-row" role="option" aria-selected="false"><span>Open settings</span><span class="palette-keys"><kbd>G</kbd><span class="then caption">then</span><kbd>S</kbd></span></li>
 <li class="palette-row" role="option" aria-selected="false"><span><span class="code">2026-12-09_iphone_01</span></span><span class="palette-keys"><span class="palette-meta caption">Analysing 64 of 112 shots</span></span></li>
 <li class="palette-row" role="option" aria-selected="false"><span><span class="code">2026-12-02_x100vi_02</span></span><span class="palette-keys"><span class="palette-meta caption">36 shots · uploaded</span></span></li>
 <li class="palette-h caption" role="presentation">Theme</li>
-<li class="palette-row" role="option" aria-selected="false"><span>Switch to light theme</span><span class="palette-keys"></span></li>
+<li class="palette-row" role="option" aria-selected="false"><span>Switch to light theme</span><span class="palette-keys"><kbd>⇧T</kbd></span></li>
+<li class="palette-h caption" role="presentation">Help</li>
+<li class="palette-row" role="option" aria-selected="false"><span>Keyboard shortcuts</span><span class="palette-keys"><kbd>?</kbd></span></li>
+</ul>
+<footer class="keys">
+<span class="key caption"><kbd>↑</kbd><kbd>↓</kbd>Move</span><span class="key caption"><kbd>⏎</kbd>Run</span><span class="key caption"><kbd>Esc</kbd>Close</span>
+</footer>
+</div>
+</div>
+<div class="eg-block"><p class="eg caption">Over the LargeView, its Shot section</p>
+<div class="palette" role="dialog" aria-label="Commands, over the large view">
+<div class="palette-search">
+<label class="caption" for="q3">Commands</label>
+<input id="q3" class="body" type="text" placeholder="approve roll" autocomplete="off">
+</div>
+<ul class="palette-list" role="listbox" aria-label="Commands over the large view">
+<li class="palette-h caption" role="presentation">Shot</li>
+<li class="palette-row" role="option" aria-selected="true"><span>Keep shot</span><span class="palette-keys"><kbd>P</kbd></span></li>
+<li class="palette-row" role="option" aria-selected="false"><span>Leave full screen</span><span class="palette-keys"><kbd>Esc</kbd></span></li>
+<li class="palette-row" role="option" aria-selected="false" aria-disabled="true"><span>Edit shot</span><span class="palette-keys"><kbd>⇧E</kbd></span></li>
+<li class="palette-row" role="option" aria-selected="false"><span>Next shot</span><span class="palette-keys"><kbd>J</kbd></span></li>
+<li class="palette-row" role="option" aria-selected="false"><span>Previous shot</span><span class="palette-keys"><kbd>K</kbd></span></li>
+</ul>
+</div>
+</div>
+<div class="eg-block"><p class="eg caption">Typed “short”: the Help row, which opens the ShortcutSheet</p>
+<div class="palette" role="dialog" aria-label="Commands, typed short">
+<div class="palette-search">
+<label class="caption" for="q4">Commands</label>
+<input id="q4" class="body" type="text" value="short" autocomplete="off">
+</div>
+<ul class="palette-list" role="listbox" aria-label="Commands found">
+<li class="palette-h caption" role="presentation">Help</li>
+<li class="palette-row" role="option" aria-selected="true"><span>Keyboard shortcuts</span><span class="palette-keys"><kbd>?</kbd></span></li>
 </ul>
 <footer class="keys">
 <span class="key caption"><kbd>↑</kbd><kbd>↓</kbd>Move</span><span class="key caption"><kbd>⏎</kbd>Run</span><span class="key caption"><kbd>Esc</kbd>Close</span>
@@ -71,9 +110,9 @@
 </div>
 </div>
 <div class="eg-block"><p class="eg caption">Nothing matches</p>
-<div class="palette" role="dialog" aria-label="Search and commands, nothing found">
+<div class="palette" role="dialog" aria-label="Commands, nothing found">
 <div class="palette-search">
-<label class="caption" for="q2">Search and commands</label>
+<label class="caption" for="q2">Commands</label>
 <input id="q2" class="body" type="text" value="aprove" autocomplete="off">
 </div>
 <p class="palette-none">No command or roll matches “aprove”.</p>

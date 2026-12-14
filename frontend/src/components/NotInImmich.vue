@@ -6,6 +6,9 @@
  * "Show all", whose press puts focus on the first file it brought into view.
  *
  * The screen gives each roll its own note (`key`), so another roll starts again at 10.
+ *
+ * The first line, the facts as a list and what to do sit `space-1` apart (foundations.md
+ * "Lists"), and the files `space-2` below them.
  */
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 
@@ -13,6 +16,7 @@ import type { NotInImmichFile } from '@/api/types'
 import * as copy from '@/lib/copy'
 
 import AppButton from './AppButton.vue'
+import FactList from './FactList.vue'
 
 const props = defineProps<{ files: readonly NotInImmichFile[] }>()
 
@@ -41,8 +45,10 @@ async function showAll(): Promise<void> {
     :aria-label="copy.notInImmich.label"
     data-part="not-in-immich"
   >
-    <p class="label">{{ copy.notInImmich.title(files.length) }}</p>
-    <p>{{ copy.notInImmich.detail(files.length, archived) }}</p>
+    <div class="grid min-w-0 justify-items-start gap-1">
+      <p class="label" data-part="heading">{{ copy.notInImmich.title(files.length) }}</p>
+      <FactList v-bind="copy.notInImmich.detail(files.length, archived)" />
+    </div>
     <!-- The paths take the width they need, up to 26rem, and the log's words the rest. Below
          640px the words go under the path. -->
     <ul

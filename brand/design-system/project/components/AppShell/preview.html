@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shell" height=541 subtitle="The roll list beside the sheet, or a top bar below 1000px" -->
+<!-- @dsCard group="Shell" height=1700 subtitle="The roll list and the account’s rows beside the sheet, or a top bar below 1000px" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -24,7 +24,11 @@
   .app { display: grid; grid-template-columns: 208px minmax(0, 1fr); background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
   .side { background: var(--panel); border-right: 1px solid var(--line); padding: var(--space-3) var(--space-2); display: flex; flex-direction: column; gap: var(--space-4); }
   .side-name { padding: var(--space-0-5) var(--space-2); }
-  .side-foot { margin-top: auto; padding: 0 var(--space-2); display: flex; align-items: center; gap: var(--space-2); color: var(--ink-secondary); }
+  /* The two panels' keys, "/ Search" above "⌘K Commands" (mockup 261213-search): each a button
+     that opens its panel, drawn as a hint until the pointer is over it. */
+  .side-foot { margin-top: auto; display: grid; gap: var(--space-0-5); color: var(--ink-secondary); }
+  .foot-key { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 24px; padding: 0 var(--space-2); box-sizing: border-box; border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .foot-key:hover, .foot-key.is-hover { background: var(--tile); }
   .side-narrow { display: none; margin-left: auto; gap: var(--space-1); }
   .main { min-width: 0; display: flex; flex-direction: column; position: relative; }
   .rolls-h { padding: 0 var(--space-2) var(--space-1); color: var(--ink-secondary); }
@@ -44,11 +48,18 @@
   .counts b { color: var(--ink); }
   .counts .is-kept .glyph { color: var(--keep); }
   .head-note { width: 100%; color: var(--ink-secondary); text-align: right; }
+  /* The line under Approve roll: a heading and a list (foundations.md, Lists), at the right on a
+     desktop, its text starting at the left. */
+  .head-note { display: flex; justify-content: flex-end; }
+  .m { display: grid; gap: var(--space-1); justify-items: start; min-width: 0; text-align: left; }
+  .m-items { display: grid; gap: var(--space-0-5); min-width: 0; }
+  .m-items li { position: relative; padding-left: var(--space-4); }
+  .m-items li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
   .head-result { width: 100%; display: flex; align-items: flex-start; gap: var(--space-1-5); }
   @media (max-width: 639px) {
     .head { padding: var(--space-3); gap: var(--space-2) var(--space-3); }
     .counts { order: 3; width: 100%; gap: var(--space-0-5) var(--space-3); }
-    .head-note { order: 4; text-align: left; }
+    .head-note { order: 4; text-align: left; justify-content: flex-start; }
     .head-result { order: 4; }
   }
   .keys { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); }
@@ -73,6 +84,20 @@
   .fills { flex: 1; min-height: 120px; display: grid; place-content: center; padding: var(--space-4); text-align: center; }
   .app.is-narrow { max-width: 480px; }
   .first { padding: var(--space-3); }
+  /* The account's three rows (mockup 261213-account-settings-profile, 1A): drawn as the roll
+     list's rows, above the hint, under a line rule. */
+  .side-acct { margin-top: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); }
+  .side-acct ul { display: grid; gap: var(--space-0-5); }
+  .side-acct ~ .side-foot { margin-top: 0; }
+  .acct-row { display: flex; align-items: center; width: 100%; box-sizing: border-box; min-height: 28px; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+  .acct-row:hover, .acct-row.is-hover { background: var(--tile); }
+  .acct-row[aria-current="page"] { background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
+  .app.is-narrow .side-acct { display: none; }
+  /* The Rolls screen below 1000px: the roll list, then the rows at its foot, 44px on a phone. */
+  .rolls-screen { min-height: 360px; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-3); }
+  .rolls-screen .side-acct { display: block; }
+  .rolls-screen .roll { padding-block: var(--space-2); }
+  .rolls-screen .acct-row { min-height: 44px; }
 </style>
 </head>
 <body>
@@ -90,8 +115,13 @@
 <li><a class="roll" href="#"><span class="roll-name code">2026-11-28_x100vi_01</span><span class="roll-meta caption">81 shots · uploaded</span></a></li>
 </ul>
 </nav>
-<div class="side-narrow"><button class="btn btn-quiet label" type="button">Rolls</button><button class="btn btn-quiet label" type="button">Commands</button></div>
-<p class="side-foot caption"><kbd>⌘K</kbd>Search and commands</p>
+<div class="side-narrow"><button class="btn btn-quiet label" type="button">Rolls</button><button class="btn btn-quiet label" type="button">Search</button><button class="btn btn-quiet label" type="button">Commands</button></div>
+<nav class="side-acct" aria-label="Account"><ul>
+<li><a class="acct-row body" href="#">Profile</a></li>
+<li><a class="acct-row body" href="#">Settings</a></li>
+<li><button class="acct-row body" type="button">Log out</button></li>
+</ul></nav>
+<div class="side-foot caption"><button class="foot-key" type="button"><kbd>/</kbd>Search</button><button class="foot-key" type="button"><kbd>⌘K</kbd>Commands</button></div>
 </aside>
 <main class="main">
 <header class="head">
@@ -103,11 +133,11 @@
 <li><b class="title-3">2</b>videos</li>
 </ul>
 <button class="btn btn-primary label" type="button">Approve roll</button>
-<p class="head-note caption">Approving sends 17 kept shots to Immich and the library. 31 shots are not kept: they are set aside and deleted 14 days after the upload finishes.</p>
+<div class="head-note caption"><div class="m"><p class="caption-strong">Approving this roll</p><ul class="m-items"><li>17 kept shots go to Immich and the library.</li><li>31 discarded shots are deleted 14 days after the upload finishes.</li></ul></div></div>
 </header>
 <p class="fills eg caption">The contact sheet or the shot detail view fills this space.</p>
 <footer class="keys">
-<span class="key caption"><kbd>J</kbd><kbd>K</kbd>Move</span><span class="key caption"><kbd>P</kbd>Keep</span><span class="key caption"><kbd>U</kbd>Clear</span><span class="key caption" aria-disabled="true"><kbd>E</kbd>Edit</span><span class="key caption"><kbd>⏎</kbd>Open</span><span class="key caption"><kbd>⌘K</kbd>Commands</span>
+<span class="key caption"><kbd>J</kbd><kbd>K</kbd>Move</span><span class="key caption"><kbd>P</kbd>Keep</span><span class="key caption"><kbd>U</kbd>Clear</span><span class="key caption"><kbd>E</kbd>Full screen</span><span class="key caption"><kbd>⏎</kbd>Open</span><span class="key caption" aria-disabled="true"><kbd>⇧E</kbd>Edit</span><span class="key caption"><kbd>⌘K</kbd>Commands</span>
 </footer>
 </main>
 </div>
@@ -125,12 +155,60 @@
 <li><a class="roll" href="#"><span class="roll-name code">2026-11-28_x100vi_01</span><span class="roll-meta caption">81 shots · uploaded</span></a></li>
 </ul>
 </nav>
-<div class="side-narrow"><button class="btn btn-quiet label" type="button">Rolls</button><button class="btn btn-quiet label" type="button">Commands</button></div>
-<p class="side-foot caption"><kbd>⌘K</kbd>Search and commands</p>
+<div class="side-narrow"><button class="btn btn-quiet label" type="button">Rolls</button><button class="btn btn-quiet label" type="button">Search</button><button class="btn btn-quiet label" type="button">Commands</button></div>
+<div class="side-foot caption"><button class="foot-key" type="button"><kbd>/</kbd>Search</button><button class="foot-key" type="button"><kbd>⌘K</kbd>Commands</button></div>
 </aside>
 <main class="main">
 <div class="first">
 <div class="msg"><p>No rolls yet. Plug a card into the server and the roll appears here once the copy is verified.</p></div>
+</div>
+</main>
+</div>
+</div>
+<div class="eg-block only-wide"><p class="eg caption">Profile open: its row takes the marker, and no roll is current. Log out on hover</p>
+<div class="app">
+<aside class="side">
+<p class="side-name title-2">image-roll</p>
+<nav aria-label="Rolls">
+<p class="rolls-h caption">Rolls</p>
+<ul class="rolls">
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-11_x100vi_01</span><span class="roll-meta caption">48 shots · in review</span></a></li>
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-02_x100vi_02</span><span class="roll-meta caption">36 shots · uploaded</span></a></li>
+</ul>
+</nav>
+<nav class="side-acct" aria-label="Account"><ul>
+<li><a class="acct-row body" href="#" aria-current="page">Profile</a></li>
+<li><a class="acct-row body" href="#">Settings</a></li>
+<li><button class="acct-row body is-hover" type="button">Log out</button></li>
+</ul></nav>
+<div class="side-foot caption"><button class="foot-key" type="button"><kbd>/</kbd>Search</button><button class="foot-key" type="button"><kbd>⌘K</kbd>Commands</button></div>
+</aside>
+<main class="main">
+<p class="fills eg caption">The ProfileScreen fills this space.</p>
+</main>
+</div>
+</div>
+<div class="eg-block"><p class="eg caption">Below 1000px, on a phone: “Rolls” opens the roll list as a screen, and the account’s rows sit at its foot, 44px tall</p>
+<div class="app is-narrow">
+<aside class="side">
+<p class="side-name title-2">image-roll</p>
+<div class="side-narrow"><button class="btn btn-quiet label" type="button">Rolls</button><button class="btn btn-quiet label" type="button">Search</button><button class="btn btn-quiet label" type="button">Commands</button></div>
+</aside>
+<main class="main">
+<div class="rolls-screen">
+<nav aria-label="Rolls">
+<p class="rolls-h caption">Rolls</p>
+<ul class="rolls">
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-11_x100vi_01</span><span class="roll-meta caption">48 shots · in review</span></a></li>
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-09_iphone_01</span><span class="roll-meta caption">Analysing 64 of 112 shots</span></a></li>
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-02_x100vi_02</span><span class="roll-meta caption">36 shots · uploaded</span></a></li>
+</ul>
+</nav>
+<nav class="side-acct" aria-label="Account"><ul>
+<li><a class="acct-row body" href="#">Profile</a></li>
+<li><a class="acct-row body" href="#">Settings</a></li>
+<li><button class="acct-row body" type="button">Log out</button></li>
+</ul></nav>
 </div>
 </main>
 </div>

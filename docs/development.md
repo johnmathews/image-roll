@@ -61,8 +61,11 @@ CI runs them in these jobs:
 | `IMAGE_ROLL_IMMICH_API_KEY` | Immich API key | none |
 | `IMAGE_ROLL_NTFY_URL` | ntfy topic URL. Ingest posts a summary there, and the daily sweep posts one when it deleted files or something failed | none |
 | `IMAGE_ROLL_LOGIN_USER` | the login's user name ([api.md](api.md) §1.2) | none |
-| `IMAGE_ROLL_LOGIN_PASSWORD_HASH` | the login's password hash, from `image-roll hash-password` | none |
+| `IMAGE_ROLL_LOGIN_PASSWORD_HASH` | the login's first password hash, from `image-roll hash-password`. Once the password is changed on Profile, the catalogue's hash replaces it ([ADR-0016](adr/0016-the-password-lives-in-the-catalogue-once-changed.md); `image-roll reset-password`) | none |
 | `IMAGE_ROLL_SESSION_SECRET` | the secret that signs sessions, 32 characters or more | none |
+| `IMAGE_ROLL_DOCS_SERVER` | the documentation server's address, for `/` search's passages and Ask ([api.md](api.md) §4.15, §4.16). All three docs settings or none | none |
+| `IMAGE_ROLL_DOCS_TOKEN` | the token that documentation server takes for image-roll's passage search | none |
+| `IMAGE_ROLL_DOCS_LINK_BASE` | where a passage's link opens, the documentation web app's public address | none |
 | `IMAGE_ROLL_DEBUG` | `1` serves `/api/docs` and the schema on a server with a login | off |
 | `IMAGE_ROLL_ALLOWED_HOSTS` | host names the review app answers to, comma-separated, without ports. `*` turns the check off ([api.md](api.md) §1.1) | `localhost,127.0.0.1,::1` |
 

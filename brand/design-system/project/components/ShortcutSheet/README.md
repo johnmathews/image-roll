@@ -1,0 +1,29 @@
+Every key of the app in one list, in columns, with a filter: what `?` opens.
+
+## Use
+
+- **The panel:** the CommandPalette's panel, wider. `panel`, a 1px `control-border`, `radius-lg`, `shadow-overlay`, no scrim. Up to 1240px wide, 56px from the top of the window and `space-6` from its sides; from 640px to 999px 48px from the top and `space-4` from the sides. When the window is short the list scrolls inside the panel.
+- **The head:** the title "Keyboard shortcuts" in `label`, and on the right a quiet small Button "Close" with the Esc Keycap.
+- **The filter:** the label "Find a shortcut" in `caption` and `ink-secondary` above a field 32px tall, on `canvas`, with a 1px `control-border` and `radius-sm`, in `body`. The placeholder is an example, "full screen". A `line` rule under it.
+- **The list:** five groups, in this order: Moving, Deciding, Viewing, Going to, App. The groups flow into columns at least 200px wide, `space-8` apart: five at 1440px, four at 1000px. A group never breaks across columns. Each group has its heading in `caption` and `ink-secondary`.
+- **A row:** the command's name in `body`, and under it a note in `caption` and `ink-secondary` where the key works on one screen only or does more ("Contact sheet", "Then moves to the next shot"). The keys sit on the right, as Keycaps: alternatives joined by "or" ("J or →"), a sequence by "then" ("G then R"), both in `caption` and `ink-secondary`. Rows are 28px tall at least.
+- **Edit shot** is faded to 40% with `aria-disabled="true"`, as everywhere else (brand design call 48), with the note "Coming".
+- **The foot:** one hint in the ShortcutBar's style, "⌘K Commands", under a `line` rule, so the sheet leads to the palette as the palette's Help row leads here.
+- A list, not a menu: rows are not buttons and ⏎ runs nothing. It lists every key of the app, the same on every screen. A key is listed only once its screen exists. "Log out" ("⌘K then Log out") only on a server that asks for a login.
+
+## States
+
+- **Open:** every group, the filter has focus.
+- **Typed words:** the rows narrow to those that hold every word typed, in the name, the note, the group's heading or a key's name ("escape", "shift", "slash", "enter"). The words are set in weight 600 and underlined where they appear in a name or a note: no colour. Groups with no row left go, and the columns close up.
+- **One character:** finds its key, not words. `g` lists every G sequence, `j` both J and ⇧J, `?` this list. The keycap found takes an `ink` border.
+- **Nothing found:** "No shortcut matches “rotate”." in `body`, and under it in `caption` and `ink-secondary` where the rest is: "Every command, with a key or without, is in Commands:" and the ⌘K Keycap.
+- **A narrow window with a keyboard (under 640px):** one column over the whole screen, `space-2` from its edges, the field 44px tall with 16px text (the TextField's phone size), and no foot: the Close button is the way out.
+- **On a phone it is absent.** A phone has no keys, so no button, bar or palette row offers it.
+
+## You provide
+
+The groups and their rows, read from the app's one keyboard map, and the keycap of the palette for this machine (⌘K or Ctrl K).
+
+## In the app
+
+`ShortcutSheet.vue`: Reka UI's `DialogRoot`, as the CommandPalette, named by its title. Each group is a `section` named by its heading, its rows a list, a keycap a `<kbd>` with its name for a screen reader ("Shift A"). The count of rows found is announced politely as the filter narrows. Esc or Close closes it and gives focus back to what had it: the focused shot on the contact sheet, or a control of the LargeView when the sheet opened over it. The matched words are drawn by splitting the text, never as HTML.

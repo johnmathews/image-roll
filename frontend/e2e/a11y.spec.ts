@@ -66,8 +66,8 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     name: 'the contact sheet, with two kept shots and the toast',
     open: async (page, demo) => {
       await openSheet(page, demo)
+      // P keeps and moves on.
       await page.keyboard.press('p')
-      await page.keyboard.press('j')
       await page.keyboard.press('p')
       await expect(page.locator('[data-part="toast"]')).toBeVisible()
       await expect(page.locator('svg.pencil')).toHaveCount(2)
@@ -78,6 +78,7 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     open: async (page, demo) => {
       await openSheet(page, demo)
       await page.keyboard.press('p')
+      await page.keyboard.press('k') // P moved on: back to the kept shot
       await page.keyboard.press('u')
       await expect(page.locator('[data-part="toast"]')).toContainText('Cleared the keep')
       await expect(page.locator('svg.pencil')).toHaveCount(0)
@@ -100,7 +101,7 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
       await openSheet(page, demo)
       await page.getByRole('button', { name: 'Approve roll' }).click()
       await expect(page.getByRole('button', { name: 'Approve 3 shots' })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Show not kept' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Show discarded' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused()
     },
   },
@@ -114,14 +115,14 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     },
   },
   {
-    name: 'the second step of Approve roll, showing only the shots not kept',
+    name: 'the second step of Approve roll, showing only the discarded shots',
     open: async (page, demo) => {
       const order = readingOrder(await apiRoll(demo))
       await keepAllBut(demo, order, [order[0]!.id, order[1]!.id])
       await openSheet(page, demo)
       await expect(page.locator('[data-count="not-kept"] b')).toHaveText('2')
       await page.getByRole('button', { name: 'Approve roll' }).click()
-      await page.getByRole('button', { name: 'Show not kept' }).click()
+      await page.getByRole('button', { name: 'Show discarded' }).click()
       await expect(page.locator('[data-part="showing"]')).toBeVisible()
       await expect(page.locator('[data-shot-id]')).toHaveCount(2)
     },
@@ -153,7 +154,6 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
         }),
       )
       await page.keyboard.press('p')
-      await page.keyboard.press('j')
       await page.keyboard.press('p')
       await expect(page.getByRole('alert')).toHaveCount(2)
       await expect(page.locator('[data-part="refused"]')).toHaveCount(2)
@@ -200,7 +200,47 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     name: 'the roll list as a screen of its own',
     open: async (page, demo) => {
       await page.goto(`${demo.url}/rolls`)
-      await expect(page.getByRole('main').getByRole('link')).toHaveCount(1)
+      // The one roll. Below 1000px the account's rows follow it, in a navigation of their own.
+      await expect(
+        page.getByRole('main').getByRole('navigation', { name: 'Rolls' }).getByRole('link'),
+      ).toHaveCount(1)
+    },
+  },
+  {
+    name: 'the Profile page',
+    open: async (page, demo) => {
+      await page.goto(`${demo.url}/profile`)
+      await expect(page.locator('#profile-title')).toBeFocused()
+      await expect(page.locator('#profile-facts')).toContainText('The one set in the settings file')
+    },
+  },
+  {
+    name: 'the Profile page after a change the browser turned down',
+    open: async (page, demo) => {
+      await page.goto(`${demo.url}/profile`)
+      await page.getByLabel('Current password', { exact: true }).fill('demo-password')
+      await page.getByLabel('New password', { exact: true }).fill('nine char')
+      await page.getByLabel('New password again', { exact: true }).fill('nine char')
+      await page.getByRole('button', { name: 'Change password' }).click()
+      await expect(page.getByRole('alert')).toContainText('The password wasn’t changed.')
+    },
+  },
+  {
+    name: 'the Profile page after a change',
+    open: async (page, demo) => {
+      await page.goto(`${demo.url}/profile`)
+      await page.getByLabel('Current password', { exact: true }).fill('demo-password')
+      await page.getByLabel('New password', { exact: true }).fill('a long new pass phrase')
+      await page.getByLabel('New password again', { exact: true }).fill('a long new pass phrase')
+      await page.getByRole('button', { name: 'Change password' }).click()
+      await expect(page.locator('#password-result')).toContainText('Password changed.')
+    },
+  },
+  {
+    name: 'the Settings page',
+    open: async (page, demo) => {
+      await page.goto(`${demo.url}/settings`)
+      await expect(page.locator('#settings-server')).toContainText('IMAGE_ROLL_PHOTOS_ROOT')
     },
   },
   {
@@ -326,6 +366,29 @@ test.describe('at 390px', () => {
       },
     },
     {
+      name: 'the Rolls screen with the account’s rows at its foot',
+      open: async (page, demo) => {
+        await page.goto(`${demo.url}/rolls`)
+        await expect(
+          page.getByRole('main').getByRole('navigation', { name: 'Account' }),
+        ).toBeVisible()
+      },
+    },
+    {
+      name: 'the Profile page',
+      open: async (page, demo) => {
+        await page.goto(`${demo.url}/profile`)
+        await expect(page.locator('#profile-title')).toBeFocused()
+      },
+    },
+    {
+      name: 'the Settings page',
+      open: async (page, demo) => {
+        await page.goto(`${demo.url}/settings`)
+        await expect(page.locator('#settings-server')).toBeVisible()
+      },
+    },
+    {
       name: 'the shot detail view with next and previous under the photo',
       open: async (page, demo) => {
         await openSheet(page, demo)
@@ -400,6 +463,7 @@ test.describe('touch targets at 390px', () => {
     await expect(page.locator(HEADER_CONTROLS).filter({ visible: true })).toHaveText([
       'image-roll',
       'Rolls',
+      'Search',
       'Commands',
       'Approve roll',
     ])
@@ -453,6 +517,31 @@ test.describe('touch targets at 390px', () => {
     ).toEqual([])
   })
 
+  test('the large view’s keys take a press over 44px of height, each its own', async ({
+    page,
+    demo,
+  }) => {
+    await openSheet(page, demo)
+    // A phone has no E: the palette is its way into the large view.
+    await page.getByRole('button', { name: 'Commands' }).click()
+    await page.getByRole('option', { name: 'View full screen' }).click()
+    const keys = page.locator('[data-part="large-bar"] button')
+    await expect(keys).toHaveCount(5)
+    await settled(page)
+    expect(await smallTargets(page, '[data-part="large-bar"] button')).toEqual([])
+    // A press 21px above or below a key's middle still lands on that key.
+    for (const key of await keys.all()) {
+      const box = (await key.boundingBox())!
+      for (const dy of [-21, 21]) {
+        const hit = await page.evaluate(
+          ([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.id ?? null,
+          [box.x + box.width / 2, box.y + box.height / 2 + dy],
+        )
+        expect(hit).toBe(await key.getAttribute('id'))
+      }
+    }
+  })
+
   // The check itself: it must fail when a control is too small, or it proves nothing.
   test('the check names a header control whose target is under 44px', async ({ page, demo }) => {
     await openSheet(page, demo)
@@ -495,6 +584,19 @@ test.describe('an approved roll', () => {
     await page.setViewportSize({ width: 375, height: 760 })
     await openSheet(page, approved)
     expect(await fitsItsWidth(page)).toBe(true)
+  })
+
+  // W1: a screen reader reads the result as a heading and a list of facts, each one whole.
+  test('reads the header’s result as a list of facts', async ({ page }) => {
+    await openSheet(page, approved)
+    const result = page.locator('[data-part="approve-result"]')
+    await expect(result.getByRole('list')).toHaveCount(1)
+    await expect(result.getByRole('listitem')).toHaveText([
+      /^\d+ shots? (is|are) queued for upload to Immich\.$/,
+      /^\d+ shots? (is|are) rejected\.$/,
+      /^(Rejected shots are|The rejected shot is) deleted 14 days after the upload finishes\.$/,
+      'Decisions on this roll can no longer change.',
+    ])
   })
 })
 
@@ -603,6 +705,11 @@ test.describe('files not in Immich', () => {
   test('“Show all 14 files” takes a press over 44px of height on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await openWith(page, 'many')
+    // The note's facts are a list now (W1), so on a phone its button sits below the fold, and
+    // the phone's bar would cover it at the bottom edge: it is measured in the middle.
+    await page
+      .getByRole('button', { name: 'Show all 14 files' })
+      .evaluate((button) => button.scrollIntoView({ block: 'center' }))
     expect(await smallTargets(page, '#not-in-immich button')).toEqual([])
   })
 })

@@ -1,6 +1,6 @@
 // W15: Edit is shown as coming (mockup 261212-edit-coming, option 5a). The control is
 // aria-disabled, never disabled, so a keyboard and a screen reader find it. A press changes
-// nothing and says so.
+// nothing and says so. Its key is ⇧E (mockup 261213-keyboard-review-flow): E opens the large view.
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 
@@ -28,12 +28,13 @@ async function counts(page: Page): Promise<string[]> {
   return page.locator('[data-count] b').allTextContents()
 }
 
-test('E says Edit is coming on the sheet and changes nothing', async ({ page, demo }) => {
+test('⇧E says Edit is coming on the sheet and changes nothing', async ({ page, demo }) => {
   const order = readingOrder(await apiRoll(demo)).map((shot) => shot.id)
   await openSheet(page, demo)
   const before = await counts(page)
 
-  await page.keyboard.press('e')
+  await page.keyboard.press('Shift+E')
+  await expect(page.locator('[data-part="large-view"]')).toHaveCount(0)
   await expect(toast(page)).toContainText(MESSAGE)
   await expect(toast(page).getByRole('button')).toHaveCount(0)
   expect(await counts(page)).toEqual(before)
@@ -45,6 +46,7 @@ test('the shortcut bar lists Edit faded and marked aria-disabled', async ({ page
   await openSheet(page, demo)
   const hint = page.locator('footer [aria-disabled="true"]', { hasText: 'Edit' })
   await expect(hint).toBeVisible()
+  await expect(hint.locator('kbd')).toHaveText('⇧EShift E')
   await expect(hint).toHaveCSS('opacity', '0.4')
 })
 
@@ -62,7 +64,7 @@ test('on the shot view the Edit shot button takes the keyboard, and a press says
   await expect(edit).toHaveCSS('opacity', '0.4')
   await expect(edit).toHaveAccessibleDescription(/Edit is coming\./)
 
-  // Tab from Keep shot reaches Edit shot: Clear keep is off, the shot is not kept.
+  // Tab from Keep shot reaches Edit shot: Clear keep is off, the shot is not marked keep.
   const url = page.url()
   await expect(page.getByRole('button', { name: /Clear keep/ })).toBeDisabled()
   await page.getByRole('button', { name: /Keep shot/ }).focus()
@@ -74,7 +76,7 @@ test('on the shot view the Edit shot button takes the keyboard, and a press says
   expect(page.url()).toBe(url)
   await expect(edit).toBeFocused()
 
-  await page.keyboard.press('e')
+  await page.keyboard.press('Shift+E')
   await expect(toast(page)).toContainText(MESSAGE)
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(new RegExp(`/rolls/${DEMO_ROLL}$`))
@@ -94,7 +96,7 @@ test('Edit is absent on a roll past review', async ({ page, freshDemo }) => {
   await approve(freshDemo)
   await openSheet(page, freshDemo)
   await expect(page.getByRole('button', { name: 'Approve roll' })).toHaveCount(0)
-  await page.keyboard.press('e')
+  await page.keyboard.press('Shift+E')
   await expect(toast(page)).toHaveCount(0)
   await expect(page.getByText('Edit', { exact: true })).toHaveCount(0)
 })
@@ -106,7 +108,7 @@ for (const theme of ['light', 'dark'] as const) {
   }) => {
     await openSheet(page, demo)
     await setTheme(page, theme)
-    await page.keyboard.press('e')
+    await page.keyboard.press('Shift+E')
     await expect(toast(page)).toBeVisible()
     await settled(page)
     const sheet = await new AxeBuilder({ page })

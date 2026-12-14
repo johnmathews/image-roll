@@ -14,7 +14,7 @@
 export type Decision = 'keep' | 'undecided'
 /**
  * What became of a shot once its roll is past review: kept (on its way to Immich and the
- * library, or there), not kept (still in the inbox until the roll is closed), set aside (in
+ * library, or there), `not_kept` (still in the inbox until the roll is closed), set aside (in
  * `set_aside.path`) or deleted. Null while the roll is in review.
  */
 export type Outcome = 'kept' | 'not_kept' | 'set_aside' | 'deleted'
@@ -70,7 +70,7 @@ export interface RollSummary {
   upload: UploadInfo
   /** True when `state` is `closed`. */
   closed: boolean
-  /** How many days a file that was not kept stays set aside before it is deleted. */
+  /** How many days a file of a rejected shot stays set aside before it is deleted. */
   retention_days: number
   /** Where the roll's set-aside files are and when they go. Null unless closed with files set aside. */
   set_aside: SetAside | null
@@ -262,6 +262,60 @@ export interface Session {
   login_required: boolean
 }
 
+/** The length a new password must have (§4.12). Characters are Unicode code points. */
+export interface PasswordRules {
+  min_characters: number
+  max_characters: number
+}
+
+/** `GET /api/account`, and the answer to a password change (§4.12). */
+export interface Account {
+  /** Null on a server with no login. */
+  username: string | null
+  login_required: boolean
+  /** Where the password that logs in comes from. Null on a server with no login. */
+  password: {
+    source: 'settings_file' | 'catalogue'
+    /** When the catalogue's password was set. Null while the settings file's logs in. */
+    changed_at: string | null
+    /** `web` for a change on the Profile page, `reset-password` for the server's command. */
+    changed_by: 'web' | 'reset-password' | null
+  } | null
+  password_rules: PasswordRules
+}
+
+/** What `POST /api/account/password` takes: the password that logs in now, and the new one twice. */
+export interface PasswordChange {
+  current: string
+  new: string
+  again: string
+}
+
+/** A server setting and the variable in the settings file that changes it. */
+interface Setting<T> {
+  value: T
+  setting: string
+}
+
+/**
+ * `GET /api/settings` (§4.13): each fact with the setting that changes it, null when the value
+ * is fixed in image-roll. No secret is ever in it.
+ */
+export interface ServerSettings {
+  version: string
+  photos_root: Setting<string | null>
+  immich_server: Setting<string | null> & {
+    /** Whether Immich answered while the request waited. Null with no server set. */
+    answered: boolean | null
+    checked_at: string | null
+  }
+  immich_api_key: { set: boolean; setting: string }
+  login_user: Setting<string | null>
+  session: { idle_days: number; lifetime_days: number; setting: null }
+  retention: { days: number; setting: null }
+  docs_server: { set: boolean; link_base: string | null; settings: string[] }
+}
+
 export interface Health {
   status: string
   version: string
@@ -269,9 +323,9 @@ export interface Health {
 }
 
 /**
- * The one shape every error has (§3). A refused login (`login_failed`, `login_held`) also
- * carries the whole seconds until the server takes the next login, and the failures in a row
- * that start such a wait (§4.10).
+ * The one shape every error has (§3). A refused login (`login_failed`, `login_held`) and a wrong
+ * current password (`current_password_wrong`, §4.12) also carry the whole seconds until the
+ * server takes the next login, and the failures in a row that start such a wait (§4.10).
  */
 export interface ErrorBody {
   error: {
@@ -341,4 +395,79 @@ export interface ProgressRun {
   eta_seconds: number | null
   /** Null for an analysis. True once the card script is done with the card. */
   card_removable: boolean | null
+}
+
+/**
+ * A shot's state as search lists it (§4.14): kept or undecided while its roll is under review,
+ * kept or rejected once the roll is approved.
+ */
+export type FoundState = 'kept' | 'undecided' | 'rejected'
+
+/** One shot `GET /api/search/shots` found (§4.14). */
+export interface FoundShot {
+  id: number
+  roll: string
+  key: string
+  name: string
+  frame: number
+  shape: ShotShape
+  capture_time: string | null
+  make: string | null
+  model: string | null
+  /** The shot's analysis group and the group's place in its roll, from 0. Null without one. */
+  group: { id: number; position: number } | null
+  /** What its tile shows: "Blurry", "Soft", "Exact duplicate", … */
+  reasons: string[]
+  suggestion: Suggestion | null
+  decision: Decision
+  outcome: Outcome | null
+  state: FoundState
+  thumb_url: string | null
+}
+
+/** What `GET /api/search/shots` answers (§4.14). */
+export interface ShotSearch {
+  query: string
+  /** The reason or state the query named, as the tile writes it, or null. */
+  matched: string | null
+  /** The roll searched, or null for every roll. */
+  roll: string | null
+  /** Every match in the roll searched. `shots` holds the first 200. */
+  count: number
+  /** The matches in every other roll, or null when every roll was searched. */
+  other_rolls: number | null
+  shots: FoundShot[]
+}
+
+/** `ok`, no documentation server set, or one that didn't answer (§4.15). */
+export type DocsSearchState = 'ok' | 'not_set' | 'no_answer'
+
+/** One passage of image-roll's docs (§4.15). */
+export interface Passage {
+  title: string
+  /** The headings over the passage, joined with " › ". */
+  section: string
+  path: string
+  snippet: string
+  /** The documentation web app's address of the doc at that section. */
+  link: string
+}
+
+/** What `GET /api/search/docs` answers (§4.15). */
+export interface DocsSearch {
+  state: DocsSearchState
+  passages: Passage[]
+}
+
+/** An image-roll doc the chat read for its answer (§4.16). */
+export interface AskSource {
+  source: string
+  path: string
+  link: string
+}
+
+/** The `answer` event of `POST /api/search/ask` (§4.16): markdown, whole, and its sources. */
+export interface AskAnswer {
+  answer: string
+  sources: AskSource[]
 }

@@ -294,6 +294,12 @@ describe('the API client', () => {
       'POST /api/session',
       'DELETE /api/session',
       'GET /api/progress',
+      'GET /api/account',
+      'POST /api/account/password',
+      'GET /api/settings',
+      'GET /api/search/shots',
+      'GET /api/search/docs',
+      'POST /api/search/ask',
     ])
   })
 })
@@ -491,5 +497,160 @@ describe('a request the server refuses for want of a login', () => {
       stop()
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('the account and settings calls (docs/api.md §4.12, §4.13)', () => {
+  const account = {
+    username: 'demo',
+    login_required: true,
+    password: { source: 'settings_file', changed_at: null, changed_by: null },
+    password_rules: { min_characters: 15, max_characters: 1024 },
+  }
+
+  it('reads the account', async () => {
+    const fetcher = vi.fn<Fetcher>(async () => answer(200, account))
+
+    expect(await createClient(fetcher).getAccount()).toEqual(account)
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/account')
+    expect(fetcher.mock.calls[0]![1]).toMatchObject({ method: 'GET' })
+  })
+
+  it('sends the current password and the new one twice, as JSON, and reads the account back', async () => {
+    const changed = {
+      ...account,
+      password: { source: 'catalogue', changed_at: 'x', changed_by: 'web' },
+    }
+    const fetcher = vi.fn<Fetcher>(async () => answer(200, changed))
+
+    expect(
+      await createClient(fetcher).changePassword({
+        current: 'demo-password',
+        new: 'a new pass phrase',
+        again: 'a new pass phrase',
+      }),
+    ).toEqual(changed)
+    const [path, init] = fetcher.mock.calls[0]!
+    expect(path).toBe('/api/account/password')
+    expect(init).toMatchObject({ method: 'POST' })
+    expect(JSON.parse(init!.body as string)).toEqual({
+      current: 'demo-password',
+      new: 'a new pass phrase',
+      again: 'a new pass phrase',
+    })
+  })
+
+  it('keeps the wait a wrong current password carries, and does not take it for a lost session', async () => {
+    const loginRequired = vi.fn()
+    const fetcher: Fetcher = async () =>
+      answer(401, {
+        error: {
+          code: 'current_password_wrong',
+          message: 'The current password is wrong.',
+          hint: 'Type it again.',
+          retry_after_seconds: 4,
+          failures_before_wait: 5,
+        },
+      })
+
+    const error = await failure(
+      createClient(fetcher, loginRequired).changePassword({ current: 'x', new: 'y', again: 'y' }),
+    )
+    expect(error.code).toBe('current_password_wrong')
+    expect(error.loginWait).toEqual({ seconds: 4, afterFailures: 5 })
+    expect(loginRequired).not.toHaveBeenCalled()
+  })
+
+  it('reads the settings', async () => {
+    const settings = { version: '0.1.0' }
+    const fetcher = vi.fn<Fetcher>(async () => answer(200, settings))
+
+    expect(await createClient(fetcher).getSettings()).toEqual(settings)
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/settings')
+  })
+})
+
+describe('a 401 that a password change made stale (ADR-0016)', () => {
+  const refused = (): Response =>
+    answer(401, {
+      error: { code: 'login_required', message: 'No login.', hint: null },
+    })
+  const account = {
+    username: 'demo',
+    login_required: true,
+    password: { source: 'catalogue', changed_at: 'x', changed_by: 'web' },
+    password_rules: { min_characters: 15, max_characters: 1024 },
+  }
+  const CHANGE = { current: 'demo-password', new: 'a new pass phrase', again: 'a new pass phrase' }
+
+  /** A server whose answers are held until the test lets each one go. */
+  function held(): { fetcher: Fetcher; answer: (path: string, response: Response) => void } {
+    const waiting = new Map<string, (response: Response) => void>()
+    return {
+      fetcher: (input) => new Promise((resolve) => waiting.set(String(input), resolve)),
+      answer: (path, response) => waiting.get(path)!(response),
+    }
+  }
+
+  it('does not log out for a poll sent with the old cookie and refused after the change answered', async () => {
+    const loginRequired = vi.fn()
+    const server = held()
+    const api = createClient(server.fetcher, loginRequired)
+
+    const poll = failure(api.getProgress())
+    const change = api.changePassword(CHANGE)
+    server.answer('/api/account/password', answer(200, account))
+    await change
+    server.answer('/api/progress', refused())
+
+    expect((await poll).code).toBe('login_required')
+    expect(loginRequired).not.toHaveBeenCalled()
+  })
+
+  it('does not log out for a request refused while the change is still on its way', async () => {
+    const loginRequired = vi.fn()
+    const server = held()
+    const api = createClient(server.fetcher, loginRequired)
+
+    const change = api.changePassword(CHANGE)
+    const poll = failure(api.getProgress())
+    server.answer('/api/progress', refused())
+    await poll
+    expect(loginRequired).not.toHaveBeenCalled()
+    server.answer('/api/account/password', answer(200, account))
+    await change
+  })
+
+  it('logs out as before for a request sent after the change answered', async () => {
+    const loginRequired = vi.fn()
+    const server = held()
+    const api = createClient(server.fetcher, loginRequired)
+
+    const change = api.changePassword(CHANGE)
+    server.answer('/api/account/password', answer(200, account))
+    await change
+    const poll = failure(api.getProgress())
+    server.answer('/api/progress', refused())
+    await poll
+
+    expect(loginRequired).toHaveBeenCalledTimes(1)
+  })
+
+  it('logs out as before when a change that started during the request was refused', async () => {
+    const loginRequired = vi.fn()
+    const server = held()
+    const api = createClient(server.fetcher, loginRequired)
+
+    const poll = failure(api.getProgress())
+    const change = failure(api.changePassword(CHANGE))
+    server.answer(
+      '/api/account/password',
+      answer(401, { error: { code: 'current_password_wrong', message: 'Wrong.', hint: null } }),
+    )
+    await change
+    server.answer('/api/progress', refused())
+    await poll
+
+    expect(loginRequired).toHaveBeenCalledTimes(1)
   })
 })

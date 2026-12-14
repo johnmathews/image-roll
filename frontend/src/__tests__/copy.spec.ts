@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
-import { ROLL_STATES, type RollHead } from '@/api/types'
+import { type Counts, ROLL_STATES, type RollHead } from '@/api/types'
 import * as copy from '@/lib/copy'
 import {
   clock,
@@ -115,6 +115,11 @@ function everySentence(): string[] {
 }
 
 describe('the voice', () => {
+  const of = (kept: number, notKept: number): copy.ApproveFigures =>
+    copy.approveFigures(
+      { shots: kept + notKept, kept, not_kept: notKept, deleted: 0, videos: 0 },
+      14,
+    )
   const checks = JSON.parse(
     readFileSync(
       fileURLToPath(new URL('../../../brand/design-system/checks.json', import.meta.url)),
@@ -137,26 +142,62 @@ describe('the voice', () => {
 
   // W22 (ADR-0013): a shot is undecided or kept, and the reader never meets a rejected state.
   // The folder's name is the server's, and reaches a sentence only inside the API's path.
-  it('never says reject, in any form, outside the path of the set-aside folder', () => {
-    const withPath = sentences.filter((sentence) => sentence.includes(SET_ASIDE_PATH))
-    expect(withPath.length).toBeGreaterThan(0)
-    for (const sentence of sentences) {
-      expect(sentence.replaceAll(SET_ASIDE_PATH, ''), sentence).not.toMatch(/reject/i)
-    }
+  // W22 (ADR-0013) and the words of 2026-12-13 (brand-design.md §10, call 63): "rejected" is
+  // what an approval did, and is said only of a roll past review. In review the word is
+  // "discarded", and "not kept" is said nowhere.
+  it('never says not kept, in any form', () => {
+    for (const sentence of sentences) expect(sentence, sentence).not.toMatch(/not kept/i)
   })
 
-  it('has no key in the copy module that names a reject', () => {
+  it('says rejected only of a roll past review, and discarded only of one in review', () => {
+    const inReview = [
+      ...[of(17, 31), of(1, 1), of(0, 48), of(0, 1), of(48, 0)].flatMap((each) => [
+        copy.approve.note(each),
+        copy.approve.confirmNote(each),
+        copy.approve.confirmNothingNote(each),
+        copy.approve.showing(each),
+      ]),
+      copy.header.showDiscarded,
+      copy.header.counts.undecided,
+    ]
+    const said = JSON.stringify(inReview)
+    expect(said).toContain('discarded')
+    expect(said).not.toMatch(/reject/i)
+
+    const pastReview = ROLL_STATES.filter((state) => state !== 'ingested' && state !== 'analysed')
+      .flatMap((state) => [
+        rollHead({
+          state,
+          reviewable: false,
+          counts: { shots: 48, kept: 17, not_kept: 31, deleted: 0, videos: 2 },
+        }),
+        rollHead({
+          state,
+          reviewable: false,
+          counts: { shots: 48, kept: 0, not_kept: 48, deleted: 0, videos: 2 },
+        }),
+      ])
+      .map((roll) => copy.approve.result(roll))
+    const after = JSON.stringify([pastReview, copy.header.counts.rejected, copy.tile.rejected])
+    expect(after).toContain('rejected')
+    expect(after).not.toMatch(/discard/i)
+  })
+
+  it('has no key in the copy module that names a reject, but the two past-review words', () => {
     const names: string[] = []
-    const walk = (value: unknown): void => {
+    const walk = (value: unknown, path: string): void => {
       if (typeof value !== 'object' || value === null) return
       for (const [name, inner] of Object.entries(value)) {
-        names.push(name)
-        walk(inner)
+        names.push(`${path}${name}`)
+        walk(inner, `${path}${name}.`)
       }
     }
-    walk(copy)
+    walk(copy, '')
     expect(names.length).toBeGreaterThan(100)
-    expect(names.filter((name) => /reject/i.test(name))).toEqual([])
+    expect(names.filter((name) => /reject/i.test(name))).toEqual([
+      'header.counts.rejected',
+      'tile.rejected',
+    ])
   })
 
   it('names two states, and no more', () => {
@@ -166,7 +207,7 @@ describe('the voice', () => {
   // W13 criterion 4 (finding F18): a kept original moves to the library and every other one is
   // set aside and deleted, so no sentence may say that either stays in the inbox.
   it('never says that a file is, or stays, in the inbox', () => {
-    expect(sentences.some((sentence) => sentence.includes('set aside'))).toBe(true)
+    expect(sentences.some((sentence) => sentence.includes('deleted 14 days after'))).toBe(true)
     for (const sentence of sentences)
       expect(sentence.toLowerCase(), sentence).not.toContain('inbox')
   })
@@ -208,31 +249,44 @@ describe('the sentences the design system gives', () => {
   })
 
   it('states what approving does, with the count that is kept and the count that is deleted', () => {
-    expect(copy.approve.note(figures)).toBe(
-      'Approving sends 17 kept shots to Immich and the library. 31 shots are not kept: they are set aside and deleted 14 days after the upload finishes.',
-    )
-    expect(copy.approve.note(of(1, 1))).toBe(
-      'Approving sends 1 kept shot to Immich and the library. 1 shot is not kept: it is set aside and deleted 14 days after the upload finishes.',
-    )
-    expect(copy.approve.note(of(1, 47))).toBe(
-      'Approving sends 1 kept shot to Immich and the library. 47 shots are not kept: they are set aside and deleted 14 days after the upload finishes.',
-    )
+    expect(copy.approve.note(figures)).toEqual({
+      heading: 'Approving this roll',
+      items: [
+        '17 kept shots go to Immich and the library.',
+        '31 discarded shots are deleted 14 days after the upload finishes.',
+      ],
+    })
+    expect(copy.approve.note(of(1, 1))).toEqual({
+      heading: 'Approving this roll',
+      items: [
+        '1 kept shot goes to Immich and the library.',
+        '1 discarded shot is deleted 14 days after the upload finishes.',
+      ],
+    })
+    expect(copy.approve.note(of(1, 47))).toEqual({
+      heading: 'Approving this roll',
+      items: [
+        '1 kept shot goes to Immich and the library.',
+        '47 discarded shots are deleted 14 days after the upload finishes.',
+      ],
+    })
   })
 
-  it('leaves out what does not apply: nothing is deleted when every shot is kept', () => {
+  it('leaves out what does not apply: one fact, so one sentence, when every shot is kept', () => {
     expect(copy.approve.note(of(3, 0))).toBe(
       'Approving sends 3 kept shots to Immich and the library.',
     )
     expect(copy.approve.note(of(1, 0))).toBe(
       'Approving sends 1 kept shot to Immich and the library.',
     )
-    expect(copy.approve.confirmNote(of(3, 0))).toBe(
-      'This can’t be undone. 3 kept shots go to Immich and the library.',
-    )
+    expect(copy.approve.confirmNote(of(3, 0))).toEqual({
+      heading: 'This can’t be undone.',
+      items: ['3 kept shots go to Immich and the library.'],
+    })
   })
 
   // The count that is deleted is every shot not marked keep, and no state hides part of it.
-  it('always states the count that is deleted, whenever a shot is not kept', () => {
+  it('always states the count that is deleted, whenever a shot is discarded', () => {
     for (const [kept, notKept] of [
       [17, 31],
       [47, 1],
@@ -243,10 +297,17 @@ describe('the sentences the design system gives', () => {
       const each = of(kept, notKept)
       const total = kept + notKept
       const figure =
-        kept === 0 ? (total === 1 ? 'The 1 shot' : `all ${total} shots`) : `${notKept} shot`
-      for (const sentence of [copy.approve.note(each), copy.approve.confirmNote(each)]) {
+        kept === 0
+          ? total === 1
+            ? 'The 1 shot'
+            : `All ${total} shots`
+          : `${notKept} discarded shot`
+      for (const said of [copy.approve.note(each), copy.approve.confirmNote(each)]) {
+        const sentence = JSON.stringify(said)
         expect(sentence, sentence).toContain(figure)
-        expect(sentence, sentence).toMatch(/set aside and deleted \d+ days? /)
+        expect(sentence, sentence).toMatch(
+          /deleted \d+ days? after the (upload finishes|roll is closed)\./,
+        )
       }
     }
   })
@@ -254,73 +315,99 @@ describe('the sentences the design system gives', () => {
   it('says outright, at the confirm step, what is kept and what is deleted', () => {
     expect(copy.approve.confirm(figures)).toBe('Approve 17 shots')
     expect(copy.approve.confirm(of(1, 5))).toBe('Approve 1 shot')
-    expect(copy.approve.confirmNote(figures)).toBe(
-      'This can’t be undone. 17 kept shots go to Immich and the library. 31 shots are not kept: they are set aside and deleted 14 days after the upload finishes.',
-    )
-    expect(copy.approve.confirmNote(of(1, 1))).toBe(
-      'This can’t be undone. 1 kept shot goes to Immich and the library. 1 shot is not kept: it is set aside and deleted 14 days after the upload finishes.',
-    )
+    expect(copy.approve.confirmNote(figures)).toEqual({
+      heading: 'This can’t be undone.',
+      items: [
+        '17 kept shots go to Immich and the library.',
+        '31 discarded shots are deleted 14 days after the upload finishes.',
+      ],
+    })
+    expect(copy.approve.confirmNote(of(1, 1))).toEqual({
+      heading: 'This can’t be undone.',
+      items: [
+        '1 kept shot goes to Immich and the library.',
+        '1 discarded shot is deleted 14 days after the upload finishes.',
+      ],
+    })
   })
 
   it('takes the number of days from the API, never from itself', () => {
-    expect(copy.approve.note(copy.approveFigures(counts, 30))).toContain(
+    const said = (value: unknown): string => JSON.stringify(value)
+    expect(said(copy.approve.note(copy.approveFigures(counts, 30)))).toContain(
       'deleted 30 days after the upload finishes.',
     )
-    expect(copy.approve.note(copy.approveFigures(counts, 1))).toContain(
+    expect(said(copy.approve.note(copy.approveFigures(counts, 1)))).toContain(
       'deleted 1 day after the upload finishes.',
     )
-    expect(copy.approve.note(of(0, 3, 1))).toContain('deleted 1 day later.')
-    expect(copy.approve.confirmNothingNote(of(0, 3, 30))).toContain('deleted 30 days later.')
+    expect(said(copy.approve.note(of(0, 3, 1)))).toContain(
+      'deleted 1 day after the roll is closed.',
+    )
+    expect(said(copy.approve.confirmNothingNote(of(0, 3, 30)))).toContain(
+      'deleted 30 days after the roll is closed.',
+    )
   })
 
   it('asks a second time for a roll with no shot kept', () => {
     const none = of(0, 48)
-    expect(copy.approve.note(none)).toBe(
-      'Approving sends nothing to Immich. No shot is kept: all 48 shots are set aside and deleted 14 days later.',
-    )
+    const nothing = [
+      'Nothing goes to Immich.',
+      'All 48 shots are discarded.',
+      'They are deleted 14 days after the roll is closed.',
+    ]
+    expect(copy.approve.note(none)).toEqual({ heading: 'Approving this roll', items: nothing })
     expect(copy.approve.confirm(none)).toBe('Approve and upload nothing')
-    expect(copy.approve.confirmNote(none)).toBe(
-      'This can’t be undone. Nothing goes to Immich. No shot is kept: all 48 shots are set aside and deleted 14 days later.',
-    )
+    expect(copy.approve.confirmNote(none)).toEqual({
+      heading: 'This can’t be undone.',
+      items: nothing,
+    })
     expect(copy.approve.confirmNothing).toBe('Approve and keep nothing')
-    expect(copy.approve.confirmNothingNote(none)).toBe(
-      'No shot on this roll is kept. Nothing goes to Immich, and all 48 shots are set aside and deleted 14 days later. Press again to approve.',
-    )
+    expect(copy.approve.confirmNothingNote(none)).toEqual({
+      heading: 'No shot on this roll is kept.',
+      items: [
+        'Nothing goes to Immich.',
+        'All 48 shots are deleted 14 days after the roll is closed.',
+      ],
+      closing: 'Press again to approve.',
+    })
     const one = of(0, 1)
-    expect(copy.approve.note(one)).toBe(
-      'Approving sends nothing to Immich. The 1 shot is not kept: it is set aside and deleted 14 days later.',
-    )
-    expect(copy.approve.confirmNote(one)).toBe(
-      'This can’t be undone. Nothing goes to Immich. The 1 shot is not kept: it is set aside and deleted 14 days later.',
-    )
-    expect(copy.approve.confirmNothingNote(one)).toBe(
-      'The 1 shot on this roll is not kept. Nothing goes to Immich, and it is set aside and deleted 14 days later. Press again to approve.',
-    )
+    expect(copy.approve.note(one)).toEqual({
+      heading: 'Approving this roll',
+      items: [
+        'Nothing goes to Immich.',
+        'The 1 shot is discarded.',
+        'It is deleted 14 days after the roll is closed.',
+      ],
+    })
+    expect(copy.approve.confirmNothingNote(one)).toEqual({
+      heading: 'No shot on this roll is kept.',
+      items: ['Nothing goes to Immich.', 'The 1 shot is deleted 14 days after the roll is closed.'],
+      closing: 'Press again to approve.',
+    })
   })
 
-  it('says what the sheet shows while only the shots not kept are on it', () => {
-    expect(copy.header.showNotKept).toBe('Show not kept')
+  it('says what the sheet shows while only the discarded shots are on it', () => {
+    expect(copy.header.showDiscarded).toBe('Show discarded')
     expect(copy.header.showAll).toBe('Show all shots')
     expect(copy.approve.showing(figures)).toBe(
-      'Showing the 31 shots not kept. To change a decision, cancel first.',
+      'Showing the 31 discarded shots. To change a decision, cancel first.',
     )
     expect(copy.approve.showing(of(5, 1))).toBe(
-      'Showing the 1 shot not kept. To change a decision, cancel first.',
+      'Showing the 1 discarded shot. To change a decision, cancel first.',
     )
     expect(copy.group.metaShowing('Burst', 3, 6, '14:02')).toBe('Burst · 3 of 6 shots · 14:02')
     expect(copy.group.metaShowing('Single', 1, 1, '14:30')).toBe('Single · 14:30')
     expect(copy.group.metaShowing(null, 1, 2, null)).toBe('1 of 2 shots')
   })
 
-  it('labels the header’s counts: undecided in review, not kept past it', () => {
+  it('labels the header’s counts: undecided in review, rejected past it', () => {
     expect(copy.header.counts.kept).toBe('kept')
     expect(copy.header.counts.undecided).toBe('undecided')
-    expect(copy.header.counts.notKept).toBe('not kept')
+    expect(copy.header.counts.rejected).toBe('rejected')
     expect(Object.keys(copy.header.counts)).toEqual([
       'shots',
       'kept',
       'undecided',
-      'notKept',
+      'rejected',
       'videos',
     ])
   })
@@ -339,33 +426,52 @@ describe('the sentences the design system gives', () => {
     expect(copy.approve.result(roll({ state: 'ingested' }))).toBeNull()
   })
 
-  it('says what an approved roll waits for, and when the shots not kept go', () => {
+  it('says what an approved roll waits for, and when the rejected shots go', () => {
     const approved = roll({ state: 'approved', reviewable: false })
     expect(copy.approve.result(approved)).toEqual({
-      text: 'Approved. 17 shots are queued for upload to Immich. 31 shots not kept are set aside when the upload finishes, and deleted 14 days later. Decisions on this roll can no longer change.',
+      heading: 'Approved.',
+      items: [
+        '17 shots are queued for upload to Immich.',
+        '31 shots are rejected.',
+        'Rejected shots are deleted 14 days after the upload finishes.',
+        'Decisions on this roll can no longer change.',
+      ],
     })
     // Not "queued" once the upload has failed.
     expect(
-      copy.approve.result({ ...approved, upload: { status: 'failed', reason: 'x' } })?.text,
-    ).toBe(
-      'Approved. 17 shots are in the outbox. 31 shots not kept are set aside when the upload finishes, and deleted 14 days later. Decisions on this roll can no longer change.',
-    )
+      copy.approve.result({ ...approved, upload: { status: 'failed', reason: 'x' } })?.items,
+    ).toEqual([
+      '17 shots are in the outbox.',
+      '31 shots are rejected.',
+      'Rejected shots are deleted 14 days after the upload finishes.',
+      'Decisions on this roll can no longer change.',
+    ])
     const withCounts = (kept: number, notKept: number) =>
       copy.approve.result({
         ...approved,
         counts: { shots: kept + notKept, kept, not_kept: notKept, deleted: 0, videos: 0 },
-      })?.text
-    expect(withCounts(1, 1)).toBe(
-      'Approved. 1 shot is queued for upload to Immich. 1 shot not kept is set aside when the upload finishes, and deleted 14 days later. Decisions on this roll can no longer change.',
-    )
-    expect(withCounts(3, 0)).toBe(
-      'Approved. 3 shots are queued for upload to Immich. Decisions on this roll can no longer change.',
-    )
+      })?.items
+    expect(withCounts(1, 1)).toEqual([
+      '1 shot is queued for upload to Immich.',
+      '1 shot is rejected.',
+      'The rejected shot is deleted 14 days after the upload finishes.',
+      'Decisions on this roll can no longer change.',
+    ])
+    expect(withCounts(3, 0)).toEqual([
+      '3 shots are queued for upload to Immich.',
+      'Decisions on this roll can no longer change.',
+    ])
   })
 
   it('says an uploaded roll is not closed yet', () => {
     expect(copy.approve.result(roll({ state: 'uploaded', reviewable: false }))).toEqual({
-      text: 'Uploaded 17 shots to Immich. The roll isn’t closed yet: 31 shots not kept are set aside when it is, and deleted 14 days later.',
+      heading: 'Uploaded.',
+      items: [
+        '17 shots are in Immich.',
+        'The roll isn’t closed yet.',
+        '31 shots are rejected.',
+        'Rejected shots are deleted 14 days after the roll is closed.',
+      ],
     })
     const withCounts = (kept: number, notKept: number) =>
       copy.approve.result(
@@ -374,16 +480,17 @@ describe('the sentences the design system gives', () => {
           reviewable: false,
           counts: { shots: kept + notKept, kept, not_kept: notKept, deleted: 0, videos: 0 },
         }),
-      )
-    expect(withCounts(1, 1)).toEqual({
-      text: 'Uploaded 1 shot to Immich. The roll isn’t closed yet: 1 shot not kept is set aside when it is, and deleted 14 days later.',
-    })
-    expect(withCounts(3, 0)).toEqual({
-      text: 'Uploaded 3 shots to Immich. The roll isn’t closed yet.',
-    })
+      )?.items
+    expect(withCounts(1, 1)).toEqual([
+      '1 shot is in Immich.',
+      'The roll isn’t closed yet.',
+      '1 shot is rejected.',
+      'The rejected shot is deleted 14 days after the roll is closed.',
+    ])
+    expect(withCounts(3, 0)).toEqual(['3 shots are in Immich.', 'The roll isn’t closed yet.'])
   })
 
-  it('says a roll with nothing kept waits to be closed', () => {
+  it('says a roll with nothing kept waits to be closed, and that its decisions are final', () => {
     const nothing = (shots: number) =>
       copy.approve.result(
         roll({
@@ -393,45 +500,65 @@ describe('the sentences the design system gives', () => {
         }),
       )
     expect(nothing(48)).toEqual({
-      text: 'Approved. Nothing goes to Immich. No shot is kept: all 48 shots are set aside when the roll is closed, and deleted 14 days later.',
+      heading: 'Approved.',
+      items: [
+        'Nothing goes to Immich.',
+        'All 48 shots are rejected.',
+        'Rejected shots are deleted 14 days after the roll is closed.',
+        'Decisions on this roll can no longer change.',
+      ],
     })
-    expect(nothing(1)).toEqual({
-      text: 'Approved. Nothing goes to Immich. The 1 shot is not kept: it is set aside when the roll is closed, and deleted 14 days later.',
-    })
+    expect(nothing(1)?.items).toEqual([
+      'Nothing goes to Immich.',
+      'The 1 shot is rejected.',
+      'It is deleted 14 days after the roll is closed.',
+      'Decisions on this roll can no longer change.',
+    ])
   })
 
   it('names the folder, the files and the day for a closed roll, and how to rescue a file', () => {
     const closed = roll({ state: 'closed', reviewable: false, closed: true, set_aside: setAside })
-    const result = copy.approve.result(closed)
-    expect(result).toEqual({
-      text: 'Uploaded 17 shots to Immich. 31 shots not kept (52 files) are in',
-      path: '_rejected/2026-12-11_x100vi_01/',
-      rest: `on the server until ${localDay(setAside.delete_after)}, then deleted. To rescue one, copy it out of that folder before then.`,
+    const day = localDay(setAside.delete_after)
+    const folder = '_rejected/2026-12-11_x100vi_01/'
+    const files = (before: string) => ({ before, code: folder, after: ' on the server.' })
+    expect(copy.approve.result(closed)).toEqual({
+      heading: 'Closed.',
+      items: [
+        '17 shots are in Immich.',
+        '31 shots are rejected.',
+        files('Their 52 files are in '),
+        `They are deleted on ${day}.`,
+      ],
+      closing: 'To rescue one, copy it out of that folder before then.',
     })
     // The day is the API's delete_after, in the reader's zone, as the pipeline writes a day.
-    expect(localDay(setAside.delete_after)).toMatch(/^2026-12-2[67]$/)
+    expect(day).toMatch(/^2026-12-2[67]$/)
     // What was set aside comes from the files' stages (`set_aside`), not from the decisions.
+    const with_ = (counts: Counts, shots: number, many: number) =>
+      copy.approve.result({ ...closed, counts, set_aside: { ...setAside, shots, files: many } })
+        ?.items
+    expect(with_({ shots: 48, kept: 47, not_kept: 1, deleted: 0, videos: 2 }, 1, 1)).toEqual([
+      '47 shots are in Immich.',
+      '1 shot is rejected.',
+      files('Its 1 file is in '),
+      `It is deleted on ${day}.`,
+    ])
+    expect(with_({ shots: 48, kept: 0, not_kept: 48, deleted: 0, videos: 2 }, 48, 80)).toEqual([
+      'Nothing was uploaded.',
+      'All 48 shots are rejected.',
+      files('Their 80 files are in '),
+      `They are deleted on ${day}.`,
+    ])
+    expect(with_({ shots: 1, kept: 0, not_kept: 1, deleted: 0, videos: 0 }, 1, 2)).toEqual([
+      'Nothing was uploaded.',
+      'The 1 shot is rejected.',
+      files('Its 2 files are in '),
+      `They are deleted on ${day}.`,
+    ])
+    // Figures of four digits take a comma, as the mockup writes them.
     expect(
-      copy.approve.result({
-        ...closed,
-        counts: { shots: 48, kept: 47, not_kept: 1, deleted: 0, videos: 2 },
-        set_aside: { ...setAside, shots: 1, files: 1 },
-      })?.text,
-    ).toBe('Uploaded 47 shots to Immich. 1 shot not kept (1 file) is in')
-    expect(
-      copy.approve.result({
-        ...closed,
-        counts: { shots: 48, kept: 0, not_kept: 48, deleted: 0, videos: 2 },
-        set_aside: { ...setAside, shots: 48, files: 80 },
-      })?.text,
-    ).toBe('Nothing was uploaded. All 48 shots (80 files) are in')
-    expect(
-      copy.approve.result({
-        ...closed,
-        counts: { shots: 1, kept: 0, not_kept: 1, deleted: 0, videos: 0 },
-        set_aside: { ...setAside, shots: 1, files: 2 },
-      })?.text,
-    ).toBe('Nothing was uploaded. The 1 shot (2 files) is in')
+      with_({ shots: 936, kept: 10, not_kept: 926, deleted: 0, videos: 4 }, 926, 1838)?.[2],
+    ).toEqual(files('Their 1,838 files are in '))
   })
 
   it('tells a closed roll that kept everything from one whose other files are deleted', () => {
@@ -443,18 +570,22 @@ describe('the sentences the design system gives', () => {
       })
     // Every shot was kept: nothing was ever set aside.
     expect(withCounts(48, 0, 0)).toEqual({
-      text: 'Uploaded 48 shots to Immich. Nothing is set aside.',
+      heading: 'Closed.',
+      items: ['48 shots are in Immich.', 'No shot is rejected.'],
     })
     // The retention sweep has run: `counts.deleted` says so.
-    expect(withCounts(17, 31, 31)).toEqual({
-      text: 'Uploaded 17 shots to Immich. The 31 shots not kept were deleted.',
-    })
-    expect(withCounts(47, 1, 1)).toEqual({
-      text: 'Uploaded 47 shots to Immich. The 1 shot not kept was deleted.',
-    })
-    expect(withCounts(0, 48, 48)).toEqual({
-      text: 'Nothing was uploaded. The 48 shots not kept were deleted.',
-    })
+    expect(withCounts(17, 31, 31)?.items).toEqual([
+      '17 shots are in Immich.',
+      'The 31 rejected shots were deleted.',
+    ])
+    expect(withCounts(47, 1, 1)?.items).toEqual([
+      '47 shots are in Immich.',
+      'The 1 rejected shot was deleted.',
+    ])
+    expect(withCounts(0, 48, 48)?.items).toEqual([
+      'Nothing was uploaded.',
+      'The 48 rejected shots were deleted.',
+    ])
   })
 
   it('has a sentence for every roll state, and none says a file stays in the inbox', () => {
@@ -473,19 +604,19 @@ describe('the sentences the design system gives', () => {
       copy.errors.refusedDecision('keep', ['DSCF4129'], 'undecided', 'The catalogue is locked.'),
     ).toEqual({
       failed: 'The keep for DSCF4129 wasn’t saved.',
-      detail: 'DSCF4129 is still undecided.',
+      items: ['DSCF4129 is still undecided.'],
       reason: 'The catalogue is locked.',
     })
     expect(copy.errors.refusedDecision('undecided', ['DSCF4129'], 'keep', null)).toMatchObject({
       failed: 'The change to DSCF4129 wasn’t saved.',
     })
-    expect(copy.errors.refusedDecision('undecided', ['DSCF4129'], 'keep', null).detail).toMatch(
-      /^DSCF4129 is still kept\./,
+    expect(copy.errors.refusedDecision('undecided', ['DSCF4129'], 'keep', null).items[0]).toBe(
+      'DSCF4129 is still kept.',
     )
     expect(copy.errors.refusedDecision('undecided', ['A', 'B', 'C'], null, null)).toEqual({
       failed: 'The change to 3 shots wasn’t saved.',
-      detail:
-        'The 3 shots are as the server has them. The server didn’t answer. Check that it is running, then retry.',
+      items: ['The 3 shots are as the server has them.', 'The server didn’t answer.'],
+      closing: 'Check that it is running, then retry.',
     })
     expect(copy.errors.refusedDecision('keep', ['A', 'B', 'C'], null, null).failed).toBe(
       'The keep for 3 shots wasn’t saved.',
@@ -507,24 +638,33 @@ describe('the sentences the design system gives', () => {
       copy.errors.approvalShotsKept({ shots: 48, kept, not_kept: 48 - kept, deleted: 0, videos: 0 })
     expect(says(2)).toEqual({
       failed: 'The roll wasn’t approved.',
-      detail:
-        'A shot is kept now: the server holds 2 kept shots. The counts show the server’s. Check them, then approve again.',
+      items: [
+        'A shot is kept now: the server holds 2 kept shots.',
+        'The counts show the server’s.',
+      ],
+      closing: 'Check them, then approve again.',
     })
-    expect(says(1).detail).toContain('the server holds 1 kept shot.')
+    expect(says(1).items[0]).toBe('A shot is kept now: the server holds 1 kept shot.')
   })
 
   it('says where a set-aside shot’s files are, and that a deleted shot’s are gone', () => {
     expect(copy.tile.setAside).toBe('Set aside')
     expect(copy.tile.deleted).toBe('Deleted')
-    expect(copy.tile.notKept).toBe('Not kept')
+    expect(copy.tile.rejected).toBe('Rejected')
     expect(copy.detail.setAside).toBe('Set aside')
     expect(copy.detail.deleted).toBe('Deleted')
-    expect(copy.detail.deletedWhy).toBe(
-      'This shot was not kept. Its files were deleted after the roll was closed.',
-    )
-    expect(copy.detail.setAsideWhere(setAside.path, setAside.delete_after)).toBe(
-      `The files are in _rejected/2026-12-11_x100vi_01/ on the server until ${localDay(setAside.delete_after)}, then deleted.`,
-    )
+    expect(copy.detail.deletedWhy).toEqual([
+      'This shot was rejected.',
+      'Its files were deleted after the roll was closed.',
+    ])
+    expect(copy.detail.setAsideWhere(setAside.path, setAside.delete_after)).toEqual([
+      {
+        before: 'The files are in ',
+        code: '_rejected/2026-12-11_x100vi_01/',
+        after: ' on the server.',
+      },
+      `They are deleted on ${localDay(setAside.delete_after)}.`,
+    ])
   })
 
   it('names the hint for a clear failure a suggested skip', () => {
@@ -541,10 +681,14 @@ describe('the sentences the design system gives', () => {
   })
 
   it('says what a decision did in the past tense', () => {
-    expect(copy.toast.decided('keep', 1)).toBe('Kept 1 shot.')
-    expect(copy.toast.decided('keep', 3)).toBe('Kept 3 shots.')
-    expect(copy.toast.decided('undecided', 1)).toBe('Cleared the keep on 1 shot.')
-    expect(copy.toast.decided('undecided', 3)).toBe('Cleared the keep on 3 shots.')
+    // One shot is named: focus has moved on by the time the toast shows (mockup 261213-keyboard-review-flow).
+    expect(copy.toast.decided('keep', ['DSCF4135'])).toBe('Kept DSCF4135.')
+    expect(copy.toast.decided('undecided', ['DSCF4135'])).toBe('Cleared the keep on DSCF4135.')
+    // Many at once keep their count.
+    expect(copy.toast.decided('keep', ['DSCF4135', 'DSCF4136', 'DSCF4137'])).toBe('Kept 3 shots.')
+    expect(copy.toast.decided('undecided', ['DSCF4135', 'DSCF4136', 'DSCF4137'])).toBe(
+      'Cleared the keep on 3 shots.',
+    )
     expect(copy.toast.undoneOne('DSCF4129', 'undecided')).toBe(
       'Undone. DSCF4129 is undecided again.',
     )
@@ -637,16 +781,17 @@ describe('figures', () => {
 
   it('gives the retry command for a failed upload, once', () => {
     const silent = copy.errors.upload('2026-12-11_x100vi_01', 17, null)
-    expect(`${silent.detail} ${silent.command}`).toBe(
-      'The 17 shots are safe in the outbox. On the server, run image-roll upload 2026-12-11_x100vi_01 --retry',
-    )
+    expect([...silent.items, `${silent.closing} ${silent.command}`]).toEqual([
+      'The 17 shots are safe in the outbox.',
+      'On the server, run image-roll upload 2026-12-11_x100vi_01 --retry',
+    ])
     // The server's reason carries its own command, so the screen does not add a second one.
     const said = copy.errors.upload(
       '2026-12-11_x100vi_01',
       1,
       'Immich refused the key. Run: image-roll upload x --retry',
     )
-    expect(said.detail).toBe('The 1 shot is safe in the outbox.')
+    expect(said.items).toEqual(['The 1 shot is safe in the outbox.'])
     expect(said.command).toBeUndefined()
     expect(said.reason).toBe('Immich refused the key. Run: image-roll upload x --retry')
   })
@@ -660,5 +805,267 @@ describe('figures', () => {
 
   it('writes a signal name in sentence case', () => {
     expect(sentenceCase('sharpness')).toBe('Sharpness')
+  })
+})
+
+// W1 criterion 1: every row of brand/design-system/mockups/261213-lists-not-prose's table, in
+// its "As a list" words. A message with two or more facts is a heading, its items and what to
+// do; one fact is one item, drawn as a line with no bullet.
+describe('every message with several facts, as a heading and a list', () => {
+  const SILENT = 'The server didn’t answer.'
+  const LATE = 'The server didn’t answer in time.'
+  const SAME = 'Nothing on it has changed.'
+
+  it('lists why the rolls, a roll or a shot’s details didn’t load', () => {
+    expect(copy.errors.rollsUnreachable).toEqual({
+      failed: 'The rolls didn’t load.',
+      items: [SILENT, SAME],
+      closing: 'Check that image-roll is running on the server.',
+    })
+    expect(copy.errors.rollUnreachable('2026-12-13_x100vi_01')).toEqual({
+      failed: 'The roll 2026-12-13_x100vi_01 didn’t load.',
+      items: [SILENT, SAME],
+    })
+    expect(copy.errors.shotDetails('DSCF4129', null)).toEqual({
+      failed: 'The details for DSCF4129 didn’t load.',
+      items: [SILENT, SAME],
+    })
+    // The server's own words keep their line, and the one fact left stays a line.
+    expect(copy.errors.shotDetails('DSCF4129', 'No such shot.')).toEqual({
+      failed: 'The details for DSCF4129 didn’t load.',
+      items: [SAME],
+      reason: 'No such shot.',
+    })
+  })
+
+  it('lists what is true of a dataset that isn’t set up, then the command', () => {
+    expect(copy.errors.datasetNotReady).toEqual({
+      failed: 'The photos dataset isn’t set up.',
+      items: ['The server is running.', 'It has no catalogue yet.'],
+      closing: 'Check that the dataset is mounted, then on the server run',
+      command: 'image-roll init',
+    })
+  })
+
+  it('lists a decision or an undo the server didn’t answer, or answered late', () => {
+    expect(copy.errors.refusedDecision('keep', ['DSCF4129'], 'undecided', null)).toEqual({
+      failed: 'The keep for DSCF4129 wasn’t saved.',
+      items: ['DSCF4129 is still undecided.', SILENT],
+      closing: 'Check that it is running, then retry.',
+    })
+    expect(copy.errors.refusedUnknown('keep', ['DSCF4129'])).toEqual({
+      failed: 'It isn’t known whether the keep for DSCF4129 was saved.',
+      items: [LATE, 'DSCF4129 shows what the server last confirmed.'],
+      closing: 'Check it, then retry or dismiss this message.',
+    })
+    expect(copy.errors.refusedUnknown('keep', ['A', 'B']).items).toEqual([
+      LATE,
+      'The 2 shots show what the server last confirmed.',
+    ])
+    expect(copy.errors.undo(null)).toEqual({
+      failed: 'The last decision wasn’t undone.',
+      items: [SILENT, 'Every decision is as it was.'],
+      closing: 'Check that the server is running, then try again.',
+    })
+    expect(copy.errors.undo('Locked.')).toEqual({
+      failed: 'The last decision wasn’t undone.',
+      items: ['Every decision is as it was.'],
+      reason: 'Locked.',
+    })
+    expect(copy.errors.undoUnknown).toEqual({
+      failed: 'It isn’t known whether the last decision was undone.',
+      items: [LATE, 'The shots show what the server last confirmed.'],
+      closing: 'Check them, then press Z again if the decision is still there.',
+    })
+  })
+
+  it('lists why a roll wasn’t approved, and says every decision is as it was', () => {
+    expect(copy.errors.approvalChanged).toEqual({
+      failed: 'The roll wasn’t approved.',
+      items: [
+        'The server holds other decisions than the ones on screen when Approve was pressed.',
+        'The counts now show the server’s.',
+      ],
+      closing: 'Check them, then approve again.',
+    })
+    expect(copy.errors.approvalUnknown).toEqual({
+      failed: 'It isn’t known whether the roll was approved.',
+      items: [LATE, 'It may still be copying the files.', 'Every decision is as it was.'],
+      closing: 'Wait a minute, then approve again.',
+    })
+    expect(copy.errors.approval(null)).toEqual({
+      failed: 'The roll wasn’t approved.',
+      items: [SILENT, 'Every decision is as it was.'],
+      closing: 'Check that the server is running, then approve again.',
+    })
+    expect(copy.errors.approval('DSCF4127.RAF no longer matches its checksum.')).toEqual({
+      failed: 'The roll wasn’t approved.',
+      items: ['Every decision is as it was. Check the cause on the server, then approve again.'],
+      reason: 'DSCF4127.RAF no longer matches its checksum.',
+    })
+  })
+
+  it('lists a paused login and a failed logout', () => {
+    expect(copy.errors.loginPaused(5, true)).toEqual({
+      failed: 'The login is paused.',
+      items: [
+        'The user name or the password is wrong.',
+        'After 5 failed logins in a row, the server makes the next one wait.',
+      ],
+      closing: 'Check both, then log in again when the time is up.',
+    })
+    expect(copy.errors.loginPaused(5, false)).toEqual({
+      failed: 'The login is paused.',
+      items: [
+        'This login wasn’t checked.',
+        'After 5 failed logins in a row, the server makes the next one wait.',
+      ],
+      closing: 'Log in again when the time is up.',
+    })
+    expect(copy.errors.logOut(null)).toEqual({
+      failed: 'The logout didn’t work.',
+      items: [SILENT, 'This browser is still logged in.'],
+      closing: 'Check that image-roll is running on the server, then log out again.',
+    })
+  })
+
+  it('lists a failed card copy and analysis, and keeps the server’s message and hint', () => {
+    const failure = { message: 'Input/output error.', hint: 'Check the card.' }
+    expect(copy.errors.cardCopy({ removable: true, ...failure })).toEqual({
+      failed: 'The card wasn’t copied.',
+      items: ['Nothing on the card changed.', 'The card can be removed.'],
+      closing: 'Put it back in to copy it again.',
+      reason: 'Input/output error.',
+      hint: 'Check the card.',
+    })
+    expect(copy.errors.cardCopy({ removable: false, ...failure, hint: null })).toEqual({
+      failed: 'The card wasn’t copied.',
+      items: ['Nothing on the card changed.'],
+      reason: 'Input/output error.',
+    })
+    expect(
+      copy.errors.cardAnalysis({ roll: '2026-12-13_x100vi_02', removable: true, ...failure }),
+    ).toEqual({
+      failed: 'The analysis of 2026-12-13_x100vi_02 didn’t finish.',
+      items: ['The roll is saved.', 'The card can be removed.'],
+      reason: 'Input/output error.',
+      hint: 'Check the card.',
+    })
+  })
+
+  it('lists an upload waiting for a hand, and keeps one fact for a failed upload', () => {
+    expect(copy.errors.uploadWaiting('immich-go stopped.')).toEqual({
+      failed: 'The upload isn’t finished.',
+      items: ['The roll is approved.', 'Every original is safe on the server.'],
+      reason: 'immich-go stopped.',
+    })
+    expect(copy.errors.upload('2026-12-13_x100vi_01', 10, null)).toEqual({
+      failed: 'The upload to Immich failed.',
+      items: ['The 10 shots are safe in the outbox.'],
+      closing: 'On the server, run',
+      command: 'image-roll upload 2026-12-13_x100vi_01 --retry',
+    })
+  })
+
+  it('keeps an error with one fact as one line', () => {
+    for (const error of <copy.ErrorCopy[]>[
+      copy.errors.preview('DSCF4138'),
+      copy.errors.loginFailed,
+      copy.errors.loginEmpty,
+      copy.errors.loginBusy,
+      copy.errors.loginUnreachable,
+      copy.errors.loginUnknown,
+      copy.errors.approvalDropped,
+      copy.errors.approvalCancelled,
+      copy.errors.decisionOnApprovedRoll,
+      copy.errors.unknownRoll('x'),
+      copy.errors.unknownShot('1', 'x'),
+      copy.errors.unknownPage('/x'),
+    ]) {
+      expect(error.items, error.failed).toHaveLength(1)
+      expect(error.closing, error.failed).toBeUndefined()
+    }
+    expect(copy.errors.preview('DSCF4138').items).toEqual(['The original is safe on the server.'])
+  })
+
+  it('lists what the card band says once a copy is done, stalled or found nothing new', () => {
+    expect(copy.card.readyFacts(412, true)).toEqual({
+      items: ['It holds 412 shots.', 'The card can be removed.'],
+      closing: 'Don’t format it until the roll is in Immich.',
+    })
+    expect(copy.card.readyFacts(412, false)).toEqual({ items: ['It holds 412 shots.'] })
+    expect(copy.card.readyFacts(null, false)).toEqual({ items: [] })
+    expect(copy.card.nothingNewFacts(true)).toEqual({
+      items: ['No roll was made.', 'The card can be removed.'],
+    })
+    expect(copy.card.nothingNewFacts(false)).toEqual({ items: ['No roll was made.'] })
+    expect(copy.card.stalledCopy).toEqual({
+      items: ['The card reader may have stopped answering.', 'Nothing on the card changed.'],
+      closing: 'To see why, on the server run:',
+    })
+    expect(copy.card.stalledAnalysis).toEqual({
+      items: ['The analysis may have stopped.', 'The roll’s files are safe.'],
+      closing: 'To see why, on the server run:',
+    })
+  })
+
+  it('lists why a file isn’t in Immich, then what to do', () => {
+    expect(copy.notInImmich.detail(1, true)).toEqual({
+      items: [
+        'immich-go left it out of the upload.',
+        'It’s in the library with the other kept files.',
+      ],
+      closing: 'To put it in Immich, upload it from there by hand.',
+    })
+    expect(copy.notInImmich.detail(14, true)).toEqual({
+      items: [
+        'immich-go left them out of the upload.',
+        'They’re in the library with the other kept files.',
+      ],
+      closing: 'To put one in Immich, upload it from there by hand.',
+    })
+    expect(copy.notInImmich.detail(1, false)).toEqual({
+      items: [
+        'immich-go left it out of the upload.',
+        'It goes into the library with the other kept files when the roll is closed.',
+        'The list gives its path in the roll.',
+      ],
+      closing: 'Once it’s there, upload it by hand to put it in Immich.',
+    })
+    expect(copy.notInImmich.detail(2, false)).toEqual({
+      items: [
+        'immich-go left them out of the upload.',
+        'They go into the library with the other kept files when the roll is closed.',
+        'The list gives their paths in the roll.',
+      ],
+      closing: 'Once they’re there, upload one by hand to put it in Immich.',
+    })
+  })
+
+  it('writes each fact as a whole sentence with a full stop', () => {
+    const facts: string[] = []
+    const take = (value: unknown): void => {
+      if (typeof value !== 'object' || value === null) return
+      const items = (value as { items?: unknown }).items
+      if (Array.isArray(items)) {
+        for (const item of items) {
+          facts.push(typeof item === 'string' ? item : `${item.before}${item.code}${item.after}`)
+        }
+      }
+    }
+    const figures = copy.approveFigures(
+      { shots: 48, kept: 17, not_kept: 31, deleted: 0, videos: 2 },
+      14,
+    )
+    take(copy.approve.note(figures))
+    take(copy.approve.confirmNote(figures))
+    for (const state of ROLL_STATES)
+      take(copy.approve.result(rollHead({ state, reviewable: false })))
+    for (const error of Object.values(copy.errors)) take(error)
+    take(copy.errors.loginPaused(5, true))
+    take(copy.card.readyFacts(3, true))
+    take(copy.notInImmich.detail(3, false))
+    expect(facts.length).toBeGreaterThan(20)
+    for (const fact of facts) expect(fact, fact).toMatch(/^[A-Z0-9i].*\.$/)
   })
 })

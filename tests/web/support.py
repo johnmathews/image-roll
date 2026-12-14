@@ -67,8 +67,17 @@ def logged_in(app: FastAPI, *, base_url: str = BASE_URL, **options: Any) -> Iter
         yield client
 
 
-#: The two errors that carry the seconds until the next login is taken.
-LOGIN_REFUSALS = ("login_failed", "login_held")
+#: The seconds until the next password is checked, and the failures that start a wait.
+_WAIT = frozenset({"retry_after_seconds", "failures_before_wait"})
+
+#: The errors that carry more fields than the three every error has (docs/api.md §3).
+MORE_FIELDS: dict[str, frozenset[str]] = {
+    "login_failed": _WAIT,
+    "login_held": _WAIT,
+    "current_password_wrong": _WAIT,
+    "password_too_short": frozenset({"characters", "min_characters"}),
+    "password_too_long": frozenset({"characters", "max_characters"}),
+}
 
 
 def error_of(response: httpx.Response, status: int, code: str) -> Json:
@@ -77,14 +86,33 @@ def error_of(response: httpx.Response, status: int, code: str) -> Json:
     body = response.json()
     assert set(body) == {"error"}
     error: Json = body["error"]
-    # A refused login carries the wait as well (docs/api.md §4.10). No other error carries more.
-    more = {"retry_after_seconds", "failures_before_wait"} if code in LOGIN_REFUSALS else set()
-    assert set(error) == {"code", "message", "hint"} | more
+    # A refused password carries the wait, a refused new password its length. No other more.
+    assert set(error) == {"code", "message", "hint"} | MORE_FIELDS.get(code, frozenset())
     assert error["code"] == code
     assert isinstance(error["message"], str)
     assert len(error["message"]) > 20
     assert error["hint"] is None or len(error["hint"]) > 10
     return error
+
+
+#: A new password the account tests change to: 15 characters or more, and no other rule.
+NEW_PASSWORD = "a new pass phrase of plain words"
+
+
+def change_password(
+    client: TestClient,
+    current: str = TEST_PASSWORD,
+    new: str = NEW_PASSWORD,
+    again: str | None = None,
+    **headers: str,
+) -> httpx.Response:
+    """Send the Profile page's password change. ``again`` is ``new`` when left out."""
+    response: httpx.Response = client.post(
+        "/api/account/password",
+        json={"current": current, "new": new, "again": new if again is None else again},
+        headers=headers,
+    )
+    return response
 
 
 def roll_of(settings: Settings) -> Roll:

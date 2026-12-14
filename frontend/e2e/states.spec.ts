@@ -12,6 +12,8 @@ import {
   apiRoll,
   errorBanners,
   expect,
+  focusedShot,
+  lines,
   openSheet,
   readingOrder,
   sheetUrl,
@@ -54,7 +56,12 @@ test('a server that does not answer is said, and Retry rolls recovers', async ({
   await page.goto(demo.url)
   const alert = page.getByRole('alert')
   await expect(alert).toContainText('The rolls didn’t load.')
-  await expect(alert).toContainText('The server didn’t answer. Nothing on it has changed.')
+  await expect(lines(alert)).toHaveText([
+    'The rolls didn’t load.',
+    'The server didn’t answer.',
+    'Nothing on it has changed.',
+    'Check that image-roll is running on the server.',
+  ])
 
   await page.unroute('**/api/**')
   await alert.getByRole('button', { name: 'Retry rolls' }).click()
@@ -218,7 +225,7 @@ test('below 1000px the roll list is one press away', async ({ page, demo }) => {
   await expect(page).toHaveURL(new RegExp(`/rolls/${DEMO_ROLL}$`))
 
   await page.getByRole('button', { name: 'Commands' }).click()
-  await expect(page.getByRole('dialog', { name: 'Search and commands' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Commands', exact: true })).toBeVisible()
 })
 
 test('a phone has Keep shot, Open shot and Edit shot as buttons, acting on the tapped shot', async ({
@@ -234,14 +241,17 @@ test('a phone has Keep shot, Open shot and Edit shot as buttons, acting on the t
   await expect(bar.getByRole('button')).toHaveText(['Keep shot', 'Open shot', /^Edit shot/])
   await page.getByRole('button', { name: 'Keep shot' }).click()
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Kept')
-  // On a kept shot the first button clears the keep, and says so.
+  // Keep shot moves focus on, as P does. Back on the kept shot the first button clears the keep.
+  await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(order[2]!.id))
+  await tile(page, order[1]!.id).click()
   await expect(bar.getByRole('button')).toHaveText(['Clear keep', 'Open shot', /^Edit shot/])
   await page.getByRole('button', { name: 'Clear keep' }).click()
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  await tile(page, order[1]!.id).click()
   await page.getByRole('button', { name: 'Keep shot' }).click()
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Kept')
-  // The button follows the shot that has focus: the next one is undecided.
-  await tile(page, order[2]!.id).click()
+  // The button follows the shot that has focus: Keep shot moved it to the next, undecided one.
+  await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(order[2]!.id))
   await expect(bar.getByRole('button')).toHaveText(['Keep shot', 'Open shot', /^Edit shot/])
   await tile(page, order[1]!.id).click()
   await expect(bar.getByRole('button')).toHaveText(['Clear keep', 'Open shot', /^Edit shot/])
@@ -279,7 +289,7 @@ test('a page load logs no console error, and the tab has its icon', async ({ pag
 
   await openSheet(page, demo)
   await page.keyboard.press('Enter')
-  await expect(page.getByText('Files')).toBeVisible()
+  await expect(page.getByText('Files', { exact: true })).toBeVisible()
   await page.goto(`${demo.url}/rolls`)
   await expect(page.getByRole('main').getByRole('link')).toHaveCount(1)
 
@@ -325,7 +335,7 @@ test.describe('the words on screen', () => {
     await page.keyboard.press('Escape')
 
     await page.keyboard.press('Enter')
-    await expect(page.getByText('Files')).toBeVisible()
+    await expect(page.getByText('Files', { exact: true })).toBeVisible()
     await heldToTheVoice(page, 'the shot detail view')
     await page.keyboard.press('Escape')
 

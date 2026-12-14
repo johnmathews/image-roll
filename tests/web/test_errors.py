@@ -16,7 +16,7 @@ from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.web.app import create_app
 from image_roll.web.errors import http_error
-from tests.web.support import BASE_URL, error_of, logged_in, roll_of
+from tests.web.support import BASE_URL, TEST_PASSWORD, TEST_USER, error_of, logged_in, roll_of
 
 
 def test_an_unknown_api_path_is_a_json_404(reader: TestClient) -> None:
@@ -110,14 +110,22 @@ def test_a_busy_catalogue_is_a_503_that_says_to_try_again(
 def test_a_catalogue_that_is_no_database_is_an_error_that_names_the_file(
     dataset: Settings,
 ) -> None:
-    dataset.catalogue_db.write_bytes(b"not a database at all" * 400)
+    app = create_app(dataset)
+    with logged_in(app) as client:
+        dataset.catalogue_db.write_bytes(b"not a database at all" * 400)
+        session = error_of(client.get("/api/rolls"), 500, "operation_failed")
+        login = error_of(
+            client.post("/api/session", json={"username": TEST_USER, "password": TEST_PASSWORD}),
+            500,
+            "operation_failed",
+        )
 
-    with logged_in(create_app(dataset)) as client:
-        error = error_of(client.get("/api/rolls"), 500, "operation_failed")
-
+    # The login reads its password from the catalogue (ADR-0016), so the session and the
+    # login both meet the broken file first, and neither falls back to the settings file.
     # The file is named by its place in the dataset, never by the server's full path.
-    assert "10_cull/catalogue.db" in error["message"]
-    assert str(dataset.photos_root) not in json.dumps(error)
+    for error in (session, login):
+        assert "10_cull/catalogue.db" in error["message"]
+        assert str(dataset.photos_root) not in json.dumps(error)
 
 
 def test_a_validation_error_names_where_the_field_is(reader: TestClient) -> None:
@@ -162,6 +170,12 @@ def test_with_debug_on_the_api_documents_itself_under_api(shared: Settings) -> N
         "/api/tuning",
         "/api/tuning/preview",
         "/api/progress",
+        "/api/account",
+        "/api/account/password",
+        "/api/settings",
+        "/api/search/shots",
+        "/api/search/docs",
+        "/api/search/ask",
     } == paths
     assert docs.status_code == 200
 

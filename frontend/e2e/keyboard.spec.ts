@@ -104,26 +104,31 @@ test('P keeps, U clears the keep and Z undoes, and the counts and the toast foll
   await expect(tile(page, first.id).locator('[data-part="state"]')).toHaveText('Kept')
   await expect(tile(page, first.id).locator('svg.pencil')).toHaveAttribute('data-state', 'keep')
   await expect(count('kept')).toHaveText('1')
-  await expect(page.locator('[data-part="toast"]')).toContainText('Kept 1 shot.')
+  await expect(page.locator('[data-part="toast"]')).toContainText(`Kept ${first.name}.`)
+  expect(await focusedId(page)).toBe(second.id) // P moves on, as J does
 
   await expect(count('not-kept')).toHaveText(String(order.length - 1))
   await expect(page.locator('[data-part="approve-note"]')).toContainText(
-    `Approving sends 1 kept shot to Immich and the library. ${order.length - 1} shots are not kept: they are set aside and deleted 14 days after the upload finishes.`,
+    `${order.length - 1} discarded shots are deleted 14 days after the upload finishes.`,
   )
 
-  await page.keyboard.press('j')
   await page.keyboard.press('p')
   await expect(tile(page, second.id).locator('[data-part="state"]')).toHaveText('Kept')
   await expect(count('kept')).toHaveText('2')
+  await page.keyboard.press('k')
   await page.keyboard.press('u')
   await expect(tile(page, second.id).locator('[data-part="state"]')).toHaveText('Undecided')
   await expect(tile(page, second.id).locator('svg.pencil')).toHaveCount(0)
   await expect(count('kept')).toHaveText('1')
   await expect(count('not-kept')).toHaveText(String(order.length - 1))
-  await expect(page.locator('[data-part="toast"]')).toContainText('Cleared the keep on 1 shot.')
+  await expect(page.locator('[data-part="toast"]')).toContainText(
+    `Cleared the keep on ${second.name}.`,
+  )
+  expect(await focusedId(page)).toBe(order[2]!.id)
 
   await page.keyboard.press('z')
   await expect(tile(page, second.id).locator('[data-part="state"]')).toHaveText('Kept')
+  expect(await focusedId(page)).toBe(second.id) // focus goes back to the shot the undo restored
   await expect(count('kept')).toHaveText('2')
   await expect(page.locator('[data-part="toast"]')).toContainText(
     `Undone. ${second.name} is kept again.`,
@@ -169,13 +174,14 @@ test('⏎ opens the shot, J and K move on, and Esc goes back to the same shot', 
   expect(await focusedId(page)).toBe(order[1]!.id)
 })
 
-test('P and U work in the shot detail view, and the sheet shows the result', async ({
+test('P and U work in the shot detail view, load the next shot, and the sheet shows the result', async ({
   page,
   freshDemo,
 }) => {
   const order = readingOrder(await apiRoll(freshDemo))
   await openSheet(page, freshDemo)
   await page.keyboard.press('Enter')
+  const heading = page.getByRole('heading', { level: 1 })
   const state = page
     .getByRole('complementary', { name: 'About this shot' })
     .locator('[data-part="state"]')
@@ -183,14 +189,84 @@ test('P and U work in the shot detail view, and the sheet shows the result', asy
   const clear = page.getByRole('button', { name: /Clear keep/ })
   await expect(clear).toBeDisabled()
   await page.keyboard.press('p')
+  // The next shot loads: the first is kept behind it.
+  await expect(heading).toContainText(order[1]!.name)
+  await expect(page).toHaveURL(new RegExp(`/shots/${order[1]!.id}$`))
+  await expect(heading).toBeFocused()
+  await expect(state).toHaveText('Undecided')
+  await page.keyboard.press('k')
   await expect(state).toHaveText('Kept')
   await expect(clear).toBeEnabled()
   await page.keyboard.press('u')
+  await expect(heading).toContainText(order[1]!.name)
+  await page.keyboard.press('k')
   await expect(state).toHaveText('Undecided')
   await page.keyboard.press('p')
-  await expect(state).toHaveText('Kept')
   await page.keyboard.press('Escape')
   await expect(tile(page, order[0]!.id).locator('[data-part="state"]')).toHaveText('Kept')
+  await expect(tile(page, order[1]!.id)).toBeFocused()
+})
+
+test('P on the last shot keeps it and leaves focus there', async ({ page, freshDemo }) => {
+  const order = readingOrder(await apiRoll(freshDemo))
+  await openSheet(page, freshDemo)
+  for (let press = 1; press < order.length; press += 1) await page.keyboard.press('j')
+  const last = order.at(-1)!
+
+  await page.keyboard.press('p')
+
+  await expect(tile(page, last.id).locator('[data-part="state"]')).toHaveText('Kept')
+  expect(await focusedId(page)).toBe(last.id)
+  await expect(tile(page, last.id)).toBeFocused()
+})
+
+test('P moves across a group boundary, and P on a kept shot moves on with no toast', async ({
+  page,
+  freshDemo,
+}) => {
+  const roll = await apiRoll(freshDemo)
+  const group = roll.groups[0]!.shots
+  const next = roll.groups[1]!.shots[0]!
+  await openSheet(page, freshDemo)
+  for (let press = 1; press < group.length; press += 1) await page.keyboard.press('j')
+
+  await page.keyboard.press('p') // the last shot of the first group
+  await expect(page.locator('[data-part="toast"]')).toContainText(`Kept ${group.at(-1)!.name}.`)
+  expect(await focusedId(page)).toBe(next.id)
+  await expect(tile(page, next.id)).toBeFocused()
+
+  await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(1)
+  const writes: string[] = []
+  page.on('request', (request) => {
+    if (request.method() !== 'GET') writes.push(request.url())
+  })
+
+  await page.keyboard.press('k') // back to the kept shot
+  await page.keyboard.press('p') // kept already: nothing changes, focus moves on
+  expect(await focusedId(page)).toBe(next.id)
+  await page.keyboard.press('u') // undecided already: nothing changes, focus moves on
+  expect(await focusedId(page)).toBe(roll.groups[1]!.shots[1]?.id ?? roll.groups[2]!.shots[0]!.id)
+  // No new toast: the one from the keep still names its shot.
+  await expect(page.locator('[data-part="toast"]')).toContainText(`Kept ${group.at(-1)!.name}.`)
+  expect(writes).toEqual([])
+})
+
+test('a quick double P keeps two shots, and the toast names the second, which Z undoes', async ({
+  page,
+  freshDemo,
+}) => {
+  const order = readingOrder(await apiRoll(freshDemo))
+  await openSheet(page, freshDemo)
+
+  await page.keyboard.press('p')
+  await page.keyboard.press('p')
+  await expect(page.locator('[data-part="toast"]')).toContainText(`Kept ${order[1]!.name}.`)
+  await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(2)
+
+  await page.keyboard.press('z')
+  await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  await expect(tile(page, order[0]!.id).locator('[data-part="state"]')).toHaveText('Kept')
+  expect(await focusedId(page)).toBe(order[1]!.id)
 })
 
 test('the command palette opens on the keyboard, runs a command and gives focus back', async ({
@@ -202,7 +278,7 @@ test('the command palette opens on the keyboard, runs a command and gives focus 
   await page.keyboard.press('j')
 
   await page.keyboard.press('Control+k')
-  const palette = page.getByRole('dialog', { name: 'Search and commands' })
+  const palette = page.getByRole('dialog', { name: 'Commands', exact: true })
   await expect(palette).toBeVisible()
   await expect(palette.getByRole('textbox')).toBeFocused()
   await expect(palette.getByRole('option').first()).toHaveAttribute('data-highlighted', '')
@@ -248,10 +324,8 @@ test('the theme switches from the palette and is remembered', async ({ page, dem
 test('a held Z undoes one action, not every action', async ({ page, freshDemo }) => {
   const order = readingOrder(await apiRoll(freshDemo))
   await openSheet(page, freshDemo)
-  for (let shot = 0; shot < 3; shot += 1) {
-    await page.keyboard.press('p')
-    await page.keyboard.press('j')
-  }
+  // P keeps and moves on: three presses keep the first three shots.
+  for (let shot = 0; shot < 3; shot += 1) await page.keyboard.press('p')
   await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(3)
   const undos: string[] = []
   page.on('request', (request) => {
@@ -289,10 +363,8 @@ test('a held ⏎ on a button presses it once: Retry undo undoes one action', asy
   freshDemo,
 }) => {
   await openSheet(page, freshDemo)
-  for (let shot = 0; shot < 3; shot += 1) {
-    await page.keyboard.press('p')
-    await page.keyboard.press('j')
-  }
+  // P keeps and moves on: three presses keep the first three shots.
+  for (let shot = 0; shot < 3; shot += 1) await page.keyboard.press('p')
   await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(3)
   await page.route('**/undo', (route) => route.abort())
   await page.keyboard.press('z')
@@ -316,7 +388,10 @@ test('a held ⏎ on a button presses it once: Retry undo undoes one action', asy
   expect(undos).toEqual(['POST'])
 })
 
-test('a held J keeps walking, and a held P, U or ⏎ acts once', async ({ page, freshDemo }) => {
+test('a held J keeps walking, and a held P, U or ⏎ acts once and moves once', async ({
+  page,
+  freshDemo,
+}) => {
   const order = readingOrder(await apiRoll(freshDemo))
   await openSheet(page, freshDemo)
 
@@ -331,6 +406,8 @@ test('a held J keeps walking, and a held P, U or ⏎ acts once', async ({ page, 
   })
   await hold(page, 'p', 6)
   await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(1)
+  expect(await focusedId(page)).toBe(order[3]!.id) // one keep, one move
+  await page.keyboard.press('k')
   await hold(page, 'u', 6)
   await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(0)
   expect(writes).toEqual([
@@ -338,9 +415,11 @@ test('a held J keeps walking, and a held P, U or ⏎ acts once', async ({ page, 
     `/api/shots/${order[2]!.id}/decision`,
   ])
 
+  expect(await focusedId(page)).toBe(order[3]!.id)
+
   // A held ⏎ opens the shot and goes no further.
   await hold(page, 'Enter', 6)
-  await expect(page).toHaveURL(new RegExp(`/shots/${order[2]!.id}$`))
+  await expect(page).toHaveURL(new RegExp(`/shots/${order[3]!.id}$`))
 })
 
 test('a held palette shortcut opens the palette once', async ({ page, demo }) => {
@@ -350,5 +429,5 @@ test('a held palette shortcut opens the palette once', async ({ page, demo }) =>
   await hold(page, 'k', 3) // one press and three repeats: four toggles would close it again
   await page.keyboard.up('Control')
 
-  await expect(page.getByRole('dialog', { name: 'Search and commands' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Commands', exact: true })).toBeVisible()
 })

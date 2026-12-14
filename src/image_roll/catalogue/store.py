@@ -16,6 +16,11 @@ Retention (ADR-0010) has its own methods: :meth:`Catalogue.mark_archived`,
 :meth:`Catalogue.record_upload` records a roll's upload together with the files
 immich-go left out of it, which are not in Immich (ADR-0014).
 
+The login's password, once it is changed, is a row of its own:
+:meth:`Catalogue.stored_password`, :meth:`Catalogue.store_password` and
+:meth:`Catalogue.forget_password` (ADR-0016). The store keeps the hash as text and
+never reads it, and no event holds it.
+
 ``docs/catalogue.md`` describes the tables and the event log.
 """
 
@@ -67,6 +72,7 @@ from image_roll.catalogue.models import (
     ShotDraft,
     ShotShape,
     Stage,
+    StoredPassword,
 )
 
 ROLL_CREATED = "roll_created"
@@ -75,6 +81,8 @@ STAGE_CHANGED = "stage_changed"
 ROLL_STATE_CHANGED = "roll_state_changed"
 ROLL_RETIRED = "roll_retired"
 ROLL_REMOVED = "roll_removed"
+PASSWORD_CHANGED = "password_changed"
+PASSWORD_FORGOTTEN = "password_forgotten"
 
 #: Actions only the store's own methods write. ``record_event`` refuses them, so an
 #: event with one of these names always stands for a change that really happened.
@@ -86,6 +94,8 @@ STATE_CHANGE_ACTIONS: frozenset[str] = frozenset(
         ROLL_STATE_CHANGED,
         ROLL_RETIRED,
         ROLL_REMOVED,
+        PASSWORD_CHANGED,
+        PASSWORD_FORGOTTEN,
     }
 )
 
@@ -98,6 +108,9 @@ _RETENTION_METHODS: Mapping[Stage, str] = {
 
 #: How many values go into one ``IN (...)`` list. SQLite caps bound parameters.
 _CHUNK = 500
+
+#: How a stored password hash starts: the one kind the login reads (``image_roll.web.passwords``).
+_HASH_PREFIX = "scrypt:"
 
 
 class UnknownRollError(CatalogueError):
@@ -213,6 +226,88 @@ class CataloguedCopy:
     stage: Stage
     #: Where the keeper is under ``library/``. Set at stage ``archived``.
     library_path: PurePosixPath | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ShotMatch:
+    """What :meth:`Catalogue.search_shots` looks for. A field left ``None`` asks nothing.
+
+    ``text``, ``captured`` and ``clock`` are alternatives: a shot is found when any one of
+    them matches. Every other field is a condition each shot found meets. Text is
+    compared without regard to ASCII letter case. With no field set, every shot is found.
+    """
+
+    #: Part of the name of one of the shot's files, or of its camera's make and model with
+    #: or without the spaces.
+    text: str | None = None
+    #: The start of the capture time as stored, ``2026-12-11T14:05`` or a part of it.
+    captured: str | None = None
+    #: The start of the time of day, ``14:05`` or a part of it.
+    clock: str | None = None
+    #: A reason one of the shot's signals gave, or the reason for its suggestion.
+    reason: str | None = None
+    shape: ShotShape | None = None
+    suggestion: Suggestion | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FoundShot:
+    """A shot a search found, with what the contact sheet says of it."""
+
+    shot: Shot
+    roll: Roll
+    #: The shot's place in its roll by capture time, from 1, as the contact sheet numbers it.
+    frame: int
+    #: The shot's analysis: all ``None``, and ``has_preview`` false, without one.
+    group_id: int | None
+    group_position: int | None
+    position: int | None
+    rank: int | None
+    suggestion: Suggestion | None
+    suggestion_reason: str | None
+    has_preview: bool
+    #: Every signal's reasons, in the order the signals were measured.
+    reasons: tuple[str, ...]
+    #: The stages of the shot's files.
+    stages: frozenset[Stage]
+
+
+#: The one query behind :meth:`Catalogue.search_shots`. ``{where}`` is built from a
+#: :class:`ShotMatch` and holds only placeholders for its values.
+_SEARCH_SHOTS = """
+WITH numbered AS (
+    SELECT id, roll_id, key, shape, decision, capture_time, make, model,
+           ROW_NUMBER() OVER (
+               PARTITION BY roll_id ORDER BY capture_time IS NULL, capture_time, key
+           ) AS frame
+    FROM shots
+)
+SELECT n.id, n.roll_id, n.key, n.shape, n.decision, n.capture_time, n.make, n.model, n.frame,
+       rolls.name AS roll_name, rolls.source AS roll_source, rolls.state AS roll_state,
+       rolls.created_at AS roll_created_at,
+       a.group_id, g.position AS group_position, a.position, a.rank, a.suggestion,
+       a.suggestion_reason, a.source_file_id,
+       (SELECT json_group_array(DISTINCT stage) FROM files WHERE files.shot_id = n.id)
+           AS stages,
+       (SELECT json_group_array(value) FROM (
+            SELECT reason.value AS value
+            FROM analysis_signals AS signal, json_each(signal.reasons) AS reason
+            WHERE signal.shot_id = n.id
+            ORDER BY signal.rowid, reason.key
+       )) AS reasons
+FROM numbered AS n
+JOIN rolls ON rolls.id = n.roll_id
+LEFT JOIN analysis_shots AS a ON a.shot_id = n.id
+LEFT JOIN analysis_groups AS g ON g.id = a.group_id
+{where}
+ORDER BY n.roll_id DESC, g.position IS NULL, g.position, a.rank IS NULL, a.rank, a.position,
+         n.frame
+"""
+
+#: The name of a file, the part of its path after the last slash.
+_FILE_NAME = (
+    "substr(files.rel_path, length(rtrim(files.rel_path, replace(files.rel_path, '/', ''))) + 1)"
+)
 
 
 class Catalogue:
@@ -602,6 +697,52 @@ class Catalogue:
             (roll_id,),
         )
         return [_shot(row) for row in rows]
+
+    def search_shots(self, match: ShotMatch) -> list[FoundShot]:
+        """The shots of every roll that ``match`` finds, in one query.
+
+        The newest roll comes first. Inside a roll the shots come in the contact sheet's
+        order: the analysis groups in order, best rank first, then the shots with no
+        score, then the shots analysis left out, in capture order.
+        """
+        conditions: list[str] = []
+        parameters: list[object] = []
+        alternatives: list[str] = []
+        if match.text is not None:
+            text = match.text.lower()
+            alternatives += [
+                "EXISTS (SELECT 1 FROM files WHERE files.shot_id = n.id "
+                f"AND instr(lower({_FILE_NAME}), ?) > 0)",
+                "instr(lower(coalesce(n.make, '') || ' ' || coalesce(n.model, '')), ?) > 0",
+                "instr(lower(replace(coalesce(n.make, '') || coalesce(n.model, ''), ' ', '')), ?)"
+                " > 0",
+            ]
+            parameters += [text, text, text.replace(" ", "")]
+        if match.captured is not None:
+            alternatives.append("substr(lower(n.capture_time), 1, length(?)) = ?")
+            parameters += [match.captured.lower()] * 2
+        if match.clock is not None:
+            alternatives.append("substr(n.capture_time, 12, length(?)) = ?")
+            parameters += [match.clock] * 2
+        if alternatives:
+            conditions.append("(" + " OR ".join(alternatives) + ")")
+        if match.reason is not None:
+            conditions.append(
+                "(a.suggestion_reason = ? OR EXISTS (SELECT 1 FROM analysis_signals AS signal, "
+                "json_each(signal.reasons) AS reason "
+                "WHERE signal.shot_id = n.id AND reason.value = ?))"
+            )
+            parameters += [match.reason] * 2
+        if match.shape is not None:
+            conditions.append("n.shape = ?")
+            parameters.append(match.shape.value)
+        if match.suggestion is not None:
+            conditions.append("a.suggestion = ?")
+            parameters.append(match.suggestion.value)
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        return [
+            _found_shot(row) for row in self._select(_SEARCH_SHOTS.format(where=where), parameters)
+        ]
 
     def list_files(
         self, *, roll_id: int | None = None, shot_id: int | None = None
@@ -1386,6 +1527,64 @@ class Catalogue:
         rows = self._select(f"SELECT * FROM events{where} ORDER BY id", values)
         return [_event(row) for row in rows]
 
+    # --- the login's password ----------------------------------------------------------------
+    #
+    # Once the review app's password is changed, the catalogue holds its hash (ADR-0016,
+    # ``docs/catalogue.md`` §13). The login reads it at every check. The hash is text here:
+    # the store neither hashes nor checks a password, and no event holds it.
+
+    def stored_password(self) -> StoredPassword | None:
+        """The password the catalogue holds, or ``None`` when none was changed."""
+        rows = self._select("SELECT * FROM account WHERE id = 1")
+        return _stored_password(rows[0]) if rows else None
+
+    def store_password(self, username: str, password_hash: str, *, actor: str) -> StoredPassword:
+        """Hold ``password_hash`` as the password of ``username``, replacing any held before.
+
+        One transaction writes the row and one ``password_changed`` event, whose
+        detail names the user and never the hash. An empty user name or actor, and a
+        hash that does not start with ``scrypt:``, are faults in the caller
+        (``ValueError``), and nothing is written.
+        """
+        _require_actor(actor)
+        if not username.strip():
+            raise ValueError("username is empty: a stored password is the password of a user")
+        if not password_hash.startswith(_HASH_PREFIX):
+            # The message never repeats the value: it may be a password typed by mistake.
+            raise ValueError(
+                f"password_hash does not start with {_HASH_PREFIX!r}: the catalogue holds the "
+                "hash image-roll hash-password makes, never a password"
+            )
+        stored = StoredPassword(
+            user=username, password_hash=password_hash, changed_at=_now(), changed_by=actor
+        )
+        with self._transaction():
+            self._connection.execute(
+                "INSERT INTO account (id, username, password_hash, changed_at, changed_by) "
+                "VALUES (1, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET "
+                "username = excluded.username, password_hash = excluded.password_hash, "
+                "changed_at = excluded.changed_at, changed_by = excluded.changed_by",
+                (username, password_hash, _timestamp(stored.changed_at), actor),
+            )
+            self._log(PASSWORD_CHANGED, actor, detail={"user": username}, at=stored.changed_at)
+        return stored
+
+    def forget_password(self, *, actor: str) -> StoredPassword | None:
+        """Remove the password the catalogue holds, so the settings file's applies again.
+
+        One transaction removes the row and logs one ``password_forgotten`` event.
+        Returns the row it removed. With none held it writes nothing and returns ``None``.
+        """
+        _require_actor(actor)
+        with self._transaction():
+            rows = self._connection.execute("SELECT * FROM account WHERE id = 1").fetchall()
+            if not rows:
+                return None
+            removed = _stored_password(rows[0])
+            self._connection.execute("DELETE FROM account WHERE id = 1")
+            self._log(PASSWORD_FORGOTTEN, actor, detail={"user": removed.user})
+        return removed
+
     # --- analysis --------------------------------------------------------------------------
     #
     # Analysis results are suggestions: groups, scores, a suggested pick and suggested
@@ -1892,6 +2091,30 @@ def _shot(row: sqlite3.Row) -> Shot:
     )
 
 
+def _found_shot(row: sqlite3.Row) -> FoundShot:
+    analysed = row["position"] is not None
+    return FoundShot(
+        shot=_shot(row),
+        roll=Roll(
+            id=row["roll_id"],
+            name=row["roll_name"],
+            source=row["roll_source"],
+            state=RollState(row["roll_state"]),
+            created_at=datetime.fromisoformat(row["roll_created_at"]),
+        ),
+        frame=row["frame"],
+        group_id=row["group_id"],
+        group_position=row["group_position"],
+        position=row["position"],
+        rank=row["rank"],
+        suggestion=Suggestion(row["suggestion"]) if analysed else None,
+        suggestion_reason=row["suggestion_reason"],
+        has_preview=row["source_file_id"] is not None,
+        reasons=tuple(json.loads(row["reasons"])),
+        stages=frozenset(Stage(stage) for stage in json.loads(row["stages"])),
+    )
+
+
 def _file(row: sqlite3.Row) -> FileRecord:
     return FileRecord(
         id=row["id"],
@@ -1967,6 +2190,15 @@ def _retired_file(row: sqlite3.Row) -> RetiredFile:
         fate_at=datetime.fromisoformat(row["fate_at"]),
         library_path=_optional_path(row["library_path"]),
         set_aside_at=_optional_datetime(row["set_aside_at"]),
+    )
+
+
+def _stored_password(row: sqlite3.Row) -> StoredPassword:
+    return StoredPassword(
+        user=row["username"],
+        password_hash=row["password_hash"],
+        changed_at=datetime.fromisoformat(row["changed_at"]),
+        changed_by=row["changed_by"],
     )
 
 

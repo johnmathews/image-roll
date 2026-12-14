@@ -1,4 +1,4 @@
-<!-- @dsCard group="Controls" height=300 subtitle="A label over one line of typed text" -->
+<!-- @dsCard group="Controls" height=380 subtitle="A label over one line of typed text, with a hint under it where one helps" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -20,6 +20,8 @@
   /* Under 640px a field is 44px tall, and its text is 16px so a phone does not zoom the page.
      The preview shows that size by name, so each example keeps its size at any card width. */
   .field.is-touch input { height: 44px; font-size: 16px; }
+  /* The hint under a field: what it takes, named as the field's description. */
+  .field-hint { color: var(--ink-secondary); }
   .stack { display: grid; gap: var(--space-4); }
   .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3) var(--space-4); }
   .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
@@ -33,6 +35,10 @@
 <div class="eg-block"><p class="eg caption">With focus</p><label class="field"><span class="caption">User name</span><input class="body is-focus" type="text" value="" autocomplete="off"></label></div>
 <div class="eg-block"><p class="eg caption">Filled in</p><label class="field"><span class="caption">User name</span><input class="body" type="text" value="demo" autocomplete="off"></label></div>
 <div class="eg-block"><p class="eg caption">A password shows as dots</p><label class="field"><span class="caption">Password</span><input class="body" type="password" value="demo-password" autocomplete="off"></label></div>
+</div>
+<div class="row">
+<div class="eg-block"><p class="eg caption">With a hint under the field</p><div class="field"><label class="field"><span class="caption">New password</span><input class="body" type="password" value="" autocomplete="off" aria-describedby="hint-new"></label><p class="caption field-hint" id="hint-new">At least 15 characters.</p></div></div>
+<div class="eg-block"><p class="eg caption">With a hint, typed in, with focus</p><div class="field"><label class="field"><span class="caption">New password</span><input class="body is-focus" type="password" value="a long pass phrase" autocomplete="off" aria-describedby="hint-new-2"></label><p class="caption field-hint" id="hint-new-2">At least 15 characters.</p></div></div>
 </div>
 <div class="row">
 <div class="eg-block"><p class="eg caption">Under 640px: 44px tall, with 16px text</p><label class="field is-touch"><span class="caption">User name</span><input class="body" type="text" value="demo" autocomplete="off"></label></div>

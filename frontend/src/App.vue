@@ -1,24 +1,40 @@
 <script setup lang="ts">
 /**
- * The whole app: the shell, the screen the address names, the command palette, and the one SVG
- * filter every pencil mark shares. The login screen stands alone: no shell and no palette
- * (components/LoginScreen/README.md).
+ * The whole app: the shell, the screen the address names, the command palette, the search
+ * panel, the shortcut sheet, the app's own keys, and the one SVG filter every pencil mark shares. The login screen
+ * stands alone: no shell, no palette and no sheet (components/LoginScreen/README.md).
+ *
+ * The app's keys (`?`, `/`, G then R, C, S or P, ⇧A, ⇧J, ⇧K, ⇧T) work on every screen of the shell
+ * and are heard before the screen's own (docs/frontend.md §5).
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 
+import { api } from '@/api/client'
 import AppButton from '@/components/AppButton.vue'
 import AppShell from '@/components/AppShell.vue'
 import CardProgress from '@/components/CardProgress.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
 import InlineError from '@/components/InlineError.vue'
 import PencilFilter from '@/components/PencilFilter.vue'
+import SearchPanel from '@/components/SearchPanel.vue'
+import ShortcutSheet from '@/components/ShortcutSheet.vue'
 import { sayEditComing } from '@/composables/editComing'
-import { onPaletteKey, paletteOpen } from '@/composables/shortcuts'
+import {
+  approveByKey,
+  onPaletteKey,
+  paletteKeycap,
+  paletteOpen,
+  searchOpen,
+  sheetOpen,
+  useAppShortcuts,
+} from '@/composables/shortcuts'
 import { useTheme } from '@/composables/theme'
 import { buildCommands } from '@/lib/commands'
 import * as copy from '@/lib/copy'
+import { type ShortcutId, goPlaces, shortcutGroups } from '@/lib/keymap'
 import { serverSays } from '@/lib/failures'
+import { lastRoll, logOut as endSession, typingKept } from '@/router'
 import { useProgressStore } from '@/stores/progress'
 import { useRollsStore } from '@/stores/rolls'
 import { useSessionStore } from '@/stores/session'
@@ -48,12 +64,16 @@ const screen = computed(() =>
 const currentRoll = computed(() =>
   typeof route.params.name === 'string' ? route.params.name : null,
 )
+/** The account page on screen, if any (mockup 261213-account-settings-profile). */
+const page = computed(() =>
+  route.name === 'profile' ? 'profile' : route.name === 'settings' ? 'settings' : null,
+)
 /** True when the roll in the store is the one on screen, loaded. */
 const onRoll = computed(
   () => screen.value !== 'other' && sheet.status === 'ready' && sheet.name === currentRoll.value,
 )
 
-/** The suggested picks that are not kept yet. A suggested skip needs no command: it is not kept. */
+/** The suggested picks not marked keep yet. A suggested skip needs no command: it is not marked keep. */
 const picksToKeep = computed(() =>
   onRoll.value
     ? sheet.order
@@ -69,10 +89,124 @@ const place = computed(() =>
 
 const toSheet = (name: string) => router.push({ name: 'sheet', params: { name } })
 
-/** Ends the session and shows the login screen. A logout that fails is said above the screen. */
-async function logOut(): Promise<void> {
-  if (await session.logOut()) await router.push({ name: 'login' })
+/**
+ * A phone has no keys, so nothing offers the shortcut sheet there. A narrow window with a fine
+ * pointer (a narrowed desktop browser) still has its keyboard.
+ */
+const PHONE = '(max-width: 639px) and (pointer: coarse)'
+const phone = ref(false)
+let phoneQuery: MediaQueryList | null = null
+const readPhone = (): void => {
+  phone.value = phoneQuery?.matches ?? false
 }
+
+/**
+ * Approve roll's first press. Its buttons are on the contact sheet, so the large view closes and
+ * the shot view gives way to the sheet. From ⇧A focus goes to the confirm button, from the
+ * palette to Cancel (brand-design.md §10, call 71).
+ */
+async function beginApprove(byKey: boolean): Promise<void> {
+  if (!onRoll.value) return
+  // A roll past review says so, as P does.
+  if (!sheet.reviewable) return sheet.sayReadOnly()
+  if (sheet.approval.step !== 'idle') return
+  // A change that wasn't saved keeps Approve roll off: the toast says so where the reader is.
+  if (sheet.blocked > 0) return sheet.beginApprove()
+  approveByKey.value = byKey
+  sheet.closeLarge()
+  if (screen.value === 'detail' && currentRoll.value !== null) await toSheet(currentRoll.value)
+  sheet.beginApprove()
+}
+
+/** ⇧J and ⇧K: the next or the previous roll in the roll list's order. */
+function stepRoll(by: 1 | -1): void {
+  const list = rolls.rolls
+  const at = list.findIndex((each) => each.name === currentRoll.value)
+  // With no roll on screen ⇧J opens the first roll and ⇧K the last.
+  const target = at === -1 ? (by === 1 ? list[0] : list.at(-1)) : list[at + by]
+  if (target) void toSheet(target.name)
+}
+
+const toRollList = (): void => void router.push({ name: 'rolls' })
+const toProfile = (): void => void router.push({ name: 'profile' })
+const toSettings = (): void => void router.push({ name: 'settings' })
+
+/** Where each G sequence of the keyboard map goes. G then C goes to the roll last open in this tab. */
+const GO: Partial<Record<ShortcutId, () => void>> = {
+  rollList: toRollList,
+  lastSheet: () =>
+    void (lastRoll.value !== null ? toSheet(lastRoll.value) : router.push({ name: 'home' })),
+  settings: toSettings,
+  profile: toProfile,
+}
+/** A key that would leave the page does nothing while the page keeps typing (`typingKept`). */
+const unlessTyping = (go: () => void) => (): void => {
+  if (!typingKept.value) go()
+}
+const places = Object.fromEntries(
+  goPlaces().flatMap((place) => {
+    const go = GO[place.id]
+    return go ? [[place.key.k.toLowerCase(), unlessTyping(go)] as const] : []
+  }),
+)
+
+const paletteKey = paletteKeycap()
+const sheetGroups = computed(() =>
+  shortcutGroups({ paletteKey, otherTheme: other(), canLogOut: session.canLogOut }),
+)
+
+/**
+ * Whether the server has the documentation server's settings, and where its links go: what the
+ * search panel needs before it offers docs (docs/frontend.md §14). Read when the app shows, and
+ * again when the panel opens after a read that failed. Null until known.
+ */
+const docsFact = ref<{ set: boolean; linkBase: string | null } | null>(null)
+let readingDocsFact = false
+async function readDocsFact(): Promise<void> {
+  if (readingDocsFact || docsFact.value !== null) return
+  readingDocsFact = true
+  try {
+    const { docs_server } = await api.getSettings()
+    docsFact.value = { set: docs_server.set, linkBase: docs_server.link_base }
+  } catch {
+    // Left unknown: the panel searches shots alone until a read works.
+  } finally {
+    readingDocsFact = false
+  }
+}
+watch(searchOpen, (open) => {
+  if (open) void readDocsFact()
+})
+
+/** On a roll's sheet or shot view the search starts in that roll; elsewhere in every roll. */
+const searchRoll = computed(() => (screen.value === 'other' ? null : currentRoll.value))
+
+/** A shot found: the large view closes, and the shot view opens on the shot's own roll. */
+function openFound(found: { roll: string; id: number }): void {
+  sheet.closeLarge()
+  void router.push({ name: 'shot', params: { name: found.roll, id: found.id } })
+}
+
+/** The panel closed: focus goes back to the shot, unless a found shot was opened. */
+function searchClosed(openedShot: boolean): void {
+  if (!openedShot) restoreFocus()
+}
+
+useAppShortcuts(
+  {
+    '?': () => (sheetOpen.value = true),
+    '/': () => (searchOpen.value = true),
+    'shift+a': () => void beginApprove(true),
+    'shift+j': unlessTyping(() => stepRoll(1)),
+    'shift+k': unlessTyping(() => stepRoll(-1)),
+    'shift+t': toggle,
+  },
+  places,
+  () => inApp.value,
+)
+
+/** Ends the session and shows the login screen. A logout that fails is said above the screen. */
+const logOut = (): Promise<void> => endSession(router)
 const logoutFailure = computed(() =>
   session.logoutError ? copy.errors.logOut(serverSays(session.logoutError)) : null,
 )
@@ -90,9 +224,13 @@ const sections = computed(() =>
     currentRoll: currentRoll.value,
     otherTheme: other(),
     canLogOut: session.canLogOut,
+    large: onRoll.value && sheet.large,
+    keyboard: !phone.value,
+    page: page.value,
     actions: {
-      keep: () => void sheet.decide('keep'),
-      clear: () => void sheet.decide('undecided'),
+      // As P and U: decide, then focus the next shot (mockup 261213-keyboard-review-flow).
+      keep: () => sheet.decideAndMove('keep'),
+      clear: () => sheet.decideAndMove('undecided'),
       edit: sayEditComing,
       open: () => {
         if (sheet.name !== null && sheet.focusedId !== null) {
@@ -106,14 +244,16 @@ const sections = computed(() =>
       },
       undo: () => void sheet.undo(),
       keepPicks: () => void sheet.decide('keep', picksToKeep.value),
-      approve: async () => {
-        if (screen.value === 'detail' && currentRoll.value !== null)
-          await toSheet(currentRoll.value)
-        sheet.beginApprove()
-      },
+      approve: () => void beginApprove(false),
       goTo: (name) => void toSheet(name),
       switchTheme: toggle,
       logOut: () => void logOut(),
+      viewLarge: () => sheet.openLarge(),
+      leaveLarge: () => sheet.closeLarge(),
+      rollList: toRollList,
+      shortcuts: () => (sheetOpen.value = true),
+      openProfile: toProfile,
+      openSettings: toSettings,
     },
   }),
 )
@@ -124,10 +264,34 @@ const sections = computed(() =>
  */
 function restoreFocus(): void {
   setTimeout(() => {
+    // The palette's "Keyboard shortcuts" opened the sheet, which holds focus now.
+    if (sheetOpen.value) return
     const active = document.activeElement
     if (active instanceof HTMLElement && active !== document.body) return
     document.querySelector<HTMLElement>('[data-shot-id][tabindex="0"], [data-focus-home]')?.focus()
   }, 0)
+}
+
+/** What had focus when the shortcut sheet opened. */
+let beforeSheet: Element | null = null
+watch(sheetOpen, (open) => {
+  if (open) beforeSheet = document.activeElement
+})
+
+/** The sheet closed: focus goes back to what had it, or to the focused shot when that is gone. */
+function sheetClosed(): void {
+  const target = beforeSheet
+  beforeSheet = null
+  // ⌘K closed the sheet to open the palette, which takes focus itself.
+  if (paletteOpen.value) return
+  const back =
+    target instanceof HTMLElement &&
+    target !== document.body &&
+    target.isConnected &&
+    // The palette is gone once it closes; the large view is still open behind the sheet.
+    target.closest('[data-part="palette"]') === null
+  if (back) target.focus()
+  else restoreFocus()
 }
 
 /** The server changes rolls by itself: an analysis ends, an upload ends. Look again on return. */
@@ -172,8 +336,11 @@ watch(
   inApp,
   (shown) => {
     paletteOpen.value = false
+    sheetOpen.value = false
+    searchOpen.value = false
     if (shown) {
       void rolls.load()
+      void readDocsFact()
       progress.start()
     } else progress.stop()
   },
@@ -183,10 +350,17 @@ watch(
 onMounted(() => {
   window.addEventListener('keydown', onPaletteKey)
   document.addEventListener('visibilitychange', onVisible)
+  // jsdom has no matchMedia: a window that cannot say is taken as one with keys.
+  if (typeof window.matchMedia === 'function') {
+    phoneQuery = window.matchMedia(PHONE)
+    readPhone()
+    phoneQuery.addEventListener('change', readPhone)
+  }
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onPaletteKey)
   document.removeEventListener('visibilitychange', onVisible)
+  phoneQuery?.removeEventListener('change', readPhone)
   progress.stop()
 })
 </script>
@@ -203,7 +377,10 @@ onBeforeUnmount(() => {
       :current="currentRoll"
       :status="rolls.status"
       :analysing="progress.analysing"
+      :page="page"
+      :can-log-out="session.canLogOut"
       @commands="paletteOpen = true"
+      @search="searchOpen = true"
     >
       <CardProgress
         :view="progress.view"
@@ -221,5 +398,18 @@ onBeforeUnmount(() => {
       <RouterView />
     </AppShell>
     <CommandPalette v-model:open="paletteOpen" :sections="sections" @closed="restoreFocus" />
+    <SearchPanel
+      v-model:open="searchOpen"
+      :roll="searchRoll"
+      :docs="docsFact"
+      @open-shot="openFound"
+      @closed="searchClosed"
+    />
+    <ShortcutSheet
+      v-model:open="sheetOpen"
+      :groups="sheetGroups"
+      :palette-key="paletteKey"
+      @closed="sheetClosed"
+    />
   </template>
 </template>

@@ -1,4 +1,4 @@
-<!-- @dsCard group="Messages" height=526 subtitle="What failed, what is safe, and the one thing to do" -->
+<!-- @dsCard group="Messages" height=1000 subtitle="What failed, what is safe, and the one thing to do; and its plain sibling, the result note" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -27,6 +27,12 @@
   .msg code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
   .msg-reason { color: var(--ink-secondary); }
   .msg-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  /* Two or more facts (foundations.md, Lists): the first line, one fact per item, then what to do. */
+  .m { display: grid; gap: var(--space-1); justify-items: start; min-width: 0; }
+  .m-items { display: grid; gap: var(--space-0-5); min-width: 0; max-width: 60ch; }
+  .m-items li { position: relative; padding-left: var(--space-4); }
+  .m-items li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
+  .m-todo { margin-top: var(--space-0-5); }
   .stack { display: grid; gap: var(--space-4); }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
   .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
@@ -46,13 +52,34 @@
 <div class="msg-actions"><button class="btn btn-secondary label" type="button">Retry keep</button><button class="btn btn-secondary label" type="button">Show shot</button><button class="btn btn-secondary label" type="button">Dismiss message</button></div>
 </div>
 <div class="msg" role="alert">
+<div class="m">
 <p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The rolls didn’t load.</span></p>
-<p>The server didn’t answer. Nothing on it has changed.</p>
+<ul class="m-items"><li>The server didn’t answer.</li><li>Nothing on it has changed.</li></ul>
+<p class="m-todo">Check that image-roll is running on the server.</p>
+</div>
 <button class="btn btn-secondary label" type="button">Retry rolls</button>
 </div>
 <div class="msg" role="alert">
 <p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The upload to Immich failed.</span></p>
-<p>The 36 shots are safe in the outbox. On the server, run <code>image-roll upload 2026-12-02_x100vi_02 --retry</code></p>
+<p>The 36 shots are safe in the outbox.</p>
+<p>On the server, run <code>image-roll upload 2026-12-02_x100vi_02 --retry</code></p>
+</div>
+<div class="msg" role="alert">
+<div class="m">
+<p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>It isn’t known whether the roll was approved.</span></p>
+<ul class="m-items"><li>The server didn’t answer in time.</li><li>It may still be copying the files.</li><li>Every decision is as it was.</li></ul>
+<p class="m-todo">Wait a minute, then approve again.</p>
+</div>
+</div>
+<div class="msg" role="alert">
+<p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The password wasn’t changed.</span></p>
+<p>The new password has 9 characters. It needs at least 15.</p>
+</div>
+<div class="msg" role="status" aria-label="Password changed">
+<div class="m">
+<p class="label">Password changed.</p>
+<ul class="m-items"><li>This browser stays logged in.</li><li>Every other browser and device is logged out.</li><li>Each of them logs in again with the new password.</li></ul>
+</div>
 </div>
 </div>
 <script></script>

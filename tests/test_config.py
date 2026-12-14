@@ -9,6 +9,9 @@ from image_roll.config import (
     ENV_ALLOWED_HOSTS,
     ENV_CATALOGUE_DB,
     ENV_DEBUG,
+    ENV_DOCS_LINK_BASE,
+    ENV_DOCS_SERVER,
+    ENV_DOCS_TOKEN,
     ENV_IMMICH_API_KEY,
     ENV_LOGIN_PASSWORD_HASH,
     ENV_LOGIN_USER,
@@ -164,6 +167,37 @@ def test_the_password_hash_and_the_session_secret_never_appear_in_a_repr(tmp_pat
     assert "scrypt:16" not in repr(settings)
     assert "s3cret-session-key" not in repr(settings)
     assert "reviewer" in repr(settings)
+
+
+def test_the_documentation_server_settings_are_read_and_default_to_none(tmp_path: Path) -> None:
+    plain = Settings.from_env({ENV_PHOTOS_ROOT: str(tmp_path)})
+    settings = Settings.from_env(
+        {
+            ENV_PHOTOS_ROOT: str(tmp_path),
+            ENV_DOCS_SERVER: " http://docs.invalid:8080 ",
+            ENV_DOCS_TOKEN: " a-made-up-service-token\n",
+            ENV_DOCS_LINK_BASE: " https://documentation.itsa-pizza.com ",
+        }
+    )
+
+    assert (plain.docs_server, plain.docs_token, plain.docs_link_base) == (None,) * 3
+    assert settings.docs_server == "http://docs.invalid:8080"
+    assert settings.docs_token == "a-made-up-service-token"
+    assert settings.docs_link_base == "https://documentation.itsa-pizza.com"
+
+
+def test_the_documentation_server_token_never_appears_in_a_repr(tmp_path: Path) -> None:
+    settings = Settings.from_env(
+        {
+            ENV_PHOTOS_ROOT: str(tmp_path),
+            ENV_DOCS_SERVER: "http://docs.invalid:8080",
+            ENV_DOCS_TOKEN: "a-made-up-service-token",
+            ENV_DOCS_LINK_BASE: "https://documentation.itsa-pizza.com",
+        }
+    )
+
+    assert "a-made-up-service-token" not in repr(settings)
+    assert "documentation.itsa-pizza.com" in repr(settings)
 
 
 @pytest.mark.parametrize(

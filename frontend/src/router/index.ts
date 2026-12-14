@@ -7,11 +7,13 @@
  * the login to that address. The same happens when any request is refused for want of a login
  * while the app is open. A server with no login never shows `/login`.
  */
+import { ref } from 'vue'
 import {
   createRouter,
   createWebHistory,
   type RouteLocationNormalizedLoaded,
   type RouteLocationRaw,
+  type Router,
 } from 'vue-router'
 
 import { onLoginRequired } from '@/api/client'
@@ -36,6 +38,8 @@ export const router = createRouter({
       component: () => import('@/views/ShotView.vue'),
       props: true,
     },
+    { path: '/profile', name: 'profile', component: () => import('@/views/ProfileView.vue') },
+    { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
     { path: '/:path(.*)*', name: 'missing', component: () => import('@/views/NotFoundView.vue') },
   ],
 })
@@ -82,7 +86,44 @@ onLoginRequired(() => {
   void router.replace(loginAddress(current.fullPath))
 })
 
-router.afterEach((to) => {
+/**
+ * The roll last open in this tab: where G then C goes, and where Esc and "Back to contact
+ * sheet" lead from Profile and Settings (components/ProfileScreen/README.md).
+ */
+export const lastRoll = ref<string | null>(null)
+
+/** The contact sheet of the roll last open, or the opening page when none was. */
+export function backToWork(): RouteLocationRaw {
+  return lastRoll.value === null
+    ? { name: 'home' }
+    : { name: 'sheet', params: { name: lastRoll.value } }
+}
+
+/**
+ * True while the page on screen holds typing that leaving would lose: a password typed on
+ * Profile. Esc and the app's keys that go elsewhere (G places, ⇧J, ⇧K) then do nothing, so a
+ * stray key never throws the typing away. The sidebar, the palette and the browser still leave.
+ */
+export const typingKept = ref(false)
+
+/**
+ * Ends the session and shows the login screen, with no question (call 73). A logout the server
+ * did not confirm leaves the reader where they are, and the session store says why.
+ */
+export async function logOut(on: Router = router): Promise<void> {
+  if (await useSessionStore().logOut()) await on.push({ name: 'login' })
+}
+
+const PAGE_TITLES: Partial<Record<string, string>> = {
+  profile: copy.account.profile,
+  settings: copy.account.settings,
+}
+
+router.afterEach((to, _from, failure) => {
+  // A cancelled or repeated navigation went nowhere: the roll and the title stay as they were.
+  if (failure) return
   const roll = typeof to.params.name === 'string' ? to.params.name : null
-  document.title = roll === null ? copy.app.name : `${roll} · ${copy.app.name}`
+  if (roll !== null) lastRoll.value = roll
+  const page = roll ?? PAGE_TITLES[String(to.name)] ?? null
+  document.title = page === null ? copy.app.name : `${page} · ${copy.app.name}`
 })
