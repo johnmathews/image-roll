@@ -78,7 +78,9 @@ test('a ready roll opens from the band, and the band goes', async ({ page, fresh
   await open(page, freshDemo, '/rolls')
   await expect(band(page)).toHaveAttribute('data-state', 'ready')
   await expect(part(page, 'card-step')).toHaveText(`${DEMO_ROLL} is ready for review.`)
-  await expect(band(page)).toContainText('43 shots')
+  await expect(band(page).locator('[data-part="facts"] > li').first()).toHaveText(
+    'It holds 43 shots.',
+  )
   await band(page).getByRole('button', { name: 'Open roll' }).click()
   await expect(page).toHaveURL(sheetUrl(freshDemo))
   await expect(page.locator('[data-shot-id]').first()).toBeVisible()
@@ -97,10 +99,13 @@ test('a stalled copy says so, keeps its figures and gives the command to see why
   await expect(band(page)).toHaveAttribute('data-stalled', 'true')
   await expect(part(page, 'card-left')).toHaveText('No progress for 3 minutes')
   await expect(part(page, 'card-figures')).toHaveText('1,203 of 1,844 files · 71.1 of 109 GB')
-  await expect(part(page, 'card-stalled')).toContainText(
-    'The card reader may have stopped answering. Nothing on the card changed.',
+  await expect(part(page, 'card-stalled').locator('[data-part="facts"] > li')).toHaveText([
+    'The card reader may have stopped answering.',
+    'Nothing on the card changed.',
+  ])
+  await expect(part(page, 'card-stalled').locator('[data-part="closing"] code')).toHaveText(
+    "journalctl -u 'image-roll-ingest@*' -n 20",
   )
-  await expect(band(page)).toContainText("journalctl -u 'image-roll-ingest@*' -n 20")
 })
 
 test('a failed copy is the usual error panel, and Dismiss message takes it away', async ({

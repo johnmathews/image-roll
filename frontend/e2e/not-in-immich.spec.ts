@@ -4,7 +4,15 @@
 import type { Page } from '@playwright/test'
 
 import { type Demo, imageRoll } from './support/demo.ts'
-import { type ApiRoll, apiRoll, DEMO_ROLL, expect, openSheet, test } from './support/fixtures.ts'
+import {
+  type ApiRoll,
+  apiRoll,
+  DEMO_ROLL,
+  expect,
+  lines,
+  openSheet,
+  test,
+} from './support/fixtures.ts'
 
 const note = (page: Page) => page.locator('#not-in-immich')
 const rows = (page: Page) => note(page).locator('[data-part="not-in-immich-file"]')
@@ -38,9 +46,11 @@ test('a roll with one file not in Immich names it under the header', async ({
   await openSheet(page, freshDemo)
   await expect(note(page)).toBeVisible()
   await expect(page.getByRole('region', { name: 'Files not in Immich' })).toBeVisible()
-  await expect(note(page).locator(':scope > p')).toHaveText([
+  await expect(lines(note(page))).toHaveText([
     '1 file isn’t in Immich',
-    'immich-go left it out of the upload. It’s in the library with the other kept files. To put it in Immich, upload it from there by hand.',
+    'immich-go left it out of the upload.',
+    'It’s in the library with the other kept files.',
+    'To put it in Immich, upload it from there by hand.',
   ])
   expect(await shown(page)).toEqual([
     { path: files[0]!.library_path!, reason: 'discovered unknown file: useless file' },
@@ -82,12 +92,15 @@ test('a roll with 14 files shows the first 10, then all of them at one press', a
   const expected = files.map((file) => ({ path: file.library_path!, reason: file.reason }))
 
   await openSheet(page, freshDemo)
-  await expect(note(page).locator(':scope > p').first()).toHaveText('14 files aren’t in Immich')
+  await expect(lines(note(page)).first()).toHaveText('14 files aren’t in Immich')
   // The note takes the top of the sheet when the roll opens: nothing scrolls it out of view.
-  await expect(note(page).locator(':scope > p').first()).toBeInViewport({ ratio: 1 })
-  await expect(note(page).locator(':scope > p').nth(1)).toHaveText(
-    'immich-go left them out of the upload. They’re in the library with the other kept files. To put one in Immich, upload it from there by hand.',
-  )
+  await expect(lines(note(page)).first()).toBeInViewport({ ratio: 1 })
+  await expect(lines(note(page))).toHaveText([
+    '14 files aren’t in Immich',
+    'immich-go left them out of the upload.',
+    'They’re in the library with the other kept files.',
+    'To put one in Immich, upload it from there by hand.',
+  ])
   expect(await shown(page)).toEqual(expected.slice(0, 10))
   const more = note(page).locator('[data-part="not-in-immich-more"]')
   await expect(more).toContainText('and 4 more')
@@ -102,7 +115,7 @@ test('a roll with 14 files shows the first 10, then all of them at one press', a
   await page.setViewportSize({ width: 390, height: 844 })
   await page.reload()
   await expect(rows(page)).toHaveCount(10)
-  await expect(note(page).locator(':scope > p').first()).toBeInViewport({ ratio: 1 })
+  await expect(lines(note(page)).first()).toBeInViewport({ ratio: 1 })
   await note(page).getByRole('button', { name: 'Show all 14 files' }).focus()
   await page.keyboard.press('Enter')
   await expect(rows(page)).toHaveCount(14)
@@ -150,9 +163,13 @@ test('a roll uploaded and not yet in the library says where the file goes', asyn
   await page.route(`**/api/rolls/${DEMO_ROLL}`, (route) => route.fulfill({ json: pending }))
 
   await openSheet(page, freshDemo)
-  await expect(note(page).locator(':scope > p').nth(1)).toHaveText(
-    'immich-go left it out of the upload. It goes into the library with the other kept files when the roll is closed. Once it’s there, upload it by hand to put it in Immich. The list gives the path in the roll.',
-  )
+  await expect(lines(note(page))).toHaveText([
+    '1 file isn’t in Immich',
+    'immich-go left it out of the upload.',
+    'It goes into the library with the other kept files when the roll is closed.',
+    'The list gives its path in the roll.',
+    'Once it’s there, upload it by hand to put it in Immich.',
+  ])
   expect(await shown(page)).toEqual([
     { path: 'DCIM/MISC/INDEX.BIN', reason: 'discovered unknown file: useless file' },
   ])

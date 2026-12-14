@@ -5,7 +5,7 @@ A note under the SheetHeader of an uploaded or closed roll that names the files 
 - It sits between the SheetHeader and the ContactSheet's grid, where a refused decision's InlineError sits, and scrolls with the sheet. `space-3` above it and `space-6` at its sides, `space-3` at both on a phone.
 - One panel, drawn like an InlineError without the error: `panel`, a 1px `line` border, `radius-lg` corners, `space-3` of padding above and `space-4` at the sides and below, its lines `space-2` apart.
 - **First line:** how many files, in `label` and `ink`: "1 file isn’t in Immich", "14 files aren’t in Immich". No glyph.
-- **Second line:** what happened, what is safe and what to do, in `body` and `ink`: "immich-go left it out of the upload. It’s in the library with the other kept files. To put it in Immich, upload it from there by hand."
+- **Then the facts as a list** (Foundations, Lists), in `body` and `ink` with a "•" in `ink-secondary`, and what to do as one line after it: "immich-go left it out of the upload." · "It’s in the library with the other kept files." / "To put it in Immich, upload it from there by hand." The first line, the list and that line sit `space-1` apart, and the files `space-2` below.
 - **Then the list, open:** each file's place in the library in IBM Plex Mono (`code`), and what immich-go's log said about it in `caption` and `ink-secondary`, beside the path on a desktop and under it below 640px. A long path breaks anywhere. The paths take the width they need, up to 26rem, and the log's words take the rest and wrap.
 - **More than 10 files:** the first 10, then a last line in `caption` and `ink-secondary`, "and 4 more", with a quiet Button, 26px, "Show all 14 files". Its press shows every file and puts focus on the first file it brought into view. The button takes presses 10px above and below itself on a phone, 44px in all.
 - It has no Dismiss: the fact does not change. It is a `section` named "Files not in Immich", not a `status` or an `alert`: nothing changed while the reader watched, so nothing is announced.
@@ -25,14 +25,14 @@ Each is a pair the gate already measures. The note's edge, `line` on `canvas`, i
 
 ## States
 
-| Case | First line | Second line | Each file |
+| Case | First line | The list, then what to do | Each file |
 | --- | --- | --- | --- |
 | None left out, or the upload not recorded yet | No note | | |
-| 1 file | "1 file isn’t in Immich" | "immich-go left it out of the upload. It’s in the library with the other kept files. To put it in Immich, upload it from there by hand." | `library/2026/12/11/NOTES.TXT` and "discovered unknown file: useless file" |
-| 14 files | "14 files aren’t in Immich" | "immich-go left them out of the upload. They’re in the library with the other kept files. To put one in Immich, upload it from there by hand." | The first 10, then "and 4 more" and "Show all 14 files" |
-| Uploaded, not in the library yet | "1 file isn’t in Immich" | "immich-go left it out of the upload. It goes into the library with the other kept files when the roll is closed. Once it’s there, upload it by hand to put it in Immich. The list gives the path in the roll." | The path in the roll, `DCIM/100_FUJI/NOTES.TXT`, and the log's words |
+| 1 file | "1 file isn’t in Immich" | "immich-go left it out of the upload." · "It’s in the library with the other kept files." / "To put it in Immich, upload it from there by hand." | `library/2026/12/11/NOTES.TXT` and "discovered unknown file: useless file" |
+| 14 files | "14 files aren’t in Immich" | "immich-go left them out of the upload." · "They’re in the library with the other kept files." / "To put one in Immich, upload it from there by hand." | The first 10, then "and 4 more" and "Show all 14 files" |
+| Uploaded, not in the library yet | "1 file isn’t in Immich" | "immich-go left it out of the upload." · "It goes into the library with the other kept files when the roll is closed." · "The list gives its path in the roll." / "Once it’s there, upload it by hand to put it in Immich." | The path in the roll, `DCIM/100_FUJI/NOTES.TXT`, and the log's words |
 
-With several files not in the library yet the second line reads "They go into the library with the other kept files when the roll is closed. Once they’re there, upload one by hand to put it in Immich. The list gives their paths in the roll."
+With several files not in the library yet the list reads "immich-go left them out of the upload." · "They go into the library with the other kept files when the roll is closed." · "The list gives their paths in the roll." / "Once they’re there, upload one by hand to put it in Immich."
 
 ## Never
 

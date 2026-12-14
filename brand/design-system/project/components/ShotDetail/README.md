@@ -23,12 +23,12 @@ J and K move to the next and the previous shot. P keeps, U clears the keep, E sa
 ## States
 
 - **Undecided, kept:** the state word changes. The photo does not.
-- **Past review:** the state word is "Kept" for a shot the approval kept and "Not kept" for every other shot. No shot of an approved roll says "Undecided".
-- **Deleted:** the photo's place says "Deleted" and, under it in `caption`, "This shot was not kept. Its files were deleted after the roll was closed."
+- **Past review:** the state word is "Kept" for a shot the approval kept and "Rejected" for every other shot. No shot of an approved roll says "Undecided".
+- **Deleted:** the photo's place says "Deleted" and, under it, a list in `caption` (Foundations, Lists), its text starting at the left: "This shot was rejected." · "Its files were deleted after the roll was closed."
 - **A video:** the poster, and in place of Signals one line: "Videos are not scored."
 - **Not scored yet:** Score, Rank and Signals give way to one line: "Not scored yet".
 - **No preview:** the photo's place says "No preview" and, under it, the reason the analysis gave. Score, Rank and Signals give way to "Not scored".
-- **Set aside:** on a closed roll, the photo of a shot that was not kept is gone from the server's cache with its files. The photo's place says "Set aside" and, under it in `caption`, "The files are in _rejected/2026-12-11_x100vi_01/ on the server until 2026-12-26, then deleted."
+- **Set aside:** on a closed roll, the photo of a shot that was not kept is gone from the server's cache with its files. The photo's place says "Set aside" and, under it, a list in `caption`: "The files are in `_rejected/2026-12-11_x100vi_01/` on the server." · "They are deleted on 2026-12-26." The folder is in IBM Plex Mono.
 - **The preview failed:** an InlineError takes the photo's place.
 - **A decision that wasn't saved:** its InlineError sits above the photo, as on the ContactSheet.
 - **Between the two presses of ApproveRoll:** the Keep and Clear buttons are absent, as on an approved roll.

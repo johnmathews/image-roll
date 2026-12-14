@@ -40,12 +40,10 @@ watch(
 )
 
 const ready = computed(() => sheet.status === 'ready' && sheet.roll !== null)
+/** The roll as the roll list has it, for the header while the roll itself loads. */
+const listed = computed(() => rolls.rolls.find((roll) => roll.name === props.name) ?? null)
 /** The counts while the roll loads come from the roll list, so the header does not jump. */
-const counts = computed(() =>
-  ready.value
-    ? sheet.counts
-    : (rolls.rolls.find((roll) => roll.name === props.name)?.counts ?? null),
-)
+const counts = computed(() => (ready.value ? sheet.counts : (listed.value?.counts ?? null)))
 
 const loadFailure = computed(() =>
   sheet.status === 'missing'
@@ -175,7 +173,25 @@ watch(
         @confirm="sheet.confirmApprove()"
         @toggle-not-kept="sheet.toggleNotKept()"
       />
-      <!-- While the roll loads, the button and its line keep their room, so nothing jumps. -->
+      <!-- While the roll loads, the button and its line keep their room, so nothing jumps. The
+           line is a list as tall as its facts, so the roll list's figures draw it, unseen.
+           Tests wait for the tiles (openSheet) before reading the real ApproveRoll's parts. -->
+      <div
+        v-else-if="sheet.status === 'loading' && listed"
+        class="invisible contents"
+        aria-hidden="true"
+        inert
+        data-part="approve-placeholder"
+      >
+        <ApproveRoll
+          :roll="listed"
+          step="idle"
+          :figures="copy.approveFigures(listed.counts, listed.retention_days)"
+          showing="all"
+          :blocked="0"
+          :just-approved="false"
+        />
+      </div>
       <template v-else-if="sheet.status === 'loading'">
         <span class="invisible h-7 w-28" aria-hidden="true"></span>
         <p class="caption invisible order-4 w-full sm:order-none" aria-hidden="true">&nbsp;</p>

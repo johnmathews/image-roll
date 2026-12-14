@@ -23,14 +23,14 @@ One shot on the contact sheet: its photo with the marks and tags over it, and a 
 | No preview | An empty `canvas` box that says "No preview" in `caption` and `ink-secondary`, on a patch of `canvas`. Tags and marks as usual | No score and no rank. The third line says "Not scored" in `ink-secondary` |
 | Decision not saved | As the server has it: the mark of the state it still holds | The state the server holds, then the fourth line. It goes when the InlineError above the sheet is retried or dismissed |
 | Kept, past review | A pencil loop round it, whether the shot was marked keep or the approval kept everything | The tick and "Kept" |
-| Not kept, past review | Clean | "Not kept" in `caption` and `ink-secondary`, with no glyph. No shot of an approved roll says "Undecided" |
-| Set aside | An empty `canvas` box that says "Set aside" in `caption` and `ink-secondary`, on a patch of `canvas`. Tags as usual | "Not kept", with the score and the rank it had |
+| Rejected, past review | Clean | "Rejected" in `caption` and `ink-secondary`, with no glyph. No shot of an approved roll says "Undecided" |
+| Set aside | An empty `canvas` box that says "Set aside" in `caption` and `ink-secondary`, on a patch of `canvas`. Tags as usual | "Rejected", with the score and the rank it had |
 | Deleted | The same box, saying "Deleted" | As Set aside |
 | Preview error | The error glyph and "Preview didn’t load." in `caption-strong` and `error-ink`, and a secondary Button "Retry preview", 26px tall | Unchanged: the score and the rank are known |
 
 A state is always said in words. The mark and the colour repeat it.
 
-"No preview" means the analysis could not read any file of the shot. "Set aside" means the roll is closed, the shot was not kept and its files are in `_rejected/<roll>/` on the server: nothing is missing and nothing failed. "Deleted" means those files have since been deleted. No photo dims and no shot is crossed out: a shot is kept or it is not. "Preview error" means the browser could not load a preview that exists.
+"No preview" means the analysis could not read any file of the shot. "Set aside" means the roll is closed, the shot was rejected and its files are in `_rejected/<roll>/` on the server: nothing is missing and nothing failed. "Deleted" means those files have since been deleted. No photo dims and no shot is crossed out: a shot is kept or it is not. "Preview error" means the browser could not load a preview that exists.
 
 The score shows as a whole number from 0 to 100.
 

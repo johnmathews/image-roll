@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shell" height=1520 subtitle="A card copy at the top of every screen: the step, one bar, the time left, the card free" -->
+<!-- @dsCard group="Shell" height=1640 subtitle="A card copy at the top of every screen: the step, one bar, the time left, the card free" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -35,6 +35,14 @@
   .msg-error { display: flex; align-items: flex-start; gap: var(--space-1-5); color: var(--error-ink); }
   .msg-error .glyph-error { margin-top: 2px; }
   .msg-reason { color: var(--ink-secondary); }
+  /* Two or more facts (foundations.md, Lists): a heading, one fact per item, then what to do.
+     On the band the bullet is on-notice. */
+  .m { display: grid; gap: var(--space-1); justify-items: start; min-width: 0; }
+  .m-items { display: grid; gap: var(--space-0-5); min-width: 0; }
+  .m-items li { position: relative; padding-left: var(--space-4); }
+  .m-items li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
+  .card .m-items li::before { color: var(--on-notice); }
+  .m-todo { margin-top: var(--space-0-5); }
   .stack { display: grid; gap: var(--space-4); }
   .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; }
   @media (max-width: 639px) {
@@ -83,13 +91,15 @@
 
 <div class="eg-block"><p class="caption eg">The roll is ready, “Open roll” hovered</p>
 <section class="card" aria-label="Card copy">
-<div class="card-row"><p class="card-what"><span class="label"><code>2026-12-13_x100vi_01</code> is ready for review.</span><span class="caption">936 shots</span></p><div class="card-actions"><button class="btn btn-secondary label is-hover" type="button">Open roll</button><button class="btn btn-quiet label" type="button">Dismiss message</button></div></div>
-<p class="caption">The card can be removed. Don’t format it until the roll is in Immich.</p>
+<div class="m body" style="width:100%"><div class="card-row" style="width:100%"><p class="label"><code>2026-12-13_x100vi_01</code> is ready for review.</p><div class="card-actions"><button class="btn btn-secondary label is-hover" type="button">Open roll</button><button class="btn btn-quiet label" type="button">Dismiss message</button></div></div>
+<ul class="m-items"><li>It holds 936 shots.</li><li>The card can be removed.</li></ul>
+<p class="m-todo">Don’t format it until the roll is in Immich.</p></div>
 </section></div>
 
 <div class="eg-block"><p class="caption eg">A card with nothing new on it</p>
 <section class="card" aria-label="Card copy">
-<div class="card-row"><p class="card-what"><span class="label">The card holds no new files.</span><span class="caption">No roll was made. The card can be removed.</span></p><div class="card-actions"><button class="btn btn-quiet label" type="button">Dismiss message</button></div></div>
+<div class="m body" style="width:100%"><div class="card-row" style="width:100%"><p class="label">The card holds no new files.</p><div class="card-actions"><button class="btn btn-quiet label" type="button">Dismiss message</button></div></div>
+<ul class="m-items"><li>No roll was made.</li><li>The card can be removed.</li></ul></div>
 </section></div>
 
 <div class="eg-block"><p class="caption eg">The copy has stalled: no error, the figures stay where they stopped</p>
@@ -97,15 +107,18 @@
 <div class="card-row"><p class="label">Copying the card</p><p class="card-left label">No progress for 3 minutes</p></div>
 <div class="progress" role="progressbar" aria-label="Card copy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="65"><i style="--p:65.2%"></i></div>
 <p class="caption">1,203 of 1,844 files · 71.1 of 109 GB</p>
-<p class="body">The card reader may have stopped answering. Nothing on the card changed. To see why, on the server run:</p>
-<p><code>journalctl -u 'image-roll-ingest@*' -n 20</code></p>
+<div class="m body"><ul class="m-items"><li>The card reader may have stopped answering.</li><li>Nothing on the card changed.</li></ul>
+<p class="m-todo">To see why, on the server run: <code>journalctl -u 'image-roll-ingest@*' -n 20</code></p></div>
 </section></div>
 
 <div class="eg-block"><p class="caption eg">The copy failed: the InlineError’s lines on a panel band</p>
 <section class="card-failed" aria-label="Card copy">
 <div class="msg" role="alert">
+<div class="m">
 <p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The card wasn’t copied.</span></p>
-<p>Nothing on the card changed, and the card can be removed. Put it back in to copy it again.</p>
+<ul class="m-items"><li>Nothing on the card changed.</li><li>The card can be removed.</li></ul>
+<p class="m-todo">Put it back in to copy it again.</p>
+</div>
 <p class="caption msg-reason">Couldn’t read /run/image-roll/card-sdb1/DCIM/107_FUJI/DSCF4127.RAF: Input/output error. No roll was made and the catalogue is unchanged.</p>
 <p>Check that the card or folder is still connected and that this user may read it, then run the ingest again.</p>
 <button class="btn btn-secondary label" type="button">Dismiss message</button>

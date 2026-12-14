@@ -65,7 +65,7 @@ export interface Refusal {
 export interface ShotNote {
   /** The decision the server refused for it. */
   refused?: Decision
-  /** True when its files are in `_rejected/<roll>/`: the roll is closed and the shot was not kept. */
+  /** True when its files are in `_rejected/<roll>/`: the roll is closed and the shot was rejected. */
   setAside?: boolean
   /** True when those files have been deleted. */
   deleted?: boolean
@@ -108,7 +108,7 @@ export const useSheetStore = defineStore('sheet', () => {
     failed: null as ErrorCopy | null,
     /** True when the approval happened on this screen, so the result is announced. */
     justApproved: false,
-    /** The sheet's one filter, for the confirm step: every shot, or only the shots not kept. */
+    /** The sheet's one filter, for the confirm step: every shot, or only the discarded shots. */
     showing: 'all' as 'all' | 'notKept',
   })
   /** How many writes of any roll are not answered yet. `waiting` holds them. */
@@ -135,7 +135,7 @@ export const useSheetStore = defineStore('sheet', () => {
   const byId = computed(() => new Map(all.value.map((shot) => [shot.id, shot])))
   const sections = computed<Section[]>(() => {
     const every = buildSections(groups.value, notScored.value)
-    // The filter exists only in the confirm step, on a roll in review: not kept is not marked keep.
+    // The filter exists only in the confirm step, on a roll in review: discarded is not marked keep.
     return approval.showing === 'notKept'
       ? onlyShots(every, (shot) => shot.decision !== 'keep')
       : every
@@ -607,7 +607,7 @@ export const useSheetStore = defineStore('sheet', () => {
     if (approval.step === 'confirming' || approval.step === 'confirmingNothing') leaveConfirm()
   }
 
-  /** "Show not kept" and "Show all shots": the confirm step's look at what will be deleted. */
+  /** "Show discarded" and "Show all shots": the confirm step's look at what will be deleted. */
   function toggleNotKept(): void {
     if (approval.step !== 'confirming' && approval.step !== 'confirmingNothing') return
     approval.showing = approval.showing === 'all' ? 'notKept' : 'all'

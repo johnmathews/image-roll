@@ -14,7 +14,7 @@
 export type Decision = 'keep' | 'undecided'
 /**
  * What became of a shot once its roll is past review: kept (on its way to Immich and the
- * library, or there), not kept (still in the inbox until the roll is closed), set aside (in
+ * library, or there), `not_kept` (still in the inbox until the roll is closed), set aside (in
  * `set_aside.path`) or deleted. Null while the roll is in review.
  */
 export type Outcome = 'kept' | 'not_kept' | 'set_aside' | 'deleted'
@@ -70,7 +70,7 @@ export interface RollSummary {
   upload: UploadInfo
   /** True when `state` is `closed`. */
   closed: boolean
-  /** How many days a file that was not kept stays set aside before it is deleted. */
+  /** How many days a file of a rejected shot stays set aside before it is deleted. */
   retention_days: number
   /** Where the roll's set-aside files are and when they go. Null unless closed with files set aside. */
   set_aside: SetAside | null

@@ -1,5 +1,6 @@
 // W22 (ADR-0013): a shot is undecided or kept. These tests mount the real screens and check
 // that no key, button, count or word offers a third state, and that U and Z give the way back.
+// The words (brand-design.md §10, call 63): "discarded" in review, "rejected" once approved.
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -133,6 +134,14 @@ async function screen(view: 'sheet' | 'shot', roll: RollDetail, shotId = 3) {
   expect(sheet.status).toBe('ready')
   return { wrapper, sheet }
 }
+
+/** A message's lines as the eye reads them: its heading, each fact, then what to do. */
+const lines = (element: { findAll: (selector: string) => { text: () => string }[] }): string[] =>
+  element
+    .findAll(
+      '[data-part="heading"], [data-part="facts"] > li, [data-part="fact"], [data-part="closing"]',
+    )
+    .map((each) => each.text())
 
 /** A key pressed on the page, as the keyboard sends it. Answers the event, to read it after. */
 async function press(key: string): Promise<KeyboardEvent> {
@@ -286,32 +295,38 @@ describe.each(['sheet', 'shot'] as const)('the keys of the %s screen', (view) =>
     expect(page()).not.toMatch(/reject/i)
   })
 
-  it('says reject nowhere on a closed roll but in the path of the set-aside folder', async () => {
-    await screen(view, closed(), 4)
+  it('says rejected on a closed roll only of what the approval did, and offers no reject', async () => {
+    const { wrapper } = await screen(view, closed(), 4)
     expect(document.body.innerHTML).toContain(SET_ASIDE_PATH)
     expect(page()).toContain('Set aside')
-    expect(page()).not.toMatch(/reject/i)
+    expect(page()).toContain('Rejected')
+    expect(page()).not.toMatch(/discard|not kept/i)
+    for (const button of wrapper.findAll('button')) expect(button.text()).not.toMatch(/reject/i)
   })
 })
 
 describe('the sheet, step by step through an approval', () => {
-  it('says reject nowhere at the confirm step, under the filter, or at the second confirmation', async () => {
+  it('says discarded, never reject, at the confirm step, under the filter, or at the second confirmation', async () => {
     const { wrapper, sheet } = await screen('sheet', reviewed())
     const text = (): string => wrapper.text()
 
     sheet.beginApprove()
     await flushPromises()
     expect(text()).toContain('Approve 1 shot')
-    expect(text()).toContain('7 shots are not kept: they are set aside and deleted 14 days after')
-    expect(page()).not.toMatch(/reject/i)
+    expect(lines(wrapper.get('[data-part="approve-note"]'))).toEqual([
+      'This can’t be undone.',
+      '1 kept shot goes to Immich and the library.',
+      '7 discarded shots are deleted 14 days after the upload finishes.',
+    ])
+    expect(page()).not.toMatch(/reject|not kept/i)
 
-    await wrapper.get('#approve-show-not-kept').trigger('click')
+    await wrapper.get('#approve-show-discarded').trigger('click')
     expect(sheet.approval.showing).toBe('notKept')
-    expect(text()).toContain('Showing the 7 shots not kept. To change a decision, cancel first.')
+    expect(text()).toContain('Showing the 7 discarded shots. To change a decision, cancel first.')
     expect(wrapper.findAll('article[data-shot-id]')).toHaveLength(7)
     expect(wrapper.find('article[data-shot-id="4"]').exists()).toBe(false)
-    expect(wrapper.get('#approve-show-not-kept').text()).toBe('Show all shots')
-    expect(page()).not.toMatch(/reject/i)
+    expect(wrapper.get('#approve-show-discarded').text()).toBe('Show all shots')
+    expect(page()).not.toMatch(/reject|not kept/i)
   })
 
   it('asks a second time, in its own words, for a roll with nothing kept', async () => {
@@ -322,25 +337,51 @@ describe('the sheet, step by step through an approval', () => {
       new ApiError(409, 'no_shot_kept', 'No shot is marked keep.', 'Send keep_nothing.'),
     )
 
-    expect(wrapper.get('[data-part="approve-note"]').text()).toBe(
-      'Approving sends nothing to Immich. No shot is kept: all 8 shots are set aside and deleted 14 days later.',
-    )
+    expect(lines(wrapper.get('[data-part="approve-note"]'))).toEqual([
+      'Approving this roll',
+      'Nothing goes to Immich.',
+      'All 8 shots are discarded.',
+      'They are deleted 14 days after the roll is closed.',
+    ])
     await wrapper.get('#approve-roll').trigger('click')
     expect(wrapper.get('#approve-confirm').text()).toBe('Approve and upload nothing')
-    // Every shot is not kept, so the filter would change nothing and is not offered.
-    expect(wrapper.find('#approve-show-not-kept').exists()).toBe(false)
+    // Every shot is discarded, so the filter would change nothing and is not offered.
+    expect(wrapper.find('#approve-show-discarded').exists()).toBe(false)
 
     await wrapper.get('#approve-confirm').trigger('click')
     await flushPromises()
 
     expect(sheet.approval.step).toBe('confirmingNothing')
     expect(wrapper.get('#approve-confirm').text()).toBe('Approve and keep nothing')
-    expect(wrapper.get('[data-part="approve-note"]').text()).toBe(
-      'No shot on this roll is kept. Nothing goes to Immich, and all 8 shots are set aside and deleted 14 days later. Press again to approve.',
-    )
+    expect(lines(wrapper.get('[data-part="approve-note"]'))).toEqual([
+      'No shot on this roll is kept.',
+      'Nothing goes to Immich.',
+      'All 8 shots are deleted 14 days after the roll is closed.',
+      'Press again to approve.',
+    ])
     expect(fake.approve).toHaveBeenCalledTimes(1)
     expect(fake.approve).toHaveBeenLastCalledWith(ROLL)
     expect(page()).not.toMatch(/reject/i)
+  })
+})
+
+describe('the shot detail of a rejected shot on a closed roll', () => {
+  it('lists where a set-aside shot’s files are, and when they go', async () => {
+    const { wrapper } = await screen('shot', closed(), 4)
+    const place = wrapper.get('[data-part="set-aside"]')
+    expect(lines(place)).toEqual([
+      'The files are in _rejected/2026-12-11_demo_01/ on the server.',
+      'They are deleted on 2026-12-26.',
+    ])
+    expect(place.get('[data-part="facts"] code').text()).toBe('_rejected/2026-12-11_demo_01/')
+  })
+
+  it('lists why a deleted shot’s photo is gone', async () => {
+    const { wrapper } = await screen('shot', closed(), 38)
+    expect(lines(wrapper.get('[data-part="deleted"]'))).toEqual([
+      'This shot was rejected.',
+      'Its files were deleted after the roll was closed.',
+    ])
   })
 })
 
@@ -360,11 +401,11 @@ describe('the header’s counts', () => {
     ])
   })
 
-  it('say not kept, in place of undecided, once the roll is approved', () => {
+  it('say rejected, in place of undecided, once the roll is approved', () => {
     expect(read(true)).toEqual([
       'shots: 48shots',
       'kept: 17kept',
-      'not-kept: 31not kept',
+      'not-kept: 31rejected',
       'videos: 2videos',
     ])
   })
@@ -393,18 +434,18 @@ describe('the approve action', () => {
   const buttons = (wrapper: ReturnType<typeof action>): string[] =>
     wrapper.findAll('button').map((button) => button.text())
 
-  it('offers Show not kept at the confirm step when some shots are kept and some are not', async () => {
+  it('offers Show discarded at the confirm step when some shots are kept and some are not', async () => {
     const wrapper = action('confirming', 3, 45)
-    expect(buttons(wrapper)).toEqual(['Approve 3 shots', 'Show not kept', 'Cancel'])
-    expect(wrapper.get('#approve-show-not-kept').attributes('aria-pressed')).toBe('false')
-    await wrapper.get('#approve-show-not-kept').trigger('click')
+    expect(buttons(wrapper)).toEqual(['Approve 3 shots', 'Show discarded', 'Cancel'])
+    expect(wrapper.get('#approve-show-discarded').attributes('aria-pressed')).toBe('false')
+    await wrapper.get('#approve-show-discarded').trigger('click')
     expect(wrapper.emitted('toggleNotKept')).toHaveLength(1)
   })
 
-  it('reads Show all shots, pressed, while only the shots not kept show', () => {
+  it('reads Show all shots, pressed, while only the discarded shots show', () => {
     const wrapper = action('confirming', 3, 45, 'notKept')
     expect(buttons(wrapper)).toEqual(['Approve 3 shots', 'Show all shots', 'Cancel'])
-    expect(wrapper.get('#approve-show-not-kept').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('#approve-show-discarded').attributes('aria-pressed')).toBe('true')
   })
 
   it('leaves the filter out when it would change nothing: every shot kept, or none', () => {
@@ -419,8 +460,10 @@ describe('the approve action', () => {
   it('has no filter before the first press', () => {
     const wrapper = action('idle', 3, 45)
     expect(buttons(wrapper)).toEqual(['Approve roll'])
-    expect(wrapper.get('[data-part="approve-note"]').text()).toBe(
-      'Approving sends 3 kept shots to Immich and the library. 45 shots are not kept: they are set aside and deleted 14 days after the upload finishes.',
-    )
+    expect(lines(wrapper.get('[data-part="approve-note"]'))).toEqual([
+      'Approving this roll',
+      '3 kept shots go to Immich and the library.',
+      '45 discarded shots are deleted 14 days after the upload finishes.',
+    ])
   })
 })

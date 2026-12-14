@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shot" height=795 subtitle="One shot, large: its files, its signals and reasons, keep and clear" -->
+<!-- @dsCard group="Shot" height=1500 subtitle="One shot, large: its files, its signals and reasons, keep and clear" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -81,6 +81,13 @@
     .detail-side { border-left: 0; border-top: 1px solid var(--line); }
   }
   .detail .touch { display: none; }
+  /* The photo's place of a rejected shot on a closed roll: the word, then its facts as a list
+     (foundations.md, Lists), whose text starts at the left. */
+  .gone { position: relative; max-width: 480px; aspect-ratio: 3 / 2; display: grid; place-content: center; justify-items: center; gap: var(--space-1); padding: var(--space-4); box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--radius-lg); color: var(--ink-secondary); }
+  .gone .m-items { display: grid; gap: var(--space-0-5); max-width: 48ch; text-align: left; }
+  .gone .m-items li { position: relative; padding-left: var(--space-4); }
+  .gone .m-items li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
+  .gone code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
   /* Next and previous under the photo, below 640px only. */
   .shot-nav { display: none; gap: var(--space-2); align-items: center; padding: 0 var(--space-3) var(--space-3); }
   .shot-nav .btn { flex: 1; min-width: 0; height: 36px; padding: 0 var(--space-1-5); }
@@ -162,6 +169,12 @@
 <ul class="reasons-list"><li>Eyes closed</li><li>Soft</li></ul>
 </section>
 </aside>
+</div>
+<div class="eg-block"><p class="eg caption">The photo’s place of a rejected shot on a closed roll, its files set aside</p>
+<div class="gone"><p>Set aside</p><ul class="m-items caption"><li>The files are in <code>_rejected/2026-12-11_x100vi_01/</code> on the server.</li><li>They are deleted on 2026-12-26.</li></ul></div>
+</div>
+<div class="eg-block"><p class="eg caption">The photo’s place once those files are deleted</p>
+<div class="gone"><p>Deleted</p><ul class="m-items caption"><li>This shot was rejected.</li><li>Its files were deleted after the roll was closed.</li></ul></div>
 </div>
 </div>
 <script></script>

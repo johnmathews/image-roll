@@ -251,12 +251,12 @@ describe('the words of the band', () => {
       copy.errors.cardCopy({ removable, message: 'Couldn’t read it.', hint: 'Run it again.' })
     expect(said(true)).toEqual({
       failed: 'The card wasn’t copied.',
-      detail:
-        'Nothing on the card changed, and the card can be removed. Put it back in to copy it again.',
+      items: ['Nothing on the card changed.', 'The card can be removed.'],
+      closing: 'Put it back in to copy it again.',
       reason: 'Couldn’t read it.',
       hint: 'Run it again.',
     })
-    expect(said(false).detail).toBe('Nothing on the card changed.')
+    expect(said(false).items).toEqual(['Nothing on the card changed.'])
     const analysis = copy.errors.cardAnalysis({
       roll: '2026-12-13_x100vi_01',
       removable: true,
@@ -264,7 +264,7 @@ describe('the words of the band', () => {
       hint: null,
     })
     expect(analysis.failed).toBe('The analysis of 2026-12-13_x100vi_01 didn’t finish.')
-    expect(analysis.detail).toBe('The roll is saved, and the card can be removed.')
+    expect(analysis.items).toEqual(['The roll is saved.', 'The card can be removed.'])
     expect(analysis.hint).toBeUndefined()
   })
 })

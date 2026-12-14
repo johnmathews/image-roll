@@ -53,7 +53,7 @@ const onRoll = computed(
   () => screen.value !== 'other' && sheet.status === 'ready' && sheet.name === currentRoll.value,
 )
 
-/** The suggested picks that are not kept yet. A suggested skip needs no command: it is not kept. */
+/** The suggested picks not marked keep yet. A suggested skip needs no command: it is not marked keep. */
 const picksToKeep = computed(() =>
   onRoll.value
     ? sheet.order

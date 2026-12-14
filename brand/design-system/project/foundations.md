@@ -9,7 +9,7 @@ Warm browns close to black, cream text, and one accent: the amber of a darkroom 
 - **Amber means "this is where you are, and this is the main action".** `accent` fills the primary button (with `on-accent` text), draws the 2px marker on the current roll and on the highlighted command, and is the focus ring's colour. It appears nowhere else. One primary button per screen.
 - **Green means kept.** `keep` colours the pencil loop, the word Kept with its tick, and the tick beside the kept count. Nothing else is green.
 - **Pale amber means work under way.** `notice` fills the CardProgress band while a card is copied and its roll analysed, with `on-notice` for everything on it. It is the one exception to one accent: a pale band, never a button, a state of a shot, an error or decoration. A stall keeps it. A failure does not: it is an InlineError on `panel`.
-- **Red means an error.** `error-ink` is for something that failed, always with the error glyph and a sentence that says what to do. A shot that is not kept is no error and takes no colour: it reads "Undecided" in `ink-secondary`.
+- **Red means an error.** `error-ink` is for something that failed, always with the error glyph and a sentence that says what to do. A shot that is not kept is no error and takes no colour: it reads "Undecided" in review and "Rejected" once its roll is approved, in `ink-secondary`.
 - A suggestion from the analysis is neutral. The Pick tag is `ink` with `on-ink` text. The Suggested skip tag is `canvas` with `ink` text. Neither takes `keep`, because nothing is kept until the reviewer says so.
 - `line` is for dividers only. Controls take `control-border`, which holds 3:1 on `canvas`, `panel` and `tile`.
 - The focus ring is a solid 2px `focus` outline at a 2px offset, on the focused shot and on every control, in both themes.
@@ -31,9 +31,9 @@ Two typefaces from one family, both under the SIL Open Font License 1.1 (`licens
 | `code` | Mono | Numbers, file names, roll names in the list, scores, durations. |
 | `code-small` | Mono | Keycaps and the tags over a photo. |
 | `body` | Sans | Running text: messages, the toast, lists. |
-| `label` | Sans | Button labels. The first sentence of an error. |
+| `label` | Sans | Button labels. The first sentence of an error. The heading of a list of facts. |
 | `caption` | Sans | Supporting lines, mostly in `ink-secondary`. Reasons, in `ink`. |
-| `caption-strong` | Sans | The word Kept. |
+| `caption-strong` | Sans | The word Kept. The heading of a list of facts in a caption-sized line, such as the one under Approve roll. |
 | `label-small` | Sans | The Pick tag. |
 
 - The largest type in the app is 15px. Hierarchy comes from the typeface, the weight and `ink` against `ink-secondary`. Size plays almost no part.
@@ -49,6 +49,18 @@ Two typefaces from one family, both under the SIL Open Font License 1.1 (`licens
 - A component's drawn sizes are fixed numbers in its README: a button is 28px tall, a keycap 20px, a tag 18px.
 - Five corner sizes. A photo takes `radius-xs`. Buttons, tags, a group's band and list rows take `radius-sm`. Keycaps, the toast and the focus ring round a shot take `radius-md`. Panels take `radius-lg`. `radius-full` is for the play disc on a video and nothing else.
 - One shadow, `shadow-overlay`, under the toast and the command palette. Everything else is flat.
+
+## Lists
+
+A message with two or more facts is a heading and a list (voice.md). The owner picked the form on 2026-12-14: option A of the mockup `261213-lists-not-prose`, a heading and plain bullets.
+
+- **The heading** takes the message's first-line style: `label` in a message or a result, `caption-strong` in a caption-sized line, `label` and `error-ink` with the error glyph in an InlineError.
+- **Each item** is one fact, a whole sentence with a full stop, in the message's own size: `body`, or `caption` in a caption-sized line. It is indented `space-4` from the heading's left edge, and its bullet, a "•", sits at `space-1`. The bullet is `ink-secondary`, and `on-notice` on the CardProgress band.
+- **Then what to do**, as one line after the list. A command to run ends it, in IBM Plex Mono.
+- The heading, the list and the line after it sit `space-1` apart, with `space-0-5` more before that line. The items sit `space-0-5` apart.
+- **One fact** is a line with no bullet, under its heading.
+- The list is a real `ul`, so a screen reader says how many items it holds. The text of a list always starts at the left, also where the block sits at the right, as under Approve roll on a desktop.
+- No new colour. The bullet pair `ink-secondary` on `canvas` and on `panel` needs 3:1 and holds more than 6.5:1 in both themes.
 
 ## The pencil mark
 

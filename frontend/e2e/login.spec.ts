@@ -9,6 +9,7 @@ import {
   errorBanners,
   expect,
   focusedId,
+  lines,
   openSheet,
   readingOrder,
   shotOf,
@@ -224,9 +225,12 @@ test('a login the server holds back counts the server’s seconds down, and at z
   // The seventh failure. The message says the login is paused, why, and what to do.
   const message = errorBanners(page)
   await expect(message).toContainText('The login is paused.')
-  await expect(message).toContainText(
-    'The user name or the password is wrong. After 5 failed logins in a row, the server makes the next one wait. Check both, then log in again when the time is up.',
-  )
+  await expect(lines(message)).toHaveText([
+    'The login is paused.',
+    'The user name or the password is wrong.',
+    'After 5 failed logins in a row, the server makes the next one wait.',
+    'Check both, then log in again when the time is up.',
+  ])
   // The count is in plain words, and the button is off while it runs.
   await expect(countdown(page)).toHaveText(/^[1-4] seconds? left$/)
   await expect(logInButton(page)).toBeDisabled()
@@ -297,9 +301,12 @@ test('a reader who opens the page during a hold learns the wait from the server�
 
   const message = errorBanners(page)
   await expect(message).toContainText('The login is paused.')
-  await expect(message).toContainText(
-    'This login wasn’t checked. After 5 failed logins in a row, the server makes the next one wait. Log in again when the time is up.',
-  )
+  await expect(lines(message)).toHaveText([
+    'The login is paused.',
+    'This login wasn’t checked.',
+    'After 5 failed logins in a row, the server makes the next one wait.',
+    'Log in again when the time is up.',
+  ])
   // The figure read out with the message is the one the server gave, whatever it was.
   await expect(message.locator('.sr-only')).toHaveText(
     error.retry_after_seconds === 1 ? '1 second left' : `${error.retry_after_seconds} seconds left`,
@@ -357,7 +364,8 @@ test('a logout the server did not confirm says the reader is still logged in, an
 
   const message = page.locator('#logout-message')
   await expect(message).toContainText('The logout didn’t work.')
-  await expect(message).toContainText('The server didn’t answer. This browser is still logged in.')
+  await expect(lines(message).nth(1)).toHaveText('The server didn’t answer.')
+  await expect(lines(message).nth(2)).toHaveText('This browser is still logged in.')
   // Still in the app, and still logged in.
   await expect(page).toHaveURL(sheetUrl(freshDemo))
   await expect(page.locator('[data-shot-id]').first()).toBeVisible()

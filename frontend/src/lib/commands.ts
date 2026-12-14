@@ -39,7 +39,7 @@ export interface CommandContext {
   canPrevious: boolean
   /** True while the roll on screen takes decisions. */
   reviewable: boolean
-  /** How many suggested picks are not kept yet. */
+  /** How many suggested picks are not marked keep yet. */
   picksToKeep: number
   rolls: readonly RollSummary[]
   currentRoll: string | null
