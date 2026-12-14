@@ -108,7 +108,7 @@ test('P keeps, U clears the keep and Z undoes, and the counts and the toast foll
 
   await expect(count('not-kept')).toHaveText(String(order.length - 1))
   await expect(page.locator('[data-part="approve-note"]')).toContainText(
-    `Approving sends 1 kept shot to Immich and the library. ${order.length - 1} shots are not kept: they are set aside and deleted 14 days after the upload finishes.`,
+    `${order.length - 1} discarded shots are deleted 14 days after the upload finishes.`,
   )
 
   await page.keyboard.press('j')

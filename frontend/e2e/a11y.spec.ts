@@ -100,7 +100,7 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
       await openSheet(page, demo)
       await page.getByRole('button', { name: 'Approve roll' }).click()
       await expect(page.getByRole('button', { name: 'Approve 3 shots' })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Show not kept' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Show discarded' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused()
     },
   },
@@ -114,14 +114,14 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     },
   },
   {
-    name: 'the second step of Approve roll, showing only the shots not kept',
+    name: 'the second step of Approve roll, showing only the discarded shots',
     open: async (page, demo) => {
       const order = readingOrder(await apiRoll(demo))
       await keepAllBut(demo, order, [order[0]!.id, order[1]!.id])
       await openSheet(page, demo)
       await expect(page.locator('[data-count="not-kept"] b')).toHaveText('2')
       await page.getByRole('button', { name: 'Approve roll' }).click()
-      await page.getByRole('button', { name: 'Show not kept' }).click()
+      await page.getByRole('button', { name: 'Show discarded' }).click()
       await expect(page.locator('[data-part="showing"]')).toBeVisible()
       await expect(page.locator('[data-shot-id]')).toHaveCount(2)
     },
@@ -496,6 +496,19 @@ test.describe('an approved roll', () => {
     await openSheet(page, approved)
     expect(await fitsItsWidth(page)).toBe(true)
   })
+
+  // W1: a screen reader reads the result as a heading and a list of facts, each one whole.
+  test('reads the header’s result as a list of facts', async ({ page }) => {
+    await openSheet(page, approved)
+    const result = page.locator('[data-part="approve-result"]')
+    await expect(result.getByRole('list')).toHaveCount(1)
+    await expect(result.getByRole('listitem')).toHaveText([
+      /^\d+ shots? (is|are) queued for upload to Immich\.$/,
+      /^\d+ shots? (is|are) rejected\.$/,
+      /^(Rejected shots are|The rejected shot is) deleted 14 days after the upload finishes\.$/,
+      'Decisions on this roll can no longer change.',
+    ])
+  })
 })
 
 test.describe('a closed roll', () => {
@@ -603,6 +616,11 @@ test.describe('files not in Immich', () => {
   test('“Show all 14 files” takes a press over 44px of height on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await openWith(page, 'many')
+    // The note's facts are a list now (W1), so on a phone its button sits below the fold, and
+    // the phone's bar would cover it at the bottom edge: it is measured in the middle.
+    await page
+      .getByRole('button', { name: 'Show all 14 files' })
+      .evaluate((button) => button.scrollIntoView({ block: 'center' }))
     expect(await smallTargets(page, '#not-in-immich button')).toEqual([])
   })
 })

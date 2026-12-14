@@ -61,14 +61,14 @@ export const isKept = (shot: Pick<Shot, 'decision' | 'outcome'>): boolean =>
 
 /**
  * The word and the glyph for a shot's state. An undecided video says "Video". Past review no
- * shot is undecided any more: it was kept, or it says "Not kept".
+ * shot is undecided any more: it was kept, or it says "Rejected".
  */
 export function stateOf(shot: Pick<Shot, 'decision' | 'outcome' | 'shape'>): {
   word: string
   glyph: 'kept' | 'undecided' | null
 } {
   if (isKept(shot)) return { word: copy.STATE_WORDS.keep, glyph: 'kept' }
-  if (shot.outcome !== null) return { word: copy.tile.notKept, glyph: null }
+  if (shot.outcome !== null) return { word: copy.tile.rejected, glyph: null }
   if (isVideo(shot)) return { word: copy.tile.video, glyph: null }
   return { word: copy.STATE_WORDS.undecided, glyph: 'undecided' }
 }

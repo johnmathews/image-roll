@@ -9,7 +9,13 @@
  * fixtures put that session's cookie into the test's browser, so a test opens the app logged
  * in without typing into the form. A test of the login screen starts with `signOut`.
  */
-import { test as base, type BrowserContext, expect, type Page } from '@playwright/test'
+import {
+  test as base,
+  type BrowserContext,
+  expect,
+  type Locator,
+  type Page,
+} from '@playwright/test'
 
 import { DEMO_ROLL, type Demo, SESSION_COOKIE, startDemo } from './demo.ts'
 
@@ -93,6 +99,16 @@ export async function focusedId(page: Page): Promise<number> {
  * whose text the toast library repeats in a hidden `alert` for screen readers.
  */
 export const errorBanners = (page: Page) => page.locator('[data-part="error"]')
+
+/**
+ * The lines of a message with several facts, in reading order: its heading, each fact of its
+ * list (or its one fact), and what to do (foundations.md "Lists"). Check them with
+ * `toHaveText([...])`, one string per line.
+ */
+export const lines = (block: Locator): Locator =>
+  block.locator(
+    '[data-part="heading"], [data-part="facts"] > li, [data-part="fact"], [data-part="closing"]',
+  )
 
 export const tile = (page: Page, id: number) => page.locator(`[data-shot-id="${id}"]`)
 

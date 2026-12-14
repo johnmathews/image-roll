@@ -7,6 +7,9 @@
  * The status line is always on the page, so a screen reader hears each step once as it comes.
  * It says the step and the removal line, never the time left or the figures, which change
  * every second.
+ *
+ * Two or more facts are a heading and a list with `on-notice` bullets (foundations.md "Lists"):
+ * the finished copy, a card with nothing new, and a stall.
  */
 import { computed } from 'vue'
 
@@ -14,6 +17,7 @@ import { type CardView, LOG_COMMAND } from '@/lib/card'
 import * as copy from '@/lib/copy'
 
 import AppButton from './AppButton.vue'
+import FactList from './FactList.vue'
 import InlineError from './InlineError.vue'
 import ProgressBar from './ProgressBar.vue'
 
@@ -70,11 +74,13 @@ const announcement = computed(() => {
   if (view === null) return ''
   switch (view.state) {
     case 'step':
-      return view.stalled ? `${c.steps[view.step]}. ${c.stalledCopy}` : c.steps[view.step]
+      return view.stalled
+        ? `${c.steps[view.step]}. ${c.stalledCopy.items.join(' ')}`
+        : c.steps[view.step]
     case 'saved':
       return `${view.roll} ${c.saved}`
     case 'analysing':
-      if (view.stalled) return c.stalledAnalysis
+      if (view.stalled) return c.stalledAnalysis.items.join(' ')
       return view.removable ? removableLine : ''
     case 'ready':
       return `${view.roll} ${c.ready}`
@@ -125,12 +131,14 @@ const announcement = computed(() => {
         </div>
         <ProgressBar :value="view.bar" :label="c.bar.copy" />
         <p v-if="stepFigures" data-part="card-figures" class="caption">{{ stepFigures }}</p>
-        <template v-if="view.stalled">
-          <p data-part="card-stalled" class="body">{{ c.stalledCopy }} {{ c.seeWhy }}</p>
-          <p>
-            <code class="font-mono text-xs wrap-anywhere">{{ LOG_COMMAND }}</code>
-          </p>
-        </template>
+        <div v-if="view.stalled" data-part="card-stalled" class="body grid min-w-0 gap-1">
+          <FactList
+            :items="c.stalledCopy.items"
+            :closing="c.stalledCopy.closing"
+            :command="LOG_COMMAND"
+            tone="notice"
+          />
+        </div>
       </template>
 
       <template v-else-if="view.state === 'analysing'">
@@ -158,12 +166,14 @@ const announcement = computed(() => {
             {{ view.stalled ? c.noProgress(stalledMinutes) : c.left(secondsLeft) }}
           </p>
         </div>
-        <template v-if="view.stalled">
-          <p data-part="card-stalled" class="body">{{ c.stalledAnalysis }} {{ c.seeWhy }}</p>
-          <p>
-            <code class="font-mono text-xs wrap-anywhere">{{ LOG_COMMAND }}</code>
-          </p>
-        </template>
+        <div v-if="view.stalled" data-part="card-stalled" class="body grid min-w-0 gap-1">
+          <FactList
+            :items="c.stalledAnalysis.items"
+            :closing="c.stalledAnalysis.closing"
+            :command="LOG_COMMAND"
+            tone="notice"
+          />
+        </div>
       </template>
 
       <template v-else-if="view.state === 'saved'">
@@ -176,13 +186,10 @@ const announcement = computed(() => {
         <ProgressBar :value="100" :label="c.bar.copy" />
       </template>
 
-      <template v-else-if="view.state === 'ready'">
+      <div v-else-if="view.state === 'ready'" class="body grid min-w-0 gap-1">
         <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <p class="flex min-w-0 flex-wrap items-baseline gap-x-2">
-            <span data-part="card-step" class="label">
-              <code class="font-mono wrap-anywhere">{{ view.roll }}</code> {{ c.ready }}
-            </span>
-            {{ ' ' }}<span v-if="shots !== null" class="caption">{{ c.shots(shots) }}</span>
+          <p data-part="card-step" class="label min-w-0">
+            <code class="font-mono wrap-anywhere">{{ view.roll }}</code> {{ c.ready }}
           </p>
           <div class="flex flex-wrap gap-2">
             <AppButton
@@ -204,18 +211,12 @@ const announcement = computed(() => {
             </AppButton>
           </div>
         </div>
-        <p v-if="view.removable" class="caption">{{ removableLine }}</p>
-      </template>
+        <FactList v-bind="c.readyFacts(shots, view.removable)" tone="notice" />
+      </div>
 
-      <template v-else-if="view.state === 'nothing_new'">
+      <div v-else-if="view.state === 'nothing_new'" class="body grid min-w-0 gap-1">
         <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <p class="flex min-w-0 flex-wrap items-baseline gap-x-2">
-            <span data-part="card-step" class="label">{{ c.nothingNew }}</span>
-            {{ ' '
-            }}<span class="caption">
-              {{ view.removable ? `${c.noRoll} ${c.removable}` : c.noRoll }}
-            </span>
-          </p>
+          <p data-part="card-step" class="label min-w-0">{{ c.nothingNew }}</p>
           <AppButton
             size="small"
             reach
@@ -226,7 +227,8 @@ const announcement = computed(() => {
             {{ c.dismiss }}
           </AppButton>
         </div>
-      </template>
+        <FactList v-bind="c.nothingNewFacts(view.removable)" tone="notice" />
+      </div>
     </section>
   </div>
 </template>

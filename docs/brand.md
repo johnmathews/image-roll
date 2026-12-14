@@ -1,6 +1,6 @@
 # Brand and design system
 
-**Status:** active. **Last updated:** 2026-12-14. **Last verified:** 2026-12-13 (`python3 scripts/check_design_system.py brand/design-system --complete`). **Supersedes:** none. **Covers:** `brand/design-system/`.
+**Status:** active. **Last updated:** 2026-12-14. **Last verified:** 2026-12-14 (`python3 scripts/check_design_system.py brand/design-system --complete`). **Supersedes:** none. **Covers:** `brand/design-system/`.
 
 > Purpose
 >
@@ -56,7 +56,7 @@ A visual change starts as a mockup and waits for a pick before any code. Each qu
 | Mockup | Question | Decision |
 | --- | --- | --- |
 | [261212-brand-directions](../brand/design-system/mockups/261212-brand-directions/README.md) | Which brand direction, and which voice | Safelight with grease-pencil marks, and the plain voice (2026-12-12) |
-| [261212-approve](../brand/design-system/mockups/261212-approve/README.md) | What the Approve step says about the shots that are deleted, and how to look them over | 1a: one line in the header with the counts and the days, and a filter on the sheet, now "Show not kept" (2026-12-12). Built with days in place of a date: no date exists before the upload ends |
+| [261212-approve](../brand/design-system/mockups/261212-approve/README.md) | What the Approve step says about the shots that are deleted, and how to look them over | 1a: one line in the header with the counts and the days, and a filter on the sheet, now "Show discarded" (2026-12-12). Built with days in place of a date: no date exists before the upload ends |
 | [261212-refused-decisions](../brand/design-system/mockups/261212-refused-decisions/README.md) | Where a refused decision's message sits | 2c: a message pinned above the sheet with the server's reason and three buttons, and a line on the shot's caption (2026-12-12) |
 | [261212-login](../brand/design-system/mockups/261212-login/README.md) | What the login screen looks like | 3a: a panel in the middle, with the message above it as an InlineError (2026-12-12). Built with the countdown, in seconds as words under the message: the API gives the seconds left |
 | [261212-opening-a-shot](../brand/design-system/mockups/261212-opening-a-shot/README.md) | How a tap opens a shot, and where next and previous sit on a phone | 4c: "Open shot" as a third button in the phone's bar, nothing drawn on the photo, and "Previous shot" and "Next shot" under the photo with the shot's place between them (2026-12-12) |
@@ -68,4 +68,4 @@ A visual change starts as a mockup and waits for a pick before any code. Each qu
 | [261213-shortcut-sheet](../brand/design-system/mockups/261213-shortcut-sheet/README.md) | What `?` and ⌘K open, and the full keyboard map | A: `?` opens a shortcut sheet in columns with a filter, ⌘K stays the command palette with a "Keyboard shortcuts" row; new keys ⇧A, ⇧J, ⇧K, ⇧T and G sequences (2026-12-14). Not built yet |
 | [261213-search](../brand/design-system/mockups/261213-search/README.md) | What `/` opens: shots and the documentation | A: one list, Shots then Docs, an Ask row for a written answer, prefixes `docs:`, `file:` and `image:`, no recent searches; ⌘K is named Commands (2026-12-14). Not built yet |
 | [261213-account-settings-profile](../brand/design-system/mockups/261213-account-settings-profile/README.md) | Where Log out, Settings and Profile sit, and what the two screens hold | A and A: three rows at the bottom of the sidebar, a Profile page with the password change and a Settings page with the theme and read-only facts (2026-12-14). Not built yet |
-| [261213-lists-not-prose](../brand/design-system/mockups/261213-lists-not-prose/README.md) | How a message with several facts is written | A: a heading and plain bullets, "discarded" in review and "rejected" once approved (2026-12-14). Not built yet |
+| [261213-lists-not-prose](../brand/design-system/mockups/261213-lists-not-prose/README.md) | How a message with several facts is written | A: a heading and plain bullets, "discarded" in review and "rejected" once approved (2026-12-14). Built in every message with several facts: the bullet and indent in foundations.md, the words in voice.md ([brand design](brand-design.md) §10, calls 62 and 63) |

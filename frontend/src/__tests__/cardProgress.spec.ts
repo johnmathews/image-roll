@@ -130,9 +130,15 @@ describe('the band', () => {
     const wrapper = band(view, { shots: 936 })
     expect(wrapper.get('#card-progress').attributes('data-state')).toBe('ready')
     expect(wrapper.get('[data-part="card-step"]').text()).toBe(`${ROLL} is ready for review.`)
-    expect(wrapper.text()).toContain('936 shots')
-    expect(wrapper.text()).toContain(
-      'The card can be removed. Don’t format it until the roll is in Immich.',
+    // A heading, then the facts as a list with on-notice bullets, then what not to do yet.
+    const list = wrapper.get('ul[data-part="facts"]')
+    expect(list.findAll('li').map((item) => item.text())).toEqual([
+      'It holds 936 shots.',
+      'The card can be removed.',
+    ])
+    expect(list.findAll('li')[0]!.classes()).toContain('before:text-on-notice')
+    expect(wrapper.get('[data-part="closing"]').text()).toBe(
+      'Don’t format it until the roll is in Immich.',
     )
     expect(wrapper.get('[data-part="card-status"]').text()).toBe(`${ROLL} is ready for review.`)
     const [open, dismiss] = wrapper.findAll('button')
@@ -152,7 +158,10 @@ describe('the band', () => {
     expect(saved.text()).not.toContain('can be removed')
     const none = band(viewOf(finished({ roll: null })))
     expect(none.get('[data-part="card-step"]').text()).toBe('The card holds no new files.')
-    expect(none.text()).toContain('No roll was made. The card can be removed.')
+    expect(none.findAll('[data-part="facts"] > li').map((item) => item.text())).toEqual([
+      'No roll was made.',
+      'The card can be removed.',
+    ])
   })
 
   it('says a stalled copy has made no progress, what is safe, and how to see why', () => {
@@ -163,10 +172,17 @@ describe('the band', () => {
     expect(section.attributes('data-stalled')).toBe('true')
     expect(section.classes()).toContain('bg-notice')
     expect(wrapper.get('[data-part="card-left"]').text()).toBe('No progress for 3 minutes')
-    expect(wrapper.get('[data-part="card-stalled"]').text()).toContain(
-      'The card reader may have stopped answering. Nothing on the card changed.',
+    const stalled = wrapper.get('[data-part="card-stalled"]')
+    expect(stalled.findAll('[data-part="facts"] > li').map((item) => item.text())).toEqual([
+      'The card reader may have stopped answering.',
+      'Nothing on the card changed.',
+    ])
+    expect(stalled.get('[data-part="closing"]').text()).toBe(
+      "To see why, on the server run: journalctl -u 'image-roll-ingest@*' -n 20",
     )
-    expect(wrapper.text()).toContain("journalctl -u 'image-roll-ingest@*' -n 20")
+    expect(stalled.get('[data-part="closing"] code').text()).toBe(
+      "journalctl -u 'image-roll-ingest@*' -n 20",
+    )
     expect(wrapper.get('[data-part="card-status"]').text()).toBe(
       'Copying the card. The card reader may have stopped answering. Nothing on the card changed.',
     )

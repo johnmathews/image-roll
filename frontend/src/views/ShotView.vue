@@ -13,6 +13,7 @@ import { useRouter } from 'vue-router'
 import { api, asApiError } from '@/api/client'
 import type { ShotFull } from '@/api/types'
 import AppButton from '@/components/AppButton.vue'
+import FactList from '@/components/FactList.vue'
 import InlineError from '@/components/InlineError.vue'
 import KeyCap from '@/components/KeyCap.vue'
 import ComingButton from '@/components/ComingButton.vue'
@@ -157,7 +158,7 @@ const setAside = computed(() => {
   if (!shot.value || aside === null) return null
   return shot.value.outcome === 'set_aside' ? aside : null
 })
-/** True when the shot was not kept and its files have been deleted. */
+/** True when the shot was rejected and its files have been deleted. */
 const deleted = computed(() => shot.value?.outcome === 'deleted')
 /** True while P and U act: the roll is in review and Approve roll is not between presses. */
 const deciding = computed(() => sheet.reviewable && sheet.approval.step === 'idle')
@@ -290,15 +291,20 @@ useShortcuts({
               >
                 <StateGlyph name="video" class="ml-0.5" />
               </span>
+              <!-- The word, then its facts as a list whose text starts at the left. -->
               <template v-if="setAside">
                 <p>{{ copy.detail.setAside }}</p>
-                <p class="caption max-w-[48ch] wrap-anywhere">
-                  {{ copy.detail.setAsideWhere(setAside.path, setAside.delete_after) }}
-                </p>
+                <div class="caption grid max-w-[48ch] text-left wrap-anywhere">
+                  <FactList
+                    :items="copy.detail.setAsideWhere(setAside.path, setAside.delete_after)"
+                  />
+                </div>
               </template>
               <template v-else-if="deleted">
                 <p>{{ copy.detail.deleted }}</p>
-                <p class="caption max-w-[48ch]">{{ copy.detail.deletedWhy }}</p>
+                <div class="caption grid max-w-[48ch] text-left">
+                  <FactList :items="copy.detail.deletedWhy" />
+                </div>
               </template>
               <template v-else>
                 <p data-part="no-preview-words">{{ copy.detail.noPreview }}</p>

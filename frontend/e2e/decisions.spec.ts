@@ -377,7 +377,7 @@ test('a refused keep is not lost into an approval: Approve roll is off until it 
   await approveRoll.click()
   await expect(page.getByRole('button', { name: 'Approve 2 shots' })).toBeVisible()
   await expect(page.locator('[data-part="approve-note"]')).toContainText(
-    `${total - 2} shots are not kept`,
+    `${total - 2} discarded shots are deleted`,
   )
   expect(shotOf(await apiRoll(freshDemo), first.id).decision).toBe('keep')
 })

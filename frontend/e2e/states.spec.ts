@@ -12,6 +12,7 @@ import {
   apiRoll,
   errorBanners,
   expect,
+  lines,
   openSheet,
   readingOrder,
   sheetUrl,
@@ -54,7 +55,12 @@ test('a server that does not answer is said, and Retry rolls recovers', async ({
   await page.goto(demo.url)
   const alert = page.getByRole('alert')
   await expect(alert).toContainText('The rolls didn’t load.')
-  await expect(alert).toContainText('The server didn’t answer. Nothing on it has changed.')
+  await expect(lines(alert)).toHaveText([
+    'The rolls didn’t load.',
+    'The server didn’t answer.',
+    'Nothing on it has changed.',
+    'Check that image-roll is running on the server.',
+  ])
 
   await page.unroute('**/api/**')
   await alert.getByRole('button', { name: 'Retry rolls' }).click()

@@ -1,10 +1,14 @@
 <script setup lang="ts">
 /**
  * The action that ends a review (components/ApproveRoll/README.md): two presses and no dialog.
- * The first press sends nothing. It swaps the button for "Approve 17 shots", "Show not kept" and
- * "Cancel", with a line that says how many shots go to Immich and the library, how many are not
- * kept and so set aside and deleted, and that the approval cannot be undone. A roll with no shot
- * kept takes one press more. The result then takes the button's place.
+ * The first press sends nothing. It swaps the button for "Approve 17 shots", "Show discarded"
+ * and "Cancel", with a line that says how many shots go to Immich and the library, how many are
+ * discarded and so deleted, and that the approval cannot be undone. A roll with no shot kept
+ * takes one press more. The result then takes the button's place.
+ *
+ * The line and the result are a heading and a list (foundations.md "Lists"): the line in
+ * `caption` with its heading in `caption-strong`, at the right on a desktop with its text at
+ * the left; the result in `body` with its heading in `label`, `role="status"` on the block.
  */
 import { computed, nextTick, useTemplateRef, watch } from 'vue'
 
@@ -14,12 +18,13 @@ import type { ApproveFigures } from '@/lib/copy'
 import type { ApprovalStep } from '@/stores/sheet'
 
 import AppButton from './AppButton.vue'
+import FactList from './FactList.vue'
 
 const props = defineProps<{
   roll: RollSummary
   step: ApprovalStep
   figures: ApproveFigures
-  /** What the sheet shows during the confirm step: every shot, or only the shots not kept. */
+  /** What the sheet shows during the confirm step: every shot, or only the discarded shots. */
   showing: 'all' | 'notKept'
   /** How many changes weren't saved and still have their message on screen. Approve is off. */
   blocked: number
@@ -88,42 +93,40 @@ const result = computed(() => copy.approve.result(props.roll))
            when it would change nothing: every shot is kept, or none is. -->
       <AppButton
         v-if="showing === 'notKept' || (figures.notKept > 0 && figures.notKept < figures.total)"
-        id="approve-show-not-kept"
+        id="approve-show-discarded"
         reach
         :aria-pressed="showing === 'notKept'"
         @click="emit('toggleNotKept')"
       >
-        {{ showing === 'notKept' ? copy.header.showAll : copy.header.showNotKept }}
+        {{ showing === 'notKept' ? copy.header.showAll : copy.header.showDiscarded }}
       </AppButton>
       <AppButton id="approve-cancel" ref="cancel" reach @click="emit('cancel')">
         {{ copy.header.cancel }}
       </AppButton>
     </div>
     <AppButton v-else kind="primary" reach busy>{{ copy.header.approving }}</AppButton>
-    <!-- Never faded: when Approve roll is off, this line is what says why. -->
-    <p
+    <!-- Never faded: when Approve roll is off, this line is what says why. A heading and a
+         list sit at the right on a desktop, their text at the left. -->
+    <div
       id="approve-note"
-      class="caption order-4 w-full text-left sm:order-none sm:text-right"
+      class="caption order-4 flex w-full justify-start sm:order-none sm:justify-end"
       :class="step === 'idle' && blocked === 0 ? 'text-ink-secondary' : 'text-ink'"
       data-part="approve-note"
     >
-      {{ note }}
-    </p>
+      <p v-if="typeof note === 'string'" class="text-left">{{ note }}</p>
+      <div v-else class="grid min-w-0 justify-items-start gap-1 text-left">
+        <p class="caption-strong" data-part="heading">{{ note.heading }}</p>
+        <FactList :items="note.items" :closing="note.closing" />
+      </div>
+    </div>
   </template>
-  <p
+  <div
     v-else-if="result"
-    class="order-4 flex w-full items-start gap-1.5 sm:order-none"
+    class="body order-4 grid w-full min-w-0 justify-items-start gap-1 sm:order-none"
     :role="justApproved ? 'status' : undefined"
     data-part="approve-result"
   >
-    <span>
-      {{ result.text }}
-      <template v-if="result.path">
-        <code class="font-mono text-xs wrap-anywhere" data-part="set-aside-path">{{
-          result.path
-        }}</code>
-        {{ result.rest }}
-      </template>
-    </span>
-  </p>
+    <p class="label" data-part="heading">{{ result.heading }}</p>
+    <FactList :items="result.items" :closing="result.closing" code-part="set-aside-path" />
+  </div>
 </template>

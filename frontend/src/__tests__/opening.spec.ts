@@ -94,13 +94,13 @@ describe('a shot’s mark and its place for a photo', () => {
     expect(wrapper.get('article').attributes('aria-label')).toMatch(/, kept,/)
   })
 
-  it('says Not kept, with no loop, for a shot the approval did not keep', () => {
+  it('says Rejected, with no loop, for a shot the approval did not keep', () => {
     for (const outcome of ['not_kept', 'set_aside', 'deleted'] as const) {
       const wrapper = tile({ shot: shot(4, { outcome }) })
       expect(wrapper.find('svg.pencil').exists(), outcome).toBe(false)
-      expect(wrapper.get('[data-part="state"]').text(), outcome).toBe('Not kept')
+      expect(wrapper.get('[data-part="state"]').text(), outcome).toBe('Rejected')
       expect(wrapper.get('[data-part="state"]').classes(), outcome).not.toContain('text-keep')
-      expect(wrapper.get('article').attributes('aria-label'), outcome).toMatch(/, not kept,/)
+      expect(wrapper.get('article').attributes('aria-label'), outcome).toMatch(/, rejected,/)
     }
   })
 
@@ -109,7 +109,7 @@ describe('a shot’s mark and its place for a photo', () => {
       shot: shot(4, { thumb_url: null, outcome: 'set_aside' }),
       setAside: true,
     })
-    expect(wrapper.get('[data-part="state"]').text()).toBe('Not kept')
+    expect(wrapper.get('[data-part="state"]').text()).toBe('Rejected')
     expect(wrapper.get('[data-part="set-aside"]').text()).toBe('Set aside')
     expect(wrapper.get('article').attributes('aria-label')).toMatch(/, set aside/i)
     expect(wrapper.find('[data-part="deleted"]').exists()).toBe(false)

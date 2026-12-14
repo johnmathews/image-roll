@@ -76,11 +76,11 @@ describe('stateOf', () => {
     expect(stateOf(shot(1, { outcome: 'kept' }))).toEqual({ word: 'Kept', glyph: 'kept' })
     expect(stateOf(video(2, { outcome: 'kept' }))).toEqual({ word: 'Kept', glyph: 'kept' })
     for (const outcome of ['not_kept', 'set_aside', 'deleted'] as const) {
-      expect(stateOf(shot(1, { outcome })), outcome).toEqual({ word: 'Not kept', glyph: null })
-      expect(stateOf(video(2, { outcome })), outcome).toEqual({ word: 'Not kept', glyph: null })
+      expect(stateOf(shot(1, { outcome })), outcome).toEqual({ word: 'Rejected', glyph: null })
+      expect(stateOf(video(2, { outcome })), outcome).toEqual({ word: 'Rejected', glyph: null })
       // A keep the approval did not honour does not show as kept.
       expect(stateOf(shot(1, { decision: 'keep', outcome })), outcome).toEqual({
-        word: 'Not kept',
+        word: 'Rejected',
         glyph: null,
       })
     }

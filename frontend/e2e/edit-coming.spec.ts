@@ -62,7 +62,7 @@ test('on the shot view the Edit shot button takes the keyboard, and a press says
   await expect(edit).toHaveCSS('opacity', '0.4')
   await expect(edit).toHaveAccessibleDescription(/Edit is coming\./)
 
-  // Tab from Keep shot reaches Edit shot: Clear keep is off, the shot is not kept.
+  // Tab from Keep shot reaches Edit shot: Clear keep is off, the shot is not marked keep.
   const url = page.url()
   await expect(page.getByRole('button', { name: /Clear keep/ })).toBeDisabled()
   await page.getByRole('button', { name: /Keep shot/ }).focus()
