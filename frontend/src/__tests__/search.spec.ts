@@ -910,6 +910,9 @@ describe('the search calls', () => {
       streamed(['event: error\ndata: {"state": "no_answer"}\n\n']),
       streamed(['event: status\ndata: {"step": "searching"}\n\n']),
       streamed(['event: answer\ndata: {"answer": 42}\n\n']),
+      // An empty reply: the chat ran out of tool rounds before it wrote one.
+      streamed(['event: answer\ndata: {"answer": "", "sources": []}\n\n']),
+      streamed(['event: answer\ndata: {"answer": " \\n ", "sources": []}\n\n']),
       streamed(['event: answer\ndata: not json\n\n']),
       new Response(
         JSON.stringify({ error: { code: 'docs_server_not_set', message: 'x', hint: null } }),

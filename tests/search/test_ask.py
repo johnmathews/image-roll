@@ -347,6 +347,24 @@ def test_a_chat_that_goes_quiet_is_no_answer(
     assert TOKEN not in caplog.text
 
 
+@pytest.mark.parametrize("reply", ["", "   \n\t "])
+def test_an_empty_reply_is_no_answer(fake_docs: FakeDocs, reply: str) -> None:
+    """The public chat ends with an empty reply when it runs out of tool rounds mid-search.
+
+    Seen on the documentation server 2026-12-11 and 2026-12-14 (``reply_len=0``): the panel
+    must say the answer didn't come rather than draw an empty one above its sources.
+    """
+    fake_docs.chat_events = [
+        event("status", {"status": "thinking"}),
+        event("reply", {"reply": reply, "conversation_id": None}),
+    ]
+
+    assert events_only(asked(server_for(fake_docs))) == [
+        ("status", {"step": "thinking"}),
+        NO_ANSWER,
+    ]
+
+
 def test_a_chat_that_never_answers_is_cut_off_at_the_total_limit(
     fake_docs: FakeDocs, monkeypatch: pytest.MonkeyPatch
 ) -> None:

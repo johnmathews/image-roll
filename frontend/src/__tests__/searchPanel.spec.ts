@@ -463,9 +463,7 @@ describe('the search panel', () => {
     await press('Enter')
     held.fail()
     await flushPromises()
-    expect(panel().textContent).toContain(
-      'The documentation server stopped answering, so the answer isn’t complete.',
-    )
+    expect(panel().textContent).toContain('The documentation server didn’t finish the answer.')
     heldAsk()
     await press('Enter')
     expect(fake.ask).toHaveBeenCalledTimes(2)
