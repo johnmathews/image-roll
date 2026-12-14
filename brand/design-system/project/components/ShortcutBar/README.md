@@ -12,11 +12,17 @@ The keys for the current screen, always in view along the bottom.
 
 | Screen | Hints |
 | --- | --- |
-| Contact sheet | J K Move, P Keep, U Clear, E Edit, ⏎ Open, ⌘K Commands |
-| Shot detail view | J K Next and previous, P Keep, U Clear, E Edit, Esc Back, ⌘K Commands |
-| An approved roll | Keep, Clear and Edit are absent |
+| Contact sheet | J K Move, P Keep, U Clear, E Full screen, ⏎ Open, ⇧E Edit, ⌘K Commands |
+| Shot detail view | J K Next and previous, P Keep, U Clear, E Full screen, Esc Back, ⇧E Edit, ⌘K Commands |
+| An approved roll, and between the two presses of ApproveRoll | Keep, Clear and Edit are absent |
 
-A hint is listed only when its key works. Edit is the one exception: its hint shows at 40% opacity and is marked `aria-disabled="true"`, because E answers with "Edit is coming. Nothing changed." and does nothing else. A faded hint is below 4.5:1, which the contrast rule allows for a control that is switched off.
+A hint is listed only when its key works. Edit is the one exception: its hint shows at 40% opacity and is marked `aria-disabled="true"`, because ⇧E answers with "Edit is coming. Nothing changed." and does nothing else. A faded hint is below 4.5:1, which the contrast rule allows for a control that is switched off.
+
+The LargeView draws its own bar in this style, with the shot's words on the left and its keys as buttons.
+
+## The move after a decision
+
+P keeps the focused shot and moves focus to the next shot in order, across groups, as J does. U clears the keep and moves on. On a shot already kept P changes nothing and moves on with no toast, and so does U on an undecided shot. On the last shot of the roll focus stays. Z puts focus back on the shot it undid. E opens the LargeView of the focused shot.
 
 ## You provide
 

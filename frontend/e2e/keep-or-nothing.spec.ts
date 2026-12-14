@@ -276,8 +276,9 @@ test('X does nothing on the sheet and in the shot view, U clears a keep, and a s
   await expect(toast(page)).toHaveCount(0)
   expect(writes).toEqual([])
   await page.keyboard.press('p')
-  await expect(toast(page)).toContainText('Kept 1 shot.')
+  await expect(toast(page)).toContainText(`Kept ${first!.name}.`)
   await expect(count(page, 'kept')).toHaveText('1')
+  await page.keyboard.press('k') // P moved on: back to the kept shot
   await page.keyboard.press('x')
   await drawn()
   await expect(tile(page, first!.id).locator('[data-part="state"]')).toHaveText('Kept')
@@ -285,9 +286,10 @@ test('X does nothing on the sheet and in the shot view, U clears a keep, and a s
   const keep = `PUT /api/shots/${first!.id}/decision {"decision":"keep"}`
   expect(writes).toEqual([keep])
 
-  // P again: the shot stays kept. A double press never takes a keep away.
+  // P again: the shot stays kept, and focus moves on. A double press never takes a keep away.
   await page.keyboard.press('p')
   await drawn()
+  await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(second!.id))
   await expect(tile(page, first!.id).locator('[data-part="state"]')).toHaveText('Kept')
   await expect(count(page, 'kept')).toHaveText('1')
   await expect.poll(async () => shotOf(await apiRoll(freshDemo), first!.id).decision).toBe('keep')
@@ -295,8 +297,9 @@ test('X does nothing on the sheet and in the shot view, U clears a keep, and a s
 
   // U clears it, and Z brings it back.
   const before = writes.length
+  await page.keyboard.press('k')
   await page.keyboard.press('u')
-  await expect(toast(page)).toContainText('Cleared the keep on 1 shot.')
+  await expect(toast(page)).toContainText(`Cleared the keep on ${first!.name}.`)
   await expect(tile(page, first!.id).locator('[data-part="state"]')).toHaveText('Undecided')
   await expect(count(page, 'kept')).toHaveText('0')
   await expect
@@ -371,10 +374,11 @@ test.describe('no screen names a third state', () => {
     await expect(tile(page, suggested.id)).toContainText('Suggested skip')
     await saysNoThirdState(page, 'the untouched sheet')
     await page.keyboard.press('p')
-    await expect(toast(page)).toContainText('Kept 1 shot.')
+    await expect(toast(page)).toContainText(`Kept ${order[0]!.name}.`)
     await saysNoThirdState(page, 'the sheet after a keep')
+    await page.keyboard.press('k') // P moved on: back to the kept shot
     await page.keyboard.press('u')
-    await expect(toast(page)).toContainText('Cleared the keep on 1 shot.')
+    await expect(toast(page)).toContainText(`Cleared the keep on ${order[0]!.name}.`)
     await saysNoThirdState(page, 'the sheet after a keep is cleared')
     await page.keyboard.press('z')
     await expect(toast(page)).toContainText('Undone.')
@@ -412,8 +416,7 @@ test.describe('no screen names a third state', () => {
         },
       }),
     )
-    await page.keyboard.press('u')
-    await page.keyboard.press('j')
+    await page.keyboard.press('u') // the kept first shot, then on to the second
     await page.keyboard.press('p')
     await expect(errorBanners(page)).toHaveCount(2)
     await expect(page.locator('[data-part="refused"]')).toHaveCount(2)
@@ -626,8 +629,12 @@ test.describe('the phone’s bar at 390px', () => {
     await expect(buttons).toHaveText(['Keep shot', 'Open shot', /^Edit shot/])
     await evenAndLarge(page, 3)
 
+    // Keep shot keeps the shot and moves focus to the next, as P does.
     await buttons.first().tap()
     await expect(tile(page, order[0]!.id).locator('[data-part="state"]')).toHaveText('Kept')
+    await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(order[1]!.id))
+    await expect(buttons).toHaveText(['Keep shot', 'Open shot', /^Edit shot/])
+    await tile(page, order[0]!.id).tap()
     await expect(buttons).toHaveText(['Clear keep', 'Open shot', /^Edit shot/])
     await evenAndLarge(page, 3)
     await tile(page, order[1]!.id).tap()
@@ -638,7 +645,9 @@ test.describe('the phone’s bar at 390px', () => {
     // A second tap on the focused shot opens it: the shot view's bar has no Open shot.
     await expect(buttons).toHaveText(['Clear keep', /^Edit shot/])
     await evenAndLarge(page, 2)
+    // Clear keep clears it and loads the next shot, which is undecided.
     await buttons.first().tap()
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(order[1]!.name)
     await expect(page.locator('[data-part="detail"] [data-part="state"]')).toHaveText('Undecided')
     await expect(buttons).toHaveText(['Keep shot', /^Edit shot/])
     await expect
@@ -665,6 +674,8 @@ test.describe('the phone’s bar at 390px', () => {
       page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
     await openSheet(page, freshDemo)
     await page.getByRole('button', { name: 'Keep shot' }).tap()
+    // Focus moved on: a tap brings it back to the kept shot.
+    await page.locator('[data-shot-id]').first().tap()
     await expect(page.getByRole('button', { name: 'Clear keep' })).toBeVisible()
     expect(await fits()).toBe(true)
     await page.getByRole('button', { name: 'Approve roll' }).tap()

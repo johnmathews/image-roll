@@ -101,9 +101,10 @@ const label = computed(() =>
 
 <template>
   <!-- The keys for a shot are the sheet's (J, K, P, U, ⏎), handled once for the whole page. -->
+  <!-- While a toast shows (data-toast on the sheet), a tile brought into view stops clear of it. -->
   <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/no-static-element-interactions -->
   <article
-    class="grid min-w-0 cursor-default content-start gap-2 rounded-md outline-offset-2"
+    class="grid min-w-0 cursor-default content-start gap-2 rounded-md outline-offset-2 in-data-toast:scroll-mb-18"
     :class="focused ? 'outline-focus outline-2' : 'outline-none'"
     :data-shot-id="shot.id"
     :data-state="shot.decision"

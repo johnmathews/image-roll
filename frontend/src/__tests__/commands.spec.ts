@@ -21,6 +21,7 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
     currentRoll: rollHead().name,
     otherTheme: 'light',
     canLogOut: false,
+    large: false,
     actions: {
       keep: noop,
       clear: noop,
@@ -35,6 +36,8 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
       goTo: noop,
       switchTheme: noop,
       logOut: noop,
+      viewLarge: noop,
+      leaveLarge: noop,
     },
     ...overrides,
   }
@@ -49,6 +52,7 @@ describe('the command palette’s list', () => {
     expect(sections.map((section) => section.title)).toEqual(['Shot', 'Roll', 'Go to', 'Theme'])
     expect(labels(context())).toEqual([
       'Keep shot',
+      'View full screen',
       'Edit shot',
       'Open shot',
       'Undo last decision',
@@ -63,7 +67,11 @@ describe('the command palette’s list', () => {
     const edit = vi.fn()
     const sections = buildCommands(context({ actions: { ...context().actions, edit } }))
     const command = sections[0]!.commands.find((each) => each.id === 'edit')
-    expect(command).toMatchObject({ label: 'Edit shot', key: { k: 'E' }, soon: true })
+    expect(command).toMatchObject({
+      label: 'Edit shot',
+      key: { k: '⇧E', name: 'Shift E' },
+      soon: true,
+    })
     command!.run()
     expect(edit).toHaveBeenCalledOnce()
   })
@@ -78,10 +86,11 @@ describe('the command palette’s list', () => {
   it('offers Clear keep with U only when the focused shot is kept, after Keep shot', () => {
     const shot = (focusedKept: boolean) =>
       buildCommands(context({ focusedKept }))[0]!.commands.map((c) => [c.label, c.key?.k])
-    expect(shot(true).slice(0, 3)).toEqual([
+    expect(shot(true).slice(0, 4)).toEqual([
       ['Keep shot', 'P'],
       ['Clear keep', 'U'],
-      ['Edit shot', 'E'],
+      ['View full screen', 'E'],
+      ['Edit shot', '⇧E'],
     ])
     expect(shot(false).map(([label]) => label)).not.toContain('Clear keep')
   })
@@ -119,6 +128,7 @@ describe('the command palette’s list', () => {
 
   it('leaves out keep, clear, undo and approve on an approved roll', () => {
     expect(labels(context({ reviewable: false, focusedKept: true }))).toEqual([
+      'View full screen',
       'Open shot',
       '2026-12-02_x100vi_02',
       'Switch to light theme',
@@ -141,7 +151,8 @@ describe('the command palette’s list', () => {
     expect(shot.commands.map((command) => [command.label, command.key?.k])).toEqual([
       ['Keep shot', 'P'],
       ['Clear keep', 'U'],
-      ['Edit shot', 'E'],
+      ['View full screen', 'E'],
+      ['Edit shot', '⇧E'],
       ['Next shot', 'J'],
       ['Previous shot', 'K'],
       ['Back to contact sheet', 'Esc'],
@@ -174,6 +185,39 @@ describe('the command palette’s list', () => {
     commands.find((command) => command.id === 'previous')?.run()
     expect(next).toHaveBeenCalledTimes(1)
     expect(previous).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers View full screen with E on the sheet and the shot detail view, and runs it', () => {
+    const viewLarge = vi.fn()
+    for (const screen of ['sheet', 'detail'] as const) {
+      const c = context({ screen })
+      c.actions.viewLarge = viewLarge
+      const command = buildCommands(c)[0]!.commands.find((each) => each.id === 'view-large')
+      expect(command).toMatchObject({ label: 'View full screen', key: { k: 'E' } })
+      command!.run()
+    }
+    expect(viewLarge).toHaveBeenCalledTimes(2)
+    expect(labels(context({ hasShot: false }))).not.toContain('View full screen')
+    expect(labels(context({ screen: 'other', hasShot: false }))).not.toContain('View full screen')
+  })
+
+  it('offers Leave full screen with Esc over the large view, with next and previous, and no way to open or go back', () => {
+    const leaveLarge = vi.fn()
+    for (const screen of ['sheet', 'detail'] as const) {
+      const c = context({ screen, large: true, focusedKept: true })
+      c.actions.leaveLarge = leaveLarge
+      const shot = buildCommands(c)[0]!.commands
+      expect(shot.map((command) => [command.label, command.key?.k])).toEqual([
+        ['Keep shot', 'P'],
+        ['Clear keep', 'U'],
+        ['Leave full screen', 'Esc'],
+        ['Edit shot', '⇧E'],
+        ['Next shot', 'J'],
+        ['Previous shot', 'K'],
+      ])
+      shot.find((command) => command.id === 'leave-large')!.run()
+    }
+    expect(leaveLarge).toHaveBeenCalledTimes(2)
   })
 
   it('goes to the roll a row names', () => {
@@ -223,6 +267,6 @@ describe('the command palette’s list', () => {
     expect(found('uploaded')).toEqual(['2026-12-02_x100vi_02'])
     expect(found('theme light')).toEqual(['Switch to light theme'])
     expect(found('aprove')).toEqual([])
-    expect(found('  ')).toHaveLength(8)
+    expect(found('  ')).toHaveLength(9)
   })
 })

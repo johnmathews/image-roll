@@ -12,6 +12,7 @@ import {
   apiRoll,
   errorBanners,
   expect,
+  focusedShot,
   lines,
   openSheet,
   readingOrder,
@@ -240,14 +241,17 @@ test('a phone has Keep shot, Open shot and Edit shot as buttons, acting on the t
   await expect(bar.getByRole('button')).toHaveText(['Keep shot', 'Open shot', /^Edit shot/])
   await page.getByRole('button', { name: 'Keep shot' }).click()
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Kept')
-  // On a kept shot the first button clears the keep, and says so.
+  // Keep shot moves focus on, as P does. Back on the kept shot the first button clears the keep.
+  await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(order[2]!.id))
+  await tile(page, order[1]!.id).click()
   await expect(bar.getByRole('button')).toHaveText(['Clear keep', 'Open shot', /^Edit shot/])
   await page.getByRole('button', { name: 'Clear keep' }).click()
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  await tile(page, order[1]!.id).click()
   await page.getByRole('button', { name: 'Keep shot' }).click()
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Kept')
-  // The button follows the shot that has focus: the next one is undecided.
-  await tile(page, order[2]!.id).click()
+  // The button follows the shot that has focus: Keep shot moved it to the next, undecided one.
+  await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(order[2]!.id))
   await expect(bar.getByRole('button')).toHaveText(['Keep shot', 'Open shot', /^Edit shot/])
   await tile(page, order[1]!.id).click()
   await expect(bar.getByRole('button')).toHaveText(['Clear keep', 'Open shot', /^Edit shot/])

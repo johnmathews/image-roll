@@ -47,6 +47,8 @@ export interface CommandContext {
   otherTheme: 'light' | 'dark'
   /** True when the server asks for a login and the reader is logged in. */
   canLogOut: boolean
+  /** True while the large view shows the focused shot over the screen. */
+  large: boolean
   actions: {
     keep: () => void
     /** Puts the focused shot back to undecided. */
@@ -62,13 +64,18 @@ export interface CommandContext {
     goTo: (roll: string) => void
     switchTheme: () => void
     logOut: () => void
+    /** E: the focused shot over the whole window. */
+    viewLarge: () => void
+    /** Esc in the large view: back to where E was pressed. */
+    leaveLarge: () => void
   }
 }
 
 export const ENTER_KEY = { k: '⏎', name: 'Enter' } as const
 
 export function buildCommands(context: CommandContext): CommandSection[] {
-  const { actions, reviewable, hasShot, screen } = context
+  const { actions, reviewable, hasShot, screen, large } = context
+  const onShot = hasShot && screen !== 'other'
   const shot: Command[] = []
   if (hasShot && reviewable) {
     shot.push({ id: 'keep', label: copy.actions.keepShot, key: { k: 'P' }, run: actions.keep })
@@ -80,20 +87,38 @@ export function buildCommands(context: CommandContext): CommandSection[] {
         run: actions.clear,
       })
     }
+  }
+  // The large view (mockup 261213-keyboard-review-flow, 2A) works on every roll: it decides nothing.
+  if (onShot && large) {
+    shot.push({
+      id: 'leave-large',
+      label: copy.actions.leaveLarge,
+      key: { k: 'Esc' },
+      run: actions.leaveLarge,
+    })
+  } else if (onShot) {
+    shot.push({
+      id: 'view-large',
+      label: copy.actions.viewLarge,
+      key: { k: 'E' },
+      run: actions.viewLarge,
+    })
+  }
+  if (hasShot && reviewable) {
     shot.push({
       id: 'edit',
       label: copy.edit.shot,
-      key: { k: 'E' },
+      key: { ...copy.edit.keycap },
       soon: true,
       run: actions.edit,
     })
   }
-  if (hasShot && screen === 'sheet') {
+  if (hasShot && screen === 'sheet' && !large) {
     shot.push({ id: 'open', label: copy.actions.openShot, key: ENTER_KEY, run: actions.open })
   }
-  // On the sheet J and K move focus in view. On the shot view they are the only way to another
-  // shot, so a phone, which has no keys, finds them here too.
-  if (hasShot && screen === 'detail') {
+  // On the sheet J and K move focus in view. On the shot view and in the large view they are the
+  // only way to another shot, so a phone, which has no keys, finds them here too.
+  if (hasShot && (screen === 'detail' || large)) {
     if (context.canNext) {
       shot.push({ id: 'next', label: copy.actions.nextShot, key: { k: 'J' }, run: actions.next })
     }
@@ -106,7 +131,7 @@ export function buildCommands(context: CommandContext): CommandSection[] {
       })
     }
   }
-  if (screen === 'detail') {
+  if (screen === 'detail' && !large) {
     shot.push({ id: 'back', label: copy.actions.backToSheet, key: { k: 'Esc' }, run: actions.back })
   }
 

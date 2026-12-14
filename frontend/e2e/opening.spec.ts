@@ -100,36 +100,39 @@ test.describe('on a phone, by touch', () => {
     await expect(page).toHaveURL(shotUrl(order[3]!))
   })
 
-  test('a roll is reviewed from the shot view: keep one shot, move next, keep and clear the next', async ({
+  test('a roll is reviewed from the shot view: Keep shot and Clear keep load the next shot', async ({
     page,
     freshDemo,
   }) => {
     const order = readingOrder(await apiRoll(freshDemo))
-    const [first, second] = [order[0]!, order[1]!]
+    const [first, second, third] = [order[0]!, order[1]!, order[2]!]
     await openSheet(page, freshDemo)
     await tile(page, first.id).tap()
     await expect(page).toHaveURL(shotUrl(first.id))
 
     const state = page.locator('[data-part="detail"] [data-part="state"]')
+    const heading = page.getByRole('heading', { level: 1 })
     const nav = page.locator('[data-part="shot-nav"]')
     const previous = nav.getByRole('button', { name: 'Previous shot' })
-    const next = nav.getByRole('button', { name: 'Next shot' })
     await expect(previous).toBeDisabled()
     await expect(nav.locator('[data-part="shot-place"]')).toHaveText(/^1 of \d+$/)
 
+    // Keep shot keeps the shot and loads the next, as P does.
     await page.getByRole('button', { name: 'Keep shot' }).tap()
-    await expect(state).toHaveText('Kept')
-    await next.tap()
     await expect(page).toHaveURL(shotUrl(second.id))
-    await expect(page.getByRole('heading', { level: 1 })).toContainText(second.name)
+    await expect(heading).toContainText(second.name)
     await expect(state).toHaveText('Undecided')
     // The bar's first button says what its press does: it keeps, then it clears the keep.
     const bar = page.locator('[data-part="phone-bar"]')
     await expect(bar.getByRole('button')).toHaveText(['Keep shot', /^Edit shot/])
     await bar.getByRole('button', { name: 'Keep shot' }).tap()
+    await expect(page).toHaveURL(shotUrl(third.id))
+    await previous.tap()
     await expect(state).toHaveText('Kept')
     await expect(bar.getByRole('button')).toHaveText(['Clear keep', /^Edit shot/])
     await bar.getByRole('button', { name: 'Clear keep' }).tap()
+    await expect(page).toHaveURL(shotUrl(third.id))
+    await previous.tap()
     await expect(state).toHaveText('Undecided')
     await expect(bar.getByRole('button')).toHaveText(['Keep shot', /^Edit shot/])
 

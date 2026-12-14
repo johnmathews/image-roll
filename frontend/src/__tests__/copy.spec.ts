@@ -681,10 +681,14 @@ describe('the sentences the design system gives', () => {
   })
 
   it('says what a decision did in the past tense', () => {
-    expect(copy.toast.decided('keep', 1)).toBe('Kept 1 shot.')
-    expect(copy.toast.decided('keep', 3)).toBe('Kept 3 shots.')
-    expect(copy.toast.decided('undecided', 1)).toBe('Cleared the keep on 1 shot.')
-    expect(copy.toast.decided('undecided', 3)).toBe('Cleared the keep on 3 shots.')
+    // One shot is named: focus has moved on by the time the toast shows (mockup 261213-keyboard-review-flow).
+    expect(copy.toast.decided('keep', ['DSCF4135'])).toBe('Kept DSCF4135.')
+    expect(copy.toast.decided('undecided', ['DSCF4135'])).toBe('Cleared the keep on DSCF4135.')
+    // Many at once keep their count.
+    expect(copy.toast.decided('keep', ['DSCF4135', 'DSCF4136', 'DSCF4137'])).toBe('Kept 3 shots.')
+    expect(copy.toast.decided('undecided', ['DSCF4135', 'DSCF4136', 'DSCF4137'])).toBe(
+      'Cleared the keep on 3 shots.',
+    )
     expect(copy.toast.undoneOne('DSCF4129', 'undecided')).toBe(
       'Undone. DSCF4129 is undecided again.',
     )

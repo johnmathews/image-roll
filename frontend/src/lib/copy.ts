@@ -531,6 +531,8 @@ export const keys = {
   /** U: back to undecided. */
   clear: 'Clear',
   open: 'Open',
+  /** E: the large view (mockup 261213-keyboard-review-flow, 2A). */
+  fullScreen: 'Full screen',
   back: 'Back',
   commands: 'Commands',
   run: 'Run',
@@ -551,6 +553,22 @@ export const actions = {
   showRolls: 'Show rolls',
   logOut: 'Log out',
   switchTheme: (to: 'light' | 'dark'): string => `Switch to ${to} theme`,
+  /** E: the focused shot over the whole window. */
+  viewLarge: 'View full screen',
+  /** Esc in the large view: back to where E was pressed. */
+  leaveLarge: 'Leave full screen',
+} as const
+
+/** The large view (components/LargeView/README.md). */
+export const large = {
+  /** The dialog's name: "DSCF4133, full screen". */
+  label: (name: string): string => `${name}, full screen`,
+  /** "Group 8 · 1 of 4" */
+  place: (groupName: string, index: number, of: number): string =>
+    `${groupName} · ${index} of ${of}`,
+  /** What the bar's J and K buttons do, for a screen reader. */
+  next: 'Next shot',
+  previous: 'Previous shot',
 } as const
 
 const AGAIN: Record<Decision, string> = {
@@ -559,9 +577,14 @@ const AGAIN: Record<Decision, string> = {
 }
 
 export const toast = {
-  /** "Kept 1 shot.", "Cleared the keep on 3 shots." */
-  decided: (decision: Decision, n: number): string =>
-    decision === 'undecided' ? `Cleared the keep on ${shots(n)}.` : `Kept ${shots(n)}.`,
+  /**
+   * "Kept DSCF4135.", "Cleared the keep on DSCF4135.": one shot is named, because focus has moved
+   * on to the next shot by the time the toast shows. Many shots at once are counted: "Kept 3 shots."
+   */
+  decided: (decision: Decision, names: readonly string[]): string => {
+    const what = names.length === 1 ? names[0]! : shots(names.length)
+    return decision === 'undecided' ? `Cleared the keep on ${what}.` : `Kept ${what}.`
+  },
   /** "Undone. DSCF4129 is undecided again." */
   undoneOne: (name: string, now: Decision): string => `Undone. ${name} is ${AGAIN[now]}.`,
   /** "Undone. 3 shots are undecided again." When they differ, `now` is null. */
@@ -587,6 +610,8 @@ export const edit = {
   shot: 'Edit shot',
   /** The shortcut bar's verb. */
   key: 'Edit',
+  /** Its key, ⇧E, as a keycap with its name for a screen reader (call 66). */
+  keycap: { k: '⇧E', name: 'Shift E' },
   /** What a press says, in the toast. */
   message: 'Edit is coming. Nothing changed.',
   /** What a screen reader reads as the control's description. */

@@ -8,6 +8,7 @@ import {
   apiRoll,
   errorBanners,
   expect,
+  focusedId,
   focusedShot,
   lines,
   openSheet,
@@ -114,7 +115,8 @@ test('an approved roll is read-only on screen', async ({ page, freshDemo }) => {
   const after = await apiRoll(freshDemo)
   expect(shotOf(after, order[1]!.id).decision).toBe('undecided')
   expect(shotOf(after, order[0]!.id).decision).toBe('keep')
-  await page.keyboard.press('j')
+  // P past review left focus where it was, so K brought it back to the second shot.
+  expect(await focusedId(page)).toBe(order[1]!.id)
 
   // The shortcut bar no longer offers Keep and Clear, and the palette has no such command.
   const bar = page.locator('footer').last()
@@ -269,7 +271,7 @@ test('an approval is not sent when the server holds other decisions than the con
   )
   await page.keyboard.press('p')
   await saved
-  await expect(page.locator('[data-part="toast"]')).toContainText('Kept 1 shot.')
+  await expect(page.locator('[data-part="toast"]')).toContainText(`Kept ${order[0]!.name}.`)
   // Another window keeps a shot. This page is not told.
   const keptElsewhere = await page.evaluate(async (id) => {
     const answer = await fetch(`/api/shots/${id}/decision`, {
@@ -322,9 +324,10 @@ test('U, P and Z do nothing while the confirm step shows, and say why', async ({
 }) => {
   const order = readingOrder(await apiRoll(freshDemo))
   await openSheet(page, freshDemo)
+  // P keeps and moves on: the first two shots are kept, then K goes back to the second.
   await page.keyboard.press('p')
-  await page.keyboard.press('j')
   await page.keyboard.press('p')
+  await page.keyboard.press('k')
   await expect(page.locator('[data-count="kept"] b')).toHaveText('2')
   await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(2)
   const decisions: string[] = []

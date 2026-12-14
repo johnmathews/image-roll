@@ -7,6 +7,7 @@ import {
   apiRoll,
   errorBanners,
   expect,
+  focusedId,
   focusedShot,
   openSheet,
   readingOrder,
@@ -43,7 +44,7 @@ test('a decision made in the app is in the event log, and undo restores the one 
   await openSheet(page, freshDemo)
 
   await page.keyboard.press('p')
-  await expect(page.locator('[data-part="toast"]')).toContainText('Kept 1 shot.')
+  await expect(page.locator('[data-part="toast"]')).toContainText(`Kept ${shot.name}.`)
   await expect.poll(async () => shotOf(await apiRoll(freshDemo), shot.id).decision).toBe('keep')
 
   // The catalogue logs the change to the shot, and one line for the action undo will reverse.
@@ -82,8 +83,11 @@ test('undo restores the decision before, whatever it was', async ({ page, freshD
 
   await page.keyboard.press('p')
   await expect.poll(async () => shotOf(await apiRoll(freshDemo), shot.id).decision).toBe('keep')
+  await page.keyboard.press('k') // P moved on: back to the kept shot
   await page.keyboard.press('u')
-  await expect(page.locator('[data-part="toast"]')).toContainText('Cleared the keep on 1 shot.')
+  await expect(page.locator('[data-part="toast"]')).toContainText(
+    `Cleared the keep on ${shot.name}.`,
+  )
   await expect
     .poll(async () => shotOf(await apiRoll(freshDemo), shot.id).decision)
     .toBe('undecided')
@@ -195,6 +199,7 @@ test('a decision the server refuses is taken back with the server’s reason', a
 })
 
 test('writes go out as JSON from the page’s own origin', async ({ page, freshDemo }) => {
+  const first = readingOrder(await apiRoll(freshDemo))[0]!
   await openSheet(page, freshDemo)
   const sent: { url: string; method: string; type: string | undefined; body: string | null }[] = []
   page.on('request', (request) => {
@@ -209,7 +214,7 @@ test('writes go out as JSON from the page’s own origin', async ({ page, freshD
   })
 
   await page.keyboard.press('p')
-  await expect(page.locator('[data-part="toast"]')).toContainText('Kept 1 shot.')
+  await expect(page.locator('[data-part="toast"]')).toContainText(`Kept ${first.name}.`)
   await page.keyboard.press('z')
   await expect(page.locator('[data-part="toast"]')).toContainText('Undone.')
 
@@ -249,10 +254,10 @@ test('a decision made right after going back to the sheet stays, and the screen 
     }
   })
 
-  await page.keyboard.press('p') // in the detail view
+  await page.keyboard.press('p') // in the detail view: keeps the first, loads the second
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(second.name)
   await page.keyboard.press('Escape')
-  await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(first.id))
-  await page.keyboard.press('j')
+  await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(second.id))
   await page.keyboard.press('p') // on the next shot, before the first answer
   await expect(tile(page, second.id).locator('[data-part="state"]')).toHaveText('Kept')
   const readAgain = page.waitForResponse(
@@ -301,10 +306,10 @@ test('a refused decision’s message stays through three more key presses, and i
   await expect(line).toHaveText('Keep wasn’t saved')
   await expect(tile(page, first.id).locator('[data-part="state"]')).toHaveText('Undecided')
 
-  // Three more key presses: a move, a keep that is saved, and its undo.
-  await page.keyboard.press('j')
+  // Three more key presses: the move the refused keep made, a keep that is saved, and its undo.
+  expect(await focusedId(page)).toBe(second.id)
   await page.keyboard.press('p')
-  await expect(page.locator('[data-part="toast"]')).toContainText('Kept 1 shot.')
+  await expect(page.locator('[data-part="toast"]')).toContainText(`Kept ${second.name}.`)
   await page.keyboard.press('z')
   await expect(page.locator('[data-part="toast"]')).toContainText('Undone.')
 
@@ -347,8 +352,7 @@ test('a refused keep is not lost into an approval: Approve roll is off until it 
   const message = errorBanners(page)
   await expect(message).toContainText(`The keep for ${first.name} wasn’t saved.`)
   await expect(message).toContainText(`${first.name} is still undecided.`)
-  // Another key: the next shot is kept, and the server saves it.
-  await page.keyboard.press('j')
+  // Another key: the next shot, which has focus now, is kept, and the server saves it.
   await page.keyboard.press('p')
   await expect(page.locator('[data-count="kept"] b')).toHaveText('1')
 
@@ -393,6 +397,7 @@ test('a refused clear says the shot is still kept, and Approve roll is off until
   await expect.poll(async () => shotOf(await apiRoll(freshDemo), first.id).decision).toBe('keep')
   await page.route(`**/api/shots/${first.id}/decision`, (route) => route.fulfill(BUSY))
 
+  await page.keyboard.press('k') // P moved on: back to the kept shot
   await page.keyboard.press('u')
 
   const message = errorBanners(page)
@@ -428,8 +433,7 @@ test('two refused decisions give two messages, and a refusal during the confirm 
     await route.fulfill(BUSY)
   })
 
-  await page.keyboard.press('p')
-  await page.keyboard.press('j')
+  await page.keyboard.press('p') // keeps the first shot and moves to the second
   await page.keyboard.press('p')
   await page.getByRole('button', { name: 'Approve roll' }).click()
   await expect(page.getByRole('button', { name: 'Approve 2 shots' })).toBeVisible()

@@ -91,30 +91,36 @@ The addresses are `/` (opens the newest roll in review), `/login`, `/rolls`, `/r
 
 ## 5. Keyboard map
 
-The app is keyboard first. `src/composables/shortcuts.ts` handles the keys once per screen. No key runs while the reviewer types in a field, while the command palette is open, or with ⌘, Ctrl or Alt held.
+The app is keyboard first, and every key has a pointer path too. `src/composables/shortcuts.ts` handles the keys once per screen. No key runs while the reviewer types in a field, while the command palette is open, or with ⌘, Ctrl or Alt held. A letter pressed with Shift is a key of its own (`shift+e`), so ⇧E is not E.
 
-| Key | On the contact sheet | In the shot detail |
-| --- | --- | --- |
-| J, → | the next shot, across groups | the next shot |
-| K, ← | the previous shot | the previous shot |
-| ↓, ↑ | the shot below or above, by where the tiles sit | |
-| P | keep the focused shot. A second press changes nothing | keep the shot |
-| U | clear the keep: the focused shot is undecided again | clear the shot's keep |
-| Z | undo the last decision action | the same |
-| ⏎ | open the focused shot | |
-| Esc | cancel the second step of Approve roll, or its second confirmation | back to the sheet, with the same shot focused |
-| ⌘K, Ctrl+K | the command palette | the same |
+| Key | On the contact sheet | In the shot detail | In the large view |
+| --- | --- | --- | --- |
+| J, → | the next shot, across groups | the next shot | the next shot, large |
+| K, ← | the previous shot | the previous shot | the previous shot, large |
+| ↓, ↑ | the shot below or above, by where the tiles sit | | |
+| P | keep the focused shot, then focus the next shot | keep the shot, then load the next | keep the shot, then show the next, large |
+| U | clear the keep, then focus the next shot | clear the keep, then load the next | clear the keep, then show the next, large |
+| Z | undo the last decision action, and focus the shot it undid | the same | the same |
+| E | the large view of the focused shot | the large view of the shot | back to where E was pressed |
+| ⇧E | "Edit is coming. Nothing changed." | the same | the same |
+| ⏎ | open the focused shot | | |
+| Esc | cancel the second step of Approve roll, or its second confirmation | back to the sheet, with the same shot focused | back to where E was pressed |
+| ⌘K, Ctrl+K | the command palette | the same | the same, over the large view |
 
 1. The sheet is one tab stop. The focused shot is the only one that takes Tab, and the 2px focus ring stays on it while a button elsewhere has the browser's focus.
 2. A click or a tap moves focus to a shot. A click or a tap on the shot that has focus opens it, however long after the first: a double click has no meaning of its own. The shot that has focus when the sheet opens therefore opens at one click. On a phone the bar's "Open shot" does the same, and so does the palette's.
 3. On a roll past review (approved, uploaded, nothing kept or closed) P, U and Z do nothing. The first press says why in a toast.
 4. Between the two presses of Approve roll P, U and Z do nothing either, and every press says why in a toast: "Approve roll is waiting for its second press. Cancel it to change a decision." The same holds for the palette's decision commands, the phone's buttons and the shot detail. J, K, the arrows, ⏎ and Esc work as usual. The shortcut bar drops Keep and Clear while the step shows.
-5. The palette holds "Keep shot" (P), "Clear keep" (U, only when the focused shot is kept) and "Keep picks", which keeps every suggested pick as one action on the batch route, so one Undo reverses all of it. A suggested skip needs no command: a shot that is not marked keep is discarded.
+5. **The move after a decision** ([brand-design.md](brand-design.md) §10, call 64). P and U decide the focused shot and then move focus to the next shot in order, across groups, as J does: `decideAndMove` in `stores/sheet.ts`. P on a kept shot and U on an undecided one change nothing, show no toast, and move on. On the last shot of the roll focus stays. On a roll past review and between the two presses of Approve roll nothing is decided and focus stays. Z puts focus on the shot it undid. The palette's "Keep shot" and "Clear keep", the side panel's buttons and the phone's buttons call the same action. The toast names the shot: "Kept DSCF4135.", "Cleared the keep on DSCF4135." ("Kept 3 shots." for Keep picks). On the sheet the focused tile scrolls clear of the toast.
+6. **The large view** (`LargeView.vue`, calls 65 and 68). E on the sheet or in the shot detail, a click on the shot detail's photo from 640px up, or the palette's "View full screen" shows the focused shot fitted whole over the whole window, with a bar of the shot's words and its keys. The view sits over the screen it was opened from, which stays mounted, so E, Esc or a click on the photo goes back there with the shot on screen focused. When the view closes and a command has already put focus somewhere (Approve roll from the palette focuses Cancel), focus stays there. `sheet.large` in the store says whether it is open. It is a Reka UI dialog: Esc is taken by the dialog, which closes it and marks the event handled so the screen's own Esc does not also run. The bar's keys are buttons; J and K are named "J Next shot" and "K Previous shot". The palette lists "Leave full screen" (Esc) in place of "View full screen" while it is open. No browser Fullscreen API.
+   1. **The toast is the screen's.** `UndoToast.vue` wraps itself in a Vue `Teleport` whose target is `toastHome`, a box above the view's bar that the view sets while it is open. Opening or leaving the view moves the one toast there and back, so it is neither read again nor given a fresh 8 seconds.
+   2. **A refused decision shows in the view.** The modal covers the screen's pinned message, so the view shows the refused decisions and a failed undo itself, at its top, with the same `RefusedDecisions` and `InlineError` (`role="alert"`). The screen under it leaves its own copy out while the view is open, so the page holds one of each, and shows it again on leaving. "Show shot" there shows the refused shot, still large.
+7. The palette holds "Keep shot" (P), "Clear keep" (U, only when the focused shot is kept) and "Keep picks", which keeps every suggested pick as one action on the batch route, so one Undo reverses all of it. A suggested skip needs no command: a shot that is not marked keep is discarded.
    1. **No reject.** A shot is undecided or kept ([ADR-0013](adr/0013-keep-or-nothing.md)). X does nothing, and no key, button, command, filter or count rejects a shot. P does not toggle: a second, accidental press would un-keep a shot that is then deleted ([brand-design.md](brand-design.md) §10, call 51).
-6. E for Edit says "Edit is coming. Nothing changed." in a toast and does nothing else, until editing is built (issue #14). Edit is drawn at 40% opacity with `aria-disabled="true"`, never `disabled`, so it stays focusable: `ComingButton.vue` in the side panel and the phone bar, a faded hint in `ShortcutBar.vue`, a faded row in the palette. `composables/editComing.ts` holds the sentence's shortcut and its toast. Edit is absent where Keep shot is.
-7. A held key repeats for movement only: J, K and the arrows. P, U, Z, ⏎, Esc and the palette shortcut act once per press, however long the key stays down. A held Z would otherwise undo every action, and nothing brings an undone action back. `resolve` and `onPaletteKey` in `shortcuts.ts` drop the repeats.
-8. A held ⏎ on a button presses it once, for the same reason. A browser clicks a focused button again on every repeat, so `AppButton.vue` stops the repeats.
-9. **A phone has no keys**, so below 640px the screens hold the same actions as buttons (§5.1).
+8. ⇧E for Edit says "Edit is coming. Nothing changed." in a toast and does nothing else, until editing is built (issue #14, call 66). Edit is drawn at 40% opacity with `aria-disabled="true"`, never `disabled`, so it stays focusable: `ComingButton.vue` in the side panel and the phone bar, a faded hint in `ShortcutBar.vue`, a faded row in the palette. `composables/editComing.ts` holds the sentence's shortcut and its toast. Edit is absent where Keep shot is.
+9. A held key repeats for movement only: J, K and the arrows. P, U, Z, E, ⇧E, ⏎, Esc and the palette shortcut act once per press, however long the key stays down. A held Z would otherwise undo every action, and nothing brings an undone action back. `resolve` and `onPaletteKey` in `shortcuts.ts` drop the repeats.
+10. A held ⏎ on a button presses it once, for the same reason. A browser clicks a focused button again on every repeat, so `AppButton.vue` stops the repeats, and so does the large view's bar for its own buttons (`dropHeldEnter` in `shortcuts.ts`).
+11. **A phone has no keys**, so below 640px the screens hold the same actions as buttons (§5.1).
 
 ### 5.1 On a phone
 
@@ -122,16 +128,17 @@ Below 640px the shortcut bar gives way to buttons. Every one goes through the sa
 
 | Where | Buttons | The key they stand for |
 | --- | --- | --- |
-| Under the contact sheet (`PhoneActionBar`) | Keep shot or Clear keep, Open shot, Edit shot (coming) | P or U, ⏎, E |
-| Under the shot detail view (`PhoneActionBar`) | Keep shot or Clear keep, Edit shot (coming) | P or U, E |
+| Under the contact sheet (`PhoneActionBar`) | Keep shot or Clear keep, Open shot, Edit shot (coming) | P or U, ⏎, ⇧E |
+| Under the shot detail view (`PhoneActionBar`) | Keep shot or Clear keep, Edit shot (coming) | P or U, ⇧E |
 | Under the photo in the shot detail view (`[data-part="shot-nav"]`) | Previous shot, the shot's place in its group ("1 of 4"), Next shot | K, J |
 
-1. A whole roll can be reviewed from the shot detail view: Keep shot, Next shot, Next shot, with no trip back to the sheet. A shot passed over stays undecided.
-2. "Previous shot" is switched off on the first shot the sheet shows and "Next shot" on the last. The palette lists "Next shot" and "Previous shot" on the shot detail view only, and leaves each out where it would do nothing.
+1. A whole roll can be reviewed from the shot detail view: Keep shot loads the next shot, as P does, and Next shot passes over a shot and leaves it undecided, with no trip back to the sheet. Under the contact sheet Keep shot and Clear keep move focus to the next tile, which scrolls clear of the toast.
+2. "Previous shot" is switched off on the first shot the sheet shows and "Next shot" on the last. The palette lists "Next shot" and "Previous shot" on the shot detail view and in the large view only, and leaves each out where it would do nothing.
 3. After a move the shot's title takes focus, so a screen reader says which shot is on screen. The page does not scroll for it, so the buttons stay under the thumb.
 4. On a roll past review, and between the two presses of Approve roll, Keep shot and Edit shot are absent. The sheet's bar keeps "Open shot" alone, and the shot detail view has no bar.
 5. **Press targets.** A control of the top bar, the sheet's header or the shot detail's head takes presses over 44px of height below 640px while it looks 28px tall: `AppButton`'s `reach` adds an unseen `::after` 8px above and below. The 26px buttons of the card copy's band (`size="small"`) take presses 10px above and below, 44px too, and the 36px buttons (`size="phone"`) take presses over 52px in the same way. `a11y.spec.ts` measures the targets with `document.elementFromPoint`, so it measures what a press lands on and not a style.
 6. The bar's first button says what its press does: "Keep shot" on an undecided shot and "Clear keep" on a kept one (`kept` in `PhoneActionBar.vue`). The shot detail's side panel has both buttons, with "Clear keep" switched off on a shot that is not marked keep, and the palette has the command `id: 'clear'`.
+7. A phone has no full screen of its own: "Open shot" already shows the photo the full width of the screen, so below 640px a tap on the shot detail's photo does nothing. The palette's "View full screen" is a phone's one way into the large view. There each key of the bar takes presses over 44px of height while it looks as it does above 640px: an unseen `::after` 12px above and below, with the rows of keys 24px apart and 12px below the last, so no two targets meet.
 
 ## 6. How a change reaches the server
 

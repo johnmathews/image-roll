@@ -197,19 +197,21 @@ describe.each(['sheet', 'shot'] as const)('the keys of the %s screen', (view) =>
 
     expect(fake.setDecision).toHaveBeenCalledWith(ROLL, [3], 'keep')
     expect(sheet.shot(3)?.decision).toBe('keep')
-    expect(sheet.toast).toMatchObject({ text: 'Kept 1 shot.', undo: true })
+    expect(sheet.toast).toMatchObject({ text: 'Kept DEMO0003.', undo: true })
+    expect(sheet.focusedId).toBe(4) // and on to the next shot
     expect(event.defaultPrevented).toBe(true)
   })
 
-  it('leaves a kept shot kept on a second P: Keep is no toggle', async () => {
+  it('leaves a kept shot kept on P, with no toast, and moves on: Keep is no toggle', async () => {
     const { sheet } = await screen(view, reviewed(), 4)
     sheet.focus(4)
 
     await press('p')
-    await press('p')
 
     expect(fake.setDecision).not.toHaveBeenCalled()
     expect(sheet.shot(4)?.decision).toBe('keep')
+    expect(sheet.toast).toBeNull()
+    expect(sheet.focusedId).toBe(2)
   })
 
   it('clears the keep on U, and says so with an Undo', async () => {
@@ -224,17 +226,18 @@ describe.each(['sheet', 'shot'] as const)('the keys of the %s screen', (view) =>
     expect(fake.setDecision).toHaveBeenCalledTimes(1)
     expect(fake.setDecision).toHaveBeenCalledWith(ROLL, [4], 'undecided')
     expect(sheet.shot(4)?.decision).toBe('undecided')
-    expect(sheet.toast).toMatchObject({ text: 'Cleared the keep on 1 shot.', undo: true })
-    expect(document.body.textContent).toContain('Cleared the keep on 1 shot.')
+    expect(sheet.toast).toMatchObject({ text: 'Cleared the keep on DEMO0004.', undo: true })
+    expect(document.body.textContent).toContain('Cleared the keep on DEMO0004.')
+    expect(sheet.focusedId).toBe(2)
     expect(event.defaultPrevented).toBe(true)
   })
 
-  it('does nothing on U for a shot with no keep: no write and no toast', async () => {
+  it('changes nothing on U for a shot with no keep: no write and no toast, and moves on', async () => {
     const { sheet } = await screen(view, reviewed())
 
     await press('u')
 
-    expect(sheet.focusedId).toBe(3)
+    expect(sheet.focusedId).toBe(4)
     expect(fake.setDecision).not.toHaveBeenCalled()
     expect(sheet.toast).toBeNull()
   })
@@ -258,6 +261,7 @@ describe.each(['sheet', 'shot'] as const)('the keys of the %s screen', (view) =>
     expect(fake.undo).toHaveBeenCalledTimes(1)
     expect(sheet.shot(3)?.decision).toBe('undecided')
     expect(sheet.toast?.text).toBe('Undone. DEMO0003 is undecided again.')
+    expect(sheet.focusedId).toBe(3) // focus back on the shot the undo restored
   })
 
   it('undoes a clear on Z: the shot is kept again', async () => {
@@ -282,10 +286,12 @@ describe.each(['sheet', 'shot'] as const)('the keys of the %s screen', (view) =>
     expect(sheet.toast?.text).toBe('Undone. DEMO0004 is kept again.')
   })
 
-  it('names P, U and E in its key hints, and no X', async () => {
+  it('names P, U, E and ⇧E in its key hints, and no X', async () => {
     const { wrapper } = await screen(view, reviewed())
     const caps = wrapper.findAll('kbd').map((cap) => cap.text())
     expect(caps).toEqual(expect.arrayContaining(['P', 'U', 'E']))
+    // ⇧E carries its name for a screen reader: "Shift E".
+    expect(caps).toContain('⇧EShift E')
     expect(caps).not.toContain('X')
   })
 

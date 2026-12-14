@@ -1,7 +1,8 @@
 /**
  * The keyboard, handled once per screen. A screen names its keys and what each does. Nothing
  * runs while the reviewer types in a field, while the command palette is open, or with ⌘, Ctrl
- * or Alt held, so the browser's own shortcuts keep working.
+ * or Alt held, so the browser's own shortcuts keep working. Shift is let through: a letter
+ * pressed with it is a key of its own, `shift+e` (⇧E, Edit) beside `e` (E, the large view).
  *
  * A held key repeats for movement only. Every other key acts once per press: a held Z would
  * undo every action, and nothing brings an undone action back.
@@ -34,9 +35,16 @@ export const isTyping = (event: KeyboardEvent): boolean =>
 export const onControl = (event: KeyboardEvent): boolean =>
   event.target instanceof Element && event.target.closest(CONTROLS) !== null
 
-/** The name a key map uses for the key: a letter in lower case, or the key's own name. */
-export const keyName = (event: KeyboardEvent): string =>
-  event.key.length === 1 ? event.key.toLowerCase() : event.key
+/**
+ * The name a key map uses for the key: a letter in lower case, `shift+` and the letter when
+ * Shift is held, or the key's own name. Caps Lock alone gives the plain letter. A symbol typed
+ * with Shift, such as `?`, keeps its own name.
+ */
+export function keyName(event: KeyboardEvent): string {
+  if (event.key.length !== 1) return event.key
+  const key = event.key.toLowerCase()
+  return event.shiftKey && /^[a-z]$/.test(key) ? `shift+${key}` : key
+}
 
 /** Finds what a key press runs, or nothing when the press belongs to someone else. */
 export function resolve(
@@ -49,6 +57,15 @@ export function resolve(
   const key = keyName(event)
   if (event.repeat && !MOVES.has(key)) return null
   return keys[key] ?? null
+}
+
+/**
+ * A held ⏎ on a button presses it once (docs/frontend.md §5 item 10). A browser clicks a focused
+ * button again for every repeat of a held ⏎, so a keydown handler on the button, or on a box of
+ * buttons, drops the repeats. `AppButton.vue` holds the same guard for itself.
+ */
+export function dropHeldEnter(event: KeyboardEvent): void {
+  if (event.repeat && event.key === 'Enter') event.preventDefault()
 }
 
 /** Listens for the screen's keys while the screen is shown. */
