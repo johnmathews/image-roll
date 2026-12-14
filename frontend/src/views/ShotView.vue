@@ -28,6 +28,7 @@ import UndoToast from '@/components/UndoToast.vue'
 import { sayEditComing, useEditShortcut } from '@/composables/editComing'
 import { paletteKeycap, useShortcuts } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
+import { keycap } from '@/lib/keymap'
 import { rollFailure, serverSays } from '@/lib/failures'
 import { fileLabel, fileSize, sentenceCase, signalScore } from '@/lib/format'
 import { isVideo } from '@/lib/navigation'
@@ -194,17 +195,19 @@ function back(): void {
 }
 
 const key = paletteKeycap()
+/** The keys come from the keyboard map (lib/keymap.ts), in the ShortcutBar's order. */
 const hints = computed<KeyHint[]>(() => [
-  { keys: [{ k: 'J' }, { k: 'K' }], does: copy.keys.nextAndPrevious },
+  { keys: [keycap('nextShot'), keycap('previousShot')], does: copy.keys.nextAndPrevious },
   ...(deciding.value
     ? [
-        { keys: [{ k: 'P' }], does: copy.keys.keep },
-        { keys: [{ k: 'U' }], does: copy.keys.clear },
+        { keys: [keycap('keep')], does: copy.keys.keep },
+        { keys: [keycap('clear')], does: copy.keys.clear },
       ]
     : []),
-  { keys: [{ k: 'E' }], does: copy.keys.fullScreen },
-  { keys: [{ k: 'Esc' }], does: copy.keys.back },
-  ...(deciding.value ? [{ keys: [copy.edit.keycap], does: copy.edit.key, soon: true }] : []),
+  { keys: [keycap('fullScreen')], does: copy.keys.fullScreen },
+  { keys: [keycap('back')], does: copy.keys.back },
+  ...(deciding.value ? [{ keys: [keycap('edit')], does: copy.edit.key, soon: true }] : []),
+  { keys: [keycap('shortcuts')], does: copy.keys.shortcuts },
   { keys: [key], does: copy.keys.commands },
 ])
 

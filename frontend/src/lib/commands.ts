@@ -2,17 +2,20 @@
  * What the command palette lists: every action that works on this screen now, and every roll
  * (components/CommandPalette/README.md). A command that would do nothing is absent, so an
  * approved roll has no Keep shot, no Clear keep and no Approve roll, and a server with no
- * login has no Log out.
+ * login has no Log out. A row's keys come from the one keyboard map (`keymap.ts`).
  */
 import type { RollSummary } from '@/api/types'
 
 import * as copy from './copy'
+import { CAPS, type KeyWay, type ShortcutId, keysOf } from './keymap'
 
 export interface Command {
   id: string
   label: string
-  /** The key that does the same, shown as a keycap. */
-  key?: { k: string; name?: string }
+  /** The keys that do the same: one keycap, or a sequence ("G then R"). */
+  keys?: KeyWay
+  /** More words that find it besides its label. */
+  words?: string
   /** True for a command that is not built yet: faded, `aria-disabled`, and it says so. */
   soon?: boolean
   /** A roll's state, shown beside its name. */
@@ -49,6 +52,8 @@ export interface CommandContext {
   canLogOut: boolean
   /** True while the large view shows the focused shot over the screen. */
   large: boolean
+  /** False on a phone, which has no keys: the Help row is absent there. */
+  keyboard: boolean
   actions: {
     keep: () => void
     /** Puts the focused shot back to undecided. */
@@ -68,22 +73,29 @@ export interface CommandContext {
     viewLarge: () => void
     /** Esc in the large view: back to where E was pressed. */
     leaveLarge: () => void
+    /** G then R: the roll list. */
+    rollList: () => void
+    /** ?: the shortcut sheet. */
+    shortcuts: () => void
   }
 }
 
-export const ENTER_KEY = { k: '⏎', name: 'Enter' } as const
+export const ENTER_KEY = CAPS.enter
+
+/** The first way to press a shortcut of the map, as a palette row shows it. */
+const keyOf = (id: ShortcutId): KeyWay | undefined => keysOf(id)[0]
 
 export function buildCommands(context: CommandContext): CommandSection[] {
   const { actions, reviewable, hasShot, screen, large } = context
   const onShot = hasShot && screen !== 'other'
   const shot: Command[] = []
   if (hasShot && reviewable) {
-    shot.push({ id: 'keep', label: copy.actions.keepShot, key: { k: 'P' }, run: actions.keep })
+    shot.push({ id: 'keep', label: copy.actions.keepShot, keys: keyOf('keep'), run: actions.keep })
     if (context.focusedKept) {
       shot.push({
         id: 'clear',
         label: copy.actions.clearKeep,
-        key: { k: 'U' },
+        keys: keyOf('clear'),
         run: actions.clear,
       })
     }
@@ -93,14 +105,14 @@ export function buildCommands(context: CommandContext): CommandSection[] {
     shot.push({
       id: 'leave-large',
       label: copy.actions.leaveLarge,
-      key: { k: 'Esc' },
+      keys: [CAPS.esc],
       run: actions.leaveLarge,
     })
   } else if (onShot) {
     shot.push({
       id: 'view-large',
       label: copy.actions.viewLarge,
-      key: { k: 'E' },
+      keys: keyOf('fullScreen'),
       run: actions.viewLarge,
     })
   }
@@ -108,43 +120,61 @@ export function buildCommands(context: CommandContext): CommandSection[] {
     shot.push({
       id: 'edit',
       label: copy.edit.shot,
-      key: { ...copy.edit.keycap },
+      keys: keyOf('edit'),
       soon: true,
       run: actions.edit,
     })
   }
   if (hasShot && screen === 'sheet' && !large) {
-    shot.push({ id: 'open', label: copy.actions.openShot, key: ENTER_KEY, run: actions.open })
+    shot.push({ id: 'open', label: copy.actions.openShot, keys: keyOf('open'), run: actions.open })
   }
   // On the sheet J and K move focus in view. On the shot view and in the large view they are the
   // only way to another shot, so a phone, which has no keys, finds them here too.
   if (hasShot && (screen === 'detail' || large)) {
     if (context.canNext) {
-      shot.push({ id: 'next', label: copy.actions.nextShot, key: { k: 'J' }, run: actions.next })
+      shot.push({ id: 'next', label: copy.actions.nextShot, keys: [CAPS.j], run: actions.next })
     }
     if (context.canPrevious) {
       shot.push({
         id: 'previous',
         label: copy.actions.previousShot,
-        key: { k: 'K' },
+        keys: [CAPS.k],
         run: actions.previous,
       })
     }
   }
   if (screen === 'detail' && !large) {
-    shot.push({ id: 'back', label: copy.actions.backToSheet, key: { k: 'Esc' }, run: actions.back })
+    shot.push({
+      id: 'back',
+      label: copy.actions.backToSheet,
+      keys: keyOf('back'),
+      run: actions.back,
+    })
   }
 
   const roll: Command[] = []
   if (reviewable) {
-    roll.push({ id: 'undo', label: copy.actions.undoLast, key: { k: 'Z' }, run: actions.undo })
+    roll.push({ id: 'undo', label: copy.actions.undoLast, keys: keyOf('undo'), run: actions.undo })
     if (context.picksToKeep > 0) {
       roll.push({ id: 'keep-picks', label: copy.actions.keepPicks, run: actions.keepPicks })
     }
-    roll.push({ id: 'approve', label: copy.header.approve, run: actions.approve })
+    roll.push({
+      id: 'approve',
+      label: copy.header.approve,
+      keys: keyOf('approve'),
+      run: actions.approve,
+    })
   }
 
-  const goTo: Command[] = context.rolls
+  const goTo: Command[] = [
+    {
+      id: 'roll-list',
+      label: copy.actions.rollList,
+      keys: keyOf('rollList'),
+      run: actions.rollList,
+    },
+  ]
+  const others = context.rolls
     .filter((each) => each.name !== context.currentRoll)
     .map((each) => ({
       id: `roll:${each.name}`,
@@ -153,13 +183,32 @@ export function buildCommands(context: CommandContext): CommandSection[] {
       roll: true,
       run: () => actions.goTo(each.name),
     }))
+  goTo.push(...others)
 
   const theme: Command[] = [
-    { id: 'theme', label: copy.actions.switchTheme(context.otherTheme), run: actions.switchTheme },
+    {
+      id: 'theme',
+      label: copy.actions.switchTheme(context.otherTheme),
+      keys: keyOf('theme'),
+      run: actions.switchTheme,
+    },
   ]
 
   const login: Command[] = context.canLogOut
     ? [{ id: 'log-out', label: copy.actions.logOut, run: actions.logOut }]
+    : []
+
+  // The sheet's row, last (mockup 261213-shortcut-sheet, A). A phone has no keys to list.
+  const help: Command[] = context.keyboard
+    ? [
+        {
+          id: 'shortcuts',
+          label: copy.actions.keyboardShortcuts,
+          keys: keyOf('shortcuts'),
+          words: copy.palette.helpWords,
+          run: actions.shortcuts,
+        },
+      ]
     : []
 
   return [
@@ -168,6 +217,7 @@ export function buildCommands(context: CommandContext): CommandSection[] {
     { title: copy.palette.sections.goTo, commands: goTo },
     { title: copy.palette.sections.theme, commands: theme },
     { title: copy.palette.sections.login, commands: login },
+    { title: copy.palette.sections.help, commands: help },
   ].filter((section) => section.commands.length > 0)
 }
 
@@ -182,7 +232,7 @@ export function filterCommands(
     .map((section) => ({
       title: section.title,
       commands: section.commands.filter((command) => {
-        const text = `${command.label} ${command.meta ?? ''}`.toLowerCase()
+        const text = `${command.label} ${command.meta ?? ''} ${command.words ?? ''}`.toLowerCase()
         return words.every((word) => text.includes(word))
       }),
     }))

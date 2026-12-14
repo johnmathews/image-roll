@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * Every action and every roll, reached from the keyboard with ⌘K
- * (components/CommandPalette/README.md). A panel over the sheet with no scrim. Reka UI's dialog
+ * Every action and every roll, reached from the keyboard with ⌘K: Commands
+ * (components/CommandPalette/README.md). A panel over the sheet with no scrim. A row shows its
+ * keys from the keyboard map, a sequence as "G then R". Reka UI's dialog
  * holds focus inside it and closes it on Escape. Reka UI's listbox moves the highlight with the
  * arrows and runs the highlighted row on ⏎, while focus stays in the field.
  */
@@ -24,6 +25,7 @@ import type { Command } from '@/lib/commands'
 import * as copy from '@/lib/copy'
 
 import KeyCap from './KeyCap.vue'
+import ShortcutKeys from './ShortcutKeys.vue'
 
 const props = defineProps<{ sections: CommandSection[] }>()
 const open = defineModel<boolean>('open', { required: true })
@@ -108,8 +110,8 @@ function onCloseAutoFocus(event: Event): void {
                   <span class="min-w-0 truncate" :class="{ code: command.roll }">{{
                     command.label
                   }}</span>
-                  <span class="inline-flex flex-none gap-0.5">
-                    <KeyCap v-if="command.key" :k="command.key.k" :name="command.key.name" />
+                  <span class="inline-flex flex-none items-center gap-0.5">
+                    <ShortcutKeys v-if="command.keys" :ways="[command.keys]" />
                     <span
                       v-if="command.meta"
                       class="caption text-ink-secondary hidden whitespace-nowrap sm:inline"

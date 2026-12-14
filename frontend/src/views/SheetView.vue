@@ -21,9 +21,9 @@ import SheetHeader from '@/components/SheetHeader.vue'
 import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
 import UndoToast from '@/components/UndoToast.vue'
 import { useEditShortcut } from '@/composables/editComing'
-import { onControl, paletteKeycap, useShortcuts } from '@/composables/shortcuts'
-import { ENTER_KEY } from '@/lib/commands'
+import { approveByKey, onControl, paletteKeycap, useShortcuts } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
+import { keycap } from '@/lib/keymap'
 import { rollFailure } from '@/lib/failures'
 import { useRollsStore } from '@/stores/rolls'
 import { useSheetStore } from '@/stores/sheet'
@@ -84,19 +84,27 @@ function open(id: number | null = sheet.focusedId): void {
 const key = paletteKeycap()
 /** True while P, U and Z act: the roll is in review and Approve roll is not between presses. */
 const deciding = computed(() => sheet.reviewable && sheet.approval.step === 'idle')
+/** The keys come from the keyboard map (lib/keymap.ts), in the ShortcutBar's order. */
 const hints = computed<KeyHint[]>(() => [
-  { keys: [{ k: 'J' }, { k: 'K' }], does: copy.keys.move },
+  { keys: [keycap('nextShot'), keycap('previousShot')], does: copy.keys.move },
   ...(deciding.value
     ? [
-        { keys: [{ k: 'P' }], does: copy.keys.keep },
-        { keys: [{ k: 'U' }], does: copy.keys.clear },
+        { keys: [keycap('keep')], does: copy.keys.keep },
+        { keys: [keycap('clear')], does: copy.keys.clear },
       ]
     : []),
-  { keys: [{ k: 'E' }], does: copy.keys.fullScreen },
-  { keys: [ENTER_KEY], does: copy.keys.open },
-  ...(deciding.value ? [{ keys: [copy.edit.keycap], does: copy.edit.key, soon: true }] : []),
+  { keys: [keycap('fullScreen')], does: copy.keys.fullScreen },
+  { keys: [keycap('open')], does: copy.keys.open },
+  ...(deciding.value ? [{ keys: [keycap('edit')], does: copy.edit.key, soon: true }] : []),
+  { keys: [keycap('shortcuts')], does: copy.keys.shortcuts },
   { keys: [key], does: copy.keys.commands },
 ])
+
+/** A press of Approve roll itself: focus goes to Cancel, as ⇧A's goes to the confirm button. */
+function beginByPointer(): void {
+  approveByKey.value = false
+  sheet.beginApprove()
+}
 
 /** Runs a key's action and keeps the browser from also scrolling or clicking. */
 const taking =
@@ -185,7 +193,8 @@ watch(
         :showing="sheet.approval.showing"
         :blocked="sheet.blocked"
         :just-approved="sheet.approval.justApproved"
-        @begin="sheet.beginApprove()"
+        :focus-confirm="approveByKey"
+        @begin="beginByPointer()"
         @cancel="sheet.cancelApprove()"
         @confirm="sheet.confirmApprove()"
         @toggle-not-kept="sheet.toggleNotKept()"

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import type { RollSummary } from '@/api/types'
-import { type CommandContext, buildCommands, filterCommands } from '@/lib/commands'
+import { type Command, type CommandContext, buildCommands, filterCommands } from '@/lib/commands'
+import * as copy from '@/lib/copy'
 
 import { rollHead } from './fixtures'
 
@@ -22,6 +23,7 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
     otherTheme: 'light',
     canLogOut: false,
     large: false,
+    keyboard: true,
     actions: {
       keep: noop,
       clear: noop,
@@ -38,6 +40,8 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
       logOut: noop,
       viewLarge: noop,
       leaveLarge: noop,
+      rollList: noop,
+      shortcuts: noop,
     },
     ...overrides,
   }
@@ -46,10 +50,20 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
 const labels = (c: CommandContext): string[] =>
   buildCommands(c).flatMap((section) => section.commands.map((command) => command.label))
 
+/** A command's keys as its row shows them: "P", "G then R". */
+const capOf = (command: Command): string | undefined =>
+  command.keys?.map((step) => step.k).join(' then ')
+
 describe('the command palette’s list', () => {
   it('lists the actions of a roll in review under the design system’s headings', () => {
     const sections = buildCommands(context())
-    expect(sections.map((section) => section.title)).toEqual(['Shot', 'Roll', 'Go to', 'Theme'])
+    expect(sections.map((section) => section.title)).toEqual([
+      'Shot',
+      'Roll',
+      'Go to',
+      'Theme',
+      'Help',
+    ])
     expect(labels(context())).toEqual([
       'Keep shot',
       'View full screen',
@@ -58,8 +72,10 @@ describe('the command palette’s list', () => {
       'Undo last decision',
       'Keep picks',
       'Approve roll',
+      'Roll list',
       '2026-12-02_x100vi_02',
       'Switch to light theme',
+      'Keyboard shortcuts',
     ])
   })
 
@@ -69,7 +85,7 @@ describe('the command palette’s list', () => {
     const command = sections[0]!.commands.find((each) => each.id === 'edit')
     expect(command).toMatchObject({
       label: 'Edit shot',
-      key: { k: '⇧E', name: 'Shift E' },
+      keys: [{ k: '⇧E', name: 'Shift E' }],
       soon: true,
     })
     command!.run()
@@ -85,7 +101,7 @@ describe('the command palette’s list', () => {
 
   it('offers Clear keep with U only when the focused shot is kept, after Keep shot', () => {
     const shot = (focusedKept: boolean) =>
-      buildCommands(context({ focusedKept }))[0]!.commands.map((c) => [c.label, c.key?.k])
+      buildCommands(context({ focusedKept }))[0]!.commands.map((c) => [c.label, capOf(c)])
     expect(shot(true).slice(0, 4)).toEqual([
       ['Keep shot', 'P'],
       ['Clear keep', 'U'],
@@ -119,7 +135,7 @@ describe('the command palette’s list', () => {
             const where = `${screen} ${command.id}`
             expect(command.label, where).not.toMatch(/reject/i)
             expect(command.id, where).not.toMatch(/reject/i)
-            expect(command.key?.k, where).not.toBe('X')
+            expect(capOf(command), where).not.toBe('X')
           }
         }
       }
@@ -130,8 +146,10 @@ describe('the command palette’s list', () => {
     expect(labels(context({ reviewable: false, focusedKept: true }))).toEqual([
       'View full screen',
       'Open shot',
+      'Roll list',
       '2026-12-02_x100vi_02',
       'Switch to light theme',
+      'Keyboard shortcuts',
     ])
   })
 
@@ -148,7 +166,7 @@ describe('the command palette’s list', () => {
 
   it('offers the next and the previous shot on the shot detail view, with J and K', () => {
     const shot = buildCommands(context({ screen: 'detail', focusedKept: true }))[0]!
-    expect(shot.commands.map((command) => [command.label, command.key?.k])).toEqual([
+    expect(shot.commands.map((command) => [command.label, capOf(command)])).toEqual([
       ['Keep shot', 'P'],
       ['Clear keep', 'U'],
       ['View full screen', 'E'],
@@ -193,7 +211,7 @@ describe('the command palette’s list', () => {
       const c = context({ screen })
       c.actions.viewLarge = viewLarge
       const command = buildCommands(c)[0]!.commands.find((each) => each.id === 'view-large')
-      expect(command).toMatchObject({ label: 'View full screen', key: { k: 'E' } })
+      expect(command).toMatchObject({ label: 'View full screen', keys: [{ k: 'E' }] })
       command!.run()
     }
     expect(viewLarge).toHaveBeenCalledTimes(2)
@@ -207,7 +225,7 @@ describe('the command palette’s list', () => {
       const c = context({ screen, large: true, focusedKept: true })
       c.actions.leaveLarge = leaveLarge
       const shot = buildCommands(c)[0]!.commands
-      expect(shot.map((command) => [command.label, command.key?.k])).toEqual([
+      expect(shot.map((command) => [command.label, capOf(command)])).toEqual([
         ['Keep shot', 'P'],
         ['Clear keep', 'U'],
         ['Leave full screen', 'Esc'],
@@ -241,8 +259,9 @@ describe('the command palette’s list', () => {
       'Go to',
       'Theme',
       'Login',
+      'Help',
     ])
-    expect(sections.at(-1)!.commands.map((command) => command.label)).toEqual(['Log out'])
+    expect(sections.at(-2)!.commands.map((command) => command.label)).toEqual(['Log out'])
   })
 
   it('logs out when Log out is run', () => {
@@ -267,6 +286,61 @@ describe('the command palette’s list', () => {
     expect(found('uploaded')).toEqual(['2026-12-02_x100vi_02'])
     expect(found('theme light')).toEqual(['Switch to light theme'])
     expect(found('aprove')).toEqual([])
-    expect(found('  ')).toHaveLength(9)
+    expect(found('  ')).toHaveLength(11)
+  })
+})
+
+describe('the palette’s keys and its Help row (mockup 261213-shortcut-sheet, A)', () => {
+  it('names the palette Commands', () => {
+    expect(copy.palette.label).toBe('Commands')
+  })
+
+  it('shows each row’s keys from the keyboard map', () => {
+    const rows = buildCommands(context({ canLogOut: true })).flatMap((section) => section.commands)
+    const keyOf = (id: string) => capOf(rows.find((command) => command.id === id)!)
+    expect(keyOf('keep')).toBe('P')
+    expect(keyOf('approve')).toBe('⇧A')
+    expect(keyOf('roll-list')).toBe('G then R')
+    expect(keyOf('theme')).toBe('⇧T')
+    expect(keyOf('shortcuts')).toBe('?')
+    expect(keyOf('log-out')).toBeUndefined()
+    expect(keyOf('keep-picks')).toBeUndefined()
+  })
+
+  it('lists Roll list first under Go to, on every screen, and runs it', () => {
+    const rollList = vi.fn()
+    for (const screen of ['sheet', 'detail', 'other'] as const) {
+      const c = context({ screen, rolls: [] })
+      c.actions.rollList = rollList
+      const goTo = buildCommands(c).find((section) => section.title === 'Go to')!
+      expect(goTo.commands[0]!.label).toBe('Roll list')
+      goTo.commands[0]!.run()
+    }
+    expect(rollList).toHaveBeenCalledTimes(3)
+  })
+
+  it('ends with Help · Keyboard shortcuts, which opens the sheet', () => {
+    const shortcuts = vi.fn()
+    const c = context()
+    c.actions.shortcuts = shortcuts
+    const help = buildCommands(c).at(-1)!
+    expect(help.title).toBe('Help')
+    expect(help.commands.map((command) => command.label)).toEqual(['Keyboard shortcuts'])
+    help.commands[0]!.run()
+    expect(shortcuts).toHaveBeenCalledOnce()
+  })
+
+  it('has no Help row on a phone, which has no keys', () => {
+    const sections = buildCommands(context({ keyboard: false }))
+    expect(sections.map((section) => section.title)).not.toContain('Help')
+    expect(labels(context({ keyboard: false }))).not.toContain('Keyboard shortcuts')
+  })
+
+  it('finds Keyboard shortcuts by “short”, “keys” and “help”', () => {
+    const sections = buildCommands(context())
+    for (const query of ['short', 'keys', 'help', 'Help keys']) {
+      const found = filterCommands(sections, query).flatMap((s) => s.commands.map((c) => c.label))
+      expect(found, query).toEqual(['Keyboard shortcuts'])
+    }
   })
 })

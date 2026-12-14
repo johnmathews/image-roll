@@ -12,11 +12,18 @@ The keys for the current screen, always in view along the bottom.
 
 | Screen | Hints |
 | --- | --- |
-| Contact sheet | J K Move, P Keep, U Clear, E Full screen, ⏎ Open, ⇧E Edit, ⌘K Commands |
-| Shot detail view | J K Next and previous, P Keep, U Clear, E Full screen, Esc Back, ⇧E Edit, ⌘K Commands |
+| Contact sheet | J K Move, P Keep, U Clear, E Full screen, ⏎ Open, ⇧E Edit, ? Shortcuts, ⌘K Commands |
+| Shot detail view | J K Next and previous, P Keep, U Clear, E Full screen, Esc Back, ⇧E Edit, ? Shortcuts, ⌘K Commands |
 | An approved roll, and between the two presses of ApproveRoll | Keep, Clear and Edit are absent |
+| After G | G then · R Roll list · C Contact sheet · Esc Cancel, in place of the screen's hints |
 
 A hint is listed only when its key works. Edit is the one exception: its hint shows at 40% opacity and is marked `aria-disabled="true"`, because ⇧E answers with "Edit is coming. Nothing changed." and does nothing else. A faded hint is below 4.5:1, which the contrast rule allows for a control that is switched off.
+
+"? Shortcuts" names the key of the ShortcutSheet, which lists every key of the app, as "⌘K Commands" names the CommandPalette's. The bar never shows on a phone, so neither does "? Shortcuts".
+
+## After G
+
+G starts a sequence: the next key is a place. For 1.5 seconds, or until that second key, the bar lists where G goes in place of the screen's hints: the G Keycap and "then" in `caption` and `ink`, then each second key and its place ("R Roll list", "C Contact sheet"), then "Esc Cancel". The places come from the app's keyboard map, so a place added there joins the bar. The bar is a polite live region while it shows them, so a screen reader hears the list once. Esc, any other key or the 1.5 seconds end it, and the screen's hints come back. A stray G does nothing else.
 
 The LargeView draws its own bar in this style, with the shot's words on the left and its keys as buttons.
 

@@ -225,7 +225,7 @@ test('below 1000px the roll list is one press away', async ({ page, demo }) => {
   await expect(page).toHaveURL(new RegExp(`/rolls/${DEMO_ROLL}$`))
 
   await page.getByRole('button', { name: 'Commands' }).click()
-  await expect(page.getByRole('dialog', { name: 'Search and commands' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Commands', exact: true })).toBeVisible()
 })
 
 test('a phone has Keep shot, Open shot and Edit shot as buttons, acting on the tapped shot', async ({

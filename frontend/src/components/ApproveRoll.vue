@@ -10,7 +10,7 @@
  * `caption` with its heading in `caption-strong`, at the right on a desktop with its text at
  * the left; the result in `body` with its heading in `label`, `role="status"` on the block.
  */
-import { computed, nextTick, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, useTemplateRef, watch } from 'vue'
 
 import type { RollSummary } from '@/api/types'
 import * as copy from '@/lib/copy'
@@ -30,10 +30,17 @@ const props = defineProps<{
   blocked: number
   /** True when the roll was approved on this screen, so the result is announced. */
   justApproved: boolean
+  /**
+   * True when ⇧A began the confirm step: focus goes to the confirm button, so ⏎ is the second
+   * press. Otherwise it goes to Cancel, and the keep-nothing step always puts it on Cancel
+   * (brand-design.md §10, call 71).
+   */
+  focusConfirm?: boolean
 }>()
 const emit = defineEmits<{ begin: []; cancel: []; confirm: []; toggleNotKept: [] }>()
 
 const first = useTemplateRef<InstanceType<typeof AppButton>>('first')
+const confirm = useTemplateRef<InstanceType<typeof AppButton>>('confirm')
 const cancel = useTemplateRef<InstanceType<typeof AppButton>>('cancel')
 
 const focusOn = (button: InstanceType<typeof AppButton> | null): void => {
@@ -44,17 +51,27 @@ const focusOn = (button: InstanceType<typeof AppButton> | null): void => {
 const confirming = computed(() => props.step === 'confirming' || props.step === 'confirmingNothing')
 
 // Focus follows the step: onto Cancel when a confirm step appears, back onto "Approve roll"
-// when it is cancelled. The safe answer is the one under the reviewer's finger.
+// when it is cancelled. The safe answer is the one under the reviewer's finger. After ⇧A the
+// confirm button takes focus at the second press only, so ⏎ is that press and Esc cancels. The
+// keep-nothing step always focuses Cancel: no run of ⏎ approves a roll with nothing kept.
+const focusStep = (): void =>
+  focusOn(props.focusConfirm && props.step === 'confirming' ? confirm.value : cancel.value)
+
 watch(
   () => props.step,
   async (step, before) => {
     await nextTick()
-    if (step === 'confirming' || step === 'confirmingNothing') focusOn(cancel.value)
+    if (step === 'confirming' || step === 'confirmingNothing') focusStep()
     else if (step === 'idle' && before !== 'approving' && props.roll.reviewable) {
       focusOn(first.value)
     }
   },
 )
+
+// ⇧A from the shot view opens this screen on the confirm step.
+onMounted(() => {
+  if (confirming.value && props.focusConfirm) focusStep()
+})
 
 const note = computed(() => {
   if (props.step === 'confirmingNothing') return copy.approve.confirmNothingNote(props.figures)
@@ -84,7 +101,7 @@ const result = computed(() => copy.approve.result(props.roll))
       class="flex flex-wrap gap-2 max-sm:gap-y-4"
       data-part="approve-confirm"
     >
-      <AppButton id="approve-confirm" kind="primary" reach @click="emit('confirm')">
+      <AppButton id="approve-confirm" ref="confirm" kind="primary" reach @click="emit('confirm')">
         {{
           step === 'confirmingNothing' ? copy.approve.confirmNothing : copy.approve.confirm(figures)
         }}

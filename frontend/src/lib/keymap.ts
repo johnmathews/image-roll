@@ -1,0 +1,328 @@
+/**
+ * The app's one keyboard map (mockup 261213-shortcut-sheet, docs/frontend.md §5): every key, its
+ * group, its name, a note where it works on one screen only or does more, and its keycaps. The
+ * shortcut sheet lists it; the shortcut bar and the command palette take their keycaps from it.
+ * A new key is one row here, and its handler on its screen or in App.vue.
+ *
+ * A key is listed only once its screen exists: G then S and G then P arrive with Settings and
+ * Profile, and `/` with Search.
+ */
+import * as copy from './copy'
+
+/** A key as the keyboard prints it, with its name for a screen reader and more words that find it. */
+export interface Keycap {
+  readonly k: string
+  /** What a screen reader says for a symbol: "Enter", "Shift A". */
+  readonly name?: string
+  /** More words the sheet's filter finds it by: "escape" for Esc. */
+  readonly words?: string
+  /** True for a step that is words, not a key: "⌘K then Log out". */
+  readonly plain?: boolean
+}
+
+/** One way to press a shortcut: one keycap, or a sequence read with "then" between its steps. */
+export type KeyWay = readonly Keycap[]
+
+export type GroupId = 'moving' | 'deciding' | 'viewing' | 'going' | 'app'
+
+export type ShortcutId =
+  | 'nextShot'
+  | 'previousShot'
+  | 'rowMove'
+  | 'keep'
+  | 'clear'
+  | 'undo'
+  | 'approve'
+  | 'edit'
+  | 'open'
+  | 'fullScreen'
+  | 'back'
+  | 'rollList'
+  | 'lastSheet'
+  | 'nextRoll'
+  | 'previousRoll'
+  | 'shortcuts'
+  | 'commands'
+  | 'theme'
+  | 'logOut'
+
+export interface Shortcut {
+  readonly id: ShortcutId
+  readonly group: GroupId
+  readonly label: string
+  readonly note?: string
+  /** The ways to press it, read with "or" between them. */
+  readonly ways: readonly KeyWay[]
+  /** True for a key that is not built yet: faded, `aria-disabled`. */
+  readonly soon?: boolean
+}
+
+export interface ShortcutGroup {
+  readonly id: GroupId
+  readonly title: string
+  readonly rows: readonly Shortcut[]
+}
+
+export interface KeymapContext {
+  /** ⌘K on a Mac, Ctrl K elsewhere. */
+  paletteKey: Keycap
+  /** The theme ⇧T leads to. */
+  otherTheme: 'light' | 'dark'
+  /** True on a server that asks for a login: only then is Log out listed. */
+  canLogOut: boolean
+}
+
+/** The keycaps, as every place that draws a key draws them. */
+export const CAPS = {
+  j: { k: 'J' },
+  k: { k: 'K' },
+  right: { k: '→', name: 'Right arrow' },
+  left: { k: '←', name: 'Left arrow' },
+  down: { k: '↓', name: 'Down arrow' },
+  up: { k: '↑', name: 'Up arrow' },
+  p: { k: 'P' },
+  u: { k: 'U' },
+  z: { k: 'Z' },
+  e: { k: 'E' },
+  g: { k: 'G' },
+  r: { k: 'R' },
+  c: { k: 'C' },
+  enter: { k: '⏎', name: 'Enter', words: 'return' },
+  esc: { k: 'Esc', words: 'escape' },
+  question: { k: '?', name: 'Question mark' },
+  shiftA: { k: '⇧A', name: 'Shift A' },
+  shiftE: copy.edit.keycap,
+  shiftJ: { k: '⇧J', name: 'Shift J' },
+  shiftK: { k: '⇧K', name: 'Shift K' },
+  shiftT: { k: '⇧T', name: 'Shift T' },
+} as const satisfies Record<string, Keycap>
+
+/** What the palette's keycap shows on this machine. */
+export function paletteCap(): Keycap {
+  const mac = /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent)
+  return mac ? { k: '⌘K', name: 'Command K' } : { k: 'Ctrl K', name: 'Control K' }
+}
+
+const GROUPS: readonly GroupId[] = ['moving', 'deciding', 'viewing', 'going', 'app']
+
+/** Every row of the map, in the sheet's order. */
+export function shortcutList(context: KeymapContext): Shortcut[] {
+  const { notes } = copy.shortcuts
+  const rows: Shortcut[] = [
+    {
+      id: 'nextShot',
+      group: 'moving',
+      label: copy.actions.nextShot,
+      ways: [[CAPS.j], [CAPS.right]],
+    },
+    {
+      id: 'previousShot',
+      group: 'moving',
+      label: copy.actions.previousShot,
+      ways: [[CAPS.k], [CAPS.left]],
+    },
+    {
+      id: 'rowMove',
+      group: 'moving',
+      label: copy.actions.shotBelowOrAbove,
+      note: notes.contactSheet,
+      ways: [[CAPS.down], [CAPS.up]],
+    },
+    {
+      id: 'keep',
+      group: 'deciding',
+      label: copy.actions.keepShot,
+      note: notes.thenNext,
+      ways: [[CAPS.p]],
+    },
+    {
+      id: 'clear',
+      group: 'deciding',
+      label: copy.actions.clearKeep,
+      note: notes.thenNext,
+      ways: [[CAPS.u]],
+    },
+    { id: 'undo', group: 'deciding', label: copy.actions.undoLast, ways: [[CAPS.z]] },
+    {
+      id: 'approve',
+      group: 'deciding',
+      label: copy.header.approve,
+      note: notes.approve,
+      ways: [[CAPS.shiftA]],
+    },
+    {
+      id: 'edit',
+      group: 'deciding',
+      label: copy.edit.shot,
+      note: notes.coming,
+      ways: [[CAPS.shiftE]],
+      soon: true,
+    },
+    {
+      id: 'open',
+      group: 'viewing',
+      label: copy.actions.openShot,
+      note: notes.contactSheet,
+      ways: [[CAPS.enter]],
+    },
+    {
+      id: 'fullScreen',
+      group: 'viewing',
+      label: copy.actions.fullScreen,
+      note: notes.leaveLarge,
+      ways: [[CAPS.e]],
+    },
+    {
+      id: 'back',
+      group: 'viewing',
+      label: copy.actions.backToSheet,
+      note: notes.shotView,
+      ways: [[CAPS.esc]],
+    },
+    { id: 'rollList', group: 'going', label: copy.actions.rollList, ways: [[CAPS.g, CAPS.r]] },
+    {
+      id: 'lastSheet',
+      group: 'going',
+      label: copy.actions.contactSheet,
+      note: notes.lastRoll,
+      ways: [[CAPS.g, CAPS.c]],
+    },
+    {
+      id: 'nextRoll',
+      group: 'going',
+      label: copy.actions.nextRoll,
+      note: notes.rollOrder,
+      ways: [[CAPS.shiftJ]],
+    },
+    { id: 'previousRoll', group: 'going', label: copy.actions.previousRoll, ways: [[CAPS.shiftK]] },
+    {
+      id: 'shortcuts',
+      group: 'app',
+      label: copy.actions.keyboardShortcuts,
+      note: notes.thisList,
+      ways: [[CAPS.question]],
+    },
+    {
+      id: 'commands',
+      group: 'app',
+      label: copy.app.commands,
+      note: notes.everyCommand,
+      ways: [[context.paletteKey]],
+    },
+    {
+      id: 'theme',
+      group: 'app',
+      label: copy.actions.switchTheme(context.otherTheme),
+      ways: [[CAPS.shiftT]],
+    },
+  ]
+  if (context.canLogOut) {
+    rows.push({
+      id: 'logOut',
+      group: 'app',
+      label: copy.actions.logOut,
+      ways: [[context.paletteKey, { k: copy.actions.logOut, plain: true }]],
+    })
+  }
+  return rows
+}
+
+/** The map in its five groups, for the sheet. */
+export function shortcutGroups(context: KeymapContext): ShortcutGroup[] {
+  const rows = shortcutList(context)
+  return GROUPS.map((id) => ({
+    id,
+    title: copy.shortcuts.groups[id],
+    rows: rows.filter((row) => row.group === id),
+  }))
+}
+
+const STATIC: KeymapContext = {
+  paletteKey: { k: '⌘K', name: 'Command K' },
+  otherTheme: 'light',
+  canLogOut: true,
+}
+
+/** A row's ways, for a place that shows keys and not the row: the palette. */
+export function keysOf(id: ShortcutId): readonly KeyWay[] {
+  return shortcutList(STATIC).find((row) => row.id === id)?.ways ?? []
+}
+
+/** A row's first keycap, for the shortcut bar: "P", "⇧E". */
+export function keycap(id: ShortcutId): Keycap {
+  const first = keysOf(id)[0]?.[0]
+  if (!first) throw new Error(`The keyboard map has no key for ${id}.`)
+  return first
+}
+
+/** Where G goes: each row pressed as G then one key, with that key and the row's name. */
+export function goPlaces(): { id: ShortcutId; key: Keycap; label: string }[] {
+  return shortcutList(STATIC).flatMap((row) => {
+    const way = row.ways.find((each) => each.length === 2 && each[0]?.k === CAPS.g.k)
+    const second = way?.[1]
+    return second ? [{ id: row.id, key: second, label: row.label }] : []
+  })
+}
+
+const queryOf = (query: string): string => query.trim().toLowerCase()
+
+/** True when one typed character names this keycap: "g" finds G, "j" finds J and ⇧J. */
+export function isFound(cap: Keycap, query: string): boolean {
+  const q = queryOf(query)
+  if (cap.plain || [...q].length !== 1) return false
+  const k = cap.k.toLowerCase()
+  return k === q || k === `⇧${q}`
+}
+
+const capsOf = (row: Shortcut): Keycap[] => row.ways.flat().filter((cap) => !cap.plain)
+
+/** Everything a row is found by: its name, note, group and each key with its names. */
+function textOf(row: Shortcut, title: string): string {
+  const keys = capsOf(row).map((cap) => `${cap.k} ${cap.name ?? ''} ${cap.words ?? ''}`)
+  return [row.label, row.note ?? '', title, ...keys].join(' ').toLowerCase()
+}
+
+/**
+ * The rows that match what was typed. One character finds its key; two or more find words, each
+ * somewhere in the row. Groups with no row left go.
+ */
+export function filterShortcuts(groups: readonly ShortcutGroup[], query: string): ShortcutGroup[] {
+  const q = queryOf(query)
+  if (!q) return [...groups]
+  const one = [...q].length === 1
+  const words = q.split(/\s+/)
+  return groups
+    .map((group) => ({
+      ...group,
+      rows: group.rows.filter((row) =>
+        one
+          ? capsOf(row).some((cap) => isFound(cap, q))
+          : words.every((word) => textOf(row, group.title).includes(word)),
+      ),
+    }))
+    .filter((group) => group.rows.length > 0)
+}
+
+/**
+ * A row's name or note in pieces, the words typed marked, for the sheet to draw as text. One
+ * character marks nothing: it finds a key, not a word.
+ */
+export function marks(text: string, query: string): { text: string; hit: boolean }[] {
+  const words = queryOf(query)
+    .split(/\s+/)
+    .filter((word) => word.length > 1)
+  const lower = text.toLowerCase()
+  const hit = new Array<boolean>(text.length).fill(false)
+  for (const word of words) {
+    for (let at = lower.indexOf(word); at !== -1; at = lower.indexOf(word, at + 1)) {
+      hit.fill(true, at, at + word.length)
+    }
+  }
+  const pieces: { text: string; hit: boolean }[] = []
+  for (let at = 0; at < text.length; at += 1) {
+    const last = pieces.at(-1)
+    if (last && last.hit === hit[at]) last.text += text[at]
+    else pieces.push({ text: text[at]!, hit: hit[at]! })
+  }
+  return pieces.length > 0 ? pieces : [{ text, hit: false }]
+}

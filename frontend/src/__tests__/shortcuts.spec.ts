@@ -1,13 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  GO_WAIT_MS,
+  appKeydown,
   dropHeldEnter,
+  goPending,
   isPaletteKey,
   keyName,
   onControl,
   onPaletteKey,
   paletteOpen,
   resolve,
+  sheetOpen,
 } from '@/composables/shortcuts'
 
 function press(key: string, init: KeyboardEventInit = {}, target: Element = document.body) {
@@ -18,7 +22,10 @@ function press(key: string, init: KeyboardEventInit = {}, target: Element = docu
 
 afterEach(() => {
   paletteOpen.value = false
+  sheetOpen.value = false
+  goPending.value = false
   document.body.innerHTML = ''
+  vi.useRealTimers()
 })
 
 describe('the keyboard', () => {
@@ -50,6 +57,12 @@ describe('the keyboard', () => {
 
   it('does nothing while the command palette is open', () => {
     paletteOpen.value = true
+    expect(resolve(keys, press('j'))).toBeNull()
+    expect(resolve(keys, press('Escape'))).toBeNull()
+  })
+
+  it('does nothing while the shortcut sheet is open', () => {
+    sheetOpen.value = true
     expect(resolve(keys, press('j'))).toBeNull()
     expect(resolve(keys, press('Escape'))).toBeNull()
   })
@@ -120,6 +133,13 @@ describe('the keyboard', () => {
     expect(paletteOpen.value).toBe(false)
   })
 
+  it('closes the shortcut sheet and opens the palette on ⌘K: one window at a time', () => {
+    sheetOpen.value = true
+    onPaletteKey(press('k', { metaKey: true }))
+    expect(sheetOpen.value).toBe(false)
+    expect(paletteOpen.value).toBe(true)
+  })
+
   it('opens the palette on ⌘K and Ctrl+K, in a field too', () => {
     expect(isPaletteKey(press('k', { metaKey: true }))).toBe(true)
     expect(isPaletteKey(press('K', { ctrlKey: true }))).toBe(true)
@@ -143,5 +163,167 @@ describe('a held ⏎ on a button', () => {
       dropHeldEnter(held)
       expect(held.defaultPrevented, key).toBe(false)
     }
+  })
+})
+
+describe('the app’s keys (mockup 261213-shortcut-sheet)', () => {
+  function app() {
+    const keys = {
+      '?': vi.fn(),
+      'shift+a': vi.fn(),
+      'shift+j': vi.fn(),
+      'shift+k': vi.fn(),
+      'shift+t': vi.fn(),
+    }
+    const places = { r: vi.fn(), c: vi.fn() }
+    return { keys, places, handle: appKeydown(keys, places) }
+  }
+  /** What a screen's own handler would do with the same event, after the app's. */
+  const screen = { p: vi.fn(), j: vi.fn(), Escape: vi.fn() }
+
+  it('runs ?, ⇧A, ⇧J, ⇧K and ⇧T, and takes the press from the screen', () => {
+    const { keys, handle } = app()
+    for (const [key, name, shiftKey] of [
+      ['?', '?', true],
+      ['A', 'shift+a', true],
+      ['J', 'shift+j', true],
+      ['K', 'shift+k', true],
+      ['T', 'shift+t', true],
+    ] as const) {
+      const event = press(key, { shiftKey })
+      handle(event)
+      expect(keys[name], name).toHaveBeenCalledOnce()
+      expect(event.defaultPrevented, name).toBe(true)
+    }
+    // A plain J is the screen's.
+    const j = press('j')
+    handle(j)
+    expect(j.defaultPrevented).toBe(false)
+    expect(resolve(screen, j)).toBe(screen.j)
+  })
+
+  it('does nothing in a field, with ⌘, Ctrl or Alt, while a window is open, or when held', () => {
+    const { keys, handle } = app()
+    document.body.innerHTML = '<input id="field" />'
+    handle(press('?', { shiftKey: true }, document.getElementById('field')!))
+    handle(press('g', {}, document.getElementById('field')!))
+    handle(press('A', { shiftKey: true, metaKey: true }))
+    handle(press('T', { shiftKey: true, ctrlKey: true }))
+    handle(press('J', { shiftKey: true, altKey: true }))
+    handle(press('A', { shiftKey: true, repeat: true }))
+    handle(press('g', { repeat: true }))
+    paletteOpen.value = true
+    handle(press('T', { shiftKey: true }))
+    handle(press('g'))
+    paletteOpen.value = false
+    sheetOpen.value = true
+    handle(press('?', { shiftKey: true }))
+    for (const run of Object.values(keys)) expect(run).not.toHaveBeenCalled()
+    expect(goPending.value).toBe(false)
+  })
+
+  it('waits after G for a place, which the second key names, for 1.5 seconds', () => {
+    vi.useFakeTimers()
+    const { places, handle } = app()
+    const g = press('g')
+    handle(g)
+    expect(g.defaultPrevented).toBe(true)
+    expect(goPending.value).toBe(true)
+    vi.advanceTimersByTime(GO_WAIT_MS - 1)
+    expect(goPending.value).toBe(true)
+
+    const r = press('r')
+    handle(r)
+    expect(places.r).toHaveBeenCalledOnce()
+    expect(goPending.value).toBe(false)
+    expect(r.defaultPrevented).toBe(true)
+    expect(resolve(screen, r)).toBeNull()
+    expect(GO_WAIT_MS).toBe(1500)
+  })
+
+  it('goes once per G: a second C after the place does nothing', () => {
+    const { places, handle } = app()
+    handle(press('g'))
+    handle(press('c'))
+    const again = press('c')
+    handle(again)
+    expect(places.c).toHaveBeenCalledOnce()
+    expect(again.defaultPrevented).toBe(false)
+  })
+
+  it('lets a stray G time out, and the next key is the screen’s again', () => {
+    vi.useFakeTimers()
+    const { places, handle } = app()
+    handle(press('g'))
+    vi.advanceTimersByTime(GO_WAIT_MS)
+    expect(goPending.value).toBe(false)
+    const p = press('p')
+    handle(p)
+    expect(p.defaultPrevented).toBe(false)
+    expect(resolve(screen, p)).toBe(screen.p)
+    expect(places.r).not.toHaveBeenCalled()
+  })
+
+  it('ends the wait on Esc, and on any other key, which then does nothing: G then P never keeps', () => {
+    const { places, keys, handle } = app()
+    for (const key of ['Escape', 'p', 'J', 'x']) {
+      handle(press('g'))
+      const second = press(key, { shiftKey: key === 'J' })
+      handle(second)
+      expect(goPending.value, key).toBe(false)
+      expect(second.defaultPrevented, key).toBe(true)
+      expect(resolve(screen, second), key).toBeNull()
+    }
+    expect(keys['shift+j']).not.toHaveBeenCalled()
+    expect(places.r).not.toHaveBeenCalled()
+    expect(places.c).not.toHaveBeenCalled()
+  })
+
+  it('waits through Shift alone, and lets a key with ⌘ or Ctrl through, ending the wait', () => {
+    const { places, handle } = app()
+    handle(press('g'))
+    const shift = press('Shift', { shiftKey: true })
+    handle(shift)
+    expect(goPending.value).toBe(true)
+    expect(shift.defaultPrevented).toBe(false)
+
+    const palette = press('k', { metaKey: true })
+    handle(palette)
+    expect(goPending.value).toBe(false)
+    expect(palette.defaultPrevented).toBe(false)
+    expect(places.r).not.toHaveBeenCalled()
+  })
+
+  it('ignores a held G: its repeats leave the wait as it is', () => {
+    const { places, handle } = app()
+    handle(press('g'))
+    const repeat = press('g', { repeat: true })
+    handle(repeat)
+    expect(goPending.value).toBe(true)
+    expect(repeat.defaultPrevented).toBe(true)
+    handle(press('r'))
+    expect(places.r).toHaveBeenCalledOnce()
+  })
+
+  it('never takes a key typed in a field as the place: the wait ends and the field types', () => {
+    const { places, handle } = app()
+    document.body.innerHTML = '<input id="field" />'
+    handle(press('g'))
+    const typed = press('r', {}, document.getElementById('field')!)
+    handle(typed)
+    expect(goPending.value).toBe(false)
+    expect(typed.defaultPrevented).toBe(false)
+    expect(places.r).not.toHaveBeenCalled()
+  })
+
+  it('ends the wait when the palette or the sheet opens', () => {
+    const { handle } = app()
+    handle(press('g'))
+    paletteOpen.value = true
+    expect(goPending.value).toBe(false)
+    paletteOpen.value = false
+    handle(press('g'))
+    sheetOpen.value = true
+    expect(goPending.value).toBe(false)
   })
 })
