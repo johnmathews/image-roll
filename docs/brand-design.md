@@ -27,6 +27,7 @@ The owner decided nine things on 2026-12-12, the band of a card copy and the not
 | Lists, not prose | "prose it not the correct form factor. bullet points are better - throughout the app", then "5. a": a heading and plain bullets. The words: "discarded" during review, "rejected" once a roll is approved ("Yes, that split"). | [Mockup README](../brand/design-system/mockups/261213-lists-not-prose/README.md) |
 | Account | "4. a. then, next section (profile and settings screen) a. also", then "A: three rows": Profile, Settings and Log out as three rows at the foot of the side column, and a Profile page with the password change apart from a Settings page with the theme and the server's facts. New passwords need at least 15 characters ("Yes, all recommended"). | [Mockup README](../brand/design-system/mockups/261213-account-settings-profile/README.md) |
 | Opening a shot | "4c": a click or a tap on the focused shot opens it and the double click goes, "Open shot" is a third button in the phone's bar, and "Previous shot" and "Next shot" sit under the photo on a phone, with the shot's place in its group between them. | [Mockup README](../brand/design-system/mockups/261212-opening-a-shot/README.md) |
+| Keep or nothing | "lets have everything undecided, we manually approve and only the approvals go the the next stage. this way we dont have a 'rejected' state." | [ADR-0013](adr/0013-keep-or-nothing.md) |
 
 Everything else in this spec is a call made while building the design system. Section 10 lists each one with its reason. All of it awaits the owner's review, and section 12 lists the questions that most need his answer.
 
@@ -42,7 +43,6 @@ image-roll's web app does one job: one person reviews a roll of photos and decid
 Two references shape it.
 
 | Reference | What is taken | What is left |
-| Keep or nothing | "lets have everything undecided, we manually approve and only the approvals go the the next stage. this way we dont have a 'rejected' state." | [ADR-0013](adr/0013-keep-or-nothing.md) |
 | --- | --- | --- |
 | Linear | Density, calm, a command palette, shortcuts kept in view, lists that lead to detail views | Its colours, logo, glow and gradients |
 | The darkroom and the contact sheet | The amber safelight, bands of film with sprocket holes, a number under each photo, grease-pencil marks | Paper and leather textures, film grain on the interface, skeuomorphic controls, darkroom words in copy |

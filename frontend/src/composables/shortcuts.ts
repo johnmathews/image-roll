@@ -85,7 +85,7 @@ export function resolve(
 /**
  * A held ⏎ on a button presses it once (docs/frontend.md §5 item 10). A browser clicks a focused
  * button again for every repeat of a held ⏎, so a keydown handler on the button, or on a box of
- * buttons, drops the repeats. `AppButton.vue` holds the same guard for itself.
+ * buttons, drops the repeats. `AppButton.vue` uses it on every button.
  */
 export function dropHeldEnter(event: KeyboardEvent): void {
   if (event.repeat && event.key === 'Enter') event.preventDefault()
