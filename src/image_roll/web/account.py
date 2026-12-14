@@ -47,6 +47,7 @@ from image_roll.config import (
     ENV_SESSION_SECRET,
     Settings,
 )
+from image_roll.search.docs import docs_server_fact
 from image_roll.web.auth import (
     CHANGING_PASSWORD,
     MAX_PASSWORD_CHARACTERS,
@@ -318,8 +319,10 @@ def settings_facts(settings: Settings, login: Login | None) -> Json:
             "setting": None,
         },
         "retention": {"days": REJECT_RETENTION.days, "setting": None},
+        # Set or not, the link address and the three settings: never the address or the token.
+        "docs_server": docs_server_fact(settings),
     }
-    # More facts join here, each as {"value": ..., "setting": ...}, and in docs/api.md §4.13.
+    # More facts join here, each naming the setting that changes it, and in docs/api.md §4.13.
     return facts
 
 

@@ -228,6 +228,88 @@ class CataloguedCopy:
     library_path: PurePosixPath | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class ShotMatch:
+    """What :meth:`Catalogue.search_shots` looks for. A field left ``None`` asks nothing.
+
+    ``text``, ``captured`` and ``clock`` are alternatives: a shot is found when any one of
+    them matches. Every other field is a condition each shot found meets. Text is
+    compared without regard to ASCII letter case. With no field set, every shot is found.
+    """
+
+    #: Part of the name of one of the shot's files, or of its camera's make and model with
+    #: or without the spaces.
+    text: str | None = None
+    #: The start of the capture time as stored, ``2026-12-11T14:05`` or a part of it.
+    captured: str | None = None
+    #: The start of the time of day, ``14:05`` or a part of it.
+    clock: str | None = None
+    #: A reason one of the shot's signals gave, or the reason for its suggestion.
+    reason: str | None = None
+    shape: ShotShape | None = None
+    suggestion: Suggestion | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FoundShot:
+    """A shot a search found, with what the contact sheet says of it."""
+
+    shot: Shot
+    roll: Roll
+    #: The shot's place in its roll by capture time, from 1, as the contact sheet numbers it.
+    frame: int
+    #: The shot's analysis: all ``None``, and ``has_preview`` false, without one.
+    group_id: int | None
+    group_position: int | None
+    position: int | None
+    rank: int | None
+    suggestion: Suggestion | None
+    suggestion_reason: str | None
+    has_preview: bool
+    #: Every signal's reasons, in the order the signals were measured.
+    reasons: tuple[str, ...]
+    #: The stages of the shot's files.
+    stages: frozenset[Stage]
+
+
+#: The one query behind :meth:`Catalogue.search_shots`. ``{where}`` is built from a
+#: :class:`ShotMatch` and holds only placeholders for its values.
+_SEARCH_SHOTS = """
+WITH numbered AS (
+    SELECT id, roll_id, key, shape, decision, capture_time, make, model,
+           ROW_NUMBER() OVER (
+               PARTITION BY roll_id ORDER BY capture_time IS NULL, capture_time, key
+           ) AS frame
+    FROM shots
+)
+SELECT n.id, n.roll_id, n.key, n.shape, n.decision, n.capture_time, n.make, n.model, n.frame,
+       rolls.name AS roll_name, rolls.source AS roll_source, rolls.state AS roll_state,
+       rolls.created_at AS roll_created_at,
+       a.group_id, g.position AS group_position, a.position, a.rank, a.suggestion,
+       a.suggestion_reason, a.source_file_id,
+       (SELECT json_group_array(DISTINCT stage) FROM files WHERE files.shot_id = n.id)
+           AS stages,
+       (SELECT json_group_array(value) FROM (
+            SELECT reason.value AS value
+            FROM analysis_signals AS signal, json_each(signal.reasons) AS reason
+            WHERE signal.shot_id = n.id
+            ORDER BY signal.rowid, reason.key
+       )) AS reasons
+FROM numbered AS n
+JOIN rolls ON rolls.id = n.roll_id
+LEFT JOIN analysis_shots AS a ON a.shot_id = n.id
+LEFT JOIN analysis_groups AS g ON g.id = a.group_id
+{where}
+ORDER BY n.roll_id DESC, g.position IS NULL, g.position, a.rank IS NULL, a.rank, a.position,
+         n.frame
+"""
+
+#: The name of a file, the part of its path after the last slash.
+_FILE_NAME = (
+    "substr(files.rel_path, length(rtrim(files.rel_path, replace(files.rel_path, '/', ''))) + 1)"
+)
+
+
 class Catalogue:
     """The catalogue database, opened for reading and writing.
 
@@ -615,6 +697,52 @@ class Catalogue:
             (roll_id,),
         )
         return [_shot(row) for row in rows]
+
+    def search_shots(self, match: ShotMatch) -> list[FoundShot]:
+        """The shots of every roll that ``match`` finds, in one query.
+
+        The newest roll comes first. Inside a roll the shots come in the contact sheet's
+        order: the analysis groups in order, best rank first, then the shots with no
+        score, then the shots analysis left out, in capture order.
+        """
+        conditions: list[str] = []
+        parameters: list[object] = []
+        alternatives: list[str] = []
+        if match.text is not None:
+            text = match.text.lower()
+            alternatives += [
+                "EXISTS (SELECT 1 FROM files WHERE files.shot_id = n.id "
+                f"AND instr(lower({_FILE_NAME}), ?) > 0)",
+                "instr(lower(coalesce(n.make, '') || ' ' || coalesce(n.model, '')), ?) > 0",
+                "instr(lower(replace(coalesce(n.make, '') || coalesce(n.model, ''), ' ', '')), ?)"
+                " > 0",
+            ]
+            parameters += [text, text, text.replace(" ", "")]
+        if match.captured is not None:
+            alternatives.append("substr(lower(n.capture_time), 1, length(?)) = ?")
+            parameters += [match.captured.lower()] * 2
+        if match.clock is not None:
+            alternatives.append("substr(n.capture_time, 12, length(?)) = ?")
+            parameters += [match.clock] * 2
+        if alternatives:
+            conditions.append("(" + " OR ".join(alternatives) + ")")
+        if match.reason is not None:
+            conditions.append(
+                "(a.suggestion_reason = ? OR EXISTS (SELECT 1 FROM analysis_signals AS signal, "
+                "json_each(signal.reasons) AS reason "
+                "WHERE signal.shot_id = n.id AND reason.value = ?))"
+            )
+            parameters += [match.reason] * 2
+        if match.shape is not None:
+            conditions.append("n.shape = ?")
+            parameters.append(match.shape.value)
+        if match.suggestion is not None:
+            conditions.append("a.suggestion = ?")
+            parameters.append(match.suggestion.value)
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        return [
+            _found_shot(row) for row in self._select(_SEARCH_SHOTS.format(where=where), parameters)
+        ]
 
     def list_files(
         self, *, roll_id: int | None = None, shot_id: int | None = None
@@ -1960,6 +2088,30 @@ def _shot(row: sqlite3.Row) -> Shot:
         capture_time=_optional_datetime(row["capture_time"]),
         make=row["make"],
         model=row["model"],
+    )
+
+
+def _found_shot(row: sqlite3.Row) -> FoundShot:
+    analysed = row["position"] is not None
+    return FoundShot(
+        shot=_shot(row),
+        roll=Roll(
+            id=row["roll_id"],
+            name=row["roll_name"],
+            source=row["roll_source"],
+            state=RollState(row["roll_state"]),
+            created_at=datetime.fromisoformat(row["roll_created_at"]),
+        ),
+        frame=row["frame"],
+        group_id=row["group_id"],
+        group_position=row["group_position"],
+        position=row["position"],
+        rank=row["rank"],
+        suggestion=Suggestion(row["suggestion"]) if analysed else None,
+        suggestion_reason=row["suggestion_reason"],
+        has_preview=row["source_file_id"] is not None,
+        reasons=tuple(json.loads(row["reasons"])),
+        stages=frozenset(Stage(stage) for stage in json.loads(row["stages"])),
     )
 
 

@@ -22,6 +22,7 @@ from image_roll import __version__
 from image_roll.config import Settings
 from image_roll.web import account
 from image_roll.web.app import create_app
+from tests.ingest.support import closed_port_url
 from tests.web.support import BASE_URL, TEST_USER, error_of, logged_in, with_login
 
 API_KEY = "immich-api-key-of-the-settings-tests"
@@ -114,6 +115,15 @@ def test_settings_list_each_fact_with_the_setting_that_changes_it(
         "login_user": {"value": TEST_USER, "setting": "IMAGE_ROLL_LOGIN_USER"},
         "session": {"idle_days": 7, "lifetime_days": 30, "setting": None},
         "retention": {"days": 14, "setting": None},
+        "docs_server": {
+            "set": False,
+            "link_base": None,
+            "settings": [
+                "IMAGE_ROLL_DOCS_SERVER",
+                "IMAGE_ROLL_DOCS_TOKEN",
+                "IMAGE_ROLL_DOCS_LINK_BASE",
+            ],
+        },
     }
     assert isinstance(checked, str)
 
@@ -251,3 +261,24 @@ def test_the_immich_address_is_shown_without_a_user_or_password_in_it(dataset: S
 
     assert body["immich_server"]["value"] == "https://photos.example.org:2283"
     assert "hunter2" not in json.dumps(body)
+
+
+def test_the_documentation_server_fact_names_the_link_and_never_the_address_or_token(
+    dataset: Settings,
+) -> None:
+    token = "a-docs-token-that-must-not-show-0123456789"
+    settings = replace(
+        dataset,
+        docs_server=closed_port_url(),
+        docs_token=token,
+        docs_link_base="https://docs.example.org/",
+    )
+
+    body = facts(settings)
+
+    assert body["docs_server"]["set"] is True
+    assert body["docs_server"]["link_base"] == "https://docs.example.org"
+    text = json.dumps(body)
+    assert token not in text
+    assert settings.docs_server is not None
+    assert settings.docs_server.split("//", 1)[1] not in text

@@ -173,6 +173,9 @@ def test_with_debug_on_the_api_documents_itself_under_api(shared: Settings) -> N
         "/api/account",
         "/api/account/password",
         "/api/settings",
+        "/api/search/shots",
+        "/api/search/docs",
+        "/api/search/ask",
     } == paths
     assert docs.status_code == 200
 

@@ -114,6 +114,9 @@ def test_the_route_table_holds_the_api_and_nothing_outside_it() -> None:
         "/api/account",
         "/api/account/password",
         "/api/settings",
+        "/api/search/shots",
+        "/api/search/docs",
+        "/api/search/ask",
         "/api/docs",
         "/api/openapi.json",
     } <= paths

@@ -130,6 +130,35 @@ sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-r
 8. **Put HTTPS in front of the app when it is not on loopback.** With such a name in the list the session cookie is marked `Secure`, and a browser sends it over HTTPS only: over plain HTTP the login appears to work and the next request answers `401 login_required`. Let the reverse proxy end TLS and pass the browser's `Host` header on. Plain HTTP on the LAN would also show the password and the cookie to anyone on the path.
 9. **To change the password,** use the app's Profile page, or `image-roll reset-password` on the server (§7.7). The catalogue then holds the new hash, the setting's no longer logs in, and every session ends at once, with no restart. A new hash in `IMAGE_ROLL_LOGIN_PASSWORD_HASH` logs in only while the catalogue holds no password: run `image-roll reset-password --forget` first, then replace the setting and restart the web unit. To end every session without changing the password, replace `IMAGE_ROLL_SESSION_SECRET` and restart. Log out clears the cookie in one browser only. The catalogue's password belongs to the user it was set for: a new `IMAGE_ROLL_LOGIN_USER` logs in with the setting's hash again.
 10. Leave `IMAGE_ROLL_DEBUG` unset. It serves the API's own docs page, which loads a script from a public CDN.
+11. **To search image-roll's docs from the app,** set three values in the settings file. They are optional, and all three or none: with one or two the web unit refuses to start and names the missing ones. With none the search panel finds shots only ([api.md](api.md) §1.4).
+
+   | Setting | Value |
+   | --- | --- |
+   | `IMAGE_ROLL_DOCS_SERVER` | the documentation server's API address on the LAN, `http://` and the address with its port. The home server's configuration supplies it |
+   | `IMAGE_ROLL_DOCS_TOKEN` | a service token for image-roll, which docs search sends: `openssl rand -hex 32`. Never logged and never shown by the app |
+   | `IMAGE_ROLL_DOCS_LINK_BASE` | the documentation web app's address, which passages link to: `https://documentation.itsa-pizza.com` |
+
+   Two changes on the home server, both on the documentation server's side:
+
+   - **The token.** Add its SHA-256 under the name `image-roll` to the documentation server's `DOCSERVER_SERVICE_TOKENS` (comma-separated `name:sha256hex` entries) and restart it. Make the hash where the token is, so the token itself never leaves the guest's settings file:
+
+     ```bash
+     sudo sh -c '. /etc/image-roll/image-roll.env; printf %s "$IMAGE_ROLL_DOCS_TOKEN" | sha256sum'
+     # DOCSERVER_SERVICE_TOKENS=…,image-roll:<the 64 hex characters it printed>
+     ```
+
+   - **The public mark.** Ask sends no token, so the documentation server answers it on its public scope, which reads only the sources marked public. In the documentation server's sources configuration, give the `image-roll` source `public: true`. Its docs are already public in the GitHub repository. Without the mark the chat answers without image-roll's docs and cites none.
+
+   Then check both from the guest. A wrong token is not refused: the documentation server answers it as it answers no token, on its public scope, so a search with it lists only public docs, or nothing. Check the scope the token gets instead. The token goes to `curl` on standard input, never as an argument:
+
+   ```bash
+   sudo -u image-roll sh -c '. /etc/image-roll/image-roll.env; printf "Authorization: Bearer %s\n" "$IMAGE_ROLL_DOCS_TOKEN" | curl -sS -H @- "$IMAGE_ROLL_DOCS_SERVER/api/session"'
+   sudo -u image-roll sh -c '. /etc/image-roll/image-roll.env; curl -sS "$IMAGE_ROLL_DOCS_SERVER/health"'
+   ```
+
+   The first prints `{"scope":"private"}` when the documentation server knows the token, and `{"scope":"public"}` when it does not. The second, asked with no token, lists the public sources under `sources`, and `image-roll` must be one. A `302` means the address is the public name, behind Cloudflare Access, and a refused connection or a timeout means the guest cannot reach the documentation server: either way the app says "The documentation server didn't answer". The web unit runs the same two checks each time it starts, and `journalctl -u image-roll-web -e` shows a warning for each that fails. Restart the web unit after changing any of the three settings.
+
+   **Ask shares the public chat's allowance.** Every question comes from the guest's address, so the documentation server counts all of them against one visitor: 10 an hour by default, within the daily total all public visitors share. Past it the panel says the documentation server didn't answer, and the web unit's log says the allowance is used up and when it comes back.
 
 ## 5. Install the units
 

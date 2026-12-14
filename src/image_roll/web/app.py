@@ -1,20 +1,26 @@
 """The review API.
 
 ``create_app`` builds the FastAPI app that ``image-roll serve`` runs and the
-tests call. Every endpoint is a plain ``def``, which FastAPI runs on a worker
-thread, and opens its own :class:`Catalogue` inside the function: a
-``Catalogue`` belongs to the thread that opened it, and a dependency may run on
-another thread than the endpoint. ``docs/api.md`` describes every endpoint.
+tests call. Every endpoint that reads the catalogue is a plain ``def``, which
+FastAPI runs on a worker thread, and opens its own :class:`Catalogue` inside the
+function: a ``Catalogue`` belongs to the thread that opened it, and a dependency
+may run on another thread than the endpoint. The two that call the documentation
+server are ``async`` and open no catalogue. With the documentation server set, the
+app checks it at startup, beside the startup (``search/check.py``). ``docs/api.md``
+describes every endpoint.
 """
 
 from __future__ import annotations
 
 import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import Depends, FastAPI, Request, Response
+import anyio
+from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi import Path as PathParameter
 from fastapi.exceptions import RequestValidationError
 from pydantic import (
@@ -23,6 +29,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StrictBool,
+    StringConstraints,
     field_validator,
     model_validator,
 )
@@ -60,6 +67,9 @@ from image_roll.promote.promote import (
     ShotsKeptError,
     promote_roll,
 )
+from image_roll.search import ask, shots
+from image_roll.search.check import check_docs_server
+from image_roll.search.docs import DocsState, docs_server_from, search_passages
 from image_roll.web import payloads, review
 from image_roll.web.account import install_account
 from image_roll.web.auth import login_from
@@ -192,6 +202,19 @@ class TuningPreview(_Body):
     roll: str
 
 
+class AskBody(_Body):
+    question: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=ask.MAX_QUESTION, strict=True
+        ),
+    ]
+
+
+#: A search query, as the panel sends it.
+type _SearchQuery = Annotated[str, Query(max_length=shots.MAX_QUERY)]
+
+
 def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI:
     """Build the review API for the dataset ``settings`` names.
 
@@ -202,8 +225,22 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     """
     # Refuses settings that would leave the app open to another machine (auth.py).
     login = login_from(settings)
+    # Refuses a documentation server that is half set up, as the login does (search/docs.py).
+    docs = docs_server_from(settings)
     paths = RelativePaths(settings)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with anyio.create_task_group() as group:
+            if docs is not None:
+                # A wrong token isn't refused, so the log says so. Beside the startup, never
+                # holding it up, and it never raises (search/check.py).
+                group.start_soon(check_docs_server, docs)
+            yield
+            group.cancel_scope.cancel()
+
     app = FastAPI(
+        lifespan=lifespan,
         title="image-roll review API",
         version=image_roll.__version__,
         # The docs page loads a script from a CDN, so it is served for debugging only. The
@@ -270,6 +307,33 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
         # The runs' own files, beside the catalogue. No catalogue is opened (docs/api.md §4.11).
         runs = read_progress(settings.progress_dir, datetime.now(UTC))
         return {"runs": [run.as_json() for run in runs]}
+
+    @app.get("/api/search/shots")
+    def search_shots(q: _SearchQuery, roll: str | None = None) -> Json:
+        with open_catalogue() as catalogue:
+            scope = None if roll is None else catalogue.get_roll(roll)
+            return payloads.shot_search(catalogue, q, scope)
+
+    @app.get("/api/search/docs")
+    async def search_docs(q: _SearchQuery) -> Json:
+        # Opens no catalogue, and waits on the documentation server without a thread.
+        if docs is None:
+            return {"state": DocsState.NOT_SET.value, "passages": []}
+        return (await search_passages(docs, q)).as_json()
+
+    @app.post("/api/search/ask", dependencies=json_only, response_model=None)
+    async def ask_docs(body: AskBody) -> Response:
+        if docs is None:
+            raise ApiError(
+                409,
+                "docs_server_not_set",
+                "The question was not asked: no documentation server is set, so there is "
+                "nothing to ask.",
+                hint="Set IMAGE_ROLL_DOCS_SERVER, IMAGE_ROLL_DOCS_TOKEN and "
+                "IMAGE_ROLL_DOCS_LINK_BASE in the settings file and restart the app. "
+                "docs/runbook.md §4 item 11 says how.",
+            )
+        return ask.EventStream(ask.relay(docs, body.question))
 
     @app.get("/api/rolls")
     def list_rolls() -> Json:
