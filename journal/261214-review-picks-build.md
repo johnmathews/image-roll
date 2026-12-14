@@ -23,13 +23,13 @@ One batch, seven units, each reviewed by an agent that did not build it before i
 3. A poll in flight during a password change could log the browser that made it out; typed passwords were lost to Esc (W5).
 4. The documentation server's fake in the tests did not fall back to the public scope as the real one does (W6).
 
-## 3. Decided by the lead, for John to confirm
+## 3. Decided by the lead
 
 1. Ask runs on the documentation server's public scope (John's choice). It shares the public allowance, 10 questions an hour, and the answer arrives whole with its sources as a list: the server sends no inline citations.
 2. Docs search lists passages from `docs/` and `README.md` only: the design-system READMEs use DSCF names as examples and topped the results for a file name.
 3. `reset-password --forget` brings back sessions made with the settings file's password before the first change. The runbook says to replace `IMAGE_ROLL_SESSION_SECRET` to end them.
-4. Typed passwords keep Profile open: Esc and the G places act once the fields are empty (call 78).
-5. The side column's foot keys are buttons drawn as hints, so the sheet and theme have a pointer route on a desktop (call 80).
+4. Typed passwords keep Profile open: Esc and the G places act once the fields are empty (call 78, confirmed by John on the local stack).
+5. The side column's foot keys are buttons drawn as hints, so the sheet and theme have a pointer route on a desktop (call 80, confirmed by John on the local stack).
 
 ## 4. The home-server side
 
