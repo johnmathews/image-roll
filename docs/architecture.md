@@ -1,6 +1,6 @@
 # Architecture
 
-**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([test suite](../.github/workflows/ci.yml)). **Supersedes:** none. **Covers:** `src/image_roll/`.
+**Status:** active. **Last updated:** 2026-12-14. **Last verified:** 2026-12-14 ([test suite](../.github/workflows/ci.yml)). **Supersedes:** none. **Covers:** `src/image_roll/`.
 
 > Purpose
 >
@@ -38,6 +38,7 @@ card or folder ──ingest──▶ 00_inbox/<roll>/   read-only once complete
 | `image_roll.upload` | run immich-go, record the upload, archive the kept files into `library/`, and close the roll | [promote-upload.md](promote-upload.md) |
 | `image_roll.retention` | the daily sweep, which deletes set-aside files after 14 days and retires finished rolls, and `remove-roll` | [promote-upload.md](promote-upload.md) §15 and §16 |
 | `image_roll.progress` | the progress files of running ingests and analyses, and reading them for the app | [ingest.md](ingest.md) §9 |
+| `image_roll.search` | reading a search query for shots, and the calls to the documentation server: its settings, passages and the relayed answer | [api.md](api.md) §1.4, §4.12 to §4.14 |
 | `image_roll.web` | the review API, and serving the built front end | [api.md](api.md) |
 | `image_roll.demo` | a drawn demo roll with every shot shape | [api.md](api.md) |
 
@@ -58,7 +59,9 @@ Outside the package:
 
 ## 4. Dependencies between modules
 
-`errors` and `catalogue.models` depend on nothing in the package. `config` depends on `errors` only. `progress` depends on `errors` only, and `ingest`, `analysis` and `web` use it. `catalogue.store` depends on the models. `ingest`, `analysis`, `promote` and `upload` depend on the catalogue and on `config`, and they do not import each other. `retention` runs after all of them and imports two things from them: the close and the library lock from `upload`, and the notification sender from `ingest`. `web` may call any of the four. `demo` calls `ingest` and `analysis`. The front end reaches the pipeline only through the API under `/api`.
+`errors` and `catalogue.models` depend on nothing in the package. `config` depends on `errors` only. `progress` depends on `errors` only, and `ingest`, `analysis` and `web` use it. `catalogue.store` depends on the models. `ingest`, `analysis`, `promote` and `upload` depend on the catalogue and on `config`, and they do not import each other. `retention` runs after all of them and imports two things from them: the close and the library lock from `upload`, and the notification sender from `ingest`. `web` may call any of the four. `search` depends on `config`, `errors`, `catalogue` and `analysis.scoring`, and `web` calls it. `demo` calls `ingest` and `analysis`. The front end reaches the pipeline only through the API under `/api`.
+
+image-roll reaches three services: Immich, through the immich-go that `upload` runs; ntfy, which `ingest` and `retention` post to with the standard library; and the documentation server, whose REST API `search` calls with `httpx`: passages with a service token, and answers without one, on its public scope ([ADR-0017](adr/0017-docs-search-goes-through-the-image-roll-server.md)). The browser calls only the review API.
 
 ## 5. How each rule is enforced
 

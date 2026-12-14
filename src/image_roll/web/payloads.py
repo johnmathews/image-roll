@@ -7,7 +7,7 @@ each shape.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from typing import Any
 
 from image_roll.analysis.preview import ProxySize
@@ -30,9 +30,10 @@ from image_roll.catalogue.models import (
     ShotShape,
     Stage,
 )
-from image_roll.catalogue.store import Catalogue
+from image_roll.catalogue.store import Catalogue, FoundShot
 from image_roll.config import Settings
 from image_roll.promote.promote import kept_shots
+from image_roll.search import shots as shot_query
 from image_roll.upload.immich_go import (
     FAILED_MARKER,
     MARKERS,
@@ -87,16 +88,23 @@ def outcomes(
     ADR-0013. An approved roll is asked of promote, which knows the rule the roll
     was approved with. Every later state is read from the files' stages.
     """
+    stages: dict[int, set[Stage]] = {shot.id: set() for shot in shots}
+    for record in files:
+        if record.shot_id in stages:
+            stages[record.shot_id].add(record.stage)
+    return _outcomes(catalogue, roll, shots, stages)
+
+
+def _outcomes(
+    catalogue: Catalogue, roll: Roll, shots: Sequence[Shot], stages: Mapping[int, Set[Stage]]
+) -> dict[int, str | None]:
+    """:func:`outcomes`, from the stages of each shot's files."""
     if roll.state in REVIEWABLE_ROLL_STATES:
         return {shot.id: None for shot in shots}
     if roll.state is RollState.APPROVED:
         kept = kept_shots(catalogue, roll, list(shots))
         return {shot.id: KEPT if shot.id in kept else NOT_KEPT for shot in shots}
-    stages: dict[int, set[Stage]] = {shot.id: set() for shot in shots}
-    for record in files:
-        if record.shot_id in stages:
-            stages[record.shot_id].add(record.stage)
-    return {shot_id: _outcome(found) for shot_id, found in stages.items()}
+    return {shot.id: _outcome(set(stages.get(shot.id, ()))) for shot in shots}
 
 
 def _outcome(stages: set[Stage]) -> str:
@@ -473,4 +481,89 @@ def _file_json(record: FileRecord) -> Json:
             "content_identifier": metadata.content_identifier,
             "extra": dict(metadata.extra),
         },
+    }
+
+
+def shot_search(catalogue: Catalogue, raw: str, roll: Roll | None) -> Json:
+    """The shots a search finds, in ``roll`` or in every roll (``docs/api.md`` §4.12)."""
+    query = shot_query.read_query(raw)
+    found = [] if query is None else _shown_shots(catalogue, query)
+    inside = found if roll is None else [each for each in found if each[0].roll.id == roll.id]
+    return {
+        "query": " ".join(raw.split()),
+        "matched": None if query is None or query.word is None else query.word.label,
+        "roll": None if roll is None else roll.name,
+        "count": len(inside),
+        "other_rolls": None if roll is None else len(found) - len(inside),
+        "shots": [_found_json(*each) for each in inside[: shot_query.SHOWN]],
+    }
+
+
+type _Shown = tuple[FoundShot, str | None, str, list[str]]
+
+
+def _shown_shots(catalogue: Catalogue, query: shot_query.Query) -> list[_Shown]:
+    """Each shot the catalogue finds that shows what the query names, with its outcome,
+    its state and the reasons its tile shows."""
+    found = catalogue.search_shots(query.match())
+    by_roll: dict[int, list[FoundShot]] = {}
+    for each in found:
+        by_roll.setdefault(each.roll.id, []).append(each)
+    became: dict[int, str | None] = {}
+    for listed in by_roll.values():
+        stages = {each.shot.id: each.stages for each in listed}
+        became.update(_outcomes(catalogue, listed[0].roll, [each.shot for each in listed], stages))
+    shown: list[_Shown] = []
+    for each in found:
+        outcome = became[each.shot.id]
+        state = _state(each.shot, outcome)
+        reasons = _tile_reasons(each)
+        if query.shows(reasons, state):
+            shown.append((each, outcome, state, reasons))
+    return shown
+
+
+def _state(shot: Shot, outcome: str | None) -> str:
+    """Kept or undecided while the roll is under review, then kept or rejected."""
+    if outcome is None:
+        return shot_query.KEPT if shot.decision.shown is Decision.KEEP else shot_query.UNDECIDED
+    return shot_query.KEPT if outcome == KEPT else shot_query.REJECTED
+
+
+def _tile_reasons(found: FoundShot) -> list[str]:
+    """What the shot's tile shows: its signals' reasons, then why it is a suggested skip."""
+    if found.position is None:
+        return []
+    reasons = list(displayed_reasons(found.reasons, found.suggestion_reason))
+    why = found.suggestion_reason
+    if found.suggestion is Suggestion.REJECT and why is not None and why not in reasons:
+        reasons.append(why)
+    return reasons
+
+
+def _found_json(found: FoundShot, outcome: str | None, state: str, reasons: list[str]) -> Json:
+    shot = found.shot
+    discarded = bool(found.stages) and found.stages <= _DISCARDED_STAGES
+    group = None
+    if found.group_id is not None:
+        group = {"id": found.group_id, "position": found.group_position}
+    return {
+        "id": shot.id,
+        "roll": found.roll.name,
+        "key": shot.key,
+        "name": shot.key.rsplit("/", 1)[-1],
+        "frame": found.frame,
+        "shape": shot.shape.value,
+        "capture_time": None if shot.capture_time is None else shot.capture_time.isoformat(),
+        "make": shot.make,
+        "model": shot.model,
+        "group": group,
+        "reasons": reasons,
+        "suggestion": None if found.suggestion is None else _SUGGESTIONS[found.suggestion],
+        "decision": shot.decision.shown.value,
+        "outcome": outcome,
+        "state": state,
+        "thumb_url": (
+            _preview_url(shot, ProxySize.THUMBNAIL) if found.has_preview and not discarded else None
+        ),
     }

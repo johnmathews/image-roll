@@ -1,6 +1,6 @@
 # Decisions in force
 
-**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
+**Status:** active. **Last updated:** 2026-12-14. **Last verified:** 2026-12-14 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
 
 > Purpose
 >
@@ -57,7 +57,9 @@
 
 - A shot is undecided or keep, and there is no rejected state. Promote and Approve keep only the shots marked keep; every other shot is set aside at close and deleted 14 days later. A roll with nothing kept needs a second confirmation (`--keep-nothing`, `keep_nothing`), and `--keep-all` keeps everything. The names `rejected`, `set_aside`, `_rejected/` and the stored value `reject` stay as internal names; an old `reject` decision reads as undecided. A roll approved before this rule keeps what it kept. (0013)
 
-- **In force:** 0007, 0011, 0013
+- Docs search goes through the image-roll server, behind its login, to the documentation server's REST API. Passages: `GET /api/search` with `source=image-roll` and a service token, kept from a rerank score of -5. An answer: `POST /api/chat/stream` with no token, so the chat runs on the public scope and reads only the sources marked public there (image-roll is one), relayed as server-sent events that cite only image-roll's docs. Three settings, no defaults, all or none: the API's address, the token, and the documentation web app's address for links. The browser never sees the address or the token, every failure is one "didn't answer" state, and the web app logs at startup a token the documentation server doesn't know. ([api.md](../api.md) §1.4.) (0017)
+
+- **In force:** 0007, 0011, 0013, 0017
 
 ## 6. Versions
 
