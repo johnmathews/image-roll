@@ -439,8 +439,11 @@ export interface ShotSearch {
   shots: FoundShot[]
 }
 
-/** `ok`, no documentation server set, or one that didn't answer (§4.15). */
-export type DocsSearchState = 'ok' | 'not_set' | 'no_answer'
+/**
+ * `ok`, no documentation server set, one that didn't answer, or a search a newer one took the
+ * place of before it was sent (§4.15 item 7), which the panel drops as it drops an aborted one.
+ */
+export type DocsSearchState = 'ok' | 'not_set' | 'no_answer' | 'superseded'
 
 /** One passage of image-roll's docs (§4.15). */
 export interface Passage {

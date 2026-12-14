@@ -15,6 +15,7 @@ import json
 import logging
 import math
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, TypedDict
@@ -103,6 +104,8 @@ class DocsState(StrEnum):
     OK = "ok"
     NOT_SET = "not_set"
     NO_ANSWER = "no_answer"
+    #: A newer search took its place, or its browser went, before its turn: never sent.
+    SUPERSEDED = "superseded"
 
 
 class NoAnswer(Exception):
@@ -426,6 +429,59 @@ async def search_passages(server: DocsServer, query: str) -> DocsResult:
     else:
         return DocsResult(DocsState.OK, tuple(passages))
     return DocsResult(DocsState.NO_ANSWER)
+
+
+class DocsSearches:
+    """At most one docs search on its way to the documentation server, the newest next.
+
+    The documentation server runs each search to its end behind one inference slot, so
+    a search per typing pause would queue there and hold up Ask's own searches. A search
+    that is still waiting when a newer one arrives, or whose browser has gone by its turn,
+    is never sent and answers :attr:`DocsState.SUPERSEDED` (``docs/api.md`` §4.15 item 7).
+
+    The state lives in this process. ``serve`` runs one uvicorn process with one worker,
+    so one instance in the app sees every search. Ask is not held by it.
+    """
+
+    def __init__(self) -> None:
+        self._busy = False
+        self._newest = 0
+        self._changed: anyio.Event | None = None
+
+    async def run(
+        self,
+        search: Callable[[], Awaitable[DocsResult]],
+        gone: Callable[[], Awaitable[bool]],
+    ) -> DocsResult:
+        """``search()`` once the slot is free, unless a newer search or ``gone()`` says not."""
+        self._newest += 1
+        mine = self._newest
+        self._wake()  # an older search still waiting is superseded now, and answers at once
+        while self._busy:
+            if mine != self._newest:
+                return DocsResult(DocsState.SUPERSEDED)
+            await self._event().wait()
+        # The slot is free, so this is the newest: a newer one would have taken it, or woken
+        # this one while it waited. Taken before ``gone()``, which may yield.
+        self._busy = True
+        try:
+            if await gone():
+                return DocsResult(DocsState.SUPERSEDED)
+            return await search()
+        finally:
+            self._busy = False
+            self._wake()
+
+    def _event(self) -> anyio.Event:
+        if self._changed is None:
+            self._changed = anyio.Event()
+        return self._changed
+
+    def _wake(self) -> None:
+        """Every waiting search looks again: at the newest number, and at the slot."""
+        if self._changed is not None:
+            self._changed.set()
+            self._changed = None
 
 
 async def _search(server: DocsServer, words: str) -> bytes:

@@ -6,8 +6,9 @@
  * written answer, and that answer in place of the list. Reka UI's dialog holds focus inside it.
  *
  * The field is a combobox that keeps focus while ↑ and ↓ move the highlight. Shots and
- * passages are asked for once the typing pauses, and only the newest answer is shown
- * (`latest` in lib/search.ts). Ask is sent on ⏎ or a press only. Every word from the server is
+ * passages are asked for once the typing pauses, passages after a longer pause and never while
+ * an answer is asked for or shown, and only the newest answer is shown (`latest` in
+ * lib/search.ts). Ask is sent on ⏎ or a press only. Every word from the server is
  * text: the answer through SearchAnswer, the rest through Vue's text nodes (docs/frontend.md §14).
  */
 import { DialogClose, DialogContent, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
@@ -21,6 +22,7 @@ import { CAPS } from '@/lib/keymap'
 import { safeLink } from '@/lib/markdown'
 import {
   type Choice,
+  DOCS_PAUSE_MS,
   type Row,
   fieldLabel,
   latest,
@@ -189,8 +191,12 @@ const shotSearch = latest(
 const docsSearch = latest(
   (words: string, signal) => api.searchDocs(words, signal),
   (outcome) => {
+    // A search the server never sent, because a newer one took its place, shows nothing: it
+    // is dropped as an aborted one is, and the newer answer fills the Docs part (api.md §4.15).
+    if (outcome.ok && outcome.value.state === 'superseded') return
     docsGot.value = { args: outcome.args, value: outcome.ok ? outcome.value : 'failed' }
   },
+  DOCS_PAUSE_MS,
 )
 
 function stopAsking(): void {
@@ -204,9 +210,14 @@ function cancelAll(): void {
   stopAsking()
 }
 
-/** Sends the question, the one call that costs the documentation server tokens. */
+/**
+ * Sends the question, the one call that costs the documentation server tokens. A docs search
+ * would wait in the same queue there as Ask's own searches, so the one waiting for its pause
+ * is forgotten and the one on its way aborted.
+ */
 function ask(question: string): void {
   stopAsking()
+  docsSearch.cancel()
   const mine = new AbortController()
   asking = mine
   answer.value = { question, status: 'writing', reply: null }
@@ -225,11 +236,15 @@ function ask(question: string): void {
   )
 }
 
-/** Esc and Stop: the answer stops, or goes, and the results come back. */
+/**
+ * Esc and Stop: the answer stops, or goes, and the results come back, with the passages for
+ * the words on screen asked for at once when Ask's own stopped them.
+ */
 function back(): void {
   stopAsking()
   answer.value = null
   sel.value = 0
+  if (want.value.docs && docsNow.value === null) docsSearch.ask(query.value, true)
   field.value?.focus()
 }
 
@@ -253,8 +268,9 @@ watch(
     const widened = before !== undefined && before[0] === words && before[2] !== scoped
     if (want.value.shots) shotSearch.ask(shotArgs.value, widened)
     else shotSearch.cancel()
+    // No docs search while an answer is asked for or shown (ask).
     if (want.value.docs) {
-      if (!widened) docsSearch.ask(words)
+      if (!widened && !answer.value) docsSearch.ask(words)
     } else docsSearch.cancel()
   },
 )

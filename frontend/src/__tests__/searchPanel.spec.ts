@@ -7,7 +7,7 @@ import { nextTick } from 'vue'
 import { ApiError } from '@/api/client'
 import type { AskAnswer, FoundShot, ShotSearch } from '@/api/types'
 import SearchPanel from '@/components/SearchPanel.vue'
-import { PAUSE_MS } from '@/lib/search'
+import { DOCS_PAUSE_MS, PAUSE_MS } from '@/lib/search'
 
 const fake = vi.hoisted(() => ({
   searchShots: vi.fn(),
@@ -93,6 +93,7 @@ const label = (): string => document.querySelector('label[for="search-field"]')!
 const panel = (): HTMLElement => document.querySelector<HTMLElement>('#search-panel')!
 const options = (): HTMLElement[] => [...panel().querySelectorAll<HTMLElement>('[role="option"]')]
 const pause = (): Promise<void> => new Promise((wait) => setTimeout(wait, PAUSE_MS + 30))
+const docsPause = (): Promise<void> => new Promise((wait) => setTimeout(wait, DOCS_PAUSE_MS + 30))
 
 async function type(text: string): Promise<void> {
   field().value = text
@@ -160,9 +161,70 @@ describe('the search panel', () => {
     await pause()
     expect(fake.searchShots).toHaveBeenCalledTimes(1)
     expect(fake.searchShots.mock.calls[0]!.slice(0, 2)).toEqual(['blurry', ROLL])
+    // Passages wait for the longer pause: the documentation server runs each search to its end.
+    expect(fake.searchDocs).not.toHaveBeenCalled()
+    await docsPause()
     expect(fake.searchDocs).toHaveBeenCalledTimes(1)
     expect(fake.searchDocs.mock.calls[0]![0]).toBe('blurry')
     expect(fake.ask).not.toHaveBeenCalled()
+  })
+
+  it('asks for passages once per 500 ms pause, not per 200 ms one', async () => {
+    await openPanel()
+    await type('sharp')
+    await pause()
+    await type('sharpness')
+    await pause()
+    expect(fake.searchShots).toHaveBeenCalledTimes(2)
+    expect(fake.searchDocs).not.toHaveBeenCalled()
+    await docsPause()
+    expect(fake.searchDocs.mock.calls.map((call) => call[0])).toEqual(['sharpness'])
+  })
+
+  it('sends no docs search once Ask is sent, and aborts the one on its way', async () => {
+    const signals: AbortSignal[] = []
+    fake.searchDocs.mockImplementation(
+      (_q: string, signal: AbortSignal) =>
+        new Promise(() => {
+          signals.push(signal)
+        }),
+    )
+    const held = heldAsk()
+    await openPanel()
+    await type('how is sharpness')
+    await docsPause()
+    expect(signals).toHaveLength(1)
+    // More words, then ⏎ before their pause ends: Ask goes, and no docs search follows it.
+    await type('how is sharpness computed')
+    await press('Enter')
+    expect(fake.ask).toHaveBeenCalledTimes(1)
+    expect(signals[0]!.aborted).toBe(true)
+    await docsPause()
+    expect(fake.searchDocs).toHaveBeenCalledTimes(1)
+    // None while the answer is shown either.
+    held.answer({ answer: 'Yes.', sources: [] })
+    await flushPromises()
+    await docsPause()
+    expect(fake.searchDocs).toHaveBeenCalledTimes(1)
+    // Back to the results: the passages for the words on screen are asked for at once.
+    fake.searchDocs.mockResolvedValue({ state: 'ok', passages: [] })
+    await press('Escape')
+    expect(fake.searchDocs).toHaveBeenCalledTimes(2)
+    expect(fake.searchDocs.mock.calls[1]![0]).toBe('how is sharpness computed')
+  })
+
+  it('shows nothing wrong for a docs search the server says was superseded', async () => {
+    fake.searchShots.mockResolvedValue(found({ count: 0, shots: [] }))
+    fake.searchDocs.mockResolvedValue({ state: 'superseded', passages: [] })
+    await openPanel()
+    await type('zzzz')
+    await docsPause()
+    await flushPromises()
+    expect(fake.searchDocs).toHaveBeenCalledTimes(1)
+    // Not "nothing found": the newer search's answer is still to come.
+    expect(panel().textContent).not.toContain('didn’t answer')
+    expect(panel().textContent).not.toContain('matches')
+    expect(panel().querySelector('[role="alert"]')).toBeNull()
   })
 
   it('asks the documentation server nothing when none is set', async () => {

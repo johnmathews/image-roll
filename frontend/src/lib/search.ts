@@ -21,8 +21,14 @@ export interface Parsed {
 export const MIN_QUERY = 2
 /** The shots listed before "Show all". */
 export const SHOWN = 6
-/** How long the typing pauses before the panel asks. */
+/** How long the typing pauses before the panel asks for shots: their search is local and cheap. */
 export const PAUSE_MS = 200
+/**
+ * How long the typing pauses before the panel asks for passages. The documentation server runs
+ * each search to its end behind one inference slot, which Ask's own searches share, so a search
+ * per short pause held a question up by seconds (docs/frontend.md §14 item 3).
+ */
+export const DOCS_PAUSE_MS = 500
 /** The longest query sent: the server refuses one over 200 characters. */
 export const MAX_QUERY = 200
 
