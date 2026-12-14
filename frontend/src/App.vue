@@ -1,8 +1,11 @@
 <script setup lang="ts">
 /**
- * The whole app: the shell, the screen the address names, the command palette, and the one SVG
- * filter every pencil mark shares. The login screen stands alone: no shell and no palette
- * (components/LoginScreen/README.md).
+ * The whole app: the shell, the screen the address names, the command palette, the shortcut
+ * sheet, the app's own keys, and the one SVG filter every pencil mark shares. The login screen
+ * stands alone: no shell, no palette and no sheet (components/LoginScreen/README.md).
+ *
+ * The app's keys (`?`, G then R or C, ⇧A, ⇧J, ⇧K, ⇧T) work on every screen of the shell and
+ * are heard before the screen's own (docs/frontend.md §5).
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
@@ -13,11 +16,20 @@ import CardProgress from '@/components/CardProgress.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
 import InlineError from '@/components/InlineError.vue'
 import PencilFilter from '@/components/PencilFilter.vue'
+import ShortcutSheet from '@/components/ShortcutSheet.vue'
 import { sayEditComing } from '@/composables/editComing'
-import { onPaletteKey, paletteOpen } from '@/composables/shortcuts'
+import {
+  approveByKey,
+  onPaletteKey,
+  paletteKeycap,
+  paletteOpen,
+  sheetOpen,
+  useAppShortcuts,
+} from '@/composables/shortcuts'
 import { useTheme } from '@/composables/theme'
 import { buildCommands } from '@/lib/commands'
 import * as copy from '@/lib/copy'
+import { type ShortcutId, goPlaces, shortcutGroups } from '@/lib/keymap'
 import { serverSays } from '@/lib/failures'
 import { useProgressStore } from '@/stores/progress'
 import { useRollsStore } from '@/stores/rolls'
@@ -69,6 +81,86 @@ const place = computed(() =>
 
 const toSheet = (name: string) => router.push({ name: 'sheet', params: { name } })
 
+/** The roll last open in this tab: where G then C goes. */
+const lastRoll = ref<string | null>(null)
+watch(
+  currentRoll,
+  (name) => {
+    if (name !== null) lastRoll.value = name
+  },
+  { immediate: true },
+)
+
+/**
+ * A phone has no keys, so nothing offers the shortcut sheet there. A narrow window with a fine
+ * pointer (a narrowed desktop browser) still has its keyboard.
+ */
+const PHONE = '(max-width: 639px) and (pointer: coarse)'
+const phone = ref(false)
+let phoneQuery: MediaQueryList | null = null
+const readPhone = (): void => {
+  phone.value = phoneQuery?.matches ?? false
+}
+
+/**
+ * Approve roll's first press. Its buttons are on the contact sheet, so the large view closes and
+ * the shot view gives way to the sheet. From ⇧A focus goes to the confirm button, from the
+ * palette to Cancel (brand-design.md §10, call 71).
+ */
+async function beginApprove(byKey: boolean): Promise<void> {
+  if (!onRoll.value) return
+  // A roll past review says so, as P does.
+  if (!sheet.reviewable) return sheet.sayReadOnly()
+  if (sheet.approval.step !== 'idle') return
+  // A change that wasn't saved keeps Approve roll off: the toast says so where the reader is.
+  if (sheet.blocked > 0) return sheet.beginApprove()
+  approveByKey.value = byKey
+  sheet.closeLarge()
+  if (screen.value === 'detail' && currentRoll.value !== null) await toSheet(currentRoll.value)
+  sheet.beginApprove()
+}
+
+/** ⇧J and ⇧K: the next or the previous roll in the roll list's order. */
+function stepRoll(by: 1 | -1): void {
+  const list = rolls.rolls
+  const at = list.findIndex((each) => each.name === currentRoll.value)
+  // With no roll on screen ⇧J opens the first roll and ⇧K the last.
+  const target = at === -1 ? (by === 1 ? list[0] : list.at(-1)) : list[at + by]
+  if (target) void toSheet(target.name)
+}
+
+const toRollList = (): void => void router.push({ name: 'rolls' })
+
+/** Where each G sequence of the keyboard map goes. Settings and Profile join with their screens. */
+const GO: Partial<Record<ShortcutId, () => void>> = {
+  rollList: toRollList,
+  lastSheet: () =>
+    void (lastRoll.value !== null ? toSheet(lastRoll.value) : router.push({ name: 'home' })),
+}
+const places = Object.fromEntries(
+  goPlaces().flatMap((place) => {
+    const go = GO[place.id]
+    return go ? [[place.key.k.toLowerCase(), go] as const] : []
+  }),
+)
+
+const paletteKey = paletteKeycap()
+const sheetGroups = computed(() =>
+  shortcutGroups({ paletteKey, otherTheme: other(), canLogOut: session.canLogOut }),
+)
+
+useAppShortcuts(
+  {
+    '?': () => (sheetOpen.value = true),
+    'shift+a': () => void beginApprove(true),
+    'shift+j': () => stepRoll(1),
+    'shift+k': () => stepRoll(-1),
+    'shift+t': toggle,
+  },
+  places,
+  () => inApp.value,
+)
+
 /** Ends the session and shows the login screen. A logout that fails is said above the screen. */
 async function logOut(): Promise<void> {
   if (await session.logOut()) await router.push({ name: 'login' })
@@ -91,6 +183,7 @@ const sections = computed(() =>
     otherTheme: other(),
     canLogOut: session.canLogOut,
     large: onRoll.value && sheet.large,
+    keyboard: !phone.value,
     actions: {
       // As P and U: decide, then focus the next shot (mockup 261213-keyboard-review-flow).
       keep: () => sheet.decideAndMove('keep'),
@@ -108,18 +201,14 @@ const sections = computed(() =>
       },
       undo: () => void sheet.undo(),
       keepPicks: () => void sheet.decide('keep', picksToKeep.value),
-      approve: async () => {
-        // Approve roll's buttons are on the sheet, under the large view.
-        sheet.closeLarge()
-        if (screen.value === 'detail' && currentRoll.value !== null)
-          await toSheet(currentRoll.value)
-        sheet.beginApprove()
-      },
+      approve: () => void beginApprove(false),
       goTo: (name) => void toSheet(name),
       switchTheme: toggle,
       logOut: () => void logOut(),
       viewLarge: () => sheet.openLarge(),
       leaveLarge: () => sheet.closeLarge(),
+      rollList: toRollList,
+      shortcuts: () => (sheetOpen.value = true),
     },
   }),
 )
@@ -130,10 +219,34 @@ const sections = computed(() =>
  */
 function restoreFocus(): void {
   setTimeout(() => {
+    // The palette's "Keyboard shortcuts" opened the sheet, which holds focus now.
+    if (sheetOpen.value) return
     const active = document.activeElement
     if (active instanceof HTMLElement && active !== document.body) return
     document.querySelector<HTMLElement>('[data-shot-id][tabindex="0"], [data-focus-home]')?.focus()
   }, 0)
+}
+
+/** What had focus when the shortcut sheet opened. */
+let beforeSheet: Element | null = null
+watch(sheetOpen, (open) => {
+  if (open) beforeSheet = document.activeElement
+})
+
+/** The sheet closed: focus goes back to what had it, or to the focused shot when that is gone. */
+function sheetClosed(): void {
+  const target = beforeSheet
+  beforeSheet = null
+  // ⌘K closed the sheet to open the palette, which takes focus itself.
+  if (paletteOpen.value) return
+  const back =
+    target instanceof HTMLElement &&
+    target !== document.body &&
+    target.isConnected &&
+    // The palette is gone once it closes; the large view is still open behind the sheet.
+    target.closest('[data-part="palette"]') === null
+  if (back) target.focus()
+  else restoreFocus()
 }
 
 /** The server changes rolls by itself: an analysis ends, an upload ends. Look again on return. */
@@ -178,6 +291,7 @@ watch(
   inApp,
   (shown) => {
     paletteOpen.value = false
+    sheetOpen.value = false
     if (shown) {
       void rolls.load()
       progress.start()
@@ -189,10 +303,17 @@ watch(
 onMounted(() => {
   window.addEventListener('keydown', onPaletteKey)
   document.addEventListener('visibilitychange', onVisible)
+  // jsdom has no matchMedia: a window that cannot say is taken as one with keys.
+  if (typeof window.matchMedia === 'function') {
+    phoneQuery = window.matchMedia(PHONE)
+    readPhone()
+    phoneQuery.addEventListener('change', readPhone)
+  }
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onPaletteKey)
   document.removeEventListener('visibilitychange', onVisible)
+  phoneQuery?.removeEventListener('change', readPhone)
   progress.stop()
 })
 </script>
@@ -227,5 +348,11 @@ onBeforeUnmount(() => {
       <RouterView />
     </AppShell>
     <CommandPalette v-model:open="paletteOpen" :sections="sections" @closed="restoreFocus" />
+    <ShortcutSheet
+      v-model:open="sheetOpen"
+      :groups="sheetGroups"
+      :palette-key="paletteKey"
+      @closed="sheetClosed"
+    />
   </template>
 </template>

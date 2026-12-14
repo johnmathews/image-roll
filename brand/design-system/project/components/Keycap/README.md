@@ -6,11 +6,14 @@ A key to press, drawn as a key.
 - The type is IBM Plex Mono at weight 500 and 11px, as `code-small`. The font files hold no ⌘ or ⏎, so the keycap's font stack ends with the system's symbol fonts.
 - It shows the key as the keyboard prints it: a capital letter, "Esc", ⏎. The palette key is "⌘K" on a Mac and "Ctrl K" elsewhere.
 - Two keys that do one job sit side by side, overlapping by `space-0-5`: J and K.
-- It appears in three places: before a label in the ShortcutBar, after the label inside a Button, and at the right of a CommandPalette row.
+- **Alternatives** read "or" between them, and a **sequence** reads "then" between its steps: "J or →", "G then R". The word is `caption` in `ink-secondary`, `space-1` from each Keycap. A step that is words, not a key, is set the same way: "⌘K then Log out".
+- A letter pressed with Shift is a key of its own and reads "⇧A", named "Shift A".
+- **Found:** in the ShortcutSheet, a keycap that one typed character found takes an `ink` border in place of `control-border`.
+- It appears in four places: before a label in the ShortcutBar, after the label inside a Button, at the right of a CommandPalette row, and at the right of a ShortcutSheet row.
 
 ## States
 
-None. A keycap is a picture of a key. It is never a button.
+Default, and found (an `ink` border, in the ShortcutSheet only). A keycap is a picture of a key. It is never a button.
 
 ## You provide
 
@@ -18,4 +21,4 @@ The key.
 
 ## In the app
 
-A `<kbd>`. A symbol key carries its name for screen readers: "Enter", "Command K".
+A `<kbd>`. A symbol key carries its name for screen readers: "Enter", "Command K", "Shift A". `ShortcutKeys.vue` draws a shortcut's ways and steps with "or" and "then" between them.

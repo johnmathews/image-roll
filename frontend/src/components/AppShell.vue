@@ -55,7 +55,7 @@ const key = paletteKeycap()
         </AppButton>
       </div>
       <p class="caption text-ink-secondary mt-auto hidden items-center gap-2 px-2 lg:flex">
-        <KeyCap :k="key.k" :name="key.name" />{{ copy.app.searchAndCommands }}
+        <KeyCap :k="key.k" :name="key.name" />{{ copy.app.commands }}
       </p>
     </aside>
     <main class="relative flex min-h-0 min-w-0 flex-col">

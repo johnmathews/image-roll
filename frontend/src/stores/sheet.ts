@@ -813,6 +813,7 @@ export const useSheetStore = defineStore('sheet', () => {
     problem,
     refusals,
     blocked,
+    sayReadOnly,
     notes,
     approval,
     sections,

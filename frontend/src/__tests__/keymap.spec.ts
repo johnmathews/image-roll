@@ -1,0 +1,194 @@
+// W3 (mockup 261213-shortcut-sheet, A): one keyboard map that the shortcut sheet lists and the
+// shortcut bar and the palette read their keycaps from.
+import { describe, expect, it } from 'vitest'
+
+import {
+  type KeymapContext,
+  type ShortcutGroup,
+  filterShortcuts,
+  goPlaces,
+  isFound,
+  keycap,
+  keysOf,
+  marks,
+  shortcutGroups,
+} from '@/lib/keymap'
+
+const context = (overrides: Partial<KeymapContext> = {}): KeymapContext => ({
+  paletteKey: { k: '⌘K', name: 'Command K' },
+  otherTheme: 'light',
+  canLogOut: false,
+  ...overrides,
+})
+
+/** A row as the sheet reads it: "Keep shot (P)", "Roll list (G then R)". */
+const said = (groups: readonly ShortcutGroup[]): string[] =>
+  groups.flatMap((group) =>
+    group.rows.map(
+      (row) =>
+        `${row.label} (${row.ways.map((way) => way.map((step) => step.k).join(' then ')).join(' or ')})`,
+    ),
+  )
+
+describe('the keyboard map', () => {
+  it('holds five groups in the mockup’s order, with every key built so far', () => {
+    const groups = shortcutGroups(context())
+    expect(groups.map((group) => group.title)).toEqual([
+      'Moving',
+      'Deciding',
+      'Viewing',
+      'Going to',
+      'App',
+    ])
+    expect(said(groups)).toEqual([
+      'Next shot (J or →)',
+      'Previous shot (K or ←)',
+      'Shot below or above (↓ or ↑)',
+      'Keep shot (P)',
+      'Clear keep (U)',
+      'Undo last decision (Z)',
+      'Approve roll (⇧A)',
+      'Edit shot (⇧E)',
+      'Open shot (⏎)',
+      'Full screen (E)',
+      'Back to contact sheet (Esc)',
+      'Roll list (G then R)',
+      'Contact sheet (G then C)',
+      'Next roll (⇧J)',
+      'Previous roll (⇧K)',
+      'Keyboard shortcuts (?)',
+      'Commands (⌘K)',
+      'Switch to light theme (⇧T)',
+    ])
+  })
+
+  it('leaves out the keys whose screens are not built: G then S, G then P and /', () => {
+    const keys = shortcutGroups(context()).flatMap((group) =>
+      group.rows.flatMap((row) => row.ways.map((way) => way.map((step) => step.k).join(' '))),
+    )
+    expect(keys).not.toContain('G S')
+    expect(keys).not.toContain('G P')
+    expect(keys).not.toContain('/')
+  })
+
+  it('gives each row the mockup’s note, and fades Edit as coming', () => {
+    const rows = shortcutGroups(context()).flatMap((group) => group.rows)
+    const note = (label: string) => rows.find((row) => row.label === label)?.note
+    expect(note('Keep shot')).toBe('Then moves to the next shot')
+    expect(note('Approve roll')).toBe('⏎ approves, Esc cancels')
+    expect(note('Edit shot')).toBe('Coming')
+    expect(note('Full screen')).toBe('E or Esc to leave')
+    expect(note('Back to contact sheet')).toBe('Shot view')
+    expect(note('Contact sheet')).toBe('The last roll open')
+    expect(note('Next roll')).toBe('In the roll list’s order')
+    expect(note('Keyboard shortcuts')).toBe('This list')
+    expect(note('Commands')).toBe('Every command, with a key or without')
+    expect(rows.filter((row) => row.soon).map((row) => row.label)).toEqual(['Edit shot'])
+  })
+
+  it('lists Log out, through the palette, only on a server that asks for a login', () => {
+    const groups = shortcutGroups(context({ canLogOut: true, otherTheme: 'dark' }))
+    expect(said(groups).slice(-2)).toEqual([
+      'Switch to dark theme (⇧T)',
+      'Log out (⌘K then Log out)',
+    ])
+    const logOut = groups.at(-1)!.rows.at(-1)!
+    expect(logOut.ways[0]![1]).toMatchObject({ k: 'Log out', plain: true })
+  })
+
+  it('shows the palette’s key as this machine prints it', () => {
+    const groups = shortcutGroups(context({ paletteKey: { k: 'Ctrl K', name: 'Control K' } }))
+    expect(said(groups)).toContain('Commands (Ctrl K)')
+  })
+
+  it('gives the bar and the palette their keycaps', () => {
+    expect(keycap('keep')).toEqual({ k: 'P' })
+    expect(keycap('edit')).toEqual({ k: '⇧E', name: 'Shift E' })
+    expect(keycap('approve')).toMatchObject({ k: '⇧A', name: 'Shift A' })
+    expect(keycap('shortcuts')).toMatchObject({ k: '?', name: 'Question mark' })
+    expect(keysOf('rollList')).toEqual([[{ k: 'G' }, { k: 'R' }]])
+  })
+
+  it('lists where G goes, from the map', () => {
+    expect(goPlaces().map((place) => [place.id, place.key.k, place.label])).toEqual([
+      ['rollList', 'R', 'Roll list'],
+      ['lastSheet', 'C', 'Contact sheet'],
+    ])
+  })
+})
+
+describe('the sheet’s filter', () => {
+  const groups = shortcutGroups(context())
+  const found = (query: string) => said(filterShortcuts(groups, query))
+
+  it('lists every row when nothing is typed', () => {
+    expect(found('')).toEqual(said(groups))
+    expect(found('   ')).toEqual(said(groups))
+  })
+
+  it('narrows to rows that hold every word, in the name, the note, the group or a key’s name', () => {
+    expect(found('full')).toEqual(['Full screen (E)'])
+    expect(found('keep')).toEqual(['Keep shot (P)', 'Clear keep (U)'])
+    expect(found('escape')).toEqual(['Back to contact sheet (Esc)'])
+    expect(found('shift roll')).toEqual([
+      'Approve roll (⇧A)',
+      'Next roll (⇧J)',
+      'Previous roll (⇧K)',
+    ])
+    expect(found('sheet')).toEqual([
+      'Shot below or above (↓ or ↑)',
+      'Open shot (⏎)',
+      'Back to contact sheet (Esc)',
+      'Contact sheet (G then C)',
+    ])
+    expect(found('deciding undo')).toEqual(['Undo last decision (Z)'])
+    expect(found('KEEP')).toEqual(['Keep shot (P)', 'Clear keep (U)'])
+  })
+
+  it('drops the groups that have no row left', () => {
+    expect(filterShortcuts(groups, 'keep').map((group) => group.title)).toEqual(['Deciding'])
+  })
+
+  it('finds a key, not words, for one character', () => {
+    expect(found('g')).toEqual(['Roll list (G then R)', 'Contact sheet (G then C)'])
+    expect(found('j')).toEqual(['Next shot (J or →)', 'Next roll (⇧J)'])
+    expect(found('?')).toEqual(['Keyboard shortcuts (?)'])
+    expect(found('a')).toEqual(['Approve roll (⇧A)'])
+    expect(found(' e ')).toEqual(['Edit shot (⇧E)', 'Full screen (E)'])
+  })
+
+  it('finds nothing for words no row holds', () => {
+    expect(filterShortcuts(groups, 'rotate')).toEqual([])
+  })
+
+  it('marks the keycap one character found', () => {
+    expect(isFound({ k: 'G' }, 'g')).toBe(true)
+    expect(isFound({ k: '⇧J' }, 'j')).toBe(true)
+    expect(isFound({ k: 'R' }, 'g')).toBe(false)
+    expect(isFound({ k: 'G' }, 'go')).toBe(false)
+    expect(isFound({ k: 'Log out', plain: true }, 'l')).toBe(false)
+  })
+})
+
+describe('the words found, in a row', () => {
+  it('splits the text into pieces, the words typed marked, in any case', () => {
+    expect(marks('Back to contact sheet', 'SHEET back')).toEqual([
+      { text: 'Back', hit: true },
+      { text: ' to contact ', hit: false },
+      { text: 'sheet', hit: true },
+    ])
+  })
+
+  it('marks nothing for one character or nothing typed', () => {
+    expect(marks('Keep shot', 'k')).toEqual([{ text: 'Keep shot', hit: false }])
+    expect(marks('Keep shot', '')).toEqual([{ text: 'Keep shot', hit: false }])
+  })
+
+  it('takes what was typed as text, never as a pattern', () => {
+    expect(marks('Keep (shot)', '(shot)')).toEqual([
+      { text: 'Keep ', hit: false },
+      { text: '(shot)', hit: true },
+    ])
+    expect(marks('Keep shot', '.*')).toEqual([{ text: 'Keep shot', hit: false }])
+  })
+})

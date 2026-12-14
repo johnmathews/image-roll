@@ -1,16 +1,34 @@
 /**
  * The keyboard, handled once per screen. A screen names its keys and what each does. Nothing
- * runs while the reviewer types in a field, while the command palette is open, or with ⌘, Ctrl
- * or Alt held, so the browser's own shortcuts keep working. Shift is let through: a letter
+ * runs while the reviewer types in a field, while the command palette or the shortcut sheet is
+ * open, or with ⌘, Ctrl or Alt held, so the browser's own shortcuts keep working. Shift is let through: a letter
  * pressed with it is a key of its own, `shift+e` (⇧E, Edit) beside `e` (E, the large view).
  *
  * A held key repeats for movement only. Every other key acts once per press: a held Z would
  * undo every action, and nothing brings an undone action back.
  */
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+
+import { type Keycap, paletteCap } from '@/lib/keymap'
 
 /** True while the command palette is open. It takes the keyboard for itself. */
 export const paletteOpen = ref(false)
+
+/** True while the shortcut sheet is open. It takes the keyboard for itself too. */
+export const sheetOpen = ref(false)
+
+/** True for the 1.5 seconds after G, while the next key is a place (docs/frontend.md §5). */
+export const goPending = ref(false)
+
+/** How long G waits for its place. */
+export const GO_WAIT_MS = 1500
+
+/**
+ * True when ⇧A began Approve roll's confirm step: focus goes to the confirm button, so ⏎ is the
+ * second press. A press of the button or the palette's row leaves it false, and focus goes to
+ * Cancel (brand-design.md §10, call 71).
+ */
+export const approveByKey = ref(false)
 
 export type KeyMap = Record<string, (event: KeyboardEvent) => void>
 
@@ -51,7 +69,7 @@ export function resolve(
   keys: KeyMap,
   event: KeyboardEvent,
 ): ((event: KeyboardEvent) => void) | null {
-  if (event.defaultPrevented || paletteOpen.value) return null
+  if (event.defaultPrevented || paletteOpen.value || sheetOpen.value) return null
   if (event.metaKey || event.ctrlKey || event.altKey) return null
   if (isTyping(event)) return null
   const key = keyName(event)
@@ -85,16 +103,98 @@ export const isPaletteKey = (event: KeyboardEvent): boolean =>
 
 /**
  * The palette's shortcut: opens it, or closes it, once per press. A held shortcut is still
- * taken from the browser, and does nothing more.
+ * taken from the browser, and does nothing more. Over the shortcut sheet it closes the sheet and
+ * opens the palette: one window at a time.
  */
 export function onPaletteKey(event: KeyboardEvent): void {
   if (!isPaletteKey(event)) return
   event.preventDefault()
-  if (!event.repeat) paletteOpen.value = !paletteOpen.value
+  if (event.repeat) return
+  if (sheetOpen.value) {
+    sheetOpen.value = false
+    paletteOpen.value = true
+  } else paletteOpen.value = !paletteOpen.value
 }
 
 /** What the keycap for the palette shows on this machine. */
-export function paletteKeycap(): { k: string; name: string } {
-  const mac = /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent)
-  return mac ? { k: '⌘K', name: 'Command K' } : { k: 'Ctrl K', name: 'Control K' }
+export function paletteKeycap(): Keycap {
+  return paletteCap()
+}
+
+/** Keys that are only half a key: they wait for the letter. */
+const MODIFIERS: ReadonlySet<string> = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'])
+
+let goTimer: ReturnType<typeof setTimeout> | undefined
+
+function endGo(): void {
+  clearTimeout(goTimer)
+  goPending.value = false
+}
+
+// The palette or the sheet opening ends the wait: what is typed there is typing, never a place.
+watch(
+  [paletteOpen, sheetOpen],
+  ([palette, sheet]) => {
+    if (palette || sheet) endGo()
+  },
+  { flush: 'sync' },
+)
+
+/**
+ * The app's own keys, ahead of the screen's: `?`, ⇧A, ⇧J, ⇧K, ⇧T, and G with its places. They
+ * follow `resolve`'s rules. After G the next key is a place and only that: a place in `places`
+ * goes there, Esc or any other key ends the wait and does nothing else, and the 1.5 seconds end
+ * it too. A held G's repeats leave the wait as it is. A key typed in a field, or in the palette
+ * or the sheet, ends the wait and types as usual. A key the app runs, and the key after G, are
+ * marked handled, so the screen leaves them.
+ */
+export function appKeydown(
+  keys: KeyMap,
+  places: KeyMap,
+  active: () => boolean = () => true,
+): (event: KeyboardEvent) => void {
+  const begin = (): void => {
+    clearTimeout(goTimer)
+    goPending.value = true
+    goTimer = setTimeout(endGo, GO_WAIT_MS)
+  }
+  return (event) => {
+    // The login screen has none of these keys.
+    if (!active()) {
+      endGo()
+      return
+    }
+    if (goPending.value) {
+      if (MODIFIERS.has(event.key)) return
+      if (event.repeat) {
+        event.preventDefault()
+        return
+      }
+      endGo()
+      // A key with ⌘, Ctrl or Alt is the browser's or the palette's, as always, and a key in a
+      // field or an open window is typing.
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      if (isTyping(event) || paletteOpen.value || sheetOpen.value) return
+      event.preventDefault()
+      places[keyName(event)]?.(event)
+      return
+    }
+    const run = resolve({ ...keys, g: begin }, event)
+    if (!run) return
+    event.preventDefault()
+    run(event)
+  }
+}
+
+/**
+ * Listens for the app's keys while the app is shown. It listens in the capture phase, so it
+ * hears a key before any screen does.
+ */
+export function useAppShortcuts(keys: KeyMap, places: KeyMap, active: () => boolean): void {
+  const onKeydown = appKeydown(keys, places, active)
+  onMounted(() => window.addEventListener('keydown', onKeydown, { capture: true }))
+  onBeforeUnmount(() => {
+    window.removeEventListener('keydown', onKeydown, { capture: true })
+    endGo()
+  })
 }

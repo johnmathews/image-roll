@@ -278,7 +278,7 @@ test('the command palette opens on the keyboard, runs a command and gives focus 
   await page.keyboard.press('j')
 
   await page.keyboard.press('Control+k')
-  const palette = page.getByRole('dialog', { name: 'Search and commands' })
+  const palette = page.getByRole('dialog', { name: 'Commands', exact: true })
   await expect(palette).toBeVisible()
   await expect(palette.getByRole('textbox')).toBeFocused()
   await expect(palette.getByRole('option').first()).toHaveAttribute('data-highlighted', '')
@@ -429,5 +429,5 @@ test('a held palette shortcut opens the palette once', async ({ page, demo }) =>
   await hold(page, 'k', 3) // one press and three repeats: four toggles would close it again
   await page.keyboard.up('Control')
 
-  await expect(page.getByRole('dialog', { name: 'Search and commands' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Commands', exact: true })).toBeVisible()
 })

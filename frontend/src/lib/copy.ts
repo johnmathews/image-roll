@@ -39,8 +39,8 @@ export interface ListCopy extends Facts {
 export const app = {
   name: 'image-roll',
   rolls: 'Rolls',
+  /** ⌘K's name (mockup 261213-search, decision 5): `/` is Search, ⌘K runs commands. */
   commands: 'Commands',
-  searchAndCommands: 'Search and commands',
   noRolls: 'No rolls yet',
   loadingRolls: 'Loading rolls…',
   /** Before the app knows whether to show the login screen. */
@@ -538,6 +538,13 @@ export const keys = {
   run: 'Run',
   close: 'Close',
   undo: 'Undo',
+  /** ?: the shortcut sheet. */
+  shortcuts: 'Shortcuts',
+  /** Between the steps of a sequence, "G then R", and between alternatives, "J or →". */
+  then: 'then',
+  or: 'or',
+  /** After G: Esc ends the wait. */
+  cancel: 'Cancel',
 } as const
 
 export const actions = {
@@ -557,6 +564,50 @@ export const actions = {
   viewLarge: 'View full screen',
   /** Esc in the large view: back to where E was pressed. */
   leaveLarge: 'Leave full screen',
+  /** G then R. */
+  rollList: 'Roll list',
+  /** G then C: the contact sheet of the last roll open. */
+  contactSheet: 'Contact sheet',
+  /** ⇧J and ⇧K. */
+  nextRoll: 'Next roll',
+  previousRoll: 'Previous roll',
+  /** ?, and the palette's Help row. */
+  keyboardShortcuts: 'Keyboard shortcuts',
+  fullScreen: 'Full screen',
+  shotBelowOrAbove: 'Shot below or above',
+} as const
+
+/** The shortcut sheet (components/ShortcutSheet/README.md, mockup 261213-shortcut-sheet). */
+export const shortcuts = {
+  title: 'Keyboard shortcuts',
+  find: 'Find a shortcut',
+  placeholder: 'full screen',
+  close: 'Close',
+  groups: {
+    moving: 'Moving',
+    deciding: 'Deciding',
+    viewing: 'Viewing',
+    going: 'Going to',
+    app: 'App',
+  },
+  /** The notes under a row's name, where a key works on one screen only or does more. */
+  notes: {
+    contactSheet: 'Contact sheet',
+    thenNext: 'Then moves to the next shot',
+    approve: '⏎ approves, Esc cancels',
+    coming: 'Coming',
+    leaveLarge: 'E or Esc to leave',
+    shotView: 'Shot view',
+    lastRoll: 'The last roll open',
+    rollOrder: 'In the roll list’s order',
+    thisList: 'This list',
+    everyCommand: 'Every command, with a key or without',
+  },
+  none: (query: string): string => `No shortcut matches “${query}”.`,
+  /** After the nothing-found line, before the palette's keycap. */
+  noneWhere: 'Every command, with a key or without, is in Commands:',
+  /** Announced as the filter narrows. */
+  found: (n: number): string => (n === 1 ? '1 shortcut' : `${n} shortcuts`),
 } as const
 
 /** The large view (components/LargeView/README.md). */
@@ -649,10 +700,19 @@ export const detail = {
 } as const
 
 export const palette = {
-  label: app.searchAndCommands,
+  label: app.commands,
   placeholder: 'approve roll',
   list: 'Commands',
-  sections: { shot: 'Shot', roll: 'Roll', goTo: 'Go to', theme: 'Theme', login: 'Login' },
+  sections: {
+    shot: 'Shot',
+    roll: 'Roll',
+    goTo: 'Go to',
+    theme: 'Theme',
+    login: 'Login',
+    help: 'Help',
+  },
+  /** More words that find the Help row besides its name. */
+  helpWords: 'keys help',
   none: (query: string): string => `No command or roll matches “${query}”.`,
 } as const
 
