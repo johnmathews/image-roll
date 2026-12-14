@@ -1,11 +1,11 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. `image-roll-upload.timer` and the nudge after `READY` came later. The first nudge (a change to the outbox folder's times) did not start the unit under the guest's systemd 257; the dot-file nudge that replaced it passed on the guest (§8). **Supersedes:** none. **Covers:** `deploy/`.
+**Status:** draft. **Last updated:** 2026-12-14. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. `image-roll-upload.timer` and the nudge after `READY` came later. The first nudge (a change to the outbox folder's times) did not start the unit under the guest's systemd 257; the dot-file nudge that replaced it passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) came on 2026-12-14 and has not run on the guest. **Supersedes:** none. **Covers:** `deploy/`.
 
 > Purpose
 >
 > How to install and upgrade image-roll on the homelab, and how to handle a failed ingest, upload
-> or sweep, a shot you did not keep and want back, and a roll that should not exist. Written for the operator. Every step
+> or sweep, a shot you did not keep and want back, a roll that should not exist, and a forgotten password. Written for the operator. Every step
 > is a command. §8 lists what has not been tested on real hardware.
 
 ## 1. Where it runs
@@ -90,6 +90,9 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
    2. A roll still in review after the upgrade follows the new rule. Every shot not marked keep is set aside at the close and deleted 14 days later. That includes a shot left undecided, which the earlier release would have kept, and a shot rejected under the earlier release, which now reads as undecided.
    3. Before approving such a roll, mark its keepers. The Approve line and `image-roll promote` state how many shots are not kept before anything is sent, and a roll with no keep is refused until it is confirmed.
    4. `image-roll promote --reject-all` is now `--keep-nothing`. `--keep-all` keeps every shot, as before. A script that passes the old flag fails with a usage error and changes nothing.
+6. **The release that brings catalogue schema 6** keeps a password changed in the app in the catalogue ([ADR-0016](adr/0016-the-password-lives-in-the-catalogue-once-changed.md)). Back up the catalogue with the `.backup` command in §2 item 6 before its first start, with the web app and the ingest and upload units stopped. The migration is one-way: the previous release refuses a catalogue at schema 6, so that backup is the only way back. The migration adds an empty table and changes no row, so until someone changes the password the settings file's still logs in.
+   1. To back out, stop the units, copy the backup over the catalogue and install the previous release. A password changed in the app since the upgrade goes with it, and the settings file's logs in again. So does any decision made since the backup.
+   2. After the upgrade, a new hash in the settings file logs in only while the catalogue holds no password: see §4 item 9.
 
 ## 4. Configure
 
@@ -125,7 +128,7 @@ sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-r
    The password itself is never stored and never given as an argument, so it stays out of the shell's history. A script pipes it in instead: `printf '%s\n' "$PASSWORD" | image-roll hash-password`.
 7. **The web unit refuses to start without the login** once `IMAGE_ROLL_ALLOWED_HOSTS` holds a name that is not this machine's own, or `*`. `journalctl -u image-roll-web` shows the reason and the settings to add. It refuses too when only one or two of the three are set, when the hash is not one `hash-password` made, when the secret is shorter than 32 characters, and when the password is the demo password (`demo-password`), which is public.
 8. **Put HTTPS in front of the app when it is not on loopback.** With such a name in the list the session cookie is marked `Secure`, and a browser sends it over HTTPS only: over plain HTTP the login appears to work and the next request answers `401 login_required`. Let the reverse proxy end TLS and pass the browser's `Host` header on. Plain HTTP on the LAN would also show the password and the cookie to anyone on the path.
-9. **To change the password,** make a new hash, replace the setting and restart the web unit. Every session ends. To end every session without changing the password, replace `IMAGE_ROLL_SESSION_SECRET` and restart. Log out clears the cookie in one browser only.
+9. **To change the password,** use the app's Profile page, or `image-roll reset-password` on the server (§7.7). The catalogue then holds the new hash, the setting's no longer logs in, and every session ends at once, with no restart. A new hash in `IMAGE_ROLL_LOGIN_PASSWORD_HASH` logs in only while the catalogue holds no password: run `image-roll reset-password --forget` first, then replace the setting and restart the web unit. To end every session without changing the password, replace `IMAGE_ROLL_SESSION_SECRET` and restart. Log out clears the cookie in one browser only. The catalogue's password belongs to the user it was set for: a new `IMAGE_ROLL_LOGIN_USER` logs in with the setting's hash again.
 10. Leave `IMAGE_ROLL_DEBUG` unset. It serves the API's own docs page, which loads a script from a public CDN.
 
 ## 5. Install the units
@@ -300,6 +303,27 @@ An ingest that stops with "the catalogued copy is missing from the dataset" and 
 
 4. Run the ingest again. It checks the restored file's size and skips the card file as already kept.
 5. Find out why the file went missing before trusting the disk: a pool error, a deletion by hand, a sync job that removes files.
+
+### 7.7 A forgotten password
+
+The review app's password can be set again on the server, by anyone who can run image-roll as the service user ([ADR-0016](adr/0016-the-password-lives-in-the-catalogue-once-changed.md)).
+
+```bash
+sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll reset-password'
+```
+
+1. It asks for the new password twice and never echoes it. A new password has 15 characters or more, up to 1024, and nothing else is asked of it: a phrase of plain words is a good one. A script pipes one line in instead: `printf '%s\n' "$PASSWORD" | image-roll reset-password`.
+2. The catalogue then holds the new password's hash, for the user `IMAGE_ROLL_LOGIN_USER` names. The settings file's password no longer logs in.
+3. Every session ends at once, the running web app included, with no restart: each browser logs in again with the new password.
+4. To go back to the settings file's password, remove the catalogue's:
+
+   ```bash
+   sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll reset-password --forget'
+   ```
+
+   `IMAGE_ROLL_LOGIN_PASSWORD_HASH` logs in again, and every session made with the catalogue's password ends. A session made with the settings file's password before the first change holds again until it runs out: to end those too, replace `IMAGE_ROLL_SESSION_SECRET` and restart the web unit. When that password is forgotten too, make a new hash with `image-roll hash-password`, put it in the setting (§4 item 6) and restart the web unit.
+5. The command changes nothing and says why when the login is not set up (§4 item 6), when there is no catalogue at the settings' path (the dataset is not mounted, or the settings name another place), and when the two passwords typed differ or the password is too short.
+6. The catalogue's event log records each change as `password_changed` or `password_forgotten`, with the time and the user name. It never records the password or its hash.
 
 ## 8. Checks on real hardware
 

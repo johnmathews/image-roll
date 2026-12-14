@@ -16,6 +16,11 @@ Retention (ADR-0010) has its own methods: :meth:`Catalogue.mark_archived`,
 :meth:`Catalogue.record_upload` records a roll's upload together with the files
 immich-go left out of it, which are not in Immich (ADR-0014).
 
+The login's password, once it is changed, is a row of its own:
+:meth:`Catalogue.stored_password`, :meth:`Catalogue.store_password` and
+:meth:`Catalogue.forget_password` (ADR-0016). The store keeps the hash as text and
+never reads it, and no event holds it.
+
 ``docs/catalogue.md`` describes the tables and the event log.
 """
 
@@ -67,6 +72,7 @@ from image_roll.catalogue.models import (
     ShotDraft,
     ShotShape,
     Stage,
+    StoredPassword,
 )
 
 ROLL_CREATED = "roll_created"
@@ -75,6 +81,8 @@ STAGE_CHANGED = "stage_changed"
 ROLL_STATE_CHANGED = "roll_state_changed"
 ROLL_RETIRED = "roll_retired"
 ROLL_REMOVED = "roll_removed"
+PASSWORD_CHANGED = "password_changed"
+PASSWORD_FORGOTTEN = "password_forgotten"
 
 #: Actions only the store's own methods write. ``record_event`` refuses them, so an
 #: event with one of these names always stands for a change that really happened.
@@ -86,6 +94,8 @@ STATE_CHANGE_ACTIONS: frozenset[str] = frozenset(
         ROLL_STATE_CHANGED,
         ROLL_RETIRED,
         ROLL_REMOVED,
+        PASSWORD_CHANGED,
+        PASSWORD_FORGOTTEN,
     }
 )
 
@@ -98,6 +108,9 @@ _RETENTION_METHODS: Mapping[Stage, str] = {
 
 #: How many values go into one ``IN (...)`` list. SQLite caps bound parameters.
 _CHUNK = 500
+
+#: How a stored password hash starts: the one kind the login reads (``image_roll.web.passwords``).
+_HASH_PREFIX = "scrypt:"
 
 
 class UnknownRollError(CatalogueError):
@@ -1386,6 +1399,64 @@ class Catalogue:
         rows = self._select(f"SELECT * FROM events{where} ORDER BY id", values)
         return [_event(row) for row in rows]
 
+    # --- the login's password ----------------------------------------------------------------
+    #
+    # Once the review app's password is changed, the catalogue holds its hash (ADR-0016,
+    # ``docs/catalogue.md`` §13). The login reads it at every check. The hash is text here:
+    # the store neither hashes nor checks a password, and no event holds it.
+
+    def stored_password(self) -> StoredPassword | None:
+        """The password the catalogue holds, or ``None`` when none was changed."""
+        rows = self._select("SELECT * FROM account WHERE id = 1")
+        return _stored_password(rows[0]) if rows else None
+
+    def store_password(self, username: str, password_hash: str, *, actor: str) -> StoredPassword:
+        """Hold ``password_hash`` as the password of ``username``, replacing any held before.
+
+        One transaction writes the row and one ``password_changed`` event, whose
+        detail names the user and never the hash. An empty user name or actor, and a
+        hash that does not start with ``scrypt:``, are faults in the caller
+        (``ValueError``), and nothing is written.
+        """
+        _require_actor(actor)
+        if not username.strip():
+            raise ValueError("username is empty: a stored password is the password of a user")
+        if not password_hash.startswith(_HASH_PREFIX):
+            # The message never repeats the value: it may be a password typed by mistake.
+            raise ValueError(
+                f"password_hash does not start with {_HASH_PREFIX!r}: the catalogue holds the "
+                "hash image-roll hash-password makes, never a password"
+            )
+        stored = StoredPassword(
+            user=username, password_hash=password_hash, changed_at=_now(), changed_by=actor
+        )
+        with self._transaction():
+            self._connection.execute(
+                "INSERT INTO account (id, username, password_hash, changed_at, changed_by) "
+                "VALUES (1, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET "
+                "username = excluded.username, password_hash = excluded.password_hash, "
+                "changed_at = excluded.changed_at, changed_by = excluded.changed_by",
+                (username, password_hash, _timestamp(stored.changed_at), actor),
+            )
+            self._log(PASSWORD_CHANGED, actor, detail={"user": username}, at=stored.changed_at)
+        return stored
+
+    def forget_password(self, *, actor: str) -> StoredPassword | None:
+        """Remove the password the catalogue holds, so the settings file's applies again.
+
+        One transaction removes the row and logs one ``password_forgotten`` event.
+        Returns the row it removed. With none held it writes nothing and returns ``None``.
+        """
+        _require_actor(actor)
+        with self._transaction():
+            rows = self._connection.execute("SELECT * FROM account WHERE id = 1").fetchall()
+            if not rows:
+                return None
+            removed = _stored_password(rows[0])
+            self._connection.execute("DELETE FROM account WHERE id = 1")
+            self._log(PASSWORD_FORGOTTEN, actor, detail={"user": removed.user})
+        return removed
+
     # --- analysis --------------------------------------------------------------------------
     #
     # Analysis results are suggestions: groups, scores, a suggested pick and suggested
@@ -1967,6 +2038,15 @@ def _retired_file(row: sqlite3.Row) -> RetiredFile:
         fate_at=datetime.fromisoformat(row["fate_at"]),
         library_path=_optional_path(row["library_path"]),
         set_aside_at=_optional_datetime(row["set_aside_at"]),
+    )
+
+
+def _stored_password(row: sqlite3.Row) -> StoredPassword:
+    return StoredPassword(
+        user=row["username"],
+        password_hash=row["password_hash"],
+        changed_at=datetime.fromisoformat(row["changed_at"]),
+        changed_by=row["changed_by"],
     )
 
 

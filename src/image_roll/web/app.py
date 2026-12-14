@@ -61,6 +61,7 @@ from image_roll.promote.promote import (
     promote_roll,
 )
 from image_roll.web import payloads, review
+from image_roll.web.account import install_account
 from image_roll.web.auth import login_from
 from image_roll.web.errors import (
     INVALID_REQUEST,
@@ -237,6 +238,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     # Outermost first: the guard's host and origin checks, the body cap, then the session
     # cookie and the login (auth.py). The middleware added last runs first.
     install_login(app, login)
+    install_account(app, login=login, settings=settings, open_catalogue=open_catalogue)
     app.add_middleware(BodyLimit)
     app.add_middleware(RequestGuard, allowed_hosts=settings.allowed_hosts)
     json_only = [Depends(require_json)]
