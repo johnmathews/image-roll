@@ -1,9 +1,11 @@
 <script setup lang="ts">
 /**
  * What every screen sits in (components/AppShell/README.md): the roll list and the account's
- * three rows beside the sheet at 1000px and wider, and a top bar below that, with the roll list
- * and the commands one press away; the rows then sit at the foot of the Rolls screen. The shell
- * fills the window. Below 640px each control of the top bar takes presses over the bar's 44px.
+ * three rows beside the sheet at 1000px and wider, and a top bar below that, with the roll list,
+ * search and the commands one press away; the rows then sit at the foot of the Rolls screen. The
+ * shell fills the window. Below 640px each control of the top bar takes presses over the bar's
+ * 44px. The side column's foot lists "/ Search" and "⌘K Commands", each a button drawn as a
+ * hint, so a mouse opens either panel (brand-design.md §10, call 80).
  */
 import { RouterLink } from 'vue-router'
 
@@ -11,6 +13,7 @@ import type { RollSummary } from '@/api/types'
 import type { Figures } from '@/lib/card'
 import { paletteKeycap } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
+import { keycap } from '@/lib/keymap'
 
 import AccountRows from './AccountRows.vue'
 import AppButton from './AppButton.vue'
@@ -28,9 +31,12 @@ defineProps<{
   /** True on a server that asks for a login: only then is Log out a row. */
   canLogOut?: boolean
 }>()
-const emit = defineEmits<{ commands: [] }>()
+const emit = defineEmits<{ commands: []; search: [] }>()
 
 const key = paletteKeycap()
+const slash = keycap('search')
+const FOOT_KEY =
+  'caption text-ink-secondary hover:bg-tile flex min-h-6 w-full cursor-pointer items-center gap-2 rounded-sm border-0 bg-transparent px-2 text-left'
 </script>
 
 <template>
@@ -55,6 +61,9 @@ const key = paletteKeycap()
       />
       <div class="ml-auto flex gap-1 lg:hidden">
         <AppButton kind="quiet" reach :to="{ name: 'rolls' }">{{ copy.app.rolls }}</AppButton>
+        <AppButton id="top-search" kind="quiet" reach @click="emit('search')">
+          {{ copy.keys.search }}
+        </AppButton>
         <AppButton kind="quiet" reach @click="emit('commands')">
           {{ copy.app.commands }}
         </AppButton>
@@ -64,9 +73,14 @@ const key = paletteKeycap()
         :page="page ?? null"
         :can-log-out="canLogOut ?? false"
       />
-      <p class="caption text-ink-secondary hidden items-center gap-2 px-2 lg:flex">
-        <KeyCap :k="key.k" :name="key.name" />{{ copy.app.commands }}
-      </p>
+      <div class="hidden gap-0.5 lg:grid" data-part="panel-keys">
+        <button id="side-search" type="button" :class="FOOT_KEY" @click="emit('search')">
+          <KeyCap :k="slash.k" :name="slash.name" />{{ copy.keys.search }}
+        </button>
+        <button id="side-commands" type="button" :class="FOOT_KEY" @click="emit('commands')">
+          <KeyCap :k="key.k" :name="key.name" />{{ copy.app.commands }}
+        </button>
+      </div>
     </aside>
     <main class="relative flex min-h-0 min-w-0 flex-col">
       <slot />

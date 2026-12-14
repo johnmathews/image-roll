@@ -24,7 +24,11 @@
   .app { display: grid; grid-template-columns: 208px minmax(0, 1fr); background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
   .side { background: var(--panel); border-right: 1px solid var(--line); padding: var(--space-3) var(--space-2); display: flex; flex-direction: column; gap: var(--space-4); }
   .side-name { padding: var(--space-0-5) var(--space-2); }
-  .side-foot { margin-top: auto; padding: 0 var(--space-2); display: flex; align-items: center; gap: var(--space-2); color: var(--ink-secondary); }
+  /* The two panels' keys, "/ Search" above "⌘K Commands" (mockup 261213-search): each a button
+     that opens its panel, drawn as a hint until the pointer is over it. */
+  .side-foot { margin-top: auto; display: grid; gap: var(--space-0-5); color: var(--ink-secondary); }
+  .foot-key { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 24px; padding: 0 var(--space-2); box-sizing: border-box; border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .foot-key:hover, .foot-key.is-hover { background: var(--tile); }
   .side-narrow { display: none; margin-left: auto; gap: var(--space-1); }
   .main { min-width: 0; display: flex; flex-direction: column; position: relative; }
   .rolls-h { padding: 0 var(--space-2) var(--space-1); color: var(--ink-secondary); }
@@ -111,13 +115,13 @@
 <li><a class="roll" href="#"><span class="roll-name code">2026-11-28_x100vi_01</span><span class="roll-meta caption">81 shots · uploaded</span></a></li>
 </ul>
 </nav>
-<div class="side-narrow"><button class="btn btn-quiet label" type="button">Rolls</button><button class="btn btn-quiet label" type="button">Commands</button></div>
+<div class="side-narrow"><button class="btn btn-quiet label" type="button">Rolls</button><button class="btn btn-quiet label" type="button">Search</button><button class="btn btn-quiet label" type="button">Commands</button></div>
 <nav class="side-acct" aria-label="Account"><ul>
 <li><a class="acct-row body" href="#">Profile</a></li>
 <li><a class="acct-row body" href="#">Settings</a></li>
 <li><button class="acct-row body" type="button">Log out</button></li>
 </ul></nav>
-<p class="side-foot caption"><kbd>⌘K</kbd>Commands</p>
+<div class="side-foot caption"><button class="foot-key" type="button"><kbd>/</kbd>Search</button><button class="foot-key" type="button"><kbd>⌘K</kbd>Commands</button></div>
 </aside>
 <main class="main">
 <header class="head">
@@ -151,8 +155,8 @@
 <li><a class="roll" href="#"><span class="roll-name code">2026-11-28_x100vi_01</span><span class="roll-meta caption">81 shots · uploaded</span></a></li>
 </ul>
 </nav>
-<div class="side-narrow"><button class="btn btn-quiet label" type="button">Rolls</button><button class="btn btn-quiet label" type="button">Commands</button></div>
-<p class="side-foot caption"><kbd>⌘K</kbd>Commands</p>
+<div class="side-narrow"><button class="btn btn-quiet label" type="button">Rolls</button><button class="btn btn-quiet label" type="button">Search</button><button class="btn btn-quiet label" type="button">Commands</button></div>
+<div class="side-foot caption"><button class="foot-key" type="button"><kbd>/</kbd>Search</button><button class="foot-key" type="button"><kbd>⌘K</kbd>Commands</button></div>
 </aside>
 <main class="main">
 <div class="first">
@@ -177,7 +181,7 @@
 <li><a class="acct-row body" href="#">Settings</a></li>
 <li><button class="acct-row body is-hover" type="button">Log out</button></li>
 </ul></nav>
-<p class="side-foot caption"><kbd>⌘K</kbd>Commands</p>
+<div class="side-foot caption"><button class="foot-key" type="button"><kbd>/</kbd>Search</button><button class="foot-key" type="button"><kbd>⌘K</kbd>Commands</button></div>
 </aside>
 <main class="main">
 <p class="fills eg caption">The ProfileScreen fills this space.</p>
@@ -188,7 +192,7 @@
 <div class="app is-narrow">
 <aside class="side">
 <p class="side-name title-2">image-roll</p>
-<div class="side-narrow"><button class="btn btn-quiet label" type="button">Rolls</button><button class="btn btn-quiet label" type="button">Commands</button></div>
+<div class="side-narrow"><button class="btn btn-quiet label" type="button">Rolls</button><button class="btn btn-quiet label" type="button">Search</button><button class="btn btn-quiet label" type="button">Commands</button></div>
 </aside>
 <main class="main">
 <div class="rolls-screen">

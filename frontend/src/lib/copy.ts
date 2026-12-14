@@ -656,6 +656,8 @@ export const keys = {
   undo: 'Undo',
   /** ?: the shortcut sheet. */
   shortcuts: 'Shortcuts',
+  /** /: the search panel. */
+  search: 'Search',
   /** Between the steps of a sequence, "G then R", and between alternatives, "J or →". */
   then: 'then',
   or: 'or',
@@ -830,6 +832,85 @@ export const palette = {
   /** More words that find the Help row besides its name. */
   helpWords: 'keys help',
   none: (query: string): string => `No command or roll matches “${query}”.`,
+} as const
+
+/**
+ * The search panel `/` opens (components/SearchPanel/README.md, mockup 261213-search, A). The
+ * snippets, the answer and the docs' titles are the documentation server's words, never these.
+ */
+export const search = {
+  /** The dialog's name, and the field's label with no prefix. */
+  title: 'Search',
+  /** The field's label after `docs:`, and after `file:` or `image:`. */
+  labelDocs: 'Search docs',
+  labelShots: 'Search shots',
+  placeholder: 'how is a shot scored',
+  /** With no documentation server set every search is of shots. */
+  placeholderNoDocs: 'DSCF4127',
+  results: 'Results',
+  /** The help, nothing typed: what search finds, then the prefixes. */
+  help: {
+    by: 'Search by',
+    fileName: 'File name: ',
+    fileExample: 'DSCF4127',
+    date: 'Date: ',
+    dateExample: '2026-12-11',
+    camera: 'Camera: ',
+    cameraExample: 'X100VI',
+    reason: 'Reason or state: ',
+    reasonExample: 'Blurry, Soft, Exact duplicate, Kept',
+    question: 'A question about image-roll: ',
+    questionExample: 'how is a shot scored',
+    kinds: 'Search one kind',
+    docsOnly: 'documentation only',
+    or: ' or ',
+    shotsOnly: 'shots only, two names for the same',
+    noPrefix: 'No prefix: ',
+    both: 'shots and documentation',
+  },
+  /** A prefix and nothing after it. */
+  typeDocs: 'Type a question or a few words about image-roll.',
+  typeShots: 'Type a file name, a date, a camera or a reason.',
+  docsNotSet: 'No documentation server is set, so there are no docs to search.',
+  shotsHere: 'Shots in this roll',
+  shotsAll: 'Shots in all rolls',
+  docs: 'Docs',
+  ask: (question: string): string => `Ask: ${question}`,
+  askMeta: 'Written answer',
+  showAll: (n: number): string => `Show all ${n} shots`,
+  allRolls: 'Search all rolls',
+  moreMatches: (n: number): string => (n === 1 ? '1 more match' : `${n} more matches`),
+  pick: 'Pick',
+  answerFrom: 'Answer from the documentation server',
+  writing: 'Writing the answer…',
+  stop: 'Stop',
+  sources: 'Sources',
+  /** The answer didn't arrive: a stream that ended early, an error, no answer in time. */
+  noAnswer: 'The documentation server stopped answering, so the answer isn’t complete.',
+  askAgain: 'Press ⏎ to ask again.',
+  /** The button beside it, for a pointer and a phone. */
+  retry: 'Ask again',
+  docsDown: 'The documentation server didn’t answer, so no docs are listed.',
+  shotsDown: 'The server didn’t answer, so no shots are listed.',
+  /** Nothing found, by the kind searched. */
+  none: (query: string, kind: 'both' | 'docs' | 'shots'): string =>
+    kind === 'docs'
+      ? `No doc matches “${query}”.`
+      : kind === 'shots'
+        ? `No shot matches “${query}”.`
+        : `No shot or doc matches “${query}”.`,
+  /** The foot's verb for the highlighted row. */
+  verbs: {
+    shot: 'Open shot',
+    doc: 'Open in a new tab',
+    ask: 'Ask',
+    more: 'Show all',
+    scope: 'Search all rolls',
+  },
+  back: 'Back to results',
+  close: 'Close',
+  /** The keyboard map's note on `/`. */
+  note: 'Shots and the docs',
 } as const
 
 /**

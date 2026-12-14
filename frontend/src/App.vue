@@ -1,21 +1,23 @@
 <script setup lang="ts">
 /**
- * The whole app: the shell, the screen the address names, the command palette, the shortcut
- * sheet, the app's own keys, and the one SVG filter every pencil mark shares. The login screen
+ * The whole app: the shell, the screen the address names, the command palette, the search
+ * panel, the shortcut sheet, the app's own keys, and the one SVG filter every pencil mark shares. The login screen
  * stands alone: no shell, no palette and no sheet (components/LoginScreen/README.md).
  *
- * The app's keys (`?`, G then R, C, S or P, ⇧A, ⇧J, ⇧K, ⇧T) work on every screen of the shell
+ * The app's keys (`?`, `/`, G then R, C, S or P, ⇧A, ⇧J, ⇧K, ⇧T) work on every screen of the shell
  * and are heard before the screen's own (docs/frontend.md §5).
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 
+import { api } from '@/api/client'
 import AppButton from '@/components/AppButton.vue'
 import AppShell from '@/components/AppShell.vue'
 import CardProgress from '@/components/CardProgress.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
 import InlineError from '@/components/InlineError.vue'
 import PencilFilter from '@/components/PencilFilter.vue'
+import SearchPanel from '@/components/SearchPanel.vue'
 import ShortcutSheet from '@/components/ShortcutSheet.vue'
 import { sayEditComing } from '@/composables/editComing'
 import {
@@ -23,6 +25,7 @@ import {
   onPaletteKey,
   paletteKeycap,
   paletteOpen,
+  searchOpen,
   sheetOpen,
   useAppShortcuts,
 } from '@/composables/shortcuts'
@@ -152,9 +155,47 @@ const sheetGroups = computed(() =>
   shortcutGroups({ paletteKey, otherTheme: other(), canLogOut: session.canLogOut }),
 )
 
+/**
+ * Whether the server has the documentation server's settings, and where its links go: what the
+ * search panel needs before it offers docs (docs/frontend.md §14). Read when the app shows, and
+ * again when the panel opens after a read that failed. Null until known.
+ */
+const docsFact = ref<{ set: boolean; linkBase: string | null } | null>(null)
+let readingDocsFact = false
+async function readDocsFact(): Promise<void> {
+  if (readingDocsFact || docsFact.value !== null) return
+  readingDocsFact = true
+  try {
+    const { docs_server } = await api.getSettings()
+    docsFact.value = { set: docs_server.set, linkBase: docs_server.link_base }
+  } catch {
+    // Left unknown: the panel searches shots alone until a read works.
+  } finally {
+    readingDocsFact = false
+  }
+}
+watch(searchOpen, (open) => {
+  if (open) void readDocsFact()
+})
+
+/** On a roll's sheet or shot view the search starts in that roll; elsewhere in every roll. */
+const searchRoll = computed(() => (screen.value === 'other' ? null : currentRoll.value))
+
+/** A shot found: the large view closes, and the shot view opens on the shot's own roll. */
+function openFound(found: { roll: string; id: number }): void {
+  sheet.closeLarge()
+  void router.push({ name: 'shot', params: { name: found.roll, id: found.id } })
+}
+
+/** The panel closed: focus goes back to the shot, unless a found shot was opened. */
+function searchClosed(openedShot: boolean): void {
+  if (!openedShot) restoreFocus()
+}
+
 useAppShortcuts(
   {
     '?': () => (sheetOpen.value = true),
+    '/': () => (searchOpen.value = true),
     'shift+a': () => void beginApprove(true),
     'shift+j': unlessTyping(() => stepRoll(1)),
     'shift+k': unlessTyping(() => stepRoll(-1)),
@@ -296,8 +337,10 @@ watch(
   (shown) => {
     paletteOpen.value = false
     sheetOpen.value = false
+    searchOpen.value = false
     if (shown) {
       void rolls.load()
+      void readDocsFact()
       progress.start()
     } else progress.stop()
   },
@@ -337,6 +380,7 @@ onBeforeUnmount(() => {
       :page="page"
       :can-log-out="session.canLogOut"
       @commands="paletteOpen = true"
+      @search="searchOpen = true"
     >
       <CardProgress
         :view="progress.view"
@@ -354,6 +398,13 @@ onBeforeUnmount(() => {
       <RouterView />
     </AppShell>
     <CommandPalette v-model:open="paletteOpen" :sections="sections" @closed="restoreFocus" />
+    <SearchPanel
+      v-model:open="searchOpen"
+      :roll="searchRoll"
+      :docs="docsFact"
+      @open-shot="openFound"
+      @closed="searchClosed"
+    />
     <ShortcutSheet
       v-model:open="sheetOpen"
       :groups="sheetGroups"

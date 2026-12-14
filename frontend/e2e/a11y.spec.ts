@@ -463,6 +463,7 @@ test.describe('touch targets at 390px', () => {
     await expect(page.locator(HEADER_CONTROLS).filter({ visible: true })).toHaveText([
       'image-roll',
       'Rolls',
+      'Search',
       'Commands',
       'Approve roll',
     ])

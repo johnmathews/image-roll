@@ -396,3 +396,78 @@ export interface ProgressRun {
   /** Null for an analysis. True once the card script is done with the card. */
   card_removable: boolean | null
 }
+
+/**
+ * A shot's state as search lists it (§4.14): kept or undecided while its roll is under review,
+ * kept or rejected once the roll is approved.
+ */
+export type FoundState = 'kept' | 'undecided' | 'rejected'
+
+/** One shot `GET /api/search/shots` found (§4.14). */
+export interface FoundShot {
+  id: number
+  roll: string
+  key: string
+  name: string
+  frame: number
+  shape: ShotShape
+  capture_time: string | null
+  make: string | null
+  model: string | null
+  /** The shot's analysis group and the group's place in its roll, from 0. Null without one. */
+  group: { id: number; position: number } | null
+  /** What its tile shows: "Blurry", "Soft", "Exact duplicate", … */
+  reasons: string[]
+  suggestion: Suggestion | null
+  decision: Decision
+  outcome: Outcome | null
+  state: FoundState
+  thumb_url: string | null
+}
+
+/** What `GET /api/search/shots` answers (§4.14). */
+export interface ShotSearch {
+  query: string
+  /** The reason or state the query named, as the tile writes it, or null. */
+  matched: string | null
+  /** The roll searched, or null for every roll. */
+  roll: string | null
+  /** Every match in the roll searched. `shots` holds the first 200. */
+  count: number
+  /** The matches in every other roll, or null when every roll was searched. */
+  other_rolls: number | null
+  shots: FoundShot[]
+}
+
+/** `ok`, no documentation server set, or one that didn't answer (§4.15). */
+export type DocsSearchState = 'ok' | 'not_set' | 'no_answer'
+
+/** One passage of image-roll's docs (§4.15). */
+export interface Passage {
+  title: string
+  /** The headings over the passage, joined with " › ". */
+  section: string
+  path: string
+  snippet: string
+  /** The documentation web app's address of the doc at that section. */
+  link: string
+}
+
+/** What `GET /api/search/docs` answers (§4.15). */
+export interface DocsSearch {
+  state: DocsSearchState
+  passages: Passage[]
+}
+
+/** An image-roll doc the chat read for its answer (§4.16). */
+export interface AskSource {
+  source: string
+  path: string
+  link: string
+}
+
+/** The `answer` event of `POST /api/search/ask` (§4.16): markdown, whole, and its sources. */
+export interface AskAnswer {
+  answer: string
+  sources: AskSource[]
+}

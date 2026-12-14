@@ -12,14 +12,14 @@ The keys for the current screen, always in view along the bottom.
 
 | Screen | Hints |
 | --- | --- |
-| Contact sheet | J K Move, P Keep, U Clear, E Full screen, ⏎ Open, ⇧E Edit, ? Shortcuts, ⌘K Commands |
-| Shot detail view | J K Next and previous, P Keep, U Clear, E Full screen, Esc Back, ⇧E Edit, ? Shortcuts, ⌘K Commands |
+| Contact sheet | J K Move, P Keep, U Clear, E Full screen, ⏎ Open, ⇧E Edit, ? Shortcuts, / Search, ⌘K Commands |
+| Shot detail view | J K Next and previous, P Keep, U Clear, E Full screen, Esc Back, ⇧E Edit, ? Shortcuts, / Search, ⌘K Commands |
 | An approved roll, and between the two presses of ApproveRoll | Keep, Clear and Edit are absent |
 | After G | G then · R Roll list · C Contact sheet · S Settings · P Profile · Esc Cancel, in place of the screen's hints |
 
 A hint is listed only when its key works. Edit is the one exception: its hint shows at 40% opacity and is marked `aria-disabled="true"`, because ⇧E answers with "Edit is coming. Nothing changed." and does nothing else. A faded hint is below 4.5:1, which the contrast rule allows for a control that is switched off.
 
-"? Shortcuts" names the key of the ShortcutSheet, which lists every key of the app, as "⌘K Commands" names the CommandPalette's. The bar never shows on a phone, so neither does "? Shortcuts".
+"? Shortcuts" names the key of the ShortcutSheet, which lists every key of the app, "/ Search" the SearchPanel's, and "⌘K Commands" the CommandPalette's. "/ Search" stands before "⌘K Commands" on every screen, Profile and Settings included, because search works on each of them: the bar adds it itself. The bar never shows on a phone, so neither does "? Shortcuts" or "/ Search": the top bar's "Search" button stands for `/` there (AppShell).
 
 ## After G
 

@@ -58,17 +58,22 @@ describe('the keyboard map', () => {
       'Profile (G then P)',
       'Next roll (⇧J)',
       'Previous roll (⇧K)',
+      'Search (/)',
       'Keyboard shortcuts (?)',
       'Commands (⌘K)',
       'Switch to light theme (⇧T)',
     ])
   })
 
-  it('leaves out the key whose screen is not built: /', () => {
-    const keys = shortcutGroups(context()).flatMap((group) =>
-      group.rows.flatMap((row) => row.ways.map((way) => way.map((step) => step.k).join(' '))),
-    )
-    expect(keys).not.toContain('/')
+  it('lists / as Search, last under Going to, with its note (W7, mockup 261213-search)', () => {
+    const going = shortcutGroups(context()).find((group) => group.id === 'going')!
+    expect(going.rows.at(-1)).toMatchObject({
+      id: 'search',
+      label: 'Search',
+      note: 'Shots and the docs',
+      ways: [[{ k: '/', name: 'Slash', words: 'slash' }]],
+    })
+    expect(keycap('search')).toMatchObject({ k: '/', name: 'Slash' })
   })
 
   it('gives each row the mockup’s note, and fades Edit as coming', () => {
@@ -81,6 +86,7 @@ describe('the keyboard map', () => {
     expect(note('Back to contact sheet')).toBe('Shot view')
     expect(note('Contact sheet')).toBe('The last roll open')
     expect(note('Next roll')).toBe('In the roll list’s order')
+    expect(note('Search')).toBe('Shots and the docs')
     expect(note('Keyboard shortcuts')).toBe('This list')
     expect(note('Commands')).toBe('Every command, with a key or without')
     expect(rows.filter((row) => row.soon).map((row) => row.label)).toEqual(['Edit shot'])
@@ -160,6 +166,8 @@ describe('the sheet’s filter', () => {
       'Contact sheet (G then C)',
     ])
     expect(found('deciding undo')).toEqual(['Undo last decision (Z)'])
+    expect(found('slash')).toEqual(['Search (/)'])
+    expect(found('docs')).toEqual(['Search (/)'])
     expect(found('KEEP')).toEqual(['Keep shot (P)', 'Clear keep (U)'])
   })
 
@@ -176,6 +184,7 @@ describe('the sheet’s filter', () => {
     ])
     expect(found('j')).toEqual(['Next shot (J or →)', 'Next roll (⇧J)'])
     expect(found('?')).toEqual(['Keyboard shortcuts (?)'])
+    expect(found('/')).toEqual(['Search (/)'])
     expect(found('a')).toEqual(['Approve roll (⇧A)'])
     expect(found(' e ')).toEqual(['Edit shot (⇧E)', 'Full screen (E)'])
   })
