@@ -51,7 +51,7 @@ describe('the keyboard map', () => {
       'Edit shot (⇧E)',
       'Open shot (⏎)',
       'Full screen (E)',
-      'Back to contact sheet (Esc)',
+      'Back to contact sheet (Esc or G)',
       'Roll list (G then R)',
       'Contact sheet (G then C)',
       'Settings (G then S)',
@@ -83,7 +83,7 @@ describe('the keyboard map', () => {
     expect(note('Approve roll')).toBe('⏎ approves, Esc cancels')
     expect(note('Edit shot')).toBe('Coming')
     expect(note('Full screen')).toBe('E or Esc to leave')
-    expect(note('Back to contact sheet')).toBe('Shot view')
+    expect(note('Back to contact sheet')).toBe('Shot view and full screen. G also starts Going to')
     expect(note('Contact sheet')).toBe('The last roll open')
     expect(note('Next roll')).toBe('In the roll list’s order')
     expect(note('Search')).toBe('Shots and the docs')
@@ -123,6 +123,9 @@ describe('the keyboard map', () => {
     expect(keycap('approve')).toMatchObject({ k: '⇧A', name: 'Shift A' })
     expect(keycap('shortcuts')).toMatchObject({ k: '?', name: 'Question mark' })
     expect(keysOf('rollList')).toEqual([[{ k: 'G' }, { k: 'R' }]])
+    // G is Esc's second key back to the sheet (call 88); the bar and the palette show Esc.
+    expect(keysOf('back')).toEqual([[{ k: 'Esc', words: 'escape' }], [{ k: 'G' }]])
+    expect(keycap('back')).toEqual({ k: 'Esc', words: 'escape' })
   })
 
   it('lists where G goes, from the map', () => {
@@ -161,9 +164,9 @@ describe('the sheet’s filter', () => {
   })
 
   it('narrows to rows that hold every word, in the name, the note, the group or a key’s name', () => {
-    expect(found('full')).toEqual(['Full screen (E)'])
+    expect(found('full')).toEqual(['Full screen (E)', 'Back to contact sheet (Esc or G)'])
     expect(found('keep')).toEqual(['Keep shot (P)', 'Clear keep (U or X)'])
-    expect(found('escape')).toEqual(['Back to contact sheet (Esc)'])
+    expect(found('escape')).toEqual(['Back to contact sheet (Esc or G)'])
     expect(found('shift roll')).toEqual([
       'Approve roll (⇧A)',
       'Next roll (⇧J)',
@@ -172,7 +175,7 @@ describe('the sheet’s filter', () => {
     expect(found('sheet')).toEqual([
       'Shot below or above (J or K or ↓ or ↑)',
       'Open shot (⏎)',
-      'Back to contact sheet (Esc)',
+      'Back to contact sheet (Esc or G)',
       'Contact sheet (G then C)',
     ])
     expect(found('deciding undo')).toEqual(['Undo last decision (Z)'])
@@ -187,6 +190,7 @@ describe('the sheet’s filter', () => {
 
   it('finds a key, not words, for one character', () => {
     expect(found('g')).toEqual([
+      'Back to contact sheet (Esc or G)',
       'Roll list (G then R)',
       'Contact sheet (G then C)',
       'Settings (G then S)',

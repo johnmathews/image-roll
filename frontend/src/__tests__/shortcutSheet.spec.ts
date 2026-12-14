@@ -107,10 +107,11 @@ describe('the shortcut sheet', () => {
   it('narrows to the rows that hold the words, marks the words and says how many', async () => {
     await openSheet()
     await type('full')
-    expect(rows()).toEqual(['Full screen'])
+    // G goes back to the sheet from full screen too, and its note says so (call 88).
+    expect(rows()).toEqual(['Full screen', 'Back to contact sheet'])
     const marked = [...dialog().querySelectorAll('mark')].map((mark) => mark.textContent)
-    expect(marked).toEqual(['Full'])
-    expect(document.getElementById('shortcut-sheet-count')?.textContent).toBe('1 shortcut')
+    expect(marked).toEqual(['Full', 'full'])
+    expect(document.getElementById('shortcut-sheet-count')?.textContent).toBe('2 shortcuts')
     expect(document.getElementById('shortcut-sheet-count')?.getAttribute('aria-live')).toBe(
       'polite',
     )
@@ -123,9 +124,15 @@ describe('the shortcut sheet', () => {
   it('finds a key for one character, and marks the keycap it found', async () => {
     await openSheet()
     await type('g')
-    expect(rows()).toEqual(['Roll list', 'Contact sheet', 'Settings', 'Profile'])
+    expect(rows()).toEqual([
+      'Back to contact sheet',
+      'Roll list',
+      'Contact sheet',
+      'Settings',
+      'Profile',
+    ])
     const found = [...dialog().querySelectorAll('kbd[data-found]')].map((kbd) => kbd.textContent)
-    expect(found).toEqual(['G', 'G', 'G', 'G'])
+    expect(found).toEqual(['G', 'G', 'G', 'G', 'G'])
     expect(dialog().querySelectorAll('mark')).toHaveLength(0)
   })
 

@@ -155,16 +155,31 @@ watch(
  * it too. A held G's repeats leave the wait as it is. A key typed in a field, or in the palette
  * or the sheet, ends the wait and types as usual. A key the app runs, and the key after G, are
  * marked handled, so the screen leaves them.
+ *
+ * `leave` is what G does at once besides starting the wait: in the shot view and the large view it
+ * goes back to the contact sheet (call 88). When it answers a promise, a place pressed before the
+ * promise settles goes once it has, so G then R from full screen ends on the roll list.
  */
 export function appKeydown(
   keys: KeyMap,
   places: KeyMap,
   active: () => boolean = () => true,
+  leave: () => Promise<void> | void = () => {},
 ): (event: KeyboardEvent) => void {
+  let leaving: Promise<void> | null = null
   const begin = (): void => {
     clearTimeout(goTimer)
     goPending.value = true
     goTimer = setTimeout(endGo, GO_WAIT_MS)
+    const way = leave()
+    if (way instanceof Promise) {
+      const settled: Promise<void> = way
+        .catch(() => {})
+        .finally(() => {
+          if (leaving === settled) leaving = null
+        })
+      leaving = settled
+    }
   }
   return (event) => {
     // The login screen has none of these keys.
@@ -184,7 +199,10 @@ export function appKeydown(
       if (event.metaKey || event.ctrlKey || event.altKey) return
       if (isTyping(event) || paletteOpen.value || sheetOpen.value || searchOpen.value) return
       event.preventDefault()
-      places[keyName(event)]?.(event)
+      const go = places[keyName(event)]
+      if (!go) return
+      if (leaving) void leaving.then(() => go(event))
+      else go(event)
       return
     }
     const run = resolve({ ...keys, g: begin }, event)
@@ -198,8 +216,13 @@ export function appKeydown(
  * Listens for the app's keys while the app is shown. It listens in the capture phase, so it
  * hears a key before any screen does.
  */
-export function useAppShortcuts(keys: KeyMap, places: KeyMap, active: () => boolean): void {
-  const onKeydown = appKeydown(keys, places, active)
+export function useAppShortcuts(
+  keys: KeyMap,
+  places: KeyMap,
+  active: () => boolean,
+  leave?: () => Promise<void> | void,
+): void {
+  const onKeydown = appKeydown(keys, places, active, leave)
   onMounted(() => window.addEventListener('keydown', onKeydown, { capture: true }))
   onBeforeUnmount(() => {
     window.removeEventListener('keydown', onKeydown, { capture: true })

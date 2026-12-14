@@ -33,6 +33,7 @@ import { rollFailure, serverSays } from '@/lib/failures'
 import { fileLabel, fileSize, sentenceCase, signalScore } from '@/lib/format'
 import { isVideo } from '@/lib/navigation'
 import { isKept, lengthOf, rankOf, reasonsOf, scoreOf, stateOf, suggestionOf } from '@/lib/shot'
+import { backToSheet } from '@/router/backToSheet'
 import { useSheetStore } from '@/stores/sheet'
 
 const props = defineProps<{ name: string; id: string }>()
@@ -189,9 +190,7 @@ function viewLarge(): void {
 
 /** Esc: back to the sheet. The sheet's address is reused when it is the one before this. */
 function back(): void {
-  const sheetPath = router.resolve({ name: 'sheet', params: { name: props.name } }).fullPath
-  if (window.history.state?.back === sheetPath) router.back()
-  else void router.replace({ name: 'sheet', params: { name: props.name } })
+  void backToSheet(router, props.name)
 }
 
 const key = paletteKeycap()

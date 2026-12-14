@@ -715,7 +715,8 @@ export const shortcuts = {
     approve: '⏎ approves, Esc cancels',
     coming: 'Coming',
     leaveLarge: 'E or Esc to leave',
-    shotView: 'Shot view',
+    /** Back to contact sheet: Esc in the shot view, G there and in full screen (call 88). */
+    backToSheet: 'Shot view and full screen. G also starts Going to',
     lastRoll: 'The last roll open',
     rollOrder: 'In the roll list’s order',
     thisList: 'This list',

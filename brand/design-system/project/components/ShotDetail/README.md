@@ -18,7 +18,7 @@ One shot, large: its photo, its files, what the analysis measured and saw, and k
 
 ## Keys
 
-L and H, or → and ←, move to the next and the previous shot. J and K, like ↓ and ↑, do nothing here: the shot detail has no rows. P keeps and U or X clears the keep, then the next shot in order loads, across groups; on a shot already kept P changes nothing and moves on with no toast, and so do U and X on an undecided shot. On the last shot of the roll the shot stays. Z undoes and shows the shot it undid. E opens the LargeView, and E or Esc there comes back to this view with the shot on screen. ⇧E says "Edit is coming. Nothing changed." until editing is built. Esc goes back to the sheet with the same shot focused.
+L and H, or → and ←, move to the next and the previous shot. J and K, like ↓ and ↑, do nothing here: the shot detail has no rows. P keeps and U or X clears the keep, then the next shot in order loads, across groups; on a shot already kept P changes nothing and moves on with no toast, and so do U and X on an undecided shot. On the last shot of the roll the shot stays. Z undoes and shows the shot it undid. E opens the LargeView, and E or Esc there comes back to this view with the shot on screen. ⇧E says "Edit is coming. Nothing changed." until editing is built. Esc goes back to the sheet with the same shot focused, and so does G, which starts the G keys with the same press (call 88).
 
 ## States
 

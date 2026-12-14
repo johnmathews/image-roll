@@ -1,6 +1,6 @@
-# Vim's moves in the review screens
+# Vim's moves in the review screens, and G back to the grid
 
-> Purpose: why H, J, K, L and X changed meaning on 2026-12-14, and how the change was kept to the one keyboard map.
+> Purpose: why H, J, K, L, X and G changed meaning on 2026-12-14, and how the change was kept to the one keyboard map.
 
 ## 1. Why
 
@@ -24,3 +24,10 @@ John asked on 2026-12-14: "h and l should be left and right, respectively. x sho
 
 1. The row move stays one row in the shortcut sheet, with four keys. Two rows, "Shot below" (J or ↓) and "Shot above" (K or ↑), would read more plainly but add a row and two new phrases to the sheet; that is John's call if the four keys read badly.
 2. The letters lead their rows, as J did, so the bar and the large view show L H for "Next and previous", next first. "H L Previous and next" would follow the keyboard's left-to-right order.
+
+## 5. G back to the grid
+
+1. John asked the same day: "the `g` key should go back to the grid view (same as `esc` when in full screen mode)". His pick: in the large view and the shot view a plain G goes back to the contact sheet at once, as Esc does, and from the large view over the shot view it goes all the way to the sheet. The same press starts the G keys, so G then R, C, S or P carries on from the sheet. On the sheet and every other screen G only starts them, as before. It is call 88.
+2. The keyboard map's "Back to contact sheet" row reads "Esc or G", and its note "Shot view and full screen. G also starts Going to". The bar and the palette still show Esc. The note's "full screen" means the word "full" now finds this row beside "Full screen", and `g` finds it beside the four G sequences.
+3. `appKeydown` takes a `leave`, run on G's press besides the wait; `App.vue` passes one that closes the large view and, on the shot view, goes back to the sheet. Esc's way back from the shot view moved into `router/backToSheet.ts`, so G and Esc share it: the sheet's address is reused when it is the one before, otherwise replaced.
+4. The way back can take a moment (`router.back()` is asynchronous), and a place pressed meanwhile at keyboard speed could have landed on the sheet instead of the roll list. So a place waits for the way back to arrive. An end-to-end test presses G then R from full screen over the shot view at full keyboard speed and lands on the roll list.

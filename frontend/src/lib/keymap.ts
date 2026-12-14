@@ -184,8 +184,8 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
       id: 'back',
       group: 'viewing',
       label: copy.actions.backToSheet,
-      note: notes.shotView,
-      ways: [[CAPS.esc]],
+      note: notes.backToSheet,
+      ways: [[CAPS.esc], [CAPS.g]],
     },
     { id: 'rollList', group: 'going', label: copy.actions.rollList, ways: [[CAPS.g, CAPS.r]] },
     {

@@ -14,7 +14,7 @@ One shot's photo filling the app's window, to judge it before keeping it.
 ## Keys
 
 - L and H, or → and ←, move without deciding. J and K, like ↓ and ↑, do nothing here. P keeps and U or X clears the keep, then the next shot in order shows, still large (the move after a decision, below). Z undoes the last decision and shows the shot it undid.
-- E or Esc goes back to where E was pressed, the contact sheet or the ShotDetail, with the shot now on screen focused.
+- E or Esc goes back to where E was pressed, the contact sheet or the ShotDetail, with the shot now on screen focused. G goes back to the contact sheet at once, from over the ShotDetail too, and starts the G keys with the same press (call 88).
 - A click on the photo goes back too. The bar's keys are buttons for a mouse.
 - ⇧E says "Edit is coming. Nothing changed.", as everywhere else. ⌘K opens the CommandPalette over it, with "Leave full screen" (Esc).
 

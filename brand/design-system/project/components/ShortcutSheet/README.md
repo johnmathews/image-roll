@@ -15,7 +15,7 @@ Every key of the app in one list, in columns, with a filter: what `?` opens.
 
 - **Open:** every group, the filter has focus.
 - **Typed words:** the rows narrow to those that hold every word typed, in the name, the note, the group's heading or a key's name ("escape", "shift", "slash", "enter"). The words are set in weight 600 and underlined where they appear in a name or a note: no colour. Groups with no row left go, and the columns close up.
-- **One character:** finds its key, not words. `g` lists every G sequence, `j` both J and ⇧J, `?` this list. The keycap found takes an `ink` border.
+- **One character:** finds its key, not words. `g` lists every G sequence and Back to contact sheet, `j` both J and ⇧J, `?` this list. The keycap found takes an `ink` border.
 - **Nothing found:** "No shortcut matches “rotate”." in `body`, and under it in `caption` and `ink-secondary` where the rest is: "Every command, with a key or without, is in Commands:" and the ⌘K Keycap.
 - **A narrow window with a keyboard (under 640px):** one column over the whole screen, `space-2` from its edges, the field 44px tall with 16px text (the TextField's phone size), and no foot: the Close button is the way out.
 - **On a phone it is absent.** A phone has no keys, so no button, bar or palette row offers it.
