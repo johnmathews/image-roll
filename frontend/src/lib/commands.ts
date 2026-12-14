@@ -134,17 +134,22 @@ export function buildCommands(context: CommandContext): CommandSection[] {
   if (hasShot && screen === 'sheet' && !large) {
     shot.push({ id: 'open', label: copy.actions.openShot, keys: keyOf('open'), run: actions.open })
   }
-  // On the sheet J and K move focus in view. On the shot view and in the large view they are the
+  // On the sheet L and H move focus in view. On the shot view and in the large view they are the
   // only way to another shot, so a phone, which has no keys, finds them here too.
   if (hasShot && (screen === 'detail' || large)) {
     if (context.canNext) {
-      shot.push({ id: 'next', label: copy.actions.nextShot, keys: [CAPS.j], run: actions.next })
+      shot.push({
+        id: 'next',
+        label: copy.actions.nextShot,
+        keys: keyOf('nextShot'),
+        run: actions.next,
+      })
     }
     if (context.canPrevious) {
       shot.push({
         id: 'previous',
         label: copy.actions.previousShot,
-        keys: [CAPS.k],
+        keys: keyOf('previousShot'),
         run: actions.previous,
       })
     }

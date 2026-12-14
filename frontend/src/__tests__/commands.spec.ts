@@ -171,15 +171,15 @@ describe('the command palette’s list', () => {
     expect(list).not.toContain('Open shot')
   })
 
-  it('offers the next and the previous shot on the shot detail view, with J and K', () => {
+  it('offers the next and the previous shot on the shot detail view, with L and H', () => {
     const shot = buildCommands(context({ screen: 'detail', focusedKept: true }))[0]!
     expect(shot.commands.map((command) => [command.label, capOf(command)])).toEqual([
       ['Keep shot', 'P'],
       ['Clear keep', 'U'],
       ['View full screen', 'E'],
       ['Edit shot', '⇧E'],
-      ['Next shot', 'J'],
-      ['Previous shot', 'K'],
+      ['Next shot', 'L'],
+      ['Previous shot', 'H'],
       ['Back to contact sheet', 'Esc'],
     ])
   })
@@ -193,7 +193,7 @@ describe('the command palette’s list', () => {
     expect(last).not.toContain('Next shot')
   })
 
-  it('has no Next shot and no Previous shot on the contact sheet, where J and K move', () => {
+  it('has no Next shot and no Previous shot on the contact sheet, where L and H move', () => {
     const list = labels(context())
     expect(list).not.toContain('Next shot')
     expect(list).not.toContain('Previous shot')
@@ -237,8 +237,8 @@ describe('the command palette’s list', () => {
         ['Clear keep', 'U'],
         ['Leave full screen', 'Esc'],
         ['Edit shot', '⇧E'],
-        ['Next shot', 'J'],
-        ['Previous shot', 'K'],
+        ['Next shot', 'L'],
+        ['Previous shot', 'H'],
       ])
       shot.find((command) => command.id === 'leave-large')!.run()
     }

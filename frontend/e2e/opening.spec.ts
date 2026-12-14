@@ -211,7 +211,7 @@ test.describe('on a phone, by touch', () => {
   })
 })
 
-test('at 640px and wider the shot view has no next and previous row: J and K are in the bar', async ({
+test('at 640px and wider the shot view has no next and previous row: L and H are in the bar', async ({
   page,
   demo,
 }) => {

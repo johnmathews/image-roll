@@ -52,16 +52,16 @@ test('E opens the large view, P keeps and shows the next shot large, Esc goes ba
   await expect(tile(page, first.id).locator('[data-part="state"]')).toHaveText('Kept')
 })
 
-test('J and K move without deciding, E goes back, and Z shows the shot it undid', async ({
+test('L and H move without deciding, E goes back, and Z shows the shot it undid', async ({
   page,
   freshDemo,
 }) => {
   const order = readingOrder(await apiRoll(freshDemo))
   await openSheet(page, freshDemo)
   await page.keyboard.press('e')
-  await page.keyboard.press('j')
-  await page.keyboard.press('j')
-  await page.keyboard.press('k')
+  await page.keyboard.press('l')
+  await page.keyboard.press('l')
+  await page.keyboard.press('h')
   await expect(bar(page)).toContainText(order[1]!.name)
 
   await page.keyboard.press('p')
@@ -161,12 +161,12 @@ test('a held ⏎ on a button of the bar presses it once', async ({ page, freshDe
   expect(shotOf(await apiRoll(freshDemo), order[0]!.id).decision).toBe('keep')
 })
 
-test('J and K on the bar are named by their keys and what they do', async ({ page, demo }) => {
+test('L and H on the bar are named by their keys and what they do', async ({ page, demo }) => {
   await openSheet(page, demo)
   await page.keyboard.press('e')
-  await expect(bar(page).getByRole('button', { name: 'J Next shot', exact: true })).toBeVisible()
+  await expect(bar(page).getByRole('button', { name: 'L Next shot', exact: true })).toBeVisible()
   await expect(
-    bar(page).getByRole('button', { name: 'K Previous shot', exact: true }),
+    bar(page).getByRole('button', { name: 'H Previous shot', exact: true }),
   ).toBeVisible()
 })
 

@@ -21,7 +21,7 @@ describe('reading order', () => {
   })
 })
 
-describe('J and K', () => {
+describe('L and H', () => {
   const order = ids()
 
   it('moves to the next shot inside a group', () => {

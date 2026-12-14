@@ -658,7 +658,7 @@ export const keys = {
   shortcuts: 'Shortcuts',
   /** /: the search panel. */
   search: 'Search',
-  /** Between the steps of a sequence, "G then R", and between alternatives, "J or →". */
+  /** Between the steps of a sequence, "G then R", and between alternatives, "L or →". */
   then: 'then',
   or: 'or',
   /** After G: Esc ends the wait. */
@@ -735,7 +735,7 @@ export const large = {
   /** "Group 8 · 1 of 4" */
   place: (groupName: string, index: number, of: number): string =>
     `${groupName} · ${index} of ${of}`,
-  /** What the bar's J and K buttons do, for a screen reader. */
+  /** What the bar's L and H buttons do, for a screen reader. */
   next: 'Next shot',
   previous: 'Previous shot',
 } as const

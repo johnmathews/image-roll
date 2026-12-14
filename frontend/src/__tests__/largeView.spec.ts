@@ -152,25 +152,36 @@ describe.each(['sheet', 'shot'] as const)('the large view from the %s screen', (
     expect(dialog()!.textContent).toContain('Kept DEMO0003.')
   })
 
-  it('moves on J and K without deciding, and the live description follows', async () => {
+  it('moves on L and H without deciding, and the live description follows', async () => {
     const { sheet } = await screen(view)
     await press('e')
     const described = document.getElementById(dialog()!.getAttribute('aria-describedby')!)!
     expect(described.getAttribute('aria-live')).toBe('polite')
 
-    await press('j')
-    await press('j')
-    await press('k')
+    await press('l')
+    await press('l')
+    await press('h')
 
     expect(sheet.focusedId).toBe(4)
     expect(described.textContent).toContain('DEMO0004')
     expect(fake.setDecision).not.toHaveBeenCalled()
   })
 
+  it('does nothing on J and K, as on ↓ and ↑: the large view has no rows (call 87)', async () => {
+    const { sheet } = await screen(view)
+    await press('e')
+
+    for (const key of ['j', 'k', 'ArrowDown', 'ArrowUp']) {
+      expect(await press(key), key).toHaveProperty('defaultPrevented', false)
+      expect(sheet.focusedId, key).toBe(3)
+    }
+    expect(sheet.large).toBe(true)
+  })
+
   it('goes back on Esc, and on E, with the shot on screen focused', async () => {
     const { sheet } = await screen(view)
     await press('e')
-    await press('j')
+    await press('l')
     await press('Escape')
     expect(dialog()).toBeNull()
     expect(sheet.large).toBe(false)
@@ -270,13 +281,13 @@ describe.each(['sheet', 'shot'] as const)(
       }
     })
 
-    it('names J and K by the key each shows, then what it does', async () => {
+    it('names L and H by the key each shows, then what it does', async () => {
       await screen(view)
       await press('e')
-      expect(button('large-next').getAttribute('aria-label')).toBe('J Next shot')
-      expect(button('large-previous').getAttribute('aria-label')).toBe('K Previous shot')
-      expect(button('large-next').textContent).toBe('J')
-      expect(button('large-previous').textContent).toBe('K')
+      expect(button('large-next').getAttribute('aria-label')).toBe('L Next shot')
+      expect(button('large-previous').getAttribute('aria-label')).toBe('H Previous shot')
+      expect(button('large-next').textContent).toBe('L')
+      expect(button('large-previous').textContent).toBe('H')
     })
 
     it('says a refused decision inside itself, once on the page, and the screen says it after', async () => {

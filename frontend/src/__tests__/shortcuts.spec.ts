@@ -96,22 +96,25 @@ describe('the keyboard', () => {
 
   it('repeats a held key for movement, and for nothing else', () => {
     const held = {
+      h: vi.fn(),
       j: vi.fn(),
       k: vi.fn(),
+      l: vi.fn(),
       ArrowLeft: vi.fn(),
       ArrowRight: vi.fn(),
       ArrowUp: vi.fn(),
       ArrowDown: vi.fn(),
       p: vi.fn(),
       u: vi.fn(),
+      x: vi.fn(),
       z: vi.fn(),
       Enter: vi.fn(),
       Escape: vi.fn(),
       e: vi.fn(),
       'shift+e': vi.fn(),
     }
-    const moves = ['j', 'k', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const
-    const acts = ['p', 'u', 'z', 'Enter', 'Escape', 'e'] as const
+    const moves = ['h', 'j', 'k', 'l', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const
+    const acts = ['p', 'u', 'x', 'z', 'Enter', 'Escape', 'e'] as const
 
     for (const key of moves) expect(resolve(held, press(key, { repeat: true }))).toBe(held[key])
     for (const key of acts) {

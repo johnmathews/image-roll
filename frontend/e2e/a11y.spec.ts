@@ -78,7 +78,7 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     open: async (page, demo) => {
       await openSheet(page, demo)
       await page.keyboard.press('p')
-      await page.keyboard.press('k') // P moved on: back to the kept shot
+      await page.keyboard.press('h') // P moved on: back to the kept shot
       await page.keyboard.press('u')
       await expect(page.locator('[data-part="toast"]')).toContainText('Cleared the keep')
       await expect(page.locator('svg.pencil')).toHaveCount(0)
@@ -88,8 +88,8 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     name: 'the contact sheet at its end, with the videos and the shots with no preview',
     open: async (page, demo) => {
       await openSheet(page, demo)
-      await page.keyboard.press('k')
-      for (let press = 0; press < 60; press += 1) await page.keyboard.press('j')
+      await page.keyboard.press('h')
+      for (let press = 0; press < 60; press += 1) await page.keyboard.press('l')
       await expect(page.locator('section.shot-group').last()).toBeInViewport()
     },
   },
@@ -173,8 +173,8 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     name: 'the shot detail view of a video',
     open: async (page, demo) => {
       await openSheet(page, demo)
-      await page.keyboard.press('k')
-      for (let press = 0; press < 60; press += 1) await page.keyboard.press('j')
+      await page.keyboard.press('h')
+      for (let press = 0; press < 60; press += 1) await page.keyboard.press('l')
       await page.keyboard.press('Enter')
       await expect(page.getByText('Videos are not scored.')).toBeVisible()
     },
@@ -255,7 +255,7 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     open: async (page, demo) => {
       await openSheet(page, demo)
       await page.route('**/api/shots/*/decision', (route) => route.abort())
-      await page.keyboard.press('k')
+      await page.keyboard.press('h')
       await page.keyboard.press('p')
       await expect(page.getByRole('alert')).toBeVisible()
     },

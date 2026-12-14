@@ -172,19 +172,48 @@ afterEach(() => {
 })
 
 describe.each(['sheet', 'shot'] as const)('the keys of the %s screen', (view) => {
-  it('does nothing on X: no write, no toast, and the key is left to the browser', async () => {
+  it('clears the keep on X, as U does: never a reject (call 87)', async () => {
+    const { sheet } = await screen(view, reviewed(), 4)
+    sheet.focus(4)
+    fake.setDecision.mockResolvedValue(
+      answer('undecided', { shots: 8, kept: 0, not_kept: 8, deleted: 0, videos: 2 }),
+    )
+
+    const event = await press('x')
+
+    expect(fake.setDecision).toHaveBeenCalledTimes(1)
+    expect(fake.setDecision).toHaveBeenCalledWith(ROLL, [4], 'undecided')
+    expect(sheet.shot(4)?.decision).toBe('undecided')
+    expect(sheet.toast).toMatchObject({ text: 'Cleared the keep on DEMO0004.', undo: true })
+    expect(sheet.focusedId).toBe(2)
+    expect(event.defaultPrevented).toBe(true)
+  })
+
+  it('changes nothing on X for a shot with no keep, Caps Lock or not, and moves on, as U', async () => {
     const { sheet } = await screen(view, reviewed())
-    const before = sheet.order.map((shot) => shot.decision)
 
-    const lower = await press('x')
-    const upper = await press('X')
+    await press('X') // Caps Lock: a capital with no Shift
 
+    expect(sheet.focusedId).toBe(4)
     expect(fake.setDecision).not.toHaveBeenCalled()
-    expect(fake.undo).not.toHaveBeenCalled()
     expect(sheet.toast).toBeNull()
-    expect(sheet.order.map((shot) => shot.decision)).toEqual(before)
-    expect(lower.defaultPrevented).toBe(false)
-    expect(upper.defaultPrevented).toBe(false)
+  })
+
+  it('moves to the next shot on L and the previous on H, as → and ← do', async () => {
+    const { sheet } = await screen(view, reviewed())
+
+    const next = await press('l')
+    expect(sheet.focusedId).toBe(4)
+    expect(next.defaultPrevented).toBe(true)
+    await press('L') // Caps Lock
+    expect(sheet.focusedId).toBe(2)
+    await press('h')
+    expect(sheet.focusedId).toBe(4)
+    await press('ArrowLeft')
+    expect(sheet.focusedId).toBe(3)
+    await press('h') // the first shot: H stays, as ← does
+    expect(sheet.focusedId).toBe(3)
+    expect(fake.setDecision).not.toHaveBeenCalled()
   })
 
   it('keeps the shot on P', async () => {
@@ -286,7 +315,7 @@ describe.each(['sheet', 'shot'] as const)('the keys of the %s screen', (view) =>
     expect(sheet.toast?.text).toBe('Undone. DEMO0004 is kept again.')
   })
 
-  it('names P, U, E and ⇧E in its key hints, and no X', async () => {
+  it('names P, U, E and ⇧E in its key hints: X is U’s second key, off the bar', async () => {
     const { wrapper } = await screen(view, reviewed())
     const caps = wrapper.findAll('kbd').map((cap) => cap.text())
     expect(caps).toEqual(expect.arrayContaining(['P', 'U', 'E']))
@@ -308,6 +337,50 @@ describe.each(['sheet', 'shot'] as const)('the keys of the %s screen', (view) =>
     expect(page()).toContain('Rejected')
     expect(page()).not.toMatch(/discard|not kept/i)
     for (const button of wrapper.findAll('button')) expect(button.text()).not.toMatch(/reject/i)
+  })
+})
+
+/**
+ * Lays the sheet's tiles out two to a row, in reading order, as a browser would: jsdom draws
+ * nothing, so every tile would sit at 0,0.
+ */
+function twoColumns(): void {
+  const tiles = [...document.querySelectorAll<HTMLElement>('article[data-shot-id]')]
+  tiles.forEach((tile, at) => {
+    const [left, top] = [(at % 2) * 200, Math.floor(at / 2) * 200]
+    tile.getBoundingClientRect = () =>
+      ({ left, right: left + 180, top, bottom: top + 180, width: 180, height: 180 }) as DOMRect
+  })
+}
+
+describe('J and K, as ↓ and ↑ (call 87)', () => {
+  it('move a row down and up on the contact sheet, and never to the next shot', async () => {
+    const { sheet } = await screen('sheet', reviewed())
+    twoColumns() // rows: 3 4, 2 7, 10 11, 18 38
+
+    const down = await press('j')
+    expect(sheet.focusedId).toBe(2)
+    expect(down.defaultPrevented).toBe(true)
+    await press('J') // Caps Lock
+    expect(sheet.focusedId).toBe(10)
+    await press('k')
+    expect(sheet.focusedId).toBe(2)
+    await press('ArrowUp')
+    expect(sheet.focusedId).toBe(3)
+    await press('k') // the top row: K stays, as ↑ does
+    expect(sheet.focusedId).toBe(3)
+    await press('ArrowDown')
+    expect(sheet.focusedId).toBe(2)
+    expect(fake.setDecision).not.toHaveBeenCalled()
+  })
+
+  it('do nothing on the shot detail view, where ↓ and ↑ do nothing', async () => {
+    const { sheet } = await screen('shot', reviewed())
+
+    for (const key of ['j', 'k', 'ArrowDown', 'ArrowUp']) {
+      expect(await press(key), key).toHaveProperty('defaultPrevented', false)
+      expect(sheet.focusedId, key).toBe(3)
+    }
   })
 })
 

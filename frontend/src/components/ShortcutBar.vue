@@ -19,7 +19,7 @@ import { CAPS, goPlaces, keycap } from '@/lib/keymap'
 import KeyCap from './KeyCap.vue'
 
 export interface KeyHint {
-  /** One keycap, or two for a pair such as J and K. */
+  /** One keycap, or two for a pair such as L and H. */
   keys: { k: string; name?: string }[]
   does: string
   /** True for a key that is not built yet: faded and `aria-disabled`, and it says so when pressed. */

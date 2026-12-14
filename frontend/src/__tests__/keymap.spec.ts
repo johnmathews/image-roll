@@ -41,11 +41,11 @@ describe('the keyboard map', () => {
       'App',
     ])
     expect(said(groups)).toEqual([
-      'Next shot (J or →)',
-      'Previous shot (K or ←)',
-      'Shot below or above (↓ or ↑)',
+      'Next shot (L or →)',
+      'Previous shot (H or ←)',
+      'Shot below or above (J or K or ↓ or ↑)',
       'Keep shot (P)',
-      'Clear keep (U)',
+      'Clear keep (U or X)',
       'Undo last decision (Z)',
       'Approve roll (⇧A)',
       'Edit shot (⇧E)',
@@ -109,6 +109,16 @@ describe('the keyboard map', () => {
 
   it('gives the bar and the palette their keycaps', () => {
     expect(keycap('keep')).toEqual({ k: 'P' })
+    // Vim's moves lead their rows (call 87): the bar shows L and H, and U for Clear keep.
+    expect(keycap('nextShot')).toEqual({ k: 'L' })
+    expect(keycap('previousShot')).toEqual({ k: 'H' })
+    expect(keycap('clear')).toEqual({ k: 'U' })
+    expect(keysOf('rowMove')).toEqual([
+      [{ k: 'J' }],
+      [{ k: 'K' }],
+      [{ k: '↓', name: 'Down arrow' }],
+      [{ k: '↑', name: 'Up arrow' }],
+    ])
     expect(keycap('edit')).toEqual({ k: '⇧E', name: 'Shift E' })
     expect(keycap('approve')).toMatchObject({ k: '⇧A', name: 'Shift A' })
     expect(keycap('shortcuts')).toMatchObject({ k: '?', name: 'Question mark' })
@@ -152,7 +162,7 @@ describe('the sheet’s filter', () => {
 
   it('narrows to rows that hold every word, in the name, the note, the group or a key’s name', () => {
     expect(found('full')).toEqual(['Full screen (E)'])
-    expect(found('keep')).toEqual(['Keep shot (P)', 'Clear keep (U)'])
+    expect(found('keep')).toEqual(['Keep shot (P)', 'Clear keep (U or X)'])
     expect(found('escape')).toEqual(['Back to contact sheet (Esc)'])
     expect(found('shift roll')).toEqual([
       'Approve roll (⇧A)',
@@ -160,7 +170,7 @@ describe('the sheet’s filter', () => {
       'Previous roll (⇧K)',
     ])
     expect(found('sheet')).toEqual([
-      'Shot below or above (↓ or ↑)',
+      'Shot below or above (J or K or ↓ or ↑)',
       'Open shot (⏎)',
       'Back to contact sheet (Esc)',
       'Contact sheet (G then C)',
@@ -168,7 +178,7 @@ describe('the sheet’s filter', () => {
     expect(found('deciding undo')).toEqual(['Undo last decision (Z)'])
     expect(found('slash')).toEqual(['Search (/)'])
     expect(found('docs')).toEqual(['Search (/)'])
-    expect(found('KEEP')).toEqual(['Keep shot (P)', 'Clear keep (U)'])
+    expect(found('KEEP')).toEqual(['Keep shot (P)', 'Clear keep (U or X)'])
   })
 
   it('drops the groups that have no row left', () => {
@@ -182,7 +192,10 @@ describe('the sheet’s filter', () => {
       'Settings (G then S)',
       'Profile (G then P)',
     ])
-    expect(found('j')).toEqual(['Next shot (J or →)', 'Next roll (⇧J)'])
+    expect(found('j')).toEqual(['Shot below or above (J or K or ↓ or ↑)', 'Next roll (⇧J)'])
+    expect(found('l')).toEqual(['Next shot (L or →)'])
+    expect(found('h')).toEqual(['Previous shot (H or ←)'])
+    expect(found('x')).toEqual(['Clear keep (U or X)'])
     expect(found('?')).toEqual(['Keyboard shortcuts (?)'])
     expect(found('/')).toEqual(['Search (/)'])
     expect(found('a')).toEqual(['Approve roll (⇧A)'])

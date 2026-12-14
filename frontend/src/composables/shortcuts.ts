@@ -37,8 +37,10 @@ export type KeyMap = Record<string, (event: KeyboardEvent) => void>
 
 /** The keys that move focus. Holding one walks the sheet. */
 const MOVES: ReadonlySet<string> = new Set([
+  'h',
   'j',
   'k',
+  'l',
   'ArrowLeft',
   'ArrowRight',
   'ArrowUp',

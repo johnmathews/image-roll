@@ -100,7 +100,7 @@ const label = computed(() =>
 </script>
 
 <template>
-  <!-- The keys for a shot are the sheet's (J, K, P, U, ⏎), handled once for the whole page. -->
+  <!-- The keys for a shot are the sheet's (H, J, K, L, P, U, X, ⏎), handled once for the whole page. -->
   <!-- While a toast shows (data-toast on the sheet), a tile brought into view stops clear of it. -->
   <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/no-static-element-interactions -->
   <article

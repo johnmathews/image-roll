@@ -115,7 +115,7 @@ const taking =
     action()
   }
 
-/** The arrows by row and ⏎ belong to the sheet: in the large view they do nothing. */
+/** The rows (J, K and the arrows ↓ ↑) and ⏎ belong to the sheet: in the large view they do nothing. */
 const onSheet =
   (action: () => void) =>
   (event: KeyboardEvent): void => {
@@ -123,16 +123,26 @@ const onSheet =
     taking(action)(event)
   }
 
+const next = taking(() => sheet.move(1))
+const previous = taking(() => sheet.move(-1))
+const below = onSheet(() => grid.value?.moveRow(1))
+const above = onSheet(() => grid.value?.moveRow(-1))
+const clear = taking(() => sheet.decideAndMove('undecided'))
+
 useEditShortcut()
+// The moves are vim's beside the arrows (brand-design.md §10, call 87). X is U's second key.
 useShortcuts({
-  j: taking(() => sheet.move(1)),
-  k: taking(() => sheet.move(-1)),
-  ArrowRight: taking(() => sheet.move(1)),
-  ArrowLeft: taking(() => sheet.move(-1)),
-  ArrowDown: onSheet(() => grid.value?.moveRow(1)),
-  ArrowUp: onSheet(() => grid.value?.moveRow(-1)),
+  l: next,
+  h: previous,
+  ArrowRight: next,
+  ArrowLeft: previous,
+  j: below,
+  k: above,
+  ArrowDown: below,
+  ArrowUp: above,
   p: taking(() => sheet.decideAndMove('keep')),
-  u: taking(() => sheet.decideAndMove('undecided')),
+  u: clear,
+  x: clear,
   z: taking(() => void sheet.undo()),
   e: taking(() => (sheet.large ? sheet.closeLarge() : sheet.openLarge())),
   Enter: (event) => {

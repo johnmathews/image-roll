@@ -45,7 +45,7 @@ test('? opens the sheet; words and one character narrow it; Esc gives focus back
 }) => {
   const order = readingOrder(await apiRoll(demo)).map((shot) => shot.id)
   await openSheet(page, demo)
-  await page.keyboard.press('j')
+  await page.keyboard.press('l')
 
   await page.keyboard.press('?')
   await expect(sheet(page)).toBeVisible()

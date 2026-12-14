@@ -4,8 +4,8 @@
  * (components/LargeView/README.md, mockup 261213-keyboard-review-flow, 2A). It is the app's own
  * view, never the browser's full screen.
  *
- * The contact sheet and the shot detail view mount it, and keep their keys: J, K, P, U, Z, E and
- * ⇧E act on the store whichever of the three shows. Esc is the view's own: Reka UI's dialog
+ * The contact sheet and the shot detail view mount it, and keep their keys: L, H, P, U, X, Z, E
+ * and ⇧E act on the store whichever of the three shows. J and K, like ↓ and ↑, do nothing here. Esc is the view's own: Reka UI's dialog
  * closes it, and the screen under it leaves Esc alone while the view is open.
  *
  * It takes the palette's layer, z-10, over the sheet's own z-10 pieces because it comes later in
@@ -23,6 +23,7 @@ import { computed, ref, useTemplateRef, watch } from 'vue'
 
 import { dropHeldEnter } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
+import { keycap } from '@/lib/keymap'
 import { isVideo } from '@/lib/navigation'
 import { isKept, stateOf } from '@/lib/shot'
 import { useSheetStore } from '@/stores/sheet'
@@ -38,6 +39,10 @@ const emit = defineEmits<{
   /** The view closed: the screen under it puts the browser's focus on the shot. */
   closed: []
 }>()
+
+/** The bar's two move buttons show the keyboard map's keys for next and previous: L and H. */
+const nextKey = keycap('nextShot').k
+const previousKey = keycap('previousShot').k
 
 const sheet = useSheetStore()
 const content = useTemplateRef<{ $el: HTMLElement }>('content')
@@ -245,20 +250,20 @@ const KEY =
                 @keydown="dropHeldEnter"
                 type="button"
                 :class="KEY"
-                :aria-label="`J ${copy.large.next}`"
+                :aria-label="`${nextKey} ${copy.large.next}`"
                 @click="sheet.move(1)"
               >
-                <KeyCap k="J" />
+                <KeyCap :k="nextKey" />
               </button>
               <button
                 id="large-previous"
                 @keydown="dropHeldEnter"
                 type="button"
                 :class="[KEY, '-ml-0.5']"
-                :aria-label="`K ${copy.large.previous}`"
+                :aria-label="`${previousKey} ${copy.large.previous}`"
                 @click="sheet.move(-1)"
               >
-                <KeyCap k="K" />
+                <KeyCap :k="previousKey" />
               </button>
               {{ copy.keys.nextAndPrevious }}
             </span>
