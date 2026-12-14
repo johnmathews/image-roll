@@ -28,3 +28,12 @@ John, on the deployed app: a source row opens its doc, "i didnt try because it d
 ## 4. For the lead
 
 The design system's index (`project/design-system.json`) does not list `out.svg` yet: an SVG is an upload to the artifact, and its blob id comes from that upload. Publishing the system after the merge uploads it and adds it to the Icons group's `order` and `files`.
+
+## 5. After review
+
+1. **Superseded per panel.** One number for the whole process let another tab's search supersede this panel's newest one, which the panel then dropped: its Docs part stayed empty for good. Each panel now sends a random id (`X-Search-Tab`), allowlisted by the server (1 to 64 letters, digits and hyphens, else one shared default), and a search supersedes only the waiting searches of its own id. Searches of different ids wait in arrival order, still one at a time. The server forgets an id once it has nothing waiting. A `superseded` answer for the words on screen, which only a client without an id can now get, makes the panel ask again after the pause instead of waiting for an answer that never comes.
+2. **The slot is handed over.** A waiter woken by a newer search could take the free slot before that newer one, when the search ahead finished in between. The slot now passes straight to the first waiter, and a waiter handed it after a newer search from its own panel arrived passes it on and answers `superseded`.
+3. **A doc read again** shows as the last row, "Reading `README.md`…", like "Writing the answer…" never kept as a done row (brand-design call 85). Adding no row had left the search before it showing as current while the chat read.
+4. **A lone surrogate** in the chat's words or reply made the event unencodable outside the relay's error handling, so the connection dropped without the `error` event. Events are now written as ASCII-only JSON.
+5. **Smaller things:** the words are stripped again after the cut to 120, and the panel keeps the newest 200 steps of an answer, of which it shows 20.
+6. **The docs** now say that aborting a docs search when Ask is sent drops its answer and keeps a waiting one from being sent, but cannot stop one already at the documentation server.

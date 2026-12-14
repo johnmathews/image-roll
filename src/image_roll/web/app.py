@@ -69,7 +69,13 @@ from image_roll.promote.promote import (
 )
 from image_roll.search import ask, shots
 from image_roll.search.check import check_docs_server
-from image_roll.search.docs import DocsSearches, DocsState, docs_server_from, search_passages
+from image_roll.search.docs import (
+    DocsSearches,
+    DocsState,
+    docs_server_from,
+    search_passages,
+    tab_of,
+)
 from image_roll.web import payloads, review
 from image_roll.web.account import install_account
 from image_roll.web.auth import login_from
@@ -331,7 +337,9 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             # disconnect behind it.
             return await request.is_disconnected() or await request.is_disconnected()
 
-        result = await docs_searches.run(lambda: search_passages(server, q), gone)
+        # The panel's own id: a search supersedes only its own panel's (docs/api.md §4.15).
+        tab = tab_of(request.headers.get("x-search-tab"))
+        result = await docs_searches.run(lambda: search_passages(server, q), gone, tab)
         return result.as_json()
 
     @app.post("/api/search/ask", dependencies=json_only, response_model=None)

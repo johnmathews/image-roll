@@ -23,6 +23,7 @@ import { safeLink } from '@/lib/markdown'
 import {
   type Choice,
   DOCS_PAUSE_MS,
+  keepStep,
   type Row,
   fieldLabel,
   latest,
@@ -201,12 +202,25 @@ const shotSearch = latest(
     shotsGot.value = { args: outcome.args, value: outcome.ok ? outcome.value : 'failed' }
   },
 )
+/**
+ * This panel's own id, sent with each docs search: the server supersedes a waiting search
+ * only by a newer one from the same panel, never by another tab's (api.md §4.15 item 7).
+ * `getRandomValues` works on a page served over plain http, where `randomUUID` does not.
+ */
+const tab = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+  byte.toString(16).padStart(2, '0'),
+).join('')
+
 const docsSearch = latest(
-  (words: string, signal) => api.searchDocs(words, signal),
+  (words: string, signal) => api.searchDocs(words, signal, tab),
   (outcome) => {
-    // A search the server never sent, because a newer one took its place, shows nothing: it
-    // is dropped as an aborted one is, and the newer answer fills the Docs part (api.md §4.15).
-    if (outcome.ok && outcome.value.state === 'superseded') return
+    // A search the server never sent shows nothing: no line and no "No doc matches". Only
+    // this panel's newest request gets here, so for the words still on screen it is asked
+    // again after the pause, or Docs would wait for good for an answer that never comes.
+    if (outcome.ok && outcome.value.state === 'superseded') {
+      if (outcome.args === query.value && !answer.value) docsSearch.ask(outcome.args)
+      return
+    }
     docsGot.value = { args: outcome.args, value: outcome.ok ? outcome.value : 'failed' }
   },
   DOCS_PAUSE_MS,
@@ -236,7 +250,7 @@ function ask(question: string): void {
   answer.value = { question, status: 'writing', reply: null, steps: [] }
   sel.value = 0
   const stepped = (step: AskStep): void => {
-    if (asking === mine) answer.value?.steps.push(step)
+    if (asking === mine && answer.value) answer.value.steps = keepStep(answer.value.steps, step)
   }
   api.ask(question, mine.signal, stepped).then(
     (reply) => {

@@ -131,8 +131,10 @@ class EventReader:
 
 
 def frame(name: str, data: dict[str, Any]) -> str:
-    """One server-sent event for the browser."""
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    """One server-sent event for the browser. ASCII-only JSON: the chat's text may hold a
+    lone surrogate, which UTF-8 cannot encode, and the stream is encoded after the relay's
+    own error handling, so an unencodable event would drop the connection with no event."""
+    text = json.dumps(data, ensure_ascii=True, separators=(",", ":"))
     return f"event: {name}\ndata: {text}\n\n"
 
 
@@ -257,10 +259,11 @@ def _translate(event: Event, sources: dict[str, dict[str, str]], link_base: str)
 
 
 def _searching(given: object) -> dict[str, str]:
-    """A search's status, with the words the chat chose when they are text: stripped and
-    cut to :data:`MAX_WORDS`. The panel sets them as text (``docs/api.md`` §4.16 item 3)."""
+    """A search's status, with the words the chat chose when they are text: stripped, cut
+    to :data:`MAX_WORDS` and stripped again. The panel sets them as text (``docs/api.md``
+    §4.16 item 3)."""
     query = given.get("query") if isinstance(given, dict) else None
-    words = query.strip()[:MAX_WORDS] if isinstance(query, str) else ""
+    words = query.strip()[:MAX_WORDS].rstrip() if isinstance(query, str) else ""
     return {"step": "searching", "words": words} if words else {"step": "searching"}
 
 

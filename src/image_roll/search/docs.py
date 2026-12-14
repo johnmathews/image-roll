@@ -15,6 +15,7 @@ import json
 import logging
 import math
 import re
+from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -431,13 +432,39 @@ async def search_passages(server: DocsServer, query: str) -> DocsResult:
     return DocsResult(DocsState.NO_ANSWER)
 
 
+#: A panel's id, as ``X-Search-Tab`` carries it: letters, digits and hyphens.
+_TAB = re.compile(r"[A-Za-z0-9-]{1,64}")
+#: The id shared by every search that sends none, or one that is not a tab id.
+DEFAULT_TAB = ""
+
+
+def tab_of(header: str | None) -> str:
+    """The panel's id from ``X-Search-Tab``, or :data:`DEFAULT_TAB` for any other value."""
+    return header if header is not None and _TAB.fullmatch(header) else DEFAULT_TAB
+
+
+@dataclass(eq=False, slots=True)
+class _Waiter:
+    """A search waiting for the slot: its panel, its number there, and its wake-up."""
+
+    tab: str
+    number: int
+    woken: anyio.Event = field(default_factory=anyio.Event)
+    #: True once the slot is passed to it: it then holds the slot, run or not.
+    handed: bool = False
+
+
 class DocsSearches:
-    """At most one docs search on its way to the documentation server, the newest next.
+    """At most one docs search on its way to the documentation server.
 
     The documentation server runs each search to its end behind one inference slot, so
-    a search per typing pause would queue there and hold up Ask's own searches. A search
-    that is still waiting when a newer one arrives, or whose browser has gone by its turn,
-    is never sent and answers :attr:`DocsState.SUPERSEDED` (``docs/api.md`` §4.15 item 7).
+    a search per typing pause would queue there and hold up Ask's own searches. Searches
+    wait in the order they arrived, and the slot passes straight to the first of them.
+    Each panel sends an id of its own (``X-Search-Tab``, :func:`tab_of`), and a search
+    supersedes only its own panel's: one still waiting when a newer one from its panel
+    arrives, one handed the slot after that, and one whose browser has gone by its turn
+    are never sent and answer :attr:`DocsState.SUPERSEDED` (``docs/api.md`` §4.15 item 7).
+    A panel's id is forgotten once it has no search waiting.
 
     The state lives in this process. ``serve`` runs one uvicorn process with one worker,
     so one instance in the app sees every search. Ask is not held by it.
@@ -445,43 +472,79 @@ class DocsSearches:
 
     def __init__(self) -> None:
         self._busy = False
-        self._newest = 0
-        self._changed: anyio.Event | None = None
+        self._waiting: deque[_Waiter] = deque()
+        #: Each panel's newest number, and its searches not yet sent or answered.
+        self._newest: dict[str, int] = {}
+        self._pending: dict[str, int] = {}
+
+    @property
+    def tabs_tracked(self) -> int:
+        """How many panels' ids are kept: those with a search waiting."""
+        return len(self._newest)
 
     async def run(
         self,
         search: Callable[[], Awaitable[DocsResult]],
         gone: Callable[[], Awaitable[bool]],
+        tab: str = DEFAULT_TAB,
     ) -> DocsResult:
-        """``search()`` once the slot is free, unless a newer search or ``gone()`` says not."""
-        self._newest += 1
-        mine = self._newest
-        self._wake()  # an older search still waiting is superseded now, and answers at once
-        while self._busy:
-            if mine != self._newest:
-                return DocsResult(DocsState.SUPERSEDED)
-            await self._event().wait()
-        # The slot is free, so this is the newest: a newer one would have taken it, or woken
-        # this one while it waited. Taken before ``gone()``, which may yield.
-        self._busy = True
+        """``search()`` once this search has the slot, unless a newer search from its
+        panel, or ``gone()``, says not."""
+        number = self._newest.get(tab, 0) + 1
+        self._newest[tab] = number
+        self._pending[tab] = self._pending.get(tab, 0) + 1
+        try:
+            for older in [each for each in self._waiting if each.tab == tab]:
+                self._waiting.remove(older)
+                older.woken.set()  # superseded: it answers at once
+            if self._busy:
+                if not await self._wait(_Waiter(tab, number)):
+                    return DocsResult(DocsState.SUPERSEDED)
+            else:
+                self._busy = True
+        finally:
+            self._done_waiting(tab)
+        # This search holds the slot now, and passes it on however it ends.
         try:
             if await gone():
                 return DocsResult(DocsState.SUPERSEDED)
             return await search()
         finally:
+            self._hand_off()
+
+    async def _wait(self, me: _Waiter) -> bool:
+        """Waits for the slot. True when this search holds it, as the newest of its panel."""
+        self._waiting.append(me)
+        try:
+            await me.woken.wait()
+        except BaseException:
+            if me.handed:
+                self._hand_off()
+            elif me in self._waiting:
+                self._waiting.remove(me)
+            raise
+        if not me.handed:
+            return False
+        if me.number != self._newest[me.tab]:
+            # A newer search from its panel came while it was being handed the slot.
+            self._hand_off()
+            return False
+        return True
+
+    def _done_waiting(self, tab: str) -> None:
+        """One search of ``tab`` is no longer waiting. Forgets the tab when none is."""
+        self._pending[tab] -= 1
+        if self._pending[tab] == 0:
+            del self._pending[tab], self._newest[tab]
+
+    def _hand_off(self) -> None:
+        """Passes the slot to the first search waiting, or frees it."""
+        if self._waiting:
+            first = self._waiting.popleft()
+            first.handed = True
+            first.woken.set()
+        else:
             self._busy = False
-            self._wake()
-
-    def _event(self) -> anyio.Event:
-        if self._changed is None:
-            self._changed = anyio.Event()
-        return self._changed
-
-    def _wake(self) -> None:
-        """Every waiting search looks again: at the newest number, and at the slot."""
-        if self._changed is not None:
-            self._changed.set()
-            self._changed = None
 
 
 async def _search(server: DocsServer, words: str) -> bytes:

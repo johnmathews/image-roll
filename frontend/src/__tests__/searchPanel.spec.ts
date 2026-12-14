@@ -55,6 +55,14 @@ const found = (overrides: Partial<ShotSearch> = {}): ShotSearch => ({
 
 const mounted: { unmount: () => void }[] = []
 
+const passage = () => ({
+  title: 'Analysis',
+  section: '3. Sharpness',
+  path: 'docs/analysis.md',
+  snippet: 'Sharpness is measured on the preview.',
+  link: `${LINK_BASE}/doc/a`,
+})
+
 beforeEach(() => {
   fake.searchShots.mockResolvedValue(found())
   fake.searchDocs.mockResolvedValue({ state: 'ok', passages: [] })
@@ -226,18 +234,42 @@ describe('the search panel', () => {
     expect(fake.searchDocs.mock.calls[1]![0]).toBe('how is sharpness computed')
   })
 
-  it('shows nothing wrong for a docs search the server says was superseded', async () => {
+  it('shows nothing wrong for a superseded docs search, asks again, and that answer fills Docs', async () => {
     fake.searchShots.mockResolvedValue(found({ count: 0, shots: [] }))
-    fake.searchDocs.mockResolvedValue({ state: 'superseded', passages: [] })
+    fake.searchDocs.mockResolvedValueOnce({ state: 'superseded', passages: [] })
+    fake.searchDocs.mockResolvedValueOnce({ state: 'ok', passages: [passage()] })
     await openPanel()
-    await type('zzzz')
+    await type('sharpness')
     await docsPause()
     await flushPromises()
     expect(fake.searchDocs).toHaveBeenCalledTimes(1)
-    // Not "nothing found": the newer search's answer is still to come.
+    // Not "nothing found", and no line: nothing failed.
     expect(panel().textContent).not.toContain('didn’t answer')
     expect(panel().textContent).not.toContain('matches')
     expect(panel().querySelector('[role="alert"]')).toBeNull()
+    // The words on screen are asked for again after the pause (review M1), and fill Docs.
+    await docsPause()
+    await flushPromises()
+    expect(fake.searchDocs.mock.calls.map((call) => call[0])).toEqual(['sharpness', 'sharpness'])
+    expect(panel().querySelector('[data-kind="doc"]')!.textContent).toContain('Analysis')
+  })
+
+  it('sends one random tab id of its own with every docs search (review M1)', async () => {
+    await openPanel()
+    await type('sharp')
+    await docsPause()
+    await type('sharpness')
+    await docsPause()
+    const tabs = fake.searchDocs.mock.calls.map((call) => call[2] as string)
+    expect(tabs).toHaveLength(2)
+    expect(tabs[0]).toMatch(/^[0-9a-f]{32}$/)
+    expect(tabs[1]).toBe(tabs[0])
+    for (const wrapper of mounted.splice(0)) wrapper.unmount()
+    document.body.innerHTML = ''
+    await openPanel()
+    await type('blurry')
+    await docsPause()
+    expect(fake.searchDocs.mock.calls.at(-1)![2]).not.toBe(tabs[0])
   })
 
   it('asks the documentation server nothing when none is set', async () => {

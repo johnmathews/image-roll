@@ -224,7 +224,11 @@ export interface Client {
   /** Shots by file name, date, camera, reason or state, in one roll or, with `roll` null, all (§4.14). */
   searchShots(query: string, roll: string | null, signal?: AbortSignal): Promise<ShotSearch>
   /** Passages of image-roll's docs on the documentation server (§4.15). */
-  searchDocs(query: string, signal?: AbortSignal): Promise<DocsSearch>
+  /**
+   * `tab` is the panel's own id, sent as `X-Search-Tab`: the server supersedes a waiting
+   * search only by a newer one with the same id (§4.15 item 7).
+   */
+  searchDocs(query: string, signal?: AbortSignal, tab?: string): Promise<DocsSearch>
   /**
    * Asks the documentation server's chat, and reads its stream of events to the answer (§4.16).
    * Every way it can end without one fails with `no_answer`; an abort fails with `aborted`.
@@ -374,6 +378,7 @@ export function createClient(
     path: string,
     body: unknown,
     signal: AbortSignal,
+    extra: Record<string, string> = {},
   ): Promise<T> {
     const leftAfter = changes
     let response: Response
@@ -382,8 +387,8 @@ export function createClient(
         method,
         headers:
           body === undefined
-            ? { Accept: 'application/json' }
-            : { Accept: 'application/json', 'Content-Type': 'application/json' },
+            ? { Accept: 'application/json', ...extra }
+            : { Accept: 'application/json', 'Content-Type': 'application/json', ...extra },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal,
       })
@@ -433,6 +438,7 @@ export function createClient(
     body?: unknown,
     limit: number = method === 'GET' ? TIMEOUTS_MS.read : TIMEOUTS_MS.write,
     outer?: AbortSignal,
+    extra?: Record<string, string>,
   ): Promise<T> {
     const controller = new AbortController()
     let stopped = false
@@ -457,7 +463,7 @@ export function createClient(
     outer?.addEventListener('abort', stop)
     const timer = setTimeout(() => controller.abort(), limit)
     try {
-      return await Promise.race([send<T>(method, path, body, controller.signal), timeUp])
+      return await Promise.race([send<T>(method, path, body, controller.signal, extra), timeUp])
     } finally {
       clearTimeout(timer)
       outer?.removeEventListener('abort', stop)
@@ -622,13 +628,14 @@ export function createClient(
         TIMEOUTS_MS.read,
         signal,
       ),
-    searchDocs: (query, signal) =>
+    searchDocs: (query, signal, tab) =>
       request<DocsSearch>(
         'GET',
         `/api/search/docs?${searchQuery(query)}`,
         undefined,
         TIMEOUTS_MS.read,
         signal,
+        tab === undefined ? undefined : { 'X-Search-Tab': tab },
       ),
     ask,
   }

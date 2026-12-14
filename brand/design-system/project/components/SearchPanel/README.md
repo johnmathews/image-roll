@@ -52,10 +52,11 @@ The answer arrives whole: the documentation server's chat sends its reply in one
 | A search, with the words the chat chose | Searching the docs for “backup files storage”… | Searched the docs for “backup files storage” |
 | A search with no words | Searching the docs… | Searched the docs |
 | A doc read | Reading `README.md`… | Read `README.md` |
+| The same doc read again | Reading `README.md`… | Never kept: a step after it takes its place |
 | The chat writing, after at least one step | Writing the answer… | Never kept: a step after it takes its place |
 
-- **A doc read again adds no row.** The chat often reads a doc twice; the list names it once.
-- **"Writing the answer…" is only ever the last row.** When the chat searches or reads again after it, that step takes its row.
+- **A doc read again is listed done once.** The chat often reads a doc twice. While it reads it again, the last row says "Reading `README.md`…", and the earlier "Read `README.md`" stays where it was.
+- **"Writing the answer…" and a doc read again are only ever the last row.** The next step takes their row: neither is kept as a done row.
 - **The search words are the chat's own,** cut to 120 characters by the server, set as text inside curly quotes in the row's own colour. A path is in `code`.
 - **At most the 20 newest rows** are listed. The public chat takes at most 3 tool rounds, so a real answer lists far fewer.
 - **On a phone** the list is the same, at the panel's width less Stop; each row is cut with an ellipsis there sooner.

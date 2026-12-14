@@ -4,7 +4,14 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ApiError, ENDPOINTS, type Fetcher, createClient, readServerEvents } from '@/api/client'
+import {
+  ApiError,
+  ENDPOINTS,
+  type Fetcher,
+  createClient,
+  readServerEvents,
+  readStep,
+} from '@/api/client'
 import type { AskStep, DocsSearch, FoundShot, Passage, ShotSearch } from '@/api/types'
 import SearchAnswer from '@/components/SearchAnswer.vue'
 import { parseMarkdown, safeLink } from '@/lib/markdown'
@@ -18,6 +25,8 @@ import {
   parseQuery,
   PAUSE_MS,
   selectable,
+  keepStep,
+  MAX_STEPS_KEPT,
   stepRows,
   stepText,
   wanted,
@@ -441,10 +450,37 @@ describe('the steps while Ask works (mockup 261214-ask-answer, 2B)', () => {
       { kind: 'searching', words: 'is the library backed up?' },
       { kind: 'writing' },
     ])
-    // A read again after the writing row takes it away, and adds none.
+    // A read again after the writing row takes its place, as the step now (review L4).
     expect(stepRows([read('README.md'), thinking, read('README.md')])).toEqual([
       { kind: 'reading', path: 'README.md' },
+      { kind: 'reading', path: 'README.md', again: true },
     ])
+  })
+
+  it('shows a doc read again as the step now, never kept as a done row (review L4)', () => {
+    const steps = [read('A.md'), search('x'), thinking, read('A.md')]
+    expect(stepRows(steps)).toEqual([
+      { kind: 'reading', path: 'A.md' },
+      { kind: 'searching', words: 'x' },
+      { kind: 'reading', path: 'A.md', again: true },
+    ])
+    expect(stepText(stepRows(steps)[2]!, true)).toEqual({ lead: 'Reading', path: 'A.md', end: '…' })
+    // The next step takes its place; the earlier "Read A.md" stays once.
+    expect(stepRows([...steps, search('y')])).toEqual([
+      { kind: 'reading', path: 'A.md' },
+      { kind: 'searching', words: 'x' },
+      { kind: 'searching', words: 'y' },
+    ])
+    expect(stepRows([...steps, thinking]).at(-1)).toEqual({ kind: 'writing' })
+  })
+
+  it('keeps the newest 200 steps of an answer', () => {
+    let steps: AskStep[] = []
+    for (let n = 0; n < 250; n += 1) steps = keepStep(steps, search(`w${n}`))
+    expect(steps).toHaveLength(MAX_STEPS_KEPT)
+    expect(MAX_STEPS_KEPT).toBe(200)
+    expect(steps[0]).toEqual(search('w50'))
+    expect(steps.at(-1)).toEqual(search('w249'))
   })
 
   it('words each row as the mockup’s table does, now and done', () => {
@@ -752,6 +788,22 @@ describe('the search calls', () => {
       '/api/search/shots?q=DEMO+00&roll=2026-12-11_demo_01',
       '/api/search/shots?q=blurry',
     ])
+  })
+
+  it('sends the panel’s tab id with a docs search, and none without one', async () => {
+    const fetcher = vi.fn<Fetcher>(async () => new Response(JSON.stringify(docsOk())))
+    const client = createClient(fetcher)
+    await client.searchDocs('blurry', undefined, '0123abcd')
+    await client.searchDocs('blurry')
+    expect(new Headers(fetcher.mock.calls[0]![1]?.headers).get('X-Search-Tab')).toBe('0123abcd')
+    expect(new Headers(fetcher.mock.calls[1]![1]?.headers).has('X-Search-Tab')).toBe(false)
+  })
+
+  it('reads escaped characters in a step as the characters they are', () => {
+    expect(readStep('{"step":"searching","words":"caf\\u00e9 \\u2019s"}')).toEqual({
+      step: 'searching',
+      words: 'café ’s',
+    })
   })
 
   it('asks for passages with the query', async () => {

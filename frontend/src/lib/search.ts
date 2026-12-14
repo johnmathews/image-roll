@@ -191,7 +191,7 @@ function shotRows(input: Found): Row[] {
 export type StepRow =
   | { kind: 'asking' }
   | { kind: 'searching'; words: string | null }
-  | { kind: 'reading'; path: string }
+  | { kind: 'reading'; path: string; again?: true }
   | { kind: 'writing' }
 
 /** The most step rows listed: the newest. The public chat takes at most 3 tool rounds. */
@@ -199,25 +199,39 @@ export const MAX_STEP_ROWS = 20
 
 /**
  * The rows for the steps reported so far; the last is the step now. "Asking" stands alone
- * until a search or a read. A doc read again adds no row. "Writing" comes when the chat thinks
- * after a step, and is only ever the last row: any step after it takes its place.
+ * until a search or a read. "Writing" comes when the chat thinks after a step, and a doc read
+ * again shows as "Reading <path>…": both are only ever the last row, and any step after them
+ * takes their place, so the doc's earlier "Read" row stays once (brand-design calls 82, 85).
  */
 export function stepRows(steps: readonly AskStep[]): StepRow[] {
   const rows: StepRow[] = []
   const read = new Set<string>()
+  const passing = (row: StepRow | undefined): boolean =>
+    row?.kind === 'writing' || (row?.kind === 'reading' && row.again === true)
   for (const step of steps) {
+    if (passing(rows.at(-1)) && !(step.step === 'thinking' && rows.at(-1)!.kind === 'writing')) {
+      rows.pop()
+    }
     if (step.step === 'thinking') {
       if (rows.length > 0 && rows.at(-1)!.kind !== 'writing') rows.push({ kind: 'writing' })
-      continue
-    }
-    if (rows.at(-1)?.kind === 'writing') rows.pop()
-    if (step.step === 'searching') rows.push({ kind: 'searching', words: step.words })
-    else if (!read.has(step.path)) {
+    } else if (step.step === 'searching') {
+      rows.push({ kind: 'searching', words: step.words })
+    } else if (read.has(step.path)) {
+      rows.push({ kind: 'reading', path: step.path, again: true })
+    } else {
       read.add(step.path)
       rows.push({ kind: 'reading', path: step.path })
     }
   }
   return rows.length > 0 ? rows.slice(-MAX_STEP_ROWS) : [{ kind: 'asking' }]
+}
+
+/** The most steps an answer keeps: the newest. The list shows far fewer (`MAX_STEP_ROWS`). */
+export const MAX_STEPS_KEPT = 200
+
+/** `steps` with `step` added, keeping the newest {@link MAX_STEPS_KEPT}. */
+export function keepStep(steps: readonly AskStep[], step: AskStep): AskStep[] {
+  return [...steps, step].slice(-MAX_STEPS_KEPT)
 }
 
 /**

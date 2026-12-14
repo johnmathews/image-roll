@@ -144,6 +144,25 @@ def test_a_search_passes_on_the_words_the_chat_chose_stripped_and_cut_to_120(
     assert len(frames[1][1]["words"]) == ask.MAX_WORDS == 120
 
 
+def test_words_cut_at_a_space_never_end_in_one(fake_docs: FakeDocs) -> None:
+    fake_docs.chat_events = [
+        searched({"query": "a" * 119 + " more words after the cut"}),
+        event("reply", {"reply": ANSWER, "conversation_id": None}),
+    ]
+
+    assert asked(server_for(fake_docs))[0] == ("status", {"step": "searching", "words": "a" * 119})
+
+
+def test_an_event_is_ascii_json_so_a_lone_surrogate_can_be_written() -> None:
+    """Review L5: the chat's JSON may hold an escaped lone surrogate, which UTF-8 cannot
+    encode. Escaped as ASCII it reaches the browser as the JSON it was."""
+    text = ask.frame("status", {"step": "searching", "words": "caf\u00e9 \ud800"})
+
+    assert text.encode("utf-8") == (
+        b'event: status\ndata: {"step":"searching","words":"caf\\u00e9 \\ud800"}\n\n'
+    )
+
+
 @pytest.mark.parametrize(
     "given",
     [{"query": 42}, {"query": None}, {"query": ["a"]}, {"query": "   "}, {}, "backup", None],

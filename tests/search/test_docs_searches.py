@@ -13,6 +13,7 @@ from image_roll.search.docs import (
     DocsServer,
     DocsState,
     search_passages,
+    tab_of,
 )
 from tests.search.fake_docs import LINK_BASE, TOKEN, FakeDocs, row
 
@@ -120,6 +121,178 @@ def test_a_search_that_fails_frees_the_slot_for_the_next() -> None:
         assert await asyncio.wait_for(gate.run(searches("b"), here), timeout=1) == OK
 
     asyncio.run(scenario())
+
+
+def test_a_newer_search_from_another_tab_supersedes_nothing_and_each_tab_gets_its_answer() -> None:
+    """Review M1: one number for the whole process let tab B's search supersede tab A's
+    newest, which A then dropped, so A's Docs stayed empty for good."""
+
+    async def scenario() -> None:
+        searches, gate = Searches(), DocsSearches()
+        a = asyncio.create_task(gate.run(searches("a", hold=True), here, tab="tab-1"))
+        await turn()
+        b = asyncio.create_task(gate.run(searches("b"), here, tab="tab-1"))
+        await turn()
+        x = asyncio.create_task(gate.run(searches("x"), here, tab="tab-2"))
+        await turn()
+        assert not b.done()  # still waiting: tab-2 does not supersede it
+
+        searches.held["a"].set()
+        assert await asyncio.wait_for(a, timeout=1) == OK
+        assert await asyncio.wait_for(b, timeout=1) == OK
+        assert await asyncio.wait_for(x, timeout=1) == OK
+        assert searches.sent == ["a", "b", "x"]  # in the order they arrived, one at a time
+        assert gate.tabs_tracked == 0
+
+    asyncio.run(scenario())
+
+
+def test_the_same_tabs_newer_search_still_supersedes_its_waiting_one() -> None:
+    async def scenario() -> None:
+        searches, gate = Searches(), DocsSearches()
+        a = asyncio.create_task(gate.run(searches("a", hold=True), here, tab="tab-1"))
+        await turn()
+        x = asyncio.create_task(gate.run(searches("x"), here, tab="tab-2"))
+        b = asyncio.create_task(gate.run(searches("b"), here, tab="tab-1"))
+        await turn()
+        c = asyncio.create_task(gate.run(searches("c"), here, tab="tab-1"))
+        assert await asyncio.wait_for(b, timeout=1) == SUPERSEDED
+
+        searches.held["a"].set()
+        assert [await a, await x, await c] == [OK, OK, OK]
+        assert searches.sent == ["a", "x", "c"]
+
+    asyncio.run(scenario())
+
+
+def test_a_waiter_woken_by_a_newer_search_never_takes_the_slot_before_it() -> None:
+    """Review L2: A on its way, B waiting; C arrives and wakes B, and A finishes before B
+    runs again. B must not be sent ahead of C."""
+
+    async def scenario() -> None:
+        searches, gate = Searches(), DocsSearches()
+        a = asyncio.create_task(gate.run(searches("a", hold=True), here))
+        await turn()
+        b = asyncio.create_task(gate.run(searches("b"), here))
+        await turn()
+        # In one step: C arrives, and A's search ends, before B can run again.
+        c = asyncio.create_task(gate.run(searches("c"), here))
+        searches.held["a"].set()
+        assert await asyncio.wait_for(b, timeout=1) == SUPERSEDED
+        assert [await a, await c] == [OK, OK]
+        assert searches.sent == ["a", "c"]
+
+    asyncio.run(scenario())
+
+
+def test_a_waiter_handed_the_slot_after_a_newer_search_from_its_tab_passes_it_on() -> None:
+    async def scenario() -> None:
+        searches, gate = Searches(), DocsSearches()
+        a = asyncio.create_task(gate.run(searches("a", hold=True), here))
+        await turn()
+        b = asyncio.create_task(gate.run(searches("b"), here))
+        await turn()
+        # A ends and hands B the slot; C comes from B's tab before B runs again. C starts
+        # eagerly, so it arrives in this step, ahead of B's wake-up.
+        searches.held["a"].set()
+        await asyncio.sleep(0)
+        assert a.done()
+        assert not b.done()
+        asyncio.get_running_loop().set_task_factory(asyncio.eager_task_factory)
+        c = asyncio.create_task(gate.run(searches("c"), here))
+        asyncio.get_running_loop().set_task_factory(None)
+        assert [await a, await b, await c] == [OK, SUPERSEDED, OK]
+        assert searches.sent == ["a", "c"]
+        assert gate.tabs_tracked == 0
+
+    asyncio.run(scenario())
+
+
+def test_a_waiting_search_that_is_cancelled_leaves_the_queue_and_the_slot_free() -> None:
+    async def scenario() -> None:
+        searches, gate = Searches(), DocsSearches()
+        a = asyncio.create_task(gate.run(searches("a", hold=True), here))
+        await turn()
+        b = asyncio.create_task(gate.run(searches("b"), here, tab="tab-2"))
+        await turn()
+        b.cancel()
+        await turn()
+        searches.held["a"].set()
+        assert await a == OK
+        assert await asyncio.wait_for(gate.run(searches("c"), here), timeout=1) == OK
+        assert searches.sent == ["a", "c"]
+        assert gate.tabs_tracked == 0
+
+    asyncio.run(scenario())
+
+
+def test_a_search_cancelled_once_handed_the_slot_passes_it_on() -> None:
+    async def scenario() -> None:
+        searches, gate = Searches(), DocsSearches()
+        a = asyncio.create_task(gate.run(searches("a", hold=True), here))
+        await turn()
+        b = asyncio.create_task(gate.run(searches("b"), here, tab="tab-2"))
+        c = asyncio.create_task(gate.run(searches("c"), here, tab="tab-3"))
+        await turn()
+        searches.held["a"].set()
+        await asyncio.sleep(0)
+        assert a.done()  # and B is handed the slot, but has not run again yet
+        b.cancel()
+        assert await asyncio.wait_for(c, timeout=1) == OK
+        assert b.cancelled()
+        assert searches.sent == ["a", "c"]
+        assert gate.tabs_tracked == 0
+
+    asyncio.run(scenario())
+
+
+def test_a_search_cancelled_once_superseded_leaves_nothing_behind() -> None:
+    async def scenario() -> None:
+        searches, gate = Searches(), DocsSearches()
+        a = asyncio.create_task(gate.run(searches("a", hold=True), here))
+        await turn()
+        b = asyncio.create_task(gate.run(searches("b"), here))
+        await turn()
+        asyncio.get_running_loop().set_task_factory(asyncio.eager_task_factory)
+        c = asyncio.create_task(gate.run(searches("c"), here))
+        asyncio.get_running_loop().set_task_factory(None)
+        b.cancel()  # superseded by C, and cancelled before it runs again
+        searches.held["a"].set()
+        assert [await a, await c] == [OK, OK]
+        assert b.cancelled()
+        assert searches.sent == ["a", "c"]
+        assert gate.tabs_tracked == 0
+
+    asyncio.run(scenario())
+
+
+def test_the_tabs_tracked_are_only_those_with_a_search_waiting() -> None:
+    async def scenario() -> None:
+        searches, gate = Searches(), DocsSearches()
+        for n in range(50):
+            assert await gate.run(searches(f"s{n}"), here, tab=f"tab-{n}") == OK
+        assert gate.tabs_tracked == 0
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    ("header", "tab"),
+    [
+        ("3f2a9c0e-77b1-4c5e-9a0d-1b2c3d4e5f60", "3f2a9c0e-77b1-4c5e-9a0d-1b2c3d4e5f60"),
+        ("a" * 64, "a" * 64),
+        ("a" * 65, ""),
+        ("tab one", ""),
+        ("tab/1", ""),
+        ("tæb", ""),
+        ("", ""),
+        (None, ""),
+    ],
+)
+def test_a_tab_id_is_taken_only_when_it_is_short_letters_digits_and_hyphens(
+    header: str | None, tab: str
+) -> None:
+    assert tab_of(header) == tab
 
 
 def test_the_documentation_server_has_one_search_from_image_roll_at_a_time(
