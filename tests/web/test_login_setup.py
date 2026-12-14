@@ -482,8 +482,8 @@ def test_hash_password_says_when_the_password_is_the_demo_one_or_short(
     _, short_err = capsys.readouterr()
 
     assert "demo password" in demo_err
-    assert "12 characters" in short_err
-    assert "12 characters" not in demo_err
+    assert "15 characters" in short_err
+    assert "15 characters" not in demo_err
 
 
 def test_a_password_keeps_its_spaces(

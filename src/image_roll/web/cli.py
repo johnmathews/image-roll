@@ -22,7 +22,7 @@ from image_roll.config import (
 from image_roll.demo.login import DEMO_PASSWORD, DEMO_USER, with_demo_login
 from image_roll.errors import ImageRollError
 from image_roll.web.app import create_app
-from image_roll.web.auth import is_loopback, length_problem, login_from
+from image_roll.web.auth import MIN_PASSWORD_CHARACTERS, is_loopback, length_problem, login_from
 from image_roll.web.guard import ANY_HOST
 from image_roll.web.passwords import hash_password
 
@@ -31,8 +31,9 @@ if TYPE_CHECKING:
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8420
-#: Below this many characters ``hash-password`` says that the password is short.
-SHORT_PASSWORD = 12
+#: Below this many characters ``hash-password`` says that the password is short: the
+#: length Profile asks of a new password (ADR-0016).
+SHORT_PASSWORD = MIN_PASSWORD_CHARACTERS
 #: Who a password set by ``reset-password`` is logged as, in the catalogue.
 RESET_ACTOR = "reset-password"
 
