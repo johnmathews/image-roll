@@ -5,8 +5,9 @@
  * view, never the browser's full screen.
  *
  * The contact sheet and the shot detail view mount it, and keep their keys: L, H, P, U, X, Z, E
- * and ⇧E act on the store whichever of the three shows. J and K, like ↓ and ↑, do nothing here. Esc is the view's own: Reka UI's dialog
- * closes it, and the screen under it leaves Esc alone while the view is open.
+ * and ⇧E act on the store whichever of the three shows. J and K, like ↓ and ↑, do nothing here.
+ * Esc is the view's own: Reka UI's dialog closes it, and the screen under it leaves Esc alone
+ * while the view is open.
  *
  * It takes the palette's layer, z-10, over the sheet's own z-10 pieces because it comes later in
  * the page; the palette, opened over it, comes later still.
