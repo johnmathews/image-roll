@@ -106,7 +106,7 @@ sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-r
 sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll paths'
 ```
 
-1. The Immich API key needs permission to upload assets and create stacks.
+1. The Immich API key belongs to the Immich user whose library receives the photos. It needs permission to upload assets, create stacks, and create and assign tags ([ADR-0018](adr/0018-every-upload-is-tagged-with-its-roll.md)). Only a key with all permissions has been tried.
 2. **Root owns the settings file and the service user only reads it**, through the group `image-roll` (mode 640). The same holds for the folder `/etc/image-roll`, for `/usr/local/sbin/image-roll-ingest-card` and for `/opt/image-roll`. The service user reads card files nobody has checked and serves the web app. The card ingest runs as root, so a file that user could change must never decide what root runs.
 3. The card ingest unit loads no environment file. Its script takes the user (`image-roll`), the binary (`/opt/image-roll/bin/image-roll`) and `PATH` from its own first lines. For another install path, edit those lines in the installed script.
 4. systemd and the card script read the settings file as plain `NAME=value` lines and run nothing in it. The two `sh -c` lines above read it with the shell, so they need values with no spaces and no shell characters. For a value that has them, give the variables on the command line instead.
@@ -278,7 +278,7 @@ image-roll remove-roll <roll>          # says what is lost and asks for yes. --y
 
 3. The card can be ingested again: the files of a removed roll are new to ingest. The new roll gets the next free name of the day.
 4. A roll whose inbox folder was already deleted by hand is removed the same way. Until it is, every ingest of a card that holds its files is refused ([ADR-0008](adr/0008-a-duplicate-needs-its-copy-on-disk.md)).
-5. A roll that is approved or further is refused. Let it finish: keep only what is wanted in the review before the approval, or remove the photos in Immich afterwards.
+5. A roll that is approved or further is refused. Let it finish: keep only what is wanted in the review before the approval, or remove the photos in Immich afterwards (§7.8).
 
 ### 7.4 Rescue a shot you did not keep
 
@@ -353,6 +353,16 @@ sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-r
    `IMAGE_ROLL_LOGIN_PASSWORD_HASH` logs in again, and every session made with the catalogue's password ends. A session made with the settings file's password before the first change holds again until it runs out: to end those too, replace `IMAGE_ROLL_SESSION_SECRET` and restart the web unit. When that password is forgotten too, make a new hash with `image-roll hash-password`, put it in the setting (§4 item 6) and restart the web unit.
 5. The command changes nothing and says why when the login is not set up (§4 item 6), when there is no catalogue at the settings' path (the dataset is not mounted, or the settings name another place), and when the two passwords typed differ or the password is too short.
 6. The catalogue's event log records each change as `password_changed` or `password_forgotten`, with the time and the user name. It never records the password or its hash.
+
+### 7.8 Clear a roll out of Immich
+
+Every upload tags each asset it adds `image-roll/<roll>` ([ADR-0018](adr/0018-every-upload-is-tagged-with-its-roll.md)). To take a roll back out of Immich, for example after a trial upload:
+
+1. In Immich, open the tag `image-roll/<roll>` (under the parent tag `image-roll`) and check that it holds only that roll's photos and videos.
+2. Select them all and delete them. Immich moves them to its trash. Empty the trash to free the space, or restore from it to undo.
+3. Delete the tag `image-roll/<roll>` once it is empty.
+
+Only what the upload added carries the tag. An asset Immich held before the upload has no tag and stays. Nothing in image-roll changes: the roll stays closed, its keepers stay in `library/YYYY/MM/DD/`, and the files not kept stay in `_rejected/<roll>/` until the sweep. To send the keepers to Immich again, upload them by hand from `library/` with `immich-go upload from-folder` and the flags in [promote-upload.md](promote-upload.md) §6.
 
 ## 8. Checks on real hardware
 

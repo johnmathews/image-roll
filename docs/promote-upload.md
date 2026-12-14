@@ -1,6 +1,6 @@
 # Promote, upload and retention
 
-**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([promote tests](../tests/promote/test_promote.py), [upload-trigger tests](../tests/promote/test_upload_trigger.py) with real inotify on Linux, [upload tests](../tests/upload/test_immich_go.py), [archive tests](../tests/upload/test_archive.py), [close tests](../tests/upload/test_close.py), [sweep tests](../tests/retention/test_sweep.py), [remove-roll tests](../tests/retention/test_remove_roll.py), against a fake immich-go and on one local disk. No real upload and no sweep of real photos has run). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`, `src/image_roll/retention/`.
+**Status:** active. **Last updated:** 2026-12-14. **Last verified:** 2026-12-13 ([promote tests](../tests/promote/test_promote.py), [upload-trigger tests](../tests/promote/test_upload_trigger.py) with real inotify on Linux, [upload tests](../tests/upload/test_immich_go.py), [archive tests](../tests/upload/test_archive.py), [close tests](../tests/upload/test_close.py), [sweep tests](../tests/retention/test_sweep.py), [remove-roll tests](../tests/retention/test_remove_roll.py), against a fake immich-go and on one local disk. No real upload and no sweep of real photos has run). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`, `src/image_roll/retention/`.
 
 > Purpose
 >
@@ -166,8 +166,8 @@ Run twice: on a roll that is `closed`, upload changes nothing, says so and exits
 ```
 IMMICH_GO_UPLOAD_API_KEY=<key> \
 <immich-go> upload from-folder --server=<url> --no-ui --pause-immich-jobs=false \
-    --manage-raw-jpeg=StackCoverJPG --log-file=<log> --log-type=JSON [--dry-run] \
-    <root>/20_outbox/<roll>
+    --manage-raw-jpeg=StackCoverJPG --tag=image-roll/<roll> --log-file=<log> --log-type=JSON \
+    [--dry-run] <root>/20_outbox/<roll>
 ```
 
 1. `<immich-go>` is `IMAGE_ROLL_IMMICH_GO`, `<url>` is `IMAGE_ROLL_IMMICH_SERVER` and `<key>` is `IMAGE_ROLL_IMMICH_API_KEY`.
@@ -176,7 +176,8 @@ IMMICH_GO_UPLOAD_API_KEY=<key> \
 4. `--log-type=JSON` makes every log line one JSON object with a `level` field, for example `{"time":"…","level":"ERROR","msg":"Can't create stack","error":"…"}`.
 5. immich-go's stdout is discarded: without a terminal it prints a progress line twice a second. Upload keeps the last 200 lines of its stderr and shows the last 20 in the error and in `FAILED`.
 6. immich-go masks the key in its own log file and leaves the last four characters readable.
-7. immich-go also reads a file named `immich-go.toml`, `.yaml` or `.json` from its working directory when one exists. The flags above take precedence over it.
+7. `--tag=image-roll/<roll>` tags every asset the upload adds with its roll, so the roll can be found in Immich and cleared out of it ([ADR-0018](adr/0018-every-upload-is-tagged-with-its-roll.md), [runbook.md](runbook.md) §7.8). An asset Immich already held gets no tag.
+8. immich-go also reads a file named `immich-go.toml`, `.yaml` or `.json` from its working directory when one exists. The flags above take precedence over it.
 
 ## 7. What counts as success
 

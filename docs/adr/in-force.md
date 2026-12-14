@@ -47,7 +47,9 @@
 
 - A file immich-go leaves out of a clean upload (a `WARN` file event such as `discovered unknown file`) is recorded as not in Immich, in the same transaction that records the upload. A duplicate of an asset Immich holds counts as in Immich. The file still moves to `uploaded`, is archived into `library/` and loses its inbox copy at the close. The summary and the review API name it. (0014)
 
-- **In force:** 0006, 0009, 0014
+- Every upload tags each asset it adds `image-roll/<roll>`, so a roll can be found in Immich and cleared out of it by its tag. An asset Immich held before the upload gets no tag. (0018)
+
+- **In force:** 0006, 0009, 0014, 0018
 
 ## 5. Review app
 
