@@ -1,4 +1,5 @@
-// W11 criterion 1, second half: J, K, P, X, Z and ⏎ work without a mouse. No test here clicks.
+// W11 criterion 1, second half: H, J, K, L, P, U, X, Z and ⏎ work without a mouse. No test here
+// clicks. The moves are vim's beside the arrows (brand-design.md §10, call 87).
 import type { Page } from '@playwright/test'
 
 import {
@@ -22,21 +23,21 @@ async function hold(page: Page, key: string, repeats: number): Promise<void> {
   await page.keyboard.up(key)
 }
 
-test('J and K walk every shot across the groups and stop at the ends', async ({ page, demo }) => {
+test('L and H walk every shot across the groups and stop at the ends', async ({ page, demo }) => {
   const order = readingOrder(await apiRoll(demo)).map((shot) => shot.id)
   await openSheet(page, demo)
   expect(await focusedId(page)).toBe(order[0])
 
   const walked: number[] = [order[0]!]
   for (let press = 1; press < order.length; press += 1) {
-    await page.keyboard.press('j')
+    await page.keyboard.press('l')
     walked.push(await focusedId(page))
   }
   expect(walked).toEqual(order)
 
-  await page.keyboard.press('j') // the last shot: J stays
+  await page.keyboard.press('l') // the last shot: L stays
   expect(await focusedId(page)).toBe(order.at(-1))
-  await page.keyboard.press('k')
+  await page.keyboard.press('h')
   expect(await focusedId(page)).toBe(order.at(-2))
   await page.keyboard.press('ArrowLeft')
   expect(await focusedId(page)).toBe(order.at(-3))
@@ -51,7 +52,7 @@ test('the focused shot holds the browser’s focus and the ring, and scrolls int
   const order = readingOrder(await apiRoll(demo)).map((shot) => shot.id)
   await openSheet(page, demo)
 
-  for (let press = 0; press < order.length - 1; press += 1) await page.keyboard.press('j')
+  for (let press = 0; press < order.length - 1; press += 1) await page.keyboard.press('l')
   const last = tile(page, order.at(-1)!)
   await expect(last).toBeFocused()
   await expect(last).toBeInViewport()
@@ -77,6 +78,28 @@ test('the arrows move by a row, into the next group', async ({ page, demo }) => 
 
   await page.keyboard.press('ArrowUp')
   expect(await focusedId(page)).toBe(first)
+})
+
+test('J and K move by a row as ↓ and ↑ do, and never to the next shot', async ({ page, demo }) => {
+  const roll = await apiRoll(demo)
+  await openSheet(page, demo)
+  const first = roll.groups[0]!.shots[0]!.id
+  const below = roll.groups[1]!.shots[0]!.id
+  expect(roll.groups[0]!.shots[1]!.id).not.toBe(below) // the next shot is not the one below
+
+  await page.keyboard.press('j')
+  expect(await focusedId(page)).toBe(below)
+  await page.keyboard.press('k')
+  expect(await focusedId(page)).toBe(first)
+  await page.keyboard.press('k') // the top row: K stays, as ↑ does
+  expect(await focusedId(page)).toBe(first)
+
+  // The shot detail view has no rows: J and K do nothing there, as ↓ and ↑ do nothing.
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`/shots/${first}$`))
+  await page.keyboard.press('j')
+  await page.keyboard.press('k')
+  await expect(page).toHaveURL(new RegExp(`/shots/${first}$`))
 })
 
 test('the sheet is one tab stop', async ({ page, demo }) => {
@@ -105,7 +128,7 @@ test('P keeps, U clears the keep and Z undoes, and the counts and the toast foll
   await expect(tile(page, first.id).locator('svg.pencil')).toHaveAttribute('data-state', 'keep')
   await expect(count('kept')).toHaveText('1')
   await expect(page.locator('[data-part="toast"]')).toContainText(`Kept ${first.name}.`)
-  expect(await focusedId(page)).toBe(second.id) // P moves on, as J does
+  expect(await focusedId(page)).toBe(second.id) // P moves on, as L does
 
   await expect(count('not-kept')).toHaveText(String(order.length - 1))
   await expect(page.locator('[data-part="approve-note"]')).toContainText(
@@ -115,7 +138,7 @@ test('P keeps, U clears the keep and Z undoes, and the counts and the toast foll
   await page.keyboard.press('p')
   await expect(tile(page, second.id).locator('[data-part="state"]')).toHaveText('Kept')
   await expect(count('kept')).toHaveText('2')
-  await page.keyboard.press('k')
+  await page.keyboard.press('h')
   await page.keyboard.press('u')
   await expect(tile(page, second.id).locator('[data-part="state"]')).toHaveText('Undecided')
   await expect(tile(page, second.id).locator('svg.pencil')).toHaveCount(0)
@@ -145,14 +168,14 @@ test('P keeps, U clears the keep and Z undoes, and the counts and the toast foll
   expect(await hasFocus(page)).toBe(true)
 })
 
-test('⏎ opens the shot, J and K move on, and Esc goes back to the same shot', async ({
+test('⏎ opens the shot, L and H move on, and Esc goes back to the same shot', async ({
   page,
   demo,
 }) => {
   const order = readingOrder(await apiRoll(demo))
   await openSheet(page, demo)
-  await page.keyboard.press('j')
-  await page.keyboard.press('j')
+  await page.keyboard.press('l')
+  await page.keyboard.press('l')
   const opened = order[2]!
 
   await page.keyboard.press('Enter')
@@ -160,11 +183,11 @@ test('⏎ opens the shot, J and K move on, and Esc goes back to the same shot', 
   await expect(page.getByRole('heading', { level: 1 })).toContainText(opened.name)
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
 
-  await page.keyboard.press('j')
+  await page.keyboard.press('l')
   await expect(page.getByRole('heading', { level: 1 })).toContainText(order[3]!.name)
   await expect(page).toHaveURL(new RegExp(`/shots/${order[3]!.id}$`))
-  await page.keyboard.press('k')
-  await page.keyboard.press('k')
+  await page.keyboard.press('h')
+  await page.keyboard.press('h')
   await expect(page.getByRole('heading', { level: 1 })).toContainText(order[1]!.name)
   expect(await hasFocus(page)).toBe(true)
 
@@ -194,12 +217,12 @@ test('P and U work in the shot detail view, load the next shot, and the sheet sh
   await expect(page).toHaveURL(new RegExp(`/shots/${order[1]!.id}$`))
   await expect(heading).toBeFocused()
   await expect(state).toHaveText('Undecided')
-  await page.keyboard.press('k')
+  await page.keyboard.press('h')
   await expect(state).toHaveText('Kept')
   await expect(clear).toBeEnabled()
   await page.keyboard.press('u')
   await expect(heading).toContainText(order[1]!.name)
-  await page.keyboard.press('k')
+  await page.keyboard.press('h')
   await expect(state).toHaveText('Undecided')
   await page.keyboard.press('p')
   await page.keyboard.press('Escape')
@@ -210,7 +233,7 @@ test('P and U work in the shot detail view, load the next shot, and the sheet sh
 test('P on the last shot keeps it and leaves focus there', async ({ page, freshDemo }) => {
   const order = readingOrder(await apiRoll(freshDemo))
   await openSheet(page, freshDemo)
-  for (let press = 1; press < order.length; press += 1) await page.keyboard.press('j')
+  for (let press = 1; press < order.length; press += 1) await page.keyboard.press('l')
   const last = order.at(-1)!
 
   await page.keyboard.press('p')
@@ -228,7 +251,7 @@ test('P moves across a group boundary, and P on a kept shot moves on with no toa
   const group = roll.groups[0]!.shots
   const next = roll.groups[1]!.shots[0]!
   await openSheet(page, freshDemo)
-  for (let press = 1; press < group.length; press += 1) await page.keyboard.press('j')
+  for (let press = 1; press < group.length; press += 1) await page.keyboard.press('l')
 
   await page.keyboard.press('p') // the last shot of the first group
   await expect(page.locator('[data-part="toast"]')).toContainText(`Kept ${group.at(-1)!.name}.`)
@@ -241,7 +264,7 @@ test('P moves across a group boundary, and P on a kept shot moves on with no toa
     if (request.method() !== 'GET') writes.push(request.url())
   })
 
-  await page.keyboard.press('k') // back to the kept shot
+  await page.keyboard.press('h') // back to the kept shot
   await page.keyboard.press('p') // kept already: nothing changes, focus moves on
   expect(await focusedId(page)).toBe(next.id)
   await page.keyboard.press('u') // undecided already: nothing changes, focus moves on
@@ -275,7 +298,7 @@ test('the command palette opens on the keyboard, runs a command and gives focus 
 }) => {
   const order = readingOrder(await apiRoll(demo)).map((shot) => shot.id)
   await openSheet(page, demo)
-  await page.keyboard.press('j')
+  await page.keyboard.press('l')
 
   await page.keyboard.press('Control+k')
   const palette = page.getByRole('dialog', { name: 'Commands', exact: true })
@@ -336,7 +359,7 @@ test('a held Z undoes one action, not every action', async ({ page, freshDemo })
   await expect(page.locator('[data-part="toast"]')).toContainText('Undone.')
   // Writes go to the server in order, so once this keep is saved every undo before it has run.
   // Focus went to the shot the undo restored, the third: the fourth is kept from there.
-  await page.keyboard.press('j')
+  await page.keyboard.press('l')
   await page.keyboard.press('p')
   await expect
     .poll(async () => shotOf(await apiRoll(freshDemo), order[3]!.id).decision)
@@ -388,16 +411,16 @@ test('a held ⏎ on a button presses it once: Retry undo undoes one action', asy
   expect(undos).toEqual(['POST'])
 })
 
-test('a held J keeps walking, and a held P, U or ⏎ acts once and moves once', async ({
+test('a held L keeps walking, and a held P, U or ⏎ acts once and moves once', async ({
   page,
   freshDemo,
 }) => {
   const order = readingOrder(await apiRoll(freshDemo))
   await openSheet(page, freshDemo)
 
-  await hold(page, 'j', 4)
+  await hold(page, 'l', 4)
   expect(await focusedId(page)).toBe(order[5]!.id)
-  await hold(page, 'k', 2)
+  await hold(page, 'h', 2)
   expect(await focusedId(page)).toBe(order[2]!.id)
 
   const writes: string[] = []
@@ -407,7 +430,7 @@ test('a held J keeps walking, and a held P, U or ⏎ acts once and moves once', 
   await hold(page, 'p', 6)
   await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(1)
   expect(await focusedId(page)).toBe(order[3]!.id) // one keep, one move
-  await page.keyboard.press('k')
+  await page.keyboard.press('h')
   await hold(page, 'u', 6)
   await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(0)
   expect(writes).toEqual([

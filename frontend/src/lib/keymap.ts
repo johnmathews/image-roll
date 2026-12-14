@@ -4,7 +4,8 @@
  * shortcut sheet lists it; the shortcut bar and the command palette take their keycaps from it.
  * A new key is one row here, and its handler on its screen or in App.vue.
  *
- * A key is listed only once its screen exists.
+ * A key is listed only once its screen exists. The moves are vim's beside the arrows: H and L the
+ * previous and the next shot, J and K the shot below and above (brand-design.md §10, call 87).
  */
 import * as copy from './copy'
 
@@ -76,14 +77,17 @@ export interface KeymapContext {
 
 /** The keycaps, as every place that draws a key draws them. */
 export const CAPS = {
+  h: { k: 'H' },
   j: { k: 'J' },
   k: { k: 'K' },
+  l: { k: 'L' },
   right: { k: '→', name: 'Right arrow' },
   left: { k: '←', name: 'Left arrow' },
   down: { k: '↓', name: 'Down arrow' },
   up: { k: '↑', name: 'Up arrow' },
   p: { k: 'P' },
   u: { k: 'U' },
+  x: { k: 'X' },
   z: { k: 'Z' },
   e: { k: 'E' },
   g: { k: 'G' },
@@ -117,20 +121,20 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
       id: 'nextShot',
       group: 'moving',
       label: copy.actions.nextShot,
-      ways: [[CAPS.j], [CAPS.right]],
+      ways: [[CAPS.l], [CAPS.right]],
     },
     {
       id: 'previousShot',
       group: 'moving',
       label: copy.actions.previousShot,
-      ways: [[CAPS.k], [CAPS.left]],
+      ways: [[CAPS.h], [CAPS.left]],
     },
     {
       id: 'rowMove',
       group: 'moving',
       label: copy.actions.shotBelowOrAbove,
       note: notes.contactSheet,
-      ways: [[CAPS.down], [CAPS.up]],
+      ways: [[CAPS.j], [CAPS.k], [CAPS.down], [CAPS.up]],
     },
     {
       id: 'keep',
@@ -144,7 +148,7 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
       group: 'deciding',
       label: copy.actions.clearKeep,
       note: notes.thenNext,
-      ways: [[CAPS.u]],
+      ways: [[CAPS.u], [CAPS.x]],
     },
     { id: 'undo', group: 'deciding', label: copy.actions.undoLast, ways: [[CAPS.z]] },
     {
@@ -180,8 +184,8 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
       id: 'back',
       group: 'viewing',
       label: copy.actions.backToSheet,
-      note: notes.shotView,
-      ways: [[CAPS.esc]],
+      note: notes.backToSheet,
+      ways: [[CAPS.esc], [CAPS.g]],
     },
     { id: 'rollList', group: 'going', label: copy.actions.rollList, ways: [[CAPS.g, CAPS.r]] },
     {

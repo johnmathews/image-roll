@@ -252,12 +252,12 @@ test('a roll nobody touched is approved only at the third press, and keeps nothi
   await saysNoThirdState(page, 'the roll with nothing kept', true)
 })
 
-// Acceptance criterion 3, on the keyboard: X is no key at all.
-test('X does nothing on the sheet and in the shot view, U clears a keep, and a second P leaves it kept', async ({
+// Acceptance criterion 3, on the keyboard: X is U's second key (call 87), and never a reject.
+test('X clears a keep as U does on the sheet and in the shot view, and a second P leaves it kept', async ({
   page,
   freshDemo,
 }) => {
-  const [first, second] = readingOrder(await apiRoll(freshDemo))
+  const [first, second, third] = readingOrder(await apiRoll(freshDemo))
   await openSheet(page, freshDemo)
   const writes: string[] = []
   page.on('request', (request) => {
@@ -267,37 +267,51 @@ test('X does nothing on the sheet and in the shot view, U clears a keep, and a s
   })
   const drawn = () =>
     page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))))
+  const keep = `PUT /api/shots/${first!.id}/decision {"decision":"keep"}`
+  const clear = `PUT /api/shots/${first!.id}/decision {"decision":"undecided"}`
 
-  // X on an undecided shot, then on a kept one, on the sheet.
-  await page.keyboard.press('x')
+  // ⇧X is no key. X on an undecided shot changes nothing and moves on, as U does.
   await page.keyboard.press('Shift+x')
   await drawn()
+  await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(first!.id))
+  await page.keyboard.press('x')
+  await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(second!.id))
   await expect(tile(page, first!.id).locator('[data-part="state"]')).toHaveText('Undecided')
   await expect(toast(page)).toHaveCount(0)
   expect(writes).toEqual([])
+
+  // X on a kept shot clears the keep, says so, and moves on; Z brings the keep back.
+  await page.keyboard.press('h')
   await page.keyboard.press('p')
   await expect(toast(page)).toContainText(`Kept ${first!.name}.`)
   await expect(count(page, 'kept')).toHaveText('1')
-  await page.keyboard.press('k') // P moved on: back to the kept shot
+  await page.keyboard.press('h') // P moved on: back to the kept shot
   await page.keyboard.press('x')
-  await drawn()
-  await expect(tile(page, first!.id).locator('[data-part="state"]')).toHaveText('Kept')
+  await expect(toast(page)).toContainText(`Cleared the keep on ${first!.name}.`)
+  await expect(tile(page, first!.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  await expect(count(page, 'kept')).toHaveText('0')
+  await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(second!.id))
+  await expect
+    .poll(async () => shotOf(await apiRoll(freshDemo), first!.id).decision)
+    .toBe('undecided')
+  expect(writes).toEqual([keep, clear])
+  await page.keyboard.press('z')
+  await expect(toast(page)).toContainText(`Undone. ${first!.name} is kept again.`)
   await expect(count(page, 'kept')).toHaveText('1')
-  const keep = `PUT /api/shots/${first!.id}/decision {"decision":"keep"}`
-  expect(writes).toEqual([keep])
+  await expect.poll(async () => shotOf(await apiRoll(freshDemo), first!.id).decision).toBe('keep')
 
   // P again: the shot stays kept, and focus moves on. A double press never takes a keep away.
+  const afterUndo = writes.length
   await page.keyboard.press('p')
   await drawn()
   await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(second!.id))
   await expect(tile(page, first!.id).locator('[data-part="state"]')).toHaveText('Kept')
   await expect(count(page, 'kept')).toHaveText('1')
   await expect.poll(async () => shotOf(await apiRoll(freshDemo), first!.id).decision).toBe('keep')
-  for (const write of writes) expect(write).toBe(keep)
+  expect(writes).toHaveLength(afterUndo)
 
-  // U clears it, and Z brings it back.
-  const before = writes.length
-  await page.keyboard.press('k')
+  // U clears it too, and Z brings it back.
+  await page.keyboard.press('h')
   await page.keyboard.press('u')
   await expect(toast(page)).toContainText(`Cleared the keep on ${first!.name}.`)
   await expect(tile(page, first!.id).locator('[data-part="state"]')).toHaveText('Undecided')
@@ -305,42 +319,52 @@ test('X does nothing on the sheet and in the shot view, U clears a keep, and a s
   await expect
     .poll(async () => shotOf(await apiRoll(freshDemo), first!.id).decision)
     .toBe('undecided')
-  expect(writes.slice(before)).toEqual([
-    `PUT /api/shots/${first!.id}/decision {"decision":"undecided"}`,
-  ])
   await page.keyboard.press('z')
   await expect(toast(page)).toContainText(`Undone. ${first!.name} is kept again.`)
   await expect(count(page, 'kept')).toHaveText('1')
   await expect.poll(async () => shotOf(await apiRoll(freshDemo), first!.id).decision).toBe('keep')
 
-  // The shot view: X does nothing there either, on a kept shot and on an undecided one.
+  // The shot view: X clears a keep there too and loads the next shot; on an undecided shot it
+  // writes nothing and moves on.
   await page.keyboard.press('Enter')
+  const heading = page.getByRole('heading', { level: 1 })
   const state = page.locator('[data-part="detail"] [data-part="state"]')
+  await expect(heading).toContainText(first!.name)
   await expect(state).toHaveText('Kept')
-  const settledWrites = writes.length
+  const opened = writes.length
   await page.keyboard.press('x')
-  await drawn()
-  await expect(state).toHaveText('Kept')
-  await page.keyboard.press('j')
-  await expect(page.getByRole('heading', { level: 1 })).toContainText(second!.name)
-  await page.keyboard.press('x')
-  await drawn()
+  await expect(heading).toContainText(second!.name)
+  await expect(toast(page)).toContainText(`Cleared the keep on ${first!.name}.`)
+  await expect
+    .poll(async () => shotOf(await apiRoll(freshDemo), first!.id).decision)
+    .toBe('undecided')
+  expect(writes.slice(opened)).toEqual([clear])
   await expect(state).toHaveText('Undecided')
-  expect(writes).toHaveLength(settledWrites)
-  const held = await apiRoll(freshDemo)
-  expect(held.roll.counts).toMatchObject({ kept: 1 })
-  expect(shotOf(held, second!.id).decision).toBe('undecided')
+  await page.keyboard.press('x')
+  await expect(heading).toContainText(third!.name)
+  await drawn()
+  expect(writes.slice(opened)).toEqual([clear])
+  await page.keyboard.press('z')
+  await expect(heading).toContainText(first!.name)
+  await expect(state).toHaveText('Kept')
+  await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(1)
 
-  // No hint, button or command offers the key.
+  // The bar and the palette draw Clear keep with U, its first key: X is never drawn alone.
   await expect(page.locator('kbd', { hasText: /^X$/ })).toHaveCount(0)
   await page.keyboard.press('Control+k')
   const palette = page.getByRole('dialog')
   await expect(palette.getByRole('option', { name: 'Keep shot' })).toBeVisible()
+  await expect(palette.getByRole('option', { name: 'Clear keep' })).toContainText('U')
   await expect(palette.locator('kbd', { hasText: /^X$/ })).toHaveCount(0)
-  // Clear keep is offered only for a kept shot: this one is undecided.
+  await page.keyboard.press('Escape')
+  // Clear keep is offered only for a kept shot: the next one is undecided.
+  await page.keyboard.press('l')
+  await expect(heading).toContainText(second!.name)
+  await page.keyboard.press('Control+k')
+  await expect(palette.getByRole('option', { name: 'Keep shot' })).toBeVisible()
   await expect(palette.getByRole('option', { name: 'Clear keep' })).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await page.keyboard.press('k')
+  await page.keyboard.press('h')
   await page.keyboard.press('Control+k')
   await palette.getByRole('option', { name: 'Clear keep' }).click()
   await expect(state).toHaveText('Undecided')
@@ -376,7 +400,7 @@ test.describe('no screen names a third state', () => {
     await page.keyboard.press('p')
     await expect(toast(page)).toContainText(`Kept ${order[0]!.name}.`)
     await saysNoThirdState(page, 'the sheet after a keep')
-    await page.keyboard.press('k') // P moved on: back to the kept shot
+    await page.keyboard.press('h') // P moved on: back to the kept shot
     await page.keyboard.press('u')
     await expect(toast(page)).toContainText(`Cleared the keep on ${order[0]!.name}.`)
     await saysNoThirdState(page, 'the sheet after a keep is cleared')
@@ -398,7 +422,7 @@ test.describe('no screen names a third state', () => {
     await expect(page.getByRole('heading', { name: 'Files' })).toBeVisible()
     await expect(page.getByRole('button', { name: /Clear keep/ })).toBeEnabled()
     await saysNoThirdState(page, 'the shot view of a kept shot')
-    await page.keyboard.press('j')
+    await page.keyboard.press('l')
     await expect(page.getByRole('button', { name: /Clear keep/ })).toBeDisabled()
     await saysNoThirdState(page, 'the shot view of an undecided shot')
     await page.goto(`${freshDemo.url}/rolls/${DEMO_ROLL}/shots/${suggested.id}`)
@@ -461,7 +485,7 @@ test.describe('no screen names a third state', () => {
     await expect(page.getByRole('dialog')).toBeVisible()
     await saysNoThirdState(page, 'the palette of an approved roll', true)
     await page.keyboard.press('Escape')
-    await page.keyboard.press('j')
+    await page.keyboard.press('l')
     await page.keyboard.press('Enter')
     await expect(page.getByRole('heading', { name: 'Files' })).toBeVisible()
     await expect(page.locator('[data-part="detail"] [data-part="state"]')).toHaveText('Rejected')

@@ -273,7 +273,7 @@ describe('loading a roll', () => {
 })
 
 describe('moving focus', () => {
-  it('moves across groups with J and K and stops at the ends', async () => {
+  it('moves across groups with L and H and stops at the ends', async () => {
     const sheet = await loaded()
 
     sheet.move(1)
@@ -1579,7 +1579,7 @@ describe('show discarded', () => {
     return { srv, sheet }
   }
 
-  it('shows only the discarded shots, in their groups, and J and K walk those', async () => {
+  it('shows only the discarded shots, in their groups, and L and H walk those', async () => {
     const { sheet } = await withKeeps()
     sheet.beginApprove()
 

@@ -14,6 +14,7 @@ import {
   readingOrder,
   settled,
   test,
+  tile,
 } from './support/fixtures.ts'
 
 const sheet = (page: Page) => page.getByRole('dialog', { name: 'Keyboard shortcuts' })
@@ -45,7 +46,7 @@ test('? opens the sheet; words and one character narrow it; Esc gives focus back
 }) => {
   const order = readingOrder(await apiRoll(demo)).map((shot) => shot.id)
   await openSheet(page, demo)
-  await page.keyboard.press('j')
+  await page.keyboard.press('l')
 
   await page.keyboard.press('?')
   await expect(sheet(page)).toBeVisible()
@@ -60,13 +61,20 @@ test('? opens the sheet; words and one character narrow it; Esc gives focus back
   ])
 
   await page.keyboard.type('full')
-  await expect(rowNames(page)).toHaveText(['Full screen'])
-  await expect(sheet(page).locator('[data-part="shortcut-row"] kbd')).toHaveText(['E'])
-  await expect(sheet(page).locator('mark')).toHaveText(['Full'])
+  // Back to contact sheet's note names full screen: G goes back from there too (call 88).
+  await expect(rowNames(page)).toHaveText(['Full screen', 'Back to contact sheet'])
+  await expect(sheet(page).locator('[data-part="shortcut-row"] kbd')).toHaveText(['E', 'Esc', 'G'])
+  await expect(sheet(page).locator('mark')).toHaveText(['Full', 'full'])
 
   await field.fill('g')
-  await expect(rowNames(page)).toHaveText(['Roll list', 'Contact sheet', 'Settings', 'Profile'])
-  await expect(sheet(page).locator('kbd[data-found]')).toHaveCount(4)
+  await expect(rowNames(page)).toHaveText([
+    'Back to contact sheet',
+    'Roll list',
+    'Contact sheet',
+    'Settings',
+    'Profile',
+  ])
+  await expect(sheet(page).locator('kbd[data-found]')).toHaveCount(5)
 
   await field.fill('rotate')
   await expect(sheet(page)).toContainText('No shortcut matches “rotate”.')
@@ -199,6 +207,75 @@ test('G then R shows the roll list, and G then C the contact sheet of the last r
   await page.keyboard.press('c')
   await expect(page).toHaveURL(new RegExp(`/rolls/${DEMO_ROLL}$`))
   await expect(page.locator('[data-shot-id]').first()).toBeVisible()
+})
+
+// Call 88: in full screen and in the shot view G goes back to the grid at once, as Esc does, and
+// the same press starts the G keys.
+test('G goes back to the sheet at once from the large view and the shot view, and G then a place carries on', async ({
+  page,
+  demo,
+}) => {
+  const order = readingOrder(await apiRoll(demo)).map((shot) => shot.id)
+  const large = page.getByRole('dialog', { name: /full screen/ })
+  const onSheet = new RegExp(`/rolls/${DEMO_ROLL}$`)
+  await openSheet(page, demo)
+  await page.keyboard.press('l')
+
+  // Full screen over the sheet: G closes it, with the same shot focused.
+  await page.keyboard.press('e')
+  await expect(large).toBeVisible()
+  await page.keyboard.press('g')
+  await expect(large).toBeHidden()
+  await expect(tile(page, order[1]!)).toBeFocused()
+  await expect(page.locator('[data-part="go"]')).toContainText('Roll list')
+  await page.keyboard.press('Escape') // ends the G wait, and does nothing else
+
+  // The shot view: G goes back to the sheet, as Esc does.
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`/shots/${order[1]}$`))
+  await page.keyboard.press('g')
+  await expect(page).toHaveURL(onSheet)
+  await expect(tile(page, order[1]!)).toBeFocused()
+  await page.keyboard.press('Escape')
+
+  // Full screen over the shot view: G goes all the way to the sheet, not to the shot view.
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/shots\//)
+  await page.keyboard.press('e')
+  await expect(large).toBeVisible()
+  await page.keyboard.press('g')
+  await expect(large).toBeHidden()
+  await expect(page).toHaveURL(onSheet)
+  await expect(tile(page, order[1]!)).toBeFocused()
+  await page.keyboard.press('Escape')
+
+  // G then R from full screen over the shot view, at keyboard speed, ends on the roll list.
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('e')
+  await expect(large).toBeVisible()
+  await page.keyboard.press('g')
+  await page.keyboard.press('r')
+  await expect(page).toHaveURL(/\/rolls$/)
+
+  // G then S from the shot view ends on Settings.
+  await page.keyboard.press('g')
+  await page.keyboard.press('c')
+  await expect(page).toHaveURL(onSheet)
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/shots\//)
+  await page.keyboard.press('g')
+  await page.keyboard.press('s')
+  await expect(page).toHaveURL(/\/settings$/)
+})
+
+test('G on the sheet only starts the G keys: nothing moves or closes', async ({ page, demo }) => {
+  await openSheet(page, demo)
+  const before = await focusedId(page)
+  await page.keyboard.press('g')
+  await expect(page.locator('[data-part="go"]')).toContainText('Roll list')
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(new RegExp(`/rolls/${DEMO_ROLL}$`))
+  expect(await focusedId(page)).toBe(before)
 })
 
 test('⇧J and ⇧K move between rolls in the roll list’s order', async ({ page, demo }) => {

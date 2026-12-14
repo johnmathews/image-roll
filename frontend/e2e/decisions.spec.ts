@@ -83,7 +83,7 @@ test('undo restores the decision before, whatever it was', async ({ page, freshD
 
   await page.keyboard.press('p')
   await expect.poll(async () => shotOf(await apiRoll(freshDemo), shot.id).decision).toBe('keep')
-  await page.keyboard.press('k') // P moved on: back to the kept shot
+  await page.keyboard.press('h') // P moved on: back to the kept shot
   await page.keyboard.press('u')
   await expect(page.locator('[data-part="toast"]')).toContainText(
     `Cleared the keep on ${shot.name}.`,
@@ -317,7 +317,7 @@ test('a refused decision’s message stays through three more key presses, and i
   await expect(message).toContainText(`The keep for ${first.name} wasn’t saved.`)
   await expect(line).toHaveText('Keep wasn’t saved')
   // It stays in view while the sheet scrolls.
-  for (let press = 0; press < 30; press += 1) await page.keyboard.press('j')
+  for (let press = 0; press < 30; press += 1) await page.keyboard.press('l')
   await expect(tile(page, first.id)).not.toBeInViewport()
   await expect(message).toBeInViewport()
 
@@ -397,7 +397,7 @@ test('a refused clear says the shot is still kept, and Approve roll is off until
   await expect.poll(async () => shotOf(await apiRoll(freshDemo), first.id).decision).toBe('keep')
   await page.route(`**/api/shots/${first.id}/decision`, (route) => route.fulfill(BUSY))
 
-  await page.keyboard.press('k') // P moved on: back to the kept shot
+  await page.keyboard.press('h') // P moved on: back to the kept shot
   await page.keyboard.press('u')
 
   const message = errorBanners(page)

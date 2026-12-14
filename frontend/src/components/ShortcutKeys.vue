@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * A shortcut's keys (components/Keycap/README.md): its ways joined by "or" ("J or →"), each way's
+ * A shortcut's keys (components/Keycap/README.md): its ways joined by "or" ("L or →"), each way's
  * steps by "then" ("G then R"). A step that is words, not a key, is set as the words are:
  * "⌘K then Log out".
  */

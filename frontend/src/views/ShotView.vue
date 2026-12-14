@@ -5,7 +5,7 @@
  * opened it to judge it. Below 640px "Previous shot" and "Next shot" sit under the photo.
  *
  * The shot on screen is the sheet's focused shot, so Esc goes back with the same shot focused,
- * and J and K walk the roll in the sheet's own order. P and U decide and load the next shot.
+ * and L and H walk the roll in the sheet's own order. P and U decide and load the next shot.
  * E, or from 640px up a click on the photo, shows the shot in the large view over this screen.
  */
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
@@ -33,6 +33,7 @@ import { rollFailure, serverSays } from '@/lib/failures'
 import { fileLabel, fileSize, sentenceCase, signalScore } from '@/lib/format'
 import { isVideo } from '@/lib/navigation'
 import { isKept, lengthOf, rankOf, reasonsOf, scoreOf, stateOf, suggestionOf } from '@/lib/shot'
+import { backToSheet } from '@/router/backToSheet'
 import { useSheetStore } from '@/stores/sheet'
 
 const props = defineProps<{ name: string; id: string }>()
@@ -67,7 +68,7 @@ const section = computed(
   () => sheet.sections.find((each) => each.shots.some((s) => s.id === shotId.value)) ?? null,
 )
 
-// The address follows focus: J, K and an undo that restores another shot all move it.
+// The address follows focus: L, H and an undo that restores another shot all move it.
 watch(
   () => sheet.focusedId,
   (focused) => {
@@ -189,9 +190,7 @@ function viewLarge(): void {
 
 /** Esc: back to the sheet. The sheet's address is reused when it is the one before this. */
 function back(): void {
-  const sheetPath = router.resolve({ name: 'sheet', params: { name: props.name } }).fullPath
-  if (window.history.state?.back === sheetPath) router.back()
-  else void router.replace({ name: 'sheet', params: { name: props.name } })
+  void backToSheet(router, props.name)
 }
 
 const key = paletteKeycap()
@@ -219,14 +218,21 @@ const taking =
     action()
   }
 
+const next = taking(() => sheet.move(1))
+const previous = taking(() => sheet.move(-1))
+const clear = taking(() => sheet.decideAndMove('undecided'))
+
 useEditShortcut()
+// The moves are vim's beside the arrows (brand-design.md §10, call 87). This view has no rows, so
+// J and K do nothing, as ↓ and ↑ do nothing. X is U's second key.
 useShortcuts({
-  j: taking(() => sheet.move(1)),
-  k: taking(() => sheet.move(-1)),
-  ArrowRight: taking(() => sheet.move(1)),
-  ArrowLeft: taking(() => sheet.move(-1)),
+  l: next,
+  h: previous,
+  ArrowRight: next,
+  ArrowLeft: previous,
   p: taking(() => sheet.decideAndMove('keep')),
-  u: taking(() => sheet.decideAndMove('undecided')),
+  u: clear,
+  x: clear,
   z: taking(() => void sheet.undo()),
   e: taking(() => (sheet.large ? sheet.closeLarge() : sheet.openLarge())),
   // In the large view Esc is the dialog's: it goes back to this screen, not further.
@@ -359,7 +365,7 @@ onBeforeUnmount(() => sheet.closeLarge())
           </span>
           <PhotoTag v-if="video && length" class="absolute right-2 bottom-2">{{ length }}</PhotoTag>
         </figure>
-        <!-- A phone has no J and K: next and previous sit under the photo, where the thumb is. -->
+        <!-- A phone has no L and H: next and previous sit under the photo, where the thumb is. -->
         <div class="mt-3 flex items-center gap-2 sm:hidden" data-part="shot-nav">
           <AppButton size="phone" :disabled="place.first" @click="sheet.move(-1)">
             {{ copy.actions.previousShot }}

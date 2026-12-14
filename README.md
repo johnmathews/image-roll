@@ -303,7 +303,7 @@ This project is built by agents. A **Claude Fable** agent oversees the build: it
 
 What we take from Linear is how it **feels to use**, not its brand, logo or exact visuals:
 
-- **Keyboard-first:** every action has a shortcut. A command palette (`⌘K`) reaches everything. Moving through a contact sheet should need no mouse (`J`/`K` to move, `P` keep, `U` clear the keep, `Z` undo, `E` edit, `⏎` open).
+- **Keyboard-first:** every action has a shortcut. A command palette (`⌘K`) reaches everything. Moving through a contact sheet should need no mouse (`H`/`L` or the arrows to move, `J`/`K` by row, `P` keep, `U` or `X` clear the keep, `Z` undo, `E` edit, `⏎` open).
 - **Fast:** actions update the screen at once and sync in the background. No page reloads, no spinners for local actions.
 - **Dense but calm:** lots of information, little chrome. A muted palette, one accent colour, and the photos as the main thing on screen.
 - **Lists and detail views:** a roll list → contact sheet → shot detail/darkroom, with the same layout patterns throughout.

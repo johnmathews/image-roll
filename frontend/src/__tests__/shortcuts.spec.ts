@@ -96,22 +96,25 @@ describe('the keyboard', () => {
 
   it('repeats a held key for movement, and for nothing else', () => {
     const held = {
+      h: vi.fn(),
       j: vi.fn(),
       k: vi.fn(),
+      l: vi.fn(),
       ArrowLeft: vi.fn(),
       ArrowRight: vi.fn(),
       ArrowUp: vi.fn(),
       ArrowDown: vi.fn(),
       p: vi.fn(),
       u: vi.fn(),
+      x: vi.fn(),
       z: vi.fn(),
       Enter: vi.fn(),
       Escape: vi.fn(),
       e: vi.fn(),
       'shift+e': vi.fn(),
     }
-    const moves = ['j', 'k', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const
-    const acts = ['p', 'u', 'z', 'Enter', 'Escape', 'e'] as const
+    const moves = ['h', 'j', 'k', 'l', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const
+    const acts = ['p', 'u', 'x', 'z', 'Enter', 'Escape', 'e'] as const
 
     for (const key of moves) expect(resolve(held, press(key, { repeat: true }))).toBe(held[key])
     for (const key of acts) {
@@ -254,6 +257,59 @@ describe('the app’s keys (mockup 261213-shortcut-sheet)', () => {
     expect(r.defaultPrevented).toBe(true)
     expect(resolve(screen, r)).toBeNull()
     expect(GO_WAIT_MS).toBe(1500)
+  })
+
+  // Call 88: in the shot view and the large view G goes back to the sheet at once, as Esc does,
+  // and the same press starts the wait.
+  it('runs G’s way back at once, once per press, and still waits for a place', () => {
+    const places = { r: vi.fn() }
+    const leave = vi.fn()
+    const handle = appKeydown({}, places, () => true, leave)
+
+    handle(press('g'))
+    expect(leave).toHaveBeenCalledOnce()
+    expect(goPending.value).toBe(true)
+    handle(press('g', { repeat: true })) // a held G leaves once
+    expect(leave).toHaveBeenCalledOnce()
+    handle(press('r'))
+    expect(places.r).toHaveBeenCalledOnce()
+    expect(leave).toHaveBeenCalledOnce()
+  })
+
+  it('goes to a place only once G’s way back has arrived', async () => {
+    const places = { r: vi.fn() }
+    let arrive = (): void => {}
+    const leave = vi.fn(() => new Promise<void>((done) => (arrive = done)))
+    const handle = appKeydown({}, places, () => true, leave)
+
+    handle(press('g'))
+    const r = press('r')
+    handle(r)
+    expect(r.defaultPrevented).toBe(true)
+    await Promise.resolve()
+    expect(places.r).not.toHaveBeenCalled()
+    arrive()
+    await vi.waitFor(() => expect(places.r).toHaveBeenCalledOnce())
+
+    // With nothing on its way, a place goes at once.
+    leave.mockReturnValueOnce(undefined as unknown as Promise<void>)
+    handle(press('g'))
+    handle(press('r'))
+    expect(places.r).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not go back on G in a field, with a modifier, or while a window is open', () => {
+    const leave = vi.fn()
+    const handle = appKeydown({}, {}, () => true, leave)
+    document.body.innerHTML = '<input id="field" />'
+    handle(press('g', {}, document.getElementById('field')!))
+    handle(press('g', { metaKey: true }))
+    handle(press('G', { shiftKey: true }))
+    paletteOpen.value = true
+    handle(press('g'))
+    paletteOpen.value = false
+    expect(leave).not.toHaveBeenCalled()
+    expect(goPending.value).toBe(false)
   })
 
   it('goes once per G: a second C after the place does nothing', () => {

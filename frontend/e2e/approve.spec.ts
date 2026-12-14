@@ -42,7 +42,7 @@ test('approving takes two presses, promotes the roll and shows the result', asyn
   const order = readingOrder(await apiRoll(freshDemo))
   const total = order.length
   await openSheet(page, freshDemo)
-  await page.keyboard.press('j')
+  await page.keyboard.press('l')
   await page.keyboard.press('p')
   await expect(page.locator('[data-count="kept"] b')).toHaveText('1')
   await expect(page.locator('[data-count="not-kept"]')).toHaveText(`${total - 1}undecided`)
@@ -101,12 +101,12 @@ test('an approved roll is read-only on screen', async ({ page, freshDemo }) => {
 
   // No Approve, and the keys do nothing and say why.
   await expect(page.getByRole('button', { name: /Approve/ })).toHaveCount(0)
-  await page.keyboard.press('j')
+  await page.keyboard.press('l')
   await page.keyboard.press('p')
   await expect(page.locator('[data-part="toast"]')).toHaveText(
     'Decisions on this roll can no longer change.',
   )
-  await page.keyboard.press('k')
+  await page.keyboard.press('h')
   await page.keyboard.press('u')
   await page.keyboard.press('z')
   // Past review the state line says what the approval did with the shot.
@@ -327,7 +327,7 @@ test('U, P and Z do nothing while the confirm step shows, and say why', async ({
   // P keeps and moves on: the first two shots are kept, then K goes back to the second.
   await page.keyboard.press('p')
   await page.keyboard.press('p')
-  await page.keyboard.press('k')
+  await page.keyboard.press('h')
   await expect(page.locator('[data-count="kept"] b')).toHaveText('2')
   await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(2)
   const decisions: string[] = []
@@ -351,7 +351,7 @@ test('U, P and Z do nothing while the confirm step shows, and say why', async ({
   )
   await page.keyboard.press('z')
   // The third shot is undecided: P would keep it.
-  await page.keyboard.press('j')
+  await page.keyboard.press('l')
   await page.keyboard.press('p')
 
   await expect(confirm).toBeVisible()
@@ -431,11 +431,11 @@ test('the confirm line gives the counts and the days from the API, and Show disc
   )
   await expect(page.locator('[data-count="shots"] b')).toHaveText(String(counts.shots))
   await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(left[0]!.id))
-  // J walks those shots only, and a shot opens from here with the step still waiting.
+  // L walks those shots only, and a shot opens from here with the step still waiting.
   // No click first: the first shot has focus, and a click on the focused shot opens it.
-  await page.keyboard.press('j')
+  await page.keyboard.press('l')
   await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(left[1]!.id))
-  await page.keyboard.press('j')
+  await page.keyboard.press('l')
   await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(left[1]!.id))
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { level: 1 })).toContainText(left[1]!.name)

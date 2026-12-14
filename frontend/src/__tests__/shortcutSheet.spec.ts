@@ -93,7 +93,9 @@ describe('the shortcut sheet', () => {
       )!
     const keys = (name: string) =>
       row(name).querySelector('[data-part="keys"]')?.textContent?.replace(/\s+/g, '')
-    expect(keys('Next shot')).toBe('Jor→Rightarrow')
+    expect(keys('Next shot')).toBe('Lor→Rightarrow')
+    expect(keys('Shot below or above')).toBe('JorKor↓Downarrowor↑Uparrow')
+    expect(keys('Clear keep')).toBe('UorX')
     expect(keys('Roll list')).toBe('GthenR')
     expect(row('Keep shot').querySelector('[data-part="note"]')?.textContent).toBe(
       'Then moves to the next shot',
@@ -105,10 +107,11 @@ describe('the shortcut sheet', () => {
   it('narrows to the rows that hold the words, marks the words and says how many', async () => {
     await openSheet()
     await type('full')
-    expect(rows()).toEqual(['Full screen'])
+    // G goes back to the sheet from full screen too, and its note says so (call 88).
+    expect(rows()).toEqual(['Full screen', 'Back to contact sheet'])
     const marked = [...dialog().querySelectorAll('mark')].map((mark) => mark.textContent)
-    expect(marked).toEqual(['Full'])
-    expect(document.getElementById('shortcut-sheet-count')?.textContent).toBe('1 shortcut')
+    expect(marked).toEqual(['Full', 'full'])
+    expect(document.getElementById('shortcut-sheet-count')?.textContent).toBe('2 shortcuts')
     expect(document.getElementById('shortcut-sheet-count')?.getAttribute('aria-live')).toBe(
       'polite',
     )
@@ -121,9 +124,15 @@ describe('the shortcut sheet', () => {
   it('finds a key for one character, and marks the keycap it found', async () => {
     await openSheet()
     await type('g')
-    expect(rows()).toEqual(['Roll list', 'Contact sheet', 'Settings', 'Profile'])
+    expect(rows()).toEqual([
+      'Back to contact sheet',
+      'Roll list',
+      'Contact sheet',
+      'Settings',
+      'Profile',
+    ])
     const found = [...dialog().querySelectorAll('kbd[data-found]')].map((kbd) => kbd.textContent)
-    expect(found).toEqual(['G', 'G', 'G', 'G'])
+    expect(found).toEqual(['G', 'G', 'G', 'G', 'G'])
     expect(dialog().querySelectorAll('mark')).toHaveLength(0)
   })
 
@@ -195,7 +204,7 @@ describe('the shortcut bar’s / Search (W7, mockup 261213-search)', () => {
 
 describe('the shortcut bar after G', () => {
   const hints = [
-    { keys: [{ k: 'J' }, { k: 'K' }], does: 'Move' },
+    { keys: [{ k: 'L' }, { k: 'H' }], does: 'Move' },
     { keys: [{ k: '?', name: 'Question mark' }], does: 'Shortcuts' },
   ]
 

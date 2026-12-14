@@ -5,7 +5,7 @@
  * keycap one typed character found takes an `ink` border.
  */
 defineProps<{
-  /** What the keyboard prints: "J", "Esc", "⏎", "⌘K". */
+  /** What the keyboard prints: "L", "Esc", "⏎", "⌘K". */
   k: string
   /** The key's name, for a symbol a screen reader cannot say. */
   name?: string

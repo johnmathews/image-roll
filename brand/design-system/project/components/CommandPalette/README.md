@@ -15,7 +15,7 @@ Every action and every roll, reached from the keyboard with ⌘K.
 - **Under Help**, last: "Keyboard shortcuts" with `?`, which closes the palette and opens the ShortcutSheet. "short", "keys" and "help" find it. On a phone (a window under 640px with a touch screen and no fine pointer) the row and its heading are absent: a phone has no keys.
 - **The name:** "Commands". `/` opens the other panel, the SearchPanel; ⌘K opens this one, which runs commands. The ShortcutSheet's foot names it: "⌘K Commands".
 - **Two keys, one look** (mockup `261213-search`, decisions 5 and 6): the SearchPanel is this panel, with its field, rows, highlighted row and foot, and adds two-line rows for a shot and a passage. The palette lists commands and rolls only, never a shot or a doc, and Search lists no command. One panel is open at a time: ⌘K over the SearchPanel closes it and opens the palette.
-- **On the shot detail view**, under Shot: "Next shot" with J and "Previous shot" with K, then "Back to contact sheet" with Esc. "Open shot" is absent there. "Previous shot" is absent on the first shot and "Next shot" on the last.
+- **On the shot detail view**, under Shot: "Next shot" with L and "Previous shot" with H, then "Back to contact sheet" with Esc. "Open shot" is absent there. "Previous shot" is absent on the first shot and "Next shot" on the last.
 - On a touch screen the field's text is 16px, so the browser does not zoom the page when the field takes focus.
 
 ## States

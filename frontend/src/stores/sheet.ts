@@ -145,7 +145,7 @@ export const useSheetStore = defineStore('sheet', () => {
       ? onlyShots(every, (shot) => shot.decision !== 'keep')
       : every
   })
-  /** The shots the sheet shows, in the order J and K walk them. */
+  /** The shots the sheet shows, in the order L and H walk them. */
   const order = computed<Shot[]>(() =>
     approval.showing === 'all' ? all.value : sections.value.flatMap((section) => section.shots),
   )
@@ -393,7 +393,7 @@ export const useSheetStore = defineStore('sheet', () => {
     if (order.value.some((each) => each.id === id)) focusedId.value = id
   }
 
-  /** J and K: the next or the previous shot, across groups. */
+  /** L and H (→ and ←): the next or the previous shot, across groups. */
   function move(delta: 1 | -1): void {
     focusedId.value = step(
       order.value.map((each) => each.id),

@@ -35,6 +35,7 @@ import * as copy from '@/lib/copy'
 import { type ShortcutId, goPlaces, shortcutGroups } from '@/lib/keymap'
 import { serverSays } from '@/lib/failures'
 import { lastRoll, logOut as endSession, typingKept } from '@/router'
+import { backToSheet } from '@/router/backToSheet'
 import { useProgressStore } from '@/stores/progress'
 import { useRollsStore } from '@/stores/rolls'
 import { useSessionStore } from '@/stores/session'
@@ -192,6 +193,18 @@ function searchClosed(openedShot: boolean): void {
   if (!openedShot) restoreFocus()
 }
 
+/**
+ * What G does at once, besides starting the G keys (call 88): in the large view and the shot view
+ * it goes back to the contact sheet, as Esc does, and from the large view over the shot view all
+ * the way. Elsewhere it does nothing more. Answers once the sheet is on screen.
+ */
+function backToGrid(): Promise<void> | void {
+  if (sheet.large) sheet.closeLarge()
+  if (screen.value === 'detail' && currentRoll.value !== null) {
+    return backToSheet(router, currentRoll.value)
+  }
+}
+
 useAppShortcuts(
   {
     '?': () => (sheetOpen.value = true),
@@ -203,6 +216,7 @@ useAppShortcuts(
   },
   places,
   () => inApp.value,
+  backToGrid,
 )
 
 /** Ends the session and shows the login screen. A logout that fails is said above the screen. */

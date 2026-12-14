@@ -12,8 +12,8 @@ The keys for the current screen, always in view along the bottom.
 
 | Screen | Hints |
 | --- | --- |
-| Contact sheet | J K Move, P Keep, U Clear, E Full screen, ⏎ Open, ⇧E Edit, ? Shortcuts, / Search, ⌘K Commands |
-| Shot detail view | J K Next and previous, P Keep, U Clear, E Full screen, Esc Back, ⇧E Edit, ? Shortcuts, / Search, ⌘K Commands |
+| Contact sheet | L H Move, P Keep, U Clear, E Full screen, ⏎ Open, ⇧E Edit, ? Shortcuts, / Search, ⌘K Commands |
+| Shot detail view | L H Next and previous, P Keep, U Clear, E Full screen, Esc Back, ⇧E Edit, ? Shortcuts, / Search, ⌘K Commands |
 | An approved roll, and between the two presses of ApproveRoll | Keep, Clear and Edit are absent |
 | After G | G then · R Roll list · C Contact sheet · S Settings · P Profile · Esc Cancel, in place of the screen's hints |
 
@@ -29,7 +29,7 @@ The LargeView draws its own bar in this style, with the shot's words on the left
 
 ## The move after a decision
 
-P keeps the focused shot and moves focus to the next shot in order, across groups, as J does. U clears the keep and moves on. On a shot already kept P changes nothing and moves on with no toast, and so does U on an undecided shot. On the last shot of the roll focus stays. Z puts focus back on the shot it undid. E opens the LargeView of the focused shot.
+P keeps the focused shot and moves focus to the next shot in order, across groups, as L does. U, or X, clears the keep and moves on. On a shot already kept P changes nothing and moves on with no toast, and so does U on an undecided shot. On the last shot of the roll focus stays. Z puts focus back on the shot it undid. E opens the LargeView of the focused shot.
 
 ## You provide
 

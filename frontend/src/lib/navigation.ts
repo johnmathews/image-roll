@@ -19,7 +19,7 @@ export function readingOrder(groups: readonly Group[], notScored: readonly Shot[
 }
 
 /**
- * J and K: the next or the previous shot in reading order, across groups. It stops at both
+ * L and H: the next or the previous shot in reading order, across groups. It stops at both
  * ends. With no shot focused, or one that is no longer on the sheet, it starts at the first.
  */
 export function step(
