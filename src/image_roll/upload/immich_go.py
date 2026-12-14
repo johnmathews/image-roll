@@ -66,6 +66,9 @@ UPLOADED_MARKER = "UPLOADED"
 #: ``UPLOADING`` is a person asking for another upload, so it comes before them.
 MARKERS: tuple[str, ...] = (UPLOADED_MARKER, READY_MARKER, FAILED_MARKER, UPLOADING_MARKER)
 
+#: The parent of every roll's tag in Immich: a roll's assets carry ``image-roll/<roll>``.
+ROLL_TAG_PARENT = "image-roll"
+
 #: immich-go's logs go to this folder in the outbox, outside every roll folder:
 #: immich-go scans the roll folder it is given.
 LOG_FOLDER = ".logs"
@@ -404,7 +407,11 @@ def _roll_folders(parent: Path) -> list[Path]:
 def build_command(
     settings: Settings, folder: Path, log_path: Path, *, dry_run: bool = False
 ) -> list[str]:
-    """The immich-go command line for one roll folder. The API key is not on it."""
+    """The immich-go command line for one roll folder. The API key is not on it.
+
+    Every asset the upload adds is tagged ``image-roll/<roll>`` (ADR-0018). The
+    roll folder's name is the roll's name.
+    """
     command = [
         settings.immich_go,
         "upload",
@@ -413,6 +420,7 @@ def build_command(
         "--no-ui",  # no terminal under systemd
         "--pause-immich-jobs=false",  # pausing jobs needs an admin key
         "--manage-raw-jpeg=StackCoverJPG",
+        f"--tag={ROLL_TAG_PARENT}/{folder.name}",
         f"--log-file={log_path}",
         "--log-type=JSON",  # one JSON object per line. The value is case-sensitive
     ]

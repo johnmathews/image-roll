@@ -241,6 +241,7 @@ def test_the_immich_go_command_line_carries_the_flags_and_the_key_stays_off_it(
         "--no-ui",
         "--pause-immich-jobs=false",
         "--manage-raw-jpeg=StackCoverJPG",
+        f"--tag=image-roll/{ROLL}",
         f"--log-file={log}",
         "--log-type=JSON",
         str(settings.outbox / ROLL),
@@ -263,11 +264,20 @@ def test_build_command_is_the_documented_command_line(settings: Settings, tmp_pa
         "--no-ui",
         "--pause-immich-jobs=false",
         "--manage-raw-jpeg=StackCoverJPG",
+        "--tag=image-roll/roll",
         f"--log-file={tmp_path / 'a.log'}",
         "--log-type=JSON",
         "--dry-run",
         str(tmp_path / "roll"),
     ]
+
+
+def test_every_upload_is_tagged_with_its_roll(settings: Settings, tmp_path: Path) -> None:
+    """ADR-0018: one tag per roll, so a roll can be found, or cleared, in Immich."""
+    command = build_command(settings, settings.outbox / ROLL, tmp_path / "a.log")
+
+    assert f"--tag=image-roll/{ROLL}" in command
+    assert "--dry-run" not in command
 
 
 def test_ready_is_gone_before_immich_go_starts(
