@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Ask: try it</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<style>
+  body { margin: 0; padding: var(--space-4) max(var(--space-4), env(safe-area-inset-left, 0px)); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; margin-bottom: var(--space-6); }
+  .bar fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: var(--space-1); align-items: center; }
+  .bar legend { float: left; margin-right: var(--space-2); color: var(--ink-secondary); }
+  .bar button[aria-pressed="true"] { background: var(--tile); border-color: var(--control-border); }
+  #stage { display: flex; justify-content: center; }
+  @media (max-width: 639px) { #stage .palette { width: 100%; } }
+</style>
+<div class="bar caption">
+  <button class="btn btn-secondary label" id="play" type="button">Ask again</button>
+  <fieldset data-key="progress"><legend>While it works</legend><button class="btn label" type="button" data-v="A">2A</button><button class="btn label" type="button" data-v="B">2B</button><button class="btn label" type="button" data-v="C">2C</button><button class="btn label" type="button" data-v="now">Today</button></fieldset>
+  <fieldset data-key="links"><legend>Sources</legend><button class="btn label" type="button" data-v="A">1A</button><button class="btn label" type="button" data-v="B">1B</button><button class="btn label" type="button" data-v="now">Today</button></fieldset>
+  <fieldset data-key="theme"><legend>Theme</legend><button class="btn label" type="button" data-v="light">Light</button><button class="btn label" type="button" data-v="dark">Dark</button></fieldset>
+  <label><input type="checkbox" id="fast"> Four times as fast</label>
+</div>
+<div id="stage"></div>
+<script src="proto.js"></script>
+<script>
+  // Every setting comes from these buttons; the page reads nothing from its address.
+  const ALLOWED = { progress: ['A', 'B', 'C', 'now'], links: ['A', 'B', 'now'], theme: ['light', 'dark'] }
+  const state = { progress: 'B', links: 'A', theme: 'light' }
+  const stage = document.getElementById('stage')
+  let started = performance.now()
+  let timer = 0
+  const phone = () => window.innerWidth < 640
+  function draw() {
+    const speed = document.getElementById('fast').checked ? 4 : 1
+    const t = Math.min(SA.DONE_AT, ((performance.now() - started) / 1000) * speed)
+    document.documentElement.dataset.theme = state.theme
+    stage.innerHTML = SA.panel({ links: state.links, progress: state.progress, t, phone: phone() })
+    clearTimeout(timer)
+    if (t < SA.DONE_AT) timer = setTimeout(draw, 100)
+  }
+  for (const fs of document.querySelectorAll('fieldset[data-key]')) {
+    const key = fs.dataset.key
+    for (const b of fs.querySelectorAll('button')) {
+      b.setAttribute('aria-pressed', String(b.dataset.v === state[key]))
+      b.addEventListener('click', () => {
+        if (!ALLOWED[key].includes(b.dataset.v)) return
+        state[key] = b.dataset.v
+        for (const o of fs.querySelectorAll('button')) o.setAttribute('aria-pressed', String(o === b))
+        draw()
+      })
+    }
+  }
+  document.getElementById('play').addEventListener('click', () => { started = performance.now(); draw() })
+  draw()
+</script>

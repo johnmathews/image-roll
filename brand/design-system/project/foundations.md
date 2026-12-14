@@ -80,7 +80,7 @@ Each group of shots sits on a band of film: a `tile` fill, `radius-sm` corners, 
 
 ## Glyphs
 
-Four small glyphs, drawn for this system at a 12px box (14px for the error): a tick for kept, a ring for undecided, a triangle for a video, a circled exclamation mark for an error. A glyph always sits beside its word and takes the word's colour. None stands alone as a button. The set is under Assets, in Icons.
+Five small glyphs, drawn for this system at a 12px box (14px for the error): a tick for kept, a ring for undecided, a triangle for a video, a circled exclamation mark for an error, and an arrow up and to the right, ↗, for a link that opens outside the app in a new tab. A glyph always sits beside its word and takes the word's colour, except the ↗: it follows an underlined path in `ink` and takes `ink-secondary`, which holds 5.8:1 or more on `panel` and on a highlighted row's `tile` in both themes. None stands alone as a button. The set is under Assets, in Icons.
 
 ## Themes
 

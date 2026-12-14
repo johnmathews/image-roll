@@ -3,7 +3,7 @@
  * prefix, the question, what the panel shows for what was found, and a search that asks once
  * the typing pauses and keeps only the newest answer (docs/frontend.md §14).
  */
-import type { DocsSearch, FoundShot, Passage, ShotSearch } from '@/api/types'
+import type { AskStep, DocsSearch, FoundShot, Passage, ShotSearch } from '@/api/types'
 
 import * as copy from './copy'
 import { safeLink } from './markdown'
@@ -21,8 +21,14 @@ export interface Parsed {
 export const MIN_QUERY = 2
 /** The shots listed before "Show all". */
 export const SHOWN = 6
-/** How long the typing pauses before the panel asks. */
+/** How long the typing pauses before the panel asks for shots: their search is local and cheap. */
 export const PAUSE_MS = 200
+/**
+ * How long the typing pauses before the panel asks for passages. The documentation server runs
+ * each search to its end behind one inference slot, which Ask's own searches share, so a search
+ * per short pause held a question up by seconds (docs/frontend.md §14 item 3).
+ */
+export const DOCS_PAUSE_MS = 500
 /** The longest query sent: the server refuses one over 200 characters. */
 export const MAX_QUERY = 200
 
@@ -179,6 +185,83 @@ function shotRows(input: Found): Row[] {
   if (!input.showAll && found.count > SHOWN) rows.push({ kind: 'more', count: found.count })
   if (elsewhere > 0) rows.push({ kind: 'scope', more: elsewhere })
   return rows
+}
+
+/** A row of the step list while Ask works (mockup 261214-ask-answer, 2B). */
+export type StepRow =
+  | { kind: 'asking' }
+  | { kind: 'searching'; words: string | null }
+  | { kind: 'reading'; path: string; again?: true }
+  | { kind: 'writing' }
+
+/** The most step rows listed: the newest. The public chat takes at most 3 tool rounds. */
+export const MAX_STEP_ROWS = 20
+
+/**
+ * The rows for the steps reported so far; the last is the step now. "Asking" stands alone
+ * until a search or a read. "Writing" comes when the chat thinks after a step, and a doc read
+ * again shows as "Reading <path>…": both are only ever the last row, and any step after them
+ * takes their place, so the doc's earlier "Read" row stays once (brand-design calls 82, 85).
+ */
+export function stepRows(steps: readonly AskStep[]): StepRow[] {
+  const rows: StepRow[] = []
+  const read = new Set<string>()
+  const passing = (row: StepRow | undefined): boolean =>
+    row?.kind === 'writing' || (row?.kind === 'reading' && row.again === true)
+  for (const step of steps) {
+    if (passing(rows.at(-1)) && !(step.step === 'thinking' && rows.at(-1)!.kind === 'writing')) {
+      rows.pop()
+    }
+    if (step.step === 'thinking') {
+      if (rows.length > 0 && rows.at(-1)!.kind !== 'writing') rows.push({ kind: 'writing' })
+    } else if (step.step === 'searching') {
+      rows.push({ kind: 'searching', words: step.words })
+    } else if (read.has(step.path)) {
+      rows.push({ kind: 'reading', path: step.path, again: true })
+    } else {
+      read.add(step.path)
+      rows.push({ kind: 'reading', path: step.path })
+    }
+  }
+  return rows.length > 0 ? rows.slice(-MAX_STEP_ROWS) : [{ kind: 'asking' }]
+}
+
+/** The most steps an answer keeps: the newest. The list shows far fewer (`MAX_STEP_ROWS`). */
+export const MAX_STEPS_KEPT = 200
+
+/** `steps` with `step` added, keeping the newest {@link MAX_STEPS_KEPT}. */
+export function keepStep(steps: readonly AskStep[], step: AskStep): AskStep[] {
+  return [...steps, step].slice(-MAX_STEPS_KEPT)
+}
+
+/**
+ * A step row's words: the lead, then the chat's search words (shown in curly quotes) or a doc's
+ * path (shown in code), then the ellipsis of the step now. The panel sets each part as text.
+ */
+export interface StepText {
+  lead: string
+  words?: string
+  path?: string
+  end: string
+}
+
+/** The words of a step row, `now` for the last row and done for the rest (copy.search.steps). */
+export function stepText(row: StepRow, now: boolean): StepText {
+  const { steps } = copy.search
+  const end = now ? steps.nowEnd : ''
+  switch (row.kind) {
+    case 'asking':
+      return { lead: steps.asking, end: '' }
+    case 'writing':
+      return { lead: steps.writing, end: '' }
+    case 'searching':
+      if (row.words === null) {
+        return { lead: now ? steps.searchingNoWords.now : steps.searchingNoWords.done, end: '' }
+      }
+      return { lead: now ? steps.searching.now : steps.searching.done, words: row.words, end }
+    case 'reading':
+      return { lead: now ? steps.reading.now : steps.reading.done, path: row.path, end }
+  }
 }
 
 /** What a search passes on: its answer, or its failure, with what it was asked. */

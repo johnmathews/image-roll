@@ -23,6 +23,7 @@ import type {
   ApproveResult,
   AskAnswer,
   AskSource,
+  AskStep,
   Decision,
   DecisionResult,
   DocsSearch,
@@ -223,12 +224,17 @@ export interface Client {
   /** Shots by file name, date, camera, reason or state, in one roll or, with `roll` null, all (§4.14). */
   searchShots(query: string, roll: string | null, signal?: AbortSignal): Promise<ShotSearch>
   /** Passages of image-roll's docs on the documentation server (§4.15). */
-  searchDocs(query: string, signal?: AbortSignal): Promise<DocsSearch>
+  /**
+   * `tab` is the panel's own id, sent as `X-Search-Tab`: the server supersedes a waiting
+   * search only by a newer one with the same id (§4.15 item 7).
+   */
+  searchDocs(query: string, signal?: AbortSignal, tab?: string): Promise<DocsSearch>
   /**
    * Asks the documentation server's chat, and reads its stream of events to the answer (§4.16).
    * Every way it can end without one fails with `no_answer`; an abort fails with `aborted`.
+   * Each step the chat reports goes to `onStep` as it arrives, once read by {@link readStep}.
    */
-  ask(question: string, signal?: AbortSignal): Promise<AskAnswer>
+  ask(question: string, signal?: AbortSignal, onStep?: (step: AskStep) => void): Promise<AskAnswer>
 }
 
 /** One event of a server-sent event stream. */
@@ -284,6 +290,42 @@ export function readServerEvents(): (text: string) => ServerEvent[] {
 
 const isText = (value: unknown): value is string => typeof value === 'string'
 
+/** The most characters of a search's words: the server cuts them to as many (§4.16 item 3). */
+export const MAX_STEP_WORDS = 120
+/** The most characters of a doc's path: the server takes doc ids of at most as many. */
+export const MAX_STEP_PATH = 1000
+
+/** Text of 1 to `most` characters, counted as the server counts them, by code point. */
+const shortText = (value: unknown, most: number): value is string =>
+  isText(value) && value.length > 0 && [...value].length <= most
+
+/**
+ * A `status` event's data, read against an allowlist, or null for one the panel does not know.
+ * The step must be `thinking`, `searching` or `reading`; a search's words are kept only as
+ * text within {@link MAX_STEP_WORDS}, else left out; a read needs a path within
+ * {@link MAX_STEP_PATH}, else it is dropped. Nothing else is read, and nothing here throws.
+ */
+export function readStep(data: string): AskStep | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(data)
+  } catch {
+    return null
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
+  const { step, words, path } = parsed as { step?: unknown; words?: unknown; path?: unknown }
+  switch (step) {
+    case 'thinking':
+      return { step }
+    case 'searching':
+      return { step, words: shortText(words, MAX_STEP_WORDS) ? words : null }
+    case 'reading':
+      return shortText(path, MAX_STEP_PATH) ? { step, path } : null
+    default:
+      return null
+  }
+}
+
 /** The answer event's data, when it has the shape §4.16 gives it. Sources of another shape go. */
 function readAnswer(data: string): AskAnswer | null {
   let parsed: unknown
@@ -336,6 +378,7 @@ export function createClient(
     path: string,
     body: unknown,
     signal: AbortSignal,
+    extra: Record<string, string> = {},
   ): Promise<T> {
     const leftAfter = changes
     let response: Response
@@ -344,8 +387,8 @@ export function createClient(
         method,
         headers:
           body === undefined
-            ? { Accept: 'application/json' }
-            : { Accept: 'application/json', 'Content-Type': 'application/json' },
+            ? { Accept: 'application/json', ...extra }
+            : { Accept: 'application/json', 'Content-Type': 'application/json', ...extra },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal,
       })
@@ -395,6 +438,7 @@ export function createClient(
     body?: unknown,
     limit: number = method === 'GET' ? TIMEOUTS_MS.read : TIMEOUTS_MS.write,
     outer?: AbortSignal,
+    extra?: Record<string, string>,
   ): Promise<T> {
     const controller = new AbortController()
     let stopped = false
@@ -419,7 +463,7 @@ export function createClient(
     outer?.addEventListener('abort', stop)
     const timer = setTimeout(() => controller.abort(), limit)
     try {
-      return await Promise.race([send<T>(method, path, body, controller.signal), timeUp])
+      return await Promise.race([send<T>(method, path, body, controller.signal, extra), timeUp])
     } finally {
       clearTimeout(timer)
       outer?.removeEventListener('abort', stop)
@@ -434,7 +478,11 @@ export function createClient(
   }
 
   /** §4.16: posts the question, then reads events until the answer, an error or a limit. */
-  async function ask(question: string, outer?: AbortSignal): Promise<AskAnswer> {
+  async function ask(
+    question: string,
+    outer?: AbortSignal,
+    onStep?: (step: AskStep) => void,
+  ): Promise<AskAnswer> {
     const path = '/api/search/ask'
     const leftAfter = changes
     const controller = new AbortController()
@@ -508,6 +556,11 @@ export function createClient(
         if (size > ASK_LIMITS.bytes) throw noAnswer('the stream was too large')
         for (const event of read(decoder.decode(chunk.value, { stream: true }))) {
           if (event.event === 'error') throw noAnswer('the server said so')
+          if (event.event === 'status') {
+            const step = readStep(event.data)
+            if (step) onStep?.(step)
+            continue
+          }
           if (event.event !== 'answer') continue
           const answer = readAnswer(event.data)
           if (!answer) throw noAnswer('the answer was not the expected shape')
@@ -575,13 +628,14 @@ export function createClient(
         TIMEOUTS_MS.read,
         signal,
       ),
-    searchDocs: (query, signal) =>
+    searchDocs: (query, signal, tab) =>
       request<DocsSearch>(
         'GET',
         `/api/search/docs?${searchQuery(query)}`,
         undefined,
         TIMEOUTS_MS.read,
         signal,
+        tab === undefined ? undefined : { 'X-Search-Tab': tab },
       ),
     ask,
   }

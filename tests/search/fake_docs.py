@@ -103,6 +103,10 @@ class FakeDocs:
     search_rows: list[dict[str, Any]] = field(default_factory=list)
     search_body: bytes | None = None
     search_delay: float = 0.0
+    #: The searches being answered now, and the most there have been at once.
+    search_running: int = 0
+    search_most: int = 0
+    search_lock: threading.Lock = field(default_factory=threading.Lock)
     #: ``/api/chat/stream``: the status, the events in order and the pause between them.
     chat_status: int = 200
     chat_body: bytes = b'{"error": "Chat is misconfigured: invalid model"}'
@@ -182,7 +186,17 @@ def _handler(fake: FakeDocs) -> type[BaseHTTPRequestHandler]:
                 self._json({"status": "healthy", "chat_available": True, "sources": sources})
 
         def _search(self, scope: str) -> None:
-            time.sleep(fake.search_delay)
+            with fake.search_lock:
+                fake.search_running += 1
+                fake.search_most = max(fake.search_most, fake.search_running)
+            try:
+                time.sleep(fake.search_delay)
+                self._search_reply(scope)
+            finally:
+                with fake.search_lock:
+                    fake.search_running -= 1
+
+        def _search_reply(self, scope: str) -> None:
             headers = dict(fake.search_headers)
             if fake.search_status in (301, 302, 303, 307, 308):
                 headers.setdefault("Location", ACCESS_LOGIN)

@@ -439,8 +439,11 @@ export interface ShotSearch {
   shots: FoundShot[]
 }
 
-/** `ok`, no documentation server set, or one that didn't answer (§4.15). */
-export type DocsSearchState = 'ok' | 'not_set' | 'no_answer'
+/**
+ * `ok`, no documentation server set, one that didn't answer, or a search a newer one took the
+ * place of before it was sent (§4.15 item 7), which the panel drops as it drops an aborted one.
+ */
+export type DocsSearchState = 'ok' | 'not_set' | 'no_answer' | 'superseded'
 
 /** One passage of image-roll's docs (§4.15). */
 export interface Passage {
@@ -465,6 +468,16 @@ export interface AskSource {
   path: string
   link: string
 }
+
+/**
+ * A `status` event of `POST /api/search/ask` (§4.16 item 3), as `api.ask` reports it once read
+ * against its allowlist: the chat thinking, a search with the words it chose (null when they
+ * did not come as short text), or an image-roll doc it reads.
+ */
+export type AskStep =
+  | { step: 'thinking' }
+  | { step: 'searching'; words: string | null }
+  | { step: 'reading'; path: string }
 
 /** The `answer` event of `POST /api/search/ask` (§4.16): markdown, whole, and its sources. */
 export interface AskAnswer {

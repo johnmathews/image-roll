@@ -6,9 +6,11 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -388,6 +390,158 @@ def test_docs_search_with_a_reply_nested_too_deeply_is_no_answer_not_an_error(
     assert response.json() == {"state": "no_answer", "passages": []}
 
 
+def wait_until(done: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 5
+    while not done():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.01)
+
+
+def docs_search(client: TestClient, q: str, tab: str | None) -> Json:
+    headers = {} if tab is None else {"X-Search-Tab": tab}
+    response = client.get("/api/search/docs", params={"q": q}, headers=headers)
+    assert response.status_code == 200, response.text
+    body: Json = response.json()
+    return body
+
+
+def test_docs_searches_from_two_tabs_both_get_their_answers(
+    docs_client: tuple[TestClient, FakeDocs],
+) -> None:
+    """Review M1: another tab's newer search never supersedes this tab's, which would leave
+    its Docs empty for good. Searches of different tabs wait in turn, one at a time."""
+    client, fake = docs_client
+    fake.search_delay = 0.4
+    fake.search_rows = [row("docs/analysis.md", 1.0, "[Analysis]\n\nSharpness.")]
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        first = pool.submit(docs_search, client, "shar", "tab-1")
+        wait_until(lambda: len(fake.requests("/api/search")) == 1)
+        mine = pool.submit(docs_search, client, "sharpness", "tab-1")
+        time.sleep(0.15)
+        other = pool.submit(docs_search, client, "blurry", "f3a9-other-tab")
+        results = [each.result(timeout=5)["state"] for each in (first, mine, other)]
+
+    assert results == ["ok", "ok", "ok"]
+    sent = [parse_qs(urlsplit(seen.path).query)["q"] for seen in fake.requests("/api/search")]
+    assert sent == [["shar"], ["sharpness"], ["blurry"]]
+    assert fake.search_most == 1
+
+
+def test_docs_searches_without_a_usable_tab_id_share_one(
+    docs_client: tuple[TestClient, FakeDocs],
+) -> None:
+    client, fake = docs_client
+    fake.search_delay = 0.4
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        first = pool.submit(docs_search, client, "shar", None)
+        wait_until(lambda: len(fake.requests("/api/search")) == 1)
+        older = pool.submit(docs_search, client, "sharp", "not a tab id")
+        time.sleep(0.15)
+        newer = pool.submit(docs_search, client, "sharpness", None)
+        assert older.result(timeout=5)["state"] == "superseded"
+        assert [first.result(timeout=5)["state"], newer.result(timeout=5)["state"]] == [
+            "ok",
+            "ok",
+        ]
+
+
+def test_docs_search_sends_one_at_a_time_and_a_superseded_one_answers_superseded(
+    docs_client: tuple[TestClient, FakeDocs],
+) -> None:
+    """Typing sends a search per pause: one goes to the documentation server, the newest
+    waits, and one still waiting when a newer comes is never sent (docs/api.md §4.15 item 7)."""
+    client, fake = docs_client
+    fake.search_delay = 0.6
+    fake.search_rows = [row("docs/analysis.md", 1.0, "[Analysis]\n\nSharpness.")]
+
+    def search(q: str) -> Json:
+        return docs_search(client, q, "tab-1")
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        first = pool.submit(search, "shar")
+        wait_until(lambda: len(fake.requests("/api/search")) == 1)
+        second = pool.submit(search, "sharpn")
+        time.sleep(0.15)
+        third = pool.submit(search, "sharpness")
+        assert second.result(timeout=5) == {"state": "superseded", "passages": []}
+        assert not first.done()
+        assert first.result(timeout=5)["state"] == "ok"
+        assert third.result(timeout=5)["state"] == "ok"
+
+    sent = [parse_qs(urlsplit(seen.path).query)["q"] for seen in fake.requests("/api/search")]
+    assert sent == [["shar"], ["sharpness"]]
+    assert fake.search_most == 1
+
+
+def test_a_docs_search_whose_browser_has_gone_by_its_turn_is_never_sent(
+    demo: Settings, tmp_path: Any
+) -> None:
+    """Driven through ASGI by hand, so the second browser can leave while it waits."""
+    settings = demo_support.copy_of(demo, tmp_path / "photos")
+    with fake_docs_server() as fake:
+        fake.search_delay = 0.4
+        app = create_app(with_docs(settings, fake), static_dir=None)
+        answers: dict[str, list[Message]] = {"first": [], "second": []}
+
+        def scope_of(q: str) -> dict[str, Any]:
+            return {
+                "type": "http",
+                "asgi": {"version": "3.0", "spec_version": "2.4"},
+                "http_version": "1.1",
+                "method": "GET",
+                "scheme": "http",
+                "path": "/api/search/docs",
+                "raw_path": b"/api/search/docs",
+                "query_string": f"q={q}".encode(),
+                "root_path": "",
+                "headers": [(b"host", BASE_URL.split("//", 1)[1].encode())],
+                "client": ("127.0.0.1", 50000),
+                "server": ("127.0.0.1", 8420),
+            }
+
+        def browser(name: str, *, leaves: bool) -> tuple[Any, Any]:
+            asked = False
+
+            async def receive() -> Message:
+                nonlocal asked
+                if not asked:
+                    asked = True
+                    return {"type": "http.request", "body": b"", "more_body": False}
+                if leaves:
+                    return {"type": "http.disconnect"}
+                await asyncio.Event().wait()  # stays until the answer is sent
+                return {"type": "http.disconnect"}
+
+            async def send(message: Message) -> None:
+                answers[name].append(message)
+
+            return receive, send
+
+        async def scenario() -> None:
+            first = asyncio.create_task(app(scope_of("shar"), *browser("first", leaves=False)))
+            while not fake.requests("/api/search"):
+                await asyncio.sleep(0.01)
+            second = app(scope_of("sharpness"), *browser("second", leaves=True))
+            await asyncio.wait_for(second, timeout=5)
+            await asyncio.wait_for(first, timeout=5)
+
+        asyncio.run(scenario())
+
+    def body(name: str) -> Json:
+        data = b"".join(
+            m.get("body", b"") for m in answers[name] if m["type"] == "http.response.body"
+        )
+        parsed: Json = json.loads(data)
+        return parsed
+
+    assert body("first")["state"] == "ok"
+    assert body("second") == {"state": "superseded", "passages": []}
+    (seen,) = fake.requests("/api/search")
+    assert parse_qs(urlsplit(seen.path).query)["q"] == ["shar"]
+
+
 def test_ask_streams_progress_then_the_answer(
     docs_client: tuple[TestClient, FakeDocs], caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -421,6 +575,26 @@ def test_ask_streams_progress_then_the_answer(
     (seen,) = fake.requests("/api/chat/stream")
     assert (seen.scope, "authorization" in seen.headers) == ("public", False)
     assert_no_secret(fake, response.text, caplog.text)
+
+
+def test_ask_with_a_lone_surrogate_in_the_words_and_the_reply_still_streams_the_answer(
+    docs_client: tuple[TestClient, FakeDocs],
+) -> None:
+    """Review L5: a lone surrogate made the event unencodable outside the relay's error
+    handling, so the connection dropped with no event at all."""
+    client, fake = docs_client
+    fake.chat_events = [
+        event("tool_call", {"index": 0, "tool": "search_docs", "input": {"query": "x \ud800"}}),
+        event("reply", {"reply": "Caf\u00e9 \ud800.", "conversation_id": None}),
+    ]
+
+    response = client.post("/api/search/ask", json={"question": "how is sharpness computed"})
+
+    assert response.status_code == 200
+    assert response.text == (
+        'event: status\ndata: {"step":"searching","words":"x \\ud800"}\n\n'
+        'event: answer\ndata: {"answer":"Caf\\u00e9 \\ud800.","sources":[]}\n\n'
+    )
 
 
 def test_ask_that_is_refused_streams_no_answer_with_no_secret(

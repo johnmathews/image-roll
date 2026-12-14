@@ -643,12 +643,17 @@ Finds passages of image-roll's docs on the documentation server (§1.4).
 }]}
 ```
 
-1. `state` is `ok`, `not_set` (none of the three settings) or `no_answer` (§1.4 item 5). `passages` is empty unless it is `ok`.
+1. `state` is `ok`, `not_set` (none of the three settings), `no_answer` (§1.4 item 5) or `superseded` (item 7). `passages` is empty unless it is `ok`.
 2. `q` follows item 1 of §4.14. Under 2 characters the answer is `ok` with no passages, and the documentation server is not asked.
 3. **The score.** The documentation server ranks passages with a cross-encoder (`ms-marco-MiniLM-L6-v2`), whose score is a logit: 0 is even odds, higher is better. A passage is listed only at -5 or more. Measured on image-roll's docs on 2026-12-14: passages that answer a question scored from +6 down to about -5 (for "how is sharpness computed", the best passage of `analysis.md` +0.8, the next relevant ones -3.5 to -5); words no doc holds scored -6.7 and lower (a file name that appears in no doc), and nonsense -10.6 and lower. So a file name lists no doc unless a doc names it. The design-system READMEs use `DSCF4127` and its neighbours as examples and outscore every doc for `DSCF41`, so only passages under `docs/` and `README.md` are listed: the search asks for 20 and lists at most 8.
 4. **One passage per doc.** The documentation server returns each doc's best passage, eight docs at most.
 5. **A passage.** `title` is the doc's title. `section` is the heading path of the passage under that title, joined with ` › `. `snippet` is the passage's text with the markdown flattened: a table row's cells joined with ` · `, formatting marks and the heading path removed, about 200 characters, ending in `…` when cut. `path` is the doc's path in the repository. `link` is `IMAGE_ROLL_DOCS_LINK_BASE` followed by `/doc/<doc id, URL-encoded>` and the section's anchor, as the documentation web app makes them.
 6. **No answer.** Besides item 5 of §1.4: a search that ran without its reranker (the answer's `X-Search-Degraded` header names `rerank`) is `no_answer` too, because its scores are not on the scale of item 3.
+7. **One search at a time.** The documentation server runs each search to its end behind one inference slot, so the image-roll server keeps at most one docs search on its way there. The others wait in the order they arrived, and the slot passes straight to the first of them when it frees.
+   - **Per panel.** The panel sends a random id of its own in the header `X-Search-Tab`, one per open tab. The server takes it only when it is 1 to 64 letters, digits and hyphens; any other value, or none, shares one default id. A search supersedes only the searches of its own id: a newer search from the same panel, and nothing another tab or device sends.
+   - **Superseded.** A search that is still waiting when a newer one from its panel arrives, one that is handed the slot after a newer one from its panel has arrived, and one whose browser has closed the connection by its turn never reach the documentation server: each answers `200` with `{"state": "superseded", "passages": []}`. Nothing failed, so it is not `no_answer`. The panel never shows it: its own older requests are already dropped, and for the words on screen it asks again after the pause ([frontend.md](frontend.md) §14 item 3).
+   - A search on its way runs to its end. The server forgets a panel's id once it has no search waiting, so the bookkeeping holds no more ids than searches waiting.
+   - The order is kept in the server process (`DocsSearches` in `search/docs.py`), which covers every search because `serve` runs one uvicorn process with one worker (§1). The startup check (§1.4 item 6) and `POST /api/search/ask` are not held by it.
 
 ### 4.16 `POST /api/search/ask`
 
@@ -665,7 +670,7 @@ event: status
 data: {"step": "thinking"}
 
 event: status
-data: {"step": "searching"}
+data: {"step": "searching", "words": "sharpness score"}
 
 event: status
 data: {"step": "reading", "source": "image-roll", "path": "docs/analysis.md"}
@@ -677,10 +682,12 @@ data: {"answer": "Sharpness is measured on each shot's cached preview…", "sour
 1. `question` is 1 to 1000 characters once trimmed. Anything else is `422 invalid_request`. Without the documentation server's settings it is `409 docs_server_not_set`, before any stream.
 2. **The public scope.** The server sends `POST /api/chat/stream` with no `Authorization` header (§1.4 item 3), so the documentation server answers on its public scope: the chat reads only the sources marked `public: true` there, on its public chat model with at most 3 tool rounds, and stores nothing. image-roll is one of those sources once the home server marks it ([runbook.md](runbook.md) §4 item 11). The body is `{"message": <question>, "page_context": {"source": "image-roll"}}`. The chat API takes no source filter: `page_context` tells the chat the person is browsing image-roll's docs, and the chat may still read other public sources.
 3. **`status`** events come while the chat works: `thinking`, `searching` (it searches the docs) and `reading` with the `source` and `path` of an image-roll doc it opens. A doc of another source sends no event. The same event twice in a row is sent once.
+   - **`words`** on `searching` are the words the chat chose to search for: its search tool's `query`, passed on only when it is a string, stripped of spaces at both ends, cut to 120 characters and stripped again, so it never ends in a space. With none, or an empty one, `searching` comes without `words`. They are the chat's own text, so the panel sets them as text, never as markup.
+   - The panel draws each `status` as a step: before the first, "Asking the documentation server…"; a search, "Searching the docs for “<words>”…"; a read, "Reading <path>…" (once per doc); and `thinking` after a step, "Writing the answer…" ([frontend.md](frontend.md) §14 item 5).
 4. **`answer`** comes once, whole: the chat sends its reply in one event, so nothing arrives word by word. `answer` is the reply as the documentation server wrote it, in markdown, and may draw on another public source. `sources` are the image-roll docs the chat opened, in order, each once, with links made as in §4.15. A chat that only searched, or read only other sources, gives no sources.
 5. **`error`** with `{"state": "no_answer"}` ends the stream when no answer arrives: every case of §1.4 item 5, an `error` event from the chat, nothing from the documentation server for 45 seconds (it sends a keep-alive every 15 while it works), no answer within 180 seconds, an event over 256 KiB, a stream that ends without an answer, or any other failure while it streams. The cause goes to the server's log.
 6. **The public chat's refusals** are `no_answer` too, since the panel has no words of its own for them. A `429` means the allowance is used up. image-roll sends neither `X-Docs-Client-IP` nor the documentation web app's proxy secret, so the documentation server counts every question from image-roll against one visitor, the guest's address: 10 an hour by default, within the daily total all public visitors share. The log says the allowance is used up and gives the `Retry-After` seconds. A `400` or a `503` (the chat is not set up) is logged with the documentation server's message.
-7. The stream ends after `answer` or `error`. Each keep-alive of the documentation server is passed on as the comment `: keep-alive`, so a proxy keeps the connection open. The answer carries `Cache-Control: no-store` and `X-Accel-Buffering: no`.
+7. Each event's `data` is JSON with every character outside ASCII escaped (`\u2019`), so a lone surrogate in the chat's words or reply cannot stop the stream from being written. The stream ends after `answer` or `error`. Each keep-alive of the documentation server is passed on as the comment `: keep-alive`, so a proxy keeps the connection open. The answer carries `Cache-Control: no-store` and `X-Accel-Buffering: no`.
 8. **When the browser closes the connection,** the server stops reading the documentation server's stream and closes it.
 9. Every question costs the documentation server tokens and one of the allowance's questions, so only this endpoint asks, and the panel calls it only on ⏎.
 

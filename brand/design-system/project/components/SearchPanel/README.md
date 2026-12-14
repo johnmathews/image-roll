@@ -9,7 +9,8 @@ Shots and passages of image-roll's own docs, found from the keyboard with `/`, w
 - **A passage row:** the doc's title in `body`, its section path in `caption` and `ink-secondary`, and the snippet under them in two lines. ⏎ opens the doc at that section in a new tab.
 - **The Ask row:** "Ask: how is sharpness computed", with "Written answer" at its end in `caption`. After `docs:` the prefix is left out: "Ask: sharpness".
 - **More shots than 6:** the first 6, then "Show all 15 shots". **Matches in other rolls:** a row "Search all rolls" with "3 more matches" at its end. On the roll list, Profile and Settings every roll is searched.
-- **The answer** replaces the list: "Answer from the documentation server" in `caption` and `ink-secondary`, the question in `label`, then the answer in `body`, then "Sources" and one row per image-roll doc the chat read: its number and its path in `code`. ⏎ on a source opens it in a new tab.
+- **The answer** replaces the list: "Answer from the documentation server" in `caption` and `ink-secondary`, the question in `label`, then the answer in `body`, then "Sources" and one row per image-roll doc the chat read: its number, its path in `code` and `ink`, underlined in its own colour (1px, 3px below the text), and the ↗ glyph after it in `ink-secondary`, `space-1` from the path (mockup `261214-ask-answer`, 1A). The underline and the ↗ say the row is a link that leaves the app, on a phone too. ⏎, a click or a tap on a source opens it in a new tab.
+- **While Ask works** (mockup `261214-ask-answer`, 2B) the panel lists the steps the documentation server reports, beside a secondary "Stop" Button, in place of the answer: one row per step in `caption`, each with a 4px dot in its colour at its left and its text `space-3` in, the rows `space-1` apart. The done rows are `ink-secondary`, the last row, the step now, `ink`. A row is one line: long words or a long path are cut with an ellipsis. The list goes when the answer arrives, and the Sources take its place.
 - **The foot:** ↑↓ Move, ⏎ and the highlighted row's verb (Open shot, Open in a new tab, Ask, Show all, Search all rolls), Esc Close. While the answer is written: Esc Stop. Once it is done: ↑↓ Move, ⏎ Open in a new tab, Esc Back to results.
 - **On a phone** (under 640px) the panel takes the screen's width less `space-2` at each side and sits `space-2` under the top bar; a quiet "Close" Button beside the field stands in for the foot, which is absent; the text at a row's end ("Written answer", "3 more matches") is dropped; rows are at least 36px tall and the field is 36px tall with 16px text.
 
@@ -38,10 +39,27 @@ A query reads as a question when it starts with how, what, why, when, where, whi
 | Nothing found | "No shot or doc matches “aprove”." After `docs:`: "No doc matches “aprove”." After `file:` or `image:`, or with no documentation server set: "No shot matches “aprove”." |
 | The documentation server doesn't answer | Under "Docs", one line in `error-ink` with the error glyph: "The documentation server didn’t answer, so no docs are listed." No Ask row |
 | The shot search doesn't answer | Under the shots' heading, the same line: "The server didn’t answer, so no shots are listed." |
-| The answer while it is written | "Writing the answer…" in `caption` (`role="status"`) and a secondary "Stop" Button |
+| The answer while it is asked for | The steps as a list in `caption` (`role="status"`) beside a secondary "Stop" Button. The words are in the table below |
 | The answer didn't arrive | "The documentation server stopped answering, so the answer isn’t complete. Press ⏎ to ask again." in `error-ink` with the error glyph, and a secondary "Ask again" Button where "Stop" stood, for a pointer and a phone |
 
-The answer arrives whole: the documentation server's chat sends its reply in one event, so "Writing the answer…" stays until it is all there. A stream that ends early, an error, no answer within its time, a refusal and a used-up allowance all read "didn't arrive".
+The answer arrives whole: the documentation server's chat sends its reply in one event, so the steps stay until it is all there. A stream that ends early, an error, no answer within its time, a refusal and a used-up allowance all read "didn't arrive".
+
+## The steps
+
+| Step | The step now (`ink`) | Done (`ink-secondary`) |
+| --- | --- | --- |
+| Before the first step | Asking the documentation server… | Left out once a step follows |
+| A search, with the words the chat chose | Searching the docs for “backup files storage”… | Searched the docs for “backup files storage” |
+| A search with no words | Searching the docs… | Searched the docs |
+| A doc read | Reading `README.md`… | Read `README.md` |
+| The same doc read again | Reading `README.md`… | Never kept: a step after it takes its place |
+| The chat writing, after at least one step | Writing the answer… | Never kept: a step after it takes its place |
+
+- **A doc read again is listed done once.** The chat often reads a doc twice. While it reads it again, the last row says "Reading `README.md`…", and the earlier "Read `README.md`" stays where it was.
+- **"Writing the answer…" and a doc read again are only ever the last row.** The next step takes their row: neither is kept as a done row.
+- **The search words are the chat's own,** cut to 120 characters by the server, set as text inside curly quotes in the row's own colour. A path is in `code`.
+- **At most the 20 newest rows** are listed. The public chat takes at most 3 tool rounds, so a real answer lists far fewer.
+- **On a phone** the list is the same, at the panel's width less Stop; each row is cut with an ellipsis there sooner.
 
 ## Never
 
@@ -53,4 +71,4 @@ The roll on screen, or none, and whether a documentation server is set with the 
 
 ## In the app
 
-`SearchPanel.vue`: Reka UI's `DialogRoot` and `DialogContent`, with the field a `combobox` that controls a `listbox` and keeps focus while ↑↓ move the highlight (`aria-activedescendant`). The label changes with the prefix, so a screen reader hears which kind is searched. The answer is a polite live region. Shots and passages are asked once the typing pauses, and only the answer for the words and the scope on screen is shown, so ⏎ never acts on an older one; Ask is sent only on ⏎ or a press of its row, and closing the panel, Stop, Esc or a new question ends it.
+`SearchPanel.vue`: Reka UI's `DialogRoot` and `DialogContent`, with the field a `combobox` that controls a `listbox` and keeps focus while ↑↓ move the highlight (`aria-activedescendant`). The label changes with the prefix, so a screen reader hears which kind is searched. The answer is a polite live region. Shots and passages are asked once the typing pauses, and only the answer for the words and the scope on screen is shown, so ⏎ never acts on an older one; Ask is sent only on ⏎ or a press of its row, and closing the panel, Stop, Esc or a new question ends it. Each step comes from `api.ask` as it arrives, read against an allowlist: a step the panel does not know, or a read whose path is not text of 1 to 1000 characters, is dropped, never shown; search words that are not text of 1 to 120 characters are left out, and the row reads "Searching the docs…". The words and the paths are text in Vue's text nodes, never HTML.

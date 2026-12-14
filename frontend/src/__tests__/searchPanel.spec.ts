@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import { ApiError } from '@/api/client'
-import type { AskAnswer, FoundShot, ShotSearch } from '@/api/types'
+import type { AskAnswer, AskStep, FoundShot, ShotSearch } from '@/api/types'
 import SearchPanel from '@/components/SearchPanel.vue'
-import { PAUSE_MS } from '@/lib/search'
+import { DOCS_PAUSE_MS, PAUSE_MS } from '@/lib/search'
 
 const fake = vi.hoisted(() => ({
   searchShots: vi.fn(),
@@ -55,6 +55,14 @@ const found = (overrides: Partial<ShotSearch> = {}): ShotSearch => ({
 
 const mounted: { unmount: () => void }[] = []
 
+const passage = () => ({
+  title: 'Analysis',
+  section: '3. Sharpness',
+  path: 'docs/analysis.md',
+  snippet: 'Sharpness is measured on the preview.',
+  link: `${LINK_BASE}/doc/a`,
+})
+
 beforeEach(() => {
   fake.searchShots.mockResolvedValue(found())
   fake.searchDocs.mockResolvedValue({ state: 'ok', passages: [] })
@@ -93,6 +101,7 @@ const label = (): string => document.querySelector('label[for="search-field"]')!
 const panel = (): HTMLElement => document.querySelector<HTMLElement>('#search-panel')!
 const options = (): HTMLElement[] => [...panel().querySelectorAll<HTMLElement>('[role="option"]')]
 const pause = (): Promise<void> => new Promise((wait) => setTimeout(wait, PAUSE_MS + 30))
+const docsPause = (): Promise<void> => new Promise((wait) => setTimeout(wait, DOCS_PAUSE_MS + 30))
 
 async function type(text: string): Promise<void> {
   field().value = text
@@ -108,19 +117,22 @@ async function press(key: string, init: KeyboardEventInit = {}): Promise<void> {
   await nextTick()
 }
 
-/** An Ask that waits until the test answers it, and its signal. */
+/** An Ask that waits until the test answers it, its signal, and its steps sent by the test. */
 function heldAsk(): {
   signal: () => AbortSignal
+  step: (s: AskStep) => Promise<void>
   answer: (a: AskAnswer) => void
   fail: () => void
 } {
   let signal: AbortSignal | null = null
+  let onStep: (s: AskStep) => void = () => {}
   let resolve: (a: AskAnswer) => void = () => {}
   let reject: (e: unknown) => void = () => {}
   fake.ask.mockImplementation(
-    (_q: string, s: AbortSignal) =>
+    (_q: string, s: AbortSignal, stepped: (s: AskStep) => void) =>
       new Promise<AskAnswer>((ok, no) => {
         signal = s
+        onStep = stepped
         resolve = ok
         reject = no
         s.addEventListener('abort', () => no(new ApiError(0, 'aborted', 'Stopped.')))
@@ -128,10 +140,20 @@ function heldAsk(): {
   )
   return {
     signal: () => signal!,
+    step: async (s) => {
+      onStep(s)
+      await nextTick()
+    },
     answer: (a) => resolve(a),
     fail: () => reject(new ApiError(0, 'no_answer', 'No answer.')),
   }
 }
+
+/** The step rows while Ask works, as text, the one now marked with a "▸". */
+const stepTexts = (): string[] =>
+  [...panel().querySelectorAll<HTMLElement>('#search-steps li')].map(
+    (row) => `${row.hasAttribute('data-now') ? '▸ ' : ''}${row.textContent!.trim()}`,
+  )
 
 describe('the search panel', () => {
   it('opens on its field, labelled Search, with the help', async () => {
@@ -160,9 +182,94 @@ describe('the search panel', () => {
     await pause()
     expect(fake.searchShots).toHaveBeenCalledTimes(1)
     expect(fake.searchShots.mock.calls[0]!.slice(0, 2)).toEqual(['blurry', ROLL])
+    // Passages wait for the longer pause: the documentation server runs each search to its end.
+    expect(fake.searchDocs).not.toHaveBeenCalled()
+    await docsPause()
     expect(fake.searchDocs).toHaveBeenCalledTimes(1)
     expect(fake.searchDocs.mock.calls[0]![0]).toBe('blurry')
     expect(fake.ask).not.toHaveBeenCalled()
+  })
+
+  it('asks for passages once per 500 ms pause, not per 200 ms one', async () => {
+    await openPanel()
+    await type('sharp')
+    await pause()
+    await type('sharpness')
+    await pause()
+    expect(fake.searchShots).toHaveBeenCalledTimes(2)
+    expect(fake.searchDocs).not.toHaveBeenCalled()
+    await docsPause()
+    expect(fake.searchDocs.mock.calls.map((call) => call[0])).toEqual(['sharpness'])
+  })
+
+  it('sends no docs search once Ask is sent, and aborts the one on its way', async () => {
+    const signals: AbortSignal[] = []
+    fake.searchDocs.mockImplementation(
+      (_q: string, signal: AbortSignal) =>
+        new Promise(() => {
+          signals.push(signal)
+        }),
+    )
+    const held = heldAsk()
+    await openPanel()
+    await type('how is sharpness')
+    await docsPause()
+    expect(signals).toHaveLength(1)
+    // More words, then ⏎ before their pause ends: Ask goes, and no docs search follows it.
+    await type('how is sharpness computed')
+    await press('Enter')
+    expect(fake.ask).toHaveBeenCalledTimes(1)
+    expect(signals[0]!.aborted).toBe(true)
+    await docsPause()
+    expect(fake.searchDocs).toHaveBeenCalledTimes(1)
+    // None while the answer is shown either.
+    held.answer({ answer: 'Yes.', sources: [] })
+    await flushPromises()
+    await docsPause()
+    expect(fake.searchDocs).toHaveBeenCalledTimes(1)
+    // Back to the results: the passages for the words on screen are asked for at once.
+    fake.searchDocs.mockResolvedValue({ state: 'ok', passages: [] })
+    await press('Escape')
+    expect(fake.searchDocs).toHaveBeenCalledTimes(2)
+    expect(fake.searchDocs.mock.calls[1]![0]).toBe('how is sharpness computed')
+  })
+
+  it('shows nothing wrong for a superseded docs search, asks again, and that answer fills Docs', async () => {
+    fake.searchShots.mockResolvedValue(found({ count: 0, shots: [] }))
+    fake.searchDocs.mockResolvedValueOnce({ state: 'superseded', passages: [] })
+    fake.searchDocs.mockResolvedValueOnce({ state: 'ok', passages: [passage()] })
+    await openPanel()
+    await type('sharpness')
+    await docsPause()
+    await flushPromises()
+    expect(fake.searchDocs).toHaveBeenCalledTimes(1)
+    // Not "nothing found", and no line: nothing failed.
+    expect(panel().textContent).not.toContain('didn’t answer')
+    expect(panel().textContent).not.toContain('matches')
+    expect(panel().querySelector('[role="alert"]')).toBeNull()
+    // The words on screen are asked for again after the pause (review M1), and fill Docs.
+    await docsPause()
+    await flushPromises()
+    expect(fake.searchDocs.mock.calls.map((call) => call[0])).toEqual(['sharpness', 'sharpness'])
+    expect(panel().querySelector('[data-kind="doc"]')!.textContent).toContain('Analysis')
+  })
+
+  it('sends one random tab id of its own with every docs search (review M1)', async () => {
+    await openPanel()
+    await type('sharp')
+    await docsPause()
+    await type('sharpness')
+    await docsPause()
+    const tabs = fake.searchDocs.mock.calls.map((call) => call[2] as string)
+    expect(tabs).toHaveLength(2)
+    expect(tabs[0]).toMatch(/^[0-9a-f]{32}$/)
+    expect(tabs[1]).toBe(tabs[0])
+    for (const wrapper of mounted.splice(0)) wrapper.unmount()
+    document.body.innerHTML = ''
+    await openPanel()
+    await type('blurry')
+    await docsPause()
+    expect(fake.searchDocs.mock.calls.at(-1)![2]).not.toBe(tabs[0])
   })
 
   it('asks the documentation server nothing when none is set', async () => {
@@ -215,7 +322,9 @@ describe('the search panel', () => {
     await press('Enter')
     expect(fake.ask).toHaveBeenCalledTimes(1)
     expect(fake.ask.mock.calls[0]![0]).toBe('how is sharpness computed')
-    expect(panel().querySelector('[role="status"]')!.textContent).toContain('Writing the answer…')
+    expect(panel().querySelector('[role="status"]')!.textContent).toContain(
+      'Asking the documentation server…',
+    )
     held.answer({
       answer: 'It is **measured** on the preview.',
       sources: [{ source: 'image-roll', path: 'docs/analysis.md', link: `${LINK_BASE}/doc/a` }],
@@ -227,6 +336,77 @@ describe('the search panel', () => {
     expect(options().map((option) => option.textContent?.replace(/\s+/g, ''))).toEqual([
       '1docs/analysis.md',
     ])
+  })
+
+  it('lists Ask’s steps as they arrive, beside Stop, and the sources take their place', async () => {
+    const held = heldAsk()
+    await openPanel()
+    await type('would my files be backed up if i use this app?')
+    await press('Enter')
+    expect(stepTexts()).toEqual(['▸ Asking the documentation server…'])
+    expect(panel().querySelector('#search-steps')!.closest('[role="status"]')).not.toBeNull()
+    expect(panel().querySelector('#search-stop')).not.toBeNull()
+    await held.step({ step: 'thinking' })
+    expect(stepTexts()).toEqual(['▸ Asking the documentation server…'])
+    await held.step({ step: 'searching', words: 'backup files storage' })
+    expect(stepTexts()).toEqual(['▸ Searching the docs for “backup files storage”…'])
+    await held.step({ step: 'reading', path: 'README.md' })
+    await held.step({ step: 'thinking' })
+    await held.step({ step: 'searching', words: null })
+    await held.step({ step: 'reading', path: 'README.md' })
+    await held.step({ step: 'thinking' })
+    expect(stepTexts()).toEqual([
+      'Searched the docs for “backup files storage”',
+      'Read README.md',
+      'Searched the docs',
+      '▸ Writing the answer…',
+    ])
+    const path = [...panel().querySelectorAll('#search-steps li')][1]!.querySelector('.code')!
+    expect(path.textContent).toBe('README.md')
+
+    held.answer({
+      answer: 'Probably not by the app itself.',
+      sources: [{ source: 'image-roll', path: 'README.md', link: `${LINK_BASE}/doc/r` }],
+    })
+    await flushPromises()
+    expect(panel().querySelector('#search-steps')).toBeNull()
+    expect(panel().querySelector('#search-stop')).toBeNull()
+    expect(panel().textContent).toContain('Sources')
+  })
+
+  it('sets the chat’s words and paths as text, never as markup', async () => {
+    const held = heldAsk()
+    await openPanel()
+    await type('how is sharpness computed')
+    await press('Enter')
+    await held.step({ step: 'searching', words: '<img src=x onerror="window.__ran=1">' })
+    await held.step({ step: 'reading', path: '<b>docs/a.md</b>' })
+    expect(panel().querySelector('#search-steps img')).toBeNull()
+    expect(panel().querySelector('#search-steps b')).toBeNull()
+    expect(stepTexts()).toEqual([
+      'Searched the docs for “<img src=x onerror="window.__ran=1">”',
+      '▸ Reading <b>docs/a.md</b>…',
+    ])
+  })
+
+  it('draws a source as a link: its path underlined, and the ↗ after it', async () => {
+    const held = heldAsk()
+    await openPanel()
+    await type('how is sharpness computed')
+    await press('Enter')
+    held.answer({
+      answer: 'Yes.',
+      sources: [{ source: 'image-roll', path: 'docs/analysis.md', link: `${LINK_BASE}/doc/a` }],
+    })
+    await flushPromises()
+    const row = options()[0]!
+    const path = row.querySelector<HTMLElement>('[data-part="source-path"]')!
+    expect(path.textContent).toBe('docs/analysis.md')
+    expect(path.className).toContain('underline')
+    expect(path.className).toContain('underline-offset-3')
+    const glyph = row.querySelector('svg[data-glyph="out"]')!
+    expect(glyph.getAttribute('aria-hidden')).toBe('true')
+    expect(glyph.closest('.text-ink-secondary')).not.toBeNull()
   })
 
   it('opens a source in a new tab, with no opener', async () => {

@@ -69,7 +69,13 @@ from image_roll.promote.promote import (
 )
 from image_roll.search import ask, shots
 from image_roll.search.check import check_docs_server
-from image_roll.search.docs import DocsState, docs_server_from, search_passages
+from image_roll.search.docs import (
+    DocsSearches,
+    DocsState,
+    docs_server_from,
+    search_passages,
+    tab_of,
+)
 from image_roll.web import payloads, review
 from image_roll.web.account import install_account
 from image_roll.web.auth import login_from
@@ -314,12 +320,27 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             scope = None if roll is None else catalogue.get_roll(roll)
             return payloads.shot_search(catalogue, q, scope)
 
+    # One docs search at a time to the documentation server, the newest next. One object in
+    # this process sees every search, since serve runs one uvicorn worker (search/docs.py).
+    docs_searches = DocsSearches()
+
     @app.get("/api/search/docs")
-    async def search_docs(q: _SearchQuery) -> Json:
+    async def search_docs(q: _SearchQuery, request: Request) -> Json:
         # Opens no catalogue, and waits on the documentation server without a thread.
         if docs is None:
             return {"state": DocsState.NOT_SET.value, "passages": []}
-        return (await search_passages(docs, q)).as_json()
+        server = docs
+
+        async def gone() -> bool:
+            # Each look reads one message without waiting. The first may be the request's
+            # own empty body, which this route never reads, so a second look finds a
+            # disconnect behind it.
+            return await request.is_disconnected() or await request.is_disconnected()
+
+        # The panel's own id: a search supersedes only its own panel's (docs/api.md §4.15).
+        tab = tab_of(request.headers.get("x-search-tab"))
+        result = await docs_searches.run(lambda: search_passages(server, q), gone, tab)
+        return result.as_json()
 
     @app.post("/api/search/ask", dependencies=json_only, response_model=None)
     async def ask_docs(body: AskBody) -> Response:
