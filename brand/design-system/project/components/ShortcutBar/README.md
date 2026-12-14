@@ -15,7 +15,7 @@ The keys for the current screen, always in view along the bottom.
 | Contact sheet | J K Move, P Keep, U Clear, E Full screen, ⏎ Open, ⇧E Edit, ? Shortcuts, ⌘K Commands |
 | Shot detail view | J K Next and previous, P Keep, U Clear, E Full screen, Esc Back, ⇧E Edit, ? Shortcuts, ⌘K Commands |
 | An approved roll, and between the two presses of ApproveRoll | Keep, Clear and Edit are absent |
-| After G | G then · R Roll list · C Contact sheet · Esc Cancel, in place of the screen's hints |
+| After G | G then · R Roll list · C Contact sheet · S Settings · P Profile · Esc Cancel, in place of the screen's hints |
 
 A hint is listed only when its key works. Edit is the one exception: its hint shows at 40% opacity and is marked `aria-disabled="true"`, because ⇧E answers with "Edit is coming. Nothing changed." and does nothing else. A faded hint is below 4.5:1, which the contrast rule allows for a control that is switched off.
 

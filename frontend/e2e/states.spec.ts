@@ -289,7 +289,7 @@ test('a page load logs no console error, and the tab has its icon', async ({ pag
 
   await openSheet(page, demo)
   await page.keyboard.press('Enter')
-  await expect(page.getByText('Files')).toBeVisible()
+  await expect(page.getByText('Files', { exact: true })).toBeVisible()
   await page.goto(`${demo.url}/rolls`)
   await expect(page.getByRole('main').getByRole('link')).toHaveCount(1)
 
@@ -335,7 +335,7 @@ test.describe('the words on screen', () => {
     await page.keyboard.press('Escape')
 
     await page.keyboard.press('Enter')
-    await expect(page.getByText('Files')).toBeVisible()
+    await expect(page.getByText('Files', { exact: true })).toBeVisible()
     await heldToTheVoice(page, 'the shot detail view')
     await page.keyboard.press('Escape')
 

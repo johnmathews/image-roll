@@ -262,6 +262,60 @@ export interface Session {
   login_required: boolean
 }
 
+/** The length a new password must have (§4.12). Characters are Unicode code points. */
+export interface PasswordRules {
+  min_characters: number
+  max_characters: number
+}
+
+/** `GET /api/account`, and the answer to a password change (§4.12). */
+export interface Account {
+  /** Null on a server with no login. */
+  username: string | null
+  login_required: boolean
+  /** Where the password that logs in comes from. Null on a server with no login. */
+  password: {
+    source: 'settings_file' | 'catalogue'
+    /** When the catalogue's password was set. Null while the settings file's logs in. */
+    changed_at: string | null
+    /** `web` for a change on the Profile page, `reset-password` for the server's command. */
+    changed_by: 'web' | 'reset-password' | null
+  } | null
+  password_rules: PasswordRules
+}
+
+/** What `POST /api/account/password` takes: the password that logs in now, and the new one twice. */
+export interface PasswordChange {
+  current: string
+  new: string
+  again: string
+}
+
+/** A server setting and the variable in the settings file that changes it. */
+interface Setting<T> {
+  value: T
+  setting: string
+}
+
+/**
+ * `GET /api/settings` (§4.13): each fact with the setting that changes it, null when the value
+ * is fixed in image-roll. No secret is ever in it.
+ */
+export interface ServerSettings {
+  version: string
+  photos_root: Setting<string | null>
+  immich_server: Setting<string | null> & {
+    /** Whether Immich answered while the request waited. Null with no server set. */
+    answered: boolean | null
+    checked_at: string | null
+  }
+  immich_api_key: { set: boolean; setting: string }
+  login_user: Setting<string | null>
+  session: { idle_days: number; lifetime_days: number; setting: null }
+  retention: { days: number; setting: null }
+  docs_server: { set: boolean; link_base: string | null; settings: string[] }
+}
+
 export interface Health {
   status: string
   version: string
@@ -269,9 +323,9 @@ export interface Health {
 }
 
 /**
- * The one shape every error has (§3). A refused login (`login_failed`, `login_held`) also
- * carries the whole seconds until the server takes the next login, and the failures in a row
- * that start such a wait (§4.10).
+ * The one shape every error has (§3). A refused login (`login_failed`, `login_held`) and a wrong
+ * current password (`current_password_wrong`, §4.12) also carry the whole seconds until the
+ * server takes the next login, and the failures in a row that start such a wait (§4.10).
  */
 export interface ErrorBody {
   error: {

@@ -1,6 +1,7 @@
 {
   "required_components": [
-    "AppShell", "RollList", "CommandPalette", "ShortcutSheet", "LoginScreen", "CardProgress",
+    "AppShell", "RollList", "CommandPalette", "ShortcutSheet", "LoginScreen", "ProfileScreen",
+    "SettingsScreen", "CardProgress",
     "SheetHeader", "ContactSheet", "ShotGroup", "ApproveRoll",
     "ShotTile", "VideoTile", "PhotoTag", "PencilMark", "ShotDetail", "LargeView",
     "Button", "TextField", "Keycap", "ShortcutBar", "PhoneActionBar",

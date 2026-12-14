@@ -4,8 +4,7 @@
  * shortcut sheet lists it; the shortcut bar and the command palette take their keycaps from it.
  * A new key is one row here, and its handler on its screen or in App.vue.
  *
- * A key is listed only once its screen exists: G then S and G then P arrive with Settings and
- * Profile, and `/` with Search.
+ * A key is listed only once its screen exists: `/` arrives with Search.
  */
 import * as copy from './copy'
 
@@ -39,6 +38,8 @@ export type ShortcutId =
   | 'back'
   | 'rollList'
   | 'lastSheet'
+  | 'settings'
+  | 'profile'
   | 'nextRoll'
   | 'previousRoll'
   | 'shortcuts'
@@ -87,6 +88,7 @@ export const CAPS = {
   g: { k: 'G' },
   r: { k: 'R' },
   c: { k: 'C' },
+  s: { k: 'S' },
   enter: { k: '⏎', name: 'Enter', words: 'return' },
   esc: { k: 'Esc', words: 'escape' },
   question: { k: '?', name: 'Question mark' },
@@ -187,6 +189,8 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
       note: notes.lastRoll,
       ways: [[CAPS.g, CAPS.c]],
     },
+    { id: 'settings', group: 'going', label: copy.account.settings, ways: [[CAPS.g, CAPS.s]] },
+    { id: 'profile', group: 'going', label: copy.account.profile, ways: [[CAPS.g, CAPS.p]] },
     {
       id: 'nextRoll',
       group: 'going',

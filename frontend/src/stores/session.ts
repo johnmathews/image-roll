@@ -13,6 +13,8 @@
  * It also holds the wait the server puts on logins after failures in a row ({@link LoginHold}).
  * The server gives the seconds with each refused login, and this store counts them down. The
  * count is only what the screen shows: the server refuses a login sent early, whatever is here.
+ * A wrong current password on the Profile page counts toward the same wait (docs/api.md §4.12),
+ * so a password change goes through this store too.
  */
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
@@ -25,9 +27,12 @@ import {
   asApiError,
   isLoginRequired,
 } from '@/api/client'
-import type { Session } from '@/api/types'
+import type { Account, PasswordChange, Session } from '@/api/types'
 
 export type SessionStatus = 'unknown' | 'in' | 'out'
+
+/** What a password change came to: the account the server sent back, or why it failed. */
+export type PasswordResult = { account: Account } | { error: ApiError }
 
 /** The server takes no login for a while (docs/api.md §1.2). Every figure is the server's. */
 export interface LoginHold {
@@ -184,6 +189,23 @@ export const useSessionStore = defineStore('session', () => {
     }
   }
 
+  /**
+   * Changes the password. The server sets a new cookie for this browser, so the session goes on
+   * here and ends everywhere else. A wrong current password, or one sent during the wait, starts
+   * or keeps the login's count, as a refused login does.
+   */
+  async function changePassword(change: PasswordChange): Promise<PasswordResult> {
+    try {
+      const account = await api.changePassword(change)
+      endHold()
+      return { account }
+    } catch (failure) {
+      const error = asApiError(failure)
+      if (error.loginWait !== null) hold(error.loginWait, error.code !== LOGIN_HELD)
+      return { error }
+    }
+  }
+
   /** Another request was refused for want of a login: the session has ended. */
   function ended(): void {
     out()
@@ -200,6 +222,7 @@ export const useSessionStore = defineStore('session', () => {
     ready,
     logIn,
     logOut,
+    changePassword,
     ended,
   }
 })

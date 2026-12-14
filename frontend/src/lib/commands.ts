@@ -54,6 +54,8 @@ export interface CommandContext {
   large: boolean
   /** False on a phone, which has no keys: the Help row is absent there. */
   keyboard: boolean
+  /** The account page on screen, if any: its own row is absent there. */
+  page: 'profile' | 'settings' | null
   actions: {
     keep: () => void
     /** Puts the focused shot back to undecided. */
@@ -77,6 +79,10 @@ export interface CommandContext {
     rollList: () => void
     /** ?: the shortcut sheet. */
     shortcuts: () => void
+    /** G then P: the Profile page. */
+    openProfile: () => void
+    /** G then S: the Settings page. */
+    openSettings: () => void
   }
 }
 
@@ -174,6 +180,24 @@ export function buildCommands(context: CommandContext): CommandSection[] {
       run: actions.rollList,
     },
   ]
+  // The account's pages (mockup 261213-account-settings-profile), each absent on itself.
+  if (context.page !== 'profile') {
+    goTo.push({
+      id: 'open-profile',
+      label: copy.account.openProfile,
+      keys: keyOf('profile'),
+      words: copy.account.profileWords,
+      run: actions.openProfile,
+    })
+  }
+  if (context.page !== 'settings') {
+    goTo.push({
+      id: 'open-settings',
+      label: copy.account.openSettings,
+      keys: keyOf('settings'),
+      run: actions.openSettings,
+    })
+  }
   const others = context.rolls
     .filter((each) => each.name !== context.currentRoll)
     .map((each) => ({

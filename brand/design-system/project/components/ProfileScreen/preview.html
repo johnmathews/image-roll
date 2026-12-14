@@ -1,0 +1,208 @@
+<!-- @dsCard group="Shell" height=5600 subtitle="Who is logged in, where the password came from, and the form that changes it" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProfileScreen — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph-error { width: 14px; height: 14px; flex: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: var(--on-accent); }
+  .btn-primary:hover, .btn-primary.is-hover { opacity: 0.88; }
+  .btn-secondary { border-color: var(--control-border); }
+  .btn-secondary:hover, .btn-secondary.is-hover, .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, sans-serif; }
+  .stack { display: grid; gap: var(--space-4); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  /* The main column. In the app it fills the window beside the side column: the border and the
+     corners only show where it ends. */
+  .screen { display: flex; flex-direction: column; background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+  .screen.is-phone { width: 390px; max-width: 100%; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--line); }
+  .head-title { display: grid; min-width: 0; margin-right: auto; }
+  .crumb { color: var(--ink-secondary); }
+  .head-name { overflow-wrap: anywhere; }
+  .page { display: grid; gap: var(--space-6); align-content: start; padding: var(--space-5) var(--space-5) var(--space-6); }
+  .page > * { max-width: 640px; min-width: 0; }
+  .sec { display: grid; gap: var(--space-2); min-width: 0; }
+  .sec-h { color: var(--ink-secondary); }
+  /* The facts list: a name, its value, and where it is changed. */
+  .facts { display: grid; margin: 0; border-top: 1px solid var(--line); }
+  .fact { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: var(--space-1) var(--space-4); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+  .fact dd { display: grid; gap: var(--space-1); justify-items: start; min-width: 0; margin: 0; }
+  .fact code, .note code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+  .fact-where { color: var(--ink-secondary); }
+  .fact-where code { font-size: 11px; }
+  .fact-state { display: inline-flex; align-items: flex-start; gap: var(--space-1); }
+  .fact-state.is-down { color: var(--error-ink); }
+  .fact-state .glyph-error { margin-top: 2px; }
+  .screen.is-phone .page { padding: var(--space-3) var(--space-3) var(--space-5); gap: var(--space-5); }
+  .screen.is-phone .head { padding: var(--space-3); }
+  .screen.is-phone .fact { grid-template-columns: minmax(0, 1fr); }
+  /* An InlineError and its plain sibling, the result note. */
+  .msg, .note { display: grid; gap: var(--space-1); align-content: start; justify-items: start; max-width: 520px; padding: var(--space-3) var(--space-4) var(--space-4); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); box-sizing: border-box; }
+  .msg-error { display: flex; align-items: flex-start; gap: var(--space-1-5); color: var(--error-ink); }
+  .msg-error .glyph-error { margin-top: 2px; }
+  .m-items { display: grid; gap: var(--space-0-5); min-width: 0; }
+  .m-items li { position: relative; padding-left: var(--space-4); }
+  .m-items li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
+  .m-todo { margin-top: var(--space-0-5); }
+  .keys { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); }
+  .key { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; color: var(--ink-secondary); line-height: 20px; }
+  .screen.is-phone .keys { display: none; }
+  .form { display: grid; gap: var(--space-4); max-width: 320px; }
+  .form .btn { justify-self: start; }
+  .field { display: grid; gap: var(--space-1); min-width: 0; }
+  .field > span { color: var(--ink-secondary); }
+  .field input { width: 100%; height: 32px; padding: 0 var(--space-2); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); font: inherit; }
+  .field-hint { color: var(--ink-secondary); }
+  .screen.is-phone .form { max-width: none; }
+  .screen.is-phone .field input { height: 44px; font-size: 16px; }
+  .screen.is-phone .form .btn { justify-self: stretch; height: 44px; }
+  .count { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div class="stack">
+<div class="eg-block"><p class="eg caption">Before a change: the title has focus, no field does</p><div class="screen"><header class="head">
+<div class="head-title"><span class="crumb caption">Profile</span><h1 class="head-name title-1 is-focus" tabindex="-1">demo</h1></div>
+<button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">Login</h2><dl class="facts">
+<div class="fact"><dt class="body">User name</dt><dd><code>demo</code><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_LOGIN_USER</code></span></dd></div>
+<div class="fact"><dt class="body">Password</dt><dd><span class="body">The one set in the settings file</span><span class="caption fact-where">Change it below. The catalogue then holds it.</span></dd></div>
+</dl></section><section class="sec"><h2 class="sec-h caption">Change password</h2>
+<form class="form" novalidate>
+<div class="field"><label class="field"><span class="caption">Current password</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value=""></label></div>
+<div class="field"><label class="field"><span class="caption">New password</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value="" aria-describedby="hint-n1"></label><p class="caption field-hint" id="hint-n1">At least 15 characters.</p></div>
+<div class="field"><label class="field"><span class="caption">New password again</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value=""></label></div>
+<button class="btn btn-primary label" type="submit">Change password</button>
+</form></section></div><footer class="keys"><span class="key caption"><kbd>Esc</kbd>Back</span><span class="key caption"><kbd>?</kbd>Shortcuts</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div></div>
+<div class="eg-block"><p class="eg caption">Sent: the button says what is happening, and the fields stay readable</p><div class="screen"><header class="head">
+<div class="head-title"><span class="crumb caption">Profile</span><h1 class="head-name title-1" tabindex="-1">demo</h1></div>
+<button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">Login</h2><dl class="facts">
+<div class="fact"><dt class="body">User name</dt><dd><code>demo</code><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_LOGIN_USER</code></span></dd></div>
+<div class="fact"><dt class="body">Password</dt><dd><span class="body">The one set in the settings file</span><span class="caption fact-where">Change it below. The catalogue then holds it.</span></dd></div>
+</dl></section><section class="sec"><h2 class="sec-h caption">Change password</h2>
+<form class="form" novalidate>
+<div class="field"><label class="field"><span class="caption">Current password</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value="•••••••••••••••"></label></div>
+<div class="field"><label class="field"><span class="caption">New password</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value="•••••••••••••••" aria-describedby="hint-n2"></label><p class="caption field-hint" id="hint-n2">At least 15 characters.</p></div>
+<div class="field"><label class="field"><span class="caption">New password again</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value="•••••••••••••••"></label></div>
+<button class="btn btn-primary label" type="submit" aria-busy="true">Changing…</button>
+</form></section></div><footer class="keys"><span class="key caption"><kbd>Esc</kbd>Back</span><span class="key caption"><kbd>?</kbd>Shortcuts</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div></div>
+<div class="eg-block"><p class="eg caption">The browser’s check: too short. The two new fields are emptied and “New password” has focus</p><div class="screen"><header class="head">
+<div class="head-title"><span class="crumb caption">Profile</span><h1 class="head-name title-1" tabindex="-1">demo</h1></div>
+<button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">Login</h2><dl class="facts">
+<div class="fact"><dt class="body">User name</dt><dd><code>demo</code><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_LOGIN_USER</code></span></dd></div>
+<div class="fact"><dt class="body">Password</dt><dd><span class="body">The one set in the settings file</span><span class="caption fact-where">Change it below. The catalogue then holds it.</span></dd></div>
+</dl></section><section class="sec"><h2 class="sec-h caption">Change password</h2>
+<div class="msg" role="alert"><p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The password wasn’t changed.</span></p><p>The new password has 9 characters. It needs at least 15.</p></div>
+<form class="form" novalidate>
+<div class="field"><label class="field"><span class="caption">Current password</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value="•••••••••••••••"></label></div>
+<div class="field"><label class="field"><span class="caption">New password</span><input class="body is-focus" type="password" autocomplete="off" readonly tabindex="-1" value="" aria-describedby="hint-n3"></label><p class="caption field-hint" id="hint-n3">At least 15 characters.</p></div>
+<div class="field"><label class="field"><span class="caption">New password again</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value=""></label></div>
+<button class="btn btn-primary label" type="submit">Change password</button>
+</form></section></div><footer class="keys"><span class="key caption"><kbd>Esc</kbd>Back</span><span class="key caption"><kbd>?</kbd>Shortcuts</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div></div>
+<div class="eg-block"><p class="eg caption">The server’s check: the current password is wrong. It is emptied and has focus</p><div class="screen"><header class="head">
+<div class="head-title"><span class="crumb caption">Profile</span><h1 class="head-name title-1" tabindex="-1">demo</h1></div>
+<button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">Login</h2><dl class="facts">
+<div class="fact"><dt class="body">User name</dt><dd><code>demo</code><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_LOGIN_USER</code></span></dd></div>
+<div class="fact"><dt class="body">Password</dt><dd><span class="body">The one set in the settings file</span><span class="caption fact-where">Change it below. The catalogue then holds it.</span></dd></div>
+</dl></section><section class="sec"><h2 class="sec-h caption">Change password</h2>
+<div class="msg" role="alert"><p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The password wasn’t changed.</span></p><p>The current password is wrong. Type it again, then change the password.</p></div>
+<form class="form" novalidate>
+<div class="field"><label class="field"><span class="caption">Current password</span><input class="body is-focus" type="password" autocomplete="off" readonly tabindex="-1" value=""></label></div>
+<div class="field"><label class="field"><span class="caption">New password</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value="•••••••••••••••" aria-describedby="hint-n4"></label><p class="caption field-hint" id="hint-n4">At least 15 characters.</p></div>
+<div class="field"><label class="field"><span class="caption">New password again</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value="•••••••••••••••"></label></div>
+<button class="btn btn-primary label" type="submit">Change password</button>
+</form></section></div><footer class="keys"><span class="key caption"><kbd>Esc</kbd>Back</span><span class="key caption"><kbd>?</kbd>Shortcuts</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div></div>
+<div class="eg-block"><p class="eg caption">Held back after 5 wrong current passwords: the count is the server’s, and the button is off</p><div class="screen"><header class="head">
+<div class="head-title"><span class="crumb caption">Profile</span><h1 class="head-name title-1" tabindex="-1">demo</h1></div>
+<button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">Login</h2><dl class="facts">
+<div class="fact"><dt class="body">User name</dt><dd><code>demo</code><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_LOGIN_USER</code></span></dd></div>
+<div class="fact"><dt class="body">Password</dt><dd><span class="body">The one set in the settings file</span><span class="caption fact-where">Change it below. The catalogue then holds it.</span></dd></div>
+</dl></section><section class="sec"><h2 class="sec-h caption">Change password</h2>
+<div class="msg" role="alert"><p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The password change is paused.</span></p><ul class="m-items"><li>The current password is wrong.</li><li>After 5 failed logins in a row, the server makes the next one wait.</li></ul><p class="m-todo">Type it again when the time is up.</p><p class="label count">4 seconds left</p></div>
+<form class="form" novalidate>
+<div class="field"><label class="field"><span class="caption">Current password</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value=""></label></div>
+<div class="field"><label class="field"><span class="caption">New password</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value="•••••••••••••••" aria-describedby="hint-n5"></label><p class="caption field-hint" id="hint-n5">At least 15 characters.</p></div>
+<div class="field"><label class="field"><span class="caption">New password again</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value="•••••••••••••••"></label></div>
+<button class="btn btn-primary label" type="submit" disabled>Change password</button>
+</form></section></div><footer class="keys"><span class="key caption"><kbd>Esc</kbd>Back</span><span class="key caption"><kbd>?</kbd>Shortcuts</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div></div>
+<div class="eg-block"><p class="eg caption">Changed: the result note, plain, with no glyph; the password fact says where it is now</p><div class="screen"><header class="head">
+<div class="head-title"><span class="crumb caption">Profile</span><h1 class="head-name title-1" tabindex="-1">demo</h1></div>
+<button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">Login</h2><dl class="facts">
+<div class="fact"><dt class="body">User name</dt><dd><code>demo</code><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_LOGIN_USER</code></span></dd></div>
+<div class="fact"><dt class="body">Password</dt><dd><span class="body">Changed here on 2026-12-13 at 14:02</span><span class="caption fact-where">The catalogue holds it now. The settings file’s password no longer logs in.</span></dd></div>
+</dl></section><section class="sec"><h2 class="sec-h caption">Change password</h2>
+<div class="note" role="status" aria-label="Password changed"><p class="label">Password changed.</p><ul class="m-items"><li>This browser stays logged in.</li><li>Every other browser and device is logged out.</li><li>Each of them logs in again with the new password.</li></ul></div>
+<form class="form" novalidate>
+<div class="field"><label class="field"><span class="caption">Current password</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value=""></label></div>
+<div class="field"><label class="field"><span class="caption">New password</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value="" aria-describedby="hint-n6"></label><p class="caption field-hint" id="hint-n6">At least 15 characters.</p></div>
+<div class="field"><label class="field"><span class="caption">New password again</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value=""></label></div>
+<button class="btn btn-primary label" type="submit">Change password</button>
+</form></section></div><footer class="keys"><span class="key caption"><kbd>Esc</kbd>Back</span><span class="key caption"><kbd>?</kbd>Shortcuts</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div></div>
+<div class="eg-block"><p class="eg caption">No answer: nobody knows whether it changed</p><div class="screen"><header class="head">
+<div class="head-title"><span class="crumb caption">Profile</span><h1 class="head-name title-1" tabindex="-1">demo</h1></div>
+<button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">Login</h2><dl class="facts">
+<div class="fact"><dt class="body">User name</dt><dd><code>demo</code><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_LOGIN_USER</code></span></dd></div>
+<div class="fact"><dt class="body">Password</dt><dd><span class="body">The one set in the settings file</span><span class="caption fact-where">Change it below. The catalogue then holds it.</span></dd></div>
+</dl></section><section class="sec"><h2 class="sec-h caption">Change password</h2>
+<div class="msg" role="alert"><p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>It isn’t known whether the password changed.</span></p><p>The server didn’t answer.</p><p class="m-todo">Check that image-roll is running on the server. Then log in elsewhere with the new password to see whether it took.</p></div>
+<form class="form" novalidate>
+<div class="field"><label class="field"><span class="caption">Current password</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value="•••••••••••••••"></label></div>
+<div class="field"><label class="field"><span class="caption">New password</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value="•••••••••••••••" aria-describedby="hint-n7"></label><p class="caption field-hint" id="hint-n7">At least 15 characters.</p></div>
+<div class="field"><label class="field"><span class="caption">New password again</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value="•••••••••••••••"></label></div>
+<button class="btn btn-primary label" type="submit">Change password</button>
+</form></section></div><footer class="keys"><span class="key caption"><kbd>Esc</kbd>Back</span><span class="key caption"><kbd>?</kbd>Shortcuts</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div></div>
+<div class="eg-block"><p class="eg caption">A server with no login: no form, and no Log out in the side column</p><div class="screen"><header class="head">
+<div class="head-title"><span class="crumb caption">Profile</span><h1 class="head-name title-1" tabindex="-1">No login</h1></div>
+<button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">Login</h2><dl class="facts">
+<div class="fact"><dt class="body">User name</dt><dd><span class="body">None. This server asks for no login.</span><span class="caption fact-where">Set one in the settings file: <code>IMAGE_ROLL_LOGIN_USER</code></span></dd></div>
+</dl></section></div><footer class="keys"><span class="key caption"><kbd>Esc</kbd>Back</span><span class="key caption"><kbd>?</kbd>Shortcuts</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div></div>
+<div class="eg-block"><p class="eg caption">Under 640px: the facts stack, the fields and the button are 44px tall, and the ShortcutBar is gone</p><div class="screen is-phone"><header class="head">
+<div class="head-title"><span class="crumb caption">Profile</span><h1 class="head-name title-1" tabindex="-1">demo</h1></div>
+<button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">Login</h2><dl class="facts">
+<div class="fact"><dt class="body">User name</dt><dd><code>demo</code><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_LOGIN_USER</code></span></dd></div>
+<div class="fact"><dt class="body">Password</dt><dd><span class="body">The one set in the settings file</span><span class="caption fact-where">Change it below. The catalogue then holds it.</span></dd></div>
+</dl></section><section class="sec"><h2 class="sec-h caption">Change password</h2>
+<div class="msg" role="alert"><p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The password wasn’t changed.</span></p><p>The two new passwords aren’t the same. Type the new password in both fields again.</p></div>
+<form class="form" novalidate>
+<div class="field"><label class="field"><span class="caption">Current password</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value="•••••••••••••••"></label></div>
+<div class="field"><label class="field"><span class="caption">New password</span><input class="body is-focus" type="password" autocomplete="off" readonly tabindex="-1" value="" aria-describedby="hint-n8"></label><p class="caption field-hint" id="hint-n8">At least 15 characters.</p></div>
+<div class="field"><label class="field"><span class="caption">New password again</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value=""></label></div>
+<button class="btn btn-primary label" type="submit">Change password</button>
+</form></section></div><footer class="keys"><span class="key caption"><kbd>Esc</kbd>Back</span><span class="key caption"><kbd>?</kbd>Shortcuts</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div></div>
+<div class="eg-block"><p class="eg caption">Under 640px, changed</p><div class="screen is-phone"><header class="head">
+<div class="head-title"><span class="crumb caption">Profile</span><h1 class="head-name title-1" tabindex="-1">demo</h1></div>
+<button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">Login</h2><dl class="facts">
+<div class="fact"><dt class="body">User name</dt><dd><code>demo</code><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_LOGIN_USER</code></span></dd></div>
+<div class="fact"><dt class="body">Password</dt><dd><span class="body">Changed here on 2026-12-13 at 14:02</span><span class="caption fact-where">The catalogue holds it now. The settings file’s password no longer logs in.</span></dd></div>
+</dl></section><section class="sec"><h2 class="sec-h caption">Change password</h2>
+<div class="note" role="status" aria-label="Password changed"><p class="label">Password changed.</p><ul class="m-items"><li>This browser stays logged in.</li><li>Every other browser and device is logged out.</li><li>Each of them logs in again with the new password.</li></ul></div>
+<form class="form" novalidate>
+<div class="field"><label class="field"><span class="caption">Current password</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value=""></label></div>
+<div class="field"><label class="field"><span class="caption">New password</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value="" aria-describedby="hint-n9"></label><p class="caption field-hint" id="hint-n9">At least 15 characters.</p></div>
+<div class="field"><label class="field"><span class="caption">New password again</span><input class="body" type="password" autocomplete="off" readonly tabindex="-1" value=""></label></div>
+<button class="btn btn-primary label" type="submit">Change password</button>
+</form></section></div><footer class="keys"><span class="key caption"><kbd>Esc</kbd>Back</span><span class="key caption"><kbd>?</kbd>Shortcuts</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div></div>
+</div>
+<script></script>
+</body>
+</html>

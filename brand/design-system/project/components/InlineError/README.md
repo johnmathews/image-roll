@@ -31,6 +31,19 @@ What failed, what is safe, and the one thing to do about it, shown where the fai
 | A card copy | "The card wasn’t copied." / "Nothing on the card changed." · "The card can be removed." / "Put it back in to copy it again." (the second item and the line only when the server says the card can be removed). Then the server's message in `caption` and `ink-secondary`, and its hint | "Dismiss message" |
 | An analysis after a card copy | "The analysis of 2026-12-13_x100vi_01 didn’t finish." / "The roll is saved." · "The card can be removed." Then the server's message and hint | "Dismiss message" |
 | A logout | "The logout didn’t work." / "The server didn’t answer." · "This browser is still logged in." / "Check that image-roll is running on the server, then log out again." | "Retry log out" |
+| A password change | "The password wasn’t changed." then one of: "The current password is wrong. Type it again, then change the password." · "The new password has 9 characters. It needs at least 15." · "The two new passwords aren’t the same. Type the new password in both fields again." · "A field is empty. Fill in all three, then change the password." One fact, so no bullet | None in the panel: the form is under it (ProfileScreen) |
+| A password change the server holds back | "The password change is paused." / the reason · "After 5 failed logins in a row, the server makes the next one wait." / what to do, then the seconds left, as the LoginScreen says them | None: it goes when the count ends |
+| A password change the server did not answer | "It isn’t known whether the password changed." / "The server didn’t answer." / "Check that image-roll is running on the server. Then log in elsewhere with the new password to see whether it took." | None |
+
+## The result note, its plain sibling
+
+What just worked, where a failure would have shown: the same panel and lines with no glyph and no colour. Only the ProfileScreen uses it, for a changed password.
+
+- The panel of an InlineError: `panel`, a 1px `line` border, `radius-lg` corners, the same padding.
+- **First line:** what happened, in `label` and `ink`: "Password changed."
+- **Then the facts as a list** in `body` and `ink`, a "•" in `ink-secondary` before each (Foundations, Lists): "This browser stays logged in." · "Every other browser and device is logged out." · "Each of them logs in again with the new password."
+- It carries `role="status"`, so a screen reader reads it once, politely. It goes when the form is sent again or the screen closes.
+- **No colour.** Nothing failed, so `error-ink` is wrong; `keep` means a kept shot only; `accent` is the main action. The words say it worked.
 
 ## A refused decision
 
@@ -45,7 +58,7 @@ A keep the server refused, or a keep it would not clear, is the one failure that
 
 ## Never
 
-`keep` or `accent` for an error. `error-ink` for a discarded or rejected shot: that is no error. A paragraph of several facts: they are a list. An error code before the sentence. An error in a Toast.
+`keep` or `accent` for an error, or for the result note. `error-ink` for a discarded or rejected shot: that is no error. A paragraph of several facts: they are a list. An error code before the sentence. An error in a Toast.
 
 ## You provide
 

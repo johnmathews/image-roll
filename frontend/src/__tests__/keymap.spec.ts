@@ -54,6 +54,8 @@ describe('the keyboard map', () => {
       'Back to contact sheet (Esc)',
       'Roll list (G then R)',
       'Contact sheet (G then C)',
+      'Settings (G then S)',
+      'Profile (G then P)',
       'Next roll (⇧J)',
       'Previous roll (⇧K)',
       'Keyboard shortcuts (?)',
@@ -62,12 +64,10 @@ describe('the keyboard map', () => {
     ])
   })
 
-  it('leaves out the keys whose screens are not built: G then S, G then P and /', () => {
+  it('leaves out the key whose screen is not built: /', () => {
     const keys = shortcutGroups(context()).flatMap((group) =>
       group.rows.flatMap((row) => row.ways.map((way) => way.map((step) => step.k).join(' '))),
     )
-    expect(keys).not.toContain('G S')
-    expect(keys).not.toContain('G P')
     expect(keys).not.toContain('/')
   })
 
@@ -113,7 +113,25 @@ describe('the keyboard map', () => {
     expect(goPlaces().map((place) => [place.id, place.key.k, place.label])).toEqual([
       ['rollList', 'R', 'Roll list'],
       ['lastSheet', 'C', 'Contact sheet'],
+      ['settings', 'S', 'Settings'],
+      ['profile', 'P', 'Profile'],
     ])
+  })
+})
+
+describe('Settings and Profile in the map (mockup 261213-account-settings-profile)', () => {
+  it('gives the palette G then S and G then P for its two rows', () => {
+    expect(keysOf('settings')).toEqual([[{ k: 'G' }, { k: 'S' }]])
+    expect(keysOf('profile')).toEqual([[{ k: 'G' }, { k: 'P' }]])
+  })
+
+  it('finds both by name, and G then P by “p” beside Keep shot', () => {
+    const groups = shortcutGroups(context())
+    const found = (query: string): string[] =>
+      filterShortcuts(groups, query).flatMap((group) => group.rows.map((row) => row.label))
+    expect(found('settings')).toEqual(['Settings'])
+    expect(found('profile')).toEqual(['Profile'])
+    expect(found('p')).toEqual(['Keep shot', 'Profile'])
   })
 })
 
@@ -150,7 +168,12 @@ describe('the sheet’s filter', () => {
   })
 
   it('finds a key, not words, for one character', () => {
-    expect(found('g')).toEqual(['Roll list (G then R)', 'Contact sheet (G then C)'])
+    expect(found('g')).toEqual([
+      'Roll list (G then R)',
+      'Contact sheet (G then C)',
+      'Settings (G then S)',
+      'Profile (G then P)',
+    ])
     expect(found('j')).toEqual(['Next shot (J or →)', 'Next roll (⇧J)'])
     expect(found('?')).toEqual(['Keyboard shortcuts (?)'])
     expect(found('a')).toEqual(['Approve roll (⇧A)'])

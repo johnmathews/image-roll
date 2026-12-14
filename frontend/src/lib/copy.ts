@@ -60,6 +60,122 @@ export const login = {
   waitOver: 'The wait is over. Log in again.',
 } as const
 
+/** The settings file's own words for where a value is changed: "Change it in the settings file: X". */
+const inSettingsFile = (setting: string): Fact => ({
+  before: 'Change it in the settings file: ',
+  code: setting,
+  after: '',
+})
+
+/**
+ * The account: the side column's three rows, the Profile page and its password form
+ * (components/ProfileScreen/README.md, mockup 261213-account-settings-profile).
+ */
+export const account = {
+  /** What a screen reader calls the three rows. */
+  rows: 'Account',
+  profile: 'Profile',
+  settings: 'Settings',
+  openProfile: 'Open profile',
+  openSettings: 'Open settings',
+  /** More words that find "Open profile" in the palette. */
+  profileWords: 'password account',
+  /** The Profile page's title on a server with no login. */
+  noLogin: 'No login',
+  login: 'Login',
+  userName: 'User name',
+  userWhere: inSettingsFile('IMAGE_ROLL_LOGIN_USER'),
+  noUser: 'None. This server asks for no login.',
+  noUserWhere: {
+    before: 'Set one in the settings file: ',
+    code: 'IMAGE_ROLL_LOGIN_USER',
+    after: '',
+  } satisfies Fact,
+  password: 'Password',
+  fromSettingsFile: 'The one set in the settings file',
+  fromSettingsFileWhere: 'Change it below. The catalogue then holds it.',
+  /** "Changed here on 2026-12-13 at 14:02" */
+  changedHere: (when: string): string => `Changed here on ${when}`,
+  /** A password set with `image-roll reset-password`. */
+  resetOnServer: (when: string): string => `Reset on the server on ${when}`,
+  inCatalogueWhere: 'The catalogue holds it now. The settings file’s password no longer logs in.',
+  /** "2026-12-13 at 14:02" */
+  when: (day: string, time: string): string => `${day} at ${time}`,
+  changePassword: 'Change password',
+  changing: 'Changing…',
+  current: 'Current password',
+  new: 'New password',
+  again: 'New password again',
+  /** The hint under "New password". */
+  atLeast: (min: number): string => `At least ${min} characters.`,
+  /** The result note after a change (InlineError's plain sibling). */
+  changed: {
+    heading: 'Password changed.',
+    items: [
+      'This browser stays logged in.',
+      'Every other browser and device is logged out.',
+      'Each of them logs in again with the new password.',
+    ],
+  } satisfies ListCopy,
+  retryProfile: 'Retry profile',
+} as const
+
+/** The Settings page (components/SettingsScreen/README.md). */
+export const settings = {
+  /** "image-roll 0.1.0" */
+  title: (version: string | null): string =>
+    version === null ? app.name : `${app.name} ${version}`,
+  thisBrowser: 'This browser',
+  theme: 'Theme',
+  themeName: { dark: 'Dark', light: 'Light' },
+  themeWhere: 'Kept in this browser only. The command palette switches it too.',
+  server: 'The server',
+  note: {
+    heading: 'Set on the server, not here',
+    items: [
+      {
+        before: 'image-roll reads them from its settings file, ',
+        code: '/etc/image-roll/image-roll.env',
+        after: '.',
+      },
+      {
+        before: 'To change one, edit that file on the server, then restart image-roll: ',
+        code: 'sudo systemctl restart image-roll-web.service',
+        after: '',
+      },
+    ],
+  } satisfies ListCopy,
+  /** What a screen reader calls the note. */
+  noteLabel: 'Where these settings come from',
+  inSettingsFile,
+  /** Where several settings change one fact. */
+  inSettingsFileMany: 'Change them in the settings file: ',
+  photos: 'Photos',
+  immich: 'Immich server',
+  apiKey: 'Immich API key',
+  docs: 'Documentation server',
+  retention: 'Rejected shots',
+  sessions: 'Sessions',
+  notSet: 'Not set.',
+  answered: (time: string): string => `Answered at ${time}.`,
+  didNotAnswer: (time: string): string => `Didn’t answer at ${time}.`,
+  didNotAnswerMeans: 'An upload started now would fail. Approved shots wait in the outbox.',
+  keySet: 'Set. It is never shown.',
+  docsSet: (link: string): { before: string; code: string; after: string } => ({
+    before: 'Set. Passages link to ',
+    code: link,
+    after: '.',
+  }),
+  docsNotSet: 'Not set. The search finds shots only.',
+  deletedAfter: (days: number): string => `Deleted ${days} days after the upload finishes`,
+  sessionsEnd: (idle: number, lifetime: number): string =>
+    `End after ${idle} days unused, and ${lifetime} days after the login`,
+  fixedNoSetting: 'Fixed in image-roll. No setting changes it.',
+  fixed: 'Fixed in image-roll.',
+  loading: 'Loading…',
+  retry: 'Retry settings',
+} as const
+
 /**
  * The second line of a roll in the list. `error` marks the one state drawn in `error-ink`.
  * `analysing` is the figures of the roll's running analysis, from GET /api/progress.
@@ -982,6 +1098,69 @@ export const errors = {
       : {
           failed: 'The logout didn’t work.',
           items: ['This browser is still logged in.'],
+          reason: serverSays,
+        },
+  /** A new password the browser or the server turned down: one fact under the heading. */
+  passwordNotChanged: (fact: string): ErrorCopy => ({
+    failed: 'The password wasn’t changed.',
+    items: [fact],
+  }),
+  passwordFacts: {
+    wrong: 'The current password is wrong. Type it again, then change the password.',
+    empty: 'A field is empty. Fill in all three, then change the password.',
+    differ: 'The two new passwords aren’t the same. Type the new password in both fields again.',
+    short: (characters: number, min: number): string =>
+      `The new password has ${characters} characters. It needs at least ${min}.`,
+    long: (characters: number, max: number): string =>
+      `The new password has ${characters} characters. It can have at most ${max}.`,
+  },
+  /**
+   * The server holds the change back, as it holds logins after failures in a row: the current
+   * password counts toward the same wait. The seconds left are counted under these lines.
+   */
+  passwordPaused: (afterFailures: number, checked: boolean): ErrorCopy => {
+    const wait = `After ${afterFailures} failed logins in a row, the server makes the next one wait.`
+    return checked
+      ? {
+          failed: 'The password change is paused.',
+          items: ['The current password is wrong.', wait],
+          closing: 'Type it again when the time is up.',
+        }
+      : {
+          failed: 'The password change is paused.',
+          items: ['This change wasn’t checked.', wait],
+          closing: 'Change the password again when the time is up.',
+        }
+  },
+  /** A change the server did not answer. It may have stored the new password all the same. */
+  passwordUnknown: {
+    failed: 'It isn’t known whether the password changed.',
+    items: [SERVER_SILENT],
+    closing:
+      'Check that image-roll is running on the server. Then log in elsewhere with the new password to see whether it took.',
+  } satisfies ErrorCopy,
+  /** Any other refusal, in the server's own words. */
+  passwordRefused: (serverSays: string): ErrorCopy => ({
+    failed: 'The password wasn’t changed.',
+    items: ['The password that logs in is as it was.'],
+    reason: serverSays,
+  }),
+  /** The Profile page could not read the account. */
+  profile: (serverSays: string | null): ErrorCopy =>
+    serverSays === null
+      ? { failed: 'The profile didn’t load.', items: [SERVER_SILENT], closing: CHECK_RUNNING }
+      : { failed: 'The profile didn’t load.', items: ['Nothing has changed.'], reason: serverSays },
+  /** The Settings page could not read the server's settings. */
+  settings: (serverSays: string | null): ErrorCopy =>
+    serverSays === null
+      ? {
+          failed: 'The settings didn’t load.',
+          items: [SERVER_SILENT, 'Nothing has changed.'],
+          closing: CHECK_RUNNING,
+        }
+      : {
+          failed: 'The settings didn’t load.',
+          items: ['Nothing has changed.'],
           reason: serverSays,
         },
   /** A card copy that failed. The card is said to be free only when the server says so. */

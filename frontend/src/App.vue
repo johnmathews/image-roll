@@ -4,8 +4,8 @@
  * sheet, the app's own keys, and the one SVG filter every pencil mark shares. The login screen
  * stands alone: no shell, no palette and no sheet (components/LoginScreen/README.md).
  *
- * The app's keys (`?`, G then R or C, ⇧A, ⇧J, ⇧K, ⇧T) work on every screen of the shell and
- * are heard before the screen's own (docs/frontend.md §5).
+ * The app's keys (`?`, G then R, C, S or P, ⇧A, ⇧J, ⇧K, ⇧T) work on every screen of the shell
+ * and are heard before the screen's own (docs/frontend.md §5).
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
@@ -31,6 +31,7 @@ import { buildCommands } from '@/lib/commands'
 import * as copy from '@/lib/copy'
 import { type ShortcutId, goPlaces, shortcutGroups } from '@/lib/keymap'
 import { serverSays } from '@/lib/failures'
+import { lastRoll, logOut as endSession, typingKept } from '@/router'
 import { useProgressStore } from '@/stores/progress'
 import { useRollsStore } from '@/stores/rolls'
 import { useSessionStore } from '@/stores/session'
@@ -60,6 +61,10 @@ const screen = computed(() =>
 const currentRoll = computed(() =>
   typeof route.params.name === 'string' ? route.params.name : null,
 )
+/** The account page on screen, if any (mockup 261213-account-settings-profile). */
+const page = computed(() =>
+  route.name === 'profile' ? 'profile' : route.name === 'settings' ? 'settings' : null,
+)
 /** True when the roll in the store is the one on screen, loaded. */
 const onRoll = computed(
   () => screen.value !== 'other' && sheet.status === 'ready' && sheet.name === currentRoll.value,
@@ -80,16 +85,6 @@ const place = computed(() =>
 )
 
 const toSheet = (name: string) => router.push({ name: 'sheet', params: { name } })
-
-/** The roll last open in this tab: where G then C goes. */
-const lastRoll = ref<string | null>(null)
-watch(
-  currentRoll,
-  (name) => {
-    if (name !== null) lastRoll.value = name
-  },
-  { immediate: true },
-)
 
 /**
  * A phone has no keys, so nothing offers the shortcut sheet there. A narrow window with a fine
@@ -130,17 +125,25 @@ function stepRoll(by: 1 | -1): void {
 }
 
 const toRollList = (): void => void router.push({ name: 'rolls' })
+const toProfile = (): void => void router.push({ name: 'profile' })
+const toSettings = (): void => void router.push({ name: 'settings' })
 
-/** Where each G sequence of the keyboard map goes. Settings and Profile join with their screens. */
+/** Where each G sequence of the keyboard map goes. G then C goes to the roll last open in this tab. */
 const GO: Partial<Record<ShortcutId, () => void>> = {
   rollList: toRollList,
   lastSheet: () =>
     void (lastRoll.value !== null ? toSheet(lastRoll.value) : router.push({ name: 'home' })),
+  settings: toSettings,
+  profile: toProfile,
+}
+/** A key that would leave the page does nothing while the page keeps typing (`typingKept`). */
+const unlessTyping = (go: () => void) => (): void => {
+  if (!typingKept.value) go()
 }
 const places = Object.fromEntries(
   goPlaces().flatMap((place) => {
     const go = GO[place.id]
-    return go ? [[place.key.k.toLowerCase(), go] as const] : []
+    return go ? [[place.key.k.toLowerCase(), unlessTyping(go)] as const] : []
   }),
 )
 
@@ -153,8 +156,8 @@ useAppShortcuts(
   {
     '?': () => (sheetOpen.value = true),
     'shift+a': () => void beginApprove(true),
-    'shift+j': () => stepRoll(1),
-    'shift+k': () => stepRoll(-1),
+    'shift+j': unlessTyping(() => stepRoll(1)),
+    'shift+k': unlessTyping(() => stepRoll(-1)),
     'shift+t': toggle,
   },
   places,
@@ -162,9 +165,7 @@ useAppShortcuts(
 )
 
 /** Ends the session and shows the login screen. A logout that fails is said above the screen. */
-async function logOut(): Promise<void> {
-  if (await session.logOut()) await router.push({ name: 'login' })
-}
+const logOut = (): Promise<void> => endSession(router)
 const logoutFailure = computed(() =>
   session.logoutError ? copy.errors.logOut(serverSays(session.logoutError)) : null,
 )
@@ -184,6 +185,7 @@ const sections = computed(() =>
     canLogOut: session.canLogOut,
     large: onRoll.value && sheet.large,
     keyboard: !phone.value,
+    page: page.value,
     actions: {
       // As P and U: decide, then focus the next shot (mockup 261213-keyboard-review-flow).
       keep: () => sheet.decideAndMove('keep'),
@@ -209,6 +211,8 @@ const sections = computed(() =>
       leaveLarge: () => sheet.closeLarge(),
       rollList: toRollList,
       shortcuts: () => (sheetOpen.value = true),
+      openProfile: toProfile,
+      openSettings: toSettings,
     },
   }),
 )
@@ -330,6 +334,8 @@ onBeforeUnmount(() => {
       :current="currentRoll"
       :status="rolls.status"
       :analysing="progress.analysing"
+      :page="page"
+      :can-log-out="session.canLogOut"
       @commands="paletteOpen = true"
     >
       <CardProgress
