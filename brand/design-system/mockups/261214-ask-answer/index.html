@@ -1,0 +1,168 @@
+<title>Ask: sources that look like links, and what Ask is doing</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). Two questions about the / search panel's
+  Ask answer: how a source shows it is a link (1A, 1B), and what the panel says while Ask works
+  (2A, 2B, 2C). The panel is drawn by proto.js from one state, with the SearchPanel card's own
+  styles in proto.css; try.html plays it live. The data is John's question on the guest,
+  2026-12-14, with the steps and times the documentation server logged for it.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-16, 64px);
+    max-width: 1200px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 70ch; }
+  .mockup-head h1, .option h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .option { display: grid; gap: var(--space-4, 16px); }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  /* The same stage in light and in dark, side by side; stacked on a phone. Each pane is a
+     data-theme subtree, so the system's own tokens switch inside it. */
+  .panes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--space-4, 16px); }
+  .pane { min-width: 0; background: var(--canvas); color: var(--ink); border: 1px solid var(--line);
+          border-radius: var(--radius-lg, 10px); padding: var(--space-4, 16px); overflow-x: auto; }
+  .pane-label { color: var(--ink-secondary); margin: 0 0 var(--space-3, 12px); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  .mockup-page { max-width: 1680px; }
+  .moments { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: start; }
+  .moments > .sa-moment { flex: 0 1 520px; }
+  .pane .palette { box-shadow: var(--shadow-overlay); }
+  .q-done { color: var(--ink-secondary); }
+  #s-a, #s-a [data-theme] { --candidate-underline: 1px; }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-14 · image-roll · open</p>
+    <h1 class="title-1">Ask: sources that look like links, and what Ask is doing</h1>
+    <p class="body">Two questions about the answer in the <kbd>/</kbd> search panel. The sources already open their doc on the documentation site in a new tab, but nothing on the row says so. And for the 10 to 25 seconds the documentation server takes, the panel says only “Writing the answer…”, although the server already tells image-roll what it is doing.</p>
+    <p class="body">Stays as it is: the panel, the field, the answer’s look, Stop and Esc, and the foot. The data is your own question on the guest, 2026-12-14, with the steps and times the documentation server logged for it (22.7 s in all).</p>
+    <p class="body">Try it: <a href="try.html">try.html</a> plays the question at its real speed, with a switch for each option and the theme.</p>
+  </header>
+
+  <section class="option" aria-labelledby="q1-h">
+    <h2 class="title-2" id="q1-h">1. The sources</h2>
+    <p class="body">Today a source is drawn as a result in the list: its number and its path, with no sign that it leaves the app.</p>
+    <div class="panes">
+      <div class="pane" data-theme="light"><p class="label pane-label">Today · light</p><div class="sa-stage" data-panel='{"links":"now"}'></div></div>
+    </div>
+  </section>
+
+  <section class="option" id="s-a" data-recommended aria-labelledby="s-a-h">
+    <div class="option-head"><h2 class="title-2" id="s-a-h">1A. The path underlined, with ↗ after it</h2><span class="label option-tag">Option 1A</span></div>
+    <p class="body">The path is underlined in its own colour (1px, 3px below the text), and a new ↗ glyph follows it in <code>ink-secondary</code>. The underline and the arrow are what a link looks like everywhere, on a phone too. The ↗ is a fifth glyph, so it is added to the system’s glyph set first.</p>
+    <div class="panes">
+      <div class="pane" data-theme="light"><p class="label pane-label">Light</p><div class="sa-stage" data-panel='{"links":"A"}'></div></div>
+      <div class="pane" data-theme="dark"><p class="label pane-label">Dark</p><div class="sa-stage" data-panel='{"links":"A"}'></div></div>
+      <div class="pane" data-theme="light"><p class="label pane-label">Phone, 390px · light</p><div class="sa-stage" data-panel='{"links":"A","phone":true}'></div></div>
+    </div>
+    <ul class="measures caption">
+      <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="3">↗ on the panel</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--tile)" data-min="3">↗ on the highlighted row</li>
+      <li data-fg="var(--ink)" data-bg="var(--tile)" data-min="3">Underline on the highlighted row</li>
+    </ul>
+  </section>
+
+  <section class="option" id="s-b" aria-labelledby="s-b-h">
+    <div class="option-head"><h2 class="title-2" id="s-b-h">1B. “Opens in a new tab ↗” at the row’s end</h2><span class="label option-tag">Option 1B</span></div>
+    <p class="body">The path stays plain, and the row’s end says where it goes, in <code>caption</code> and <code>ink-secondary</code>, as “Written answer” does on the Ask row. On a phone the words drop, as every row-end text does there, and the ↗ stays. Same new glyph.</p>
+    <div class="panes">
+      <div class="pane" data-theme="light"><p class="label pane-label">Light</p><div class="sa-stage" data-panel='{"links":"B"}'></div></div>
+      <div class="pane" data-theme="dark"><p class="label pane-label">Dark</p><div class="sa-stage" data-panel='{"links":"B"}'></div></div>
+      <div class="pane" data-theme="light"><p class="label pane-label">Phone, 390px · light</p><div class="sa-stage" data-panel='{"links":"B","phone":true}'></div></div>
+    </div>
+    <ul class="measures caption">
+      <li data-fg="var(--ink-secondary)" data-bg="var(--tile)" data-min="4.5">The row’s end on the highlighted row</li>
+    </ul>
+  </section>
+
+  <section class="option" aria-labelledby="q2-h">
+    <h2 class="title-2" id="q2-h">2. While Ask works</h2>
+    <p class="body">Each option is drawn at three moments of your question: 6 s (the first search, which took 11.7 s), 15.5 s (reading <code>README.md</code>) and 21 s (writing the answer). The search words are the ones the documentation server’s chat chose. A doc it reads twice is named once. Nothing changes on the documentation server: it already sends these steps, and image-roll passes them on.</p>
+    <div class="panes">
+      <div class="pane" data-theme="light"><p class="label pane-label">Today, at every moment · light</p><div class="sa-stage" data-panel='{"progress":"now","t":6}'></div></div>
+    </div>
+  </section>
+
+  <section class="option" id="p-a" aria-labelledby="p-a-h">
+    <div class="option-head"><h2 class="title-2" id="p-a-h">2A. One line, the step now</h2><span class="label option-tag">Option 2A</span></div>
+    <p class="body">The line beside Stop names the current step and changes with it. Long search words are cut with an ellipsis.</p>
+    <div class="panes"><div class="pane" data-theme="light"><p class="label pane-label">Light</p><div class="moments" data-moments='{"progress":"A"}'></div></div></div>
+    <div class="panes">
+      <div class="pane" data-theme="dark"><p class="label pane-label">Dark, 21 s</p><div class="sa-stage" data-panel='{"progress":"A","t":21}'></div></div>
+      <div class="pane" data-theme="light"><p class="label pane-label">Phone, 390px, 15.5 s · light</p><div class="sa-stage" data-panel='{"progress":"A","t":15.5,"phone":true}'></div></div>
+    </div>
+  </section>
+
+  <section class="option" id="p-b" data-recommended aria-labelledby="p-b-h">
+    <div class="option-head"><h2 class="title-2" id="p-b-h">2B. The steps as a list</h2><span class="label option-tag">Option 2B</span></div>
+    <p class="body">Each step is a row: the ones done in <code>ink-secondary</code>, the one now in <code>ink</code>. You see the slow search is still the same search, and what the server has already looked at. The list goes when the answer arrives, and the sources take its place.</p>
+    <div class="panes"><div class="pane" data-theme="light"><p class="label pane-label">Light</p><div class="moments" data-moments='{"progress":"B"}'></div></div></div>
+    <div class="panes">
+      <div class="pane" data-theme="dark"><p class="label pane-label">Dark, 21 s</p><div class="sa-stage" data-panel='{"progress":"B","t":21}'></div></div>
+      <div class="pane" data-theme="light"><p class="label pane-label">Phone, 390px, 15.5 s · light</p><div class="sa-stage" data-panel='{"progress":"B","t":15.5,"phone":true}'></div></div>
+    </div>
+  </section>
+
+  <section class="option" id="p-c" aria-labelledby="p-c-h">
+    <div class="option-head"><h2 class="title-2" id="p-c-h">2C. One line, with the seconds</h2><span class="label option-tag">Option 2C</span></div>
+    <p class="body">As 2A, with the seconds since you asked at the line’s end, so a long wait reads as a wait and not as a stall.</p>
+    <div class="panes"><div class="pane" data-theme="light"><p class="label pane-label">Light</p><div class="moments" data-moments='{"progress":"C"}'></div></div></div>
+    <div class="panes">
+      <div class="pane" data-theme="dark"><p class="label pane-label">Dark, 21 s</p><div class="sa-stage" data-panel='{"progress":"C","t":21}'></div></div>
+      <div class="pane" data-theme="light"><p class="label pane-label">Phone, 390px, 15.5 s · light</p><div class="sa-stage" data-panel='{"progress":"C","t":15.5,"phone":true}'></div></div>
+    </div>
+  </section>
+</main>
+
+<script src="proto.js"></script>
+<script>
+  // Draw the stills. The settings come from this page's own attributes, never from its address.
+  for (const el of document.querySelectorAll('[data-panel]')) el.innerHTML = SA.panel(JSON.parse(el.dataset.panel))
+  for (const el of document.querySelectorAll('[data-moments]')) {
+    const o = JSON.parse(el.dataset.moments)
+    el.innerHTML = [6, 15.5, 21].map((t) => `<div class="sa-moment"><p class="caption sa-when">${t} s</p>${SA.panel({ ...o, t })}</div>`).join('')
+  }
+</script>
+<script>
+  // Measures: for each <li data-fg data-bg data-min>, the WCAG contrast of the two colours in each
+  // theme, resolved inside the option (so --candidate-* values apply), written after the label.
+  (() => {
+    const rgb = (value, scope, theme) => {
+      const probe = document.createElement('span')
+      probe.dataset.theme = theme
+      probe.style.color = value
+      scope.append(probe)
+      const parts = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number)
+      probe.remove()
+      return parts.slice(0, 3)
+    }
+    const lum = ([r, g, b]) => [r, g, b]
+      .map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    for (const li of document.querySelectorAll('.measures li[data-fg]')) {
+      const scope = li.closest('.option') || document.body
+      const min = Number(li.dataset.min || 0)
+      const results = ['light', 'dark'].map((theme) => {
+        const r = ratio(rgb(li.dataset.fg, scope, theme), rgb(li.dataset.bg, scope, theme))
+        return { theme, r, ok: !min || r >= min }
+      })
+      li.dataset.pass = results.every((x) => x.ok) ? 'yes' : 'no'
+      li.append(`: ${results.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.ok ? '' : ' (below ' + min + ':1)'}`).join(', ')}`)
+    }
+  })()
+</script>
