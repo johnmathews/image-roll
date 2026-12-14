@@ -8,7 +8,8 @@ Every action and every roll, reached from the keyboard with ⌘K.
 - **The highlighted row:** a `tile` fill and a 2px `accent` marker down the left edge.
 - **The foot:** three hints in the ShortcutBar's style: "Move", "Run", "Close".
 - A command is a verb and its object: "Keep shot", "Approve roll", "Switch to light theme".
-- **Under Shot:** "Keep shot" with P, "Clear keep" with U, which puts a kept shot back to undecided, and "Edit shot" with E.
+- **Under Shot:** "Keep shot" with P, "Clear keep" with U, which puts a kept shot back to undecided, "View full screen" with E, which opens the LargeView (on a phone the one way into it), and "Edit shot" with ⇧E. "Keep shot" and "Clear keep" move focus to the next shot, as P and U do.
+- **In the LargeView**, under Shot: "Leave full screen" with Esc in place of "View full screen", and "Next shot" and "Previous shot" as on the shot detail view. "Open shot" and "Back to contact sheet" are absent there.
 - **One command acts on many shots at once**, under Roll: "Keep picks" keeps every suggested pick that is not kept yet. It is one action: the Toast says "Kept 3 shots." and one Undo reverses all of it. With nothing left to do it is absent. No command acts on the suggested skips: a shot that is not kept needs no decision.
 - **On the shot detail view**, under Shot: "Next shot" with J and "Previous shot" with K, then "Back to contact sheet" with Esc. "Open shot" is absent there. "Previous shot" is absent on the first shot and "Next shot" on the last.
 - On a touch screen the field's text is 16px, so the browser does not zoom the page when the field takes focus.

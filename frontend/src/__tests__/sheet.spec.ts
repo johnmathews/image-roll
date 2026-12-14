@@ -299,7 +299,7 @@ describe('keep and clear', () => {
 
     expect(sheet.focused?.decision).toBe('keep')
     expect(sheet.counts).toEqual({ shots: 8, kept: 1, not_kept: 7, deleted: 0, videos: 2 })
-    expect(sheet.toast).toMatchObject({ text: 'Kept 1 shot.', undo: true })
+    expect(sheet.toast).toMatchObject({ text: 'Kept DEMO0003.', undo: true })
     await vi.waitFor(() => expect(fake.setDecision).toHaveBeenCalledWith(ROLL, [3], 'keep'))
     expect(sheet.roll?.undoable).toBe(0)
 
@@ -324,7 +324,7 @@ describe('keep and clear', () => {
     expect(fake.setDecision).toHaveBeenCalledWith(ROLL, [4], 'undecided')
     expect(sheet.shot(4)?.decision).toBe('undecided')
     expect(sheet.counts).toMatchObject({ kept: 0, not_kept: 8 })
-    expect(sheet.toast).toMatchObject({ text: 'Cleared the keep on 1 shot.', undo: true })
+    expect(sheet.toast).toMatchObject({ text: 'Cleared the keep on DEMO0004.', undo: true })
   })
 
   it('takes the decision back and says why when the server refuses', async () => {
@@ -428,6 +428,121 @@ describe('keep and clear', () => {
     expect(fake.setDecision).not.toHaveBeenCalled()
     expect(sheet.toast).toBeNull()
     expect(sheet.roll?.undoable).toBe(0)
+  })
+})
+
+describe('the move after a decision (mockup 261213-keyboard-review-flow, 1A)', () => {
+  it('keeps the focused shot, names it in the toast and moves to the next, across groups', async () => {
+    const sheet = await loaded()
+    fake.setDecision.mockResolvedValue(decided())
+    sheet.focus(2) // the last shot of Group 1
+
+    sheet.decideAndMove('keep')
+
+    expect(sheet.shot(2)?.decision).toBe('keep')
+    expect(sheet.focusedId).toBe(7) // the first shot of Group 2
+    expect(sheet.toast).toMatchObject({ text: 'Kept DEMO0002.', undo: true })
+    await vi.waitFor(() => expect(fake.setDecision).toHaveBeenCalledWith(ROLL, [2], 'keep'))
+  })
+
+  it('clears a keep, names the shot and moves on', async () => {
+    const sheet = await loaded(kept(4))
+    fake.setDecision.mockResolvedValue(decided({ decision: 'undecided' }))
+    sheet.focus(4)
+
+    sheet.decideAndMove('undecided')
+
+    expect(sheet.shot(4)?.decision).toBe('undecided')
+    expect(sheet.focusedId).toBe(2)
+    expect(sheet.toast).toMatchObject({ text: 'Cleared the keep on DEMO0004.', undo: true })
+  })
+
+  it('moves on with no toast and no request when nothing changes', async () => {
+    const sheet = await loaded(kept(3))
+
+    sheet.decideAndMove('keep') // 3 is kept already
+    expect(sheet.focusedId).toBe(4)
+    sheet.decideAndMove('undecided') // 4 is undecided already
+    expect(sheet.focusedId).toBe(2)
+
+    await settle()
+    expect(sheet.toast).toBeNull()
+    expect(fake.setDecision).not.toHaveBeenCalled()
+  })
+
+  it('decides the last shot of the roll and leaves focus on it', async () => {
+    const sheet = await loaded()
+    fake.setDecision.mockResolvedValue(decided())
+    sheet.focus(38)
+
+    sheet.decideAndMove('keep')
+
+    expect(sheet.shot(38)?.decision).toBe('keep')
+    expect(sheet.focusedId).toBe(38)
+  })
+
+  it('keeps two shots on two quick presses, and the toast names the second', async () => {
+    const sheet = await loaded()
+    fake.setDecision.mockResolvedValue(decided())
+
+    sheet.decideAndMove('keep')
+    sheet.decideAndMove('keep')
+
+    expect(sheet.shot(3)?.decision).toBe('keep')
+    expect(sheet.shot(4)?.decision).toBe('keep')
+    expect(sheet.focusedId).toBe(2)
+    expect(sheet.toast?.text).toBe('Kept DEMO0004.')
+  })
+
+  it('leaves focus where it is on a roll past review, and says why', async () => {
+    const sheet = await loaded(
+      demoRoll({ state: 'approved', reviewable: false, upload: { status: 'ready', reason: null } }),
+    )
+
+    sheet.decideAndMove('keep')
+
+    expect(sheet.focusedId).toBe(3)
+    expect(sheet.toast?.text).toBe('Decisions on this roll can no longer change.')
+    expect(fake.setDecision).not.toHaveBeenCalled()
+  })
+
+  it('leaves focus where it is between the two presses of Approve roll', async () => {
+    const sheet = await loaded()
+    sheet.beginApprove()
+
+    sheet.decideAndMove('keep')
+
+    expect(sheet.focusedId).toBe(3)
+    expect(sheet.shot(3)?.decision).toBe('undecided')
+    expect(sheet.toast?.text).toBe(
+      'Approve roll is waiting for its second press. Cancel it to change a decision.',
+    )
+  })
+})
+
+describe('the large view', () => {
+  it('opens on the focused shot and closes again', async () => {
+    const sheet = await loaded()
+    expect(sheet.large).toBe(false)
+
+    sheet.openLarge()
+    expect(sheet.large).toBe(true)
+    sheet.closeLarge()
+    expect(sheet.large).toBe(false)
+  })
+
+  it('does not open with no shot to show', async () => {
+    const sheet = useSheetStore()
+    sheet.openLarge()
+    expect(sheet.large).toBe(false)
+  })
+
+  it('closes when another roll is opened', async () => {
+    const sheet = await loaded()
+    sheet.openLarge()
+    fake.getRoll.mockResolvedValue(demoRoll({ name: 'another' }))
+    await sheet.load('another')
+    expect(sheet.large).toBe(false)
   })
 })
 

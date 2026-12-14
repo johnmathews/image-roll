@@ -97,6 +97,11 @@ export const useSheetStore = defineStore('sheet', () => {
   const groups = ref<Group[]>([])
   const notScored = ref<Shot[]>([])
   const focusedId = ref<number | null>(null)
+  /**
+   * True while the large view shows the focused shot over the screen E was pressed on
+   * (components/LargeView/README.md). That screen stays mounted under it.
+   */
+  const large = ref(false)
   const toast = ref<Toast | null>(null)
   const problem = ref<Problem | null>(null)
   /** The decisions the server refused, the newest first. */
@@ -348,6 +353,7 @@ export const useSheetStore = defineStore('sheet', () => {
       failure = await reread()
     } else {
       status.value = 'loading'
+      large.value = false
       roll.value = null
       groups.value = []
       notScored.value = []
@@ -422,7 +428,13 @@ export const useSheetStore = defineStore('sheet', () => {
       .filter((each): each is Shot => each !== undefined && each.decision !== decision)
     if (targets.length === 0) return
     const targetIds = targets.map((each) => each.id)
-    const shown = show(copy.toast.decided(decision, targets.length), true)
+    const shown = show(
+      copy.toast.decided(
+        decision,
+        targets.map((each) => each.name),
+      ),
+      true,
+    )
 
     await inTurn({ roll: rollName, sets: { ids: targetIds, decision }, clean: true }, async () => {
       try {
@@ -464,6 +476,32 @@ export const useSheetStore = defineStore('sheet', () => {
         return false
       }
     })
+  }
+
+  /**
+   * P and U, and every control that stands for them: decide the focused shot, then move focus to
+   * the next shot in order, across groups, as J does (mockup 261213-keyboard-review-flow, 1A). A
+   * shot that already has the decision is left alone, with no toast, and focus still moves. On
+   * the last shot focus stays. When no decision can be taken (a roll past review, the confirm
+   * step, an approval on its way) focus stays where it is and the toast says why.
+   */
+  function decideAndMove(decision: Decision): void {
+    if (focusedId.value === null || roll.value === null) return
+    if (!reviewable.value) return sayReadOnly()
+    if (approval.step === 'approving') return
+    if (approval.step !== 'idle') return sayConfirming()
+    void decide(decision, [focusedId.value])
+    move(1)
+  }
+
+  /** E: the large view of the focused shot. */
+  function openLarge(): void {
+    if (status.value === 'ready' && focused.value !== null) large.value = true
+  }
+
+  /** E or Esc in the large view: back to the screen it was opened from. */
+  function closeLarge(): void {
+    large.value = false
   }
 
   /**
@@ -770,6 +808,7 @@ export const useSheetStore = defineStore('sheet', () => {
     groups,
     notScored,
     focusedId,
+    large,
     toast,
     problem,
     refusals,
@@ -789,6 +828,9 @@ export const useSheetStore = defineStore('sheet', () => {
     focus,
     move,
     decide,
+    decideAndMove,
+    openLarge,
+    closeLarge,
     undo,
     retryRefusal,
     dismissRefusal,

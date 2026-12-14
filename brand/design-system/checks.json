@@ -2,7 +2,7 @@
   "required_components": [
     "AppShell", "RollList", "CommandPalette", "LoginScreen", "CardProgress",
     "SheetHeader", "ContactSheet", "ShotGroup", "ApproveRoll",
-    "ShotTile", "VideoTile", "PhotoTag", "PencilMark", "ShotDetail",
+    "ShotTile", "VideoTile", "PhotoTag", "PencilMark", "ShotDetail", "LargeView",
     "Button", "TextField", "Keycap", "ShortcutBar", "PhoneActionBar",
     "Toast", "EmptyState", "InlineError", "NotInImmich", "ProgressBar",
     "Cover"

@@ -100,8 +100,7 @@ test('thumbnails load lazily, and one filter serves every pencil mark', async ({
   const withThumb = readingOrder(roll).filter((shot) => shot.thumb_url !== null).length
   await expect(page.locator('[data-shot-id] img[loading="lazy"]')).toHaveCount(withThumb)
 
-  await page.keyboard.press('p')
-  await page.keyboard.press('j')
+  await page.keyboard.press('p') // keeps and moves on
   await page.keyboard.press('p')
   await expect(page.locator('svg.pencil')).toHaveCount(2)
   await expect(page.locator('filter')).toHaveCount(1)

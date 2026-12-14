@@ -90,9 +90,11 @@ const sections = computed(() =>
     currentRoll: currentRoll.value,
     otherTheme: other(),
     canLogOut: session.canLogOut,
+    large: onRoll.value && sheet.large,
     actions: {
-      keep: () => void sheet.decide('keep'),
-      clear: () => void sheet.decide('undecided'),
+      // As P and U: decide, then focus the next shot (mockup 261213-keyboard-review-flow).
+      keep: () => sheet.decideAndMove('keep'),
+      clear: () => sheet.decideAndMove('undecided'),
       edit: sayEditComing,
       open: () => {
         if (sheet.name !== null && sheet.focusedId !== null) {
@@ -107,6 +109,8 @@ const sections = computed(() =>
       undo: () => void sheet.undo(),
       keepPicks: () => void sheet.decide('keep', picksToKeep.value),
       approve: async () => {
+        // Approve roll's buttons are on the sheet, under the large view.
+        sheet.closeLarge()
         if (screen.value === 'detail' && currentRoll.value !== null)
           await toSheet(currentRoll.value)
         sheet.beginApprove()
@@ -114,6 +118,8 @@ const sections = computed(() =>
       goTo: (name) => void toSheet(name),
       switchTheme: toggle,
       logOut: () => void logOut(),
+      viewLarge: () => sheet.openLarge(),
+      leaveLarge: () => sheet.closeLarge(),
     },
   }),
 )

@@ -1,0 +1,299 @@
+<script setup lang="ts">
+/**
+ * The focused shot's photo over the whole window, to judge it before keeping it
+ * (components/LargeView/README.md, mockup 261213-keyboard-review-flow, 2A). It is the app's own
+ * view, never the browser's full screen.
+ *
+ * The contact sheet and the shot detail view mount it, and keep their keys: J, K, P, U, Z, E and
+ * ⇧E act on the store whichever of the three shows. Esc is the view's own: Reka UI's dialog
+ * closes it, and the screen under it leaves Esc alone while the view is open.
+ *
+ * It takes the palette's layer, z-10, over the sheet's own z-10 pieces because it comes later in
+ * the page; the palette, opened over it, comes later still.
+ *
+ * A modal dialog named by the shot's file name. The shot's words in the bar are the dialog's
+ * live description, so a move reads the next shot's name.
+ *
+ * The modal covers the screen under it, so the view says what the screen would: a decision the
+ * server refused and a failed undo at its top, and the screen's own toast, moved in above the bar
+ * (`toastHome`). The screen leaves its copy of the refusals out while the view is open.
+ */
+import { DialogContent, DialogDescription, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
+import { computed, ref, useTemplateRef, watch } from 'vue'
+
+import { dropHeldEnter } from '@/composables/shortcuts'
+import * as copy from '@/lib/copy'
+import { isVideo } from '@/lib/navigation'
+import { isKept, stateOf } from '@/lib/shot'
+import { useSheetStore } from '@/stores/sheet'
+
+import AppButton from './AppButton.vue'
+import InlineError from './InlineError.vue'
+import KeyCap from './KeyCap.vue'
+import RefusedDecisions from './RefusedDecisions.vue'
+import StateGlyph from './StateGlyph.vue'
+import { toastHome } from './UndoToast.vue'
+
+const emit = defineEmits<{
+  /** The view closed: the screen under it puts the browser's focus on the shot. */
+  closed: []
+}>()
+
+const sheet = useSheetStore()
+const content = useTemplateRef<{ $el: HTMLElement }>('content')
+
+const shot = computed(() => sheet.focused)
+const open = computed(() => sheet.large && shot.value !== null)
+const video = computed(() => (shot.value ? isVideo(shot.value) : false))
+const state = computed(() => (shot.value ? stateOf(shot.value) : null))
+/** "Group 8 · 1 of 4": the shot's place in its group, as the sheet heads it. */
+const place = computed(() => {
+  const id = shot.value?.id
+  const section = sheet.sections.find((each) => each.shots.some((s) => s.id === id))
+  if (!section) return null
+  const index = section.shots.findIndex((each) => each.id === id)
+  return copy.large.place(section.title, index + 1, section.shots.length)
+})
+/** True while P and U act: the roll is in review and Approve roll is not between presses. */
+const deciding = computed(() => sheet.reviewable && sheet.approval.step === 'idle')
+/** What the photo's place says when there is no photo to show. */
+const gone = computed(() => {
+  if (!shot.value) return null
+  if (shot.value.outcome === 'set_aside') return copy.detail.setAside
+  if (shot.value.outcome === 'deleted') return copy.detail.deleted
+  return copy.detail.noPreview
+})
+
+const previewFailed = ref(false)
+const previewAttempt = ref(0)
+watch(
+  () => shot.value?.id,
+  () => (previewFailed.value = false),
+)
+
+function retryPreview(): void {
+  previewFailed.value = false
+  previewAttempt.value += 1
+}
+
+/** The box above the bar the screen's toast moves into while the view is open. */
+function placeToast(box: unknown): void {
+  toastHome.value = box instanceof HTMLElement ? box : null
+}
+
+function onOpenChange(isOpen: boolean): void {
+  if (!isOpen) sheet.closeLarge()
+}
+
+/** Esc goes back to the screen under the view, and is marked as handled. */
+function onEscape(event: KeyboardEvent): void {
+  event.preventDefault()
+  sheet.closeLarge()
+}
+
+/** Focus goes into the view itself, not onto the bar's first button. */
+function onOpenAutoFocus(event: Event): void {
+  event.preventDefault()
+  content.value?.$el.focus({ preventScroll: true })
+}
+
+/**
+ * Focus goes back to the shot on the screen under the view, which the screen knows how to find.
+ * The dialog is still on the page when it says it is closing, so this waits for it to go. A
+ * command that closed the view may have put focus somewhere meanwhile (Approve roll focuses
+ * Cancel): then it stays there, as the palette leaves it (App.vue, restoreFocus).
+ */
+function onCloseAutoFocus(event: Event): void {
+  event.preventDefault()
+  setTimeout(() => {
+    const active = document.activeElement
+    if (active instanceof HTMLElement && active !== document.body) return
+    emit('closed')
+  }, 0)
+}
+
+/**
+ * The bar's keys are hints of the ShortcutBar that are also buttons: no border, a `tile` fill on
+ * hover, and the app's focus ring. Below 640px each takes presses 12px above and below itself,
+ * 44px in all, as a Button's `reach` does; the rows of keys sit 24px apart so no two meet.
+ */
+const KEY =
+  'relative inline-flex cursor-pointer items-center gap-1.5 rounded-sm leading-5 whitespace-nowrap text-ink-secondary hover:bg-tile hover:text-ink max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-3'
+</script>
+
+<template>
+  <DialogRoot :open="open" @update:open="onOpenChange">
+    <DialogPortal>
+      <DialogContent
+        v-if="shot"
+        ref="content"
+        tabindex="-1"
+        class="bg-canvas text-ink fixed inset-0 z-10 flex flex-col outline-none"
+        data-part="large-view"
+        @escape-key-down="onEscape"
+        @open-auto-focus="onOpenAutoFocus"
+        @close-auto-focus="onCloseAutoFocus"
+      >
+        <DialogTitle class="sr-only">{{ copy.large.label(shot.name) }}</DialogTitle>
+        <!-- As the contact sheet pins it under its header: a change that wasn't saved. Past half
+             the window's height the block scrolls in itself, so the photo still shows. -->
+        <div
+          v-if="sheet.refusals.length > 0 || sheet.problem"
+          class="bg-canvas border-line grid max-h-[50dvh] flex-none gap-3 overflow-y-auto border-b p-3"
+          data-part="large-unsaved"
+        >
+          <RefusedDecisions
+            :refusals="sheet.refusals"
+            @retry="sheet.retryRefusal($event)"
+            @show="sheet.showRefusal($event)"
+            @dismiss="sheet.dismissRefusal($event)"
+          />
+          <InlineError v-if="sheet.problem" :copy="sheet.problem.copy">
+            <div class="flex flex-wrap gap-2">
+              <AppButton v-if="sheet.problem.retry" @click="sheet.problem.retry()">
+                {{ sheet.problem.retryLabel }}
+              </AppButton>
+              <AppButton @click="sheet.dismissProblem()">{{ copy.errors.dismiss }}</AppButton>
+            </div>
+          </InlineError>
+        </div>
+        <div class="grid min-h-0 flex-1 place-items-center [container-type:size]">
+          <InlineError v-if="previewFailed" :copy="copy.errors.preview(shot.name)">
+            <AppButton @click="retryPreview">{{ copy.tile.retryPreview }}</AppButton>
+          </InlineError>
+          <!-- Fitted whole, with space-4 round it. A click goes back, as E and Esc do: a pointer's
+               way, beside the bar's Back button and the keys. -->
+          <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/no-static-element-interactions -->
+          <figure
+            v-else
+            class="relative aspect-3/2 w-[min(calc(100cqw-32px),calc((100cqh-32px)*1.5))] cursor-zoom-out"
+            data-part="large-photo"
+            @click="sheet.closeLarge()"
+          >
+            <img
+              v-if="shot.preview_url"
+              :key="`${shot.id}-${previewAttempt}`"
+              :src="shot.preview_url"
+              :alt="shot.name"
+              decoding="async"
+              draggable="false"
+              class="absolute inset-0 block size-full rounded-xs object-contain"
+              @error="previewFailed = true"
+            />
+            <div
+              v-else
+              class="text-ink-secondary absolute inset-0 grid place-content-center justify-items-center gap-1 p-4 text-center"
+              data-part="large-no-photo"
+            >
+              <span
+                v-if="video"
+                class="bg-canvas text-ink border-control-border mb-1 inline-flex size-7.5 items-center justify-center rounded-full border"
+                data-part="play"
+              >
+                <StateGlyph name="video" class="ml-0.5" />
+              </span>
+              <p>{{ gone }}</p>
+            </div>
+            <span
+              v-if="video && shot.preview_url"
+              class="bg-canvas text-ink absolute top-1/2 left-1/2 -mt-3.75 -ml-3.75 inline-flex size-7.5 items-center justify-center rounded-full"
+              data-part="play"
+            >
+              <StateGlyph name="video" class="ml-0.5" />
+            </span>
+          </figure>
+        </div>
+
+        <!-- The screen's toast moves in here, just above the bar (UndoToast.vue). -->
+        <div :ref="placeToast" class="contents" data-part="large-toast"></div>
+
+        <footer
+          class="border-line bg-canvas flex flex-none flex-wrap items-center gap-x-4 gap-y-1.5 border-t px-3 py-2 max-sm:pb-3 sm:px-5"
+          data-part="large-bar"
+        >
+          <!-- The shot in words: the dialog's description, read again after every move. -->
+          <DialogDescription
+            as="p"
+            aria-live="polite"
+            aria-atomic="true"
+            class="mr-auto inline-flex min-w-0 items-baseline gap-3 whitespace-nowrap"
+            data-part="large-id"
+          >
+            <span class="code min-w-0 truncate">
+              <span class="mr-1.5">{{ shot.frame }}</span>
+              <span class="text-ink-secondary font-normal">{{ shot.name }}</span>
+            </span>
+            <span
+              v-if="state"
+              class="inline-flex items-center gap-1 self-center"
+              :class="{
+                'caption-strong text-keep': isKept(shot),
+                'caption text-ink-secondary': !isKept(shot),
+              }"
+              data-part="state"
+            >
+              <StateGlyph v-if="state.glyph" :name="state.glyph" />{{ state.word }}
+            </span>
+            <span v-if="place" class="caption text-ink-secondary">{{ place }}</span>
+          </DialogDescription>
+          <div class="flex flex-wrap gap-x-4 gap-y-1.5 max-sm:gap-y-6">
+            <span class="caption text-ink-secondary inline-flex items-center gap-1.5 leading-5!">
+              <!-- Each name starts with the key it shows (WCAG 2.5.3, label in name). A held ⏎ on
+                   any of the bar's buttons presses it once. -->
+              <button
+                id="large-next"
+                @keydown="dropHeldEnter"
+                type="button"
+                :class="KEY"
+                :aria-label="`J ${copy.large.next}`"
+                @click="sheet.move(1)"
+              >
+                <KeyCap k="J" />
+              </button>
+              <button
+                id="large-previous"
+                @keydown="dropHeldEnter"
+                type="button"
+                :class="[KEY, '-ml-0.5']"
+                :aria-label="`K ${copy.large.previous}`"
+                @click="sheet.move(-1)"
+              >
+                <KeyCap k="K" />
+              </button>
+              {{ copy.keys.nextAndPrevious }}
+            </span>
+            <template v-if="deciding">
+              <button
+                id="large-keep"
+                @keydown="dropHeldEnter"
+                type="button"
+                :class="[KEY, 'caption']"
+                @click="sheet.decideAndMove('keep')"
+              >
+                <KeyCap k="P" />{{ copy.keys.keep }}
+              </button>
+              <button
+                id="large-clear"
+                @keydown="dropHeldEnter"
+                type="button"
+                :class="[KEY, 'caption']"
+                @click="sheet.decideAndMove('undecided')"
+              >
+                <KeyCap k="U" />{{ copy.keys.clear }}
+              </button>
+            </template>
+            <button
+              id="large-back"
+              @keydown="dropHeldEnter"
+              type="button"
+              :class="[KEY, 'caption']"
+              @click="sheet.closeLarge()"
+            >
+              <KeyCap k="E" /><KeyCap k="Esc" class="-ml-0.5" />{{ copy.keys.back }}
+            </button>
+          </div>
+        </footer>
+      </DialogContent>
+    </DialogPortal>
+  </DialogRoot>
+</template>

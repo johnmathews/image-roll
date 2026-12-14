@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  dropHeldEnter,
   isPaletteKey,
   keyName,
   onControl,
@@ -25,10 +26,20 @@ describe('the keyboard', () => {
 
   it('finds a letter in either case and a named key by its name', () => {
     expect(resolve(keys, press('j'))).toBe(keys.j)
-    expect(resolve(keys, press('J', { shiftKey: true }))).toBe(keys.j)
+    expect(resolve(keys, press('J'))).toBe(keys.j) // Caps Lock: a capital with no Shift
     expect(resolve(keys, press('Enter'))).toBe(keys.Enter)
     expect(resolve(keys, press('q'))).toBeNull()
     expect(keyName(press('ArrowDown'))).toBe('ArrowDown')
+  })
+
+  it('names a letter pressed with Shift apart from the letter alone: ⇧E is not E', () => {
+    const edit = { e: vi.fn(), 'shift+e': vi.fn() }
+    expect(keyName(press('E', { shiftKey: true }))).toBe('shift+e')
+    expect(resolve(edit, press('E', { shiftKey: true }))).toBe(edit['shift+e'])
+    expect(resolve(edit, press('e'))).toBe(edit.e)
+    expect(resolve(keys, press('J', { shiftKey: true }))).toBeNull()
+    // A symbol typed with Shift keeps its own name.
+    expect(keyName(press('?', { shiftKey: true }))).toBe('?')
   })
 
   it('does nothing while the reviewer types in a field', () => {
@@ -75,9 +86,11 @@ describe('the keyboard', () => {
       z: vi.fn(),
       Enter: vi.fn(),
       Escape: vi.fn(),
+      e: vi.fn(),
+      'shift+e': vi.fn(),
     }
     const moves = ['j', 'k', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'] as const
-    const acts = ['p', 'u', 'z', 'Enter', 'Escape'] as const
+    const acts = ['p', 'u', 'z', 'Enter', 'Escape', 'e'] as const
 
     for (const key of moves) expect(resolve(held, press(key, { repeat: true }))).toBe(held[key])
     for (const key of acts) {
@@ -85,6 +98,8 @@ describe('the keyboard', () => {
       expect(resolve(held, press(key, { repeat: true })), key).toBeNull()
     }
     expect(resolve(held, press('Z', { repeat: true, shiftKey: true }))).toBeNull()
+    expect(resolve(held, press('E', { shiftKey: true }))).toBe(held['shift+e'])
+    expect(resolve(held, press('E', { repeat: true, shiftKey: true }))).toBeNull()
   })
 
   it('toggles the palette once for a held ⌘K, and keeps the key from the browser', () => {
@@ -109,5 +124,24 @@ describe('the keyboard', () => {
     expect(isPaletteKey(press('k', { metaKey: true }))).toBe(true)
     expect(isPaletteKey(press('K', { ctrlKey: true }))).toBe(true)
     expect(isPaletteKey(press('k'))).toBe(false)
+  })
+})
+
+describe('a held ⏎ on a button', () => {
+  it('drops the repeats, so the browser clicks the button once', () => {
+    const first = press('Enter')
+    dropHeldEnter(first)
+    expect(first.defaultPrevented).toBe(false)
+    const repeat = press('Enter', { repeat: true })
+    dropHeldEnter(repeat)
+    expect(repeat.defaultPrevented).toBe(true)
+  })
+
+  it('leaves every other key alone, held or not', () => {
+    for (const key of [' ', 'j', 'Escape']) {
+      const held = press(key, { repeat: true })
+      dropHeldEnter(held)
+      expect(held.defaultPrevented, key).toBe(false)
+    }
   })
 })

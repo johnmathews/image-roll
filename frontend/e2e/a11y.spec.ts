@@ -66,8 +66,8 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     name: 'the contact sheet, with two kept shots and the toast',
     open: async (page, demo) => {
       await openSheet(page, demo)
+      // P keeps and moves on.
       await page.keyboard.press('p')
-      await page.keyboard.press('j')
       await page.keyboard.press('p')
       await expect(page.locator('[data-part="toast"]')).toBeVisible()
       await expect(page.locator('svg.pencil')).toHaveCount(2)
@@ -78,6 +78,7 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     open: async (page, demo) => {
       await openSheet(page, demo)
       await page.keyboard.press('p')
+      await page.keyboard.press('k') // P moved on: back to the kept shot
       await page.keyboard.press('u')
       await expect(page.locator('[data-part="toast"]')).toContainText('Cleared the keep')
       await expect(page.locator('svg.pencil')).toHaveCount(0)
@@ -153,7 +154,6 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
         }),
       )
       await page.keyboard.press('p')
-      await page.keyboard.press('j')
       await page.keyboard.press('p')
       await expect(page.getByRole('alert')).toHaveCount(2)
       await expect(page.locator('[data-part="refused"]')).toHaveCount(2)
@@ -451,6 +451,31 @@ test.describe('touch targets at 390px', () => {
     expect(
       await smallTargets(page, '[data-part="phone-bar"] button, [data-part="shot-nav"] button', 52),
     ).toEqual([])
+  })
+
+  test('the large view’s keys take a press over 44px of height, each its own', async ({
+    page,
+    demo,
+  }) => {
+    await openSheet(page, demo)
+    // A phone has no E: the palette is its way into the large view.
+    await page.getByRole('button', { name: 'Commands' }).click()
+    await page.getByRole('option', { name: 'View full screen' }).click()
+    const keys = page.locator('[data-part="large-bar"] button')
+    await expect(keys).toHaveCount(5)
+    await settled(page)
+    expect(await smallTargets(page, '[data-part="large-bar"] button')).toEqual([])
+    // A press 21px above or below a key's middle still lands on that key.
+    for (const key of await keys.all()) {
+      const box = (await key.boundingBox())!
+      for (const dy of [-21, 21]) {
+        const hit = await page.evaluate(
+          ([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.id ?? null,
+          [box.x + box.width / 2, box.y + box.height / 2 + dy],
+        )
+        expect(hit).toBe(await key.getAttribute('id'))
+      }
+    }
   })
 
   // The check itself: it must fail when a control is too small, or it proves nothing.

@@ -2,9 +2,10 @@
 /**
  * The contact sheet of one roll: the header with its counts and Approve roll, the groups, the
  * keys, the toast and, on a phone, the action bar. A click or a tap on the focused shot opens
- * it, as ⏎ and the bar's "Open shot" do.
+ * it, as ⏎ and the bar's "Open shot" do. E shows the focused shot in the large view, over this
+ * screen; the keys here keep working there.
  */
-import { computed, nextTick, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import AppButton from '@/components/AppButton.vue'
@@ -12,6 +13,7 @@ import ApproveRoll from '@/components/ApproveRoll.vue'
 import ContactSheet from '@/components/ContactSheet.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import InlineError from '@/components/InlineError.vue'
+import LargeView from '@/components/LargeView.vue'
 import NotInImmich from '@/components/NotInImmich.vue'
 import PhoneActionBar from '@/components/PhoneActionBar.vue'
 import RefusedDecisions from '@/components/RefusedDecisions.vue'
@@ -88,10 +90,11 @@ const hints = computed<KeyHint[]>(() => [
     ? [
         { keys: [{ k: 'P' }], does: copy.keys.keep },
         { keys: [{ k: 'U' }], does: copy.keys.clear },
-        { keys: [{ k: 'E' }], does: copy.edit.key, soon: true },
       ]
     : []),
+  { keys: [{ k: 'E' }], does: copy.keys.fullScreen },
   { keys: [ENTER_KEY], does: copy.keys.open },
+  ...(deciding.value ? [{ keys: [copy.edit.keycap], does: copy.edit.key, soon: true }] : []),
   { keys: [key], does: copy.keys.commands },
 ])
 
@@ -104,29 +107,43 @@ const taking =
     action()
   }
 
+/** The arrows by row and ⏎ belong to the sheet: in the large view they do nothing. */
+const onSheet =
+  (action: () => void) =>
+  (event: KeyboardEvent): void => {
+    if (sheet.large) return
+    taking(action)(event)
+  }
+
 useEditShortcut()
 useShortcuts({
   j: taking(() => sheet.move(1)),
   k: taking(() => sheet.move(-1)),
   ArrowRight: taking(() => sheet.move(1)),
   ArrowLeft: taking(() => sheet.move(-1)),
-  ArrowDown: taking(() => grid.value?.moveRow(1)),
-  ArrowUp: taking(() => grid.value?.moveRow(-1)),
-  p: taking(() => void sheet.decide('keep')),
-  u: taking(() => void sheet.decide('undecided')),
+  ArrowDown: onSheet(() => grid.value?.moveRow(1)),
+  ArrowUp: onSheet(() => grid.value?.moveRow(-1)),
+  p: taking(() => sheet.decideAndMove('keep')),
+  u: taking(() => sheet.decideAndMove('undecided')),
   z: taking(() => void sheet.undo()),
+  e: taking(() => (sheet.large ? sheet.closeLarge() : sheet.openLarge())),
   Enter: (event) => {
     // ⏎ on a button presses the button. Anywhere else it opens the focused shot.
-    if (!ready.value || onControl(event)) return
+    if (!ready.value || sheet.large || onControl(event)) return
     event.preventDefault()
     open()
   },
+  // In the large view Esc is the dialog's.
   Escape: (event) => {
+    if (sheet.large) return
     if (sheet.approval.step !== 'confirming' && sheet.approval.step !== 'confirmingNothing') return
     event.preventDefault()
     sheet.cancelApprove()
   },
 })
+
+// The large view lives over this screen only.
+onBeforeUnmount(() => sheet.closeLarge())
 
 /** Show shot: focus goes to the refused decision's shot, and the sheet scrolls to it. */
 function showRefused(id: number): void {
@@ -198,11 +215,17 @@ watch(
       </template>
     </SheetHeader>
 
-    <div class="flex-none sm:min-h-0 sm:flex-1 sm:overflow-y-auto" data-part="sheet-region">
+    <!-- While a toast shows, the focused tile scrolls clear of it (data-toast, ShotTile). -->
+    <div
+      class="flex-none sm:min-h-0 sm:flex-1 sm:overflow-y-auto"
+      data-part="sheet-region"
+      :data-toast="sheet.toast ? '' : undefined"
+    >
       <!-- Pinned: a change that wasn't saved stays in view while the sheet scrolls under it.
-           Past half the window's height the block scrolls in itself, so the sheet still shows. -->
+           Past half the window's height the block scrolls in itself, so the sheet still shows.
+           While the large view covers the sheet, the view shows it instead: one copy a page. -->
       <div
-        v-if="sheet.refusals.length > 0 || sheet.problem"
+        v-if="(sheet.refusals.length > 0 || sheet.problem) && !sheet.large"
         class="bg-canvas border-line sticky top-0 z-10 grid max-h-[50dvh] gap-3 overflow-y-auto border-b px-3 py-3 sm:px-6"
         data-part="unsaved"
       >
@@ -277,8 +300,10 @@ watch(
     </div>
   </div>
 
+  <!-- While the large view is open this one toast moves into it, above its bar. -->
   <UndoToast :toast="sheet.toast" @undo="sheet.undo()" @dismiss="sheet.dismissToast($event)" />
   <ShortcutBar class="hidden sm:flex" :hints="hints" />
+  <LargeView @closed="grid?.focusCurrent()" />
   <!-- Open shot works on every roll, so the bar stays when Keep shot has gone. -->
   <PhoneActionBar
     v-if="ready && sheet.focusedId !== null"
@@ -286,8 +311,8 @@ watch(
     :deciding="deciding"
     :kept="sheet.focused?.decision === 'keep'"
     can-open
-    @keep="sheet.decide('keep')"
-    @clear="sheet.decide('undecided')"
+    @keep="sheet.decideAndMove('keep')"
+    @clear="sheet.decideAndMove('undecided')"
     @open="open()"
   />
 </template>
