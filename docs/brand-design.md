@@ -11,7 +11,7 @@
 
 ## 1. What is decided and what awaits review
 
-The owner decided nine things on 2026-12-12, the band of a card copy and the note of files not in Immich on 2026-12-13, and the form and words of the app's messages and the account's place and pages on 2026-12-14. This spec does not reopen them.
+The owner decided nine things on 2026-12-12, the band of a card copy and the note of files not in Immich on 2026-12-13, the form and words of the app's messages and the account's place and pages on 2026-12-14, and the look of Ask's sources and steps the same day. This spec does not reopen them.
 
 | Decision | The owner's words | Where recorded |
 | --- | --- | --- |
@@ -28,6 +28,7 @@ The owner decided nine things on 2026-12-12, the band of a card copy and the not
 | Account | "4. a. then, next section (profile and settings screen) a. also", then "A: three rows": Profile, Settings and Log out as three rows at the foot of the side column, and a Profile page with the password change apart from a Settings page with the theme and the server's facts. New passwords need at least 15 characters ("Yes, all recommended"). | [Mockup README](../brand/design-system/mockups/261213-account-settings-profile/README.md) |
 | Opening a shot | "4c": a click or a tap on the focused shot opens it and the double click goes, "Open shot" is a third button in the phone's bar, and "Previous shot" and "Next shot" sit under the photo on a phone, with the shot's place in its group between them. | [Mockup README](../brand/design-system/mockups/261212-opening-a-shot/README.md) |
 | Keep or nothing | "lets have everything undecided, we manually approve and only the approvals go the the next stage. this way we dont have a 'rejected' state." | [ADR-0013](adr/0013-keep-or-nothing.md) |
+| Ask's answer | "1A underline + ↗", "2B step list", both recommended: a source's path is underlined with a new ↗ glyph after it, and while Ask works the panel lists its steps (each search with its words, each doc read, then writing the answer). | [Mockup README](../brand/design-system/mockups/261214-ask-answer/README.md) |
 
 Everything else in this spec is a call made while building the design system. Section 10 lists each one with its reason. All of it awaits the owner's review, and section 12 lists the questions that most need his answer.
 

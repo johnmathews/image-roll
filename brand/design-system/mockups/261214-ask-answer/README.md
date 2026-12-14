@@ -5,7 +5,7 @@ that it opens its doc on the documentation site in a new tab. 2: what the panel 
 documentation server works, which took 22.7 s for John's question. Stays as it is: the panel, the
 field, the answer's look, Stop, Esc and the foot.
 
-**Status:** open.
+**Status:** decided (2026-12-14): 1A and 2B.
 
 **Link:** https://claude.ai/artifact/3K1ZJ3gXmDuAe9AaEjpbhJ (private, published 2026-12-14; slug `12b60220-ec36-4505-8a61-b8567a918dc1`).
 
@@ -32,6 +32,13 @@ words its chat chose, and each doc it reads.
    - **2B. The steps as a list.** (Recommended.) A row per step, the done ones in `ink-secondary`,
      the one now in `ink`. A doc read twice is listed once. The list goes when the answer arrives.
    - **2C. One line, with the seconds.** As 2A, with "· 12 s" at its end.
+
+## Decision
+
+**1A and 2B**, both the recommended options. John's picks, 2026-12-14: "1A underline + ↗
+(Recommended)" and "2B step list (Recommended)". With them, the docs type-ahead is calmed ("Calm
+it (Recommended)"): a longer pause before a docs search, none once Ask is sent, and at most one
+docs search in flight from image-roll's server. That last change shows nothing new.
 
 ## The colour
 
@@ -62,4 +69,4 @@ panel would draw them. The words are the chat's, so they are shown as text, neve
 
 ## Rounds
 
-1. 2026-12-14: first round, 1A and 1B, 2A to 2C.
+1. 2026-12-14: first round, 1A and 1B, 2A to 2C. Decided the same day: 1A and 2B.
