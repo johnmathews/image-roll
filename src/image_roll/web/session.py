@@ -20,9 +20,11 @@ from image_roll.config import ENV_LOGIN_PASSWORD_HASH, ENV_LOGIN_USER, ENV_SESSI
 from image_roll.web.auth import (
     COOKIE_PATH,
     LOGIN_FAILED,
+    MAX_PASSWORD_CHARACTERS,
     SESSION_COOKIE,
     SESSION_IDLE_SECONDS,
     SESSION_PATH,
+    Credentials,
     Login,
     LoginGate,
     LoginThrottle,
@@ -34,8 +36,9 @@ logger = logging.getLogger("image_roll.web")
 
 type Json = dict[str, Any]
 
-#: The longest user name or password that is checked as typed. A longer one fails.
-MAX_FIELD_CHARACTERS = 1024
+#: The longest user name or password that is checked as typed. A longer one fails. It is the
+#: longest password a change takes, so every password the app sets can log in.
+MAX_FIELD_CHARACTERS = MAX_PASSWORD_CHARACTERS
 
 
 class LoginBody(BaseModel):
@@ -82,13 +85,20 @@ def install_login(app: FastAPI, login: Login | None) -> None:
             and len(body.password) <= MAX_FIELD_CHARACTERS
         )
         account = login
+        checked: list[Credentials] = []
+
+        def check_now() -> bool:
+            # The session is stamped with the password that was checked, read once: a
+            # change made meanwhile cannot leave it holding the password it replaced.
+            credentials = account.current()
+            checked.append(credentials)
+            return account.check(body.username, body.password if usable else "", credentials)
 
         async def check() -> bool:
-            # scrypt takes tens of milliseconds and megabytes, so it runs off the event
-            # loop. An unusable value is hashed like any other and then refused.
-            matched = await run_in_threadpool(
-                account.check, body.username, body.password if usable else ""
-            )
+            # scrypt takes tens of milliseconds and megabytes, and the password is read
+            # from the catalogue, so it runs off the event loop. An unusable value is
+            # hashed like any other and then refused.
+            matched = await run_in_threadpool(check_now)
             return matched and usable
 
         if not await throttle.attempt(check):
@@ -114,7 +124,7 @@ def install_login(app: FastAPI, login: Login | None) -> None:
                 headers=throttle.headers(wait),
             )
         request.session.clear()
-        request.session.update(account.session(time.time()))
+        request.session.update(account.session(time.time(), checked[-1]))
         return state(account.user)
 
     @app.delete(SESSION_PATH)

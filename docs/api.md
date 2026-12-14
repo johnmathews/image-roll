@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([tests](../tests/web/), against a demo roll). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-14. **Last verified:** 2026-12-14 ([tests](../tests/web/), against a demo roll). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -48,20 +48,21 @@ A reverse proxy must pass the browser's `Host` header on. Traefik does unless `p
 
 The app has one user. `src/image_roll/web/auth.py` and `session.py` hold the login.
 
-1. **Three settings turn it on:** `IMAGE_ROLL_LOGIN_USER`, `IMAGE_ROLL_LOGIN_PASSWORD_HASH` and `IMAGE_ROLL_SESSION_SECRET` ([runbook.md](runbook.md) §4). `image-roll hash-password` makes the hash. It reads the password from a prompt or from standard input, never from an argument.
+1. **Three settings turn it on:** `IMAGE_ROLL_LOGIN_USER`, `IMAGE_ROLL_LOGIN_PASSWORD_HASH` and `IMAGE_ROLL_SESSION_SECRET` ([runbook.md](runbook.md) §4). `image-roll hash-password` makes the hash. It reads the password from a prompt or from standard input, never from an argument. Once the password is changed, the catalogue's hash replaces the setting's (item 10).
 2. **With the three set,** every path under `/api` needs a session, except `GET /api/health` and `POST /api/session`. Previews are under `/api`, so they need one too. A request without a session gets `401 login_required` before its body is read. Pages and the front end's files are not under `/api` and need none, so the login screen loads.
 3. **With none set,** the API answers without a login, and only when every name in `IMAGE_ROLL_ALLOWED_HOSTS` is this machine's own: `localhost`, `::1` or an address in `127.0.0.0/8`. With any other name in the list, or `*`, `serve` refuses to start and says which settings to add. With one or two of the three set it refuses too.
-4. **The session** is a signed cookie, `image_roll_session`: `HttpOnly`, `SameSite=Lax`, `Path=/api`, and `Secure` whenever a name in the list is not this machine's own. A browser sends a `Secure` cookie over HTTPS only, so such a server needs HTTPS in front of it. The cookie lasts 7 days from the last request and 30 days from the login at most. Changing the password hash or the session secret ends every session.
+4. **The session** is a signed cookie, `image_roll_session`: `HttpOnly`, `SameSite=Lax`, `Path=/api`, and `Secure` whenever a name in the list is not this machine's own. A browser sends a `Secure` cookie over HTTPS only, so such a server needs HTTPS in front of it. The cookie lasts 7 days from the last request and 30 days from the login at most. A new password, however it is set, or a new session secret ends every session: the cookie carries a stamp made from the password hash and the secret, and a session whose stamp no longer matches is refused.
 5. **Log out** (`DELETE /api/session`) clears the cookie in the browser. The server keeps no list of sessions, so a copy of the cookie made before stays good until it runs out. Change `IMAGE_ROLL_SESSION_SECRET` to end every session at once.
 6. **The password** is stored as an scrypt hash with its own salt and cost: `scrypt:<n>:<r>:<p>:<salt>:<key>`, the last two in hexadecimal. A login runs the same scrypt work whether the user name is right or not, and compares both in constant time. The answer to a failed login never says which of the two was wrong.
 7. **Failed logins start a hold.** One counter covers the whole server. The fifth failure in a row starts a hold of 1 second, and each further failure one of double that: 2, 4, 8, 16, then 30 seconds each time. During a hold the server checks no login, the right password included: it answers `429 login_held` at once, so a hold ties up no request. A login refused that way changes neither the counter nor the hold, so asking early neither shortens the wait nor lengthens it. Every refused login says how many whole seconds are left (§4.10). A success sets the counter back to zero. Logins are checked one at a time, and when eight wait for the one being checked the next gets `429 login_busy`.
 8. **The demo login** is `demo` with the password `demo-password`, for a server on this machine only. `image-roll serve --demo-login` sets it, with a session secret made for that run. The server refuses to start with that password, however it was set, when a name in `IMAGE_ROLL_ALLOWED_HOSTS` is not this machine's own.
 9. `--host` is the address the server listens on, and the login does not depend on it. A server without a login that listens on another address than this machine's own (as the container image does) answers anyone who can reach the port and sends `Host: localhost`. `serve` says so when it starts. Publish that port on `127.0.0.1` only, or set the login.
+10. **The password can be changed** in the app (§4.12) or on the server with `image-roll reset-password` ([runbook.md](runbook.md) §7.7). The catalogue then holds its hash ([catalogue.md](catalogue.md) §13, [ADR-0016](adr/0016-the-password-lives-in-the-catalogue-once-changed.md)), and while it was set for the user `IMAGE_ROLL_LOGIN_USER` names, it logs in and the setting's hash does not. The login reads the catalogue at every check, so a change made by the command applies at once. `image-roll reset-password --forget` removes the catalogue's hash, and the setting's logs in again. With no catalogue file (a dataset that is not mounted) the setting's hash logs in. A catalogue file that cannot be read refuses every login and every session with its error, `503 catalogue_busy` for one, and never falls back to the setting.
 
 ### 1.3 Limits and debug
 
 1. **Request bodies** are capped at 64 KiB. A larger one, or one whose `Content-Length` says it is larger, gets `413 body_too_large` and is not read further. The largest body the review app sends is a few KiB.
-2. **Paths in responses are relative to the photos root.** `outbox_path` and every path in a message or hint are given as `20_outbox/<roll>`, never as the server's full path. A catalogue kept outside the root (`IMAGE_ROLL_CATALOGUE_DB`) shows as its file name. The server's log holds the full text of every `500` and `503`.
+2. **Paths in responses are relative to the photos root.** `outbox_path` and every path in a message or hint are given as `20_outbox/<roll>`, never as the server's full path. A catalogue kept outside the root (`IMAGE_ROLL_CATALOGUE_DB`) shows as its file name. The server's log holds the full text of every `500` and `503`. One answer is the exception: `GET /api/settings` names the photos folder as the setting gives it, because the Settings page shows it (§4.13).
 3. **`IMAGE_ROLL_DEBUG=1`** serves `/api/docs` and `/api/openapi.json`. The docs page loads its script from a public CDN, which then runs on the app's own origin with the session, so leave the setting off on a server anything else can reach. Both paths are under `/api` and need a session like any other.
 4. Without the debug setting, `/api/openapi.json` is still served by a server that has no login (item 3 of §1.2), because the front end's end-to-end tests read it. `/api/docs` is not.
 
@@ -121,13 +122,14 @@ Every error has one shape, FastAPI's own validation errors included.
 {"error": {"code": "unknown_roll", "message": "No roll named 'x' is in the catalogue at …", "hint": "The newest rolls are: 2026-12-11_demo_01."}}
 ```
 
-`message` says what failed and why. `hint` says what to do, and is `null` when there is nothing to do. Paths in both are relative to the photos root (§1.3). Two errors carry two more fields beside the three: `login_failed` and `login_held` (§4.10).
+`message` says what failed and why. `hint` says what to do, and is `null` when there is nothing to do. Paths in both are relative to the photos root (§1.3). Some errors carry more fields beside the three: `login_failed`, `login_held` and `current_password_wrong` carry the wait before the next password is checked (§4.10), and `password_too_short` and `password_too_long` carry the counts (§4.12).
 
 | Status | `code` | When |
 | --- | --- | --- |
 | 400 | `host_not_allowed` | the request's `Host` header names a host that is not in `IMAGE_ROLL_ALLOWED_HOSTS` (§1.1). Any path, pages included |
 | 401 | `login_required` | a path under `/api` was asked without a session, or with one that has run out (§1.2) |
 | 401 | `login_failed` | `POST /api/session` with a user name or password that is not right. The body is the same for both, and carries the wait before the next login (§4.10) |
+| 401 | `current_password_wrong` | `POST /api/account/password` with a current password that is not right. It counts toward the login's failures and carries the wait (§4.12) |
 | 403 | `cross_site_request` | a request that is not a `GET` or `HEAD` came from another site (§1.1) |
 | 404 | `unknown_roll`, `unknown_shot` | no roll has that name, no shot has that id |
 | 404 | `no_preview` | the shot has no cached preview. The message gives the reason |
@@ -140,13 +142,16 @@ Every error has one shape, FastAPI's own validation errors included.
 | 409 | `nothing_to_undo` | the roll has no decision action left to undo |
 | 409 | `roll_not_analysed` | a ranking was asked for a roll that is still `ingested` |
 | 409 | `outbox_conflict` | the outbox and the catalogue disagree about the roll |
-| 409 | `login_not_set_up` | `POST /api/session` on a server that has no login |
+| 409 | `login_not_set_up` | `POST /api/session` or `POST /api/account/password` on a server that has no login |
 | 409 | `promote_running` | approve while another promote of the same roll runs, from the command or from another request. Nothing changed. Ask for the roll again to see how it ended |
 | 413 | `body_too_large` | the request body is larger than 64 KiB (§1.3) |
 | 415 | `unsupported_media_type` | a `PUT` or `POST` endpoint got a `Content-Type` other than `application/json`, or none (§1.1) |
 | 422 | `invalid_request` | a field is missing, has the wrong type or is out of range. The message names the field. A decision of `reject` is one of these, with a message of its own (§4.6) |
-| 429 | `login_held` | `POST /api/session` during a hold after failed logins in a row. The login was not checked. The body and `Retry-After` carry the seconds left (§1.2, §4.10) |
-| 429 | `login_busy` | eight logins already wait for the one being checked (§1.2) |
+| 422 | `password_empty` | `POST /api/account/password` with one or more of its three fields empty. Nothing changed (§4.12) |
+| 422 | `password_too_short`, `password_too_long` | a new password of fewer than 15 or more than 1024 characters. Nothing changed (§4.12) |
+| 422 | `passwords_differ` | the new password and the new password again are not the same. Nothing changed (§4.12) |
+| 429 | `login_held` | `POST /api/session` or `POST /api/account/password` during a hold after failed passwords in a row. The password was not checked. The body and `Retry-After` carry the seconds left (§1.2, §4.10) |
+| 429 | `login_busy` | eight logins or password changes already wait for the one being checked (§1.2) |
 | 500 | `operation_failed` | an expected failure with its own message and hint, for example a file missing from the inbox |
 | 500 | `internal_error` | anything unexpected. The body carries a reference and no detail. The server log holds the traceback under the same reference |
 | 503 | `dataset_not_ready` | the dataset has no catalogue yet. Run `image-roll init` |
@@ -174,6 +179,9 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `POST /api/tuning/preview` | ranks one roll with unsaved values and writes nothing |
 | `POST /api/rolls/{name}/approve` | promotes the roll to the outbox |
 | `GET /api/progress` | the ingests and analyses running now or ended in the last 10 minutes |
+| `GET /api/account` | the user, where the password came from and when it was changed |
+| `POST /api/account/password` | changes the password and ends every other session |
+| `GET /api/settings` | the server's settings, each with the setting that changes it |
 
 ### 4.1 `GET /api/health`
 
@@ -508,6 +516,64 @@ The runs of `image-roll ingest` and `image-roll analyse` that are running, or th
 8. `card_removable` is null for an analysis. For an ingest it is true once the ingest has finished and an analysis record exists for its roll, or an analysis started after the ingest ended. The card script unmounts the card between the two (`deploy/bin/image-roll-ingest-card`), so either means the card is out of use. It stays false for an ingest that failed: the script unmounts after a failure too, and nothing reports it.
 9. Paths follow §1.3's rule: a path under the photos root or the catalogue's folder is made relative. A card's mount point is outside both and is shown as it is.
 10. The reader removes an ended record older than 10 minutes. A record that cannot be read is left out.
+
+### 4.12 `GET /api/account` and `POST /api/account/password`
+
+What the Profile page reads and sends ([ADR-0016](adr/0016-the-password-lives-in-the-catalogue-once-changed.md)).
+
+`GET` answers:
+
+```json
+{
+  "username": "demo", "login_required": true,
+  "password": {"source": "catalogue", "changed_at": "2026-12-13T13:02:00.123456+00:00", "changed_by": "web"},
+  "password_rules": {"min_characters": 15, "max_characters": 1024}
+}
+```
+
+1. `password.source` is `settings_file` while the setting's hash logs in, with `changed_at` and `changed_by` null, and `catalogue` once the catalogue's hash does (§1.2 item 10). `changed_by` is `web` for a change made here and `reset-password` for one made with the command.
+2. On a server with no login it answers `{"username": null, "login_required": false, "password": null, "password_rules": {…}}`: there is no password to change.
+3. It reads the catalogue and never creates one. With no catalogue file the source is `settings_file`.
+
+`POST /api/account/password` takes the current password and the new one twice:
+
+```json
+{"current": "the password that logs in now", "new": "a new password of 15 or more", "again": "a new password of 15 or more"}
+```
+
+4. The checks run in this order, and the first that fails answers. None changes anything.
+   1. A server with no login: `409 login_not_set_up`.
+   2. A field that is empty: `422 password_empty`. The message names the empty fields.
+   3. A new password of fewer than 15 characters: `422 password_too_short`, or of more than 1024: `422 password_too_long`. Characters are Unicode code points, as NIST SP 800-63B counts them: an emoji counts once, where a browser's `String.length` counts it twice. Beside the three fields, `error` carries `characters`, the count of the new password, and `min_characters` or `max_characters`.
+   4. `new` and `again` differ: `422 passwords_differ`.
+   5. No catalogue: `503 dataset_not_ready`. The password is never stored anywhere else.
+   6. The current password, checked as a login is: one at a time, and through the same count of failures (§1.2 item 7). During a hold it is not checked and answers `429 login_held`. A wrong one is `401 current_password_wrong` and counts as a failed login, so the next login and the next change wait as after a failed login. Both carry `retry_after_seconds` and `failures_before_wait`, and `Retry-After` while a wait runs (§4.10 item 3). A right one sets the count back to zero.
+5. A change stores the new hash in the catalogue with `changed_by` `web`, and answers `200` with the body of `GET`, now with `source` `catalogue`. The answer sets a new session cookie, so this browser stays logged in. Every other session, on any browser or device, carries the old stamp and gets `401 login_required` at its next request.
+6. A wrong current password is written to the server's log with the caller's address and the count of failures in a row, as a failed login is. No password and no hash is ever logged or returned.
+7. It needs `Content-Type: application/json` and comes from the app's own pages only (§1.1).
+
+### 4.13 `GET /api/settings`
+
+What the Settings page lists: the server's settings, each with the setting in the settings file that changes it. It is read-only. It opens no catalogue itself, and the login finds no catalogue file on a dataset that is not mounted and checks the session against the setting's hash (§1.2 item 10), so it answers there too.
+
+```json
+{
+  "version": "0.1.0",
+  "photos_root": {"value": "/mnt/photos", "setting": "IMAGE_ROLL_PHOTOS_ROOT"},
+  "immich_server": {"value": "https://photos.example.org", "setting": "IMAGE_ROLL_IMMICH_SERVER",
+                    "answered": true, "checked_at": "2026-12-13T13:02:00.123456+00:00"},
+  "immich_api_key": {"set": true, "setting": "IMAGE_ROLL_IMMICH_API_KEY"},
+  "login_user": {"value": "demo", "setting": "IMAGE_ROLL_LOGIN_USER"},
+  "session": {"idle_days": 7, "lifetime_days": 30, "setting": null},
+  "retention": {"days": 14, "setting": null}
+}
+```
+
+1. `setting` names the variable that changes the value. `null` means the value is fixed in image-roll: the session's 7 days unused and 30 days at most (§1.2 item 4), and the 14 days before a set-aside file is deleted.
+2. `photos_root.value` is the folder as `IMAGE_ROLL_PHOTOS_ROOT` gives it, the one path this API names in full (§1.3 item 2).
+3. `immich_server.answered` says whether Immich answered `GET <server>/api/server/ping` with `{"res": "pong"}` while this request waited, and `checked_at` when it was asked. The check sends no API key, follows no redirect and gives up after 2 seconds in all, so the answer never waits on Immich for longer. A redirect, an error status, a timeout or a server that is not an `http` or `https` address is `false`. With no server set, `value`, `answered` and `checked_at` are null.
+4. `immich_api_key.set` says whether a key is set. The key itself is never returned or logged.
+5. `login_user.value` is null on a server with no login.
 
 ## 5. How undo works
 

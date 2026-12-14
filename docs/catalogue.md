@@ -1,6 +1,6 @@
 # Catalogue
 
-**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+**Status:** active. **Last updated:** 2026-12-14. **Last verified:** 2026-12-14 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
 
 > Purpose
 >
@@ -8,8 +8,9 @@
 > building on `image_roll.catalogue.store.Catalogue`. The reasons behind the design are in
 > [ADR-0002](adr/0002-sqlite-catalogue-with-numbered-migrations.md),
 > [ADR-0003](adr/0003-stage-changes-go-through-the-catalogue.md),
-> [ADR-0010](adr/0010-keep-only-the-keepers.md) and
-> [ADR-0014](adr/0014-a-file-immich-go-leaves-out-is-not-in-immich.md).
+> [ADR-0010](adr/0010-keep-only-the-keepers.md),
+> [ADR-0014](adr/0014-a-file-immich-go-leaves-out-is-not-in-immich.md) and
+> [ADR-0016](adr/0016-the-password-lives-in-the-catalogue-once-changed.md).
 
 ## 1. What it is
 
@@ -20,7 +21,7 @@
 
 ## 2. Tables
 
-Every table is `STRICT`: the four of migration 0001, the three analysis tables of 0002 (§10) and the two retired tables of 0004 (§11.5). Times are ISO 8601 text in UTC with microseconds, for example `2026-12-12T09:15:49.123456+00:00`, so text order is time order. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3), `0004_retention` made `rolls` and `files` again for the retention stages (§11), and `0005_not_in_immich` added one column to `files` (§12).
+Every table is `STRICT`: the four of migration 0001, the three analysis tables of 0002 (§10), the two retired tables of 0004 (§11.5) and the `account` table of 0006 (§13). Times are ISO 8601 text in UTC with microseconds, for example `2026-12-12T09:15:49.123456+00:00`, so text order is time order. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3), `0004_retention` made `rolls` and `files` again for the retention stages (§11), `0005_not_in_immich` added one column to `files` (§12), and `0006_account` added the `account` table (§13).
 
 ### 2.1 `rolls`
 
@@ -157,9 +158,11 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 | `roll_state_changed` | `set_roll_state`, `close_roll`, `record_upload` | the roll | the state before and after |
 | `roll_retired` | `retire_roll` | nothing: the roll's rows are gone | null. `detail` holds the roll's name and its counts |
 | `roll_removed` | `remove_roll` | nothing: the roll's rows are gone | null. `detail` holds the roll's name and its counts |
+| `password_changed` | `store_password` | nothing | null. `detail` holds the user name. Never the hash (§13) |
+| `password_forgotten` | `forget_password` | nothing | null. `detail` holds the user name of the row it removed (§13) |
 
-3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the six action names above, so an event with one of those names always stands for a real change.
-4. `set_decisions` and `record_upload` also write one event under the name their caller gives, for example the review API's `decision_action` and upload's `upload_succeeded`. They refuse the six action names above too.
+3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the eight action names above, so an event with one of those names always stands for a real change.
+4. `set_decisions` and `record_upload` also write one event under the name their caller gives, for example the review API's `decision_action` and upload's `upload_succeeded`. They refuse the eight action names above too.
 5. Events are append-only. Two triggers in the schema abort any `UPDATE` on the table and any `DELETE` but one: the events of a roll that `retire_roll` is retiring (§11.4) or `remove_roll` is removing (§11.6).
 6. `Catalogue.events(roll_id=..., shot_id=..., file_id=...)` returns matching events, oldest first. An undo is a new event, so the log shows the action and its reversal.
 7. `Catalogue.newest_recorded_time()` is the newest `at` in the log, or `None` for an empty log. The clock check of §11.3 reads it. Retiring a roll writes a `roll_retired` event and removing one a `roll_removed` event, so the log never loses its newest time. `check_clock(now, doing)` raises `ClockBehindError` when `now` is earlier than that time: the sweep calls it before it changes anything.
@@ -208,6 +211,7 @@ with Catalogue.open(settings.catalogue_db) as catalogue:
 | `0003_sidecars_share_content` | makes `files` again without the column's `UNIQUE` on `sha256`, keeps every row and id, and adds the indexes `files_sha256` and `files_content_once` (§2.3) |
 | `0004_retention` | makes `rolls` and `files` again with the retention states, stages and columns, keeps every row and id, adds `retired_rolls` and `retired_files`, and replaces the delete trigger on `events` (§11). The retired tables also take a roll removed under review (§11.6). One-way: older code refuses a catalogue at version 4 |
 | `0005_not_in_immich` | adds the column `not_in_immich` to `files` with its `CHECK`, null in every row it keeps, and the trigger `files_not_in_immich_kept` (§12). A row written before it reads as in Immich. One-way: older code refuses a catalogue at version 5 |
+| `0006_account` | adds the table `account`, empty, for the login's password once it is changed (§13). No other table changes, and until a password is changed the settings file's logs in as before. One-way: older code refuses a catalogue at version 6 |
 
 ## 9. Errors
 
@@ -394,3 +398,27 @@ One row per signal per analysed shot, so a re-rank needs no image.
 6. A row written before migration 0005 has null there and reads as in Immich. So does every file that was never uploaded.
 7. `FileRecord.not_in_immich` carries the value, `None` for a file Immich holds. The review API lists the files of a roll that have one ([api.md](api.md) §4.2.2).
 8. Retiring a roll keeps no trace of the column: `retired_files` has no such field (§11.5).
+
+## 13. The login's password
+
+[ADR-0016](adr/0016-the-password-lives-in-the-catalogue-once-changed.md): once the review app's password is changed, in the app or with `image-roll reset-password`, the catalogue holds its hash. The login reads it ([api.md](api.md) §1.2). The store keeps the hash as text and never reads it: hashing and checking a password belong to `image_roll.web`.
+
+### 13.1 `account`
+
+At most one row: the app has one user.
+
+| Column | Meaning |
+| --- | --- |
+| `id` | always 1. A second row is refused |
+| `username` | the user name the password was set for, `IMAGE_ROLL_LOGIN_USER` at the time. Never empty |
+| `password_hash` | the scrypt hash in the form `image-roll hash-password` prints (`scrypt:<n>:<r>:<p>:<salt>:<key>`). The schema refuses text that does not start with `scrypt:` |
+| `changed_at` | UTC time the password was set |
+| `changed_by` | what set it: `web` for the Profile page, `reset-password` for the command. Never empty |
+
+### 13.2 Methods
+
+1. `stored_password()` returns the row as a `StoredPassword` (user name, hash, `changed_at`, `changed_by`), or `None` when no password was changed. Its `repr` leaves the hash out.
+2. `store_password(username, password_hash, actor=...)` writes the row, replacing the one there, and logs one `password_changed` event in the same transaction. It returns the `StoredPassword`. An empty user name or actor, and a hash that does not start with `scrypt:`, are faults in the caller and raise `ValueError` with nothing written.
+3. `forget_password(actor=...)` removes the row and logs one `password_forgotten` event in the same transaction, and returns the row it removed. With no row it writes nothing and returns `None`.
+4. Neither event's detail holds the hash: only the user name. The event log holds no password and no hash.
+5. Retiring or removing a roll leaves the row alone.

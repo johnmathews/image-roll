@@ -1,5 +1,6 @@
-"""``image-roll serve`` and ``image-roll hash-password``: run the review API, and make the
-password hash its login needs."""
+"""``image-roll serve``, ``image-roll hash-password`` and ``image-roll reset-password``: run
+the review API, make the password hash its login needs, and set a new password on the server
+for one that is forgotten (ADR-0016)."""
 
 from __future__ import annotations
 
@@ -10,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import uvicorn
 
+from image_roll.catalogue.store import Catalogue
 from image_roll.config import (
     ENV_ALLOWED_HOSTS,
     ENV_LOGIN_PASSWORD_HASH,
@@ -20,7 +22,7 @@ from image_roll.config import (
 from image_roll.demo.login import DEMO_PASSWORD, DEMO_USER, with_demo_login
 from image_roll.errors import ImageRollError
 from image_roll.web.app import create_app
-from image_roll.web.auth import is_loopback, login_from
+from image_roll.web.auth import is_loopback, length_problem, login_from
 from image_roll.web.guard import ANY_HOST
 from image_roll.web.passwords import hash_password
 
@@ -31,6 +33,8 @@ DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8420
 #: Below this many characters ``hash-password`` says that the password is short.
 SHORT_PASSWORD = 12
+#: Who a password set by ``reset-password`` is logged as, in the catalogue.
+RESET_ACTOR = "reset-password"
 
 
 def register(subparsers: Subparsers) -> None:
@@ -66,6 +70,23 @@ def register(subparsers: Subparsers) -> None:
         "reads one line from standard input. It is never given as an argument.",
     )
     hasher.set_defaults(plain_handler=run_hash_password)
+
+    resetter = subparsers.add_parser(
+        "reset-password",
+        help="Set a new password for the review app's login and end every session: for a "
+        "forgotten password. Run it on the server, as the service user, with the service's "
+        "settings. Asks for the password twice, or reads one line from standard input. It is "
+        "never given as an argument.",
+    )
+    resetter.add_argument(
+        "--forget",
+        action="store_true",
+        help="Remove the password the catalogue holds instead, so the settings file's "
+        f"({ENV_LOGIN_PASSWORD_HASH}) logs in again. Ends every session made with the "
+        "catalogue's password; one from before the first change holds again until "
+        f"{ENV_SESSION_SECRET} is replaced.",
+    )
+    resetter.set_defaults(handler=run_reset_password)
 
 
 def _port(text: str) -> int:
@@ -176,3 +197,92 @@ def run_hash_password(args: argparse.Namespace) -> int:
         file=sys.stderr,
     )
     return 0
+
+
+def run_reset_password(args: argparse.Namespace, settings: Settings) -> int:
+    """Store a new password's hash in the catalogue, or remove it with ``--forget``.
+
+    The running server reads the catalogue at every check, so every session ends at
+    once and it needs no restart.
+    """
+    login = login_from(settings)
+    if login is None:
+        raise ImageRollError(
+            "No password was reset: this image-roll has no login set up, so there is no "
+            "password to reset.",
+            hint=f"Run it with the service's settings, where {ENV_LOGIN_USER}, "
+            f"{ENV_LOGIN_PASSWORD_HASH} and {ENV_SESSION_SECRET} are set "
+            "(docs/runbook.md §7.7).",
+        )
+    if not settings.catalogue_db.is_file():
+        # Never creates one: an unmounted dataset stays empty.
+        raise ImageRollError(
+            f"No password was reset: there is no catalogue at {settings.catalogue_db}, and the "
+            "catalogue is where the password is kept.",
+            hint="Check that the dataset is mounted and that the settings are the service's, "
+            "then run it again. A new dataset needs: image-roll init",
+        )
+    if args.forget:
+        return _forget(login.user, settings)
+    password = _read_new_password()
+    new_hash = hash_password(password).encode()
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        catalogue.store_password(login.user, new_hash, actor=RESET_ACTOR)
+    print(
+        f"Password changed for {login.user}. The catalogue holds it now, and every session "
+        "has ended: log in again with the new password. The settings file's password "
+        f"({ENV_LOGIN_PASSWORD_HASH}) no longer logs in."
+    )
+    return 0
+
+
+def _forget(user: str, settings: Settings) -> int:
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        removed = catalogue.forget_password(actor=RESET_ACTOR)
+    if removed is None:
+        print(
+            "Nothing changed: the catalogue holds no password, so the settings file's "
+            f"({ENV_LOGIN_PASSWORD_HASH}) logs in already."
+        )
+    elif removed.user != user:
+        print(
+            f"Removed the catalogue's password for {removed.user}. It was not {user}'s, so the "
+            f"login is as it was: the settings file's password ({ENV_LOGIN_PASSWORD_HASH}) "
+            "logs in, and no session ended."
+        )
+    else:
+        print(
+            f"Removed the catalogue's password for {user}. The settings file's password "
+            f"({ENV_LOGIN_PASSWORD_HASH}) logs in again, and every session made with the "
+            "catalogue's password has ended. A session made with the settings file's password "
+            "before the first change holds again until it runs out. To end those too, replace "
+            f"{ENV_SESSION_SECRET} and restart the web unit."
+        )
+    return 0
+
+
+def _read_new_password() -> str:
+    """A new password from the prompt, typed twice, or one line of standard input."""
+    if sys.stdin.isatty():
+        password = getpass.getpass("New password: ")
+        if password != getpass.getpass("The same password again: "):
+            raise ImageRollError(
+                "No password was reset: the two passwords typed are not the same.",
+                hint="Run the command again and type the same password twice.",
+            )
+    else:
+        password = sys.stdin.readline().rstrip("\r\n")
+    if not password:
+        raise ImageRollError(
+            "No password was reset: the password is empty.",
+            hint="Type a password at the prompt, or pipe one line in: "
+            "printf '%s\\n' \"$PASSWORD\" | image-roll reset-password",
+        )
+    problem = length_problem(password)
+    if problem is not None:
+        raise ImageRollError(
+            f"No password was reset: {problem}.",
+            hint="A few plain words make a long password that is easy to remember. No other "
+            "rule applies.",
+        )
+    return password
