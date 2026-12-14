@@ -71,7 +71,7 @@ describe('the shortcut sheet', () => {
         (section) => document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent,
       ),
     ).toEqual(['Moving', 'Deciding', 'Viewing', 'Going to', 'App'])
-    expect(rows()).toHaveLength(18)
+    expect(rows()).toHaveLength(20)
   })
 
   it('is a list, not a menu: rows are list items, and no row is a button', async () => {
@@ -121,9 +121,9 @@ describe('the shortcut sheet', () => {
   it('finds a key for one character, and marks the keycap it found', async () => {
     await openSheet()
     await type('g')
-    expect(rows()).toEqual(['Roll list', 'Contact sheet'])
+    expect(rows()).toEqual(['Roll list', 'Contact sheet', 'Settings', 'Profile'])
     const found = [...dialog().querySelectorAll('kbd[data-found]')].map((kbd) => kbd.textContent)
-    expect(found).toEqual(['G', 'G'])
+    expect(found).toEqual(['G', 'G', 'G', 'G'])
     expect(dialog().querySelectorAll('mark')).toHaveLength(0)
   })
 
@@ -178,7 +178,7 @@ describe('the shortcut bar after G', () => {
     await nextTick()
     expect(
       wrapper.findAll('[data-part="go"] > span').map((each) => each.text().replace(/\s+/g, '')),
-    ).toEqual(['Gthen', 'RRolllist', 'CContactsheet', 'EscCancel'])
+    ).toEqual(['Gthen', 'RRolllist', 'CContactsheet', 'SSettings', 'PProfile', 'EscCancel'])
     expect(wrapper.text()).not.toContain('Shortcuts')
 
     goPending.value = false

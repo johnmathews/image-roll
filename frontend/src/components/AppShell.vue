@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
- * What every screen sits in (components/AppShell/README.md): the roll list beside the sheet at
- * 1000px and wider, and a top bar below that, with the roll list and the commands one press
- * away. The shell fills the window. Below 640px each control of the top bar takes presses over
- * the bar's 44px.
+ * What every screen sits in (components/AppShell/README.md): the roll list and the account's
+ * three rows beside the sheet at 1000px and wider, and a top bar below that, with the roll list
+ * and the commands one press away; the rows then sit at the foot of the Rolls screen. The shell
+ * fills the window. Below 640px each control of the top bar takes presses over the bar's 44px.
  */
 import { RouterLink } from 'vue-router'
 
@@ -12,6 +12,7 @@ import type { Figures } from '@/lib/card'
 import { paletteKeycap } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
 
+import AccountRows from './AccountRows.vue'
 import AppButton from './AppButton.vue'
 import KeyCap from './KeyCap.vue'
 import RollList from './RollList.vue'
@@ -22,6 +23,10 @@ defineProps<{
   status: 'loading' | 'ready' | 'failed'
   /** The figures of each roll whose analysis runs. */
   analysing?: Record<string, Figures>
+  /** The account page on screen, if any: its row is marked. */
+  page?: 'profile' | 'settings' | null
+  /** True on a server that asks for a login: only then is Log out a row. */
+  canLogOut?: boolean
 }>()
 const emit = defineEmits<{ commands: [] }>()
 
@@ -54,7 +59,12 @@ const key = paletteKeycap()
           {{ copy.app.commands }}
         </AppButton>
       </div>
-      <p class="caption text-ink-secondary mt-auto hidden items-center gap-2 px-2 lg:flex">
+      <AccountRows
+        class="mt-auto hidden lg:block"
+        :page="page ?? null"
+        :can-log-out="canLogOut ?? false"
+      />
+      <p class="caption text-ink-secondary hidden items-center gap-2 px-2 lg:flex">
         <KeyCap :k="key.k" :name="key.name" />{{ copy.app.commands }}
       </p>
     </aside>

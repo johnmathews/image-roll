@@ -65,8 +65,8 @@ test('? opens the sheet; words and one character narrow it; Esc gives focus back
   await expect(sheet(page).locator('mark')).toHaveText(['Full'])
 
   await field.fill('g')
-  await expect(rowNames(page)).toHaveText(['Roll list', 'Contact sheet'])
-  await expect(sheet(page).locator('kbd[data-found]')).toHaveCount(2)
+  await expect(rowNames(page)).toHaveText(['Roll list', 'Contact sheet', 'Settings', 'Profile'])
+  await expect(sheet(page).locator('kbd[data-found]')).toHaveCount(4)
 
   await field.fill('rotate')
   await expect(sheet(page)).toContainText('No shortcut matches “rotate”.')

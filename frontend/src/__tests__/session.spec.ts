@@ -8,6 +8,7 @@ const fake = vi.hoisted(() => ({
   getSession: vi.fn(),
   logIn: vi.fn(),
   logOut: vi.fn(),
+  changePassword: vi.fn(),
 }))
 
 vi.mock('@/api/client', async (original) => ({
@@ -342,5 +343,60 @@ describe('a login the server holds back', () => {
     await vi.advanceTimersByTimeAsync(2000)
 
     expect(session.loginHold).toBeNull()
+  })
+})
+
+describe('changing the password (docs/api.md §4.12)', () => {
+  const fields = { current: 'demo-password', new: 'a new pass phrase', again: 'a new pass phrase' }
+  const account = {
+    username: 'demo',
+    login_required: true,
+    password: { source: 'catalogue', changed_at: '2026-12-13T13:02:00+00:00', changed_by: 'web' },
+    password_rules: { min_characters: 15, max_characters: 1024 },
+  }
+  const wrong = (seconds: number): ApiError =>
+    new ApiError(401, 'current_password_wrong', 'The current password is wrong.', null, {
+      seconds,
+      afterFailures: 5,
+    })
+
+  afterEach(() => vi.useRealTimers())
+
+  it('sends the three fields and answers the account the server sends back', async () => {
+    fake.changePassword.mockResolvedValue(account)
+    const session = useSessionStore()
+
+    expect(await session.changePassword(fields)).toEqual({ account })
+    expect(fake.changePassword).toHaveBeenCalledWith(fields)
+    expect(session.loginHold).toBeNull()
+  })
+
+  it('answers the failure, and starts no wait for one of the first four', async () => {
+    fake.changePassword.mockRejectedValue(wrong(0))
+    const session = useSessionStore()
+
+    const result = await session.changePassword(fields)
+    expect('error' in result && result.error.code).toBe('current_password_wrong')
+    expect(session.loginHold).toBeNull()
+  })
+
+  it('counts down the wait the server puts on the next try, as after a failed login', async () => {
+    vi.useFakeTimers()
+    fake.changePassword.mockRejectedValue(wrong(4))
+    const session = useSessionStore()
+
+    await session.changePassword(fields)
+    expect(session.loginHold).toMatchObject({ seconds: 4, secondsLeft: 4, checked: true })
+  })
+
+  it('marks a change refused unchecked during the wait', async () => {
+    vi.useFakeTimers()
+    fake.changePassword.mockRejectedValue(
+      new ApiError(429, 'login_held', 'Held.', null, { seconds: 3, afterFailures: 5 }),
+    )
+    const session = useSessionStore()
+
+    await session.changePassword(fields)
+    expect(session.loginHold).toMatchObject({ seconds: 3, checked: false })
   })
 })

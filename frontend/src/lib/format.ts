@@ -27,6 +27,13 @@ export function localDay(iso: string): string {
   return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`
 }
 
+/** The time of day of an instant the server gave in UTC, in the reader's own zone: "14:02". */
+export function localClock(iso: string): string {
+  const at = new Date(iso)
+  const two = (n: number): string => String(n).padStart(2, '0')
+  return `${two(at.getHours())}:${two(at.getMinutes())}`
+}
+
 /** A video's length: "0:42", "1:15", "1:02:03". */
 export function videoLength(seconds: number): string {
   const whole = Math.max(0, Math.round(seconds))

@@ -200,7 +200,47 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     name: 'the roll list as a screen of its own',
     open: async (page, demo) => {
       await page.goto(`${demo.url}/rolls`)
-      await expect(page.getByRole('main').getByRole('link')).toHaveCount(1)
+      // The one roll. Below 1000px the account's rows follow it, in a navigation of their own.
+      await expect(
+        page.getByRole('main').getByRole('navigation', { name: 'Rolls' }).getByRole('link'),
+      ).toHaveCount(1)
+    },
+  },
+  {
+    name: 'the Profile page',
+    open: async (page, demo) => {
+      await page.goto(`${demo.url}/profile`)
+      await expect(page.locator('#profile-title')).toBeFocused()
+      await expect(page.locator('#profile-facts')).toContainText('The one set in the settings file')
+    },
+  },
+  {
+    name: 'the Profile page after a change the browser turned down',
+    open: async (page, demo) => {
+      await page.goto(`${demo.url}/profile`)
+      await page.getByLabel('Current password', { exact: true }).fill('demo-password')
+      await page.getByLabel('New password', { exact: true }).fill('nine char')
+      await page.getByLabel('New password again', { exact: true }).fill('nine char')
+      await page.getByRole('button', { name: 'Change password' }).click()
+      await expect(page.getByRole('alert')).toContainText('The password wasn’t changed.')
+    },
+  },
+  {
+    name: 'the Profile page after a change',
+    open: async (page, demo) => {
+      await page.goto(`${demo.url}/profile`)
+      await page.getByLabel('Current password', { exact: true }).fill('demo-password')
+      await page.getByLabel('New password', { exact: true }).fill('a long new pass phrase')
+      await page.getByLabel('New password again', { exact: true }).fill('a long new pass phrase')
+      await page.getByRole('button', { name: 'Change password' }).click()
+      await expect(page.locator('#password-result')).toContainText('Password changed.')
+    },
+  },
+  {
+    name: 'the Settings page',
+    open: async (page, demo) => {
+      await page.goto(`${demo.url}/settings`)
+      await expect(page.locator('#settings-server')).toContainText('IMAGE_ROLL_PHOTOS_ROOT')
     },
   },
   {
@@ -323,6 +363,29 @@ test.describe('at 390px', () => {
       open: async (page, demo) => {
         await openSheet(page, demo)
         await expect(page.getByRole('button', { name: 'Open shot' })).toBeVisible()
+      },
+    },
+    {
+      name: 'the Rolls screen with the account’s rows at its foot',
+      open: async (page, demo) => {
+        await page.goto(`${demo.url}/rolls`)
+        await expect(
+          page.getByRole('main').getByRole('navigation', { name: 'Account' }),
+        ).toBeVisible()
+      },
+    },
+    {
+      name: 'the Profile page',
+      open: async (page, demo) => {
+        await page.goto(`${demo.url}/profile`)
+        await expect(page.locator('#profile-title')).toBeFocused()
+      },
+    },
+    {
+      name: 'the Settings page',
+      open: async (page, demo) => {
+        await page.goto(`${demo.url}/settings`)
+        await expect(page.locator('#settings-server')).toBeVisible()
       },
     },
     {

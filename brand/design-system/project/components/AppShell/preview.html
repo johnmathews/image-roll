@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shell" height=541 subtitle="The roll list beside the sheet, or a top bar below 1000px" -->
+<!-- @dsCard group="Shell" height=1700 subtitle="The roll list and the account’s rows beside the sheet, or a top bar below 1000px" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -80,6 +80,20 @@
   .fills { flex: 1; min-height: 120px; display: grid; place-content: center; padding: var(--space-4); text-align: center; }
   .app.is-narrow { max-width: 480px; }
   .first { padding: var(--space-3); }
+  /* The account's three rows (mockup 261213-account-settings-profile, 1A): drawn as the roll
+     list's rows, above the hint, under a line rule. */
+  .side-acct { margin-top: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); }
+  .side-acct ul { display: grid; gap: var(--space-0-5); }
+  .side-acct ~ .side-foot { margin-top: 0; }
+  .acct-row { display: flex; align-items: center; width: 100%; box-sizing: border-box; min-height: 28px; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+  .acct-row:hover, .acct-row.is-hover { background: var(--tile); }
+  .acct-row[aria-current="page"] { background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
+  .app.is-narrow .side-acct { display: none; }
+  /* The Rolls screen below 1000px: the roll list, then the rows at its foot, 44px on a phone. */
+  .rolls-screen { min-height: 360px; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-3); }
+  .rolls-screen .side-acct { display: block; }
+  .rolls-screen .roll { padding-block: var(--space-2); }
+  .rolls-screen .acct-row { min-height: 44px; }
 </style>
 </head>
 <body>
@@ -98,6 +112,11 @@
 </ul>
 </nav>
 <div class="side-narrow"><button class="btn btn-quiet label" type="button">Rolls</button><button class="btn btn-quiet label" type="button">Commands</button></div>
+<nav class="side-acct" aria-label="Account"><ul>
+<li><a class="acct-row body" href="#">Profile</a></li>
+<li><a class="acct-row body" href="#">Settings</a></li>
+<li><button class="acct-row body" type="button">Log out</button></li>
+</ul></nav>
 <p class="side-foot caption"><kbd>⌘K</kbd>Commands</p>
 </aside>
 <main class="main">
@@ -138,6 +157,54 @@
 <main class="main">
 <div class="first">
 <div class="msg"><p>No rolls yet. Plug a card into the server and the roll appears here once the copy is verified.</p></div>
+</div>
+</main>
+</div>
+</div>
+<div class="eg-block only-wide"><p class="eg caption">Profile open: its row takes the marker, and no roll is current. Log out on hover</p>
+<div class="app">
+<aside class="side">
+<p class="side-name title-2">image-roll</p>
+<nav aria-label="Rolls">
+<p class="rolls-h caption">Rolls</p>
+<ul class="rolls">
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-11_x100vi_01</span><span class="roll-meta caption">48 shots · in review</span></a></li>
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-02_x100vi_02</span><span class="roll-meta caption">36 shots · uploaded</span></a></li>
+</ul>
+</nav>
+<nav class="side-acct" aria-label="Account"><ul>
+<li><a class="acct-row body" href="#" aria-current="page">Profile</a></li>
+<li><a class="acct-row body" href="#">Settings</a></li>
+<li><button class="acct-row body is-hover" type="button">Log out</button></li>
+</ul></nav>
+<p class="side-foot caption"><kbd>⌘K</kbd>Commands</p>
+</aside>
+<main class="main">
+<p class="fills eg caption">The ProfileScreen fills this space.</p>
+</main>
+</div>
+</div>
+<div class="eg-block"><p class="eg caption">Below 1000px, on a phone: “Rolls” opens the roll list as a screen, and the account’s rows sit at its foot, 44px tall</p>
+<div class="app is-narrow">
+<aside class="side">
+<p class="side-name title-2">image-roll</p>
+<div class="side-narrow"><button class="btn btn-quiet label" type="button">Rolls</button><button class="btn btn-quiet label" type="button">Commands</button></div>
+</aside>
+<main class="main">
+<div class="rolls-screen">
+<nav aria-label="Rolls">
+<p class="rolls-h caption">Rolls</p>
+<ul class="rolls">
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-11_x100vi_01</span><span class="roll-meta caption">48 shots · in review</span></a></li>
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-09_iphone_01</span><span class="roll-meta caption">Analysing 64 of 112 shots</span></a></li>
+<li><a class="roll" href="#"><span class="roll-name code">2026-12-02_x100vi_02</span><span class="roll-meta caption">36 shots · uploaded</span></a></li>
+</ul>
+</nav>
+<nav class="side-acct" aria-label="Account"><ul>
+<li><a class="acct-row body" href="#">Profile</a></li>
+<li><a class="acct-row body" href="#">Settings</a></li>
+<li><button class="acct-row body" type="button">Log out</button></li>
+</ul></nav>
 </div>
 </main>
 </div>

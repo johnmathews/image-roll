@@ -19,8 +19,10 @@ const props = withDefaults(
     status: 'loading' | 'ready' | 'failed'
     /** The figures of each roll whose analysis runs, from GET /api/progress. */
     analysing?: Record<string, Figures>
+    /** On the Rolls screen of its own each row has `space-2` above and below (mockup 1A). */
+    roomy?: boolean
   }>(),
-  { analysing: () => ({}) },
+  { analysing: () => ({}), roomy: false },
 )
 
 const statusOf = (roll: RollSummary) => copy.rollStatus(roll, props.analysing[roll.name])
@@ -33,8 +35,11 @@ const statusOf = (roll: RollSummary) => copy.rollStatus(roll, props.analysing[ro
       <li v-for="roll in rolls" :key="roll.name">
         <RouterLink
           :to="{ name: 'sheet', params: { name: roll.name } }"
-          class="text-ink hover:bg-tile grid rounded-sm px-2 py-1.5 no-underline"
-          :class="{ 'bg-tile shadow-[inset_2px_0_0_var(--accent)]': roll.name === current }"
+          class="text-ink hover:bg-tile grid rounded-sm px-2 no-underline"
+          :class="[
+            roomy ? 'py-2' : 'py-1.5',
+            { 'bg-tile shadow-[inset_2px_0_0_var(--accent)]': roll.name === current },
+          ]"
           :aria-current="roll.name === current ? 'page' : undefined"
         >
           <span class="code truncate">{{ roll.name }}</span>

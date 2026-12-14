@@ -24,6 +24,7 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
     canLogOut: false,
     large: false,
     keyboard: true,
+    page: null,
     actions: {
       keep: noop,
       clear: noop,
@@ -42,6 +43,8 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
       leaveLarge: noop,
       rollList: noop,
       shortcuts: noop,
+      openProfile: noop,
+      openSettings: noop,
     },
     ...overrides,
   }
@@ -73,6 +76,8 @@ describe('the command palette’s list', () => {
       'Keep picks',
       'Approve roll',
       'Roll list',
+      'Open profile',
+      'Open settings',
       '2026-12-02_x100vi_02',
       'Switch to light theme',
       'Keyboard shortcuts',
@@ -147,6 +152,8 @@ describe('the command palette’s list', () => {
       'View full screen',
       'Open shot',
       'Roll list',
+      'Open profile',
+      'Open settings',
       '2026-12-02_x100vi_02',
       'Switch to light theme',
       'Keyboard shortcuts',
@@ -286,7 +293,7 @@ describe('the command palette’s list', () => {
     expect(found('uploaded')).toEqual(['2026-12-02_x100vi_02'])
     expect(found('theme light')).toEqual(['Switch to light theme'])
     expect(found('aprove')).toEqual([])
-    expect(found('  ')).toHaveLength(11)
+    expect(found('  ')).toHaveLength(13)
   })
 })
 
@@ -342,5 +349,48 @@ describe('the palette’s keys and its Help row (mockup 261213-shortcut-sheet, A
       const found = filterCommands(sections, query).flatMap((s) => s.commands.map((c) => c.label))
       expect(found, query).toEqual(['Keyboard shortcuts'])
     }
+  })
+})
+
+describe('Open profile and Open settings (mockup 261213-account-settings-profile, 1A)', () => {
+  const goTo = (c: CommandContext) =>
+    buildCommands(c).find((section) => section.title === 'Go to')!.commands
+
+  it('lists both under Go to after Roll list, with G then P and G then S', () => {
+    const rows = goTo(context())
+    expect(rows.slice(0, 3).map((command) => [command.label, capOf(command)])).toEqual([
+      ['Roll list', 'G then R'],
+      ['Open profile', 'G then P'],
+      ['Open settings', 'G then S'],
+    ])
+  })
+
+  it('runs the page each names', () => {
+    const openProfile = vi.fn()
+    const openSettings = vi.fn()
+    const c = context({ screen: 'other' })
+    c.actions.openProfile = openProfile
+    c.actions.openSettings = openSettings
+    const rows = goTo(c)
+    rows.find((command) => command.id === 'open-profile')!.run()
+    rows.find((command) => command.id === 'open-settings')!.run()
+    expect(openProfile).toHaveBeenCalledOnce()
+    expect(openSettings).toHaveBeenCalledOnce()
+  })
+
+  it('leaves each out on its own page, where it would do nothing', () => {
+    expect(labels(context({ screen: 'other', page: 'profile' }))).not.toContain('Open profile')
+    expect(labels(context({ screen: 'other', page: 'profile' }))).toContain('Open settings')
+    expect(labels(context({ screen: 'other', page: 'settings' }))).not.toContain('Open settings')
+    expect(labels(context({ screen: 'other', page: 'settings' }))).toContain('Open profile')
+  })
+
+  it('finds them by “profile”, “settings” and “password”', () => {
+    const sections = buildCommands(context())
+    const found = (query: string): string[] =>
+      filterCommands(sections, query).flatMap((s) => s.commands.map((command) => command.label))
+    expect(found('profile')).toEqual(['Open profile'])
+    expect(found('settings')).toEqual(['Open settings'])
+    expect(found('password')).toEqual(['Open profile'])
   })
 })

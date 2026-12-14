@@ -19,13 +19,16 @@
  * The browser sends the session cookie by itself: requests go to the page's own origin.
  */
 import type {
+  Account,
   ApproveResult,
   Decision,
   DecisionResult,
   ErrorBody,
+  PasswordChange,
   ProgressRun,
   RollDetail,
   RollSummary,
+  ServerSettings,
   Session,
   ShotFull,
   UndoResult,
@@ -45,6 +48,9 @@ export const ENDPOINTS = [
   { method: 'POST', path: '/api/session' },
   { method: 'DELETE', path: '/api/session' },
   { method: 'GET', path: '/api/progress' },
+  { method: 'GET', path: '/api/account' },
+  { method: 'POST', path: '/api/account/password' },
+  { method: 'GET', path: '/api/settings' },
 ] as const
 
 type Method = (typeof ENDPOINTS)[number]['method']
@@ -181,6 +187,15 @@ export interface Client {
   logOut(): Promise<Session>
   /** The card copies and analyses that run, or that ended in the last 10 minutes. */
   getProgress(): Promise<ProgressRun[]>
+  /** Who is logged in and where the password comes from (docs/api.md §4.12). */
+  getAccount(): Promise<Account>
+  /**
+   * Changes the password. A wrong current password fails with `current_password_wrong`, which
+   * counts toward the login's wait and carries it as a refused login does.
+   */
+  changePassword(change: PasswordChange): Promise<Account>
+  /** The server's settings, each with the setting that changes it (docs/api.md §4.13). */
+  getSettings(): Promise<ServerSettings>
 }
 
 const SESSION_PATH = '/api/session'
@@ -194,6 +209,16 @@ export function createClient(
   fetcher: Fetcher = (input, init) => fetch(input, init),
   loginRequired: () => void = notifyLoginRequired,
 ): Client {
+  /**
+   * A password change ends every session but the one it is sent with, and sets a new cookie for
+   * that one (ADR-0016). A request that left with the old cookie can then be refused for want
+   * of a login although this browser is still logged in. So a `login_required` is stale, and
+   * tells no listener, when a change was on its way as it was answered, or a change has
+   * succeeded since the request left. The next request finds out the truth.
+   */
+  let changing = 0
+  let changes = 0
+
   /** Sends one request and reads its answer. `signal` gives the request up when it aborts. */
   async function send<T>(
     method: Method,
@@ -201,6 +226,7 @@ export function createClient(
     body: unknown,
     signal: AbortSignal,
   ): Promise<T> {
+    const leftAfter = changes
     let response: Response
     try {
       response = await fetcher(path, {
@@ -235,7 +261,8 @@ export function createClient(
           hint ?? null,
           loginWaitOf(parsed.error),
         )
-        if (isLoginRequired(error) && path !== SESSION_PATH) loginRequired()
+        const stale = changing > 0 || changes !== leftAfter
+        if (isLoginRequired(error) && path !== SESSION_PATH && !stale) loginRequired()
         throw error
       }
       throw new ApiError(
@@ -304,6 +331,22 @@ export function createClient(
     logIn: (username, password) => request<Session>('POST', SESSION_PATH, { username, password }),
     logOut: () => request<Session>('DELETE', SESSION_PATH),
     getProgress: async () => (await request<{ runs: ProgressRun[] }>('GET', '/api/progress')).runs,
+    getAccount: () => request<Account>('GET', '/api/account'),
+    changePassword: async (change) => {
+      changing += 1
+      try {
+        const account = await request<Account>('POST', '/api/account/password', {
+          current: change.current,
+          new: change.new,
+          again: change.again,
+        })
+        changes += 1
+        return account
+      } finally {
+        changing -= 1
+      }
+    },
+    getSettings: () => request<ServerSettings>('GET', '/api/settings'),
   }
 }
 

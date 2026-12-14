@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/client'
-import { afterLogin, router, safeNext } from '@/router'
+import { afterLogin, backToWork, lastRoll, router, safeNext } from '@/router'
 import { useSessionStore } from '@/stores/session'
 
 const fake = vi.hoisted(() => ({
@@ -116,5 +116,47 @@ describe('the addresses when the server does not say who is logged in', () => {
     fake.getSession.mockRejectedValue(new ApiError(0, 'unreachable', 'The server did not answer.'))
 
     expect(await go(ROLL)).toBe(ROLL)
+  })
+})
+
+describe('Profile and Settings (mockup 261213-account-settings-profile, 2A)', () => {
+  it('has an address for each, behind the login like every other', async () => {
+    fake.getSession.mockResolvedValue({ username: 'demo', login_required: true })
+    expect(await go('/profile')).toBe('/profile')
+    expect(router.currentRoute.value.name).toBe('profile')
+    expect(document.title).toBe('Profile · image-roll')
+    expect(await go('/settings')).toBe('/settings')
+    expect(router.currentRoute.value.name).toBe('settings')
+    expect(document.title).toBe('Settings · image-roll')
+
+    fake.getSession.mockReset()
+    useSessionStore().ended()
+    expect(await go('/profile')).toBe('/login?next=/profile')
+  })
+
+  it('remembers the roll last open, where Esc on either page goes back to', async () => {
+    fake.getSession.mockResolvedValue({ username: 'demo', login_required: true })
+    lastRoll.value = null
+    expect(backToWork()).toEqual({ name: 'home' })
+    await go(ROLL)
+    await go('/settings')
+    expect(lastRoll.value).toBe('2026-12-11_demo_01')
+    expect(backToWork()).toEqual({ name: 'sheet', params: { name: '2026-12-11_demo_01' } })
+  })
+
+  it('leaves the roll last open and the title alone when a navigation to a roll is cancelled', async () => {
+    fake.getSession.mockResolvedValue({ username: 'demo', login_required: true })
+    await go(ROLL)
+    await go('/settings')
+    expect(lastRoll.value).toBe('2026-12-11_demo_01')
+
+    // The second navigation starts while the first waits in its guards, and cancels it.
+    const cancelled = router.push('/rolls/2026-12-02_x100vi_02')
+    const kept = router.push('/profile')
+    await Promise.all([cancelled, kept])
+
+    expect(router.currentRoute.value.name).toBe('profile')
+    expect(lastRoll.value).toBe('2026-12-11_demo_01')
+    expect(document.title).toBe('Profile · image-roll')
   })
 })

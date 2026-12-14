@@ -1,0 +1,120 @@
+<!-- @dsCard group="Shell" height=3400 subtitle="The server’s settings, each with the setting that changes it, and this browser’s theme" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SettingsScreen — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph-error { width: 14px; height: 14px; flex: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: var(--on-accent); }
+  .btn-primary:hover, .btn-primary.is-hover { opacity: 0.88; }
+  .btn-secondary { border-color: var(--control-border); }
+  .btn-secondary:hover, .btn-secondary.is-hover, .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, sans-serif; }
+  .stack { display: grid; gap: var(--space-4); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  /* The main column. In the app it fills the window beside the side column: the border and the
+     corners only show where it ends. */
+  .screen { display: flex; flex-direction: column; background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+  .screen.is-phone { width: 390px; max-width: 100%; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--line); }
+  .head-title { display: grid; min-width: 0; margin-right: auto; }
+  .crumb { color: var(--ink-secondary); }
+  .head-name { overflow-wrap: anywhere; }
+  .page { display: grid; gap: var(--space-6); align-content: start; padding: var(--space-5) var(--space-5) var(--space-6); }
+  .page > * { max-width: 640px; min-width: 0; }
+  .sec { display: grid; gap: var(--space-2); min-width: 0; }
+  .sec-h { color: var(--ink-secondary); }
+  /* The facts list: a name, its value, and where it is changed. */
+  .facts { display: grid; margin: 0; border-top: 1px solid var(--line); }
+  .fact { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: var(--space-1) var(--space-4); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+  .fact dd { display: grid; gap: var(--space-1); justify-items: start; min-width: 0; margin: 0; }
+  .fact code, .note code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+  .fact-where { color: var(--ink-secondary); }
+  .fact-where code { font-size: 11px; }
+  .fact-state { display: inline-flex; align-items: flex-start; gap: var(--space-1); }
+  .fact-state.is-down { color: var(--error-ink); }
+  .fact-state .glyph-error { margin-top: 2px; }
+  .screen.is-phone .page { padding: var(--space-3) var(--space-3) var(--space-5); gap: var(--space-5); }
+  .screen.is-phone .head { padding: var(--space-3); }
+  .screen.is-phone .fact { grid-template-columns: minmax(0, 1fr); }
+  /* An InlineError and its plain sibling, the result note. */
+  .msg, .note { display: grid; gap: var(--space-1); align-content: start; justify-items: start; max-width: 520px; padding: var(--space-3) var(--space-4) var(--space-4); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); box-sizing: border-box; }
+  .msg-error { display: flex; align-items: flex-start; gap: var(--space-1-5); color: var(--error-ink); }
+  .msg-error .glyph-error { margin-top: 2px; }
+  .m-items { display: grid; gap: var(--space-0-5); min-width: 0; }
+  .m-items li { position: relative; padding-left: var(--space-4); }
+  .m-items li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
+  .m-todo { margin-top: var(--space-0-5); }
+  .keys { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); }
+  .key { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; color: var(--ink-secondary); line-height: 20px; }
+  .screen.is-phone .keys { display: none; }
+  .note { max-width: 520px; }
+</style>
+</head>
+<body>
+<div class="stack">
+<div class="eg-block"><p class="eg caption">Read: the theme, then the server’s facts with the note on where they come from. The title has focus</p><div class="screen"><header class="head">
+<div class="head-title"><span class="crumb caption">Settings</span><h1 class="head-name title-1 is-focus" tabindex="-1">image-roll 0.1.0</h1></div>
+<button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">This browser</h2><dl class="facts">
+<div class="fact"><dt class="body">Theme</dt><dd><span class="body">Dark</span><button class="btn btn-secondary label" type="button">Switch to light theme</button><span class="caption fact-where">Kept in this browser only. The command palette switches it too.</span></dd></div>
+</dl></section><section class="sec"><h2 class="sec-h caption">The server</h2>
+<section class="note" aria-label="Where these settings come from"><p class="label">Set on the server, not here</p><ul class="m-items body"><li>image-roll reads them from its settings file, <code>/etc/image-roll/image-roll.env</code>.</li><li>To change one, edit that file on the server, then restart image-roll: <code>sudo systemctl restart image-roll-web.service</code></li></ul></section>
+<dl class="facts">
+<div class="fact"><dt class="body">Photos</dt><dd><code>/mnt/photos</code><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_PHOTOS_ROOT</code></span></dd></div>
+<div class="fact"><dt class="body">Immich server</dt><dd><code>https://photos.example.org</code><span class="caption fact-state">Answered at 14:02.</span><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_IMMICH_SERVER</code></span></dd></div>
+<div class="fact"><dt class="body">Immich API key</dt><dd><span class="body">Set. It is never shown.</span><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_IMMICH_API_KEY</code></span></dd></div>
+<div class="fact"><dt class="body">Documentation server</dt><dd><span class="body">Not set. The search finds shots only.</span><span class="caption fact-where">Change them in the settings file: <code>IMAGE_ROLL_DOCS_SERVER</code>, <code>IMAGE_ROLL_DOCS_TOKEN</code>, <code>IMAGE_ROLL_DOCS_LINK_BASE</code></span></dd></div>
+<div class="fact"><dt class="body">Rejected shots</dt><dd><span class="body">Deleted 14 days after the upload finishes</span><span class="caption fact-where">Fixed in image-roll. No setting changes it.</span></dd></div>
+<div class="fact"><dt class="body">Sessions</dt><dd><span class="body">End after 7 days unused, and 30 days after the login</span><span class="caption fact-where">Fixed in image-roll.</span></dd></div>
+</dl></section></div><footer class="keys"><span class="key caption"><kbd>Esc</kbd>Back</span><span class="key caption"><kbd>?</kbd>Shortcuts</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div></div>
+<div class="eg-block"><p class="eg caption">Immich did not answer when the page opened, and the documentation server is set</p><div class="screen"><header class="head">
+<div class="head-title"><span class="crumb caption">Settings</span><h1 class="head-name title-1" tabindex="-1">image-roll 0.1.0</h1></div>
+<button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">This browser</h2><dl class="facts">
+<div class="fact"><dt class="body">Theme</dt><dd><span class="body">Dark</span><button class="btn btn-secondary label" type="button">Switch to light theme</button><span class="caption fact-where">Kept in this browser only. The command palette switches it too.</span></dd></div>
+</dl></section><section class="sec"><h2 class="sec-h caption">The server</h2>
+<section class="note" aria-label="Where these settings come from"><p class="label">Set on the server, not here</p><ul class="m-items body"><li>image-roll reads them from its settings file, <code>/etc/image-roll/image-roll.env</code>.</li><li>To change one, edit that file on the server, then restart image-roll: <code>sudo systemctl restart image-roll-web.service</code></li></ul></section>
+<dl class="facts">
+<div class="fact"><dt class="body">Photos</dt><dd><code>/mnt/photos</code><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_PHOTOS_ROOT</code></span></dd></div>
+<div class="fact"><dt class="body">Immich server</dt><dd><code>https://photos.example.org</code><span class="caption fact-state is-down"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>Didn’t answer at 14:02.</span></span><span class="caption">An upload started now would fail. Approved shots wait in the outbox.</span><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_IMMICH_SERVER</code></span></dd></div>
+<div class="fact"><dt class="body">Immich API key</dt><dd><span class="body">Set. It is never shown.</span><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_IMMICH_API_KEY</code></span></dd></div>
+<div class="fact"><dt class="body">Documentation server</dt><dd><span class="body">Set. Passages link to <code>https://documentation.itsa-pizza.com</code>.</span><span class="caption fact-where">Change them in the settings file: <code>IMAGE_ROLL_DOCS_SERVER</code>, <code>IMAGE_ROLL_DOCS_TOKEN</code>, <code>IMAGE_ROLL_DOCS_LINK_BASE</code></span></dd></div>
+<div class="fact"><dt class="body">Rejected shots</dt><dd><span class="body">Deleted 14 days after the upload finishes</span><span class="caption fact-where">Fixed in image-roll. No setting changes it.</span></dd></div>
+<div class="fact"><dt class="body">Sessions</dt><dd><span class="body">End after 7 days unused, and 30 days after the login</span><span class="caption fact-where">Fixed in image-roll.</span></dd></div>
+</dl></section></div><footer class="keys"><span class="key caption"><kbd>Esc</kbd>Back</span><span class="key caption"><kbd>?</kbd>Shortcuts</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div></div>
+<div class="eg-block"><p class="eg caption">The settings did not load: the theme still works</p><div class="screen"><header class="head">
+<div class="head-title"><span class="crumb caption">Settings</span><h1 class="head-name title-1" tabindex="-1">image-roll</h1></div>
+<button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">This browser</h2><dl class="facts">
+<div class="fact"><dt class="body">Theme</dt><dd><span class="body">Light</span><button class="btn btn-secondary label" type="button">Switch to dark theme</button><span class="caption fact-where">Kept in this browser only. The command palette switches it too.</span></dd></div>
+</dl></section><section class="sec"><h2 class="sec-h caption">The server</h2><div class="msg" role="alert"><p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The settings didn’t load.</span></p><ul class="m-items"><li>The server didn’t answer.</li><li>Nothing has changed.</li></ul><p class="m-todo">Check that image-roll is running on the server.</p><button class="btn btn-secondary label" type="button">Retry settings</button></div></section></div><footer class="keys"><span class="key caption"><kbd>Esc</kbd>Back</span><span class="key caption"><kbd>?</kbd>Shortcuts</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div></div>
+<div class="eg-block"><p class="eg caption">Under 640px: each fact’s name sits above its value</p><div class="screen is-phone"><header class="head">
+<div class="head-title"><span class="crumb caption">Settings</span><h1 class="head-name title-1" tabindex="-1">image-roll 0.1.0</h1></div>
+<button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">This browser</h2><dl class="facts">
+<div class="fact"><dt class="body">Theme</dt><dd><span class="body">Light</span><button class="btn btn-secondary label" type="button">Switch to dark theme</button><span class="caption fact-where">Kept in this browser only. The command palette switches it too.</span></dd></div>
+</dl></section><section class="sec"><h2 class="sec-h caption">The server</h2>
+<section class="note" aria-label="Where these settings come from"><p class="label">Set on the server, not here</p><ul class="m-items body"><li>image-roll reads them from its settings file, <code>/etc/image-roll/image-roll.env</code>.</li><li>To change one, edit that file on the server, then restart image-roll: <code>sudo systemctl restart image-roll-web.service</code></li></ul></section>
+<dl class="facts">
+<div class="fact"><dt class="body">Photos</dt><dd><code>/mnt/photos</code><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_PHOTOS_ROOT</code></span></dd></div>
+<div class="fact"><dt class="body">Immich server</dt><dd><code>https://photos.example.org</code><span class="caption fact-state">Answered at 14:02.</span><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_IMMICH_SERVER</code></span></dd></div>
+<div class="fact"><dt class="body">Immich API key</dt><dd><span class="body">Set. It is never shown.</span><span class="caption fact-where">Change it in the settings file: <code>IMAGE_ROLL_IMMICH_API_KEY</code></span></dd></div>
+<div class="fact"><dt class="body">Documentation server</dt><dd><span class="body">Not set. The search finds shots only.</span><span class="caption fact-where">Change them in the settings file: <code>IMAGE_ROLL_DOCS_SERVER</code>, <code>IMAGE_ROLL_DOCS_TOKEN</code>, <code>IMAGE_ROLL_DOCS_LINK_BASE</code></span></dd></div>
+<div class="fact"><dt class="body">Rejected shots</dt><dd><span class="body">Deleted 14 days after the upload finishes</span><span class="caption fact-where">Fixed in image-roll. No setting changes it.</span></dd></div>
+<div class="fact"><dt class="body">Sessions</dt><dd><span class="body">End after 7 days unused, and 30 days after the login</span><span class="caption fact-where">Fixed in image-roll.</span></dd></div>
+</dl></section></div><footer class="keys"><span class="key caption"><kbd>Esc</kbd>Back</span><span class="key caption"><kbd>?</kbd>Shortcuts</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div></div>
+</div>
+<script></script>
+</body>
+</html>
