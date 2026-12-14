@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
- * The design system's four glyphs (assets/Icons/README.md), drawn inline so each takes its
- * word's colour. A glyph always sits beside its word, so it is hidden from screen readers.
+ * The design system's five glyphs (assets/Icons/README.md), drawn inline so each takes its
+ * word's colour, or for `out` (↗, a link that opens in a new tab) the colour it is given. A
+ * glyph always sits beside its word, so it is hidden from screen readers.
  */
-defineProps<{ name: 'kept' | 'undecided' | 'video' | 'error' }>()
+defineProps<{ name: 'kept' | 'undecided' | 'video' | 'error' | 'out' }>()
 </script>
 
 <template>
@@ -18,7 +19,14 @@ defineProps<{ name: 'kept' | 'undecided' | 'video' | 'error' }>()
     <path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
     <circle cx="7" cy="10" r="1" fill="currentColor" />
   </svg>
-  <svg v-else class="size-3 flex-none" viewBox="0 0 12 12" aria-hidden="true" focusable="false">
+  <svg
+    v-else
+    class="size-3 flex-none"
+    viewBox="0 0 12 12"
+    aria-hidden="true"
+    focusable="false"
+    :data-glyph="name"
+  >
     <path
       v-if="name === 'kept'"
       d="M2.4 6.4l2.5 2.5 4.7-5.6"
@@ -36,6 +44,15 @@ defineProps<{ name: 'kept' | 'undecided' | 'video' | 'error' }>()
       fill="none"
       stroke="currentColor"
       stroke-width="1.5"
+    />
+    <path
+      v-else-if="name === 'out'"
+      d="M4 8 8.5 3.5M5 3.5h3.5V7"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+      stroke-linejoin="round"
     />
     <path v-else d="M3.5 2.4v7.2L9.6 6z" fill="currentColor" />
   </svg>

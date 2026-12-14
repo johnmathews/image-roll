@@ -1,13 +1,14 @@
 # Icons
 
-Four glyphs, drawn for image-roll. Each sits beside a word and takes that word's colour.
+Five glyphs, drawn for image-roll. Each sits beside a word and takes that word's colour, except `out`, which takes `ink-secondary` beside a path in `ink`.
 
 - `kept`: a tick. Beside "Kept" and the kept count, in `keep`.
 - `undecided`: a ring. Beside "Undecided", in `ink-secondary`.
 - `video`: a triangle. On the play disc of a video's poster, in `ink`.
 - `error`: a circled exclamation mark. Beside the first sentence of an error, in `error-ink`.
+- `out`: an arrow up and to the right, ↗. After the underlined path of a row that opens a doc on the documentation site in a new tab (a SearchPanel source), in `ink-secondary`.
 
-The first three are drawn in a 12px box with strokes of 1.5 to 1.8 and round caps. The error glyph is drawn in a 14px box. They are small on purpose: a caption is 12px type.
+`kept`, `undecided`, `video` and `out` are drawn in a 12px box with strokes of 1.5 to 1.8 and round caps. The error glyph is drawn in a 14px box. They are small on purpose: a caption is 12px type.
 
 The files here are drawn in `#8a6e5c`, the dark theme's `control-border`, because an image cannot follow the theme and that brown shows on both the dark and the light page. In a page, draw the SVG inline with `stroke="currentColor"` (`fill="currentColor"` for the triangle and the dot), so the glyph takes its word's colour.
 

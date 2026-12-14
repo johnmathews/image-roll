@@ -882,7 +882,19 @@ export const search = {
   moreMatches: (n: number): string => (n === 1 ? '1 more match' : `${n} more matches`),
   pick: 'Pick',
   answerFrom: 'Answer from the documentation server',
-  writing: 'Writing the answer…',
+  /**
+   * The steps while Ask works (mockup 261214-ask-answer, 2B), now and done. The words and the
+   * path are the chat's, set by the panel as text: the words in curly quotes, the path in code.
+   */
+  steps: {
+    asking: 'Asking the documentation server…',
+    searching: { now: 'Searching the docs for', done: 'Searched the docs for' },
+    searchingNoWords: { now: 'Searching the docs…', done: 'Searched the docs' },
+    reading: { now: 'Reading', done: 'Read' },
+    writing: 'Writing the answer…',
+    /** What follows the step now's words or path. */
+    nowEnd: '…',
+  },
   stop: 'Stop',
   sources: 'Sources',
   /** The answer didn't arrive: a stream that ended early, an error, no answer in time. */

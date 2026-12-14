@@ -105,7 +105,7 @@ def test_the_stream_relays_progress_then_the_answer_and_its_sources(fake_docs: F
 
     assert frames == [
         ("status", {"step": "thinking"}),
-        ("status", {"step": "searching"}),
+        ("status", {"step": "searching", "words": "sharpness"}),
         ("status", {"step": "reading", "source": "image-roll", "path": "docs/analysis.md"}),
         ("status", {"step": "thinking"}),
         (
@@ -118,6 +118,45 @@ def test_the_stream_relays_progress_then_the_answer_and_its_sources(fake_docs: F
             },
         ),
     ]
+
+
+def searched(given: object) -> bytes:
+    """A search tool call of the chat, with ``given`` as its input."""
+    return event("tool_call", {"index": 0, "tool": "search_docs", "input": given})
+
+
+def test_a_search_passes_on_the_words_the_chat_chose_stripped_and_cut_to_120(
+    fake_docs: FakeDocs,
+) -> None:
+    long = "is the library backed up? " * 8
+    fake_docs.chat_events = [
+        searched({"query": "  backup files storage \n"}),
+        searched({"query": long}),
+        event("reply", {"reply": ANSWER, "conversation_id": None}),
+    ]
+
+    frames = asked(server_for(fake_docs))
+
+    assert frames[:2] == [
+        ("status", {"step": "searching", "words": "backup files storage"}),
+        ("status", {"step": "searching", "words": long.strip()[:120]}),
+    ]
+    assert len(frames[1][1]["words"]) == ask.MAX_WORDS == 120
+
+
+@pytest.mark.parametrize(
+    "given",
+    [{"query": 42}, {"query": None}, {"query": ["a"]}, {"query": "   "}, {}, "backup", None],
+)
+def test_a_search_without_words_as_text_passes_on_no_words(
+    fake_docs: FakeDocs, given: object
+) -> None:
+    fake_docs.chat_events = [
+        searched(given),
+        event("reply", {"reply": ANSWER, "conversation_id": None}),
+    ]
+
+    assert asked(server_for(fake_docs))[0] == ("status", {"step": "searching"})
 
 
 def test_sources_come_once_each_in_the_order_read_and_other_sources_are_left_out(

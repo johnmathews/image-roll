@@ -5,7 +5,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError, ENDPOINTS, type Fetcher, createClient, readServerEvents } from '@/api/client'
-import type { DocsSearch, FoundShot, Passage, ShotSearch } from '@/api/types'
+import type { AskStep, DocsSearch, FoundShot, Passage, ShotSearch } from '@/api/types'
 import SearchAnswer from '@/components/SearchAnswer.vue'
 import { parseMarkdown, safeLink } from '@/lib/markdown'
 import {
@@ -18,6 +18,8 @@ import {
   parseQuery,
   PAUSE_MS,
   selectable,
+  stepRows,
+  stepText,
   wanted,
 } from '@/lib/search'
 
@@ -390,6 +392,92 @@ describe('what is asked for', () => {
   })
 })
 
+describe('the steps while Ask works (mockup 261214-ask-answer, 2B)', () => {
+  const search = (words: string | null): AskStep => ({ step: 'searching', words })
+  const read = (path: string): AskStep => ({ step: 'reading', path })
+  const thinking: AskStep = { step: 'thinking' }
+
+  it('says it is asking until a step comes, and leaves that out once one does', () => {
+    expect(stepRows([])).toEqual([{ kind: 'asking' }])
+    expect(stepRows([thinking])).toEqual([{ kind: 'asking' }])
+    expect(stepRows([thinking, search('backup files storage')])).toEqual([
+      { kind: 'searching', words: 'backup files storage' },
+    ])
+  })
+
+  it('adds the writing row only after a step, and only ever as the last row', () => {
+    expect(stepRows([search('a'), thinking])).toEqual([
+      { kind: 'searching', words: 'a' },
+      { kind: 'writing' },
+    ])
+    expect(stepRows([search('a'), thinking, thinking])).toEqual([
+      { kind: 'searching', words: 'a' },
+      { kind: 'writing' },
+    ])
+    // Another search takes the writing row's place: it is never kept as a done row.
+    expect(stepRows([search('a'), thinking, search('b')])).toEqual([
+      { kind: 'searching', words: 'a' },
+      { kind: 'searching', words: 'b' },
+    ])
+    expect(stepRows([read('README.md'), thinking, read('docs/api.md')])).toEqual([
+      { kind: 'reading', path: 'README.md' },
+      { kind: 'reading', path: 'docs/api.md' },
+    ])
+  })
+
+  it('lists a doc read again once, as the mockup’s question did', () => {
+    const steps = [
+      search('backup files storage'),
+      search('backup strategy image-roll photos'),
+      read('README.md'),
+      search('is the library backed up?'),
+      read('README.md'),
+      thinking,
+    ]
+    expect(stepRows(steps)).toEqual([
+      { kind: 'searching', words: 'backup files storage' },
+      { kind: 'searching', words: 'backup strategy image-roll photos' },
+      { kind: 'reading', path: 'README.md' },
+      { kind: 'searching', words: 'is the library backed up?' },
+      { kind: 'writing' },
+    ])
+    // A read again after the writing row takes it away, and adds none.
+    expect(stepRows([read('README.md'), thinking, read('README.md')])).toEqual([
+      { kind: 'reading', path: 'README.md' },
+    ])
+  })
+
+  it('words each row as the mockup’s table does, now and done', () => {
+    const flat = (row: Parameters<typeof stepText>[0], now: boolean): string => {
+      const text = stepText(row, now)
+      const middle =
+        text.words !== undefined ? ` “${text.words}”` : text.path ? ` ${text.path}` : ''
+      return `${text.lead}${middle}${text.end}`
+    }
+    expect(flat({ kind: 'asking' }, true)).toBe('Asking the documentation server…')
+    expect(flat({ kind: 'searching', words: 'backup' }, true)).toBe(
+      'Searching the docs for “backup”…',
+    )
+    expect(flat({ kind: 'searching', words: 'backup' }, false)).toBe(
+      'Searched the docs for “backup”',
+    )
+    expect(flat({ kind: 'searching', words: null }, true)).toBe('Searching the docs…')
+    expect(flat({ kind: 'searching', words: null }, false)).toBe('Searched the docs')
+    expect(flat({ kind: 'reading', path: 'README.md' }, true)).toBe('Reading README.md…')
+    expect(flat({ kind: 'reading', path: 'README.md' }, false)).toBe('Read README.md')
+    expect(flat({ kind: 'writing' }, true)).toBe('Writing the answer…')
+  })
+
+  it('keeps a search with no words, and lists the 20 newest rows at most', () => {
+    expect(stepRows([search(null)])).toEqual([{ kind: 'searching', words: null }])
+    const many = Array.from({ length: 25 }, (_, n) => search(`words ${n}`))
+    const rows = stepRows(many)
+    expect(rows).toHaveLength(20)
+    expect(rows[0]).toEqual({ kind: 'searching', words: 'words 5' })
+    expect(rows.at(-1)).toEqual({ kind: 'searching', words: 'words 24' })
+  })
+})
+
 describe('the search as the query is typed', () => {
   it('asks once per pause, with the last words typed', async () => {
     vi.useFakeTimers()
@@ -707,6 +795,62 @@ describe('the search calls', () => {
     expect(init?.method).toBe('POST')
     expect(JSON.parse(String(init?.body))).toEqual({ question: 'how is sharpness computed' })
     expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json')
+  })
+
+  it('reports each step as it arrives, before the answer', async () => {
+    const steps: AskStep[] = []
+    const controller = new AbortController()
+    const call = createClient(async () =>
+      streamed(
+        [
+          'event: status\ndata: {"step":"thinking"}\n\n',
+          'event: status\ndata: {"step":"searching","words":"backup files storage"}\n\n',
+          'event: status\ndata: {"step":"reading","source":"image-roll","path":"README.md"}\n\n',
+        ],
+        { end: false },
+      ),
+    ).ask('q', controller.signal, (step) => steps.push(step))
+    await vi.waitFor(() => expect(steps).toHaveLength(3))
+    expect(steps).toEqual([
+      { step: 'thinking' },
+      { step: 'searching', words: 'backup files storage' },
+      { step: 'reading', path: 'README.md' },
+    ])
+    controller.abort()
+    await expect(call).rejects.toMatchObject({ code: 'aborted' })
+  })
+
+  it('drops a step it does not know, words that are not short text, and a read with no path', async () => {
+    const status = (data: string): string => `event: status\ndata: ${data}\n\n`
+    const emoji = '📷'.repeat(120) // 120 characters, 240 UTF-16 units: kept
+    const steps: AskStep[] = []
+    const answer = await createClient(async () =>
+      streamed([
+        status('{"step":"deleting"}'),
+        status('{"step":42}'),
+        status('not json'),
+        status('["searching"]'),
+        status('null'),
+        status('{"step":"searching","words":42}'),
+        status('{"step":"searching","words":""}'),
+        status(`{"step":"searching","words":"${'x'.repeat(121)}"}`),
+        status(`{"step":"searching","words":"${emoji}"}`),
+        status('{"step":"reading","path":7}'),
+        status('{"step":"reading"}'),
+        status('{"step":"reading","path":""}'),
+        status(`{"step":"reading","path":"${'d'.repeat(1001)}"}`),
+        status('{"step":"reading","path":"docs/api.md","more":"<b>x</b>"}'),
+        ANSWER_EVENT,
+      ]),
+    ).ask('q', undefined, (step) => steps.push(step))
+    expect(answer.answer).toBe('Sharpness is **measured**.')
+    expect(steps).toEqual([
+      { step: 'searching', words: null },
+      { step: 'searching', words: null },
+      { step: 'searching', words: null },
+      { step: 'searching', words: emoji },
+      { step: 'reading', path: 'docs/api.md' },
+    ])
   })
 
   it('takes an error event, a stream that ends early and a refusal as no answer', async () => {

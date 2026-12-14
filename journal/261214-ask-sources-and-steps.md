@@ -14,3 +14,17 @@ John, on the deployed app: a source row opens its doc, "i didnt try because it d
 4. **The superseded outcome.** Such a search answers `200` with `{"state": "superseded", "passages": []}` at once, not `no_answer`: nothing failed, and `no_answer` draws a red line under Docs. The panel drops a `superseded` answer as it drops an aborted one, so a person still typing sees nothing wrong. In practice the browser has already aborted its own older search before the newer one leaves; the state matters when another tab's search supersedes it.
 5. **In-process is enough.** `serve` runs one uvicorn process with one worker, so an `asyncio` event inside the process covers every search. A second worker would need another way; `docs/api.md` §4.15 item 7 says so.
 6. **Not held by it:** Ask (`POST /api/search/ask`) and the startup check. A search on its way runs to its end; cancelling it would not free the documentation server's slot, which finishes the search anyway.
+
+## 3. Sources as links, and the steps (John's 1A and 2B)
+
+1. **The ↗ glyph** joined the system first as its fifth glyph (`assets/Icons/out.svg`, foundations §Glyphs, the Icons README), drawn like the others in a 12px box at a 1.5 stroke with round ends. It is the one glyph that does not take its word's colour: `ink-secondary` after a path in `ink`. `StateGlyph` draws it as `out`.
+2. **1A, a source row:** the path in `code`, underlined 1px at a 3px offset in its own colour, the ↗ after it. Click and ⏎ still open the doc in a new tab.
+3. **2B, the steps:** the relay passes the chat's search words on (`words`, its search tool's `query` when it is a string, stripped and cut to 120 characters). `api.ask` reports each `status` to an `onStep` callback through an allowlist (`readStep`), and `stepRows` in `lib/search.ts` turns the steps into the list beside Stop. The list goes when the answer arrives.
+4. **Rules the mockup's prototype only implied** (brand-design §10, call 82): "Asking the documentation server…" stands alone until a search or a read; "Writing the answer…" comes when the chat thinks after a step and is only ever the last row; a doc read again adds no row; a search with no words reads "Searching the docs…"; at most the 20 newest rows show.
+5. **The list's status** sits on a block around the `ul`, not on the `ul` as the mockup drew it (call 83): a `ul` with another role loses its list, and axe fails each `li` outside one.
+6. **Text only.** The words and the paths come from another server, so the panel sets them as text nodes, and a test sends markup in both to check nothing renders.
+7. **Tests:** the relay's words (passed, cut, a non-string or empty query left out); `stepRows` and `stepText`; `api.ask`'s steps as they arrive and the ones it drops; the panel's list as steps arrive and the sources drawn as links; an end-to-end test that feeds the ask stream an event at a time through a replaced `fetch`, since a Playwright route answers in one piece, with axe in both themes at a mid moment.
+
+## 4. For the lead
+
+The design system's index (`project/design-system.json`) does not list `out.svg` yet: an SVG is an upload to the artifact, and its blob id comes from that upload. Publishing the system after the merge uploads it and adds it to the Icons group's `order` and `files`.

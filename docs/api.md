@@ -666,7 +666,7 @@ event: status
 data: {"step": "thinking"}
 
 event: status
-data: {"step": "searching"}
+data: {"step": "searching", "words": "sharpness score"}
 
 event: status
 data: {"step": "reading", "source": "image-roll", "path": "docs/analysis.md"}
@@ -678,6 +678,8 @@ data: {"answer": "Sharpness is measured on each shot's cached preview…", "sour
 1. `question` is 1 to 1000 characters once trimmed. Anything else is `422 invalid_request`. Without the documentation server's settings it is `409 docs_server_not_set`, before any stream.
 2. **The public scope.** The server sends `POST /api/chat/stream` with no `Authorization` header (§1.4 item 3), so the documentation server answers on its public scope: the chat reads only the sources marked `public: true` there, on its public chat model with at most 3 tool rounds, and stores nothing. image-roll is one of those sources once the home server marks it ([runbook.md](runbook.md) §4 item 11). The body is `{"message": <question>, "page_context": {"source": "image-roll"}}`. The chat API takes no source filter: `page_context` tells the chat the person is browsing image-roll's docs, and the chat may still read other public sources.
 3. **`status`** events come while the chat works: `thinking`, `searching` (it searches the docs) and `reading` with the `source` and `path` of an image-roll doc it opens. A doc of another source sends no event. The same event twice in a row is sent once.
+   - **`words`** on `searching` are the words the chat chose to search for: its search tool's `query`, passed on only when it is a string, stripped of spaces at both ends and cut to 120 characters. With none, or an empty one, `searching` comes without `words`. They are the chat's own text, so the panel sets them as text, never as markup.
+   - The panel draws each `status` as a step: before the first, "Asking the documentation server…"; a search, "Searching the docs for “<words>”…"; a read, "Reading <path>…" (once per doc); and `thinking` after a step, "Writing the answer…" ([frontend.md](frontend.md) §14 item 5).
 4. **`answer`** comes once, whole: the chat sends its reply in one event, so nothing arrives word by word. `answer` is the reply as the documentation server wrote it, in markdown, and may draw on another public source. `sources` are the image-roll docs the chat opened, in order, each once, with links made as in §4.15. A chat that only searched, or read only other sources, gives no sources.
 5. **`error`** with `{"state": "no_answer"}` ends the stream when no answer arrives: every case of §1.4 item 5, an `error` event from the chat, nothing from the documentation server for 45 seconds (it sends a keep-alive every 15 while it works), no answer within 180 seconds, an event over 256 KiB, a stream that ends without an answer, or any other failure while it streams. The cause goes to the server's log.
 6. **The public chat's refusals** are `no_answer` too, since the panel has no words of its own for them. A `429` means the allowance is used up. image-roll sends neither `X-Docs-Client-IP` nor the documentation web app's proxy secret, so the documentation server counts every question from image-roll against one visitor, the guest's address: 10 an hour by default, within the daily total all public visitors share. The log says the allowance is used up and gives the `Retry-After` seconds. A `400` or a `503` (the chat is not set up) is logged with the documentation server's message.

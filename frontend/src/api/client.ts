@@ -23,6 +23,7 @@ import type {
   ApproveResult,
   AskAnswer,
   AskSource,
+  AskStep,
   Decision,
   DecisionResult,
   DocsSearch,
@@ -227,8 +228,9 @@ export interface Client {
   /**
    * Asks the documentation server's chat, and reads its stream of events to the answer (§4.16).
    * Every way it can end without one fails with `no_answer`; an abort fails with `aborted`.
+   * Each step the chat reports goes to `onStep` as it arrives, once read by {@link readStep}.
    */
-  ask(question: string, signal?: AbortSignal): Promise<AskAnswer>
+  ask(question: string, signal?: AbortSignal, onStep?: (step: AskStep) => void): Promise<AskAnswer>
 }
 
 /** One event of a server-sent event stream. */
@@ -283,6 +285,42 @@ export function readServerEvents(): (text: string) => ServerEvent[] {
 }
 
 const isText = (value: unknown): value is string => typeof value === 'string'
+
+/** The most characters of a search's words: the server cuts them to as many (§4.16 item 3). */
+export const MAX_STEP_WORDS = 120
+/** The most characters of a doc's path: the server takes doc ids of at most as many. */
+export const MAX_STEP_PATH = 1000
+
+/** Text of 1 to `most` characters, counted as the server counts them, by code point. */
+const shortText = (value: unknown, most: number): value is string =>
+  isText(value) && value.length > 0 && [...value].length <= most
+
+/**
+ * A `status` event's data, read against an allowlist, or null for one the panel does not know.
+ * The step must be `thinking`, `searching` or `reading`; a search's words are kept only as
+ * text within {@link MAX_STEP_WORDS}, else left out; a read needs a path within
+ * {@link MAX_STEP_PATH}, else it is dropped. Nothing else is read, and nothing here throws.
+ */
+export function readStep(data: string): AskStep | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(data)
+  } catch {
+    return null
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
+  const { step, words, path } = parsed as { step?: unknown; words?: unknown; path?: unknown }
+  switch (step) {
+    case 'thinking':
+      return { step }
+    case 'searching':
+      return { step, words: shortText(words, MAX_STEP_WORDS) ? words : null }
+    case 'reading':
+      return shortText(path, MAX_STEP_PATH) ? { step, path } : null
+    default:
+      return null
+  }
+}
 
 /** The answer event's data, when it has the shape §4.16 gives it. Sources of another shape go. */
 function readAnswer(data: string): AskAnswer | null {
@@ -434,7 +472,11 @@ export function createClient(
   }
 
   /** §4.16: posts the question, then reads events until the answer, an error or a limit. */
-  async function ask(question: string, outer?: AbortSignal): Promise<AskAnswer> {
+  async function ask(
+    question: string,
+    outer?: AbortSignal,
+    onStep?: (step: AskStep) => void,
+  ): Promise<AskAnswer> {
     const path = '/api/search/ask'
     const leftAfter = changes
     const controller = new AbortController()
@@ -508,6 +550,11 @@ export function createClient(
         if (size > ASK_LIMITS.bytes) throw noAnswer('the stream was too large')
         for (const event of read(decoder.decode(chunk.value, { stream: true }))) {
           if (event.event === 'error') throw noAnswer('the server said so')
+          if (event.event === 'status') {
+            const step = readStep(event.data)
+            if (step) onStep?.(step)
+            continue
+          }
           if (event.event !== 'answer') continue
           const answer = readAnswer(event.data)
           if (!answer) throw noAnswer('the answer was not the expected shape')

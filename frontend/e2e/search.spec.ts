@@ -248,7 +248,7 @@ test.describe('with a documentation server (route mocks of the image-roll API)',
     expect(ask.questions).toEqual([])
 
     await page.keyboard.press('Enter')
-    await expect(panel(page)).toContainText('Writing the answer…')
+    await expect(page.locator('#search-steps')).toHaveText('Asking the documentation server…')
     await expect(page.locator('#search-stop')).toBeVisible()
     await cleanInBothThemes(page)
     ask.release()
@@ -258,6 +258,12 @@ test.describe('with a documentation server (route mocks of the image-roll API)',
     await expect(panel(page).getByText('Sources', { exact: true }).first()).toBeVisible()
     await expect(options(page)).toHaveCount(1)
     await expect(options(page).first()).toContainText('docs/analysis.md')
+    // A source is drawn as a link (1A): the path underlined, the ↗ after it.
+    const path = options(page).first().locator('[data-part="source-path"]')
+    await expect(path).toHaveCSS('text-decoration-line', 'underline')
+    await expect(path).toHaveCSS('text-underline-offset', '3px')
+    await expect(options(page).first().locator('svg[data-glyph="out"]')).toBeVisible()
+    await expect(page.locator('#search-steps')).toHaveCount(0)
     // The hostile part stays text: no image, no script ran, the javascript: link has no link.
     await expect(panel(page).locator('img')).toHaveCount(0)
     await expect(panel(page).locator('a')).toHaveCount(0)
@@ -271,6 +277,72 @@ test.describe('with a documentation server (route mocks of the image-roll API)',
     await page.keyboard.press('Escape')
     await expect(panel(page)).toBeHidden()
     expect(elsewhere).toEqual([])
+  })
+
+  test('while Ask works its steps are listed as they arrive, and the answer takes their place', async ({
+    page,
+    demo,
+  }) => {
+    await mockDocs(page)
+    // A route answers in one piece, so the page's fetch of the ask stream is replaced by one
+    // whose body the test feeds an event at a time, as the server streams them.
+    await page.addInitScript(() => {
+      const encoder = new TextEncoder()
+      let feed: ReadableStreamDefaultController<Uint8Array> | null = null
+      const real = window.fetch.bind(window)
+      const w = window as unknown as { __askSend: (text: string) => void }
+      w.__askSend = (text) => feed?.enqueue(encoder.encode(text))
+      window.fetch = (input, init) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        if (!url.endsWith('/api/search/ask')) return real(input, init)
+        const body = new ReadableStream<Uint8Array>({ start: (c) => void (feed = c) })
+        return Promise.resolve(
+          new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }),
+        )
+      }
+    })
+    const send = (text: string): Promise<void> =>
+      page.evaluate(
+        (t) => (window as unknown as { __askSend: (t: string) => void }).__askSend(t),
+        text,
+      )
+    const status = (data: object): Promise<void> =>
+      send(`event: status\ndata: ${JSON.stringify(data)}\n\n`)
+    const rows = page.locator('#search-steps li')
+
+    await openSheet(page, demo)
+    await openSearch(page)
+    await page.keyboard.type('would my files be backed up if i use this app?')
+    await expect(options(page).first()).toContainText('Ask: would my files be backed up')
+    await page.keyboard.press('Enter')
+    await expect(rows).toHaveText(['Asking the documentation server…'])
+
+    await status({ step: 'thinking' })
+    await status({ step: 'searching', words: 'backup files storage' })
+    await expect(rows).toHaveText(['Searching the docs for “backup files storage”…'])
+    await status({ step: 'searching', words: 'backup strategy image-roll photos' })
+    await status({ step: 'reading', source: 'image-roll', path: 'README.md' })
+    await expect(rows).toHaveText([
+      'Searched the docs for “backup files storage”',
+      'Searched the docs for “backup strategy image-roll photos”',
+      'Reading README.md…',
+    ])
+    await expect(rows.last()).toHaveAttribute('data-now', '')
+    await expect(rows.last().locator('.code')).toHaveText('README.md')
+    await cleanInBothThemes(page)
+
+    await status({ step: 'thinking' })
+    await expect(rows.last()).toHaveText('Writing the answer…')
+    const answer = {
+      answer: 'Probably not by the app itself.',
+      sources: [{ source: 'image-roll', path: 'README.md', link: `${LINK_BASE}/doc/readme` }],
+    }
+    await send(`event: answer\ndata: ${JSON.stringify(answer)}\n\n`)
+    await expect(panel(page)).toContainText('Probably not by the app itself.')
+    await expect(page.locator('#search-steps')).toHaveCount(0)
+    await expect(options(page)).toHaveText(['1README.md'])
+    await cleanInBothThemes(page)
   })
 
   test('an Ask that fails says the answer didn’t arrive, and ⏎ asks again', async ({

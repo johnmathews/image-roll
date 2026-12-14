@@ -469,6 +469,16 @@ export interface AskSource {
   link: string
 }
 
+/**
+ * A `status` event of `POST /api/search/ask` (§4.16 item 3), as `api.ask` reports it once read
+ * against its allowlist: the chat thinking, a search with the words it chose (null when they
+ * did not come as short text), or an image-roll doc it reads.
+ */
+export type AskStep =
+  | { step: 'thinking' }
+  | { step: 'searching'; words: string | null }
+  | { step: 'reading'; path: string }
+
 /** The `answer` event of `POST /api/search/ask` (§4.16): markdown, whole, and its sources. */
 export interface AskAnswer {
   answer: string

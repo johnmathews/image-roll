@@ -15,7 +15,7 @@ import { DialogClose, DialogContent, DialogPortal, DialogRoot, DialogTitle } fro
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 
 import { api } from '@/api/client'
-import type { AskAnswer, DocsSearch, FoundShot, ShotSearch } from '@/api/types'
+import type { AskAnswer, AskStep, DocsSearch, FoundShot, ShotSearch } from '@/api/types'
 import * as copy from '@/lib/copy'
 import { clock } from '@/lib/format'
 import { CAPS } from '@/lib/keymap'
@@ -30,6 +30,8 @@ import {
   parseQuery,
   selectable,
   sent,
+  stepRows,
+  stepText,
   wanted,
 } from '@/lib/search'
 
@@ -74,6 +76,8 @@ interface Answer {
   question: string
   status: 'writing' | 'done' | 'failed'
   reply: AskAnswer | null
+  /** The steps the documentation server reported while it worked, in order. */
+  steps: AskStep[]
 }
 const answer = ref<Answer | null>(null)
 let asking: AbortController | null = null
@@ -134,6 +138,15 @@ const entries = computed(() => {
     row,
     choice: row.kind === 'heading' || row.kind === 'down' ? -1 : at++,
   }))
+})
+
+/** The step list while Ask works: the last row is the step now (mockup 261214-ask-answer, 2B). */
+const stepLines = computed(() => {
+  const rows = stepRows(answer.value?.steps ?? [])
+  return rows.map((row, at) => {
+    const now = at === rows.length - 1
+    return { kind: row.kind, now, ...stepText(row, now) }
+  })
 })
 
 const sources = computed(() =>
@@ -220,18 +233,21 @@ function ask(question: string): void {
   docsSearch.cancel()
   const mine = new AbortController()
   asking = mine
-  answer.value = { question, status: 'writing', reply: null }
+  answer.value = { question, status: 'writing', reply: null, steps: [] }
   sel.value = 0
-  api.ask(question, mine.signal).then(
+  const stepped = (step: AskStep): void => {
+    if (asking === mine) answer.value?.steps.push(step)
+  }
+  api.ask(question, mine.signal, stepped).then(
     (reply) => {
       if (asking !== mine) return
       asking = null
-      answer.value = { question, status: 'done', reply }
+      answer.value = { question, status: 'done', reply, steps: [] }
     },
     () => {
       if (asking !== mine) return
       asking = null
-      answer.value = { question, status: 'failed', reply: null }
+      answer.value = { question, status: 'failed', reply: null, steps: [] }
     },
   )
 }
@@ -485,12 +501,30 @@ const DOWN = 'body text-error-ink flex items-start gap-1.5 px-2 pt-1 pb-1.5'
             <p class="label">{{ answer.question }}</p>
           </div>
           <SearchAnswer v-if="answer.reply" class="flex-none" :markdown="answer.reply.answer" />
+          <!-- While Ask works: its steps, the done ones in ink-secondary, the one now in ink. -->
           <div
             v-if="answer.status === 'writing'"
-            class="flex flex-none items-center justify-between gap-3"
+            class="flex flex-none items-start justify-between gap-3"
           >
-            <p class="caption text-ink-secondary" role="status">{{ copy.search.writing }}</p>
-            <AppButton id="search-stop" size="small" @click="back()">{{
+            <div class="min-w-0" role="status">
+              <ul id="search-steps" class="caption grid min-w-0 gap-1 pt-1">
+                <li
+                  v-for="(line, at) in stepLines"
+                  :key="at"
+                  class="before:bg-current relative min-w-0 truncate pl-3 before:absolute before:top-2 before:left-0.5 before:size-1 before:rounded-full before:content-['']"
+                  :class="line.now ? 'text-ink' : 'text-ink-secondary'"
+                  :data-now="line.now ? '' : undefined"
+                  :data-step="line.kind"
+                >
+                  {{ line.lead
+                  }}<template v-if="line.words !== undefined">{{ ' ' }}“{{ line.words }}”</template
+                  ><template v-if="line.path !== undefined"
+                    >{{ ' ' }}<span class="code">{{ line.path }}</span></template
+                  >{{ line.end }}
+                </li>
+              </ul>
+            </div>
+            <AppButton id="search-stop" class="flex-none" size="small" @click="back()">{{
               copy.search.stop
             }}</AppButton>
           </div>
@@ -532,7 +566,15 @@ const DOWN = 'body text-error-ink flex items-start gap-1.5 px-2 pt-1 pb-1.5'
               @keydown.enter.prevent="choose(at)"
             >
               <span class="text-ink-secondary code-small min-w-3.5">{{ at + 1 }}</span>
-              <span class="code min-w-0 truncate">{{ source.path }}</span>
+              <!-- A link that leaves the app: the path underlined, the ↗ after it (1A). -->
+              <span class="flex min-w-0 items-center gap-1">
+                <span
+                  class="code min-w-0 truncate underline decoration-1 underline-offset-3"
+                  data-part="source-path"
+                  >{{ source.path }}</span
+                >
+                <StateGlyph name="out" class="text-ink-secondary" />
+              </span>
             </li>
           </ul>
         </div>

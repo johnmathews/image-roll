@@ -51,6 +51,8 @@ MAX_QUESTION = 1000
 MAX_SOURCES = 20
 #: The longest doc id taken from the chat, in characters.
 _MAX_DOC_ID = 1000
+#: The most characters of a search's words passed on to the panel.
+MAX_WORDS = 120
 #: The documentation server's tool that reads a doc. Every other tool searches.
 _READS = "get_document"
 #: The largest refusal read for its words, in bytes.
@@ -235,7 +237,7 @@ def _translate(event: Event, sources: dict[str, dict[str, str]], link_base: str)
         data = _object(event.data)
         tool, given = data.get("tool"), data.get("input")
         if tool != _READS:
-            return frame("status", {"step": "searching"})
+            return frame("status", _searching(given))
         source = _source(given.get("doc_id") if isinstance(given, dict) else None, link_base)
         if source is None or source["source"] != SOURCE:
             return None  # the public chat may read any public source: only image-roll's show
@@ -252,6 +254,14 @@ def _translate(event: Event, sources: dict[str, dict[str, str]], link_base: str)
         said = _object(event.data).get("error")
         raise NoAnswer(f"its chat sent an error: {str(said)[:_QUOTED]!r}")
     return None
+
+
+def _searching(given: object) -> dict[str, str]:
+    """A search's status, with the words the chat chose when they are text: stripped and
+    cut to :data:`MAX_WORDS`. The panel sets them as text (``docs/api.md`` §4.16 item 3)."""
+    query = given.get("query") if isinstance(given, dict) else None
+    words = query.strip()[:MAX_WORDS] if isinstance(query, str) else ""
+    return {"step": "searching", "words": words} if words else {"step": "searching"}
 
 
 def _object(data: str) -> dict[str, Any]:

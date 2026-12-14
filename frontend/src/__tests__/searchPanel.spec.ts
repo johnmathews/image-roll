@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import { ApiError } from '@/api/client'
-import type { AskAnswer, FoundShot, ShotSearch } from '@/api/types'
+import type { AskAnswer, AskStep, FoundShot, ShotSearch } from '@/api/types'
 import SearchPanel from '@/components/SearchPanel.vue'
 import { DOCS_PAUSE_MS, PAUSE_MS } from '@/lib/search'
 
@@ -109,19 +109,22 @@ async function press(key: string, init: KeyboardEventInit = {}): Promise<void> {
   await nextTick()
 }
 
-/** An Ask that waits until the test answers it, and its signal. */
+/** An Ask that waits until the test answers it, its signal, and its steps sent by the test. */
 function heldAsk(): {
   signal: () => AbortSignal
+  step: (s: AskStep) => Promise<void>
   answer: (a: AskAnswer) => void
   fail: () => void
 } {
   let signal: AbortSignal | null = null
+  let onStep: (s: AskStep) => void = () => {}
   let resolve: (a: AskAnswer) => void = () => {}
   let reject: (e: unknown) => void = () => {}
   fake.ask.mockImplementation(
-    (_q: string, s: AbortSignal) =>
+    (_q: string, s: AbortSignal, stepped: (s: AskStep) => void) =>
       new Promise<AskAnswer>((ok, no) => {
         signal = s
+        onStep = stepped
         resolve = ok
         reject = no
         s.addEventListener('abort', () => no(new ApiError(0, 'aborted', 'Stopped.')))
@@ -129,10 +132,20 @@ function heldAsk(): {
   )
   return {
     signal: () => signal!,
+    step: async (s) => {
+      onStep(s)
+      await nextTick()
+    },
     answer: (a) => resolve(a),
     fail: () => reject(new ApiError(0, 'no_answer', 'No answer.')),
   }
 }
+
+/** The step rows while Ask works, as text, the one now marked with a "▸". */
+const stepTexts = (): string[] =>
+  [...panel().querySelectorAll<HTMLElement>('#search-steps li')].map(
+    (row) => `${row.hasAttribute('data-now') ? '▸ ' : ''}${row.textContent!.trim()}`,
+  )
 
 describe('the search panel', () => {
   it('opens on its field, labelled Search, with the help', async () => {
@@ -277,7 +290,9 @@ describe('the search panel', () => {
     await press('Enter')
     expect(fake.ask).toHaveBeenCalledTimes(1)
     expect(fake.ask.mock.calls[0]![0]).toBe('how is sharpness computed')
-    expect(panel().querySelector('[role="status"]')!.textContent).toContain('Writing the answer…')
+    expect(panel().querySelector('[role="status"]')!.textContent).toContain(
+      'Asking the documentation server…',
+    )
     held.answer({
       answer: 'It is **measured** on the preview.',
       sources: [{ source: 'image-roll', path: 'docs/analysis.md', link: `${LINK_BASE}/doc/a` }],
@@ -289,6 +304,77 @@ describe('the search panel', () => {
     expect(options().map((option) => option.textContent?.replace(/\s+/g, ''))).toEqual([
       '1docs/analysis.md',
     ])
+  })
+
+  it('lists Ask’s steps as they arrive, beside Stop, and the sources take their place', async () => {
+    const held = heldAsk()
+    await openPanel()
+    await type('would my files be backed up if i use this app?')
+    await press('Enter')
+    expect(stepTexts()).toEqual(['▸ Asking the documentation server…'])
+    expect(panel().querySelector('#search-steps')!.closest('[role="status"]')).not.toBeNull()
+    expect(panel().querySelector('#search-stop')).not.toBeNull()
+    await held.step({ step: 'thinking' })
+    expect(stepTexts()).toEqual(['▸ Asking the documentation server…'])
+    await held.step({ step: 'searching', words: 'backup files storage' })
+    expect(stepTexts()).toEqual(['▸ Searching the docs for “backup files storage”…'])
+    await held.step({ step: 'reading', path: 'README.md' })
+    await held.step({ step: 'thinking' })
+    await held.step({ step: 'searching', words: null })
+    await held.step({ step: 'reading', path: 'README.md' })
+    await held.step({ step: 'thinking' })
+    expect(stepTexts()).toEqual([
+      'Searched the docs for “backup files storage”',
+      'Read README.md',
+      'Searched the docs',
+      '▸ Writing the answer…',
+    ])
+    const path = [...panel().querySelectorAll('#search-steps li')][1]!.querySelector('.code')!
+    expect(path.textContent).toBe('README.md')
+
+    held.answer({
+      answer: 'Probably not by the app itself.',
+      sources: [{ source: 'image-roll', path: 'README.md', link: `${LINK_BASE}/doc/r` }],
+    })
+    await flushPromises()
+    expect(panel().querySelector('#search-steps')).toBeNull()
+    expect(panel().querySelector('#search-stop')).toBeNull()
+    expect(panel().textContent).toContain('Sources')
+  })
+
+  it('sets the chat’s words and paths as text, never as markup', async () => {
+    const held = heldAsk()
+    await openPanel()
+    await type('how is sharpness computed')
+    await press('Enter')
+    await held.step({ step: 'searching', words: '<img src=x onerror="window.__ran=1">' })
+    await held.step({ step: 'reading', path: '<b>docs/a.md</b>' })
+    expect(panel().querySelector('#search-steps img')).toBeNull()
+    expect(panel().querySelector('#search-steps b')).toBeNull()
+    expect(stepTexts()).toEqual([
+      'Searched the docs for “<img src=x onerror="window.__ran=1">”',
+      '▸ Reading <b>docs/a.md</b>…',
+    ])
+  })
+
+  it('draws a source as a link: its path underlined, and the ↗ after it', async () => {
+    const held = heldAsk()
+    await openPanel()
+    await type('how is sharpness computed')
+    await press('Enter')
+    held.answer({
+      answer: 'Yes.',
+      sources: [{ source: 'image-roll', path: 'docs/analysis.md', link: `${LINK_BASE}/doc/a` }],
+    })
+    await flushPromises()
+    const row = options()[0]!
+    const path = row.querySelector<HTMLElement>('[data-part="source-path"]')!
+    expect(path.textContent).toBe('docs/analysis.md')
+    expect(path.className).toContain('underline')
+    expect(path.className).toContain('underline-offset-3')
+    const glyph = row.querySelector('svg[data-glyph="out"]')!
+    expect(glyph.getAttribute('aria-hidden')).toBe('true')
+    expect(glyph.closest('.text-ink-secondary')).not.toBeNull()
   })
 
   it('opens a source in a new tab, with no opener', async () => {
