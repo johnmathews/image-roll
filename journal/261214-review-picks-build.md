@@ -34,3 +34,12 @@ One batch, seven units, each reviewed by an agent that did not build it before i
 ## 4. The home-server side
 
 The documentation server takes image-roll's token and its firewall admits the guest; the guest gets the three docs settings in a file of their own (home-server #626, applied 2026-12-14 and checked from the guest).
+
+## 5. On the guest
+
+Deployed 2026-12-14 at 13:17 CET by runbook §3.1, from #50's squash commit:
+
+1. The front end and a wheel were built on the guest first, and `httpx`, new as a runtime dependency, was installed beside the old release, so the stop covered only the backup and the install. The web app was down for 2 seconds.
+2. The catalogue was backed up at schema 5 before the first start (integrity `ok`), on the guest's disk and in `10_cull/backup/`. A `sweep --dry-run` then opened it and took it to schema 6, and the integrity check still read `ok`. The dry run would delete nothing.
+3. `/api/health` answered 200, the served page loads the new bundle, and `/api/account` answers 401 to a request with no login.
+4. The app's own docs search and Ask code, run on the guest with the service's settings, returned six passages for "approve a roll", and Ask answered with `docs/api.md` as its source.
