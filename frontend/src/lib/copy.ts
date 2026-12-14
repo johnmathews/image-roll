@@ -898,7 +898,7 @@ export const search = {
   stop: 'Stop',
   sources: 'Sources',
   /** The answer didn't arrive: a stream that ended early, an error, no answer in time. */
-  noAnswer: 'The documentation server stopped answering, so the answer isn’t complete.',
+  noAnswer: 'The documentation server didn’t finish the answer.',
   askAgain: 'Press ⏎ to ask again.',
   /** The button beside it, for a pointer and a phone. */
   retry: 'Ask again',

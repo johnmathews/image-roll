@@ -365,7 +365,7 @@ test.describe('with a documentation server (route mocks of the image-roll API)',
     await expect(options(page).first()).toContainText('Ask: scoring')
     await page.keyboard.press('Enter')
     await expect(panel(page).locator('[data-part="no-answer"]')).toContainText(
-      'The documentation server stopped answering',
+      'The documentation server didn’t finish the answer',
     )
     await cleanInBothThemes(page)
     await page.keyboard.press('Enter')

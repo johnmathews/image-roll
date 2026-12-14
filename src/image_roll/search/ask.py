@@ -249,7 +249,9 @@ def _translate(event: Event, sources: dict[str, dict[str, str]], link_base: str)
         return frame("status", reading)
     if event.name == "reply":
         answer = _object(event.data).get("reply")
-        if not isinstance(answer, str):
+        # An empty reply is no answer: the public chat ends with one when it runs out of
+        # tool rounds before it has written anything.
+        if not isinstance(answer, str) or not answer.strip():
             raise NoAnswer("its reply held no text")
         return frame("answer", {"answer": answer, "sources": list(sources.values())})
     if event.name == "error":

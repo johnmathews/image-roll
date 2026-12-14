@@ -37,3 +37,10 @@ The design system's index (`project/design-system.json`) does not list `out.svg`
 4. **A lone surrogate** in the chat's words or reply made the event unencodable outside the relay's error handling, so the connection dropped without the `error` event. Events are now written as ASCII-only JSON.
 5. **Smaller things:** the words are stripped again after the cut to 120, and the panel keeps the newest 200 steps of an answer, of which it shows 20.
 6. **The docs** now say that aborting a docs search when Ask is sent drops its answer and keeps a waiting one from being sent, but cannot stop one already at the documentation server.
+
+## 6. On the guest
+
+1. **Deployed** 2026-12-14 at 16:54 CET (#52), with the web app down for 2 seconds. No migration, no new dependency.
+2. **One question, timed** through the app's own relay on the guest against the documentation server: 17.1 s, with no docs search queued ahead of it. Its first search took 6.5 s, 3.3 s of it in the dense lookup while the documentation server was ingesting; the next two took 2.3 s and 3.4 s.
+3. **An empty reply.** That chat stopped at the public chat's limit of 3 tool rounds while still searching, and its reply was empty (`reply_len=0`), as one on 2026-12-11 was. The panel drew an empty answer above its sources. An empty reply is now no answer, and the panel says "The documentation server didn’t finish the answer. Press ⏎ to ask again." (brand-design call 86). The documentation server's own fix, a last round without tools that must answer, belongs to that project.
+

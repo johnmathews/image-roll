@@ -40,7 +40,7 @@ A query reads as a question when it starts with how, what, why, when, where, whi
 | The documentation server doesn't answer | Under "Docs", one line in `error-ink` with the error glyph: "The documentation server didn’t answer, so no docs are listed." No Ask row |
 | The shot search doesn't answer | Under the shots' heading, the same line: "The server didn’t answer, so no shots are listed." |
 | The answer while it is asked for | The steps as a list in `caption` (`role="status"`) beside a secondary "Stop" Button. The words are in the table below |
-| The answer didn't arrive | "The documentation server stopped answering, so the answer isn’t complete. Press ⏎ to ask again." in `error-ink` with the error glyph, and a secondary "Ask again" Button where "Stop" stood, for a pointer and a phone |
+| The answer didn't arrive | "The documentation server didn’t finish the answer. Press ⏎ to ask again." in `error-ink` with the error glyph, and a secondary "Ask again" Button where "Stop" stood, for a pointer and a phone |
 
 The answer arrives whole: the documentation server's chat sends its reply in one event, so the steps stay until it is all there. A stream that ends early, an error, no answer within its time, a refusal and a used-up allowance all read "didn't arrive".
 

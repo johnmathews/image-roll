@@ -336,7 +336,8 @@ function readAnswer(data: string): AskAnswer | null {
   }
   if (typeof parsed !== 'object' || parsed === null) return null
   const { answer, sources } = parsed as { answer?: unknown; sources?: unknown }
-  if (!isText(answer)) return null
+  // An empty reply is no answer: the chat ran out of tool rounds before it wrote one.
+  if (!isText(answer) || answer.trim() === '') return null
   const listed = Array.isArray(sources) ? (sources as unknown[]) : []
   return {
     answer,
