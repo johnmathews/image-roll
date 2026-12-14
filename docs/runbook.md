@@ -359,10 +359,11 @@ sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-r
 Every upload tags each asset it adds `image-roll/<roll>` ([ADR-0018](adr/0018-every-upload-is-tagged-with-its-roll.md)). To take a roll back out of Immich, for example after a trial upload:
 
 1. In Immich, open the tag `image-roll/<roll>` (under the parent tag `image-roll`) and check that it holds only that roll's photos and videos.
-2. Select them all and delete them. Immich moves them to its trash. Empty the trash to free the space, or restore from it to undo.
-3. Delete the tag `image-roll/<roll>` once it is empty.
+2. Select them all and delete them. Immich moves them to its trash.
+3. Empty the trash. Until then the files still take space, and an upload of them again reports "server has duplicate", exits 0 and leaves them in the trash.
+4. Delete the tag `image-roll/<roll>` once it is empty.
 
-Only what the upload added carries the tag. An asset Immich held before the upload has no tag and stays. Nothing in image-roll changes: the roll stays closed, its keepers stay in `library/YYYY/MM/DD/`, and the files not kept stay in `_rejected/<roll>/` until the sweep. To send the keepers to Immich again, upload them by hand from `library/` with `immich-go upload from-folder` and the flags in [promote-upload.md](promote-upload.md) §6.
+Only what the upload added carries the tag. An asset Immich held before the upload has no tag and stays. Nothing in image-roll changes: the roll stays closed, its keepers stay in `library/YYYY/MM/DD/`, and the files not kept stay in `_rejected/<roll>/` until the sweep. To send the keepers to Immich again, empty the trash first, then upload them by hand from `library/` with `immich-go upload from-folder` and the flags in [promote-upload.md](promote-upload.md) §6.
 
 ## 8. Checks on real hardware
 

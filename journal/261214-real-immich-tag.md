@@ -9,7 +9,8 @@ Roll `2026-05-04_x100vi_01` (936 shots) is the first card John sends to his real
 ## 2. What was checked first
 
 1. The real Immich and the test Immich both run 3.4.2, the version where upload, stacks and checksums passed on 2026-12-13. The guest reaches the real one.
-2. immich-go 0.32.0 on the test Immich, one JPG uploaded twice with a different `--tag` each time: the first run tagged the new asset. The second logged "server has duplicate" and "metadata updated", and created no second tag. So clearing by tag removes only what an upload added. The probe asset and its tags were deleted after.
+2. immich-go 0.32.0 on the test Immich, with files copied from the roll: one JPG sent twice with a different `--tag` each time got only the first tag. A RAF+JPG pair and a video all got the tag and the pair stacked; Immich showed the parent and child tags. The same tag again changed nothing. So clearing by tag removes only what an upload added. The probe assets and tags were deleted after.
+3. Found on the way, after the review asked for it: an upload while the assets sit in Immich's trash reports "server has duplicate", exits 0 and leaves them there. Under [ADR-0014](../docs/adr/0014-a-file-immich-go-leaves-out-is-not-in-immich.md) such a file counts as in Immich. Runbook §7.8 says to empty the trash before sending a roll again.
 
 ## 3. Choices
 

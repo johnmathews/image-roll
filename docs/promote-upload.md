@@ -176,7 +176,7 @@ IMMICH_GO_UPLOAD_API_KEY=<key> \
 4. `--log-type=JSON` makes every log line one JSON object with a `level` field, for example `{"time":"…","level":"ERROR","msg":"Can't create stack","error":"…"}`.
 5. immich-go's stdout is discarded: without a terminal it prints a progress line twice a second. Upload keeps the last 200 lines of its stderr and shows the last 20 in the error and in `FAILED`.
 6. immich-go masks the key in its own log file and leaves the last four characters readable.
-7. `--tag=image-roll/<roll>` tags every asset the upload adds with its roll, so the roll can be found in Immich and cleared out of it ([ADR-0018](adr/0018-every-upload-is-tagged-with-its-roll.md), [runbook.md](runbook.md) §7.8). An asset Immich already held gets no tag.
+7. `--tag=image-roll/<roll>` tags every asset the upload adds with its roll, so the roll can be found in Immich and cleared out of it ([ADR-0018](adr/0018-every-upload-is-tagged-with-its-roll.md), [runbook.md](runbook.md) §7.8). An asset Immich already held gets no tag. One in Immich's trash counts as held and stays in the trash. A test Immich 3.4.2 showed this on 2026-12-14.
 8. immich-go also reads a file named `immich-go.toml`, `.yaml` or `.json` from its working directory when one exists. The flags above take precedence over it.
 
 ## 7. What counts as success
