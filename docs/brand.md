@@ -1,6 +1,6 @@
 # Brand and design system
 
-**Status:** active. **Last updated:** 2026-12-14. **Last verified:** 2026-12-14 (`python3 scripts/check_design_system.py brand/design-system --complete`). **Supersedes:** none. **Covers:** `brand/design-system/`.
+**Status:** active. **Last updated:** 2026-12-15. **Last verified:** 2026-12-15 (`python3 scripts/check_design_system.py brand/design-system --complete`). **Supersedes:** none. **Covers:** `brand/design-system/`.
 
 > Purpose
 >
@@ -69,3 +69,4 @@ A visual change starts as a mockup and waits for a pick before any code. Each qu
 | [261213-search](../brand/design-system/mockups/261213-search/README.md) | What `/` opens: shots and the documentation | A: one list, Shots then Docs, an Ask row for a written answer, prefixes `docs:`, `file:` and `image:`, no recent searches; ⌘K is named Commands (2026-12-14). Built as SearchPanel, "/ Search" in the ShortcutBar and the side column's foot, and the top bar's Search button, with the answer's sources listed by path and its markdown set as text ([brand design](brand-design.md) §10, calls 79 to 81) |
 | [261213-account-settings-profile](../brand/design-system/mockups/261213-account-settings-profile/README.md) | Where Log out, Settings and Profile sit, and what the two screens hold | A and A: three rows at the bottom of the sidebar, a Profile page with the password change and a Settings page with the theme and read-only facts (2026-12-14). Built as AppShell's account rows, ProfileScreen and SettingsScreen, TextField's hint and InlineError's plain sibling, the result note; G then S and G then P join the keyboard map ([brand design](brand-design.md) §10, calls 73 to 78) |
 | [261213-lists-not-prose](../brand/design-system/mockups/261213-lists-not-prose/README.md) | How a message with several facts is written | A: a heading and plain bullets, "discarded" in review and "rejected" once approved (2026-12-14). Built in every message with several facts: the bullet and indent in foundations.md, the words in voice.md ([brand design](brand-design.md) §10, calls 62 and 63) |
+| [261215-current-frame](../brand/design-system/mockups/261215-current-frame/README.md) | How to see which shot is current on the contact sheet | A: the current shot's focus ring at 4px, the keep ring's weight; controls keep 2px (2026-12-15). Built in ShotTile ([brand design](brand-design.md) §10, call 89) |

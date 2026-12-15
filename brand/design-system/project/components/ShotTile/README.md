@@ -18,7 +18,7 @@ One shot on the contact sheet: its photo with the marks and tags over it, and a 
 | Kept | A pencil loop round it | The tick and "Kept" in `caption-strong` and `keep` |
 | Suggested pick | The Pick tag | Unchanged. A pick that is then kept shows the loop under the tag |
 | Suggested skip | The Suggested skip tag | Still "Undecided". The reasons say why |
-| Focused | A 2px `focus` ring at a 2px offset round the whole tile, `radius-md` | Unchanged |
+| Focused | A 4px `focus` ring at a 2px offset round the whole tile, `radius-md`: the keep ring's weight, so the current shot is the heaviest line on the sheet | Unchanged |
 | Not scored yet | Clean | No score and no rank. The third line says "Not scored yet" in `ink-secondary` |
 | No preview | An empty `canvas` box that says "No preview" in `caption` and `ink-secondary`, on a patch of `canvas`. Tags and marks as usual | No score and no rank. The third line says "Not scored" in `ink-secondary` |
 | Decision not saved | As the server has it: the mark of the state it still holds | The state the server holds, then the fourth line. It goes when the InlineError above the sheet is retried or dismissed |

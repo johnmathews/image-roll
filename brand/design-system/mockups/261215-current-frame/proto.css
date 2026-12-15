@@ -1,0 +1,94 @@
+/* The contact sheet as the app draws it, for the 261215-current-frame mockup. The tile rules are
+   copied from ../../project/components/ShotTile/preview.html and the band from
+   ShotGroup/preview.html (frontend/src/styles/main.css .shot-group). Only the rules under
+   "The current frame" are new: each option draws the focused shot its own way, and every
+   proposed value is a --candidate-* property. */
+.cf-sheet { font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; color: var(--ink); }
+.cf-sheet p, .cf-sheet h2, .cf-sheet h3 { margin: 0; padding: 0; }
+.cf-sheet { display: grid; grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr)); gap: var(--space-4); align-content: start;
+  padding: var(--space-4) var(--space-6); background: var(--canvas); border-radius: var(--radius-sm); outline: none; }
+.cf-sheet.is-phone { --cols: 2; padding: var(--space-3) calc(var(--space-3) + var(--space-1-5)); }
+.cf-sheet:focus-visible { box-shadow: inset 0 0 0 1px var(--control-border); }
+
+/* ShotGroup: a band of film. */
+.group { position: relative; display: grid; grid-column: span var(--n); grid-template-columns: subgrid; gap: var(--space-2) var(--space-4);
+  align-content: start; min-width: 0; margin-inline: calc(-1 * var(--space-1-5)); padding: var(--space-5) var(--space-1-5);
+  background: var(--tile); border-radius: var(--radius-sm); }
+.is-phone .group { grid-column: 1 / -1; }
+.group::before, .group::after { content: ""; position: absolute; left: var(--space-2); right: var(--space-2); height: 5px;
+  background: repeating-linear-gradient(90deg, var(--canvas) 0 8px, transparent 8px 18px); }
+.group::before { top: var(--space-1-5); }
+.group::after { bottom: var(--space-1-5); }
+.group-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
+.group-meta { color: var(--ink-secondary); }
+
+/* ShotTile. */
+.glyph { width: 12px; height: 12px; flex: none; }
+.tag { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); white-space: nowrap; }
+.tag-pick { background: var(--ink); color: var(--on-ink); }
+.shot { min-width: 0; display: grid; gap: var(--space-2); align-content: start; border-radius: var(--radius-md); cursor: default; }
+.shot-photo { position: relative; aspect-ratio: 3 / 2; }
+.photo { position: absolute; inset: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--canvas); }
+.photo > svg { display: block; width: 100%; height: 100%; }
+.shot-photo .tag { position: absolute; }
+.shot-photo .at-top { top: var(--space-2); left: var(--space-2); }
+.shot-photo .at-bottom { left: var(--space-2); bottom: var(--space-2); }
+.cap { display: grid; gap: var(--space-0-5); min-width: 0; }
+.cap-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+.shot-id { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shot-no { margin-right: var(--space-1-5); }
+.shot-file { color: var(--ink-secondary); font-weight: 400; }
+.score { white-space: nowrap; }
+.score .caption { margin-right: var(--space-1); color: var(--ink-secondary); }
+.state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+.state[data-state="kept"] { color: var(--keep); }
+.state[data-state="undecided"] { color: var(--ink-secondary); }
+.rank { color: var(--ink-secondary); white-space: nowrap; }
+/* PencilMark: a canvas-coloured halo under the wax keeps the line visible on any photo. */
+.pencil { position: absolute; inset: -5px; width: calc(100% + 10px); height: calc(100% + 10px); overflow: visible; pointer-events: none; }
+.pencil path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.pencil .halo { stroke: var(--canvas); stroke-width: 9.5; opacity: 0.55; }
+.pencil .wax { stroke-width: 4.4; stroke: var(--keep); }
+
+/* ---- The current frame ---- */
+
+/* Today (ShotTile README, Focused): a 2px focus outline at a 2px offset, radius-md. B and C keep it. */
+.shot.is-current { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* A. The heavy ring: the same ring at the keep loop's weight. */
+.cf-sheet[data-opt="A"] .shot.is-current { outline-width: var(--candidate-ring-width); }
+
+/* B. The lit caption: today's ring, and the caption on an amber plate that meets the ring, so
+   frame and plate are one shape. The plate is drawn behind the caption (no padding, nothing moves). */
+/* The tile is as tall as its row, so the caption's box runs to the tile's foot (its lines stay put). */
+.cf-sheet[data-opt="B"] .shot.is-current { grid-template-rows: auto 1fr; align-content: stretch; }
+.cf-sheet[data-opt="B"] .shot.is-current .cap { position: relative; z-index: 0; align-content: start; }
+.cf-sheet[data-opt="B"] .shot.is-current .cap::before { content: ""; position: absolute; z-index: -1;
+  inset: calc(-1 * var(--candidate-plate-top)) -4px -4px -4px; background: var(--accent); border-radius: 0 0 var(--radius-md) var(--radius-md); }
+.cf-sheet[data-opt="B"] .shot.is-current .cap,
+.cf-sheet[data-opt="B"] .shot.is-current .cap * { color: var(--on-accent); }
+
+/* C. Viewfinder corners: today's ring, and an L of focus at each corner of the tile, outside the
+   photo's own corners, where the keep loop never reaches. */
+.cf-sheet[data-opt="C"] .shot.is-current { position: relative; }
+.cf-sheet[data-opt="C"] .shot.is-current::after { content: ""; position: absolute; pointer-events: none;
+  --w: var(--candidate-corner-weight); --a: var(--candidate-corner-arm); --m: linear-gradient(#000 0 0);
+  inset: calc(-2px - var(--w)); border: var(--w) solid var(--focus); border-radius: calc(var(--radius-md) + 2px + var(--w));
+  /* Only the four corners of the border show: a square of the arm's length at each. */
+  -webkit-mask: var(--m) left top / var(--a) var(--a) no-repeat, var(--m) right top / var(--a) var(--a) no-repeat,
+                var(--m) left bottom / var(--a) var(--a) no-repeat, var(--m) right bottom / var(--a) var(--a) no-repeat;
+  mask: var(--m) left top / var(--a) var(--a) no-repeat, var(--m) right top / var(--a) var(--a) no-repeat,
+        var(--m) left bottom / var(--a) var(--a) no-repeat, var(--m) right bottom / var(--a) var(--a) no-repeat; }
+
+/* The candidates, on every option's themed subtrees too. */
+.cf-sheet, [data-theme] { --candidate-ring-width: 4px; --candidate-plate-top: 4px; --candidate-corner-weight: 4px; --candidate-corner-arm: 20px; }
+
+/* The page's own pieces: a line over each sheet, and the vision switch. */
+.cf-moment { display: grid; gap: var(--space-2); min-width: 0; }
+.cf-when { color: var(--ink-secondary); }
+.cf-scroll { overflow-x: auto; padding: 8px; margin: -8px; }
+.cf-scroll > .cf-sheet { min-width: 860px; }
+.cf-scroll > .cf-sheet.is-phone { min-width: 0; width: 390px; box-sizing: border-box; }
+.cvd-deut .pane { filter: url(#cvd-deut); }
+.cvd-prot .pane { filter: url(#cvd-prot); }
+.cvd-grey .pane { filter: grayscale(1); }
