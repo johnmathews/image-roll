@@ -891,55 +891,116 @@ class Catalogue:
         _require_actor(actor)
         with self._transaction():
             shot = self.get_shot(shot_id)
-            files = self.list_files(shot_id=shot.id)
-            if all(record.stage is to for record in files):
-                return
             roll = self.get_roll_by_id(shot.roll_id)
-            allowed = STAGE_MOVES_BY_ROLL_STATE[roll.state]
-            for record in files:
-                if (record.stage, to) not in LEGAL_STAGE_MOVES:
-                    onward = [new for new in Stage if (record.stage, new) in LEGAL_STAGE_MOVES]
-                    raise IllegalStageMoveError(
-                        f"Couldn't move shot {shot.id} ({shot.key}) to stage '{to}': its file "
-                        f"{record.rel_path} is at stage '{record.stage}', and the catalogue "
-                        f"does not allow a move from '{record.stage}' to '{to}'. No file of "
-                        "the shot was moved.",
-                        hint=f"From '{record.stage}' a file can move to: {', '.join(onward)}."
-                        if onward
-                        else f"Nothing leaves '{record.stage}'. A file at this stage has "
-                        "finished the pipeline.",
+            files = self.list_files(shot_id=shot.id)
+            self._move_shot(shot, roll, files, to, actor, unmoved="No file of the shot was moved.")
+
+    def move_roll_files(
+        self, roll_id: int, moves: Sequence[tuple[int, Stage]], *, actor: str
+    ) -> None:
+        """Make the stage moves of many shots of one roll in one transaction.
+
+        ``moves`` holds ``(shot_id, to)`` pairs, made in the order given, each as
+        :meth:`move_shot_files` makes it: the same checks, the same one
+        ``stage_changed`` event per file, and nothing for a shot whose files are
+        at ``to`` already. A later pair sees what an earlier one did, so
+        ``(shot, inbox)`` then ``(shot, promoted)`` takes a shot at ``rejected``
+        to ``promoted``.
+
+        One commit for the whole roll: each commit of the rollback journal locks
+        the database's readers out for a moment, so one per shot stalled the
+        review app for as long as the moves took (#56).
+
+        All or nothing: an :class:`IllegalStageMoveError` for any pair, an
+        unknown roll or shot, or a shot of another roll (a fault in the caller:
+        ``ValueError``) leaves every file of the roll where it was.
+        """
+        _require_actor(actor)
+        with self._transaction():
+            roll = self.get_roll_by_id(roll_id)
+            shots = {shot.id: shot for shot in self.list_shots(roll.id)}
+            files: dict[int, list[FileRecord]] = {}
+            for record in self.list_files(roll_id=roll.id):
+                files.setdefault(record.shot_id, []).append(record)
+            for shot_id, to in moves:
+                shot = shots.get(shot_id)
+                if shot is None:
+                    stranger = self.get_shot(shot_id)  # raises when there is no such shot
+                    raise ValueError(
+                        f"shot {stranger.id} ({stranger.key}) belongs to another roll than "
+                        f"{roll.name!r}: one call moves shots of one roll"
                     )
-                if to in RETENTION_STAGES:
-                    raise IllegalStageMoveError(
-                        f"Couldn't move shot {shot.id} ({shot.key}) to stage '{to}': its file "
-                        f"{record.rel_path} is at stage '{record.stage}', and a file reaches "
-                        f"'{to}' only together with the place or the time that stage records, "
-                        "which this call does not take. No file of the shot was moved.",
-                        hint="This is a fault in the calling code: it should call "
-                        f"Catalogue.{_RETENTION_METHODS[to]}.",
-                    )
-                if (record.stage, to) not in allowed:
-                    raise IllegalStageMoveError(
-                        f"Couldn't move shot {shot.id} ({shot.key}) to stage '{to}': its file "
-                        f"{record.rel_path} is at stage '{record.stage}' and its roll "
-                        f"{roll.name!r} is {roll.state}, and a file does not move from "
-                        f"'{record.stage}' to '{to}' while its roll is {roll.state}. No file "
-                        "of the shot was moved.",
-                        hint=_stage_move_hint(roll, allowed),
-                    )
-            for record in files:
-                self._connection.execute(
-                    "UPDATE files SET stage = ? WHERE id = ?", (to.value, record.id)
-                )
-                self._log(
-                    STAGE_CHANGED,
+                files[shot.id] = self._move_shot(
+                    shot,
+                    roll,
+                    files.get(shot.id, []),
+                    to,
                     actor,
-                    roll_id=record.roll_id,
-                    shot_id=record.shot_id,
-                    file_id=record.id,
-                    old=record.stage.value,
-                    new=to.value,
+                    unmoved="No file of the roll was moved.",
                 )
+
+    def _move_shot(
+        self,
+        shot: Shot,
+        roll: Roll,
+        files: Sequence[FileRecord],
+        to: Stage,
+        actor: str,
+        *,
+        unmoved: str,
+    ) -> list[FileRecord]:
+        """Move a shot's ``files`` to ``to`` inside the caller's transaction.
+
+        Checks every file before it changes one, and returns the files as they
+        now are. ``unmoved`` ends a refusal's message: what the caller's
+        rollback leaves unmoved.
+        """
+        if all(record.stage is to for record in files):
+            return list(files)
+        allowed = STAGE_MOVES_BY_ROLL_STATE[roll.state]
+        for record in files:
+            if (record.stage, to) not in LEGAL_STAGE_MOVES:
+                onward = [new for new in Stage if (record.stage, new) in LEGAL_STAGE_MOVES]
+                raise IllegalStageMoveError(
+                    f"Couldn't move shot {shot.id} ({shot.key}) to stage '{to}': its file "
+                    f"{record.rel_path} is at stage '{record.stage}', and the catalogue "
+                    f"does not allow a move from '{record.stage}' to '{to}'. {unmoved}",
+                    hint=f"From '{record.stage}' a file can move to: {', '.join(onward)}."
+                    if onward
+                    else f"Nothing leaves '{record.stage}'. A file at this stage has "
+                    "finished the pipeline.",
+                )
+            if to in RETENTION_STAGES:
+                raise IllegalStageMoveError(
+                    f"Couldn't move shot {shot.id} ({shot.key}) to stage '{to}': its file "
+                    f"{record.rel_path} is at stage '{record.stage}', and a file reaches "
+                    f"'{to}' only together with the place or the time that stage records, "
+                    f"which this call does not take. {unmoved}",
+                    hint="This is a fault in the calling code: it should call "
+                    f"Catalogue.{_RETENTION_METHODS[to]}.",
+                )
+            if (record.stage, to) not in allowed:
+                raise IllegalStageMoveError(
+                    f"Couldn't move shot {shot.id} ({shot.key}) to stage '{to}': its file "
+                    f"{record.rel_path} is at stage '{record.stage}' and its roll "
+                    f"{roll.name!r} is {roll.state}, and a file does not move from "
+                    f"'{record.stage}' to '{to}' while its roll is {roll.state}. {unmoved}",
+                    hint=_stage_move_hint(roll, allowed),
+                )
+        for record in files:
+            self._connection.execute(
+                "UPDATE files SET stage = ? WHERE id = ?", (to.value, record.id)
+            )
+            self._log(
+                STAGE_CHANGED,
+                actor,
+                roll_id=record.roll_id,
+                shot_id=record.shot_id,
+                file_id=record.id,
+                old=record.stage.value,
+                new=to.value,
+            )
+        return [replace(record, stage=to) for record in files]
 
     # --- retention -------------------------------------------------------------------------
     #

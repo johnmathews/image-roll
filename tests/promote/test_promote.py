@@ -136,6 +136,25 @@ def crash_in(
     monkeypatch.setattr(target, name, dying)
 
 
+def trace(catalogue: Catalogue) -> list[str]:
+    """Every statement the store's connection runs from now on, in order."""
+    statements: list[str] = []
+    catalogue._connection.set_trace_callback(statements.append)
+    return statements
+
+
+def stage_transactions(statements: list[str]) -> int:
+    """How many of the traced transactions change a file's stage."""
+    count, moving = 0, False
+    for statement in statements:
+        if statement.startswith("BEGIN"):
+            moving = False
+        elif statement.startswith("UPDATE files SET stage") and not moving:
+            moving = True
+            count += 1
+    return count
+
+
 # --- what reaches the outbox ---------------------------------------------------------------
 
 
@@ -492,6 +511,35 @@ def test_a_kept_shot_whose_files_were_at_stage_rejected_is_promoted_through_the_
     assert "DCIM/100TEST/IMG_0002.DNG" in outbox_files(settings, kept_roll)
 
 
+def test_the_stage_changes_of_an_approval_are_one_transaction(
+    settings: Settings, catalogue: Catalogue, kept_roll: BuiltRoll
+) -> None:
+    """A commit per shot locked the review app's reads out once per shot (#56)."""
+    clear(catalogue, kept_roll, VIDEO, OTHER)
+    set_stage_behind_the_store(settings, kept_roll.shots[RAW_ONLY].id, Stage.REJECTED)
+    before = len(catalogue.events())
+    statements = trace(catalogue)
+
+    promote_roll(catalogue, settings, ROLL)
+
+    assert stage_transactions(statements) == 1
+    changed = [e for e in catalogue.events()[before:] if e.action == STAGE_CHANGED]
+    assert len(changed) == len(kept_roll.contents) + len(kept_roll.paths_of(RAW_ONLY))
+    assert_outbox_matches_decisions(settings, catalogue, kept_roll)
+
+
+def test_the_stage_changes_of_a_roll_with_nothing_kept_are_one_transaction(
+    settings: Settings, catalogue: Catalogue, kept_roll: BuiltRoll
+) -> None:
+    clear(catalogue, kept_roll, *ALL_SHOTS)
+    statements = trace(catalogue)
+
+    promote_roll(catalogue, settings, ROLL, keep_nothing=True)
+
+    assert stage_transactions(statements) == 1
+    assert set(stages(catalogue, kept_roll).values()) == {Stage.REJECTED}
+
+
 # --- a source that changed -----------------------------------------------------------------
 
 
@@ -683,21 +731,24 @@ def test_an_unmarked_outbox_folder_of_the_rolls_own_files_is_replaced_while_the_
     assert [event.detail for event in restarted] == [{"cleared": ["outbox"]}]
 
 
-def test_a_crash_between_the_stage_changes_is_finished_from_what_is_in_the_outbox(
+def test_a_crash_among_the_stage_changes_leaves_none_made_and_a_rerun_makes_them_all(
     settings: Settings,
     catalogue: Catalogue,
     kept_roll: BuiltRoll,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clear(catalogue, kept_roll, VIDEO, OTHER)
+    approved = len(catalogue.events())
     with monkeypatch.context() as patch:
-        crash_in(patch, Catalogue, "move_shot_files", on_call=3)
+        crash_in(patch, Catalogue, "_move_shot", on_call=3)
         with pytest.raises(Crash):
             promote_roll(catalogue, settings, ROLL)
     folder = settings.outbox / ROLL
     assert not (folder / READY_MARKER).exists()
     assert catalogue.get_roll(ROLL).state is RollState.APPROVED
-    assert Stage.INBOX in stages(catalogue, kept_roll).values()
+    # One transaction makes every stage change, so a crash among them leaves none made.
+    assert set(stages(catalogue, kept_roll).values()) == {Stage.INBOX}
+    assert STAGE_CHANGED not in [event.action for event in catalogue.events()[approved:]]
     files_before = outbox_files(settings, kept_roll)
 
     # The rerun asks for something else. What reached the outbox decides.
@@ -776,7 +827,7 @@ def test_an_approved_roll_with_a_damaged_copy_in_the_outbox_is_copied_again_from
 ) -> None:
     """A file that is present is not enough: it has to read back with its checksum."""
     with monkeypatch.context() as patch:
-        crash_in(patch, Catalogue, "move_shot_files")
+        crash_in(patch, Catalogue, "move_roll_files")
         with pytest.raises(Crash):
             promote_roll(catalogue, settings, ROLL)
     (settings.outbox / ROLL / "DCIM/100TEST/IMG_0002.DNG").write_bytes(b"cut short by a power cut")
@@ -983,9 +1034,9 @@ def test_a_decision_is_refused_from_the_approval_on_so_the_outbox_stays_true(
 CRASH_POINTS: tuple[tuple[str, str, str, int], ...] = (
     ("right after the approval", "catalogue", "list_shots", 3),
     ("before the rename into the outbox", "promote", "_publish", 1),
-    ("after the rename, before any stage change", "catalogue", "move_shot_files", 1),
-    ("between the stage changes of kept shots", "catalogue", "move_shot_files", 3),
-    ("between the kept shots and the others", "catalogue", "move_shot_files", 5),
+    ("after the rename, before any stage change", "catalogue", "move_roll_files", 1),
+    ("among the stage changes of kept shots", "catalogue", "_move_shot", 3),
+    ("between the kept shots and the others", "catalogue", "_move_shot", 5),
     ("before the roll_promoted event", "catalogue", "record_event", 2),
     ("before READY", "promote", "_write_ready", 1),
 )
@@ -1210,7 +1261,7 @@ def test_a_copy_in_the_outbox_that_cannot_be_read_counts_as_missing_and_is_copie
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with monkeypatch.context() as patch:
-        crash_in(patch, Catalogue, "move_shot_files")
+        crash_in(patch, Catalogue, "move_roll_files")
         with pytest.raises(Crash):
             promote_roll(catalogue, settings, ROLL)
     unreadable = settings.outbox / ROLL / "DCIM/100TEST/IMG_0002.DNG"
@@ -1537,11 +1588,11 @@ def test_a_crash_in_the_nothing_kept_case_is_finished_by_a_rerun_that_needs_no_f
     """The confirmation is in the log with the approval, so the rerun does not ask again."""
     clear(catalogue, kept_roll, *ALL_SHOTS)
     with monkeypatch.context() as patch:
-        crash_in(patch, Catalogue, "move_shot_files", on_call=4)
+        crash_in(patch, Catalogue, "_move_shot", on_call=4)
         with pytest.raises(Crash):
             promote_roll(catalogue, settings, ROLL, keep_nothing=True)
     assert catalogue.get_roll(ROLL).state is RollState.APPROVED
-    assert Stage.INBOX in stages(catalogue, kept_roll).values()
+    assert set(stages(catalogue, kept_roll).values()) == {Stage.INBOX}
 
     result = promote_roll(catalogue, settings, ROLL)
 

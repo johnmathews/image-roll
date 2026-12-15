@@ -385,12 +385,15 @@ def _finish(catalogue: Catalogue, settings: Settings, roll: Roll, *, rule: Rule)
         )
     promoted = [shot for shot in shots if shot.id in kept]
     not_kept = [shot for shot in shots if shot.id not in kept]
+    rejected = {record.shot_id for record in records if record.stage is Stage.REJECTED}
+    moves: list[tuple[int, Stage]] = []
     for shot in promoted:
-        if any(record.stage is Stage.REJECTED for record in records if record.shot_id == shot.id):
-            catalogue.move_shot_files(shot.id, Stage.INBOX, actor=ACTOR)
-        catalogue.move_shot_files(shot.id, Stage.PROMOTED, actor=ACTOR)
-    for shot in not_kept:
-        catalogue.move_shot_files(shot.id, Stage.REJECTED, actor=ACTOR)
+        if shot.id in rejected:
+            moves.append((shot.id, Stage.INBOX))
+        moves.append((shot.id, Stage.PROMOTED))
+    moves.extend((shot.id, Stage.REJECTED) for shot in not_kept)
+    # One transaction: a commit per shot locked the review app's reads out each time (#56).
+    catalogue.move_roll_files(roll.id, moves, actor=ACTOR)
     files = sum(1 for record in records if record.shot_id in kept)
     catalogue.record_event(
         "roll_promoted",
@@ -439,8 +442,7 @@ def _nothing_to_upload(
     upload never takes for a roll Immich holds. The files stay in the inbox
     until the close sets them aside (``image_roll.upload.close``).
     """
-    for shot in shots:
-        catalogue.move_shot_files(shot.id, Stage.REJECTED, actor=ACTOR)
+    catalogue.move_roll_files(roll.id, [(shot.id, Stage.REJECTED) for shot in shots], actor=ACTOR)
     catalogue.record_event(
         "nothing_to_upload",
         actor=ACTOR,

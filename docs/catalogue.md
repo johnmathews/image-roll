@@ -1,6 +1,6 @@
 # Catalogue
 
-**Status:** active. **Last updated:** 2026-12-14. **Last verified:** 2026-12-14 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+**Status:** active. **Last updated:** 2026-12-15. **Last verified:** 2026-12-15 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
 
 > Purpose
 >
@@ -116,6 +116,10 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 7. Nothing leaves `archived` or `deleted`.
 8. Moving a shot whose files are already at the target stage changes nothing and writes no event, whatever the roll's state.
 9. A new stage adds its pairs to `LEGAL_STAGE_MOVES` and to the roll state they belong to in `STAGE_MOVES_BY_ROLL_STATE`. A test holds the two together: the table has an entry for every roll state, and its pairs are exactly the legal moves.
+10. `Catalogue.move_roll_files(roll_id, moves, actor=...)` makes the moves of many shots of one roll in one transaction. `moves` is a sequence of `(shot_id, to)` pairs, made in the order given. Promote uses it for every stage change of an approval, so a 936-shot roll is one commit, not 936: each commit of the rollback journal locks out the review app's reads for a moment ([#56](https://github.com/johnmathews/image-roll/issues/56)).
+    1. Each pair follows the rules of `move_shot_files`: the same checks per file, the same refusal of the stages in `RETENTION_STAGES`, the same one `stage_changed` event per file, and no change and no event for a shot whose files are at `to` already.
+    2. A later pair sees what an earlier one did. `[(shot, "inbox"), (shot, "promoted")]` takes a shot at `rejected` to `promoted`, with an event for each step.
+    3. All or nothing: when any pair's move is refused, it raises `IllegalStageMoveError` and no file of the roll moves. An unknown shot raises `UnknownShotError`, and a shot of another roll is a fault in the caller (`ValueError`). Neither changes anything.
 
 ## 4. Decisions and roll states
 
@@ -154,7 +158,7 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 | --- | --- | --- | --- |
 | `roll_created` | `create_roll` | the roll | null. `detail` holds the source and the shot and file counts |
 | `decision_changed` | `set_decision`, `set_decisions` | the roll and the shot | the decision before and after |
-| `stage_changed` | `move_shot_files`, `mark_archived`, `close_roll`, `mark_deleted` | the roll, the shot and the file, one event per file | the stage before and after. `detail` holds `library_path` for an archived file |
+| `stage_changed` | `move_shot_files`, `move_roll_files`, `mark_archived`, `close_roll`, `mark_deleted` | the roll, the shot and the file, one event per file | the stage before and after. `detail` holds `library_path` for an archived file |
 | `roll_state_changed` | `set_roll_state`, `close_roll`, `record_upload` | the roll | the state before and after |
 | `roll_retired` | `retire_roll` | nothing: the roll's rows are gone | null. `detail` holds the roll's name and its counts |
 | `roll_removed` | `remove_roll` | nothing: the roll's rows are gone | null. `detail` holds the roll's name and its counts |
