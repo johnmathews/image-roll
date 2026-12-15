@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seeing the current frame</title>
+<meta name="claude:search" content="A design mockup comparing four ways to mark the current frame on a photo contact sheet: today's thin amber ring, a heavy ring, an amber caption plate and viewfinder corner marks. Each is drawn on a live grid of photo tiles in light and dark themes, with contrast measures and colour-vision filters. Use the keyboard to move the marker across the grid.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). One question: how the contact sheet marks
+  the shot that has focus (the current frame), so it is easy to find while moving with H J K L.
+  Today, A, B and C are drawn by proto.js on the same sheet, in the ShotTile and ShotGroup
+  previews' markup, live: a click gives a shot focus, and the sheet's keys move it. Every
+  proposed value is a --candidate-* property in proto.css.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-16, 64px);
+    max-width: 1200px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 76ch; }
+  .mockup-head h1, .option h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .option { display: grid; gap: var(--space-4, 16px); }
+  .option > p { max-width: 82ch; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  /* One pane per row: the sheet is drawn at desktop width. The phone pane is 390px. */
+  .panes { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4, 16px); }
+  .pane { min-width: 0; background: var(--canvas); color: var(--ink); border: 1px solid var(--line);
+          border-radius: var(--radius-lg, 10px); padding: var(--space-4, 16px); overflow-x: auto; display: grid; gap: var(--space-4); }
+  .pane-label { color: var(--ink-secondary); margin: 0; }
+  .pane.is-phone { justify-self: start; max-width: 100%; box-sizing: border-box; }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .vision { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+  .vision legend { float: left; margin-right: var(--space-2); color: var(--ink-secondary); padding: 0; }
+  .vision { border: 0; padding: 0; margin: 0; }
+  .vision button { font: inherit; height: 28px; padding: 0 var(--space-3); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }
+  .vision button:hover { background: var(--tile); }
+  .vision button[aria-pressed="true"] { background: var(--tile); border-color: var(--control-border); }
+  .facts { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); max-width: 82ch; }
+  table.costs { border-collapse: collapse; max-width: 100%; }
+  table.costs th, table.costs td { text-align: left; vertical-align: top; padding: var(--space-1-5) var(--space-3) var(--space-1-5) 0; border-bottom: 1px solid var(--line); }
+  table.costs th { color: var(--ink-secondary); font-weight: 400; }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-15 · image-roll · open</p>
+    <h1 class="title-1">Seeing the current frame</h1>
+    <p class="body">On the contact sheet the shot with focus, the current frame, is ringed by a 2px amber line at a 2px offset. The keep loop round a kept shot is a 4.4px pencil stroke, more than twice as heavy, so while moving with H J K L the eye finds the kept shots first and the current frame last. Which mark should the current frame take?</p>
+    <p class="body">Stays as it is: the keep loop, the tile and its caption, the grid and its gaps, and the 2px focus ring on every control. No option moves anything on the sheet: every mark is drawn outside the layout.</p>
+    <p class="body">Try it: click a sheet, then L H move along, J K move down and up, P keeps and moves on, U clears and moves on. <a href="try.html">try.html</a> shows a whole roll at the window’s size, with a switch for the option and the theme.</p>
+    <fieldset class="vision caption" id="vision">
+      <legend>See every sheet as</legend>
+      <button type="button" data-v="" aria-pressed="true">Normal vision</button>
+      <button type="button" data-v="cvd-deut" aria-pressed="false">Deuteranopia</button>
+      <button type="button" data-v="cvd-prot" aria-pressed="false">Protanopia</button>
+      <button type="button" data-v="cvd-grey" aria-pressed="false">Greys only</button>
+    </fieldset>
+  </header>
+
+  <section class="option" id="now" aria-labelledby="now-h">
+    <div class="option-head"><h2 class="title-2" id="now-h">Today</h2><span class="label option-tag">For comparison</span></div>
+    <p class="body">A 2px <code>focus</code> outline at a 2px offset round the whole tile, <code>radius-md</code> (ShotTile README, Focused; <code>frontend/src/components/ShotTile.vue</code> line 108). On a kept shot it runs into the loop, which swings up to 7px outside the photo.</p>
+    <div class="panes">
+      <div class="pane" data-theme="light"><p class="label pane-label">Desktop · light</p>
+        <div class="cf-moment"><p class="caption cf-when">Focus on 23, undecided, beside 22, kept</p><div class="cf-scroll"><div data-sheet='{"opt":"now","set":"undecided"}'></div></div></div>
+        <div class="cf-moment"><p class="caption cf-when">Focus on 27, kept</p><div class="cf-scroll"><div data-sheet='{"opt":"now","set":"kept"}'></div></div></div>
+      </div>
+      <div class="pane" data-theme="dark"><p class="label pane-label">Desktop · dark</p>
+        <div class="cf-moment"><p class="caption cf-when">Focus on 23, undecided, beside 22, kept</p><div class="cf-scroll"><div data-sheet='{"opt":"now","set":"undecided"}'></div></div></div>
+        <div class="cf-moment"><p class="caption cf-when">Focus on 27, kept</p><div class="cf-scroll"><div data-sheet='{"opt":"now","set":"kept"}'></div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="option" id="a" data-recommended aria-labelledby="a-h">
+    <div class="option-head"><h2 class="title-2" id="a-h">A. The heavy ring</h2><span class="label option-tag">Option A</span></div>
+    <p class="body">Today’s ring at the loop’s weight: a 4px <code>focus</code> outline at a 2px offset, <code>radius-md</code>. Its outer edge lands on the band’s edge, 6px from the photo. It tells itself from the loop by shape: a straight, even frame round photo and caption, where the loop is a rough oval round the photo alone. On a kept shot the loop sits inside the ring and touches it at most where it swings out.</p>
+    <p class="body"><strong class="label">Recommended:</strong> one value changes, and the frame becomes the heaviest line on the sheet all the way round, while its straight, even edge never reads as the loop.</p>
+    <div class="panes">
+      <div class="pane" data-theme="light"><p class="label pane-label">Desktop · light</p>
+        <div class="cf-moment"><p class="caption cf-when">Focus on 23, undecided, beside 22, kept</p><div class="cf-scroll"><div data-sheet='{"opt":"A","set":"undecided"}'></div></div></div>
+        <div class="cf-moment"><p class="caption cf-when">Focus on 27, kept</p><div class="cf-scroll"><div data-sheet='{"opt":"A","set":"kept"}'></div></div></div>
+      </div>
+      <div class="pane" data-theme="dark"><p class="label pane-label">Desktop · dark</p>
+        <div class="cf-moment"><p class="caption cf-when">Focus on 23, undecided, beside 22, kept</p><div class="cf-scroll"><div data-sheet='{"opt":"A","set":"undecided"}'></div></div></div>
+        <div class="cf-moment"><p class="caption cf-when">Focus on 27, kept</p><div class="cf-scroll"><div data-sheet='{"opt":"A","set":"kept"}'></div></div></div>
+      </div>
+      <div class="pane is-phone" data-theme="light"><p class="label pane-label">Phone, 390px · light</p>
+        <div class="cf-scroll"><div data-sheet='{"opt":"A","set":"phone","phone":true}'></div></div>
+      </div>
+    </div>
+    <ul class="measures caption">
+      <li data-fg="var(--focus)" data-bg="var(--tile)" data-min="3">The ring on the band</li>
+      <li data-fg="var(--focus)" data-bg="var(--canvas)" data-min="3">The ring on the page, past a band’s end</li>
+      <li data-fg="var(--focus)" data-bg="var(--keep)">The ring against the loop (no minimum: shape tells them apart, not colour)</li>
+    </ul>
+  </section>
+
+  <section class="option" id="b" aria-labelledby="b-h">
+    <div class="option-head"><h2 class="title-2" id="b-h">B. The lit caption</h2><span class="label option-tag">Option B</span></div>
+    <p class="body">Today’s 2px ring, and the caption on a solid <code>accent</code> plate that meets the ring at its sides and foot, so frame and plate read as one amber mount; the caption’s words turn <code>on-accent</code>, “Kept” and its tick included. The most amber on the sheet, and nowhere near the photo or the loop. Cost: amber gains a fourth job, and the plate is the same fill as Approve roll, the one primary button.</p>
+    <div class="panes">
+      <div class="pane" data-theme="light"><p class="label pane-label">Desktop · light</p>
+        <div class="cf-moment"><p class="caption cf-when">Focus on 23, undecided, beside 22, kept</p><div class="cf-scroll"><div data-sheet='{"opt":"B","set":"undecided"}'></div></div></div>
+        <div class="cf-moment"><p class="caption cf-when">Focus on 27, kept</p><div class="cf-scroll"><div data-sheet='{"opt":"B","set":"kept"}'></div></div></div>
+      </div>
+      <div class="pane" data-theme="dark"><p class="label pane-label">Desktop · dark</p>
+        <div class="cf-moment"><p class="caption cf-when">Focus on 23, undecided, beside 22, kept</p><div class="cf-scroll"><div data-sheet='{"opt":"B","set":"undecided"}'></div></div></div>
+        <div class="cf-moment"><p class="caption cf-when">Focus on 27, kept</p><div class="cf-scroll"><div data-sheet='{"opt":"B","set":"kept"}'></div></div></div>
+      </div>
+      <div class="pane is-phone" data-theme="light"><p class="label pane-label">Phone, 390px · light</p>
+        <div class="cf-scroll"><div data-sheet='{"opt":"B","set":"phone","phone":true}'></div></div>
+      </div>
+    </div>
+    <ul class="measures caption">
+      <li data-fg="var(--on-accent)" data-bg="var(--accent)" data-min="4.5">The caption’s words on the plate</li>
+      <li data-fg="var(--accent)" data-bg="var(--tile)" data-min="3">The plate on the band</li>
+      <li data-fg="var(--focus)" data-bg="var(--tile)" data-min="3">The ring on the band</li>
+    </ul>
+  </section>
+
+  <section class="option" id="c" aria-labelledby="c-h">
+    <div class="option-head"><h2 class="title-2" id="c-h">C. Viewfinder corners</h2><span class="label option-tag">Option C</span></div>
+    <p class="body">Today’s 2px ring, and at each corner of the tile an L of <code>focus</code>, 4px thick with 20px arms, over the ring and 2px past it: the frame marks of a camera’s viewfinder. The sides keep today’s 2px weight. The loop cuts in well inside a photo’s corners, so the two marks never touch, on a kept shot too. Square corners and straight arms against a round, rough loop: no colour is needed to tell them apart.</p>
+    <div class="panes">
+      <div class="pane" data-theme="light"><p class="label pane-label">Desktop · light</p>
+        <div class="cf-moment"><p class="caption cf-when">Focus on 23, undecided, beside 22, kept</p><div class="cf-scroll"><div data-sheet='{"opt":"C","set":"undecided"}'></div></div></div>
+        <div class="cf-moment"><p class="caption cf-when">Focus on 27, kept</p><div class="cf-scroll"><div data-sheet='{"opt":"C","set":"kept"}'></div></div></div>
+      </div>
+      <div class="pane" data-theme="dark"><p class="label pane-label">Desktop · dark</p>
+        <div class="cf-moment"><p class="caption cf-when">Focus on 23, undecided, beside 22, kept</p><div class="cf-scroll"><div data-sheet='{"opt":"C","set":"undecided"}'></div></div></div>
+        <div class="cf-moment"><p class="caption cf-when">Focus on 27, kept</p><div class="cf-scroll"><div data-sheet='{"opt":"C","set":"kept"}'></div></div></div>
+      </div>
+      <div class="pane is-phone" data-theme="light"><p class="label pane-label">Phone, 390px · light</p>
+        <div class="cf-scroll"><div data-sheet='{"opt":"C","set":"phone","phone":true}'></div></div>
+      </div>
+    </div>
+    <ul class="measures caption">
+      <li data-fg="var(--focus)" data-bg="var(--tile)" data-min="3">The corners and the ring on the band</li>
+      <li data-fg="var(--focus)" data-bg="var(--canvas)" data-min="3">The corners on the page, past a band’s end</li>
+    </ul>
+  </section>
+
+  <section class="option" aria-labelledby="all-h">
+    <h2 class="title-2" id="all-h">What each one costs</h2>
+    <table class="costs caption">
+      <thead><tr><th scope="col"></th><th scope="col">A. Heavy ring</th><th scope="col">B. Lit caption</th><th scope="col">C. Viewfinder corners</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">New token</th><td>None</td><td>None: <code>accent</code> and <code>on-accent</code>, the button’s pair</td><td>None</td></tr>
+        <tr><th scope="row">The rule it changes</th><td>The focus ring round a shot becomes 4px; controls stay 2px</td><td>Amber gains a fourth job (foundations, Colour); “Kept” loses its green while the shot has focus</td><td>The focused shot gains the corners; the 2px ring stays as on every control</td></tr>
+        <tr><th scope="row">On a kept shot</th><td>Loop inside the ring; they touch at most</td><td>Plate clear of the loop</td><td>Corners clear of the loop</td></tr>
+        <tr><th scope="row">Reach past the tile</th><td>6px: the band’s edge</td><td>4px</td><td>6px: the band’s edge</td></tr>
+      </tbody>
+    </table>
+    <ul class="facts body">
+      <li>Ruled out before the mockup: dimming the shots without focus (“No photo dims”, ShotTile README), and changing the keep loop, which the owner did not ask about.</li>
+      <li>Every mark is drawn outside the layout (an outline, a pseudo-element), so nothing on the sheet moves when focus moves.</li>
+      <li>The keep loop stays green and the frame stays amber in every option; the switch above shows each one without colour.</li>
+    </ul>
+  </section>
+</main>
+
+<script src="photos.js"></script>
+<script src="proto.js"></script>
+<script>
+  CF.mountAll()
+  // The vision switch: a filter on every pane. Nothing is read from the page's address.
+  const vision = document.getElementById('vision')
+  vision.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-v]')
+    if (!b) return
+    document.body.classList.remove('cvd-deut', 'cvd-prot', 'cvd-grey')
+    if (b.dataset.v) document.body.classList.add(b.dataset.v)
+    for (const each of vision.querySelectorAll('button')) each.setAttribute('aria-pressed', String(each === b))
+  })
+</script>
+<script>
+  // Measures: for each <li data-fg data-bg data-min>, the WCAG contrast of the two colours in each
+  // theme, resolved inside the option (so --candidate-* values apply), written after the label.
+  (() => {
+    const rgb = (value, scope, theme) => {
+      const probe = document.createElement('span')
+      probe.dataset.theme = theme
+      probe.style.color = value
+      scope.append(probe)
+      const computed = getComputedStyle(probe).color
+      probe.remove()
+      const parts = computed.match(/-?[\d.]+(e-?\d+)?/g).map(Number)
+      return computed.startsWith('color(') ? parts.slice(0, 3).map((c) => c * 255) : parts.slice(0, 3)
+    }
+    const lum = (c3) => c3
+      .map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    for (const li of document.querySelectorAll('.measures li[data-fg]')) {
+      const scope = li.closest('.option') || document.body
+      const min = Number(li.dataset.min || 0)
+      const results = ['light', 'dark'].map((theme) => {
+        const r = ratio(rgb(li.dataset.fg, scope, theme), rgb(li.dataset.bg, scope, theme))
+        return { theme, r, ok: !min || r >= min }
+      })
+      li.dataset.pass = results.every((x) => x.ok) ? 'yes' : 'no'
+      li.append(`: ${results.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.ok ? '' : ' (below ' + min + ':1)'}`).join(', ')}`)
+    }
+  })()
+</script>

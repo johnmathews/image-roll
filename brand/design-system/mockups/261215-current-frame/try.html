@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Seeing the current frame: try it</title>
+<meta name="claude:search" content="A full-window contact sheet of photo tiles for trying the current-frame marker options with the keyboard. Switch between the options and between light and dark themes.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<style>
+  body { margin: 0; padding: var(--space-4) max(var(--space-4), env(safe-area-inset-left, 0px)); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; margin-bottom: var(--space-4); }
+  .bar fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: var(--space-1); align-items: center; }
+  .bar legend { float: left; margin-right: var(--space-2); color: var(--ink-secondary); padding: 0; }
+  .bar button { font: inherit; height: 28px; padding: 0 var(--space-3); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }
+  .bar button:hover { background: var(--tile); }
+  .bar button[aria-pressed="true"] { background: var(--tile); border-color: var(--control-border); }
+  .hint { color: var(--ink-secondary); margin: 0; }
+  @media (max-width: 639px) { #stage { --cols: 2; } #stage .group { grid-column: 1 / -1; } }
+</style>
+<div class="bar caption">
+  <fieldset data-key="opt"><legend>Current frame</legend><button type="button" data-v="now">Today</button><button type="button" data-v="A">A</button><button type="button" data-v="B">B</button><button type="button" data-v="C">C</button></fieldset>
+  <fieldset data-key="theme"><legend>Theme</legend><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></fieldset>
+  <p class="hint">Click the sheet, then L H, J K, P, U.</p>
+</div>
+<div id="stage"></div>
+<script src="photos.js"></script>
+<script src="proto.js"></script>
+<script>
+  // Every setting comes from these buttons; the page reads nothing from its address.
+  const state = { opt: 'A', theme: 'dark' }
+  function draw() {
+    document.documentElement.dataset.theme = state.theme
+    const old = document.getElementById('stage')
+    const fresh = document.createElement('div')
+    fresh.id = 'stage'
+    old.replaceWith(fresh)
+    CF.sheet(fresh, { opt: state.opt, set: 'roll' })
+    for (const fs of document.querySelectorAll('fieldset[data-key]'))
+      for (const b of fs.querySelectorAll('button')) b.setAttribute('aria-pressed', String(state[fs.dataset.key] === b.dataset.v))
+    fresh.focus({ preventScroll: true })
+  }
+  for (const fs of document.querySelectorAll('fieldset[data-key]')) {
+    fs.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-v]')
+      if (!b) return
+      state[fs.dataset.key] = b.dataset.v
+      draw()
+    })
+  }
+  draw()
+</script>
