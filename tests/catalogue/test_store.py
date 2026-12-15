@@ -1216,6 +1216,165 @@ def test_moving_an_unknown_shot_is_refused(catalogue: Catalogue, db_path: Path) 
     assert snapshot(db_path)["events"] == []
 
 
+# --- the stage moves of many shots in one transaction (#56) --------------------------------
+
+
+def trace(catalogue: Catalogue) -> list[str]:
+    """Every statement the store's connection runs from now on, in order."""
+    statements: list[str] = []
+    catalogue._connection.set_trace_callback(statements.append)
+    return statements
+
+
+def begins(statements: list[str]) -> int:
+    return sum(1 for statement in statements if statement.startswith("BEGIN"))
+
+
+def test_move_roll_files_moves_every_shot_in_one_transaction_with_one_event_per_file(
+    catalogue: Catalogue, roll: Roll, shot: Shot
+) -> None:
+    other = next(s for s in catalogue.list_shots(roll.id) if s.id != shot.id)
+    catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="promote")
+    files = catalogue.list_files(shot_id=shot.id) + catalogue.list_files(shot_id=other.id)
+    earlier = len(catalogue.events())
+    statements = trace(catalogue)
+
+    catalogue.move_roll_files(
+        roll.id, [(shot.id, Stage.PROMOTED), (other.id, Stage.REJECTED)], actor="promote"
+    )
+
+    assert begins(statements) == 1
+    assert stages(catalogue, shot.id) == [Stage.PROMOTED, Stage.PROMOTED]
+    assert stages(catalogue, other.id) == [Stage.REJECTED]
+    events = catalogue.events()[earlier:]
+    assert [e.file_id for e in events] == [f.id for f in files]
+    assert [(e.action, e.actor, e.roll_id) for e in events] == [
+        ("stage_changed", "promote", roll.id)
+    ] * 3
+    assert [(e.shot_id, e.old, e.new, e.detail) for e in events] == [
+        (shot.id, "inbox", "promoted", {}),
+        (shot.id, "inbox", "promoted", {}),
+        (other.id, "inbox", "rejected", {}),
+    ]
+
+
+def test_a_later_move_of_move_roll_files_sees_the_earlier_ones(
+    catalogue: Catalogue, roll: Roll, shot: Shot
+) -> None:
+    """A kept shot at ``rejected`` goes through the inbox, as promote moves it."""
+    catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="promote")
+    catalogue.move_shot_files(shot.id, Stage.REJECTED, actor="setup")
+    earlier = len(catalogue.events())
+
+    catalogue.move_roll_files(
+        roll.id, [(shot.id, Stage.INBOX), (shot.id, Stage.PROMOTED)], actor="promote"
+    )
+
+    assert stages(catalogue, shot.id) == [Stage.PROMOTED, Stage.PROMOTED]
+    moves = [(e.old, e.new) for e in catalogue.events()[earlier:]]
+    assert moves == [("rejected", "inbox")] * 2 + [("inbox", "promoted")] * 2
+
+
+def test_one_illegal_move_in_move_roll_files_moves_no_file_of_the_roll(
+    catalogue: Catalogue, roll: Roll, shot: Shot, db_path: Path
+) -> None:
+    other = next(s for s in catalogue.list_shots(roll.id) if s.id != shot.id)
+    catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="promote")
+    execute(db_path, f"UPDATE files SET stage = 'uploaded' WHERE shot_id = {other.id}")
+    before = snapshot(db_path)
+
+    with pytest.raises(IllegalStageMoveError) as caught:
+        catalogue.move_roll_files(
+            roll.id, [(shot.id, Stage.PROMOTED), (other.id, Stage.INBOX)], actor="promote"
+        )
+
+    assert "b.jpg" in caught.value.message
+    assert "No file of the roll was moved" in caught.value.message
+    assert caught.value.hint == "From 'uploaded' a file can move to: archived."
+    assert snapshot(db_path) == before
+    assert stages(catalogue, shot.id) == [Stage.INBOX, Stage.INBOX]
+
+
+def test_move_roll_files_leaves_each_retention_stage_to_its_own_method(
+    catalogue: Catalogue, roll: Roll, shot: Shot, db_path: Path
+) -> None:
+    other = next(s for s in catalogue.list_shots(roll.id) if s.id != shot.id)
+    catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="promote")
+    catalogue.move_shot_files(other.id, Stage.REJECTED, actor="setup")
+    before = snapshot(db_path)
+
+    with pytest.raises(IllegalStageMoveError) as caught:
+        catalogue.move_roll_files(
+            roll.id, [(shot.id, Stage.REJECTED), (other.id, Stage.SET_ASIDE)], actor="promote"
+        )
+
+    assert caught.value.hint is not None
+    assert "Catalogue.close_roll" in caught.value.hint
+    assert snapshot(db_path) == before
+
+
+def test_move_roll_files_on_a_roll_under_review_moves_nothing(
+    catalogue: Catalogue, roll: Roll, shot: Shot, db_path: Path
+) -> None:
+    before = snapshot(db_path)
+
+    with pytest.raises(IllegalStageMoveError) as caught:
+        catalogue.move_roll_files(roll.id, [(shot.id, Stage.PROMOTED)], actor="promote")
+
+    assert caught.value.hint is not None
+    assert f"image-roll promote {roll.name}" in caught.value.hint
+    assert snapshot(db_path) == before
+
+
+def test_move_roll_files_with_an_unknown_shot_moves_nothing(
+    catalogue: Catalogue, roll: Roll, shot: Shot, db_path: Path
+) -> None:
+    catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="promote")
+    before = snapshot(db_path)
+
+    with pytest.raises(UnknownShotError):
+        catalogue.move_roll_files(
+            roll.id, [(shot.id, Stage.PROMOTED), (999, Stage.PROMOTED)], actor="promote"
+        )
+
+    assert snapshot(db_path) == before
+
+
+def test_move_roll_files_with_a_shot_of_another_roll_moves_nothing(
+    catalogue: Catalogue, roll: Roll, shot: Shot, db_path: Path
+) -> None:
+    other_roll = catalogue.create_roll("other", "test", [draft("z")], actor="ingest")
+    (z,) = catalogue.list_shots(other_roll.id)
+    catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="promote")
+    catalogue.set_roll_state(other_roll.id, RollState.APPROVED, actor="promote")
+    before = snapshot(db_path)
+
+    with pytest.raises(ValueError, match="another roll"):
+        catalogue.move_roll_files(
+            roll.id, [(shot.id, Stage.PROMOTED), (z.id, Stage.PROMOTED)], actor="promote"
+        )
+
+    assert snapshot(db_path) == before
+
+
+def test_move_roll_files_leaves_a_shot_already_at_its_stage_alone(
+    catalogue: Catalogue, roll: Roll, shot: Shot, db_path: Path
+) -> None:
+    catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="promote")
+    catalogue.move_shot_files(shot.id, Stage.PROMOTED, actor="setup")
+    before = snapshot(db_path)
+
+    catalogue.move_roll_files(roll.id, [(shot.id, Stage.PROMOTED)], actor="promote")
+    catalogue.move_roll_files(roll.id, [], actor="promote")
+
+    assert snapshot(db_path) == before
+
+
+def test_move_roll_files_on_an_unknown_roll_is_refused(catalogue: Catalogue) -> None:
+    with pytest.raises(UnknownRollError):
+        catalogue.move_roll_files(7, [], actor="promote")
+
+
 # --- roll states ---------------------------------------------------------------------------
 
 
@@ -1347,10 +1506,18 @@ def test_record_event_cannot_claim_a_state_change(
         lambda c, actor: c.create_roll("new", "test", [draft("n")], actor=actor),
         lambda c, actor: c.set_decision(1, Decision.KEEP, actor=actor),
         lambda c, actor: c.move_shot_files(1, Stage.PROMOTED, actor=actor),
+        lambda c, actor: c.move_roll_files(1, [(1, Stage.PROMOTED)], actor=actor),
         lambda c, actor: c.set_roll_state(1, RollState.ANALYSED, actor=actor),
         lambda c, actor: c.record_event("noted", actor=actor),
     ],
-    ids=["create_roll", "set_decision", "move_shot_files", "set_roll_state", "record_event"],
+    ids=[
+        "create_roll",
+        "set_decision",
+        "move_shot_files",
+        "move_roll_files",
+        "set_roll_state",
+        "record_event",
+    ],
 )
 @pytest.mark.parametrize("actor", ["", "   "])
 def test_every_change_needs_an_actor(
