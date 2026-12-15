@@ -12,7 +12,7 @@ Warm browns close to black, cream text, and one accent: the amber of a darkroom 
 - **Red means an error.** `error-ink` is for something that failed, always with the error glyph and a sentence that says what to do. A shot that is not kept is no error and takes no colour: it reads "Undecided" in review and "Rejected" once its roll is approved, in `ink-secondary`.
 - A suggestion from the analysis is neutral. The Pick tag is `ink` with `on-ink` text. The Suggested skip tag is `canvas` with `ink` text. Neither takes `keep`, because nothing is kept until the reviewer says so.
 - `line` is for dividers only. Controls take `control-border`, which holds 3:1 on `canvas`, `panel` and `tile`.
-- The focus ring is a solid 2px `focus` outline at a 2px offset, on the focused shot and on every control, in both themes.
+- The focus ring is a solid `focus` outline at a 2px offset, in both themes: 4px on the current shot, the keep ring's weight, and 2px on every control.
 
 Every pairing above is measured in both themes by `scripts/check_design_system.py`. The pairs are in `checks.json`.
 

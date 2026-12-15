@@ -786,7 +786,10 @@ test.describe('before the first roll', () => {
   })
 })
 
-test('the focus ring is a solid 2px outline at a 2px offset', async ({ page, demo }) => {
+test('the focus ring is a solid outline at a 2px offset: 2px on a control, 4px on the current shot', async ({
+  page,
+  demo,
+}) => {
   await openSheet(page, demo)
   // Back from the focused shot through every control before it, then forward to the shot again.
   for (const key of ['Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Tab', 'Tab', 'Tab']) {
@@ -796,9 +799,10 @@ test('the focus ring is a solid 2px outline at a 2px offset', async ({ page, dem
       const active = document.activeElement
       if (active === null || active === document.body) return 'focus is on nothing'
       const style = getComputedStyle(active)
-      return `${style.outlineStyle} ${style.outlineWidth} ${style.outlineOffset}`
+      const what = active.hasAttribute('data-shot-id') ? 'shot' : 'control'
+      return `${what}: ${style.outlineStyle} ${style.outlineWidth} ${style.outlineOffset}`
     })
-    expect(ring, `after ${key}`).toBe('solid 2px 2px')
+    expect(ring, `after ${key}`).toMatch(/^(control: solid 2px 2px|shot: solid 4px 2px)$/)
   }
   await expect(page.locator('[data-shot-id][aria-current="true"]')).toBeFocused()
 })

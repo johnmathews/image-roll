@@ -68,8 +68,9 @@ No new token in any option. Measured on the page (light, dark):
 
 ## Decision
 
-Pending. When the owner picks: the option, their words, the date, and the call it became in
-`docs/brand-design.md` §10.
+A, the heavy ring. John, 2026-12-15: "A". It became call 89 in `docs/brand-design.md` §10:
+`ShotTile.vue` draws `outline-4`, and the ShotTile README, `foundations.md` and the `focus` token's
+usage say 4px round the current shot.
 
 ## Rounds
 

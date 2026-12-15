@@ -60,7 +60,8 @@ test('the focused shot holds the browser’s focus and the ring, and scrolls int
     const style = getComputedStyle(element)
     return `${style.outlineStyle} ${style.outlineWidth} ${style.outlineOffset}`
   })
-  expect(ring).toBe('solid 2px 2px')
+  // The current shot's ring is the keep ring's weight (brand design call 89).
+  expect(ring).toBe('solid 4px 2px')
 })
 
 test('the arrows move by a row, into the next group', async ({ page, demo }) => {

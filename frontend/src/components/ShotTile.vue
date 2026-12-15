@@ -105,7 +105,7 @@ const label = computed(() =>
   <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/no-static-element-interactions -->
   <article
     class="grid min-w-0 cursor-default content-start gap-2 rounded-md outline-offset-2 in-data-toast:scroll-mb-18"
-    :class="focused ? 'outline-focus outline-2' : 'outline-none'"
+    :class="focused ? 'outline-focus outline-4' : 'outline-none'"
     :data-shot-id="shot.id"
     :data-state="shot.decision"
     :aria-label="label"

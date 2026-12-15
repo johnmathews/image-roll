@@ -95,7 +95,7 @@
   body {
     @apply bg-background text-foreground font-sans antialiased tabular-nums;
   }
-  /* The focus ring is a solid 2px outline at a 2px offset on every control, in both themes. */
+  /* The focus ring is a solid 2px outline at a 2px offset on every control, in both themes. The current shot's is 4px (ShotTile). */
   :focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
