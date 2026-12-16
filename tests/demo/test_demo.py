@@ -27,6 +27,8 @@ from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.demo.build import (
     DEFAULT_SEED,
+    DEMO_DECISIONS,
+    DEMO_KEEPERS,
     DEMO_SHOTS,
     DEMO_SOURCE,
     DemoError,
@@ -36,6 +38,7 @@ from image_roll.demo.build import (
     write_demo_card,
 )
 from image_roll.ingest.run import ingest
+from image_roll.web.review import undoable
 from tests.demo import support
 
 
@@ -70,8 +73,39 @@ def test_the_demo_roll_is_one_analysed_roll_of_forty_to_fifty_shots(loaded: Load
     assert loaded.roll.state is RollState.ANALYSED
     assert 40 <= len(loaded.shots) <= 50
     assert len(loaded.shots) == len(DEMO_SHOTS)
-    assert all(shot.decision is Decision.UNDECIDED for shot in loaded.shots)
+    kept = [shot for shot in loaded.shots if shot.decision is Decision.KEEP]
+    assert len(kept) == len(DEMO_KEEPERS)
+    assert all(shot.decision is Decision.UNDECIDED for shot in loaded.shots if shot not in kept)
     assert all(record.stage is Stage.INBOX for record in loaded.files)
+
+
+def test_the_demo_roll_keeps_the_bridge_s_best_frame_with_three_stars_and_the_forest_with_none(
+    loaded: Loaded,
+) -> None:
+    """A rated and an unrated keeper, set by the build and not by the reviewer (ADR-0022)."""
+    bridge = next(shot for shot in DEMO_SHOTS if shot.scene == "bridge" and shot.best)
+    (forest,) = [shot for shot in DEMO_SHOTS if shot.scene == "forest"]
+    kept = {
+        PurePosixPath(shot.key).name: shot.rating
+        for shot in loaded.shots
+        if shot.decision is Decision.KEEP
+    }
+
+    assert kept == {bridge.stem: 3, forest.stem: None}
+    assert all(shot.rating is None for shot in loaded.shots if shot.decision is not Decision.KEEP)
+
+
+def test_the_demo_s_own_decisions_are_no_action_an_undo_takes_back(demo: Settings) -> None:
+    with Catalogue.open(demo.catalogue_db) as catalogue:
+        (roll,) = catalogue.list_rolls()
+        events = catalogue.events(roll_id=roll.id)
+        assert undoable(catalogue, roll) == 0
+    (decided,) = [event for event in events if event.action == DEMO_DECISIONS]
+    assert decided.actor == DEMO_SOURCE
+    changes = decided.detail["changes"]
+    assert sorted(str(change["new_rating"]) for change in changes) == ["3", "None"]
+    assert {(change["old"], change["new"]) for change in changes} == {("undecided", "keep")}
+    assert not [event for event in events if event.action == "decision_action"]
 
 
 def test_the_demo_roll_has_every_shot_shape(loaded: Loaded) -> None:

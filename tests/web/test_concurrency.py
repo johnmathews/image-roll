@@ -12,7 +12,7 @@ from image_roll.catalogue.models import Decision
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.web.review import DECISION_ACTION, DECISION_UNDONE
-from tests.web.support import decisions, events, roll_of, stills
+from tests.web.support import as_built, decisions, events, roll_of, stills
 
 
 def test_reads_and_writes_at_the_same_time_all_succeed_and_none_is_lost(
@@ -81,4 +81,4 @@ def test_two_undos_at_once_never_undo_the_same_action(
     assert [event.detail["undoes"] for event in events(dataset, DECISION_UNDONE)].count(
         undone[0]
     ) == 1
-    assert set(decisions(dataset).values()) == {Decision.UNDECIDED}
+    assert decisions(dataset) == as_built(dataset)

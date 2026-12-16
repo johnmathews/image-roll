@@ -1,6 +1,6 @@
 # Catalogue
 
-**Status:** active. **Last updated:** 2026-12-15. **Last verified:** 2026-12-15 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-16 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
 
 > Purpose
 >
@@ -47,6 +47,7 @@ One row per capture. A decision applies to the whole shot.
 | `shape` | which files make up the shot (`ShotShape`) |
 | `decision` | `undecided` or `keep`. The column also allows `reject`, which only a release before [ADR-0013](adr/0013-keep-or-nothing.md) wrote (§4, item 8) |
 | `capture_time`, `make`, `model` | taken from the shot's primary file, each may be null |
+| `rating` | 1 to 5 stars, or null. Only a shot whose `decision` is `keep` may hold one: a `CHECK` refuses any other row (§4, item 9, [ADR-0022](adr/0022-star-ratings-ride-on-keep.md)) |
 
 ### 2.3 `files`
 
@@ -123,13 +124,13 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 
 ## 4. Decisions and roll states
 
-1. `Catalogue.set_decision` changes a shot's decision while its roll is `ingested` or `analysed` (`REVIEWABLE_ROLL_STATES`). On any other roll it raises `RollNotReviewableError`, whatever the value.
-2. `Catalogue.set_decisions(roll_id, decisions, actor=..., action=...)` sets the decisions of several shots of one roll and logs one event named `action` for the roll, all in one transaction. `decisions` is a sequence of `(shot_id, decision)` pairs. The review API uses it for a batch and for an undo, so a decision and the record that undo reads exist together or not at all.
-   1. Each real change writes its own `decision_changed` event, as `set_decision` does. The `action` event follows them. Its detail is the caller's `detail` plus `changes`: one `{"shot_id", "old", "new"}` entry per real change, in the order given.
-   2. It returns the real changes as `DecisionChange` values. A shot that already has the decision is not a change.
+1. `Catalogue.set_decision` changes a shot's decision while its roll is `ingested` or `analysed` (`REVIEWABLE_ROLL_STATES`). On any other roll it raises `RollNotReviewableError`, whatever the value. Clearing a keep clears the shot's stars too (item 9).
+2. `Catalogue.set_decisions(roll_id, decisions, actor=..., action=..., ratings=...)` sets the decisions and stars of several shots of one roll and logs one event named `action` for the roll, all in one transaction. `decisions` is a sequence of `(shot_id, decision)` pairs. `ratings` maps a shot id to its new stars, 1 to 5, or to `None` to clear them. A shot it leaves out keeps its stars while it stays kept. The review API uses it for a batch, for one shot's keep and stars, and for an undo, so a decision and the record that undo reads exist together or not at all.
+   1. Each real change writes its own events: `decision_changed` when the decision moves, as `set_decision` does, and `rating_changed` when the stars do. The `action` event follows them. Its detail is the caller's `detail` plus `changes`: one `{"shot_id", "old", "new", "old_rating", "new_rating"}` entry per real change, in the order given. An entry an earlier release wrote has no rating keys: no shot had stars then.
+   2. It returns the real changes as `DecisionChange` values, which carry the old and new rating. A shot that already has the decision and the stars is not a change. A change of stars alone is one.
    3. When no decision changes, it logs nothing. `always_record=True` logs the `action` event even then, with an empty `changes` list: an undo uses it to close an action whose shots are already back.
    4. Any failure rolls the whole call back: no decision changes and no event is written. A roll past review raises `RollNotReviewableError`, and an unknown shot raises `UnknownShotError`.
-   5. A shot of another roll, the decision `reject`, an empty action name and a name in `STATE_CHANGE_ACTIONS` are faults in the caller and raise `ValueError`.
+   5. A shot of another roll, the decision `reject`, an empty action name and a name in `STATE_CHANGE_ACTIONS` are faults in the caller and raise `ValueError`. So are stars for a shot that is not set to `keep` in the same call, stars outside 1 to 5 or not a whole number, and stars for a shot the call does not name.
 3. A roll is in one state. `LEGAL_ROLL_MOVES` holds the moves:
 
 | State | Meaning | Moves on to |
@@ -148,6 +149,7 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 6. Promote records a roll confirmed as having nothing kept as `nothing_kept`, with a `nothing_to_upload` event. `close_roll` closes that roll like any other.
 7. Setting a decision or a roll state to the value it already has changes nothing and writes no event. This holds for `analysed` to `analysed` too. A unit that wants a record of a repeated analysis calls `record_event`.
 8. **Two decisions, and the names that stay** ([ADR-0013](adr/0013-keep-or-nothing.md)). A shot is `undecided` or `keep`. `set_decision` and `set_decisions` refuse `Decision.REJECT` with `ValueError`. A row that holds `reject` from an earlier release is not rewritten, and no migration runs: `Decision.shown` gives `undecided` for it, which is what the review API sends, and promote does not keep it. Setting such a shot to `undecided` or `keep` is a real change and is logged. The internal names keep their old word, because renaming them would rewrite rows, events and a folder on disk for no change in behaviour: the stage `rejected` (`Stage.REJECTED`), the stage `set_aside`, the folder `_rejected/`, the stored suggestion `reject` (`Suggestion.REJECT`) and `REJECT_RETENTION`.
+9. **Stars ride on keep** ([ADR-0022](adr/0022-star-ratings-ride-on-keep.md)). `Shot.rating` is 1 to 5 or `None`, and only a kept shot holds stars. Setting a shot to `undecided` clears its stars in the same statement, so a row never holds stars without its keep, and the schema's `CHECK` refuses one that would. Stars change only while the roll is under review, through `set_decisions`. Promote reads them once the roll is approved and writes them into the outbox as XMP sidecars ([promote-upload.md](promote-upload.md) §2.3).
 
 ## 5. The event log
 
@@ -158,6 +160,7 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 | --- | --- | --- | --- |
 | `roll_created` | `create_roll` | the roll | null. `detail` holds the source and the shot and file counts |
 | `decision_changed` | `set_decision`, `set_decisions` | the roll and the shot | the decision before and after |
+| `rating_changed` | `set_decision`, `set_decisions` | the roll and the shot | the stars before and after, `1` to `5`, or null for none |
 | `stage_changed` | `move_shot_files`, `move_roll_files`, `mark_archived`, `close_roll`, `mark_deleted` | the roll, the shot and the file, one event per file | the stage before and after. `detail` holds `library_path` for an archived file |
 | `roll_state_changed` | `set_roll_state`, `close_roll`, `record_upload` | the roll | the state before and after |
 | `roll_retired` | `retire_roll` | nothing: the roll's rows are gone | null. `detail` holds the roll's name and its counts |
@@ -165,8 +168,8 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 | `password_changed` | `store_password` | nothing | null. `detail` holds the user name. Never the hash (§13) |
 | `password_forgotten` | `forget_password` | nothing | null. `detail` holds the user name of the row it removed (§13) |
 
-3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the eight action names above, so an event with one of those names always stands for a real change.
-4. `set_decisions` and `record_upload` also write one event under the name their caller gives, for example the review API's `decision_action` and upload's `upload_succeeded`. They refuse the eight action names above too.
+3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the nine action names above, so an event with one of those names always stands for a real change.
+4. `set_decisions` and `record_upload` also write one event under the name their caller gives, for example the review API's `decision_action` and upload's `upload_succeeded`. They refuse the nine action names above too.
 5. Events are append-only. Two triggers in the schema abort any `UPDATE` on the table and any `DELETE` but one: the events of a roll that `retire_roll` is retiring (§11.4) or `remove_roll` is removing (§11.6).
 6. `Catalogue.events(roll_id=..., shot_id=..., file_id=...)` returns matching events, oldest first. An undo is a new event, so the log shows the action and its reversal.
 7. `Catalogue.newest_recorded_time()` is the newest `at` in the log, or `None` for an empty log. The clock check of §11.3 reads it. Retiring a roll writes a `roll_retired` event and removing one a `roll_removed` event, so the log never loses its newest time. `check_clock(now, doing)` raises `ClockBehindError` when `now` is earlier than that time: the sweep calls it before it changes anything.
@@ -216,6 +219,7 @@ with Catalogue.open(settings.catalogue_db) as catalogue:
 | `0004_retention` | makes `rolls` and `files` again with the retention states, stages and columns, keeps every row and id, adds `retired_rolls` and `retired_files`, and replaces the delete trigger on `events` (§11). The retired tables also take a roll removed under review (§11.6). One-way: older code refuses a catalogue at version 4 |
 | `0005_not_in_immich` | adds the column `not_in_immich` to `files` with its `CHECK`, null in every row it keeps, and the trigger `files_not_in_immich_kept` (§12). A row written before it reads as in Immich. One-way: older code refuses a catalogue at version 5 |
 | `0006_account` | adds the table `account`, empty, for the login's password once it is changed (§13). No other table changes, and until a password is changed the settings file's logs in as before. One-way: older code refuses a catalogue at version 6 |
+| `0007_rating` | adds the column `rating` to `shots` with its `CHECK`, null in every row it keeps: no shot has stars until someone gives them (§4, item 9). A stored `reject` stays as it is. One-way: older code refuses a catalogue at version 7 |
 
 ## 9. Errors
 

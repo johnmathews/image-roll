@@ -5,11 +5,11 @@ back a whole action. This module provides them without any SQL of its own:
 
 * An action is one call to ``Catalogue.set_decisions``, which changes the shots
   and records one ``decision_action`` event for the roll in one transaction.
-  The event's detail holds an id and each change as ``shot_id``, ``old`` and
-  ``new``.
+  The event's detail holds an id and each change as ``shot_id``, ``old``,
+  ``new``, ``old_rating`` and ``new_rating``.
 * An undo finds the newest ``decision_action`` that no ``decision_undone``
   event names and, again in one transaction, sets each shot back to ``old``
-  and records ``decision_undone``.
+  with its ``old_rating`` and records ``decision_undone``.
 
 A decision is therefore never saved without the record that undo reads. The
 store logs its own ``decision_changed`` event for every real change, so the
@@ -22,12 +22,12 @@ so two requests in one server process never interleave.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from image_roll.catalogue.models import REVIEWABLE_ROLL_STATES, Decision, Roll, RollState, Shot
-from image_roll.catalogue.store import Catalogue, Event
+from image_roll.catalogue.store import Catalogue, DecisionChange, Event
 from image_roll.web.errors import ApiError
 
 #: Who the event log names for every change the review API makes.
@@ -38,11 +38,17 @@ DECISION_UNDONE = "decision_undone"
 
 @dataclass(frozen=True, slots=True)
 class Change:
-    """One shot's decision before and after."""
+    """One shot's decision and stars before and after."""
 
     shot_id: int
     old: Decision
     new: Decision
+    old_rating: int | None = None
+    new_rating: int | None = None
+
+    @classmethod
+    def made(cls, change: DecisionChange) -> Change:
+        return cls(change.shot_id, change.old, change.new, change.old_rating, change.new_rating)
 
     def as_json(self) -> dict[str, Any]:
         # A ``reject`` an earlier release stored reads as undecided (ADR-0013).
@@ -50,6 +56,8 @@ class Change:
             "shot_id": self.shot_id,
             "from": self.old.shown.value,
             "to": self.new.shown.value,
+            "from_rating": self.old_rating,
+            "to_rating": self.new_rating,
         }
 
 
@@ -65,12 +73,19 @@ class ActionResult:
 
 
 def set_decisions(
-    catalogue: Catalogue, roll: Roll, shots: Sequence[Shot], decision: Decision
+    catalogue: Catalogue,
+    roll: Roll,
+    shots: Sequence[Shot],
+    decision: Decision,
+    *,
+    ratings: Mapping[int, int | None] | None = None,
 ) -> ActionResult:
     """Set ``decision`` on these shots of ``roll`` as one action that one undo takes back.
 
-    All or nothing: the store makes the changes and records the action in one
-    transaction, so a failure leaves no decision changed and nothing to undo.
+    ``ratings`` gives kept shots their stars, or none, in the same action. A kept shot
+    it leaves out keeps its stars, and clearing a keep clears them (ADR-0022). All or
+    nothing: the store makes the changes and records the action in one transaction,
+    so a failure leaves no decision changed and nothing to undo.
     """
     action = uuid.uuid4().hex[:12]
     made = catalogue.set_decisions(
@@ -79,8 +94,9 @@ def set_decisions(
         actor=ACTOR,
         action=DECISION_ACTION,
         detail={"id": action, "decision": decision.value},
+        ratings=ratings,
     )
-    changed = tuple(Change(change.shot_id, change.old, change.new) for change in made)
+    changed = tuple(Change.made(change) for change in made)
     moved = {change.shot_id for change in changed}
     unchanged = tuple(shot.id for shot in shots if shot.id not in moved)
     return ActionResult(action if changed else None, changed, unchanged)
@@ -90,10 +106,12 @@ def undo(catalogue: Catalogue, roll: Roll) -> tuple[str, tuple[Change, ...]]:
     """Take back the roll's newest decision action that has not been undone.
 
     Returns the action's id and the changes made, each from the shot's decision
-    now to the one it had before the action. An action recorded by a release
-    before ADR-0013 can name ``reject`` as the decision to go back to: the shot
-    goes back to undecided, which is what that value now reads as. Raises
-    :class:`ApiError` when the roll is past review or has nothing left to undo.
+    and stars now to the ones it had before the action. An action recorded by a
+    release before ADR-0013 can name ``reject`` as the decision to go back to: the
+    shot goes back to undecided, which is what that value now reads as. An action
+    recorded before stars (ADR-0022) has no ``old_rating``: a shot it sets back to
+    keep gets none, which is what every shot had then. Raises :class:`ApiError`
+    when the roll is past review or has nothing left to undo.
     """
     if roll.state not in REVIEWABLE_ROLL_STATES:
         open_states = " or ".join(s for s in RollState if s in REVIEWABLE_ROLL_STATES)
@@ -117,18 +135,21 @@ def undo(catalogue: Catalogue, roll: Roll) -> tuple[str, tuple[Change, ...]]:
         )
     event = pending[-1]
     action = str(event.detail["id"])
+    changes = list(reversed(event.detail["changes"]))
     made = catalogue.set_decisions(
         roll.id,
-        [
-            (change["shot_id"], Decision(change["old"]).shown)
-            for change in reversed(event.detail["changes"])
-        ],
+        [(change["shot_id"], Decision(change["old"]).shown) for change in changes],
         actor=ACTOR,
         action=DECISION_UNDONE,
         detail={"undoes": action},
         always_record=True,
+        ratings={
+            change["shot_id"]: change.get("old_rating")
+            for change in changes
+            if Decision(change["old"]).shown is Decision.KEEP
+        },
     )
-    return action, tuple(Change(change.shot_id, change.old, change.new) for change in made)
+    return action, tuple(Change.made(change) for change in made)
 
 
 def undoable(catalogue: Catalogue, roll: Roll) -> int:

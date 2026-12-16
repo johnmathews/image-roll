@@ -9,9 +9,19 @@ from fastapi.testclient import TestClient
 
 from image_roll.catalogue.models import RollState, Stage
 from image_roll.catalogue.store import Catalogue
+from image_roll.catalogue.xmp import rating_packet
 from image_roll.config import Settings
 from tests.demo.support import tree
-from tests.web.support import error_of, events, keep_shots, roll_of, shots_of, stills
+from tests.web.support import (
+    clear_keeps,
+    error_of,
+    events,
+    keep_shots,
+    kept_at_start,
+    roll_of,
+    shots_of,
+    stills,
+)
 
 
 def files_of(settings: Settings, shot_ids: list[int]) -> dict[str, str]:
@@ -20,6 +30,19 @@ def files_of(settings: Settings, shot_ids: list[int]) -> dict[str, str]:
         return {
             str(record.rel_path): record.sha256
             for shot_id in shot_ids
+            for record in catalogue.list_files(shot_id=shot_id)
+        }
+
+
+def sidecars_of(settings: Settings, shot_ids: list[int]) -> dict[str, str]:
+    """The star sidecar promote writes beside each file of these shots that have stars, with its
+    checksum. The demo's shots with stars are RAW+JPEG or JPEG: each file gets one (ADR-0022)."""
+    rated = {shot.id: shot.rating for shot in shots_of(settings) if shot.rating is not None}
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        return {
+            f"{record.rel_path}.xmp": hashlib.sha256(rating_packet(rated[shot_id])).hexdigest()
+            for shot_id in shot_ids
+            if shot_id in rated
             for record in catalogue.list_files(shot_id=shot_id)
         }
 
@@ -48,6 +71,8 @@ def test_approve_promotes_the_kept_shots_and_returns_the_outbox_path(
     body = response.json()
     folder = dataset.outbox / roll.name
     expected = files_of(dataset, kept)
+    stars = sidecars_of(dataset, kept)
+    assert len(stars) == 2  # the demo's keeper with three stars is a RAW+JPEG shot
     assert set(body) == {"roll", "status", "outbox_path", "counts", "message"}
     assert body["status"] == "promoted"
     # The place in the dataset, never the server's full path.
@@ -64,9 +89,9 @@ def test_approve_promotes_the_kept_shots_and_returns_the_outbox_path(
     assert body["roll"]["upload"] == {"status": "ready", "reason": None}
     assert body["roll"]["counts"]["kept"] == len(kept)
     assert body["roll"]["counts"]["not_kept"] == 2
-    # The outbox holds exactly the kept shots' files, and READY.
+    # The outbox holds exactly the kept shots' files, the sidecars of their stars, and READY.
     assert (folder / "READY").is_file()
-    assert outbox_files(folder) == expected
+    assert outbox_files(folder) == expected | stars
     assert roll_of(dataset).state is RollState.APPROVED
     with Catalogue.open(dataset.catalogue_db) as catalogue:
         stages = {record.shot_id: record.stage for record in catalogue.list_files(roll_id=roll.id)}
@@ -102,21 +127,23 @@ def test_a_second_approve_is_a_409_that_says_where_the_roll_is(
 def test_approve_needs_no_body_and_keeps_only_the_shots_marked_keep(
     client: TestClient, dataset: Settings
 ) -> None:
-    """Acceptance criterion 1: three keeps, nothing else touched."""
+    """Acceptance criterion 1: three keeps beside the demo's two, nothing else touched."""
     roll = roll_of(dataset)
     total = len(shots_of(dataset))
-    kept = keep_shots(client, dataset, stills(dataset, 3))
+    kept = keep_shots(client, dataset, stills(dataset, 3)) + kept_at_start(dataset)
 
     response = client.post(f"/api/rolls/{roll.name}/approve", json={})
 
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "promoted"
-    assert body["counts"]["shots_promoted"] == 3
-    assert body["counts"]["shots_not_kept"] == total - 3
-    # The same bytes as the catalogue recorded, and no file of any other shot.
-    assert outbox_files(dataset.outbox / roll.name) == files_of(dataset, kept)
-    assert f"{total - 3} shots are not kept" in body["message"]
+    assert body["counts"]["shots_promoted"] == 5
+    assert body["counts"]["shots_not_kept"] == total - 5
+    # The same bytes as the catalogue recorded, the stars, and no file of any other shot.
+    assert outbox_files(dataset.outbox / roll.name) == files_of(dataset, kept) | sidecars_of(
+        dataset, kept
+    )
+    assert f"{total - 5} shots are not kept" in body["message"]
 
 
 def test_keep_all_promotes_undecided_shots_too(client: TestClient, dataset: Settings) -> None:
@@ -137,8 +164,9 @@ def test_approving_a_roll_with_no_shot_kept_is_a_409_that_asks_for_confirmation(
     client: TestClient, dataset: Settings
 ) -> None:
     """Acceptance criterion 2 (and F2): nothing is approved until the request says
-    ``keep_nothing``. The roll here is untouched: every shot is undecided."""
+    ``keep_nothing``. The demo's own keeps are cleared first: every shot is undecided."""
     roll = roll_of(dataset)
+    clear_keeps(client, dataset)
     everything = [shot.id for shot in shots_of(dataset)]
     before = events(dataset)
 
@@ -166,6 +194,7 @@ def test_approving_with_keep_nothing_records_that_nothing_is_kept_and_finishes_t
     client: TestClient, dataset: Settings
 ) -> None:
     roll = roll_of(dataset)
+    clear_keeps(client, dataset)
     everything = [shot.id for shot in shots_of(dataset)]
 
     response = client.post(f"/api/rolls/{roll.name}/approve", json={"keep_nothing": True})
@@ -202,6 +231,7 @@ def test_keep_nothing_on_a_roll_with_a_kept_shot_is_a_409_and_clears_no_keep(
 ) -> None:
     """The confirmation went stale: a shot was kept after the app asked for it."""
     roll = roll_of(dataset)
+    clear_keeps(client, dataset)
     everything = [shot.id for shot in shots_of(dataset)]
     client.put(f"/api/shots/{everything[0]}/decision", json={"decision": "keep"})
     before = events(dataset)
@@ -225,6 +255,7 @@ def test_a_roll_approved_with_no_shot_kept_and_no_confirmation_waits_for_keep_no
 ) -> None:
     """The last keep was cleared while a promote copied: the approved roll still asks."""
     roll = roll_of(dataset)
+    clear_keeps(client, dataset)
     with Catalogue.open(dataset.catalogue_db) as catalogue:
         # As promote leaves it: the approving event with this release's rule, then the state.
         catalogue.record_event(

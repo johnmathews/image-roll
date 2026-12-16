@@ -11,6 +11,10 @@ catalogue, and only then remove the source. A run that stops anywhere is
 finished by the next one, which recognises its own earlier work by checksum.
 ``docs/promote-upload.md`` §13 has the steps and what a crash after each leaves.
 
+A sidecar promote wrote for a keeper's stars (ADR-0022) is no catalogued file and is
+not archived: once the upload has sent it, the tidy of ``30_done/<roll>/`` deletes it,
+recognised by its name and its exact bytes. ``library/`` holds catalogued files only.
+
 The inbox roll is never opened.
 """
 
@@ -39,6 +43,7 @@ from image_roll.catalogue.models import (
     Stage,
 )
 from image_roll.catalogue.store import Catalogue
+from image_roll.catalogue.xmp import generated_sidecars
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 
@@ -268,8 +273,8 @@ def _archive(catalogue: Catalogue, settings: Settings, roll: Roll, done: Path) -
             folders.add(str(path.parent))
             in_library += 1
     was_there = os.path.lexists(done)
-    removed, left = _tidy_done(done)
-    changed = bool(archived or cleared or (was_there and removed))
+    removed, left, sidecars = _tidy_done(done, catalogue.list_files(roll_id=roll.id))
+    changed = bool(archived or cleared or sidecars or (was_there and removed))
     days = tuple(sorted(folders))
     if changed and in_library:
         catalogue.record_event(
@@ -281,6 +286,7 @@ def _archive(catalogue: Catalogue, settings: Settings, roll: Roll, done: Path) -
                 "folders": list(days),
                 "library": str(settings.library),
                 "done_removed": removed,
+                "sidecars_removed": sidecars,
             },
         )
     if not in_library:
@@ -674,18 +680,22 @@ def _sync_folder(folder: Path) -> None:
         os.close(descriptor)
 
 
-def _tidy_done(done: Path) -> tuple[bool, tuple[str, ...]]:
-    """Remove the markers and the empty folders of ``30_done/<roll>/``.
+def _tidy_done(done: Path, records: Sequence[FileRecord]) -> tuple[bool, tuple[str, ...], int]:
+    """Remove the markers, promote's star sidecars and the empty folders of ``30_done/<roll>/``.
 
-    Returns whether the folder is gone, and what it still holds. Nothing but a
-    marker file and an empty folder is removed.
+    Returns whether the folder is gone, what it still holds and how many sidecars went.
+    Nothing but a marker file, a sidecar that holds exactly the bytes promote writes
+    beside one of ``records`` (ADR-0022) and an empty folder is removed.
     """
     if not done.is_dir():
-        return not os.path.lexists(done), ()
+        return not os.path.lexists(done), (), 0
     for name in MARKERS:
         marker = done / name
         if marker.is_file():
             marker.unlink()
+    sidecars = generated_sidecars(done, records)
+    for sidecar in sidecars:
+        done.joinpath(*sidecar.parts).unlink()
     for current, _, _ in os.walk(done, topdown=False):
         try:
             Path(current).rmdir()
@@ -694,11 +704,11 @@ def _tidy_done(done: Path) -> tuple[bool, tuple[str, ...]]:
                 raise
     if not done.exists():
         _sync_folder(done.parent)
-        return True, ()
+        return True, (), len(sidecars)
     left = sorted(
         path.relative_to(done).as_posix() for path in done.rglob("*") if not path.is_dir()
     )
-    return False, tuple(left)
+    return False, tuple(left), len(sidecars)
 
 
 @contextlib.contextmanager

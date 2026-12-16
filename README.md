@@ -182,7 +182,7 @@ Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime at
 - Keyboard shortcuts for keep and for clearing a keep.
 - Sliders for the scoring weights, with rankings updating live, to judge how well the scoring works.
 - An **Approve roll** button runs the promote step. It takes two presses, because approving can't be undone.
-- Decisions go into SQLite and are also written as XMP ratings.
+- Decisions go into SQLite. A kept shot can also get 1 to 5 stars, and promote sends them to Immich as an XMP sidecar beside each file of the outbox copy, never beside an original. A shot with a camera sidecar of its own reaches Immich without stars ([ADR-0022](docs/adr/0022-star-ratings-ride-on-keep.md)).
 
 ### Edits (non-destructive)
 

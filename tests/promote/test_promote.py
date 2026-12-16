@@ -478,6 +478,8 @@ def test_every_stage_change_and_the_approval_are_in_the_event_log(
         "files": 7,
         "keep_all": False,
         "outbox": str(settings.outbox / ROLL),
+        "sidecars_written": 0,
+        "stars_not_sent": [],
     }
 
 

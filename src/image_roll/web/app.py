@@ -30,6 +30,7 @@ from pydantic import (
     Field,
     StrictBool,
     StringConstraints,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -50,6 +51,8 @@ from image_roll.analysis.scoring import (
 from image_roll.analysis.signals import DEFAULT_SIGNALS
 from image_roll.catalogue.analysis_models import ShotRanking
 from image_roll.catalogue.models import (
+    MAX_RATING,
+    MIN_RATING,
     REJECT_RETENTION,
     REVIEWABLE_ROLL_STATES,
     Decision,
@@ -134,6 +137,21 @@ type _Settable = Annotated[
 
 class DecisionBody(_Body):
     decision: _Settable
+    #: A kept shot's stars, or ``None`` to clear them. Left out, the stars stay as they
+    #: are while the shot stays kept (ADR-0022). A whole number only: not 3.0, "3" or true.
+    rating: Annotated[int, Field(ge=MIN_RATING, le=MAX_RATING, strict=True)] | None = None
+
+    @field_validator("rating")
+    @classmethod
+    def _rating_only_with_keep(cls, value: int | None, info: ValidationInfo) -> int | None:
+        decision = info.data.get("decision")
+        if decision is not None and decision is not Decision.KEEP:
+            raise ValueError(
+                f"a rating goes with 'keep' only, and this request sets {decision.value!r}: "
+                "only a kept shot has stars. Send 'keep' with the rating, or leave 'rating' out "
+                "to clear the keep and its stars"
+            )
+        return value
 
 
 class DecisionsBody(_Body):
@@ -378,8 +396,14 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
         with open_catalogue() as catalogue:
             return preview_response(settings, catalogue, shot_id, size, request)
 
-    def decided(catalogue: Catalogue, roll: Roll, shots: list[Shot], decision: Decision) -> Json:
-        result = review.set_decisions(catalogue, roll, shots, decision)
+    def decided(
+        catalogue: Catalogue,
+        roll: Roll,
+        shots: list[Shot],
+        decision: Decision,
+        ratings: dict[int, int | None] | None = None,
+    ) -> Json:
+        result = review.set_decisions(catalogue, roll, shots, decision, ratings=ratings)
         return {
             "roll": roll.name,
             "action": result.action,
@@ -397,7 +421,9 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
         with writing, open_catalogue() as catalogue:
             shot = catalogue.get_shot(shot_id)
             roll = catalogue.get_roll_by_id(shot.roll_id)
-            return decided(catalogue, roll, [shot], body.decision)
+            # Only a rating the request names changes the stars: ``null`` clears them.
+            rated = {shot.id: body.rating} if "rating" in body.model_fields_set else None
+            return decided(catalogue, roll, [shot], body.decision, rated)
 
     @app.put("/api/rolls/{name}/decisions", dependencies=json_only)
     def set_decisions(name: str, body: DecisionsBody) -> Json:

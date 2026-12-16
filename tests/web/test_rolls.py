@@ -18,7 +18,7 @@ from image_roll.catalogue.models import (
 )
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
-from image_roll.demo.build import DEMO_SHOTS
+from image_roll.demo.build import DEMO_KEEPERS, DEMO_SHOTS
 from image_roll.web.app import create_app
 from image_roll.web.payloads import format_label
 from tests.demo.support import new_settings
@@ -96,8 +96,8 @@ def test_rolls_lists_the_demo_roll_with_its_state_and_counts(
         "created_at": roll.created_at.isoformat(),
         "counts": {
             "shots": len(DEMO_SHOTS),
-            "kept": 0,
-            "not_kept": len(DEMO_SHOTS),
+            "kept": len(DEMO_KEEPERS),
+            "not_kept": len(DEMO_SHOTS) - len(DEMO_KEEPERS),
             "deleted": 0,
             "videos": videos,
         },
@@ -131,8 +131,9 @@ def test_rolls_come_newest_first_and_count_decisions(client: TestClient, dataset
         "videos": 0,
     }
     counts = rolls[1]["counts"]
-    assert (counts["kept"], counts["deleted"]) == (2, 0)
-    assert counts["not_kept"] == counts["shots"] - 2
+    # Two keeps here, beside the two the demo starts with.
+    assert (counts["kept"], counts["deleted"]) == (2 + len(DEMO_KEEPERS), 0)
+    assert counts["not_kept"] == counts["shots"] - 2 - len(DEMO_KEEPERS)
 
 
 @pytest.mark.parametrize(
@@ -288,6 +289,7 @@ def test_a_shot_carries_what_the_contact_sheet_draws(detail: Json, shared: Setti
             "frame",
             "shape",
             "decision",
+            "rating",
             "outcome",
             "capture_time",
             "format_label",
@@ -300,7 +302,8 @@ def test_a_shot_carries_what_the_contact_sheet_draws(detail: Json, shared: Setti
         assert listed["key"] == shot.key
         assert listed["name"] == shot.key.rsplit("/", 1)[-1]
         assert listed["shape"] == shot.shape.value
-        assert listed["decision"] == "undecided"
+        assert listed["decision"] == shot.decision.value
+        assert listed["rating"] == shot.rating
         assert listed["outcome"] is None  # the roll is under review
         assert listed["capture_time"] == (
             None if shot.capture_time is None else shot.capture_time.isoformat()
