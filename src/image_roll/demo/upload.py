@@ -2,10 +2,12 @@
 
 ``image-roll demo-upload`` marks keep the best shot of each burst and every
 single, approves the roll, then runs the real upload, archive and close
-(``image_roll.upload.immich_go``). The one stand-in is immich-go:
-:mod:`image_roll.demo.stand_in`, which contacts no server and logs the files
-named here as left out of the upload, so the catalogue records them as not in
-Immich (ADR-0014) and the app's note can show them (docs/api.md §2.2).
+(``image_roll.upload.immich_go``). The stand-ins are immich-go and Immich
+(:mod:`image_roll.demo.stand_in`). The stand-in immich-go contacts no server and
+logs the files named here as left out of the upload, so the catalogue records
+them as not in Immich (ADR-0014) and the app's note can show them (docs/api.md
+§2.2). The stand-in Immich answers the check by checksum after the upload
+(ADR-0019) on a port of ``127.0.0.1``, and holds every file it is asked about.
 """
 
 from __future__ import annotations
@@ -33,8 +35,7 @@ LEFT_OUT: tuple[str, ...] = ("none", "one", "many")
 ACTOR = "demo"
 #: The decision action's name, as the review API logs one (docs/api.md §5).
 DECISION_ACTION = "decision_action"
-#: What the stand-in is told. It sends nothing to either.
-STAND_IN_SERVER = "http://immich.demo.invalid"
+#: The key the stand-ins are given. The stand-in Immich's address is a port of 127.0.0.1.
 STAND_IN_KEY = "demo-stand-in-key-not-a-secret"
 
 _UNKNOWN = ("discovered unknown file", "useless file")
@@ -61,7 +62,7 @@ def upload_demo_roll(settings: Settings, left_out: str) -> UploadResult:
     ``left_out`` is one of :data:`LEFT_OUT`. Only the demo roll is touched, and only
     while it is under review: a dataset with no demo roll, or a demo roll already
     approved, raises :class:`DemoUploadError` and nothing changes. The Immich settings
-    of ``settings`` are never used: the stand-in gets its own.
+    of ``settings`` are never used: the stand-ins get their own.
     """
     if left_out not in LEFT_OUT:
         raise ValueError(f"left_out must be one of {LEFT_OUT}, not {left_out!r}")
@@ -93,7 +94,10 @@ def upload_demo_roll(settings: Settings, left_out: str) -> UploadResult:
         )
         promote_roll(catalogue, settings, roll.name)
         kept = [record for record in records if record.shot_id in keep]
-        with tempfile.TemporaryDirectory(prefix="image-roll-demo-immich-go-") as temporary:
+        with (
+            tempfile.TemporaryDirectory(prefix="image-roll-demo-immich-go-") as temporary,
+            stand_in.immich(STAND_IN_KEY) as server,
+        ):
             folder = Path(temporary)
             program = folder / "immich-go"
             program.write_text(stand_in.script(folder))
@@ -102,7 +106,7 @@ def upload_demo_roll(settings: Settings, left_out: str) -> UploadResult:
             stand = replace(
                 settings,
                 immich_go=str(program),
-                immich_server=STAND_IN_SERVER,
+                immich_server=server,
                 immich_api_key=STAND_IN_KEY,
             )
             return upload_roll(catalogue, stand, roll.name)

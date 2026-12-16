@@ -115,7 +115,7 @@ Search lists passages of image-roll's own docs and asks the documentation server
 
 ### 2.2 A demo roll with files not in Immich
 
-`image-roll demo-upload LEFT_OUT` takes the demo roll past review, so the app's note of files not in Immich (§4.2.2) can be seen and tested without Immich. It marks keep the best shot of each burst and every single, approves the roll, then runs the real upload, archive and close. The one stand-in is immich-go: a script the command writes into a temporary folder, which contacts no server and writes a log that names the files to leave out, as immich-go 0.32.0 names a file it does not upload.
+`image-roll demo-upload LEFT_OUT` takes the demo roll past review, so the app's note of files not in Immich (§4.2.2) can be seen and tested without Immich. It marks keep the best shot of each burst and every single, approves the roll, then runs the real upload, archive and close. The stand-ins are immich-go, a script the command writes into a temporary folder, which contacts no server and writes a log that names the files to leave out as immich-go 0.32.0 names a file it does not upload, and a small Immich on 127.0.0.1, which answers the upload's checksum check and holds every file it is asked about.
 
 | `LEFT_OUT` | The roll's `not_in_immich` then lists |
 | --- | --- |
@@ -276,9 +276,9 @@ It is `null` until the roll's upload is recorded: under review, `approved` and `
 | `files` | array | every one of them, in the order catalogued |
 | `files[].path` | string | the file's path in the roll |
 | `files[].library_path` | string or `null` | where its copy is, relative to the photos root: `library/YYYY/MM/DD/<name>`. `null` until the archive has moved it there |
-| `files[].reason` | string | what immich-go's log said about the file: the event's name, and its reason when the log gives one |
+| `files[].reason` | string | why the file is not in Immich: what immich-go's log said (the event's name, and its reason when the log gives one), or "not found in Immich by checksum" or "in Immich's trash" from the check after the upload ([ADR-0019](adr/0019-in-immich-needs-a-checksum-match.md)) |
 
-1. A file Immich already held as a duplicate counts as in Immich and is not listed.
+1. A file counts as in Immich, and is not listed, only when Immich holds an asset with its SHA-1 that is not in Immich's trash. A file immich-go reports as a duplicate is no exception.
 2. The list is read from the catalogue, never from immich-go's log. A roll uploaded before the catalogue kept the fact lists nothing.
 3. Such a file is a kept file like the others: it is archived into `library/`, and `counts` count its shot as kept. To put it in Immich, a person uploads it from `library_path` by hand.
 

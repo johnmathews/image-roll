@@ -1012,21 +1012,21 @@ describe('every message with several facts, as a heading and a list', () => {
   it('lists why a file isn’t in Immich, then what to do', () => {
     expect(copy.notInImmich.detail(1, true)).toEqual({
       items: [
-        'immich-go left it out of the upload.',
+        'The upload didn’t put it in Immich.',
         'It’s in the library with the other kept files.',
       ],
       closing: 'To put it in Immich, upload it from there by hand.',
     })
     expect(copy.notInImmich.detail(14, true)).toEqual({
       items: [
-        'immich-go left them out of the upload.',
+        'The upload didn’t put them in Immich.',
         'They’re in the library with the other kept files.',
       ],
       closing: 'To put one in Immich, upload it from there by hand.',
     })
     expect(copy.notInImmich.detail(1, false)).toEqual({
       items: [
-        'immich-go left it out of the upload.',
+        'The upload didn’t put it in Immich.',
         'It goes into the library with the other kept files when the roll is closed.',
         'The list gives its path in the roll.',
       ],
@@ -1034,7 +1034,7 @@ describe('every message with several facts, as a heading and a list', () => {
     })
     expect(copy.notInImmich.detail(2, false)).toEqual({
       items: [
-        'immich-go left them out of the upload.',
+        'The upload didn’t put them in Immich.',
         'They go into the library with the other kept files when the roll is closed.',
         'The list gives their paths in the roll.',
       ],

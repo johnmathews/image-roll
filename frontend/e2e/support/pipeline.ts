@@ -2,9 +2,12 @@
  * Takes a demo's roll through the steps that follow Approve, with the real commands: decide,
  * approve, upload, archive and close. Nothing here fakes an API answer.
  *
- * The one stand-in is `immich-go`: the same script the Python upload tests use
- * (`tests/upload/fake_immich_go.py`), which never contacts a server. `image-roll upload` runs
- * it, records the upload, copies the kept files to `library/` and closes the roll.
+ * The stand-ins are `immich-go` and Immich. `immich-go` is the same script the Python upload
+ * tests use (`tests/upload/fake_immich_go.py`), which never contacts a server. Immich is a server
+ * on a port of 127.0.0.1 that answers the check by checksum after the upload (ADR-0019) as Immich
+ * does for a file it holds, as the demo's stand-in does (`image_roll.demo.stand_in`).
+ * `image-roll upload` runs the script, checks the files, records the upload, copies the kept
+ * files to `library/` and closes the roll.
  *
  * A close refuses a roll whose `_rejected/<roll>/` folder exists already and changes nothing
  * (docs/promote-upload.md §14). `uploadedNotClosed` uses that to stop a roll at `uploaded`, and
@@ -12,6 +15,8 @@
  */
 import { execFile } from 'node:child_process'
 import { chmod, mkdir, readFile, rmdir, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
@@ -35,29 +40,78 @@ async function standIn(root: string): Promise<string> {
   return script
 }
 
+/** The key both stand-ins are given. */
+const STAND_IN_KEY = 'stand-in-key-0123456789abcdef'
+
+/**
+ * Runs `body` with a stand-in Immich on a port of 127.0.0.1, given its address. It answers
+ * `POST /api/assets/bulk-upload-check` with the stand-in key as Immich answers for a file it
+ * holds, and anything else with 404 or 401.
+ */
+async function withStandInImmich<T>(body: (server: string) => Promise<T>): Promise<T> {
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = []
+    request.on('data', (chunk: Buffer) => chunks.push(chunk))
+    request.on('end', () => {
+      const answer = (status: number, payload: unknown): void => {
+        response.writeHead(status, { 'Content-Type': 'application/json' })
+        response.end(JSON.stringify(payload))
+      }
+      if (request.headers['x-api-key'] !== STAND_IN_KEY) {
+        answer(401, { message: 'Invalid API key' })
+      } else if (request.method !== 'POST' || request.url !== '/api/assets/bulk-upload-check') {
+        answer(404, { message: `Cannot ${request.method} ${request.url}` })
+      } else {
+        const { assets } = JSON.parse(Buffer.concat(chunks).toString()) as {
+          assets: { id: string }[]
+        }
+        answer(200, {
+          results: assets.map(({ id }) => ({
+            id,
+            action: 'reject',
+            reason: 'duplicate',
+            assetId: `stand-in-${id}`,
+            isTrashed: false,
+          })),
+        })
+      }
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address() as AddressInfo
+  try {
+    return await body(`http://127.0.0.1:${port}`)
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+}
+
 interface Ran {
   ok: boolean
   output: string
 }
 
-/** Runs one image-roll command against the demo's dataset, with the upload stand-in. */
+/** Runs one image-roll command against the demo's dataset, with the upload's stand-ins. */
 async function imageRoll(demo: Demo, args: string[]): Promise<Ran> {
-  const env = {
-    ...demoEnv(demo.root),
-    IMAGE_ROLL_IMMICH_GO: await standIn(demo.root),
-    IMAGE_ROLL_IMMICH_SERVER: 'http://immich.test:2283',
-    IMAGE_ROLL_IMMICH_API_KEY: 'stand-in-key-0123456789abcdef',
-  }
-  try {
-    const { stdout, stderr } = await run(join(REPO, '.venv', 'bin', 'image-roll'), args, {
-      cwd: REPO,
-      env,
-    })
-    return { ok: true, output: stdout + stderr }
-  } catch (failure) {
-    const { stdout = '', stderr = '' } = failure as { stdout?: string; stderr?: string }
-    return { ok: false, output: stdout + stderr }
-  }
+  const program = await standIn(demo.root)
+  return withStandInImmich(async (server) => {
+    const env = {
+      ...demoEnv(demo.root),
+      IMAGE_ROLL_IMMICH_GO: program,
+      IMAGE_ROLL_IMMICH_SERVER: server,
+      IMAGE_ROLL_IMMICH_API_KEY: STAND_IN_KEY,
+    }
+    try {
+      const { stdout, stderr } = await run(join(REPO, '.venv', 'bin', 'image-roll'), args, {
+        cwd: REPO,
+        env,
+      })
+      return { ok: true, output: stdout + stderr }
+    } catch (failure) {
+      const { stdout = '', stderr = '' } = failure as { stdout?: string; stderr?: string }
+      return { ok: false, output: stdout + stderr }
+    }
+  })
 }
 
 async function send(demo: Demo, method: string, path: string, body: unknown): Promise<Response> {
