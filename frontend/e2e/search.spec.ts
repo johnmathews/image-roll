@@ -98,7 +98,9 @@ test('⏎ right after more typing opens the shot the newer words find, never an 
   await openSheet(page, demo)
   await openSearch(page)
   await page.keyboard.type('DEMO00')
-  await expect(options(page).first()).toContainText('DEMO0001')
+  // The older words' results are in. Which shot leads them follows the ranking.
+  await expect(options(page).first()).toContainText('DEMO00')
+  await expect(options(page)).not.toHaveCount(1)
   await page.keyboard.type('05')
   await page.keyboard.press('Enter')
   // Nothing opens from the older results; ⏎ once the newer words' answer is in opens it.
