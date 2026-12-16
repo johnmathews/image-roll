@@ -1,6 +1,6 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-15. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. `image-roll-upload.timer` and the nudge after `READY` came later. The first nudge (a change to the outbox folder's times) did not start the unit under the guest's systemd 257; the dot-file nudge that replaced it passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) came on 2026-12-14 and has not run on the guest. **Supersedes:** none. **Covers:** `deploy/`.
+**Status:** draft. **Last updated:** 2026-12-16. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. `image-roll-upload.timer` and the nudge after `READY` came later. The first nudge (a change to the outbox folder's times) did not start the unit under the guest's systemd 257; the dot-file nudge that replaced it passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) came on 2026-12-14 and has not run on the guest. **Supersedes:** none. **Covers:** `deploy/`.
 
 > Purpose
 >
@@ -82,7 +82,7 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
 ```
 
 1. Before the first start of a release that brings catalogue schema 4, stop the web app and the ingest and upload units and back up the catalogue with the `.backup` command in §2 item 6: the migration is one-way, and the previous release refuses to open a catalogue at schema 4, so that backup is the only way back.
-2. Schema 4 is the release that keeps only the keepers ([ADR-0010](adr/0010-keep-only-the-keepers.md)). The first `image-roll upload --all-ready` after that upgrade archives and closes every roll an earlier release uploaded: each kept file moves from `30_done/` to `library/`, its inbox copy is removed once the `library/` copy has read back, and the files not kept move to `_rejected/<roll>/`. Their 14 days start then. The upload timer runs that command within 15 minutes of the units starting again (§5), and the path unit runs it when the next roll is approved. Run it by hand to do it now.
+2. Schema 4 is the release that keeps only the keepers ([ADR-0010](adr/0010-keep-only-the-keepers.md)). The first `image-roll upload --all-ready` after that upgrade archives and closes every roll an earlier release uploaded: each kept file moves from `30_done/` to `library/`, its inbox copy is removed once the `library/` copy has read back, and the files not kept move to `_rejected/<roll>/`. Their 14 days start then. The upload timer runs that command at its next run (every 15 minutes from 09:00 to 23:45, §5), and the path unit runs it when the next roll is approved. Run it by hand to do it now.
 3. The first `image-roll sweep` closes the rolls that need no archive: those with nothing kept. `image-roll sweep --dry-run` lists them ("Would close").
 4. To look at the files a roll did not keep before their 14 days start, do it before those first runs, so before the upload timer is started again. Afterwards they are in `_rejected/<roll>/` (§7.4).
 5. **The release that keeps only the shots marked keep** ([ADR-0013](adr/0013-keep-or-nothing.md)) brings no migration. What changes on the day of the upgrade:
@@ -93,6 +93,7 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
 6. **The release that brings catalogue schema 6** keeps a password changed in the app in the catalogue ([ADR-0016](adr/0016-the-password-lives-in-the-catalogue-once-changed.md)). Back up the catalogue with the `.backup` command in §2 item 6 before its first start, with the web app and the ingest and upload units stopped. The migration is one-way: the previous release refuses a catalogue at schema 6, so that backup is the only way back. The migration adds an empty table and changes no row, so until someone changes the password the settings file's still logs in.
    1. To back out, stop the units, copy the backup over the catalogue and install the previous release. A password changed in the app since the upgrade goes with it, and the settings file's logs in again. So does any decision made since the backup.
    2. After the upgrade, a new hash in the settings file logs in only while the catalogue holds no password: see §4 item 9.
+7. **The release with quiet hours** changes both timers: the upload timer runs every 15 minutes from 09:00 to 23:45 and the sweep at 09:30, so nothing image-roll runs reads the dataset from midnight to 09:00. Neither timer file needs a local edit, so install both again from `deploy/systemd/` (§5), run `sudo systemctl daemon-reload`, then start the units. `systemctl list-timers 'image-roll-*'` shows the next run of each.
 
 ## 4. Configure
 
@@ -188,11 +189,11 @@ The web app listens on `127.0.0.1:8420` and has its own login (§4). Put Traefik
 
 The path unit starts one upload run when any roll in the outbox has a `READY` file. The upload renames `READY` before it starts immich-go, so a failed upload cannot start the unit again in a loop. The path unit sees a `READY` only when an event arrives on `20_outbox/` itself, so after it writes the marker promote makes and removes a short-lived `.nudge-` dot file in that folder ([promote-upload.md](promote-upload.md) §3.1). A `.nudge-` file left by a crash is harmless.
 
-`image-roll-upload.timer` starts the same service 5 minutes after boot and 15 minutes after each run ends, in case the path unit missed a `READY`. A run with nothing ready uploads nothing, retries no `FAILED` roll, and finishes any record, archive or close an earlier run left. `systemctl list-timers image-roll-upload.timer` shows the next run.
+`image-roll-upload.timer` starts the same service every 15 minutes from 09:00 to 23:45, in case the path unit missed a `READY`. It does not run from midnight to 09:00, so the dataset's disks can spin down at night, and a boot starts no run. The times are the host's local time: to move the quiet hours, edit `OnCalendar` in the installed timer, check it with `systemd-analyze calendar '<value>'`, and run `sudo systemctl daemon-reload`. A run with nothing ready uploads nothing, retries no `FAILED` roll, and finishes any record, archive or close an earlier run left. `systemctl list-timers image-roll-upload.timer` shows the next run.
 
 ### 5.1 The sweep timer
 
-1. `image-roll-sweep.timer` starts `image-roll sweep` every day at 04:30, and soon after boot when the host was off at that time (`Persistent=true`). One run closes every roll that is ready, deletes the files not kept that were set aside 14 days ago or more, and retires finished rolls ([promote-upload.md](promote-upload.md) §15). It is the only part of image-roll that deletes a photo for good.
+1. `image-roll-sweep.timer` starts `image-roll sweep` every day at 09:30, after the quiet hours, and soon after boot when the host was off at that time (`Persistent=true`). One run closes every roll that is ready, deletes the files not kept that were set aside 14 days ago or more, and retires finished rolls ([promote-upload.md](promote-upload.md) §15). It is the only part of image-roll that deletes a photo for good.
 2. See what the next run would do, and when it runs:
 
    ```bash
@@ -211,7 +212,7 @@ The path unit starts one upload run when any roll in the outbox has a `READY` fi
    ```
 
    With chrony in place of systemd-timesyncd, enable `chrony-wait.service` instead. A VM restored from a snapshot or resumed from suspend starts with an old clock: check the first line before the next sweep.
-5. To pause the deletion, stop the timer: `sudo systemctl disable --now image-roll-sweep.timer`. Nothing else deletes a set-aside file. That pauses deletion only: every run of the upload service still closes the rolls that are ready, `nothing_kept` rolls included, and `image-roll-upload.timer` starts one every 15 minutes (§5). To pause closes as well, also run `sudo systemctl disable --now image-roll-upload.timer`, and approve no roll meanwhile, because the path unit starts the same run.
+5. To pause the deletion, stop the timer: `sudo systemctl disable --now image-roll-sweep.timer`. Nothing else deletes a set-aside file. That pauses deletion only: every run of the upload service still closes the rolls that are ready, `nothing_kept` rolls included, and `image-roll-upload.timer` starts one every 15 minutes from 09:00 to 23:45 (§5). To pause closes as well, also run `sudo systemctl disable --now image-roll-upload.timer`, and approve no roll meanwhile, because the path unit starts the same run.
 
 ## 6. Pass the card reader to the VM (Proxmox)
 
@@ -256,7 +257,7 @@ cat <root>/20_outbox/<roll>/FAILED            # the reason
 1. A failed roll stays in the outbox with a `FAILED` marker. It does not retry by itself.
 2. Fix the cause (server down, bad key), then run `image-roll upload <roll> --retry`.
 3. immich-go skips files Immich already has, so a retry is safe.
-4. `touch <root>/20_outbox/<roll>/READY`, then `sudo systemctl start image-roll-upload.service`, asks for the same retry through the upload unit. The path unit does not see a `READY` made inside a roll folder ([promote-upload.md](promote-upload.md) §3.1). Without the start the upload timer starts the retry within 15 minutes. Check first that no upload is running: `pgrep immich-go`.
+4. `touch <root>/20_outbox/<roll>/READY`, then `sudo systemctl start image-roll-upload.service`, asks for the same retry through the upload unit. The path unit does not see a `READY` made inside a roll folder ([promote-upload.md](promote-upload.md) §3.1). Without the start the upload timer starts the retry at its next run (§5). Check first that no upload is running: `pgrep immich-go`.
 5. Leave the folder in the outbox. A folder moved to `30_done/` by hand is never recorded as uploaded: `image-roll upload <roll>` refuses it and prints the `mv` command that puts it back.
 6. A folder that holds `UPLOADED` was uploaded cleanly and the catalogue does not record it yet. `image-roll upload <roll>` finishes the record without running immich-go, and so does the next run of the upload unit ([promote-upload.md](promote-upload.md) §9).
 

@@ -887,7 +887,8 @@ def _nudge_outbox(outbox: Path) -> None:
         logger.warning(
             "READY is written, but no file could be made in the outbox folder %s (%s), so "
             "the upload path unit may not see it. image-roll-upload.timer starts the upload "
-            "within 15 minutes. To start it now: systemctl start image-roll-upload.service",
+            "at its next run, every 15 minutes from 09:00 to 23:45. To start it now: "
+            "systemctl start image-roll-upload.service",
             outbox,
             error.strerror or error,
         )
