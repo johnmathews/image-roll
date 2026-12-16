@@ -146,7 +146,7 @@ Each has a README (use, states, what the consumer provides) and a preview in rea
 
 ## 7. Non-goals
 
-1. The edit view that the E key opens. Its design waits for the RAW development work.
+1. The edit view that ⇧E opens (call 66). Its design is picked ([the mockup](../brand/design-system/mockups/261216-edit-view/README.md), [ADR-0023](adr/0023-an-edit-stacks-on-its-original.md), [ADR-0024](adr/0024-the-first-edit-view-edits-jpg-and-heic.md)); it is not built yet.
 2. Settings and multi-user screens. The app has one user, whose user name and password are set on the server. The login screen has no "forgot password" link and no "remember me" box.
 3. Withdrawn on 2026-12-13: an ingest or card-progress screen. The server reports each card copy and analysis (`GET /api/progress`), and the owner asked to see it in the app. It is a band at the top of every screen, CardProgress, not a screen of its own (section 10, calls 56 to 59).
 4. Email, a landing page, a logo and an app icon. The browser tab has a small icon (section 10, call 46), used nowhere else.
@@ -199,7 +199,7 @@ Each row is a call for the owner to confirm or correct.
 | 21 | Component names use product words (ShotTile, ShotGroup). The gate bans strip and frame even in class names. | The gate matches letters anywhere in a preview, and one vocabulary serves code and copy. |
 | 22 | Glyph files are drawn in one mid brown (`#8a6e5c`). In a page they take their word's colour. | A file cannot follow the theme. The brown measures 3.5:1 or more on every surface in both themes. |
 | 23 | The cover line: "From the camera card to Immich, one roll at a time." | It restates the project's own one-line description. |
-| 24 | The design system draws Edit in the shortcut bar, the palette and the phone bar, as the mockup drew it. The app shows it faded until editing exists (call 48). | The README assigns E to edit. Section 12 asks whether it shows before the edit view exists. |
+| 24 | The design system draws Edit in the shortcut bar, the palette and the phone bar, as the mockup drew it. The app shows it faded until editing exists (call 48). | The README assigned E to edit; call 66 moved it to ⇧E. Section 12 asks whether it shows before the edit view exists. |
 | 25 | The toast stays 8 seconds. Z works after it has gone. | Long enough to read and reach for. The mockup set no time. |
 | 26 | A score shows as a whole number from 0 to 100, and so does each signal. | The catalogue stores a score to two places and a signal from 0 to 1. A caption has room for two digits. |
 | 27 | A shot the analysis could not read says "No preview" and "Not scored". A preview that fails to load in the browser says "Preview didn't load." with "Retry preview". | They are different failures. Only the second can be retried from the browser. |

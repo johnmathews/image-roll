@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The first Edit view</title>
+<meta name="claude:search" content="A design mockup of the first photo edit screen of a review app: exposure and contrast sliders, crop with ratio presets, before and after, save and cancel. Live screens at 1280px, 1000px and phone width in dark and light themes, with options for where the controls sit, how crop works, how the original is compared and how unsaved changes are left.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). The first Edit view (issue #14):
+  exposure, contrast and crop on one shot. Four questions, each with two options: where the
+  controls sit, how crop works, how the original is compared, and what Cancel does with changes
+  not saved. proto.js draws every screen live; every proposed value is a --candidate-* property
+  in proto.css. Dark first, then light.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-16, 64px);
+    max-width: 1200px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 82ch; }
+  .mockup-head h1, .option h2, .question h2, .option h3 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p, .question > p, .question-head p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .question { display: grid; gap: var(--space-8); }
+  .question-head { display: grid; gap: var(--space-2); max-width: 82ch; }
+  .option { display: grid; gap: var(--space-4, 16px); }
+  .option > p { max-width: 82ch; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  .panes { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4, 16px); }
+  .panes.is-phones { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+  .pane { min-width: 0; background: var(--canvas); color: var(--ink); border: 1px solid var(--line);
+          border-radius: var(--radius-lg, 10px); padding: var(--space-4, 16px); display: grid; gap: var(--space-3); align-content: start; }
+  .pane-label { color: var(--ink-secondary); margin: 0; }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .facts-list { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); max-width: 82ch; }
+  table.costs { border-collapse: collapse; max-width: 100%; }
+  table.costs th, table.costs td { text-align: left; vertical-align: top; padding: var(--space-1-5) var(--space-3) var(--space-1-5) 0; border-bottom: 1px solid var(--line); }
+  table.costs th { color: var(--ink-secondary); font-weight: 400; }
+  .wide { overflow-x: auto; }
+  code { font-family: var(--font-mono); font-size: 12px; }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-16 · image-roll · open · issue #14</p>
+    <h1 class="title-1">The first Edit view</h1>
+    <p class="body"><strong class="label">The question:</strong> how the first Edit view looks and behaves: exposure, contrast and crop on one shot, opened from the shot detail, the large view or the contact sheet with ⇧E, and left with Save edits or Cancel.</p>
+    <p class="body"><strong class="label">Stays as it is:</strong> the word Edit and its key ⇧E (call 66; E stays the large view), the shot detail, the large view and the sheet around it, every colour role, the 15px type ceiling, square corners, and the rule that every action has a key. The original is never changed: an edit is a list of settings saved with the shot, and the photo on screen is drawn from it.</p>
+    <p class="body"><strong class="label">Four questions</strong>, each with two options: where the controls sit, how crop works, how the original is compared, and what Cancel does with changes not saved. The phone and the way in and back follow the recommended answers. Two more questions, about what reaches Immich and whether the first version reads RAW, are at the end and in the README.</p>
+    <p class="body"><strong class="label">Try it:</strong> every screen on this page is live. Click one, then ↑ ↓ to choose, ← → to adjust (⇧ for five steps), R to crop, A for the next ratio, \ for the original, Z to undo, ⏎ to save and Esc to cancel. Drag a slider or a crop handle. <a href="try.html">try.html</a> is the view filling the window, with a switch for each answer and the theme; narrow it under 640px for the phone.</p>
+    <p class="body">Straighten is left out: it needs a rotation in the preview and the render, the largest crop that fits a turned photo, and a third control in crop mode. The crop section leaves room for it below the ratios.</p>
+  </header>
+
+  <!-- ===== Question 1 ===== -->
+  <section class="question" aria-labelledby="q1-h">
+    <div class="question-head">
+      <h2 class="title-2" id="q1-h">1. Where the controls sit</h2>
+      <p class="body">Both options open over the whole window, as the large view does: the roll list and the header go, and the photo gets the room. Each is drawn at a 1280 by 800 and a 1000 by 720 window, with 3 changes not saved: +0.7 EV, contrast +12 and a 3:2 crop.</p>
+    </div>
+
+    <section class="option" id="q1a" data-recommended aria-labelledby="q1a-h">
+      <div class="option-head"><h3 class="title-3" id="q1a-h">A. A side panel, as the shot detail has</h3><span class="label option-tag">Option A</span></div>
+      <p class="body">The photo on the left, a 280px panel on <code>panel</code> at the right (<code>--candidate-side</code>), the same width and place as the shot detail’s, so the eye finds the shot’s name and state where it always is. The panel holds Light (Exposure and Contrast), Crop, Compare and Reset edits, top to bottom in the order of the keys. The chosen slider, the one ← and → move, takes the palette’s highlighted row: a <code>tile</code> fill and the 2px <code>accent</code> marker. The head holds Cancel at the left, and at the right what is not saved and Save edits, the one primary button. The keys sit along the foot as the ShortcutBar.</p>
+      <p class="body"><strong class="label">Recommended:</strong> it is the shot detail’s layout, so nothing new to learn; a portrait photo keeps the window’s full height; and the panel has room for dodge and burn and a later straighten without a second row. The photo loses little: a 3:2 photo is drawn larger than in B at a 1280 window (934 against 863px wide), and about 4% smaller at 1000 (654 against 683px); each screen’s figure is under it. Cost: the panel’s 280px are always taken, even when only the photo is being looked at.</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">1280 window · dark</p><div data-ev='{"w":1280,"h":800,"layout":"side"}'></div><p class="caption ev-readout" data-readout></p></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">1280 window · light</p><div data-ev='{"w":1280,"h":800,"layout":"side"}'></div><p class="caption ev-readout" data-readout></p></div>
+        <div class="pane" data-theme="dark"><p class="label pane-label">1000 window · dark</p><div data-ev='{"w":1000,"h":720,"layout":"side"}'></div><p class="caption ev-readout" data-readout></p></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">1000 window · light</p><div data-ev='{"w":1000,"h":720,"layout":"side","start":{"tool":"ct"}}'></div><p class="caption ev-readout" data-readout></p></div>
+      </div>
+      <ul class="measures caption">
+        <li data-fg="var(--candidate-rail)" data-bg="var(--panel)" data-min="3">The rail on the panel</li>
+        <li data-fg="var(--candidate-rail)" data-bg="var(--tile)" data-min="3">The rail on the chosen row</li>
+        <li data-fg="var(--candidate-fill)" data-bg="var(--panel)" data-min="3">The fill from 0 to the value</li>
+        <li data-fg="var(--candidate-thumb)" data-bg="var(--panel)" data-min="3">The thumb on the panel</li>
+        <li data-fg="var(--candidate-thumb)" data-bg="var(--tile)" data-min="3">The thumb on the chosen row</li>
+        <li data-fg="var(--accent)" data-bg="var(--tile)" data-min="3">The chosen row’s marker</li>
+        <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="4.5">“3 changes not saved”</li>
+        <li data-fg="var(--ink-secondary)" data-bg="var(--canvas)" data-min="4.5">“No changes”</li>
+      </ul>
+    </section>
+
+    <section class="option" id="q1b" aria-labelledby="q1b-h">
+      <div class="option-head"><h3 class="title-3" id="q1b-h">B. The tools in a row under the photo</h3><span class="label option-tag">Option B</span></div>
+      <p class="body">The photo takes the full width; the tools sit in one row on <code>panel</code> under it, then the keys. The shot’s number and name move into the head. In crop mode the row swaps to the ratios and the crop’s buttons. Cost: the row takes height, the scarcer side of a landscape window, so a 3:2 photo is drawn smaller than in A at 1280 and only a little larger at 1000; a portrait photo loses more. The row wraps to two lines at 1000px, and every tool added later (dodge and burn) takes width from this row or a new one. The shot’s state word has no place.</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">1280 window · dark</p><div data-ev='{"w":1280,"h":800,"layout":"bottom"}'></div><p class="caption ev-readout" data-readout></p></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">1280 window · light</p><div data-ev='{"w":1280,"h":800,"layout":"bottom"}'></div><p class="caption ev-readout" data-readout></p></div>
+        <div class="pane" data-theme="dark"><p class="label pane-label">1000 window · dark</p><div data-ev='{"w":1000,"h":720,"layout":"bottom"}'></div><p class="caption ev-readout" data-readout></p></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">1000 window · light, in crop mode</p><div data-ev='{"w":1000,"h":720,"layout":"bottom","start":{"cropping":true}}'></div><p class="caption ev-readout" data-readout></p></div>
+      </div>
+      <ul class="measures caption">
+        <li data-fg="var(--candidate-rail)" data-bg="var(--panel)" data-min="3">The rail on the panel</li>
+        <li data-fg="var(--candidate-thumb)" data-bg="var(--tile)" data-min="3">The thumb on the chosen row</li>
+      </ul>
+    </section>
+  </section>
+
+  <!-- ===== Question 2 ===== -->
+  <section class="question" aria-labelledby="q2-h">
+    <div class="question-head">
+      <h2 class="title-2" id="q2-h">2. How crop works</h2>
+      <p class="body">The ratios are Free, Original (the photo’s own shape: 3:2 from the X100VI, 4:3 from an iPhone), 3:2, 4:3, 1:1 and 16:9, a radio group of six. A ratio keeps the crop about as large as it was, centred where it was. “Swap to portrait” turns the ratio; it is absent on 1:1. The crop’s edge is a 1px <code>ink</code> line over a 1px <code>canvas</code> halo, as the pencil mark has a halo, so it shows on any photo. Each of the eight handles is a button: Tab reaches it and the arrows move it. Rule-of-thirds lines show while a handle is dragged. Drawn in Question 1’s option A.</p>
+    </div>
+
+    <section class="option" id="q2a" data-recommended aria-labelledby="q2a-h">
+      <div class="option-head"><h3 class="title-3" id="q2a-h">A. Crop is a mode: R, then ⏎ or Esc</h3><span class="label option-tag">Option A</span></div>
+      <p class="body">Outside crop mode the photo is drawn cropped, as it will be. R (or “Crop photo”) shows the whole photo with the crop on it and the cut-away part shaded in <code>canvas</code> at 72% (<code>--candidate-crop-shade</code>); the arrows move the crop, A steps through the ratios, O swaps, ⏎ applies and Esc puts the crop back as it was. Exposure and contrast wait while cropping.</p>
+      <p class="body"><strong class="label">Recommended:</strong> the photo is judged clean and cropped, as it will reach Immich; the shade and the handles are on screen only while cropping, which keeps the brand’s rule that nothing is drawn over a photo (brand design, §9.6) everywhere else; and the arrows have one job at a time. Cost: one more key and one more state.</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">1000 window · dark, in crop mode</p><div data-ev='{"w":1000,"h":720,"start":{"cropping":true}}'></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">1000 window · light, in crop mode, 1:1</p><div data-ev='{"w":1000,"h":720,"start":{"cropping":true,"cur":{"ev":0.7,"ct":12,"crop":{"x":0.2,"y":0.05,"w":0.6,"h":0.9},"ratio":"1:1","portrait":false}}}'></div></div>
+      </div>
+      <ul class="measures caption">
+        <li data-fg="var(--candidate-crop-line)" data-bg="var(--canvas)" data-min="3">The crop’s edge against its halo</li>
+        <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="3">The chosen ratio’s border</li>
+        <li data-fg="var(--ink)" data-bg="var(--tile)" data-min="4.5">The chosen ratio’s words</li>
+        <li data-fg="var(--control-border)" data-bg="var(--panel)" data-min="3">A ratio’s border</li>
+      </ul>
+    </section>
+
+    <section class="option" id="q2b" aria-labelledby="q2b-h">
+      <div class="option-head"><h3 class="title-3" id="q2b-h">B. The crop is always on the photo</h3><span class="label option-tag">Option B</span></div>
+      <p class="body">The whole photo always shows, with the crop, its handles and the shade on it; the ratios sit in the panel all the time and A steps through them. No crop mode, no R. Cost: the cropped photo is never seen alone until Save; the shade sits beside the photo while its exposure is judged; the handles are always over the photo; and the arrows reach the crop only through Tab to a handle.</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">1000 window · dark</p><div data-ev='{"w":1000,"h":720,"crop":"always"}'></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">1000 window · light</p><div data-ev='{"w":1000,"h":720,"crop":"always"}'></div></div>
+      </div>
+    </section>
+  </section>
+
+  <!-- ===== Question 3 ===== -->
+  <section class="question" aria-labelledby="q3-h">
+    <div class="question-head">
+      <h2 class="title-2" id="q3-h">3. Seeing the original</h2>
+      <p class="body">One key, \ (as in Lightroom), and one toggle button in Compare. The original is the file the edit reads, with no crop. Nothing is drawn over the photo in either option: the words sit above it.</p>
+    </div>
+
+    <section class="option" id="q3a" data-recommended aria-labelledby="q3a-h">
+      <div class="option-head"><h3 class="title-3" id="q3a-h">A. In place: \ swaps the photo</h3><span class="label option-tag">Option A</span></div>
+      <p class="body">\ (or “Show original”, pressed) draws the original where the edit was, at the same size, and “Showing the original” sits above it in <code>ink</code>, with the key to go back. \ again shows the edit. A toggle, not a held key: a held key acts once in this app, and a toggle works for a screen reader and a phone.</p>
+      <p class="body"><strong class="label">Recommended:</strong> the photo keeps its full size, and flipping between the two in one place is how a change in exposure is seen best.</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">1000 window · dark, showing the original</p><div data-ev='{"w":1000,"h":720,"start":{"original":true}}'></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">1000 window · light, showing the original</p><div data-ev='{"w":1000,"h":720,"start":{"original":true}}'></div></div>
+      </div>
+    </section>
+
+    <section class="option" id="q3b" aria-labelledby="q3b-h">
+      <div class="option-head"><h3 class="title-3" id="q3b-h">B. Side by side</h3><span class="label option-tag">Option B</span></div>
+      <p class="body">\ (or “Show side by side”) splits the stage: the original on the left, the edit on the right, each fitted in half the width under its word. Cost: each photo is drawn at under half the size, a crop changes the shapes so the two never line up, and on a phone the halves are too small to judge.</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">1000 window · dark</p><div data-ev='{"w":1000,"h":720,"compare":"split","start":{"original":true}}'></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">1000 window · light</p><div data-ev='{"w":1000,"h":720,"compare":"split","start":{"original":true}}'></div></div>
+      </div>
+    </section>
+  </section>
+
+  <!-- ===== Question 4 ===== -->
+  <section class="question" aria-labelledby="q4-h">
+    <div class="question-head">
+      <h2 class="title-2" id="q4-h">4. Cancel with changes not saved</h2>
+      <p class="body">The head always says what is not saved, in words: “3 changes not saved” in <code>ink</code>, or “No changes” in <code>ink-secondary</code>. A change is a control whose value differs from the saved one (exposure, contrast, crop), so it counts up to 3. Save edits saves them all, goes back where ⇧E was pressed and says “Saved the edits on DSCF4133.” with Undo. Closing the tab with changes not saved asks the browser’s own question.</p>
+    </div>
+
+    <section class="option" id="q4a" data-recommended aria-labelledby="q4a-h">
+      <div class="option-head"><h3 class="title-3" id="q4a-h">A. Cancel leaves at once, and Undo brings the changes back</h3><span class="label option-tag">Option A</span></div>
+      <p class="body">Esc or Cancel goes back with nothing saved, and the toast says “Discarded 3 changes on DSCF4133.” with Undo; Z or Undo opens the Edit view again with the changes as they were. Drawn just after Cancel, on the shot detail.</p>
+      <p class="body"><strong class="label">Recommended:</strong> the house rule, undo in place of a question (voice.md). One press leaves, and nothing is lost to a stray Esc while the toast shows.</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">1000 window · dark, just after Cancel</p><div data-ev='{"w":1000,"h":640,"view":"detail","start":{"toast":{"text":"Discarded 3 changes on DSCF4133.","undo":"reopen"},"stash":{"cur":{"ev":0.7,"ct":12,"crop":{"x":0.05,"y":0.07,"w":0.86,"h":0.86},"ratio":"3:2","portrait":false},"hist":[]},"saved":{"ev":0,"ct":0,"crop":{"x":0,"y":0,"w":1,"h":1},"ratio":"original","portrait":false}}}'></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">1000 window · light, just after Cancel</p><div data-ev='{"w":1000,"h":640,"view":"detail","start":{"toast":{"text":"Discarded 3 changes on DSCF4133.","undo":"reopen"},"stash":{"cur":{"ev":0.7,"ct":12,"crop":{"x":0.05,"y":0.07,"w":0.86,"h":0.86},"ratio":"3:2","portrait":false},"hist":[]},"saved":{"ev":0,"ct":0,"crop":{"x":0,"y":0,"w":1,"h":1},"ratio":"original","portrait":false}}}'></div></div>
+      </div>
+    </section>
+
+    <section class="option" id="q4b" aria-labelledby="q4b-h">
+      <div class="option-head"><h3 class="title-3" id="q4b-h">B. Cancel takes a second press</h3><span class="label option-tag">Option B</span></div>
+      <p class="body">As Approve roll does: the first press swaps Cancel for “Discard 3 changes” and “Keep editing”, with a line that says the changes can’t be brought back; focus lands on Keep editing, so Esc Esc never discards. Cost: a question where Undo could serve, and two presses to leave after a look.</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">1000 window · dark, after the first press</p><div data-ev='{"w":1000,"h":640,"leave":"twice","start":{"confirm":true}}'></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">1000 window · light, after the first press</p><div data-ev='{"w":1000,"h":640,"leave":"twice","start":{"confirm":true}}'></div></div>
+      </div>
+    </section>
+  </section>
+
+  <!-- ===== The phone ===== -->
+  <section class="question" aria-labelledby="q5-h">
+    <div class="question-head">
+      <h2 class="title-2" id="q5-h">On a phone</h2>
+      <p class="body">With the recommended answers. Under 640px there is no side panel and no keys. The head holds Cancel and Save edits at 36px; under it the shot and what is not saved. Under the photo, three tabs choose the tool (Exposure, Contrast, Crop) and the one control shows below them, with a 44px target on the thumb and on each handle. The Crop tab is crop mode: another tab applies it, and Cancel puts it back. The PhoneActionBar holds Show original, a toggle, and Reset edits.</p>
+    </div>
+    <div class="panes is-phones">
+      <div class="pane" data-theme="dark"><p class="label pane-label">Exposure · dark</p><div data-ev='{"w":390,"h":844}'></div></div>
+      <div class="pane" data-theme="dark"><p class="label pane-label">Crop · dark</p><div data-ev='{"w":390,"h":844,"start":{"ptab":"crop","cropping":true}}'></div></div>
+      <div class="pane" data-theme="dark"><p class="label pane-label">Showing the original · dark</p><div data-ev='{"w":390,"h":844,"start":{"original":true,"ptab":"ct","tool":"ct"}}'></div></div>
+      <div class="pane" data-theme="light"><p class="label pane-label">Exposure · light</p><div data-ev='{"w":390,"h":844}'></div></div>
+      <div class="pane" data-theme="light"><p class="label pane-label">Crop · light</p><div data-ev='{"w":390,"h":844,"start":{"ptab":"crop","cropping":true}}'></div></div>
+      <div class="pane" data-theme="light"><p class="label pane-label">Showing the original · light</p><div data-ev='{"w":390,"h":844,"start":{"original":true,"ptab":"ct","tool":"ct"}}'></div></div>
+    </div>
+    <ul class="measures caption">
+      <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="3">The chosen tab’s border</li>
+      <li data-fg="var(--candidate-rail)" data-bg="var(--panel)" data-min="3">The rail</li>
+      <li data-fg="var(--candidate-thumb)" data-bg="var(--panel)" data-min="3">The thumb</li>
+    </ul>
+  </section>
+
+  <!-- ===== The way in and back ===== -->
+  <section class="question" aria-labelledby="q6-h">
+    <div class="question-head">
+      <h2 class="title-2" id="q6-h">The way in and back</h2>
+      <p class="body">⇧E opens the Edit view of the focused shot from the contact sheet, the shot detail and the large view; so do “Edit shot” in the side panel and the phone’s bar, and the palette’s “Edit shot”. The 40% fade and “Edit is coming.” go (call 48). Save edits and Cancel go back to where ⇧E was pressed, with the shot focused. While the Edit view is open the review keys rest: L, H, P, U, E, G and ⇧A do nothing there, and <code>?</code>, <code>/</code> and ⌘K still open over it. The screens below start on the shot detail with no edits: press ⇧E or Edit shot, change something, then Save edits.</p>
+    </div>
+    <div class="panes">
+      <div class="pane" data-theme="dark"><p class="label pane-label">From the shot detail · 1000 window · dark (E opens the large view, ⇧E Edit from either)</p><div data-ev='{"w":1000,"h":640,"view":"detail"}'></div></div>
+      <div class="pane" data-theme="light"><p class="label pane-label">After Save edits · the shot detail · light</p><div data-ev='{"w":1000,"h":640,"view":"detail","start":{"saved":{"ev":0.7,"ct":12,"crop":{"x":0.05,"y":0.07,"w":0.86,"h":0.86},"ratio":"3:2","portrait":false},"toast":{"text":"Saved the edits on DSCF4133.","undo":"unsave"},"prevSaved":{"ev":0,"ct":0,"crop":{"x":0,"y":0,"w":1,"h":1},"ratio":"original","portrait":false}}}'></div></div>
+      <div class="pane" data-theme="dark"><p class="label pane-label">From the large view · dark</p><div data-ev='{"w":1000,"h":560,"view":"large"}'></div></div>
+      <div class="pane" data-theme="dark"><p class="label pane-label">On the contact sheet, after Save edits · dark: an “Edited” tag beside the formats, and the tile drawn edited</p><div data-static="tiles"></div></div>
+      <div class="pane" data-theme="light"><p class="label pane-label">On the contact sheet, after Save edits · light</p><div data-static="tiles"></div></div>
+    </div>
+    <div class="panes is-phones">
+      <div class="pane" data-theme="dark"><p class="label pane-label">Phone, the shot detail · dark: Edit shot in the bar</p><div data-ev='{"w":390,"h":844,"view":"detail"}'></div></div>
+      <div class="pane" data-theme="light"><p class="label pane-label">Phone, after Save edits · light</p><div data-ev='{"w":390,"h":844,"view":"detail","start":{"saved":{"ev":0.7,"ct":12,"crop":{"x":0.05,"y":0.07,"w":0.86,"h":0.86},"ratio":"3:2","portrait":false},"toast":{"text":"Saved the edits on DSCF4133.","undo":"unsave"},"prevSaved":{"ev":0,"ct":0,"crop":{"x":0,"y":0,"w":1,"h":1},"ratio":"original","portrait":false}}}'></div></div>
+    </div>
+    <div class="wide">
+      <table class="costs caption">
+        <thead><tr><th scope="col">Where</th><th scope="col">Edit there</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">A roll in review</th><td>Edit shot, full colour, with ⇧E</td></tr>
+          <tr><th scope="row">A roll past review, or between the two presses of Approve roll</th><td>Absent, as Keep shot is. ⇧E there says “Decisions on this roll can no longer change.” as P does</td></tr>
+          <tr><th scope="row">A video</th><td>Absent from the side panel and the phone’s bar. ⇧E says “Videos aren’t edited.” (README, decision 12)</td></tr>
+          <tr><th scope="row">A shot with a RAW file only, if question b is answered “rendered files only”</th><td>Edit shot faded with <code>aria-disabled</code>, as today. ⇧E or a press says “DSCF4140 has only a RAW file, which can’t be edited yet.”</td></tr>
+          <tr><th scope="row">An undecided shot</th><td>Editable. Saving does not keep it: the state word in the panel shows it is undecided (proposed, to confirm)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ===== Keys ===== -->
+  <section class="question" aria-labelledby="q7-h">
+    <div class="question-head">
+      <h2 class="title-2" id="q7-h">The keys</h2>
+      <p class="body">The shortcut sheet gains an Editing and a Cropping group (rows marked with a rule at the left), with the recommended answers. Every key is free in the keyboard map today: ⇧E is Edit already, and R, A, O, \, ⇧R and ⌫ are unused. 1 to 5 and 0 are left alone, for the stars of issue #7. ↑ ↓ (J K) choose because the controls are a column; ← → (H L) adjust, as on any slider. A held ← or → repeats, as the moves do.</p>
+    </div>
+    <div class="panes">
+      <div class="pane" data-theme="dark"><p class="label pane-label">The shortcut sheet’s new rows · dark</p><div data-static="sheet"></div></div>
+    </div>
+  </section>
+
+  <!-- ===== Words ===== -->
+  <section class="question" aria-labelledby="q8-h">
+    <div class="question-head">
+      <h2 class="title-2" id="q8-h">The words</h2>
+    </div>
+    <div class="wide">
+      <table class="costs caption">
+        <thead><tr><th scope="col">Where</th><th scope="col">It says</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Buttons</th><td>Edit shot, Save edits, Cancel, Crop photo, Apply crop, Reset crop, Swap to portrait, Swap to landscape, Show original, Reset edits, Discard 3 changes, Keep editing</td></tr>
+          <tr><th scope="row">The bar’s verbs</th><td>Choose, Adjust, Crop, Original, Undo, Save, Cancel; in crop mode Move, Ratio, Swap, Reset crop, Apply, Back</td></tr>
+          <tr><th scope="row">Headings and names</th><td>Light, Exposure, Contrast, Crop, Ratio, Size, Compare, Edits; the ratios Free, Original, 3:2, 4:3, 1:1, 16:9</td></tr>
+          <tr><th scope="row">Values</th><td><code>+0.7 EV</code>, <code>0.0 EV</code>, <code>−1.3 EV</code>; contrast <code>+12</code>, <code>0</code>, <code>−20</code>; crop <code>3:2 · 6646 × 4431</code> or “Not cropped”, in IBM Plex Mono</td></tr>
+          <tr><th scope="row">State</th><td>“3 changes not saved”, “1 change not saved”, “No changes”, “Showing the original”</td></tr>
+          <tr><th scope="row">Toasts</th><td>“Saved the edits on DSCF4133.” (Undo) · “Discarded 3 changes on DSCF4133.” (Undo) · “Undone. DSCF4133 has its earlier edits again.” · “Videos aren’t edited.”</td></tr>
+          <tr><th scope="row">On the sheet and the shot detail</th><td>An “Edited” tag beside the formats; an Edits section in the side panel with each value</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ===== For John, the pipeline ===== -->
+  <section class="question" aria-labelledby="q9-h">
+    <div class="question-head">
+      <h2 class="title-2" id="q9-h">Two questions about the pipeline</h2>
+      <p class="body">They change what the view says in two places (the source line in the panel, and Edit on a RAW-only shot), not how it looks. The README sets out each with its context, options and a recommendation.</p>
+      <ul class="facts-list body">
+        <li><strong class="label">a. Beside the original, or instead of it?</strong> Recommended: the edit goes to Immich as a JPG of its own, stacked with the shot’s RAW and JPG and shown on top; the originals reach Immich and <code>library/</code> unchanged, as now.</li>
+        <li><strong class="label">b. RAW in the first version?</strong> Recommended: no. The first version edits the shot’s JPG or HEIC, which every shot from the X100VI so far has; a RAW-only shot shows Edit switched off with the reason, until RAW rendering is built.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<script src="photos.js"></script>
+<script src="proto.js"></script>
+<script>
+  // Measures: for each <li data-fg data-bg data-min>, the WCAG contrast of the two colours in each
+  // theme, resolved inside the option (so --candidate-* values apply), written after the label.
+  (() => {
+    const rgb = (value, scope, theme) => {
+      const probe = document.createElement('span')
+      probe.dataset.theme = theme
+      probe.style.color = value
+      scope.append(probe)
+      const parts = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number)
+      probe.remove()
+      return parts.slice(0, 3)
+    }
+    const lum = ([r, g, b]) => [r, g, b]
+      .map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    for (const li of document.querySelectorAll('.measures li[data-fg]')) {
+      const scope = li.closest('.option') || li.closest('.question') || document.body
+      const min = Number(li.dataset.min || 0)
+      const results = ['dark', 'light'].map((theme) => {
+        const r = ratio(rgb(li.dataset.fg, scope, theme), rgb(li.dataset.bg, scope, theme))
+        return { theme, r, ok: !min || r >= min }
+      })
+      li.dataset.pass = results.every((x) => x.ok) ? 'yes' : 'no'
+      li.append(`: ${results.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.ok ? '' : ' (below ' + min + ':1)'}`).join(', ')}`)
+    }
+  })()
+</script>

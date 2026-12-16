@@ -137,7 +137,7 @@ Rules that follow from this:
 
 - A culling decision (keep, or left undecided) applies to the whole shot.
 - Analysis uses the best available rendered image for the shot: the camera JPEG/HEIC if there is one, otherwise the preview embedded in the RAW, otherwise a quick `rawpy` render.
-- Editing uses the RAW if there is one, otherwise the rendered file.
+- Editing uses the RAW if there is one, otherwise the rendered file. The first Edit view edits the rendered file only ([ADR-0024](docs/adr/0024-the-first-edit-view-edits-jpg-and-heic.md)).
 
 ### Videos
 

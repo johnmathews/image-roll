@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>The first Edit view: try it</title>
+<meta name="claude:search" content="A full-window photo edit screen for trying the options of the first Edit view with the keyboard and the pointer: exposure and contrast sliders, crop with ratio presets, before and after, save and cancel. Switch between the options and between light and dark themes; narrow the window for the phone layout.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<style>
+  html, body { height: 100%; }
+  body { margin: 0; display: flex; flex-direction: column; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; padding: var(--space-2) max(var(--space-3), env(safe-area-inset-left, 0px)); border-bottom: 1px solid var(--line); background: var(--panel); }
+  .bar fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
+  .bar legend { float: left; margin-right: var(--space-2); color: var(--ink-secondary); padding: 0; }
+  .bar button { font: inherit; height: 28px; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }
+  .bar button:hover { background: var(--tile); }
+  .bar button[aria-pressed="true"] { background: var(--tile); border-color: var(--control-border); }
+  .try-note { color: var(--ink-secondary); margin: 0; }
+  #stage { flex: 1; min-height: 0; position: relative; }
+</style>
+<div class="bar caption">
+  <fieldset data-key="layout"><legend>1. Controls</legend><button type="button" data-v="side">A side panel</button><button type="button" data-v="bottom">B under the photo</button></fieldset>
+  <fieldset data-key="crop"><legend>2. Crop</legend><button type="button" data-v="mode">A a mode</button><button type="button" data-v="always">B always on</button></fieldset>
+  <fieldset data-key="compare"><legend>3. Original</legend><button type="button" data-v="toggle">A in place</button><button type="button" data-v="split">B side by side</button></fieldset>
+  <fieldset data-key="leave"><legend>4. Cancel</legend><button type="button" data-v="undo">A Undo</button><button type="button" data-v="twice">B two presses</button></fieldset>
+  <fieldset data-key="theme"><legend>Theme</legend><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></fieldset>
+  <p class="try-note">Click the screen, then ↑ ↓, ← → (⇧), R, A, O, \, Z, ⏎, Esc. Under 640px wide it is the phone.</p>
+</div>
+<div id="stage"></div>
+<script src="photos.js"></script>
+<script src="proto.js"></script>
+<script>
+  // Every setting comes from these buttons; the page reads nothing from its address.
+  const state = { layout: 'side', crop: 'mode', compare: 'toggle', leave: 'undo', theme: 'dark' }
+  function draw() {
+    document.documentElement.dataset.theme = state.theme
+    const old = document.getElementById('stage')
+    const fresh = document.createElement('div')
+    fresh.id = 'stage'
+    old.replaceWith(fresh)
+    const ed = EditView.mount(fresh, { fill: true, layout: state.layout, crop: state.crop, compare: state.compare, leave: state.leave })
+    for (const fs of document.querySelectorAll('fieldset[data-key]'))
+      for (const b of fs.querySelectorAll('button')) b.setAttribute('aria-pressed', String(state[fs.dataset.key] === b.dataset.v))
+    ed.root.focus({ preventScroll: true })
+  }
+  for (const fs of document.querySelectorAll('fieldset[data-key]')) {
+    fs.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-v]')
+      if (!b) return
+      state[fs.dataset.key] = b.dataset.v
+      draw()
+    })
+  }
+  draw()
+</script>
