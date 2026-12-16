@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 import image_roll.cli
 from image_roll.config import (
     ENV_ALLOWED_HOSTS,
+    ENV_LOCAL_PORT_ONLY,
     ENV_LOGIN_PASSWORD_HASH,
     ENV_LOGIN_USER,
     ENV_PHOTOS_ROOT,
@@ -353,18 +354,96 @@ def test_without_the_flag_serve_on_this_machine_has_no_login_and_says_so(
         assert client.get("/api/session").json() == {"username": None, "login_required": False}
 
 
-def test_serve_with_no_login_on_every_address_warns_that_the_port_is_open(
+def test_serve_with_no_login_on_every_address_is_refused_with_the_two_ways_on(
     env: pytest.MonkeyPatch, served: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The container image listens on 0.0.0.0. The host-name check is no wall around a port."""
+    """ADR-0020: the host-name check is no wall around a port, so an open port is refused."""
+    code = image_roll.cli.main(["serve", "--host", "0.0.0.0"])
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert served == []
+    assert err.startswith("error: The review app was not started")
+    assert "0.0.0.0" in err
+    assert "anyone who can reach" in err
+    assert "read the photos and approve a roll" in err
+    for name in (*ENV_NAMES, f"{ENV_LOCAL_PORT_ONLY}=1"):
+        assert name in err
+    assert "-p 127.0.0.1:8420:8420" in err
+    assert "Traceback" not in err
+
+
+def test_serve_with_no_login_on_every_address_starts_when_the_port_is_this_machines_only(
+    env: pytest.MonkeyPatch, served: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """What the container image does when run with -e IMAGE_ROLL_LOCAL_PORT_ONLY=1."""
+    env.setenv(ENV_LOCAL_PORT_ONLY, "1")
+
+    assert image_roll.cli.main(["serve", "--host", "0.0.0.0", "--port", "8432"]) == 0
+
+    err = capsys.readouterr().err
+    assert len(served) == 1
+    assert (served[0]["host"], served[0]["port"]) == ("0.0.0.0", 8432)
+    assert "warning:" not in err
+    assert "note: the API has no login and listens on 0.0.0.0" in err
+    assert f"{ENV_LOCAL_PORT_ONLY}=1" in err
+    with TestClient(served[0]["app"], base_url=BASE_URL) as client:
+        assert client.get("/api/session").json() == {"username": None, "login_required": False}
+
+
+def test_serve_with_the_demo_login_on_every_address_needs_no_setting(
+    env: pytest.MonkeyPatch, served: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The demo login is a login: its port is not open to whoever reaches it."""
+    assert image_roll.cli.main(["serve", "--demo-login", "--host", "0.0.0.0"]) == 0
+
+    err = capsys.readouterr().err
+    assert len(served) == 1
+    assert "needs the demo login" in err
+    with TestClient(served[0]["app"], base_url=BASE_URL) as client:
+        error_of(client.get("/api/rolls"), 401, "login_required")
+
+
+def test_serve_with_a_login_on_every_address_needs_no_setting(
+    env: pytest.MonkeyPatch, served: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    env.setenv(ENV_LOGIN_USER, TEST_USER)
+    env.setenv(ENV_LOGIN_PASSWORD_HASH, TEST_HASH)
+    env.setenv(ENV_SESSION_SECRET, TEST_SECRET)
+
     assert image_roll.cli.main(["serve", "--host", "0.0.0.0"]) == 0
 
     err = capsys.readouterr().err
     assert len(served) == 1
-    assert "warning:" in err
-    assert "listens on 0.0.0.0" in err
-    assert "anyone who can reach" in err
-    assert ENV_LOGIN_USER in err
+    assert "needs a login" in err
+    assert ENV_LOCAL_PORT_ONLY not in err
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "::1"])
+def test_serve_with_no_login_on_a_loopback_address_needs_no_setting(
+    env: pytest.MonkeyPatch,
+    served: list[dict[str, Any]],
+    capsys: pytest.CaptureFixture[str],
+    host: str,
+) -> None:
+    assert image_roll.cli.main(["serve", "--host", host]) == 0
+
+    err = capsys.readouterr().err
+    assert len(served) == 1
+    assert ENV_LOCAL_PORT_ONLY not in err
+
+
+def test_serve_with_a_local_port_setting_that_is_not_1_is_refused(
+    env: pytest.MonkeyPatch, served: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    env.setenv(ENV_LOCAL_PORT_ONLY, "yes")
+
+    assert image_roll.cli.main(["serve", "--host", "0.0.0.0"]) == 1
+
+    err = capsys.readouterr().err
+    assert served == []
+    assert err.startswith(f"error: {ENV_LOCAL_PORT_ONLY} is set to 'yes'")
+    assert f"{ENV_LOCAL_PORT_ONLY}=1" in err
 
 
 # --- image-roll hash-password --------------------------------------------------------------------

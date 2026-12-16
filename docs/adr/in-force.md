@@ -1,6 +1,6 @@
 # Decisions in force
 
-**Status:** active. **Last updated:** 2026-12-14. **Last verified:** 2026-12-14 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
+**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-16 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
 
 > Purpose
 >
@@ -63,7 +63,9 @@
 
 - Docs search goes through the image-roll server, behind its login, to the documentation server's REST API. Passages: `GET /api/search` with `source=image-roll` and a service token, kept from a rerank score of -5. An answer: `POST /api/chat/stream` with no token, so the chat runs on the public scope and reads only the sources marked public there (image-roll is one), relayed as server-sent events that cite only image-roll's docs. Three settings, no defaults, all or none: the API's address, the token, and the documentation web app's address for links. The browser never sees the address or the token, every failure is one "didn't answer" state, and the web app logs at startup a token the documentation server doesn't know. ([api.md](../api.md) §1.4.) (0017)
 
-- **In force:** 0007, 0011, 0013, 0016, 0017
+- With no login, `serve` refuses to listen on an address that is not loopback. `IMAGE_ROLL_LOCAL_PORT_ONLY=1`, for a port published on this machine only, is the one way through, and the container image does not set it. `--demo-login` counts as a login. ([api.md](../api.md) §1.2 item 9.) (0020)
+
+- **In force:** 0007, 0011, 0013, 0016, 0017, 0020
 
 ## 6. Versions
 
