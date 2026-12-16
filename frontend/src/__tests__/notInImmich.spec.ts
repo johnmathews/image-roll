@@ -43,23 +43,23 @@ const MANY = (
 
 // The facts as a list, then what to do (W1, the mockup 261213-lists-not-prose).
 const ONE_SAYS = [
-  'immich-go left it out of the upload.',
+  'The upload didn’t put it in Immich.',
   'It’s in the library with the other kept files.',
   'To put it in Immich, upload it from there by hand.',
 ]
 const MANY_SAY = [
-  'immich-go left them out of the upload.',
+  'The upload didn’t put them in Immich.',
   'They’re in the library with the other kept files.',
   'To put one in Immich, upload it from there by hand.',
 ]
 const PENDING_SAYS = [
-  'immich-go left it out of the upload.',
+  'The upload didn’t put it in Immich.',
   'It goes into the library with the other kept files when the roll is closed.',
   'The list gives its path in the roll.',
   'Once it’s there, upload it by hand to put it in Immich.',
 ]
 const PENDING_MANY_SAY = [
-  'immich-go left them out of the upload.',
+  'The upload didn’t put them in Immich.',
   'They go into the library with the other kept files when the roll is closed.',
   'The list gives their paths in the roll.',
   'Once they’re there, upload one by hand to put it in Immich.',

@@ -56,7 +56,7 @@ The app has one user. `src/image_roll/web/auth.py` and `session.py` hold the log
 6. **The password** is stored as an scrypt hash with its own salt and cost: `scrypt:<n>:<r>:<p>:<salt>:<key>`, the last two in hexadecimal. A login runs the same scrypt work whether the user name is right or not, and compares both in constant time. The answer to a failed login never says which of the two was wrong.
 7. **Failed logins start a hold.** One counter covers the whole server. The fifth failure in a row starts a hold of 1 second, and each further failure one of double that: 2, 4, 8, 16, then 30 seconds each time. During a hold the server checks no login, the right password included: it answers `429 login_held` at once, so a hold ties up no request. A login refused that way changes neither the counter nor the hold, so asking early neither shortens the wait nor lengthens it. Every refused login says how many whole seconds are left (§4.10). A success sets the counter back to zero. Logins are checked one at a time, and when eight wait for the one being checked the next gets `429 login_busy`.
 8. **The demo login** is `demo` with the password `demo-password`, for a server on this machine only. `image-roll serve --demo-login` sets it, with a session secret made for that run. The server refuses to start with that password, however it was set, when a name in `IMAGE_ROLL_ALLOWED_HOSTS` is not this machine's own.
-9. `--host` is the address the server listens on, and the login does not depend on it. A server without a login that listens on another address than this machine's own (as the container image does) answers anyone who can reach the port and sends `Host: localhost`. `serve` says so when it starts. Publish that port on `127.0.0.1` only, or set the login.
+9. **`--host`** is the address the server listens on. With no login, `serve` refuses to start on an address that is not loopback, such as `0.0.0.0`, because anyone who reaches the port could send `Host: localhost`, read the photos and approve a roll ([ADR-0020](adr/0020-no-login-on-a-reachable-address-is-refused.md)). The refusal names two ways on: set the login, or publish the port on this machine only and set `IMAGE_ROLL_LOCAL_PORT_ONLY=1`, as a container run with `-e IMAGE_ROLL_LOCAL_PORT_ONLY=1 -p 127.0.0.1:8420:8420` does (§8). The setting takes `1` or nothing; any other value stops every command, since all of them read the settings. With it, `serve` starts with no login and says the port must stay on this machine. The server cannot check how the port is published, so the setting is the promise of whoever runs it. The demo password is public, so a login that uses it, from `--demo-login` or set by hand, is refused on such an address under the same rule. A loopback address with no login needs no setting.
 10. **The password can be changed** in the app (§4.12) or on the server with `image-roll reset-password` ([runbook.md](runbook.md) §7.7). The catalogue then holds its hash ([catalogue.md](catalogue.md) §13, [ADR-0016](adr/0016-the-password-lives-in-the-catalogue-once-changed.md)), and while it was set for the user `IMAGE_ROLL_LOGIN_USER` names, it logs in and the setting's hash does not. The login reads the catalogue at every check, so a change made by the command applies at once. `image-roll reset-password --forget` removes the catalogue's hash, and the setting's logs in again. With no catalogue file (a dataset that is not mounted) the setting's hash logs in. A catalogue file that cannot be read refuses every login and every session with its error, `503 catalogue_busy` for one, and never falls back to the setting.
 
 ### 1.3 Limits and debug
@@ -115,7 +115,7 @@ Search lists passages of image-roll's own docs and asks the documentation server
 
 ### 2.2 A demo roll with files not in Immich
 
-`image-roll demo-upload LEFT_OUT` takes the demo roll past review, so the app's note of files not in Immich (§4.2.2) can be seen and tested without Immich. It marks keep the best shot of each burst and every single, approves the roll, then runs the real upload, archive and close. The one stand-in is immich-go: a script the command writes into a temporary folder, which contacts no server and writes a log that names the files to leave out, as immich-go 0.32.0 names a file it does not upload.
+`image-roll demo-upload LEFT_OUT` takes the demo roll past review, so the app's note of files not in Immich (§4.2.2) can be seen and tested without Immich. It marks keep the best shot of each burst and every single, approves the roll, then runs the real upload, archive and close. The stand-ins are immich-go, a script the command writes into a temporary folder, which contacts no server and writes a log that names the files to leave out as immich-go 0.32.0 names a file it does not upload, and a small Immich on 127.0.0.1, which answers the upload's checksum check and holds every file it is asked about.
 
 | `LEFT_OUT` | The roll's `not_in_immich` then lists |
 | --- | --- |
@@ -276,9 +276,9 @@ It is `null` until the roll's upload is recorded: under review, `approved` and `
 | `files` | array | every one of them, in the order catalogued |
 | `files[].path` | string | the file's path in the roll |
 | `files[].library_path` | string or `null` | where its copy is, relative to the photos root: `library/YYYY/MM/DD/<name>`. `null` until the archive has moved it there |
-| `files[].reason` | string | what immich-go's log said about the file: the event's name, and its reason when the log gives one |
+| `files[].reason` | string | why the file is not in Immich: what immich-go's log said (the event's name, and its reason when the log gives one), or "not found in Immich by checksum" or "in Immich's trash" from the check after the upload ([ADR-0019](adr/0019-in-immich-needs-a-checksum-match.md)) |
 
-1. A file Immich already held as a duplicate counts as in Immich and is not listed.
+1. A file counts as in Immich, and is not listed, only when Immich holds an asset with its SHA-1 that is not in Immich's trash. A file immich-go reports as a duplicate is no exception.
 2. The list is read from the catalogue, never from immich-go's log. A roll uploaded before the catalogue kept the fact lists nothing.
 3. Such a file is a kept file like the others: it is archived into `library/`, and `counts` count its shot as kept. To put it in Immich, a person uploads it from `library_path` by hand.
 
@@ -738,14 +738,14 @@ data: {"answer": "Sharpness is measured on each shot's cached preview…", "sour
 
 ```bash
 docker build -t image-roll .
-docker run --rm -p 127.0.0.1:8420:8420 -v /path/to/photos:/photos image-roll
+docker run --rm -e IMAGE_ROLL_LOCAL_PORT_ONLY=1 -p 127.0.0.1:8420:8420 -v /path/to/photos:/photos image-roll
 docker exec <container> image-roll demo-roll
 ```
 
-1. Inside a container the server listens on every interface, and the published port decides who can reach it. Publish the port on `127.0.0.1` or behind the proxy only. A container that anything else reaches needs the login: pass the three settings of §1.2 with `-e` or `--env-file`. Without them the server says at start that the port is open to whoever reaches it (§1.2, item 9). The host-name check of §1.1 applies inside the container too: opened as `http://127.0.0.1:8420` or `http://localhost:8420` the app answers, and any other name needs `-e IMAGE_ROLL_ALLOWED_HOSTS=<names>`. The image's health check asks `127.0.0.1`. A list that leaves that name out makes the container report unhealthy, so keep `127.0.0.1` in it.
+1. Inside a container the server listens on every interface, and the published port decides who can reach it. With no login it refuses to start there unless `IMAGE_ROLL_LOCAL_PORT_ONLY=1` says the port is published on this machine only (§1.2, item 9). The image does not set it: the `docker run` above passes it beside `-p 127.0.0.1:8420:8420`, and so does the image workflow. A container that anything else reaches needs the login instead: pass the three settings of §1.2 with `-e` or `--env-file`, and leave `IMAGE_ROLL_LOCAL_PORT_ONLY` out. The host-name check of §1.1 applies inside the container too: opened as `http://127.0.0.1:8420` or `http://localhost:8420` the app answers, and any other name needs `-e IMAGE_ROLL_ALLOWED_HOSTS=<names>`. The image's health check asks `127.0.0.1`. A list that leaves that name out makes the container report unhealthy, so keep `127.0.0.1` in it.
 2. The mounted dataset must be writable by uid 10001.
 3. Every `IMAGE_ROLL_*` variable in [development.md](development.md) §3 applies. Set `IMAGE_ROLL_CATALOGUE_DB` to a path on local disk when `/photos` is a network share.
-4. `.github/workflows/image.yml` builds the image on every pull request, starts it and asks `/api/health`. On a push to `main` it pushes `ghcr.io/johnmathews/image-roll` with the tags `latest` and the commit SHA.
+4. `.github/workflows/image.yml` builds the image on every pull request, starts it with `-e IMAGE_ROLL_LOCAL_PORT_ONLY=1` on `127.0.0.1` and asks `/api/health`. On a push to `main` it pushes `ghcr.io/johnmathews/image-roll` with the tags `latest` and the commit SHA.
 5. `.dockerignore` lets only `pyproject.toml`, `uv.lock`, `README.md`, `src/` and `frontend/` reach the builder. It keeps `node_modules` and any local build of the app out.
 6. A `web` stage builds `frontend/` with Node, and the build stops if the result has no `index.html`. The final image holds the built files and no Node.
 

@@ -118,5 +118,8 @@ EXPOSE 8420
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD ["python", "-c", "import sys, urllib.request; sys.exit(urllib.request.urlopen('http://127.0.0.1:8420/api/health', timeout=4).status != 200)"]
 # Inside a container the server listens on every address. The port published on the host is
-# what limits who can reach it.
+# what limits who can reach it, and the server cannot see it. With no login it refuses to start
+# here until IMAGE_ROLL_LOCAL_PORT_ONLY=1 says the port is this machine's only, so the image
+# leaves that unset (ADR-0020): run it with -e IMAGE_ROLL_LOCAL_PORT_ONLY=1
+# -p 127.0.0.1:8420:8420, or with the login's three settings.
 CMD ["image-roll", "serve", "--host", "0.0.0.0", "--port", "8420"]

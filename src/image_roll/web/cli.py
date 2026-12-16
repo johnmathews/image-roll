@@ -14,6 +14,7 @@ import uvicorn
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import (
     ENV_ALLOWED_HOSTS,
+    ENV_LOCAL_PORT_ONLY,
     ENV_LOGIN_PASSWORD_HASH,
     ENV_LOGIN_USER,
     ENV_SESSION_SECRET,
@@ -22,7 +23,13 @@ from image_roll.config import (
 from image_roll.demo.login import DEMO_PASSWORD, DEMO_USER, with_demo_login
 from image_roll.errors import ImageRollError
 from image_roll.web.app import create_app
-from image_roll.web.auth import MIN_PASSWORD_CHARACTERS, is_loopback, length_problem, login_from
+from image_roll.web.auth import (
+    MIN_PASSWORD_CHARACTERS,
+    Login,
+    is_loopback,
+    length_problem,
+    login_from,
+)
 from image_roll.web.guard import ANY_HOST
 from image_roll.web.passwords import hash_password
 
@@ -42,14 +49,15 @@ def register(subparsers: Subparsers) -> None:
     parser = subparsers.add_parser(
         "serve",
         help="Run the review API. It needs a login unless it answers to this machine's own "
-        "names only.",
+        f"names only and listens on this machine's own address, or {ENV_LOCAL_PORT_ONLY}=1.",
     )
     parser.add_argument(
         "--host",
         default=DEFAULT_HOST,
-        help=f"Address to listen on (default {DEFAULT_HOST}). Without a login, listen on "
-        "another address only inside a container whose port is published on this machine "
-        f"alone. The host names the app answers to are a separate list, in {ENV_ALLOWED_HOSTS}.",
+        help=f"Address to listen on (default {DEFAULT_HOST}). Without a login, serve refuses "
+        "any other address unless the port is published on this machine alone and "
+        f"{ENV_LOCAL_PORT_ONLY}=1 says so. The host names the app answers to are a separate "
+        f"list, in {ENV_ALLOWED_HOSTS}.",
     )
     parser.add_argument(
         "--port",
@@ -106,6 +114,8 @@ def run_serve(args: argparse.Namespace, settings: Settings) -> int:
         settings = with_demo_login(settings)
     # Built first: settings that would leave the app open to another machine stop here.
     app = create_app(settings)
+    login = login_from(settings)
+    _refuse_an_open_port(args, settings, login)
     if not settings.catalogue_db.is_file():
         print(
             f"note: there is no catalogue at {settings.catalogue_db} yet, so the API answers "
@@ -126,14 +136,48 @@ def run_serve(args: argparse.Namespace, settings: Settings) -> int:
             f"name in {ENV_ALLOWED_HOSTS}.",
             file=sys.stderr,
         )
-    _say_login(args, settings)
+    _say_login(args, login)
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 
 
-def _say_login(args: argparse.Namespace, settings: Settings) -> None:
-    """Say whether the API needs a login, and warn when a port without one is open."""
-    login = login_from(settings)
+def _refuse_an_open_port(args: argparse.Namespace, settings: Settings, login: Login | None) -> None:
+    """Stop a server with no login that would listen where another machine can reach it.
+
+    The host-name check is no wall around a port: a request that sends ``Host: localhost``
+    passes it. Only the person who publishes the port knows who reaches it, so
+    ``IMAGE_ROLL_LOCAL_PORT_ONLY=1`` is the one way through (ADR-0020).
+    """
+    if is_loopback(args.host) or settings.local_port_only:
+        return
+    if login is not None:
+        if login.password.matches(DEMO_PASSWORD):
+            raise ImageRollError(
+                f"The review app was not started: its login uses the demo password, which is "
+                f"public, and it would listen on {args.host}, which is not this machine's own "
+                f"address, so anyone who can reach port {args.port} could log in, read the "
+                "photos and approve a roll.",
+                hint=f"The demo login is for this machine only: listen on {DEFAULT_HOST}, or "
+                f"publish the port on this machine only (as a container with -p "
+                f"127.0.0.1:{args.port}:{args.port}) and set {ENV_LOCAL_PORT_ONLY}=1. For "
+                "anything else, make a password of your own with: image-roll hash-password.",
+            )
+        return
+    raise ImageRollError(
+        f"The review app was not started: it has no login and would listen on {args.host}, "
+        f"which is not this machine's own address, so anyone who can reach port {args.port} "
+        "could send Host: localhost, read the photos and approve a roll, which deletes every "
+        "shot not marked keep.",
+        hint=f"Set {ENV_LOGIN_USER}, {ENV_LOGIN_PASSWORD_HASH} (make it with: image-roll "
+        f"hash-password) and {ENV_SESSION_SECRET} (docs/runbook.md §4 has the steps). Or "
+        f"publish the port on this machine only (as a container with -p "
+        f"127.0.0.1:{args.port}:{args.port}) and set {ENV_LOCAL_PORT_ONLY}=1. Or listen on "
+        f"{DEFAULT_HOST}.",
+    )
+
+
+def _say_login(args: argparse.Namespace, login: Login | None) -> None:
+    """Say whether the API needs a login, and what keeps a port without one closed."""
     if args.demo_login:
         print(
             f"note: the API needs the demo login: user {DEMO_USER}, password {DEMO_PASSWORD}. "
@@ -147,20 +191,20 @@ def _say_login(args: argparse.Namespace, settings: Settings) -> None:
             else ""
         )
         print(f"note: the API needs a login (user {login.user}).{secure}", file=sys.stderr)
-    else:
+    elif is_loopback(args.host):
         print(
             "note: the API has no login. It answers to this machine's own host names only.",
             file=sys.stderr,
         )
-        if not is_loopback(args.host):
-            print(
-                f"warning: with no login, the server listens on {args.host}, so anyone who can "
-                "reach this port can read photos and approve rolls by sending "
-                "Host: localhost. Publish the port on this machine only (as a container "
-                f"with -p 127.0.0.1:{args.port}:{args.port}), or set {ENV_LOGIN_USER}, "
-                f"{ENV_LOGIN_PASSWORD_HASH} and {ENV_SESSION_SECRET}.",
-                file=sys.stderr,
-            )
+    else:
+        # Only with IMAGE_ROLL_LOCAL_PORT_ONLY=1: _refuse_an_open_port stops it otherwise.
+        print(
+            f"note: the API has no login and listens on {args.host}. It answers to this "
+            f"machine's own host names only, and {ENV_LOCAL_PORT_ONLY}=1 says its port is "
+            "published on this machine only. Published anywhere else, anyone who can reach "
+            "the port could read the photos and approve a roll.",
+            file=sys.stderr,
+        )
 
 
 def run_hash_password(args: argparse.Namespace) -> int:

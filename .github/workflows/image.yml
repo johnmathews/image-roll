@@ -3,7 +3,8 @@ name: Image
 # Builds the container image on a pull request that changes what the image is built from, which
 # proves the Dockerfile still builds. A push to main also publishes it to
 # ghcr.io/johnmathews/image-roll. Both start the image and ask its health endpoint, and a push
-# publishes only an image that answered.
+# publishes only an image that answered. The container has no login, so each run says its port
+# is published on this machine only (IMAGE_ROLL_LOCAL_PORT_ONLY=1, ADR-0020).
 
 on:
   push:
@@ -59,7 +60,8 @@ jobs:
         env:
           TAG: ci
         run: |
-          docker run --detach --name image-roll-ci --publish 127.0.0.1:8420:8420 "$IMAGE:$TAG"
+          docker run --detach --name image-roll-ci --env IMAGE_ROLL_LOCAL_PORT_ONLY=1 \
+            --publish 127.0.0.1:8420:8420 "$IMAGE:$TAG"
           for _ in $(seq 1 30); do
             if curl --silent --fail http://127.0.0.1:8420/api/health; then
               exit 0
@@ -98,7 +100,8 @@ jobs:
         env:
           TAG: ${{ github.sha }}
         run: |
-          docker run --detach --name image-roll-ci --publish 127.0.0.1:8420:8420 "$IMAGE:$TAG"
+          docker run --detach --name image-roll-ci --env IMAGE_ROLL_LOCAL_PORT_ONLY=1 \
+            --publish 127.0.0.1:8420:8420 "$IMAGE:$TAG"
           for _ in $(seq 1 30); do
             if curl --silent --fail http://127.0.0.1:8420/api/health; then
               exit 0

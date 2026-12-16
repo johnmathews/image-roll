@@ -60,6 +60,10 @@ jobs:
         run: |
           python3 scripts/check_adr_digest.py --selftest
           python3 scripts/check_adr_digest.py .
+      # Every relative link and #anchor in README.md, CLAUDE.md, docs/ and journal/ resolves, and
+      # every living doc in docs/ has a status stamp with real dates, inside its size budget.
+      - name: Every docs link, anchor and stamp holds
+        run: python3 scripts/check_docs.py .
 
   # The review front end (docs/frontend.md). Node comes from frontend/.node-version, the version
   # the container image builds with.

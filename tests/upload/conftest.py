@@ -1,7 +1,9 @@
-"""Fixtures for the upload tests: a promoted roll and a fake ``immich-go``.
+"""Fixtures for the upload tests: a promoted roll, a fake ``immich-go`` and a fake Immich.
 
-No test contacts a real Immich server. The fake is ``fake_immich_go.py``, which
-the ``fake`` fixture installs as an executable and points ``Settings`` at.
+No test contacts a real Immich server. The fake immich-go is ``fake_immich_go.py``,
+which the ``fake`` fixture installs as an executable and points ``Settings`` at.
+The fake Immich is ``fake_immich.py``: it answers the checksum check on a local
+port (:data:`SERVER`) from what the fake immich-go uploaded.
 """
 
 from __future__ import annotations
@@ -20,9 +22,10 @@ from image_roll.config import Settings
 from image_roll.promote.promote import promote_roll
 from tests.promote.rolls import VIDEO, BuiltRoll, build_roll
 from tests.support.decisions import keep_all_but
-from tests.upload import fake_immich_go
+from tests.upload import fake_immich, fake_immich_go
 
-SERVER = "http://immich.test:2283"
+#: The fake Immich, on a local port.
+SERVER = fake_immich.url()
 API_KEY = "s3cr3t-Api-Key-0123456789abcdef"
 
 
@@ -41,6 +44,8 @@ class FakeImmichGo:
         log: str = "clean",
         log_error: str = "stack creation failed",
         file_events: Sequence[tuple[str, str, str] | tuple[str, str, str, str]] = (),
+        not_uploaded: Sequence[str] = (),
+        trashed: Sequence[str] = (),
     ) -> None:
         """Set how the fake behaves, for every roll or for the one named ``roll``.
 
@@ -50,7 +55,9 @@ class FakeImmichGo:
         in ``stderr`` or ``log_error`` becomes the API key the fake received.
         A negative ``exit_code`` kills the fake with that signal. ``file_events``
         are extra log entries about files, each a level, a message, a file name and,
-        when a fourth item is given, the entry's ``reason``.
+        when a fourth item is given, the entry's ``reason``. ``not_uploaded`` names files of
+        the roll folder, by their path in it, that the fake does not put in the fake Immich,
+        and ``trashed`` the ones it puts in Immich's trash.
         """
         config = json.loads(self._config.read_text())
         behaviour = {
@@ -59,6 +66,8 @@ class FakeImmichGo:
             "log": log,
             "log_error": log_error,
             "file_events": [list(event) for event in file_events],
+            "not_uploaded": list(not_uploaded),
+            "trashed": list(trashed),
         }
         if roll is None:
             config["default"] = behaviour
@@ -74,14 +83,30 @@ class FakeImmichGo:
             return []
         return [json.loads(line) for line in record.read_text().splitlines()]
 
+    def immich_answers(self, answer: str) -> None:
+        """Set how the fake Immich answers the check: one of ``fake_immich.ANSWERS``."""
+        assert answer in fake_immich.ANSWERS
+        (self.path.parent / fake_immich.BEHAVIOUR).write_text(json.dumps({"answer": answer}))
+
+    @property
+    def immich_calls(self) -> list[dict[str, Any]]:
+        """Each request the fake Immich received, oldest first."""
+        return fake_immich.calls(self.path.parent)
+
+    @property
+    def immich_holds(self) -> dict[str, dict[str, bool]]:
+        """What the fake Immich holds: each SHA-1, and whether it is in the trash."""
+        return fake_immich.holdings(self.path.parent)
+
     @property
     def _config(self) -> Path:
         return self.path.parent / "config.json"
 
 
 @pytest.fixture
-def fake(tmp_path: Path) -> FakeImmichGo:
-    """A fake ``immich-go`` that succeeds with a clean log until told otherwise."""
+def fake(tmp_path: Path) -> Iterator[FakeImmichGo]:
+    """A fake ``immich-go`` that succeeds with a clean log until told otherwise, and the fake
+    Immich it uploads to, which answers the check from what it holds."""
     folder = tmp_path / "fake-immich-go"
     folder.mkdir()
     script = folder / "immich-go"
@@ -90,7 +115,9 @@ def fake(tmp_path: Path) -> FakeImmichGo:
     result = FakeImmichGo(path=script)
     (folder / "config.json").write_text(json.dumps({"default": {}, "rolls": {}}))
     result.behave()
-    return result
+    fake_immich.serve_from(folder)
+    yield result
+    fake_immich.serve_from(None)
 
 
 @pytest.fixture

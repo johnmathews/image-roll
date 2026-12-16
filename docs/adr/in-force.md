@@ -1,6 +1,6 @@
 # Decisions in force
 
-**Status:** active. **Last updated:** 2026-12-14. **Last verified:** 2026-12-14 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
+**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-16 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
 
 > Purpose
 >
@@ -45,11 +45,13 @@
 
 - A later run records a roll as uploaded only when its folder carries the `UPLOADED` marker a clean run wrote. `READY` beside `FAILED` asks for a retry. One promote of a roll runs at a time, and it ships exactly the shots that were marked keep when the roll became `approved`. (0009, 0013)
 
-- A file immich-go leaves out of a clean upload (a `WARN` file event such as `discovered unknown file`) is recorded as not in Immich, in the same transaction that records the upload. A duplicate of an asset Immich holds counts as in Immich. The file still moves to `uploaded`, is archived into `library/` and loses its inbox copy at the close. The summary and the review API name it. (0014)
+- A file immich-go leaves out of a clean upload (a `WARN` file event such as `discovered unknown file`) is recorded as not in Immich, in the same transaction that records the upload. A duplicate of an asset Immich holds counts as in Immich when the checksums match (0019). The file still moves to `uploaded`, is archived into `library/` and loses its inbox copy at the close. The summary and the review API name it. (0014)
 
 - Every upload tags each asset it adds `image-roll/<roll>`, so a roll can be found in Immich and cleared out of it by its tag. An asset Immich held before the upload gets no tag. (0018)
 
-- **In force:** 0006, 0009, 0014, 0018
+- A kept file is in Immich only when the log is clean and Immich holds its SHA-1 checksum. After a clean immich-go run, and before `UPLOADED` is written, upload checks every kept file it sent, sidecars and the files the log left out aside, with `POST /api/assets/bulk-upload-check`. A file Immich lacks is recorded as not in Immich (`not found in Immich by checksum`), and so is one only in its trash (`in Immich's trash`), through 0014's record. A check that cannot run fails the attempt with `FAILED`, and nothing is recorded. A dry run makes no check. (0019, amends 0014 and 0018)
+
+- **In force:** 0006, 0009, 0014, 0018, 0019
 
 ## 5. Review app
 
@@ -63,7 +65,9 @@
 
 - Docs search goes through the image-roll server, behind its login, to the documentation server's REST API. Passages: `GET /api/search` with `source=image-roll` and a service token, kept from a rerank score of -5. An answer: `POST /api/chat/stream` with no token, so the chat runs on the public scope and reads only the sources marked public there (image-roll is one), relayed as server-sent events that cite only image-roll's docs. Three settings, no defaults, all or none: the API's address, the token, and the documentation web app's address for links. The browser never sees the address or the token, every failure is one "didn't answer" state, and the web app logs at startup a token the documentation server doesn't know. ([api.md](../api.md) §1.4.) (0017)
 
-- **In force:** 0007, 0011, 0013, 0016, 0017
+- With no login, `serve` refuses to listen on an address that is not loopback. `IMAGE_ROLL_LOCAL_PORT_ONLY=1`, for a port published on this machine only, is the one way through, and the container image does not set it. A login with the public demo password is refused there too. ([api.md](../api.md) §1.2 item 9.) (0020)
+
+- **In force:** 0007, 0011, 0013, 0016, 0017, 0020
 
 ## 6. Versions
 

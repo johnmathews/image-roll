@@ -1,6 +1,6 @@
 # Development
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([CI workflow](../.github/workflows/ci.yml) runs the same commands). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`.
+**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-16 ([CI workflow](../.github/workflows/ci.yml) runs the same commands; the settings table read against `src/`). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`, `scripts/check_docs.py`.
 
 > Purpose
 >
@@ -26,6 +26,7 @@ uv run ruff check . && uv run ruff format --check .
 uv run mypy
 uv run pytest -n auto --cov --cov-report= && uv run coverage report
 python3 scripts/check_adr_digest.py .
+python3 scripts/check_docs.py .
 python3 scripts/check_design_system.py brand/design-system --complete
 ```
 
@@ -37,7 +38,7 @@ CI runs them in these jobs:
 
 | Workflow | Job | Runs |
 | --- | --- | --- |
-| `ci.yml` | `checks` | ruff, mypy, pytest on every core with the coverage floor, the design-system gate and the ADR digest check, each gate's self-test first |
+| `ci.yml` | `checks` | ruff, mypy, pytest on every core with the coverage floor, the design-system gate, the ADR digest check (each with its self-test first) and the docs gate ([§8](#8-keep-the-docs-true)) |
 | `ci.yml` | `frontend` | the tokens and raw-colour checks, ESLint, Prettier, `vue-tsc`, Vitest and the build |
 | `ci.yml` | `e2e-shard` | a third of the Playwright suite against `image-roll serve` with a demo roll, three times over, in Playwright's container image ([frontend.md](frontend.md) §8) |
 | `ci.yml` | `e2e` | passes only when every shard passed. It is the check named `End-to-end` |
@@ -68,6 +69,7 @@ CI runs them in these jobs:
 | `IMAGE_ROLL_DOCS_LINK_BASE` | where a passage's link opens, the documentation web app's public address | none |
 | `IMAGE_ROLL_DEBUG` | `1` serves `/api/docs` and the schema on a server with a login | off |
 | `IMAGE_ROLL_ALLOWED_HOSTS` | host names the review app answers to, comma-separated, without ports. `*` turns the check off ([api.md](api.md) §1.1) | `localhost,127.0.0.1,::1` |
+| `IMAGE_ROLL_LOCAL_PORT_ONLY` | `1` says the server's port is published on this machine only, so `serve` with no login may listen on an address that is not loopback, such as a container's `0.0.0.0`. Any other value is refused ([api.md](api.md) §1.2 item 9) | unset |
 
 ## 4. Add a command
 
@@ -102,3 +104,21 @@ The rule is [ADR-0012](adr/0012-follow-the-latest-stable.md)'s: image-roll runs 
 2. **The weekly tool check** ([tool-versions.yml](../.github/workflows/tool-versions.yml)) covers what Dependabot cannot read: the immich-go version and its checksums, the exiftool tag and commit, and the Playwright image tag. It runs `python3 scripts/check_tool_versions.py`, which compares each pin with the latest stable release and prints one line per pin. When any pin is behind, the workflow opens one issue titled `Pinned tools are behind their latest stable release`, or rewrites that issue's body if it is still open. Run the script by hand for the same answer. `--selftest` proves the comparison offline.
 3. **Where each pin lives.** immich-go, the uv image, the Node image and exiftool are in the `Dockerfile`. exiftool is also in `ci.yml` (`EXIFTOOL_TAG` and `EXIFTOOL_SHA`). Node is also in `frontend/.node-version`. A bump of exiftool changes the tag and the commit SHA together, in both files, and the build checks the SHA against the tag (`git ls-remote https://github.com/exiftool/exiftool refs/tags/<tag>`).
 4. **Playwright moves with its image.** The `e2e-shard` job runs in `mcr.microsoft.com/playwright:v<version>-noble@sha256:...`, and `<version>` must equal `@playwright/test` in `frontend/package-lock.json`. Dependabot bumps the package and not the image, so its pull request fails the job's first step until the image tag and digest change in the same commit. Take the digest from `docker buildx imagetools inspect mcr.microsoft.com/playwright:v<version>-noble`.
+
+## 8. Keep the docs true
+
+`python3 scripts/check_docs.py .` is the docs gate. CI runs it in the `checks` job, and its tests are in `tests/scripts/test_check_docs.py`. It reads `README.md`, `CLAUDE.md`, every Markdown file under `docs/` and the journal, and fails when:
+
+1. A relative link points to a file or directory that does not exist. A link to a file outside the repository, or to a file that is not Markdown, only has to exist. Links inside code (fenced blocks and inline `code`) are not read, and a link with a scheme (`https:`, `mailto:`) is not fetched.
+2. A `#anchor` matches no heading in the Markdown file it points into. Anchors follow GitHub: the heading's text in lower case, punctuation dropped except `-` and `_`, each space a hyphen, and `-1`, `-2` on a repeated heading. `## 3. Where the facts live` is `#3-where-the-facts-live`.
+3. A living doc has no status stamp. The living docs are the files directly in `docs/`. ADRs, `docs/archive/` and the journal record a point in time and carry none. `README.md` and `CLAUDE.md` carry none either: the README records the design and its decisions as of the build, and `CLAUDE.md` is the agents' instructions.
+4. A stamp's `**Last updated:**` or `**Last verified:**` is not a date in the form `YYYY-MM-DD`, or is later than today. `not yet` is not accepted.
+5. A stamp is longer than 700 characters. The stamp is the paragraph that starts at `**Status:**`, up to the first blank line, so wrapping it over lines does not help. The budget was the largest stamp when the gate landed, rounded up. It goes down, never up: a stamp over it moves its narrative into the doc's body or the journal and links it.
+
+The stamp's form, on the first line under the title:
+
+```markdown
+**Status:** active. **Last updated:** YYYY-MM-DD. **Last verified:** YYYY-MM-DD ([evidence](link)). **Supersedes:** none. **Covers:** `src/image_roll/<package>/`.
+```
+
+Bump **Last updated** when the prose changes. Change **Last verified** only after checking the doc's claims against the code or a real run, and link that evidence. **Covers** names the paths the doc describes. The gate does not yet compare it with git history.

@@ -23,6 +23,7 @@ uv run pytest -n auto --cov --cov-report= && uv run coverage report   # tests wi
 uv run ruff check . && uv run ruff format --check .       # lint and format
 uv run mypy                      # types (strict)
 python3 scripts/check_adr_digest.py .                     # every ADR is in the digest
+python3 scripts/check_docs.py .                           # every docs link, anchor and stamp holds
 python3 scripts/check_design_system.py brand/design-system --complete   # the design-system gate
 uv run image-roll --help         # the CLI
 ```

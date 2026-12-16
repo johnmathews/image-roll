@@ -547,8 +547,8 @@ export const notInImmich = {
   detail(n: number, archived: boolean): Facts {
     const one = n === 1
     const what = one
-      ? 'immich-go left it out of the upload.'
-      : 'immich-go left them out of the upload.'
+      ? 'The upload didn’t put it in Immich.'
+      : 'The upload didn’t put them in Immich.'
     if (archived) {
       return one
         ? {

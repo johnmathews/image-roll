@@ -28,6 +28,7 @@ ENV_DOCS_SERVER = "IMAGE_ROLL_DOCS_SERVER"
 ENV_DOCS_TOKEN = "IMAGE_ROLL_DOCS_TOKEN"
 ENV_DOCS_LINK_BASE = "IMAGE_ROLL_DOCS_LINK_BASE"
 ENV_DEBUG = "IMAGE_ROLL_DEBUG"
+ENV_LOCAL_PORT_ONLY = "IMAGE_ROLL_LOCAL_PORT_ONLY"
 
 #: The host names the review app answers to when the setting is left out: this machine only.
 DEFAULT_ALLOWED_HOSTS: tuple[str, ...] = ("localhost", "127.0.0.1", "::1")
@@ -46,6 +47,21 @@ def _flag(source: Mapping[str, str], name: str) -> bool:
     raise ConfigError(
         f"{name} is set to {value!r}, which is neither a yes nor a no.",
         hint=f"Set {name}=1 to turn it on, or leave it out to keep it off.",
+    )
+
+
+def _local_port_only(source: Mapping[str, str]) -> bool:
+    """Whether the server's port is reachable from this machine only. ``1`` or nothing (ADR-0020).
+
+    One value only: a typo, or a ``0`` meant as off, is refused rather than read either way.
+    """
+    value = source.get(ENV_LOCAL_PORT_ONLY, "").strip()
+    if value in ("", "1"):
+        return value == "1"
+    raise ConfigError(
+        f"{ENV_LOCAL_PORT_ONLY} is set to {value!r}, and the only value it takes is 1.",
+        hint=f"Set {ENV_LOCAL_PORT_ONLY}=1 only when the server's port is published on this "
+        "machine alone (as a container with -p 127.0.0.1:8420:8420), or leave it out.",
     )
 
 
@@ -81,6 +97,9 @@ class Settings:
     docs_link_base: str | None = None
     #: Serves the API's own docs page and schema. Off on anything another machine reaches.
     debug: bool = False
+    #: Says the server's port is published on this machine only, so a server with no login
+    #: may listen on an address that is not loopback (ADR-0020). Nothing here can check it.
+    local_port_only: bool = False
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
@@ -115,6 +134,7 @@ class Settings:
             docs_token=source.get(ENV_DOCS_TOKEN, "").strip() or None,
             docs_link_base=source.get(ENV_DOCS_LINK_BASE, "").strip() or None,
             debug=_flag(source, ENV_DEBUG),
+            local_port_only=_local_port_only(source),
         )
 
     @property
