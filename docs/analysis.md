@@ -73,7 +73,7 @@ path = proxy_path(settings, catalogue, shot_id, ProxySize.THUMBNAIL)  # Path | N
 
 A video's poster is one frame of it, made and cached like a photo's proxies.
 
-1. `read_video_frame` in `preview.py` opens the video with PyAV ([ADR-0021](adr/0021-video-frames-come-from-pyav.md)) and decodes its first video stream from the start. It keeps the first frame at or after 1 second (`POSTER_SECONDS`), or the first frame when the container says the clip is shorter. A clip that ends before 1 second with no length in its header gives its last frame.
+1. `read_video_frame` in `preview.py` opens the video with PyAV ([ADR-0021](adr/0021-video-frames-come-from-pyav.md)) and decodes its first video stream from the start. It keeps the first frame at or after 1 second (`POSTER_SECONDS`), or the first frame when the container says the clip is shorter. A clip that ends before 1 second with no length in its header gives its last frame, and so does a clip whose decoding breaks before 1 second, once at least one frame came out.
 2. The frame is turned by the stream's display rotation, in quarter turns, so a phone's portrait clip, stored as a turned landscape frame, stands upright. A mirror flag is ignored.
 3. The two proxies are written at the sizes of §2.2, under the video file's checksum (§2.3). A cached pair is reused without opening the video.
 4. A video PyAV cannot open or decode, or one that holds no video stream, keeps "No preview". The reason names the file and FFmpeg's words, for example `clip.MOV could not be read: Invalid data found when processing input.`, never the file's path on the server, and is logged as a warning on the `image_roll.analysis` logger. The roll goes on.
