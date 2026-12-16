@@ -67,7 +67,9 @@
 
 - With no login, `serve` refuses to listen on an address that is not loopback. `IMAGE_ROLL_LOCAL_PORT_ONLY=1`, for a port published on this machine only, is the one way through, and the container image does not set it. A login with the public demo password is refused there too. ([api.md](../api.md) §1.2 item 9.) (0020)
 
-- **In force:** 0007, 0011, 0013, 0016, 0017, 0020
+- The first Edit view (not built yet, #14) edits a shot's JPG or HEIC; a RAW alone shows Edit switched off. An edited render goes to Immich as its own asset, stacked on the shot's originals with the render as cover, and carries the roll's tag; the originals go to Immich unchanged and stay in `library/`. (0023, 0024)
+
+- **In force:** 0007, 0011, 0013, 0016, 0017, 0020, 0023, 0024
 
 ## 6. Versions
 
