@@ -19,6 +19,8 @@
  *    are not taken, and a change that arrives all the same (a refusal, a read) cancels the step.
  * 6. A decision the server refused stays on screen until it is retried or dismissed, and the
  *    roll cannot be approved while it does.
+ * 7. A rating is a keep of one shot with its stars (mockup 261216-star-ratings): it goes through
+ *    the same queue, draws its stars as a decision draws its state, and is undone with it.
  */
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, watch } from 'vue'
@@ -26,7 +28,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { type ApiError, api, asApiError, isNotFound, isTimeout, isUnreachable } from '@/api/client'
 import type { Counts, Decision, Group, RollDetail, RollHead, Shot } from '@/api/types'
 import * as copy from '@/lib/copy'
-import { type ApproveFigures, type ErrorCopy, approveFigures } from '@/lib/copy'
+import { type ApproveFigures, type ErrorCopy, type RefusedKind, approveFigures } from '@/lib/copy'
 import { serverSays } from '@/lib/failures'
 import { isVideo, readingOrder, step } from '@/lib/navigation'
 import { type Section, buildSections, onlyShots } from '@/lib/sections'
@@ -55,6 +57,8 @@ export interface Problem {
 export interface Refusal {
   id: number
   decision: Decision
+  /** What it was about: the decision, or the stars of a rating. */
+  kind: RefusedKind
   /** The shots it was for, which still show what the server last confirmed. */
   shotIds: readonly number[]
   copy: ErrorCopy
@@ -63,8 +67,8 @@ export interface Refusal {
 
 /** What a shot's tile says beyond its decision. */
 export interface ShotNote {
-  /** The decision the server refused for it. */
-  refused?: Decision
+  /** The change the server refused for it: a decision, or its stars. */
+  refused?: RefusedKind
   /** True when its files are in `_rejected/<roll>/`: the roll is closed and the shot was rejected. */
   setAside?: boolean
   /** True when those files have been deleted. */
@@ -80,11 +84,31 @@ export type ApprovalStep = 'idle' | 'confirming' | 'confirmingNothing' | 'approv
 /** A request that changes a roll, from the press until the server has answered it. */
 interface Write {
   roll: string
-  /** The decision it draws on its shots while it waits. An undo and an approval draw nothing. */
-  sets: { ids: readonly number[]; decision: Decision } | null
+  /**
+   * The decision it draws on its shots while it waits, and their stars: a number or null for a
+   * rating, absent to leave them as they are. An undo and an approval draw nothing.
+   */
+  sets: Sets | null
   /** False once a write of the same roll that was waiting ahead of it has failed. */
   clean: boolean
 }
+
+/** What a decision or a rating sets. `rating` absent leaves a keeper's stars as they are. */
+interface Sets {
+  ids: readonly number[]
+  decision: Decision
+  rating?: number | null
+}
+
+/** A shot's state as the server holds it: its decision and its stars. */
+interface Held {
+  decision: Decision
+  rating: number | null
+}
+
+/** The stars a shot holds after `sets`: none once it is not kept, else the new ones or the old. */
+const ratingAfter = (sets: Sets, before: number | null): number | null =>
+  sets.decision !== 'keep' ? null : sets.rating !== undefined ? sets.rating : before
 
 const sameFigures = (one: ApproveFigures, other: ApproveFigures): boolean =>
   one.total === other.total && one.kept === other.kept && one.notKept === other.notKept
@@ -106,7 +130,15 @@ export const useSheetStore = defineStore('sheet', () => {
   const problem = ref<Problem | null>(null)
   /** The decisions the server refused, the newest first. */
   const refused = ref<
-    { id: number; decision: Decision; shotIds: number[]; unknown: boolean; says: string | null }[]
+    {
+      id: number
+      decision: Decision
+      /** The stars it was to set, for a rating; absent for a decision. */
+      rating?: number | null
+      shotIds: number[]
+      unknown: boolean
+      says: string | null
+    }[]
   >([])
   const approval = reactive({
     step: 'idle' as ApprovalStep,
@@ -132,8 +164,8 @@ export const useSheetStore = defineStore('sheet', () => {
   let writesMade = 0
   /** True when the screen may not be the server's: the roll is read when no write is waiting. */
   let stale = false
-  /** Each shot's decision as the server last confirmed it: in a read, or in a write's answer. */
-  const confirmed = new Map<number, Decision>()
+  /** Each shot's decision and stars as the server last confirmed them: in a read, or an answer. */
+  const confirmed = new Map<number, Held>()
 
   /** Every shot of the roll, in reading order, whatever the sheet shows. */
   const all = computed<Shot[]>(() => readingOrder(groups.value, notScored.value))
@@ -185,14 +217,16 @@ export const useSheetStore = defineStore('sheet', () => {
     refused.value.map((each) => {
       const names = each.shotIds.map((id) => byId.value.get(id)?.name ?? String(id))
       const one = each.shotIds.length === 1 ? byId.value.get(each.shotIds[0]!) : undefined
+      const kind = kindOf(each)
       return {
         id: each.id,
         decision: each.decision,
+        kind,
         shotIds: each.shotIds,
         copy: each.unknown
-          ? copy.errors.refusedUnknown(each.decision, names)
-          : copy.errors.refusedDecision(each.decision, names, one?.decision ?? null, each.says),
-        retryLabel: copy.errors.retryRefused(each.decision),
+          ? copy.errors.refusedUnknown(kind, names)
+          : copy.errors.refusedDecision(kind, names, one?.decision ?? null, each.says),
+        retryLabel: copy.errors.retryRefused(kind),
       }
     }),
   )
@@ -210,7 +244,7 @@ export const useSheetStore = defineStore('sheet', () => {
     const found = new Map<number, ShotNote>()
     // Oldest first, so the newest refusal of a shot is the one its tile names.
     for (const each of [...refused.value].reverse()) {
-      for (const id of each.shotIds) found.set(id, { refused: each.decision })
+      for (const id of each.shotIds) found.set(id, { refused: kindOf(each) })
     }
     // What became of a shot's files is the API's to say (`outcome`), never guessed here.
     for (const shot of all.value) {
@@ -221,6 +255,14 @@ export const useSheetStore = defineStore('sheet', () => {
   })
 
   const shot = (id: number): Shot | null => byId.value.get(id) ?? null
+
+  /** A refusal names the stars when it was a rating, else its decision. */
+  const kindOf = (each: { decision: Decision; rating?: number | null }): RefusedKind =>
+    each.rating !== undefined ? 'stars' : each.decision
+
+  /** A shot's stars as the screen holds them: none unless it is marked keep. */
+  const ratingOf = (each: Shot): number | null =>
+    each.decision === 'keep' ? (each.rating ?? null) : null
 
   function show(text: string, undo: boolean): number {
     toastId += 1
@@ -245,20 +287,24 @@ export const useSheetStore = defineStore('sheet', () => {
   const writing = (): boolean => waiting.some((write) => write.roll === name.value)
 
   /**
-   * Draws shots as they stand: the newest waiting decision on the shot, or else the decision
-   * the server last confirmed. This is the only place a shot's decision changes on screen.
+   * Draws shots as they stand: the waiting decisions and ratings on the shot, in order, over what
+   * the server last confirmed. This is the only place a shot's decision or stars change on screen.
    */
   function draw(ids: Iterable<number>): void {
     for (const id of ids) {
       const drawn = byId.value.get(id)
       if (drawn === undefined) continue
-      let decision = confirmed.get(id) ?? drawn.decision
+      const held = confirmed.get(id)
+      let decision = held?.decision ?? drawn.decision
+      let rating = held ? held.rating : ratingOf(drawn)
       for (const write of waiting) {
         if (write.roll === name.value && write.sets?.ids.includes(id)) {
           decision = write.sets.decision
+          rating = ratingAfter(write.sets, rating)
         }
       }
       drawn.decision = decision
+      drawn.rating = rating
     }
   }
 
@@ -268,7 +314,11 @@ export const useSheetStore = defineStore('sheet', () => {
     groups.value = detail.groups
     notScored.value = detail.not_scored
     confirmed.clear()
-    for (const each of all.value) confirmed.set(each.id, each.decision)
+    for (const each of all.value) {
+      // A server from before ratings sends none: the shot has no stars.
+      each.rating = each.rating ?? null
+      confirmed.set(each.id, { decision: each.decision, rating: each.rating })
+    }
     draw(waiting.flatMap((write) => write.sets?.ids ?? []))
     if (!detail.roll.reviewable) {
       // Nothing can be retried on a roll past review, and nothing is waiting to be confirmed.
@@ -412,35 +462,87 @@ export const useSheetStore = defineStore('sheet', () => {
   /**
    * Keep, or clear a keep: the focused shot, or the shots named. The screen changes at once. If the
    * server refuses or does not answer, the shots show what the server last confirmed and an
-   * error says why.
+   * error says why. Clearing a keep takes the shot's stars with it.
    */
   async function decide(decision: Decision, ids?: readonly number[]): Promise<void> {
-    const rollName = name.value
-    if (rollName === null || roll.value === null) return
-    if (!reviewable.value) return sayReadOnly()
-    // The approval was confirmed with the decisions as they were.
-    if (approval.step === 'approving') return
-    // The confirm line was read with the decisions as they are.
-    if (approval.step !== 'idle') return sayConfirming()
+    if (!canDecide()) return
     const wanted = ids ?? (focusedId.value === null ? [] : [focusedId.value])
     const targets = wanted
       .map((id) => byId.value.get(id))
       .filter((each): each is Shot => each !== undefined && each.decision !== decision)
     if (targets.length === 0) return
-    const targetIds = targets.map((each) => each.id)
-    const shown = show(
-      copy.toast.decided(
-        decision,
-        targets.map((each) => each.name),
-      ),
-      true,
+    const text = copy.toast.decided(
+      decision,
+      targets.map((each) => each.name),
+      targets.length === 1 ? ratingOf(targets[0]!) : null,
     )
+    await send({ ids: targets.map((each) => each.id), decision }, text)
+  }
 
-    await inTurn({ roll: rollName, sets: { ids: targetIds, decision }, clean: true }, async () => {
+  /**
+   * 1 to 5, and 0 for none: the stars of one shot, which keep it too (mockup 261216-star-ratings).
+   * The rating a shot already has changes nothing, and so does 0 on a shot with no stars: no
+   * request and no toast. A rating that is not 1 to 5 is no rating.
+   */
+  async function rate(stars: number, id?: number): Promise<void> {
+    if (!canDecide()) return
+    const target = byId.value.get(id ?? focusedId.value ?? -1)
+    if (target === undefined || !Number.isInteger(stars) || stars < 0 || stars > 5) return
+    const rating = stars === 0 ? null : stars
+    const wasKept = target.decision === 'keep'
+    const before = ratingOf(target)
+    if (rating === null ? before === null : wasKept && before === rating) return
+    const text = copy.toast.rated(target.name, wasKept, before, rating)
+    await send({ ids: [target.id], decision: 'keep', rating }, text)
+  }
+
+  /**
+   * True when the roll on screen takes a decision now. When it does not, the toast says why: a
+   * roll past review, or Approve roll between its presses. An approval on its way says nothing.
+   */
+  function canDecide(): boolean {
+    if (name.value === null || roll.value === null) return false
+    if (!reviewable.value) {
+      sayReadOnly()
+      return false
+    }
+    // The approval was confirmed with the decisions as they were.
+    if (approval.step === 'approving') return false
+    // The confirm line was read with the decisions as they are.
+    if (approval.step !== 'idle') {
+      sayConfirming()
+      return false
+    }
+    return true
+  }
+
+  /**
+   * Sends a decision or a rating in its turn, with its toast. When the server saves it, its shots
+   * hold it; when it refuses or does not answer, they show what the server last confirmed and a
+   * message says what wasn't saved.
+   */
+  async function send(sets: Sets, text: string): Promise<void> {
+    const rollName = name.value
+    if (rollName === null) return
+    const targetIds = sets.ids
+    const shown = show(text, true)
+
+    await inTurn({ roll: rollName, sets, clean: true }, async () => {
       try {
-        const result = await api.setDecision(rollName, targetIds, decision)
+        const result =
+          sets.rating !== undefined
+            ? await api.setDecision(rollName, targetIds, sets.decision, { rating: sets.rating })
+            : await api.setDecision(rollName, targetIds, sets.decision)
         if (name.value !== rollName) return true
-        for (const id of targetIds) confirmed.set(id, decision)
+        for (const id of targetIds) {
+          const change = result.changed?.find((each) => each.shot_id === id)
+          const before = confirmed.get(id)?.rating ?? null
+          confirmed.set(id, {
+            decision: sets.decision,
+            // The server's own figure when it gives one; else what the write set.
+            rating: change?.to_rating !== undefined ? change.to_rating : ratingAfter(sets, before),
+          })
+        }
         if (roll.value) {
           roll.value.undoable = result.undoable
           roll.value.counts = result.counts
@@ -467,8 +569,9 @@ export const useSheetStore = defineStore('sheet', () => {
           refusalId += 1
           refused.value.unshift({
             id: refusalId,
-            decision,
-            shotIds: targetIds,
+            decision: sets.decision,
+            ...(sets.rating !== undefined ? { rating: sets.rating } : {}),
+            shotIds: [...targetIds],
             unknown: isTimeout(error),
             says: serverSays(error),
           })
@@ -486,11 +589,18 @@ export const useSheetStore = defineStore('sheet', () => {
    * step, an approval on its way) focus stays where it is and the toast says why.
    */
   function decideAndMove(decision: Decision): void {
-    if (focusedId.value === null || roll.value === null) return
-    if (!reviewable.value) return sayReadOnly()
-    if (approval.step === 'approving') return
-    if (approval.step !== 'idle') return sayConfirming()
+    if (focusedId.value === null || !canDecide()) return
     void decide(decision, [focusedId.value])
+    move(1)
+  }
+
+  /**
+   * 1 to 5 and 0, and every star that stands for them: rate the focused shot, then move on as P
+   * does (mockup 261216-star-ratings, question 4). The rating it already has moves on too.
+   */
+  function rateAndMove(stars: number): void {
+    if (focusedId.value === null || !canDecide()) return
+    void rate(stars, focusedId.value)
     move(1)
   }
 
@@ -512,11 +622,15 @@ export const useSheetStore = defineStore('sheet', () => {
     const refusal = refused.value.find((each) => each.id === id)
     if (refusal === undefined) return
     if (approval.step !== 'idle') return sayConfirming()
-    const left = refusal.shotIds.filter(
-      (each) => byId.value.get(each)?.decision !== refusal.decision,
-    )
+    const holds = (each: number): boolean => {
+      const now = byId.value.get(each)
+      if (now?.decision !== refusal.decision) return false
+      return refusal.rating === undefined || ratingOf(now) === refusal.rating
+    }
+    const left = refusal.shotIds.filter((each) => !holds(each))
     if (left.length === 0) return dismissRefusal(id)
-    await decide(refusal.decision, left)
+    if (refusal.rating !== undefined) await rate(refusal.rating ?? 0, left[0])
+    else await decide(refusal.decision, left)
     // A shot that got the decision some other way meanwhile has nothing left to retry.
     if (left.length < refusal.shotIds.length) {
       resolveRefusals(refusal.shotIds.filter((each) => !left.includes(each)))
@@ -564,7 +678,12 @@ export const useSheetStore = defineStore('sheet', () => {
       try {
         const result = await api.undo(rollName)
         if (name.value !== rollName) return true
-        for (const change of result.restored) confirmed.set(change.shot_id, change.to)
+        for (const change of result.restored) {
+          confirmed.set(change.shot_id, {
+            decision: change.to,
+            rating: change.to === 'keep' ? (change.to_rating ?? null) : null,
+          })
+        }
         draw(result.restored.map((change) => change.shot_id))
         if (roll.value) {
           roll.value.undoable = result.undoable
@@ -579,7 +698,7 @@ export const useSheetStore = defineStore('sheet', () => {
         const firstShot = byId.value.get(first.shot_id)
         show(
           result.restored.length === 1 && firstShot
-            ? copy.toast.undoneOne(firstShot.name, first.to)
+            ? copy.toast.undoneOne(firstShot.name, first.to, first.to_rating ?? null)
             : copy.toast.undoneMany(result.restored.length, restoredTo),
           false,
         )
@@ -830,6 +949,8 @@ export const useSheetStore = defineStore('sheet', () => {
     move,
     decide,
     decideAndMove,
+    rate,
+    rateAndMove,
     openLarge,
     closeLarge,
     undo,

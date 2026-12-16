@@ -1,11 +1,12 @@
-Keep, open and edit (shown as coming) by thumb, on a screen under 640px wide.
+Keep, rate, open and edit (shown as coming) by thumb, on a screen under 640px wide.
 
 ## Use
 
 - A bar fixed to the bottom of the window, on `canvas` under a `line` rule, with `space-2` above and below and `space-3` at the sides.
 - Secondary Buttons of equal width, 36px tall, `space-2` apart.
 - **Under the contact sheet:** "Keep shot", "Open shot", "Edit shot". They act on the focused shot. A tap on a shot moves focus to it, and a second tap on it opens it, as "Open shot" does.
-- **Under the shot detail view:** "Keep shot", "Edit shot". The way to the next and the previous shot is the row under the photo (see ShotDetail).
+- **Under the shot detail view:** a row of five stars above "Keep shot" and "Edit shot" (mockup `261216-star-ratings`, P2). The way to the next and the previous shot is the row under the photo (see ShotDetail).
+- **The star row** is the ShotDetail's rating control at a thumb's size: five star buttons sharing the bar's width, each a 44px target with a 20px star, lit in `keep` up to the shot's rating and outlined in `ink-secondary` above it. `space-1` above it and `space-3` at its sides, the bar's `line` rule above it, and the buttons' row right under it with no rule between. A tap gives the shot that many stars, keeps it, and loads the next shot, as Keep shot does. A tap on the star the shot already has changes nothing and moves on, as the key does. The contact sheet's bar has no star row: a rating is judged on a large photo.
 - **"Keep shot" and "Clear keep" move on, as P and U do.** In the shot detail view they decide and load the next shot in order. On the contact sheet they decide and move focus to the next tile, which scrolls clear of the Toast. On the last shot of the roll focus stays. "Next shot" passes over a shot and leaves it undecided.
 - A phone has no full screen of its own: "Open shot" already shows the photo the full width of the screen.
 - "Edit shot" is the bar's last button, shown as coming until the edit view exists.
@@ -17,9 +18,13 @@ Keep, open and edit (shown as coming) by thumb, on a screen under 640px wide.
 
 - **Hover, focus, busy:** as the Button.
 - **On a kept shot:** the first button reads "Clear keep" in place of "Keep shot", and a tap puts the shot back to undecided. The label always says what the tap does.
-- **On a roll past review, and between the two presses of ApproveRoll:** "Keep shot" and "Edit shot" are absent. The contact sheet's bar holds "Open shot" alone. The shot detail view has no bar.
+- **On a roll past review, and between the two presses of ApproveRoll:** "Keep shot", "Edit shot" and the star row are absent. The contact sheet's bar holds "Open shot" alone. The shot detail view has no bar; a keeper's stars still show after "Kept" in its side panel.
 - **Edit shot** is faded to 40% and marked `aria-disabled="true"`. It stays focusable, and a tap shows "Edit is coming. Nothing changed." in the Toast and changes nothing.
 
 ## You provide
 
-The focused shot, and whether the roll takes decisions.
+The focused shot, its stars, and whether the roll takes decisions.
+
+## Accessibility
+
+The star row is a `radiogroup` named "Stars for DSCF4128", its five buttons `radio`s named "1 star" to "5 stars", the one that matches the rating checked.

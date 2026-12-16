@@ -14,6 +14,7 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
     screen: 'sheet',
     hasShot: true,
     focusedKept: false,
+    focusedRating: null,
     canNext: true,
     canPrevious: true,
     reviewable: true,
@@ -28,6 +29,7 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
     actions: {
       keep: noop,
       clear: noop,
+      rate: noop,
       edit: noop,
       open: noop,
       next: noop,
@@ -69,6 +71,11 @@ describe('the command palette’s list', () => {
     ])
     expect(labels(context())).toEqual([
       'Keep shot',
+      'Rate shot 1 star',
+      'Rate shot 2 stars',
+      'Rate shot 3 stars',
+      'Rate shot 4 stars',
+      'Rate shot 5 stars',
       'View full screen',
       'Edit shot',
       'Open shot',
@@ -107,13 +114,62 @@ describe('the command palette’s list', () => {
   it('offers Clear keep with U only when the focused shot is kept, after Keep shot', () => {
     const shot = (focusedKept: boolean) =>
       buildCommands(context({ focusedKept }))[0]!.commands.map((c) => [c.label, capOf(c)])
-    expect(shot(true).slice(0, 4)).toEqual([
+    expect(shot(true).slice(0, 9)).toEqual([
       ['Keep shot', 'P'],
+      ['Rate shot 1 star', '1'],
+      ['Rate shot 2 stars', '2'],
+      ['Rate shot 3 stars', '3'],
+      ['Rate shot 4 stars', '4'],
+      ['Rate shot 5 stars', '5'],
       ['Clear keep', 'U'],
       ['View full screen', 'E'],
       ['Edit shot', '⇧E'],
     ])
     expect(shot(false).map(([label]) => label)).not.toContain('Clear keep')
+  })
+
+  it('offers a row per rating, with its digit, after Keep shot (W13, #7)', () => {
+    const rate = vi.fn()
+    const shot = buildCommands(context({ actions: { ...context().actions, rate } }))[0]!.commands
+    const rows = shot.filter((each) => each.id.startsWith('rate-'))
+    expect(rows.map((each) => [each.label, capOf(each)])).toEqual([
+      ['Rate shot 1 star', '1'],
+      ['Rate shot 2 stars', '2'],
+      ['Rate shot 3 stars', '3'],
+      ['Rate shot 4 stars', '4'],
+      ['Rate shot 5 stars', '5'],
+    ])
+    rows[2]!.run()
+    expect(rate).toHaveBeenCalledWith(3)
+  })
+
+  it('offers Clear stars with 0 only for a kept shot with stars, and runs it as a rating of 0', () => {
+    const rate = vi.fn()
+    const withStars = context({
+      focusedKept: true,
+      focusedRating: 3,
+      actions: { ...context().actions, rate },
+    })
+    const clear = buildCommands(withStars)[0]!.commands.find((each) => each.id === 'clear-stars')
+    expect(clear).toMatchObject({ label: 'Clear stars', keys: [{ k: '0' }] })
+    clear!.run()
+    expect(rate).toHaveBeenCalledWith(0)
+    expect(labels(context({ focusedKept: true, focusedRating: null }))).not.toContain('Clear stars')
+    expect(labels(context())).not.toContain('Clear stars')
+  })
+
+  it('finds the rating rows by “rate” and “stars”', () => {
+    const found = filterCommands(buildCommands(context()), 'rate 4')
+    expect(found.flatMap((section) => section.commands.map((each) => each.label))).toEqual([
+      'Rate shot 4 stars',
+    ])
+  })
+
+  it('leaves the rating rows out on an approved roll', () => {
+    const approved = labels(context({ reviewable: false, focusedKept: true, focusedRating: 3 }))
+    expect(approved.some((label) => label.startsWith('Rate') || label === 'Clear stars')).toBe(
+      false,
+    )
   })
 
   it('runs the clear action from Clear keep, and the keep action from Keep shot', () => {
@@ -175,6 +231,11 @@ describe('the command palette’s list', () => {
     const shot = buildCommands(context({ screen: 'detail', focusedKept: true }))[0]!
     expect(shot.commands.map((command) => [command.label, capOf(command)])).toEqual([
       ['Keep shot', 'P'],
+      ['Rate shot 1 star', '1'],
+      ['Rate shot 2 stars', '2'],
+      ['Rate shot 3 stars', '3'],
+      ['Rate shot 4 stars', '4'],
+      ['Rate shot 5 stars', '5'],
       ['Clear keep', 'U'],
       ['View full screen', 'E'],
       ['Edit shot', '⇧E'],
@@ -234,6 +295,11 @@ describe('the command palette’s list', () => {
       const shot = buildCommands(c)[0]!.commands
       expect(shot.map((command) => [command.label, capOf(command)])).toEqual([
         ['Keep shot', 'P'],
+        ['Rate shot 1 star', '1'],
+        ['Rate shot 2 stars', '2'],
+        ['Rate shot 3 stars', '3'],
+        ['Rate shot 4 stars', '4'],
+        ['Rate shot 5 stars', '5'],
         ['Clear keep', 'U'],
         ['Leave full screen', 'Esc'],
         ['Edit shot', '⇧E'],
@@ -289,11 +355,12 @@ describe('the command palette’s list', () => {
 
     expect(found('approve')).toEqual(['Approve roll'])
     expect(found('KEEP')).toEqual(['Keep shot', 'Keep picks'])
+    expect(found('rating 2')).toEqual(['Rate shot 2 stars'])
     expect(found('reject')).toEqual([])
     expect(found('uploaded')).toEqual(['2026-12-02_x100vi_02'])
     expect(found('theme light')).toEqual(['Switch to light theme'])
     expect(found('aprove')).toEqual([])
-    expect(found('  ')).toHaveLength(13)
+    expect(found('  ')).toHaveLength(18)
   })
 })
 

@@ -4,8 +4,8 @@
  * (components/LargeView/README.md, mockup 261213-keyboard-review-flow, 2A). It is the app's own
  * view, never the browser's full screen.
  *
- * The contact sheet and the shot detail view mount it, and keep their keys: L, H, P, U, X, Z, E
- * and ⇧E act on the store whichever of the three shows. J and K, like ↓ and ↑, do nothing here.
+ * The contact sheet and the shot detail view mount it, and keep their keys: L, H, P, U, X, Z, E,
+ * ⇧E, 1 to 5 and 0 act on the store whichever of the three shows. J and K, like ↓ and ↑, do nothing here.
  * Esc is the view's own: Reka UI's dialog closes it, and the screen under it leaves Esc alone
  * while the view is open.
  *
@@ -24,15 +24,17 @@ import { computed, ref, useTemplateRef, watch } from 'vue'
 
 import { dropHeldEnter } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
-import { keycap } from '@/lib/keymap'
+import { CAPS, keycap } from '@/lib/keymap'
 import { isVideo } from '@/lib/navigation'
-import { isKept, stateOf } from '@/lib/shot'
+import { isKept, starsOf, stateOf } from '@/lib/shot'
 import { useSheetStore } from '@/stores/sheet'
 
 import AppButton from './AppButton.vue'
 import InlineError from './InlineError.vue'
 import KeyCap from './KeyCap.vue'
+import RatingControl from './RatingControl.vue'
 import RefusedDecisions from './RefusedDecisions.vue'
+import ShotStars from './ShotStars.vue'
 import StateGlyph from './StateGlyph.vue'
 import { toastHome } from './UndoToast.vue'
 
@@ -52,6 +54,7 @@ const shot = computed(() => sheet.focused)
 const open = computed(() => sheet.large && shot.value !== null)
 const video = computed(() => (shot.value ? isVideo(shot.value) : false))
 const state = computed(() => (shot.value ? stateOf(shot.value) : null))
+const stars = computed(() => (shot.value ? starsOf(shot.value) : null))
 /** "Group 8 · 1 of 4": the shot's place in its group, as the sheet heads it. */
 const place = computed(() => {
   const id = shot.value?.id
@@ -238,7 +241,8 @@ const KEY =
               }"
               data-part="state"
             >
-              <StateGlyph v-if="state.glyph" :name="state.glyph" />{{ state.word }}
+              <StateGlyph v-if="state.glyph" :name="state.glyph" />{{ state.word
+              }}<ShotStars v-if="stars !== null" :stars="stars" class="ml-0.5" />
             </span>
             <span v-if="place" class="caption text-ink-secondary">{{ place }}</span>
           </DialogDescription>
@@ -286,6 +290,30 @@ const KEY =
                 @click="sheet.decideAndMove('undecided')"
               >
                 <KeyCap k="U" />{{ copy.keys.clear }}
+              </button>
+              <!-- The stars: a phone sets them under the shot detail, so below 640px they are absent. -->
+              <span
+                class="caption text-ink-secondary inline-flex items-center gap-1.5 leading-5! max-sm:hidden"
+              >
+                <span class="inline-flex items-center gap-1">
+                  <KeyCap :k="CAPS.one.k" />{{ copy.keys.to }}<KeyCap :k="CAPS.five.k" />
+                </span>
+                <RatingControl
+                  id="large-stars"
+                  :name="shot.name"
+                  :rating="stars"
+                  size="bar"
+                  @rate="sheet.rateAndMove($event)"
+                />
+              </span>
+              <button
+                id="large-clear-stars"
+                @keydown="dropHeldEnter"
+                type="button"
+                :class="[KEY, 'caption max-sm:hidden']"
+                @click="sheet.rateAndMove(0)"
+              >
+                <KeyCap :k="CAPS.zero.k" />{{ copy.keys.clearStars }}
               </button>
             </template>
             <button

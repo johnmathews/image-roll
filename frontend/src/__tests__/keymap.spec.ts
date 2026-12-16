@@ -26,7 +26,7 @@ const said = (groups: readonly ShortcutGroup[]): string[] =>
   groups.flatMap((group) =>
     group.rows.map(
       (row) =>
-        `${row.label} (${row.ways.map((way) => way.map((step) => step.k).join(' then ')).join(' or ')})`,
+        `${row.label} (${row.ways.map((way) => way.map((step) => step.k).join(row.range ? ' to ' : ' then ')).join(' or ')})`,
     ),
   )
 
@@ -45,6 +45,8 @@ describe('the keyboard map', () => {
       'Previous shot (H or ←)',
       'Shot below or above (J or K or ↓ or ↑)',
       'Keep shot (P)',
+      'Rate shot (1 to 5)',
+      'Clear stars (0)',
       'Clear keep (U or X)',
       'Undo last decision (Z)',
       'Approve roll (⇧A)',
@@ -154,6 +156,50 @@ describe('Settings and Profile in the map (mockup 261213-account-settings-profil
   })
 })
 
+describe('the star keys in the map (W13, mockup 261216-star-ratings)', () => {
+  const deciding = () => shortcutGroups(context()).find((group) => group.id === 'deciding')!.rows
+
+  it('lists Rate shot as the range 1 to 5 and Clear stars as 0, with the mockup’s notes', () => {
+    const rate = deciding().find((row) => row.id === 'rate')!
+    expect(rate).toMatchObject({
+      label: 'Rate shot',
+      note: '1 to 5 stars. Keeps the shot too. Then moves to the next shot',
+      range: true,
+      ways: [[{ k: '1' }, { k: '5' }]],
+    })
+    expect(deciding().find((row) => row.id === 'clearStars')).toMatchObject({
+      label: 'Clear stars',
+      note: 'The shot stays kept. Then moves to the next shot',
+      ways: [[{ k: '0' }]],
+    })
+  })
+
+  it('says that Clear keep takes the stars too', () => {
+    expect(deciding().find((row) => row.id === 'clear')?.note).toBe(
+      'Its stars go too. Then moves to the next shot',
+    )
+  })
+
+  it('finds Rate shot by any digit from 1 to 5, and Clear stars by 0', () => {
+    const groups = shortcutGroups(context())
+    for (const digit of ['1', '3', '5']) {
+      expect(said(filterShortcuts(groups, digit))).toEqual(['Rate shot (1 to 5)'])
+    }
+    expect(said(filterShortcuts(groups, '0'))).toEqual(['Clear stars (0)'])
+    expect(filterShortcuts(groups, '6')).toEqual([])
+    expect(said(filterShortcuts(groups, 'stars'))).toEqual([
+      'Rate shot (1 to 5)',
+      'Clear stars (0)',
+      'Clear keep (U or X)',
+    ])
+  })
+
+  it('marks the end of the range a digit names, and neither end for one inside it', () => {
+    expect(isFound({ k: '1' }, '1')).toBe(true)
+    expect(isFound({ k: '5' }, '3')).toBe(false)
+  })
+})
+
 describe('the sheet’s filter', () => {
   const groups = shortcutGroups(context())
   const found = (query: string) => said(filterShortcuts(groups, query))
@@ -165,7 +211,8 @@ describe('the sheet’s filter', () => {
 
   it('narrows to rows that hold every word, in the name, the note, the group or a key’s name', () => {
     expect(found('full')).toEqual(['Full screen (E)', 'Back to contact sheet (Esc or G)'])
-    expect(found('keep')).toEqual(['Keep shot (P)', 'Clear keep (U or X)'])
+    // A star keeps the shot too, and its note says so.
+    expect(found('keep')).toEqual(['Keep shot (P)', 'Rate shot (1 to 5)', 'Clear keep (U or X)'])
     expect(found('escape')).toEqual(['Back to contact sheet (Esc or G)'])
     expect(found('shift roll')).toEqual([
       'Approve roll (⇧A)',
@@ -181,7 +228,7 @@ describe('the sheet’s filter', () => {
     expect(found('deciding undo')).toEqual(['Undo last decision (Z)'])
     expect(found('slash')).toEqual(['Search (/)'])
     expect(found('docs')).toEqual(['Search (/)'])
-    expect(found('KEEP')).toEqual(['Keep shot (P)', 'Clear keep (U or X)'])
+    expect(found('KEEP')).toEqual(['Keep shot (P)', 'Rate shot (1 to 5)', 'Clear keep (U or X)'])
   })
 
   it('drops the groups that have no row left', () => {

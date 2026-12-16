@@ -10,6 +10,7 @@ export function shot(id: number, overrides: Partial<Shot> = {}): Shot {
     frame: id,
     shape: 'raw+rendered',
     decision: 'undecided',
+    rating: null,
     outcome: null,
     capture_time: '2026-12-11T13:35:00.600000',
     format_label: 'RAW+JPG',

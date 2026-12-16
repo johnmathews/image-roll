@@ -616,7 +616,32 @@ export const STATE_WORDS: Record<Decision, string> = {
   undecided: 'Undecided',
 }
 
-const REFUSED: Record<Decision, string> = { keep: 'Keep', undecided: 'Change' }
+/**
+ * What a refused write was about: a decision, or a shot's stars (mockup 261216-star-ratings). A
+ * rating is a keep too, but its message names the stars, which is what the reviewer pressed.
+ */
+export type RefusedKind = Decision | 'stars'
+
+const REFUSED: Record<RefusedKind, string> = {
+  keep: 'Keep wasn’t saved',
+  undecided: 'Change wasn’t saved',
+  stars: 'Stars weren’t saved',
+}
+
+/**
+ * A kept shot's stars, 1 to 5 (mockup 261216-star-ratings, John's picks of 2026-12-16). Always a
+ * figure and "stars", "1 star" for one.
+ */
+export const stars = {
+  count: (n: number): string => (n === 1 ? '1 star' : `${n} stars`),
+  /** The shot detail's section. */
+  heading: 'Stars',
+  /** A rating control's name for a screen reader: "Stars for DSCF4128". */
+  control: (name: string): string => `Stars for ${name}`,
+} as const
+
+/** "the 3 stars", "the star". */
+const theStars = (n: number): string => (n === 1 ? 'the star' : `the ${n} stars`)
 
 export const tile = {
   score: 'Score',
@@ -635,8 +660,8 @@ export const tile = {
   rejected: 'Rejected',
   /** In the photo's place once those files are deleted. */
   deleted: 'Deleted',
-  /** The caption's line for a decision the server refused: "Keep wasn’t saved". */
-  refused: (decision: Decision): string => `${REFUSED[decision]} wasn’t saved`,
+  /** The caption's line for a change the server refused: "Keep wasn’t saved", "Stars weren’t saved". */
+  refused: (kind: RefusedKind): string => REFUSED[kind],
   rank: (rank: number, of: number): string => `${rank} of ${of}`,
 } as const
 
@@ -646,6 +671,10 @@ export const keys = {
   keep: 'Keep',
   /** U: back to undecided. */
   clear: 'Clear',
+  /** 1 to 5: the stars, which keep the shot too. */
+  rate: 'Rate',
+  /** 0: the stars go, the keep stays. */
+  clearStars: 'Clear stars',
   open: 'Open',
   /** E: the large view (mockup 261213-keyboard-review-flow, 2A). */
   fullScreen: 'Full screen',
@@ -661,6 +690,8 @@ export const keys = {
   /** Between the steps of a sequence, "G then R", and between alternatives, "L or →". */
   then: 'then',
   or: 'or',
+  /** Between the ends of a range of keys: "1 to 5". */
+  to: 'to',
   /** After G: Esc ends the wait. */
   cancel: 'Cancel',
 } as const
@@ -669,6 +700,12 @@ export const actions = {
   keepShot: 'Keep shot',
   /** Puts a kept shot back to undecided. */
   clearKeep: 'Clear keep',
+  /** 1 to 5: the shortcut sheet's row. */
+  rateShot: 'Rate shot',
+  /** The palette's row for each rating: "Rate shot 3 stars". */
+  rateShotWith: (n: number): string => `Rate shot ${stars.count(n)}`,
+  /** 0: the stars go and the shot stays kept. */
+  clearStars: 'Clear stars',
   openShot: 'Open shot',
   nextShot: 'Next shot',
   previousShot: 'Previous shot',
@@ -712,6 +749,9 @@ export const shortcuts = {
   notes: {
     contactSheet: 'Contact sheet',
     thenNext: 'Then moves to the next shot',
+    rate: '1 to 5 stars. Keeps the shot too. Then moves to the next shot',
+    clearStars: 'The shot stays kept. Then moves to the next shot',
+    clearKeep: 'Its stars go too. Then moves to the next shot',
     approve: '⏎ approves, Esc cancels',
     coming: 'Coming',
     leaveLarge: 'E or Esc to leave',
@@ -751,12 +791,28 @@ export const toast = {
    * "Kept DSCF4135.", "Cleared the keep on DSCF4135.": one shot is named, because focus has moved
    * on to the next shot by the time the toast shows. Many shots at once are counted: "Kept 3 shots."
    */
-  decided: (decision: Decision, names: readonly string[]): string => {
+  decided: (decision: Decision, names: readonly string[], stars: number | null = null): string => {
     const what = names.length === 1 ? names[0]! : shots(names.length)
-    return decision === 'undecided' ? `Cleared the keep on ${what}.` : `Kept ${what}.`
+    if (decision === 'keep') return `Kept ${what}.`
+    // The keep of a rated shot takes its stars with it.
+    return names.length === 1 && stars !== null
+      ? `Cleared the keep and ${theStars(stars)} on ${what}.`
+      : `Cleared the keep on ${what}.`
   },
-  /** "Undone. DSCF4129 is undecided again." */
-  undoneOne: (name: string, now: Decision): string => `Undone. ${name} is ${AGAIN[now]}.`,
+  /**
+   * A star key, or 0 (mockup 261216-star-ratings, the words). "Kept DSCF4128 with 3 stars." on a
+   * shot not kept before, "Rated DSCF4128 3 stars." on a keeper, and for 0 "Cleared the stars on
+   * DSCF4128.", "the star" for one. `from` is the rating the shot had, `to` the new one.
+   */
+  rated: (name: string, wasKept: boolean, from: number | null, to: number | null): string => {
+    if (to === null) return `Cleared ${from === 1 ? 'the star' : 'the stars'} on ${name}.`
+    return wasKept ? `Rated ${name} ${stars.count(to)}.` : `Kept ${name} with ${stars.count(to)}.`
+  },
+  /** "Undone. DSCF4129 is undecided again.", "Undone. DSCF4128 is kept with 3 stars again." */
+  undoneOne: (name: string, now: Decision, rating: number | null = null): string =>
+    now === 'keep' && rating !== null
+      ? `Undone. ${name} is kept with ${stars.count(rating)} again.`
+      : `Undone. ${name} is ${AGAIN[now]}.`,
   /** "Undone. 3 shots are undecided again." When they differ, `now` is null. */
   undoneMany: (n: number, now: Decision | null): string =>
     now === null
@@ -832,6 +888,8 @@ export const palette = {
   },
   /** More words that find the Help row besides its name. */
   helpWords: 'keys help',
+  /** More words that find the rating rows besides their names. */
+  rateWords: 'rating',
   none: (query: string): string => `No command or roll matches “${query}”.`,
 } as const
 
@@ -940,14 +998,15 @@ export interface ErrorCopy extends Facts {
   hint?: string
 }
 
-const REFUSED_NOUN: Record<Decision, string> = {
+const REFUSED_NOUN: Record<RefusedKind, string> = {
   keep: 'keep',
   undecided: 'change',
+  stars: 'stars',
 }
 const lowerFirst = (text: string): string => text.slice(0, 1).toLowerCase() + text.slice(1)
 
-/** "The keep for DSCF4129", "The change to 3 shots". */
-function refusedWhat(decision: Decision, names: readonly string[]): string {
+/** "The keep for DSCF4129", "The change to 3 shots", "The stars for DSCF4128". */
+function refusedWhat(decision: RefusedKind, names: readonly string[]): string {
   const whom = names.length === 1 ? names[0] : shots(names.length)
   return decision === 'undecided'
     ? `The change to ${whom}`
@@ -1016,7 +1075,7 @@ export const errors = {
    * is now, which is what an approval would act on. `now` is the one shot's state.
    */
   refusedDecision(
-    decision: Decision,
+    decision: RefusedKind,
     names: readonly string[],
     now: Decision | null,
     serverSays: string | null,
@@ -1026,15 +1085,15 @@ export const errors = {
       ? `${names[0]} is still ${STATE_WORDS[now].toLowerCase()}.`
       : `The ${shots(names.length)} are as the server has them.`
     return {
-      failed: `${refusedWhat(decision, names)} wasn’t saved.`,
+      failed: `${refusedWhat(decision, names)} ${decision === 'stars' ? 'weren’t' : 'wasn’t'} saved.`,
       ...(serverSays === null
         ? { items: [still, SERVER_SILENT], closing: 'Check that it is running, then retry.' }
         : { items: [still], reason: serverSays }),
     }
   },
   /** A decision the server did not answer in time. It may have saved it all the same. */
-  refusedUnknown: (decision: Decision, names: readonly string[]): ErrorCopy => ({
-    failed: `It isn’t known whether ${lowerFirst(refusedWhat(decision, names))} was saved.`,
+  refusedUnknown: (decision: RefusedKind, names: readonly string[]): ErrorCopy => ({
+    failed: `It isn’t known whether ${lowerFirst(refusedWhat(decision, names))} ${decision === 'stars' ? 'were' : 'was'} saved.`,
     ...(names.length === 1
       ? {
           items: [SERVER_LATE, `${names[0]} shows what the server last confirmed.`],
@@ -1045,8 +1104,8 @@ export const errors = {
           closing: 'Check them, then retry or dismiss this message.',
         }),
   }),
-  /** "Retry keep", "Retry change". */
-  retryRefused: (decision: Decision): string => `Retry ${REFUSED_NOUN[decision]}`,
+  /** "Retry keep", "Retry change", "Retry stars". */
+  retryRefused: (decision: RefusedKind): string => `Retry ${REFUSED_NOUN[decision]}`,
   showShot: 'Show shot',
   dismiss: 'Dismiss message',
   /** What a screen reader calls the place the refused decisions are listed. */
@@ -1299,6 +1358,8 @@ export function shotLabel(parts: {
   number: number
   name: string
   state: string
+  /** A kept shot's stars, said after its state: "3 stars". */
+  stars?: number | null
   score: number | null
   rank: string | null
   suggestion: string | null
@@ -1311,6 +1372,7 @@ export function shotLabel(parts: {
     parts.name,
     parts.video ? 'video' : null,
     parts.state.toLowerCase(),
+    parts.stars == null ? null : stars.count(parts.stars),
     parts.score === null ? 'not scored' : `score ${parts.score}`,
     parts.rank === null ? null : `${parts.rank} in its group`,
     parts.suggestion?.toLowerCase() ?? null,

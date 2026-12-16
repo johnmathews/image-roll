@@ -3,7 +3,7 @@
  * One shot on the contact sheet (components/ShotTile/README.md, VideoTile/README.md): its photo
  * with the mark and the tags over it, and a caption of two or three lines. A decision the
  * server refused adds a line, and a shot of a closed roll whose files were set aside or deleted
- * says so where its photo was.
+ * says so where its photo was. A kept shot's stars follow "Kept" (mockup 261216-star-ratings).
  *
  * A click or a tap gives the shot focus. A click or a tap on the shot that has focus opens it.
  *
@@ -12,8 +12,9 @@
  */
 import { computed, ref } from 'vue'
 
-import type { Decision, Shot } from '@/api/types'
+import type { Shot } from '@/api/types'
 import * as copy from '@/lib/copy'
+import type { RefusedKind } from '@/lib/copy'
 import { isVideo } from '@/lib/navigation'
 import {
   isKept,
@@ -21,6 +22,7 @@ import {
   rankOf,
   reasonsOf,
   scoreOf,
+  starsOf,
   stateOf,
   suggestionOf,
   unscoredOf,
@@ -29,6 +31,7 @@ import {
 import AppButton from './AppButton.vue'
 import PencilMark from './PencilMark.vue'
 import PhotoTag from './PhotoTag.vue'
+import ShotStars from './ShotStars.vue'
 import StateGlyph from './StateGlyph.vue'
 
 const props = defineProps<{
@@ -36,8 +39,8 @@ const props = defineProps<{
   /** How many shots of its group have a rank: the "5" in "2 of 5". */
   ranked: number
   focused: boolean
-  /** The decision the server refused for this shot. The caption says so until it is dealt with. */
-  refused?: Decision
+  /** The change the server refused for this shot. The caption says so until it is dealt with. */
+  refused?: RefusedKind
   /** True when the shot's files are in `_rejected/<roll>/`: there is no photo to show. */
   setAside?: boolean
   /** True when those files have been deleted. */
@@ -71,6 +74,7 @@ function retryPreview(): void {
 const video = computed(() => isVideo(props.shot))
 const state = computed(() => stateOf(props.shot))
 const kept = computed(() => isKept(props.shot))
+const stars = computed(() => starsOf(props.shot))
 const suggestion = computed(() => suggestionOf(props.shot))
 const score = computed(() => scoreOf(props.shot))
 const rank = computed(() => rankOf(props.shot, props.ranked))
@@ -87,6 +91,7 @@ const label = computed(() =>
     number: props.shot.frame,
     name: props.shot.name,
     state: state.value.word === copy.tile.video ? copy.STATE_WORDS.undecided : state.value.word,
+    stars: stars.value,
     score: score.value,
     rank: rank.value,
     suggestion: suggestion.value?.text ?? null,
@@ -191,7 +196,8 @@ const label = computed(() =>
           <span class="caption text-ink-secondary mr-1">{{ copy.tile.score }}</span>{{ score }}
         </span>
       </div>
-      <div class="flex min-w-0 items-baseline justify-between gap-2">
+      <!-- A narrow tile with five stars wraps: the rank drops to its own line, at the right. -->
+      <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
         <span
           class="inline-flex items-center gap-1 whitespace-nowrap"
           :class="{
@@ -200,10 +206,13 @@ const label = computed(() =>
           }"
           data-part="state"
         >
-          <StateGlyph v-if="state.glyph" :name="state.glyph" class="self-center" />{{ state.word }}
+          <StateGlyph v-if="state.glyph" :name="state.glyph" class="self-center" />{{ state.word
+          }}<ShotStars v-if="stars !== null" :stars="stars" class="ml-0.5" />
         </span>
-        <span v-if="rank" class="caption text-ink-secondary whitespace-nowrap">{{ rank }}</span>
-        <span v-else-if="video" class="caption text-ink-secondary whitespace-nowrap">
+        <span v-if="rank" class="caption text-ink-secondary ml-auto whitespace-nowrap">{{
+          rank
+        }}</span>
+        <span v-else-if="video" class="caption text-ink-secondary ml-auto whitespace-nowrap">
           {{ unscored }}
         </span>
       </div>
