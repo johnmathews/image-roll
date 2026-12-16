@@ -374,6 +374,7 @@ def test_every_archived_file_has_its_own_event_and_the_roll_has_one(
         "folders": ["2026/12/01", "2026/12/02"],
         "library": str(settings.library),
         "done_removed": True,
+        "sidecars_removed": 0,
     }
     assert events[-1] is summary
 

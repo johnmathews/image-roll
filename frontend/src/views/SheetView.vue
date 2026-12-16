@@ -3,7 +3,8 @@
  * The contact sheet of one roll: the header with its counts and Approve roll, the groups, the
  * keys, the toast and, on a phone, the action bar. A click or a tap on the focused shot opens
  * it, as ⏎ and the bar's "Open shot" do. E shows the focused shot in the large view, over this
- * screen; the keys here keep working there.
+ * screen; the keys here keep working there. 1 to 5 rate the focused shot and 0 clears its
+ * stars, then focus moves on, as P does (mockup 261216-star-ratings).
  */
 import { computed, nextTick, onBeforeUnmount, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -21,9 +22,15 @@ import SheetHeader from '@/components/SheetHeader.vue'
 import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
 import UndoToast from '@/components/UndoToast.vue'
 import { useEditShortcut } from '@/composables/editComing'
-import { approveByKey, onControl, paletteKeycap, useShortcuts } from '@/composables/shortcuts'
+import {
+  approveByKey,
+  onControl,
+  paletteKeycap,
+  starKeys,
+  useShortcuts,
+} from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
-import { keycap } from '@/lib/keymap'
+import { CAPS, keycap } from '@/lib/keymap'
 import { rollFailure } from '@/lib/failures'
 import { useRollsStore } from '@/stores/rolls'
 import { useSheetStore } from '@/stores/sheet'
@@ -91,6 +98,8 @@ const hints = computed<KeyHint[]>(() => [
     ? [
         { keys: [keycap('keep')], does: copy.keys.keep },
         { keys: [keycap('clear')], does: copy.keys.clear },
+        // 0 is left out: the bar would take two rows (ShortcutBar/README.md).
+        { keys: [CAPS.one, CAPS.five], does: copy.keys.rate, range: true },
       ]
     : []),
   { keys: [keycap('fullScreen')], does: copy.keys.fullScreen },
@@ -144,6 +153,7 @@ useShortcuts({
   u: clear,
   x: clear,
   z: taking(() => void sheet.undo()),
+  ...starKeys(taking, (stars) => sheet.rateAndMove(stars)),
   e: taking(() => (sheet.large ? sheet.closeLarge() : sheet.openLarge())),
   Enter: (event) => {
     // ⏎ on a button presses the button. Anywhere else it opens the focused shot.

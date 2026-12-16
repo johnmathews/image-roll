@@ -34,6 +34,7 @@ import { buildCommands } from '@/lib/commands'
 import * as copy from '@/lib/copy'
 import { type ShortcutId, goPlaces, shortcutGroups } from '@/lib/keymap'
 import { serverSays } from '@/lib/failures'
+import { starsOf } from '@/lib/shot'
 import { lastRoll, logOut as endSession, typingKept } from '@/router'
 import { backToSheet } from '@/router/backToSheet'
 import { useProgressStore } from '@/stores/progress'
@@ -230,6 +231,7 @@ const sections = computed(() =>
     screen: screen.value,
     hasShot: onRoll.value && sheet.focused !== null,
     focusedKept: onRoll.value && sheet.focused?.decision === 'keep',
+    focusedRating: onRoll.value && sheet.focused ? starsOf(sheet.focused) : null,
     canNext: place.value !== -1 && place.value < sheet.order.length - 1,
     canPrevious: place.value > 0,
     reviewable: onRoll.value && sheet.reviewable,
@@ -245,6 +247,8 @@ const sections = computed(() =>
       // As P and U: decide, then focus the next shot (mockup 261213-keyboard-review-flow).
       keep: () => sheet.decideAndMove('keep'),
       clear: () => sheet.decideAndMove('undecided'),
+      // As 1 to 5 and 0: rate, then focus the next shot (mockup 261216-star-ratings).
+      rate: (stars) => sheet.rateAndMove(stars),
       edit: sayEditComing,
       open: () => {
         if (sheet.name !== null && sheet.focusedId !== null) {

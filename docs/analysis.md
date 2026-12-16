@@ -1,6 +1,6 @@
 # Analysis
 
-**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([tests](../tests/analysis/), on generated images, with no real camera file analysed). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
+**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-16 ([tests](../tests/analysis/), on generated images and clips, with no real camera file analysed). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
 
 > Purpose
 >
@@ -15,9 +15,9 @@
 
 1. Refuse a roll that is past review (`approved`, `uploaded`, `nothing_kept` or `closed`), and a roll whose inbox folder is missing. For a roll that is `uploaded`, `nothing_kept` or `closed` the hint says where its files went: the close empties the inbox folder ([promote-upload.md](promote-upload.md) §14).
 2. Read the tuning file (§5). A malformed file stops the run before any image is opened.
-3. Skip every shot of shape `video`. A video gets no analysis row.
-4. For each other shot, make or reuse its two cached proxies (§2), then open the cached preview once and measure it: a difference hash, a digest of the preview file, and one reading per signal (§4).
-5. Group the shots (§3) and rank each group (§5).
+3. For each shot that is not a video, make or reuse its two cached proxies (§2), then open the cached preview once and measure it: a difference hash, a digest of the preview file, and one reading per signal (§4).
+4. For each shot of shape `video`, make or reuse its poster (§2.5). A video is never measured, grouped with photos, scored, ranked or suggested (README decision 12).
+5. Group the photo shots (§3) and rank each group (§5). Each video gets a group of its own after them (§2.5).
 6. Replace the roll's previous results in one transaction, move the roll from `ingested` to `analysed`, and log one `roll_analysed` event with the counts.
 
 `image-roll analyse` reports its progress per roll the way ingest does ([ingest.md](ingest.md) §9): a record of kind `analysis` named for the roll, in phase `analysing` with shots done and total in `files_done` and `files_total`, then `finished` or `failed`. `--pending` with no roll waiting writes one finished record with no roll, so the app can tell that the card script has passed its unmount. `--rerank` writes none.
@@ -34,7 +34,8 @@ A shot that yields no image still gets a row, with no score and a `no_preview_re
 
 1. Each file of kind `rendered`, in the catalogue's file order, which starts with the shot's primary file. Pillow reads it, with `pillow_heif` for HEIC and HEIF. A Live Photo is seen through its still.
 2. Each file of kind `raw`: the embedded preview when its longest edge is at least 640 px, otherwise a half-size rawpy render, otherwise a smaller embedded preview when the render fails.
-3. Nothing decodes: the shot is recorded as no preview, with the reason for each file tried. A shot with no rendered or RAW file is recorded the same way.
+3. Only when the shot has no rendered and no RAW file, each file of kind `video`: one frame read through PyAV (§2.5). A Live Photo has a still, so its clip is never read.
+4. Nothing decodes: the shot is recorded as no preview, with the reason for each file tried. A shot with no rendered, RAW or video file is recorded the same way.
 
 RAW decoding sits behind the `RawDecoder` protocol (`embedded_preview(path)`, `render(path)`). `RawpyDecoder` is the real one. Tests pass a fake to drive each branch.
 
@@ -45,7 +46,7 @@ RAW decoding sits behind the `RawDecoder` protocol (`embedded_preview(path)`, `r
 | `thumb` | 640 px | 80 |
 | `preview` | 2048 px | 85 |
 
-Both have EXIF orientation applied, are 8-bit RGB, keep the source's ICC profile, and are never larger than the source. They carry no other metadata, so two files with the same pixels give identical proxies.
+Both have EXIF orientation applied, are 8-bit RGB, keep the source's ICC profile, and are never larger than the source. A video's poster has the stream's rotation applied instead, and no profile. They carry no other metadata, so two files with the same pixels give identical proxies.
 
 ### 2.3 Cache key and reuse
 
@@ -66,11 +67,24 @@ from image_roll.analysis.preview import ProxySize, proxy_path
 path = proxy_path(settings, catalogue, shot_id, ProxySize.THUMBNAIL)  # Path | None
 ```
 
-`proxy_path` returns `None` when the shot has no analysis row, has no preview, or its cache file is missing. The path always lies inside `settings.previews`.
+`proxy_path` returns `None` when the shot has no analysis row, has no preview, or its cache file is missing. A video of a roll analysed before videos had posters has no row until the roll is analysed again. The path always lies inside `settings.previews`.
+
+### 2.5 Video posters
+
+A video's poster is one frame of it, made and cached like a photo's proxies.
+
+1. `read_video_frame` in `preview.py` opens the video with PyAV ([ADR-0021](adr/0021-video-frames-come-from-pyav.md)) and decodes its first video stream from the start. It keeps the first frame at or after 1 second (`POSTER_SECONDS`), or the first frame when the container says the clip is shorter. A clip that ends before 1 second with no length in its header gives its last frame, and so does a clip whose decoding breaks before 1 second, once at least one frame came out.
+2. The frame is turned by the stream's display rotation, in quarter turns, so a phone's portrait clip, stored as a turned landscape frame, stands upright. A mirror flag is ignored.
+3. The two proxies are written at the sizes of §2.2, under the video file's checksum (§2.3). A cached pair is reused without opening the video.
+4. A video PyAV cannot open or decode, or one that holds no video stream, keeps "No preview". The reason names the file and FFmpeg's words, for example `clip.MOV could not be read: Invalid data found when processing input.`, never the file's path on the server, and is logged as a warning on the `image_roll.analysis` logger. The roll goes on.
+
+**Where the result lives.** A video gets an `analysis_shots` row like a photo: `source_file_id` is the video file when a poster was made, else `no_preview_reason` says why. It has no signal readings, hash or digest, and no score, rank or suggestion. So `proxy_path`, the preview endpoint, the API's `has_preview` and `thumb_url`, and the close's removal of previews (keyed by checksum) work for a video unchanged. The table gives every row a group, so each video sits alone in a `single` group placed after the photos' groups. `rank_group` gives a shot with no readings no score, `rerank_roll` leaves those groups out, and the review API lists videos under `not_scored`, never in `groups`.
+
+A poster path with no row was the other choice. It would have left the reason a video has no poster nowhere to live, and every reader of `has_preview` would have had to look at the disk.
 
 ## 3. Grouping
 
-`group_shots` in `grouping.py` is a pure function over shots in the catalogue's order (capture time, then key, shots without a time last). Every analysed shot lands in exactly one group.
+`group_shots` in `grouping.py` is a pure function over shots in the catalogue's order (capture time, then key, shots without a time last). Every analysed photo shot lands in exactly one group. Videos are not grouped: each has a group of its own (§2.5).
 
 1. **Bursts.** Consecutive shots whose capture times lie at most `burst_gap_seconds` apart share a group. The gap is measured between neighbours, so a long burst stays whole. A shot without a capture time starts as a group of its own.
 2. **Near-duplicates.** Two shots anywhere in the roll whose difference hashes differ in at most `similar_distance` bits have their groups merged. The hash is 64 bits: the frame in greyscale at 9 by 8 pixels, one bit per horizontal neighbour pair. Merging is transitive.
@@ -81,7 +95,7 @@ path = proxy_path(settings, catalogue, shot_id, ProxySize.THUMBNAIL)  # Path | N
 | `burst` | several shots joined by capture time alone |
 | `similar` | at least one near-duplicate merge joined shots that time alone kept apart |
 
-Groups are ordered by their earliest shot. Inside a group each shot has a `position` in capture order. Both orders are stable across runs and re-ranks.
+Photo groups are ordered by their earliest shot, and the videos' groups follow them in capture order. Inside a group each shot has a `position` in capture order. Both orders are stable across runs and re-ranks.
 
 ## 4. Signals
 
@@ -152,7 +166,7 @@ One sharpness score gives one word. John picked the plain words "Blurry" and "So
 
 ## 7. Re-ranking
 
-`rerank_roll(settings, catalogue, roll_name)` reads the stored readings and the tuning file, runs `rank_group` on every group and rewrites rank, score and suggestion. It opens no image, leaves groups and positions alone, and logs one `roll_reranked` event.
+`rerank_roll(settings, catalogue, roll_name)` reads the stored readings and the tuning file, runs `rank_group` on every group of photos and rewrites rank, score and suggestion. A video's group is left alone. It opens no image, leaves groups and positions alone, and logs one `roll_reranked` event.
 
 1. A roll still `ingested` has nothing to re-rank. The error says to run `analyse` first.
 2. A roll that is past review is refused, as for `analyse`.
@@ -166,7 +180,7 @@ image-roll analyse --pending         analyse every roll still 'ingested', oldest
 image-roll analyse <roll> --rerank   re-rank an analysed roll from stored readings
 ```
 
-1. Each roll prints one line: shots analysed, groups, shots with no preview, videos skipped, previews made and reused.
+1. Each roll prints one line: photo shots analysed, groups of photos, photo shots with no preview, videos and how many of them have no poster, previews made and reused (posters included).
 2. `--pending` carries on past a roll that fails, prints that roll's error and exits 1 at the end. With no roll waiting it says so and exits 0.
 3. `--pending` and `--rerank` together are refused: a pending roll has no readings yet.
 
@@ -177,7 +191,7 @@ groups = catalogue.list_analysis_groups(roll.id)  # list[AnalysisGroup], display
 result = catalogue.get_shot_analysis(shot_id)  # ShotAnalysis | None
 ```
 
-`AnalysisGroup` has `kind`, `position`, `shots` in capture order and `pick`. `ShotAnalysis` has `rank`, `score` (0 to 100), `suggestion`, `suggestion_reason`, `reasons` (every signal's reasons), `signals`, `has_preview` and `no_preview_reason`. A video has no `ShotAnalysis`. The types are in `image_roll.catalogue.analysis_models`.
+`AnalysisGroup` has `kind`, `position`, `shots` in capture order and `pick`. `ShotAnalysis` has `rank`, `score` (0 to 100), `suggestion`, `suggestion_reason`, `reasons` (every signal's reasons), `signals`, `has_preview` and `no_preview_reason`. A video's `ShotAnalysis` has a preview or a reason and nothing else, and its group holds it alone (§2.5). The types are in `image_roll.catalogue.analysis_models`.
 
 ## 10. Adding a signal
 
@@ -207,4 +221,5 @@ Each is an `ImageRollError` with a message and a hint. `AnalysisError` is their 
 3. **The thresholds.** The sharpness curve, the blur floor, the reason thresholds, the burst gap and the hash distance were chosen on generated images and a few desktop wallpapers. They need a pass on a real roll. A frame with shallow depth of field can score low on whole-frame sharpness while its subject is sharp.
 4. **Speed on the homelab CPU.** No timing exists for a full-resolution roll.
 5. **Other rendered formats.** JPEG, HEIC, 8-bit TIFF and 16-bit greyscale TIFF and PNG are tested, each from a file Pillow wrote. A 16-bit colour TIFF, AVIF and JPEG XL are untested, and a file Pillow cannot decode becomes a shot with no preview.
-6. **Near-duplicates.** A difference hash catches frames that are almost the same picture. Two framings of one scene need embeddings, which are a later plan.
+6. **Real video.** Posters are tested on clips PyAV writes (MPEG-4 Part 2 in MOV, MP4, Matroska and AVI), with each quarter-turn display rotation. No camera or phone clip has been through this code, neither an X100VI MOV nor an iPhone's. An HDR clip's frame becomes 8-bit RGB with no tone mapping and can look flat. Reaching the frame at 1 second decodes every frame before it, and its cost on the homelab CPU is untimed.
+7. **Near-duplicates.** A difference hash catches frames that are almost the same picture. Two framings of one scene need embeddings, which are a later plan.

@@ -37,6 +37,16 @@ def changes(settings: Settings) -> list[tuple[int | None, str | None, str | None
     ]
 
 
+def change(shot: int, old: str, new: str) -> dict[str, Any]:
+    """A change of decision as the API reports it, for a shot with no stars before or after."""
+    return {"shot_id": shot, "from": old, "to": new, "from_rating": None, "to_rating": None}
+
+
+def logged(shot: int, old: str, new: str) -> dict[str, Any]:
+    """A change of decision as an action's event holds it, for a shot with no stars."""
+    return {"shot_id": shot, "old": old, "new": new, "old_rating": None, "new_rating": None}
+
+
 def approve_directly(settings: Settings) -> None:
     """Put the roll past review without going through promote."""
     roll = roll_of(settings)
@@ -60,7 +70,7 @@ def test_a_decision_is_set_logged_and_reported(client: TestClient, dataset: Sett
         "roll": roll.name,
         "action": body["action"],
         "decision": "keep",
-        "changed": [{"shot_id": shot, "from": "undecided", "to": "keep"}],
+        "changed": [change(shot, "undecided", "keep")],
         "unchanged": [],
         "counts": {
             "shots": total,
@@ -79,7 +89,7 @@ def test_a_decision_is_set_logged_and_reported(client: TestClient, dataset: Sett
     assert action.detail == {
         "id": body["action"],
         "decision": "keep",
-        "changes": [{"shot_id": shot, "old": "undecided", "new": "keep"}],
+        "changes": [logged(shot, "undecided", "keep")],
     }
     assert client.get(f"/api/rolls/{roll.name}").json()["roll"]["undoable"] == 1
 
@@ -110,7 +120,7 @@ def test_undo_restores_the_decision_and_the_log_shows_the_action_and_its_reversa
     cleared = client.put(f"/api/shots/{shot}/decision", json={"decision": "undecided"}).json()
     total = len(shots_of(dataset))
     # Clearing a keep is a decision like any other: the row, the event, the counts, the undo.
-    assert cleared["changed"] == [{"shot_id": shot, "from": "keep", "to": "undecided"}]
+    assert cleared["changed"] == [change(shot, "keep", "undecided")]
     assert (cleared["counts"]["kept"], cleared["counts"]["not_kept"]) == (0, total)
     assert cleared["undoable"] == 2
     assert decisions(dataset)[shot] is Decision.UNDECIDED
@@ -121,7 +131,7 @@ def test_undo_restores_the_decision_and_the_log_shows_the_action_and_its_reversa
     body = response.json()
     assert body["roll"] == roll.name
     assert body["action"] == cleared["action"]
-    assert body["restored"] == [{"shot_id": shot, "from": "undecided", "to": "keep"}]
+    assert body["restored"] == [change(shot, "undecided", "keep")]
     assert (body["counts"]["kept"], body["counts"]["not_kept"]) == (1, total - 1)
     assert body["undoable"] == 1
     assert decisions(dataset)[shot] is Decision.KEEP
@@ -134,7 +144,7 @@ def test_undo_restores_the_decision_and_the_log_shows_the_action_and_its_reversa
     assert undone.actor == "web"
     assert undone.detail == {
         "undoes": cleared["action"],
-        "changes": [{"shot_id": shot, "old": "undecided", "new": "keep"}],
+        "changes": [logged(shot, "undecided", "keep")],
     }
     # Oldest first: the two actions, then the reversal of the second.
     assert [event.action for event in events(dataset, DECISION_ACTION, DECISION_UNDONE)] == [
@@ -162,8 +172,8 @@ def test_a_batch_is_one_action_and_one_undo_restores_all_of_it(
     assert response.status_code == 200
     batch = response.json()
     assert batch["changed"] == [
-        {"shot_id": second, "from": "undecided", "to": "keep"},
-        {"shot_id": third, "from": "undecided", "to": "keep"},
+        change(second, "undecided", "keep"),
+        change(third, "undecided", "keep"),
     ]
     assert batch["unchanged"] == [first]
     assert batch["counts"]["kept"] == 3
@@ -254,7 +264,7 @@ def test_a_batch_names_each_shot_once_and_reports_the_ones_already_there(
         json={"decision": "keep", "shot_ids": [second, first, second]},
     ).json()
 
-    assert body["changed"] == [{"shot_id": second, "from": "undecided", "to": "keep"}]
+    assert body["changed"] == [change(second, "undecided", "keep")]
     assert body["unchanged"] == [first]
 
 
@@ -268,7 +278,7 @@ def test_undo_is_per_roll(client: TestClient, dataset: Settings) -> None:
 
     undone = client.post(f"/api/rolls/{demo.name}/undo", json={}).json()
 
-    assert undone["restored"] == [{"shot_id": demo_shot, "from": "keep", "to": "undecided"}]
+    assert undone["restored"] == [change(demo_shot, "keep", "undecided")]
     assert shots_of(dataset, plain)[0].decision is Decision.KEEP
     assert client.get(f"/api/rolls/{plain.name}").json()["roll"]["undoable"] == 1
 
@@ -451,7 +461,7 @@ def test_undo_restores_the_recorded_value_whatever_the_shot_holds_now(
     undone = client.post(f"/api/rolls/{roll.name}/undo", json={}).json()
 
     # The stored reject reads as undecided, so the change reads from undecided to undecided.
-    assert undone["restored"] == [{"shot_id": shot, "from": "undecided", "to": "undecided"}]
+    assert undone["restored"] == [change(shot, "undecided", "undecided")]
     assert decisions(dataset)[shot] is Decision.UNDECIDED
     assert changes(dataset)[-1] == (shot, "reject", "undecided", "web")
 
@@ -545,13 +555,13 @@ def test_an_undo_back_to_a_reject_of_an_earlier_release_leaves_the_shot_undecide
             detail={"id": "abc", "decision": "keep"},
         )
     (action,) = events(dataset, DECISION_ACTION)
-    assert action.detail["changes"] == [{"shot_id": shot, "old": "reject", "new": "keep"}]
+    assert action.detail["changes"] == [logged(shot, "reject", "keep")]
 
     response = client.post(f"/api/rolls/{roll.name}/undo", json={})
 
     assert response.status_code == 200
     body = response.json()
     assert body["action"] == "abc"
-    assert body["restored"] == [{"shot_id": shot, "from": "keep", "to": "undecided"}]
+    assert body["restored"] == [change(shot, "keep", "undecided")]
     key = next(each.key for each in shots_of(dataset) if each.id == shot)
     assert stored_decisions(dataset, roll.id)[key] == "undecided"

@@ -67,12 +67,20 @@
 
 - With no login, `serve` refuses to listen on an address that is not loopback. `IMAGE_ROLL_LOCAL_PORT_ONLY=1`, for a port published on this machine only, is the one way through, and the container image does not set it. A login with the public demo password is refused there too. ([api.md](../api.md) §1.2 item 9.) (0020)
 
+- A kept shot can hold 1 to 5 stars (`shots.rating`), and no other shot holds any: clearing a keep clears them, they change only under review, and an undo restores the keep and the stars together. Promote writes `<file>.<ext>.xmp` with `xmp:Rating` beside each RAW, rendered and video file of a rated keeper in the staging copy, never beside an original; a Live Photo's video gets none. A shot with its own catalogued `.xmp` gets none and reaches Immich unrated. The generated sidecars are not catalogued, and the archive deletes them from `30_done/`. Schema 7 is one-way. (0022)
+
 - The first Edit view (not built yet, #14) edits a shot's JPG or HEIC; a RAW alone shows Edit switched off. An edited render goes to Immich as its own asset, stacked on the shot's originals with the render as cover, and carries the roll's tag; the originals go to Immich unchanged and stay in `library/`. (0023, 0024)
 
-- **In force:** 0007, 0011, 0013, 0016, 0017, 0020, 0023, 0024
+- **In force:** 0007, 0011, 0013, 0016, 0017, 0020, 0022, 0023, 0024
 
 ## 6. Versions
 
 - image-roll follows the latest stable release of Immich, immich-go and every library and tool. A new major version of Immich is adopted only after a test upload passes on a test instance. Pins stay and are moved forward by a reviewed change. (0012)
 
 - **In force:** 0012
+
+## 7. Analysis
+
+- Analysis reads one frame of each video through PyAV, whose wheels bundle FFmpeg: the first frame at or after 1 second, upright by the stream's rotation. It is cached as the video's proxies like a photo's. The video's analysis row holds that poster, or the reason there is none, and never a reading, score, rank or suggestion. ([analysis.md](../analysis.md) §2.5.) (0021)
+
+- **In force:** 0021

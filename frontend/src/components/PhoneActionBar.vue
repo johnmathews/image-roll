@@ -7,6 +7,10 @@
  * The first button says what its press does: "Keep shot" on an undecided shot, "Clear keep" on
  * a kept one. Under the contact sheet the bar also holds "Open shot" (`canOpen`). On a roll
  * that takes no decision it holds that button alone.
+ *
+ * Under the shot detail view (`stars`) a row of five stars sits above the buttons (mockup
+ * 261216-star-ratings, P2): a tap rates the shot, keeps it and loads the next one. The contact
+ * sheet's bar has none.
  */
 import * as copy from '@/lib/copy'
 
@@ -14,6 +18,7 @@ import { sayEditComing } from '@/composables/editComing'
 
 import AppButton from './AppButton.vue'
 import ComingButton from './ComingButton.vue'
+import RatingControl from './RatingControl.vue'
 
 defineProps<{
   /** True while the roll takes decisions: Keep shot (or Clear keep) and Edit shot show. */
@@ -22,25 +27,40 @@ defineProps<{
   kept?: boolean
   /** True under the contact sheet: Open shot shows. */
   canOpen?: boolean
+  /** Under the shot detail view: the focused shot's name, and the star row shows while deciding. */
+  stars?: string
+  /** The focused shot's stars, or null. */
+  rating?: number | null
 }>()
-const emit = defineEmits<{ keep: []; clear: []; open: [] }>()
+const emit = defineEmits<{ keep: []; clear: []; open: []; rate: [stars: number] }>()
 </script>
 
 <template>
-  <div class="bg-canvas border-line flex flex-none gap-2 border-t px-3 py-2" data-part="phone-bar">
-    <template v-if="deciding">
-      <AppButton v-if="kept" size="phone" @click="emit('clear')">
-        {{ copy.actions.clearKeep }}
+  <div class="bg-canvas border-line flex-none border-t" data-part="phone-bar">
+    <div v-if="deciding && stars !== undefined" class="px-3 pt-1">
+      <RatingControl
+        id="phone-stars"
+        :name="stars"
+        :rating="rating ?? null"
+        size="phone"
+        @rate="emit('rate', $event)"
+      />
+    </div>
+    <div class="flex gap-2 px-3 py-2">
+      <template v-if="deciding">
+        <AppButton v-if="kept" size="phone" @click="emit('clear')">
+          {{ copy.actions.clearKeep }}
+        </AppButton>
+        <AppButton v-else size="phone" @click="emit('keep')">
+          {{ copy.actions.keepShot }}
+        </AppButton>
+      </template>
+      <AppButton v-if="canOpen" size="phone" @click="emit('open')">
+        {{ copy.actions.openShot }}
       </AppButton>
-      <AppButton v-else size="phone" @click="emit('keep')">
-        {{ copy.actions.keepShot }}
-      </AppButton>
-    </template>
-    <AppButton v-if="canOpen" size="phone" @click="emit('open')">
-      {{ copy.actions.openShot }}
-    </AppButton>
-    <ComingButton v-if="deciding" size="phone" @press="sayEditComing">
-      {{ copy.edit.shot }}
-    </ComingButton>
+      <ComingButton v-if="deciding" size="phone" @press="sayEditComing">
+        {{ copy.edit.shot }}
+      </ComingButton>
+    </div>
   </div>
 </template>

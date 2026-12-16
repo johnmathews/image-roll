@@ -30,6 +30,8 @@ export type ShortcutId =
   | 'previousShot'
   | 'rowMove'
   | 'keep'
+  | 'rate'
+  | 'clearStars'
   | 'clear'
   | 'undo'
   | 'approve'
@@ -56,6 +58,11 @@ export interface Shortcut {
   readonly note?: string
   /** The ways to press it, read with "or" between them. */
   readonly ways: readonly KeyWay[]
+  /**
+   * True when its one way is a range, its first and last key read with "to" between them: "1 to
+   * 5" stands for every key from 1 to 5 (components/Keycap/README.md).
+   */
+  readonly range?: boolean
   /** True for a key that is not built yet: faded, `aria-disabled`. */
   readonly soon?: boolean
 }
@@ -86,6 +93,9 @@ export const CAPS = {
   down: { k: '↓', name: 'Down arrow' },
   up: { k: '↑', name: 'Up arrow' },
   p: { k: 'P' },
+  zero: { k: '0' },
+  one: { k: '1' },
+  five: { k: '5' },
   u: { k: 'U' },
   x: { k: 'X' },
   z: { k: 'Z' },
@@ -143,11 +153,27 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
       note: notes.thenNext,
       ways: [[CAPS.p]],
     },
+    // Stars on keepers (mockup 261216-star-ratings): a star keeps the shot too, and moves on.
+    {
+      id: 'rate',
+      group: 'deciding',
+      label: copy.actions.rateShot,
+      note: notes.rate,
+      ways: [[CAPS.one, CAPS.five]],
+      range: true,
+    },
+    {
+      id: 'clearStars',
+      group: 'deciding',
+      label: copy.actions.clearStars,
+      note: notes.clearStars,
+      ways: [[CAPS.zero]],
+    },
     {
       id: 'clear',
       group: 'deciding',
       label: copy.actions.clearKeep,
-      note: notes.thenNext,
+      note: notes.clearKeep,
       ways: [[CAPS.u], [CAPS.x]],
     },
     { id: 'undo', group: 'deciding', label: copy.actions.undoLast, ways: [[CAPS.z]] },
@@ -293,6 +319,13 @@ export function isFound(cap: Keycap, query: string): boolean {
 
 const capsOf = (row: Shortcut): Keycap[] => row.ways.flat().filter((cap) => !cap.plain)
 
+/** True when one typed digit falls inside a range row's keys: "3" finds "1 to 5". */
+function inRange(row: Shortcut, query: string): boolean {
+  const [first, last] = row.range ? (row.ways[0] ?? []) : []
+  if (!first || !last || !/^\d$/.test(query)) return false
+  return first.k <= query && query <= last.k
+}
+
 /** Everything a row is found by: its name, note, group and each key with its names. */
 function textOf(row: Shortcut, title: string): string {
   const keys = capsOf(row).map((cap) => `${cap.k} ${cap.name ?? ''} ${cap.words ?? ''}`)
@@ -313,7 +346,7 @@ export function filterShortcuts(groups: readonly ShortcutGroup[], query: string)
       ...group,
       rows: group.rows.filter((row) =>
         one
-          ? capsOf(row).some((cap) => isFound(cap, q))
+          ? capsOf(row).some((cap) => isFound(cap, q)) || inRange(row, q)
           : words.every((word) => textOf(row, group.title).includes(word)),
       ),
     }))

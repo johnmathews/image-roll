@@ -1,10 +1,11 @@
 """Analysing a roll, and re-ranking one that has been analysed.
 
-``analyse_roll`` looks at every shot through its proxy, groups the shots, ranks
-each group and stores the results. ``rerank_roll`` redoes only the ranking,
-from the stored readings, and opens no image. Both run in the calling process,
-one image at a time: there are no worker processes. ``docs/analysis.md`` §1
-and §7.
+``analyse_roll`` looks at every photo shot through its proxy, groups those shots,
+ranks each group and stores the results. A video gets a poster and nothing more:
+it is never measured, grouped with photos, scored or ranked (ADR-0021).
+``rerank_roll`` redoes only the ranking, from the stored readings, and opens no
+image. Both run in the calling process, one image at a time: there are no worker
+processes. ``docs/analysis.md`` §1 and §7.
 
 Neither sets a decision. What they store is a suggestion for the reviewer.
 """
@@ -12,6 +13,7 @@ Neither sets a decision. What they store is a suggestion for the reviewer.
 from __future__ import annotations
 
 import hashlib
+import logging
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 
@@ -30,7 +32,9 @@ from image_roll.analysis.preview import (
 from image_roll.analysis.scoring import Candidate, Tuning, load_tuning, rank_group
 from image_roll.analysis.signals import DEFAULT_SIGNALS, Signal, load_frame
 from image_roll.catalogue.analysis_models import (
+    AnalysisGroup,
     AnalysisGroupDraft,
+    GroupKind,
     ShotAnalysisDraft,
     ShotRanking,
     Suggestion,
@@ -54,18 +58,25 @@ ACTOR = "analysis"
 ROLL_ANALYSED = "roll_analysed"
 ROLL_RERANKED = "roll_reranked"
 
+logger = logging.getLogger("image_roll.analysis")
+
 
 @dataclass(frozen=True, slots=True)
 class RollSummary:
     """What one run did to one roll."""
 
     roll: str
-    #: Shots with an analysis result. Videos are not among them.
+    #: Photo shots with an analysis result. Videos are counted apart.
     shots: int = 0
+    #: Groups of photos. Each video's group of its own is not counted.
     groups: int = 0
-    #: Shots that gave no image. They have a result with no score.
+    #: Photo shots that gave no image. They have a result with no score.
     no_preview: int = 0
-    videos_skipped: int = 0
+    #: Video shots. Each has a result with a poster or the reason it has none.
+    videos: int = 0
+    #: Video shots that gave no poster.
+    videos_no_poster: int = 0
+    #: Proxies made or reused, posters included.
     previews_made: int = 0
     previews_reused: int = 0
     picks: int = 0
@@ -98,10 +109,11 @@ def analyse_roll(
 ) -> RollSummary:
     """Analyse a roll and store the results, replacing any it had.
 
-    A first analysis moves the roll from ``ingested`` to ``analysed``. Videos
-    are skipped. A shot that gives no image is stored with the reason and no
-    score. Raises an :class:`~image_roll.analysis.errors.AnalysisError` for a
-    roll that is past review (approved, uploaded, closed), a missing roll folder, an unusable
+    A first analysis moves the roll from ``ingested`` to ``analysed``. A video
+    gets a poster in a group of its own, and is never scored. A shot that gives
+    no image is stored with the reason and no score. Raises an
+    :class:`~image_roll.analysis.errors.AnalysisError` for a roll that is past
+    review (approved, uploaded, closed), a missing roll folder, an unusable
     tuning file or a preview cache that cannot be written.
 
     ``progress`` is told each shot looked at and how the run ended
@@ -114,7 +126,7 @@ def analyse_roll(
     except BaseException as error:
         report.fail(error)
         raise
-    report.finish(files=summary.shots)
+    report.finish(files=summary.shots + summary.videos)
     return summary
 
 
@@ -143,10 +155,15 @@ def _analyse(
         files.setdefault(record.shot_id, []).append(record)
     shots = catalogue.list_shots(roll.id)
     stills = [shot for shot in shots if shot.shape is not ShotShape.VIDEO]
-    report.phase(Phase.ANALYSING, files_total=len(stills))
+    videos = [shot for shot in shots if shot.shape is ShotShape.VIDEO]
+    report.phase(Phase.ANALYSING, files_total=len(shots))
     seen: list[tuple[ShotAnalysisDraft, Proxies | None]] = []
     for shot in stills:
         seen.append(_look_at(settings, roll, shot, files[shot.id], signals, decoder))
+        report.advance(files=1)
+    posters: list[tuple[ShotAnalysisDraft, Proxies | None]] = []
+    for shot in videos:
+        posters.append(_poster(settings, roll, shot, files[shot.id], decoder))
         report.advance(files=1)
 
     by_shot = {draft.shot_id: draft for draft, _ in seen}
@@ -177,15 +194,20 @@ def _analyse(
             )
         )
 
+    photo_groups = len(groups)
+    # A video sits alone in a group after the photos' groups: the table gives every row a
+    # group, and no ranking ever reads it (docs/analysis.md §2.5).
+    groups += [AnalysisGroupDraft(kind=GroupKind.SINGLE, shots=(draft,)) for draft, _ in posters]
     catalogue.replace_roll_analysis(roll.id, groups)
     catalogue.set_roll_state(roll.id, RollState.ANALYSED, actor=ACTOR)
-    made = sum(1 for _, proxies in seen if proxies is not None and not proxies.reused)
-    reused = sum(1 for _, proxies in seen if proxies is not None and proxies.reused)
+    made = sum(1 for _, proxies in (*seen, *posters) if proxies is not None and not proxies.reused)
+    reused = sum(1 for _, proxies in (*seen, *posters) if proxies is not None and proxies.reused)
     summary = _summary(
         roll,
         shots,
-        [ranking for group in groups for ranking in group.shots],
-        groups=len(groups),
+        [ranking for group in groups[:photo_groups] for ranking in group.shots],
+        groups=photo_groups,
+        videos_no_poster=sum(1 for draft, _ in posters if draft.source_file_id is None),
         previews_made=made,
         previews_reused=reused,
     )
@@ -202,7 +224,8 @@ def rerank_roll(
 ) -> RollSummary:
     """Rank an analysed roll again from its stored readings and the tuning file.
 
-    Opens no image and leaves groups, positions and readings alone. Raises
+    Opens no image and leaves groups, positions and readings alone. A video's
+    group is left out: a video is never ranked. Raises
     :class:`~image_roll.analysis.errors.RollNotAnalysedError` for a roll that
     has not been analysed yet.
     """
@@ -214,7 +237,13 @@ def rerank_roll(
             hint=f"Analyse it first: image-roll analyse {roll.name}",
         )
     tuning: Tuning = load_tuning(settings.weights_file, signals)
-    groups = catalogue.list_analysis_groups(roll.id)
+    shots = catalogue.list_shots(roll.id)
+    video_ids = {shot.id for shot in shots if shot.shape is ShotShape.VIDEO}
+    groups: list[AnalysisGroup] = []
+    posters: list[AnalysisGroup] = []
+    for group in catalogue.list_analysis_groups(roll.id):
+        is_video = any(result.shot_id in video_ids for result in group.shots)
+        (posters if is_video else groups).append(group)
     rankings: list[ShotRanking] = []
     for group in groups:
         rankings += rank_group(
@@ -223,8 +252,14 @@ def rerank_roll(
         )
     catalogue.update_rankings(roll.id, rankings)
     no_preview = sum(1 for group in groups for shot in group.shots if not shot.has_preview)
+    videos_no_poster = sum(1 for group in posters for shot in group.shots if not shot.has_preview)
     summary = _summary(
-        roll, catalogue.list_shots(roll.id), rankings, groups=len(groups), no_preview=no_preview
+        roll,
+        shots,
+        rankings,
+        groups=len(groups),
+        no_preview=no_preview,
+        videos_no_poster=videos_no_poster,
     )
     catalogue.record_event(
         ROLL_RERANKED,
@@ -285,6 +320,24 @@ def _look_at(
     return ShotAnalysisDraft(shot_id=shot.id, no_preview_reason=outcome.reason), None
 
 
+def _poster(
+    settings: Settings,
+    roll: Roll,
+    shot: Shot,
+    files: Sequence[FileRecord],
+    decoder: RawDecoder,
+) -> tuple[ShotAnalysisDraft, Proxies | None]:
+    """Make or reuse a video's poster. Nothing is measured. Never fails the roll.
+
+    A video with no poster is logged with its reason, which is also stored.
+    """
+    outcome = ensure_proxies(settings, roll, files, raw_decoder=decoder)
+    if isinstance(outcome, Proxies):
+        return ShotAnalysisDraft(shot_id=shot.id, source_file_id=outcome.source.id), outcome
+    logger.warning("Roll %s: video %s has no poster. %s", roll.name, shot.key, outcome.reason)
+    return ShotAnalysisDraft(shot_id=shot.id, no_preview_reason=outcome.reason), None
+
+
 def _measure(shot: Shot, proxies: Proxies, signals: Sequence[Signal]) -> ShotAnalysisDraft:
     """Open the cached preview once and take every reading from it."""
     frame = load_frame(proxies.preview)
@@ -323,6 +376,7 @@ def _summary(
     *,
     groups: int,
     no_preview: int | None = None,
+    videos_no_poster: int = 0,
     previews_made: int = 0,
     previews_reused: int = 0,
 ) -> RollSummary:
@@ -337,7 +391,8 @@ def _summary(
         shots=len(rankings),
         groups=groups,
         no_preview=no_preview,
-        videos_skipped=sum(1 for shot in shots if shot.shape is ShotShape.VIDEO),
+        videos=sum(1 for shot in shots if shot.shape is ShotShape.VIDEO),
+        videos_no_poster=videos_no_poster,
         previews_made=previews_made,
         previews_reused=previews_reused,
         picks=sum(1 for ranking in rankings if ranking.suggestion is Suggestion.PICK),

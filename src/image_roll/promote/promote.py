@@ -27,6 +27,11 @@ A roll approved by a release before ADR-0013 keeps what it kept: the approving
 event says which rule the approval was made under, and a rerun that finishes
 such a roll keeps its undecided shots, as that release did.
 
+Once the approval has frozen the stars too, promote writes a rated keeper's stars into
+the staging copy as XMP sidecars, ``<file>.<ext>.xmp`` beside each of its files, for
+immich-go to send to Immich (ADR-0022). Nothing is written beside an original, a sidecar
+never replaces a file, and a shot that holds an XMP of its own gets none.
+
 The order makes a crash at any point recoverable by running promote again:
 ``docs/promote-upload.md`` lists the crash points. ``READY`` exists only when
 the catalogue already records the roll as approved.
@@ -47,11 +52,11 @@ import logging
 import os
 import shutil
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from image_roll.catalogue.models import (
     REJECT_RETENTION,
@@ -63,6 +68,7 @@ from image_roll.catalogue.models import (
     Stage,
 )
 from image_roll.catalogue.store import Catalogue
+from image_roll.catalogue.xmp import StarPlan, generated_sidecars, plan_sidecars
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 
@@ -97,6 +103,8 @@ UNDECIDED_NOT_KEPT = "not_kept"
 _OLD_KEEP_NOTHING = "reject_all"
 
 _CHUNK = 1024 * 1024
+#: How many shots a message names before it gives a count.
+_NAMES_SHOWN = 5
 
 
 class PromoteError(ImageRollError):
@@ -298,11 +306,14 @@ def _resume_approved(
     if folder.exists():
         # No marker: an earlier promote stopped between the rename and READY.
         _refuse_strangers(roll, records, folder)
-        kept = _kept(catalogue.list_shots(roll.id), rule)
-        if not _missing_from_outbox(roll, records, folder, kept, verify=True):
+        shots = catalogue.list_shots(roll.id)
+        kept = _kept(shots, rule)
+        stars = plan_sidecars(shots, records, kept)
+        if not _missing_from_outbox(roll, records, folder, kept, stars, verify=True):
             return _finish(catalogue, settings, roll, rule=rule)
-        # A kept file is absent or does not read back with its checksum. Every file in the
-        # folder is a copy of one in the inbox, so the folder is made again from there.
+        # A kept file or a sidecar is absent or does not read back. Every file in the
+        # folder is a copy of one in the inbox or a sidecar promote writes, so the folder
+        # is made again from there.
         with _staging(settings, roll, approved=True):
             shutil.rmtree(folder)
         catalogue.record_event(
@@ -347,11 +358,14 @@ def _complete(
     kept = _kept(shots, rule)
     staged = settings.staging / roll.name
     with _staging(settings, roll, approved=True):
+        records = catalogue.list_files(roll_id=roll.id)
         if staged_for != kept:
             if staged.exists():
                 shutil.rmtree(staged)
-            _stage(settings, roll, catalogue.list_files(roll_id=roll.id), kept)
+            _stage(settings, roll, records, kept)
         if kept:
+            # The stars are frozen with the decisions, so they are read only now.
+            _write_sidecars(staged, plan_sidecars(shots, records, kept).sidecars, roll.name)
             _publish(staged, settings.outbox / roll.name)
     if not kept:
         if not keep_nothing:
@@ -373,12 +387,13 @@ def _finish(catalogue: Catalogue, settings: Settings, roll: Roll, *, rule: Rule)
     shots = catalogue.list_shots(roll.id)
     records = catalogue.list_files(roll_id=roll.id)
     kept = _kept(shots, rule)
-    absent = _missing_from_outbox(roll, records, folder, kept, verify=False)
+    stars = plan_sidecars(shots, records, kept)
+    absent = _missing_from_outbox(roll, records, folder, kept, stars, verify=False)
     if absent:
         raise OutboxConflictError(
             f"Couldn't finish promoting roll {roll.name!r}: {folder} lacks "
             f"{_count(len(absent), 'file')} of its kept shots. Missing: "
-            f"{', '.join(str(record.rel_path) for record in absent[:3])}"
+            f"{', '.join(str(path) for path in absent[:3])}"
             f"{' and more' if len(absent) > 3 else ''}. {READY_MARKER} was not written.",
             hint=f"Files were removed from {folder} while promote ran. Run it again, and it "
             f"copies them from the inbox: image-roll promote {roll.name}",
@@ -405,6 +420,8 @@ def _finish(catalogue: Catalogue, settings: Settings, roll: Roll, *, rule: Rule)
             "files": files,
             "keep_all": rule.keep_all,
             "outbox": str(folder),
+            "sidecars_written": len(stars.sidecars),
+            "stars_not_sent": [shot.key for shot in stars.own_sidecar],
         },
     )
     summary = f"{_count(len(promoted), 'shot')} ({_count(files, 'file')})"
@@ -417,7 +434,26 @@ def _finish(catalogue: Catalogue, settings: Settings, roll: Roll, *, rule: Rule)
         shots_not_kept=len(not_kept),
         files_promoted=files,
         message=f"Promoted roll {roll.name!r}: {summary} copied to {folder}. It is ready for "
-        f"upload.{_not_kept_sentence(settings, roll, len(not_kept))}",
+        f"upload.{_stars_sentence(stars)}{_not_kept_sentence(settings, roll, len(not_kept))}",
+    )
+
+
+def _stars_sentence(stars: StarPlan) -> str:
+    """Which rated keepers reach Immich without their stars, and why. Empty for none."""
+    own = stars.own_sidecar
+    if not own:
+        return ""
+    names = [shot.key.rsplit("/", 1)[-1] for shot in own]
+    more = len(names) - _NAMES_SHOWN
+    shown = ", ".join(names[:_NAMES_SHOWN]) + (f" and {more} more" if more > 0 else "")
+    if len(own) == 1:
+        return (
+            f" 1 rated shot holds an XMP sidecar of its own, so Immich gets no stars for it: "
+            f"{shown}. Set its stars in Immich after the upload."
+        )
+    return (
+        f" {len(own)} rated shots hold an XMP sidecar of their own, so Immich gets no stars "
+        f"for them: {shown}. Set their stars in Immich after the upload."
     )
 
 
@@ -588,8 +624,12 @@ def _clear_leftovers(
 
 
 def _refuse_strangers(roll: Roll, records: list[FileRecord], folder: Path) -> None:
-    """Refuse an outbox folder that is no folder, or holds a file that is not the roll's."""
+    """Refuse an outbox folder that is no folder, or holds a file that is not the roll's.
+
+    A sidecar promote writes for stars (ADR-0022) counts as the roll's.
+    """
     known = {str(record.rel_path) for record in records}
+    known |= {str(name) for name in generated_sidecars(folder, records)}
     strangers = sorted(
         path.relative_to(folder).as_posix()
         for path in folder.rglob("*")
@@ -605,14 +645,23 @@ def _refuse_strangers(roll: Roll, records: list[FileRecord], folder: Path) -> No
 
 
 def _missing_from_outbox(
-    roll: Roll, records: list[FileRecord], folder: Path, kept: frozenset[int], *, verify: bool
-) -> list[FileRecord]:
-    """The files of kept shots that ``folder`` lacks. Refuses a folder that holds any other shot.
+    roll: Roll,
+    records: list[FileRecord],
+    folder: Path,
+    kept: frozenset[int],
+    stars: StarPlan,
+    *,
+    verify: bool,
+) -> list[PurePosixPath]:
+    """What ``folder`` lacks of the kept shots, by path. Refuses a folder that holds any other
+    shot.
 
     With ``verify`` a file that does not read back with the catalogue's checksum
-    counts as missing too.
+    counts as missing too. A sidecar of ``stars`` that is absent or holds other bytes
+    counts as missing, and so does a sidecar promote writes where ``stars`` has none:
+    either way the folder is not the one the approval gives.
     """
-    missing: list[FileRecord] = []
+    missing: list[PurePosixPath] = []
     for record in records:
         path = _inside(folder, record)
         if record.shot_id not in kept:
@@ -626,8 +675,21 @@ def _missing_from_outbox(
                     f"there. Move it out of {folder}, then run: image-roll promote {roll.name}",
                 )
         elif not path.is_file() or (verify and not _reads_back(path, record)):
-            missing.append(record)
+            missing.append(record.rel_path)
+    for name, packet in stars.sidecars.items():
+        if not _holds(folder.joinpath(*name.parts), packet):
+            missing.append(name)
+    stray = generated_sidecars(folder, records)
+    missing.extend(name for name in stray if name not in stars.sidecars)
     return missing
+
+
+def _holds(path: Path, content: bytes) -> bool:
+    """Whether ``path`` is a file that holds exactly ``content``."""
+    try:
+        return path.is_file() and path.read_bytes() == content
+    except OSError:
+        return False
 
 
 def _reads_back(path: Path, record: FileRecord) -> bool:
@@ -698,6 +760,33 @@ def _stage(settings: Settings, roll: Roll, records: list[FileRecord], kept: froz
         if record.shot_id in kept:
             _copy_verified(_inside(source_root, record), _inside(staged, record), record)
     _sync_tree(staged)
+
+
+def _write_sidecars(staged: Path, sidecars: Mapping[PurePosixPath, bytes], roll_name: str) -> None:
+    """Write each sidecar into the staging folder, flushed, and never over a file.
+
+    The create fails when the name is taken, so nothing that is there, a copy of a
+    catalogued file above all, is ever replaced (ADR-0022).
+    """
+    for name, packet in sidecars.items():
+        path = staged.joinpath(*name.parts)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        except FileExistsError as error:
+            raise PromoteError(
+                f"Couldn't write the stars of {name.with_suffix('')} into the copy of roll "
+                f"{roll_name!r}: {path} already exists, and promote never writes over a file. "
+                "Nothing reached the outbox.",
+                hint=f"Something other than promote wrote into {staged.parent}. Run promote "
+                f"again, which makes the copy afresh: image-roll promote {roll_name}",
+            ) from error
+        with os.fdopen(descriptor, "wb") as writer:
+            writer.write(packet)
+            writer.flush()
+            os.fsync(writer.fileno())
+    if sidecars:
+        _sync_tree(staged)
 
 
 @contextlib.contextmanager

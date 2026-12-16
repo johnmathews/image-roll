@@ -100,6 +100,19 @@ class Decision(StrEnum):
         return Decision.KEEP if self is Decision.KEEP else Decision.UNDECIDED
 
 
+#: The fewest and the most stars a kept shot can hold (ADR-0022). ``None`` is none.
+MIN_RATING = 1
+MAX_RATING = 5
+
+
+def is_rating(value: object) -> bool:
+    """Whether ``value`` is a number of stars a kept shot can hold: a whole number, 1 to 5.
+
+    ``True`` and ``3.0`` are not: a rating is an ``int`` and nothing that stands for one.
+    """
+    return type(value) is int and MIN_RATING <= value <= MAX_RATING
+
+
 class RollState(StrEnum):
     """How far a roll has come."""
 
@@ -248,6 +261,8 @@ class Shot:
     capture_time: datetime | None = None
     make: str | None = None
     model: str | None = None
+    #: The shot's stars, 1 to 5, or ``None`` for none. Only a kept shot holds any (ADR-0022).
+    rating: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

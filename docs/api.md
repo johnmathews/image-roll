@@ -86,12 +86,13 @@ Search lists passages of image-roll's own docs and asks the documentation server
 2. It covers every shot shape: RAW with a rendered file, RAW alone, a rendered JPEG, a rendered HEIC, a Live Photo, a video and a file of an unknown type. One shot carries an XMP sidecar.
 3. The pictures are drawn with Pillow: twelve scenes, bursts of one scene where one frame is sharp and the others are blurred by different amounts, two near-identical frames far apart in time, an over-exposed frame, a portrait-orientation frame and an exact duplicate.
 4. The RAW files are stand-ins that no decoder reads. A RAW with a rendered file is seen through the rendered file. A RAW alone has no preview, which is the state the contact sheet has to show.
-5. The videos are copies of a half-second clip that ships in the package.
+5. The first video is a 1.2-second clip, 1920 by 1080, that the build writes with PyAV, so it has a poster. The second is a stand-in no decoder reads, so the sheet also shows a video with no poster.
 6. The same seed gives the same files. Another seed gives other bytes for the same pictures.
 7. Run again on a dataset that holds a demo roll, the command says so, adds nothing and exits 0.
 8. The command refuses a dataset that holds a roll from any other source, so test pictures never land in a real library by accident. `--force` overrides that.
 9. To start again, delete the folder `IMAGE_ROLL_PHOTOS_ROOT` names and run the command again.
 10. The command ends by naming the two ways to serve the roll: `image-roll serve`, and `image-roll serve --demo-login` for the demo login of §1.2.
+11. Every shot starts undecided and with no stars, and `undoable` is 0. A test that needs a keeper or stars sets them through the API.
 
 ### 2.1 A demo card copy
 
@@ -292,11 +293,11 @@ It is `null` until the roll's upload is recorded: under review, `approved` and `
     "pick_shot_id": 3,
     "shots": [{
       "id": 3, "key": "DCIM/100DEMO/DEMO0003", "name": "DEMO0003", "frame": 3,
-      "shape": "raw+rendered", "decision": "undecided", "outcome": null,
+      "shape": "raw+rendered", "decision": "undecided", "rating": null, "outcome": null,
       "capture_time": "2026-12-11T13:35:00.600000",
       "format_label": "RAW+JPG",
       "formats": [{"kind": "rendered", "format": "jpeg"}, {"kind": "raw", "format": "dng"}],
-      "duration_seconds": null,
+      "duration_seconds": null, "resolution": null,
       "analysis": {
         "position": 1, "rank": 1, "score": 98.34, "reasons": [],
         "suggestion": "pick", "suggestion_reason": null,
@@ -312,15 +313,16 @@ It is `null` until the roll's upload is recorded: under review, `approved` and `
 
 1. `groups` holds the analysis groups in display order. `kind` is `burst`, `similar` or `single`. `capture_time` is that of the group's earliest shot. `pick_shot_id` is the suggested pick, or `null`.
 2. Inside a group the shots come best first: by `rank`, then the shots with no score in capture order. `analysis.position` is the shot's place in capture order from 0.
-3. `not_scored` holds the shots analysis left out, in capture order. On an analysed roll these are the videos. On a roll that is still `ingested` it holds every shot and `groups` is empty. Their `analysis` is `null`.
+3. `not_scored` holds the shots analysis does not score, in capture order. On an analysed roll these are the videos. A video's `analysis` holds only its poster's state: `has_preview` and `no_preview_reason`, with `rank`, `score` and `suggestion_reason` `null`, `reasons` empty and `suggestion` `none` ([analysis.md](analysis.md) §2.5). On a roll that is still `ingested` it holds every shot and `groups` is empty, and their `analysis` is `null`. So is a video's on a roll analysed before videos had posters.
 4. `frame` is the shot's place in the roll by capture time, from 1. A decision or a new ranking never changes it. `name` is the last part of `key`.
 5. `format_label` joins the shot's formats for a badge: `RAW` for any RAW file, then each rendered and video format (`JPG`, `HEIC`, `MOV`), as in `RAW+JPG` and `JPG+MOV`. Sidecars are left out. `formats` gives every file's kind and format for a front end that draws its own.
-6. `capture_time` is the camera's local time with no zone. `duration_seconds` is the length of the shot's video file, or `null`.
+6. `capture_time` is the camera's local time with no zone. `duration_seconds` is the length of the shot's video file, or `null`. `resolution` is a video's size as it is shown, `{"width": 1920, "height": 1080}`: exiftool's width and height from ingest, swapped when the file's `Rotation` is a quarter turn, so a phone's portrait clip reads `{"width": 1080, "height": 1920}`. It is `null` for every other shape and for a video whose metadata has no size.
 7. `score` runs from 0 to 100. `reasons` are the signals' reasons. `suggestion` is `pick`, `skip` or `none`, and `suggestion_reason` says why a frame is a suggested skip. The catalogue stores `skip` under an older name ([analysis.md](analysis.md) §6). A suggestion is a hint and never changes `decision`.
 8. `thumb_url` and `preview_url` are `null` when `has_preview` is false or the shot was not analysed. `no_preview_reason` says why in plain words. Both are also `null` for a shot whose files are all set aside or deleted: the close removes those previews from the cache ([promote-upload.md](promote-upload.md) §14.2). `has_preview` still says whether analysis made one.
 9. `roll.undoable` is the number of decision actions an undo can still reverse.
 10. `decision` is `keep` or `undecided`. Every shot starts `undecided`. A `reject` that an earlier release stored reads as `undecided`, and no read rewrites the row.
-11. `outcome` says what became of the shot once its roll is past review. It is `null` while the roll is under review.
+11. `rating` is the shot's stars, 1 to 5, or `null` for none. Only a kept shot has stars, so it is `null` for every other shot. A roll past review shows its keepers' stars as they were when it was approved ([ADR-0022](adr/0022-star-ratings-ride-on-keep.md)).
+12. `outcome` says what became of the shot once its roll is past review. It is `null` while the roll is under review.
 
 | `outcome` | Meaning |
 | --- | --- |
@@ -358,32 +360,48 @@ The fields of 4.3, plus `roll`, `make`, `model`, `files` and, inside `analysis`,
 
 1. The response carries `ETag` and `Cache-Control: private, no-cache`. A browser keeps the image and asks again with `If-None-Match` each time. The answer is `304` with no body while the image is unchanged.
 2. The `ETag` is built from the cache version, the checksum of the source file, the size name, and the cached file's modification time and length. A new analysis that rebuilds the file or sees the shot through another file changes the tag, so a stale image is never shown.
-3. With no proxy to serve, the answer is `404` with code `no_preview`. The message gives the reason: the shot is a video, the roll is not analysed, no file of the shot could be decoded, the cache file is missing (which includes a set-aside shot of a closed roll), or the cache entry is a link that leads outside the cache. While the roll is under review the hint names the `image-roll analyse` command that makes the preview, except for a video. The hint also says where the shot's original is: in the inbox, in `library/`, or set aside in `_rejected/<roll>`. For a shot whose files were deleted the message says so.
+3. With no proxy to serve, the answer is `404` with code `no_preview`. The message gives the reason: the roll is not analysed (for a video, not since videos had posters), no file of the shot could be decoded, the cache file is missing (which includes a set-aside shot of a closed roll), or the cache entry is a link that leads outside the cache. While the roll is under review the hint names the `image-roll analyse` command that makes the preview. The hint also says where the shot's original is: in the inbox, in `library/`, or set aside in `_rejected/<roll>`. For a shot whose files were deleted the message says so.
 4. The endpoint reads only inside `10_cull/previews/`. The path comes from the shot's catalogue rows, never from the request. The server resolves it and refuses a file that lies outside the cache, a symbolic link included. Any `size` other than the two names is a `422`.
 
 ### 4.6 `PUT /api/shots/{id}/decision` and `PUT /api/rolls/{name}/decisions`
 
 ```json
 {"decision": "keep"}
+{"decision": "keep", "rating": 3}
 {"decision": "keep", "shot_ids": [4, 5, 6]}
 ```
 
 `decision` is `keep` or `undecided`: `undecided` clears a keep. `reject` is a `422 invalid_request` whose message begins "'reject' is no longer a decision" and names the two values. The second form takes 1 to 500 shots of the roll in the path and is one action. An id given twice counts once. A shot of another roll is a `422` and an unknown shot is a `404`. In both cases nothing changes.
 
+`rating` sets a shot's stars ([ADR-0022](adr/0022-star-ratings-ride-on-keep.md)). Only the one-shot form takes it:
+
+| Body | Does |
+| --- | --- |
+| `{"decision": "keep", "rating": 3}` | keeps the shot with 3 stars. `rating` is a whole number from 1 to 5 |
+| `{"decision": "keep", "rating": null}` | keeps the shot and clears its stars |
+| `{"decision": "keep"}` | keeps the shot and leaves its stars as they are |
+| `{"decision": "undecided"}` | clears the keep and the stars |
+
+1. `rating` with `undecided` is a `422 invalid_request`, even `null`: only a kept shot has stars, and `undecided` clears them. So is a `rating` outside 1 to 5, or one that is not a whole number (`3.5`, `"3"`, `true`).
+2. The batch form takes no `rating`: the key there is a `422`.
+3. On a roll past review a rating is refused as a decision is: `409 roll_not_reviewable`.
+4. Nothing changes on any of these answers.
+
 ```json
 {
   "roll": "2026-12-11_demo_01", "action": "3f9c1a2b4d5e", "decision": "keep",
-  "changed": [{"shot_id": 4, "from": "undecided", "to": "keep"}],
+  "changed": [{"shot_id": 4, "from": "undecided", "to": "keep", "from_rating": null, "to_rating": 3}],
   "unchanged": [5],
   "counts": {"shots": 43, "kept": 2, "not_kept": 41, "deleted": 0, "videos": 2},
   "undoable": 1
 }
 ```
 
-1. `changed` lists the shots whose decision moved. `unchanged` lists the shots that already had it.
+1. `changed` lists the shots whose decision or stars moved. A change of stars alone is a change, shown as `keep` to `keep`. `unchanged` lists the shots that already had the decision and the stars.
 2. `action` identifies the action for undo. It is `null` when nothing changed, and such a request leaves nothing to undo.
 3. One request is one call to `Catalogue.set_decisions` with the actor `web`. It saves every change of the request or none (§5).
 4. `from` and `to` are `keep` or `undecided`. A shot that held an old `reject` reads `undecided` in `from`, and `undecided` sent for it counts as a change, shown as `undecided` to `undecided`: the stored value becomes `undecided`.
+5. `from_rating` and `to_rating` are the stars before and after, 1 to 5, or `null` for none.
 
 ### 4.7 `POST /api/rolls/{name}/undo`
 
@@ -392,13 +410,13 @@ The body is `{}`, sent as JSON. Any key in it is a `422`. It reverses the most r
 ```json
 {
   "roll": "2026-12-11_demo_01", "action": "3f9c1a2b4d5e",
-  "restored": [{"shot_id": 4, "from": "keep", "to": "undecided"}],
+  "restored": [{"shot_id": 4, "from": "keep", "to": "undecided", "from_rating": 3, "to_rating": null}],
   "counts": {"shots": 43, "kept": 1, "not_kept": 42, "deleted": 0, "videos": 2},
   "undoable": 0
 }
 ```
 
-An action that an earlier release recorded can have `reject` as its old value. Undoing it sets the shot to `undecided`. Where the row itself still held an old `reject`, `restored` shows that change as `undecided` to `undecided`.
+An undo restores the decision and the stars together: each `restored` entry carries `from_rating` and `to_rating` as in §4.6. An action recorded before stars existed restores no stars. An action that an earlier release recorded can have `reject` as its old value. Undoing it sets the shot to `undecided`. Where the row itself still held an old `reject`, `restored` shows that change as `undecided` to `undecided`.
 
 With nothing left the answer is `409` with code `nothing_to_undo`. On a roll past review it is `409` with code `roll_not_reviewable`. Section 5 describes the record behind it.
 
@@ -625,7 +643,7 @@ Finds shots by what the catalogue knows about them. The search panel calls it as
 4. **Scope.** With `roll`, `shots` and `count` are that roll's matches and `other_rolls` counts the matches in every other roll. Without it every roll is searched and `other_rolls` is `null`. An unknown roll is `404 unknown_roll`.
 5. **Order.** Newest roll first. Inside a roll the contact sheet's order: groups in order, best rank first, then the shots with no score in capture order (§4.3).
 6. `shots` holds the first 200 matches. `count` counts them all.
-7. **A shot.** `frame`, `name`, `shape`, `capture_time`, `decision`, `outcome` and `thumb_url` are as in §4.3, and `make` and `model` as in §4.4. `group` is the shot's analysis group, or `null` for a video and a roll not analysed. `reasons` are what its tile shows: each signal's reason, then why it is a suggested skip, with "Soft" left out for a "Blurry" shot ([analysis.md](analysis.md) §5.1). `suggestion` is `pick`, `skip`, `none`, or `null` without analysis.
+7. **A shot.** `frame`, `name`, `shape`, `capture_time`, `decision`, `outcome` and `thumb_url` are as in §4.3, and `make` and `model` as in §4.4. `group` is the shot's analysis group, or `null` for a video and a roll not analysed. `reasons` are what its tile shows: each signal's reason, then why it is a suggested skip, with "Soft" left out for a "Blurry" shot ([analysis.md](analysis.md) §5.1). `suggestion` is `pick`, `skip`, `none`, or `null` for a video and without analysis. A video's `thumb_url` is its poster's, as in §4.3.
 8. **`state`** is `kept` or `undecided` while the roll is under review, from `decision`. Past the approval it is `kept` or `rejected`, from `outcome`: a shot whose `outcome` is `not_kept`, `set_aside` or `deleted` is `rejected`.
 9. `Catalogue.search_shots` finds the candidates in one query. The state and the reasons are then worked out as for the contact sheet, and a query for a reason or a state keeps the shots that show it.
 
@@ -697,8 +715,8 @@ data: {"answer": "Sharpness is measured on each shot's cached preview…", "sour
 `Catalogue` has no undo of its own. The API keeps the record in the event log through the store's public methods.
 
 1. A decision request is one call to `Catalogue.set_decisions` ([catalogue.md](catalogue.md) §4). Each real change writes the store's own `decision_changed` event.
-2. The same call records one `decision_action` event for the roll with the actor `web`. Its detail holds an action id, the decision, and each change as `shot_id`, `old` and `new`. These are the stored values, so `old` is `reject` where the shot held an earlier release's reject.
-3. An undo reads the roll's events, takes the newest `decision_action` whose id no `decision_undone` event names, and makes a second call to `set_decisions`: it sets each shot back to its `old` value (`undecided` where an earlier release recorded `reject`) and records a `decision_undone` event whose detail names the action in `undoes`.
+2. The same call records one `decision_action` event for the roll with the actor `web`. Its detail holds an action id, the decision, and each change as `shot_id`, `old`, `new`, `old_rating` and `new_rating`. These are the stored values, so `old` is `reject` where the shot held an earlier release's reject. A change of stars writes the store's `rating_changed` event too.
+3. An undo reads the roll's events, takes the newest `decision_action` whose id no `decision_undone` event names, and makes a second call to `set_decisions`: it sets each shot back to its `old` value (`undecided` where an earlier release recorded `reject`) and its `old_rating` (none where the entry has no rating, which an action before stars never has), and records a `decision_undone` event whose detail names the action in `undoes`.
 4. The log therefore shows the action and its reversal: two `decision_changed` events per shot, one `decision_action` and one `decision_undone`.
 5. An undone action stays undone. There is no redo.
 6. One lock inside the server process runs decision requests, undo, approve and tuning writes one at a time, so two requests never undo the same action. The lock covers one process, which is how `serve` runs.
@@ -751,9 +769,9 @@ docker exec <container> image-roll demo-roll
 
 ## 9. What is unverified
 
-1. **One client.** The review app in `frontend/` is the only client, and its end-to-end tests are the only thing that has driven the API from a browser. It found three gaps: no video poster or resolution, no analysis progress, and no route for the event log. Analysis and ingest progress are now served by `GET /api/progress` (§4.11), which the app reads for its card copy band ([frontend.md](frontend.md) §11). The band has been driven only by the records `image-roll demo-card` writes (§2.1).
+1. **One client.** The review app in `frontend/` is the only client, and its end-to-end tests are the only thing that has driven the API from a browser. It found three gaps: no video poster or resolution, no analysis progress, and no route for the event log. Posters and the resolution are now in the shot payload (§4.3, [ADR-0021](adr/0021-video-frames-come-from-pyav.md)). Analysis and ingest progress are now served by `GET /api/progress` (§4.11), which the app reads for its card copy band ([frontend.md](frontend.md) §11). The band has been driven only by the records `image-roll demo-card` writes (§2.1).
 2. **No real roll.** Every test runs on the demo roll: drawn pictures, stand-in RAW files and metadata from the demo's own reader. No camera file has been served.
-3. **Videos have no poster frame.** Analysis skips videos, so a video has no `thumb_url`.
+3. **Real video.** Every poster served so far came from a clip PyAV wrote, in the tests and the demo. No camera or phone clip has been served ([analysis.md](analysis.md) §12).
 4. **Load.** No timing exists for a roll of several hundred shots. `GET /api/rolls/{name}` reads the roll's whole event log to count undoable actions.
 5. **The image on `amd64`, and the push to GHCR.** The image was built and run on `arm64` only. The workflow has not run, so the `amd64` download of immich-go and the push have never happened.
 6. **The image against a real dataset.** It ran with an empty scratch volume and the demo roll only. immich-go inside the image was started for its version and uploaded nothing.

@@ -119,8 +119,11 @@ export interface ApiShot {
   frame: number
   shape: string
   decision: 'keep' | 'undecided'
+  /** A kept shot's stars, 1 to 5, or null. */
+  rating: number | null
   outcome: null | 'kept' | 'not_kept' | 'set_aside' | 'deleted'
   duration_seconds: number | null
+  resolution: null | { width: number; height: number }
   thumb_url: string | null
   analysis: null | {
     score: number | null

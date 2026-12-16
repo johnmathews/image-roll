@@ -37,6 +37,22 @@ export function rankOf(shot: Pick<Shot, 'analysis'>, ranked: number): string | n
   return rank == null ? null : copy.tile.rank(rank, ranked)
 }
 
+/**
+ * A video's resolution class: the long edge in thousands with a K from 3840 pixels up (4K, 6K,
+ * 8K), else the short edge with a p (1080p). Null without a resolution.
+ */
+export function resolutionClass(size: { width: number; height: number } | null): string | null {
+  if (size === null) return null
+  const long = Math.max(size.width, size.height)
+  return long >= 3840 ? `${Math.round(long / 1000)}K` : `${Math.min(size.width, size.height)}p`
+}
+
+/** The tag at the bottom left of the photo: "RAW+JPG", or a video's "MOV 4K" (VideoTile). */
+export function formatTagOf(shot: Pick<Shot, 'shape' | 'format_label' | 'resolution'>): string {
+  const size = isVideo(shot) ? resolutionClass(shot.resolution) : null
+  return size === null ? shot.format_label : `${shot.format_label} ${size}`
+}
+
 /** "0:42" for a video, or null. A Live Photo's clip is part of a photo and shows no length. */
 export const lengthOf = (shot: Pick<Shot, 'shape' | 'duration_seconds'>): string | null =>
   isVideo(shot) && shot.duration_seconds !== null ? videoLength(shot.duration_seconds) : null
@@ -71,4 +87,14 @@ export function stateOf(shot: Pick<Shot, 'decision' | 'outcome' | 'shape'>): {
   if (shot.outcome !== null) return { word: copy.tile.rejected, glyph: null }
   if (isVideo(shot)) return { word: copy.tile.video, glyph: null }
   return { word: copy.STATE_WORDS.undecided, glyph: 'undecided' }
+}
+
+/**
+ * The stars a shot shows after "Kept", or null for none (mockup 261216-star-ratings). Only a kept
+ * shot has stars, on a roll past review too; a rating outside 1 to 5 is shown as none.
+ */
+export function starsOf(shot: Pick<Shot, 'decision' | 'outcome' | 'rating'>): number | null {
+  const rating = shot.rating ?? null
+  if (!isKept(shot) || rating === null) return null
+  return Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : null
 }

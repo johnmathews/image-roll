@@ -155,7 +155,12 @@ function onCloseAutoFocus(event: Event): void {
                       ></span
                     >
                   </span>
-                  <ShortcutKeys :ways="row.ways" :query="query" data-part="keys" />
+                  <ShortcutKeys
+                    :ways="row.ways"
+                    :range="row.range"
+                    :query="query"
+                    data-part="keys"
+                  />
                 </li>
               </ul>
             </section>

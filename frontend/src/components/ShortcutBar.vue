@@ -22,6 +22,8 @@ export interface KeyHint {
   /** One keycap, or two for a pair such as L and H. */
   keys: { k: string; name?: string }[]
   does: string
+  /** True when its two keycaps are the ends of a range, read with "to" between: "1 to 5 Rate". */
+  range?: boolean
   /** True for a key that is not built yet: faded and `aria-disabled`, and it says so when pressed. */
   soon?: boolean
 }
@@ -50,13 +52,11 @@ const HINT = 'caption inline-flex items-center gap-1.5 leading-5! whitespace-now
         :class="[HINT, 'text-ink-secondary', { 'opacity-40': hint.soon }]"
         :aria-disabled="hint.soon ? 'true' : undefined"
       >
-        <KeyCap
-          v-for="(key, index) in hint.keys"
-          :key="key.k"
-          :k="key.k"
-          :name="key.name"
-          :class="{ '-ml-0.5': index > 0 }"
-        />{{ hint.does }}
+        <template v-for="(key, index) in hint.keys" :key="key.k">
+          <span v-if="hint.range && index > 0">{{ copy.keys.to }}</span>
+          <KeyCap :k="key.k" :name="key.name" :class="{ '-ml-0.5': index > 0 && !hint.range }" />
+        </template>
+        {{ hint.does }}
       </span>
     </template>
     <!-- Always on the page, so a screen reader hears what appears in it. -->

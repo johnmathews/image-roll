@@ -537,7 +537,7 @@ def test_a_decoder_that_blows_up_in_an_unexpected_way_is_still_only_one_shot(
     assert "MemoryError" in result.reason
 
 
-def test_a_shot_with_no_photo_file_is_no_preview(
+def test_a_shot_with_no_photo_or_video_file_is_no_preview(
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
 ) -> None:
     shot = NewShot(
@@ -545,7 +545,6 @@ def test_a_shot_with_no_photo_file_is_no_preview(
         (
             NewFile("notes.txt", b"hello", FileKind.OTHER, "txt"),
             NewFile("notes.xmp", b"<xmp/>", FileKind.SIDECAR, "xmp"),
-            NewFile("notes.MOV", b"movie", FileKind.VIDEO, "mov"),
         ),
         shape=ShotShape.OTHER,
     )
@@ -555,6 +554,26 @@ def test_a_shot_with_no_photo_file_is_no_preview(
     result = none(ensure(settings, roll, files, decoder))
 
     assert result.reason == NO_PHOTO_FILE
+    assert decoder.calls == []
+
+
+def test_a_shot_with_no_still_is_seen_through_its_video_file(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
+) -> None:
+    shot = NewShot(
+        "notes",
+        (
+            NewFile("notes.txt", b"hello", FileKind.OTHER, "txt"),
+            NewFile("notes.MOV", b"movie", FileKind.VIDEO, "mov"),
+        ),
+        shape=ShotShape.OTHER,
+    )
+    roll, files = one_shot(make_roll, catalogue, shot)
+    decoder = FakeRawDecoder()
+
+    result = none(ensure(settings, roll, files, decoder))
+
+    assert result.reason.startswith("notes.MOV could not be read: ")
     assert decoder.calls == []
 
 

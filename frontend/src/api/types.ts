@@ -142,13 +142,23 @@ export interface Shot {
   frame: number
   shape: ShotShape
   decision: Decision
+  /**
+   * The stars of a kept shot, 1 to 5, or null: a keeper with no stars, or a shot that is not kept
+   * (§4.3, mockup 261216-star-ratings). A roll past review keeps its keepers' stars.
+   */
+  rating: number | null
   /** Null while the roll is in review. */
   outcome: Outcome | null
   capture_time: string | null
   format_label: string
   formats: ShotFormat[]
   duration_seconds: number | null
-  /** Null for a shot the analysis left out: a video, or any shot of a roll not analysed yet. */
+  /** A video's size as shown, a portrait clip upright. Null for every other shape. */
+  resolution: { width: number; height: number } | null
+  /**
+   * Null for any shot of a roll not analysed yet. A video's holds only its poster's state:
+   * it has no score, no rank and no suggestion.
+   */
   analysis: ShotAnalysis | null
   thumb_url: string | null
   preview_url: string | null
@@ -222,6 +232,12 @@ export interface DecisionChange {
   shot_id: number
   from: Decision
   to: Decision
+  /**
+   * The stars before and after: a change of rating alone is a change too (§4.6). A server from
+   * before ratings leaves them out.
+   */
+  from_rating?: number | null
+  to_rating?: number | null
 }
 
 /** The answer to both decision routes (§4.6). */

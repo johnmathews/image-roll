@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Stars on keepers: try it</title>
+<meta name="claude:search" content="A full-window contact sheet of photo tiles for trying star ratings on kept shots with the keyboard: keys 1 to 5 set stars, 0 clears them. Switch where the stars sit, how they are drawn, whether a star key moves on, and the theme.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<style>
+  body { margin: 0; padding: var(--space-4) max(var(--space-4), env(safe-area-inset-left, 0px)); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; margin-bottom: var(--space-4); }
+  .bar fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: var(--space-1); align-items: center; }
+  .bar legend { float: left; margin-right: var(--space-2); color: var(--ink-secondary); padding: 0; }
+  .bar button { font: inherit; height: 28px; padding: 0 var(--space-3); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }
+  .bar button:hover { background: var(--tile); }
+  .bar button[aria-pressed="true"] { background: var(--tile); border-color: var(--control-border); }
+  .hint { color: var(--ink-secondary); margin: 0; }
+  #stage.sr-sheet-wrap { width: auto; }
+  @media (max-width: 999px) { #stage .sr-sheet { --cols: 4; } #stage .group { grid-column: 1 / -1; } }
+  @media (max-width: 639px) { #stage .sr-sheet { --cols: 2; } }
+</style>
+<div class="bar caption">
+  <fieldset data-key="place"><legend>Where</legend><button type="button" data-v="A">A state line</button><button type="button" data-v="B">B tag</button><button type="button" data-v="C">C pencil</button></fieldset>
+  <fieldset data-key="glyph"><legend>Drawn as</legend><button type="button" data-v="1">1 filled</button><button type="button" data-v="2">2 five places</button><button type="button" data-v="3">3 star and figure</button></fieldset>
+  <fieldset data-key="move"><legend>After a star key</legend><button type="button" data-v="yes">Move on</button><button type="button" data-v="no">Stay</button></fieldset>
+  <fieldset data-key="theme"><legend>Theme</legend><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></fieldset>
+  <p class="hint">Click the sheet, then 1 to 5, 0, P, U, Z, L H, J K.</p>
+</div>
+<div id="stage"></div>
+<script src="photos.js"></script>
+<script src="proto.js"></script>
+<script>
+  // Every setting comes from these buttons; the page reads nothing from its address.
+  const state = { place: 'A', glyph: '1', move: 'yes', theme: 'dark' }
+  function draw() {
+    document.documentElement.dataset.theme = state.theme
+    SR.settings.moveOn = state.move === 'yes'
+    const old = document.getElementById('stage')
+    const fresh = document.createElement('div')
+    fresh.id = 'stage'
+    old.replaceWith(fresh)
+    const s = SR.sheet(fresh, { set: 'roll', place: state.place, glyph: state.glyph })
+    for (const fs of document.querySelectorAll('fieldset[data-key]'))
+      for (const b of fs.querySelectorAll('button')) b.setAttribute('aria-pressed', String(state[fs.dataset.key] === b.dataset.v))
+    s.el.focus({ preventScroll: true })
+  }
+  for (const fs of document.querySelectorAll('fieldset[data-key]')) {
+    fs.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-v]')
+      if (!b) return
+      state[fs.dataset.key] = b.dataset.v
+      draw()
+    })
+  }
+  draw()
+</script>

@@ -1,10 +1,11 @@
 """Previews: the image a shot is seen through, cached as two JPEG proxies.
 
 A shot is looked at through one file: a rendered file when it has one, else its
-RAW's embedded preview, else a quick render of the RAW. The choice uses each
-file's ``kind`` from the catalogue and nothing else, so no camera or extension
-is named here. The originals are opened for reading only. Everything written
-goes under ``Settings.previews``. ``docs/analysis.md`` §2.
+RAW's embedded preview, else a quick render of the RAW. A shot with neither, a
+video, is seen through one frame of its video file: its poster. The choice uses
+each file's ``kind`` from the catalogue and nothing else, so no camera or
+extension is named here. The originals are opened for reading only. Everything
+written goes under ``Settings.previews``. ``docs/analysis.md`` §2.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
 
+import av
 import numpy as np
 import pillow_heif
 import rawpy
@@ -49,6 +51,9 @@ CACHE_VERSION = "v1"
 
 NO_PHOTO_FILE = "This shot has no photo file to preview."
 
+#: A video's poster is its first frame at or after this many seconds (ADR-0021).
+POSTER_SECONDS = 1.0
+
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
@@ -70,9 +75,10 @@ def proxy_path(
 ) -> Path | None:
     """The cached proxy of an analysed shot, or ``None`` when there is none to serve.
 
-    There is none when the shot has no analysis result (a video, or a roll not
-    analysed yet), when the shot gave no preview, or when the cache file is
-    gone. The path always lies inside ``Settings.previews``.
+    There is none when the shot has no analysis result (a roll not analysed
+    yet, or a video of a roll analysed before videos had posters), when the
+    shot gave no preview, or when the cache file is gone. The path always lies
+    inside ``Settings.previews``.
     """
     result = catalogue.get_shot_analysis(shot_id)
     if result is None or result.source_sha256 is None:
@@ -133,6 +139,58 @@ def _libraw_text(error: Exception) -> str:
     return " ".join(parts) or type(error).__name__
 
 
+# --- video files ---------------------------------------------------------------------------
+
+
+class VideoReadError(Exception):
+    """A video gave no frame. The text says why, in plain words."""
+
+
+def read_video_frame(path: Path) -> Image.Image:
+    """The video's poster: one frame, upright, at the stream's full size.
+
+    The frame is the first at or after :data:`POSTER_SECONDS`, or the first
+    frame when the container says the clip is shorter. A clip that ends sooner
+    with no length in its header gives its last frame. The stream's display
+    rotation is applied in quarter turns. A clip whose decoding breaks before
+    that time gives the last frame decoded before the break. Raises :class:`VideoReadError`, or
+    PyAV's own error, when no frame can be read.
+    """
+    with av.open(str(path)) as container:
+        if not container.streams.video:
+            raise VideoReadError("it holds no video stream")
+        stream = container.streams.video[0]
+        stream.codec_context.thread_type = "AUTO"
+        short = container.duration is not None and container.duration < POSTER_SECONDS * 1e6
+        chosen: av.VideoFrame | None = None
+        try:
+            for frame in container.decode(stream):
+                chosen = frame
+                if short or frame.time is None or frame.time >= POSTER_SECONDS:
+                    break
+        except av.FFmpegError:
+            # Damage before the poster's time: the last good frame will do.
+            if chosen is None:
+                raise
+        if chosen is None:
+            raise VideoReadError("no frame of it could be decoded")
+        return _turned(chosen.to_image(), chosen.rotation)
+
+
+#: A counter-clockwise display rotation, in quarter turns, as Pillow turns an image.
+_QUARTER_TURNS: dict[int, Image.Transpose] = {
+    1: Image.Transpose.ROTATE_90,
+    2: Image.Transpose.ROTATE_180,
+    3: Image.Transpose.ROTATE_270,
+}
+
+
+def _turned(image: Image.Image, rotation: float) -> Image.Image:
+    """The frame turned by the display rotation FFmpeg reports: degrees counter-clockwise."""
+    turns = round(rotation / 90) % 4
+    return image if turns == 0 else image.transpose(_QUARTER_TURNS[turns])
+
+
 # --- making the proxies --------------------------------------------------------------------
 
 
@@ -166,7 +224,8 @@ def ensure_proxies(
     """Make or reuse the two proxies of the shot these ``files`` belong to.
 
     Rendered files are tried first, then RAW files, each in the order given.
-    The first that decodes is the source. A cache entry for a candidate is
+    Only a shot with neither has its video files tried: a Live Photo is seen
+    through its still. The first that decodes is the source. A cache entry for a candidate is
     reused without opening the original, unless ``rebuild`` is set. A file that
     cannot be decoded is passed over and named in the reason: it never raises.
 
@@ -174,6 +233,8 @@ def ensure_proxies(
     """
     candidates = [record for record in files if record.kind is FileKind.RENDERED]
     candidates += [record for record in files if record.kind is FileKind.RAW]
+    if not candidates:
+        candidates = [record for record in files if record.kind is FileKind.VIDEO]
     if not candidates:
         return NoPreview(NO_PHOTO_FILE)
     failures: list[str] = []
@@ -207,6 +268,8 @@ def _decode(
     """The file as an upright RGB image at preview size, with its colour profile."""
     if kind is FileKind.RAW:
         return _upright(_decode_raw(original, raw_decoder))
+    if kind is FileKind.VIDEO:
+        return _upright(read_video_frame(original))
     with Image.open(original) as image:
         return _upright(image)
 
@@ -258,6 +321,9 @@ def _why(error: Exception) -> str:
         return "the file is missing from the roll folder"
     if isinstance(error, UnidentifiedImageError):
         return "it is not an image file that can be decoded"
+    if isinstance(error, av.FFmpegError):
+        # FFmpeg's own words, without the file's path on the server that PyAV adds.
+        return error.strerror or type(error).__name__
     return str(error) or type(error).__name__
 
 

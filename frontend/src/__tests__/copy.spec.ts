@@ -52,6 +52,16 @@ function everySentence(): string[] {
     [3, 'undecided'],
     [3, null],
     ['Burst', 3, 6, '14:02'],
+    // Stars (W13, mockup 261216-star-ratings).
+    ['stars'],
+    ['DSCF4128', false, null, 3],
+    ['DSCF4128', true, 3, null],
+    ['DSCF4128', true, 2, 4],
+    ['undecided', ['DSCF4128'], 3],
+    ['undecided', ['DSCF4128'], 1],
+    ['DSCF4128', 'keep', 3],
+    ['stars', ['DSCF4128'], 'keep', 'The server said so.'],
+    ['stars', ['DSCF4128']],
     [SET_ASIDE_PATH, '2026-12-26T09:30:00.123456+00:00'],
     [['DSCF4129'], null],
     [['DSCF4129', 'DSCF4130'], 'The server said so.'],
@@ -697,6 +707,58 @@ describe('the sentences the design system gives', () => {
     expect(copy.toast.undoneMany(3, null)).toBe('Undone. 3 shots are back as they were.')
   })
 
+  it('says what a star key did, as the mockup’s words table does (W13)', () => {
+    expect(copy.toast.rated('DSCF4128', false, null, 3)).toBe('Kept DSCF4128 with 3 stars.')
+    expect(copy.toast.rated('DSCF4128', false, null, 1)).toBe('Kept DSCF4128 with 1 star.')
+    expect(copy.toast.rated('DSCF4128', true, null, 3)).toBe('Rated DSCF4128 3 stars.')
+    expect(copy.toast.rated('DSCF4128', true, 2, 1)).toBe('Rated DSCF4128 1 star.')
+    expect(copy.toast.rated('DSCF4128', true, 3, null)).toBe('Cleared the stars on DSCF4128.')
+    expect(copy.toast.rated('DSCF4128', true, 1, null)).toBe('Cleared the star on DSCF4128.')
+    expect(copy.toast.decided('undecided', ['DSCF4128'], 3)).toBe(
+      'Cleared the keep and the 3 stars on DSCF4128.',
+    )
+    expect(copy.toast.decided('undecided', ['DSCF4128'], 1)).toBe(
+      'Cleared the keep and the star on DSCF4128.',
+    )
+    expect(copy.toast.decided('undecided', ['DSCF4128'], null)).toBe(
+      'Cleared the keep on DSCF4128.',
+    )
+    expect(copy.toast.undoneOne('DSCF4128', 'keep', 3)).toBe(
+      'Undone. DSCF4128 is kept with 3 stars again.',
+    )
+    expect(copy.toast.undoneOne('DSCF4128', 'keep', 1)).toBe(
+      'Undone. DSCF4128 is kept with 1 star again.',
+    )
+    expect(copy.toast.undoneOne('DSCF4128', 'keep', null)).toBe('Undone. DSCF4128 is kept again.')
+    expect(copy.toast.undoneOne('DSCF4128', 'undecided', null)).toBe(
+      'Undone. DSCF4128 is undecided again.',
+    )
+  })
+
+  it('names the stars in figures, the control for its shot, and the keys’ verbs', () => {
+    expect([1, 2, 5].map(copy.stars.count)).toEqual(['1 star', '2 stars', '5 stars'])
+    expect(copy.stars.control('DSCF4128')).toBe('Stars for DSCF4128')
+    expect(copy.stars.heading).toBe('Stars')
+    expect(copy.keys.rate).toBe('Rate')
+    expect(copy.keys.to).toBe('to')
+    expect(copy.keys.clearStars).toBe('Clear stars')
+    expect(copy.actions.rateShot).toBe('Rate shot')
+    expect(copy.actions.clearStars).toBe('Clear stars')
+  })
+
+  it('names a refused rating, the shot as it stands, and its retry', () => {
+    expect(copy.tile.refused('stars')).toBe('Stars weren’t saved')
+    expect(copy.errors.retryRefused('stars')).toBe('Retry stars')
+    expect(copy.errors.refusedDecision('stars', ['DSCF4128'], 'undecided', 'Busy.')).toEqual({
+      failed: 'The stars for DSCF4128 weren’t saved.',
+      items: ['DSCF4128 is still undecided.'],
+      reason: 'Busy.',
+    })
+    expect(copy.errors.refusedUnknown('stars', ['DSCF4128']).failed).toBe(
+      'It isn’t known whether the stars for DSCF4128 were saved.',
+    )
+  })
+
   it("heads a group as the sheet's mockup does", () => {
     expect(copy.group.name(6)).toBe('Group 7')
     expect(copy.group.meta('burst', 5, '14:02')).toBe('Burst · 5 shots · 14:02')
@@ -748,6 +810,18 @@ describe('the sentences the design system gives', () => {
         notes: ['Keep wasn’t saved'],
       }),
     ).toBe('Shot 24, DSCF4129, undecided, score 41, 4 of 5 in its group, keep wasn’t saved')
+    expect(
+      copy.shotLabel({
+        number: 23,
+        name: 'DSCF4128',
+        state: 'Kept',
+        stars: 3,
+        score: 88,
+        rank: '2 of 5',
+        suggestion: null,
+        video: false,
+      }),
+    ).toBe('Shot 23, DSCF4128, kept, 3 stars, score 88, 2 of 5 in its group')
   })
 })
 

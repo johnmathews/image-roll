@@ -513,8 +513,15 @@ test.describe('touch targets at 390px', () => {
     await page.keyboard.press('Enter')
     await expect(page.getByRole('button', { name: 'Next shot' })).toBeVisible()
     expect(
-      await smallTargets(page, '[data-part="phone-bar"] button, [data-part="shot-nav"] button', 52),
+      await smallTargets(
+        page,
+        '[data-part="phone-bar"] button:not([role="radio"]), [data-part="shot-nav"] button',
+        52,
+      ),
     ).toEqual([])
+    // The star row above them: five 44px targets (mockup 261216-star-ratings, P2).
+    await expect(page.locator('#phone-stars [role="radio"]')).toHaveCount(5)
+    expect(await smallTargets(page, '#phone-stars [role="radio"]', 44)).toEqual([])
   })
 
   test('the large view’s keys take a press over 44px of height, each its own', async ({
@@ -525,7 +532,10 @@ test.describe('touch targets at 390px', () => {
     // A phone has no E: the palette is its way into the large view.
     await page.getByRole('button', { name: 'Commands' }).click()
     await page.getByRole('option', { name: 'View full screen' }).click()
-    const keys = page.locator('[data-part="large-bar"] button')
+    // The stars and Clear stars are hidden below 640px: a phone rates under the shot detail.
+    await expect(page.locator('#large-stars')).toBeHidden()
+    await expect(page.locator('#large-clear-stars')).toBeHidden()
+    const keys = page.locator('[data-part="large-bar"] button:visible')
     await expect(keys).toHaveCount(5)
     await settled(page)
     expect(await smallTargets(page, '[data-part="large-bar"] button')).toEqual([])

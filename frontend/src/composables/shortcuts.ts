@@ -93,6 +93,20 @@ export function dropHeldEnter(event: KeyboardEvent): void {
   if (event.repeat && event.key === 'Enter') event.preventDefault()
 }
 
+/**
+ * The star keys, 1 to 5 and 0, for a screen's key map (mockup 261216-star-ratings): each rates
+ * the focused shot through `rate` with its figure, 0 for none. `taking` is the screen's own guard,
+ * which leaves the press alone when there is no shot to act on.
+ */
+export function starKeys(
+  taking: (action: () => void) => (event: KeyboardEvent) => void,
+  rate: (stars: number) => void,
+): KeyMap {
+  return Object.fromEntries(
+    [0, 1, 2, 3, 4, 5].map((stars) => [String(stars), taking(() => rate(stars))]),
+  )
+}
+
 /** Listens for the screen's keys while the screen is shown. */
 export function useShortcuts(keys: KeyMap): void {
   function onKeydown(event: KeyboardEvent): void {

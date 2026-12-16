@@ -7,8 +7,9 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from image_roll.catalogue.models import RollState, Stage
+from image_roll.catalogue.models import RollState, ShotShape, Stage
 from image_roll.catalogue.store import Catalogue
+from image_roll.catalogue.xmp import rating_packet
 from image_roll.config import Settings
 from tests.demo.support import tree
 from tests.web.support import error_of, events, keep_shots, roll_of, shots_of, stills
@@ -20,6 +21,19 @@ def files_of(settings: Settings, shot_ids: list[int]) -> dict[str, str]:
         return {
             str(record.rel_path): record.sha256
             for shot_id in shot_ids
+            for record in catalogue.list_files(shot_id=shot_id)
+        }
+
+
+def sidecars_of(settings: Settings, shot_ids: list[int]) -> dict[str, str]:
+    """The star sidecar promote writes beside each file of these shots that have stars, with its
+    checksum. The shots rated here are RAW+JPEG or JPEG: each file gets one (ADR-0022)."""
+    rated = {shot.id: shot.rating for shot in shots_of(settings) if shot.rating is not None}
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        return {
+            f"{record.rel_path}.xmp": hashlib.sha256(rating_packet(rated[shot_id])).hexdigest()
+            for shot_id in shot_ids
+            if shot_id in rated
             for record in catalogue.list_files(shot_id=shot_id)
         }
 
@@ -40,6 +54,14 @@ def test_approve_promotes_the_kept_shots_and_returns_the_outbox_path(
     not_kept = stills(dataset, 2)
     kept = [shot.id for shot in shots_of(dataset) if shot.id not in not_kept]
     keep_shots(client, dataset, kept)
+    # One RAW+JPEG keeper with three stars: promote writes a sidecar beside each of its files.
+    rated = next(
+        shot.id
+        for shot in shots_of(dataset)
+        if shot.shape is ShotShape.RAW_RENDERED and shot.id in kept
+    )
+    response = client.put(f"/api/shots/{rated}/decision", json={"decision": "keep", "rating": 3})
+    assert response.status_code == 200, response.text
     inbox_before = tree(dataset.inbox)
 
     response = client.post(f"/api/rolls/{roll.name}/approve", json={"keep_all": False})
@@ -48,6 +70,8 @@ def test_approve_promotes_the_kept_shots_and_returns_the_outbox_path(
     body = response.json()
     folder = dataset.outbox / roll.name
     expected = files_of(dataset, kept)
+    stars = sidecars_of(dataset, kept)
+    assert len(stars) == 2  # the keeper with three stars is a RAW+JPEG shot
     assert set(body) == {"roll", "status", "outbox_path", "counts", "message"}
     assert body["status"] == "promoted"
     # The place in the dataset, never the server's full path.
@@ -64,9 +88,9 @@ def test_approve_promotes_the_kept_shots_and_returns_the_outbox_path(
     assert body["roll"]["upload"] == {"status": "ready", "reason": None}
     assert body["roll"]["counts"]["kept"] == len(kept)
     assert body["roll"]["counts"]["not_kept"] == 2
-    # The outbox holds exactly the kept shots' files, and READY.
+    # The outbox holds exactly the kept shots' files, the sidecars of their stars, and READY.
     assert (folder / "READY").is_file()
-    assert outbox_files(folder) == expected
+    assert outbox_files(folder) == expected | stars
     assert roll_of(dataset).state is RollState.APPROVED
     with Catalogue.open(dataset.catalogue_db) as catalogue:
         stages = {record.shot_id: record.stage for record in catalogue.list_files(roll_id=roll.id)}

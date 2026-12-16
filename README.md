@@ -90,7 +90,7 @@ The safety net is ZFS snapshots on the dataset plus an offsite copy (e.g. TrueNA
    - sends a notification (Home Assistant / ntfy)
 
    The card is never wiped; it's formatted in the camera.
-2. **Analyse**: a background job scores and groups the photos in the new roll (see below). Videos are skipped.
+2. **Analyse**: a background job scores and groups the photos in the new roll (see below). A video gets a poster frame and is never scored ([ADR-0021](docs/adr/0021-video-frames-come-from-pyav.md)).
 3. **Review and edit** (web UI): review groups, mark the keepers, edit, approve. Every shot starts undecided, and only a shot marked keep goes on ([ADR-0013](docs/adr/0013-keep-or-nothing.md)).
 4. **Promote**: copies every file of each kept shot (all formats, plus sidecars), videos included, to `.staging`, then atomically renames the roll into `20_outbox` and writes `READY`. The fallback is "keep everything": if the culler breaks, the whole roll goes through.
 5. **Upload**: a systemd `.path` unit watches for `READY` (`PathExistsGlob=…/20_outbox/*/READY`) and runs `image-roll upload --all-ready`, which renames `READY` and then runs:
@@ -182,7 +182,7 @@ Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime at
 - Keyboard shortcuts for keep and for clearing a keep.
 - Sliders for the scoring weights, with rankings updating live, to judge how well the scoring works.
 - An **Approve roll** button runs the promote step. It takes two presses, because approving can't be undone.
-- Decisions go into SQLite and are also written as XMP ratings.
+- Decisions go into SQLite. A kept shot can also get 1 to 5 stars, and promote sends them to Immich as an XMP sidecar beside each file of the outbox copy, never beside an original. A shot with a camera sidecar of its own reaches Immich without stars ([ADR-0022](docs/adr/0022-star-ratings-ride-on-keep.md)).
 
 ### Edits (non-destructive)
 

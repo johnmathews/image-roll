@@ -86,18 +86,20 @@ def test_an_analysis_counts_its_shots_and_ends_finished(
 
     assert clock.seen[0]["phase"] == "analysing"
     analysing = [data for data in clock.seen if data["phase"] == "analysing"]
+    # Three photos and a video: the video is looked at too.
     assert [data["files_done"] for data in analysing if data["files_total"] is not None] == [
         0,
         1,
         2,
         3,
+        4,
     ]
-    assert {data["files_total"] for data in analysing} == {None, 3}
+    assert {data["files_total"] for data in analysing} == {None, 4}
     final = clock.seen[-1]
     assert final["phase"] == "finished"
     assert final["kind"] == "analysis"
     assert final["roll"] == ROLL
-    assert (final["files_done"], final["files_total"]) == (3, 3)
+    assert (final["files_done"], final["files_total"]) == (4, 4)
     assert (final["bytes_done"], final["bytes_total"]) == (None, None)
 
 

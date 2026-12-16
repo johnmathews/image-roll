@@ -6,9 +6,9 @@ One shot on the contact sheet: its photo with the marks and tags over it, and a 
 - **Over the photo**, in this order from the bottom: the PencilMark, then the PhotoTags. Pick or Suggested skip sits at the top left. The formats sit at the bottom left. Both are `space-2` from the corner.
 - **The caption** sits `space-2` under the photo, its lines `space-0-5` apart.
   1. The number of the shot's place on the roll in `code` and `ink`, then the file name in `code` at weight 400 and `ink-secondary`, cut with an ellipsis. On the right, "Score" in `caption` and `ink-secondary` and the figure in `code`.
-  2. The state: its glyph and its word. On the right, the rank in its group, "2 of 5", in `caption` and `ink-secondary`.
+  2. The state: its glyph and its word. After "Kept", a kept shot's stars: one filled star glyph per star of its rating, 11px each with 1px between, `space-1-5` after the word, in `keep` like the word (mockup `261216-star-ratings`, A and 1). A keeper with no stars shows none and looks as it always did. On the right, the rank in its group, "2 of 5", in `caption` and `ink-secondary`. When the state and its stars leave the rank no room (five stars on a tile under about 150px wide, a window from 1000px to about 1100px), the rank drops to a line of its own, at the right.
   3. The reasons in `caption` and `ink`, joined by middle dots. Absent when there are none.
-  4. Only for a decision the server refused: the error glyph and "Keep wasn’t saved", or "Change wasn’t saved" for a keep the server would not clear, in `caption-strong` and `error-ink`.
+  4. Only for a decision the server refused: the error glyph and "Keep wasn’t saved", "Change wasn’t saved" for a keep the server would not clear, or "Stars weren’t saved" for a rating it refused, in `caption-strong` and `error-ink`.
 
 ## States
 
@@ -16,13 +16,14 @@ One shot on the contact sheet: its photo with the marks and tags over it, and a 
 | --- | --- | --- |
 | Undecided | Clean | The ring and "Undecided" in `caption` and `ink-secondary` |
 | Kept | A pencil loop round it | The tick and "Kept" in `caption-strong` and `keep` |
+| Kept, with stars | A pencil loop round it, and nothing more: the photo carries no star | The tick, "Kept" and as many filled stars as the rating, all in `keep` |
 | Suggested pick | The Pick tag | Unchanged. A pick that is then kept shows the loop under the tag |
 | Suggested skip | The Suggested skip tag | Still "Undecided". The reasons say why |
 | Focused | A 4px `focus` ring at a 2px offset round the whole tile, `radius-md`: the keep ring's weight, so the current shot is the heaviest line on the sheet | Unchanged |
 | Not scored yet | Clean | No score and no rank. The third line says "Not scored yet" in `ink-secondary` |
 | No preview | An empty `canvas` box that says "No preview" in `caption` and `ink-secondary`, on a patch of `canvas`. Tags and marks as usual | No score and no rank. The third line says "Not scored" in `ink-secondary` |
 | Decision not saved | As the server has it: the mark of the state it still holds | The state the server holds, then the fourth line. It goes when the InlineError above the sheet is retried or dismissed |
-| Kept, past review | A pencil loop round it, whether the shot was marked keep or the approval kept everything | The tick and "Kept" |
+| Kept, past review | A pencil loop round it, whether the shot was marked keep or the approval kept everything | The tick, "Kept" and its stars, if it has any. They can no longer change |
 | Rejected, past review | Clean | "Rejected" in `caption` and `ink-secondary`, with no glyph. No shot of an approved roll says "Undecided" |
 | Set aside | An empty `canvas` box that says "Set aside" in `caption` and `ink-secondary`, on a patch of `canvas`. Tags as usual | "Rejected", with the score and the rank it had |
 | Deleted | The same box, saying "Deleted" | As Set aside |
@@ -40,8 +41,8 @@ A click or a tap on a shot that does not have focus gives it focus and nothing e
 
 ## You provide
 
-The shot's number, file name, preview, formats, state, score, rank, reasons and the analysis's suggestion.
+The shot's number, file name, preview, formats, state, stars, score, rank, reasons and the analysis's suggestion.
 
 ## In the app
 
-An `<article>` that can take focus. Its accessible name carries what the eye reads: "Shot 22, DSCF4127, kept, score 91, 1 of 5 in its group, pick".
+An `<article>` that can take focus. Its accessible name carries what the eye reads: "Shot 22, DSCF4127, kept, 3 stars, score 91, 1 of 5 in its group, pick". The stars are one `role="img"` named "3 stars" ("1 star" for one).

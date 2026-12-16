@@ -180,8 +180,11 @@ def test_pick_and_video_find_the_suggested_picks_and_the_videos(
 
     assert names(found(reader, "pick", roll)) == PICKS
     assert sorted(names(found(reader, "videos", roll))) == ["DEMO0018", "DEMO0036"]
-    for shot in found(reader, "video", roll)["shots"]:
+    videos = found(reader, "video", roll)["shots"]
+    for shot in videos:
         assert (shot["shape"], shot["group"], shot["suggestion"]) == ("video", None, None)
+    # The first video has a poster, the stand-in none.
+    assert [shot["thumb_url"] is not None for shot in videos] == [True, False]
 
 
 def test_a_state_finds_the_shots_in_it_while_the_roll_is_under_review(

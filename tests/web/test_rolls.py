@@ -11,6 +11,7 @@ import image_roll
 from image_roll.catalogue.models import (
     REJECT_RETENTION,
     FileKind,
+    FileMetadata,
     FileRecord,
     RollState,
     ShotShape,
@@ -20,7 +21,7 @@ from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.demo.build import DEMO_SHOTS
 from image_roll.web.app import create_app
-from image_roll.web.payloads import format_label
+from image_roll.web.payloads import format_label, video_resolution
 from tests.demo.support import new_settings
 from tests.web.support import BASE_URL, Json, add_plain_roll, all_shots, error_of, roll_of, shots_of
 
@@ -224,9 +225,16 @@ def test_groups_come_in_display_order_with_kind_time_and_pick(
     detail: Json, shared: Settings
 ) -> None:
     roll = roll_of(shared)
+    shots = shots_of(shared)
+    videos = {shot.id for shot in shots if shot.shape is ShotShape.VIDEO}
     with Catalogue.open(shared.catalogue_db) as catalogue:
         stored = catalogue.list_analysis_groups(roll.id)
-    times = {shot.id: shot.capture_time for shot in shots_of(shared)}
+    # Each video sits alone in a group after the photos' groups, and the sheet leaves it out.
+    assert [{r.shot_id for r in g.shots} for g in stored[-len(videos) :]] == [
+        {video} for video in sorted(videos)
+    ]
+    stored = stored[: -len(videos)]
+    times = {shot.id: shot.capture_time for shot in shots}
 
     groups = detail["groups"]
 
@@ -288,11 +296,13 @@ def test_a_shot_carries_what_the_contact_sheet_draws(detail: Json, shared: Setti
             "frame",
             "shape",
             "decision",
+            "rating",
             "outcome",
             "capture_time",
             "format_label",
             "formats",
             "duration_seconds",
+            "resolution",
             "analysis",
             "thumb_url",
             "preview_url",
@@ -300,7 +310,8 @@ def test_a_shot_carries_what_the_contact_sheet_draws(detail: Json, shared: Setti
         assert listed["key"] == shot.key
         assert listed["name"] == shot.key.rsplit("/", 1)[-1]
         assert listed["shape"] == shot.shape.value
-        assert listed["decision"] == "undecided"
+        assert listed["decision"] == shot.decision.value
+        assert listed["rating"] == shot.rating
         assert listed["outcome"] is None  # the roll is under review
         assert listed["capture_time"] == (
             None if shot.capture_time is None else shot.capture_time.isoformat()
@@ -336,23 +347,85 @@ def test_the_sidecar_is_in_formats_and_left_out_of_the_label(detail: Json) -> No
     assert {"kind": "sidecar", "format": "xmp"} in with_sidecar[0]["formats"]
 
 
-def test_videos_are_listed_apart_with_a_duration_and_no_analysis(detail: Json) -> None:
+def test_videos_are_listed_apart_with_a_poster_or_its_reason_and_never_a_score(
+    detail: Json,
+) -> None:
     not_scored = detail["not_scored"]
+    grouped = [shot for group in detail["groups"] for shot in group["shots"]]
 
-    assert len(not_scored) >= 2
+    assert len(not_scored) == 2
     assert {shot["shape"] for shot in not_scored} == {"video"}
+    assert not any(shot["shape"] == "video" for shot in grouped)
     assert [shot["frame"] for shot in not_scored] == sorted(shot["frame"] for shot in not_scored)
     for shot in not_scored:
-        assert shot["analysis"] is None
-        assert shot["thumb_url"] is None
-        assert shot["preview_url"] is None
+        analysis = shot["analysis"]
+        assert (
+            analysis["rank"],
+            analysis["score"],
+            analysis["reasons"],
+            analysis["suggestion"],
+            analysis["suggestion_reason"],
+        ) == (None, None, [], "none", None)
         assert shot["duration_seconds"] > 0
-    # A Live Photo's clip gives it a duration too. A still has none.
-    grouped = [shot for group in detail["groups"] for shot in group["shots"]]
+        assert shot["resolution"] == {"width": 1920, "height": 1080}
+    # The demo's first video is a clip PyAV wrote. The second is a stand-in no decoder reads.
+    poster, standin = not_scored
+    assert poster["analysis"]["has_preview"] is True
+    assert poster["analysis"]["no_preview_reason"] is None
+    assert poster["thumb_url"] == f"/api/shots/{poster['id']}/preview?size=thumb"
+    assert poster["preview_url"] == f"/api/shots/{poster['id']}/preview?size=preview"
+    assert standin["analysis"]["has_preview"] is False
+    assert standin["thumb_url"] is None and standin["preview_url"] is None
+    assert standin["analysis"]["no_preview_reason"].startswith(
+        f"{standin['name']}.MOV could not be read: "
+    )
+    # A Live Photo's clip gives it a duration too. A still has none, and no resolution.
     assert all(
         (shot["duration_seconds"] is not None) == (shot["shape"] == "live_photo")
         for shot in grouped
     )
+    assert all(shot["resolution"] is None for shot in grouped)
+
+
+def _video(metadata: FileMetadata, kind: FileKind = FileKind.VIDEO) -> FileRecord:
+    return FileRecord(
+        id=1,
+        roll_id=1,
+        shot_id=1,
+        rel_path=PurePosixPath("clip.MOV"),
+        size=1,
+        sha256="0" * 64,
+        kind=kind,
+        format="mov",
+        stage=Stage.INBOX,
+        metadata=metadata,
+    )
+
+
+@pytest.mark.parametrize(
+    ("rotation", "shown"),
+    [
+        (None, (3840, 2160)),
+        (0, (3840, 2160)),
+        (90, (2160, 3840)),  # a phone's portrait clip
+        (180, (3840, 2160)),
+        (270, (2160, 3840)),
+        (-90, (2160, 3840)),
+    ],
+)
+def test_a_videos_resolution_is_its_size_as_shown(
+    rotation: int | None, shown: tuple[int, int]
+) -> None:
+    extra = {} if rotation is None else {"Rotation": rotation}
+    record = _video(FileMetadata(width=3840, height=2160, extra=extra))
+
+    assert video_resolution([record]) == {"width": shown[0], "height": shown[1]}
+
+
+def test_a_video_with_no_size_in_its_metadata_has_no_resolution() -> None:
+    assert video_resolution([_video(FileMetadata(width=3840))]) is None
+    assert video_resolution([_video(FileMetadata(width=4, height=3), FileKind.RENDERED)]) is None
+    assert video_resolution([]) is None
 
 
 def test_analysis_carries_score_reasons_suggestion_and_preview_state(detail: Json) -> None:

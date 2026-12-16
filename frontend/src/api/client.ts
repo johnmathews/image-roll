@@ -201,8 +201,17 @@ export interface Client {
   listRolls(): Promise<RollSummary[]>
   getRoll(name: string): Promise<RollDetail>
   getShot(id: number): Promise<ShotFull>
-  /** One shot goes to the shot's own route. Several go to the roll's batch route as one action. */
-  setDecision(roll: string, shotIds: readonly number[], decision: Decision): Promise<DecisionResult>
+  /**
+   * One shot goes to the shot's own route. Several go to the roll's batch route as one action.
+   * `rating` goes with a keep of one shot only (§4.6): 1 to 5 keeps the shot with that many stars,
+   * null keeps it and clears its stars. Left out, the server leaves the stars as they are.
+   */
+  setDecision(
+    roll: string,
+    shotIds: readonly number[],
+    decision: Decision,
+    options?: { rating?: number | null },
+  ): Promise<DecisionResult>
   undo(roll: string): Promise<UndoResult>
   /** `keepNothing` confirms that no shot of the roll is kept (docs/api.md §4.9). */
   approve(roll: string, options?: { keepNothing?: boolean }): Promise<ApproveResult>
@@ -584,10 +593,19 @@ export function createClient(
     listRolls: async () => (await request<{ rolls: RollSummary[] }>('GET', '/api/rolls')).rolls,
     getRoll: (name) => request<RollDetail>('GET', roll(name)),
     getShot: async (id) => (await request<{ shot: ShotFull }>('GET', `/api/shots/${id}`)).shot,
-    setDecision: (name, shotIds, decision) => {
+    setDecision: async (name, shotIds, decision, options = {}) => {
       const [only] = shotIds
+      const rated = 'rating' in options
+      if (rated && (shotIds.length !== 1 || decision !== 'keep')) {
+        // The batch route takes no rating, and a rating goes only with a keep (§4.6).
+        throw new Error('A rating goes with a keep of one shot.')
+      }
       return shotIds.length === 1 && only !== undefined
-        ? request<DecisionResult>('PUT', `/api/shots/${only}/decision`, { decision })
+        ? request<DecisionResult>(
+            'PUT',
+            `/api/shots/${only}/decision`,
+            rated ? { decision, rating: options.rating ?? null } : { decision },
+          )
         : request<DecisionResult>('PUT', `${roll(name)}/decisions`, {
             decision,
             shot_ids: [...shotIds],
