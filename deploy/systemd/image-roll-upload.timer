@@ -1,4 +1,5 @@
-# image-roll: start the upload every 15 minutes, as a fallback for the path unit.
+# image-roll: start the upload every 15 minutes from 09:00 to 23:45, as a fallback
+# for the path unit.
 #
 # image-roll-upload.path starts the upload when READY appears, but while it waits
 # it checks its glob only when a name is created or moved into the outbox folder
@@ -15,15 +16,20 @@
 # an earlier run left (docs/promote-upload.md, section 5). systemd never runs the
 # service twice at once, so the timer and the path unit cannot start two uploads.
 #
-# Persistent= applies to calendar timers only. After a boot, OnBootSec starts the
-# first run, and each later run starts 15 minutes after the previous one ended.
+# Quiet hours: the timer does not run from midnight to 09:00, so the dataset's
+# disks can spin down at night. A run every 15 minutes reads the dataset more often
+# than a disk's spin-down timeout. The path unit still starts an upload at any hour
+# when a roll is approved: it waits on inotify and reads nothing while it waits.
+# A miss at night is caught at 09:00. The times are the host's local time. Edit
+# OnCalendar to move the quiet hours, and check it with: systemd-analyze calendar
+#
+# No OnBootSec and no Persistent=: a boot during the quiet hours starts no run.
 [Unit]
-Description=image-roll: start the upload every 15 minutes, in case the path unit missed READY
+Description=image-roll: start the upload every 15 minutes from 09:00 to 23:45, in case the path unit missed READY
 Documentation=https://github.com/johnmathews/image-roll/blob/main/docs/runbook.md
 
 [Timer]
-OnBootSec=5min
-OnUnitInactiveSec=15min
+OnCalendar=*-*-* 09..23:00/15:00
 Unit=image-roll-upload.service
 
 [Install]

@@ -34,15 +34,23 @@ def test_the_path_unit_watches_ready_in_each_outbox_roll_folder() -> None:
     assert path["Path"]["Unit"] == "image-roll-upload.service"
 
 
-def test_the_timer_starts_the_upload_after_boot_and_after_each_run() -> None:
-    """The fallback for a READY the path unit did not see."""
+def test_the_timer_starts_the_upload_every_15_minutes_outside_the_quiet_hours() -> None:
+    """The fallback for a READY the path unit did not see, from 09:00 to 23:45 only."""
     timer = unit(TIMER)
 
     assert timer["Timer"]["Unit"] == "image-roll-upload.service"
-    assert timer["Timer"]["OnBootSec"] == "5min"
-    assert timer["Timer"]["OnUnitInactiveSec"] == "15min"
+    assert timer["Timer"]["OnCalendar"] == "*-*-* 09..23:00/15:00"
     assert timer["Install"]["WantedBy"] == "timers.target"
     assert timer["Unit"]["Documentation"] == unit(SERVICE)["Unit"]["Documentation"]
+
+
+def test_the_timer_starts_no_run_in_the_quiet_hours_even_after_a_boot() -> None:
+    """A boot or a missed run must not wake the dataset's disks between 00:00 and 09:00."""
+    timer = unit(TIMER)["Timer"]
+
+    for key in ("OnBootSec", "OnStartupSec", "OnActiveSec", "OnUnitActiveSec", "OnUnitInactiveSec"):
+        assert key not in timer, key
+    assert timer.get("Persistent", "false") == "false"
 
 
 def test_no_upload_unit_names_a_real_host_or_address() -> None:

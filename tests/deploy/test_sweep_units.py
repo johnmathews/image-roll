@@ -60,6 +60,13 @@ def test_the_timer_runs_daily_and_catches_up_after_downtime() -> None:
     assert timer["Install"]["WantedBy"] == "timers.target"
 
 
+def test_the_timer_runs_after_the_quiet_hours() -> None:
+    """No scheduled run starts from midnight to 09:00, so the dataset's disks can sleep."""
+    hour = int(unit(TIMER)["Timer"]["OnCalendar"].split()[1].split(":")[0])
+
+    assert 9 <= hour <= 23
+
+
 def test_no_unit_names_a_real_host_or_address() -> None:
     for path in (SERVICE, TIMER):
         text = path.read_text(encoding="utf-8")
