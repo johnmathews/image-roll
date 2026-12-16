@@ -39,8 +39,10 @@ from tests.web.support import (
 ARROW = " \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} "
 BLURRY = ["DEMO0005", "DEMO0014", "DEMO0013", "DEMO0023", "DEMO0024", "DEMO0033", "DEMO0040"]
 SOFT = ["DEMO0006", "DEMO0020", "DEMO0028", "DEMO0031", "DEMO0039"]
+#: DEMO0029 is the near-identical twin of DEMO0001, with a little more fine detail. On the
+#: roll's sharpness scale (ADR-0025) that small difference outranks capture order.
 PICKS = [
-    "DEMO0001",
+    "DEMO0029",
     "DEMO0003",
     "DEMO0007",
     "DEMO0010",

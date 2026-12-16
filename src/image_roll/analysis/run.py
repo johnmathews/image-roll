@@ -29,7 +29,13 @@ from image_roll.analysis.preview import (
     RawpyDecoder,
     ensure_proxies,
 )
-from image_roll.analysis.scoring import Candidate, Tuning, load_tuning, rank_group
+from image_roll.analysis.scoring import (
+    Candidate,
+    Tuning,
+    load_tuning,
+    rank_group,
+    sharpness_scale,
+)
 from image_roll.analysis.signals import DEFAULT_SIGNALS, Signal, load_frame
 from image_roll.catalogue.analysis_models import (
     AnalysisGroup,
@@ -180,10 +186,12 @@ def _analyse(
         gap_seconds=tuning.burst_gap_seconds,
         max_distance=tuning.similar_distance,
     )
+    # Sharpness ranks on the scale of the whole roll, not of one group (ADR-0025).
+    scale = sharpness_scale(_candidate(draft) for draft in by_shot.values())
     groups: list[AnalysisGroupDraft] = []
     for group in grouped:
         members = [by_shot[shot_id] for shot_id in group.shot_ids]
-        rankings = rank_group([_candidate(member) for member in members], tuning)
+        rankings = rank_group([_candidate(member) for member in members], tuning, scale)
         groups.append(
             AnalysisGroupDraft(
                 kind=group.kind,
@@ -224,7 +232,8 @@ def rerank_roll(
 ) -> RollSummary:
     """Rank an analysed roll again from its stored readings and the tuning file.
 
-    Opens no image and leaves groups, positions and readings alone. A video's
+    The roll's sharpness scale is rebuilt from the stored raw values (ADR-0025).
+    Opens no image and leaves groups, positions, readings and decisions alone. A video's
     group is left out: a video is never ranked. Raises
     :class:`~image_roll.analysis.errors.RollNotAnalysedError` for a roll that
     has not been analysed yet.
@@ -244,12 +253,15 @@ def rerank_roll(
     for group in catalogue.list_analysis_groups(roll.id):
         is_video = any(result.shot_id in video_ids for result in group.shots)
         (posters if is_video else groups).append(group)
+    candidates = [
+        [Candidate(shot.shot_id, shot.signals, shot.proxy_digest) for shot in group.shots]
+        for group in groups
+    ]
+    # The roll's scale is rebuilt from the stored raw values, so no image is opened.
+    scale = sharpness_scale(candidate for members in candidates for candidate in members)
     rankings: list[ShotRanking] = []
-    for group in groups:
-        rankings += rank_group(
-            [Candidate(shot.shot_id, shot.signals, shot.proxy_digest) for shot in group.shots],
-            tuning,
-        )
+    for members in candidates:
+        rankings += rank_group(members, tuning, scale)
     catalogue.update_rankings(roll.id, rankings)
     no_preview = sum(1 for group in groups for shot in group.shots if not shot.has_preview)
     videos_no_poster = sum(1 for group in posters for shot in group.shots if not shot.has_preview)

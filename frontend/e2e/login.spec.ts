@@ -169,8 +169,9 @@ test('a session that ends during a review sends the reader to log in, and the un
   // Back on the sheet: the shot shows what the server holds, and the screen says what was lost.
   await expect(page).toHaveURL(sheetUrl(freshDemo))
   await expect(tile(page, id)).toHaveAttribute('data-state', 'undecided')
-  await expect(errorBanners(page)).toContainText('The keep for DEMO0001 wasn’t saved.')
-  expect(shotOf(await apiRoll(freshDemo), id).decision).toBe('undecided')
+  const shot = shotOf(await apiRoll(freshDemo), id)
+  await expect(errorBanners(page)).toContainText(`The keep for ${shot.name} wasn’t saved.`)
+  expect(shot.decision).toBe('undecided')
   expect((await apiRoll(freshDemo)).roll.counts.kept).toBe(0)
 
   // Retry keep now saves it.

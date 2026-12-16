@@ -38,7 +38,9 @@ class SignalValue:
     name: str
     #: The measurement in the signal's own unit, for example a Laplacian variance.
     value: float
-    #: The same reading from 0 to 1, where 1 is best. Ranking uses this.
+    #: The same reading from 0 to 1, where 1 is best, on a fixed scale. Ranking weighs it for
+    #: every signal but sharpness, which counts on its roll's scale from ``value``; the blur
+    #: floor and "Soft" read this absolute score (``docs/analysis.md`` §5.2).
     score: float
     #: Short reasons in plain words, for example ``Highlights clipped``.
     reasons: tuple[str, ...] = ()

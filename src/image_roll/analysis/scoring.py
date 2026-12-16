@@ -1,7 +1,9 @@
-"""Scoring: the tuning file, the weighted score, ranking within a group and suggestions.
+"""Scoring: the tuning file, the sharpness scale, the weighted score, ranking and suggestions.
 
-``rank_group`` is a pure function over stored readings, so a re-rank opens no
-image. ``docs/analysis.md`` §5 states the rules and the file's keys.
+``rank_group`` is a pure function over stored readings and the roll's
+:class:`SharpnessScale`, so a re-rank opens no image. ``docs/analysis.md`` §5
+states the rules and the file's keys, and ADR-0025 why sharpness ranks on a
+scale of its roll.
 """
 
 from __future__ import annotations
@@ -9,11 +11,13 @@ from __future__ import annotations
 import json
 import math
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+import numpy as np
 
 from image_roll.analysis.errors import TuningFileError
 from image_roll.analysis.grouping import HASH_BITS
@@ -40,7 +44,7 @@ class Tuning:
 
     #: One weight of 0 or more per signal name.
     weights: Mapping[str, float]
-    #: A frame whose sharpness score is below this is a suggested reject.
+    #: A frame whose absolute sharpness score is below this is a suggested reject.
     blur_floor: float = DEFAULT_BLUR_FLOOR
     #: The largest gap between neighbouring frames of one burst.
     burst_gap_seconds: float = DEFAULT_BURST_GAP_SECONDS
@@ -125,7 +129,8 @@ def _from_json(path: Path, data: object, signals: Sequence[Signal]) -> Tuning:
     blur_floor = data.get(_BLUR_FLOOR, DEFAULT_BLUR_FLOOR)
     if not _is_number(blur_floor) or not 0 <= blur_floor <= 1:
         raise _unusable(
-            path, f"{_BLUR_FLOOR!r} is {blur_floor!r}. It is a sharpness score from 0 to 1"
+            path,
+            f"{_BLUR_FLOOR!r} is {blur_floor!r}. It is an absolute sharpness score from 0 to 1",
         )
     burst_gap = data.get(_BURST_GAP, DEFAULT_BURST_GAP_SECONDS)
     if not _is_number(burst_gap) or burst_gap < 0:
@@ -169,15 +174,76 @@ class Candidate:
     proxy_digest: str | None = None
 
 
-def rank_group(candidates: Sequence[Candidate], tuning: Tuning) -> list[ShotRanking]:
+#: The roll percentiles of log sharpness between which the scale is a straight line.
+SPREAD_PERCENTILES = (5.0, 95.0)
+#: The share of the scale left at each end for the frames beyond those percentiles. The low
+#: percentile lands on this score and the high one on 1 minus it.
+TAIL = 0.15
+#: The narrowest spread the line takes, in natural log of the variance: a factor of 4. A roll
+#: whose frames lie closer together than that (one shot, one burst) is not stretched further.
+MIN_SPREAD = math.log(4.0)
+
+
+@dataclass(frozen=True, slots=True)
+class SharpnessScale:
+    """Where a roll's sharpness readings lie, so that ranking can spread them out.
+
+    The relative score of a Laplacian variance ``v`` is read on ``x = ln(1 + v)``.
+    From ``low`` to ``high`` it is a straight line from :data:`TAIL` to
+    ``1 - TAIL``, so 10% more detail counts the same anywhere in the roll's
+    middle. Beyond them it bends toward 0 or 1 without reaching it, with no
+    kink, so the roll's softest and sharpest frames keep their order. Build one
+    with :func:`sharpness_scale`. ``docs/analysis.md`` §5.2.
+    """
+
+    #: ``ln(1 + v)`` at the roll's 5th percentile, and at its 95th. ``high`` is above ``low``.
+    low: float
+    high: float
+
+    def relative(self, value: float) -> float:
+        """The variance ``value`` on this roll's scale, from 0 to 1 where 1 is sharpest."""
+        position = math.log1p(max(value, 0.0))
+        slope = (1.0 - 2.0 * TAIL) / (self.high - self.low)
+        if position < self.low:
+            return TAIL * math.exp(-slope * (self.low - position) / TAIL)
+        if position > self.high:
+            return 1.0 - TAIL * math.exp(-slope * (position - self.high) / TAIL)
+        return TAIL + slope * (position - self.low)
+
+
+def sharpness_scale(candidates: Iterable[Candidate]) -> SharpnessScale:
+    """The scale of a roll's sharpness, from the readings of all its photo shots.
+
+    Pass every shot of the roll, not one group: a group ranks against its roll.
+    A spread narrower than :data:`MIN_SPREAD` is widened about its middle, so a
+    roll of one shot, or of identical frames, scores them at 0.5.
+    """
+    logs = [
+        math.log1p(max(signal.value, 0.0))
+        for candidate in candidates
+        for signal in candidate.signals
+        if signal.name == SHARPNESS
+    ]
+    low, high = (float(x) for x in np.percentile(logs, SPREAD_PERCENTILES)) if logs else (0.0, 0.0)
+    if high - low < MIN_SPREAD:
+        middle = (low + high) / 2.0
+        low, high = middle - MIN_SPREAD / 2.0, middle + MIN_SPREAD / 2.0
+    return SharpnessScale(low=low, high=high)
+
+
+def rank_group(
+    candidates: Sequence[Candidate], tuning: Tuning, scale: SharpnessScale
+) -> list[ShotRanking]:
     """Score, rank and mark the shots of one group. Results are in the order given.
 
-    ``candidates`` are in capture order, which breaks a tie. A shot with no
-    readings gets no score, no rank and no suggestion. The best-ranked frame
-    that is no suggested reject is the pick.
+    ``candidates`` are in capture order, which breaks a tie. ``scale`` is the
+    roll's (:func:`sharpness_scale`): sharpness counts toward the score on it,
+    and the blur floor reads the absolute score. A shot with no readings gets no
+    score, no rank and no suggestion. The best-ranked frame that is no suggested
+    reject is the pick.
     """
     scores = {
-        index: _score(candidate, tuning)
+        index: _score(candidate, tuning, scale)
         for index, candidate in enumerate(candidates)
         if candidate.signals
     }
@@ -208,10 +274,14 @@ def rank_group(candidates: Sequence[Candidate], tuning: Tuning) -> list[ShotRank
     ]
 
 
-def _score(candidate: Candidate, tuning: Tuning) -> float:
-    """The weighted mean of the signal scores, from 0 to 100."""
+def _score(candidate: Candidate, tuning: Tuning, scale: SharpnessScale) -> float:
+    """The weighted mean of the signal scores, from 0 to 100, with sharpness on the roll's scale."""
     weighted = [
-        (tuning.weights.get(signal.name, 0.0), signal.score) for signal in candidate.signals
+        (
+            tuning.weights.get(signal.name, 0.0),
+            scale.relative(signal.value) if signal.name == SHARPNESS else signal.score,
+        )
+        for signal in candidate.signals
     ]
     total = sum(weight for weight, _ in weighted)
     if total <= 0:
@@ -236,7 +306,11 @@ def displayed_reasons(
 
 
 def _reject_reason(candidate: Candidate, tuning: Tuning, better: set[str | None]) -> str | None:
-    """Why this frame is a clear failure, or ``None``. ``better`` holds better-ranked digests."""
+    """Why this frame is a clear failure, or ``None``. ``better`` holds better-ranked digests.
+
+    "Blurry" reads the absolute sharpness score, never the roll's scale, so a roll
+    that is blurred throughout still says so.
+    """
     for signal in candidate.signals:
         if signal.name == SHARPNESS and signal.score < tuning.blur_floor:
             return REASON_BLURRY
