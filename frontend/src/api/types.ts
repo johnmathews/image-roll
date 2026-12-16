@@ -148,7 +148,12 @@ export interface Shot {
   format_label: string
   formats: ShotFormat[]
   duration_seconds: number | null
-  /** Null for a shot the analysis left out: a video, or any shot of a roll not analysed yet. */
+  /** A video's size as shown, a portrait clip upright. Null for every other shape. */
+  resolution: { width: number; height: number } | null
+  /**
+   * Null for any shot of a roll not analysed yet. A video's holds only its poster's state:
+   * it has no score, no rank and no suggestion.
+   */
   analysis: ShotAnalysis | null
   thumb_url: string | null
   preview_url: string | null

@@ -81,6 +81,40 @@ test('videos sit in a group of their own, with a length and no score', async ({ 
   }
 })
 
+// #8: analysis reads a frame of each video. The demo's first video is a clip PyAV wrote, so it
+// has a poster; its second is a stand-in no decoder reads, so it keeps "No preview".
+test('a video with a poster shows it under the play disc, tagged with its resolution', async ({
+  page,
+  demo,
+}) => {
+  const roll = await apiRoll(demo)
+  const [clip, standin] = roll.not_scored.filter((shot) => shot.shape === 'video')
+  expect(clip!.thumb_url).not.toBeNull()
+  expect(clip!.resolution).toEqual({ width: 1920, height: 1080 })
+  expect(standin!.thumb_url).toBeNull()
+  await openSheet(page, demo)
+
+  const card = tile(page, clip!.id)
+  await card.scrollIntoViewIfNeeded()
+  const poster = card.locator('img')
+  await expect(poster).toHaveAttribute('src', clip!.thumb_url!)
+  // The picture arrived and decoded: 640 pixels wide, the thumbnail of a 1920 by 1080 clip.
+  await expect
+    .poll(() => poster.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
+    .toBe(640)
+  await expect(card.locator('[data-part="no-photo"]')).toHaveCount(0)
+  const disc = (await card.locator('[data-part="play"]').boundingBox())!
+  const box = (await poster.boundingBox())!
+  // The disc sits over the picture, in its middle.
+  expect(Math.abs(disc.x + disc.width / 2 - (box.x + box.width / 2))).toBeLessThan(2)
+  expect(Math.abs(disc.y + disc.height / 2 - (box.y + box.height / 2))).toBeLessThan(2)
+  await expect(card.locator('[data-part="tag"]')).toHaveText(['MOV 1080p', '0:01'])
+
+  const blank = tile(page, standin!.id)
+  await expect(blank.locator('[data-part="no-preview-words"]')).toHaveText('No preview')
+  await expect(blank.locator('[data-part="play"]')).toHaveCount(1)
+})
+
 test('the header counts are the roll’s, and videos count as shots', async ({ page, demo }) => {
   const { counts } = (await apiRoll(demo)).roll
   await openSheet(page, demo)

@@ -102,8 +102,8 @@ def run_demo_roll(args: argparse.Namespace, settings: Settings) -> int:
         )
         print(
             f"Analysed {summary.shots} shots into {summary.groups} groups. "
-            f"{summary.no_preview} have no preview and {summary.videos_skipped} videos "
-            "were left out."
+            f"{summary.no_preview} have no preview. {summary.videos} videos are not scored "
+            f"({summary.videos_no_poster} with no poster)."
         )
     print("Start the API with: image-roll serve")
     print(

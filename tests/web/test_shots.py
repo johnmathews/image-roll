@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from image_roll.analysis.preview import ProxySize, proxy_path
+from image_roll.catalogue.analysis_models import AnalysisGroupDraft, ShotAnalysisDraft
 from image_roll.catalogue.models import Shot, ShotShape
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
@@ -98,15 +99,24 @@ def test_a_shot_in_full_has_its_files_metadata_and_every_signal(
     assert body["analysis"]["score"] == analysis.score
 
 
-def test_a_video_in_full_has_no_analysis_and_a_duration(
+def videos_of(settings: Settings) -> tuple[Shot, Shot]:
+    """The demo's two videos: the clip with a poster, then the stand-in with none."""
+    first, second = (shot for shot in shots_of(settings) if shot.shape is ShotShape.VIDEO)
+    return first, second
+
+
+def test_a_video_in_full_has_its_poster_a_duration_a_resolution_and_no_signal(
     reader: TestClient, shared: Settings
 ) -> None:
-    video = shot_of(shared, ShotShape.VIDEO)
+    video, _ = videos_of(shared)
 
     body = reader.get(f"/api/shots/{video.id}").json()["shot"]
 
-    assert body["analysis"] is None
-    assert body["thumb_url"] is None
+    assert body["analysis"]["has_preview"] is True
+    assert body["analysis"]["signals"] == []
+    assert (body["analysis"]["score"], body["analysis"]["rank"]) == (None, None)
+    assert body["thumb_url"] == f"/api/shots/{video.id}/preview?size=thumb"
+    assert body["resolution"] == {"width": 1920, "height": 1080}
     assert body["files"][0]["kind"] == "video"
     assert body["files"][0]["metadata"]["duration_seconds"] == body["duration_seconds"] > 0
 
@@ -196,12 +206,63 @@ def test_a_rebuilt_proxy_is_not_served_stale(client: TestClient, dataset: Settin
     assert after.headers["etag"] != etag
 
 
-def test_a_video_has_no_preview_and_the_body_says_why(reader: TestClient, shared: Settings) -> None:
-    video = shot_of(shared, ShotShape.VIDEO)
+def test_a_videos_poster_is_served_as_a_jpeg(reader: TestClient, shared: Settings) -> None:
+    video, _ = videos_of(shared)
 
-    error = error_of(reader.get(f"/api/shots/{video.id}/preview"), 404, "no_preview")
+    thumb = reader.get(f"/api/shots/{video.id}/preview?size=thumb")
+    large = reader.get(f"/api/shots/{video.id}/preview?size=preview")
 
-    assert "video" in error["message"]
+    for response in (thumb, large):
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "image/jpeg"
+    assert Image.open(io.BytesIO(thumb.content)).size == (640, 360)
+    assert Image.open(io.BytesIO(large.content)).size == (1920, 1080)
+
+
+def test_a_video_that_gave_no_poster_is_a_404_with_the_stored_reason(
+    reader: TestClient, shared: Settings
+) -> None:
+    _, standin = videos_of(shared)
+    with Catalogue.open(shared.catalogue_db) as catalogue:
+        analysis = catalogue.get_shot_analysis(standin.id)
+    assert analysis is not None and analysis.no_preview_reason
+
+    error = error_of(reader.get(f"/api/shots/{standin.id}/preview"), 404, "no_preview")
+
+    assert analysis.no_preview_reason in error["message"]
+    assert f"image-roll analyse {roll_of(shared).name}" in error["hint"]
+
+
+def test_a_video_of_a_roll_analysed_before_posters_says_to_analyse_again(
+    client: TestClient, dataset: Settings
+) -> None:
+    video, _ = videos_of(dataset)
+    roll = roll_of(dataset)
+    with Catalogue.open(dataset.catalogue_db) as catalogue:
+        # What an earlier release stored: every group but the videos' own.
+        groups = [
+            AnalysisGroupDraft(
+                kind=group.kind,
+                shots=tuple(
+                    ShotAnalysisDraft(
+                        shot_id=result.shot_id,
+                        source_file_id=result.source_file_id,
+                        no_preview_reason=result.no_preview_reason,
+                    )
+                    for result in group.shots
+                ),
+            )
+            for group in catalogue.list_analysis_groups(roll.id)
+            if all(catalogue.get_shot(r.shot_id).shape is not ShotShape.VIDEO for r in group.shots)
+        ]
+        catalogue.replace_roll_analysis(roll.id, groups)
+
+    error = error_of(client.get(f"/api/shots/{video.id}/preview"), 404, "no_preview")
+
+    assert "before analysis made posters of videos" in error["message"]
+    assert f"image-roll analyse {roll.name}" in error["hint"]
+    shot = client.get(f"/api/shots/{video.id}").json()["shot"]
+    assert (shot["analysis"], shot["thumb_url"]) == (None, None)
 
 
 def test_a_raw_alone_has_no_preview_and_the_body_gives_the_reason_analysis_stored(

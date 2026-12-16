@@ -37,6 +37,22 @@ export function rankOf(shot: Pick<Shot, 'analysis'>, ranked: number): string | n
   return rank == null ? null : copy.tile.rank(rank, ranked)
 }
 
+/**
+ * A video's resolution class: the long edge in thousands with a K from 3840 pixels up (4K, 6K,
+ * 8K), else the short edge with a p (1080p). Null without a resolution.
+ */
+export function resolutionClass(size: { width: number; height: number } | null): string | null {
+  if (size === null) return null
+  const long = Math.max(size.width, size.height)
+  return long >= 3840 ? `${Math.round(long / 1000)}K` : `${Math.min(size.width, size.height)}p`
+}
+
+/** The tag at the bottom left of the photo: "RAW+JPG", or a video's "MOV 4K" (VideoTile). */
+export function formatTagOf(shot: Pick<Shot, 'shape' | 'format_label' | 'resolution'>): string {
+  const size = isVideo(shot) ? resolutionClass(shot.resolution) : null
+  return size === null ? shot.format_label : `${shot.format_label} ${size}`
+}
+
 /** "0:42" for a video, or null. A Live Photo's clip is part of a photo and shows no length. */
 export const lengthOf = (shot: Pick<Shot, 'shape' | 'duration_seconds'>): string | null =>
   isVideo(shot) && shot.duration_seconds !== null ? videoLength(shot.duration_seconds) : null

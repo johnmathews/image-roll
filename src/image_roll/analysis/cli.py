@@ -23,7 +23,8 @@ def register(subparsers: Subparsers) -> None:
         "analyse",
         help="Make previews for a roll, group its shots and rank them. Never sets a decision.",
         description="Analyse a roll: make cached previews, group bursts and near-duplicates, "
-        "score each shot and store a suggested pick per group. Videos are skipped. "
+        "score each shot and store a suggested pick per group. A video gets a poster and is "
+        "never scored. "
         "Nothing in 00_inbox is changed and no shot is marked keep.",
     )
     which = parser.add_mutually_exclusive_group(required=True)
@@ -111,11 +112,17 @@ def _count(number: int, noun: str) -> str:
     return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
 
 
+def _videos(summary: RollSummary) -> str:
+    """ "2 videos (1 with no poster)", or "0 videos" for a roll with none."""
+    videos = _count(summary.videos, "video")
+    return f"{videos} ({summary.videos_no_poster} with no poster)" if summary.videos else videos
+
+
 def _analysed(summary: RollSummary) -> str:
     return (
         f"{summary.roll}: analysed {_count(summary.shots, 'shot')} in "
         f"{_count(summary.groups, 'group')}. {summary.no_preview} with no preview, "
-        f"{_count(summary.videos_skipped, 'video')} skipped, "
+        f"{_videos(summary)}, "
         f"{_count(summary.previews_made, 'preview')} made, {summary.previews_reused} reused."
     )
 

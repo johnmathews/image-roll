@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from pathlib import Path, PurePosixPath
 
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -112,15 +113,35 @@ def test_one_shot_carries_a_sidecar_and_one_file_is_of_an_unknown_type(loaded: L
     assert [record.kind for record in loaded.files_of(other)] == [FileKind.OTHER]
 
 
-def test_videos_carry_a_duration_and_get_no_analysis(loaded: Loaded) -> None:
+def test_the_first_video_has_a_poster_and_the_stand_in_says_why_it_has_none(
+    demo: Settings, loaded: Loaded
+) -> None:
     videos = [shot for shot in loaded.shots if shot.shape is ShotShape.VIDEO]
 
-    assert len(videos) >= 2
+    assert len(videos) == 2
     for video in videos:
         (record,) = loaded.files_of(video)
         assert record.metadata.duration_seconds is not None
-        assert record.metadata.duration_seconds > 0
-        assert video.id not in loaded.analysis
+        assert 1.0 <= record.metadata.duration_seconds < 1.5  # the sheet reads 0:01
+        assert (record.metadata.width, record.metadata.height) == (1920, 1080)
+        result = loaded.analysis[video.id]
+        assert (result.score, result.rank, result.suggestion) == (None, None, Suggestion.NONE)
+        assert result.signals == ()
+        assert [s.shot_id for s in loaded.group_of(video).shots] == [video.id]
+    clip, standin = videos
+    (clip_file,) = loaded.files_of(clip)
+    assert loaded.analysis[clip.id].source_file_id == clip_file.id
+    with Catalogue.open(demo.catalogue_db) as catalogue:
+        path = proxy_path(demo, catalogue, clip.id, ProxySize.PREVIEW)
+    assert path is not None
+    with Image.open(path) as poster:
+        assert poster.size == (1920, 1080)
+        # A drawn scene, not a flat frame.
+        grey = np.asarray(poster.convert("L"), dtype=np.int16)
+        assert int(grey.max()) - int(grey.min()) > 100
+    reason = loaded.analysis[standin.id].no_preview_reason
+    assert reason is not None
+    assert reason.startswith(f"{PurePosixPath(standin.key).name}.MOV could not be read: ")
 
 
 def test_the_roll_has_bursts_singles_and_a_similar_pair_far_apart_in_time(loaded: Loaded) -> None:
@@ -223,9 +244,10 @@ def test_the_portrait_frame_has_an_upright_proxy(demo: Settings, loaded: Loaded)
 
 
 def test_every_shot_with_a_picture_has_both_proxies(demo: Settings, loaded: Loaded) -> None:
+    clip = next(shot for shot in loaded.shots if shot.shape is ShotShape.VIDEO)
     with Catalogue.open(demo.catalogue_db) as catalogue:
         for shot in loaded.shots:
-            has_picture = shot.shape in (
+            has_picture = shot.id == clip.id or shot.shape in (
                 ShotShape.RAW_RENDERED,
                 ShotShape.RENDERED,
                 ShotShape.LIVE_PHOTO,
@@ -345,7 +367,8 @@ def test_the_result_counts_the_shots_by_shape(demo_result: DemoResult) -> None:
     assert sum(result.shots_by_shape.values()) == result.shots
     assert result.summary is not None
     assert result.summary.groups > 0
-    assert result.summary.videos_skipped == result.shots_by_shape[ShotShape.VIDEO]
+    assert result.summary.videos == result.shots_by_shape[ShotShape.VIDEO]
+    assert result.summary.videos_no_poster == 1
 
 
 def test_the_roll_in_the_inbox_is_read_only_and_matches_the_card(

@@ -63,6 +63,7 @@ from tests.analysis.conftest import (
     NewShot,
     at,
     blurred,
+    clip_bytes,
     heic_bytes,
     jpeg_bytes,
     jpeg_shot,
@@ -568,7 +569,7 @@ def test_a_signal_that_fails_is_a_fault_and_stops_the_run_with_nothing_stored(
 # --- criterion 7: videos -------------------------------------------------------------------
 
 
-def test_videos_get_no_analysis_row_and_no_error(
+def test_videos_are_kept_apart_from_the_photos_and_a_bad_one_stops_nothing(
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
 ) -> None:
     roll = make_roll(
@@ -583,28 +584,22 @@ def test_videos_get_no_analysis_row_and_no_error(
     summary = analyse_roll(settings, catalogue, ROLL)
 
     shots = shots_by_key(catalogue, roll.id)
-    assert catalogue.get_shot_analysis(shots["clip-1"].id) is None
-    assert catalogue.get_shot_analysis(shots["clip-2"].id) is None
     groups = catalogue.list_analysis_groups(roll.id)
-    assert [keys(catalogue, group) for group in groups] == [["photo"]]
+    assert [keys(catalogue, group) for group in groups] == [["photo"], ["clip-1"], ["clip-2"]]
     assert groups[0].kind is GroupKind.SINGLE  # the clip one second later is no burst partner
-    assert (summary.shots, summary.videos_skipped) == (1, 2)
+    for key in ("clip-1", "clip-2"):
+        result = result_for(catalogue, roll.id, key)
+        assert not result.has_preview
+        assert result.no_preview_reason is not None
+        assert result.no_preview_reason.startswith(f"{key}.MOV could not be read: ")
+    assert (summary.shots, summary.groups, summary.videos, summary.videos_no_poster) == (
+        1,
+        1,
+        2,
+        2,
+    )
     assert proxy_path(settings, catalogue, shots["clip-1"].id, ProxySize.THUMBNAIL) is None
     assert not list(settings.previews.rglob("*clip*"))
-
-
-def test_a_roll_of_only_videos_is_analysed_to_nothing(
-    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll, opens: ImageOpens
-) -> None:
-    roll = make_roll(ROLL, [video_shot("clip-1", at(0)), video_shot("clip-2", at(5))])
-
-    summary = analyse_roll(settings, catalogue, ROLL)
-
-    assert catalogue.list_analysis_groups(roll.id) == []
-    assert summary == RollSummary(roll=ROLL, videos_skipped=2)
-    assert len(opens) == 0
-    assert catalogue.get_roll(ROLL).state is RollState.ANALYSED
-    assert rerank_roll(settings, catalogue, ROLL) == RollSummary(roll=ROLL, videos_skipped=2)
 
 
 # --- originals are sacred ------------------------------------------------------------------
@@ -651,7 +646,7 @@ def every_shape() -> list[NewShot]:
             shape=ShotShape.LIVE_PHOTO,
             capture_time=at(400),
         ),
-        video_shot("clip", at(500)),
+        video_shot("clip", at(500), clip_bytes()),
         NewShot(
             "stray",
             (NewFile("stray.txt", b"a note", FileKind.OTHER, "txt"),),
@@ -728,11 +723,12 @@ def test_every_shot_shape_is_handled_as_one_shot(
     assert seen_through("heic-only") == "heic-only.HEIC"
     assert seen_through("live") == "live.HEIC"
     assert seen_through("stray") is None
-    assert catalogue.get_shot_analysis(shots["clip"].id) is None
+    assert seen_through("clip") == "clip.MOV"
     stray = result_for(catalogue, roll.id, "stray")
     assert stray.no_preview_reason == "This shot has no photo file to preview."
-    assert (summary.shots, summary.no_preview, summary.videos_skipped) == (6, 1, 1)
-    assert sum(len(group.shots) for group in catalogue.list_analysis_groups(roll.id)) == 6
+    assert (summary.shots, summary.no_preview, summary.videos) == (6, 1, 1)
+    assert summary.videos_no_poster == 0
+    assert sum(len(group.shots) for group in catalogue.list_analysis_groups(roll.id)) == 7
     for key in ("pair", "raw-only", "jpeg-only", "heic-only", "live"):
         result = result_for(catalogue, roll.id, key)
         assert result.score is not None
@@ -824,7 +820,8 @@ def test_a_first_analysis_moves_the_roll_to_analysed_and_logs_one_event_with_the
         "shots": 6,
         "groups": 2,
         "no_preview": 1,
-        "videos_skipped": 1,
+        "videos": 1,
+        "videos_no_poster": 1,
         "previews_made": 5,
         "previews_reused": 0,
         "picks": 1,
@@ -836,7 +833,8 @@ def test_a_first_analysis_moves_the_roll_to_analysed_and_logs_one_event_with_the
         shots=6,
         groups=2,
         no_preview=1,
-        videos_skipped=1,
+        videos=1,
+        videos_no_poster=1,
         previews_made=5,
         previews_reused=0,
         picks=1,
