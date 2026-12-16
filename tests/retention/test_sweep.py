@@ -9,6 +9,7 @@ every sweep that ``library/`` and the open inbox rolls are untouched.
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import os
 import shutil
@@ -394,6 +395,108 @@ def test_a_missing_set_aside_folder_stops_the_sweep_and_records_nothing(
     assert stopped.value.hint is not None and "mounted" in stopped.value.hint
     assert set(stages(catalogue, built).values()) == {Stage.ARCHIVED, Stage.SET_ASIDE}
     assert catalogue.list_retired_rolls() == []
+
+
+# --- an unreadable folder (#62) ----------------------------------------------------------
+
+
+def stale_at(monkeypatch: pytest.MonkeyPatch, path: Path, *, call: str = "lstat") -> None:
+    """``os.<call>`` of ``path`` fails as a stale NFS handle does. Other paths read as usual."""
+    real = getattr(os, call)
+
+    def stale(target: str | os.PathLike[str], *args: object, **kwargs: object) -> os.stat_result:
+        if Path(target) == path:
+            raise OSError(errno.ESTALE, os.strerror(errno.ESTALE), os.fspath(target))
+        result: os.stat_result = real(target, *args, **kwargs)
+        return result
+
+    monkeypatch.setattr(os, call, stale)
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_a_roll_folder_that_cannot_be_read_stops_the_sweep_and_never_counts_as_gone(
+    settings: Settings,
+    catalogue: Catalogue,
+    closed_roll: MakeRoll,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    dry_run: bool,
+) -> None:
+    built = closed_roll()
+    due(catalogue, clock, built)
+    before = whole_tree(settings.rejected)
+    stale_at(monkeypatch, set_aside_folder(settings, ROLL))
+
+    with pytest.raises(SweepError) as stopped:
+        sweep_module.sweep(catalogue, settings, dry_run=dry_run)
+
+    assert str(set_aside_folder(settings, ROLL)) in stopped.value.message
+    assert os.strerror(errno.ESTALE) in stopped.value.message
+    assert "Nothing was deleted and nothing was recorded" in stopped.value.message
+    assert stopped.value.hint is not None and "mounted" in stopped.value.hint
+    monkeypatch.undo()
+    assert whole_tree(settings.rejected) == before
+    assert set(stages(catalogue, built).values()) == {Stage.ARCHIVED, Stage.SET_ASIDE}
+    assert catalogue.list_retired_rolls() == []
+
+
+def test_a_rejected_folder_that_cannot_be_read_stops_the_sweep_when_files_are_due(
+    settings: Settings,
+    catalogue: Catalogue,
+    closed_roll: MakeRoll,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built = closed_roll()
+    due(catalogue, clock, built)
+    stale_at(monkeypatch, settings.rejected, call="stat")
+
+    with pytest.raises(SweepError) as stopped:
+        sweep_module.sweep(catalogue, settings)
+
+    assert str(settings.rejected) in stopped.value.message
+    assert stopped.value.hint is not None and "mounted" in stopped.value.hint
+    monkeypatch.undo()
+    assert set(stages(catalogue, built).values()) == {Stage.ARCHIVED, Stage.SET_ASIDE}
+
+
+def test_a_closed_roll_folder_that_cannot_be_read_is_a_listed_problem_and_is_left(
+    settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing is due yet, so only the tidy reads the folder: the failure is a line, not a crash."""
+    closed_roll()
+    before = whole_tree(settings.rejected)
+    stale_at(monkeypatch, set_aside_folder(settings, ROLL))
+
+    result = sweep_module.sweep(catalogue, settings)
+
+    assert not result.ok
+    assert result.files == () and result.folders_removed == () and result.retired == ()
+    [problem] = result.problems
+    assert str(set_aside_folder(settings, ROLL)) in problem
+    assert "could not be read" in problem and os.strerror(errno.ESTALE) in problem
+    assert "mounted" in problem
+    assert problem in sweep_module.report(result)
+    assert "1 folder could not be tidied" in sweep_module.summary(result)
+    monkeypatch.undo()
+    assert whole_tree(settings.rejected) == before
+
+
+def test_a_rejected_folder_that_cannot_be_read_is_a_listed_problem_when_nothing_is_due(
+    settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed_roll()
+    before = whole_tree(settings.rejected)
+    stale_at(monkeypatch, settings.rejected, call="stat")
+
+    result = sweep_module.sweep(catalogue, settings)
+
+    assert not result.ok and result.strays == ()
+    [problem] = result.problems
+    assert str(settings.rejected) in problem and "could not be read" in problem
+    assert "not searched" in problem
+    monkeypatch.undo()
+    assert whole_tree(settings.rejected) == before
 
 
 # --- links ---------------------------------------------------------------------------------

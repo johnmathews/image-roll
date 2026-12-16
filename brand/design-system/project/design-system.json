@@ -44,6 +44,7 @@
         "undecided.svg",
         "video.svg",
         "error.svg",
+        "out.svg",
         "tab-icon.svg"
       ],
       "files": {
@@ -71,6 +72,12 @@
           "size": 314,
           "type": "image/svg+xml"
         },
+        "out.svg": {
+          "name": "out.svg",
+          "blob": "89c9eec54c9a05521f02c208758453a7",
+          "size": 226,
+          "type": "image/svg+xml"
+        },
         "tab-icon.svg": {
           "name": "tab-icon.svg",
           "blob": "a82111ec425a651f94e021be7168530f",
@@ -90,8 +97,8 @@
   },
   "lastChange": {
     "by": "John Mathews",
-    "at": "2026-12-12T21:38:00Z",
+    "at": "2026-12-16T17:51:00Z",
     "via": "Claude Code",
-    "note": "Keep or nothing: the reject colour, glyph and pencil cross are withdrawn. Adds LoginScreen, TextField and the tab icon. 21 components and the cover."
+    "note": "Adds the out glyph (↗) to Icons: the mark after a SearchPanel source that opens a doc in a new tab."
   }
 }

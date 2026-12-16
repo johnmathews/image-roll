@@ -1,6 +1,6 @@
 # Promote, upload and retention
 
-**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-15 ([promote tests](../tests/promote/test_promote.py), [upload-trigger tests](../tests/promote/test_upload_trigger.py) with real inotify on Linux, [upload tests](../tests/upload/test_immich_go.py), [archive tests](../tests/upload/test_archive.py), [close tests](../tests/upload/test_close.py), [sweep tests](../tests/retention/test_sweep.py), [remove-roll tests](../tests/retention/test_remove_roll.py), against a fake immich-go and on one local disk. No real upload and no sweep of real photos has run). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`, `src/image_roll/retention/`.
+**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-16 ([promote tests](../tests/promote/test_promote.py), [upload-trigger tests](../tests/promote/test_upload_trigger.py) with real inotify on Linux, [upload tests](../tests/upload/test_immich_go.py), [archive tests](../tests/upload/test_archive.py), [close tests](../tests/upload/test_close.py), [sweep tests](../tests/retention/test_sweep.py), [remove-roll tests](../tests/retention/test_remove_roll.py), against a fake immich-go and on one local disk. No real upload and no sweep of real photos has run). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`, `src/image_roll/retention/`.
 
 > Purpose
 >
@@ -576,6 +576,8 @@ The rules above every other:
 | --- | --- |
 | a due file whose size or SHA-256 differs from the catalogue's | leaves it, lists it under "Left in place", exits 1 |
 | files due for a roll whose folder `_rejected/<roll>/` does not exist | records nothing for the roll, names the roll and the two causes (§15.3 item 7), exits 1 |
+| files due, and `_rejected/` or a due roll's folder cannot be read (a stale NFS handle, any error but "not found") | stops before any file is touched and records nothing, with a message and a hint to check the mount. An unreadable folder never counts as missing |
+| a closed roll's folder, or `_rejected/` itself, that cannot be read while it tidies or looks for strays | lists the folder as a problem with a hint to check the mount, leaves it, exits 1 |
 | a symbolic link in place of a due file, of a folder on its path, or of the roll's folder | leaves the link and what it leads to, lists the file, exits 1 |
 | something that is no regular file in place of a due file | the same |
 | a due file that cannot be removed (permissions) | the same. The other files still go |

@@ -59,6 +59,13 @@ class SweepError(ImageRollError):
     """The sweep could not start its deletions. Nothing was deleted or recorded."""
 
 
+#: What to do when a folder under ``_rejected/`` cannot be read.
+_CHECK_MOUNT = (
+    "Check that the photos dataset is mounted and readable (a stale NFS handle means the "
+    "share must be mounted again), then run the sweep again: image-roll sweep."
+)
+
+
 class Outcome(StrEnum):
     """What the sweep did with one file the catalogue said may be deleted."""
 
@@ -217,7 +224,7 @@ def sweep(
         now = read_clock()
         # The single source of truth, asked once. Nothing below adds a candidate.
         due = catalogue.deletable_files(now)
-        if due and not settings.rejected.is_dir():
+        if due and not _is_folder(settings.rejected):
             raise SweepError(
                 f"Couldn't run the retention sweep: {_count(len(due), 'file')} may be "
                 f"deleted, and the folder that holds set-aside files, {settings.rejected}, "
@@ -268,7 +275,7 @@ def sweep(
                         problems,
                         keep_top=waiting_here,
                     )
-        strays = _strays(catalogue, settings)
+        strays = _strays(catalogue, settings, problems)
         waiting = _waiting(catalogue, {each.file_id for each in due})
 
         retired: list[str] = []
@@ -527,12 +534,36 @@ def _folder_absent(settings: Settings, roll: str) -> bool:
     sweep cannot tell those two apart, and the first must never be recorded as
     "the files are gone". So it records nothing and asks: a person who puts the
     empty folder back has said the files are gone.
+
+    An entry that cannot be read, such as a stale NFS handle, is not an absent one:
+    it raises :class:`SweepError` before anything is deleted or recorded.
     """
+    folder = set_aside_folder(settings, roll)
     try:
-        os.lstat(set_aside_folder(settings, roll))
+        os.lstat(folder)
     except FileNotFoundError:
         return True
+    except OSError as error:
+        raise _unreadable(folder, error) from error
     return False
+
+
+def _is_folder(path: Path) -> bool:
+    """Whether a folder stands at ``path``. Raises :class:`SweepError` when it cannot be read."""
+    try:
+        return stat.S_ISDIR(path.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError as error:
+        raise _unreadable(path, error) from error
+
+
+def _unreadable(path: Path, error: OSError) -> SweepError:
+    return SweepError(
+        f"Couldn't run the retention sweep: {path} could not be read "
+        f"({error.strerror or error}). Nothing was deleted and nothing was recorded.",
+        hint=_CHECK_MOUNT,
+    )
 
 
 def _tidy(folder: Path, removed: list[Path], problems: list[str], *, keep_top: bool) -> None:
@@ -546,6 +577,12 @@ def _tidy(folder: Path, removed: list[Path], problems: list[str], *, keep_top: b
         if not stat.S_ISDIR(os.lstat(folder).st_mode):
             return
     except FileNotFoundError:
+        return
+    except OSError as error:
+        problems.append(
+            f"The folder {folder} could not be read ({error.strerror or error}), so it was "
+            f"not tidied. {_CHECK_MOUNT}"
+        )
         return
     for current, _, _ in os.walk(folder, topdown=False):
         if keep_top and Path(current) == folder:
@@ -565,14 +602,26 @@ def _tidy(folder: Path, removed: list[Path], problems: list[str], *, keep_top: b
                 removed.append(folder)
 
 
-def _strays(catalogue: Catalogue, settings: Settings) -> list[Strays]:
+def _strays(catalogue: Catalogue, settings: Settings, problems: list[str]) -> list[Strays]:
     """What ``_rejected/`` holds that the catalogue does not list there. Reported, never deleted.
 
     For a live roll's folder: everything but the roll's own rejected and
     set-aside files. For any other entry: everything, because no roll in the
     catalogue has files there (a retired roll's folder that could not be
-    emptied, or something a person put there).
+    emptied, or something a person put there). When ``_rejected/`` cannot be
+    read, a line goes to ``problems`` and no stray is reported.
     """
+    try:
+        return _find_strays(catalogue, settings)
+    except OSError as error:
+        problems.append(
+            f"{settings.rejected} could not be read ({error.strerror or error}), so it was "
+            f"not searched for files the catalogue does not list. {_CHECK_MOUNT}"
+        )
+        return []
+
+
+def _find_strays(catalogue: Catalogue, settings: Settings) -> list[Strays]:
     if not settings.rejected.is_dir():
         return []
     listed: dict[str, set[str]] = {}
