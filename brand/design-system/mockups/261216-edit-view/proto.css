@@ -1,0 +1,259 @@
+/* The screens for the 261216-edit-view mockup. The Button, Keycap, ShortcutBar, PhoneActionBar,
+   ShotDetail, LargeView, Toast, ShotTile and ShotGroup rules are copied from their previews
+   (../../project/components/<Name>/preview.html). The rules under "Edit view" are new, and every
+   proposed value is a --candidate-* property. */
+
+/* ---- The system's pieces ---- */
+.ev-screen { font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; color: var(--ink); }
+.ev-screen p, .ev-screen h1, .ev-screen h2, .ev-screen h3, .ev-screen ul, .ev-screen dl, .ev-screen dd, .ev-screen figure { margin: 0; padding: 0; }
+.ev-screen ul { list-style: none; }
+.ev-screen :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.glyph { width: 12px; height: 12px; flex: none; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; font-family: var(--font-sans); }
+.btn-primary { background: var(--accent); color: var(--on-accent); }
+.btn-primary:hover { opacity: 0.88; }
+.btn-secondary { border-color: var(--control-border); }
+.btn-secondary:hover, .btn-quiet:hover { background: var(--tile); }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
+kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
+.then { color: var(--ink-secondary); }
+
+/* ShortcutBar */
+.keys { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); background: var(--canvas); }
+.key { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; color: var(--ink-secondary); line-height: 20px; }
+.key kbd + kbd { margin-left: calc(-1 * var(--space-0-5)); }
+.key[aria-disabled="true"] { opacity: 0.4; }
+.key.is-new { color: var(--ink); }
+
+/* Toast */
+.toast { display: inline-flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); background: var(--panel); color: var(--ink); border: 1px solid var(--control-border); border-radius: var(--radius-md); box-shadow: var(--shadow-overlay); box-sizing: border-box; }
+.toast .btn { height: 26px; padding: 0 var(--space-2); }
+.toast.is-plain { padding-right: var(--space-3); }
+
+/* ShotGroup and ShotTile, for the edited tile on the sheet. */
+.ev-sheet { display: grid; grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr)); gap: var(--space-4); padding: var(--space-4) var(--space-6); background: var(--canvas); }
+.group { position: relative; display: grid; grid-column: span var(--n); grid-template-columns: subgrid; gap: var(--space-2) var(--space-4);
+  align-content: start; min-width: 0; margin-inline: calc(-1 * var(--space-1-5)); padding: var(--space-5) var(--space-1-5);
+  background: var(--tile); border-radius: var(--radius-sm); }
+.group::before, .group::after { content: ""; position: absolute; left: var(--space-2); right: var(--space-2); height: 5px;
+  background: repeating-linear-gradient(90deg, var(--canvas) 0 8px, transparent 8px 18px); }
+.group::before { top: var(--space-1-5); }
+.group::after { bottom: var(--space-1-5); }
+.group-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
+.group-meta { color: var(--ink-secondary); }
+.tag { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); white-space: nowrap; }
+.tag-pick { background: var(--ink); color: var(--on-ink); }
+.shot { min-width: 0; display: grid; gap: var(--space-2); align-content: start; border-radius: var(--radius-md); }
+.shot.is-current { outline: 4px solid var(--focus); outline-offset: 2px; }
+.shot-photo { position: relative; aspect-ratio: 3 / 2; }
+.photo { position: absolute; inset: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--canvas); }
+.photo > svg { display: block; width: 100%; height: 100%; }
+.shot-photo .tags-bottom { position: absolute; left: var(--space-2); bottom: var(--space-2); display: flex; gap: var(--space-1); }
+.shot-photo .at-top { position: absolute; top: var(--space-2); left: var(--space-2); }
+.cap { display: grid; gap: var(--space-0-5); min-width: 0; }
+.cap-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+.shot-id { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shot-no { margin-right: var(--space-1-5); }
+.shot-file { color: var(--ink-secondary); font-weight: 400; }
+.score { white-space: nowrap; }
+.score .caption { margin-right: var(--space-1); color: var(--ink-secondary); }
+.state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+.state[data-state="kept"] { color: var(--keep); }
+.state[data-state="undecided"] { color: var(--ink-secondary); }
+.rank { color: var(--ink-secondary); white-space: nowrap; }
+.pencil { position: absolute; inset: -5px; width: calc(100% + 10px); height: calc(100% + 10px); overflow: visible; pointer-events: none; }
+.pencil path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.pencil .halo { stroke: var(--canvas); stroke-width: 9.5; opacity: 0.55; }
+.pencil .wax { stroke-width: 4.4; stroke: var(--keep); }
+
+/* PhoneActionBar */
+.touch { display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); background: var(--canvas); }
+.touch .btn { flex: 1; min-width: 0; height: 36px; padding: 0 var(--space-1-5); }
+
+/* ShotDetail */
+.detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
+.detail-where { color: var(--ink-secondary); }
+.detail-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 280px; }
+.detail-main { min-width: 0; min-height: 0; container-type: size; display: grid; place-items: start center; }
+.detail-side { display: grid; gap: var(--space-4); align-content: start; padding: var(--space-4); background: var(--panel); border-left: 1px solid var(--line); overflow: auto; }
+.detail-title { display: grid; gap: var(--space-1); }
+.detail-title .cap-row { justify-content: flex-start; align-items: center; }
+.detail-title .shot-no { margin-right: var(--space-2); }
+.detail-h { margin-bottom: var(--space-1); color: var(--ink-secondary); font-weight: 400; }
+.facts { display: grid; gap: var(--space-0-5); margin: 0; }
+.facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.facts dt.caption { color: var(--ink-secondary); }
+.files { display: grid; gap: var(--space-0-5); }
+.files li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--space-3); }
+.files .caption { color: var(--ink-secondary); }
+.detail-actions { display: grid; gap: var(--space-2); }
+.detail-actions .btn { justify-content: space-between; }
+.shot-nav { justify-self: stretch; display: flex; gap: var(--space-2); align-items: center; padding: 0 var(--space-3) var(--space-3); }
+.shot-nav .btn { flex: 1; min-width: 0; height: 36px; padding: 0 var(--space-1-5); }
+.shot-nav-where { flex: none; color: var(--ink-secondary); }
+
+/* LargeView's bar */
+.large-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); background: var(--canvas); }
+.large-id { display: inline-flex; align-items: baseline; gap: var(--space-3); min-width: 0; margin-right: auto; white-space: nowrap; }
+.large-where { color: var(--ink-secondary); }
+.large-keys { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-4); }
+.hint { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; color: var(--ink-secondary); line-height: 20px; padding: 0; margin: 0; border: 0; border-radius: var(--radius-sm); background: transparent; font: inherit; cursor: pointer; }
+.hint kbd + kbd { margin-left: calc(-1 * var(--space-0-5)); }
+.hint:hover { background: var(--tile); color: var(--ink); }
+
+/* ShortcutSheet, for the Editing group. */
+.ss { width: 100%; box-sizing: border-box; display: flex; flex-direction: column; background: var(--panel); color: var(--ink); border: 1px solid var(--control-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-overlay); overflow: hidden; }
+.ss-body { columns: 15rem; column-gap: var(--space-8); padding: var(--space-3) var(--space-4) var(--space-2); }
+.ss-group { break-inside: avoid; padding-bottom: var(--space-4); }
+.ss-h { padding: var(--space-1-5) var(--space-2) var(--space-0-5); color: var(--ink-secondary); }
+.ss-group ul { display: grid; gap: var(--space-0-5); }
+.ss-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); min-height: 28px; padding: var(--space-0-5) var(--space-2); box-sizing: border-box; }
+.ss-what { display: grid; min-width: 0; }
+.ss-note { color: var(--ink-secondary); }
+.ss-keys { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+/* The page marks the rows this mockup adds or changes, with a rule at their left. Not app. */
+.ss-row.is-new { box-shadow: inset 2px 0 0 var(--control-border); }
+
+/* ---- Edit view ---- */
+
+/* The candidates, on every themed subtree too (a custom property that names another resolves where it is declared). */
+.ev-screen, [data-theme] {
+  --candidate-rail: var(--control-border);       /* the slider's rail: a control's border, 3:1 */
+  --candidate-fill: var(--ink-secondary);        /* the rail from 0 to the value */
+  --candidate-thumb: var(--ink);                 /* the slider's thumb: a 10 by 18 bar, square corners */
+  --candidate-crop-line: var(--ink);             /* the crop's edge and handles, over a canvas halo */
+  --candidate-crop-shade: color-mix(in srgb, var(--canvas) 72%, transparent);  /* what the crop cuts away, in crop mode only */
+  --candidate-side: 280px;                       /* the side panel, as wide as the shot detail's */
+}
+
+.ev { position: relative; display: flex; flex-direction: column; background: var(--canvas); overflow: hidden; outline: none; box-sizing: border-box; }
+.ev:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.ev * { box-sizing: border-box; }
+
+/* The head: Cancel at the left, what is not saved and Save edits at the right. */
+.ev-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); min-height: 45px; }
+.ev-head-name { display: inline-flex; align-items: baseline; gap: var(--space-2); min-width: 0; white-space: nowrap; }
+.ev-head-name .shot-file { color: var(--ink-secondary); }
+.ev-head-end { display: flex; align-items: center; gap: var(--space-3); margin-left: auto; min-width: 0; }
+.ev-status { color: var(--ink); white-space: nowrap; }
+.ev-status.is-none { color: var(--ink-secondary); }
+.ev-status .ev-why { color: var(--ink-secondary); }
+
+.ev-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--candidate-side); }
+.ev-body.is-bottom { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+
+/* The stage: the photo fitted whole in what is left, space-8 round it. */
+.ev-stage { position: relative; min-width: 0; min-height: 0; container-type: size; display: grid; place-items: center; }
+.ev-stage-in { display: grid; justify-items: center; gap: var(--space-2); }
+.ev-photo { position: relative; aspect-ratio: var(--r); width: min(calc(100cqw - 2 * var(--pad, 32px)), calc((100cqh - 2 * var(--pad, 32px) - var(--note, 0px)) * var(--r))); overflow: hidden; border-radius: var(--radius-xs); background: var(--canvas); }
+.ev-photo.is-cropping { overflow: visible; touch-action: none; }
+.ev-img { position: absolute; display: block; }
+.ev-img > svg { display: block; width: 100%; height: 100%; }
+.ev-note { color: var(--ink); }
+.ev-note .then { margin-left: var(--space-1); }
+.ev-split { display: grid; grid-template-columns: 1fr 1fr; width: 100%; height: 100%; }
+.ev-split > .ev-stage + .ev-stage { border-left: 1px solid var(--line); }
+
+/* The crop: the edge in ink over a canvas halo, so it shows on any photo; the cut-away part shaded. */
+.ev-cropbox { position: absolute; border: 1px solid var(--candidate-crop-line); box-shadow: 0 0 0 1px var(--canvas), inset 0 0 0 1px var(--canvas); cursor: move; touch-action: none; }
+.ev-shade { position: absolute; background: var(--candidate-crop-shade); pointer-events: none; }
+.ev-thirds { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+.ev.is-dragging .ev-thirds { opacity: 0.5; }
+.ev-thirds i { position: absolute; background: var(--candidate-crop-line); }
+.ev-thirds i:nth-child(1) { left: 33.33%; top: 0; bottom: 0; width: 1px; }
+.ev-thirds i:nth-child(2) { left: 66.67%; top: 0; bottom: 0; width: 1px; }
+.ev-thirds i:nth-child(3) { top: 33.33%; left: 0; right: 0; height: 1px; }
+.ev-thirds i:nth-child(4) { top: 66.67%; left: 0; right: 0; height: 1px; }
+.ev-handle { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; padding: 0; border: 1px solid var(--canvas); border-radius: 1px; background: var(--candidate-crop-line); touch-action: none; }
+.ev-handle[data-h="n"], .ev-handle[data-h="s"] { width: 22px; height: 6px; margin: -3px 0 0 -11px; cursor: ns-resize; }
+.ev-handle[data-h="e"], .ev-handle[data-h="w"] { width: 6px; height: 22px; margin: -11px 0 0 -3px; cursor: ew-resize; }
+.ev-handle[data-h="nw"], .ev-handle[data-h="se"] { cursor: nwse-resize; }
+.ev-handle[data-h="ne"], .ev-handle[data-h="sw"] { cursor: nesw-resize; }
+/* The handle takes presses over a larger square than it draws: 28px, and 44px on a phone. */
+.ev-handle::after { content: ""; position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; transform: translate(-50%, -50%); }
+.is-phone .ev-handle::after { width: 44px; height: 44px; }
+
+/* The side panel: on panel, behind a line rule, as the shot detail's. */
+.ev-side { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); background: var(--panel); border-left: 1px solid var(--line); overflow: auto; min-height: 0; }
+.ev-sec { display: grid; gap: var(--space-2); }
+.ev-sec > .detail-h { margin: 0; }
+.ev-sec .btn { justify-content: space-between; width: 100%; }
+.ev-sec .btn[aria-pressed="true"] { background: var(--tile); border-color: var(--ink); }
+.ev-crop-size { display: flex; justify-content: space-between; gap: var(--space-2); }
+.ev-crop-size .caption { color: var(--ink-secondary); }
+
+/* The slider, a new control. A row: the name and the value, then the rail. The chosen one (the one
+   ← and → move) takes the highlighted row's tile and the 2px accent marker, as the palette's row does. */
+.ev-slider { position: relative; display: grid; gap: var(--space-1); padding: var(--space-1-5) var(--space-2) var(--space-1); margin-inline: calc(-1 * var(--space-2)); border-radius: var(--radius-sm); cursor: pointer; }
+.ev-slider.is-chosen { background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
+.ev-slider-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.ev-slider-val { white-space: nowrap; }
+.ev-rail { position: relative; height: 20px; touch-action: none; }
+.ev-rail::before { content: ""; position: absolute; left: 0; right: 0; top: 9px; height: 2px; background: var(--candidate-rail); border-radius: 1px; }
+.ev-fill { position: absolute; top: 8px; height: 4px; background: var(--candidate-fill); border-radius: 1px; }
+.ev-zero { position: absolute; top: 3px; width: 1px; height: 14px; margin-left: -0.5px; background: var(--candidate-rail); }
+.ev-thumb { position: absolute; top: 1px; width: 10px; height: 18px; margin-left: -5px; padding: 0; border: 2px solid var(--panel); border-radius: var(--radius-sm); background: var(--candidate-thumb); box-sizing: content-box; transform: translate(-2px, -2px); }
+.ev-slider.is-chosen .ev-thumb { border-color: var(--tile); }
+.ev-thumb::after { content: ""; position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; transform: translate(-50%, -50%); }
+.is-phone .ev-thumb::after { width: 44px; height: 44px; }
+.ev-hint-line { color: var(--ink-secondary); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.ev-hint-line .key { gap: var(--space-1); }
+
+/* The ratio presets: a radio group of six buttons, the chosen one on tile with an ink border. */
+.ev-ratios { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1-5); }
+.ev-ratio { height: 28px; padding: 0 var(--space-1); border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; font-family: var(--font-sans); }
+.ev-ratio:hover { background: var(--tile); }
+.ev-ratio[aria-checked="true"] { background: var(--tile); border-color: var(--ink); }
+.ev-ratio .code { font-size: 12px; }
+
+/* B: the tools in a row under the photo, on panel. */
+.ev-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3) var(--space-6); padding: var(--space-3) var(--space-5); background: var(--panel); border-top: 1px solid var(--line); }
+.ev-tools .ev-slider { width: 220px; margin: 0; }
+.ev-tools .ev-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.ev-tools .ev-ratios { display: flex; gap: var(--space-1-5); }
+.ev-tools .ev-ratio { min-width: 52px; }
+.ev-tools .ev-crop-size { flex-direction: column; gap: 0; }
+.ev-tools .btn[aria-pressed="true"] { background: var(--tile); border-color: var(--ink); }
+
+/* The Toast, at the bottom right above the bar. */
+.ev-toast { position: absolute; right: var(--space-5); bottom: 52px; z-index: 3; }
+.is-phone .ev-toast { left: var(--space-3); right: var(--space-3); bottom: 64px; }
+.is-phone .ev-toast .toast { width: 100%; justify-content: space-between; }
+
+/* The shot detail and the large view, drawn to show the way in and back. */
+.ev-screen .ev-detail-photo { position: relative; margin: var(--space-8); width: min(calc(100cqw - 2 * var(--space-8)), calc((100cqh - 2 * var(--space-8)) * var(--r))); aspect-ratio: var(--r); }
+.ev-detail-photo .tags-bottom { position: absolute; left: var(--space-2); bottom: var(--space-2); display: flex; gap: var(--space-1); z-index: 1; }
+.ev-large-stage { flex: 1; min-height: 0; container-type: size; display: grid; place-items: center; }
+.ev-large-photo { position: relative; aspect-ratio: var(--r); width: min(calc(100cqw - 32px), calc((100cqh - 32px) * var(--r))); }
+
+/* ---- On a phone (a device under 640px) ---- */
+.is-phone .ev-head { flex-wrap: nowrap; padding: var(--space-2) var(--space-3); gap: var(--space-2); }
+.is-phone .ev-head .btn { height: 36px; }
+.is-phone .ev-head-end { gap: var(--space-2); }
+.ev-substatus { padding: var(--space-1-5) var(--space-3); border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: var(--space-2); }
+.ev-substatus .shot-file { color: var(--ink-secondary); }
+.is-phone .ev-stage { --pad: 12px; flex: 1; }
+.ev-ptools { display: grid; gap: var(--space-3); padding: var(--space-3); background: var(--panel); border-top: 1px solid var(--line); }
+.ev-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1-5); }
+.ev-tab { height: 36px; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: transparent; color: var(--ink); font-family: var(--font-sans); cursor: pointer; }
+.ev-tab[aria-selected="true"] { background: var(--tile); border-color: var(--ink); }
+.is-phone .ev-slider { margin: 0; padding: 0; background: transparent; box-shadow: none; }
+.is-phone .ev-rail { height: 36px; }
+.is-phone .ev-rail::before { top: 17px; }
+.is-phone .ev-fill { top: 16px; }
+.is-phone .ev-zero { top: 10px; height: 16px; }
+.is-phone .ev-thumb { top: 7px; width: 14px; height: 22px; margin-left: -7px; }
+.is-phone .ev-ratio { height: 36px; }
+.ev-prow { display: flex; gap: var(--space-2); }
+.ev-prow .btn { flex: 1; min-width: 0; height: 36px; }
+.is-phone .touch .btn[aria-pressed="true"] { background: var(--tile); border-color: var(--ink); }
+.is-phone .detail-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; overflow: auto; }
+.is-phone .detail-main { container-type: inline-size; }
+.ev-screen.is-phone .ev-detail-photo { margin: var(--space-3); width: calc(100cqw - 2 * var(--space-3)); }
+.is-phone .detail-side { border-left: 0; border-top: 1px solid var(--line); padding: var(--space-3); overflow: visible; }
+
+/* ---- The page's own pieces: the stage round each device. Not app. ---- */
+.ev-fit { position: relative; overflow: hidden; }
+.ev-fit > .ev { position: absolute; left: 0; top: 0; transform-origin: 0 0; border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.ev-readout { color: var(--ink-secondary); margin: 0; }
