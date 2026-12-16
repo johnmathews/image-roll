@@ -1,6 +1,6 @@
 # Development
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([CI workflow](../.github/workflows/ci.yml) runs the same commands). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`.
+**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-12 ([CI workflow](../.github/workflows/ci.yml) runs the same commands). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`.
 
 > Purpose
 >
@@ -68,6 +68,7 @@ CI runs them in these jobs:
 | `IMAGE_ROLL_DOCS_LINK_BASE` | where a passage's link opens, the documentation web app's public address | none |
 | `IMAGE_ROLL_DEBUG` | `1` serves `/api/docs` and the schema on a server with a login | off |
 | `IMAGE_ROLL_ALLOWED_HOSTS` | host names the review app answers to, comma-separated, without ports. `*` turns the check off ([api.md](api.md) §1.1) | `localhost,127.0.0.1,::1` |
+| `IMAGE_ROLL_LOCAL_PORT_ONLY` | `1` says the server's port is published on this machine only, so `serve` with no login may listen on an address that is not loopback, such as a container's `0.0.0.0`. Any other value is refused ([api.md](api.md) §1.2 item 9) | unset |
 
 ## 4. Add a command
 

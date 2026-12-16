@@ -13,6 +13,7 @@ from image_roll.config import (
     ENV_DOCS_SERVER,
     ENV_DOCS_TOKEN,
     ENV_IMMICH_API_KEY,
+    ENV_LOCAL_PORT_ONLY,
     ENV_LOGIN_PASSWORD_HASH,
     ENV_LOGIN_USER,
     ENV_PHOTOS_ROOT,
@@ -228,3 +229,26 @@ def test_a_debug_setting_that_is_neither_is_refused(tmp_path: Path) -> None:
     assert "'maybe'" in caught.value.message
     assert caught.value.hint is not None
     assert f"{ENV_DEBUG}=1" in caught.value.hint
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"), [("", False), ("  ", False), ("1", True), (" 1 ", True)]
+)
+def test_the_local_port_setting_is_1_or_nothing(tmp_path: Path, value: str, expected: bool) -> None:
+    settings = Settings.from_env({ENV_PHOTOS_ROOT: str(tmp_path), ENV_LOCAL_PORT_ONLY: value})
+
+    assert settings.local_port_only is expected
+    assert Settings.from_env({ENV_PHOTOS_ROOT: str(tmp_path)}).local_port_only is False
+
+
+@pytest.mark.parametrize("value", ["yes", "true", "0", "2", "on"])
+def test_a_local_port_setting_that_is_not_1_is_refused(tmp_path: Path, value: str) -> None:
+    """ADR-0020: one value, so a typo or a "0" meant as off never opens the port."""
+    with pytest.raises(ConfigError) as caught:
+        Settings.from_env({ENV_PHOTOS_ROOT: str(tmp_path), ENV_LOCAL_PORT_ONLY: value})
+
+    assert ENV_LOCAL_PORT_ONLY in caught.value.message
+    assert repr(value) in caught.value.message
+    assert caught.value.hint is not None
+    assert f"{ENV_LOCAL_PORT_ONLY}=1" in caught.value.hint
+    assert "leave it out" in caught.value.hint
