@@ -17,7 +17,7 @@
 2. Read the tuning file (§5). A malformed file stops the run before any image is opened.
 3. For each shot that is not a video, make or reuse its two cached proxies (§2), then open the cached preview once and measure it: a difference hash, a digest of the preview file, and one reading per signal (§4).
 4. For each shot of shape `video`, make or reuse its poster (§2.5). A video is never measured, grouped with photos, scored, ranked or suggested (README decision 12).
-5. Group the photo shots (§3) and rank each group (§5). Each video gets a group of its own after them (§2.5).
+5. Group the photo shots (§3), build the roll's sharpness scale from all of them, and rank each group on it (§5, §5.2). Each video gets a group of its own after them (§2.5).
 6. Replace the roll's previous results in one transaction, move the roll from `ingested` to `analysed`, and log one `roll_analysed` event with the counts.
 
 `image-roll analyse` reports its progress per roll the way ingest does ([ingest.md](ingest.md) §9): a record of kind `analysis` named for the roll, in phase `analysing` with shots done and total in `files_done` and `files_total`, then `finished` or `failed`. `--pending` with no roll waiting writes one finished record with no roll, so the app can tell that the card script has passed its unmount. `--rerank` writes none.
