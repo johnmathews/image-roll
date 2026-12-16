@@ -94,6 +94,10 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
    1. To back out, stop the units, copy the backup over the catalogue and install the previous release. A password changed in the app since the upgrade goes with it, and the settings file's logs in again. So does any decision made since the backup.
    2. After the upgrade, a new hash in the settings file logs in only while the catalogue holds no password: see §4 item 9.
 7. **The release with quiet hours** changes both timers: the upload timer runs every 15 minutes from 09:00 to 23:45 and the sweep at 09:30, so no scheduled run starts from midnight to 09:00. Two things can still start a run then: approving a roll, which the path unit uploads at once, and a boot in those hours after a missed 09:30, which runs the sweep it missed (`Persistent=true`). Neither timer file needs a local edit, so install both again from `deploy/systemd/` (§5), run `sudo systemctl daemon-reload`, then start the units. `systemctl list-timers 'image-roll-*'` shows the next run of each.
+8. **The release with star ratings and video posters** brings catalogue schema 7 ([ADR-0022](adr/0022-star-ratings-ride-on-keep.md), [ADR-0021](adr/0021-video-frames-come-from-pyav.md)). Back up the catalogue with the `.backup` command in §2 item 6 before its first start, with the web app and the ingest and upload units stopped. The migration adds an empty `rating` column, changes no row, and is one-way: the previous release refuses schema 7.
+   1. The catalogue migrates the first time a command opens it. The web app opens it only for a logged-in request, so run `image-roll init` (safe to run again) as the service user after the install to migrate at once, and read `PRAGMA user_version` back as 7.
+   2. PyAV comes as a wheel with its own FFmpeg: the install needs no new system package.
+   3. A roll analysed before this release has no video posters. Its videos keep "No preview" until `image-roll analyse` runs on it again, which only a roll still in review allows.
 
 ## 4. Configure
 
