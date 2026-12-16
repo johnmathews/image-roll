@@ -374,6 +374,8 @@ def shot_summary(
         "frame": frame,
         "shape": shot.shape.value,
         "decision": shot.decision.shown.value,
+        # A kept shot's stars, 1 to 5, or None. Only a kept shot holds any (ADR-0022).
+        "rating": shot.rating,
         "outcome": outcome,
         "capture_time": None if shot.capture_time is None else shot.capture_time.isoformat(),
         "format_label": format_label(files),

@@ -4,7 +4,8 @@ The card is planned in :data:`DEMO_SHOTS`: which picture each shot shows, when
 it was taken, which files it is made of, and what is wrong with it (a blur, an
 over-exposure). The plan covers every shot shape and every state the contact
 sheet draws. ``write_demo_card`` turns it into files, and ``build_demo_roll``
-runs the real ingest and the real analysis on them.
+runs the real ingest and the real analysis on them, then keeps the shots of
+:data:`DEMO_KEEPERS`: one with stars and one without.
 
 RAW files are stand-ins that no decoder reads. A video of a drawn scene is a
 short clip of it, written with PyAV, and a video of no scene is a stand-in no
@@ -29,7 +30,7 @@ import pillow_heif
 from PIL import Image, ImageFilter
 
 from image_roll.analysis.run import RollSummary, analyse_roll
-from image_roll.catalogue.models import FileMetadata, ShotShape
+from image_roll.catalogue.models import Decision, FileMetadata, ShotShape
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import ENV_PHOTOS_ROOT, Settings
 from image_roll.demo.scenes import SCENES
@@ -185,6 +186,13 @@ def _plan() -> tuple[DemoShot, ...]:
 #: The roll, shot by shot, in the order the card was shot.
 DEMO_SHOTS: tuple[DemoShot, ...] = _plan()
 
+#: The shots a new demo roll starts with kept, by scene, with their stars (ADR-0022): the
+#: best frame of the bridge burst with three, the forest picture with none. A burst's
+#: scene stands for its best frame.
+DEMO_KEEPERS: Mapping[str, int | None] = {"bridge": 3, "forest": None}
+#: The action the build logs its keeps as. No ``decision_action``, so no undo takes it back.
+DEMO_DECISIONS = "demo_decisions"
+
 
 @dataclass(frozen=True, slots=True)
 class DemoCard:
@@ -319,6 +327,24 @@ def _clip(scene: str) -> bytes:
     return buffer.getvalue()
 
 
+def _keep_the_keepers(catalogue: Catalogue, roll_id: int) -> None:
+    """Keep the shots of :data:`DEMO_KEEPERS` with their stars, as one logged action."""
+    keys = {
+        str(shot.folder / shot.stem): DEMO_KEEPERS[shot.scene]
+        for shot in DEMO_SHOTS
+        if shot.scene in DEMO_KEEPERS and (shot.burst is None or shot.best)
+    }
+    shots = catalogue.list_shots(roll_id)
+    ratings = {shot.id: keys[shot.key] for shot in shots if shot.key in keys}
+    catalogue.set_decisions(
+        roll_id,
+        [(shot_id, Decision.KEEP) for shot_id in ratings],
+        actor=DEMO_SOURCE,
+        action=DEMO_DECISIONS,
+        ratings=ratings,
+    )
+
+
 def _is_live(shot: DemoShot) -> bool:
     return "MOV" in shot.files and len(shot.files) > 1
 
@@ -421,6 +447,7 @@ def build_demo_roll(
         )
     with Catalogue.open(settings.catalogue_db) as catalogue:
         summary = analyse_roll(settings, catalogue, ingested.roll.name)
+        _keep_the_keepers(catalogue, ingested.roll.id)
     return DemoResult(
         roll_name=ingested.roll.name,
         shots=ingested.shots,

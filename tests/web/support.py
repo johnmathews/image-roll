@@ -24,6 +24,7 @@ from image_roll.catalogue.models import (
 )
 from image_roll.catalogue.store import Catalogue, Event
 from image_roll.config import Settings
+from image_roll.demo.build import DEMO_DECISIONS
 from image_roll.web.passwords import hash_password
 
 type Json = dict[str, Any]
@@ -131,6 +132,17 @@ def decisions(settings: Settings) -> dict[int, Decision]:
     return {shot.id: shot.decision for shot in shots_of(settings)}
 
 
+def as_built(settings: Settings) -> dict[int, Decision]:
+    """Each shot's decision as the demo build leaves it: its keepers kept (ADR-0022), the rest
+    undecided."""
+    (action,) = events(settings, DEMO_DECISIONS)
+    kept = {change["shot_id"] for change in action.detail["changes"]}
+    return {
+        shot.id: Decision.KEEP if shot.id in kept else Decision.UNDECIDED
+        for shot in shots_of(settings)
+    }
+
+
 def events(settings: Settings, *actions: str) -> list[Event]:
     """The demo roll's events with one of these actions, oldest first. No action gives all."""
     roll = roll_of(settings)
@@ -195,3 +207,22 @@ def keep_shots(
     )
     assert response.status_code == 200, response.text
     return ids
+
+
+def kept_at_start(settings: Settings) -> list[int]:
+    """The shots the demo build keeps (ADR-0022), in capture order."""
+    return [
+        shot_id for shot_id, decision in as_built(settings).items() if decision is Decision.KEEP
+    ]
+
+
+def clear_keeps(client: TestClient, settings: Settings) -> None:
+    """Clear every keep of the demo roll through the API, the build's own included.
+
+    A test of a roll with nothing kept starts here: the demo roll starts with two keepers.
+    """
+    response = client.put(
+        f"/api/rolls/{roll_of(settings).name}/decisions",
+        json={"decision": "undecided", "shot_ids": [shot.id for shot in shots_of(settings)]},
+    )
+    assert response.status_code == 200, response.text

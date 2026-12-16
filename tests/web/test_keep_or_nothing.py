@@ -36,6 +36,7 @@ from tests.support.decisions import store_old_reject, stored_decisions
 from tests.web.support import (
     Json,
     all_shots,
+    clear_keeps,
     error_of,
     keep_shots,
     logged_in,
@@ -426,7 +427,9 @@ def test_no_payload_of_an_approved_roll_says_reject(
     client: TestClient, dataset: Settings, keep_nothing: bool
 ) -> None:
     name = roll_of(dataset).name
-    if not keep_nothing:
+    if keep_nothing:
+        clear_keeps(client, dataset)
+    else:
         keep_shots(client, dataset, [shot.id for shot in shots_of(dataset)[3:]])
     body = {"keep_nothing": keep_nothing}
     assert client.post(f"/api/rolls/{name}/approve", json=body).status_code == 200

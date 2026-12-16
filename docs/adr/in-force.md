@@ -67,7 +67,9 @@
 
 - With no login, `serve` refuses to listen on an address that is not loopback. `IMAGE_ROLL_LOCAL_PORT_ONLY=1`, for a port published on this machine only, is the one way through, and the container image does not set it. A login with the public demo password is refused there too. ([api.md](../api.md) §1.2 item 9.) (0020)
 
-- **In force:** 0007, 0011, 0013, 0016, 0017, 0020
+- A kept shot can hold 1 to 5 stars (`shots.rating`), and no other shot holds any: clearing a keep clears them, they change only under review, and an undo restores the keep and the stars together. Promote writes `<file>.<ext>.xmp` with `xmp:Rating` beside each RAW, rendered and video file of a rated keeper in the staging copy, never beside an original; a Live Photo's video gets none. A shot with its own catalogued `.xmp` gets none and reaches Immich unrated. The generated sidecars are not catalogued, and the archive deletes them from `30_done/`. Schema 7 is one-way. (0022)
+
+- **In force:** 0007, 0011, 0013, 0016, 0017, 0020, 0022
 
 ## 6. Versions
 

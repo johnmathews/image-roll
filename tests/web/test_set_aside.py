@@ -12,7 +12,7 @@ from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.web import payloads
 from tests.ingest.support import delete_set_aside, finish_roll
-from tests.web.support import Json, all_shots, error_of, keep_shots, roll_of, shots_of
+from tests.web.support import Json, all_shots, clear_keeps, error_of, keep_shots, roll_of, shots_of
 
 
 def previewed(client: TestClient, name: str) -> list[Json]:
@@ -230,7 +230,9 @@ def test_a_second_approve_says_what_happens_next_for_the_state_the_roll_is_in(
     client: TestClient, dataset: Settings, keep_nothing: bool
 ) -> None:
     name = roll_of(dataset).name
-    if not keep_nothing:
+    if keep_nothing:
+        clear_keeps(client, dataset)
+    else:
         keep_shots(client, dataset)
     body = {"keep_nothing": True} if keep_nothing else {}
     assert client.post(f"/api/rolls/{name}/approve", json=body).status_code == 200

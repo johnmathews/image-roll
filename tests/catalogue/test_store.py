@@ -804,7 +804,15 @@ def test_set_decisions_changes_each_shot_and_logs_the_action_after_the_changes(
     assert (action.roll_id, action.shot_id, action.file_id) == (roll.id, None, None)
     assert action.detail == {
         "id": "abc",
-        "changes": [{"shot_id": a.id, "old": "undecided", "new": "keep"}],
+        "changes": [
+            {
+                "shot_id": a.id,
+                "old": "undecided",
+                "new": "keep",
+                "old_rating": None,
+                "new_rating": None,
+            }
+        ],
     }
 
 

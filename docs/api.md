@@ -92,6 +92,7 @@ Search lists passages of image-roll's own docs and asks the documentation server
 8. The command refuses a dataset that holds a roll from any other source, so test pictures never land in a real library by accident. `--force` overrides that.
 9. To start again, delete the folder `IMAGE_ROLL_PHOTOS_ROOT` names and run the command again.
 10. The command ends by naming the two ways to serve the roll: `image-roll serve`, and `image-roll serve --demo-login` for the demo login of §1.2.
+11. Two shots are kept when the roll is built, so the app shows a keeper with stars and one without: the best frame of the bridge burst with 3 stars, and the forest frame with none. Every other shot is undecided. The keeps are recorded as the `demo_decisions` action, not as a review action, so `undoable` is 0 and an undo does not take them back.
 
 ### 2.1 A demo card copy
 
@@ -115,7 +116,7 @@ Search lists passages of image-roll's own docs and asks the documentation server
 
 ### 2.2 A demo roll with files not in Immich
 
-`image-roll demo-upload LEFT_OUT` takes the demo roll past review, so the app's note of files not in Immich (§4.2.2) can be seen and tested without Immich. It marks keep the best shot of each burst and every single, approves the roll, then runs the real upload, archive and close. The stand-ins are immich-go, a script the command writes into a temporary folder, which contacts no server and writes a log that names the files to leave out as immich-go 0.32.0 names a file it does not upload, and a small Immich on 127.0.0.1, which answers the upload's checksum check and holds every file it is asked about.
+`image-roll demo-upload LEFT_OUT` takes the demo roll past review, so the app's note of files not in Immich (§4.2.2) can be seen and tested without Immich. It marks keep the best shot of each burst and every single, approves the roll, then runs the real upload, archive and close. The bridge burst's best frame keeps its 3 stars, so the upload carries the two XMP sidecars promote writes for it ([promote-upload.md](promote-upload.md) §2.3). The stand-ins are immich-go, a script the command writes into a temporary folder, which contacts no server and writes a log that names the files to leave out as immich-go 0.32.0 names a file it does not upload, and a small Immich on 127.0.0.1, which answers the upload's checksum check and holds every file it is asked about.
 
 | `LEFT_OUT` | The roll's `not_in_immich` then lists |
 | --- | --- |
@@ -292,7 +293,7 @@ It is `null` until the roll's upload is recorded: under review, `approved` and `
     "pick_shot_id": 3,
     "shots": [{
       "id": 3, "key": "DCIM/100DEMO/DEMO0003", "name": "DEMO0003", "frame": 3,
-      "shape": "raw+rendered", "decision": "undecided", "outcome": null,
+      "shape": "raw+rendered", "decision": "undecided", "rating": null, "outcome": null,
       "capture_time": "2026-12-11T13:35:00.600000",
       "format_label": "RAW+JPG",
       "formats": [{"kind": "rendered", "format": "jpeg"}, {"kind": "raw", "format": "dng"}],
@@ -320,7 +321,8 @@ It is `null` until the roll's upload is recorded: under review, `approved` and `
 8. `thumb_url` and `preview_url` are `null` when `has_preview` is false or the shot was not analysed. `no_preview_reason` says why in plain words. Both are also `null` for a shot whose files are all set aside or deleted: the close removes those previews from the cache ([promote-upload.md](promote-upload.md) §14.2). `has_preview` still says whether analysis made one.
 9. `roll.undoable` is the number of decision actions an undo can still reverse.
 10. `decision` is `keep` or `undecided`. Every shot starts `undecided`. A `reject` that an earlier release stored reads as `undecided`, and no read rewrites the row.
-11. `outcome` says what became of the shot once its roll is past review. It is `null` while the roll is under review.
+11. `rating` is the shot's stars, 1 to 5, or `null` for none. Only a kept shot has stars, so it is `null` for every other shot. A roll past review shows its keepers' stars as they were when it was approved ([ADR-0022](adr/0022-star-ratings-ride-on-keep.md)).
+12. `outcome` says what became of the shot once its roll is past review. It is `null` while the roll is under review.
 
 | `outcome` | Meaning |
 | --- | --- |
@@ -365,25 +367,41 @@ The fields of 4.3, plus `roll`, `make`, `model`, `files` and, inside `analysis`,
 
 ```json
 {"decision": "keep"}
+{"decision": "keep", "rating": 3}
 {"decision": "keep", "shot_ids": [4, 5, 6]}
 ```
 
 `decision` is `keep` or `undecided`: `undecided` clears a keep. `reject` is a `422 invalid_request` whose message begins "'reject' is no longer a decision" and names the two values. The second form takes 1 to 500 shots of the roll in the path and is one action. An id given twice counts once. A shot of another roll is a `422` and an unknown shot is a `404`. In both cases nothing changes.
 
+`rating` sets a shot's stars ([ADR-0022](adr/0022-star-ratings-ride-on-keep.md)). Only the one-shot form takes it:
+
+| Body | Does |
+| --- | --- |
+| `{"decision": "keep", "rating": 3}` | keeps the shot with 3 stars. `rating` is a whole number from 1 to 5 |
+| `{"decision": "keep", "rating": null}` | keeps the shot and clears its stars |
+| `{"decision": "keep"}` | keeps the shot and leaves its stars as they are |
+| `{"decision": "undecided"}` | clears the keep and the stars |
+
+1. `rating` with `undecided` is a `422 invalid_request`, even `null`: only a kept shot has stars, and `undecided` clears them. So is a `rating` outside 1 to 5, or one that is not a whole number (`3.5`, `"3"`, `true`).
+2. The batch form takes no `rating`: the key there is a `422`.
+3. On a roll past review a rating is refused as a decision is: `409 roll_not_reviewable`.
+4. Nothing changes on any of these answers.
+
 ```json
 {
   "roll": "2026-12-11_demo_01", "action": "3f9c1a2b4d5e", "decision": "keep",
-  "changed": [{"shot_id": 4, "from": "undecided", "to": "keep"}],
+  "changed": [{"shot_id": 4, "from": "undecided", "to": "keep", "from_rating": null, "to_rating": 3}],
   "unchanged": [5],
   "counts": {"shots": 43, "kept": 2, "not_kept": 41, "deleted": 0, "videos": 2},
   "undoable": 1
 }
 ```
 
-1. `changed` lists the shots whose decision moved. `unchanged` lists the shots that already had it.
+1. `changed` lists the shots whose decision or stars moved. A change of stars alone is a change, shown as `keep` to `keep`. `unchanged` lists the shots that already had the decision and the stars.
 2. `action` identifies the action for undo. It is `null` when nothing changed, and such a request leaves nothing to undo.
 3. One request is one call to `Catalogue.set_decisions` with the actor `web`. It saves every change of the request or none (§5).
 4. `from` and `to` are `keep` or `undecided`. A shot that held an old `reject` reads `undecided` in `from`, and `undecided` sent for it counts as a change, shown as `undecided` to `undecided`: the stored value becomes `undecided`.
+5. `from_rating` and `to_rating` are the stars before and after, 1 to 5, or `null` for none.
 
 ### 4.7 `POST /api/rolls/{name}/undo`
 
@@ -392,13 +410,13 @@ The body is `{}`, sent as JSON. Any key in it is a `422`. It reverses the most r
 ```json
 {
   "roll": "2026-12-11_demo_01", "action": "3f9c1a2b4d5e",
-  "restored": [{"shot_id": 4, "from": "keep", "to": "undecided"}],
+  "restored": [{"shot_id": 4, "from": "keep", "to": "undecided", "from_rating": 3, "to_rating": null}],
   "counts": {"shots": 43, "kept": 1, "not_kept": 42, "deleted": 0, "videos": 2},
   "undoable": 0
 }
 ```
 
-An action that an earlier release recorded can have `reject` as its old value. Undoing it sets the shot to `undecided`. Where the row itself still held an old `reject`, `restored` shows that change as `undecided` to `undecided`.
+An undo restores the decision and the stars together: each `restored` entry carries `from_rating` and `to_rating` as in §4.6. An action recorded before stars existed restores no stars. An action that an earlier release recorded can have `reject` as its old value. Undoing it sets the shot to `undecided`. Where the row itself still held an old `reject`, `restored` shows that change as `undecided` to `undecided`.
 
 With nothing left the answer is `409` with code `nothing_to_undo`. On a roll past review it is `409` with code `roll_not_reviewable`. Section 5 describes the record behind it.
 
@@ -697,8 +715,8 @@ data: {"answer": "Sharpness is measured on each shot's cached preview…", "sour
 `Catalogue` has no undo of its own. The API keeps the record in the event log through the store's public methods.
 
 1. A decision request is one call to `Catalogue.set_decisions` ([catalogue.md](catalogue.md) §4). Each real change writes the store's own `decision_changed` event.
-2. The same call records one `decision_action` event for the roll with the actor `web`. Its detail holds an action id, the decision, and each change as `shot_id`, `old` and `new`. These are the stored values, so `old` is `reject` where the shot held an earlier release's reject.
-3. An undo reads the roll's events, takes the newest `decision_action` whose id no `decision_undone` event names, and makes a second call to `set_decisions`: it sets each shot back to its `old` value (`undecided` where an earlier release recorded `reject`) and records a `decision_undone` event whose detail names the action in `undoes`.
+2. The same call records one `decision_action` event for the roll with the actor `web`. Its detail holds an action id, the decision, and each change as `shot_id`, `old`, `new`, `old_rating` and `new_rating`. These are the stored values, so `old` is `reject` where the shot held an earlier release's reject. A change of stars writes the store's `rating_changed` event too.
+3. An undo reads the roll's events, takes the newest `decision_action` whose id no `decision_undone` event names, and makes a second call to `set_decisions`: it sets each shot back to its `old` value (`undecided` where an earlier release recorded `reject`) and its `old_rating` (none where the entry has no rating, which an action before stars never has), and records a `decision_undone` event whose detail names the action in `undoes`.
 4. The log therefore shows the action and its reversal: two `decision_changed` events per shot, one `decision_action` and one `decision_undone`.
 5. An undone action stays undone. There is no redo.
 6. One lock inside the server process runs decision requests, undo, approve and tuning writes one at a time, so two requests never undo the same action. The lock covers one process, which is how `serve` runs.
