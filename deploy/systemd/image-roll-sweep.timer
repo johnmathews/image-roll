@@ -3,7 +3,7 @@
 # Persistent=true runs a missed sweep soon after the next boot. A late sweep only
 # keeps set-aside files longer: nothing is deleted before its 14 days are up.
 #
-# 09:30 is after the quiet hours, midnight to 09:00, when no image-roll timer runs
+# 09:30 is after the quiet hours, midnight to 09:00, when no scheduled run starts
 # so the dataset's disks can spin down (image-roll-upload.timer). The time is the
 # host's local time. A sweep missed while the host was off still runs soon after
 # the next boot, at any hour.

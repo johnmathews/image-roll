@@ -10,7 +10,8 @@
 # none of these, so right after it writes READY promote makes and removes a dot file,
 # 20_outbox/.nudge-<random> (issue #43). After a READY written by hand, start the
 # service: sudo systemctl start image-roll-upload.service
-# image-roll-upload.timer starts the upload every 15 minutes as a fallback.
+# image-roll-upload.timer starts the upload every 15 minutes from 09:00 to 23:45 as a
+# fallback.
 #
 # PathExistsGlob is checked again as soon as the service exits. image-roll renames
 # READY before it starts immich-go, so a failed upload cannot re-trigger this unit.

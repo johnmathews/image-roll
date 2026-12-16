@@ -1,6 +1,6 @@
 # Quiet hours for the timers
 
-> Purpose: record why no image-roll timer runs from midnight to 09:00, and how the change is checked.
+> Purpose: record why no scheduled image-roll run starts from midnight to 09:00, and how the change is checked.
 
 ## 1. Why
 
@@ -12,7 +12,7 @@ John asked for no look for new rolls from midnight to 09:00.
 
 1. `image-roll-upload.timer` runs on a calendar: `*-*-* 09..23:00/15:00`, every 15 minutes from 09:00 to 23:45, host time. `systemd-analyze calendar` on the guest gives 09:00 the next day as the next run after 23:50.
 2. It has no `OnBootSec` and no `Persistent=`, so a boot in the quiet hours starts no run.
-3. `image-roll-sweep.timer` moves from 04:30 to 09:30. `Persistent=true` stays, so a sweep missed while the host was off still runs after the next boot.
+3. `image-roll-sweep.timer` moves from 04:30 to 09:30. `Persistent=true` stays, so a sweep missed while the host was off still runs after the next boot, at any hour. That is the one scheduled run that can fall in the quiet hours, and only after a boot, which is rare. Dropping `Persistent=` would make the window strict at the cost of a day's delay to a missed sweep; it was kept because a boot reads the dataset anyway.
 4. The path unit is unchanged. It waits on inotify and reads nothing while it waits, so approving a roll at night still uploads at once.
 
 ## 3. Trade-off
