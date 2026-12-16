@@ -88,3 +88,13 @@ export function stateOf(shot: Pick<Shot, 'decision' | 'outcome' | 'shape'>): {
   if (isVideo(shot)) return { word: copy.tile.video, glyph: null }
   return { word: copy.STATE_WORDS.undecided, glyph: 'undecided' }
 }
+
+/**
+ * The stars a shot shows after "Kept", or null for none (mockup 261216-star-ratings). Only a kept
+ * shot has stars, on a roll past review too; a rating outside 1 to 5 is shown as none.
+ */
+export function starsOf(shot: Pick<Shot, 'decision' | 'outcome' | 'rating'>): number | null {
+  const rating = shot.rating ?? null
+  if (!isKept(shot) || rating === null) return null
+  return Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : null
+}

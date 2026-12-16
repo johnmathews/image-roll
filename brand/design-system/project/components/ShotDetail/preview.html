@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shot" height=1500 subtitle="One shot, large: its files, its signals and reasons, keep and clear" -->
+<!-- @dsCard group="Shot" height=2100 subtitle="One shot, large: its files, its signals and reasons, keep, clear and its stars" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -74,6 +74,24 @@
   .files .caption { color: var(--ink-secondary); }
   .reasons-list { display: grid; gap: var(--space-0-5); }
   .detail-actions { display: grid; gap: var(--space-2); }
+  /* A kept shot's stars after Kept, and the rating control: five star buttons, lit up to the rating. */
+  .stars { display: inline-flex; align-items: center; gap: 1px; margin-left: var(--space-1-5); }
+  .star { width: 11px; height: 11px; flex: none; }
+  .star path { fill: currentColor; stroke: currentColor; stroke-width: 0.6; stroke-linejoin: round; }
+  .star.is-empty path { fill: none; stroke-width: 1.1; }
+  .rate-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .rate { display: inline-flex; align-items: center; }
+  .rate-star { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-secondary); cursor: pointer; }
+  .rate-star:hover, .rate-star.is-hover { background: var(--tile); }
+  .rate-star .star { width: 16px; height: 16px; }
+  .rate-star.is-lit { color: var(--keep); }
+  .range { display: inline-flex; align-items: center; gap: var(--space-1); }
+  .range .then { color: var(--ink-secondary); }
+  /* On a phone the star row sits above the bar's buttons: each star a 44px target. */
+  .touch-stars { display: none; padding: var(--space-1) var(--space-3) 0; border-top: 1px solid var(--line); background: var(--canvas); }
+  .touch-stars .rate { display: flex; width: 100%; }
+  .touch-stars .rate-star { flex: 1; height: 44px; }
+  .touch-stars .rate-star .star { width: 20px; height: 20px; }
   .detail-actions .btn { justify-content: space-between; }
   @media (max-width: 799px) {
     .detail-body { grid-template-columns: minmax(0, 1fr); }
@@ -94,8 +112,9 @@
   .shot-nav-where { flex: none; color: var(--ink-secondary); }
   @media (max-width: 639px) {
     .detail { border: 0; border-radius: 0; margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0; }
-    .detail-actions { display: none; }
-    .detail .touch { display: flex; }
+    .detail-actions, .detail-stars { display: none; }
+    .detail .touch { display: flex; border-top: 0; }
+    .detail .touch-stars { display: block; }
     .shot-nav { display: flex; }
   }
 </style>
@@ -121,6 +140,10 @@
 <h1 class="title-1"><span class="shot-no">28</span>DSCF4133</h1>
 <div class="cap-row"><span class="state caption" data-state="undecided"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Undecided</span><span class="tag tag-pick label-small">Pick</span></div>
 </div>
+<section class="detail-stars">
+<h2 class="detail-h caption">Stars</h2>
+<div class="rate-row"><span class="rate" role="radiogroup" aria-label="Stars for DSCF4133"><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="1 star"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="2 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star is-hover" type="button" role="radio" aria-checked="false" aria-label="3 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="4 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="5 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button></span><span class="range"><kbd>1</kbd><span class="then caption">to</span><kbd>5</kbd></span></div>
+</section>
 <dl class="facts">
 <div><dt class="caption">Score</dt><dd class="code">86</dd></div>
 <div><dt class="caption">Rank in its group</dt><dd class="code">1 of 4</dd></div>
@@ -147,12 +170,44 @@
 </section>
 <div class="detail-actions">
 <button class="btn btn-secondary label" type="button">Keep shot<kbd>P</kbd></button>
-<button class="btn btn-secondary label" type="button">Clear keep<kbd>U</kbd></button>
+<button class="btn btn-secondary label" type="button" disabled>Clear keep<kbd>U</kbd></button>
+<button class="btn btn-secondary label" type="button" disabled>Clear stars<kbd>0</kbd></button>
 <button class="btn btn-secondary label" type="button" aria-disabled="true">Edit shot<kbd>⇧E</kbd></button>
 </div>
 </aside>
 </div>
+<div class="touch-stars"><span class="rate" role="radiogroup" aria-label="Stars for DSCF4133"><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="1 star"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="2 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="3 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="4 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="5 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button></span></div>
 <div class="touch"><button class="btn btn-secondary label" type="button">Keep shot</button><button class="btn btn-secondary label" type="button" aria-disabled="true">Edit shot</button></div>
+</div>
+<div class="eg-block"><p class="eg caption">The side panel of a keeper with 3 stars</p>
+<aside class="detail-side is-alone" aria-label="About this shot, kept with 3 stars">
+<div class="detail-title">
+<h1 class="title-1"><span class="shot-no">23</span>DSCF4128</h1>
+<div class="cap-row"><span class="state caption-strong" data-state="kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Kept<span class="stars" role="img" aria-label="3 stars"><svg class="star" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg><svg class="star" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg><svg class="star" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></span></span></div>
+</div>
+<section>
+<h2 class="detail-h caption">Stars</h2>
+<div class="rate-row"><span class="rate" role="radiogroup" aria-label="Stars for DSCF4128"><button class="rate-star is-lit" type="button" role="radio" aria-checked="false" aria-label="1 star"><svg class="star" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star is-lit" type="button" role="radio" aria-checked="false" aria-label="2 stars"><svg class="star" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star is-lit" type="button" role="radio" aria-checked="true" aria-label="3 stars"><svg class="star" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="4 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="5 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button></span><span class="range"><kbd>1</kbd><span class="then caption">to</span><kbd>5</kbd></span></div>
+</section>
+<div class="detail-actions">
+<button class="btn btn-secondary label" type="button">Keep shot<kbd>P</kbd></button>
+<button class="btn btn-secondary label" type="button">Clear keep<kbd>U</kbd></button>
+<button class="btn btn-secondary label" type="button">Clear stars<kbd>0</kbd></button>
+<button class="btn btn-secondary label" type="button" aria-disabled="true">Edit shot<kbd>⇧E</kbd></button>
+</div>
+</aside>
+</div>
+<div class="eg-block"><p class="eg caption">The same keeper on a closed roll: its stars show, and nothing changes them</p>
+<aside class="detail-side is-alone" aria-label="About this shot, past review">
+<div class="detail-title">
+<h1 class="title-1"><span class="shot-no">23</span>DSCF4128</h1>
+<div class="cap-row"><span class="state caption-strong" data-state="kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Kept<span class="stars" role="img" aria-label="3 stars"><svg class="star" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg><svg class="star" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg><svg class="star" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></span></span></div>
+</div>
+<dl class="facts">
+<div><dt class="caption">Score</dt><dd class="code">88</dd></div>
+<div><dt class="caption">Rank in its group</dt><dd class="code">2 of 5</dd></div>
+</dl>
+</aside>
 </div>
 <div class="eg-block"><p class="eg caption">The side panel of a shot with a suggested skip. The large photo is never drawn over</p>
 <aside class="detail-side is-alone" aria-label="About this shot, a suggested skip">

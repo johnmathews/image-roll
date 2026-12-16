@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * The design system's five glyphs (assets/Icons/README.md), drawn inline so each takes its
- * word's colour, or for `out` (↗, a link that opens in a new tab) the colour it is given. A
+ * The design system's glyphs but the star, which StarGlyph.vue draws (assets/Icons/README.md),
+ * drawn inline so each takes its word's colour, or for `out` (↗, a link that opens in a new tab) the colour it is given. A
  * glyph always sits beside its word, so it is hidden from screen readers.
  */
 defineProps<{ name: 'kept' | 'undecided' | 'video' | 'error' | 'out' }>()

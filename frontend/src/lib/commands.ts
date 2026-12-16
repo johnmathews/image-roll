@@ -36,6 +36,8 @@ export interface CommandContext {
   hasShot: boolean
   /** True when the focused shot is kept: only then is there a keep to clear. */
   focusedKept: boolean
+  /** The focused shot's stars, or null: only a keeper with stars has stars to clear. */
+  focusedRating: number | null
   /** True when a shot follows the focused one, in the order the sheet shows. */
   canNext: boolean
   /** True when a shot comes before the focused one. */
@@ -60,6 +62,8 @@ export interface CommandContext {
     keep: () => void
     /** Puts the focused shot back to undecided. */
     clear: () => void
+    /** 1 to 5: the focused shot's stars, which keep it too. 0 clears them and keeps it. */
+    rate: (stars: number) => void
     edit: () => void
     open: () => void
     next: () => void
@@ -97,6 +101,24 @@ export function buildCommands(context: CommandContext): CommandSection[] {
   const shot: Command[] = []
   if (hasShot && reviewable) {
     shot.push({ id: 'keep', label: copy.actions.keepShot, keys: keyOf('keep'), run: actions.keep })
+    // A row per rating, each with its digit (mockup 261216-star-ratings): a phone has no digits.
+    for (const stars of [1, 2, 3, 4, 5]) {
+      shot.push({
+        id: `rate-${stars}`,
+        label: copy.actions.rateShotWith(stars),
+        keys: [{ k: String(stars) }],
+        words: copy.palette.rateWords,
+        run: () => actions.rate(stars),
+      })
+    }
+    if (context.focusedKept && context.focusedRating !== null) {
+      shot.push({
+        id: 'clear-stars',
+        label: copy.actions.clearStars,
+        keys: keyOf('clearStars'),
+        run: () => actions.rate(0),
+      })
+    }
     if (context.focusedKept) {
       shot.push({
         id: 'clear',

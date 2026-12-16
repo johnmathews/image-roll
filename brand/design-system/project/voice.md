@@ -2,7 +2,7 @@
 
 image-roll writes in plain words: short, exact and calm. The screen says what a thing is, what just happened and what to do next, in the words the owner uses for his own files: roll, group, shot, keep. The darkroom is drawn on the screen. It is never written on it.
 
-The owner chose this voice on 2026-12-12 from three options ("plain words (b)"). The screen says Group, shot, Edit and Retry preview. On 2026-12-13 he added two decisions: a message with several facts is a heading and a list, not prose, and a shot that is not marked keep is "discarded" while its roll is in review and "rejected" once the roll is approved (the mockup `261213-lists-not-prose`).
+The owner chose this voice on 2026-12-12 from three options ("plain words (b)"). The screen says Group, shot, Edit and Retry preview. On 2026-12-13 he added two decisions: a message with several facts is a heading and a list, not prose, and a shot that is not marked keep is "discarded" while its roll is in review and "rejected" once the roll is approved (the mockup `261213-lists-not-prose`). On 2026-12-16 a kept shot gained stars, 1 to 5 (the mockup `261216-star-ratings`): the verb is Rate, the thing is stars.
 
 ## The choices
 
@@ -20,8 +20,9 @@ The owner chose this voice on 2026-12-12 from three options ("plain words (b)").
 
 - **One name for each thing.** A roll is a roll. A shot is a shot, whatever files it holds. A group is a group. The contact sheet is the review screen. Never a second word for the same thing.
 - **Drawn and never named.** The film band, its sprocket holes, the number under each photo and the pencil marks are pictures. No label, toast or message names them. A message names a shot by its file name: "The preview for DSCF4138 didn't load."
-- **A button is a verb and its object.** "Approve roll", "Keep shot", "Clear keep", "Retry preview". A shortcut label is the verb alone, because the key acts on the focused shot: "Keep", "Clear", "Edit".
-- **The same verb all the way through.** The key says Keep, the button says "Keep shot", the state says Kept, the toast says "Kept DSCF4135." A toast about one shot names it; one about many at once counts them: "Kept 3 shots."
+- **A button is a verb and its object.** "Approve roll", "Keep shot", "Clear keep", "Clear stars", "Retry preview". A shortcut label is the verb alone, because the key acts on the focused shot: "Keep", "Clear", "Rate", "Edit".
+- **The same verb all the way through.** The key says Keep, the button says "Keep shot", the state says Kept, the toast says "Kept DSCF4135." A toast about one shot names it; one about many at once counts them: "Kept 3 shots." Stars follow the same rule: the key says Rate, the shortcut sheet "Rate shot", the toast "Rated DSCF4128 3 stars." or, on a shot not kept before, "Kept DSCF4128 with 3 stars.", and 0 "Clear stars" with the toast "Cleared the stars on DSCF4128."
+- **Stars are a degree of Kept, never a state.** A rating is 1 to 5 stars and only a kept shot has one: a star keeps the shot, and clearing the keep clears its stars ("Cleared the keep and the 3 stars on DSCF4128."). A keeper with no stars is simply kept. In words it is always a figure and "stars", "1 star" for one: "3 stars", never "3/5" or "three stars".
 - **A state is one word.** Kept, Undecided. There are two, and every shot starts undecided. A shot the reviewer did not keep is "discarded" while its roll is in review ("31 discarded shots are deleted 14 days after the upload finishes.", "Show discarded") and "rejected" once the roll is approved: its state line then reads Rejected, and the header's third count "rejected". Neither word is a decision: no key, button or command marks a shot discarded or rejected. A shot is kept, or it is left undecided. The header's count in review stays "undecided". A roll's state is a short phrase after its count: "48 shots · in review".
 - **A reason names what the analysis saw.** Two or three words, sentence case, no full stop: "Eyes closed", "Soft", "Flat depth". A reason never says what to do. The reviewer decides.
 - **A suggestion is labelled as one.** The analysis suggests and never decides: "Pick" and "Suggested skip". A suggestion is a hint and never a state. The word Kept belongs to the reviewer's decision.
@@ -48,6 +49,9 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | The preview for frame 33 didn't develop. | The preview for DSCF4138 didn't load. |
 | Develop preview again | Retry preview |
 | Are you sure you want to clear the keep? | Cleared the keep on DSCF4135. (With an Undo button.) |
+| Rating: 3/5 saved | Rated DSCF4128 3 stars. |
+| Remove rating, Unrate | Clear stars |
+| ★★★ (with no words, for a screen reader) | 3 stars |
 | Success! Your roll was approved successfully. | Approved. · 17 shots are queued for upload to Immich. · 31 shots are rejected. · Rejected shots are deleted 14 days after the upload finishes. · Decisions on this roll can no longer change. (A heading and four bullets.) |
 | Approved. 17 shots are queued for upload to Immich. 31 shots not kept are set aside when the upload finishes, and deleted 14 days later. | The same facts as a heading and a list, one fact per bullet. Prose is not the form for several facts. |
 | 31 undecided shots stay in the inbox. | 31 discarded shots are deleted 14 days after the upload finishes. |
@@ -76,6 +80,7 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Group | Shots the analysis put together: a burst, or similar shots. "Group 7". |
 | Shot | One capture, whatever files it holds. A video is a shot too, and is called a video where the difference matters. |
 | Keep | The reviewer's one decision. Kept and Undecided are the two states. Every shot starts undecided. "Clear keep" puts a kept shot back. |
+| Stars, rate | How good a kept shot is, 1 to 5, set with the keys 1 to 5 or a rating control. "Rate" is the key's verb, "Rated" its toast, "Clear stars" takes them away and keeps the shot. A rating goes to Immich with the shot. |
 | Discarded | A shot the reviewer did not mark keep, while its roll is in review. It is deleted after the approval unless it is kept first. |
 | Rejected | The same shot once its roll is approved: the approval did not keep it. A word for what happened, never a decision or an action. |
 | Pick, Suggested skip | The analysis's two suggestions. A suggestion is a hint and never a state. |

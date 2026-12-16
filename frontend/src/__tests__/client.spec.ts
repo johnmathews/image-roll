@@ -98,6 +98,32 @@ describe('the API client', () => {
     ])
   })
 
+  it('sends a rating with the keep to the shot route, and null to clear the stars (W13, #7)', async () => {
+    const fetcher = vi.fn<Fetcher>(async () =>
+      answer(200, { changed: [], unchanged: [], counts: {} }),
+    )
+    const api = createClient(fetcher)
+
+    await api.setDecision('2026-12-11_demo_01', [3], 'keep', { rating: 3 })
+    await api.setDecision('2026-12-11_demo_01', [4], 'keep', { rating: null })
+    await api.setDecision('2026-12-11_demo_01', [4], 'keep')
+
+    expect(fetcher.mock.calls.map((call) => [call[0], call[1]?.method, call[1]?.body])).toEqual([
+      ['/api/shots/3/decision', 'PUT', '{"decision":"keep","rating":3}'],
+      ['/api/shots/4/decision', 'PUT', '{"decision":"keep","rating":null}'],
+      // No rating key: the server leaves the stars as they are.
+      ['/api/shots/4/decision', 'PUT', '{"decision":"keep"}'],
+    ])
+  })
+
+  it('never sends a rating to the batch route, which takes none', async () => {
+    const fetcher = vi.fn<Fetcher>(async () => answer(200, {}))
+    const api = createClient(fetcher)
+
+    await expect(api.setDecision('r', [4, 5], 'keep', { rating: 3 })).rejects.toThrow()
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
   it("turns the API's error body into an ApiError with its code, message and hint", async () => {
     const fetcher = async () =>
       answer(409, {

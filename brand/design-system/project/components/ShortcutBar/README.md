@@ -4,17 +4,19 @@ The keys for the current screen, always in view along the bottom.
 
 - A row of hints under a `line` rule, with `space-2` above and below and `space-5` at the sides.
 - Each hint is one or two Keycaps and a verb in `caption` and `ink-secondary`, `space-1-5` apart. Hints sit `space-4` apart and wrap onto a second row when they must.
-- The verb stands alone, because the key acts on the focused shot: "Keep", "Clear".
+- The verb stands alone, because the key acts on the focused shot: "Keep", "Clear", "Rate".
+- A range of keys is two Keycaps with "to" between them, `space-1` apart: "1 to 5 Rate" (Keycap).
 - Shown at 640px and wider. Below that the PhoneActionBar takes its place.
 - Undo is absent on purpose. The Z key shows on the Toast while there is something to undo.
+- 0 Clear stars is absent on purpose, as Z and ⇧A are (mockup `261216-star-ratings`): with it the bar takes two rows below a window of about 1190px. 0 is in the ShortcutSheet, on the ShotDetail's "Clear stars" button and in the LargeView's bar. With "1 to 5 Rate" the contact sheet's bar takes two rows below about 1090px.
 
 ## States
 
 | Screen | Hints |
 | --- | --- |
-| Contact sheet | L H Move, P Keep, U Clear, E Full screen, ⏎ Open, ⇧E Edit, ? Shortcuts, / Search, ⌘K Commands |
-| Shot detail view | L H Next and previous, P Keep, U Clear, E Full screen, Esc Back, ⇧E Edit, ? Shortcuts, / Search, ⌘K Commands |
-| An approved roll, and between the two presses of ApproveRoll | Keep, Clear and Edit are absent |
+| Contact sheet | L H Move, P Keep, U Clear, 1 to 5 Rate, E Full screen, ⏎ Open, ⇧E Edit, ? Shortcuts, / Search, ⌘K Commands |
+| Shot detail view | L H Next and previous, P Keep, U Clear, 1 to 5 Rate, E Full screen, Esc Back, ⇧E Edit, ? Shortcuts, / Search, ⌘K Commands |
+| An approved roll, and between the two presses of ApproveRoll | Keep, Clear, Rate and Edit are absent |
 | After G | G then · R Roll list · C Contact sheet · S Settings · P Profile · Esc Cancel, in place of the screen's hints |
 
 A hint is listed only when its key works. Edit is the one exception: its hint shows at 40% opacity and is marked `aria-disabled="true"`, because ⇧E answers with "Edit is coming. Nothing changed." and does nothing else. A faded hint is below 4.5:1, which the contrast rule allows for a control that is switched off.
@@ -29,7 +31,7 @@ The LargeView draws its own bar in this style, with the shot's words on the left
 
 ## The move after a decision
 
-P keeps the focused shot and moves focus to the next shot in order, across groups, as L does. U, or X, clears the keep and moves on. On a shot already kept P changes nothing and moves on with no toast, and so does U on an undecided shot. On the last shot of the roll focus stays. Z puts focus back on the shot it undid. E opens the LargeView of the focused shot.
+P keeps the focused shot and moves focus to the next shot in order, across groups, as L does. U, or X, clears the keep and its stars and moves on. 1 to 5 give the shot that many stars, keep it and move on; 0 clears the stars, keeps the shot and moves on. On a shot already kept P changes nothing and moves on with no toast, and so does U on an undecided shot. On the last shot of the roll focus stays. Z puts focus back on the shot it undid. E opens the LargeView of the focused shot.
 
 ## You provide
 

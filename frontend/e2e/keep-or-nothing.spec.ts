@@ -613,9 +613,13 @@ test('the check finds the word in text, in an attribute and in any case', async 
 test.describe('the phone’s bar at 390px', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
-  /** Every button of the bar: the same width, nothing cut, and 44px or more to press. */
+  /**
+   * Every button of the bar: the same width, nothing cut, and 44px or more to press. The shot
+   * view's star row above them is measured on its own (stars.spec.ts).
+   */
   async function evenAndLarge(page: Page, howMany: number): Promise<void> {
-    const boxes = await page.locator('[data-part="phone-bar"] button').evaluateAll((buttons) =>
+    const buttons = page.locator('[data-part="phone-bar"] button:not([role="radio"])')
+    const boxes = await buttons.evaluateAll((buttons) =>
       buttons.map((button) => {
         // The height a press can land on: the button's row, as a11y.spec.ts measures it.
         const box = button.getBoundingClientRect()

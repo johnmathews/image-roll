@@ -135,6 +135,18 @@ export async function decide(
   if (!answer.ok) throw new Error(`the decision answered ${answer.status}: ${await answer.text()}`)
 }
 
+/**
+ * Keeps one shot with that many stars, 1 to 5, or null to clear them, through the shot's own
+ * route (docs/api.md, the decision's `rating`).
+ */
+export async function rate(demo: Demo, id: number, rating: number | null): Promise<void> {
+  const answer = await send(demo, 'PUT', `/api/shots/${id}/decision`, {
+    decision: 'keep',
+    rating,
+  })
+  if (!answer.ok) throw new Error(`the rating answered ${answer.status}: ${await answer.text()}`)
+}
+
 /** Marks every shot keep except the ones named, through the API, as one action. */
 export async function keepAllBut(
   demo: Demo,

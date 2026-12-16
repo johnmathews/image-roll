@@ -5,8 +5,9 @@
  * opened it to judge it. Below 640px "Previous shot" and "Next shot" sit under the photo.
  *
  * The shot on screen is the sheet's focused shot, so Esc goes back with the same shot focused,
- * and L and H walk the roll in the sheet's own order. P and U decide and load the next shot.
- * E, or from 640px up a click on the photo, shows the shot in the large view over this screen.
+ * and L and H walk the roll in the sheet's own order. P and U decide and load the next shot,
+ * and so do 1 to 5 and 0, which rate it (mockup 261216-star-ratings). E, or from 640px up a
+ * click on the photo, shows the shot in the large view over this screen.
  */
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -21,18 +22,29 @@ import LargeView from '@/components/LargeView.vue'
 import ComingButton from '@/components/ComingButton.vue'
 import PhoneActionBar from '@/components/PhoneActionBar.vue'
 import PhotoTag from '@/components/PhotoTag.vue'
+import RatingControl from '@/components/RatingControl.vue'
 import RefusedDecisions from '@/components/RefusedDecisions.vue'
 import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
+import ShotStars from '@/components/ShotStars.vue'
 import StateGlyph from '@/components/StateGlyph.vue'
 import UndoToast from '@/components/UndoToast.vue'
 import { sayEditComing, useEditShortcut } from '@/composables/editComing'
-import { paletteKeycap, useShortcuts } from '@/composables/shortcuts'
+import { paletteKeycap, starKeys, useShortcuts } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
-import { keycap } from '@/lib/keymap'
+import { CAPS, keycap } from '@/lib/keymap'
 import { rollFailure, serverSays } from '@/lib/failures'
 import { fileLabel, fileSize, sentenceCase, signalScore } from '@/lib/format'
 import { isVideo } from '@/lib/navigation'
-import { isKept, lengthOf, rankOf, reasonsOf, scoreOf, stateOf, suggestionOf } from '@/lib/shot'
+import {
+  isKept,
+  lengthOf,
+  rankOf,
+  reasonsOf,
+  scoreOf,
+  starsOf,
+  stateOf,
+  suggestionOf,
+} from '@/lib/shot'
 import { backToSheet } from '@/router/backToSheet'
 import { useSheetStore } from '@/stores/sheet'
 
@@ -125,6 +137,7 @@ const rank = computed(() =>
   shot.value && section.value ? rankOf(shot.value, section.value.ranked) : null,
 )
 const reasons = computed(() => (shot.value ? reasonsOf(shot.value) : []))
+const stars = computed(() => (shot.value ? starsOf(shot.value) : null))
 const length = computed(() => (shot.value ? lengthOf(shot.value) : null))
 const where = computed(() => {
   if (!shot.value || !section.value) return null
@@ -201,6 +214,7 @@ const hints = computed<KeyHint[]>(() => [
     ? [
         { keys: [keycap('keep')], does: copy.keys.keep },
         { keys: [keycap('clear')], does: copy.keys.clear },
+        { keys: [CAPS.one, CAPS.five], does: copy.keys.rate, range: true },
       ]
     : []),
   { keys: [keycap('fullScreen')], does: copy.keys.fullScreen },
@@ -221,6 +235,7 @@ const taking =
 const next = taking(() => sheet.move(1))
 const previous = taking(() => sheet.move(-1))
 const clear = taking(() => sheet.decideAndMove('undecided'))
+const rate = (stars: number): void => sheet.rateAndMove(stars)
 
 useEditShortcut()
 // The moves are vim's beside the arrows (brand-design.md §10, call 87). This view has no rows, so
@@ -234,6 +249,7 @@ useShortcuts({
   u: clear,
   x: clear,
   z: taking(() => void sheet.undo()),
+  ...starKeys(taking, rate),
   e: taking(() => (sheet.large ? sheet.closeLarge() : sheet.openLarge())),
   // In the large view Esc is the dialog's: it goes back to this screen, not further.
   Escape: (event) => {
@@ -401,11 +417,32 @@ onBeforeUnmount(() => sheet.closeLarge())
               }"
               data-part="state"
             >
-              <StateGlyph v-if="state.glyph" :name="state.glyph" />{{ state.word }}
+              <StateGlyph v-if="state.glyph" :name="state.glyph" />{{ state.word
+              }}<ShotStars v-if="stars !== null" :stars="stars" class="ml-0.5" />
             </span>
             <PhotoTag v-if="suggestion" :pick="suggestion.pick">{{ suggestion.text }}</PhotoTag>
           </div>
         </div>
+
+        <!-- The stars: a press rates, keeps and loads the next shot. A phone has its own row. -->
+        <section v-if="deciding" class="hidden sm:block" data-part="detail-stars">
+          <h2 class="caption text-ink-secondary mb-1">{{ copy.stars.heading }}</h2>
+          <div class="flex items-center gap-2">
+            <RatingControl
+              id="detail-stars"
+              :name="shot.name"
+              :rating="stars"
+              size="panel"
+              @rate="rate"
+            />
+            <span class="inline-flex items-center gap-1">
+              <KeyCap :k="CAPS.one.k" /><span class="caption text-ink-secondary">{{
+                copy.keys.to
+              }}</span
+              ><KeyCap :k="CAPS.five.k" />
+            </span>
+          </div>
+        </section>
 
         <p v-if="video">{{ copy.detail.videosNotScored }}</p>
         <p v-else-if="unscored">{{ unscored }}</p>
@@ -477,6 +514,14 @@ onBeforeUnmount(() => sheet.closeLarge())
           >
             {{ copy.actions.clearKeep }}<KeyCap k="U" />
           </AppButton>
+          <AppButton
+            id="detail-clear-stars"
+            class="justify-between!"
+            :disabled="stars === null"
+            @click="rate(0)"
+          >
+            {{ copy.actions.clearStars }}<KeyCap :k="CAPS.zero.k" />
+          </AppButton>
           <ComingButton class="justify-between!" @press="sayEditComing">
             {{ copy.edit.shot }}<KeyCap :k="copy.edit.keycap.k" :name="copy.edit.keycap.name" />
           </ComingButton>
@@ -497,7 +542,10 @@ onBeforeUnmount(() => sheet.closeLarge())
     class="sm:hidden"
     deciding
     :kept="shot.decision === 'keep'"
+    :stars="shot.name"
+    :rating="stars"
     @keep="sheet.decideAndMove('keep')"
     @clear="sheet.decideAndMove('undecided')"
+    @rate="rate"
   />
 </template>

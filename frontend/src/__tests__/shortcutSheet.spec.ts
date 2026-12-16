@@ -71,7 +71,7 @@ describe('the shortcut sheet', () => {
         (section) => document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent,
       ),
     ).toEqual(['Moving', 'Deciding', 'Viewing', 'Going to', 'App'])
-    expect(rows()).toHaveLength(21)
+    expect(rows()).toHaveLength(23)
   })
 
   it('is a list, not a menu: rows are list items, and no row is a button', async () => {
@@ -116,8 +116,9 @@ describe('the shortcut sheet', () => {
       'polite',
     )
     await type('keep')
-    expect(rows()).toEqual(['Keep shot', 'Clear keep'])
-    expect(document.getElementById('shortcut-sheet-count')?.textContent).toBe('2 shortcuts')
+    // A star keeps the shot too, and Rate shot's note says so.
+    expect(rows()).toEqual(['Keep shot', 'Rate shot', 'Clear keep'])
+    expect(document.getElementById('shortcut-sheet-count')?.textContent).toBe('3 shortcuts')
     expect(dialog().querySelectorAll('section')).toHaveLength(1)
   })
 

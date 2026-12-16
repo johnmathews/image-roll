@@ -6,7 +6,7 @@ A key to press, drawn as a key.
 - The type is IBM Plex Mono at weight 500 and 11px, as `code-small`. The font files hold no ⌘ or ⏎, so the keycap's font stack ends with the system's symbol fonts.
 - It shows the key as the keyboard prints it: a capital letter, "Esc", ⏎. The palette key is "⌘K" on a Mac and "Ctrl K" elsewhere.
 - Two keys that do one job sit side by side, overlapping by `space-0-5`: L and H.
-- **Alternatives** read "or" between them, and a **sequence** reads "then" between its steps: "L or →", "G then R". The word is `caption` in `ink-secondary`, `space-1` from each Keycap. A step that is words, not a key, is set the same way: "⌘K then Log out".
+- **Alternatives** read "or" between them, a **sequence** reads "then" between its steps, and a **range** reads "to" between its first and last key: "L or →", "G then R", "1 to 5". The word is `caption` in `ink-secondary`, `space-1` from each Keycap. A step that is words, not a key, is set the same way: "⌘K then Log out". A range stands for every key in it: "1 to 5" is five keys, each a star.
 - A letter pressed with Shift is a key of its own and reads "⇧A", named "Shift A".
 - **Found:** in the ShortcutSheet, a keycap that one typed character found takes an `ink` border in place of `control-border`.
 - It appears in four places: before a label in the ShortcutBar, after the label inside a Button, at the right of a CommandPalette row, and at the right of a ShortcutSheet row.
