@@ -368,3 +368,56 @@ def test_a_roll_of_only_videos_gets_posters_and_no_photo_groups(
     assert rerank_roll(settings, catalogue, ROLL) == RollSummary(
         roll=ROLL, videos=2, videos_no_poster=1
     )
+
+
+class _Damaged:
+    """A PyAV container whose decoding breaks after ``good`` frames."""
+
+    def __init__(self, container: Any, good: int) -> None:
+        self._container = container
+        self._good = good
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._container, name)
+
+    def __enter__(self) -> _Damaged:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._container.close()
+
+    def decode(self, *streams: Any) -> Any:
+        for index, frame in enumerate(self._container.decode(*streams)):
+            if index == self._good:
+                raise av.error.InvalidDataError(1094995529, "Invalid data")
+            yield frame
+
+
+def damaged_open(monkeypatch: pytest.MonkeyPatch, good: int) -> None:
+    real_open = av.open
+    monkeypatch.setattr(
+        "image_roll.analysis.preview.av.open",
+        lambda *args, **kwargs: _Damaged(real_open(*args, **kwargs), good),
+    )
+
+
+def test_a_clip_damaged_after_its_first_frames_still_gets_the_last_good_frame(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A clip whose decoding breaks before one second keeps the frame it already had.
+    path = tmp_path / "damaged.mov"
+    path.write_bytes(clip_bytes(frames=20))
+    damaged_open(monkeypatch, good=3)
+
+    assert abs(grey_of(read_video_frame(path)) - clip_level(2)) < 4
+
+
+def test_a_clip_damaged_before_any_frame_still_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "damaged.mov"
+    path.write_bytes(clip_bytes(frames=20))
+    damaged_open(monkeypatch, good=0)
+
+    with pytest.raises(av.error.InvalidDataError):
+        read_video_frame(path)

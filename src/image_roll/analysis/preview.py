@@ -152,7 +152,8 @@ def read_video_frame(path: Path) -> Image.Image:
     The frame is the first at or after :data:`POSTER_SECONDS`, or the first
     frame when the container says the clip is shorter. A clip that ends sooner
     with no length in its header gives its last frame. The stream's display
-    rotation is applied in quarter turns. Raises :class:`VideoReadError`, or
+    rotation is applied in quarter turns. A clip whose decoding breaks before
+    that time gives the last frame decoded before the break. Raises :class:`VideoReadError`, or
     PyAV's own error, when no frame can be read.
     """
     with av.open(str(path)) as container:
@@ -162,10 +163,15 @@ def read_video_frame(path: Path) -> Image.Image:
         stream.codec_context.thread_type = "AUTO"
         short = container.duration is not None and container.duration < POSTER_SECONDS * 1e6
         chosen: av.VideoFrame | None = None
-        for frame in container.decode(stream):
-            chosen = frame
-            if short or frame.time is None or frame.time >= POSTER_SECONDS:
-                break
+        try:
+            for frame in container.decode(stream):
+                chosen = frame
+                if short or frame.time is None or frame.time >= POSTER_SECONDS:
+                    break
+        except av.FFmpegError:
+            # Damage before the poster's time: the last good frame will do.
+            if chosen is None:
+                raise
         if chosen is None:
             raise VideoReadError("no frame of it could be decoded")
         return _turned(chosen.to_image(), chosen.rotation)
