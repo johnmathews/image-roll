@@ -15,7 +15,6 @@ from fastapi.testclient import TestClient
 from image_roll.catalogue.models import Decision, RollState
 from image_roll.catalogue.store import RATING_CHANGED, Catalogue
 from image_roll.config import Settings
-from image_roll.demo.build import DEMO_KEEPERS
 from tests.web.support import all_shots, error_of, events, roll_of, shots_of, stills
 
 
@@ -317,14 +316,13 @@ def test_a_roll_past_review_shows_its_keepers_stars(client: TestClient, dataset:
     assert shot_json(client, shot)["rating"] == 5
 
 
-def test_the_demo_roll_keeps_one_shot_with_three_stars_and_one_with_none(
+def test_the_demo_roll_starts_with_no_keeper_and_no_stars(
     reader: TestClient, shared: Settings
 ) -> None:
+    """Contract item 7 as revised: the demo roll starts untouched, and a test rates its own."""
     detail = reader.get(f"/api/rolls/{roll_of(shared).name}").json()
 
-    kept = {
-        shot["name"]: shot["rating"] for shot in all_shots(detail) if shot["decision"] == "keep"
+    assert {(shot["decision"], shot["rating"]) for shot in all_shots(detail)} == {
+        ("undecided", None)
     }
-    assert sorted(kept.values(), key=lambda rating: rating or 0) == [None, 3]
-    assert len(DEMO_KEEPERS) == 2
     assert detail["roll"]["undoable"] == 0

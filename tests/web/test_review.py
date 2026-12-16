@@ -11,7 +11,7 @@ from image_roll.catalogue.models import Decision
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.web import review
-from tests.web.support import as_built, decisions, events, roll_of, stills
+from tests.web.support import decisions, events, roll_of, stills
 
 
 def fail_event(settings: Settings, action: str) -> None:
@@ -36,7 +36,7 @@ def test_a_batch_whose_action_record_fails_changes_no_decision(dataset: Settings
             review.set_decisions(catalogue, roll, shots, Decision.KEEP)
         undoable = review.undoable(catalogue, roll)
 
-    assert decisions(dataset) == as_built(dataset)
+    assert set(decisions(dataset).values()) == {Decision.UNDECIDED}
     assert events(dataset) == before
     assert undoable == 0
 

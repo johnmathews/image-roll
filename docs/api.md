@@ -92,7 +92,7 @@ Search lists passages of image-roll's own docs and asks the documentation server
 8. The command refuses a dataset that holds a roll from any other source, so test pictures never land in a real library by accident. `--force` overrides that.
 9. To start again, delete the folder `IMAGE_ROLL_PHOTOS_ROOT` names and run the command again.
 10. The command ends by naming the two ways to serve the roll: `image-roll serve`, and `image-roll serve --demo-login` for the demo login of §1.2.
-11. Two shots are kept when the roll is built, so the app shows a keeper with stars and one without: the best frame of the bridge burst with 3 stars, and the forest frame with none. Every other shot is undecided. The keeps are recorded as the `demo_decisions` action, not as a review action, so `undoable` is 0 and an undo does not take them back.
+11. Every shot starts undecided and with no stars, and `undoable` is 0. A test that needs a keeper or stars sets them through the API.
 
 ### 2.1 A demo card copy
 
@@ -116,7 +116,7 @@ Search lists passages of image-roll's own docs and asks the documentation server
 
 ### 2.2 A demo roll with files not in Immich
 
-`image-roll demo-upload LEFT_OUT` takes the demo roll past review, so the app's note of files not in Immich (§4.2.2) can be seen and tested without Immich. It marks keep the best shot of each burst and every single, approves the roll, then runs the real upload, archive and close. The bridge burst's best frame keeps its 3 stars, so the upload carries the two XMP sidecars promote writes for it ([promote-upload.md](promote-upload.md) §2.3). The stand-ins are immich-go, a script the command writes into a temporary folder, which contacts no server and writes a log that names the files to leave out as immich-go 0.32.0 names a file it does not upload, and a small Immich on 127.0.0.1, which answers the upload's checksum check and holds every file it is asked about.
+`image-roll demo-upload LEFT_OUT` takes the demo roll past review, so the app's note of files not in Immich (§4.2.2) can be seen and tested without Immich. It marks keep the best shot of each burst and every single, approves the roll, then runs the real upload, archive and close. The stand-ins are immich-go, a script the command writes into a temporary folder, which contacts no server and writes a log that names the files to leave out as immich-go 0.32.0 names a file it does not upload, and a small Immich on 127.0.0.1, which answers the upload's checksum check and holds every file it is asked about.
 
 | `LEFT_OUT` | The roll's `not_in_immich` then lists |
 | --- | --- |

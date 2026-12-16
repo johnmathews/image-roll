@@ -30,7 +30,6 @@ from tests.web.support import (
     all_shots,
     error_of,
     keep_shots,
-    kept_at_start,
     logged_in,
     roll_of,
     shots_of,
@@ -193,11 +192,11 @@ def test_a_state_finds_the_shots_in_it_while_the_roll_is_under_review(
 ) -> None:
     roll = roll_of(dataset).name
     every = len(shots_of(dataset))
-    kept = [shot.id for shot in shots_of(dataset)[:3]] + kept_at_start(dataset)
+    kept = [shot.id for shot in shots_of(dataset)[:3]]
     keep_shots(client, dataset, kept)
 
     assert sorted(shot["id"] for shot in found(client, "kept", roll)["shots"]) == sorted(kept)
-    assert found(client, "undecided", roll)["count"] == every - len(kept)
+    assert found(client, "undecided", roll)["count"] == every - 3
     assert found(client, "rejected", roll)["count"] == 0
 
 
@@ -252,7 +251,7 @@ def test_a_roll_scope_counts_the_matches_in_the_other_rolls(
     assert (in_demo["count"], in_demo["shots"], in_demo["other_rolls"]) == (0, [], 3)
     assert (everywhere["roll"], everywhere["count"], everywhere["other_rolls"]) == (None, 3, None)
     assert {shot["roll"] for shot in everywhere["shots"]} == {plain}
-    assert undecided["count"] == len(shots_of(dataset)) - len(kept_at_start(dataset))
+    assert undecided["count"] == len(shots_of(dataset))
     assert undecided["other_rolls"] == 3
 
 

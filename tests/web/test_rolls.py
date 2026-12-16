@@ -19,7 +19,7 @@ from image_roll.catalogue.models import (
 )
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
-from image_roll.demo.build import DEMO_KEEPERS, DEMO_SHOTS
+from image_roll.demo.build import DEMO_SHOTS
 from image_roll.web.app import create_app
 from image_roll.web.payloads import format_label, video_resolution
 from tests.demo.support import new_settings
@@ -97,8 +97,8 @@ def test_rolls_lists_the_demo_roll_with_its_state_and_counts(
         "created_at": roll.created_at.isoformat(),
         "counts": {
             "shots": len(DEMO_SHOTS),
-            "kept": len(DEMO_KEEPERS),
-            "not_kept": len(DEMO_SHOTS) - len(DEMO_KEEPERS),
+            "kept": 0,
+            "not_kept": len(DEMO_SHOTS),
             "deleted": 0,
             "videos": videos,
         },
@@ -132,9 +132,8 @@ def test_rolls_come_newest_first_and_count_decisions(client: TestClient, dataset
         "videos": 0,
     }
     counts = rolls[1]["counts"]
-    # Two keeps here, beside the two the demo starts with.
-    assert (counts["kept"], counts["deleted"]) == (2 + len(DEMO_KEEPERS), 0)
-    assert counts["not_kept"] == counts["shots"] - 2 - len(DEMO_KEEPERS)
+    assert (counts["kept"], counts["deleted"]) == (2, 0)
+    assert counts["not_kept"] == counts["shots"] - 2
 
 
 @pytest.mark.parametrize(

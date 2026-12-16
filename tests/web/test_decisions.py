@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 from image_roll.catalogue.models import Decision, RollState
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
-from image_roll.demo.build import DEMO_KEEPERS, DEMO_SOURCE
 from image_roll.web.app import create_app
 from image_roll.web.review import DECISION_ACTION, DECISION_UNDONE
 from tests.support.decisions import store_old_reject, stored_decisions
@@ -28,16 +27,13 @@ from tests.web.support import (
 )
 
 DECISION_CHANGED = "decision_changed"
-#: The shots the demo roll starts with kept (ADR-0022). The stills these tests use are not.
-KEPT_AT_START = len(DEMO_KEEPERS)
 
 
 def changes(settings: Settings) -> list[tuple[int | None, str | None, str | None, str]]:
-    """Every decision change since the demo was built: shot, old, new and actor, oldest first."""
+    """Every decision change in the log: shot, old, new and actor, oldest first."""
     return [
         (event.shot_id, event.old, event.new, event.actor)
         for event in events(settings, DECISION_CHANGED)
-        if event.actor != DEMO_SOURCE
     ]
 
 
@@ -78,8 +74,8 @@ def test_a_decision_is_set_logged_and_reported(client: TestClient, dataset: Sett
         "unchanged": [],
         "counts": {
             "shots": total,
-            "kept": 1 + KEPT_AT_START,
-            "not_kept": total - 1 - KEPT_AT_START,
+            "kept": 1,
+            "not_kept": total - 1,
             "deleted": 0,
             "videos": body["counts"]["videos"],
         },
@@ -125,10 +121,7 @@ def test_undo_restores_the_decision_and_the_log_shows_the_action_and_its_reversa
     total = len(shots_of(dataset))
     # Clearing a keep is a decision like any other: the row, the event, the counts, the undo.
     assert cleared["changed"] == [change(shot, "keep", "undecided")]
-    assert (cleared["counts"]["kept"], cleared["counts"]["not_kept"]) == (
-        KEPT_AT_START,
-        total - KEPT_AT_START,
-    )
+    assert (cleared["counts"]["kept"], cleared["counts"]["not_kept"]) == (0, total)
     assert cleared["undoable"] == 2
     assert decisions(dataset)[shot] is Decision.UNDECIDED
 
@@ -139,10 +132,7 @@ def test_undo_restores_the_decision_and_the_log_shows_the_action_and_its_reversa
     assert body["roll"] == roll.name
     assert body["action"] == cleared["action"]
     assert body["restored"] == [change(shot, "undecided", "keep")]
-    assert (body["counts"]["kept"], body["counts"]["not_kept"]) == (
-        1 + KEPT_AT_START,
-        total - 1 - KEPT_AT_START,
-    )
+    assert (body["counts"]["kept"], body["counts"]["not_kept"]) == (1, total - 1)
     assert body["undoable"] == 1
     assert decisions(dataset)[shot] is Decision.KEEP
     assert changes(dataset) == [
@@ -186,7 +176,7 @@ def test_a_batch_is_one_action_and_one_undo_restores_all_of_it(
         change(third, "undecided", "keep"),
     ]
     assert batch["unchanged"] == [first]
-    assert batch["counts"]["kept"] == 3 + KEPT_AT_START
+    assert batch["counts"]["kept"] == 3
     assert batch["undoable"] == 2
     assert len(events(dataset, DECISION_ACTION)) == 2
 
@@ -195,7 +185,7 @@ def test_a_batch_is_one_action_and_one_undo_restores_all_of_it(
         f"/api/rolls/{roll.name}/decisions",
         json={"decision": "undecided", "shot_ids": [first, second, third]},
     ).json()
-    assert cleared["counts"]["kept"] == KEPT_AT_START
+    assert cleared["counts"]["kept"] == 0
     undone = client.post(f"/api/rolls/{roll.name}/undo", json={}).json()
 
     assert undone["action"] == cleared["action"]
@@ -225,7 +215,6 @@ def test_a_batch_is_one_action_and_one_undo_restores_all_of_it(
 def test_each_undo_goes_one_action_further_back_until_nothing_is_left(
     client: TestClient, dataset: Settings
 ) -> None:
-    start = decisions(dataset)
     roll = roll_of(dataset)
     first, second = stills(dataset, 2)
     one = client.put(f"/api/shots/{first}/decision", json={"decision": "keep"}).json()
@@ -238,7 +227,7 @@ def test_each_undo_goes_one_action_further_back_until_nothing_is_left(
 
     assert [body["action"] for body in undone] == [three["action"], two["action"], one["action"]]
     assert [body["undoable"] for body in undone] == [2, 1, 0]
-    assert decisions(dataset) == start
+    assert set(decisions(dataset).values()) == {Decision.UNDECIDED}
 
     before = events(dataset)
     error = error_of(client.post(f"/api/rolls/{roll.name}/undo", json={}), 409, "nothing_to_undo")
@@ -249,7 +238,6 @@ def test_each_undo_goes_one_action_further_back_until_nothing_is_left(
 def test_an_undone_action_stays_undone_when_a_new_action_follows(
     client: TestClient, dataset: Settings
 ) -> None:
-    start = decisions(dataset)
     roll = roll_of(dataset)
     first, second = stills(dataset, 2)
     client.put(f"/api/shots/{first}/decision", json={"decision": "keep"})
@@ -261,7 +249,7 @@ def test_an_undone_action_stays_undone_when_a_new_action_follows(
 
     assert undone["action"] == later["action"]
     error_of(client.post(f"/api/rolls/{roll.name}/undo", json={}), 409, "nothing_to_undo")
-    assert decisions(dataset) == start
+    assert set(decisions(dataset).values()) == {Decision.UNDECIDED}
 
 
 def test_a_batch_names_each_shot_once_and_reports_the_ones_already_there(
@@ -301,7 +289,6 @@ def test_undo_is_per_roll(client: TestClient, dataset: Settings) -> None:
 def test_a_shot_of_another_roll_in_a_batch_is_a_422_and_nothing_changes(
     client: TestClient, dataset: Settings
 ) -> None:
-    start = decisions(dataset)
     roll = roll_of(dataset)
     plain = add_plain_roll(dataset)
     stranger = shots_of(dataset, plain)[0].id
@@ -317,14 +304,13 @@ def test_a_shot_of_another_roll_in_a_batch_is_a_422_and_nothing_changes(
     assert str(stranger) in error["message"]
     assert plain.name in error["message"]
     assert roll.name in error["message"]
-    assert decisions(dataset) == start
+    assert set(decisions(dataset).values()) == {Decision.UNDECIDED}
     assert events(dataset) == before
 
 
 def test_an_unknown_shot_in_a_batch_is_a_404_and_nothing_changes(
     client: TestClient, dataset: Settings
 ) -> None:
-    start = decisions(dataset)
     roll = roll_of(dataset)
     (shot,) = stills(dataset, 1)
 
@@ -335,7 +321,7 @@ def test_an_unknown_shot_in_a_batch_is_a_404_and_nothing_changes(
 
     error = error_of(response, 404, "unknown_shot")
     assert "987654" in error["message"]
-    assert decisions(dataset) == start
+    assert set(decisions(dataset).values()) == {Decision.UNDECIDED}
 
 
 @pytest.mark.parametrize(
@@ -351,14 +337,13 @@ def test_an_unknown_shot_in_a_batch_is_a_404_and_nothing_changes(
 def test_a_decision_body_the_server_cannot_use_is_a_422_that_names_the_field(
     client: TestClient, dataset: Settings, body: Any, names: list[str]
 ) -> None:
-    start = decisions(dataset)
     (shot,) = stills(dataset, 1)
 
     error = error_of(client.put(f"/api/shots/{shot}/decision", json=body), 422, "invalid_request")
 
     for name in names:
         assert name in error["message"]
-    assert decisions(dataset) == start
+    assert set(decisions(dataset).values()) == {Decision.UNDECIDED}
 
 
 def test_a_body_that_is_not_json_is_a_422(client: TestClient, dataset: Settings) -> None:
@@ -388,7 +373,7 @@ def test_a_batch_needs_one_to_five_hundred_positive_shot_ids(
 
     error = error_of(response, 422, "invalid_request")
     assert "shot_ids" in error["message"]
-    assert changes(dataset) == []
+    assert events(dataset, DECISION_CHANGED) == []
 
 
 def test_a_decision_for_an_unknown_shot_or_roll_is_a_404(
@@ -407,7 +392,7 @@ def test_a_decision_for_an_unknown_shot_or_roll_is_a_404(
         "unknown_roll",
     )
     error_of(client.post("/api/rolls/no-such-roll/undo", json={}), 404, "unknown_roll")
-    assert changes(dataset) == []
+    assert events(dataset, DECISION_CHANGED) == []
 
 
 def test_a_decision_on_an_approved_roll_is_a_409_that_says_what_to_do(
@@ -440,7 +425,6 @@ def test_a_batch_that_fails_part_way_changes_nothing_and_leaves_nothing_to_undo(
     dataset: Settings,
 ) -> None:
     """No silent loss: a batch is saved whole with its action, or not at all (issue #5)."""
-    start = decisions(dataset)
     roll = roll_of(dataset)
     first, second, third = stills(dataset, 3)
     with closing(sqlite3.connect(dataset.catalogue_db, autocommit=True)) as connection:
@@ -460,7 +444,7 @@ def test_a_batch_that_fails_part_way_changes_nothing_and_leaves_nothing_to_undo(
         assert client.get(f"/api/rolls/{roll.name}").json()["roll"]["undoable"] == 0
         error_of(client.post(f"/api/rolls/{roll.name}/undo", json={}), 409, "nothing_to_undo")
 
-    assert decisions(dataset) == start
+    assert set(decisions(dataset).values()) == {Decision.UNDECIDED}
     assert events(dataset) == before
 
 
@@ -520,7 +504,6 @@ def test_reject_is_refused_for_one_shot_with_words_that_say_what_replaced_it(
 ) -> None:
     (shot,) = stills(dataset, 1)
     before = events(dataset)
-    stored = stored_decisions(dataset, roll_of(dataset).id)
 
     response = client.put(f"/api/shots/{shot}/decision", json={"decision": "reject"})
 
@@ -531,7 +514,7 @@ def test_reject_is_refused_for_one_shot_with_words_that_say_what_replaced_it(
     assert "Send 'keep', or 'undecided' to clear a keep" in error["message"]
     assert "Nothing was changed" in error["hint"]
     assert stored_decisions(dataset, roll_of(dataset).id)[shots_of(dataset)[0].key] == "undecided"
-    assert stored_decisions(dataset, roll_of(dataset).id) == stored
+    assert set(stored_decisions(dataset, roll_of(dataset).id).values()) == {"undecided"}
     assert events(dataset) == before
 
 

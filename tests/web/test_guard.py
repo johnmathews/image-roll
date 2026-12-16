@@ -18,7 +18,7 @@ from image_roll.catalogue.models import RollState
 from image_roll.config import ENV_ALLOWED_HOSTS, Settings
 from image_roll.web.app import create_app
 from image_roll.web.guard import host_name, same_origin
-from tests.web.support import BASE_URL, as_built, decisions, error_of, logged_in, roll_of, stills
+from tests.web.support import BASE_URL, decisions, error_of, logged_in, roll_of, stills
 
 EVIL = {"Origin": "https://evil.example", "Referer": "https://evil.example/page"}
 
@@ -29,7 +29,7 @@ def unchanged(settings: Settings) -> bool:
     return (
         roll.state is RollState.ANALYSED
         and not (settings.outbox / roll.name).exists()
-        and decisions(settings) == as_built(settings)
+        and {decision.value for decision in decisions(settings).values()} == {"undecided"}
     )
 
 

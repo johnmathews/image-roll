@@ -3,7 +3,8 @@
 // and keeps the shot; X clears the keep and its stars; Z undoes; a phone rates from the star row
 // under the shot detail; a closed roll shows its keepers' stars and takes no new rating.
 //
-// These need the server half (W9): the decision's `rating` and each shot's `rating` in the API.
+// The demo roll starts with nothing kept and no stars: each test keeps and rates its own shots,
+// through the keys or through the API (`rate` in support/pipeline.ts).
 import type { Page } from '@playwright/test'
 
 import {
@@ -22,22 +23,14 @@ const toast = (page: Page) => page.locator('[data-part="toast"]')
 /** The stars after Kept on a tile: one image named "3 stars", absent when there are none. */
 const starsOn = (page: Page, id: number) => tile(page, id).locator('[data-part="stars"]')
 
-test('the demo roll keeps one shot with 3 stars and one with none', async ({ demo }) => {
-  const shots = readingOrder(await apiRoll(demo))
-  expect(shots.filter((shot) => shot.rating === 3)).toHaveLength(1)
-  expect(shots.filter((shot) => shot.decision === 'keep' && shot.rating === null)).toHaveLength(1)
-  // Only a kept shot has stars.
-  for (const shot of shots) if (shot.decision !== 'keep') expect(shot.rating, shot.name).toBeNull()
-})
-
 test('3 keeps an undecided shot with 3 stars, draws them after Kept, and moves on', async ({
   page,
   freshDemo,
 }) => {
-  const order = readingOrder(await apiRoll(freshDemo)).filter((s) => s.decision !== 'keep')
+  // The second shot: the sheet opens on the first, and a click on the focused tile opens it.
+  const first = readingOrder(await apiRoll(freshDemo))[1]!
   await openSheet(page, freshDemo)
-  await tile(page, order[0]!.id).click()
-  const first = order[0]!
+  await tile(page, first.id).click()
 
   await page.keyboard.press('3')
 
@@ -56,7 +49,7 @@ test('0 clears the stars and keeps the shot; the same rating again changes nothi
   page,
   freshDemo,
 }) => {
-  const shot = readingOrder(await apiRoll(freshDemo))[0]!
+  const shot = readingOrder(await apiRoll(freshDemo))[1]!
   await rate(freshDemo, shot.id, 4)
   await openSheet(page, freshDemo)
   await tile(page, shot.id).click()
@@ -84,7 +77,7 @@ test('0 clears the stars and keeps the shot; the same rating again changes nothi
 })
 
 test('X clears the keep and its stars, and Z brings both back', async ({ page, freshDemo }) => {
-  const shot = readingOrder(await apiRoll(freshDemo))[0]!
+  const shot = readingOrder(await apiRoll(freshDemo))[1]!
   await rate(freshDemo, shot.id, 3)
   await openSheet(page, freshDemo)
   await tile(page, shot.id).click()
@@ -107,7 +100,7 @@ test('X clears the keep and its stars, and Z brings both back', async ({ page, f
 })
 
 test('Z undoes a rating: the shot is undecided again', async ({ page, freshDemo }) => {
-  const shot = readingOrder(await apiRoll(freshDemo)).find((s) => s.decision !== 'keep')!
+  const shot = readingOrder(await apiRoll(freshDemo))[1]!
   await openSheet(page, freshDemo)
   await tile(page, shot.id).click()
   await page.keyboard.press('5')
@@ -128,14 +121,16 @@ test.describe('a phone at 390px', () => {
     page,
     freshDemo,
   }) => {
-    const order = readingOrder(await apiRoll(freshDemo)).filter((s) => s.decision !== 'keep')
+    // The second shot and the one after it: the first tap on a tile that is not focused
+    // focuses it, and the second opens it.
+    const [, shot, next] = readingOrder(await apiRoll(freshDemo))
     await openSheet(page, freshDemo)
     await expect(page.locator('[data-part="phone-bar"]')).toBeVisible()
     await expect(page.locator('#phone-stars')).toHaveCount(0)
 
-    await tile(page, order[0]!.id).tap()
-    await tile(page, order[0]!.id).tap()
-    const row = page.getByRole('radiogroup', { name: `Stars for ${order[0]!.name}` })
+    await tile(page, shot!.id).tap()
+    await tile(page, shot!.id).tap()
+    const row = page.getByRole('radiogroup', { name: `Stars for ${shot!.name}` })
     await expect(row).toBeVisible()
     await expect(row.getByRole('radio')).toHaveCount(5)
     // The panel's control is the desktop's: a phone has the row.
@@ -150,9 +145,9 @@ test.describe('a phone at 390px', () => {
     ).toBe(true)
 
     await row.getByRole('radio', { name: '2 stars' }).tap()
-    await expect(page.getByRole('heading', { level: 1 })).toContainText(order[1]!.name)
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(next!.name)
     await expect
-      .poll(async () => shotOf(await apiRoll(freshDemo), order[0]!.id))
+      .poll(async () => shotOf(await apiRoll(freshDemo), shot!.id))
       .toMatchObject({ decision: 'keep', rating: 2 })
   })
 })
@@ -162,7 +157,7 @@ test('a closed roll shows its keepers’ stars and takes no new rating', async (
   freshDemo,
 }) => {
   const order = readingOrder(await apiRoll(freshDemo))
-  const rated = order[0]!
+  const rated = order[1]!
   await keepAllBut(
     freshDemo,
     order,
