@@ -16,6 +16,7 @@ import type { Decision, Shot } from '@/api/types'
 import * as copy from '@/lib/copy'
 import { isVideo } from '@/lib/navigation'
 import {
+  formatTagOf,
   isKept,
   lengthOf,
   rankOf,
@@ -166,7 +167,7 @@ const label = computed(() =>
       <PhotoTag v-if="suggestion" :pick="suggestion.pick" class="absolute top-2 left-2">
         {{ suggestion.text }}
       </PhotoTag>
-      <PhotoTag class="absolute bottom-2 left-2">{{ shot.format_label }}</PhotoTag>
+      <PhotoTag class="absolute bottom-2 left-2">{{ formatTagOf(shot) }}</PhotoTag>
       <!-- The play disc of a video with a poster: in the middle, over the picture. -->
       <span
         v-if="video && shot.thumb_url && !failed"

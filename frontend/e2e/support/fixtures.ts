@@ -121,6 +121,7 @@ export interface ApiShot {
   decision: 'keep' | 'undecided'
   outcome: null | 'kept' | 'not_kept' | 'set_aside' | 'deleted'
   duration_seconds: number | null
+  resolution: null | { width: number; height: number }
   thumb_url: string | null
   analysis: null | {
     score: number | null

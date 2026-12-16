@@ -72,13 +72,14 @@ def test_analyse_a_roll_prints_one_summary_line(
 
     captured = capsys.readouterr()
     assert captured.out.splitlines() == [
-        f"{ROLL}: analysed 4 shots in 3 groups. 1 with no preview, 1 video skipped, "
-        "3 previews made, 0 reused."
+        f"{ROLL}: analysed 4 shots in 3 groups. 1 with no preview, 1 video (1 with no "
+        "poster), 3 previews made, 0 reused."
     ]
     assert captured.err == ""
     with Catalogue.open(settings.catalogue_db) as catalogue:
         assert catalogue.get_roll(ROLL).state is RollState.ANALYSED
-        assert len(catalogue.list_analysis_groups(catalogue.get_roll(ROLL).id)) == 3
+        # Three groups of photos, and the video's own.
+        assert len(catalogue.list_analysis_groups(catalogue.get_roll(ROLL).id)) == 4
 
 
 def test_analysing_again_reports_the_reused_previews(
@@ -91,8 +92,8 @@ def test_analysing_again_reports_the_reused_previews(
     assert run(["analyse", ROLL], settings) == 0
 
     assert capsys.readouterr().out.splitlines() == [
-        f"{ROLL}: analysed 4 shots in 3 groups. 1 with no preview, 1 video skipped, "
-        "0 previews made, 3 reused."
+        f"{ROLL}: analysed 4 shots in 3 groups. 1 with no preview, 1 video (1 with no "
+        "poster), 0 previews made, 3 reused."
     ]
 
 
@@ -104,7 +105,7 @@ def test_the_summary_uses_singular_words_for_one(
     assert run(["analyse", ROLL], settings) == 0
 
     assert capsys.readouterr().out.splitlines() == [
-        f"{ROLL}: analysed 1 shot in 1 group. 0 with no preview, 0 videos skipped, "
+        f"{ROLL}: analysed 1 shot in 1 group. 0 with no preview, 0 videos, "
         "1 preview made, 0 reused."
     ]
 
@@ -214,7 +215,8 @@ def test_rerank_rewrites_the_ranking_from_the_tuning_file_and_touches_no_file(
         groups = catalogue.list_analysis_groups(catalogue.get_roll(ROLL).id)
         suggestions = [shot.suggestion for group in groups for shot in group.shots]
         assert suggestions.count(Suggestion.REJECT) == 3
-        assert suggestions.count(Suggestion.NONE) == 1  # the shot with no preview
+        # The shot with no preview, and the video, which is never suggested.
+        assert suggestions.count(Suggestion.NONE) == 2
 
 
 def test_rerank_of_a_roll_that_was_never_analysed_says_to_analyse_it(

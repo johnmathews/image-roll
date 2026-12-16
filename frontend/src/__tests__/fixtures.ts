@@ -18,6 +18,7 @@ export function shot(id: number, overrides: Partial<Shot> = {}): Shot {
       { kind: 'raw', format: 'dng' },
     ],
     duration_seconds: null,
+    resolution: null,
     analysis: {
       position: 0,
       rank: 1,

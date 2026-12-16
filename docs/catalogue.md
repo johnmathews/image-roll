@@ -1,6 +1,6 @@
 # Catalogue
 
-**Status:** active. **Last updated:** 2026-12-15. **Last verified:** 2026-12-15 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-15 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
 
 > Purpose
 >
@@ -258,12 +258,12 @@ One row per group of shots in an analysed roll.
 | --- | --- |
 | `id` | primary key. A new analysis of the roll gives new ids |
 | `roll_id` | the group's roll |
-| `position` | the group's place in the roll from 0, by its earliest shot. Unique within the roll |
+| `position` | the group's place in the roll from 0, by its earliest shot, the videos' groups after every group of photos. Unique within the roll |
 | `kind` | `burst`, `similar` or `single` (`GroupKind`) |
 
 ### 10.2 `analysis_shots`
 
-One row per analysed shot. A video has no row. A shot of a roll that has not been analysed has no row.
+One row per analysed shot. A video's row holds its poster, or the reason it has none, and no hash, digest, signal, score, rank or suggestion: it sits alone in a `single` group after the photos' groups ([analysis.md](analysis.md) §2.5). A shot of a roll that has not been analysed has no row, and nor has a video of a roll analysed before videos had posters.
 
 | Column | Meaning |
 | --- | --- |

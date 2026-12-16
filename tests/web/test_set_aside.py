@@ -191,13 +191,14 @@ def test_a_missing_preview_says_where_the_original_is_at_each_stage(
 ) -> None:
     """The original is in the inbox, then in ``library/`` or ``_rejected/``, then deleted."""
     name = roll_of(dataset).name
-    videos = shape_shots(dataset, ShotShape.VIDEO)
+    # The demo's second video is a stand-in with no poster.
+    videos = shape_shots(dataset, ShotShape.VIDEO)[1:]
     raws = shape_shots(dataset, ShotShape.RAW)
     left = previewed(client, name)[0]
     left_key = keys_of(dataset, [left])[0]
 
     video = error_of(client.get(f"/api/shots/{videos[0].id}/preview"), 404, "no_preview")
-    assert f"in the inbox, in 00_inbox/{name}" in video["hint"]
+    assert "The original is safe in the inbox." in video["hint"]
     raw = error_of(client.get(f"/api/shots/{raws[0].id}/preview"), 404, "no_preview")
     assert "The original is safe in the inbox." in raw["hint"]
     assert f"image-roll analyse {name}" in raw["hint"]

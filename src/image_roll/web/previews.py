@@ -19,6 +19,7 @@ from image_roll.catalogue.models import (
     REJECT_RETENTION,
     REVIEWABLE_ROLL_STATES,
     Roll,
+    RollState,
     Shot,
     ShotShape,
     Stage,
@@ -66,10 +67,15 @@ def preview_response(
             "closed, and its preview was removed then.",
             f"{where.sentence} Open the file itself to look at it.",
         )
-    if shot.shape is ShotShape.VIDEO:
+    if analysis is None and shot.shape is ShotShape.VIDEO and roll.state is not RollState.INGESTED:
+        # Rolls analysed before ADR-0021 have no row for a video.
         raise _no_preview(
-            f"{name} is a video, and analysis makes no preview of a video.",
-            f"Open the video file itself. {where.sentence}",
+            f"{name} has no poster: its roll {roll.name!r} was analysed before analysis made "
+            "posters of videos.",
+            f"{_SAFE} Analyse the roll again to make its posters: {again}"
+            if reviewable
+            else f"{where.sentence} The roll is past review, so no poster is made now. Open the "
+            "video file itself to look at it.",
         )
     if analysis is None:
         raise _no_preview(

@@ -74,3 +74,9 @@
 - image-roll follows the latest stable release of Immich, immich-go and every library and tool. A new major version of Immich is adopted only after a test upload passes on a test instance. Pins stay and are moved forward by a reviewed change. (0012)
 
 - **In force:** 0012
+
+## 7. Analysis
+
+- Analysis reads one frame of each video through PyAV, whose wheels bundle FFmpeg: the first frame at or after 1 second, upright by the stream's rotation. It is cached as the video's proxies like a photo's. The video's analysis row holds that poster, or the reason there is none, and never a reading, score, rank or suggestion. ([analysis.md](../analysis.md) §2.5.) (0021)
+
+- **In force:** 0021

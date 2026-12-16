@@ -267,7 +267,11 @@ def roll_detail(
     roll: Roll,
     rankings: Mapping[int, ShotRanking] | None = None,
 ) -> Json:
-    """A roll arranged for the contact sheet: groups, then the shots analysis left out.
+    """A roll arranged for the contact sheet: groups, then the shots analysis did not score.
+
+    A video's result sits alone in a group of its own (``docs/analysis.md`` §2.5).
+    That group is left out of ``groups`` and the video is listed in ``not_scored``,
+    with its result, as a shot of a roll not analysed yet is listed with none.
 
     ``rankings`` replaces the stored rank, score and suggestion of the shots it
     names. A ranking preview passes it, and nothing is stored.
@@ -293,9 +297,13 @@ def roll_detail(
         )
 
     groups = catalogue.list_analysis_groups(roll.id)
+    results: dict[int, ShotAnalysis] = {}
     grouped: set[int] = set()
     group_list: list[Json] = []
     for group in groups:
+        results.update((result.shot_id, result) for result in group.shots)
+        if any(by_id[result.shot_id].shape is ShotShape.VIDEO for result in group.shots):
+            continue
         grouped.update(result.shot_id for result in group.shots)
         listed = [shot_json(by_id[result.shot_id], result) for result in group.shots]
         listed.sort(key=_best_first)
@@ -305,7 +313,9 @@ def roll_detail(
     return {
         "roll": summary,
         "groups": group_list,
-        "not_scored": [shot_json(shot, None) for shot in shots if shot.id not in grouped],
+        "not_scored": [
+            shot_json(shot, results.get(shot.id)) for shot in shots if shot.id not in grouped
+        ],
     }
 
 
@@ -376,10 +386,33 @@ def shot_summary(
             ),
             None,
         ),
+        "resolution": video_resolution(files) if shot.shape is ShotShape.VIDEO else None,
         "analysis": None if analysis is None else _analysis_json(analysis, ranking),
         "thumb_url": _preview_url(shot, ProxySize.THUMBNAIL) if has_preview else None,
         "preview_url": _preview_url(shot, ProxySize.PREVIEW) if has_preview else None,
     }
+
+
+#: A ``Rotation`` exiftool reads from a video that turns it a quarter: its width and height swap.
+_QUARTER_TURNS = frozenset({90, 270, -90, -270})
+
+
+def video_resolution(files: Sequence[FileRecord]) -> Json | None:
+    """The size of the shot's video as it is shown: ``{"width": 1080, "height": 1920}``.
+
+    It is exiftool's stored width and height from ingest, swapped when the
+    file's ``Rotation`` is a quarter turn (a phone's portrait clip). ``None``
+    when no video file of the shot has both.
+    """
+    for record in files:
+        metadata = record.metadata
+        if record.kind is not FileKind.VIDEO or metadata.width is None or metadata.height is None:
+            continue
+        width, height = metadata.width, metadata.height
+        if metadata.extra.get("Rotation") in _QUARTER_TURNS:
+            width, height = height, width
+        return {"width": width, "height": height}
+    return None
 
 
 def _preview_url(shot: Shot, size: ProxySize) -> str:
@@ -544,8 +577,10 @@ def _tile_reasons(found: FoundShot) -> list[str]:
 def _found_json(found: FoundShot, outcome: str | None, state: str, reasons: list[str]) -> Json:
     shot = found.shot
     discarded = bool(found.stages) and found.stages <= _DISCARDED_STAGES
+    # A video's result holds its poster only: it is in no group of the sheet and never suggested.
+    video = shot.shape is ShotShape.VIDEO
     group = None
-    if found.group_id is not None:
+    if found.group_id is not None and not video:
         group = {"id": found.group_id, "position": found.group_position}
     return {
         "id": shot.id,
@@ -559,7 +594,7 @@ def _found_json(found: FoundShot, outcome: str | None, state: str, reasons: list
         "model": shot.model,
         "group": group,
         "reasons": reasons,
-        "suggestion": None if found.suggestion is None else _SUGGESTIONS[found.suggestion],
+        "suggestion": None if found.suggestion is None or video else _SUGGESTIONS[found.suggestion],
         "decision": shot.decision.shown.value,
         "outcome": outcome,
         "state": state,

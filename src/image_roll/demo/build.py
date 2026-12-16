@@ -6,8 +6,9 @@ over-exposure). The plan covers every shot shape and every state the contact
 sheet draws. ``write_demo_card`` turns it into files, and ``build_demo_roll``
 runs the real ingest and the real analysis on them.
 
-RAW files are stand-ins that no decoder reads, and the videos are copies of one
-small clip. Their metadata comes from :class:`DemoMetadataReader`, so nothing
+RAW files are stand-ins that no decoder reads. A video of a drawn scene is a
+short clip of it, written with PyAV, and a video of no scene is a stand-in no
+decoder reads. Their metadata comes from :class:`DemoMetadataReader`, so nothing
 here needs exiftool or a camera file.
 """
 
@@ -19,9 +20,10 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from importlib import resources
+from functools import cache
 from pathlib import Path, PurePosixPath
 
+import av
 import numpy as np
 import pillow_heif
 from PIL import Image, ImageFilter
@@ -45,10 +47,16 @@ _CAMERA = ("Demo", "Demo Camera")
 _PHONE = ("Demo", "Demo Phone")
 _CAMERA_FOLDER = PurePosixPath("DCIM/100DEMO")
 _PHONE_FOLDER = PurePosixPath("DCIM/101PHONE")
-#: The clip every demo video is a copy of: half a second, 32 by 24 pixels, H.264.
-_CLIP_SECONDS = 0.5
-_CLIP_SIZE = (32, 24)
-_CLIP_CODEC = "avc1"
+#: Every demo clip: 12 frames at 10 a second, 1920 by 1080, MPEG-4 Part 2 in a QuickTime file.
+#: The sheet reads its length as 0:01 and its tag as "MOV 1080p". Analysis takes the frame
+#: at 1 second as its poster.
+_CLIP_RATE = 10
+_CLIP_FRAMES = 12
+_CLIP_SECONDS = _CLIP_FRAMES / _CLIP_RATE
+_CLIP_SIZE = (1920, 1080)
+_CLIP_CODEC = "mp4v"
+#: How far a clip pans across its scene between two frames, in pixels of the drawn scene.
+_CLIP_PAN = 4
 #: How strong the fine detail of a sharp frame is, as the spread of its grain.
 _GRAIN = 9.0
 _JPEG_QUALITY = 92
@@ -155,7 +163,8 @@ def _plan() -> tuple[DemoShot, ...]:
     add(DemoShot("", "beach", 1200.0, ("JPG",), burst="beach", best=True))
     add(DemoShot("", "beach", 1200.6, ("JPG",), burst="beach", shift=6, gain=1.9))
     add(DemoShot("", "beach", 1201.2, ("JPG",), burst="beach", shift=12, blur=1.2))
-    add(DemoShot("", "clip", 1260, ("MOV",)))
+    # A clip of the beach a minute after its burst, and later a video no decoder reads.
+    add(DemoShot("", "beach", 1260, ("MOV",)))
     add(DemoShot("", "forest", 1500, ("JPG",), portrait=True))
     lake = burst("lake", 1800, [(1.3, 0), (0.0, 8), (0.8, 16), (1.9, 24), (5.0, 32)], ("JPG",))
     # The same pixels as the burst's best frame, written a few seconds later.
@@ -207,7 +216,6 @@ def write_demo_card(folder: Path, seed: int = DEFAULT_SEED) -> DemoCard:
     with other grain, so no file of one card has the checksum of a file of the
     other. Every file on a card has content of its own.
     """
-    clip = resources.files("image_roll.demo").joinpath("assets", "tiny.mov").read_bytes()
     files: dict[PurePosixPath, FileMetadata] = {}
     pictures: dict[str, Image.Image] = {}
     for index, shot in enumerate(DEMO_SHOTS):
@@ -238,9 +246,17 @@ def write_demo_card(folder: Path, seed: int = DEFAULT_SEED) -> DemoCard:
                     content_identifier=identifier,
                 )
             elif extension == "MOV":
-                # A QuickTime file is a list of atoms. One more ``free`` atom keeps it a
-                # valid clip and makes this copy's bytes its own.
-                target.write_bytes(clip + struct.pack(">I", 8 + len(tag)) + b"free" + tag)
+                if shot.scene in SCENES:
+                    # A QuickTime file is a list of atoms. One more ``free`` atom keeps it a
+                    # valid clip and makes this copy's bytes its own.
+                    clip = _clip(shot.scene)
+                    target.write_bytes(clip + struct.pack(">I", 8 + len(tag)) + b"free" + tag)
+                else:
+                    target.write_bytes(
+                        b"A stand-in for a video file. No decoder reads it.\n" + tag + b"\n"
+                    )
+                # The stand-in gets the clip's metadata too, like a damaged file whose header
+                # exiftool could still read.
                 files[rel_path] = FileMetadata(
                     capture_time=when,
                     utc_offset_minutes=UTC_OFFSET_MINUTES,
@@ -271,6 +287,36 @@ def write_demo_card(folder: Path, seed: int = DEFAULT_SEED) -> DemoCard:
                 target.write_bytes(b"A file of a type image-roll does not know.\n" + tag + b"\n")
                 files[rel_path] = FileMetadata()
     return DemoCard(root=folder, files=files)
+
+
+@cache
+def _clip(scene: str) -> bytes:
+    """A short clip panning across the scene, cut to 16:9 and written with PyAV.
+
+    The scene is drawn once. The same scene gives the same bytes, and the clip is
+    made once per process.
+    """
+    buffer = io.BytesIO()
+    width, height = _CLIP_SIZE
+    drawn = SCENES[scene](0)
+    crop_width = drawn.width - _CLIP_PAN * (_CLIP_FRAMES - 1)
+    crop_height = crop_width * height // width
+    top = (drawn.height - crop_height) // 2
+    with av.open(buffer, "w", format="mov") as output:
+        stream = output.add_stream("mpeg4", rate=_CLIP_RATE)
+        stream.codec_context.width = width
+        stream.codec_context.height = height
+        stream.codec_context.pix_fmt = "yuv420p"
+        stream.codec_context.bit_rate = 4_000_000
+        for index in range(_CLIP_FRAMES):
+            left = index * _CLIP_PAN
+            box = (left, top, left + crop_width, top + crop_height)
+            frame = drawn.crop(box).resize(_CLIP_SIZE)
+            for packet in stream.encode(av.VideoFrame.from_image(frame)):
+                output.mux(packet)
+        for packet in stream.encode():
+            output.mux(packet)
+    return buffer.getvalue()
 
 
 def _is_live(shot: DemoShot) -> bool:

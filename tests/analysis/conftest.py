@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+import av
 import numpy as np
 import pillow_heif
 import pytest
@@ -157,14 +158,75 @@ def raw_shot(key: str, data: bytes, capture_time: datetime | None) -> NewShot:
     )
 
 
-def video_shot(key: str, capture_time: datetime | None) -> NewShot:
-    data = b"not really a movie: " + key.encode()
+def video_shot(key: str, capture_time: datetime | None, data: bytes | None = None) -> NewShot:
+    """A shot of one MOV. With no ``data`` it holds bytes no decoder reads."""
+    if data is None:
+        data = b"not really a movie: " + key.encode()
     return NewShot(
         key,
         (NewFile(f"{key}.MOV", data, FileKind.VIDEO, "mov"),),
         shape=ShotShape.VIDEO,
         capture_time=capture_time,
     )
+
+
+# --- clips ---------------------------------------------------------------------------------
+
+#: The frame rate of every test clip. Frame ``i`` starts at ``i / CLIP_RATE`` seconds.
+CLIP_RATE = 10
+
+
+def clip_level(index: int) -> int:
+    """The grey of frame ``index`` of a test clip, so a poster tells which frame it is."""
+    return 40 + 8 * index
+
+
+def clip_bytes(
+    *,
+    frames: int = 15,
+    size: tuple[int, int] = (64, 48),
+    rotation: int = 0,
+    container: str = "mov",
+) -> bytes:
+    """A clip PyAV writes in memory, in MPEG-4 Part 2, ``CLIP_RATE`` frames a second.
+
+    Frame ``i`` is grey at :func:`clip_level` with its left quarter white, so
+    the white tells which way up a poster is. ``rotation`` is the display
+    rotation in degrees counter-clockwise, as FFmpeg stores it: -90 is what a
+    phone writes for a portrait clip, which exiftool reads as ``Rotation`` 90.
+    """
+    buffer = io.BytesIO()
+    width, height = size
+    with av.open(buffer, "w", format=container) as output:
+        stream = output.add_stream("mpeg4", rate=CLIP_RATE)
+        stream.codec_context.width = width
+        stream.codec_context.height = height
+        stream.codec_context.pix_fmt = "yuv420p"
+        if rotation:
+            stream.set_display_rotation(rotation)
+        for index in range(frames):
+            pixels = np.full((height, width, 3), clip_level(index), dtype=np.uint8)
+            pixels[:, : width // 4] = 255
+            for packet in stream.encode(av.VideoFrame.from_ndarray(pixels, format="rgb24")):
+                output.mux(packet)
+        for packet in stream.encode():
+            output.mux(packet)
+    return buffer.getvalue()
+
+
+def sound_only_bytes() -> bytes:
+    """A MOV with one audio stream and no video."""
+    buffer = io.BytesIO()
+    with av.open(buffer, "w", format="mov") as output:
+        stream = output.add_stream("pcm_s16le", rate=8000, layout="mono")
+        samples = np.zeros((1, 800), dtype=np.int16)
+        frame = av.AudioFrame.from_ndarray(samples, format="s16", layout="mono")
+        frame.sample_rate = 8000
+        for packet in stream.encode(frame):
+            output.mux(packet)
+        for packet in stream.encode():
+            output.mux(packet)
+    return buffer.getvalue()
 
 
 def _make_read_only(folder: Path) -> None:
