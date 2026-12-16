@@ -58,6 +58,10 @@ SEARCH_TIMEOUT = 5.0
 MAX_REPLY_BYTES = 1024 * 1024
 #: The shortest query searched, in characters.
 MIN_QUERY = 2
+#: The most docs searches that wait for the slot at once. Each waits for the searches
+#: ahead of it, up to :data:`SEARCH_TIMEOUT` each, so the last waits at most 40 s. One
+#: person's open tabs stay far below it.
+MAX_WAITING = 8
 #: What joins the headings of a passage's section path.
 SECTION_SEPARATOR = " \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} "
 
@@ -464,7 +468,9 @@ class DocsSearches:
     supersedes only its own panel's: one still waiting when a newer one from its panel
     arrives, one handed the slot after that, and one whose browser has gone by its turn
     are never sent and answer :attr:`DocsState.SUPERSEDED` (``docs/api.md`` §4.15 item 7).
-    A panel's id is forgotten once it has no search waiting.
+    A panel's id is forgotten once it has no search waiting. At most :data:`MAX_WAITING`
+    searches wait: one more, from a panel with none waiting, is never sent and answers
+    :attr:`DocsState.NO_ANSWER`, so many tab ids cannot hold the server's memory or the slot.
 
     The state lives in this process. ``serve`` runs one uvicorn process with one worker,
     so one instance in the app sees every search. Ask is not held by it.
@@ -498,6 +504,13 @@ class DocsSearches:
                 self._waiting.remove(older)
                 older.woken.set()  # superseded: it answers at once
             if self._busy:
+                if len(self._waiting) >= MAX_WAITING:
+                    logger.warning(
+                        "A docs search was not sent: %d searches were already waiting for "
+                        "the documentation server.",
+                        MAX_WAITING,
+                    )
+                    return DocsResult(DocsState.NO_ANSWER)
                 if not await self._wait(_Waiter(tab, number)):
                     return DocsResult(DocsState.SUPERSEDED)
             else:

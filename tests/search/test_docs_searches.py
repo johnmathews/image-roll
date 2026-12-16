@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 
 import pytest
 
 from image_roll.search.docs import (
+    MAX_WAITING,
     DocsResult,
     DocsSearches,
     DocsServer,
@@ -106,6 +108,51 @@ def test_a_search_whose_browser_has_gone_by_its_turn_is_never_sent() -> None:
         assert searches.sent == ["a", "c"]
 
     asyncio.run(scenario())
+
+
+def test_a_search_past_the_cap_on_waiting_searches_is_never_sent_and_answers_no_answer(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """#54 C1: one client with many tab ids must not queue a waiter per id."""
+
+    async def scenario() -> None:
+        searches, gate = Searches(), DocsSearches()
+        first = asyncio.create_task(gate.run(searches("first", hold=True), here, "t0"))
+        await turn()
+        waiting = [
+            asyncio.create_task(gate.run(searches(f"w{n}"), here, f"t{n}"))
+            for n in range(1, MAX_WAITING + 1)
+        ]
+        await turn()
+        assert not any(task.done() for task in waiting)
+
+        # One more from a new tab is refused at once and never sent.
+        refused = await asyncio.wait_for(gate.run(searches("over"), here, "t-over"), timeout=1)
+        assert refused == DocsResult(DocsState.NO_ANSWER)
+        assert gate.tabs_tracked == MAX_WAITING  # the waiting tabs only: the refused one is gone
+
+        # A newer search from a tab already waiting replaces its own: it is not refused.
+        replaced = asyncio.create_task(gate.run(searches("w1-newer"), here, "t1"))
+        assert await asyncio.wait_for(waiting[0], timeout=1) == SUPERSEDED
+
+        searches.held["first"].set()
+        assert await first == OK
+        assert await asyncio.wait_for(replaced, timeout=1) == OK
+        for task in waiting[1:]:
+            assert await asyncio.wait_for(task, timeout=1) == OK
+        assert "over" not in searches.sent
+        assert searches.sent[:2] == ["first", "w2"]
+        assert sorted(searches.sent) == sorted(
+            ["first", "w1-newer", *(f"w{n}" for n in range(2, MAX_WAITING + 1))]
+        )
+        assert gate.tabs_tracked == 0
+
+    with caplog.at_level(logging.WARNING, logger="image_roll.search"):
+        asyncio.run(scenario())
+    assert [record.getMessage() for record in caplog.records] == [
+        f"A docs search was not sent: {MAX_WAITING} searches were already waiting for the "
+        "documentation server."
+    ]
 
 
 def test_a_search_that_fails_frees_the_slot_for_the_next() -> None:
