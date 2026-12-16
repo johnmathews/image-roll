@@ -1,6 +1,6 @@
 # Ingest
 
-**Status:** active. **Last updated:** 2026-12-13. **Last verified:** 2026-12-13 ([tests](../tests/ingest/test_run.py), [one-read tests](../tests/ingest/test_one_read.py), [copy tests](../tests/ingest/test_copy.py), [re-insert tests](../tests/ingest/test_reinsert.py), [progress tests](../tests/progress/), on a synthetic card, and on a real 117 GB card on a VM guest with an NFS dataset: one roll of 1844 files, copied once and read back from the dataset, in 37 minutes ([runbook.md](runbook.md) §8)). **Supersedes:** none. **Covers:** `src/image_roll/ingest/`, `src/image_roll/progress/`.
+**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-13 ([tests](../tests/ingest/test_run.py), [one-read tests](../tests/ingest/test_one_read.py), [copy tests](../tests/ingest/test_copy.py), [re-insert tests](../tests/ingest/test_reinsert.py), [progress tests](../tests/progress/), on a synthetic card, and on a real 117 GB card on a VM guest with an NFS dataset: one roll of 1844 files, copied once and read back from the dataset, in 37 minutes ([runbook.md](runbook.md) §8)). **Supersedes:** none. **Covers:** `src/image_roll/ingest/`, `src/image_roll/progress/`.
 
 > Purpose
 >
@@ -227,7 +227,7 @@ A full disk under the catalogue, or a catalogue that refuses writes, stops the r
 
 ## 9. Progress
 
-Each new card file is read once (§5), so a card of 100 GB takes about as long as the reader needs to read it once: some 20 minutes at 85 MB/s, plus the metadata. While it runs, the command reports its progress to a file that the review app reads (`GET /api/progress`, [api.md](api.md) §4.11). `image-roll analyse` reports the same way ([analysis.md](analysis.md) §1).
+Each new card file is read once (§5). On the guest, with the dataset on NFS, photo files copy at about 50 MB/s and long videos at about 68 MB/s, against a card that reads at 85 MB/s: a 117 GB card takes about 35 minutes, plus the metadata. Each file costs a fixed 0.2 s or so to create, flush and name on the dataset, which dominates for photos. A reader thread that overlaps the card read with the write gained nothing (#45, 2026-12-16). While it runs, the command reports its progress to a file that the review app reads (`GET /api/progress`, [api.md](api.md) §4.11). `image-roll analyse` reports the same way ([analysis.md](analysis.md) §1).
 
 1. **Where.** One JSON file per run, `<run id>.json`, in `progress/` beside the catalogue (`Settings.progress_dir`). With `IMAGE_ROLL_CATALOGUE_DB` set to local disk, as on an install whose dataset is a network share, the progress files are on local disk too. The folder is made at the first write.
 2. **How.** Each write goes to a temporary file in the same folder, which is then renamed over the record, so a reader never sees half a record. A run writes at most once a second, and at once at every phase change and at the end.
@@ -269,7 +269,7 @@ result.roll_path  # 00_inbox/<roll>
 
 ## 11. Not verified on real hardware
 
-1. No real card has been ingested. The tests use a synthetic card on the test machine's own disk, with the source made read-only by file mode.
+1. The tests use a synthetic card on the test machine's own disk, with the source made read-only by file mode. One real card has been ingested (the stamp above).
 2. Read errors are simulated by a file object that raises. A card pulled from a real reader has not been tried.
 3. Read-only rolls rely on file modes. On a dataset whose filesystem ignores or refuses `chmod` (some SMB and NFS mounts), the roll stays writable and each run prints a warning. The tests simulate both answers. This has not been tried on such a mount.
 4. A run flushes each copy and each folder to disk before the catalogue write. Behaviour after a power cut has not been tried, and on NFS it depends on the server.
@@ -281,4 +281,4 @@ result.roll_path  # 00_inbox/<roll>
 10. The check for a catalogued copy (§6.3) costs one `lstat` per duplicate file. Its time on a card of thousands of files over a network share has not been measured.
 11. Progress (§9) has not been watched on a real card. The rate, the ETA and the 60-second stall rule are tested with a clock moved by hand, and `METADATA_SECONDS_PER_FILE` is an estimate, not a measurement.
 12. The read-back's request to drop the cache (§5) is tested by watching the call. Whether the guest's NFS client honours it has not been shown: the client's read counters in `/proc/self/mountstats` should rise by the file's size during a read-back. On macOS `F_NOCACHE` may still serve pages that are already cached.
-13. The time a real card takes with one read has not been measured, nor the cost of the lookup of paths and sizes (§3.3) on a catalogue of many retired rolls: SQLite reads the files tables in full for each 500 paths.
+13. The copy rate of one real card is measured (§9). The cost of the lookup of paths and sizes (§3.3) on a catalogue of many retired rolls has not been measured: SQLite reads the files tables in full for each 500 paths.
