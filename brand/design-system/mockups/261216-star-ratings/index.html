@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stars on keepers</title>
+<meta name="claude:search" content="A design mockup for star ratings on kept photos in a review app: where 1 to 5 stars sit on a contact-sheet tile, how a rating is drawn, how a phone sets stars without number keys, and whether a star key moves to the next shot. Live grids of photo tiles in dark and light themes, the shot detail and full-screen views, the shortcut bar and the shortcut sheet.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). Four questions about stars on keepers:
+  where they sit on a tile, how a rating is drawn, how a phone sets them, and whether a star key
+  moves on. proto.js draws every screen live in the components' previews' markup; every
+  proposed value is a --candidate-* property in proto.css. Dark first, then light.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-16, 64px);
+    max-width: 1200px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 80ch; }
+  .mockup-head h1, .option h2, .question h2, .option h3 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p, .question > p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .question { display: grid; gap: var(--space-8); }
+  .question > p { max-width: 82ch; }
+  .question-head { display: grid; gap: var(--space-2); }
+  .option { display: grid; gap: var(--space-4, 16px); }
+  .option > p { max-width: 82ch; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  .panes { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4, 16px); }
+  .panes.is-phones { grid-template-columns: repeat(auto-fill, minmax(min(100%, 424px), 1fr)); }
+  .pane { min-width: 0; background: var(--canvas); color: var(--ink); border: 1px solid var(--line);
+          border-radius: var(--radius-lg, 10px); padding: var(--space-4, 16px); overflow-x: auto; display: grid; gap: var(--space-3); align-content: start; }
+  .pane-label { color: var(--ink-secondary); margin: 0; }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .switch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); border: 0; padding: 0; margin: 0; }
+  .switch legend { float: left; margin-right: var(--space-2); color: var(--ink-secondary); padding: 0; }
+  .switch button { font: inherit; height: 28px; padding: 0 var(--space-3); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }
+  .switch button:hover { background: var(--tile); }
+  .switch button[aria-pressed="true"] { background: var(--tile); border-color: var(--control-border); }
+  .facts { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); max-width: 82ch; }
+  table.costs { border-collapse: collapse; max-width: 100%; }
+  table.costs th, table.costs td { text-align: left; vertical-align: top; padding: var(--space-1-5) var(--space-3) var(--space-1-5) 0; border-bottom: 1px solid var(--line); }
+  table.costs th { color: var(--ink-secondary); font-weight: 400; }
+  .wide { overflow-x: auto; }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-16 · image-roll · open · issue #7</p>
+    <h1 class="title-1">Stars on keepers</h1>
+    <p class="body"><strong class="label">Decided</strong> (John, 2026-12-16): in review the keys 1 to 5 give the focused shot that many stars, and a star keeps the shot. A keeper with no stars goes to Immich unrated. At promote the rating is written beside each file as an XMP sidecar, <code>xmp:Rating</code> 1 to 5. Keep or nothing stays (ADR-0013): there is no reject, and stars sit on top of keep.</p>
+    <p class="body"><strong class="label">Proposed, to confirm:</strong> 0 clears the stars and leaves the keep. U or X clears the keep and its stars. Z undoes either. A star press on a shot that already has that rating changes nothing, as P on a kept shot does.</p>
+    <p class="body">Four questions: where the stars sit on a tile, how a rating is drawn, how a phone sets them, and whether a star key moves on. The shot detail, the large view and the keys further down follow the recommended answers.</p>
+    <p class="body">Stays as it is: the keep loop, the word Kept and its tick, the caption’s lines, the 4px ring on the current shot (call 89), the grid, and every colour role. Each desktop screen is drawn at the width it has in a 1000px window, the narrowest with five columns: a tile is 136px wide there. Phones are 390px.</p>
+    <p class="body">Try it: click any screen, then 1 to 5, 0, P, U, Z, L H (and J K on a sheet). A phone takes taps. <a href="try.html">try.html</a> is a whole roll at the window’s size, with a switch for each answer and the theme.</p>
+  </header>
+
+  <!-- ===== Question 1 ===== -->
+  <section class="question" aria-labelledby="q1-h">
+    <div class="question-head">
+      <h2 class="title-2" id="q1-h">1. Where the stars sit on the tile</h2>
+      <p class="body">Each sheet is Group 7 with every state: 22 kept with 5 stars and the Pick tag, 23 kept with 3 stars and focused, 21 kept with no stars, 24 kept with 1 star, 25 undecided with Suggested skip. A shot that is not kept never shows stars. Every option draws the stars as question 2’s option 1.</p>
+    </div>
+
+    <section class="option" id="q1a" data-recommended aria-labelledby="q1a-h">
+      <div class="option-head"><h3 class="title-3" id="q1a-h">A. In the state line, after Kept</h3><span class="label option-tag">Option A</span></div>
+      <p class="body">The stars follow the word Kept on the caption’s second line, <code>space-1-5</code> after it, 11px each with 1px between (<code>--candidate-star-size</code>, <code>--candidate-star-gap</code>), in <code>keep</code>: a glyph takes its word’s colour (foundations, Glyphs). The photo is untouched, and the stars read as part of the state, which they are. Cost: “Kept” and five stars take 111px, so on a tile under about 150px (a 1000px to 1100px window) the rank drops to a line of its own, at the right, on a 5-star shot; 22 shows it.</p>
+      <p class="body"><strong class="label">Recommended:</strong> the state is said where it is always said, nothing new covers the photo, and green keeps one meaning, kept, now with a degree.</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">Desktop, 1000px window · dark</p><div class="sr-scroll"><div data-sheet='{"set":"states","place":"A","glyph":"1","toast":"Kept DSCF4128 with 3 stars."}'></div></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">Desktop, 1000px window · light</p><div class="sr-scroll"><div data-sheet='{"set":"states","place":"A","glyph":"1"}'></div></div></div>
+      </div>
+      <ul class="measures caption">
+        <li data-fg="var(--keep)" data-bg="var(--tile)" data-min="3">The stars on the band</li>
+        <li data-fg="var(--focus)" data-bg="var(--keep)">The ring against the stars (no minimum: shape tells them apart)</li>
+      </ul>
+    </section>
+
+    <section class="option" id="q1b" aria-labelledby="q1b-h">
+      <div class="option-head"><h3 class="title-3" id="q1b-h">B. A tag at the photo’s top right</h3><span class="label option-tag">Option B</span></div>
+      <p class="body">A PhotoTag of its own at the top right, <code>space-2</code> from the corner: solid <code>canvas</code>, the stars in <code>ink</code>, like every tag. The top left keeps Pick or Suggested skip, and the bottom corners keep the formats and a video’s length, so no corner holds two tags. The caption does not change. Cost: a fourth tag over the photo, and a rating in <code>ink</code> on a tag, which reads like the analysis’s Pick: a tag is a hint everywhere else, and the stars are the reviewer’s call.</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">Desktop, 1000px window · dark</p><div class="sr-scroll"><div data-sheet='{"set":"states","place":"B","glyph":"1"}'></div></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">Desktop, 1000px window · light</p><div class="sr-scroll"><div data-sheet='{"set":"states","place":"B","glyph":"1"}'></div></div></div>
+      </div>
+      <ul class="measures caption">
+        <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="4.5">The stars on the tag</li>
+      </ul>
+    </section>
+
+    <section class="option" id="q1c" aria-labelledby="q1c-h">
+      <div class="option-head"><h3 class="title-3" id="q1c-h">C. Stars in grease pencil</h3><span class="label option-tag">Option C</span></div>
+      <p class="body">Stars drawn by hand on the photo’s top right, as a photographer stars a contact sheet: one stroke each, in the loop’s <code>keep</code> wax over its <code>canvas</code> halo, 18px tall (<code>--candidate-pencil-star</code>), each a little different and always the same, seeded by the shot’s number. The mark never stands alone (foundations, the pencil mark, rule 1), so the caption says it too: “Kept · 3 stars”. Cost: a second pencil mark, a new shape for PencilMark, and a mark whose contrast depends on the photo under it; on a busy photo five stars crowd the corner.</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">Desktop, 1000px window · dark</p><div class="sr-scroll"><div data-sheet='{"set":"states","place":"C"}'></div></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">Desktop, 1000px window · light</p><div class="sr-scroll"><div data-sheet='{"set":"states","place":"C"}'></div></div></div>
+      </div>
+      <ul class="measures caption">
+        <li data-fg="var(--keep)" data-bg="var(--canvas)" data-min="3">The stars against their halo</li>
+        <li data-fg="var(--keep)" data-bg="var(--tile)" data-min="4.5">“· 3 stars” in the caption</li>
+      </ul>
+    </section>
+
+    <div class="wide">
+      <table class="costs caption">
+        <thead><tr><th scope="col"></th><th scope="col">A. State line</th><th scope="col">B. Tag</th><th scope="col">C. Grease pencil</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">New token</th><td>None</td><td>None</td><td>None</td></tr>
+          <tr><th scope="row">New in the system</th><td>The star glyph</td><td>The star glyph, a fourth PhotoTag</td><td>A pencil star in PencilMark, the words “· 3 stars”</td></tr>
+          <tr><th scope="row">Over the photo</th><td>Nothing new</td><td>A tag at the top right</td><td>Up to five drawn stars at the top right</td></tr>
+          <tr><th scope="row">Colour</th><td><code>keep</code>, the state’s colour</td><td><code>ink</code>, a tag’s colour</td><td><code>keep</code>, the pencil’s colour</td></tr>
+          <tr><th scope="row">Readable at a glance across the sheet</th><td>Yes, under each photo</td><td>Yes, on each photo</td><td>Yes, on each photo, most on light photos</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ===== Question 2 ===== -->
+  <section class="question" aria-labelledby="q2-h">
+    <div class="question-head">
+      <h2 class="title-2" id="q2-h">2. How a rating is drawn</h2>
+      <p class="body">Drawn in question 1’s option A. The same choice holds for B’s tag. C draws its stars by hand, as many as the rating.</p>
+    </div>
+
+    <section class="option" id="q2a" data-recommended aria-labelledby="q2a-h">
+      <div class="option-head"><h3 class="title-3" id="q2a-h">1. Filled stars, as many as the rating</h3><span class="label option-tag">Option 1</span></div>
+      <p class="body">Three stars for 3. A keeper with no stars shows nothing more than today: “Kept” and its tick. The length of the row is the rating, so a sheet’s 5s stand out at a glance.</p>
+      <p class="body"><strong class="label">Recommended:</strong> an unrated keeper, which goes to Immich unrated, looks exactly as a keeper does today; the stars appear only where the reviewer gave them.</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">Desktop, 1000px window · dark</p><div class="sr-scroll"><div data-sheet='{"set":"states","place":"A","glyph":"1"}'></div></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">Desktop, 1000px window · light</p><div class="sr-scroll"><div data-sheet='{"set":"states","place":"A","glyph":"1"}'></div></div></div>
+      </div>
+    </section>
+
+    <section class="option" id="q2b" aria-labelledby="q2b-h">
+      <div class="option-head"><h3 class="title-3" id="q2b-h">2. Five places, the rating filled</h3><span class="label option-tag">Option 2</span></div>
+      <p class="body">Every keeper shows five places: the rating filled, the rest outlined in <code>keep</code> at 1.1px. A keeper with no stars shows five outlines, which says “no stars yet” and invites a rating. Cost: every keeper’s state line grows by five glyphs, so at this width every keeper’s rank drops to a line of its own; the rated and the unrated look alike from a distance, and the outlines are the thinnest green on the sheet.</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">Desktop, 1000px window · dark</p><div class="sr-scroll"><div data-sheet='{"set":"states","place":"A","glyph":"2"}'></div></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">Desktop, 1000px window · light</p><div class="sr-scroll"><div data-sheet='{"set":"states","place":"A","glyph":"2"}'></div></div></div>
+      </div>
+      <ul class="measures caption">
+        <li data-fg="var(--keep)" data-bg="var(--tile)" data-min="3">An empty place’s outline on the band</li>
+      </ul>
+    </section>
+
+    <section class="option" id="q2c" aria-labelledby="q2c-h">
+      <div class="option-head"><h3 class="title-3" id="q2c-h">3. One star and the figure</h3><span class="label option-tag">Option 3</span></div>
+      <p class="body">One star and the rating in IBM Plex Mono, “3”, as the system sets every count. The shortest form, and exact. A keeper with no stars shows nothing more. Cost: a 5 and a 3 look alike until read, so the sheet no longer shows its best shots at a glance.</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">Desktop, 1000px window · dark</p><div class="sr-scroll"><div data-sheet='{"set":"states","place":"A","glyph":"3"}'></div></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">Desktop, 1000px window · light</p><div class="sr-scroll"><div data-sheet='{"set":"states","place":"A","glyph":"3"}'></div></div></div>
+      </div>
+    </section>
+  </section>
+
+  <!-- ===== Question 3 ===== -->
+  <section class="question" aria-labelledby="q3-h">
+    <div class="question-head">
+      <h2 class="title-2" id="q3-h">3. Setting stars on a phone</h2>
+      <p class="body">A phone has no number keys, so the PhoneActionBar needs a way in. In every option a star is a 44px target, lit in <code>keep</code> up to the rating and outlined in <code>ink-secondary</code> above it, and a tap on the shot’s own rating clears its stars, as 0 does. Tap a tile, then a star.</p>
+    </div>
+
+    <section class="option" id="q3a" aria-labelledby="q3a-h">
+      <div class="option-head"><h3 class="title-3" id="q3a-h">P1. Stars in both bars</h3><span class="label option-tag">Option P1</span></div>
+      <p class="body">A row of five stars sits above the bar’s buttons under the contact sheet and under the shot detail. One tap rates the focused shot from either screen. Cost: the bar grows from 53px to 101px on both screens, so the sheet shows less of the roll.</p>
+      <div class="panes is-phones">
+        <div class="pane" data-theme="dark"><p class="label pane-label">Contact sheet, 390px · dark</p><div data-phone='{"set":"phone","view":"sheet","bar":"stars"}'></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">Contact sheet, 390px · light</p><div data-phone='{"set":"phone","view":"sheet","bar":"stars"}'></div></div>
+      </div>
+    </section>
+
+    <section class="option" id="q3b" data-recommended aria-labelledby="q3b-h">
+      <div class="option-head"><h3 class="title-3" id="q3b-h">P2. Stars under the shot detail</h3><span class="label option-tag">Option P2</span></div>
+      <p class="body">The row of five stars sits above Keep shot and Edit shot under the shot detail only, where the photo is the screen’s width. The contact sheet’s bar stays as it is. A whole roll can already be reviewed from the shot detail with Next shot (call 64), so a tap on a star there rates and loads the next shot, as Keep shot does.</p>
+      <p class="body"><strong class="label">Recommended:</strong> a rating is judged on a large photo, not on a 165px tile; the sheet keeps its room, and the shot detail on a phone matches the side panel’s stars on a desktop.</p>
+      <div class="panes is-phones">
+        <div class="pane" data-theme="dark"><p class="label pane-label">Shot detail, 390px · dark</p><div data-phone='{"set":"phone","view":"detail","bar":"stars","toast":"Kept DSCF4127 with 5 stars."}'></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">Shot detail, 390px · light</p><div data-phone='{"set":"phone","view":"detail","bar":"stars"}'></div></div>
+        <div class="pane" data-theme="dark"><p class="label pane-label">Contact sheet, unchanged, 390px · dark</p><div data-phone='{"set":"phone","view":"sheet","bar":"plain"}'></div></div>
+      </div>
+      <ul class="measures caption">
+        <li data-fg="var(--keep)" data-bg="var(--canvas)" data-min="3">A lit star on the bar</li>
+        <li data-fg="var(--ink-secondary)" data-bg="var(--canvas)" data-min="3">An empty star on the bar</li>
+      </ul>
+    </section>
+
+    <section class="option" id="q3c" aria-labelledby="q3c-h">
+      <div class="option-head"><h3 class="title-3" id="q3c-h">P3. A Stars button</h3><span class="label option-tag">Option P3</span></div>
+      <p class="body">The bar gains a fourth button, “Stars”. A tap swaps the bar’s buttons for the five stars and “Back”; a tap on a star rates the shot and the bar comes back. The bar keeps its height. Cost: two taps for every rating, four buttons in 390px, and a bar that changes under the thumb.</p>
+      <div class="panes is-phones">
+        <div class="pane" data-theme="dark"><p class="label pane-label">Contact sheet, 390px · dark</p><div data-phone='{"set":"phone","view":"sheet","bar":"button"}'></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">After a tap on Stars, 390px · light</p><div data-phone='{"set":"phone","view":"sheet","bar":"button","open":true}'></div></div>
+      </div>
+    </section>
+  </section>
+
+  <!-- ===== Question 4 ===== -->
+  <section class="question" aria-labelledby="q4-h">
+    <div class="question-head">
+      <h2 class="title-2" id="q4-h">4. Does a star key move on?</h2>
+      <p class="body">P and U decide and then move to the next shot (call 64). A star is a decision too.</p>
+      <ul class="facts body">
+        <li><strong class="label">Yes, as P does</strong> (recommended): one key per shot, 3 keeps with 3 stars and the next shot is focused. The toast names the shot just rated, so the rating is never out of sight. 0 moves on too, as U does.</li>
+        <li><strong class="label">No, focus stays</strong>: the stars show on the shot just rated, and L moves on. Two keys per rated shot, and a different rule from P’s.</li>
+      </ul>
+      <fieldset class="switch caption" id="moveon">
+        <legend>After a star key, on every screen of this page</legend>
+        <button type="button" data-v="yes" aria-pressed="true">Move to the next shot</button>
+        <button type="button" data-v="no" aria-pressed="false">Stay on the shot</button>
+      </fieldset>
+    </div>
+  </section>
+
+  <!-- ===== With the recommended answers ===== -->
+  <section class="question" aria-labelledby="rec-h">
+    <div class="question-head">
+      <h2 class="title-2" id="rec-h">With the recommended answers: the shot detail, the large view and the keys</h2>
+      <p class="body">A in the state line, drawn as filled stars, P2 on a phone, and a star key that moves on. Group 8 here: 28 has 3 stars.</p>
+    </div>
+
+    <section class="option" aria-labelledby="sd-h">
+      <h3 class="title-3" id="sd-h">The shot detail</h3>
+      <p class="body">The state line says “Kept” and the stars, as on the tile. Under it, a new section “Stars”: five star buttons, 28px each (the button’s height), lit in <code>keep</code> up to the rating and outlined in <code>ink-secondary</code> above, with “1 to 5” in keycaps. A click on a star sets it, and keeps the shot. The buttons gain “Clear stars” with 0, off when the shot has none. The large photo stays clean (call 13).</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">Desktop, 1000px window · dark</p><div class="sr-scroll"><div data-detail='{"set":"detail","toast":"Kept DSCF4133 with 3 stars."}'></div></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">Desktop, 1000px window · light</p><div class="sr-scroll"><div data-detail='{"set":"detail"}'></div></div></div>
+      </div>
+      <ul class="measures caption">
+        <li data-fg="var(--keep)" data-bg="var(--panel)" data-min="3">A lit star on the side panel</li>
+        <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="3">An empty star on the side panel</li>
+      </ul>
+    </section>
+
+    <section class="option" aria-labelledby="lv-h">
+      <h3 class="title-3" id="lv-h">The large view</h3>
+      <p class="body">The bar’s shot words gain the stars after Kept. Its keys gain “1 to 5” with the five stars as buttons, the bar’s height, and “0 Clear stars”. The bar wraps to a second row at this width, as it already does on a phone.</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">Desktop, 1000px window · dark</p><div class="sr-scroll"><div data-large='{"set":"detail"}'></div></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">Desktop, 1000px window · light</p><div class="sr-scroll"><div data-large='{"set":"detail","toast":"Rated DSCF4133 3 stars."}'></div></div></div>
+      </div>
+    </section>
+
+    <section class="option" aria-labelledby="sb-h">
+      <h3 class="title-3" id="sb-h">The shortcut bar</h3>
+      <p class="body">“1 to 5 Rate” joins after “U Clear”: the Keycap gains “to” for a range, beside its “or” and “then”. Today’s bar holds one row at a 1000px window (776px of hints in 791px). With “1 to 5 Rate” it takes two rows below a window of about 1090px; with “0 Clear stars” as well, below about 1190px. The recommendation lists 1 to 5 and leaves 0 to the shortcut sheet, the side panel’s “Clear stars” button and the large view, as Z and ⇧A are left out of the bar today. Under the shot detail the bar lists 1 to 5 alone either way.</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">Under the contact sheet today, for comparison · dark</p><div class="sr-scroll"><div data-bar='{"kind":"today"}'></div></div>
+          <p class="label pane-label">Under the contact sheet, recommended: 1 to 5 without 0 · dark</p><div class="sr-scroll"><div data-bar='{"kind":"sheet-no-zero"}'></div></div>
+          <p class="label pane-label">Under the contact sheet, with 0 too · dark</p><div class="sr-scroll"><div data-bar='{"kind":"sheet"}'></div></div>
+          <p class="label pane-label">Under the shot detail · dark</p><div class="sr-scroll"><div data-bar='{"kind":"detail"}'></div></div>
+          <p class="label pane-label">On an approved roll: no stars, as no Keep · dark</p><div class="sr-scroll"><div data-bar='{"kind":"approved"}'></div></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">Under the contact sheet, recommended: 1 to 5 without 0 · light</p><div class="sr-scroll"><div data-bar='{"kind":"sheet-no-zero"}'></div></div>
+          <p class="label pane-label">Under the shot detail · light</p><div class="sr-scroll"><div data-bar='{"kind":"detail"}'></div></div></div>
+      </div>
+    </section>
+
+    <section class="option" aria-labelledby="ss-h">
+      <h3 class="title-3" id="ss-h">The shortcut sheet</h3>
+      <p class="body">Deciding gains “Rate shot” (1 to 5) and “Clear stars” (0), after Keep shot; “Clear keep” says its stars go too. A rule at a row’s left marks the three rows this page adds or changes; it is not part of the sheet. Typing “star” finds all three.</p>
+      <div class="panes">
+        <div class="pane" data-theme="dark"><p class="label pane-label">Opened with ? · dark</p><div data-ss='{"id":"ssd"}'></div></div>
+        <div class="pane" data-theme="light"><p class="label pane-label">Opened with ? · light</p><div data-ss='{"id":"ssl"}'></div></div>
+      </div>
+    </section>
+
+    <section class="option" aria-labelledby="w-h">
+      <h3 class="title-3" id="w-h">The words</h3>
+      <div class="wide">
+        <table class="costs caption">
+          <thead><tr><th scope="col">Press</th><th scope="col">On</th><th scope="col">The toast says</th></tr></thead>
+          <tbody>
+            <tr><td>3</td><td>An undecided shot</td><td>Kept DSCF4128 with 3 stars.</td></tr>
+            <tr><td>3</td><td>A keeper with no stars or another rating</td><td>Rated DSCF4128 3 stars.</td></tr>
+            <tr><td>3</td><td>A keeper with 3 stars</td><td>Nothing: nothing changed (it still moves on)</td></tr>
+            <tr><td>0</td><td>A keeper with stars</td><td>Cleared the stars on DSCF4128. (“the star” for one)</td></tr>
+            <tr><td>0</td><td>A shot with no stars</td><td>Nothing</td></tr>
+            <tr><td>U or X</td><td>A keeper with 3 stars</td><td>Cleared the keep and the 3 stars on DSCF4128.</td></tr>
+            <tr><td>Z</td><td>After any of these</td><td>Undone. DSCF4128 is kept with 3 stars again. / Undone. DSCF4128 is undecided again.</td></tr>
+            <tr><td></td><td>A tile’s name for a screen reader</td><td>Shot 23, DSCF4128, kept, 3 stars, score 88, 2 of 5 in its group</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </section>
+</main>
+
+<script src="photos.js"></script>
+<script src="proto.js"></script>
+<script>
+  SR.mountAll()
+  // Question 4's switch: every screen reads it at the next star key; the shortcut sheets redraw.
+  const moveon = document.getElementById('moveon')
+  moveon.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-v]')
+    if (!b) return
+    SR.settings.moveOn = b.dataset.v === 'yes'
+    for (const each of moveon.querySelectorAll('button')) each.setAttribute('aria-pressed', String(each === b))
+    for (const el of document.querySelectorAll('[data-ss]')) SR.shortcutSheet(el, JSON.parse(el.dataset.ss))
+  })
+</script>
+<script>
+  // Measures: for each <li data-fg data-bg data-min>, the WCAG contrast of the two colours in each
+  // theme, resolved inside the option (so --candidate-* values apply), written after the label.
+  (() => {
+    const rgb = (value, scope, theme) => {
+      const probe = document.createElement('span')
+      probe.dataset.theme = theme
+      probe.style.color = value
+      scope.append(probe)
+      const computed = getComputedStyle(probe).color
+      probe.remove()
+      const parts = computed.match(/-?[\d.]+(e-?\d+)?/g).map(Number)
+      return computed.startsWith('color(') ? parts.slice(0, 3).map((c) => c * 255) : parts.slice(0, 3)
+    }
+    const lum = (c3) => c3
+      .map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    for (const li of document.querySelectorAll('.measures li[data-fg]')) {
+      const scope = li.closest('.option') || document.body
+      const min = Number(li.dataset.min || 0)
+      const results = ['dark', 'light'].map((theme) => {
+        const r = ratio(rgb(li.dataset.fg, scope, theme), rgb(li.dataset.bg, scope, theme))
+        return { theme, r, ok: !min || r >= min }
+      })
+      li.dataset.pass = results.every((x) => x.ok) ? 'yes' : 'no'
+      li.append(`: ${results.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.ok ? '' : ' (below ' + min + ':1)'}`).join(', ')}`)
+    }
+  })()
+</script>

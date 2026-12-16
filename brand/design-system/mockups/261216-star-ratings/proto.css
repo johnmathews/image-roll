@@ -1,0 +1,205 @@
+/* The screens for the 261216-star-ratings mockup. The tile and band rules are copied from
+   ../../project/components/ShotTile/preview.html and ShotGroup/preview.html, with the current
+   shot's 4px ring of call 89. The Button, Keycap, ShortcutBar, PhoneActionBar, ShotDetail,
+   LargeView, Toast and ShortcutSheet rules are copied from their previews. Only the rules under
+   "Stars" are new, and every proposed value is a --candidate-* property. */
+
+/* ---- The system's pieces ---- */
+.sr-screen { font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; color: var(--ink); }
+.sr-screen p, .sr-screen h1, .sr-screen h2, .sr-screen h3, .sr-screen ul, .sr-screen dl, .sr-screen dd, .sr-screen figure { margin: 0; padding: 0; }
+.sr-screen ul { list-style: none; }
+.sr-screen :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.glyph { width: 12px; height: 12px; flex: none; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; font-family: var(--font-sans); }
+.btn-secondary { border-color: var(--control-border); }
+.btn-secondary:hover, .btn-quiet:hover { background: var(--tile); }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
+kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
+.then { color: var(--ink-secondary); }
+
+/* ShortcutBar */
+.keys { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); background: var(--canvas); }
+.key { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; color: var(--ink-secondary); line-height: 20px; }
+.key kbd + kbd { margin-left: calc(-1 * var(--space-0-5)); }
+.key[aria-disabled="true"] { opacity: 0.4; }
+.key .then { margin: 0 calc(-1 * var(--space-0-5)); }
+.key.is-new { color: var(--ink); }
+
+/* Toast */
+.toast { display: inline-flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); background: var(--panel); color: var(--ink); border: 1px solid var(--control-border); border-radius: var(--radius-md); box-shadow: var(--shadow-overlay); }
+.toast .btn { height: 26px; padding: 0 var(--space-2); }
+.toast.is-plain { padding-right: var(--space-3); }
+
+/* ShotGroup: a band of film. */
+.sr-sheet { display: grid; grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr)); gap: var(--space-4); align-content: start;
+  padding: var(--space-4) var(--space-6); background: var(--canvas); outline: none; }
+.sr-sheet.is-phone { --cols: 2; padding: var(--space-3) calc(var(--space-3) + var(--space-1-5)); }
+.sr-sheet:focus-visible { box-shadow: inset 0 0 0 1px var(--control-border); }
+.group { position: relative; display: grid; grid-column: span var(--n); grid-template-columns: subgrid; gap: var(--space-2) var(--space-4);
+  align-content: start; min-width: 0; margin-inline: calc(-1 * var(--space-1-5)); padding: var(--space-5) var(--space-1-5);
+  background: var(--tile); border-radius: var(--radius-sm); }
+.is-phone .group { grid-column: 1 / -1; }
+.group::before, .group::after { content: ""; position: absolute; left: var(--space-2); right: var(--space-2); height: 5px;
+  background: repeating-linear-gradient(90deg, var(--canvas) 0 8px, transparent 8px 18px); }
+.group::before { top: var(--space-1-5); }
+.group::after { bottom: var(--space-1-5); }
+.group-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
+.group-meta { color: var(--ink-secondary); }
+
+/* ShotTile */
+.tag { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); white-space: nowrap; }
+.tag-pick { background: var(--ink); color: var(--on-ink); }
+.shot { min-width: 0; display: grid; gap: var(--space-2); align-content: start; border-radius: var(--radius-md); cursor: default; }
+.shot.is-current { outline: 4px solid var(--focus); outline-offset: 2px; }
+.shot-photo { position: relative; aspect-ratio: 3 / 2; }
+.photo { position: absolute; inset: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--canvas); }
+.photo > svg { display: block; width: 100%; height: 100%; }
+.shot-photo .tag { position: absolute; }
+.shot-photo .at-top { top: var(--space-2); left: var(--space-2); }
+.shot-photo .at-bottom { left: var(--space-2); bottom: var(--space-2); }
+.cap { display: grid; gap: var(--space-0-5); min-width: 0; }
+.cap-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+.shot-id { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shot-no { margin-right: var(--space-1-5); }
+.shot-file { color: var(--ink-secondary); font-weight: 400; }
+.score { white-space: nowrap; }
+.score .caption { margin-right: var(--space-1); color: var(--ink-secondary); }
+.state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+.state[data-state="kept"] { color: var(--keep); }
+.state[data-state="undecided"] { color: var(--ink-secondary); }
+.rank { color: var(--ink-secondary); white-space: nowrap; }
+.reasons { color: var(--ink); }
+/* PencilMark: a canvas-coloured halo under the wax keeps the line visible on any photo. */
+.pencil { position: absolute; inset: -5px; width: calc(100% + 10px); height: calc(100% + 10px); overflow: visible; pointer-events: none; }
+.pencil path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.pencil .halo { stroke: var(--canvas); stroke-width: 9.5; opacity: 0.55; }
+.pencil .wax { stroke-width: 4.4; stroke: var(--keep); }
+
+/* PhoneActionBar */
+.touch { display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); background: var(--canvas); }
+.touch .btn { flex: 1; height: 36px; padding: 0 var(--space-1-5); }
+
+/* ShotDetail */
+.detail { background: var(--canvas); }
+.detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
+.detail-where { color: var(--ink-secondary); }
+.detail-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; }
+.detail-main { min-width: 0; align-self: start; }
+.detail-photo { position: relative; align-self: start; margin: var(--space-8); aspect-ratio: 3 / 2; }
+.detail-photo .tag { position: absolute; left: var(--space-2); bottom: var(--space-2); }
+.detail-side { display: grid; gap: var(--space-4); align-content: start; padding: var(--space-4); background: var(--panel); border-left: 1px solid var(--line); }
+.detail-title { display: grid; gap: var(--space-1); }
+.detail-title .cap-row { justify-content: flex-start; align-items: center; }
+.detail-title .shot-no { margin-right: var(--space-2); }
+.detail-h { margin-bottom: var(--space-1); color: var(--ink-secondary); font-weight: 400; }
+.facts { display: grid; gap: var(--space-0-5); margin: 0; }
+.facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.facts dt.caption { color: var(--ink-secondary); }
+.detail-actions { display: grid; gap: var(--space-2); }
+.detail-actions .btn { justify-content: space-between; }
+.shot-nav { display: flex; gap: var(--space-2); align-items: center; padding: 0 var(--space-3) var(--space-3); }
+.shot-nav .btn { flex: 1; min-width: 0; height: 36px; padding: 0 var(--space-1-5); }
+.shot-nav-where { flex: none; color: var(--ink-secondary); }
+.is-phone .detail-body { grid-template-columns: minmax(0, 1fr); }
+.is-phone .detail-photo { margin: var(--space-3); }
+.is-phone .detail-side { border-left: 0; border-top: 1px solid var(--line); padding: var(--space-3); }
+
+/* LargeView */
+.large { position: relative; height: 460px; display: flex; flex-direction: column; background: var(--canvas); }
+.large-stage { flex: 1; min-height: 0; container-type: size; display: grid; place-items: center; }
+.large-photo { position: relative; width: min(calc(100cqw - 32px), calc((100cqh - 32px) * 1.5)); aspect-ratio: 3 / 2; }
+.large-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); background: var(--canvas); }
+.large-id { display: inline-flex; align-items: baseline; gap: var(--space-3); min-width: 0; margin-right: auto; white-space: nowrap; }
+.large-where { color: var(--ink-secondary); }
+.large-keys { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-4); }
+.hint { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; color: var(--ink-secondary); line-height: 20px; padding: 0; margin: 0; border: 0; border-radius: var(--radius-sm); background: transparent; font: inherit; cursor: pointer; }
+.hint kbd + kbd { margin-left: calc(-1 * var(--space-0-5)); }
+.hint:hover { background: var(--tile); color: var(--ink); }
+.hint:disabled { opacity: 0.4; cursor: not-allowed; }
+.large-toast { position: absolute; right: var(--space-5); bottom: 52px; }
+
+/* ShortcutSheet */
+.ss { width: 100%; box-sizing: border-box; display: flex; flex-direction: column; background: var(--panel); color: var(--ink); border: 1px solid var(--control-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-overlay); overflow: hidden; }
+.ss .btn { height: 26px; padding: 0 var(--space-2); }
+.ss-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-2) 0 var(--space-4); min-height: 36px; }
+.ss-search { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-4) var(--space-3); border-bottom: 1px solid var(--line); }
+.ss-search label { color: var(--ink-secondary); }
+.ss-search input { width: 100%; height: 32px; padding: 0 var(--space-2); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+.ss-search input::placeholder { color: var(--ink-secondary); opacity: 1; }
+.ss-body { columns: 12.5rem; column-gap: var(--space-8); padding: var(--space-3) var(--space-4) var(--space-2); }
+.ss-group { break-inside: avoid; padding-bottom: var(--space-4); }
+.ss-h { padding: var(--space-1-5) var(--space-2) var(--space-0-5); color: var(--ink-secondary); }
+.ss-group ul { display: grid; gap: var(--space-0-5); }
+.ss-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); min-height: 28px; padding: var(--space-0-5) var(--space-2); box-sizing: border-box; }
+.ss-row[aria-disabled="true"] { opacity: 0.4; }
+.ss-what { display: grid; min-width: 0; }
+.ss-note, .ss-then { color: var(--ink-secondary); }
+.ss-keys { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+.ss-foot { border-top: 1px solid var(--line); background: transparent; padding-inline: var(--space-4); }
+/* The page marks the rows this question adds or changes, with a rule at their left. Not app. */
+.ss-row.is-new { box-shadow: inset 2px 0 0 var(--control-border); }
+
+/* ---- Stars ---- */
+
+/* The star glyph, 12px box like the others. Filled, or (Q2 option 2's empty places) outlined. */
+.star { width: var(--candidate-star-size); height: var(--candidate-star-size); flex: none; }
+.star path { fill: currentColor; stroke: currentColor; stroke-width: 0.6; stroke-linejoin: round; }
+.star.is-empty path { fill: none; stroke-width: 1.1; }
+.stars { display: inline-flex; align-items: center; gap: var(--candidate-star-gap); }
+.stars-n { margin-left: var(--space-0-5); }
+
+/* A. In the state line, after Kept, in the state word's colour. */
+.state .stars { margin-left: var(--space-1-5); }
+/* Where five stars and the rank do not fit (a tile under about 150px), the rank drops to its own line, at the right. */
+.cap-row.is-state { flex-wrap: wrap; row-gap: var(--space-0-5); }
+.cap-row.is-state .rank { margin-left: auto; }
+
+/* B. A tag at the photo's top right: solid canvas, ink stars, like every tag. */
+.shot-photo .at-top-end { top: var(--space-2); right: var(--space-2); }
+.tag .stars { gap: var(--candidate-star-gap); }
+
+/* C. Stars in grease pencil at the photo's top right, with the loop's halo; the caption says them in words. */
+.pencil-stars { position: absolute; top: var(--space-1-5); right: var(--space-1-5); height: var(--candidate-pencil-star); overflow: visible; pointer-events: none; }
+.pencil-stars path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.pencil-stars .halo { stroke: var(--canvas); stroke-width: 6; opacity: 0.55; }
+.pencil-stars .wax { stroke: var(--keep); stroke-width: 2.7; }
+.stars-words { font-weight: inherit; }
+
+/* The rating control, where a pointer sets stars: five star buttons, lit up to the rating. */
+.rate { display: inline-flex; align-items: center; gap: 0; }
+.rate-star { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-secondary); cursor: pointer; }
+.rate-star:hover { background: var(--tile); }
+.rate-star .star { width: var(--candidate-control-star); height: var(--candidate-control-star); }
+.rate-star.is-lit { color: var(--keep); }
+.rate-keys { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: var(--space-2); }
+.rate-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); }
+/* In the large view's bar the control is smaller, the bar's height. */
+.large-bar .rate-star { width: 22px; height: 22px; }
+.large-bar .rate-star .star { width: 14px; height: 14px; }
+.large-bar .rate-keys { margin: 0 var(--space-1) 0 0; }
+/* On a phone, a row of five in the bar: each star a 44px target. */
+.touch-stars { display: flex; padding: var(--space-1) var(--space-3) 0; background: var(--canvas); border-top: 1px solid var(--line); }
+.touch-stars .rate-star { flex: 1; height: 44px; }
+.touch-stars .rate-star .star { width: 20px; height: 20px; }
+.touch-stars + .touch { border-top: 0; }
+.touch .rate { flex: 5; display: flex; }
+.touch .rate-star { flex: 1; height: 36px; }
+.touch .rate-star .star { width: 18px; height: 18px; }
+
+/* The candidates, on every themed subtree too. */
+.sr-screen, [data-theme] { --candidate-star-size: 11px; --candidate-star-gap: 1px; --candidate-pencil-star: 18px; --candidate-control-star: 16px; }
+
+/* ---- The page's own pieces: the stage round each screen. Not app. ---- */
+.sr-scroll { overflow-x: auto; padding: 8px; margin: -8px; }
+.sr-sheet-wrap { width: 791px; display: grid; gap: var(--space-2); }
+.sr-sheet-wrap.is-phone { width: 390px; }
+.sr-toast-slot { min-height: 44px; display: flex; justify-content: flex-end; padding: 0 var(--space-4); }
+.sr-device { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; background: var(--canvas); }
+.sr-device.is-desktop { width: 791px; }
+.sr-device.is-phone { width: 390px; display: flex; flex-direction: column; }
+.sr-device.is-phone .sr-fill { flex: 1; }
+.sr-device .sr-toast-slot { padding: var(--space-2) var(--space-3); min-height: 0; }
+.sr-device.is-phone .toast { width: 100%; justify-content: space-between; box-sizing: border-box; }
+.sr-moment { display: grid; gap: var(--space-2); min-width: 0; align-content: start; }
+.sr-when { color: var(--ink-secondary); }
