@@ -15,17 +15,23 @@ named ``immich-go``, beside a ``config.json`` that says how to behave. Each run:
    logged as the real immich-go 0.32.0 logged ``UPLOADING`` against Immich 3.4.2 on
    2026-12-13: ``discovered unknown file``, ``<folder>:<name>``, ``useless file``.
    The log ends with summary lines, as the real one does,
-4. prints progress lines to stdout, writes the configured text to stderr and
+4. unless this is a dry run, puts each file of the roll folder it uploads into the fake
+   Immich's holdings (``tests/upload/fake_immich.py``), by its SHA-1. A marker file, and
+   a file the test lists in ``not_uploaded``, is not uploaded. A file the test lists in
+   ``trashed`` is held in Immich's trash,
+5. prints progress lines to stdout, writes the configured text to stderr and
    exits with the configured code. A negative code kills the process with that signal.
 """
 
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 
 def entry(level: str, msg: str, **fields: str) -> str:
@@ -79,6 +85,20 @@ def log_lines(
     return lines
 
 
+def upload(here: Path, folder: Path, markers: list[str], behaviour: dict[str, Any]) -> None:
+    """Put the roll folder's files into the fake Immich's holdings, as an upload would."""
+    path = here / "immich_holdings.json"
+    held = json.loads(path.read_text()) if path.exists() else {}
+    not_uploaded = set(behaviour.get("not_uploaded") or [])
+    trashed = set(behaviour.get("trashed") or [])
+    for file in sorted(folder.rglob("*")):
+        name = file.relative_to(folder).as_posix()
+        if not file.is_file() or name in markers or name in not_uploaded:
+            continue
+        held[hashlib.sha1(file.read_bytes()).hexdigest()] = {"trashed": name in trashed}
+    path.write_text(json.dumps(held))
+
+
 def main() -> int:
     here = Path(__file__).resolve().parent
     config = json.loads((here / "config.json").read_text())
@@ -117,6 +137,9 @@ def main() -> int:
         Path(log_file).parent.mkdir(parents=True, exist_ok=True)
         with Path(log_file).open("a") as log:  # immich-go appends to an existing log
             log.write("".join(line + "\n" for line in lines))
+
+    if "--dry-run" not in argv:
+        upload(here, folder, markers, behaviour)
 
     sys.stdout.write("\rImmich read 100%, Assets found: 8, Upload errors: 0, Uploaded 8 \n" * 50)
     sys.stdout.flush()

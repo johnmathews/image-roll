@@ -1,6 +1,6 @@
 # Decisions in force
 
-**Status:** active. **Last updated:** 2026-12-14. **Last verified:** 2026-12-14 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
+**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-16 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
 
 > Purpose
 >
@@ -45,11 +45,13 @@
 
 - A later run records a roll as uploaded only when its folder carries the `UPLOADED` marker a clean run wrote. `READY` beside `FAILED` asks for a retry. One promote of a roll runs at a time, and it ships exactly the shots that were marked keep when the roll became `approved`. (0009, 0013)
 
-- A file immich-go leaves out of a clean upload (a `WARN` file event such as `discovered unknown file`) is recorded as not in Immich, in the same transaction that records the upload. A duplicate of an asset Immich holds counts as in Immich. The file still moves to `uploaded`, is archived into `library/` and loses its inbox copy at the close. The summary and the review API name it. (0014)
+- A file immich-go leaves out of a clean upload (a `WARN` file event such as `discovered unknown file`) is recorded as not in Immich, in the same transaction that records the upload. A duplicate of an asset Immich holds counts as in Immich when the checksums match (0019). The file still moves to `uploaded`, is archived into `library/` and loses its inbox copy at the close. The summary and the review API name it. (0014)
 
 - Every upload tags each asset it adds `image-roll/<roll>`, so a roll can be found in Immich and cleared out of it by its tag. An asset Immich held before the upload gets no tag. (0018)
 
-- **In force:** 0006, 0009, 0014, 0018
+- A kept file is in Immich only when the log is clean and Immich holds its SHA-1 checksum. After a clean immich-go run, and before `UPLOADED` is written, upload checks every kept file it sent, sidecars and the files the log left out aside, with `POST /api/assets/bulk-upload-check`. A file Immich lacks is recorded as not in Immich (`not found in Immich by checksum`), and so is one only in its trash (`in Immich's trash`), through 0014's record. A check that cannot run fails the attempt with `FAILED`, and nothing is recorded. A dry run makes no check. (0019, amends 0014 and 0018)
+
+- **In force:** 0006, 0009, 0014, 0018, 0019
 
 ## 5. Review app
 

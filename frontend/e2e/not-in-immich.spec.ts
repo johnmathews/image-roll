@@ -48,7 +48,7 @@ test('a roll with one file not in Immich names it under the header', async ({
   await expect(page.getByRole('region', { name: 'Files not in Immich' })).toBeVisible()
   await expect(lines(note(page))).toHaveText([
     '1 file isn’t in Immich',
-    'immich-go left it out of the upload.',
+    'The upload didn’t put it in Immich.',
     'It’s in the library with the other kept files.',
     'To put it in Immich, upload it from there by hand.',
   ])
@@ -97,7 +97,7 @@ test('a roll with 14 files shows the first 10, then all of them at one press', a
   await expect(lines(note(page)).first()).toBeInViewport({ ratio: 1 })
   await expect(lines(note(page))).toHaveText([
     '14 files aren’t in Immich',
-    'immich-go left them out of the upload.',
+    'The upload didn’t put them in Immich.',
     'They’re in the library with the other kept files.',
     'To put one in Immich, upload it from there by hand.',
   ])
@@ -165,7 +165,7 @@ test('a roll uploaded and not yet in the library says where the file goes', asyn
   await openSheet(page, freshDemo)
   await expect(lines(note(page))).toHaveText([
     '1 file isn’t in Immich',
-    'immich-go left it out of the upload.',
+    'The upload didn’t put it in Immich.',
     'It goes into the library with the other kept files when the roll is closed.',
     'The list gives its path in the roll.',
     'Once it’s there, upload it by hand to put it in Immich.',

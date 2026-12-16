@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import urllib.error
+import urllib.request
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -20,6 +22,7 @@ from image_roll.demo.upload import (
     kept_stems,
     upload_demo_roll,
 )
+from image_roll.upload.immich_check import ImmichCheckError, check_in_immich
 from image_roll.upload.immich_go import scan_log
 from tests.demo import support
 
@@ -215,3 +218,38 @@ def test_an_unknown_choice_is_a_programming_error(copy: Settings) -> None:
     with pytest.raises(ValueError, match="left_out must be one of"):
         upload_demo_roll(copy, "some")
     assert support.demo_roll(copy).state is RollState.ANALYSED
+
+
+def test_the_stand_in_immich_holds_every_file_it_is_asked_about(tmp_path: Path) -> None:
+    photo = tmp_path / "IMG_0001.JPG"
+    photo.write_bytes(b"a photo")
+
+    with stand_in.immich("the-key") as server:
+        assert server.startswith("http://127.0.0.1:")
+        assert check_in_immich(server, "the-key", [("1", photo)]) == {}
+
+
+def test_the_stand_in_immich_refuses_another_key_and_answers_nothing_else(
+    tmp_path: Path,
+) -> None:
+    photo = tmp_path / "IMG_0001.JPG"
+    photo.write_bytes(b"a photo")
+
+    with stand_in.immich("the-key") as server:
+        with pytest.raises(ImmichCheckError, match="HTTP 401"):
+            check_in_immich(server, "another-key", [("1", photo)])
+        request = urllib.request.Request(f"{server}/api/elsewhere", data=b"{}", method="POST")
+        request.add_header("x-api-key", "the-key")
+        with pytest.raises(urllib.error.HTTPError) as raised:
+            urllib.request.urlopen(request, timeout=5)
+        assert raised.value.code == 404
+
+
+def test_the_stand_in_immich_stops_with_its_block(tmp_path: Path) -> None:
+    photo = tmp_path / "IMG_0001.JPG"
+    photo.write_bytes(b"a photo")
+    with stand_in.immich("the-key") as server:
+        pass
+
+    with pytest.raises(ImmichCheckError, match="could not be reached"):
+        check_in_immich(server, "the-key", [("1", photo)])

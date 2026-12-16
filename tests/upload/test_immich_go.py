@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import socket
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -30,7 +31,7 @@ from image_roll.config import ENV_IMMICH_API_KEY, ENV_IMMICH_GO, ENV_IMMICH_SERV
 from image_roll.errors import ImageRollError
 from image_roll.promote import promote as promote_module
 from image_roll.promote.promote import promote_roll
-from image_roll.upload import archive, close, immich_go
+from image_roll.upload import archive, close, immich_check, immich_go
 from image_roll.upload.immich_go import (
     ACTOR,
     FAILED_MARKER,
@@ -343,6 +344,8 @@ def test_every_stage_change_of_an_upload_is_in_the_event_log(
             "files": len(promoted),
             "done": str(settings.done / ROLL),
             "left_out_not_in_roll": [],
+            "files_checked": len(promoted) - 1,  # every kept file but the one sidecar
+            "not_found_by_checksum": 0,
             "not_in_immich": [],
         }
     ]
@@ -735,7 +738,9 @@ def uploaded_without_a_list(
     marker = settings.outbox / ROLL / UPLOADED_MARKER
     lines = marker.read_text().splitlines()
     marker.write_text(
-        "".join(f"{line}\n" for line in lines if not line.startswith(("Files ", "Left ")))
+        "".join(
+            f"{line}\n" for line in lines if not line.startswith(("Files ", "Left ", "Not in "))
+        )
     )
     assert "left out" not in marker.read_text()
     (log,) = logs(settings)
@@ -774,8 +779,239 @@ def test_an_uploaded_marker_with_no_list_and_no_log_says_the_files_left_out_are_
     assert result.status is UploadStatus.UPLOADED
     assert not_in_immich(catalogue, ready) == {}
     assert "Which files immich-go left out of the upload is not known" in result.message
-    assert "compare the roll with Immich" in result.message
+    assert "Every kept file but the sidecars was checked in Immich by checksum" in result.message
     assert upload_succeeded(catalogue)["files_not_accepted"] is None
+    assert catalogue.get_roll(ROLL).state is RollState.CLOSED
+
+
+# --- the check in Immich by checksum (ADR-0019) ---------------------------------------------
+
+HEIC = "DCIM/100TEST/IMG_0003.HEIC"
+DNG = "DCIM/100TEST/IMG_0002.DNG"
+
+
+def asked(catalogue: Catalogue, built: BuiltRoll, fake: FakeImmichGo) -> list[str]:
+    """The roll's files the fake Immich was asked about, by their path in the roll."""
+    paths = {str(r.id): str(r.rel_path) for r in catalogue.list_files(roll_id=built.roll.id)}
+    return [paths[asset["id"]] for call in fake.immich_calls for asset in call["body"]["assets"]]
+
+
+def test_a_file_immich_lacks_after_a_clean_upload_is_recorded_as_not_found_by_checksum(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    """Acceptance 1 of #34: a clean log, and still not in Immich."""
+    fake.behave(not_uploaded=[HEIC])
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert not_in_immich(catalogue, ready) == {HEIC: "not found in Immich by checksum"}
+    assert result.not_in_immich == (HEIC,)
+    assert (
+        "1 file is not in Immich by its checksum, checked after the upload, and the catalogue "
+        f"records it as not in Immich: {HEIC} (not found in Immich by checksum). It is in the "
+        "library with the roll's other kept files. If it belongs in Immich, upload it from "
+        "there by hand."
+    ) in result.message
+    detail = upload_succeeded(catalogue)
+    assert detail["not_found_by_checksum"] == 1
+    assert detail["files_checked"] == len(asked(catalogue, ready, fake))
+    assert [each["path"] for each in detail["not_in_immich"]] == [HEIC]
+    # A kept file like the others: archived, and the roll closes.
+    assert (settings.library / DAY / "IMG_0003.HEIC").read_bytes() == ready.contents[HEIC]
+    assert catalogue.get_roll(ROLL).state is RollState.CLOSED
+
+
+def test_a_file_immich_holds_only_in_its_trash_is_recorded_as_in_immichs_trash(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    """Acceptance 2 of #34: immich-go counts a trashed asset as held (ADR-0018)."""
+    fake.behave(trashed=[HEIC])
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert not_in_immich(catalogue, ready) == {HEIC: "in Immich's trash"}
+    assert f"{HEIC} (in Immich's trash)" in result.message
+    assert catalogue.get_roll(ROLL).state is RollState.CLOSED
+
+
+def test_a_warning_outside_the_known_messages_no_longer_counts_its_file_as_in_immich(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    """Acceptance 4 of #34: a new immich-go skips a file under a message the list lacks."""
+    message = "discovered a file this release skips"
+    assert message not in immich_go.NOT_ACCEPTED_MESSAGES
+    fake.behave(
+        file_events=[("WARN", message, f"{ROLL}:{DNG}", "new in this release")],
+        not_uploaded=[DNG],
+    )
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.files_not_accepted == 0  # the log's list does not know the message
+    assert "immich-go also logged 1 other warning" in result.message
+    assert not_in_immich(catalogue, ready) == {DNG: "not found in Immich by checksum"}
+    assert result.not_in_immich == (DNG,)
+
+
+def test_a_file_immich_go_calls_a_duplicate_is_in_immich_only_when_the_checksums_match(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    """immich-go kept the server's copy, which is not these bytes."""
+    fake.behave(
+        file_events=[("INFO", "discarded server better", f"{ROLL}:{DNG}")], not_uploaded=[DNG]
+    )
+
+    upload_roll(catalogue, settings, ROLL)
+
+    assert not_in_immich(catalogue, ready) == {DNG: "not found in Immich by checksum"}
+
+
+def test_the_check_asks_about_each_kept_file_sent_but_sidecars_and_files_left_out(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    fake.behave(file_events=[SKIPPED])
+    records = catalogue.list_files(roll_id=ready.roll.id)
+    kept = [r for r in records if r.stage is Stage.PROMOTED]
+
+    upload_roll(catalogue, settings, ROLL)
+
+    expected = [
+        str(r.rel_path)
+        for r in kept
+        if r.kind is not FileKind.SIDECAR and str(r.rel_path) != "MISC/notes.bin"
+    ]
+    assert sorted(asked(catalogue, ready, fake)) == sorted(expected)
+    assert any(r.kind is FileKind.SIDECAR for r in kept)  # the roll has one, not asked about
+    (call,) = fake.immich_calls
+    assert call["key"] == API_KEY
+    by_id = {str(r.id): r for r in records}
+    for asset in call["body"]["assets"]:
+        content = ready.contents[str(by_id[asset["id"]].rel_path)]
+        assert asset["checksum"] == hashlib.sha1(content).hexdigest()
+    assert not_in_immich(catalogue, ready) == {"MISC/notes.bin": SKIP_REASON}
+
+
+def test_a_dry_run_makes_no_check(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    upload_roll(catalogue, settings, ROLL, dry_run=True)
+
+    assert fake.immich_calls == []
+
+
+@pytest.mark.parametrize("answer", ["500", "silent", "unreachable"])
+def test_a_check_that_cannot_run_fails_the_upload_records_nothing_and_says_a_retry_is_safe(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: str,
+) -> None:
+    """Acceptance 3 of #34."""
+    monkeypatch.setattr(immich_check, "TIMEOUT", 0.3)
+    down = settings
+    if answer == "unreachable":
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        down = replace(settings, immich_server=f"http://127.0.0.1:{port}")
+    else:
+        fake.immich_answers(answer)
+
+    with pytest.raises(UploadFailedError) as caught:
+        upload_roll(catalogue, down, ROLL)
+
+    error = caught.value
+    failed = assert_failed(settings, catalogue, ready, error)
+    said = {
+        "500": "answered HTTP 500",
+        "silent": "did not answer within 0.3 seconds",
+        "unreachable": "could not be reached",
+    }[answer]
+    for text in (error.message, failed):
+        assert "the check that Immich holds the uploaded files failed" in text
+        assert said in text
+        assert "Nothing is recorded as uploaded, and a retry is safe" in text
+        assert API_KEY not in text
+    assert error.exit_code == 0
+    assert not [e for e in catalogue.events() if e.action == "upload_succeeded"]
+    assert actions(catalogue, ready)[-1] == "upload_failed"
+    assert not_in_immich(catalogue, ready) == {}
+
+    # Once Immich answers, the retry uploads the roll and checks again.
+    fake.immich_answers("holdings")
+    result = upload_roll(catalogue, settings, ROLL, retry=True)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert len(fake.calls) == 2
+    assert catalogue.get_roll(ROLL).state is RollState.CLOSED
+
+
+def test_a_run_that_finishes_the_record_takes_the_checks_findings_from_uploaded(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The check ran before the proof was written: a later run does not ask again."""
+    fake.behave(not_uploaded=[HEIC])
+
+    def dying(folder: Path, done: Path) -> None:
+        raise Crash("before the move to done")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(immich_go, "_move_to_done", dying)
+        with pytest.raises(Crash):
+            upload_roll(catalogue, settings, ROLL)
+    asked_before = len(fake.immich_calls)
+    fake.immich_answers("500")  # a later run would fail if it asked
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert len(fake.immich_calls) == asked_before
+    assert not_in_immich(catalogue, ready) == {HEIC: "not found in Immich by checksum"}
+    assert upload_succeeded(catalogue)["not_found_by_checksum"] == 1
+
+
+def test_an_uploaded_marker_from_before_the_check_is_checked_before_the_record(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The copies in 30_done are checked. A check that cannot run records nothing."""
+    fake.behave(not_uploaded=[HEIC])
+    uploaded_without_a_list(settings, catalogue, monkeypatch)
+    fake.immich_answers("500")
+    asked_before = len(fake.immich_calls)
+
+    with pytest.raises(UploadError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    error = caught.value
+    assert "the check that Immich holds its files failed" in error.message
+    assert "answered HTTP 500" in error.message
+    assert "Nothing was recorded" in error.message
+    assert error.hint is not None
+    assert f"image-roll upload {ROLL}" in error.hint
+    assert "immich-go does not run again" in error.hint
+    assert markers(settings.done / ROLL) == [UPLOADED_MARKER]
+    assert catalogue.get_roll(ROLL).state is RollState.APPROVED
+    assert not [e for e in catalogue.events() if e.action == "upload_succeeded"]
+
+    fake.immich_answers("holdings")
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.UPLOADED
+    assert len(fake.calls) == 1  # immich-go never ran again
+    assert len(fake.immich_calls) > asked_before + 1
+    assert not_in_immich(catalogue, ready) == {HEIC: "not found in Immich by checksum"}
     assert catalogue.get_roll(ROLL).state is RollState.CLOSED
 
 

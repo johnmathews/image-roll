@@ -75,8 +75,8 @@ export interface RollSummary {
   /** Where the roll's set-aside files are and when they go. Null unless closed with files set aside. */
   set_aside: SetAside | null
   /**
-   * The kept files Immich does not hold although the upload finished: immich-go left them out
-   * (§4.2.2, ADR-0014). Null until the upload is recorded: under review, approved, nothing kept.
+   * The kept files Immich does not hold although the upload finished: immich-go left them out,
+   * or the checksum check after it did not find them (§4.2.2, ADR-0014, ADR-0019). Null until the upload is recorded: under review, approved, nothing kept.
    */
   not_in_immich: NotInImmich | null
 }
