@@ -477,7 +477,7 @@ def test_a_closed_roll_folder_that_cannot_be_read_is_a_listed_problem_and_is_lef
     assert "could not be read" in problem and os.strerror(errno.ESTALE) in problem
     assert "mounted" in problem
     assert problem in sweep_module.report(result)
-    assert "1 folder could not be tidied" in sweep_module.summary(result)
+    assert "1 folder could not be read or tidied" in sweep_module.summary(result)
     monkeypatch.undo()
     assert whole_tree(settings.rejected) == before
 
@@ -1018,7 +1018,7 @@ def test_an_empty_folder_that_cannot_be_removed_is_reported_and_the_roll_still_r
     assert len(result.deleted) == 2 and result.retired == (ROLL,)
     [problem] = result.problems
     assert str(set_aside_folder(settings, ROLL)) in problem and "could not be removed" in problem
-    assert "1 folder could not be tidied" in sweep_module.summary(result)
+    assert "1 folder could not be read or tidied" in sweep_module.summary(result)
     # The roll has left the catalogue, so its empty folder is reported from then on.
     again = sweep_module.sweep(catalogue, settings)
     assert again.ok

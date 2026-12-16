@@ -148,7 +148,7 @@ class SweepResult:
     #: The rolls with files due whose folder ``_rejected/<roll>/`` does not exist. Their
     #: files are in ``left`` and nothing was recorded for them.
     folders_missing: tuple[str, ...] = ()
-    #: Other things that went wrong, as sentences: a folder that could not be tidied.
+    #: Other things that went wrong, as sentences: a folder that could not be read or tidied.
     problems: tuple[str, ...] = ()
 
     @property
@@ -698,7 +698,7 @@ def summary(result: SweepResult) -> str:
         count = len(result.retire_failed)
         wrong.append(f"{_count(count, 'roll')} could not be retired")
     if result.problems:
-        wrong.append(f"{_count(len(result.problems), 'folder')} could not be tidied")
+        wrong.append(f"{_count(len(result.problems), 'folder')} could not be read or tidied")
     if wrong:
         text += (
             f" Needs a look: {', '.join(wrong)}. The command's output says why: "
