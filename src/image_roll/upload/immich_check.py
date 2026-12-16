@@ -119,6 +119,13 @@ def _check_url(server: str) -> str:
             f"the Immich server address {_without_userinfo(server.strip())!r} is not an http "
             "or https address"
         )
+    if "@" in parts.netloc:
+        # urllib sends no credentials from an address, and its errors quote the netloc whole.
+        raise ImmichCheckError(
+            "the Immich server address holds a user name or password, which the check cannot "
+            f"send; the API key is what logs in. Take the user name or password out of "
+            f"{ENV_IMMICH_SERVER}"
+        )
     return server.strip().rstrip("/") + CHECK_PATH
 
 

@@ -391,10 +391,40 @@ def test_serve_with_no_login_on_every_address_starts_when_the_port_is_this_machi
         assert client.get("/api/session").json() == {"username": None, "login_required": False}
 
 
-def test_serve_with_the_demo_login_on_every_address_needs_no_setting(
+def test_serve_with_the_demo_login_on_every_address_is_refused(
     env: pytest.MonkeyPatch, served: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The demo login is a login: its port is not open to whoever reaches it."""
+    """The demo password is public, so its login keeps no one out of an open port."""
+    code = image_roll.cli.main(["serve", "--demo-login", "--host", "0.0.0.0"])
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert served == []
+    assert err.startswith("error: The review app was not started")
+    assert "demo password" in err
+    assert "0.0.0.0" in err
+    assert f"{ENV_LOCAL_PORT_ONLY}=1" in err
+    assert "Traceback" not in err
+
+
+def test_serve_with_the_demo_password_hash_on_every_address_is_refused(
+    env: pytest.MonkeyPatch, served: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    env.setenv(ENV_LOGIN_USER, TEST_USER)
+    env.setenv(ENV_LOGIN_PASSWORD_HASH, DEMO_PASSWORD_HASH)
+    env.setenv(ENV_SESSION_SECRET, TEST_SECRET)
+
+    assert image_roll.cli.main(["serve", "--host", "0.0.0.0"]) == 1
+
+    assert served == []
+    assert "demo password" in capsys.readouterr().err
+
+
+def test_serve_with_the_demo_login_on_every_address_starts_when_the_port_is_this_machines_only(
+    env: pytest.MonkeyPatch, served: list[dict[str, Any]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    env.setenv(ENV_LOCAL_PORT_ONLY, "1")
+
     assert image_roll.cli.main(["serve", "--demo-login", "--host", "0.0.0.0"]) == 0
 
     err = capsys.readouterr().err

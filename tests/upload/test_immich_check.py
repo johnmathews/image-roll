@@ -276,7 +276,7 @@ def test_a_trashed_flag_on_a_duplicate_is_read_only_when_it_is_true(
 def test_an_ipv6_server_with_a_password_is_shown_without_it(tmp_path: Path) -> None:
     said = reason(tmp_path, f"http://someone:hunter2@[::1]:{closed_port()}")
     assert "hunter2" not in said
-    assert "[::1]" in said
+    assert "user name or password" in said
 
 
 def test_a_server_address_that_cannot_be_read_is_a_check_that_failed(tmp_path: Path) -> None:
@@ -297,3 +297,23 @@ def test_a_connection_closed_without_an_answer_is_a_check_that_failed(
 ) -> None:
     answers(immich, "hangup")
     assert "broke off" in reason(tmp_path, fake_immich.url())
+
+
+@pytest.mark.parametrize(
+    "server",
+    [
+        "http://alice:s3cretpw@immich.invalid/",
+        "http://alice:s3cretpw@immich.invalid:2283/",
+        "http://s3cretpw@immich.invalid/",
+    ],
+)
+def test_a_server_address_with_a_user_name_or_password_is_refused_without_showing_it(
+    tmp_path: Path, server: str
+) -> None:
+    """urllib sends no credentials from an address, and its parse errors quote them."""
+    with pytest.raises(ImmichCheckError) as caught:
+        check_in_immich(server, KEY, files(tmp_path, 1))
+
+    message = str(caught.value) + (caught.value.hint or "")
+    assert "s3cretpw" not in message
+    assert "user name or password" in message
