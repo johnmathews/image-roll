@@ -1,6 +1,6 @@
 # Analysis
 
-**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-16 ([tests](../tests/analysis/), on generated images and clips, with no real camera file analysed). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
+**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-16 ([tests](../tests/analysis/), on generated images and clips, with no real camera file in the tests). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
 
 > Purpose
 >
@@ -103,10 +103,12 @@ A signal measures one thing about a decoded proxy. `Signal` in `signals.py` is a
 
 | Signal | Raw value | Score | Reasons |
 | --- | --- | --- | --- |
-| `sharpness` | variance of the 4-neighbour Laplacian of the greyscale frame | `value / (value + 100)` | "Soft" below a score of 0.15, which §5 trims to the band above the blur floor |
+| `sharpness` | variance of the 4-neighbour Laplacian of the greyscale frame | `value / (value + 100)`, the absolute score. Ranking counts sharpness on its roll's scale instead (§5.2) | "Soft" below an absolute score of 0.15, which §5 trims to the band above the blur floor |
 | `exposure` | fraction of pixels at 250 or above, plus the fraction at 5 or below | `1 - value / 0.5`, floored at 0 | "Highlights clipped" at 5% or more bright pixels. "Shadows crushed" at 25% or more dark pixels |
 
 The store keeps each reading per shot (value, score and reasons), so ranking needs no image.
+
+A signal's stored score is absolute: the same frame gets the same score in any roll. Sharpness has a second, relative score that ranking uses and nothing stores, because it depends on the rest of the roll (§5.2). The absolute score keeps "Blurry" and "Soft" meaning the same thing in every roll.
 
 Sharpness covers the whole frame. Measuring it inside the subject needs a saliency model, which is a later plan.
 
@@ -125,26 +127,26 @@ Sharpness covers the whole frame. Measuring it inside the subject needs a salien
 
 | Key | Meaning | Takes effect |
 | --- | --- | --- |
-| `weights` | one number of 0 or more per signal. A signal left out keeps its default | on `--rerank` and `analyse` |
-| `blur_floor` | a sharpness score from 0 to 1 (default 0.05). A frame below it is "Blurry" and a suggested skip | on `--rerank` and `analyse` |
+| `weights` | one number of 0 or more per signal. A signal left out keeps its default. The sharpness weight weighs the roll-relative score (§5.2) | on `--rerank` and `analyse` |
+| `blur_floor` | an absolute sharpness score from 0 to 1 (default 0.05, a variance of about 5). A frame below it is "Blurry" and a suggested skip | on `--rerank` and `analyse` |
 | `burst_gap_seconds` | the largest gap between neighbours in a burst, 0 or more | on `analyse` |
 | `similar_distance` | the largest hash distance that merges two shots, a whole number from 0 to 64 | on `analyse` |
 
 An unknown key, an unknown signal name or a value outside its range raises `TuningFileError`, which names the file, the key and the fix. `save_tuning` validates and writes the file atomically.
 
-`rank_group` in `scoring.py` is a pure function over one group.
+`rank_group(candidates, tuning, scale)` in `scoring.py` is a pure function over one group and its roll's sharpness scale (§5.2).
 
-1. A shot's score is `100 × Σ(weight × signal score) / Σ(weight)`, rounded to two places. With every weight at 0 each score is 0.
+1. A shot's score is `100 × Σ(weight × signal score) / Σ(weight)`, rounded to two places. Sharpness counts with its relative score on the roll's scale, every other signal with its stored score. With every weight at 0 each score is 0.
 2. Shots rank by score, best first. Capture order breaks a tie. A shot with no preview has no score and no rank.
-3. A frame whose sharpness score is below `blur_floor` is a suggested skip with the reason "Blurry".
+3. A frame whose absolute sharpness score is below `blur_floor` is a suggested skip with the reason "Blurry". The roll's scale plays no part.
 4. A frame whose preview file is byte-identical to a better-ranked frame in its group is a suggested skip with the reason "Exact duplicate".
 5. The best-ranked frame that is no suggested skip is the suggested pick. A group of one normal frame has that frame as its pick. A group where every frame is a suggested skip or has no preview has no pick.
 
 ### 5.1 Blurry and Soft
 
-One sharpness score gives one word. John picked the plain words "Blurry" and "Soft", set like any other reason.
+One absolute sharpness score gives one word. John picked the plain words "Blurry" and "Soft", set like any other reason.
 
-| Sharpness score | The tile reads |
+| Absolute sharpness score | The tile reads |
 | --- | --- |
 | below `blur_floor` (default 0.05) | "Blurry" |
 | from `blur_floor` up to, but not including, 0.15 (`Sharpness.SOFT_BELOW`) | "Soft" |
@@ -157,6 +159,30 @@ One sharpness score gives one word. John picked the plain words "Blurry" and "So
 5. A "Blurry" shot is still a suggested skip. Only the word changed. The old reason was the past participle of "blur".
 6. Existing rows. Analysis rows made before this change keep the old word in `analysis_shots.suggestion_reason` until the roll is analysed again or re-ranked (`analyse --rerank` rewrites it). Until then such a shot shows the old two-word reading. The stored signal reasons need no change. No migration was written.
 
+### 5.2 The roll's sharpness scale
+
+Ranking counts sharpness on a scale built from the roll's own spread ([ADR-0025](adr/0025-sharpness-ranks-on-its-rolls-scale.md)), so the frames of a burst rank on their real differences.
+
+**Why.** The first real roll, `2026-05-04_x100vi_02` (936 shots, 356 groups, 16 keepers), had variances from 41 to 6354 with a median of 600. On `v / (v + 100)` most frames scored between 0.78 and 0.95, where the curve is nearly flat. In the 77 groups of three or more, first and second place were a median 0.21 points apart out of 100, and John's keeper was the suggested pick in only 4 of 11 multi-shot groups. The blur floor never fired (lowest score 0.29), and John found no really blurred frame among the skipped frames of groups 118, 344 and 368.
+
+**The scale.** `sharpness_scale(candidates)` in `scoring.py` reads `x = ln(1 + v)` for the sharpness of every photo shot of the roll, not of one group, and returns a `SharpnessScale(low, high)`. `SharpnessScale.relative(v)` gives the relative score.
+
+1. `low` and `high` are the roll's 5th and 95th percentiles of `x` (`SPREAD_PERCENTILES`).
+2. From `low` to `high` the score is a straight line from 0.15 to 0.85 (`TAIL` is 0.15). 10% more detail moves the score by the same amount anywhere on the line.
+3. Below `low` and above `high` the score bends toward 0 and 1 along an exponential that starts with the line's slope. It never reaches either end, so the roll's softest and sharpest frames keep their order. They sit closer together than on the line.
+4. A spread narrower than a factor of 4 in variance (`MIN_SPREAD`, `ln 4`) is widened to it about its middle. A roll of one shot, or of identical frames, scores them 0.5, and twice their variance scores 0.85. A roll with no sharpness reading gets a scale centred on a variance of 0.
+5. Equal variances give equal scores, and capture order breaks the tie as before.
+
+**Why this shape.** Percentiles rather than the minimum and maximum, so one blank or noisy frame does not squash every other. Log variance, because fine detail changes by ratio. A straight line between the percentiles, so a burst gets the same spread wherever it sits in the roll. A rank-based score was not used: it makes a frame's score a count of how many other frames lie between, which blows up near-ties in the dense middle of a roll and flattens real gaps at its ends. The parameters were chosen on a generated roll of 936 log-normal variances with the real roll's median and range: there 10% more detail moves a shot about 2 points out of 100 across the middle 90% of the roll, against 1.8 points near a variance of 150, 0.9 near 600 and 0.3 near 2400 on the absolute curve.
+
+**What it does not change.**
+
+1. "Blurry" and "Soft" read the absolute score (§5.1), so a roll blurred throughout still shows them. The blur floor of 0.05 is a variance of about 5 and "Soft" below 0.15 is about 18. The real roll's lowest variance, 41 (absolute score 0.29), is neither, which matches John's review.
+2. Inside a group of frames with equal exposure the order is the same as on the absolute curve, because both scores rise with the variance. The exception is two frames the absolute curve rounded to the same score, which capture order used to break: on the demo roll the near-identical DEMO0029 now outranks DEMO0001 on 0.5% more variance. The scale changes how far apart scores sit, and how much sharpness weighs against exposure.
+3. The tuning file keeps every key and its meaning.
+
+**Where it is built.** `analyse` builds the scale from the readings it has just taken, and `analyse --rerank` and the tuning preview (`POST /api/tuning/preview`) from the raw values the catalogue stores (`analysis_signals.value`), so none opens an image. A roll analysed before this change keeps its old scores until `analyse --rerank`. No migration is needed.
+
 ## 6. What a suggestion is
 
 1. `suggestion` is `pick`, `reject` or `none`, stored in `analysis_shots` with a `suggestion_reason`. The stored value `reject` keeps its name ([ADR-0013](adr/0013-keep-or-nothing.md)). The API sends it as `skip` and the app shows "Suggested skip". A suggestion is a hint and never sets a decision: a suggested skip is not kept only because the reviewer did not mark it keep.
@@ -166,11 +192,12 @@ One sharpness score gives one word. John picked the plain words "Blurry" and "So
 
 ## 7. Re-ranking
 
-`rerank_roll(settings, catalogue, roll_name)` reads the stored readings and the tuning file, runs `rank_group` on every group of photos and rewrites rank, score and suggestion. A video's group is left alone. It opens no image, leaves groups and positions alone, and logs one `roll_reranked` event.
+`rerank_roll(settings, catalogue, roll_name)` reads the stored readings and the tuning file, builds the roll's sharpness scale from the stored raw values of every photo shot (§5.2), runs `rank_group` on every group of photos and rewrites rank, score and suggestion. A video's group is left alone. It opens no image, leaves groups, positions, readings and decisions alone, and logs one `roll_reranked` event.
 
 1. A roll still `ingested` has nothing to re-rank. The error says to run `analyse` first.
 2. A roll that is past review is refused, as for `analyse`.
-3. A caller that wants a ranking without storing it (a live slider, for one) calls `rank_group` with a `Tuning` of its own.
+3. A caller that wants a ranking without storing it (a live slider, for one) calls `rank_group` with a `Tuning` of its own and the roll's scale from `sharpness_scale`, built from every group of the roll.
+4. A roll analysed before the roll's sharpness scale (§5.2) gets it on its next re-rank.
 
 ## 8. Commands
 
@@ -216,10 +243,11 @@ Each is an `ImageRollError` with a message and a hint. `AnalysisError` is their 
 
 ## 12. What is unverified
 
-1. **No real camera file has been analysed.** Every test image is generated with Pillow and numpy. The RAW tests use a small DNG written by hand in `tests/analysis/dng.py`, which LibRaw reads. No RAF, CR3, NEF, ARW or ProRAW file has been through this code.
+1. **No real camera file is in the tests.** Every test image is generated with Pillow and numpy. The RAW tests use a small DNG written by hand in `tests/analysis/dng.py`, which LibRaw reads. Outside the tests only one roll from an X100VI, `2026-05-04_x100vi_02`, has been analysed (§5.2), so no CR3, NEF, ARW or ProRAW file has been through this code.
 2. **Embedded previews of real RAW files.** Whether a given camera's RAW carries a full-size embedded JPEG, and whether that JPEG carries its own EXIF orientation, is unchecked. A camera that stores the rotation only in the RAW would give a sideways proxy for a RAW-only shot.
-3. **The thresholds.** The sharpness curve, the blur floor, the reason thresholds, the burst gap and the hash distance were chosen on generated images and a few desktop wallpapers. They need a pass on a real roll. A frame with shallow depth of field can score low on whole-frame sharpness while its subject is sharp.
-4. **Speed on the homelab CPU.** No timing exists for a full-resolution roll.
-5. **Other rendered formats.** JPEG, HEIC, 8-bit TIFF and 16-bit greyscale TIFF and PNG are tested, each from a file Pillow wrote. A 16-bit colour TIFF, AVIF and JPEG XL are untested, and a file Pillow cannot decode becomes a shot with no preview.
-6. **Real video.** Posters are tested on clips PyAV writes (MPEG-4 Part 2 in MOV, MP4, Matroska and AVI), with each quarter-turn display rotation. No camera or phone clip has been through this code, neither an X100VI MOV nor an iPhone's. An HDR clip's frame becomes 8-bit RGB with no tone mapping and can look flat. Reaching the frame at 1 second decodes every frame before it, and its cost on the homelab CPU is untimed.
-7. **Near-duplicates.** A difference hash catches frames that are almost the same picture. Two framings of one scene need embeddings, which are a later plan.
+3. **The thresholds.** The blur floor, the reason thresholds, the burst gap and the hash distance were chosen on generated images and a few desktop wallpapers. The first real roll, `2026-05-04_x100vi_02`, showed that the absolute sharpness curve left a burst's ranks a median 0.21 points apart, which led to the roll's scale (§5.2), and that nothing in it fell below the blur floor or "Soft". Its exposure score was 1.0 for 55% of frames, so exposure separates few frames; that is unchanged. A frame with shallow depth of field can score low on whole-frame sharpness while its subject is sharp.
+4. **The roll's sharpness scale.** Its percentiles, tails and narrowest spread were chosen on a generated roll shaped like the real one, not on the real roll's stored values. Whether the suggested picks of `2026-05-04_x100vi_02` match John's keepers more often after `analyse --rerank` is unmeasured. Inside a group of equal exposure the order changes only where the old score rounded to a tie (§5.2), so any gain comes mostly from groups whose frames differ in exposure.
+5. **Speed on the homelab CPU.** No timing exists for a full-resolution roll.
+6. **Other rendered formats.** JPEG, HEIC, 8-bit TIFF and 16-bit greyscale TIFF and PNG are tested, each from a file Pillow wrote. A 16-bit colour TIFF, AVIF and JPEG XL are untested, and a file Pillow cannot decode becomes a shot with no preview.
+7. **Real video.** Posters are tested on clips PyAV writes (MPEG-4 Part 2 in MOV, MP4, Matroska and AVI), with each quarter-turn display rotation. No camera or phone clip has been through this code, neither an X100VI MOV nor an iPhone's. An HDR clip's frame becomes 8-bit RGB with no tone mapping and can look flat. Reaching the frame at 1 second decodes every frame before it, and its cost on the homelab CPU is untimed.
+8. **Near-duplicates.** A difference hash catches frames that are almost the same picture. Two framings of one scene need embeddings, which are a later plan.

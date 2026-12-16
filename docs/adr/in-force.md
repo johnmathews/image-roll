@@ -83,4 +83,6 @@
 
 - Analysis reads one frame of each video through PyAV, whose wheels bundle FFmpeg: the first frame at or after 1 second, upright by the stream's rotation. It is cached as the video's proxies like a photo's. The video's analysis row holds that poster, or the reason there is none, and never a reading, score, rank or suggestion. ([analysis.md](../analysis.md) §2.5.) (0021)
 
-- **In force:** 0021
+- Ranking counts sharpness on its roll's scale: a straight line on `ln(1 + variance)` from the roll's 5th percentile (0.15) to its 95th (0.85), bending toward 0 and 1 beyond them, at least a factor of 4 wide. It is built from every photo shot's stored raw value, so a re-rank opens no image. "Blurry" (the tuned `blur_floor`) and "Soft" stay on the absolute score `v / (v + 100)`, so a roll blurred throughout still says so. ([analysis.md](../analysis.md) §5.2.) (0025)
+
+- **In force:** 0021, 0025

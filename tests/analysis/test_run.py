@@ -39,15 +39,19 @@ from image_roll.analysis.run import (
 from image_roll.analysis.scoring import (
     REASON_BLURRY,
     REASON_DUPLICATE,
+    Candidate,
     default_tuning,
     load_tuning,
+    rank_group,
     save_tuning,
+    sharpness_scale,
 )
 from image_roll.analysis.signals import DEFAULT_SIGNALS, REASON_HIGHLIGHTS, Frame, Reading
 from image_roll.catalogue.analysis_models import (
     AnalysisGroup,
     GroupKind,
     ShotAnalysis,
+    ShotRanking,
     SignalValue,
     Suggestion,
 )
@@ -419,6 +423,54 @@ def test_reranking_applies_a_changed_blur_floor(
     assert result_for(catalogue, roll.id, "burst4").suggestion is Suggestion.NONE
     assert result_for(catalogue, roll.id, "burst4").suggestion_reason is None
     assert summary.suggested_rejects == 0
+
+
+def test_sharpness_ranks_on_the_roll_scale_and_a_rerank_rebuilds_it_from_stored_values(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll, opens: ImageOpens
+) -> None:
+    roll = make_roll(ROLL, [*burst_of_five(), jpeg_shot("lone", scene(2), at(60))])
+    analyse_roll(settings, catalogue, ROLL)
+    shots = shots_by_key(catalogue, roll.id)
+    catalogue.set_decision(shots["burst2"].id, Decision.KEEP, actor="web")
+    decisions = {shot.id: shot.decision for shot in catalogue.list_shots(roll.id)}
+    groups = catalogue.list_analysis_groups(roll.id)
+    assert len(groups) == 2
+    analysed = {
+        shot.shot_id: ShotRanking(shot.shot_id, shot.rank, shot.score, shot.suggestion)
+        for group in groups
+        for shot in group.shots
+    }
+    stored = [
+        [Candidate(shot.shot_id, shot.signals, shot.proxy_digest) for shot in group.shots]
+        for group in groups
+    ]
+    scale = sharpness_scale(candidate for members in stored for candidate in members)
+    # Analysis ranked every group on one scale, built from the whole roll's raw values.
+    assert {
+        ranking.shot_id: replace(ranking, suggestion_reason=None)
+        for members in stored
+        for ranking in rank_group(members, default_tuning(), scale)
+    } == analysed
+    (burst,) = [members for members in stored if len(members) == 5]
+    alone = rank_group(burst, default_tuning(), sharpness_scale(burst))
+    assert [ranking.score for ranking in alone] != [analysed[c.shot_id].score for c in burst]
+    # Scores as an older version of image-roll left them: the re-rank must replace them all.
+    catalogue.update_rankings(
+        roll.id, [replace(ranking, score=50.0) for ranking in analysed.values()]
+    )
+    opens.clear()
+
+    rerank_roll(settings, catalogue, ROLL)
+
+    assert len(opens) == 0
+    after = {
+        shot.shot_id: ShotRanking(shot.shot_id, shot.rank, shot.score, shot.suggestion)
+        for group in catalogue.list_analysis_groups(roll.id)
+        for shot in group.shots
+    }
+    assert after == analysed
+    assert {shot.id: shot.decision for shot in catalogue.list_shots(roll.id)} == decisions
+    assert decisions[shots["burst2"].id] is Decision.KEEP
 
 
 def test_a_rerank_is_logged_once_and_changes_no_state(

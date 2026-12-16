@@ -279,7 +279,7 @@ One row per analysed shot. A video's row holds its poster, or the reason it has 
 | `dhash` | the 64-bit difference hash as 16 hex digits |
 | `proxy_digest` | SHA-256 of the cached preview file |
 | `rank` | 1 for the best frame of the group. Null for a shot with no score |
-| `score` | 0 to 100. Null for a shot with no preview |
+| `score` | 0 to 100, with sharpness on the roll's scale. Null for a shot with no preview |
 | `suggestion` | `pick`, `reject` or `none` (`Suggestion`). The API sends `reject` as `skip` |
 | `suggestion_reason` | why the shot is a suggested skip |
 | `analysed_at` | UTC time of the analysis run. A re-rank leaves it alone |
@@ -292,7 +292,7 @@ One row per signal per analysed shot, so a re-rank needs no image.
 | --- | --- |
 | `shot_id`, `name` | the shot and the signal, together the primary key |
 | `value` | the measurement in the signal's own unit |
-| `score` | the same reading from 0 to 1, where 1 is best |
+| `score` | the same reading from 0 to 1, where 1 is best, on a fixed scale. Ranking counts sharpness on its roll's scale from `value` instead ([analysis.md](analysis.md) §5.2) |
 | `reasons` | short reasons in plain words, as a JSON array |
 
 ### 10.4 Methods

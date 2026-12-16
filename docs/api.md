@@ -352,7 +352,7 @@ The fields of 4.3, plus `roll`, `make`, `model`, `files` and, inside `analysis`,
 }}
 ```
 
-`path` is relative to the roll's folder. `stage` is `inbox`, `not_kept`, `promoted`, `uploaded`, `archived`, `set_aside` or `deleted`. `not_kept` is the catalogue's stage `rejected` under the API's name: the file of a shot the approval did not keep, still in the inbox. Every other stage keeps the catalogue's name. `files` come in the catalogue's order. Each signal's `score` runs from 0 to 1, and `value` is the raw reading ([analysis.md](analysis.md)).
+`path` is relative to the roll's folder. `stage` is `inbox`, `not_kept`, `promoted`, `uploaded`, `archived`, `set_aside` or `deleted`. `not_kept` is the catalogue's stage `rejected` under the API's name: the file of a shot the approval did not keep, still in the inbox. Every other stage keeps the catalogue's name. `files` come in the catalogue's order. Each signal's `score` runs from 0 to 1 on a fixed scale, and `value` is the raw reading. The shot's own `score` counts sharpness on its roll's scale instead, so it is not built from the sharpness `score` shown here ([analysis.md](analysis.md) §5.2).
 
 ### 4.5 `GET /api/shots/{id}/preview`
 
