@@ -201,7 +201,7 @@ def test_a_missing_preview_says_where_the_original_is_at_each_stage(
     assert "The original is safe in the inbox." in video["hint"]
     raw = error_of(client.get(f"/api/shots/{raws[0].id}/preview"), 404, "no_preview")
     assert "The original is safe in the inbox." in raw["hint"]
-    assert f"image-roll analyse {name}" in raw["hint"]
+    assert f"sudo image-roll-analyse {name}" in raw["hint"]
 
     finish_roll(dataset, name, not_kept=[left_key])
 

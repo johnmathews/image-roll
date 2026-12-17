@@ -48,7 +48,8 @@ def preview_response(
     """The shot's cached JPEG, a 304 when the caller already holds it, or a 404 that says why."""
     shot = catalogue.get_shot(shot_id)
     roll = catalogue.get_roll_by_id(shot.roll_id)
-    again = f"image-roll analyse {roll.name}"
+    # The server analyses through the deploy's helper, with no network (runbook §6).
+    again = f"sudo image-roll-analyse {roll.name}"
     name = shot.key.rsplit("/", 1)[-1]
     analysis = catalogue.get_shot_analysis(shot.id)
     where = _originals(catalogue, roll, shot)

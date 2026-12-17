@@ -230,7 +230,7 @@ def test_a_video_that_gave_no_poster_is_a_404_with_the_stored_reason(
     error = error_of(reader.get(f"/api/shots/{standin.id}/preview"), 404, "no_preview")
 
     assert analysis.no_preview_reason in error["message"]
-    assert f"image-roll analyse {roll_of(shared).name}" in error["hint"]
+    assert f"sudo image-roll-analyse {roll_of(shared).name}" in error["hint"]
 
 
 def test_a_video_of_a_roll_analysed_before_posters_says_to_analyse_again(
@@ -260,7 +260,7 @@ def test_a_video_of_a_roll_analysed_before_posters_says_to_analyse_again(
     error = error_of(client.get(f"/api/shots/{video.id}/preview"), 404, "no_preview")
 
     assert "before analysis made posters of videos" in error["message"]
-    assert f"image-roll analyse {roll.name}" in error["hint"]
+    assert f"sudo image-roll-analyse {roll.name}" in error["hint"]
     shot = client.get(f"/api/shots/{video.id}").json()["shot"]
     assert (shot["analysis"], shot["thumb_url"]) == (None, None)
 
@@ -289,7 +289,7 @@ def test_a_shot_of_a_roll_that_is_not_analysed_has_no_preview_yet(
     error = error_of(client.get(f"/api/shots/{shot.id}/preview"), 404, "no_preview")
 
     assert "not been analysed" in error["message"]
-    assert f"image-roll analyse {plain.name}" in error["hint"]
+    assert f"sudo image-roll-analyse {plain.name}" in error["hint"]
 
 
 def test_a_missing_cache_file_is_a_404_that_says_to_analyse_again(
@@ -301,7 +301,7 @@ def test_a_missing_cache_file_is_a_404_that_says_to_analyse_again(
     error = error_of(client.get(f"/api/shots/{shot.id}/preview"), 404, "no_preview")
 
     assert "cache" in error["message"]
-    assert f"image-roll analyse {roll_of(dataset).name}" in error["hint"]
+    assert f"sudo image-roll-analyse {roll_of(dataset).name}" in error["hint"]
     # The other size is still there.
     assert client.get(f"/api/shots/{shot.id}/preview?size=preview").status_code == 200
 

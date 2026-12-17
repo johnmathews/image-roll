@@ -5,17 +5,18 @@
 #        image-roll-analyse <roll>             one roll (any argument of image-roll analyse)
 #
 # Runs as root. The card script runs it after each ingest, and it is the way to run an
-# analysis by hand on the server (docs/runbook.md §7.1).
+# analysis by hand on the server (docs/runbook.md §6).
 #
 # Analysis opens model files with ONNX Runtime, which sends usage data to Microsoft
 # unless told not to. image-roll turns that off in code; this is the second layer
 # (ADR-0026). The analysis runs in a transient systemd unit that may open no IP
-# connection to any address, localhost included, and cannot reach systemd-resolved, so
-# no name lookup leaves the host either. The photos dataset still reads: the kernel's
-# NFS client is outside the unit's filter.
+# connection to any address, localhost included, and cannot reach systemd-resolved,
+# directly or over D-Bus, so no name lookup leaves the host either. The photos dataset
+# still reads: the kernel's NFS client is outside the unit's filter.
 #
-# Like the card script, nothing here comes from the environment. systemd reads the
-# settings file into the service user's process only, never into this one.
+# Like the card script, nothing here comes from the environment. systemd, as root,
+# parses the settings file as plain NAME=value lines (runbook §4) and puts the variables
+# into the service user's process only, never into this one. Nothing in the file runs.
 set -eu
 
 # The install paths of docs/runbook.md. For another install, edit them here: this
@@ -45,6 +46,7 @@ systemd-run --quiet --wait --pipe --collect \
     --property=EnvironmentFile="$settings_file" \
     --property=IPAddressDeny=any \
     --property=InaccessiblePaths=-/run/systemd/resolve \
+    --property=InaccessiblePaths=-/run/dbus/system_bus_socket \
     -- "$image_roll" analyse "$@" &
 analysis=$!
 

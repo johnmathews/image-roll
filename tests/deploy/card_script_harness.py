@@ -254,6 +254,7 @@ def blocked_run(line: str, binary: str = "<scratch>/opt/image-roll") -> bool:
         and "--gid=image-roll" in options
         and "--property=IPAddressDeny=any" in options
         and "--property=InaccessiblePaths=-/run/systemd/resolve" in options
+        and "--property=InaccessiblePaths=-/run/dbus/system_bus_socket" in options
         and "--property=EnvironmentFile=<scratch>/image-roll.env" in options
         and "--wait" in options
         and any(option.startswith("--unit=image-roll-analyse-") for option in options)

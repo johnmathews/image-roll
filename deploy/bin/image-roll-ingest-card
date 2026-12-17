@@ -10,9 +10,10 @@
 # That user reads card files nobody has checked and serves the web app, so nothing
 # here that runs as root may come from a place it can write. The user, the
 # image-roll binary and PATH are fixed below and are never taken from the
-# environment. The settings file is read by a shell that already runs as the
-# service user, never by root and never by the root unit, and nothing in it is
-# run: each NAME=value line becomes one variable.
+# environment. For the ingest, the settings file is read by a shell that already
+# runs as the service user, never by root and never by the root unit, and nothing in
+# it is run: each NAME=value line becomes one variable. The analysis gets it from
+# systemd, through image-roll-analyse, which parses it the same way.
 #
 # The card is never written to: it is mounted with -o ro, and image-roll only reads
 # the source. The card is never wiped. Format it in the camera.
