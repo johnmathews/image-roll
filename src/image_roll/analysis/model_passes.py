@@ -32,6 +32,7 @@ from image_roll.analysis.models import (
     open_session,
 )
 from image_roll.analysis.signals import Reading, Weighted
+from image_roll.analysis.subject import SubjectSharpness
 
 
 class SessionOpener(Protocol):
@@ -74,10 +75,11 @@ class ModelSignal(Weighted, ModelPass[Reading | None], Protocol):
 
 
 #: The model signals an analysis measures, in the order their readings are stored, after the
-#: cheap signals'. A roll is analysed only when every file they need is fetched. ``image-roll
-#: analyse`` measures them all. The demo roll and the tests pass none, as no model file is
-#: there (``docs/analysis.md`` §4.1).
-DEFAULT_MODEL_SIGNALS: tuple[ModelSignal, ...] = (ClosedEyes(),)
+#: cheap signals'. The tuning file and ``GET /api/tuning`` list them in the same order, which is
+#: the sliders mockup's (John's call D15 on #76). A roll is analysed only when every file they
+#: need is fetched. ``image-roll analyse`` measures them all. The demo roll and the tests pass
+#: none, as no model file is there (``docs/analysis.md`` §4.1).
+DEFAULT_MODEL_SIGNALS: tuple[ModelSignal, ...] = (SubjectSharpness(), ClosedEyes())
 
 
 def required_files(passes: Iterable[ModelPass[object]]) -> tuple[ModelFile, ...]:

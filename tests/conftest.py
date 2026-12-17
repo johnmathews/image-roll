@@ -8,26 +8,26 @@ from pathlib import Path
 
 import pytest
 
-from image_roll.analysis.eyes import ClosedEyes
+from image_roll.analysis.model_passes import DEFAULT_MODEL_SIGNALS, required_files
 from image_roll.analysis.models import not_ready
 from image_roll.config import ENV_MODELS_DIR, Settings
 
 REQUIRE_TOOLS = os.environ.get("IMAGE_ROLL_REQUIRE_TOOLS") == "1"
 
 
-def face_models_skip_reason() -> str | None:
-    """Why the tests on the real face models cannot run here, or ``None`` when they can.
+def models_skip_reason() -> str | None:
+    """Why the tests on the real models cannot run here, or ``None`` when they can.
 
-    They run only when ``IMAGE_ROLL_MODELS_DIR`` names a folder holding the three face models
-    at their pinned sizes (``image-roll models fetch``). CI fetches none, so they skip there,
-    whatever ``IMAGE_ROLL_REQUIRE_TOOLS`` says.
+    They run only when ``IMAGE_ROLL_MODELS_DIR`` names a folder holding every file the default
+    model signals need, at its pinned size (``image-roll models fetch``): the face models and
+    U²-Net. CI fetches none, so they skip there, whatever ``IMAGE_ROLL_REQUIRE_TOOLS`` says.
     """
     folder = os.environ.get(ENV_MODELS_DIR, "").strip()
     if not folder:
-        return f"the real face models are not fetched: {ENV_MODELS_DIR} is not set"
-    missing = not_ready(Path(folder), ClosedEyes.files)
+        return f"the real models are not fetched: {ENV_MODELS_DIR} is not set"
+    missing = not_ready(Path(folder), required_files(DEFAULT_MODEL_SIGNALS))
     if missing:
-        return f"the real face models are not fetched: {', '.join(missing)} not in {folder}"
+        return f"the real models are not fetched: {', '.join(missing)} not in {folder}"
     return None
 
 
@@ -44,9 +44,9 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
     With ``IMAGE_ROLL_REQUIRE_TOOLS=1`` (set in CI) the exiftool tests run anyway and fail,
     so a missing tool can never turn into a silently skipped check. The model tests are
-    opt-in: they skip unless the face models are fetched (:func:`face_models_skip_reason`).
+    opt-in: they skip unless the models are fetched (:func:`models_skip_reason`).
     """
-    models = face_models_skip_reason()
+    models = models_skip_reason()
     if models is not None:
         for item in items:
             if "requires_models" in item.keywords:

@@ -48,8 +48,8 @@ from image_roll.analysis.scoring import (
     default_tuning,
     load_tuning,
     rank_group,
+    roll_scales,
     save_tuning,
-    sharpness_scale,
 )
 from image_roll.catalogue.analysis_models import ShotRanking
 from image_roll.catalogue.models import (
@@ -516,11 +516,11 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
                 [Candidate(shot.shot_id, shot.signals, shot.proxy_digest) for shot in group.shots]
                 for group in catalogue.list_analysis_groups(roll.id)
             ]
-            scale = sharpness_scale(candidate for members in groups for candidate in members)
+            scales = roll_scales(candidate for members in groups for candidate in members)
             rankings: dict[int, ShotRanking] = {}
             for members in groups:
                 rankings.update(
-                    (ranking.shot_id, ranking) for ranking in rank_group(members, tuning, scale)
+                    (ranking.shot_id, ranking) for ranking in rank_group(members, tuning, scales)
                 )
             return {
                 "tuning": tuning.as_json(),

@@ -171,7 +171,7 @@ def test_closed_eyes_is_a_model_signal_on_the_three_face_models() -> None:
 
 
 def test_closed_eyes_is_on_by_default() -> None:
-    assert [signal.name for signal in DEFAULT_MODEL_SIGNALS] == [CLOSED_EYES]
+    assert CLOSED_EYES in [signal.name for signal in DEFAULT_MODEL_SIGNALS]
 
 
 def test_the_signal_holds_its_sessions_in_its_measure_only() -> None:
@@ -230,7 +230,8 @@ def test_analyse_suggests_skipping_the_shut_frame_with_the_real_models(
     }
     opened, closed = results["open"], results["shut"]
     assert opened is not None and closed is not None
-    assert [signal.name for signal in closed.signals][-1] == CLOSED_EYES
+    assert CLOSED_EYES in {signal.name for signal in closed.signals}
     assert (closed.suggestion, closed.suggestion_reason) == (Suggestion.REJECT, "Eyes closed")
     assert opened.suggestion is Suggestion.PICK
-    assert opened.signals[-1].name == CLOSED_EYES and opened.signals[-1].reasons == ()
+    (eyes_open,) = [signal for signal in opened.signals if signal.name == CLOSED_EYES]
+    assert eyes_open.reasons == ()

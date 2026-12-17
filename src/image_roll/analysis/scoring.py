@@ -1,9 +1,9 @@
-"""Scoring: the tuning file, the sharpness scale, the weighted score, ranking and suggestions.
+"""Scoring: the tuning file, the sharpness scales, the weighted score, ranking and suggestions.
 
 ``rank_group`` is a pure function over stored readings and the roll's
-:class:`SharpnessScale`, so a re-rank opens no image. ``docs/analysis.md`` §5
+:class:`RollScales`, so a re-rank opens no image. ``docs/analysis.md`` §5
 states the rules and the file's keys, and ADR-0025 why sharpness ranks on a
-scale of its roll.
+scale of its roll. Subject sharpness ranks on a scale of its own, built the same way.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from image_roll.analysis.eyes import CLOSED_EYES
 from image_roll.analysis.grouping import HASH_BITS
 from image_roll.analysis.model_passes import DEFAULT_MODEL_SIGNALS
 from image_roll.analysis.signals import DEFAULT_SIGNALS, REASON_SOFT, SHARPNESS, Weighted
+from image_roll.analysis.subject import SUBJECT_SHARPNESS
 from image_roll.catalogue.analysis_models import ShotRanking, SignalValue, Suggestion
 
 REASON_BLURRY = "Blurry"
@@ -216,9 +217,11 @@ class SharpnessScale:
         return TAIL + slope * (position - self.low)
 
 
-def sharpness_scale(candidates: Iterable[Candidate]) -> SharpnessScale:
+def sharpness_scale(candidates: Iterable[Candidate], name: str = SHARPNESS) -> SharpnessScale:
     """The scale of a roll's sharpness, from the readings of all its photo shots.
 
+    ``name`` is the reading the scale is built from: the whole frame's sharpness, or the
+    subject's (``subject.SUBJECT_SHARPNESS``) from the shots that have a subject.
     Pass every shot of the roll, not one group: a group ranks against its roll.
     A spread narrower than :data:`MIN_SPREAD` is widened about its middle, so a
     roll of one shot, or of identical frames, scores them at 0.5.
@@ -227,7 +230,7 @@ def sharpness_scale(candidates: Iterable[Candidate]) -> SharpnessScale:
         math.log1p(max(signal.value, 0.0))
         for candidate in candidates
         for signal in candidate.signals
-        if signal.name == SHARPNESS
+        if signal.name == name
     ]
     low, high = (float(x) for x in np.percentile(logs, SPREAD_PERCENTILES)) if logs else (0.0, 0.0)
     if high - low < MIN_SPREAD:
@@ -236,19 +239,47 @@ def sharpness_scale(candidates: Iterable[Candidate]) -> SharpnessScale:
     return SharpnessScale(low=low, high=high)
 
 
+@dataclass(frozen=True, slots=True)
+class RollScales:
+    """A roll's two sharpness scales: the whole frame's, and the subject's.
+
+    Each is built from its own readings over the whole roll (:func:`roll_scales`), so a
+    subject's detail ranks against the roll's other subjects, not against whole frames.
+    """
+
+    sharpness: SharpnessScale
+    subject: SharpnessScale
+
+    def score(self, signal: SignalValue) -> float:
+        """What a reading counts with: a sharpness on its roll's scale, any other its score."""
+        if signal.name == SHARPNESS:
+            return self.sharpness.relative(signal.value)
+        if signal.name == SUBJECT_SHARPNESS:
+            return self.subject.relative(signal.value)
+        return signal.score
+
+
+def roll_scales(candidates: Iterable[Candidate]) -> RollScales:
+    """Both sharpness scales of a roll, from the readings of all its photo shots."""
+    shots = list(candidates)
+    return RollScales(
+        sharpness=sharpness_scale(shots), subject=sharpness_scale(shots, SUBJECT_SHARPNESS)
+    )
+
+
 def rank_group(
-    candidates: Sequence[Candidate], tuning: Tuning, scale: SharpnessScale
+    candidates: Sequence[Candidate], tuning: Tuning, scales: RollScales
 ) -> list[ShotRanking]:
     """Score, rank and mark the shots of one group. Results are in the order given.
 
-    ``candidates`` are in capture order, which breaks a tie. ``scale`` is the
-    roll's (:func:`sharpness_scale`): sharpness counts toward the score on it,
-    and the blur floor reads the absolute score. A shot with no readings gets no
-    score, no rank and no suggestion. The best-ranked frame that is no suggested
+    ``candidates`` are in capture order, which breaks a tie. ``scales`` are the
+    roll's (:func:`roll_scales`): each sharpness counts toward the score on its
+    own, and the blur floor reads the absolute score. A shot with no readings gets
+    no score, no rank and no suggestion. The best-ranked frame that is no suggested
     reject is the pick.
     """
     scores = {
-        index: _score(candidate, tuning, scale)
+        index: _score(candidate, tuning, scales)
         for index, candidate in enumerate(candidates)
         if candidate.signals
     }
@@ -279,14 +310,10 @@ def rank_group(
     ]
 
 
-def _score(candidate: Candidate, tuning: Tuning, scale: SharpnessScale) -> float:
+def _score(candidate: Candidate, tuning: Tuning, scales: RollScales) -> float:
     """The weighted mean of the signal scores, from 0 to 100, with sharpness on the roll's scale."""
     weighted = [
-        (
-            tuning.weights.get(signal.name, 0.0),
-            scale.relative(signal.value) if signal.name == SHARPNESS else signal.score,
-        )
-        for signal in candidate.signals
+        (tuning.weights.get(signal.name, 0.0), scales.score(signal)) for signal in candidate.signals
     ]
     total = sum(weight for weight, _ in weighted)
     if total <= 0:
@@ -314,13 +341,16 @@ def _reject_reason(candidate: Candidate, tuning: Tuning, better: set[str | None]
     """Why this frame is a clear failure, or ``None``. ``better`` holds better-ranked digests.
 
     "Blurry" reads the absolute sharpness score, never the roll's scale, so a roll
-    that is blurred throughout still says so. Closed eyes give the reason their stored
-    reading carries ("Eyes closed", or "Eyes closed (2 of 5 faces)"): the reading has one
-    only when a judged face has its eyes shut (``eyes.read_eyes``).
+    that is blurred throughout still says so. It reads the subject's when the frame
+    has a subject, else the whole frame's (John's call D3 (a) on #76). Closed eyes give
+    the reason their stored reading carries ("Eyes closed", or "Eyes closed (2 of 5
+    faces)"): the reading has one only when a judged face has its eyes shut
+    (``eyes.read_eyes``).
     """
-    for signal in candidate.signals:
-        if signal.name == SHARPNESS and signal.score < tuning.blur_floor:
-            return REASON_BLURRY
+    readings = {signal.name: signal for signal in candidate.signals}
+    sharpness = readings.get(SUBJECT_SHARPNESS, readings.get(SHARPNESS))
+    if sharpness is not None and sharpness.score < tuning.blur_floor:
+        return REASON_BLURRY
     for signal in candidate.signals:
         if signal.name == CLOSED_EYES and signal.reasons:
             return signal.reasons[0]

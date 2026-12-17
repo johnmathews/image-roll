@@ -48,9 +48,10 @@ from image_roll.analysis.scoring import (
     Tuning,
     load_tuning,
     rank_group,
-    sharpness_scale,
+    roll_scales,
 )
 from image_roll.analysis.signals import DEFAULT_SIGNALS, Signal, Weighted, load_frame
+from image_roll.analysis.subject import soft_on_subject
 from image_roll.catalogue.analysis_models import (
     AnalysisGroup,
     AnalysisGroupDraft,
@@ -247,6 +248,11 @@ def _analyse(
                     draft, signals=(*draft.signals, reading.named(signal.name))
                 )
         seconds[signal.name] = perf_counter() - started
+    # "Soft" reads the subject when one was found, and the whole frame only when none was.
+    by_shot = {
+        shot_id: replace(draft, signals=soft_on_subject(draft.signals))
+        for shot_id, draft in by_shot.items()
+    }
 
     hashes = {shot_id: draft.dhash for shot_id, draft in by_shot.items()}
     grouped = group_shots(
@@ -261,12 +267,13 @@ def _analyse(
         gap_seconds=tuning.burst_gap_seconds,
         max_distance=tuning.similar_distance,
     )
-    # Sharpness ranks on the scale of the whole roll, not of one group (ADR-0025).
-    scale = sharpness_scale(_candidate(draft) for draft in by_shot.values())
+    # Sharpness ranks on the scale of the whole roll, not of one group (ADR-0025), and the
+    # subject's on a scale of the roll's subjects.
+    scales = roll_scales(_candidate(draft) for draft in by_shot.values())
     groups: list[AnalysisGroupDraft] = []
     for group in grouped:
         members = [by_shot[shot_id] for shot_id in group.shot_ids]
-        rankings = rank_group([_candidate(member) for member in members], tuning, scale)
+        rankings = rank_group([_candidate(member) for member in members], tuning, scales)
         groups.append(
             AnalysisGroupDraft(
                 kind=group.kind,
@@ -311,7 +318,7 @@ def rerank_roll(
 ) -> RollSummary:
     """Rank an analysed roll again from its stored readings and the tuning file.
 
-    The roll's sharpness scale is rebuilt from the stored raw values (ADR-0025).
+    The roll's sharpness scales are rebuilt from the stored raw values (ADR-0025).
     ``signals`` are the signals the tuning file may weigh, cheap and model, beside the
     product's own (``TUNED_SIGNALS``).
     Opens no image and no model, and leaves groups, positions, readings and
@@ -338,11 +345,11 @@ def rerank_roll(
         [Candidate(shot.shot_id, shot.signals, shot.proxy_digest) for shot in group.shots]
         for group in groups
     ]
-    # The roll's scale is rebuilt from the stored raw values, so no image is opened.
-    scale = sharpness_scale(candidate for members in candidates for candidate in members)
+    # The roll's scales are rebuilt from the stored raw values, so no image is opened.
+    scales = roll_scales(candidate for members in candidates for candidate in members)
     rankings: list[ShotRanking] = []
     for members in candidates:
-        rankings += rank_group(members, tuning, scale)
+        rankings += rank_group(members, tuning, scales)
     catalogue.update_rankings(roll.id, rankings)
     no_preview = sum(1 for group in groups for shot in group.shots if not shot.has_preview)
     videos_no_poster = sum(1 for group in posters for shot in group.shots if not shot.has_preview)

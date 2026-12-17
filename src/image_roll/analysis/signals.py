@@ -54,6 +54,28 @@ def load_frame(path: Path) -> Frame:
         return Frame(image.convert("RGB"))
 
 
+def frame_of(preview: Image.Image) -> Frame:
+    """A preview already decoded, reduced to the frame size as :func:`load_frame` reduces it.
+
+    A model signal gets the 2048 px preview and measures detail on this frame, so its numbers
+    and the cheap signals' read the same pixels. ``preview`` is left as it is.
+    """
+    frame = preview.copy()
+    frame.thumbnail((FRAME_EDGE, FRAME_EDGE), Image.Resampling.LANCZOS)
+    return Frame(frame.convert("RGB"))
+
+
+def laplacian(grey: NDArray[np.float32]) -> NDArray[np.float64]:
+    """The 4-neighbour Laplacian of a greyscale frame, over its inner pixels.
+
+    Its variance is how much fine detail the frame holds: the whole frame's for
+    :class:`Sharpness`, the subject's for subject sharpness. The frame must be at least 3 by 3.
+    """
+    return (
+        grey[:-2, 1:-1] + grey[2:, 1:-1] + grey[1:-1, :-2] + grey[1:-1, 2:] - 4.0 * grey[1:-1, 1:-1]
+    ).astype(np.float64)
+
+
 @dataclass(frozen=True, slots=True)
 class Reading:
     """What a signal says about one frame."""
@@ -93,7 +115,7 @@ class Sharpness:
     """How much fine detail the frame holds: the variance of its Laplacian.
 
     A blur removes fine detail, so the variance falls. The measure covers the
-    whole frame. It knows nothing about the subject.
+    whole frame. The subject's own is a model signal (``subject.SubjectSharpness``).
     """
 
     name = SHARPNESS
@@ -109,14 +131,7 @@ class Sharpness:
         grey = frame.grey
         if grey.shape[0] < 3 or grey.shape[1] < 3:
             return Reading(0.0, 0.0, (REASON_SOFT,))
-        laplacian = (
-            grey[:-2, 1:-1]
-            + grey[2:, 1:-1]
-            + grey[1:-1, :-2]
-            + grey[1:-1, 2:]
-            - 4.0 * grey[1:-1, 1:-1]
-        )
-        value = float(laplacian.astype(np.float64).var())
+        value = float(laplacian(grey).var())
         score = value / (value + self.HALF)
         return Reading(value, score, (REASON_SOFT,) if score < self.SOFT_BELOW else ())
 

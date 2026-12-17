@@ -48,8 +48,8 @@ from image_roll.analysis.scoring import (
     default_tuning,
     load_tuning,
     rank_group,
+    roll_scales,
     save_tuning,
-    sharpness_scale,
 )
 from image_roll.analysis.signals import (
     DEFAULT_SIGNALS,
@@ -465,15 +465,15 @@ def test_sharpness_ranks_on_the_roll_scale_and_a_rerank_rebuilds_it_from_stored_
         [Candidate(shot.shot_id, shot.signals, shot.proxy_digest) for shot in group.shots]
         for group in groups
     ]
-    scale = sharpness_scale(candidate for members in stored for candidate in members)
+    scales = roll_scales(candidate for members in stored for candidate in members)
     # Analysis ranked every group on one scale, built from the whole roll's raw values.
     assert {
         ranking.shot_id: replace(ranking, suggestion_reason=None)
         for members in stored
-        for ranking in rank_group(members, default_tuning(), scale)
+        for ranking in rank_group(members, default_tuning(), scales)
     } == analysed
     (burst,) = [members for members in stored if len(members) == 5]
-    alone = rank_group(burst, default_tuning(), sharpness_scale(burst))
+    alone = rank_group(burst, default_tuning(), roll_scales(burst))
     assert [ranking.score for ranking in alone] != [analysed[c.shot_id].score for c in burst]
     # Scores as an older version of image-roll left them: the re-rank must replace them all.
     catalogue.update_rankings(
@@ -1057,6 +1057,7 @@ def test_a_first_run_writes_the_tuning_file_with_the_defaults(
     assert json.loads(settings.weights_file.read_text(encoding="utf-8"))["weights"] == {
         "sharpness": 0.8,
         "exposure": 0.2,
+        "subject_sharpness": 2.4,
         "closed_eyes": 0.1,
     }
 
@@ -1066,7 +1067,10 @@ def test_a_run_with_no_model_signal_reads_a_tuning_file_that_weighs_one(
 ) -> None:
     # The demo roll's case: the app saved every weight, and the demo measures no model signal.
     make_roll(ROLL, [jpeg_shot("a", scene(1), at(0))])
-    weighted = replace(default_tuning(), weights={"sharpness": 1, "exposure": 0, "closed_eyes": 2})
+    weighted = replace(
+        default_tuning(),
+        weights={"sharpness": 1, "exposure": 0, "subject_sharpness": 3, "closed_eyes": 2},
+    )
     save_tuning(settings.weights_file, weighted)
 
     analyse_roll(settings, catalogue, ROLL, model_signals=())
