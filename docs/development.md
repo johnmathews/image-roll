@@ -1,6 +1,6 @@
 # Development
 
-**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-16 ([CI workflow](../.github/workflows/ci.yml) runs the same commands; the settings table read against `src/`). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`, `scripts/check_docs.py`.
+**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-16 ([CI workflow](../.github/workflows/ci.yml) runs the same commands; the settings table read against `src/`). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`, `scripts/check_docs.py`, `scripts/measure_models.py`.
 
 > Purpose
 >
@@ -10,6 +10,7 @@
 
 1. Install [uv](https://docs.astral.sh/uv/) and exiftool 12.88 or later (`brew install exiftool`, or `apt install libimage-exiftool-perl` where the package is new enough: Ubuntu 24.04 and Debian 12 ship older ones. exiftool is a Perl script, so a release unpacked from [exiftool.org](https://exiftool.org) and named in `IMAGE_ROLL_EXIFTOOL` works too).
 2. Run `uv sync`. uv installs Python 3.13 if it is missing.
+   - `uv sync --group measure` adds ONNX Runtime and MediaPipe for `scripts/measure_models.py`, the harness that times candidate models and makes a report of what each flags on a closed roll. Run `python scripts/measure_models.py --help` for its commands. CI does not install the group.
 3. Point image-roll at a scratch dataset. Never use the real one for development.
 
 ```bash

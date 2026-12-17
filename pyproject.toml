@@ -28,6 +28,10 @@ dev = [
     "pytest-xdist>=3.9",
     "ruff>=0.8",
 ]
+measure = [
+    "mediapipe>=1.4.0",
+    "onnxruntime>=1.32.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -92,4 +96,10 @@ explicit_package_bases = true
 
 [[tool.mypy.overrides]]
 module = ["rawpy.*", "pillow_heif.*"]
+ignore_missing_imports = true
+
+# The model runtimes of the measurement harness (scripts/measure_*.py, the `measure` group).
+# Neither ships type information, and CI does not install them.
+[[tool.mypy.overrides]]
+module = ["onnxruntime.*", "mediapipe.*"]
 ignore_missing_imports = true
