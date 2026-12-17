@@ -40,6 +40,7 @@ DEFAULTS: dict[str, Any] = {
     "blur_floor": 0.05,
     "burst_gap_seconds": 2.0,
     "similar_distance": 8,
+    "look_alike_similarity": 0.951,
 }
 
 
@@ -97,6 +98,7 @@ def tuning(**changes: Any) -> Tuning:
         blur_floor=values["blur_floor"],
         burst_gap_seconds=values["burst_gap_seconds"],
         similar_distance=values["similar_distance"],
+        look_alike_similarity=values["look_alike_similarity"],
     )
 
 
@@ -109,6 +111,11 @@ def by_shot(rankings: list[ShotRanking]) -> dict[int, ShotRanking]:
 
 def test_the_defaults() -> None:
     assert default_tuning() == tuning()
+
+
+def test_look_alikes_merge_at_the_cosine_john_marked() -> None:
+    # At 0.951, 43 of the 44 merges John marked were right (docs/analysis.md §3).
+    assert default_tuning().look_alike_similarity == 0.951
 
 
 def test_a_missing_file_is_written_with_the_defaults(tmp_path: Path) -> None:
@@ -129,6 +136,7 @@ def test_an_existing_file_is_read_and_left_alone(tmp_path: Path) -> None:
             "blur_floor": 0.2,
             "burst_gap_seconds": 5,
             "similar_distance": 0,
+            "look_alike_similarity": 1,
         }
     )
     path.write_text(text, encoding="utf-8")
@@ -140,7 +148,9 @@ def test_an_existing_file_is_read_and_left_alone(tmp_path: Path) -> None:
         blur_floor=0.2,
         burst_gap_seconds=5.0,
         similar_distance=0,
+        look_alike_similarity=1.0,
     )
+    assert isinstance(loaded.look_alike_similarity, float)
     assert path.read_text(encoding="utf-8") == text
 
 
@@ -176,6 +186,12 @@ def test_a_key_left_out_keeps_its_default(tmp_path: Path) -> None:
         ('{"similar_distance": 65}', "similar_distance"),
         ('{"similar_distance": -1}', "similar_distance"),
         ('{"similar_distance": true}', "similar_distance"),
+        ('{"look_alike_similarity": 1.01}', "look_alike_similarity"),
+        ('{"look_alike_similarity": -0.1}', "look_alike_similarity"),
+        ('{"look_alike_similarity": "0.95"}', "look_alike_similarity"),
+        ('{"look_alike_similarity": true}', "look_alike_similarity"),
+        ('{"look_alike_similarity": null}', "look_alike_similarity"),
+        ('{"look_alike_similarity": NaN}', "look_alike_similarity"),
         ('{"blurfloor": 0.1}', "blurfloor"),
     ],
 )
@@ -233,6 +249,7 @@ def test_save_then_load_round_trips_and_leaves_no_temporary_file(tmp_path: Path)
         weights={"sharpness": 0.1, "exposure": 0.9, "subject_sharpness": 0.5, "closed_eyes": 0.3},
         blur_floor=0.0,
         similar_distance=12,
+        look_alike_similarity=0.9,
     )
 
     save_tuning(path, changed)

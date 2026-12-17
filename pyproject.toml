@@ -51,7 +51,7 @@ pythonpath = ["."]
 addopts = "-ra --strict-markers"
 markers = [
     "requires_exiftool: needs the exiftool binary; skipped when it is absent unless IMAGE_ROLL_REQUIRE_TOOLS=1",
-    "requires_models: needs the real models (faces and U2-Net) in IMAGE_ROLL_MODELS_DIR; skipped unless they are there (opt-in, never in CI)",
+    "requires_models: needs the real models (faces, U2-Net and CLIP) in IMAGE_ROLL_MODELS_DIR; skipped unless they are there (opt-in, never in CI)",
 ]
 
 [tool.coverage.run]

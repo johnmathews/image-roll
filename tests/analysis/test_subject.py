@@ -274,6 +274,7 @@ def test_analyse_suggests_the_frame_with_the_sharper_subject_and_reads_blurry_on
         catalogue,
         roll.name,
         model_signals=(SubjectSharpness(),),
+        look_alikes=None,
         open_model=MaskOpener(box_mask(INSET), box_mask(INSET), box_mask(None)),
     )
 

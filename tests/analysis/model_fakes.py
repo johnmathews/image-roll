@@ -3,7 +3,8 @@
 The ``onnx`` package is not a dependency, so :func:`identity_model` writes the protobuf by hand.
 The fakes stand in for ONNX Runtime and for real model files: :class:`FakeOpener` opens a
 :class:`FakeSession` for any pinned file and notes when each one is freed, so a test can see
-that a run holds one model signal's sessions at a time. No fake reads a model file.
+that a run holds one model signal's sessions at a time. :class:`FakeLookAlikes` is a look-alike
+pass whose embeddings are made to order. No fake reads a model file.
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+from numpy.typing import NDArray
 from PIL import Image
 
 from image_roll.analysis.models import ModelFile, OnnxSession
@@ -179,3 +182,43 @@ def in_turn(*scores: float | None) -> Scorer:
     """A scorer that gives ``scores`` to the previews in the order it sees them."""
     left = list(scores)
     return lambda _preview: left.pop(0)
+
+
+def unit(degrees: float) -> NDArray[np.float32]:
+    """A unit vector at ``degrees`` in a plane: two have the cosine of their angle as similarity."""
+    radians = np.radians(degrees)
+    return np.asarray([np.cos(radians), np.sin(radians), 0.0, 0.0], dtype=np.float32)
+
+
+class FakeLookAlikes:
+    """A look-alike pass over fake sessions, giving the previews ``angles`` in the order it sees
+    them, each as a :func:`unit` vector. It notes the size of each preview and the sessions
+    open while it measured it.
+    """
+
+    def __init__(
+        self,
+        files: tuple[ModelFile, ...],
+        *,
+        opener: FakeOpener,
+        angles: Sequence[float],
+        name: str = "look_alikes",
+    ) -> None:
+        self.name = name
+        self.files = files
+        self._opener = opener
+        self._angles = list(angles)
+        #: The size of each preview measured, in order.
+        self.sizes: list[tuple[int, int]] = []
+        #: The sessions open while each preview was measured.
+        self.live: list[frozenset[str]] = []
+
+    def load(self, sessions: Sequence[OnnxSession]) -> Callable[[Image.Image], NDArray[np.float32]]:
+        def measure(preview: Image.Image) -> NDArray[np.float32]:
+            assert len(sessions) == len(self.files)
+            assert preview.mode == "RGB"
+            self.sizes.append(preview.size)
+            self.live.append(frozenset(self._opener.live))
+            return unit(self._angles.pop(0))
+
+        return measure

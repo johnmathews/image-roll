@@ -8,9 +8,9 @@ before the next pass opens its own. An analysis so holds one pass's models at a 
 peak memory is the largest pass's, not the sum of them all. ``docs/analysis.md`` §4.1.
 
 A :class:`ModelSignal` is a pass whose result is a :class:`~image_roll.analysis.signals.Reading`,
-stored and weighted like a cheap signal's. A pass whose result is something else, such as an
-embedding that grouping reads, is a :class:`ModelPass` of that type, and
-:func:`run_model_pass` runs it the same way.
+stored and weighted like a cheap signal's. A pass whose result is something else, such as the
+embedding that grouping reads (:data:`DEFAULT_LOOK_ALIKES`), is a :class:`ModelPass` of that
+type, and :func:`run_model_pass` runs it the same way.
 """
 
 from __future__ import annotations
@@ -23,6 +23,8 @@ from typing import Protocol
 from PIL import Image
 
 from image_roll.analysis.eyes import ClosedEyes
+from image_roll.analysis.grouping import Embedding
+from image_roll.analysis.look_alikes import LookAlikes
 from image_roll.analysis.models import (
     ModelCheck,
     ModelFile,
@@ -80,6 +82,11 @@ class ModelSignal(Weighted, ModelPass[Reading | None], Protocol):
 #: need is fetched. ``image-roll analyse`` measures them all. The demo roll and the tests pass
 #: none, as no model file is there (``docs/analysis.md`` §4.1).
 DEFAULT_MODEL_SIGNALS: tuple[ModelSignal, ...] = (SubjectSharpness(), ClosedEyes())
+
+#: The pass whose embeddings merge look-alike groups (John's call D8 on #76): CLIP ViT-B/32.
+#: ``image-roll analyse`` runs it after the model signals, and needs its file like theirs. The
+#: demo roll and the tests pass ``None``, as no model file is there (``docs/analysis.md`` §3).
+DEFAULT_LOOK_ALIKES: ModelPass[Embedding] = LookAlikes()
 
 
 def required_files(passes: Iterable[ModelPass[object]]) -> tuple[ModelFile, ...]:

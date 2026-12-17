@@ -8,7 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from image_roll.analysis.model_passes import DEFAULT_MODEL_SIGNALS, required_files
+from image_roll.analysis.model_passes import (
+    DEFAULT_LOOK_ALIKES,
+    DEFAULT_MODEL_SIGNALS,
+    required_files,
+)
 from image_roll.analysis.models import not_ready
 from image_roll.config import ENV_MODELS_DIR, Settings
 
@@ -19,13 +23,14 @@ def models_skip_reason() -> str | None:
     """Why the tests on the real models cannot run here, or ``None`` when they can.
 
     They run only when ``IMAGE_ROLL_MODELS_DIR`` names a folder holding every file the default
-    model signals need, at its pinned size (``image-roll models fetch``): the face models and
-    U²-Net. CI fetches none, so they skip there, whatever ``IMAGE_ROLL_REQUIRE_TOOLS`` says.
+    model passes need, at its pinned size (``image-roll models fetch``): the face models,
+    U²-Net and CLIP. CI fetches none, so they skip there, whatever ``IMAGE_ROLL_REQUIRE_TOOLS``
+    says.
     """
     folder = os.environ.get(ENV_MODELS_DIR, "").strip()
     if not folder:
         return f"the real models are not fetched: {ENV_MODELS_DIR} is not set"
-    missing = not_ready(Path(folder), required_files(DEFAULT_MODEL_SIGNALS))
+    missing = not_ready(Path(folder), required_files((*DEFAULT_MODEL_SIGNALS, DEFAULT_LOOK_ALIKES)))
     if missing:
         return f"the real models are not fetched: {', '.join(missing)} not in {folder}"
     return None

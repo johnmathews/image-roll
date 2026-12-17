@@ -1,29 +1,30 @@
 # Analysis
 
-**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-17 ([tests](../tests/analysis/), on generated images and clips, with no real camera file in the tests; closed eyes and subject sharpness also on a real roll's previews and, opt-in, on public-domain photos with the real models, §4.2 and §4.3). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
+**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-17 ([tests](../tests/analysis/), on generated images and clips, with no real camera file in the tests; closed eyes, subject sharpness and look-alikes also on a real roll's previews and, opt-in, on public-domain photos with the real models, §3.1, §4.2 and §4.3). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
 
 > Purpose
 >
 > What `image-roll analyse` does to a roll, what it stores and how the review API reads it, for an
 > engineer or agent changing the analysis or building on its results. The tables are in
 > [catalogue.md](catalogue.md) §10. Model signals run one model at a time (§4.1). Two are
-> built: closed eyes (§4.2) and subject sharpness (§4.3). Their model files and how they are
-> fetched and opened are in §11.
+> built: closed eyes (§4.2) and subject sharpness (§4.3). A model pass of CLIP embeddings
+> merges look-alike groups (§3.1). Their model files and how they are fetched and opened are
+> in §11.
 
 ## 1. What a run does
 
 `analyse_roll(settings, catalogue, roll_name)` in `run.py` works through one roll in one process, one image at a time. No worker processes exist, because rawpy can deadlock in a forked worker.
 
 1. Refuse a roll that is past review (`approved`, `uploaded`, `nothing_kept` or `closed`), and a roll whose inbox folder is missing. For a roll that is `uploaded`, `nothing_kept` or `closed` the hint says where its files went: the close empties the inbox folder ([promote-upload.md](promote-upload.md) §14).
-2. Check the size of every model file the model signals need (§4.1). A file that is missing or the wrong size refuses the roll before any image is opened or the tuning file is written.
+2. Check the size of every model file the model signals and the look-alike pass need (§4.1). A file that is missing or the wrong size refuses the roll before any image is opened or the tuning file is written.
 3. Read the tuning file (§5). A malformed file stops the run before any image is opened.
 4. **The cheap pass.** For each shot that is not a video, make or reuse its two cached proxies (§2), then open the cached preview once and measure it: a difference hash, a digest of the preview file, and one reading per cheap signal (§4).
 5. For each shot of shape `video`, make or reuse its poster (§2.5). A video is never measured, grouped with photos, scored, ranked or suggested (README decision 12).
-6. **The model passes.** Each model signal in turn loads its models, reads the cached preview of every photo shot that has one, and lets its models go before the next one loads (§4.1).
-7. Group the photo shots (§3), build the roll's two sharpness scales from all of them, and rank each group on them (§5, §5.2). Before that, "Soft" is settled on the subject of each shot that has one (§4.3). Each video gets a group of its own after them (§2.5).
+6. **The model passes.** Each model signal in turn loads its models, reads the cached preview of every photo shot that has one, and lets its models go before the next one loads (§4.1). The look-alike pass comes last, the same way, and gives each of those shots an embedding (§3.1).
+7. Group the photo shots (§3), merging look-alikes on their embeddings, build the roll's two sharpness scales from all of them, and rank each group on them (§5, §5.2). Before that, "Soft" is settled on the subject of each shot that has one (§4.3). Each video gets a group of its own after them (§2.5).
 8. Replace the roll's previous results in one transaction, move the roll from `ingested` to `analysed`, and log one `roll_analysed` event with the counts and the seconds.
 
-**The seconds.** The event's `detail.seconds`, and `RollSummary.seconds`, hold how long the run took, rounded to the millisecond: `cheap_pass` for steps 4 and 5, then each model signal's pass under its name, then `total` for the whole run. A model signal may not be named `cheap_pass` or `total`, and two signals may not share a name: the run refuses either with a `ValueError` before it opens anything. A re-rank records no seconds. A run with no model signal records, for example:
+**The seconds.** The event's `detail.seconds`, and `RollSummary.seconds`, hold how long the run took, rounded to the millisecond: `cheap_pass` for steps 4 and 5, then each model signal's pass under its name, then the look-alike pass under `look_alikes`, then `total` for the whole run. A model pass may not be named `cheap_pass` or `total`, and no two signals or passes may share a name: the run refuses either with a `ValueError` before it opens anything. A re-rank records no seconds. A run with no model signal records, for example:
 
 ```json
 "seconds": {"cheap_pass": 812.4, "total": 815.9}
@@ -97,14 +98,35 @@ A poster path with no row was the other choice. It would have left the reason a 
 
 1. **Bursts.** Consecutive shots whose capture times lie at most `burst_gap_seconds` apart share a group. The gap is measured between neighbours, so a long burst stays whole. A shot without a capture time starts as a group of its own.
 2. **Near-duplicates.** Two shots anywhere in the roll whose difference hashes differ in at most `similar_distance` bits have their groups merged. The hash is 64 bits: the frame in greyscale at 9 by 8 pixels, one bit per horizontal neighbour pair. Merging is transitive.
+3. **Look-alikes.** Two shots anywhere in the roll whose CLIP embeddings have a cosine similarity of `look_alike_similarity` or more have their groups merged (§3.1). Merging is transitive, so the groups of steps 1 and 2 that any such pair links, directly or through others, become one.
 
 | Kind (`GroupKind`) | Meaning |
 | --- | --- |
 | `single` | one shot |
 | `burst` | several shots joined by capture time alone |
-| `similar` | at least one near-duplicate merge joined shots that time alone kept apart |
+| `similar` | at least one near-duplicate or look-alike merge joined shots that time alone kept apart |
 
-Photo groups are ordered by their earliest shot, and the videos' groups follow them in capture order. Inside a group each shot has a `position` in capture order. Both orders are stable across runs and re-ranks.
+A look-alike merge gives a group the kind `similar`, as a near-duplicate merge does. The catalogue's `analysis_groups.kind` allows `burst`, `similar` and `single` alone (a `CHECK` in migration 0002), and a kind of its own would need a migration, which this phase rules out (John's call D4 (a) on #76).
+
+Photo groups are ordered by their earliest shot, and the videos' groups follow them in capture order. Inside a group each shot has a `position` in capture order: a merged group's shots interleave by capture time, whichever group each came from. Both orders are stable across runs and re-ranks.
+
+### 3.1 Look-alikes
+
+A difference hash catches frames that are almost the same picture. Two framings of one scene, taken minutes apart, are not, and today's steps leave them in two groups. `LookAlikes` in `look_alikes.py` is a model pass (§4.1) that gives each photo shot with a preview an embedding from CLIP ViT-B/32 (§11), and `group_shots` merges on it (John's call D8 on #76).
+
+**The embedding.** The 2048 px preview (§2.2) is resized so its shorter edge is 224 px (bicubic), its centre 224 by 224 cropped, scaled to 0..1 and normalised by CLIP's mean and spread per channel (`clip_input`), each step in float32 as the measuring harness did it. The model's projected output, `image_embeds`, 512 numbers, is scaled to length 1. The cosine similarity of two shots is then the dot product of their embeddings, which `group_shots` takes in float64, as the harness did.
+
+**The rule.** After steps 1 and 2, any pair of shots in different groups at or above the threshold joins the two groups, and a union-find makes the joins transitive. This is the rule the measuring report showed John (`_merges` in `scripts/measure_report.py`), ported. A shot with no preview, a video included, has no embedding and keeps the grouping of steps 1 and 2.
+
+**The threshold.** `look_alike_similarity` in the tuning file (§5), default 0.951. On the roll `2026-05-04_x100vi_02` John marked CLIP's merges right 94 times in 98 over the thresholds shown, and at 0.951, the loosest measured, 43 of the 44 he marked among its 54 merges ([journal](../journal/261217-model-measurements.md) §3 item 1). The threshold takes effect on `analyse`, as `similar_distance` does: no embedding is stored (D4 (a)), so a re-rank does not regroup.
+
+**Checked on the measured roll.** Over its 908 previews on the Mac the package's pass gave the same embeddings as the harness, element for element, and its grouping merged the roll's 356 groups into 262 at 0.951, with the same 54 merges as the report's rule. The pass took 69 s, 0.076 s a preview at 2 threads; on the guest CLIP's model alone timed 0.07 s a photo at 2 threads ([journal](../journal/261217-model-measurements.md) §2), about a minute for a roll of 900.
+
+**Who runs it.** `DEFAULT_LOOK_ALIKES` in `model_passes.py` holds it, and `analyse_roll` runs it unless its `look_alikes` is `None`: every production run does, and needs `clip_b32_vision.onnx` (§11). The demo roll and the tests pass `look_alikes=None` beside `model_signals=()`, so their grouping is steps 1 and 2 as before (§4.1).
+
+**Not measured.** The marks count wrong merges only. Look-alikes CLIP misses, frames that belong together and stay apart, were never counted, so whether 0.951 is too strict is unknown ([journal](../journal/261217-model-measurements.md) §6 item 3).
+
+**Tests.** `tests/analysis/test_grouping.py` drives the rule with embeddings made to order, and `tests/analysis/test_look_alikes.py` checks `clip_input` against the harness's preprocessing and the merges against `_merges`. The tests marked `requires_models` run the real CLIP on the public-domain portrait `tests/fixtures/faces/open.jpg`: it and its mirror image, whose hashes differ in 12 bits, have a cosine of about 0.97 and share a `similar` group through `analyse_roll`, and a drawn scene stays alone.
 
 ## 4. Signals
 
@@ -127,7 +149,7 @@ A signal that needs a model is a model signal: `ModelSignal` in `model_passes.py
 
 How a run takes them:
 
-1. **Checked first.** Before any image is opened, the run checks the size of every file that the model signals need, as opening a session does (§11 item 4). A file that is missing or the wrong size refuses the roll with `ModelFileError` (John's call D5 (a) on #76). The message names the roll, the folder and each such file, the hint is `image-roll models fetch`, and nothing is read or written. With no model signal configured, no model file is needed and the models folder is not read.
+1. **Checked first.** Before any image is opened, the run checks the size of every file that the model signals and the look-alike pass (§3.1) need, as opening a session does (§11 item 4). A file that is missing or the wrong size refuses the roll with `ModelFileError` (John's call D5 (a) on #76). The message names the roll, the folder and each such file, the hint is `image-roll models fetch`, and nothing is read or written. With no model pass configured, no model file is needed and the models folder is not read.
 2. **After the cheap pass.** The cheap signals keep their single pass over the roll. The model passes start once every preview exists.
 3. **One model signal at a time.** For each model signal in turn, the run opens its files through `open_session` (§11), measures every photo shot that has a preview, then drops the measuring function, which holds the sessions, and collects garbage. ONNX Runtime frees a session's memory once nothing refers to it, so one signal's models are gone before the next signal's open. Peak memory is then the largest single model signal's, not their sum: U²-Net alone peaked at 987 MiB on the guest and CLIP at 699 MiB, on a guest of 3 GiB ([journal](../journal/261217-model-measurements.md) §2). The files of one signal load together: the three face models of closed eyes are one signal.
 4. **A preview is read again by each pass.** Decoding a 2048 px JPEG costs little beside a model's run on it, and keeping a roll's previews decoded from one pass to the next would take gigabytes. A pass with no preview to read opens no model.
@@ -135,10 +157,10 @@ How a run takes them:
 6. **Stored like any reading.** A model signal's readings are stored after the cheap signals', in the order of `DEFAULT_MODEL_SIGNALS`, and count toward the score with their tuned weight. A re-rank reads them from the catalogue and loads no model.
 7. **A fault stops the run**, as a cheap signal's does: no result is stored and the roll keeps its earlier results.
 
-**Who measures them.** `DEFAULT_MODEL_SIGNALS` holds subject sharpness (§4.3) and closed eyes (§4.2), in that order, and `analyse_roll` measures them unless told otherwise. So does every production run: `image-roll analyse`, and the card script's `analyse --pending` after each ingest. Those need the model files, fetched once at install (§11 item 2). Two callers pass `model_signals=()` explicitly and measure none, because no model file is there:
+**Who measures them.** `DEFAULT_MODEL_SIGNALS` holds subject sharpness (§4.3) and closed eyes (§4.2), in that order, and `analyse_roll` measures them unless told otherwise, then runs the look-alike pass, `DEFAULT_LOOK_ALIKES` (§3.1). So does every production run: `image-roll analyse`, and the card script's `analyse --pending` after each ingest. Those need the model files, fetched once at install (§11 item 2). Two callers pass `model_signals=()` and `look_alikes=None` explicitly and run no model, because no model file is there:
 
-1. **The demo roll** (`image_roll.demo`, so `image-roll demo-roll`, `npm run demo`, the end-to-end tests and the API tests built on it). Its drawn pictures hold no face, so closed eyes would say nothing about them anyway, and its shots rank on whole-frame sharpness as before.
-2. **The tests.** Every test that calls `analyse_roll` passes `model_signals=()` or fakes of its own, and the tests of `image-roll analyse` replace the command's `analyse_roll` with one that passes none (the `no_model_signals` fixture). One test runs the command as it is and sees it refuse a roll for the missing model files. CI fetches no model file. The tests on the real models are opt-in (§4.2, §4.3).
+1. **The demo roll** (`image_roll.demo`, so `image-roll demo-roll`, `npm run demo`, the end-to-end tests and the API tests built on it). Its drawn pictures hold no face, so closed eyes would say nothing about them anyway, its shots rank on whole-frame sharpness as before, and its groups are made by time and hash alone.
+2. **The tests.** Every test that calls `analyse_roll` passes `model_signals=()` and `look_alikes=None`, or fakes of its own, and the tests of `image-roll analyse` replace the command's `analyse_roll` with one that passes neither (the `no_model_signals` fixture). One test runs the command as it is and sees it refuse a roll for the missing model files. CI fetches no model file. The tests on the real models are opt-in (§3.1, §4.2, §4.3).
 
 A run that measures fewer signals than the product still reads a tuning file that weighs them all: the names the file may hold are `TUNED_SIGNALS` plus any signal the run is given, so a demo run reads a file the app saved with `subject_sharpness` and `closed_eyes` in it.
 
@@ -165,13 +187,13 @@ A run that measures fewer signals than the product still reads a tuning file tha
 
 **The measured basis.** On the real roll `2026-05-04_x100vi_02` (908 photo shots, [journal](../journal/261217-model-measurements.md) §3 item 4) the package's `FaceLandmarker` found the same 126 faces in the same 93 frames as the harness that measured the models, with blink scores within 0.00001. Under these rules 84 frames have a reading, 9 frames have faces of which none is judged, and 6 frames are flagged: 4, 463, 466, 724, 726 and 736. John had marked 463, 466, 724 and 736 shut, and all four are flagged. Of the two he marked open, 431 (looking down 15°) is not flagged, and 726 (tipped up 22°, blink 0.52) still is. Frame 4 was never marked: MediaPipe Tasks gave its face a blink of 0.47, the ONNX models 0.59. The pitch rule drops 8 frames whose faces score 0.5 or more while looking down 10° or more.
 
-**Tests.** `tests/analysis/face_fakes.py` stands in for the three models with faces made to order, so every branch above is tested without a model file. The tests marked `requires_models` run the real models on two public-domain photos in `tests/fixtures/faces/`, one face open and one shut, first through the signal alone and then through `analyse_roll`, where the shut one is a suggested skip with "Eyes closed". They run only when `IMAGE_ROLL_MODELS_DIR` names a folder that holds every file the default model signals need (the three face models and U²-Net), and skip otherwise, CI included:
+**Tests.** `tests/analysis/face_fakes.py` stands in for the three models with faces made to order, so every branch above is tested without a model file. The tests marked `requires_models` run the real models on two public-domain photos in `tests/fixtures/faces/`, one face open and one shut, first through the signal alone and then through `analyse_roll`, where the shut one is a suggested skip with "Eyes closed". They run only when `IMAGE_ROLL_MODELS_DIR` names a folder that holds every file the default model passes need (the three face models, U²-Net and CLIP), and skip otherwise, CI included:
 
 ```bash
 IMAGE_ROLL_MODELS_DIR=/path/to/models uv run pytest -m requires_models
 ```
 
-**A pass whose result is no reading.** `ModelSignal` is a `ModelPass` whose result is a reading. A pass whose result feeds grouping instead, such as CLIP's embeddings for look-alike groups, is a `ModelPass` of its own result type. `run_model_pass` runs it the same way, one model at a time, and the run takes it in the same place: after the cheap pass and before grouping, which reads its result. It is checked with the model signals' files before the run reads anything.
+**A pass whose result is no reading.** `ModelSignal` is a `ModelPass` whose result is a reading. A pass whose result feeds grouping instead, the look-alike pass's embeddings (§3.1), is a `ModelPass` of its own result type, passed to `analyse_roll` as `look_alikes`. `run_model_pass` runs it the same way, one model at a time, after the model signals and before grouping, which reads its result. Its file is checked with the model signals' before the run reads anything, its seconds are recorded under its name, and nothing of its result is stored.
 
 ### 4.3 Subject sharpness
 
@@ -222,7 +244,8 @@ IMAGE_ROLL_MODELS_DIR=/path/to/models uv run pytest -m requires_models
   "weights": {"sharpness": 0.8, "exposure": 0.2, "subject_sharpness": 2.4, "closed_eyes": 0.1},
   "blur_floor": 0.05,
   "burst_gap_seconds": 2.0,
-  "similar_distance": 8
+  "similar_distance": 8,
+  "look_alike_similarity": 0.951
 }
 ```
 
@@ -232,6 +255,7 @@ IMAGE_ROLL_MODELS_DIR=/path/to/models uv run pytest -m requires_models
 | `blur_floor` | an absolute sharpness score from 0 to 1 (default 0.05, a variance of about 5). A frame below it, read on its subject when it has one (§4.3), is "Blurry" and a suggested skip | on `--rerank` and `analyse` |
 | `burst_gap_seconds` | the largest gap between neighbours in a burst, 0 or more | on `analyse` |
 | `similar_distance` | the largest hash distance that merges two shots, a whole number from 0 to 64 | on `analyse` |
+| `look_alike_similarity` | the smallest cosine similarity of two shots' CLIP embeddings that merges their groups, a number from 0 to 1 (default 0.951, §3.1). A file written before look-alikes takes the default | on `analyse` |
 
 An unknown key, an unknown signal name or a value outside its range raises `TuningFileError`, which names the file, the key and the fix. `save_tuning` validates and writes the file atomically.
 
@@ -294,7 +318,7 @@ Ranking counts sharpness on a scale built from the roll's own spread ([ADR-0025]
 
 ## 7. Re-ranking
 
-`rerank_roll(settings, catalogue, roll_name)` reads the stored readings and the tuning file, builds the roll's sharpness scales from the stored raw values of every photo shot (§5.2), runs `rank_group` on every group of photos and rewrites rank, score and suggestion. A video's group is left alone. It opens no image, leaves groups, positions, readings and decisions alone, and logs one `roll_reranked` event.
+`rerank_roll(settings, catalogue, roll_name)` reads the stored readings and the tuning file, builds the roll's sharpness scales from the stored raw values of every photo shot (§5.2), runs `rank_group` on every group of photos and rewrites rank, score and suggestion. A video's group is left alone. It opens no image, leaves groups, positions, readings and decisions alone, and logs one `roll_reranked` event. So a change to `burst_gap_seconds`, `similar_distance` or `look_alike_similarity` waits for the next `analyse`.
 
 1. A roll still `ingested` has nothing to re-rank. The error says to run `analyse` first.
 2. A roll that is past review is refused, as for `analyse`.
@@ -338,7 +362,7 @@ A signal that needs a model is a model signal (§4.1):
 
 ## 11. Model files
 
-The model signals run on ONNX Runtime, on the CPU ([ADR-0026](adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)). `models.py` pins each file by address, size and SHA-256 in `MODEL_FILES`, with its licence. A model signal opens its files (§4.1): closed eyes opens the three face models (§4.2), and subject sharpness opens U²-Net (§4.3).
+The model signals run on ONNX Runtime, on the CPU ([ADR-0026](adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)). `models.py` pins each file by address, size and SHA-256 in `MODEL_FILES`, with its licence. A model pass opens its files (§4.1): closed eyes opens the three face models (§4.2), subject sharpness opens U²-Net (§4.3), and the look-alike pass opens CLIP (§3.1).
 
 | File | Size | For | From |
 | --- | --- | --- | --- |
@@ -351,7 +375,7 @@ The model signals run on ONNX Runtime, on the CPU ([ADR-0026](adr/0026-models-ru
 3. **`image-roll models check`** prints each file as `present`, `missing` or `wrong`. It checks the size first, then the SHA-256, and exits 1 unless every file is present.
 4. **Opening a model.** `open_session(file, directory, threads=n)` is the one way to open one. It refuses a file that is missing or the wrong size with `ModelFileError` and the hint `image-roll models fetch`. A file of the right size that ONNX Runtime cannot load, a damaged one, is refused with `ModelFileError` too, naming the file and what the runtime said, with the hint `image-roll models fetch --force`. It reads the size only: hashing 528 MB at every open is too slow, so `check` is what hashes. The session uses the CPU provider alone, with `n` intra-op threads (analysis passes `IMAGE_ROLL_ANALYSIS_THREADS`, §4.1), one inter-op thread, sequential execution and no spinning, as the models were measured ([journal](../journal/261217-model-measurements.md) §2).
 5. **Telemetry off.** ONNX Runtime sends usage telemetry to Microsoft by default. `open_session` sets `ORT_DISABLE_TELEMETRY=1` before the first `import onnxruntime` and calls `onnxruntime.disable_telemetry_events()`. Nothing else imports the runtime, so importing `models.py`, as the health check does, loads none. The analysis tests refuse every connection but one to their own server on 127.0.0.1 (`tests/analysis/conftest.py`).
-6. **CLIP's input** comes from constants in `models.py`: `CLIP_EDGE` (shorter edge to 224 px, bicubic, then the centre 224 by 224), `CLIP_MEAN` and `CLIP_STD`. The export's `preprocessor_config.json` holds nothing else, so it is not fetched.
+6. **CLIP's input** comes from constants in `models.py`: `CLIP_EDGE` (shorter edge to 224 px, bicubic, then the centre 224 by 224), `CLIP_MEAN` and `CLIP_STD`, which `clip_input` in `look_alikes.py` applies with the export's rescale of 1/255 (§3.1). The export's `preprocessor_config.json` holds nothing else, so it is not fetched.
 7. `GET /api/health` lists the files that are missing or the wrong size in `models_not_ready` ([api.md](api.md) §4.1).
 
 ## 12. Errors
@@ -376,7 +400,7 @@ Each is an `ImageRollError` with a message and a hint. `AnalysisError` is their 
 5. **Speed on the homelab CPU.** Making a real roll's previews from the dataset took 0.84 s a shot on the guest (908 shots of `2026-05-04_x100vi_02`). The candidate models for the next signals were timed there one by one ([journal](../journal/261217-model-measurements.md) §2); a whole `analyse` of a full-resolution roll is untimed. The `roll_analysed` event's `seconds` (§1) will time it pass by pass.
 6. **Other rendered formats.** JPEG, HEIC, 8-bit TIFF and 16-bit greyscale TIFF and PNG are tested, each from a file Pillow wrote. A 16-bit colour TIFF, AVIF and JPEG XL are untested, and a file Pillow cannot decode becomes a shot with no preview.
 7. **Real video.** Posters are tested on clips PyAV writes (MPEG-4 Part 2 in MOV, MP4, Matroska and AVI), with each quarter-turn display rotation. No camera or phone clip has been through this code, neither an X100VI MOV nor an iPhone's. An HDR clip's frame becomes 8-bit RGB with no tone mapping and can look flat. Reaching the frame at 1 second decodes every frame before it, and its cost on the homelab CPU is untimed.
-8. **Near-duplicates.** A difference hash catches frames that are almost the same picture. Two framings of one scene need embeddings: on the real roll CLIP ViT-B/32 merged groups that John marked right 94 times in 98 ([journal](../journal/261217-model-measurements.md) §3), and it is not built yet.
+8. **Look-alikes.** The threshold, 0.951, rests on one roll, where John marked 43 of 44 merges right at it (§3.1). Missed look-alikes were not counted, so whether a looser threshold would merge more groups that belong together, and how many wrong ones it would bring, is unmeasured. A roll of another camera, or of subjects unlike that roll's, has not been through it.
 9. **Closed eyes.** The pitch cut-off rests on 13 frames, 6 of them marked (§4.2), and is to be checked on John's next real roll. One open face tipped up 22° is still flagged. Faces under 182 px wide, faces turned far to the side and faces partly hidden were not measured. Search cannot find "Eyes closed" yet: its words are a fixed list ([api.md](api.md) §4.14).
-10. **The model files on the guest.** `models fetch` has downloaded all five from their real addresses on the Mac, and each opened in a session there. It has not run on the guest. The face models ran through `ClosedEyes` and U²-Net through `SubjectSharpness` over the real roll's previews on the Mac, outside `analyse` (§4.2, §4.3). Inside `analyse` the real models have run only on the opt-in tests' public-domain photos, and on the guest U²-Net alone timed 0.78 s a photo at 2 threads ([journal](../journal/261217-model-measurements.md) §2), about 12 minutes for a roll of 908.
+10. **The model files on the guest.** `models fetch` has downloaded all five from their real addresses on the Mac, and each opened in a session there. It has not run on the guest. The face models ran through `ClosedEyes`, U²-Net through `SubjectSharpness` and CLIP through `LookAlikes` over the real roll's previews on the Mac, outside `analyse` (§3.1, §4.2, §4.3). Inside `analyse` the real models have run only on the opt-in tests' public-domain photos, and on the guest U²-Net alone timed 0.78 s a photo at 2 threads ([journal](../journal/261217-model-measurements.md) §2), about 12 minutes for a roll of 908.
 11. **Subject sharpness.** Its weights rest on 20 groups of one roll, all marked the same way, and 42 more groups the report showed were not marked. The 0.2% floor rests on three marked masks of 0.2% to 0.7%. A shot with no subject reading ranks on its other signals (D9 (a)), so in a group where some frames have a subject and some do not, the two are scored on different signals: on the measured roll 2 of its 7 such groups pick a frame with no subject (3 did before), group 336 among them, where it beats a frame whose mask covers 1.3%. Whether a subject's "Blurry" and "Soft" fire where John would say so is untested on a real roll: no subject on the measured roll was soft.

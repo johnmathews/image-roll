@@ -190,6 +190,9 @@ class TuningBody(_Body):
     blur_floor: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False, strict=True)] | None = None
     burst_gap_seconds: Annotated[float, Field(ge=0, allow_inf_nan=False, strict=True)] | None = None
     similar_distance: Annotated[int, Field(ge=0, le=HASH_BITS, strict=True)] | None = None
+    look_alike_similarity: (
+        Annotated[float, Field(ge=0, le=1, allow_inf_nan=False, strict=True)] | None
+    ) = None
 
     @field_validator("weights")
     @classmethod
@@ -213,6 +216,11 @@ class TuningBody(_Body):
             ),
             similar_distance=(
                 stored.similar_distance if self.similar_distance is None else self.similar_distance
+            ),
+            look_alike_similarity=(
+                stored.look_alike_similarity
+                if self.look_alike_similarity is None
+                else self.look_alike_similarity
             ),
         )
 

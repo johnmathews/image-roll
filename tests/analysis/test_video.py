@@ -92,7 +92,7 @@ def test_a_clip_gets_a_poster_cached_under_its_checksum_like_a_photos_proxy(
 ) -> None:
     roll = make_roll(ROLL, [video_shot("clip", at(0), clip_bytes(container=container))])
 
-    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     result = result_of(catalogue, roll, "clip")
     (video,) = catalogue.list_files(shot_id=result.shot_id)
@@ -113,7 +113,7 @@ def test_the_poster_is_the_frame_one_second_in(
 ) -> None:
     roll = make_roll(ROLL, [video_shot("clip", at(0), clip_bytes(frames=15))])
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     image = poster(settings, catalogue, roll, "clip")
     assert image.size == (64, 48)  # never larger than the clip
@@ -126,7 +126,7 @@ def test_a_clip_shorter_than_a_second_gives_its_first_frame(
 ) -> None:
     roll = make_roll(ROLL, [video_shot("short", at(0), clip_bytes(frames=5))])
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     assert abs(grey_of(poster(settings, catalogue, roll, "short")) - clip_level(0)) < 4
 
@@ -137,7 +137,7 @@ def test_a_clip_whose_frames_end_before_a_second_gives_its_last_frame(
     # Ten frames: the header says 1.0 s, and the last frame starts at 0.9 s.
     roll = make_roll(ROLL, [video_shot("edge", at(0), clip_bytes(frames=10))])
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     assert abs(grey_of(poster(settings, catalogue, roll, "edge")) - clip_level(9)) < 4
 
@@ -156,7 +156,7 @@ def test_a_rotated_clip_gives_an_upright_poster(
 ) -> None:
     roll = make_roll(ROLL, [video_shot("turned", at(0), clip_bytes(rotation=rotation))])
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     image = poster(settings, catalogue, roll, "turned")
     quarter = abs(rotation) == 90
@@ -182,7 +182,7 @@ def test_a_large_clip_gives_proxies_at_the_photo_sizes(
     assert read_video_frame(tmp_path / "wide.MOV").size == (2560, 1440)
     roll = make_roll(ROLL, [video_shot("wide", at(0), data)])
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     shot = shot_named(catalogue, roll, "wide")
     for size in ProxySize:
@@ -197,11 +197,11 @@ def test_a_second_run_reuses_the_poster_without_opening_the_video(
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll, av_opens: Opens
 ) -> None:
     make_roll(ROLL, [video_shot("clip", at(0), clip_bytes())])
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
     assert len(av_opens.paths) == 1
     av_opens.paths.clear()
 
-    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     assert av_opens.paths == []
     assert (summary.previews_made, summary.previews_reused) == (0, 1)
@@ -225,7 +225,7 @@ def test_a_live_photos_clip_is_never_read(
         ],
     )
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     assert av_opens.paths == []
     result = result_of(catalogue, roll, "live")
@@ -252,7 +252,7 @@ def test_a_corrupt_clip_keeps_no_preview_with_a_reason_and_the_roll_is_analysed(
     )
 
     with caplog.at_level(logging.WARNING, logger="image_roll.analysis"):
-        summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
+        summary = analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     broken = result_of(catalogue, roll, "broken")
     assert not broken.has_preview
@@ -276,7 +276,7 @@ def test_a_file_with_no_video_stream_keeps_no_preview_and_says_so(
 ) -> None:
     roll = make_roll(ROLL, [video_shot("sound", at(0), sound_only_bytes())])
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     result = result_of(catalogue, roll, "sound")
     assert result.no_preview_reason == "sound.MOV could not be read: it holds no video stream."
@@ -290,7 +290,7 @@ def test_a_video_missing_from_the_roll_folder_keeps_no_preview(
     folder.chmod(0o755)
     (folder / "gone.MOV").unlink()
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     result = result_of(catalogue, roll, "gone")
     assert result.no_preview_reason == (
@@ -314,7 +314,7 @@ def test_a_video_is_never_measured_scored_ranked_suggested_or_grouped_with_photo
         ],
     )
 
-    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     video = result_of(catalogue, roll, "clip")
     assert video.has_preview
@@ -357,7 +357,7 @@ def test_a_roll_of_only_videos_gets_posters_and_no_photo_groups(
         ROLL, [video_shot("a", at(0), clip_bytes()), video_shot("b", at(5), b"junk" * 50)]
     )
 
-    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     assert summary == RollSummary(
         roll=ROLL, videos=2, videos_no_poster=1, previews_made=1, previews_reused=0

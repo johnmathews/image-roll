@@ -93,15 +93,17 @@ class NetworkGuard:
 
 @pytest.fixture
 def no_model_signals(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``image-roll analyse`` with no model signal: CI has no model file.
+    """``image-roll analyse`` with no model pass: CI has no model file.
 
-    The command measures every default model signal (``model_passes.DEFAULT_MODEL_SIGNALS``).
-    A test of what the command does with the rest of the roll asks for this fixture instead
-    of fetching the models, the way a test calling ``analyse_roll`` passes
-    ``model_signals=()``.
+    The command measures every default model signal (``model_passes.DEFAULT_MODEL_SIGNALS``)
+    and runs the look-alike pass (``model_passes.DEFAULT_LOOK_ALIKES``). A test of what the
+    command does with the rest of the roll asks for this fixture instead of fetching the
+    models, the way a test calling ``analyse_roll`` passes ``model_signals=(), look_alikes=None``.
     """
     monkeypatch.setattr(
-        analysis_cli, "analyse_roll", partial(analysis_run.analyse_roll, model_signals=())
+        analysis_cli,
+        "analyse_roll",
+        partial(analysis_run.analyse_roll, model_signals=(), look_alikes=None),
     )
 
 

@@ -4,10 +4,11 @@
 ranks each group and stores the results. A video gets a poster and nothing more:
 it is never measured, grouped with photos, scored or ranked (ADR-0021). The cheap
 signals are measured in one pass over the roll; each model signal then takes a
-pass of its own, one model at a time (``model_passes``). ``rerank_roll`` redoes
-only the ranking, from the stored readings, and opens no image and no model. Both
-run in the calling process, one image at a time: there are no worker processes.
-``docs/analysis.md`` §1, §4.1 and §7.
+pass of its own, one model at a time (``model_passes``), and so does the
+look-alike pass, whose embeddings grouping reads. ``rerank_roll`` redoes only
+the ranking, from the stored readings, and opens no image and no model, so it
+does not regroup. Both run in the calling process, one image at a time: there
+are no worker processes. ``docs/analysis.md`` §1, §3, §4.1 and §7.
 
 Neither sets a decision. What they store is a suggestion for the reviewer.
 """
@@ -27,9 +28,17 @@ from image_roll.analysis.errors import (
     RollNotAnalysableError,
     RollNotAnalysedError,
 )
-from image_roll.analysis.grouping import Member, difference_hash, group_shots, hash_to_hex
+from image_roll.analysis.grouping import (
+    Embedding,
+    Member,
+    difference_hash,
+    group_shots,
+    hash_to_hex,
+)
 from image_roll.analysis.model_passes import (
+    DEFAULT_LOOK_ALIKES,
     DEFAULT_MODEL_SIGNALS,
+    ModelPass,
     ModelSignal,
     SessionOpener,
     files_not_ready,
@@ -106,8 +115,9 @@ class RollSummary:
     picks: int = 0
     suggested_rejects: int = 0
     #: How long an analysis took, in seconds: ``cheap_pass`` (every shot's proxies and cheap
-    #: signals, and every video's poster), each model signal's pass under its name, then
-    #: ``total``. Empty for a re-rank. No two runs take the same time, so it is not compared.
+    #: signals, and every video's poster), each model signal's pass under its name, the
+    #: look-alike pass under its name (``look_alikes``), then ``total``. Empty for a re-rank.
+    #: No two runs take the same time, so it is not compared.
     seconds: Mapping[str, float] = field(default_factory=dict, compare=False)
 
     def counts(self) -> dict[str, int]:
@@ -139,6 +149,7 @@ def analyse_roll(
     *,
     signals: Sequence[Signal] = DEFAULT_SIGNALS,
     model_signals: Sequence[ModelSignal] = DEFAULT_MODEL_SIGNALS,
+    look_alikes: ModelPass[Embedding] | None = DEFAULT_LOOK_ALIKES,
     open_model: SessionOpener = open_session,
     raw_decoder: RawDecoder | None = None,
     progress: Progress | None = None,
@@ -150,16 +161,18 @@ def analyse_roll(
     no image is stored with the reason and no score. Raises an
     :class:`~image_roll.analysis.errors.AnalysisError` for a roll that is past
     review (approved, uploaded, closed), a missing roll folder, a model file that
-    a model signal needs and is missing or the wrong size, an unusable tuning file
+    a model pass needs and is missing or the wrong size, an unusable tuning file
     or a preview cache that cannot be written. All but the last are raised before
     any image is opened.
 
     The cheap ``signals`` are measured in one pass over the roll. Each of
-    ``model_signals`` then takes a pass of its own: ``open_model`` opens its
-    models with ``settings.analysis_threads`` threads, and they are let go
-    before the next one's open. ``progress`` is told each shot looked at, in
-    each pass, and how the run ended (``docs/ingest.md`` §9). Left out, nothing
-    is reported.
+    ``model_signals`` then takes a pass of its own, and ``look_alikes`` last:
+    ``open_model`` opens each pass's models with ``settings.analysis_threads``
+    threads, and they are let go before the next one's open. The look-alike
+    pass's embeddings merge groups whose frames look alike (``docs/analysis.md``
+    §3). ``None`` merges none, as before look-alikes were built. ``progress``
+    is told each shot looked at, in each pass, and how the run ended
+    (``docs/ingest.md`` §9). Left out, nothing is reported.
     """
     report = Progress() if progress is None else progress
     report.start(Phase.ANALYSING)
@@ -170,6 +183,7 @@ def analyse_roll(
             roll_name,
             signals,
             model_signals,
+            look_alikes,
             open_model,
             raw_decoder,
             report,
@@ -187,12 +201,16 @@ def _analyse(
     roll_name: str,
     signals: Sequence[Signal],
     model_signals: Sequence[ModelSignal],
+    look_alikes: ModelPass[Embedding] | None,
     open_model: SessionOpener,
     raw_decoder: RawDecoder | None,
     report: Progress,
 ) -> RollSummary:
     began = perf_counter()
-    _check_names(signals, model_signals)
+    passes: list[ModelPass[object]] = [*model_signals]
+    if look_alikes is not None:
+        passes.append(look_alikes)
+    _check_names(signals, passes)
     roll = _reviewable(catalogue, roll_name, "analyse")
     folder = settings.inbox / roll.name
     if not folder.is_dir():
@@ -203,7 +221,7 @@ def _analyse(
             "still in 00_inbox. A roll under review keeps its folder there until it is closed.",
         )
     # Every model file is checked before any image is opened or tuning file written.
-    _check_model_files(settings, roll, model_signals)
+    _check_model_files(settings, roll, passes)
     tuning = load_tuning(settings.weights_file, _tuned(signals, model_signals))
     decoder = raw_decoder if raw_decoder is not None else RawpyDecoder()
 
@@ -229,25 +247,31 @@ def _analyse(
     # The model passes run once every preview exists and before grouping, so a pass whose
     # result feeds grouping rather than the score belongs here too (docs/analysis.md §4.1).
     previews = [(draft.shot_id, proxies.preview) for draft, proxies in seen if proxies is not None]
-    for signal in model_signals:
+
+    def run_pass[T](model: ModelPass[T]) -> dict[int, T]:
         started = perf_counter()
         if previews:
             report.phase(Phase.ANALYSING, files_total=len(previews))
-        readings = run_model_pass(
-            signal,
+        results = run_model_pass(
+            model,
             previews,
             directory=settings.models_dir,
             threads=settings.analysis_threads,
             opener=open_model,
             measured=lambda: report.advance(files=1),
         )
-        for shot_id, reading in readings.items():
+        seconds[model.name] = perf_counter() - started
+        return results
+
+    for signal in model_signals:
+        for shot_id, reading in run_pass(signal).items():
             if reading is not None:
                 draft = by_shot[shot_id]
                 by_shot[shot_id] = replace(
                     draft, signals=(*draft.signals, reading.named(signal.name))
                 )
-        seconds[signal.name] = perf_counter() - started
+    # The look-alike pass's embeddings feed grouping alone: nothing of them is stored.
+    embeddings: dict[int, Embedding] = {} if look_alikes is None else run_pass(look_alikes)
     # "Soft" reads the subject when one was found, and the whole frame only when none was.
     by_shot = {
         shot_id: replace(draft, signals=soft_on_subject(draft.signals))
@@ -261,11 +285,13 @@ def _analyse(
                 shot_id=shot.id,
                 capture_time=shot.capture_time,
                 dhash=None if hashes[shot.id] is None else int(str(hashes[shot.id]), 16),
+                embedding=embeddings.get(shot.id),
             )
             for shot in stills
         ],
         gap_seconds=tuning.burst_gap_seconds,
         max_distance=tuning.similar_distance,
+        min_similarity=tuning.look_alike_similarity,
     )
     # Sharpness ranks on the scale of the whole roll, not of one group (ADR-0025), and the
     # subject's on a scale of the roll's subjects.
@@ -375,16 +401,16 @@ def rerank_roll(
     return summary
 
 
-def _check_names(signals: Sequence[Weighted], model_signals: Sequence[ModelSignal]) -> None:
-    """Each signal has a name of its own, and no model signal takes a name its seconds use."""
-    names = [signal.name for signal in (*signals, *model_signals)]
+def _check_names(signals: Sequence[Weighted], passes: Sequence[ModelPass[object]]) -> None:
+    """Each signal and model pass has a name of its own, and no pass takes one its seconds use."""
+    names = [signal.name for signal in signals] + [model.name for model in passes]
     for name in names:
         if names.count(name) > 1:
             raise ValueError(f"two signals are named {name!r}: each needs a name of its own")
-    for signal in model_signals:
-        if signal.name in (CHEAP_PASS, TOTAL):
+    for model in passes:
+        if model.name in (CHEAP_PASS, TOTAL):
             raise ValueError(
-                f"a model signal may not be named {signal.name!r}: the run's seconds use it"
+                f"a model pass may not be named {model.name!r}: the run's seconds use it"
             )
 
 
@@ -400,15 +426,13 @@ def _tuned(*signals: Sequence[Weighted]) -> list[Weighted]:
     return list(tuned.values())
 
 
-def _check_model_files(
-    settings: Settings, roll: Roll, model_signals: Sequence[ModelSignal]
-) -> None:
-    """Refuse the roll when a file a model signal needs is missing or the wrong size."""
+def _check_model_files(settings: Settings, roll: Roll, passes: Sequence[ModelPass[object]]) -> None:
+    """Refuse the roll when a file a model pass needs is missing or the wrong size."""
     directory = settings.models_dir
-    problems = files_not_ready(model_signals, directory)
+    problems = files_not_ready(passes, directory)
     if problems:
         raise ModelFileError(
-            f"Couldn't analyse roll {roll.name!r}: its model signals need files that are "
+            f"Couldn't analyse roll {roll.name!r}: its model passes need files that are "
             f"missing or wrong in {directory}. {'; '.join(map(_problem, problems))}. "
             "Nothing was read or changed.",
             hint=f"Fetch the model files, then analyse again: {FETCH_COMMAND}",

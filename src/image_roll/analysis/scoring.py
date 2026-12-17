@@ -34,7 +34,8 @@ _WEIGHTS = "weights"
 _BLUR_FLOOR = "blur_floor"
 _BURST_GAP = "burst_gap_seconds"
 _SIMILAR_DISTANCE = "similar_distance"
-_KEYS = (_WEIGHTS, _BLUR_FLOOR, _BURST_GAP, _SIMILAR_DISTANCE)
+_LOOK_ALIKE = "look_alike_similarity"
+_KEYS = (_WEIGHTS, _BLUR_FLOOR, _BURST_GAP, _SIMILAR_DISTANCE, _LOOK_ALIKE)
 
 #: Every signal the tuning file weighs, cheap and model: their names are its legal weights.
 TUNED_SIGNALS: tuple[Weighted, ...] = (*DEFAULT_SIGNALS, *DEFAULT_MODEL_SIGNALS)
@@ -42,6 +43,9 @@ TUNED_SIGNALS: tuple[Weighted, ...] = (*DEFAULT_SIGNALS, *DEFAULT_MODEL_SIGNALS)
 DEFAULT_BLUR_FLOOR = 0.05
 DEFAULT_BURST_GAP_SECONDS = 2.0
 DEFAULT_SIMILAR_DISTANCE = 8
+#: CLIP's cosine at which John marked 43 of 44 merges right on the measured roll, the loosest
+#: threshold measured (``docs/analysis.md`` §3).
+DEFAULT_LOOK_ALIKE_SIMILARITY = 0.951
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +60,8 @@ class Tuning:
     burst_gap_seconds: float = DEFAULT_BURST_GAP_SECONDS
     #: The largest difference-hash distance that merges two shots into one group.
     similar_distance: int = DEFAULT_SIMILAR_DISTANCE
+    #: The smallest cosine similarity of two shots' embeddings that merges their groups.
+    look_alike_similarity: float = DEFAULT_LOOK_ALIKE_SIMILARITY
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -63,6 +69,7 @@ class Tuning:
             _BLUR_FLOOR: self.blur_floor,
             _BURST_GAP: self.burst_gap_seconds,
             _SIMILAR_DISTANCE: self.similar_distance,
+            _LOOK_ALIKE: self.look_alike_similarity,
         }
 
 
@@ -149,11 +156,18 @@ def _from_json(path: Path, data: object, signals: Sequence[Weighted]) -> Tuning:
             path,
             f"{_SIMILAR_DISTANCE!r} is {distance!r}. It is a whole number from 0 to {HASH_BITS}",
         )
+    look_alike = data.get(_LOOK_ALIKE, DEFAULT_LOOK_ALIKE_SIMILARITY)
+    if not _is_number(look_alike) or not 0 <= look_alike <= 1:
+        raise _unusable(
+            path,
+            f"{_LOOK_ALIKE!r} is {look_alike!r}. It is a cosine similarity from 0 to 1",
+        )
     return Tuning(
         weights={name: float(given.get(name, default)) for name, default in known.items()},
         blur_floor=float(blur_floor),
         burst_gap_seconds=float(burst_gap),
         similar_distance=distance,
+        look_alike_similarity=float(look_alike),
     )
 
 

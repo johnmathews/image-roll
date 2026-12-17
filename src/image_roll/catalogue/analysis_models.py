@@ -19,7 +19,7 @@ class GroupKind(StrEnum):
     """How the shots of a group came together."""
 
     BURST = "burst"  # joined by capture time alone
-    SIMILAR = "similar"  # at least one near-duplicate merge joined shots that time kept apart
+    SIMILAR = "similar"  # a near-duplicate or look-alike merge joined shots time kept apart
     SINGLE = "single"  # one shot
 
 

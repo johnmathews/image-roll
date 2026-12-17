@@ -106,7 +106,9 @@ def test_a_weight_on_exposure_alone_puts_the_over_exposed_frame_last(
 def test_a_write_keeps_what_the_request_leaves_out(client: TestClient, dataset: Settings) -> None:
     client.put("/api/tuning", json={"tuning": {"blur_floor": 0.3, "weights": {"exposure": 0.5}}})
 
-    body = client.put("/api/tuning", json={"tuning": {"similar_distance": 12}}).json()
+    body = client.put(
+        "/api/tuning", json={"tuning": {"similar_distance": 12, "look_alike_similarity": 0.9}}
+    ).json()
 
     assert body == {
         "tuning": {
@@ -119,6 +121,7 @@ def test_a_write_keeps_what_the_request_leaves_out(client: TestClient, dataset: 
             "blur_floor": 0.3,
             "burst_gap_seconds": 2.0,
             "similar_distance": 12,
+            "look_alike_similarity": 0.9,
         },
         "saved": True,
     }
@@ -205,6 +208,9 @@ def test_a_preview_works_on_an_approved_roll(client: TestClient, dataset: Settin
         ({"similar_distance": 1.5}, ["similar_distance", "1.5"]),
         ({"similar_distance": 65}, ["similar_distance", "64"]),
         ({"similar_distance": "8"}, ["similar_distance"]),
+        ({"look_alike_similarity": 1.5}, ["look_alike_similarity", "1.5", "1"]),
+        ({"look_alike_similarity": -0.5}, ["look_alike_similarity", "-0.5"]),
+        ({"look_alike_similarity": "0.9"}, ["look_alike_similarity"]),
         ({"sharpness": 1}, ["sharpness"]),
     ],
 )

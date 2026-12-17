@@ -426,7 +426,8 @@ With nothing left the answer is `409` with code `nothing_to_undo`. On a roll pas
 {
   "tuning": {"weights": {"sharpness": 0.8, "exposure": 0.2, "subject_sharpness": 2.4,
                          "closed_eyes": 0.1},
-             "blur_floor": 0.05, "burst_gap_seconds": 2.0, "similar_distance": 8},
+             "blur_floor": 0.05, "burst_gap_seconds": 2.0, "similar_distance": 8,
+             "look_alike_similarity": 0.951},
   "defaults": {"…": "the same keys with the values a new dataset starts with"},
   "signals": ["sharpness", "exposure", "subject_sharpness", "closed_eyes"]
 }
@@ -439,11 +440,11 @@ With nothing left the answer is `409` with code `nothing_to_undo`. On a roll pas
 ```
 
 1. A key left out of `tuning` keeps its stored value. A signal left out of `weights` keeps its stored weight.
-2. A weight is a number of 0 or more for a known signal. `blur_floor` runs from 0 to 1. `burst_gap_seconds` is 0 or more. `similar_distance` is a whole number from 0 to 64. Anything else, a number sent as a string and an unknown key included, is a `422` that names the field and the value, and nothing is written.
+2. A weight is a number of 0 or more for a known signal. `blur_floor` runs from 0 to 1. `burst_gap_seconds` is 0 or more. `similar_distance` is a whole number from 0 to 64. `look_alike_similarity` runs from 0 to 1. Anything else, a number sent as a string and an unknown key included, is a `422` that names the field and the value, and nothing is written.
 3. `PUT` writes the tuning file, then re-ranks the roll named in `roll` with `rerank_roll`, which rebuilds the roll's sharpness scales ([analysis.md](analysis.md) §5.2). `roll` may be left out, and then only the file changes. The server checks the roll before it writes, so an unknown roll (`404`), a roll still `ingested` (`409 roll_not_analysed`) or a roll past review (`409 roll_not_reviewable`) leaves the file alone.
 4. The preview needs `roll`. It ranks the roll's stored readings with the values given through `rank_group`, on the roll's sharpness scales built from all its groups ([analysis.md](analysis.md) §5.2), and writes nothing, for a slider that moves. It works on a roll past review too.
 5. Both answer with `tuning`, `saved` (true for `PUT`) and, when a roll was named, `roll`, `groups` and `not_scored` exactly as in 4.3, in the new order.
-6. The tuning file belongs to the whole dataset. Other analysed rolls keep their stored ranking until they are re-ranked. `burst_gap_seconds` and `similar_distance` take effect at the next `image-roll analyse`.
+6. The tuning file belongs to the whole dataset. Other analysed rolls keep their stored ranking until they are re-ranked. `burst_gap_seconds`, `similar_distance` and `look_alike_similarity` change the groups, so they take effect at the next `image-roll analyse` ([analysis.md](analysis.md) §3): a re-rank does not regroup.
 
 ### 4.9 `POST /api/rolls/{name}/approve`
 

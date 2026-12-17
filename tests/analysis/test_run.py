@@ -24,7 +24,7 @@ from image_roll.analysis.errors import (
     TuningFileError,
 )
 from image_roll.analysis.grouping import hamming, hash_from_hex
-from image_roll.analysis.models import ModelFile, OnnxSession
+from image_roll.analysis.models import CLIP_VISION, ModelFile, OnnxSession
 from image_roll.analysis.preview import (
     CACHE_VERSION,
     ProxySize,
@@ -92,6 +92,7 @@ from tests.analysis.conftest import (
 )
 from tests.analysis.model_fakes import (
     TINY,
+    FakeLookAlikes,
     FakeModelSignal,
     FakeOpener,
     Scorer,
@@ -152,7 +153,7 @@ def test_the_sharp_frame_of_a_burst_ranks_first_and_is_the_pick(
 ) -> None:
     roll = make_roll(ROLL, burst_of_five())
 
-    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     (group,) = catalogue.list_analysis_groups(roll.id)
     assert group.kind is GroupKind.BURST
@@ -178,7 +179,7 @@ def test_a_frame_blurred_past_the_floor_is_a_suggested_skip_with_a_reason(
 ) -> None:
     roll = make_roll(ROLL, burst_of_five())
 
-    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     worst = result_for(catalogue, roll.id, "burst4")
     assert (worst.suggestion, worst.suggestion_reason) == (Suggestion.REJECT, REASON_BLURRY)
@@ -206,7 +207,7 @@ def test_different_frames_far_apart_are_separate_and_near_identical_ones_share_a
         ],
     )
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     first, again = (result_for(catalogue, roll.id, key) for key in ("harbour", "harbour-again"))
     assert first.dhash is not None and again.dhash is not None
@@ -237,7 +238,7 @@ def test_the_gap_and_the_hash_distance_come_from_the_tuning_file(
         replace(default_tuning(), burst_gap_seconds=30.0, similar_distance=0),
     )
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     assert [(g.kind, keys(catalogue, g)) for g in catalogue.list_analysis_groups(roll.id)] == [
         (GroupKind.BURST, ["a", "b"]),
@@ -257,7 +258,7 @@ def test_a_shot_without_a_capture_time_is_its_own_group(
         ],
     )
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     assert [(g.kind, keys(catalogue, g)) for g in catalogue.list_analysis_groups(roll.id)] == [
         (GroupKind.SINGLE, ["timed"]),
@@ -281,7 +282,9 @@ def test_a_raw_only_shot_with_no_readable_preview_is_kept_and_the_roll_still_fin
         ],
     )
 
-    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())  # the real rawpy decoder
+    summary = analyse_roll(
+        settings, catalogue, ROLL, model_signals=(), look_alikes=None
+    )  # the real rawpy decoder
 
     groups = catalogue.list_analysis_groups(roll.id)
     assert [keys(catalogue, group) for group in groups] == [["good-1"], ["unreadable"], ["good-2"]]
@@ -318,7 +321,7 @@ def test_a_corrupt_image_in_a_burst_does_not_stop_the_rest(
         ],
     )
 
-    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     (group,) = catalogue.list_analysis_groups(roll.id)
     assert group.kind is GroupKind.BURST
@@ -339,7 +342,7 @@ def test_every_decision_is_still_undecided_after_analyse(
 ) -> None:
     roll = make_roll(ROLL, [*burst_of_five(), video_shot("clip", at(30))])
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     results = [catalogue.get_shot_analysis(shot.id) for shot in catalogue.list_shots(roll.id)]
     assert Suggestion.PICK in {r.suggestion for r in results if r is not None}
@@ -354,7 +357,7 @@ def test_the_reviewers_decisions_survive_a_second_analysis_and_a_rerank(
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
 ) -> None:
     roll = make_roll(ROLL, burst_of_five())
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
     shots = shots_by_key(catalogue, roll.id)
     # The reviewer keeps a shot analysis suggests skipping, and the pick holds a ``reject``
     # an earlier release stored: analysis touches neither.
@@ -362,7 +365,7 @@ def test_the_reviewers_decisions_survive_a_second_analysis_and_a_rerank(
     catalogue.set_decision(shots["burst4"].id, Decision.KEEP, actor="web")
     before = [(shot.key, shot.decision) for shot in catalogue.list_shots(roll.id)]
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
     rerank_roll(settings, catalogue, ROLL)
 
     assert [(shot.key, shot.decision) for shot in catalogue.list_shots(roll.id)] == before
@@ -388,7 +391,7 @@ def test_changing_a_weight_and_reranking_changes_the_order_without_opening_an_im
 ) -> None:
     roll = make_roll(ROLL, clipped_versus_soft())
     decoder = FakeRawDecoder()
-    analyse_roll(settings, catalogue, ROLL, raw_decoder=decoder, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, raw_decoder=decoder, model_signals=(), look_alikes=None)
     before = catalogue.list_analysis_groups(roll.id)
     assert [(shot.rank, shot.suggestion) for shot in before[0].shots] == [
         (1, Suggestion.PICK),
@@ -435,7 +438,7 @@ def test_reranking_applies_a_changed_blur_floor(
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
 ) -> None:
     roll = make_roll(ROLL, burst_of_five())
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
     assert result_for(catalogue, roll.id, "burst4").suggestion is Suggestion.REJECT
     save_tuning(settings.weights_file, replace(default_tuning(), blur_floor=0.0))
 
@@ -450,7 +453,7 @@ def test_sharpness_ranks_on_the_roll_scale_and_a_rerank_rebuilds_it_from_stored_
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll, opens: ImageOpens
 ) -> None:
     roll = make_roll(ROLL, [*burst_of_five(), jpeg_shot("lone", scene(2), at(60))])
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
     shots = shots_by_key(catalogue, roll.id)
     catalogue.set_decision(shots["burst2"].id, Decision.KEEP, actor="web")
     decisions = {shot.id: shot.decision for shot in catalogue.list_shots(roll.id)}
@@ -498,7 +501,7 @@ def test_a_rerank_is_logged_once_and_changes_no_state(
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
 ) -> None:
     roll = make_roll(ROLL, [*burst_of_five(), video_shot("clip", at(30))])
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
     before = len(catalogue.events(roll_id=roll.id))
 
     rerank_roll(settings, catalogue, ROLL)
@@ -539,14 +542,14 @@ def test_analysing_twice_gives_the_same_results_and_reuses_every_preview(
             video_shot("clip", at(2400)),
         ],
     )
-    first_summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
+    first_summary = analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
     first = catalogue.list_analysis_groups(roll.id)
     cache = tree(settings.previews)
     assert (first_summary.previews_made, first_summary.previews_reused) == (7, 0)
     assert len(opens.under(settings.inbox)) == 6  # each JPEG once; rawpy reads the RAW files
     opens.clear()
 
-    second_summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
+    second_summary = analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     second = catalogue.list_analysis_groups(roll.id)
     assert comparable(second) == comparable(first)
@@ -561,11 +564,11 @@ def test_a_second_run_replaces_the_first_runs_rows(
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
 ) -> None:
     roll = make_roll(ROLL, [jpeg_shot(f"frame{i}", scene(i), at(i)) for i in (1, 2, 3)])
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
     assert [group.kind for group in catalogue.list_analysis_groups(roll.id)] == [GroupKind.BURST]
     save_tuning(settings.weights_file, replace(default_tuning(), burst_gap_seconds=0.0))
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     groups = catalogue.list_analysis_groups(roll.id)
     assert [group.kind for group in groups] == [GroupKind.SINGLE] * 3
@@ -576,13 +579,13 @@ def test_a_cached_preview_that_no_longer_decodes_is_rebuilt(
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
 ) -> None:
     roll = make_roll(ROLL, [jpeg_shot("a", scene(1), at(0))])
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
     first = result_for(catalogue, roll.id, "a")
     preview = proxy_path(settings, catalogue, first.shot_id, ProxySize.PREVIEW)
     assert preview is not None
     preview.write_bytes(b"bit rot")
 
-    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     second = result_for(catalogue, roll.id, "a")
     assert (second.score, second.dhash, second.proxy_digest) == (
@@ -605,6 +608,7 @@ def test_a_cached_preview_that_no_longer_decodes_and_cannot_be_rebuilt_is_no_pre
         ROLL,
         raw_decoder=FakeRawDecoder(embedded=scene(1, (800, 600))),
         model_signals=(),
+        look_alikes=None,
     )
     first = result_for(catalogue, roll.id, "r")
     preview = proxy_path(settings, catalogue, first.shot_id, ProxySize.PREVIEW)
@@ -614,7 +618,9 @@ def test_a_cached_preview_that_no_longer_decodes_and_cannot_be_rebuilt_is_no_pre
         embedded=RawReadError("data corrupted"), rendered=RawReadError("data corrupted")
     )
 
-    summary = analyse_roll(settings, catalogue, ROLL, raw_decoder=broken, model_signals=())
+    summary = analyse_roll(
+        settings, catalogue, ROLL, raw_decoder=broken, model_signals=(), look_alikes=None
+    )
 
     second = result_for(catalogue, roll.id, "r")
     assert second.has_preview is False
@@ -637,7 +643,9 @@ def test_a_signal_that_fails_is_a_fault_and_stops_the_run_with_nothing_stored(
 
     for _ in range(2):  # the second time the previews are already cached
         with pytest.raises(ZeroDivisionError):
-            analyse_roll(settings, catalogue, ROLL, signals=(Broken(),), model_signals=())
+            analyse_roll(
+                settings, catalogue, ROLL, signals=(Broken(),), model_signals=(), look_alikes=None
+            )
 
     assert catalogue.list_analysis_groups(roll.id) == []
     assert catalogue.get_roll(ROLL).state is RollState.INGESTED
@@ -658,7 +666,7 @@ def test_videos_are_kept_apart_from_the_photos_and_a_bad_one_stops_nothing(
         ],
     )
 
-    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     shots = shots_by_key(catalogue, roll.id)
     groups = catalogue.list_analysis_groups(roll.id)
@@ -740,8 +748,8 @@ def test_the_inbox_is_identical_after_analyse_and_rerank(
     before = tree(settings.inbox)
     assert len(before) > 10
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
     rerank_roll(settings, catalogue, ROLL)
 
     assert tree(settings.inbox) == before
@@ -760,7 +768,7 @@ def test_analysis_writes_only_to_the_cache_the_tuning_file_and_the_catalogue(
         )
     }
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     assert {entry.name for entry in settings.cull.iterdir()} == {
         "catalogue.db",
@@ -784,7 +792,7 @@ def test_every_shot_shape_is_handled_as_one_shot(
 ) -> None:
     roll = make_roll(ROLL, every_shape())
 
-    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     shots = shots_by_key(catalogue, roll.id)
     files = {record.id: record for record in catalogue.list_files(roll_id=roll.id)}
@@ -825,7 +833,7 @@ def test_the_proxy_path_is_none_until_a_shot_is_analysed_and_when_the_file_is_go
     assert proxy_path(settings, catalogue, shot.id, ProxySize.PREVIEW) is None
     assert proxy_path(settings, catalogue, 9999, ProxySize.PREVIEW) is None
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
     path = proxy_path(settings, catalogue, shot.id, ProxySize.PREVIEW)
     assert path is not None
     path.unlink()
@@ -857,7 +865,7 @@ def test_a_frame_with_the_same_pixels_as_a_better_ranked_one_is_a_suggested_skip
     )
     assert jpeg_bytes(picture, comment=b"copied") != data
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     original = result_for(catalogue, roll.id, "original")
     copy = result_for(catalogue, roll.id, "copy")
@@ -883,7 +891,7 @@ def test_a_first_analysis_moves_the_roll_to_analysed_and_logs_one_event_with_the
     )
     assert roll.state is RollState.INGESTED
 
-    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     assert catalogue.get_roll(ROLL).state is RollState.ANALYSED
     events = catalogue.events(roll_id=roll.id)
@@ -929,9 +937,9 @@ def test_analysing_an_analysed_roll_again_logs_the_run_and_no_state_change(
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
 ) -> None:
     roll = make_roll(ROLL, burst_of_five())
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     actions = [event.action for event in catalogue.events(roll_id=roll.id)]
     assert actions == ["roll_created", "roll_state_changed", ROLL_ANALYSED, ROLL_ANALYSED]
@@ -946,7 +954,7 @@ def test_an_approved_or_uploaded_roll_is_refused_and_nothing_changes(
     state: RollState,
 ) -> None:
     roll = make_roll(ROLL, burst_of_five())
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
     catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="web")
     if state is RollState.UPLOADED:
         catalogue.set_roll_state(roll.id, RollState.UPLOADED, actor="upload")
@@ -982,7 +990,7 @@ def test_a_roll_that_is_finished_is_refused_and_told_where_its_files_went(
 ) -> None:
     """A closed roll has no folder in the inbox: the refusal must not send anyone to look."""
     roll = make_roll(ROLL, burst_of_five())
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
     catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="web")
     for shot in catalogue.list_shots(roll.id):
         catalogue.move_shot_files(shot.id, Stage.REJECTED, actor="promote")
@@ -1022,7 +1030,7 @@ def test_a_roll_whose_folder_is_missing_is_refused_and_stays_ingested(
     roll = catalogue.create_roll(ROLL, "test", [], actor="ingest")
 
     with pytest.raises(RollFolderMissingError) as caught:
-        analyse_roll(settings, catalogue, ROLL, model_signals=())
+        analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     assert str(settings.inbox / ROLL) in caught.value.message
     assert caught.value.hint is not None
@@ -1037,7 +1045,7 @@ def test_a_malformed_tuning_file_stops_the_run_before_any_image_is_opened(
     settings.weights_file.write_text('{"weights": {"sharpness": "lots"}}', encoding="utf-8")
 
     with pytest.raises(TuningFileError) as caught:
-        analyse_roll(settings, catalogue, ROLL, model_signals=())
+        analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     assert str(settings.weights_file) in caught.value.message
     assert len(opens) == 0
@@ -1051,7 +1059,7 @@ def test_a_first_run_writes_the_tuning_file_with_the_defaults(
     make_roll(ROLL, [jpeg_shot("a", scene(1), at(0))])
     assert not settings.weights_file.exists()
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     assert load_tuning(settings.weights_file) == default_tuning()
     assert json.loads(settings.weights_file.read_text(encoding="utf-8"))["weights"] == {
@@ -1073,7 +1081,7 @@ def test_a_run_with_no_model_signal_reads_a_tuning_file_that_weighs_one(
     )
     save_tuning(settings.weights_file, weighted)
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
     rerank_roll(settings, catalogue, ROLL, signals=DEFAULT_SIGNALS)
 
     assert load_tuning(settings.weights_file) == weighted
@@ -1085,7 +1093,7 @@ def test_pending_rolls_are_the_ingested_ones_oldest_first(
     make_roll("roll-a", [jpeg_shot("a", scene(1), at(0))])
     make_roll("roll-b", [jpeg_shot("b", scene(2), at(0))])
     make_roll("roll-c", [jpeg_shot("c", scene(3), at(0))])
-    analyse_roll(settings, catalogue, "roll-b", model_signals=())
+    analyse_roll(settings, catalogue, "roll-b", model_signals=(), look_alikes=None)
 
     assert [roll.name for roll in pending_rolls(catalogue)] == ["roll-a", "roll-c"]
 
@@ -1118,7 +1126,7 @@ def test_an_extra_signal_is_measured_stored_and_weighted(
         signals,
     )
 
-    analyse_roll(settings, catalogue, ROLL, signals=signals, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, signals=signals, model_signals=(), look_alikes=None)
 
     dark_result = result_for(catalogue, roll.id, "dark")
     bright_result = result_for(catalogue, roll.id, "bright")
@@ -1141,7 +1149,7 @@ def test_a_raw_decoder_can_be_passed_in(
     roll = make_roll(ROLL, [raw_shot("r", b"opaque", at(0))])
     decoder = FakeRawDecoder(embedded=scene(1, (800, 600)))
 
-    analyse_roll(settings, catalogue, ROLL, raw_decoder=decoder, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, raw_decoder=decoder, model_signals=(), look_alikes=None)
 
     assert result_for(catalogue, roll.id, "r").has_preview is True
     assert isinstance(RawpyDecoder(), object)
@@ -1152,6 +1160,7 @@ def test_a_raw_decoder_can_be_passed_in(
 
 DETECTOR, LANDMARKS = fake_file("detector.onnx"), fake_file("landmarks.onnx", 80)
 MASK = fake_file("mask.onnx", 96)
+EMBEDDER = fake_file("embedder.onnx", 112)
 
 
 def with_a_large_frame() -> list[NewShot]:
@@ -1174,7 +1183,7 @@ def test_with_no_model_signal_configured_no_model_file_is_needed(
     roll = make_roll(ROLL, burst_of_five())
     assert not settings.models_dir.exists()
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     assert not settings.models_dir.exists()
     assert signal_names(catalogue, roll.id, "burst3") == ["sharpness", "exposure"]
@@ -1190,7 +1199,14 @@ def test_model_signals_load_one_at_a_time_and_each_lets_go_before_the_next_loads
     place(settings.models_dir, DETECTOR, LANDMARKS, MASK)
     threaded = replace(settings, analysis_threads=3)
 
-    analyse_roll(threaded, catalogue, ROLL, model_signals=(faces, subject), open_model=opener)
+    analyse_roll(
+        threaded,
+        catalogue,
+        ROLL,
+        model_signals=(faces, subject),
+        look_alikes=None,
+        open_model=opener,
+    )
 
     # The face signal's two models load together and go together, then the subject's loads.
     assert opener.events[:2] == [("load", "detector.onnx"), ("load", "landmarks.onnx")]
@@ -1231,7 +1247,9 @@ def test_a_model_signals_reading_is_stored_weighted_and_kept_by_a_rerank(
     weighted = {"sharpness": 0.8, "exposure": 0.2, "faces": 5.0}
     save_tuning(settings.weights_file, replace(default_tuning(signals), weights=weighted), signals)
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=(faces,), open_model=opener)
+    analyse_roll(
+        settings, catalogue, ROLL, model_signals=(faces,), look_alikes=None, open_model=opener
+    )
 
     disliked = result_for(catalogue, roll.id, "burst3")
     assert disliked.signals[-1] == SignalValue("faces", 0.0, 0.0, ("faces low",))
@@ -1264,7 +1282,9 @@ def test_a_model_signal_with_nothing_to_say_about_a_shot_stores_no_reading_for_i
     faces = FakeModelSignal("faces", (DETECTOR,), opener=opener, score=in_turn(0.9, None))
     place(settings.models_dir, DETECTOR)
 
-    analyse_roll(settings, catalogue, ROLL, model_signals=(faces,), open_model=opener)
+    analyse_roll(
+        settings, catalogue, ROLL, model_signals=(faces,), look_alikes=None, open_model=opener
+    )
 
     assert signal_names(catalogue, roll.id, "small") == ["sharpness", "exposure", "faces"]
     assert signal_names(catalogue, roll.id, "other") == ["sharpness", "exposure"]
@@ -1282,7 +1302,14 @@ def test_a_missing_or_wrong_model_file_refuses_the_roll_before_any_preview_is_ma
     MASK.path(settings.models_dir).write_bytes(b"cut short")
 
     with pytest.raises(ModelFileError) as caught:
-        analyse_roll(settings, catalogue, ROLL, model_signals=(faces, subject), open_model=opener)
+        analyse_roll(
+            settings,
+            catalogue,
+            ROLL,
+            model_signals=(faces, subject),
+            look_alikes=None,
+            open_model=opener,
+        )
 
     error = caught.value
     assert isinstance(error, ImageRollError)
@@ -1311,13 +1338,175 @@ def test_a_roll_with_no_photo_preview_checks_the_model_files_and_loads_no_model(
     faces = FakeModelSignal("faces", (DETECTOR,), opener=opener)
 
     with pytest.raises(ModelFileError):
-        analyse_roll(settings, catalogue, ROLL, model_signals=(faces,), open_model=opener)
+        analyse_roll(
+            settings, catalogue, ROLL, model_signals=(faces,), look_alikes=None, open_model=opener
+        )
     place(settings.models_dir, DETECTOR)
-    summary = analyse_roll(settings, catalogue, ROLL, model_signals=(faces,), open_model=opener)
+    summary = analyse_roll(
+        settings, catalogue, ROLL, model_signals=(faces,), look_alikes=None, open_model=opener
+    )
 
     assert opener.events == []
     assert (summary.shots, summary.no_preview, summary.videos) == (1, 1, 1)
     assert set(summary.seconds) == {"cheap_pass", "faces", "total"}
+
+
+# --- look-alikes -----------------------------------------------------------------------------
+
+
+def three_apart() -> list[NewShot]:
+    """Three different pictures an hour apart: time and the hash keep each alone."""
+    return [
+        jpeg_shot("a", scene(1), at(0)),
+        jpeg_shot("b", scene(2), at(3600)),
+        jpeg_shot("c", scene(3, (2400, 1600)), at(7200)),
+    ]
+
+
+def groups_of(catalogue: Catalogue, roll_id: int) -> list[tuple[GroupKind, list[str]]]:
+    return [(g.kind, keys(catalogue, g)) for g in catalogue.list_analysis_groups(roll_id)]
+
+
+def test_look_alikes_run_after_the_model_signals_and_merge_the_groups_they_join(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
+) -> None:
+    roll = make_roll(ROLL, [*three_apart(), raw_shot("unreadable", b"junk" * 100, at(9000))])
+    opener = FakeOpener()
+    faces = FakeModelSignal("faces", (DETECTOR,), opener=opener)
+    # "a" and "c" look alike: their vectors are 1 degree apart, a cosine of 0.9998.
+    alike = FakeLookAlikes((EMBEDDER,), opener=opener, angles=(0, 90, 1))
+    place(settings.models_dir, DETECTOR, EMBEDDER)
+
+    summary = analyse_roll(
+        replace(settings, analysis_threads=3),
+        catalogue,
+        ROLL,
+        model_signals=(faces,),
+        look_alikes=alike,
+        open_model=opener,
+    )
+
+    assert groups_of(catalogue, roll.id) == [
+        (GroupKind.SIMILAR, ["a", "c"]),
+        (GroupKind.SINGLE, ["b"]),
+        (GroupKind.SINGLE, ["unreadable"]),
+    ]
+    # The face signal's model goes before the embedder's loads, and the embedder goes too.
+    assert opener.events == [
+        ("load", "detector.onnx"),
+        ("release", "detector.onnx"),
+        ("load", "embedder.onnx"),
+        ("release", "embedder.onnx"),
+    ]
+    assert opener.calls[-1] == ("embedder.onnx", settings.models_dir, 3)
+    # Each photo shot with a preview, once, through its 2048 px preview, with its model alone.
+    assert len(alike.sizes) == 3
+    assert max(max(size) for size in alike.sizes) == 2048
+    assert set(alike.live) == {frozenset({"embedder.onnx"})}
+    # Its seconds come after the model signals', and it stores nothing of its own.
+    assert list(summary.seconds) == ["cheap_pass", "faces", "look_alikes", "total"]
+    assert signal_names(catalogue, roll.id, "a") == ["sharpness", "exposure", "faces"]
+    assert summary.groups == 3
+
+
+def test_the_look_alike_threshold_comes_from_the_tuning_file_and_a_rerank_does_not_regroup(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll, opens: ImageOpens
+) -> None:
+    roll = make_roll(ROLL, three_apart())
+    opener = FakeOpener()
+    place(settings.models_dir, EMBEDDER)
+
+    def analyse(similarity: float) -> list[tuple[GroupKind, list[str]]]:
+        save_tuning(
+            settings.weights_file, replace(default_tuning(), look_alike_similarity=similarity)
+        )
+        # "a" and "b" are 20 degrees apart, a cosine of 0.9397: under the default 0.951.
+        alike = FakeLookAlikes((EMBEDDER,), opener=opener, angles=(0, 20, 90))
+        analyse_roll(
+            settings, catalogue, ROLL, model_signals=(), look_alikes=alike, open_model=opener
+        )
+        return groups_of(catalogue, roll.id)
+
+    apart = [
+        (GroupKind.SINGLE, ["a"]),
+        (GroupKind.SINGLE, ["b"]),
+        (GroupKind.SINGLE, ["c"]),
+    ]
+    assert analyse(0.951) == apart
+    merged = analyse(0.93)
+    assert merged == [(GroupKind.SIMILAR, ["a", "b"]), (GroupKind.SINGLE, ["c"])]
+    loads = list(opener.events)
+    opens.clear()
+    save_tuning(settings.weights_file, replace(default_tuning(), look_alike_similarity=1.0))
+
+    rerank_roll(settings, catalogue, ROLL)
+
+    assert groups_of(catalogue, roll.id) == merged
+    assert opener.events == loads  # a re-rank loads no model
+    assert len(opens) == 0
+    assert analyse(1.0) == apart
+
+
+def test_a_missing_look_alike_model_refuses_the_roll_before_any_preview_is_made(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll, opens: ImageOpens
+) -> None:
+    roll = make_roll(ROLL, three_apart())
+    opener = FakeOpener()
+    faces = FakeModelSignal("faces", (DETECTOR,), opener=opener)
+    alike = FakeLookAlikes((EMBEDDER,), opener=opener, angles=())
+    place(settings.models_dir, DETECTOR)
+
+    with pytest.raises(ModelFileError) as caught:
+        analyse_roll(
+            settings,
+            catalogue,
+            ROLL,
+            model_signals=(faces,),
+            look_alikes=alike,
+            open_model=opener,
+        )
+
+    assert "embedder.onnx is missing" in caught.value.message
+    assert "detector.onnx" not in caught.value.message
+    assert len(opens) == 0
+    assert opener.events == []
+    assert catalogue.get_roll(ROLL).state is RollState.INGESTED
+    assert catalogue.list_analysis_groups(roll.id) == []
+
+
+def test_the_production_run_needs_the_look_alike_model_too(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
+) -> None:
+    make_roll(ROLL, three_apart())
+
+    with pytest.raises(ModelFileError) as caught:
+        analyse_roll(settings, catalogue, ROLL, model_signals=())
+
+    assert f"{CLIP_VISION.name} is missing" in caught.value.message
+
+
+def test_a_look_alike_pass_may_not_take_a_signals_name_or_one_the_seconds_use(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll, opens: ImageOpens
+) -> None:
+    make_roll(ROLL, burst_of_five())
+    opener = FakeOpener()
+    faces = FakeModelSignal("faces", (DETECTOR,), opener=opener)
+    place(settings.models_dir, DETECTOR, EMBEDDER)
+
+    for clash in ("exposure", "faces", "cheap_pass", "total"):
+        alike = FakeLookAlikes((EMBEDDER,), opener=opener, angles=(), name=clash)
+        with pytest.raises(ValueError, match=repr(clash)):
+            analyse_roll(
+                settings,
+                catalogue,
+                ROLL,
+                model_signals=(faces,),
+                look_alikes=alike,
+                open_model=opener,
+            )
+
+    assert len(opens) == 0
+    assert opener.events == []
 
 
 class Stopwatch:
@@ -1381,6 +1570,7 @@ def test_the_run_records_the_seconds_of_the_cheap_pass_of_each_model_pass_and_of
         ROLL,
         signals=(*DEFAULT_SIGNALS, Ticking(clock)),
         model_signals=(faces, subject),
+        look_alikes=None,
         open_model=opener,
     )
 
@@ -1433,7 +1623,13 @@ def test_a_model_signal_runs_a_real_onnx_runtime_session_through_the_opener(
     signal = MeanGrey(identity)
 
     # No opener passed: the run opens the model through models.open_session.
-    analyse_roll(replace(settings, analysis_threads=1), catalogue, ROLL, model_signals=(signal,))
+    analyse_roll(
+        replace(settings, analysis_threads=1),
+        catalogue,
+        ROLL,
+        model_signals=(signal,),
+        look_alikes=None,
+    )
 
     for key in ("dark", "light"):
         result = result_for(catalogue, roll.id, key)
@@ -1458,7 +1654,14 @@ def test_two_signals_of_one_name_are_refused_before_anything_is_opened(
     for clash in ("exposure", "cheap_pass", "total"):
         model = FakeModelSignal(clash, (DETECTOR,), opener=opener)
         with pytest.raises(ValueError, match=repr(clash)):
-            analyse_roll(settings, catalogue, ROLL, model_signals=(model,), open_model=opener)
+            analyse_roll(
+                settings,
+                catalogue,
+                ROLL,
+                model_signals=(model,),
+                look_alikes=None,
+                open_model=opener,
+            )
 
     assert len(opens) == 0
     assert opener.events == []

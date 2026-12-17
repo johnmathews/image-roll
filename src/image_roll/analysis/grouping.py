@@ -1,4 +1,4 @@
-"""Grouping: bursts by capture-time gap, then near-duplicates by difference hash.
+"""Grouping: bursts by capture-time gap, near-duplicates by difference hash, then look-alikes.
 
 Everything here is a pure function. ``docs/analysis.md`` §3 states the rules.
 """
@@ -6,10 +6,11 @@ Everything here is a pure function. ``docs/analysis.md`` §3 states the rules.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 import numpy as np
+from numpy.typing import NDArray
 from PIL import Image
 
 from image_roll.catalogue.analysis_models import GroupKind
@@ -17,6 +18,12 @@ from image_roll.catalogue.analysis_models import GroupKind
 #: The hash compares neighbours on a grid this many columns by this many rows.
 _COLUMNS, _ROWS = 9, 8
 HASH_BITS = (_COLUMNS - 1) * _ROWS
+#: How many shots' embeddings are compared with the whole roll's at once, which bounds the
+#: memory a large roll's comparison takes.
+_BLOCK = 256
+
+#: An L2-normalised image embedding: CLIP's, from :mod:`image_roll.analysis.look_alikes`.
+type Embedding = NDArray[np.float32]
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +34,9 @@ class Member:
     capture_time: datetime | None
     #: The shot's difference hash. ``None`` for a shot with no preview.
     dhash: int | None = None
+    #: The shot's embedding, L2-normalised. ``None`` for a shot with no preview, and for every
+    #: shot of a run that measures no look-alikes.
+    embedding: Embedding | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,15 +77,17 @@ def hash_from_hex(text: str) -> int:
 
 
 def group_shots(
-    members: Sequence[Member], *, gap_seconds: float, max_distance: int
+    members: Sequence[Member], *, gap_seconds: float, max_distance: int, min_similarity: float
 ) -> list[Grouped]:
     """Put every shot in exactly one group.
 
     ``members`` are in display order: capture time, shots without one last.
     First, neighbours at most ``gap_seconds`` apart form a burst. Then any two
     shots whose hashes differ in at most ``max_distance`` bits have their groups
-    merged, wherever they are in the roll. Groups come back ordered by their
-    first shot, each with its shots in the order given.
+    merged, wherever they are in the roll. Last, any two shots whose embeddings
+    have a cosine similarity of ``min_similarity`` or more have their groups
+    merged too. Merging is transitive. Groups come back ordered by their first
+    shot, each with its shots in the order given.
     """
     # Each shot starts in the burst it belongs to by time. ``burst[i]`` is that burst's number.
     burst: list[int] = []
@@ -89,7 +101,8 @@ def group_shots(
         burst.append(burst[-1] if joins else index)
         previous = member.capture_time
 
-    # Merge bursts that hold near-duplicates. ``parent`` is a union-find over burst numbers.
+    # Merge bursts that hold near-duplicates or look-alikes. ``parent`` is a union-find over
+    # burst numbers.
     parent = list(range(len(members)))
 
     def root(index: int) -> int:
@@ -98,21 +111,26 @@ def group_shots(
             index = parent[index]
         return index
 
+    merged: set[int] = set()
+
+    def join(first: int, second: int) -> None:
+        first_root, second_root = root(first), root(second)
+        if first_root != second_root:
+            keep, drop = sorted((first_root, second_root))
+            parent[drop] = keep
+            merged.add(keep)
+
     for index, number in enumerate(burst):
         parent[index] = number
     hashed = [
         (index, member.dhash) for index, member in enumerate(members) if member.dhash is not None
     ]
-    merged: set[int] = set()
     for position, (first, first_hash) in enumerate(hashed):
         for second, second_hash in hashed[position + 1 :]:
-            if hamming(first_hash, second_hash) > max_distance:
-                continue
-            first_root, second_root = root(first), root(second)
-            if first_root != second_root:
-                keep, drop = sorted((first_root, second_root))
-                parent[drop] = keep
-                merged.add(keep)
+            if hamming(first_hash, second_hash) <= max_distance:
+                join(first, second)
+    for first, second in _look_alike_pairs(members, min_similarity):
+        join(first, second)
 
     groups: dict[int, list[int]] = {}
     for index, member in enumerate(members):
@@ -129,3 +147,25 @@ def group_shots(
         )
         for first, shot_ids in groups.items()
     ]
+
+
+def _look_alike_pairs(members: Sequence[Member], min_similarity: float) -> list[tuple[int, int]]:
+    """Each pair of members, by index, whose embeddings are ``min_similarity`` or more alike.
+
+    The embeddings are unit vectors, so their dot product is their cosine similarity. It is
+    taken in float64, as the measurement that chose the threshold took it.
+    """
+    embedded = [index for index, member in enumerate(members) if member.embedding is not None]
+    if len(embedded) < 2:
+        return []
+    vectors = np.stack(
+        [np.asarray(members[index].embedding, dtype=np.float64).reshape(-1) for index in embedded]
+    )
+    pairs: list[tuple[int, int]] = []
+    for start in range(0, len(embedded), _BLOCK):
+        similarity = vectors[start : start + _BLOCK] @ vectors.T
+        for row, column in np.argwhere(similarity >= min_similarity):
+            first = start + int(row)
+            if first < int(column):
+                pairs.append((embedded[first], embedded[int(column)]))
+    return pairs
