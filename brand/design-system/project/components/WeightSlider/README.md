@@ -11,11 +11,22 @@ One weight on a slider: a name, a value, a track and a hint, for the scoring wei
 - **Under 640px** the control is 44px tall and the thumb 14px by 28px, so a thumb is easy to hit. The row of name and value does not wrap.
 - A weight of 0 is a legal value: the signal stops counting. No colour changes.
 
+## Ranges
+
+| Slider | Range | Step | Places |
+| --- | --- | --- | --- |
+| A signal's weight | 0 to 3 | 0.05 | 2 |
+| The blur floor | 0 to 0.5 | 0.01 | 2 |
+
+- A weight counts against the others: a shot's score is a weighted average, so only the ratios between the weights matter. No copy calls a weight a percentage or a share, and no slider shows a % sign.
+- A stored value past the end of its range (the API takes any weight of 0 or more, and a floor up to 1) shows as it is in the value, with the thumb at the end, until the slider moves.
+
 ## States
 
 - **At the default:** no "was".
 - **Moved:** the value shows "was" and the saved number.
 - **Focus:** a solid 2px `focus` ring at a 2px offset round the thumb. Arrow keys move one step, Page Up and Page Down ten, Home and End go to the ends.
+- **What a screen reader hears:** the label, the value ("0.45") and, once moved, the saved value (`aria-valuetext` "0.45, was 0.20"), then the hint.
 - **Busy:** a slider stays usable while a preview loads. The preview's own message says it is loading.
 
 ## Never
@@ -29,3 +40,5 @@ The label and the hint, the range and the step, the value, the default, and the 
 ## In the app
 
 A `<label>` and an `<input type="range">`, so a keyboard, a touch and a screen reader work without a primitive. A set of sliders sits in a `<fieldset>` with a `<legend>`. Reka UI's Slider is not needed.
+
+The review app's scoring-weights panel (mockup `261217-weight-sliders`, A) holds one per signal the API lists, then a `line` rule and the blur floor. The panel is `panel` with `--surface` set to it, so each thumb's border matches the fill under it.
