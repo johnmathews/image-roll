@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weight sliders</title>
+<meta name="claude:search" content="Design mockups of scoring weight sliders for a photo review app: a side panel, a settings page and a popover, each live with a preview of how picks change, on desktop and phone.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). The question: where do the scoring weight
+  sliders live? Three live pages, each built only from the system's tokens and the new WeightSlider
+  component. The frames below are the pages themselves, scaled; open any page full size from its link.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-12, 48px);
+    max-width: 1400px; margin: 0 auto; display: grid; gap: var(--space-8, 32px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 78ch; }
+  .mockup-head h1, .option h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p, .rules { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .rules { padding-left: var(--space-4); display: grid; gap: var(--space-0-5); max-width: 78ch; }
+  .options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-5, 20px); align-items: start; }
+  .option { display: grid; gap: var(--space-3, 12px); min-width: 0; align-content: start; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  .tradeoff { color: var(--ink); }
+  .view-label { color: var(--ink-secondary); }
+  .frame { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg, 8px); background: var(--canvas); }
+  .frame iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; background: var(--canvas); }
+  .frame.is-desktop { aspect-ratio: 1100 / 760; }
+  .frame.is-desktop iframe { width: 1100px; height: 760px; }
+  .frame.is-phone { width: 100%; aspect-ratio: 390 / 760; }
+  .frame.is-phone iframe { width: 390px; height: 760px; }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  a { color: var(--ink); text-underline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @media (max-width: 1099px) { .options { grid-template-columns: minmax(0, 1fr); max-width: 640px; } }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-17 · image-roll · open · issue #76, unit W10</p>
+    <h1 class="title-1">Weight sliders</h1>
+    <p class="body">Where do the scoring weights live? Each page holds the same controls: one slider per signal from the server's list (Sharpness, Exposure, Subject sharpness, Closed eyes), the blur floor, Reset to defaults and Save weights, and a preview of how the picks change before anything is saved. Only the place differs. Every page is live: drag a slider.</p>
+    <ul class="rules body">
+      <li>A suggestion is a hint. No weight keeps, skips or removes a shot.</li>
+      <li>Messages are a heading and bullets.</li>
+      <li>A new component, WeightSlider, was added to the system first.</li>
+    </ul>
+  </header>
+
+  <div class="options">
+    <section class="option" id="a" data-recommended aria-labelledby="a-h">
+      <div class="option-head"><h2 class="title-2" id="a-h">A. A panel beside the review view</h2><span class="label option-tag">Option A</span></div>
+      <p class="body tradeoff">Best feedback: the sheet's pick tags move as a slider moves. Costs 340px of the sheet, and a phone stacks the panel above it.</p>
+      <p class="caption view-label">Desktop</p><div class="frame is-desktop" data-w="1100"><iframe src="a-panel.html" title="Option A on a desktop" loading="lazy"></iframe></div>
+      <p class="caption view-label">Phone, 390px</p><div class="frame is-phone" data-w="390"><iframe src="a-panel.html" title="Option A on a phone" loading="lazy"></iframe></div>
+      <p class="body"><a href="a-panel.html">Open A full size</a></p>
+    </section>
+    <section class="option" id="b" aria-labelledby="b-h">
+      <div class="option-head"><h2 class="title-2" id="b-h">B. A scoring page in Settings</h2><span class="label option-tag">Option B</span></div>
+      <p class="body tradeoff">Roomiest and calmest, with a listed preview and a pinned save bar. But the sheet is out of sight, so a reviewer sees a count and a list, not the picks.</p>
+      <p class="caption view-label">Desktop</p><div class="frame is-desktop" data-w="1100"><iframe src="b-settings.html" title="Option B on a desktop" loading="lazy"></iframe></div>
+      <p class="caption view-label">Phone, 390px</p><div class="frame is-phone" data-w="390"><iframe src="b-settings.html" title="Option B on a phone" loading="lazy"></iframe></div>
+      <p class="body"><a href="b-settings.html">Open B full size</a></p>
+    </section>
+    <section class="option" id="c" aria-labelledby="c-h">
+      <div class="option-head"><h2 class="title-2" id="c-h">C. A popover from the roll's header</h2><span class="label option-tag">Option C</span></div>
+      <p class="body tradeoff">Takes no room until opened, and a button filters the sheet to the groups that change. But it covers part of the sheet and is a bottom sheet on a phone.</p>
+      <p class="caption view-label">Desktop</p><div class="frame is-desktop" data-w="1100"><iframe src="c-popover.html" title="Option C on a desktop" loading="lazy"></iframe></div>
+      <p class="caption view-label">Phone, 390px</p><div class="frame is-phone" data-w="390"><iframe src="c-popover.html" title="Option C on a phone" loading="lazy"></iframe></div>
+      <p class="body"><a href="c-popover.html">Open C full size</a></p>
+    </section>
+  </div>
+
+  <ul class="measures caption" aria-label="Contrast of the slider's marks">
+    <li data-fg="var(--ink-secondary)" data-bg="var(--canvas)" data-min="3">Filled track on canvas</li>
+    <li data-fg="var(--control-border)" data-bg="var(--canvas)" data-min="3">Empty track on canvas</li>
+    <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="3">Filled track on panel</li>
+    <li data-fg="var(--control-border)" data-bg="var(--panel)" data-min="3">Empty track on panel</li>
+    <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="3">Thumb on panel</li>
+    <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="4.5">Hint on panel</li>
+  </ul>
+</main>
+
+<script>
+  // Scale each frame's page to the frame's width. The pages stay live inside.
+  (() => {
+    const fit = () => document.querySelectorAll('.frame').forEach((f) => {
+      const s = f.clientWidth / Number(f.dataset.w)
+      f.querySelector('iframe').style.transform = `scale(${s})`
+      if (f.classList.contains('is-phone')) f.style.height = `${760 * s}px`
+    })
+    new ResizeObserver(fit).observe(document.body); fit()
+  })()
+</script>
+<script>
+  // Measures: for each <li data-fg data-bg data-min>, the WCAG contrast of the two colours in each
+  // theme, resolved inside the option (so --candidate-* values apply), written after the label.
+  (() => {
+    const rgb = (value, scope, theme) => {
+      const probe = document.createElement('span')
+      probe.dataset.theme = theme
+      probe.style.color = value
+      scope.append(probe)
+      const parts = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number)
+      probe.remove()
+      return parts.slice(0, 3)
+    }
+    const lum = ([r, g, b]) => [r, g, b]
+      .map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    for (const li of document.querySelectorAll('.measures li[data-fg]')) {
+      const scope = li.closest('.option') || document.body
+      const min = Number(li.dataset.min || 0)
+      const results = ['light', 'dark'].map((theme) => {
+        const r = ratio(rgb(li.dataset.fg, scope, theme), rgb(li.dataset.bg, scope, theme))
+        return { theme, r, ok: !min || r >= min }
+      })
+      li.dataset.pass = results.every((x) => x.ok) ? 'yes' : 'no'
+      li.append(`: ${results.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.ok ? '' : ' (below ' + min + ':1)'}`).join(', ')}`)
+    }
+  })()
+</script>

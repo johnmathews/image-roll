@@ -10,6 +10,7 @@ dependencies = [
     "httpx>=0.28",
     "itsdangerous>=2.2.0",
     "numpy>=2.5",
+    "onnxruntime>=1.32.0",
     "pillow>=13.0",
     "pillow-heif>=1.9",
     "rawpy>=0.28",
@@ -50,6 +51,7 @@ pythonpath = ["."]
 addopts = "-ra --strict-markers"
 markers = [
     "requires_exiftool: needs the exiftool binary; skipped when it is absent unless IMAGE_ROLL_REQUIRE_TOOLS=1",
+    "requires_models: needs the real models (faces, U2-Net and CLIP) in IMAGE_ROLL_MODELS_DIR; skipped unless they are there (opt-in, never in CI)",
 ]
 
 [tool.coverage.run]
@@ -98,8 +100,9 @@ explicit_package_bases = true
 module = ["rawpy.*", "pillow_heif.*"]
 ignore_missing_imports = true
 
-# The model runtimes of the measurement harness (scripts/measure_*.py, the `measure` group).
-# Neither ships type information, and CI does not install them.
+# The model runtimes. ONNX Runtime is a dependency (ADR-0026); MediaPipe is only in the
+# `measure` group, for scripts/measure_*.py, which CI does not install. Neither ships type
+# information.
 [[tool.mypy.overrides]]
 module = ["onnxruntime.*", "mediapipe.*"]
 ignore_missing_imports = true

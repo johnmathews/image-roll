@@ -13,11 +13,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
+from image_roll.analysis.eyes import REASON_EYES_CLOSED
 from image_roll.analysis.scoring import REASON_BLURRY, REASON_DUPLICATE
 from image_roll.analysis.signals import REASON_HIGHLIGHTS, REASON_SHADOWS, REASON_SOFT
 from image_roll.catalogue.analysis_models import Suggestion
 from image_roll.catalogue.models import ShotShape
-from image_roll.catalogue.store import ShotMatch
+from image_roll.catalogue.store import REASON_COUNT_OPENS, ShotMatch
 
 #: The shortest query that finds anything, in characters.
 MIN_QUERY = 2
@@ -55,16 +56,24 @@ class Word:
     label: str
     #: The reason, or the state, the word stands for.
     value: str
+    #: The reason may carry a count after it: "Eyes closed (2 of 5 faces)".
+    counted: bool = False
 
     def match(self) -> ShotMatch:
         """What the catalogue is asked. A state is worked out after it answers."""
         if self.kind is Kind.REASON:
-            return ShotMatch(reason=self.value)
+            return ShotMatch(reason=self.value, reason_counted=self.counted)
         if self.kind is Kind.PICK:
             return ShotMatch(suggestion=Suggestion.PICK)
         if self.kind is Kind.VIDEO:
             return ShotMatch(shape=ShotShape.VIDEO)
         return ShotMatch()
+
+    def names(self, reason: str) -> bool:
+        """Whether a reason a tile shows is this word's, with its count when it may have one."""
+        if reason == self.value:
+            return True
+        return self.counted and reason.startswith(f"{self.value}{REASON_COUNT_OPENS}")
 
 
 def _words() -> dict[str, Word]:
@@ -80,6 +89,9 @@ def _words() -> dict[str, Word]:
         for reason, spellings in reasons.items()
         for typed in spellings
     }
+    # Closed eyes names a count of faces when it judged several (``analysis.md`` §4.2).
+    for typed in ("eyes closed", "closed eyes", "eyes"):
+        words[typed] = Word(Kind.REASON, REASON_EYES_CLOSED, REASON_EYES_CLOSED, counted=True)
     for state in (KEPT, UNDECIDED, REJECTED):
         words[state] = Word(Kind.STATE, state.capitalize(), state)
     words["pick"] = Word(Kind.PICK, "Pick", "pick")
@@ -120,7 +132,7 @@ class Query:
         if self.word is None:
             return True
         if self.word.kind is Kind.REASON:
-            return self.word.value in reasons
+            return any(self.word.names(reason) for reason in reasons)
         if self.word.kind is Kind.STATE:
             return state == self.word.value
         return True

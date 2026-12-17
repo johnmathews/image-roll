@@ -1,9 +1,9 @@
-"""Scoring: the tuning file, the sharpness scale, the weighted score, ranking and suggestions.
+"""Scoring: the tuning file, the sharpness scales, the weighted score, ranking and suggestions.
 
 ``rank_group`` is a pure function over stored readings and the roll's
-:class:`SharpnessScale`, so a re-rank opens no image. ``docs/analysis.md`` §5
+:class:`RollScales`, so a re-rank opens no image. ``docs/analysis.md`` §5
 states the rules and the file's keys, and ADR-0025 why sharpness ranks on a
-scale of its roll.
+scale of its roll. Subject sharpness ranks on a scale of its own, built the same way.
 """
 
 from __future__ import annotations
@@ -20,8 +20,11 @@ from typing import Any
 import numpy as np
 
 from image_roll.analysis.errors import TuningFileError
+from image_roll.analysis.eyes import CLOSED_EYES
 from image_roll.analysis.grouping import HASH_BITS
-from image_roll.analysis.signals import DEFAULT_SIGNALS, REASON_SOFT, SHARPNESS, Signal
+from image_roll.analysis.model_passes import DEFAULT_MODEL_SIGNALS
+from image_roll.analysis.signals import DEFAULT_SIGNALS, REASON_SOFT, SHARPNESS, Weighted
+from image_roll.analysis.subject import SUBJECT_SHARPNESS
 from image_roll.catalogue.analysis_models import ShotRanking, SignalValue, Suggestion
 
 REASON_BLURRY = "Blurry"
@@ -31,11 +34,18 @@ _WEIGHTS = "weights"
 _BLUR_FLOOR = "blur_floor"
 _BURST_GAP = "burst_gap_seconds"
 _SIMILAR_DISTANCE = "similar_distance"
-_KEYS = (_WEIGHTS, _BLUR_FLOOR, _BURST_GAP, _SIMILAR_DISTANCE)
+_LOOK_ALIKE = "look_alike_similarity"
+_KEYS = (_WEIGHTS, _BLUR_FLOOR, _BURST_GAP, _SIMILAR_DISTANCE, _LOOK_ALIKE)
+
+#: Every signal the tuning file weighs, cheap and model: their names are its legal weights.
+TUNED_SIGNALS: tuple[Weighted, ...] = (*DEFAULT_SIGNALS, *DEFAULT_MODEL_SIGNALS)
 
 DEFAULT_BLUR_FLOOR = 0.05
 DEFAULT_BURST_GAP_SECONDS = 2.0
 DEFAULT_SIMILAR_DISTANCE = 8
+#: CLIP's cosine at which John marked 43 of 44 merges right on the measured roll, the loosest
+#: threshold measured (``docs/analysis.md`` §3).
+DEFAULT_LOOK_ALIKE_SIMILARITY = 0.951
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,12 +54,14 @@ class Tuning:
 
     #: One weight of 0 or more per signal name.
     weights: Mapping[str, float]
-    #: A frame whose absolute sharpness score is below this is a suggested reject.
+    #: A frame whose absolute sharpness score is below this is a suggested skip.
     blur_floor: float = DEFAULT_BLUR_FLOOR
     #: The largest gap between neighbouring frames of one burst.
     burst_gap_seconds: float = DEFAULT_BURST_GAP_SECONDS
     #: The largest difference-hash distance that merges two shots into one group.
     similar_distance: int = DEFAULT_SIMILAR_DISTANCE
+    #: The smallest cosine similarity of two shots' embeddings that merges their groups.
+    look_alike_similarity: float = DEFAULT_LOOK_ALIKE_SIMILARITY
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -57,15 +69,16 @@ class Tuning:
             _BLUR_FLOOR: self.blur_floor,
             _BURST_GAP: self.burst_gap_seconds,
             _SIMILAR_DISTANCE: self.similar_distance,
+            _LOOK_ALIKE: self.look_alike_similarity,
         }
 
 
-def default_tuning(signals: Sequence[Signal] = DEFAULT_SIGNALS) -> Tuning:
+def default_tuning(signals: Sequence[Weighted] = TUNED_SIGNALS) -> Tuning:
     """The tuning a new dataset starts with."""
     return Tuning(weights={signal.name: signal.default_weight for signal in signals})
 
 
-def load_tuning(path: Path, signals: Sequence[Signal] = DEFAULT_SIGNALS) -> Tuning:
+def load_tuning(path: Path, signals: Sequence[Weighted] = TUNED_SIGNALS) -> Tuning:
     """Read the tuning file, writing it with the defaults first when it is missing.
 
     A key left out keeps its default. Anything else unusable raises
@@ -86,7 +99,7 @@ def load_tuning(path: Path, signals: Sequence[Signal] = DEFAULT_SIGNALS) -> Tuni
     return _from_json(path, data, signals)
 
 
-def save_tuning(path: Path, tuning: Tuning, signals: Sequence[Signal] = DEFAULT_SIGNALS) -> None:
+def save_tuning(path: Path, tuning: Tuning, signals: Sequence[Weighted] = TUNED_SIGNALS) -> None:
     """Check ``tuning`` and write it to ``path`` in one step, so no reader sees half a file."""
     checked = _from_json(path, tuning.as_json(), signals)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -103,7 +116,7 @@ def save_tuning(path: Path, tuning: Tuning, signals: Sequence[Signal] = DEFAULT_
         ) from error
 
 
-def _from_json(path: Path, data: object, signals: Sequence[Signal]) -> Tuning:
+def _from_json(path: Path, data: object, signals: Sequence[Weighted]) -> Tuning:
     if not isinstance(data, dict):
         raise _unusable(path, "it must hold one JSON object with the keys " + ", ".join(_KEYS))
     unknown = sorted(str(key) for key in data if key not in _KEYS)
@@ -143,11 +156,18 @@ def _from_json(path: Path, data: object, signals: Sequence[Signal]) -> Tuning:
             path,
             f"{_SIMILAR_DISTANCE!r} is {distance!r}. It is a whole number from 0 to {HASH_BITS}",
         )
+    look_alike = data.get(_LOOK_ALIKE, DEFAULT_LOOK_ALIKE_SIMILARITY)
+    if not _is_number(look_alike) or not 0 <= look_alike <= 1:
+        raise _unusable(
+            path,
+            f"{_LOOK_ALIKE!r} is {look_alike!r}. It is a cosine similarity from 0 to 1",
+        )
     return Tuning(
         weights={name: float(given.get(name, default)) for name, default in known.items()},
         blur_floor=float(blur_floor),
         burst_gap_seconds=float(burst_gap),
         similar_distance=distance,
+        look_alike_similarity=float(look_alike),
     )
 
 
@@ -211,9 +231,11 @@ class SharpnessScale:
         return TAIL + slope * (position - self.low)
 
 
-def sharpness_scale(candidates: Iterable[Candidate]) -> SharpnessScale:
+def sharpness_scale(candidates: Iterable[Candidate], name: str = SHARPNESS) -> SharpnessScale:
     """The scale of a roll's sharpness, from the readings of all its photo shots.
 
+    ``name`` is the reading the scale is built from: the whole frame's sharpness, or the
+    subject's (``subject.SUBJECT_SHARPNESS``) from the shots that have a subject.
     Pass every shot of the roll, not one group: a group ranks against its roll.
     A spread narrower than :data:`MIN_SPREAD` is widened about its middle, so a
     roll of one shot, or of identical frames, scores them at 0.5.
@@ -222,7 +244,7 @@ def sharpness_scale(candidates: Iterable[Candidate]) -> SharpnessScale:
         math.log1p(max(signal.value, 0.0))
         for candidate in candidates
         for signal in candidate.signals
-        if signal.name == SHARPNESS
+        if signal.name == name
     ]
     low, high = (float(x) for x in np.percentile(logs, SPREAD_PERCENTILES)) if logs else (0.0, 0.0)
     if high - low < MIN_SPREAD:
@@ -231,19 +253,47 @@ def sharpness_scale(candidates: Iterable[Candidate]) -> SharpnessScale:
     return SharpnessScale(low=low, high=high)
 
 
+@dataclass(frozen=True, slots=True)
+class RollScales:
+    """A roll's two sharpness scales: the whole frame's, and the subject's.
+
+    Each is built from its own readings over the whole roll (:func:`roll_scales`), so a
+    subject's detail ranks against the roll's other subjects, not against whole frames.
+    """
+
+    sharpness: SharpnessScale
+    subject: SharpnessScale
+
+    def score(self, signal: SignalValue) -> float:
+        """What a reading counts with: a sharpness on its roll's scale, any other its score."""
+        if signal.name == SHARPNESS:
+            return self.sharpness.relative(signal.value)
+        if signal.name == SUBJECT_SHARPNESS:
+            return self.subject.relative(signal.value)
+        return signal.score
+
+
+def roll_scales(candidates: Iterable[Candidate]) -> RollScales:
+    """Both sharpness scales of a roll, from the readings of all its photo shots."""
+    shots = list(candidates)
+    return RollScales(
+        sharpness=sharpness_scale(shots), subject=sharpness_scale(shots, SUBJECT_SHARPNESS)
+    )
+
+
 def rank_group(
-    candidates: Sequence[Candidate], tuning: Tuning, scale: SharpnessScale
+    candidates: Sequence[Candidate], tuning: Tuning, scales: RollScales
 ) -> list[ShotRanking]:
     """Score, rank and mark the shots of one group. Results are in the order given.
 
-    ``candidates`` are in capture order, which breaks a tie. ``scale`` is the
-    roll's (:func:`sharpness_scale`): sharpness counts toward the score on it,
-    and the blur floor reads the absolute score. A shot with no readings gets no
-    score, no rank and no suggestion. The best-ranked frame that is no suggested
+    ``candidates`` are in capture order, which breaks a tie. ``scales`` are the
+    roll's (:func:`roll_scales`): each sharpness counts toward the score on its
+    own, and the blur floor reads the absolute score. A shot with no readings gets
+    no score, no rank and no suggestion. The best-ranked frame that is no suggested
     reject is the pick.
     """
     scores = {
-        index: _score(candidate, tuning, scale)
+        index: _score(candidate, tuning, scales)
         for index, candidate in enumerate(candidates)
         if candidate.signals
     }
@@ -274,14 +324,10 @@ def rank_group(
     ]
 
 
-def _score(candidate: Candidate, tuning: Tuning, scale: SharpnessScale) -> float:
+def _score(candidate: Candidate, tuning: Tuning, scales: RollScales) -> float:
     """The weighted mean of the signal scores, from 0 to 100, with sharpness on the roll's scale."""
     weighted = [
-        (
-            tuning.weights.get(signal.name, 0.0),
-            scale.relative(signal.value) if signal.name == SHARPNESS else signal.score,
-        )
-        for signal in candidate.signals
+        (tuning.weights.get(signal.name, 0.0), scales.score(signal)) for signal in candidate.signals
     ]
     total = sum(weight for weight, _ in weighted)
     if total <= 0:
@@ -309,11 +355,19 @@ def _reject_reason(candidate: Candidate, tuning: Tuning, better: set[str | None]
     """Why this frame is a clear failure, or ``None``. ``better`` holds better-ranked digests.
 
     "Blurry" reads the absolute sharpness score, never the roll's scale, so a roll
-    that is blurred throughout still says so.
+    that is blurred throughout still says so. It reads the subject's when the frame
+    has a subject, else the whole frame's (John's call D3 (a) on #76). Closed eyes give
+    the reason their stored reading carries ("Eyes closed", or "Eyes closed (2 of 5
+    faces)"): the reading has one only when a judged face has its eyes shut
+    (``eyes.read_eyes``).
     """
+    readings = {signal.name: signal for signal in candidate.signals}
+    sharpness = readings.get(SUBJECT_SHARPNESS, readings.get(SHARPNESS))
+    if sharpness is not None and sharpness.score < tuning.blur_floor:
+        return REASON_BLURRY
     for signal in candidate.signals:
-        if signal.name == SHARPNESS and signal.score < tuning.blur_floor:
-            return REASON_BLURRY
+        if signal.name == CLOSED_EYES and signal.reasons:
+            return signal.reasons[0]
     if candidate.proxy_digest is not None and candidate.proxy_digest in better:
         return REASON_DUPLICATE
     return None

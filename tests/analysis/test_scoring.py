@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -11,29 +12,35 @@ import numpy as np
 import pytest
 
 from image_roll.analysis.errors import TuningFileError
+from image_roll.analysis.eyes import read_eyes
+from image_roll.analysis.faces import Face, HeadPose
 from image_roll.analysis.scoring import (
     REASON_BLURRY,
     REASON_DUPLICATE,
     TAIL,
     Candidate,
+    RollScales,
     SharpnessScale,
     Tuning,
     default_tuning,
     displayed_reasons,
     load_tuning,
     rank_group,
+    roll_scales,
     save_tuning,
     sharpness_scale,
 )
-from image_roll.analysis.signals import REASON_SOFT, Sharpness
+from image_roll.analysis.signals import REASON_SOFT, SHARPNESS, Reading, Sharpness
+from image_roll.analysis.subject import SUBJECT_SHARPNESS
 from image_roll.catalogue.analysis_models import ShotRanking, SignalValue, Suggestion
 from image_roll.errors import ImageRollError
 
 DEFAULTS: dict[str, Any] = {
-    "weights": {"sharpness": 0.8, "exposure": 0.2},
+    "weights": {"sharpness": 0.8, "exposure": 0.2, "subject_sharpness": 2.4, "closed_eyes": 0.1},
     "blur_floor": 0.05,
     "burst_gap_seconds": 2.0,
     "similar_distance": 8,
+    "look_alike_similarity": 0.951,
 }
 
 
@@ -55,8 +62,13 @@ def value_at(relative: float) -> float:
     return math.expm1(position)
 
 
+def on(scale: SharpnessScale) -> RollScales:
+    """Scales for a roll of frames with no subject reading: ``scale`` for the whole frame."""
+    return RollScales(sharpness=scale, subject=sharpness_scale([]))
+
+
 def rank(candidates: list[Candidate], tuning: Tuning) -> list[ShotRanking]:
-    return rank_group(candidates, tuning, SCALE)
+    return rank_group(candidates, tuning, on(SCALE))
 
 
 def candidate(
@@ -86,6 +98,7 @@ def tuning(**changes: Any) -> Tuning:
         blur_floor=values["blur_floor"],
         burst_gap_seconds=values["burst_gap_seconds"],
         similar_distance=values["similar_distance"],
+        look_alike_similarity=values["look_alike_similarity"],
     )
 
 
@@ -98,6 +111,11 @@ def by_shot(rankings: list[ShotRanking]) -> dict[int, ShotRanking]:
 
 def test_the_defaults() -> None:
     assert default_tuning() == tuning()
+
+
+def test_look_alikes_merge_at_the_cosine_john_marked() -> None:
+    # At 0.951, 43 of the 44 merges John marked were right (docs/analysis.md §3).
+    assert default_tuning().look_alike_similarity == 0.951
 
 
 def test_a_missing_file_is_written_with_the_defaults(tmp_path: Path) -> None:
@@ -118,6 +136,7 @@ def test_an_existing_file_is_read_and_left_alone(tmp_path: Path) -> None:
             "blur_floor": 0.2,
             "burst_gap_seconds": 5,
             "similar_distance": 0,
+            "look_alike_similarity": 1,
         }
     )
     path.write_text(text, encoding="utf-8")
@@ -125,11 +144,13 @@ def test_an_existing_file_is_read_and_left_alone(tmp_path: Path) -> None:
     loaded = load_tuning(path)
 
     assert loaded == tuning(
-        weights={"sharpness": 1.0, "exposure": 3.5},
+        weights={"sharpness": 1.0, "exposure": 3.5, "subject_sharpness": 2.4, "closed_eyes": 0.1},
         blur_floor=0.2,
         burst_gap_seconds=5.0,
         similar_distance=0,
+        look_alike_similarity=1.0,
     )
+    assert isinstance(loaded.look_alike_similarity, float)
     assert path.read_text(encoding="utf-8") == text
 
 
@@ -139,7 +160,9 @@ def test_a_key_left_out_keeps_its_default(tmp_path: Path) -> None:
 
     loaded = load_tuning(path)
 
-    assert loaded == tuning(weights={"sharpness": 0.8, "exposure": 0.5})
+    assert loaded == tuning(
+        weights={"sharpness": 0.8, "exposure": 0.5, "subject_sharpness": 2.4, "closed_eyes": 0.1}
+    )
 
 
 @pytest.mark.parametrize(
@@ -163,6 +186,12 @@ def test_a_key_left_out_keeps_its_default(tmp_path: Path) -> None:
         ('{"similar_distance": 65}', "similar_distance"),
         ('{"similar_distance": -1}', "similar_distance"),
         ('{"similar_distance": true}', "similar_distance"),
+        ('{"look_alike_similarity": 1.01}', "look_alike_similarity"),
+        ('{"look_alike_similarity": -0.1}', "look_alike_similarity"),
+        ('{"look_alike_similarity": "0.95"}', "look_alike_similarity"),
+        ('{"look_alike_similarity": true}', "look_alike_similarity"),
+        ('{"look_alike_similarity": null}', "look_alike_similarity"),
+        ('{"look_alike_similarity": NaN}', "look_alike_similarity"),
         ('{"blurfloor": 0.1}', "blurfloor"),
     ],
 )
@@ -217,7 +246,10 @@ def test_a_file_that_cannot_be_created_is_refused(tmp_path: Path) -> None:
 def test_save_then_load_round_trips_and_leaves_no_temporary_file(tmp_path: Path) -> None:
     path = tmp_path / "weights.json"
     changed = tuning(
-        weights={"sharpness": 0.1, "exposure": 0.9}, blur_floor=0.0, similar_distance=12
+        weights={"sharpness": 0.1, "exposure": 0.9, "subject_sharpness": 0.5, "closed_eyes": 0.3},
+        blur_floor=0.0,
+        similar_distance=12,
+        look_alike_similarity=0.9,
     )
 
     save_tuning(path, changed)
@@ -441,6 +473,75 @@ def test_when_the_top_frame_is_a_suggested_skip_the_next_one_is_the_pick() -> No
     assert (rankings[2].rank, rankings[2].suggestion) == (2, Suggestion.PICK)
 
 
+def eyes(*blinks: float) -> SignalValue:
+    """The closed-eyes reading of a frame whose judged faces have these blink scores."""
+    level = HeadPose(0.0, 0.0, 0.0)
+    faces = [Face((0.0, 0.0, 300.0, 400.0), blink, 0.0, level) for blink in blinks]
+    reading = read_eyes(faces)
+    assert reading is not None
+    return reading.named("closed_eyes")
+
+
+def with_eyes(base: Candidate, *blinks: float) -> Candidate:
+    return replace(base, signals=(*base.signals, eyes(*blinks)))
+
+
+def test_a_frame_with_eyes_closed_is_a_suggested_skip_with_the_reason() -> None:
+    rankings = by_shot(
+        rank(
+            [
+                with_eyes(candidate(1, 0.95), 0.9),  # the sharpest, but the eyes are shut
+                with_eyes(candidate(2, 0.8), 0.1),
+                with_eyes(candidate(3, 0.7), 0.1, 0.6, 0.7, 0.2, 0.3),
+            ],
+            tuning(),
+        )
+    )
+
+    assert (rankings[1].suggestion, rankings[1].suggestion_reason) == (
+        Suggestion.REJECT,
+        "Eyes closed",
+    )
+    assert rankings[2].suggestion is Suggestion.PICK
+    assert (rankings[3].suggestion, rankings[3].suggestion_reason) == (
+        Suggestion.REJECT,
+        "Eyes closed (2 of 5 faces)",
+    )
+    assert rankings[1].score is not None and rankings[1].rank is not None  # still ranked
+
+
+def test_open_eyes_and_no_judged_face_suggest_nothing() -> None:
+    rankings = rank([with_eyes(candidate(1, 0.9), 0.49), candidate(2, 0.8)], tuning())
+
+    assert [ranking.suggestion for ranking in rankings] == [Suggestion.PICK, Suggestion.NONE]
+
+
+def test_blurry_comes_before_eyes_closed_and_eyes_closed_before_a_duplicate() -> None:
+    rankings = by_shot(
+        rank(
+            [
+                with_eyes(candidate(1, 0.01), 0.9),
+                candidate(2, 0.9, digest="same"),
+                with_eyes(candidate(3, 0.9, digest="same"), 0.9),
+            ],
+            tuning(),
+        )
+    )
+
+    assert rankings[1].suggestion_reason == REASON_BLURRY
+    assert rankings[3].suggestion_reason == "Eyes closed"
+
+
+def test_the_closed_eyes_weight_moves_open_eyes_up() -> None:
+    members = [with_eyes(candidate(1, 0.8), 0.45), with_eyes(candidate(2, 0.8), 0.05)]
+
+    rankings = by_shot(rank(members, tuning(weights={"sharpness": 0.8, "closed_eyes": 0.1})))
+    unweighted = by_shot(rank(members, tuning(weights={"sharpness": 0.8, "closed_eyes": 0.0})))
+
+    assert (rankings[2].rank, rankings[1].rank) == (1, 2)
+    assert unweighted[1].score == unweighted[2].score
+
+
 def test_a_group_with_nothing_worth_picking_has_no_pick() -> None:
     rankings = rank([candidate(1, 0.01), candidate(2, None, None), candidate(3, 0.02)], tuning())
 
@@ -579,7 +680,7 @@ def test_a_burst_ranks_on_the_scale_of_its_roll() -> None:
     burst = roll_of([600.0, 660.0, 630.0])
     scale = sharpness_scale([*roll_of(spread_roll()), *burst])
 
-    rankings = rank_group(burst, tuning(), scale)
+    rankings = rank_group(burst, tuning(), on(scale))
 
     assert [ranking.rank for ranking in rankings] == [3, 1, 2]
     scores = [ranking.score or 0.0 for ranking in rankings]
@@ -590,7 +691,7 @@ def test_equal_variances_tie_and_capture_order_breaks_the_tie() -> None:
     burst = roll_of([600.0, 600.0, 900.0])
     scale = sharpness_scale([*roll_of(spread_roll()), *burst])
 
-    rankings = rank_group(burst, tuning(), scale)
+    rankings = rank_group(burst, tuning(), on(scale))
 
     assert rankings[0].score == rankings[1].score
     assert [ranking.rank for ranking in rankings] == [2, 3, 1]
@@ -600,7 +701,7 @@ def test_a_roll_of_one_shot_scores_its_sharpness_at_half() -> None:
     (only,) = roll_of([600.0])
 
     scale = sharpness_scale([only])
-    (ranking,) = rank_group([only], tuning(weights={"sharpness": 1.0, "exposure": 0.0}), scale)
+    (ranking,) = rank_group([only], tuning(weights={"sharpness": 1.0, "exposure": 0.0}), on(scale))
 
     assert scale.high - scale.low == pytest.approx(math.log(4.0))
     assert scale.relative(600.0) == pytest.approx(0.5)
@@ -611,7 +712,7 @@ def test_a_roll_of_identical_frames_is_not_stretched() -> None:
     roll = roll_of([600.0] * 6)
     scale = sharpness_scale(roll)
 
-    rankings = rank_group(roll, tuning(), scale)
+    rankings = rank_group(roll, tuning(), on(scale))
 
     assert scale.relative(600.0) == pytest.approx(0.5)
     assert len({ranking.score for ranking in rankings}) == 1
@@ -641,7 +742,7 @@ def test_a_roll_blurred_throughout_still_reads_blurry_and_soft() -> None:
     roll = roll_of(values)
     scale = sharpness_scale(roll)
 
-    rankings = by_shot(rank_group(roll, tuning(), scale))
+    rankings = by_shot(rank_group(roll, tuning(), on(scale)))
 
     assert scale.relative(15.0) > 1.0 - TAIL
     for index in range(1, 6):
@@ -658,7 +759,7 @@ def test_the_first_real_roll_has_no_blurry_and_no_soft_frame() -> None:
     assert 41.0 / (41.0 + Sharpness.HALF) > Sharpness.SOFT_BELOW > DEFAULTS["blur_floor"]
     roll = roll_of([41.0, *spread_roll()])
 
-    rankings = rank_group(roll, tuning(), sharpness_scale(roll))
+    rankings = rank_group(roll, tuning(), on(sharpness_scale(roll)))
 
     assert all(ranking.suggestion is not Suggestion.REJECT for ranking in rankings)
 
@@ -674,8 +775,121 @@ def test_the_sharpness_weight_applies_to_the_relative_score_and_exposure_to_its_
         "a",
     )
 
-    (ranking,) = rank_group([reading], tuning(), scale)
+    (ranking,) = rank_group([reading], tuning(), on(scale))
 
     assert ranking.score == pytest.approx(
         round(100 * (0.8 * scale.relative(2000.0) + 0.2 * 0.8), 2)
     )
+
+
+# --- subject sharpness -----------------------------------------------------------------------
+
+
+def subject(value: float) -> SignalValue:
+    """The subject-sharpness reading of a subject with this Laplacian variance."""
+    reading = read_subject_value(value)
+    return reading.named(SUBJECT_SHARPNESS)
+
+
+def read_subject_value(value: float) -> Reading:
+    score = value / (value + Sharpness.HALF)
+    return Reading(value, score, (REASON_SOFT,) if score < Sharpness.SOFT_BELOW else ())
+
+
+def whole(value: float) -> SignalValue:
+    return SignalValue(SHARPNESS, value, value / (value + Sharpness.HALF))
+
+
+def shot(shot_id: int, whole_value: float, subject_value: float | None) -> Candidate:
+    """A frame with this whole-frame variance, perfect exposure and, unless ``None``, a subject."""
+    signals = [whole(whole_value), SignalValue("exposure", 0.0, 1.0)]
+    if subject_value is not None:
+        signals.append(subject(subject_value))
+    return Candidate(shot_id, tuple(signals), f"digest-{shot_id}")
+
+
+def roll_with_subjects() -> list[Candidate]:
+    """The spread roll, each frame with a subject four times as sharp as its whole frame."""
+    return [shot(1000 + index, value, 4.0 * value) for index, value in enumerate(spread_roll())]
+
+
+def test_each_sharpness_ranks_on_a_scale_of_its_own_values() -> None:
+    roll = roll_with_subjects()
+
+    scales = roll_scales(roll)
+
+    assert scales.sharpness == sharpness_scale(roll)
+    assert scales.subject == sharpness_scale(roll, SUBJECT_SHARPNESS)
+    logs = [math.log1p(4.0 * value) for value in spread_roll()]
+    assert [scales.subject.low, scales.subject.high] == pytest.approx(np.percentile(logs, (5, 95)))
+    assert scales.subject.relative(4.0 * 600.0) == pytest.approx(
+        scales.sharpness.relative(600.0), abs=0.001
+    )
+
+
+def test_a_roll_with_no_subject_still_has_a_subject_scale() -> None:
+    roll = roll_of(spread_roll())
+
+    scales = roll_scales(roll)
+
+    assert scales.subject == sharpness_scale([])
+    assert scales.sharpness == sharpness_scale(roll)
+
+
+def test_the_frame_with_the_sharper_subject_is_the_pick() -> None:
+    # "background" is the sharper frame over all, "subject" has the sharper subject: the
+    # shallow depth of field of the measured roll, where John marked the subject's frame better.
+    group = [shot(1, 900.0, 600.0), shot(2, 500.0, 1500.0)]
+    scales = roll_scales([*roll_with_subjects(), *group])
+
+    rankings = by_shot(rank_group(group, default_tuning(), scales))
+    without = by_shot(
+        rank_group(
+            group, replace(default_tuning(), weights={SHARPNESS: 0.8, "exposure": 0.2}), scales
+        )
+    )
+
+    assert (rankings[2].rank, rankings[2].suggestion) == (1, Suggestion.PICK)
+    assert (without[1].rank, without[1].suggestion) == (1, Suggestion.PICK)
+
+
+def test_the_subject_counts_on_its_roll_scale_with_its_weight() -> None:
+    scales = roll_scales(roll_with_subjects())
+    weights = {SHARPNESS: 0.5, "exposure": 0.2, SUBJECT_SHARPNESS: 1.5}
+
+    (ranking,) = rank_group([shot(1, 900.0, 2000.0)], tuning(weights=weights), scales)
+
+    expected = (
+        0.5 * scales.sharpness.relative(900.0) + 0.2 * 1.0 + 1.5 * scales.subject.relative(2000.0)
+    ) / 2.2
+    assert ranking.score == pytest.approx(round(100 * expected, 2))
+
+
+def test_a_frame_with_no_subject_ranks_on_its_other_signals() -> None:
+    scales = roll_scales(roll_with_subjects())
+
+    (ranking,) = rank_group([shot(1, 900.0, None)], default_tuning(), scales)
+
+    weights = default_tuning().weights
+    expected = (weights[SHARPNESS] * scales.sharpness.relative(900.0) + weights["exposure"]) / (
+        weights[SHARPNESS] + weights["exposure"]
+    )
+    assert ranking.score == pytest.approx(round(100 * expected, 2))
+
+
+def test_a_soft_subject_before_a_sharp_background_is_blurry() -> None:
+    (ranking,) = rank_group([shot(1, 900.0, 2.0)], tuning(), roll_scales([]))
+
+    assert (ranking.suggestion, ranking.suggestion_reason) == (Suggestion.REJECT, REASON_BLURRY)
+
+
+def test_a_sharp_subject_before_a_blurred_background_is_not_blurry() -> None:
+    (ranking,) = rank_group([shot(1, 2.0, 900.0)], tuning(), roll_scales([]))
+
+    assert (ranking.suggestion, ranking.suggestion_reason) == (Suggestion.PICK, None)
+
+
+def test_with_no_subject_blurry_reads_the_whole_frame() -> None:
+    (ranking,) = rank_group([shot(1, 2.0, None)], tuning(), roll_scales([]))
+
+    assert (ranking.suggestion, ranking.suggestion_reason) == (Suggestion.REJECT, REASON_BLURRY)

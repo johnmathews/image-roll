@@ -98,6 +98,8 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
    1. The catalogue migrates the first time a command opens it. The web app opens it only for a logged-in request, so run `image-roll init` (safe to run again) as the service user after the install to migrate at once, and read `PRAGMA user_version` back as 7.
    2. PyAV comes as a wheel with its own FFmpeg: the install needs no new system package.
    3. A roll analysed before this release has no video posters. Its videos keep "No preview" until `image-roll analyse` runs on it again, which only a roll still in review allows.
+9. **The release with closed eyes, subject sharpness and look-alike groups** (#76) turns on the first model signals and the look-alike pass ([analysis.md](analysis.md) §3.1, §4.2, §4.3). Every `image-roll analyse` then needs the three face models, U²-Net and CLIP, so fetch the model files as the service user after the install and before the next card, with the `models fetch` line of §4. Without them the analysis after each ingest refuses the roll and names the missing files: the roll stays `ingested` and can be approved as it is, and `image-roll analyse --pending` analyses it once the files are there. No migration. U²-Net adds about 0.8 s a photo on the guest, some 12 minutes for a roll of 900, and CLIP about 0.07 s, a minute more. The tuning file keeps its weights and takes subject sharpness at its default, 2.4, and `look_alike_similarity` at 0.951: no edit is needed. A roll analysed before the upgrade keeps its groups until `image-roll analyse` runs on it again.
+   1. **To back out** to an earlier release, trim the tuning file `<root>/10_cull/weights.json` ([analysis.md](analysis.md) §5) first: this release writes `look_alike_similarity` into it, and `subject_sharpness` and `closed_eyes` under `weights`, and the earlier release refuses a file with a key it does not know, so every `analyse` and re-rank stops. Remove those three keys, or delete the file: the earlier release then writes its defaults, and every weight, blur floor, burst gap and hash distance tuned since is lost.
 
 ## 4. Configure
 
@@ -109,6 +111,10 @@ sudoedit /etc/image-roll/image-roll.env      # set the root, the Immich server, 
 # Create the dataset folders and the catalogue
 sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll init'
 sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll paths'
+
+# Fetch the model files analysis runs (about 530 MB), then check them
+sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll models fetch'
+sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll models check'
 ```
 
 1. The Immich API key belongs to the Immich user whose library receives the photos. It needs permission to upload assets, create stacks, and create and assign tags ([ADR-0018](adr/0018-every-upload-is-tagged-with-its-roll.md)). Only a key with all permissions has been tried.

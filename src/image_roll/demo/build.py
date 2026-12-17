@@ -420,7 +420,11 @@ def build_demo_roll(
             hint=f"Draw the card with another seed: image-roll demo-roll --force --seed {seed + 1}",
         )
     with Catalogue.open(settings.catalogue_db) as catalogue:
-        summary = analyse_roll(settings, catalogue, ingested.roll.name)
+        # No model signal and no look-alike pass: the demo runs where no model file is fetched
+        # (docs/analysis.md §3 and §4.1).
+        summary = analyse_roll(
+            settings, catalogue, ingested.roll.name, model_signals=(), look_alikes=None
+        )
     return DemoResult(
         roll_name=ingested.roll.name,
         shots=ingested.shots,

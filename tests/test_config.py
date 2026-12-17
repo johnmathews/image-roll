@@ -6,7 +6,9 @@ import pytest
 
 from image_roll.config import (
     DEFAULT_ALLOWED_HOSTS,
+    DEFAULT_ANALYSIS_THREADS,
     ENV_ALLOWED_HOSTS,
+    ENV_ANALYSIS_THREADS,
     ENV_CATALOGUE_DB,
     ENV_DEBUG,
     ENV_DOCS_LINK_BASE,
@@ -16,6 +18,7 @@ from image_roll.config import (
     ENV_LOCAL_PORT_ONLY,
     ENV_LOGIN_PASSWORD_HASH,
     ENV_LOGIN_USER,
+    ENV_MODELS_DIR,
     ENV_PHOTOS_ROOT,
     ENV_SESSION_SECRET,
     Settings,
@@ -73,6 +76,62 @@ def test_progress_follows_a_catalogue_moved_to_local_disk(tmp_path: Path) -> Non
     assert settings.progress_dir == tmp_path / "local" / "progress"
     # It is no pipeline folder: the first run that writes progress makes it.
     assert settings.progress_dir not in settings.layout()
+
+
+def test_the_model_files_sit_beside_the_catalogue(tmp_path: Path) -> None:
+    settings = Settings(photos_root=tmp_path)
+
+    assert settings.models_dir == tmp_path / "10_cull" / "models"
+    # It is no pipeline folder: image-roll models fetch makes it.
+    assert settings.models_dir not in settings.layout()
+
+
+def test_the_model_files_follow_a_catalogue_moved_to_local_disk(tmp_path: Path) -> None:
+    settings = Settings.from_env(
+        {ENV_PHOTOS_ROOT: str(tmp_path / "nfs"), ENV_CATALOGUE_DB: str(tmp_path / "local" / "c.db")}
+    )
+
+    assert settings.models_dir == tmp_path / "local" / "models"
+
+
+def test_the_model_files_folder_can_be_set(tmp_path: Path) -> None:
+    root = {ENV_PHOTOS_ROOT: str(tmp_path / "photos")}
+
+    assert Settings.from_env({**root, ENV_MODELS_DIR: str(tmp_path / "m")}).models_dir == (
+        tmp_path / "m"
+    )
+    assert Settings.from_env({**root, ENV_MODELS_DIR: "  "}).models_dir == (
+        tmp_path / "photos" / "10_cull" / "models"
+    )
+    assert Settings.from_env({**root, ENV_MODELS_DIR: "~/models"}).models_dir == (
+        Path("~/models").expanduser()
+    )
+    assert ENV_MODELS_DIR == "IMAGE_ROLL_MODELS_DIR"
+
+
+def test_analysis_runs_its_models_on_two_threads_unless_told_otherwise(tmp_path: Path) -> None:
+    root = {ENV_PHOTOS_ROOT: str(tmp_path)}
+
+    assert ENV_ANALYSIS_THREADS == "IMAGE_ROLL_ANALYSIS_THREADS"
+    assert DEFAULT_ANALYSIS_THREADS == 2
+    assert Settings(photos_root=tmp_path).analysis_threads == 2
+    assert Settings.from_env(root).analysis_threads == 2
+    assert Settings.from_env({**root, ENV_ANALYSIS_THREADS: "  "}).analysis_threads == 2
+    assert Settings.from_env({**root, ENV_ANALYSIS_THREADS: " 4 "}).analysis_threads == 4
+    assert Settings.from_env({**root, ENV_ANALYSIS_THREADS: "1"}).analysis_threads == 1
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "two", "1.5", "2 threads", "٣"])
+def test_a_thread_count_that_is_not_a_whole_number_of_one_or_more_is_refused(
+    tmp_path: Path, value: str
+) -> None:
+    with pytest.raises(ConfigError) as caught:
+        Settings.from_env({ENV_PHOTOS_ROOT: str(tmp_path), ENV_ANALYSIS_THREADS: value})
+
+    assert ENV_ANALYSIS_THREADS in caught.value.message
+    assert repr(value) in caught.value.message
+    assert caught.value.hint is not None
+    assert f"{ENV_ANALYSIS_THREADS}=2" in caught.value.hint
 
 
 def test_the_library_is_part_of_the_layout(tmp_path: Path) -> None:

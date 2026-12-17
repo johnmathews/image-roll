@@ -1,11 +1,14 @@
-"""Grouping: bursts by capture-time gap, then near-duplicates by difference hash."""
+"""Grouping: bursts by capture-time gap, near-duplicates by difference hash, then look-alikes."""
 
 from __future__ import annotations
 
+import math
 import random
 from datetime import datetime
 
+import numpy as np
 import pytest
+from numpy.typing import NDArray
 from PIL import Image
 
 from image_roll.analysis.grouping import (
@@ -22,6 +25,7 @@ from tests.analysis.conftest import at, blurred, scene
 
 GAP = 2.0
 DISTANCE = 8
+SIMILARITY = 0.951
 
 #: Three hashes far apart from each other, and one two bits from the first.
 A = 0x0000_0000_0000_0000
@@ -30,13 +34,39 @@ B = 0xFFFF_FFFF_0000_0000
 C = 0x0F0F_0F0F_F0F0_F0F0
 
 
-def member(shot_id: int, seconds: float | None, dhash: int | None = None) -> Member:
+def member(
+    shot_id: int,
+    seconds: float | None,
+    dhash: int | None = None,
+    embedding: NDArray[np.float32] | None = None,
+) -> Member:
     capture_time: datetime | None = None if seconds is None else at(seconds)
-    return Member(shot_id=shot_id, capture_time=capture_time, dhash=dhash)
+    return Member(shot_id=shot_id, capture_time=capture_time, dhash=dhash, embedding=embedding)
 
 
-def group(members: list[Member], *, gap: float = GAP, distance: int = DISTANCE) -> list[Grouped]:
-    return group_shots(members, gap_seconds=gap, max_distance=distance)
+def group(
+    members: list[Member],
+    *,
+    gap: float = GAP,
+    distance: int = DISTANCE,
+    similarity: float = SIMILARITY,
+) -> list[Grouped]:
+    return group_shots(members, gap_seconds=gap, max_distance=distance, min_similarity=similarity)
+
+
+def unit(degrees: float) -> NDArray[np.float32]:
+    """A unit vector at ``degrees`` in the first two of 8 dimensions.
+
+    Two of them have a cosine similarity of the cosine of the angle between them.
+    """
+    vector = np.zeros(8, dtype=np.float32)
+    vector[0], vector[1] = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return vector
+
+
+def angle_for(similarity: float) -> float:
+    """The angle between two of :func:`unit`'s vectors with this cosine similarity."""
+    return math.degrees(math.acos(similarity))
 
 
 def shape(groups: list[Grouped]) -> list[tuple[GroupKind, tuple[int, ...]]]:
@@ -244,3 +274,142 @@ def test_every_shot_lands_in_exactly_one_group_and_the_order_is_stable(seed: int
     firsts = [order[g.shot_ids[0]] for g in groups]
     assert firsts == sorted(firsts)
     assert group(members) == groups
+
+
+# --- look-alikes -----------------------------------------------------------------------------
+#
+# Each frame below is an hour from the next, with a hash far from every other, so time and the
+# hash keep every one apart: only the embeddings join them.
+
+#: A little under the threshold's angle, so the pair is at or above it with room for rounding.
+CLOSE = angle_for(SIMILARITY) * 0.9
+#: A little over it, so the pair is below the threshold.
+FAR = angle_for(SIMILARITY) * 1.1
+HASHES = (A, B, C, B ^ C, 0x5555_5555_5555_5555, 0x3333_3333_3333_3333)
+
+
+def apart(*embeddings: NDArray[np.float32] | None) -> list[Member]:
+    """One frame an hour for each embedding, each with a hash far from the others'."""
+    return [
+        member(index, 3600.0 * index, HASHES[index - 1], embedding)
+        for index, embedding in enumerate(embeddings, start=1)
+    ]
+
+
+def test_the_threshold_is_the_one_john_marked() -> None:
+    assert math.cos(math.radians(CLOSE)) > SIMILARITY > math.cos(math.radians(FAR))
+    assert min(hamming(a, b) for i, a in enumerate(HASHES) for b in HASHES[i + 1 :]) > DISTANCE
+
+
+def test_one_strong_pair_merges_two_groups_whatever_the_rest_of_them() -> None:
+    members = [
+        member(1, 0.0, A, unit(0)),
+        member(2, 1.0, B, unit(90)),  # a burst with 1
+        member(3, 3600.0, C, unit(180)),
+        member(4, 3601.0, B ^ C, unit(90 + CLOSE)),  # a burst with 3, and like 2
+    ]
+
+    assert shape(group(members)) == [(GroupKind.SIMILAR, (1, 2, 3, 4))]
+
+
+def test_look_alikes_merge_transitively() -> None:
+    # 1 and 3 are two steps apart, too far for a pair of their own: 2 joins them.
+    members = apart(unit(0), unit(CLOSE), unit(2 * CLOSE), unit(90))
+    first, third = members[0].embedding, members[2].embedding
+    assert first is not None and third is not None
+    assert float(first @ third) < SIMILARITY
+
+    assert shape(group(members)) == [(GroupKind.SIMILAR, (1, 2, 3)), (GroupKind.SINGLE, (4,))]
+
+
+def test_nothing_under_the_threshold_merges() -> None:
+    members = apart(unit(0), unit(FAR), unit(2 * FAR))
+
+    assert shape(group(members)) == [
+        (GroupKind.SINGLE, (1,)),
+        (GroupKind.SINGLE, (2,)),
+        (GroupKind.SINGLE, (3,)),
+    ]
+
+
+def test_the_threshold_is_inclusive_and_configurable() -> None:
+    members = apart(unit(0), unit(60))  # a cosine similarity of 0.5, as near as floats go
+    exactly = float(unit(0).astype(np.float64) @ unit(60).astype(np.float64))
+
+    assert shape(group(members, similarity=exactly)) == [(GroupKind.SIMILAR, (1, 2))]
+    assert shape(group(members, similarity=0.6))[0] == (GroupKind.SINGLE, (1,))
+
+
+def test_a_shot_with_no_embedding_keeps_todays_grouping() -> None:
+    members = [
+        member(1, 0.0, A, unit(0)),
+        member(2, 1.0, B, None),  # in 1's burst by time
+        member(3, 3600.0, C, None),  # alone: no embedding, nothing near in time or hash
+        member(4, 7200.0, B ^ C, unit(0)),  # like 1
+        member(5, 10800.0, A_NEAR, None),  # 1's near-duplicate by hash
+    ]
+
+    assert shape(group(members)) == [
+        (GroupKind.SIMILAR, (1, 2, 4, 5)),
+        (GroupKind.SINGLE, (3,)),
+    ]
+
+
+def test_a_merged_group_keeps_capture_order_and_its_place_by_its_first_shot() -> None:
+    members = [
+        member(1, 0.0, A, unit(0)),
+        member(2, 3600.0, B, unit(90)),
+        member(3, 3601.0, B ^ C, unit(90)),  # a burst with 2
+        member(4, 7200.0, C, unit(180)),
+        member(5, 10800.0, 0x5555_5555_5555_5555, unit(1)),  # like 1
+        member(6, 10801.0, 0x3333_3333_3333_3333, unit(45)),  # a burst with 5
+    ]
+
+    assert shape(group(members)) == [
+        (GroupKind.SIMILAR, (1, 5, 6)),
+        (GroupKind.BURST, (2, 3)),
+        (GroupKind.SINGLE, (4,)),
+    ]
+
+
+def test_look_alikes_inside_one_burst_stay_a_burst() -> None:
+    members = [member(1, 0.0, A, unit(0)), member(2, 0.5, B, unit(0)), member(3, 1.0, C, unit(0))]
+
+    assert shape(group(members)) == [(GroupKind.BURST, (1, 2, 3))]
+
+
+def test_a_shot_without_a_time_joins_its_look_alike() -> None:
+    members = [member(1, 0.0, A, unit(0)), member(2, None, B, unit(CLOSE))]
+
+    assert shape(group(members)) == [(GroupKind.SIMILAR, (1, 2))]
+
+
+def test_many_look_alikes_merge_the_same_as_pair_by_pair() -> None:
+    # More frames than one block of the comparison, so pairs across blocks are found too.
+    rng = np.random.default_rng(7)
+    count = 700
+    centres = rng.normal(size=(20, 16))
+    noise = rng.normal(scale=0.08, size=(count, 16))
+    raw = centres[rng.integers(0, 20, size=count)] + noise
+    vectors = (raw / np.linalg.norm(raw, axis=1, keepdims=True)).astype(np.float32)
+    members = [member(index, 3600.0 * index, None, vectors[index]) for index in range(count)]
+
+    groups = group(members)
+
+    # The same groups, joined pair by pair with a union-find of its own.
+    parent = list(range(count))
+
+    def root(index: int) -> int:
+        while parent[index] != index:
+            index = parent[index]
+        return index
+
+    similarity = vectors.astype(np.float64) @ vectors.astype(np.float64).T
+    for a in range(count):
+        for b in np.flatnonzero(similarity[a, a + 1 :] >= SIMILARITY) + a + 1:
+            parent[root(int(b))] = root(a)
+    expected: dict[int, list[int]] = {}
+    for index in range(count):
+        expected.setdefault(root(index), []).append(index)
+    assert sorted(g.shot_ids for g in groups) == sorted(tuple(v) for v in expected.values())
+    assert 1 < len(groups) < count

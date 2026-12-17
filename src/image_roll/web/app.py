@@ -38,18 +38,19 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import image_roll
 from image_roll.analysis.grouping import HASH_BITS
+from image_roll.analysis.models import not_ready
 from image_roll.analysis.preview import ProxySize
 from image_roll.analysis.run import rerank_roll
 from image_roll.analysis.scoring import (
+    TUNED_SIGNALS,
     Candidate,
     Tuning,
     default_tuning,
     load_tuning,
     rank_group,
+    roll_scales,
     save_tuning,
-    sharpness_scale,
 )
-from image_roll.analysis.signals import DEFAULT_SIGNALS
 from image_roll.catalogue.analysis_models import ShotRanking
 from image_roll.catalogue.models import (
     MAX_RATING,
@@ -110,7 +111,7 @@ type Json = dict[str, Any]
 type ShotId = Annotated[int, PathParameter(ge=1, le=_MAX_ID)]
 type _Weight = Annotated[float, Field(ge=0, allow_inf_nan=False, strict=True)]
 
-_SIGNAL_NAMES = tuple(signal.name for signal in DEFAULT_SIGNALS)
+_SIGNAL_NAMES = tuple(signal.name for signal in TUNED_SIGNALS)
 
 
 class _Body(BaseModel):
@@ -189,6 +190,9 @@ class TuningBody(_Body):
     blur_floor: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False, strict=True)] | None = None
     burst_gap_seconds: Annotated[float, Field(ge=0, allow_inf_nan=False, strict=True)] | None = None
     similar_distance: Annotated[int, Field(ge=0, le=HASH_BITS, strict=True)] | None = None
+    look_alike_similarity: (
+        Annotated[float, Field(ge=0, le=1, allow_inf_nan=False, strict=True)] | None
+    ) = None
 
     @field_validator("weights")
     @classmethod
@@ -212,6 +216,11 @@ class TuningBody(_Body):
             ),
             similar_distance=(
                 stored.similar_distance if self.similar_distance is None else self.similar_distance
+            ),
+            look_alike_similarity=(
+                stored.look_alike_similarity
+                if self.look_alike_similarity is None
+                else self.look_alike_similarity
             ),
         )
 
@@ -325,6 +334,8 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             "status": "ok",
             "version": image_roll.__version__,
             "dataset_ready": settings.catalogue_db.is_file(),
+            # Each file's size alone: no model file is opened or hashed (docs/api.md §4.1).
+            "models_not_ready": not_ready(settings.models_dir),
         }
 
     @app.get("/api/progress")
@@ -513,11 +524,11 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
                 [Candidate(shot.shot_id, shot.signals, shot.proxy_digest) for shot in group.shots]
                 for group in catalogue.list_analysis_groups(roll.id)
             ]
-            scale = sharpness_scale(candidate for members in groups for candidate in members)
+            scales = roll_scales(candidate for members in groups for candidate in members)
             rankings: dict[int, ShotRanking] = {}
             for members in groups:
                 rankings.update(
-                    (ranking.shot_id, ranking) for ranking in rank_group(members, tuning, scale)
+                    (ranking.shot_id, ranking) for ranking in rank_group(members, tuning, scales)
                 )
             return {
                 "tuning": tuning.as_json(),

@@ -7,6 +7,7 @@ path in it is derived here from one root, so no other module builds one by hand.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,6 +16,8 @@ from image_roll.errors import ConfigError
 
 ENV_PHOTOS_ROOT = "IMAGE_ROLL_PHOTOS_ROOT"
 ENV_CATALOGUE_DB = "IMAGE_ROLL_CATALOGUE_DB"
+ENV_MODELS_DIR = "IMAGE_ROLL_MODELS_DIR"
+ENV_ANALYSIS_THREADS = "IMAGE_ROLL_ANALYSIS_THREADS"
 ENV_EXIFTOOL = "IMAGE_ROLL_EXIFTOOL"
 ENV_IMMICH_GO = "IMAGE_ROLL_IMMICH_GO"
 ENV_IMMICH_SERVER = "IMAGE_ROLL_IMMICH_SERVER"
@@ -29,6 +32,10 @@ ENV_DOCS_TOKEN = "IMAGE_ROLL_DOCS_TOKEN"
 ENV_DOCS_LINK_BASE = "IMAGE_ROLL_DOCS_LINK_BASE"
 ENV_DEBUG = "IMAGE_ROLL_DEBUG"
 ENV_LOCAL_PORT_ONLY = "IMAGE_ROLL_LOCAL_PORT_ONLY"
+
+#: The threads each model session of an analysis uses when the setting is left out. The guest
+#: has 2 vCPUs, and the models were measured on it at 2 (journal 261217-model-measurements).
+DEFAULT_ANALYSIS_THREADS = 2
 
 #: The host names the review app answers to when the setting is left out: this machine only.
 DEFAULT_ALLOWED_HOSTS: tuple[str, ...] = ("localhost", "127.0.0.1", "::1")
@@ -47,6 +54,21 @@ def _flag(source: Mapping[str, str], name: str) -> bool:
     raise ConfigError(
         f"{name} is set to {value!r}, which is neither a yes nor a no.",
         hint=f"Set {name}=1 to turn it on, or leave it out to keep it off.",
+    )
+
+
+def _analysis_threads(source: Mapping[str, str]) -> int:
+    """How many threads each model session uses: a whole number of 1 or more, 2 when left out."""
+    value = source.get(ENV_ANALYSIS_THREADS, "").strip()
+    if not value:
+        return DEFAULT_ANALYSIS_THREADS
+    if re.fullmatch(r"[0-9]+", value) and int(value) >= 1:
+        return int(value)
+    raise ConfigError(
+        f"{ENV_ANALYSIS_THREADS} is set to {value!r}, which is not a whole number of 1 or more.",
+        hint=f"Set it to the number of CPU cores analysis may use, such as "
+        f"{ENV_ANALYSIS_THREADS}={DEFAULT_ANALYSIS_THREADS}, or leave it out for "
+        f"{DEFAULT_ANALYSIS_THREADS}.",
     )
 
 
@@ -73,6 +95,10 @@ class Settings:
     #: Overrides the catalogue's place in ``10_cull``. Set it to a path on local disk
     #: when the dataset is a network share: SQLite is not safe over NFS or SMB.
     catalogue_db_override: Path | None = None
+    #: Overrides where the model files live, beside the catalogue (:attr:`models_dir`).
+    models_dir_override: Path | None = None
+    #: The intra-op threads of each model session analysis opens. One model runs at a time.
+    analysis_threads: int = DEFAULT_ANALYSIS_THREADS
     exiftool: str = "exiftool"
     immich_go: str = "immich-go"
     immich_server: str | None = None
@@ -113,6 +139,7 @@ class Settings:
                 hint=f"Set it to the dataset root: export {ENV_PHOTOS_ROOT}=/mnt/photos",
             )
         catalogue_db = source.get(ENV_CATALOGUE_DB, "").strip()
+        models_dir = source.get(ENV_MODELS_DIR, "").strip()
         hosts = tuple(
             host.strip().lower()
             for host in source.get(ENV_ALLOWED_HOSTS, "").split(",")
@@ -121,6 +148,8 @@ class Settings:
         return cls(
             photos_root=Path(root).expanduser(),
             catalogue_db_override=Path(catalogue_db).expanduser() if catalogue_db else None,
+            models_dir_override=Path(models_dir).expanduser() if models_dir else None,
+            analysis_threads=_analysis_threads(source),
             exiftool=source.get(ENV_EXIFTOOL, "").strip() or "exiftool",
             immich_go=source.get(ENV_IMMICH_GO, "").strip() or "immich-go",
             immich_server=source.get(ENV_IMMICH_SERVER, "").strip() or None,
@@ -172,6 +201,16 @@ class Settings:
         no pipeline folder: the first run that writes progress makes it.
         """
         return self.catalogue_db.parent / "progress"
+
+    @property
+    def models_dir(self) -> Path:
+        """The model files analysis runs, which ``image-roll models fetch`` downloads.
+
+        Beside the catalogue unless ``IMAGE_ROLL_MODELS_DIR`` moves it, so on local disk when
+        the catalogue is moved there, as it is when the dataset is a network share. Analysis
+        and the health check read it. It is no pipeline folder: the fetch makes it.
+        """
+        return self.models_dir_override or self.catalogue_db.parent / "models"
 
     @property
     def previews(self) -> Path:

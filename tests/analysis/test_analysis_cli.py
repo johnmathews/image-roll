@@ -10,7 +10,9 @@ import pytest
 
 import image_roll.cli
 from image_roll.analysis import cli as analysis_cli
-from image_roll.analysis.errors import AnalysisError
+from image_roll.analysis import run as analysis_run
+from image_roll.analysis.errors import AnalysisError, ModelFileError
+from image_roll.analysis.model_passes import DEFAULT_MODEL_SIGNALS
 from image_roll.catalogue.analysis_models import Suggestion
 from image_roll.catalogue.models import RollState
 from image_roll.catalogue.store import Catalogue
@@ -28,6 +30,11 @@ from tests.analysis.conftest import (
 )
 
 ROLL = "2026-12-01_test_01"
+
+
+# The command measures every default model signal, as the first model test below shows. The
+# rest run it with none: CI has no model file.
+pytestmark = pytest.mark.usefixtures("no_model_signals")
 
 
 def run(argv: list[str], settings: Settings) -> int:
@@ -240,6 +247,24 @@ def test_pending_and_rerank_together_are_refused(settings: Settings, make_roll: 
     assert "--rerank" in caught.value.message
     assert "--pending" in caught.value.message
     assert caught.value.hint is not None
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        assert catalogue.get_roll(ROLL).state is RollState.INGESTED
+
+
+def test_the_command_measures_the_model_signals(
+    settings: Settings, make_roll: MakeRoll, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(analysis_cli, "analyse_roll", analysis_run.analyse_roll)
+    small_roll(make_roll)
+    assert DEFAULT_MODEL_SIGNALS  # closed eyes, at least
+
+    with pytest.raises(ModelFileError) as caught:
+        run(["analyse", ROLL], settings)
+
+    for signal in DEFAULT_MODEL_SIGNALS:
+        for file in signal.files:
+            assert file.name in caught.value.message
+    assert caught.value.hint is not None and "image-roll models fetch" in caught.value.hint
     with Catalogue.open(settings.catalogue_db) as catalogue:
         assert catalogue.get_roll(ROLL).state is RollState.INGESTED
 

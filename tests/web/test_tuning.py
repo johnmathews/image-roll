@@ -17,7 +17,9 @@ from tests.web.support import Json, add_plain_roll, error_of, events, roll_of
 
 DEFAULTS = default_tuning().as_json()
 #: Exposure decides everything and sharpness nothing: the over-exposed frame drops.
-EXPOSURE_ONLY = {"weights": {"sharpness": 0.0, "exposure": 1.0}}
+EXPOSURE_ONLY = {
+    "weights": {"sharpness": 0.0, "exposure": 1.0, "subject_sharpness": 0.0, "closed_eyes": 0.0}
+}
 
 
 def ranking(detail: Json) -> list[list[tuple[int, int | None, float | None]]]:
@@ -45,9 +47,14 @@ def test_tuning_reads_the_stored_values_the_defaults_and_the_signals(
     assert response.json() == {
         "tuning": DEFAULTS,
         "defaults": DEFAULTS,
-        "signals": ["sharpness", "exposure"],
+        "signals": ["sharpness", "exposure", "subject_sharpness", "closed_eyes"],
     }
-    assert DEFAULTS["weights"] == {"sharpness": 0.8, "exposure": 0.2}
+    assert DEFAULTS["weights"] == {
+        "sharpness": 0.8,
+        "exposure": 0.2,
+        "subject_sharpness": 2.4,
+        "closed_eyes": 0.1,
+    }
 
 
 def test_a_write_saves_the_file_reranks_the_roll_and_returns_the_new_order(
@@ -99,14 +106,22 @@ def test_a_weight_on_exposure_alone_puts_the_over_exposed_frame_last(
 def test_a_write_keeps_what_the_request_leaves_out(client: TestClient, dataset: Settings) -> None:
     client.put("/api/tuning", json={"tuning": {"blur_floor": 0.3, "weights": {"exposure": 0.5}}})
 
-    body = client.put("/api/tuning", json={"tuning": {"similar_distance": 12}}).json()
+    body = client.put(
+        "/api/tuning", json={"tuning": {"similar_distance": 12, "look_alike_similarity": 0.9}}
+    ).json()
 
     assert body == {
         "tuning": {
-            "weights": {"sharpness": 0.8, "exposure": 0.5},
+            "weights": {
+                "sharpness": 0.8,
+                "exposure": 0.5,
+                "subject_sharpness": 2.4,
+                "closed_eyes": 0.1,
+            },
             "blur_floor": 0.3,
             "burst_gap_seconds": 2.0,
             "similar_distance": 12,
+            "look_alike_similarity": 0.9,
         },
         "saved": True,
     }
@@ -193,6 +208,9 @@ def test_a_preview_works_on_an_approved_roll(client: TestClient, dataset: Settin
         ({"similar_distance": 1.5}, ["similar_distance", "1.5"]),
         ({"similar_distance": 65}, ["similar_distance", "64"]),
         ({"similar_distance": "8"}, ["similar_distance"]),
+        ({"look_alike_similarity": 1.5}, ["look_alike_similarity", "1.5", "1"]),
+        ({"look_alike_similarity": -0.5}, ["look_alike_similarity", "-0.5"]),
+        ({"look_alike_similarity": "0.9"}, ["look_alike_similarity"]),
         ({"sharpness": 1}, ["sharpness"]),
     ],
 )

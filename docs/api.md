@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-16 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-16 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -80,7 +80,7 @@ Search lists passages of image-roll's own docs and asks the documentation server
 
 ## 2. The demo roll
 
-`image-roll demo-roll [--seed N] [--force]` draws a synthetic card in a temporary folder, runs the real ingest on it and then the real analysis. It needs no camera file and no exiftool: a metadata reader inside the package supplies the metadata for the files it writes.
+`image-roll demo-roll [--seed N] [--force]` draws a synthetic card in a temporary folder, runs the real ingest on it and then the real analysis, without the model signals. It needs no camera file, no exiftool and no model file: a metadata reader inside the package supplies the metadata for the files it writes.
 
 1. The roll is named `2026-12-11_demo_01` and has the source `demo`. It holds 43 shots: 25 RAW with a rendered file, 2 RAW alone, 12 rendered, 1 Live Photo, 2 videos and 1 file of an unknown type. Building it takes about three seconds.
 2. It covers every shot shape: RAW with a rendered file, RAW alone, a rendered JPEG, a rendered HEIC, a Live Photo, a video and a file of an unknown type. One shot carries an XMP sidecar.
@@ -203,10 +203,10 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 ### 4.1 `GET /api/health`
 
 ```json
-{"status": "ok", "version": "0.1.0", "dataset_ready": true}
+{"status": "ok", "version": "0.1.0", "dataset_ready": true, "models_not_ready": []}
 ```
 
-It opens no file and creates none. `dataset_ready` is false until the catalogue exists.
+It opens no file and creates none. `dataset_ready` is false until the catalogue exists. `models_not_ready` lists by name each model file that is missing or the wrong size in the models folder, in the order `image-roll models check` prints them, and is empty when every one is there ([analysis.md](analysis.md) §11). It reads each file's size and hashes nothing, so a file of the right size with the wrong bytes is not listed: `image-roll models check` finds that. `status` stays `ok` either way.
 
 ### 4.2 `GET /api/rolls`
 
@@ -424,10 +424,12 @@ With nothing left the answer is `409` with code `nothing_to_undo`. On a roll pas
 
 ```json
 {
-  "tuning": {"weights": {"sharpness": 0.8, "exposure": 0.2}, "blur_floor": 0.05,
-             "burst_gap_seconds": 2.0, "similar_distance": 8},
+  "tuning": {"weights": {"sharpness": 0.8, "exposure": 0.2, "subject_sharpness": 2.4,
+                         "closed_eyes": 0.1},
+             "blur_floor": 0.05, "burst_gap_seconds": 2.0, "similar_distance": 8,
+             "look_alike_similarity": 0.951},
   "defaults": {"…": "the same keys with the values a new dataset starts with"},
-  "signals": ["sharpness", "exposure"]
+  "signals": ["sharpness", "exposure", "subject_sharpness", "closed_eyes"]
 }
 ```
 
@@ -438,11 +440,11 @@ With nothing left the answer is `409` with code `nothing_to_undo`. On a roll pas
 ```
 
 1. A key left out of `tuning` keeps its stored value. A signal left out of `weights` keeps its stored weight.
-2. A weight is a number of 0 or more for a known signal. `blur_floor` runs from 0 to 1. `burst_gap_seconds` is 0 or more. `similar_distance` is a whole number from 0 to 64. Anything else, a number sent as a string and an unknown key included, is a `422` that names the field and the value, and nothing is written.
-3. `PUT` writes the tuning file, then re-ranks the roll named in `roll` with `rerank_roll`, which rebuilds the roll's sharpness scale ([analysis.md](analysis.md) §5.2). `roll` may be left out, and then only the file changes. The server checks the roll before it writes, so an unknown roll (`404`), a roll still `ingested` (`409 roll_not_analysed`) or a roll past review (`409 roll_not_reviewable`) leaves the file alone.
-4. The preview needs `roll`. It ranks the roll's stored readings with the values given through `rank_group`, on the roll's sharpness scale built from all its groups ([analysis.md](analysis.md) §5.2), and writes nothing, for a slider that moves. It works on a roll past review too.
+2. A weight is a number of 0 or more for a known signal. `blur_floor` runs from 0 to 1. `burst_gap_seconds` is 0 or more. `similar_distance` is a whole number from 0 to 64. `look_alike_similarity` runs from 0 to 1. Anything else, a number sent as a string and an unknown key included, is a `422` that names the field and the value, and nothing is written.
+3. `PUT` writes the tuning file, then re-ranks the roll named in `roll` with `rerank_roll`, which rebuilds the roll's sharpness scales ([analysis.md](analysis.md) §5.2). `roll` may be left out, and then only the file changes. The server checks the roll before it writes, so an unknown roll (`404`), a roll still `ingested` (`409 roll_not_analysed`) or a roll past review (`409 roll_not_reviewable`) leaves the file alone.
+4. The preview needs `roll`. It ranks the roll's stored readings with the values given through `rank_group`, on the roll's sharpness scales built from all its groups ([analysis.md](analysis.md) §5.2), and writes nothing, for a slider that moves. It works on a roll past review too.
 5. Both answer with `tuning`, `saved` (true for `PUT`) and, when a roll was named, `roll`, `groups` and `not_scored` exactly as in 4.3, in the new order.
-6. The tuning file belongs to the whole dataset. Other analysed rolls keep their stored ranking until they are re-ranked. `burst_gap_seconds` and `similar_distance` take effect at the next `image-roll analyse`.
+6. The tuning file belongs to the whole dataset. Other analysed rolls keep their stored ranking until they are re-ranked. `burst_gap_seconds`, `similar_distance` and `look_alike_similarity` change the groups, so they take effect at the next `image-roll analyse` ([analysis.md](analysis.md) §3): a re-rank does not regroup.
 
 ### 4.9 `POST /api/rolls/{name}/approve`
 
@@ -635,6 +637,7 @@ Finds shots by what the catalogue knows about them. The search panel calls it as
    | Query | Finds a shot |
    | --- | --- |
    | `blurry`, `soft`, `exact duplicate` or `duplicate`, `highlights clipped` or `highlights` or `clipped`, `shadows crushed` or `shadows` or `crushed` | that shows the reason in `reasons` |
+   | `eyes closed` or `closed eyes` or `eyes` | that shows "Eyes closed" in `reasons`, alone or with its count of faces, "Eyes closed (2 of 5 faces)" ([analysis.md](analysis.md) §4.2) |
    | `kept`, `undecided`, `rejected` | whose `state` it is |
    | `pick` | that the analysis suggests as its group's pick |
    | `video`, `videos` | that is a video |
@@ -645,7 +648,7 @@ Finds shots by what the catalogue knows about them. The search panel calls it as
 6. `shots` holds the first 200 matches. `count` counts them all.
 7. **A shot.** `frame`, `name`, `shape`, `capture_time`, `decision`, `outcome` and `thumb_url` are as in §4.3, and `make` and `model` as in §4.4. `group` is the shot's analysis group, or `null` for a video and a roll not analysed. `reasons` are what its tile shows: each signal's reason, then why it is a suggested skip, with "Soft" left out for a "Blurry" shot ([analysis.md](analysis.md) §5.1). `suggestion` is `pick`, `skip`, `none`, or `null` for a video and without analysis. A video's `thumb_url` is its poster's, as in §4.3.
 8. **`state`** is `kept` or `undecided` while the roll is under review, from `decision`. Past the approval it is `kept` or `rejected`, from `outcome`: a shot whose `outcome` is `not_kept`, `set_aside` or `deleted` is `rejected`.
-9. `Catalogue.search_shots` finds the candidates in one query. The state and the reasons are then worked out as for the contact sheet, and a query for a reason or a state keeps the shots that show it.
+9. `Catalogue.search_shots` finds the candidates in one query. A reason is always a parameter of that query, never part of its text. For "Eyes closed" it also matches a reason that starts with "Eyes closed (", compared with `substr`, so nothing in a reason acts as a wildcard. The state and the reasons are then worked out as for the contact sheet, and a query for a reason or a state keeps the shots that show it.
 
 ### 4.15 `GET /api/search/docs`
 
@@ -750,6 +753,7 @@ data: {"answer": "Sharpness is measured on each shot's cached preview…", "sour
 | immich-go | the v0.32.0 release archive for the image's architecture (`amd64` or `arm64`). The `Dockerfile` pins the SHA-256 from the release's own `checksums.txt`, and a download that differs fails the build |
 | User | `image-roll`, uid 10001 |
 | Data | `IMAGE_ROLL_PHOTOS_ROOT=/photos`, declared as a volume |
+| Model files | none: the image has ONNX Runtime and no model file, so its health lists all five in `models_not_ready`. `image-roll models fetch` inside the container puts them beside the catalogue, under `/photos` unless `IMAGE_ROLL_MODELS_DIR` says otherwise ([analysis.md](analysis.md) §11) |
 | Port | 8420 |
 | Health | `GET /api/health` every 30 seconds, asked by Python inside the container |
 | Command | `image-roll serve --host 0.0.0.0 --port 8420` |
@@ -771,7 +775,7 @@ docker exec <container> image-roll demo-roll
 
 1. **One client.** The review app in `frontend/` is the only client, and its end-to-end tests are the only thing that has driven the API from a browser. It found three gaps: no video poster or resolution, no analysis progress, and no route for the event log. Posters and the resolution are now in the shot payload (§4.3, [ADR-0021](adr/0021-video-frames-come-from-pyav.md)). Analysis and ingest progress are now served by `GET /api/progress` (§4.11), which the app reads for its card copy band ([frontend.md](frontend.md) §11). The band has been driven only by the records `image-roll demo-card` writes (§2.1).
 2. **No real roll.** Every test runs on the demo roll: drawn pictures, stand-in RAW files and metadata from the demo's own reader. No camera file has been served.
-3. **Real video.** Every poster served so far came from a clip PyAV wrote, in the tests and the demo. No camera or phone clip has been served ([analysis.md](analysis.md) §12).
+3. **Real video.** Every poster served so far came from a clip PyAV wrote, in the tests and the demo. No camera or phone clip has been served ([analysis.md](analysis.md) §13).
 4. **Load.** No timing exists for a roll of several hundred shots. `GET /api/rolls/{name}` reads the roll's whole event log to count undoable actions.
 5. **The image on `amd64`, and the push to GHCR.** The image was built and run on `arm64` only. The workflow has not run, so the `amd64` download of immich-go and the push have never happened.
 6. **The image against a real dataset.** It ran with an empty scratch volume and the demo roll only. immich-go inside the image was started for its version and uploaded nothing.

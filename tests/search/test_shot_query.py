@@ -34,6 +34,9 @@ def test_the_query_is_trimmed_lower_cased_and_its_spaces_squeezed() -> None:
         ("shadows crushed", "Shadows crushed", ShotMatch(reason="Shadows crushed")),
         ("shadows", "Shadows crushed", ShotMatch(reason="Shadows crushed")),
         ("crushed", "Shadows crushed", ShotMatch(reason="Shadows crushed")),
+        ("eyes closed", "Eyes closed", ShotMatch(reason="Eyes closed", reason_counted=True)),
+        ("Closed eyes", "Eyes closed", ShotMatch(reason="Eyes closed", reason_counted=True)),
+        ("eyes", "Eyes closed", ShotMatch(reason="Eyes closed", reason_counted=True)),
         ("kept", "Kept", ShotMatch()),
         ("undecided", "Undecided", ShotMatch()),
         ("rejected", "Rejected", ShotMatch()),
@@ -73,3 +76,22 @@ def test_any_other_query_is_free_text(typed: str, match: ShotMatch) -> None:
     assert query is not None
     assert query.word is None
     assert query.match() == match
+
+
+def test_eyes_closed_shows_on_a_tile_with_or_without_the_count_of_faces() -> None:
+    query = read_query("eyes closed")
+
+    assert query is not None
+    assert query.shows(["Eyes closed"], "undecided")
+    assert query.shows(["Highlights clipped", "Eyes closed (2 of 5 faces)"], "undecided")
+    assert not query.shows(["Eyes closedish"], "undecided")
+    assert not query.shows(["Eyes closed(2 of 5 faces)"], "undecided")
+    assert not query.shows(["Blurry"], "undecided")
+
+
+def test_another_reason_shows_only_when_the_tile_says_exactly_it() -> None:
+    query = read_query("blurry")
+
+    assert query is not None
+    assert query.shows(["Blurry"], "undecided")
+    assert not query.shows(["Blurry (2 of 5 faces)"], "undecided")

@@ -254,8 +254,15 @@ class ShotMatch:
     clock: str | None = None
     #: A reason one of the shot's signals gave, or the reason for its suggestion.
     reason: str | None = None
+    #: Also find ``reason`` followed by a space and a count in brackets, as closed eyes
+    #: gives it: "Eyes closed" then finds "Eyes closed (2 of 5 faces)" too.
+    reason_counted: bool = False
     shape: ShotShape | None = None
     suggestion: Suggestion | None = None
+
+
+#: What follows a reason before its count: "Eyes closed" then " (2 of 5 faces)".
+REASON_COUNT_OPENS = " ("
 
 
 @dataclass(frozen=True, slots=True)
@@ -736,12 +743,22 @@ class Catalogue:
         if alternatives:
             conditions.append("(" + " OR ".join(alternatives) + ")")
         if match.reason is not None:
+            # A counted reason is matched on its start with substr, never LIKE, so nothing in
+            # the reason acts as a wildcard. The reason is only ever a parameter.
+            is_reason = "{value} = ?"
+            values: list[object] = [match.reason]
+            if match.reason_counted:
+                is_reason = "({value} = ? OR substr({value}, 1, length(?)) = ?)"
+                values += [f"{match.reason}{REASON_COUNT_OPENS}"] * 2
             conditions.append(
-                "(a.suggestion_reason = ? OR EXISTS (SELECT 1 FROM analysis_signals AS signal, "
-                "json_each(signal.reasons) AS reason "
-                "WHERE signal.shot_id = n.id AND reason.value = ?))"
+                "("
+                + is_reason.format(value="a.suggestion_reason")
+                + " OR EXISTS (SELECT 1 FROM analysis_signals AS signal, "
+                "json_each(signal.reasons) AS reason WHERE signal.shot_id = n.id AND "
+                + is_reason.format(value="reason.value")
+                + "))"
             )
-            parameters += [match.reason] * 2
+            parameters += values * 2
         if match.shape is not None:
             conditions.append("n.shape = ?")
             parameters.append(match.shape.value)

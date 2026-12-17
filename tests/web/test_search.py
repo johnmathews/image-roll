@@ -16,6 +16,14 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.types import Message
 
+from image_roll.catalogue.analysis_models import (
+    AnalysisGroupDraft,
+    GroupKind,
+    ShotAnalysisDraft,
+    SignalValue,
+    Suggestion,
+)
+from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ConfigError
 from image_roll.search import shots as shot_search
@@ -173,6 +181,51 @@ def test_a_reason_finds_the_shots_whose_tile_shows_it(reader: TestClient, shared
         "other_rolls": 0,
         "shots": [],
     }
+
+
+def test_eyes_closed_finds_the_shots_whose_tile_says_so_with_or_without_a_count(
+    client: TestClient, dataset: Settings
+) -> None:
+    plain = add_plain_roll(dataset, shots=3)
+    with Catalogue.open(dataset.catalogue_db) as catalogue:
+        files = {record.shot_id: record.id for record in catalogue.list_files(roll_id=plain.id)}
+        one, several, none = sorted(files)
+
+        def seen(shot_id: int, rank: int, *reasons: str) -> ShotAnalysisDraft:
+            eyes = SignalValue("closed_eyes", value=0.8, score=0.2, reasons=reasons)
+            return ShotAnalysisDraft(
+                shot_id=shot_id,
+                source_file_id=files[shot_id],
+                dhash=f"{shot_id:016x}",
+                proxy_digest=f"digest-{shot_id}",
+                signals=(eyes,),
+                rank=rank,
+                score=50.0 - rank,
+                suggestion=Suggestion.REJECT if reasons else Suggestion.PICK,
+                suggestion_reason=reasons[0] if reasons else None,
+            )
+
+        catalogue.replace_roll_analysis(
+            plain.id,
+            [
+                AnalysisGroupDraft(
+                    GroupKind.BURST,
+                    (
+                        seen(none, 1),
+                        seen(one, 2, "Eyes closed"),
+                        seen(several, 3, "Eyes closed (2 of 5 faces)"),
+                    ),
+                )
+            ],
+        )
+
+    for typed in ("Eyes closed", "closed eyes", "eyes"):
+        body = found(client, typed, plain.name)
+        assert (body["matched"], names(body)) == ("Eyes closed", ["PLAIN0001", "PLAIN0002"])
+    assert [shot["reasons"] for shot in found(client, "eyes closed", plain.name)["shots"]] == [
+        ["Eyes closed"],
+        ["Eyes closed (2 of 5 faces)"],
+    ]
 
 
 def test_pick_and_video_find_the_suggested_picks_and_the_videos(

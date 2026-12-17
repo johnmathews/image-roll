@@ -153,14 +153,14 @@ A SQLite catalogue records every file of every roll that is still in the pipelin
 
 ## Culling engine (custom build)
 
-Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime at about 1024 px for saliency and depth (the Ryzen 5 PRO 4650G has no GPU these models can use). The published SigLIP and CLIP ONNX exports take a fixed 224 to 512 px input, so embeddings use 384 px. Expect a few seconds per photo, run as a background job after ingest.
+Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime from pinned model files (the Ryzen 5 PRO 4650G has no GPU these models can use; [ADR-0026](docs/adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)), one model at a time, as part of the analysis after ingest. Phase 1's models were picked from measurements on the guest and a real roll ([journal](journal/261217-model-measurements.md)): about 1 s a photo for all of them together.
 
 | Signal | Approach |
 |--------|----------|
 | Input | The shot's rendered image (camera JPEG/HEIC), or the preview embedded in the RAW (via `rawpy`), so no full RAW decoding is needed for analysis. HEIC is read with `pillow-heif` |
-| Grouping | EXIF capture-time gaps (bursts) first, then SigLIP/CLIP embedding clustering for near-duplicates taken further apart |
-| Closed eyes | MediaPipe Face Landmarker `eyeBlinkLeft` / `eyeBlinkRight` scores per face |
-| Sharpness | Laplacian variance **inside the subject region**, not across the whole frame |
+| Grouping | EXIF capture-time gaps (bursts) and a difference hash first, then CLIP ViT-B/32 embeddings join groups of look-alikes taken further apart |
+| Closed eyes | MediaPipe Face Landmarker's models as ONNX: `eyeBlinkLeft` / `eyeBlinkRight` per face, judged only when the head faces the camera |
+| Sharpness | Laplacian variance across the whole frame and **inside the subject region** (U²-Net), each with its weight |
 | Subject and supporting subjects | Salient-object model (BiRefNet / U²-Net) for the main subject. Object detector (YOLO / RT-DETR) for secondary objects. Scores: one dominant subject vs clutter, subject size and placement (thirds, cut-off at edges), whether supporting subjects sit near the main one or compete with it |
 | Depth layering | Depth Anything V2 → foreground, middle and background bands. Check each band has content, and that the subject's band is sharper than the others |
 | Overall aesthetics | `pyiqa` models (TOPIQ / MUSIQ) or the LAION aesthetic predictor, used as one input to the score, not the verdict |
@@ -277,10 +277,10 @@ The order was set on 2026-12-17: finish the model signals, then RAW and presets,
 
 1. **Phase 0: ingest.** Done: udev + systemd + copy and verify for SD cards, the catalogue and grouping into shots (videos included), and the dataset with its daily snapshots. Two real-hardware checks are still to run ([#2](https://github.com/johnmathews/image-roll/issues/2)): a video to the real Immich, and the sweep's first deletions on 2026-12-29.
 2. **Phase 1: culling, first version.** Built: grouping by capture time and difference hash, whole-frame sharpness on the roll's scale, exposure, the review app, and approve → promote → immich-go upload → `library/` → sweep. To finish:
-   - each candidate model measured on the guest first: seconds per photo, and what it changes on a real roll
-   - closed eyes (MediaPipe)
-   - subject sharpness inside a saliency mask
-   - near-duplicates by SigLIP or CLIP embeddings
+   - each candidate model measured on the guest first: seconds per photo, and what it changes on a real roll: done ([journal](journal/261217-model-measurements.md))
+   - closed eyes (MediaPipe's face models as ONNX): built
+   - subject sharpness inside a saliency mask (U²-Net): built
+   - near-duplicates by CLIP embeddings: built
    - motion blur told apart from missed focus ([#15](https://github.com/johnmathews/image-roll/issues/15))
    - sliders for the scoring weights
 3. **Phase 2: composition scoring.** An object detector for supporting subjects, depth bands (Depth Anything V2) and aesthetic models (TOPIQ, MUSIQ or LAION), each with its weight on the sliders.

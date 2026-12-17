@@ -36,6 +36,7 @@ from image_roll.catalogue.store import (
     Catalogue,
     InvalidAnalysisError,
     RollNotReviewableError,
+    ShotMatch,
     UnknownRollError,
 )
 from image_roll.config import Settings
@@ -733,6 +734,59 @@ def test_update_rankings_refuses_a_score_out_of_range(
         catalogue.update_rankings(roll.id, [ShotRanking(ids["a"], rank=1, score=250.0)])
 
     assert rows(db_path, ANALYSIS_TABLES) == before
+
+
+# --- searching by reason -------------------------------------------------------------------
+
+
+def eyes(*reasons: str) -> tuple[SignalValue, ...]:
+    return (*SHARP, SignalValue("closed_eyes", value=0.8, score=0.2, reasons=reasons))
+
+
+def test_a_reason_search_matches_the_reason_exactly_or_with_its_count_when_asked(
+    catalogue: Catalogue, roll: Roll, ids: dict[str, int], file_ids: dict[str, int]
+) -> None:
+    catalogue.replace_roll_analysis(
+        roll.id,
+        [
+            AnalysisGroupDraft(
+                GroupKind.BURST,
+                (
+                    seen(ids["a"], file_ids["a"], eyes("Eyes closed"), rank=1, score=50.0),
+                    seen(
+                        ids["b"],
+                        file_ids["b"],
+                        eyes("Eyes closed (2 of 5 faces)"),
+                        rank=2,
+                        score=40.0,
+                    ),
+                    seen(ids["c"], file_ids["c"], eyes("Eyes closedish"), rank=3, score=30.0),
+                ),
+            ),
+            AnalysisGroupDraft(
+                GroupKind.SINGLE,
+                (
+                    seen(
+                        ids["d"],
+                        file_ids["d"],
+                        rank=1,
+                        score=20.0,
+                        suggestion=Suggestion.REJECT,
+                        suggestion_reason="Eyes closed (1 of 3 faces)",
+                    ),
+                ),
+            ),
+        ],
+    )
+
+    def keys(match: ShotMatch) -> set[str]:
+        return {found.shot.key for found in catalogue.search_shots(match)}
+
+    assert keys(ShotMatch(reason="Eyes closed", reason_counted=True)) == {"a", "b", "d"}
+    assert keys(ShotMatch(reason="Eyes closed")) == {"a"}
+    # The reason is a value, never SQL: a quote or a wildcard in it finds nothing.
+    assert keys(ShotMatch(reason="Eyes closed' OR '1'='1", reason_counted=True)) == set()
+    assert keys(ShotMatch(reason="Eyes%", reason_counted=True)) == set()
 
 
 # --- the types -----------------------------------------------------------------------------

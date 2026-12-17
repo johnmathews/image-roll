@@ -1,4 +1,8 @@
-"""``image-roll analyse``: analyse a roll, every pending roll, or re-rank a roll."""
+"""``image-roll analyse`` and ``image-roll models``.
+
+``analyse`` analyses a roll, every pending roll, or re-ranks a roll. ``models fetch`` downloads
+the model files analysis runs, and ``models check`` says whether each is there and right.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +10,7 @@ import argparse
 import sys
 from typing import TYPE_CHECKING
 
+from image_roll.analysis import models
 from image_roll.analysis.errors import AnalysisError
 from image_roll.analysis.run import RollSummary, analyse_roll, pending_rolls, rerank_roll
 from image_roll.catalogue.store import Catalogue
@@ -19,6 +24,11 @@ if TYPE_CHECKING:
 
 
 def register(subparsers: Subparsers) -> None:
+    _register_analyse(subparsers)
+    _register_models(subparsers)
+
+
+def _register_analyse(subparsers: Subparsers) -> None:
     parser = subparsers.add_parser(
         "analyse",
         help="Make previews for a roll, group its shots and rank them. Never sets a decision.",
@@ -41,6 +51,62 @@ def register(subparsers: Subparsers) -> None:
         "without opening any image",
     )
     parser.set_defaults(handler=run_analyse)
+
+
+def _register_models(subparsers: Subparsers) -> None:
+    parser = subparsers.add_parser(
+        "models",
+        help="Fetch the model files analysis runs, or check them.",
+        description="The model files live in IMAGE_ROLL_MODELS_DIR, beside the catalogue unless "
+        "it is set. Each is pinned by its address, size and SHA-256. Analysis never downloads.",
+    )
+    actions = parser.add_subparsers(dest="action", metavar="<action>", required=True)
+    fetch = actions.add_parser(
+        "fetch",
+        help="Download each model file that is missing or wrong, and check its size and SHA-256.",
+        description="Download each model file that is missing or wrong. A download lands under "
+        "a temporary name and takes the file's name only once its size and SHA-256 match.",
+    )
+    fetch.add_argument(
+        "--force", action="store_true", help="download every file again, even one that is right"
+    )
+    fetch.set_defaults(handler=run_models_fetch)
+    check = actions.add_parser(
+        "check",
+        help="Say whether each model file is present, missing or wrong. Exits 1 unless all are "
+        "present.",
+        description="Check each model file's size, then its SHA-256. Exits 1 unless every file "
+        "is present.",
+    )
+    check.set_defaults(handler=run_models_check)
+
+
+def run_models_fetch(args: argparse.Namespace, settings: Settings) -> int:
+    """Fetch every model file that is missing or wrong, one line per file. Stops at a failure."""
+    directory = settings.models_dir
+    for file in models.MODEL_FILES:
+        fetched = models.fetch_file(file, directory, force=args.force)
+        print(f"{'fetched' if fetched else 'present':9}{file.path(directory)}", flush=True)
+    return 0
+
+
+def run_models_check(args: argparse.Namespace, settings: Settings) -> int:
+    """List each model file as present, missing or wrong. 1 when any is not present."""
+    directory = settings.models_dir
+    results = [models.check_file(file, directory) for file in models.MODEL_FILES]
+    for result in results:
+        detail = f": {result.detail}" if result.detail else ""
+        print(f"{result.state.value:9}{result.file.path(directory)}{detail}")
+    bad = sum(result.state is not models.ModelState.PRESENT for result in results)
+    if bad:
+        print(
+            f"{bad} of {_count(len(results), 'model file')} in {directory} "
+            f"{'is' if bad == 1 else 'are'} missing or wrong. "
+            f"Fetch them: {models.FETCH_COMMAND}",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
 
 
 def run_analyse(args: argparse.Namespace, settings: Settings) -> int:

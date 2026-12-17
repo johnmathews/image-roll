@@ -1,6 +1,6 @@
 # Catalogue
 
-**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-16 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-16 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
 
 > Purpose
 >
@@ -303,7 +303,7 @@ One row per signal per analysed shot, so a re-rank needs no image.
 4. `get_shot_analysis(shot_id)` returns one shot's `ShotAnalysis`, or `None` when the shot has no row. `ShotAnalysis.source_sha256` is the key of the shot's cached proxies.
 5. Both writes raise `RollNotReviewableError` on a roll that is `approved` or `uploaded`. Results are fixed once a roll leaves review. They stay readable.
 6. Both writes raise `InvalidAnalysisError` (a `CatalogueError`) for a shot of another roll, a shot named twice, an empty group, a source file of another shot, a shot with no stored result, or a score or rank out of range.
-7. Neither write logs an event, because neither changes a stage, a decision or a roll state. The analysis run logs one `roll_analysed` or `roll_reranked` event through `record_event`, with its counts in `detail`.
+7. Neither write logs an event, because neither changes a stage, a decision or a roll state. The analysis run logs one `roll_analysed` or `roll_reranked` event through `record_event`, with its counts in `detail`, and for `roll_analysed` the seconds each pass took ([analysis.md](analysis.md) §1).
 
 ## 11. Retention
 

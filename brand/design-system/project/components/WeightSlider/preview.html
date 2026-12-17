@@ -1,0 +1,61 @@
+<!-- @dsCard group="Controls" height=300 subtitle="One weight on a slider, with its value, its saved value and a hint" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WeightSlider — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .stack { display: grid; gap: var(--space-5); }
+  .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3) var(--space-6); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; width: 280px; max-width: 100%; }
+  /* WeightSlider: a label and its value over one range input, with a hint under it. */
+  .wslider { display: grid; gap: var(--space-1); min-width: 0; margin: 0; padding: 0; border: 0; }
+  .wslider-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+  .wslider-name { color: var(--ink); }
+  .wslider-value { font-family: var(--font-mono), ui-monospace, monospace; font-size: 12px; line-height: 16px; color: var(--ink); white-space: nowrap; }
+  .wslider-was { color: var(--ink-secondary); }
+  .wslider-hint { color: var(--ink-secondary); }
+  .wslider-track { position: relative; display: block; }
+  .wslider input[type="range"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 28px; margin: 0; padding: 0; background: transparent; cursor: pointer; }
+  .wslider input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: var(--radius-sm); background: linear-gradient(to right, var(--ink-secondary) calc(var(--f) * (100% - 10px) + 5px), var(--control-border) calc(var(--f) * (100% - 10px) + 5px)); }
+  .wslider input[type="range"]::-moz-range-track { height: 4px; border-radius: var(--radius-sm); background: linear-gradient(to right, var(--ink-secondary) calc(var(--f) * (100% - 10px) + 5px), var(--control-border) calc(var(--f) * (100% - 10px) + 5px)); }
+  .wslider input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 10px; height: 20px; margin-top: -8px; box-sizing: border-box; border: 2px solid var(--surface, var(--canvas)); border-radius: var(--radius-sm); background: var(--ink); }
+  .wslider input[type="range"]::-moz-range-thumb { width: 10px; height: 20px; box-sizing: border-box; border: 2px solid var(--surface, var(--canvas)); border-radius: var(--radius-sm); background: var(--ink); }
+  .wslider input[type="range"]:focus-visible { outline: none; }
+  .wslider input[type="range"]:focus-visible::-webkit-slider-thumb, .wslider input[type="range"].is-focus::-webkit-slider-thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .wslider input[type="range"]:focus-visible::-moz-range-thumb, .wslider input[type="range"].is-focus::-moz-range-thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* The default's tick sits under the track at the default's place. */
+  .wslider-default { position: absolute; top: 20px; left: calc(var(--d) * (100% - 10px) + 4px); width: 2px; height: 6px; background: var(--ink-secondary); pointer-events: none; }
+  @media (max-width: 639px) {
+    .wslider input[type="range"] { height: 44px; }
+    .wslider input[type="range"]::-webkit-slider-thumb { width: 14px; height: 28px; margin-top: -12px; }
+    .wslider input[type="range"]::-moz-range-thumb { width: 14px; height: 28px; }
+    .wslider input[type="range"]::-webkit-slider-runnable-track, .wslider input[type="range"]::-moz-range-track { background: linear-gradient(to right, var(--ink-secondary) calc(var(--f) * (100% - 14px) + 7px), var(--control-border) calc(var(--f) * (100% - 14px) + 7px)); }
+    .wslider-default { top: 28px; left: calc(var(--d) * (100% - 14px) + 6px); }
+  }
+</style>
+</head>
+<body>
+<div class="stack">
+<div class="row">
+<div class="eg-block"><p class="eg caption">At its default</p>
+<div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w1">Sharpness, whole photo</label><span class="wslider-value" id="v1">0.80</span></div><span class="wslider-track" style="--f:0.8;--d:0.8"><input id="w1" type="range" min="0" max="1" step="0.05" value="0.8" style="--f:0.8" aria-describedby="h1"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="h1">How crisp the whole photo is, against the rest of the roll.</p></div></div>
+<div class="eg-block"><p class="eg caption">Moved, with the saved value shown</p>
+<div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w2">Exposure</label><span class="wslider-value" id="v2">0.45 <span class="wslider-was">· was 0.20</span></span></div><span class="wslider-track" style="--f:0.45;--d:0.2"><input id="w2" type="range" min="0" max="1" step="0.05" value="0.45" style="--f:0.45" aria-describedby="h2"><i class="wslider-default" style="--d:0.2"></i></span><p class="caption wslider-hint" id="h2">How well the photo is lit, from blown highlights to crushed shadows.</p></div></div>
+</div>
+<div class="row">
+<div class="eg-block"><p class="eg caption">With focus</p>
+<div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w3">Subject sharpness</label><span class="wslider-value" id="v3">0.60</span></div><span class="wslider-track" style="--f:0.6;--d:0.5"><input id="w3" class="is-focus" type="range" min="0" max="1" step="0.05" value="0.6" style="--f:0.6" aria-describedby="h3"><i class="wslider-default" style="--d:0.5"></i></span><p class="caption wslider-hint" id="h3">How crisp the main subject is.</p></div></div>
+<div class="eg-block"><p class="eg caption">At zero: the signal no longer counts</p>
+<div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w4">Closed eyes</label><span class="wslider-value" id="v4">0.00 <span class="wslider-was">· was 0.30</span></span></div><span class="wslider-track" style="--f:0;--d:0.3"><input id="w4" type="range" min="0" max="1" step="0.05" value="0" style="--f:0" aria-describedby="h4"><i class="wslider-default" style="--d:0.3"></i></span><p class="caption wslider-hint" id="h4">Lowers the score of a shot with closed eyes, and suggests a skip.</p></div></div>
+</div>
+</div>
+<script></script>
+</body>
+</html>

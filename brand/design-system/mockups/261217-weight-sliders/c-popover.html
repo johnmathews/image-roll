@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C. A popover from the roll header</title>
+<meta name="claude:search" content="Mockup C: scoring weight sliders in a popover from the roll header, a bottom sheet on a phone.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<!-- A mockup page (design-system skill). Self-contained: its styles and script are inline, built from
+     the system's tokens and the WeightSlider component. The script stands in for GET /api/tuning and
+     POST /api/tuning/preview, so the sliders, the preview, Reset and Save all work. -->
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; font-family: inherit; }
+  .btn-primary { background: var(--accent); color: var(--on-accent); }
+  .btn-primary:hover { opacity: 0.88; }
+  .btn-secondary { border-color: var(--control-border); }
+  .btn-secondary:hover, .btn-quiet:hover { background: var(--tile); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn[aria-busy="true"] { cursor: progress; }
+  .btn .count { color: var(--ink-secondary); font-variant-numeric: tabular-nums; }
+  .tag { display: inline-flex; align-items: center; height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); white-space: nowrap; }
+  .tag-pick { background: var(--ink); color: var(--on-ink); }
+  .eg { color: var(--ink-secondary); }
+
+  /* The shared page furniture: a header, a sheet of groups. */
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--line); }
+  .head-title { display: grid; min-width: 0; margin-right: auto; }
+  .head-title .crumb { color: var(--ink-secondary); }
+  .head-name { overflow-wrap: anywhere; }
+  .head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .counts { display: flex; flex-wrap: wrap; gap: var(--space-0-5) var(--space-4); color: var(--ink-secondary); }
+  .counts b { color: var(--ink); font-weight: 500; }
+  .theme { display: inline-flex; gap: var(--space-0-5); }
+  .theme button[aria-pressed="true"] { background: var(--tile); border-color: var(--control-border); }
+  .sheet { display: grid; gap: var(--space-4); padding: var(--space-4) var(--space-5); align-content: start; min-width: 0; }
+  .group { position: relative; display: grid; gap: var(--space-2) var(--space-4); grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); align-content: start; min-width: 0; padding: var(--space-5) var(--space-1-5); background: var(--tile); border-radius: var(--radius-sm); }
+  .group::before, .group::after { content: ""; position: absolute; left: var(--space-2); right: var(--space-2); height: 5px; background: repeating-linear-gradient(90deg, var(--canvas) 0 8px, transparent 8px 18px); }
+  .group::before { top: var(--space-1-5); }
+  .group::after { bottom: var(--space-1-5); }
+  .group-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
+  .group-meta { color: var(--ink-secondary); }
+  .group-move { color: var(--ink); }
+  .group[hidden] { display: none; }
+  .shot { display: grid; gap: var(--space-2); min-width: 0; align-content: start; }
+  .shot-photo { position: relative; aspect-ratio: 3 / 2; border-radius: var(--radius-xs); background: var(--canvas); display: grid; place-items: center; color: var(--ink-secondary); }
+  .shot-photo .tag { position: absolute; top: var(--space-2); left: var(--space-2); }
+  .shot-cap { display: grid; gap: var(--space-0-5); }
+  .shot-cap .l1 { display: flex; justify-content: space-between; gap: var(--space-2); }
+  .shot-cap .rank, .shot-cap .reasons { color: var(--ink-secondary); }
+  .shot-cap .reasons { color: var(--ink); }
+  .shot.is-pick .shot-photo { box-shadow: 0 0 0 1px var(--control-border); }
+
+  /* Messages: a heading and plain bullets (Foundations, Lists). */
+  .msg { display: grid; gap: var(--space-1); }
+  .msg-items { display: grid; gap: var(--space-0-5); padding-left: var(--space-4); }
+  .msg-items li { position: relative; }
+  .msg-items li::before { content: "•"; position: absolute; left: calc(-1 * var(--space-4)); width: var(--space-4); text-align: center; color: var(--ink-secondary); }
+  .msg-line { color: var(--ink-secondary); margin-top: var(--space-0-5); }
+  .msg[aria-busy="true"] .msg-h { color: var(--ink); }
+  .which { display: grid; gap: var(--space-0-5); margin-top: var(--space-2); }
+  .which li { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); align-items: baseline; }
+  .which .g { font-family: var(--font-mono), ui-monospace, monospace; }
+  .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+  .wset { display: grid; gap: var(--space-4); border: 0; margin: 0; padding: 0; min-width: 0; }
+  .wset legend { padding: 0; color: var(--ink-secondary); margin-bottom: var(--space-3); }
+  .wset-note { color: var(--ink-secondary); }
+  .rule { border: 0; border-top: 1px solid var(--line); margin: 0; width: 100%; }
+  .field { display: grid; gap: var(--space-1); min-width: 0; }
+  .field > span { color: var(--ink-secondary); }
+  .field select { width: 100%; height: 32px; padding: 0 var(--space-2); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); font: inherit; }
+  @media (max-width: 639px) {
+    .head { padding: var(--space-3); gap: var(--space-2) var(--space-3); }
+    .sheet { padding: var(--space-3) var(--space-1-5); }
+    .field select { height: 44px; font-size: 16px; }
+    .btn { height: 36px; }
+    .group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  /* WeightSlider: a label and its value over one range input, with a hint under it. */
+  .wslider { display: grid; gap: var(--space-1); min-width: 0; margin: 0; padding: 0; border: 0; }
+  .wslider-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+  .wslider-name { color: var(--ink); }
+  .wslider-value { font-family: var(--font-mono), ui-monospace, monospace; font-size: 12px; line-height: 16px; color: var(--ink); white-space: nowrap; }
+  .wslider-was { color: var(--ink-secondary); }
+  .wslider-hint { color: var(--ink-secondary); }
+  .wslider-track { position: relative; display: block; }
+  .wslider input[type="range"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 28px; margin: 0; padding: 0; background: transparent; cursor: pointer; }
+  .wslider input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: var(--radius-sm); background: linear-gradient(to right, var(--ink-secondary) calc(var(--f) * (100% - 10px) + 5px), var(--control-border) calc(var(--f) * (100% - 10px) + 5px)); }
+  .wslider input[type="range"]::-moz-range-track { height: 4px; border-radius: var(--radius-sm); background: linear-gradient(to right, var(--ink-secondary) calc(var(--f) * (100% - 10px) + 5px), var(--control-border) calc(var(--f) * (100% - 10px) + 5px)); }
+  .wslider input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 10px; height: 20px; margin-top: -8px; box-sizing: border-box; border: 2px solid var(--surface, var(--canvas)); border-radius: var(--radius-sm); background: var(--ink); }
+  .wslider input[type="range"]::-moz-range-thumb { width: 10px; height: 20px; box-sizing: border-box; border: 2px solid var(--surface, var(--canvas)); border-radius: var(--radius-sm); background: var(--ink); }
+  .wslider input[type="range"]:focus-visible { outline: none; }
+  .wslider input[type="range"]:focus-visible::-webkit-slider-thumb, .wslider input[type="range"].is-focus::-webkit-slider-thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .wslider input[type="range"]:focus-visible::-moz-range-thumb, .wslider input[type="range"].is-focus::-moz-range-thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* The default's tick sits under the track at the default's place. */
+  .wslider-default { position: absolute; top: 20px; left: calc(var(--d) * (100% - 10px) + 4px); width: 2px; height: 6px; background: var(--ink-secondary); pointer-events: none; }
+  @media (max-width: 639px) {
+    .wslider input[type="range"] { height: 44px; }
+    .wslider input[type="range"]::-webkit-slider-thumb { width: 14px; height: 28px; margin-top: -12px; }
+    .wslider input[type="range"]::-moz-range-thumb { width: 14px; height: 28px; }
+    .wslider input[type="range"]::-webkit-slider-runnable-track, .wslider input[type="range"]::-moz-range-track { background: linear-gradient(to right, var(--ink-secondary) calc(var(--f) * (100% - 14px) + 7px), var(--control-border) calc(var(--f) * (100% - 14px) + 7px)); }
+    .wslider-default { top: 28px; left: calc(var(--d) * (100% - 14px) + 6px); }
+  }
+
+
+  .anchor { position: relative; }
+  .pop { --surface: var(--panel); position: absolute; top: calc(100% + var(--space-2)); right: 0; z-index: 3; width: 380px; max-height: calc(100vh - 120px); overflow-y: auto; background: var(--panel); border: 1px solid var(--control-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-overlay); padding: var(--space-4); display: grid; gap: var(--space-4); }
+  .pop[hidden] { display: none; }
+  .pop-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
+  .pop-head .btn { height: 26px; }
+  .filter { color: var(--ink-secondary); display: flex; gap: var(--space-2); align-items: center; padding: var(--space-3) var(--space-5) 0; }
+  .filter[hidden] { display: none; }
+  @media (max-width: 639px) {
+    .anchor { position: static; }
+    .pop { position: fixed; left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 85vh; border-radius: var(--radius-lg) var(--radius-lg) 0 0; border-left: 0; border-right: 0; border-bottom: 0; padding-bottom: max(var(--space-4), env(safe-area-inset-bottom, 0px)); }
+    .pop-head .btn { height: 36px; }
+    .pop #actions { position: sticky; bottom: calc(-1 * var(--space-4)); background: var(--panel); padding-block: var(--space-2); margin-bottom: calc(-1 * var(--space-2)); }
+    .filter { padding: var(--space-3) var(--space-3) 0; }
+  }
+
+</style>
+<body>
+<header class="head">
+    <div class="head-title"><span class="crumb caption">Review</span><h1 class="head-name title-1">2026-12-11_demo_01</h1></div>
+    <ul class="counts caption"><li><b>139</b> groups</li><li><b>936</b> shots</li><li><b>0</b> kept</li></ul>
+    <div class="head-actions"><span class="anchor"><button class="btn btn-secondary label" type="button" id="toggle" aria-expanded="true" aria-controls="pop" aria-haspopup="dialog">Weights <span class="count caption" id="badge"></span></button><div class="pop" id="pop" role="dialog" aria-labelledby="pop-h"><div class="pop-head"><h2 class="title-2" id="pop-h">Scoring weights</h2><button class="btn btn-quiet label" type="button" id="close">Close</button></div><div id="sliders"></div><div id="summary"></div><div id="actions"></div><p class="caption wset-note">The weights belong to the whole dataset and change suggestions only.</p></div></span><span id="theme"></span></div>
+  </header>
+  <p class="filter caption" id="filter" hidden><span id="filter-text"></span><button class="btn btn-quiet label" type="button" id="showall">Show all groups</button></p>
+  <main class="sheet" id="sheet" aria-label="Contact sheet"></main>
+</body>
+<script>
+// The shared script: a stand-in for GET /api/tuning and POST /api/tuning/preview, and the pieces every option draws.
+const W = (() => {
+  const api = {
+    tuning: { weights: { sharpness: 0.5, exposure: 0.2, subject_sharpness: 0.2, closed_eyes: 0.1 }, blur_floor: 0.05 },
+    defaults: { weights: { sharpness: 0.4, exposure: 0.2, subject_sharpness: 0.25, closed_eyes: 0.15 }, blur_floor: 0.05 },
+    signals: ['sharpness', 'exposure', 'subject_sharpness', 'closed_eyes'],
+  }
+  const copy = {
+    sharpness: ['Sharpness, whole photo', 'How crisp the whole photo is, against the rest of the roll.'],
+    exposure: ['Exposure', 'How well the photo is lit, from blown highlights to crushed shadows.'],
+    subject_sharpness: ['Subject sharpness', 'How crisp the main subject is, even when the background is soft.'],
+    closed_eyes: ['Closed eyes', 'Lowers the score of a shot with closed eyes and suggests a skip. A hint: you decide.'],
+  }
+  const FLOOR = { name: 'Blur floor', hint: 'Below this sharpness a photo reads Blurry and is a suggested skip.', max: 0.5, step: 0.01 }
+  const GROUPS = 139, SHOTS = 936, ROLL = '2026-12-11_demo_01'
+  const saved = structuredClone(api.tuning)
+  const draft = structuredClone(api.tuning)
+  // The first view shows a draft already moved, so the preview has something to say.
+  draft.weights.sharpness = 0.35; draft.weights.subject_sharpness = 0.35
+  const state = { saved, draft, busy: false, status: null }
+  const listeners = new Set()
+  const fmt = (v, step) => v.toFixed(step < 0.05 ? 2 : 2)
+  const $ = (tag, attrs = {}, kids = []) => {
+    const el = document.createElement(tag)
+    for (const [k, v] of Object.entries(attrs)) k === 'class' ? (el.className = v) : k === 'text' ? (el.textContent = v) : el.setAttribute(k, v)
+    for (const kid of [].concat(kids)) el.append(kid)
+    return el
+  }
+  const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0)
+  const share = (w, k) => (sum(w) ? w[k] / sum(w) : 0)
+  const same = () => JSON.stringify(state.saved) === JSON.stringify(state.draft)
+  const isDefault = () => JSON.stringify(state.draft) === JSON.stringify({ weights: api.defaults.weights, blur_floor: api.defaults.blur_floor })
+
+  // What the server's preview would answer. A made-up rule, steady enough to drag against.
+  const order = Array.from({ length: GROUPS }, (_, i) => ((i * 53 + 17) % GROUPS) + 1)
+  const shotsIn = (g) => 2 + (g % 4)
+  const from = (g) => 1 + ((g * 3) % shotsIn(g))
+  const to = (g) => ((from(g) - 1 + 1 + (g % (shotsIn(g) - 1))) % shotsIn(g)) + 1
+  const blurry = (f) => Math.round(6 * Math.pow(f / 0.05 || 0, 1.3))
+  function preview() {
+    const d = api.signals.reduce((a, k) => a + Math.abs(share(state.draft.weights, k) - share(state.saved.weights, k)), 0)
+    const changed = Math.min(GROUPS, Math.round(d * 40 + Math.abs(state.draft.blur_floor - state.saved.blur_floor) * 120))
+    const groups = order.slice(0, changed).sort((a, b) => a - b).map((g) => ({ g, from: from(g), to: to(g) }))
+    return { changed, groups, blurry: blurry(state.draft.blur_floor), blurryWas: blurry(state.saved.blur_floor) }
+  }
+  const emit = () => listeners.forEach((fn) => fn())
+  const subscribe = (fn) => { listeners.add(fn); fn() }
+
+  // One slider per signal in api.signals, then the blur floor. Built once, updated in place so a drag keeps its focus.
+  function sliders(root, legend) {
+    const set = $('fieldset', { class: 'wset' }, [$('legend', { class: 'caption', text: legend })])
+    const rows = []
+    const row = (id, name, hint, get, was, dflt, set_, min, max, step) => {
+      const input = $('input', { id: `w-${id}-${root.id}`, type: 'range', min, max, step, 'aria-describedby': `h-${id}-${root.id}` })
+      const value = $('span', { class: 'wslider-value' })
+      const dflttick = $('i', { class: 'wslider-default' })
+      const track = $('span', { class: 'wslider-track' }, [input, dflttick])
+      const el = $('div', { class: 'wslider' }, [
+        $('div', { class: 'wslider-top' }, [$('label', { class: 'body wslider-name', for: input.id, text: name }), value]),
+        track, $('p', { class: 'caption wslider-hint', id: input.getAttribute('aria-describedby'), text: hint }),
+      ])
+      input.addEventListener('input', () => { set_(Number(input.value)); state.status = null; emit() })
+      set.append(el)
+      rows.push(() => {
+        const v = get(), s = was(), f = (x) => (x - min) / (max - min)
+        input.value = v
+        input.style.setProperty('--f', f(v)); track.style.setProperty('--d', f(dflt()))
+        value.textContent = v.toFixed(2)
+        if (Math.abs(v - s) > 1e-9) value.append(' ', $('span', { class: 'wslider-was', text: `· was ${s.toFixed(2)}` }))
+        input.setAttribute('aria-valuetext', `${v.toFixed(2)}`)
+      })
+    }
+    for (const k of api.signals) {
+      const [name, hint] = copy[k] || [k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), 'A signal the server reports.']
+      row(k, name, hint, () => state.draft.weights[k], () => state.saved.weights[k], () => api.defaults.weights[k], (v) => (state.draft.weights[k] = v), 0, 1, 0.05)
+    }
+    set.append($('hr', { class: 'rule' }))
+    row('floor', FLOOR.name, FLOOR.hint, () => state.draft.blur_floor, () => state.saved.blur_floor, () => api.defaults.blur_floor, (v) => (state.draft.blur_floor = v), 0, FLOOR.max, FLOOR.step)
+    root.append(set)
+    subscribe(() => rows.forEach((r) => r()))
+  }
+
+  // The preview and the save result, as a heading and bullets. opts.list adds "Show which groups".
+  function summary(root, opts = {}) {
+    root.classList.add('msg')
+    root.setAttribute('role', 'status')
+    subscribe(() => {
+      root.replaceChildren()
+      const p = preview()
+      const items = (heading, bullets, line) => {
+        root.append($('p', { class: 'label msg-h', text: heading }))
+        if (bullets.length > 1) root.append($('ul', { class: 'msg-items body' }, bullets.map((b) => $('li', { text: b }))))
+        else if (bullets.length) root.append($('p', { class: 'body', text: bullets[0] }))
+        if (line) root.append($('p', { class: 'caption msg-line', text: line }))
+      }
+      root.removeAttribute('aria-busy')
+      if (state.busy) { root.setAttribute('aria-busy', 'true'); return items('Saving the weights…', ['Your roll is re-ranked as the weights are written.']) }
+      if (state.status === 'saved') return items('Saved', ['The weights are in the tuning file.', `${GROUPS} groups were re-ranked on ${ROLL}.`, 'Your keeps did not change.'], 'Other rolls re-rank the next time they are analysed.')
+      if (same()) return items('No change to the picks', [`The weights are the saved ones.`, 'Move a slider to see which picks change.'])
+      const extra = p.blurry - p.blurryWas
+      const bullets = [`${GROUPS - p.changed} groups keep their suggested pick.`]
+      if (extra) bullets.push(`Blurry photos: ${p.blurry} of ${SHOTS}, was ${p.blurryWas}.`)
+      bullets.push('Your keeps stay as they are.')
+      items(`Picks change in ${p.changed} of ${GROUPS} groups`, bullets, 'A suggestion is a hint. You decide each shot.')
+      if (opts.list && p.groups.length) {
+        const d = $('details', { class: 'which' }, [$('summary', { class: 'body', text: `Show which groups (${p.groups.length})` })])
+        d.append($('ul', { class: 'which body' }, p.groups.slice(0, opts.limit || 12).map((x) => $('li', {}, [$('span', { class: 'g', text: `Group ${x.g}` }), $('span', { class: 'caption eg', text: `pick moves from shot ${x.from} to shot ${x.to}` })]))))
+        root.append(d)
+      }
+    })
+  }
+
+  function actions(root, opts = {}) {
+    root.classList.add('actions')
+    const reset = $('button', { class: 'btn btn-secondary label', type: 'button', text: 'Reset to defaults' })
+    const save = $('button', { class: 'btn btn-primary label', type: 'button', text: 'Save weights' })
+    reset.addEventListener('click', () => { state.draft = { weights: { ...api.defaults.weights }, blur_floor: api.defaults.blur_floor }; state.status = null; emit(); reset.focus() })
+    save.addEventListener('click', () => {
+      state.busy = true; emit()
+      setTimeout(() => { state.saved = structuredClone(state.draft); state.busy = false; state.status = 'saved'; emit(); opts.onSaved && opts.onSaved() }, 600)
+    })
+    root.append(reset, save)
+    subscribe(() => { reset.disabled = isDefault() || state.busy; save.disabled = same() || state.busy; save.textContent = state.busy ? 'Saving…' : 'Save weights'; save.toggleAttribute('aria-busy', state.busy) })
+  }
+
+  // Groups on the sheet, drawn from the same rule, so a moved slider moves the pick tags.
+  const SHEET = [19, 20, 38, 71]
+  function sheet(root, opts = {}) {
+    const groups = SHEET.map((g) => {
+      const n = shotsIn(g)
+      const head = $('div', { class: 'group-head' }, [$('h3', { class: 'title-3', text: `Group ${g}` }), $('span', { class: 'caption group-meta', text: `Burst · ${n} shots` }), $('span', { class: 'caption group-move' })])
+      const el = $('section', { class: 'group', 'aria-label': `Group ${g}` }, [head])
+      const shots = Array.from({ length: n }, (_, i) => {
+        const photo = $('div', { class: 'shot-photo' }, [$('span', { class: 'caption', text: `Photo ${i + 1}` })])
+        const reasons = $('p', { class: 'caption reasons' })
+        const rank = $('span', { class: 'caption rank' })
+        const s = $('div', { class: 'shot' }, [photo, $('div', { class: 'shot-cap' }, [$('div', { class: 'l1' }, [$('span', { class: 'code-small', text: `${g * 11 + i}` }), rank]), reasons])])
+        el.append(s)
+        return { s, photo, reasons, rank }
+      })
+      root.append(el)
+      return { g, el, head, shots, n }
+    })
+    subscribe(() => {
+      const p = preview()
+      const moved = new Map(p.groups.map((x) => [x.g, x]))
+      let shown = 0
+      for (const G of groups) {
+        const m = moved.get(G.g), pick = m ? m.to : from(G.g)
+        G.shots.forEach((S, i) => {
+          S.photo.querySelector('.tag')?.remove()
+          const isPick = i + 1 === pick
+          S.s.classList.toggle('is-pick', isPick)
+          if (isPick) S.photo.append($('span', { class: 'tag tag-pick label-small', text: 'Pick' }))
+          S.rank.textContent = `${i + 1} of ${G.n}`
+          const reasons = []
+          if (G.g === 20 && i === 1) reasons.push('Closed eyes', 'Suggested skip')
+          if (G.g === 38 && i === 3 && p.blurry > 5) reasons.push('Blurry')
+          S.reasons.textContent = reasons.join(' · ')
+        })
+        G.head.lastChild.textContent = m ? `Pick moves from shot ${m.from} to shot ${m.to}` : ''
+        G.el.hidden = !!(opts.onlyMoved && opts.onlyMoved() && !m)
+        if (!G.el.hidden) shown++
+      }
+      opts.after && opts.after(p, shown)
+    })
+    return () => emit()
+  }
+  const themeSwitch = (root) => {
+    const mk = (t, label) => { const b = $('button', { class: 'btn btn-quiet label', type: 'button', 'aria-pressed': 'false', text: label }); b.addEventListener('click', () => { document.documentElement.dataset.theme = t; root.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))) }); return b }
+    root.classList.add('theme'); root.setAttribute('role', 'group'); root.setAttribute('aria-label', 'Theme for this mockup')
+    const dark = matchMedia('(prefers-color-scheme: dark)').matches
+    const a = mk('light', 'Light'), b = mk('dark', 'Dark')
+    root.append(a, b); (dark ? b : a).click()
+  }
+  return { api, state, $, sliders, summary, actions, sheet, preview, subscribe, emit, themeSwitch, ROLL, GROUPS, SHOTS, isDefault, same }
+})()
+
+
+W.themeSwitch(document.getElementById('theme'))
+W.sliders(document.getElementById('sliders'), 'Weight of each signal')
+let only = false
+const pop = document.getElementById('pop'), toggle = document.getElementById('toggle'), filter = document.getElementById('filter')
+W.summary(document.getElementById('summary'), {})
+W.actions(document.getElementById('actions'))
+const showBtn = W.$('button', { class: 'btn btn-secondary label', type: 'button', text: 'Show the groups that change on the sheet' })
+document.getElementById('summary').after(showBtn)
+showBtn.addEventListener('click', () => { only = true; pop.hidden = true; toggle.setAttribute('aria-expanded', 'false'); W.emit(); toggle.focus() })
+document.getElementById('showall').addEventListener('click', () => { only = false; W.emit() })
+W.sheet(document.getElementById('sheet'), { onlyMoved: () => only, after: (p, shown) => {
+  document.getElementById('badge').textContent = p.changed ? `· ${p.changed} groups change` : ''
+  filter.hidden = !only
+  document.getElementById('filter-text').textContent = `Showing the ${shown} groups on this sheet that change. Of ${W.GROUPS}, ${p.changed} change.`
+  showBtn.hidden = !p.changed
+} })
+const setOpen = (open) => { pop.hidden = !open; toggle.setAttribute('aria-expanded', String(open)) }
+toggle.addEventListener('click', () => setOpen(pop.hidden))
+document.getElementById('close').addEventListener('click', () => { setOpen(false); toggle.focus() })
+pop.addEventListener('keydown', (e) => { if (e.key === 'Escape') { setOpen(false); toggle.focus() } })
+
+</script>
