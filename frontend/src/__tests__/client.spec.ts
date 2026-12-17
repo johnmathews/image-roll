@@ -326,6 +326,9 @@ describe('the API client', () => {
       'GET /api/search/shots',
       'GET /api/search/docs',
       'POST /api/search/ask',
+      'GET /api/tuning',
+      'PUT /api/tuning',
+      'POST /api/tuning/preview',
     ])
   })
 })

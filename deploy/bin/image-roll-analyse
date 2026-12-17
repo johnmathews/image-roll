@@ -1,0 +1,55 @@
+#!/bin/sh
+# image-roll: analyse rolls as the service user, with no network.
+#
+# Usage: image-roll-analyse --pending          every roll waiting for analysis
+#        image-roll-analyse <roll>             one roll (any argument of image-roll analyse)
+#
+# Runs as root. The card script runs it after each ingest, and it is the way to run an
+# analysis by hand on the server (docs/runbook.md §6).
+#
+# Analysis opens model files with ONNX Runtime, which sends usage data to Microsoft
+# unless told not to. image-roll turns that off in code; this is the second layer
+# (ADR-0026). The analysis runs in a transient systemd unit that may open no IP
+# connection to any address, localhost included, and cannot reach systemd-resolved,
+# directly or over D-Bus, so no name lookup leaves the host either. The photos dataset
+# still reads: the kernel's NFS client is outside the unit's filter.
+#
+# Like the card script, nothing here comes from the environment. systemd, as root,
+# parses the settings file as plain NAME=value lines (runbook §4) and puts the variables
+# into the service user's process only, never into this one. Nothing in the file runs.
+set -eu
+
+# The install paths of docs/runbook.md. For another install, edit them here: this
+# script must stay owned by root and writable by root only.
+run_as="image-roll"
+image_roll="/opt/image-roll/bin/image-roll"
+settings_file="/etc/image-roll/image-roll.env"
+PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH
+
+unit="image-roll-analyse-$$"
+
+# systemd-run only waits for the unit: stopped itself, it leaves the analysis running.
+# So a stop of the card's unit, or Ctrl-C at a terminal, stops the analysis's unit too.
+stop_analysis() {
+    systemctl stop "$unit.service" 2>/dev/null || true
+    exit "$1"
+}
+trap 'stop_analysis 130' INT
+trap 'stop_analysis 143' TERM
+
+# In the background, so that the shell can run the trap while it waits.
+systemd-run --quiet --wait --pipe --collect \
+    --unit="$unit" \
+    --description="image-roll: analyse, with no network" \
+    --uid="$run_as" --gid="$run_as" \
+    --property=EnvironmentFile="$settings_file" \
+    --property=IPAddressDeny=any \
+    --property=InaccessiblePaths=-/run/systemd/resolve \
+    --property=InaccessiblePaths=-/run/dbus/system_bus_socket \
+    -- "$image_roll" analyse "$@" &
+analysis=$!
+
+status=0
+wait "$analysis" || status=$?
+exit "$status"

@@ -61,7 +61,27 @@ const fitsItsWidth = (page: Page): Promise<boolean> =>
   )
 
 /** Each screen of the app, and how to get it on the page. */
+/**
+ * Opens the scoring weights' panel and moves the sharpness slider to 0, so the panel shows a
+ * preview, its list of groups and the sheet's moved picks (mockup 261217-weight-sliders, A).
+ */
+async function openWeights(page: Page, demo: Demo): Promise<void> {
+  await openSheet(page, demo)
+  await page.locator('#weights-toggle').click()
+  await page.locator('#weight-sharpness').focus()
+  await page.keyboard.press('Home')
+  await expect(page.locator('[data-part="weights-message"] [data-part="heading"]')).toHaveText(
+    /^Picks change in \d+ of \d+ groups$/,
+  )
+  await page.locator('[data-part="weights-groups"] summary').click()
+  await expect(page.locator('[data-part="pick-move"]').first()).toBeVisible()
+}
+
 const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }[] = [
+  {
+    name: 'the contact sheet with the scoring weights beside it and a preview',
+    open: openWeights,
+  },
   {
     name: 'the contact sheet, with two kept shots and the toast',
     open: async (page, demo) => {
@@ -366,6 +386,10 @@ test.describe('at 390px', () => {
       },
     },
     {
+      name: 'the scoring weights above the contact sheet',
+      open: openWeights,
+    },
+    {
       name: 'the Rolls screen with the account’s rows at its foot',
       open: async (page, demo) => {
         await page.goto(`${demo.url}/rolls`)
@@ -455,6 +479,18 @@ const smallTargets = (page: Page, selector: string, least = 44): Promise<string[
 test.describe('touch targets at 390px', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
+  test('the scoring weights’ buttons take a press over 44px of height or more', async ({
+    page,
+    freshDemo,
+  }) => {
+    await openWeights(page, freshDemo)
+    await expect(page.locator('#weights-panel button')).toHaveText([
+      'Reset to defaults',
+      'Save weights',
+    ])
+    expect(await smallTargets(page, '#weights-panel button'), 'the weights panel').toEqual([])
+  })
+
   test('every header control takes a press over 44px of height or more', async ({
     page,
     freshDemo,
@@ -465,6 +501,7 @@ test.describe('touch targets at 390px', () => {
       'Rolls',
       'Search',
       'Commands',
+      'Weights',
       'Approve roll',
     ])
     expect(await smallTargets(page, HEADER_CONTROLS), 'the contact sheet').toEqual([])

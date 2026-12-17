@@ -179,6 +179,151 @@
     bottom: var(--space-1-5);
   }
 
+  /* While the scoring weights' panel sits beside the sheet (1000px and wider) the sheet is
+     340px narrower, so it takes fewer columns and keeps its photos near their usual size: three
+     to 1199px, four to 1439px, then five (mockup 261217-weight-sliders, A). Under five columns
+     a group takes the whole row, as it does below 1000px. */
+  @media (min-width: 1000px) {
+    .weights-beside .sheet-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .weights-beside .shot-group {
+      grid-column: 1 / -1;
+    }
+  }
+  @media (min-width: 1200px) {
+    .weights-beside .sheet-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 1440px) {
+    .weights-beside .sheet-grid {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+    .weights-beside .shot-group {
+      grid-column: span var(--n);
+    }
+  }
+
+  /* WeightSlider: a label and its value over one range input, with a hint under it
+     (components/WeightSlider/README.md). The track fills to the thumb (--f, 0 to 1) and the
+     default's tick sits under it (--d). The thumb's border takes the surface under it. */
+  .wslider {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .wslider-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+  .wslider-name {
+    color: var(--ink);
+  }
+  .wslider-value {
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .wslider-was,
+  .wslider-hint {
+    color: var(--ink-secondary);
+  }
+  .wslider-track {
+    position: relative;
+    display: block;
+    --thumb: 10px;
+  }
+  .wslider input[type='range'] {
+    appearance: none;
+    display: block;
+    width: 100%;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  .wslider input[type='range']::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: var(--radius-sm);
+    background: linear-gradient(
+      to right,
+      var(--ink-secondary) calc(var(--f) * (100% - var(--thumb)) + var(--thumb) / 2),
+      var(--control-border) calc(var(--f) * (100% - var(--thumb)) + var(--thumb) / 2)
+    );
+  }
+  .wslider input[type='range']::-moz-range-track {
+    height: 4px;
+    border-radius: var(--radius-sm);
+    background: linear-gradient(
+      to right,
+      var(--ink-secondary) calc(var(--f) * (100% - var(--thumb)) + var(--thumb) / 2),
+      var(--control-border) calc(var(--f) * (100% - var(--thumb)) + var(--thumb) / 2)
+    );
+  }
+  .wslider input[type='range']::-webkit-slider-thumb {
+    appearance: none;
+    width: var(--thumb);
+    height: 20px;
+    margin-top: -8px;
+    box-sizing: border-box;
+    border: 2px solid var(--surface, var(--canvas));
+    border-radius: var(--radius-sm);
+    background: var(--ink);
+  }
+  .wslider input[type='range']::-moz-range-thumb {
+    width: var(--thumb);
+    height: 20px;
+    box-sizing: border-box;
+    border: 2px solid var(--surface, var(--canvas));
+    border-radius: var(--radius-sm);
+    background: var(--ink);
+  }
+  .wslider input[type='range']:focus-visible {
+    outline: none;
+  }
+  .wslider input[type='range']:focus-visible::-webkit-slider-thumb {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .wslider input[type='range']:focus-visible::-moz-range-thumb {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .wslider-default {
+    position: absolute;
+    top: 20px;
+    left: calc(var(--d) * (100% - var(--thumb)) + var(--thumb) / 2 - 1px);
+    width: 2px;
+    height: 6px;
+    background: var(--ink-secondary);
+    pointer-events: none;
+  }
+  /* A thumb is easy to hit on a phone: the control is 44px tall and the thumb 14px by 28px. */
+  @media (max-width: 639px) {
+    .wslider-track {
+      --thumb: 14px;
+    }
+    .wslider input[type='range'] {
+      height: 44px;
+    }
+    .wslider input[type='range']::-webkit-slider-thumb {
+      height: 28px;
+      margin-top: -12px;
+    }
+    .wslider input[type='range']::-moz-range-thumb {
+      height: 28px;
+    }
+    .wslider-default {
+      top: 28px;
+    }
+  }
+
   /* The pencil mark: a canvas-coloured halo under the wax keeps the line visible on any photo.
      It covers the photo box and 5px more on every side (components/PencilMark/README.md). */
   .pencil {

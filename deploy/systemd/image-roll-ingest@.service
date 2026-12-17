@@ -3,8 +3,10 @@
 #
 # This unit runs as root, because mounting needs root. It loads no environment file:
 # a variable such as PATH or LD_PRELOAD in a file the service user could change would
-# run that user's code as root. The script reads /etc/image-roll/image-roll.env itself,
-# in a shell that has already dropped to the service user.
+# run that user's code as root. For the ingest, the script reads
+# /etc/image-roll/image-roll.env itself, in a shell that has already dropped to the
+# service user. The analysis runs in a unit of its own (image-roll-analyse), whose
+# systemd reads the file into the service user's process only.
 [Unit]
 Description=image-roll: ingest card %I
 Documentation=https://github.com/johnmathews/image-roll/blob/main/docs/runbook.md

@@ -294,7 +294,11 @@ export const empty = {
     'No rolls yet. Plug a card into the server and the roll appears here once the copy is verified.',
   notAnalysed: 'This roll hasn’t been analysed yet. Scores and groups appear once it has.',
   notAnalysedCommand: 'To start the analysis by hand, on the server run',
-  analyseCommand: (roll: string): string => `image-roll analyse ${roll}`,
+  /**
+   * The server runs analysis through a root-owned helper with no network, so the by-hand run
+   * goes through it too.
+   */
+  analyseCommand: (roll: string): string => `sudo image-roll-analyse ${roll}`,
 } as const
 
 export const header = {
@@ -1381,3 +1385,170 @@ export function shotLabel(parts: {
     .filter((part) => part !== null)
     .join(', ')
 }
+
+/** A signal's name and what it measures, beside its slider (components/WeightSlider/README.md). */
+export interface SignalCopy {
+  name: string
+  hint: string
+}
+
+const SIGNALS: Record<string, SignalCopy> = {
+  sharpness: {
+    name: 'Sharpness, whole photo',
+    hint: 'How crisp the whole photo is, against the rest of the roll.',
+  },
+  exposure: {
+    name: 'Exposure',
+    hint: 'How well the photo is lit, from blown highlights to crushed shadows.',
+  },
+  subject_sharpness: {
+    name: 'Subject sharpness',
+    hint: 'How crisp the main subject is, even when the background is soft.',
+  },
+  closed_eyes: {
+    name: 'Closed eyes',
+    hint: 'Lowers the score of a shot with closed eyes and suggests a skip. A hint: you decide.',
+  },
+}
+
+const UNSAVED_FILE = 'The tuning file is as it was.'
+const SAVED_PICKS = 'The sheet shows the saved picks.'
+const groups = (n: number): string => count(n, 'group')
+
+/**
+ * The scoring weights' panel beside the contact sheet (mockup 261217-weight-sliders, A). A
+ * weight counts against the others, so nothing here calls one a percentage or a share.
+ */
+export const weights = {
+  /** The header's button that shows and hides the panel. */
+  toggle: 'Weights',
+  title: 'Scoring weights',
+  legend: 'Weight of each signal',
+  /** A signal the server lists and the app has no words for yet is named from its key. */
+  signal: (name: string): SignalCopy =>
+    SIGNALS[name] ?? {
+      name: name.slice(0, 1).toUpperCase() + name.slice(1).replaceAll('_', ' '),
+      hint: 'A signal the server scores. It counts against the other weights.',
+    },
+  floor: {
+    name: 'Blur floor',
+    hint: 'Below this sharpness a photo reads Blurry and is a suggested skip.',
+  } satisfies SignalCopy,
+  /** "0.80": a slider's value, with the places of its step. */
+  value: (value: number): string => value.toFixed(2),
+  /** After the value of a moved slider: "· was 0.20". */
+  was: (saved: number): string => `· was ${saved.toFixed(2)}`,
+  /** What a screen reader hears for a slider's value: "0.45", or "0.45, was 0.20". */
+  valueText: (value: number, saved: number | null): string =>
+    saved === null ? value.toFixed(2) : `${value.toFixed(2)}, was ${saved.toFixed(2)}`,
+  reset: 'Reset to defaults',
+  save: 'Save weights',
+  saving: 'Saving…',
+  loading: 'Loading the weights…',
+  retry: 'Retry weights',
+  note: 'The weights belong to the whole dataset. They change suggestions only: no weight moves, keeps or removes a shot.',
+  ratio: 'Each weight counts against the others, so only how they compare matters.',
+  /** The disclosure under the preview's message. */
+  showWhich: (n: number): string => `Show which groups (${n})`,
+  /** A group whose suggested pick the preview moves, on the sheet and in the panel's list. */
+  move(from: number | null, to: number | null): string {
+    if (from !== null && to !== null) return `Pick moves from shot ${from} to shot ${to}`
+    if (to !== null) return `Shot ${to} becomes the pick`
+    return from !== null ? `Shot ${from} is no longer the pick` : ''
+  },
+  unchanged: {
+    heading: 'No change to the picks',
+    items: ['The weights are the saved ones.', 'Move a slider to see which picks change.'],
+  } satisfies ListCopy,
+  checking: {
+    heading: 'Checking which picks change…',
+    items: ['Nothing is saved until Save weights.'],
+  } satisfies ListCopy,
+  /**
+   * The preview: how many groups' picks change, and how many photos read Blurry when the floor
+   * moved that count. `blurry` is null when the count is the same.
+   */
+  preview(
+    changed: number,
+    total: number,
+    blurry: { now: number; was: number; shots: number } | null,
+  ): ListCopy {
+    const kept = total - changed
+    const items = [
+      kept === 1
+        ? '1 group keeps its suggested pick.'
+        : `${groups(kept)} keep their suggested pick.`,
+      ...(blurry ? [`Blurry photos: ${blurry.now} of ${blurry.shots}, was ${blurry.was}.`] : []),
+      'Your keeps stay as they are.',
+    ]
+    return {
+      heading:
+        changed === 0 ? 'No change to the picks' : `Picks change in ${changed} of ${groups(total)}`,
+      items,
+      closing: 'A suggestion is a hint. You decide each shot.',
+    }
+  },
+  savingNote: {
+    heading: 'Saving the weights…',
+    items: ['The roll is re-ranked as the weights are written.'],
+  } satisfies ListCopy,
+  /** `total` is null when the save was found written by a read after it got no answer. */
+  saved: (roll: string, total: number | null): ListCopy => ({
+    heading: 'Saved',
+    items: [
+      'The weights are in the tuning file.',
+      total === null
+        ? `The sheet shows the ranking the server holds for ${roll}.`
+        : total === 1
+          ? `1 group on ${roll} was re-ranked.`
+          : `${upperFirst(groups(total))} on ${roll} were re-ranked.`,
+      'Your keeps did not change.',
+    ],
+    closing: 'Other rolls keep their ranking until they are re-ranked. On the server run',
+    command: 'image-roll analyse --rerank <roll>',
+  }),
+  loadFailed: (serverSays: string | null): ErrorCopy => ({
+    failed: 'The weights didn’t load.',
+    items: serverSays === null ? [SERVER_SILENT, SAVED_PICKS] : [SAVED_PICKS],
+    ...(serverSays === null ? { closing: CHECK_RUNNING } : { reason: serverSays }),
+  }),
+  previewFailed: (serverSays: string | null): ErrorCopy => ({
+    failed: 'The preview didn’t work.',
+    items: [...(serverSays === null ? [SERVER_SILENT] : []), 'Nothing was saved.', SAVED_PICKS],
+    ...(serverSays === null ? {} : { reason: serverSays }),
+  }),
+  /**
+   * Why a save failed, by the API's code (§3, §4.8). The server checks the roll and every value
+   * before it writes, so a refusal leaves the tuning file as it was. `unknown` is a save with no
+   * answer whose outcome a read of the tuning could not tell.
+   */
+  saveFailed(
+    why:
+      | 'invalid'
+      | 'past_review'
+      | 'not_analysed'
+      | 'unknown_roll'
+      | 'not_saved'
+      | 'unknown'
+      | 'other',
+    serverSays: string | null,
+  ): ErrorCopy {
+    const facts: Record<typeof why, string[]> = {
+      invalid: ['The server turned down a value.', UNSAVED_FILE],
+      past_review: ['This roll is past review, so its ranking is fixed.', UNSAVED_FILE],
+      not_analysed: ['This roll isn’t analysed yet, so it has nothing to re-rank.', UNSAVED_FILE],
+      unknown_roll: ['The roll isn’t on the server any more.', UNSAVED_FILE],
+      not_saved: [SERVER_SILENT, UNSAVED_FILE],
+      unknown: [SERVER_SILENT, 'It isn’t known whether the weights were written.'],
+      other: ['The sliders keep their places.'],
+    }
+    return {
+      failed: 'The weights weren’t saved.',
+      items: facts[why],
+      ...(why === 'unknown'
+        ? { closing: 'Save weights again: the same values write the same file.' }
+        : {}),
+      ...(serverSays === null ? {} : { reason: serverSays }),
+    }
+  },
+} as const

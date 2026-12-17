@@ -163,7 +163,9 @@ test('a roll waiting for analysis shows its shots, says so and can still be revi
   await expect(page.getByRole('main')).toContainText(
     'This roll hasn’t been analysed yet. Scores and groups appear once it has.',
   )
-  await expect(page.getByRole('main').locator('code')).toHaveText(`image-roll analyse ${DEMO_ROLL}`)
+  await expect(page.getByRole('main').locator('code')).toHaveText(
+    `sudo image-roll-analyse ${DEMO_ROLL}`,
+  )
   await expect(page.locator('[data-shot-id]')).toHaveCount(shots.length)
   const photo = shots.find((shot) => shot.shape !== 'video')!
   await expect(tile(page, photo.id)).toContainText('Not scored yet')

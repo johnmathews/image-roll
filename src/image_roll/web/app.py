@@ -489,7 +489,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
                 "roll_not_analysed",
                 f"Couldn't rank roll {roll.name!r}: it has not been analysed yet, so there are "
                 "no stored readings to rank.",
-                hint=f"Analyse it first: image-roll analyse {roll.name}",
+                hint=f"Analyse it first, on the server: sudo image-roll-analyse {roll.name}",
             )
         if to_store and roll.state not in REVIEWABLE_ROLL_STATES:
             raise ApiError(

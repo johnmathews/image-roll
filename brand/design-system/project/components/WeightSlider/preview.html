@@ -36,7 +36,9 @@
     .wslider input[type="range"] { height: 44px; }
     .wslider input[type="range"]::-webkit-slider-thumb { width: 14px; height: 28px; margin-top: -12px; }
     .wslider input[type="range"]::-moz-range-thumb { width: 14px; height: 28px; }
-    .wslider input[type="range"]::-webkit-slider-runnable-track, .wslider input[type="range"]::-moz-range-track { background: linear-gradient(to right, var(--ink-secondary) calc(var(--f) * (100% - 14px) + 7px), var(--control-border) calc(var(--f) * (100% - 14px) + 7px)); }
+    /* One rule per engine: a selector list that names both pseudo-elements is dropped whole. */
+    .wslider input[type="range"]::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--ink-secondary) calc(var(--f) * (100% - 14px) + 7px), var(--control-border) calc(var(--f) * (100% - 14px) + 7px)); }
+    .wslider input[type="range"]::-moz-range-track { background: linear-gradient(to right, var(--ink-secondary) calc(var(--f) * (100% - 14px) + 7px), var(--control-border) calc(var(--f) * (100% - 14px) + 7px)); }
     .wslider-default { top: 28px; left: calc(var(--d) * (100% - 14px) + 6px); }
   }
 </style>
@@ -44,16 +46,20 @@
 <body>
 <div class="stack">
 <div class="row">
-<div class="eg-block"><p class="eg caption">At its default</p>
-<div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w1">Sharpness, whole photo</label><span class="wslider-value" id="v1">0.80</span></div><span class="wslider-track" style="--f:0.8;--d:0.8"><input id="w1" type="range" min="0" max="1" step="0.05" value="0.8" style="--f:0.8" aria-describedby="h1"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="h1">How crisp the whole photo is, against the rest of the roll.</p></div></div>
+<div class="eg-block"><p class="eg caption">At its default and saved value</p>
+<div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w1">Sharpness, whole photo</label><span class="wslider-value">0.80</span></div><span class="wslider-track" style="--d:0.2667"><input id="w1" type="range" min="0" max="3" step="0.05" value="0.8" style="--f:0.2667" aria-describedby="h1"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="h1">How crisp the whole photo is, against the rest of the roll.</p></div></div>
 <div class="eg-block"><p class="eg caption">Moved, with the saved value shown</p>
-<div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w2">Exposure</label><span class="wslider-value" id="v2">0.45 <span class="wslider-was">· was 0.20</span></span></div><span class="wslider-track" style="--f:0.45;--d:0.2"><input id="w2" type="range" min="0" max="1" step="0.05" value="0.45" style="--f:0.45" aria-describedby="h2"><i class="wslider-default" style="--d:0.2"></i></span><p class="caption wslider-hint" id="h2">How well the photo is lit, from blown highlights to crushed shadows.</p></div></div>
+<div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w2">Exposure</label><span class="wslider-value">0.45 <span class="wslider-was">· was 0.20</span></span></div><span class="wslider-track" style="--d:0.0667"><input id="w2" type="range" min="0" max="3" step="0.05" value="0.45" style="--f:0.15" aria-describedby="h2" aria-valuetext="0.45, was 0.20"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="h2">How well the photo is lit, from blown highlights to crushed shadows.</p></div></div>
 </div>
 <div class="row">
 <div class="eg-block"><p class="eg caption">With focus</p>
-<div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w3">Subject sharpness</label><span class="wslider-value" id="v3">0.60</span></div><span class="wslider-track" style="--f:0.6;--d:0.5"><input id="w3" class="is-focus" type="range" min="0" max="1" step="0.05" value="0.6" style="--f:0.6" aria-describedby="h3"><i class="wslider-default" style="--d:0.5"></i></span><p class="caption wslider-hint" id="h3">How crisp the main subject is.</p></div></div>
+<div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w3">Subject sharpness</label><span class="wslider-value">2.40</span></div><span class="wslider-track" style="--d:0.8"><input id="w3" class="is-focus" type="range" min="0" max="3" step="0.05" value="2.4" style="--f:0.8" aria-describedby="h3"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="h3">How crisp the main subject is, even when the background is soft.</p></div></div>
 <div class="eg-block"><p class="eg caption">At zero: the signal no longer counts</p>
-<div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w4">Closed eyes</label><span class="wslider-value" id="v4">0.00 <span class="wslider-was">· was 0.30</span></span></div><span class="wslider-track" style="--f:0;--d:0.3"><input id="w4" type="range" min="0" max="1" step="0.05" value="0" style="--f:0" aria-describedby="h4"><i class="wslider-default" style="--d:0.3"></i></span><p class="caption wslider-hint" id="h4">Lowers the score of a shot with closed eyes, and suggests a skip.</p></div></div>
+<div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w4">Closed eyes</label><span class="wslider-value">0.00 <span class="wslider-was">· was 0.10</span></span></div><span class="wslider-track" style="--d:0.0333"><input id="w4" type="range" min="0" max="3" step="0.05" value="0" style="--f:0" aria-describedby="h4" aria-valuetext="0.00, was 0.10"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="h4">Lowers the score of a shot with closed eyes and suggests a skip. A hint: you decide.</p></div></div>
+</div>
+<div class="row">
+<div class="eg-block"><p class="eg caption">The blur floor, 0 to 0.5</p>
+<div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w5">Blur floor</label><span class="wslider-value">0.08 <span class="wslider-was">· was 0.05</span></span></div><span class="wslider-track" style="--d:0.1"><input id="w5" type="range" min="0" max="0.5" step="0.01" value="0.08" style="--f:0.16" aria-describedby="h5" aria-valuetext="0.08, was 0.05"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="h5">Below this sharpness a photo reads Blurry and is a suggested skip.</p></div></div>
 </div>
 </div>
 <script></script>

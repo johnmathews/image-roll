@@ -275,7 +275,7 @@ def test_a_write_for_a_roll_that_cannot_be_reranked_leaves_the_file_alone(
     for response in (not_analysed, preview):
         error = error_of(response, 409, "roll_not_analysed")
         assert plain.name in error["message"]
-        assert f"image-roll analyse {plain.name}" in error["hint"]
+        assert f"sudo image-roll-analyse {plain.name}" in error["hint"]
     assert dataset.weights_file.read_bytes() == file_before
 
 

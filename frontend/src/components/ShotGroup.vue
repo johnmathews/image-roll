@@ -22,6 +22,10 @@ const emit = defineEmits<{ pick: [id: number]; open: [id: number]; retry: [id: n
     <header class="col-[1/-1] flex flex-wrap items-baseline gap-x-2">
       <h2 :id="section.key" class="title-3">{{ section.title }}</h2>
       <span class="caption text-ink-secondary">{{ section.meta }}</span>
+      <!-- The scoring weights' preview: the pick this group would get, before any save. -->
+      <span v-if="section.move" class="caption text-ink" data-part="pick-move">{{
+        section.move
+      }}</span>
     </header>
     <ShotTile
       v-for="shot in section.shots"
