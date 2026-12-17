@@ -1,14 +1,13 @@
 # Analysis
 
-**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-17 ([tests](../tests/analysis/), on generated images and clips, with no real camera file in the tests). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
+**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-17 ([tests](../tests/analysis/), on generated images and clips, with no real camera file in the tests; closed eyes also on a real roll's previews and, opt-in, on two public-domain photos with the real models, §4.2). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
 
 > Purpose
 >
 > What `image-roll analyse` does to a roll, what it stores and how the review API reads it, for an
 > engineer or agent changing the analysis or building on its results. The tables are in
-> [catalogue.md](catalogue.md) §10. Model signals (faces, the subject) run one model at a time
-> (§4.1), and none is configured yet. Their model files and how they are fetched and opened are
-> in §11.
+> [catalogue.md](catalogue.md) §10. Model signals run one model at a time (§4.1). Closed eyes
+> is the first (§4.2). Their model files and how they are fetched and opened are in §11.
 
 ## 1. What a run does
 
@@ -135,7 +134,41 @@ How a run takes them:
 6. **Stored like any reading.** A model signal's readings are stored after the cheap signals', in the order of `DEFAULT_MODEL_SIGNALS`, and count toward the score with their tuned weight. A re-rank reads them from the catalogue and loads no model.
 7. **A fault stops the run**, as a cheap signal's does: no result is stored and the roll keeps its earlier results.
 
-`DEFAULT_MODEL_SIGNALS` is empty for now, so a run is as it was before model signals and needs no model file.
+**Who measures them.** `DEFAULT_MODEL_SIGNALS` holds closed eyes (§4.2), and `analyse_roll` measures it unless told otherwise. So does every production run: `image-roll analyse`, and the card script's `analyse --pending` after each ingest. Those need the model files, fetched once at install (§11 item 2). Two callers pass `model_signals=()` explicitly and measure none, because no model file is there:
+
+1. **The demo roll** (`image_roll.demo`, so `image-roll demo-roll`, `npm run demo`, the end-to-end tests and the API tests built on it). Its drawn pictures hold no face, so closed eyes would say nothing about them anyway.
+2. **The tests.** Every test that calls `analyse_roll` passes `model_signals=()` or fakes of its own, and the tests of `image-roll analyse` replace the command's `analyse_roll` with one that passes none (the `no_model_signals` fixture). One test runs the command as it is and sees it refuse a roll for the missing face models. CI fetches no model file. The tests on the real models are opt-in (§4.2).
+
+A run that measures fewer signals than the product still reads a tuning file that weighs them all: the names the file may hold are `TUNED_SIGNALS` plus any signal the run is given, so a demo run reads a file the app saved with `closed_eyes` in it.
+
+### 4.2 Closed eyes
+
+`ClosedEyes` in `eyes.py` is the model signal `closed_eyes`, default weight 0.1. It says when a face in the frame has its eyes shut. A suggestion is a hint, never a decision ([ADR-0013](adr/0013-keep-or-nothing.md)).
+
+**What it reads.** The three face models of MediaPipe's Face Landmarker as ONNX (§11), loaded together: the detector, the landmarks model and the blendshapes model. `FaceLandmarker` in `faces.py` wires them as MediaPipe's own graph does. The short-range detector reads the whole 2048 px preview letterboxed to 128 px, at most 20 faces are kept, each face's turned crop goes to the landmarks model at 256 px, and 146 of its 478 landmarks go to the blendshapes model. A face is its landmarks' box in the preview's pixels, its two blink scores (`eyeBlinkLeft`, `eyeBlinkRight`, 0 open to 1 shut), and its head's angles from a weighted fit of the landmarks to MediaPipe's canonical face. A face's blink score is its more shut eye's.
+
+**Which faces are judged.** A face is judged only when both hold:
+
+| Rule | Constant in `eyes.py` | Value | Why |
+| --- | --- | --- | --- |
+| at least this wide, in the preview's pixels | `MIN_FACE_WIDTH` | 160 px | The smallest face the detector found on the measured roll was 182 px wide (0.089 of a 2048 px preview), and faces from there up gave readings that matched John's marks: the shut frame 736 has a face 197 px wide. Nothing smaller was measured, so nothing smaller is judged. On a 2048 px preview the short-range detector rarely finds a face that small, so the rule mostly guards a preview from a small source |
+| head tipped down less than this, in degrees | `PITCH_CUTOFF` | 10° | A face looking down lowers its eyelids, and the blink score reads that as shut (John's call D14 (a) on #76). A face tipped up is judged |
+
+**The reading.** With no face judged (none found, all too small, all looking down) the signal has no reading for the shot, and its score weighs its other signals. Otherwise:
+
+1. The value is the highest blink score among the judged faces, and the score is 1 minus it, so open eyes score high.
+2. A judged face whose blink score is 0.5 or more (`BLINK_THRESHOLD`) has its eyes shut. The reason is "Eyes closed" when one face is judged, and "Eyes closed (2 of 5 faces)" when several are, counting judged faces only.
+3. Any such face makes the shot a suggested skip, with that reason (John's call D2 (a), §5 item 4).
+
+**Why constants and not tuning-file keys.** A change to a rule would take effect without reading an image again only if the catalogue kept each face. It keeps one reading per signal and shot (`analysis_signals`, primary key shot and name), and a table of faces would need a migration, which John ruled out for this phase (D4 (a)). So the three rules are constants, and a change to one takes effect on the next `analyse`. The skip follows the stored reading's reason, so a re-rank keeps it as the last analysis decided. The weight is tuned like any other.
+
+**The measured basis.** On the real roll `2026-05-04_x100vi_02` (908 photo shots, [journal](../journal/261217-model-measurements.md) §3 item 4) the package's `FaceLandmarker` found the same 126 faces in the same 93 frames as the harness that measured the models, with blink scores within 0.00001. Under these rules 84 frames have a reading, 9 frames have faces of which none is judged, and 6 frames are flagged: 4, 463, 466, 724, 726 and 736. John had marked 463, 466, 724 and 736 shut, and all four are flagged. Of the two he marked open, 431 (looking down 15°) is not flagged, and 726 (tipped up 22°, blink 0.52) still is. Frame 4 was never marked: MediaPipe Tasks gave its face a blink of 0.47, the ONNX models 0.59. The pitch rule drops 8 frames whose faces score 0.5 or more while looking down 10° or more.
+
+**Tests.** `tests/analysis/face_fakes.py` stands in for the three models with faces made to order, so every branch above is tested without a model file. The tests marked `requires_models` run the real models on two public-domain photos in `tests/fixtures/faces/`, one face open and one shut, first through the signal alone and then through `analyse_roll`, where the shut one is a suggested skip with "Eyes closed". They run only when `IMAGE_ROLL_MODELS_DIR` names a folder that holds the three face models, and skip otherwise, CI included:
+
+```bash
+IMAGE_ROLL_MODELS_DIR=/path/to/models uv run pytest -m requires_models
+```
 
 **A pass whose result is no reading.** `ModelSignal` is a `ModelPass` whose result is a reading. A pass whose result feeds grouping instead, such as CLIP's embeddings for look-alike groups, is a `ModelPass` of its own result type. `run_model_pass` runs it the same way, one model at a time, and the run takes it in the same place: after the cheap pass and before grouping, which reads its result. It is checked with the model signals' files before the run reads anything.
 
@@ -145,7 +178,7 @@ How a run takes them:
 
 ```json
 {
-  "weights": {"sharpness": 0.8, "exposure": 0.2},
+  "weights": {"sharpness": 0.8, "exposure": 0.2, "closed_eyes": 0.1},
   "blur_floor": 0.05,
   "burst_gap_seconds": 2.0,
   "similar_distance": 8
@@ -166,8 +199,9 @@ An unknown key, an unknown signal name or a value outside its range raises `Tuni
 1. A shot's score is `100 × Σ(weight × signal score) / Σ(weight)`, rounded to two places. Sharpness counts with its relative score on the roll's scale, every other signal with its stored score. With every weight at 0 each score is 0.
 2. Shots rank by score, best first. Capture order breaks a tie. A shot with no preview has no score and no rank.
 3. A frame whose absolute sharpness score is below `blur_floor` is a suggested skip with the reason "Blurry". The roll's scale plays no part.
-4. A frame whose preview file is byte-identical to a better-ranked frame in its group is a suggested skip with the reason "Exact duplicate".
-5. The best-ranked frame that is no suggested skip is the suggested pick. A group of one normal frame has that frame as its pick. A group where every frame is a suggested skip or has no preview has no pick.
+4. A frame with a judged face whose eyes are shut is a suggested skip with its closed-eyes reading's reason, "Eyes closed" or "Eyes closed (2 of 5 faces)" (§4.2). "Blurry" comes first when both hold.
+5. A frame whose preview file is byte-identical to a better-ranked frame in its group is a suggested skip with the reason "Exact duplicate".
+6. The best-ranked frame that is no suggested skip is the suggested pick. A group of one normal frame has that frame as its pick. A group where every frame is a suggested skip or has no preview has no pick.
 
 ### 5.1 Blurry and Soft
 
@@ -214,7 +248,7 @@ Ranking counts sharpness on a scale built from the roll's own spread ([ADR-0025]
 
 1. `suggestion` is `pick`, `reject` or `none`, stored in `analysis_shots` with a `suggestion_reason`. The stored value `reject` keeps its name ([ADR-0013](adr/0013-keep-or-nothing.md)). The API sends it as `skip` and the app shows "Suggested skip". A suggestion is a hint and never sets a decision: a suggested skip is not kept only because the reviewer did not mark it keep.
 2. A suggestion is the starting point the contact sheet shows. The reviewer's answer is `shots.decision`, which only `Catalogue.set_decision` changes. After `analyse`, every decision is exactly what it was before.
-3. Exposure never produces a suggested skip. It only moves a frame up or down the ranking.
+3. Exposure never produces a suggested skip. It only moves a frame up or down the ranking. Sharpness below the blur floor, closed eyes and an exact duplicate do (§5).
 4. Promote reads decisions. It never reads suggestions.
 
 ## 7. Re-ranking
@@ -258,12 +292,12 @@ A signal that needs a model is a model signal (§4.1):
 
 1. Pin its files in `MODEL_FILES` (§11). A new model is a reviewed change to its pin ([ADR-0026](adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)).
 2. Write a class with a `name`, a `default_weight`, its `files` and `load(sessions)`. Keep the sessions in the function `load` returns and nowhere else, or they outlive the pass.
-3. Add an instance to `DEFAULT_MODEL_SIGNALS` in `model_passes.py`. Every analysis then needs its files, the demo roll's (`image_roll.demo`) included, and CI has none of them: settle in the same change what the demo and CI run.
+3. Add an instance to `DEFAULT_MODEL_SIGNALS` in `model_passes.py`. Every production analysis then needs its files. The demo roll and the tests already pass no model signal (§4.1), so CI needs none of them.
 4. Test it with a real session on a small model where one exists, and the run's handling with the fakes in `tests/analysis/model_fakes.py`, which need no model file and no ONNX Runtime.
 
 ## 11. Model files
 
-The model signals run on ONNX Runtime, on the CPU ([ADR-0026](adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)). `models.py` pins each file by address, size and SHA-256 in `MODEL_FILES`, with its licence. A model signal opens its files (§4.1), and none is configured yet.
+The model signals run on ONNX Runtime, on the CPU ([ADR-0026](adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)). `models.py` pins each file by address, size and SHA-256 in `MODEL_FILES`, with its licence. A model signal opens its files (§4.1): closed eyes opens the three face models (§4.2).
 
 | File | Size | For | From |
 | --- | --- | --- | --- |
@@ -274,7 +308,7 @@ The model signals run on ONNX Runtime, on the CPU ([ADR-0026](adr/0026-models-ru
 1. **Where they live.** `Settings.models_dir`: `IMAGE_ROLL_MODELS_DIR`, or `models/` beside the catalogue when it is unset, so on local disk when the catalogue is moved there. It is no pipeline folder: the fetch makes it.
 2. **`image-roll models fetch`** downloads each file that is missing or wrong. It runs at install, never during analysis. A download goes to a temporary name in the same folder and takes the file's name only once its size and SHA-256 match. A file that fails its check is removed before the download, so a failed fetch leaves nothing at the file's name for a session to open. `--force` downloads every file again, and a present file stays until its new copy passes. The command prints one line per file, `fetched` or `present`, and stops at the first failure. The error names the file, and for a wrong download the expected and the downloaded SHA-256. Each read waits at most 60 seconds.
 3. **`image-roll models check`** prints each file as `present`, `missing` or `wrong`. It checks the size first, then the SHA-256, and exits 1 unless every file is present.
-4. **Opening a model.** `open_session(file, directory, threads=n)` is the one way to open one. It refuses a file that is missing or the wrong size with `ModelFileError` and the hint `image-roll models fetch`. It reads the size only: hashing 528 MB at every open is too slow, so `check` is what hashes. The session uses the CPU provider alone, with `n` intra-op threads (analysis passes `IMAGE_ROLL_ANALYSIS_THREADS`, §4.1), one inter-op thread, sequential execution and no spinning, as the models were measured ([journal](../journal/261217-model-measurements.md) §2).
+4. **Opening a model.** `open_session(file, directory, threads=n)` is the one way to open one. It refuses a file that is missing or the wrong size with `ModelFileError` and the hint `image-roll models fetch`. A file of the right size that ONNX Runtime cannot load, a damaged one, is refused with `ModelFileError` too, naming the file and what the runtime said, with the hint `image-roll models fetch --force`. It reads the size only: hashing 528 MB at every open is too slow, so `check` is what hashes. The session uses the CPU provider alone, with `n` intra-op threads (analysis passes `IMAGE_ROLL_ANALYSIS_THREADS`, §4.1), one inter-op thread, sequential execution and no spinning, as the models were measured ([journal](../journal/261217-model-measurements.md) §2).
 5. **Telemetry off.** ONNX Runtime sends usage telemetry to Microsoft by default. `open_session` sets `ORT_DISABLE_TELEMETRY=1` before the first `import onnxruntime` and calls `onnxruntime.disable_telemetry_events()`. Nothing else imports the runtime, so importing `models.py`, as the health check does, loads none. The analysis tests refuse every connection but one to their own server on 127.0.0.1 (`tests/analysis/conftest.py`).
 6. **CLIP's input** comes from constants in `models.py`: `CLIP_EDGE` (shorter edge to 224 px, bicubic, then the centre 224 by 224), `CLIP_MEAN` and `CLIP_STD`. The export's `preprocessor_config.json` holds nothing else, so it is not fetched.
 7. `GET /api/health` lists the files that are missing or the wrong size in `models_not_ready` ([api.md](api.md) §4.1).
@@ -290,7 +324,7 @@ Each is an `ImageRollError` with a message and a hint. `AnalysisError` is their 
 | `RollFolderMissingError` | `00_inbox/<roll>/` is not a folder |
 | `TuningFileError` | the tuning file is unreadable or holds an unusable value |
 | `PreviewCacheError` | a proxy cannot be written to the cache |
-| `ModelFileError` | a model file cannot be fetched or written, or is missing or the wrong size when an analysis starts (§4.1) or a session opens it |
+| `ModelFileError` | a model file cannot be fetched or written, is missing or the wrong size when an analysis starts (§4.1) or a session opens it, or cannot be loaded by ONNX Runtime (§11 item 4) |
 
 ## 13. What is unverified
 
@@ -302,4 +336,5 @@ Each is an `ImageRollError` with a message and a hint. `AnalysisError` is their 
 6. **Other rendered formats.** JPEG, HEIC, 8-bit TIFF and 16-bit greyscale TIFF and PNG are tested, each from a file Pillow wrote. A 16-bit colour TIFF, AVIF and JPEG XL are untested, and a file Pillow cannot decode becomes a shot with no preview.
 7. **Real video.** Posters are tested on clips PyAV writes (MPEG-4 Part 2 in MOV, MP4, Matroska and AVI), with each quarter-turn display rotation. No camera or phone clip has been through this code, neither an X100VI MOV nor an iPhone's. An HDR clip's frame becomes 8-bit RGB with no tone mapping and can look flat. Reaching the frame at 1 second decodes every frame before it, and its cost on the homelab CPU is untimed.
 8. **Near-duplicates.** A difference hash catches frames that are almost the same picture. Two framings of one scene need embeddings: on the real roll CLIP ViT-B/32 merged groups that John marked right 94 times in 98 ([journal](../journal/261217-model-measurements.md) §3), and it is not built yet.
-9. **The model files on the guest.** `models fetch` has downloaded all five from their real addresses on the Mac, and each opened in a session there. It has not run on the guest, and no real model has run inside `analyse`: the run's model passes are tested with fakes and with a tiny identity model in a real session.
+9. **Closed eyes.** The pitch cut-off rests on 13 frames, 6 of them marked (§4.2), and is to be checked on John's next real roll. One open face tipped up 22° is still flagged. Faces under 182 px wide, faces turned far to the side and faces partly hidden were not measured. Search cannot find "Eyes closed" yet: its words are a fixed list ([api.md](api.md) §4.14).
+10. **The model files on the guest.** `models fetch` has downloaded all five from their real addresses on the Mac, and each opened in a session there. It has not run on the guest, and no real model has run inside `analyse`: the run's model passes are tested with fakes and with a tiny identity model in a real session. The face models ran through `ClosedEyes` over the real roll's previews on the Mac, outside `analyse` (§4.2).

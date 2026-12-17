@@ -538,6 +538,24 @@ def test_opening_a_model_of_the_wrong_size_is_refused(store: Path) -> None:
     assert "image-roll models fetch" in caught.value.hint
 
 
+def test_a_model_of_the_right_size_that_does_not_load_is_refused_with_the_fetch_hint(
+    store: Path,
+) -> None:
+    store.mkdir()
+    corrupt = bytes(len(TINY))  # the pinned size, but no model
+    entry = pinned("tiny.onnx", corrupt)
+    (store / entry.name).write_bytes(corrupt)
+
+    with pytest.raises(ModelFileError) as caught:
+        open_session(entry, store, threads=1)
+
+    assert "tiny.onnx" in caught.value.message
+    assert "could not be loaded" in caught.value.message
+    assert caught.value.hint is not None
+    assert "image-roll models fetch --force" in caught.value.hint
+    assert caught.value.__cause__ is not None  # ONNX Runtime's own error stays attached
+
+
 def test_a_session_needs_at_least_one_thread(store: Path) -> None:
     with pytest.raises(ValueError, match="at least one thread"):
         open_session(pinned("tiny.onnx", TINY), store, threads=0)

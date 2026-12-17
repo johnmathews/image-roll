@@ -80,7 +80,7 @@ Search lists passages of image-roll's own docs and asks the documentation server
 
 ## 2. The demo roll
 
-`image-roll demo-roll [--seed N] [--force]` draws a synthetic card in a temporary folder, runs the real ingest on it and then the real analysis. It needs no camera file and no exiftool: a metadata reader inside the package supplies the metadata for the files it writes.
+`image-roll demo-roll [--seed N] [--force]` draws a synthetic card in a temporary folder, runs the real ingest on it and then the real analysis, without the model signals. It needs no camera file, no exiftool and no model file: a metadata reader inside the package supplies the metadata for the files it writes.
 
 1. The roll is named `2026-12-11_demo_01` and has the source `demo`. It holds 43 shots: 25 RAW with a rendered file, 2 RAW alone, 12 rendered, 1 Live Photo, 2 videos and 1 file of an unknown type. Building it takes about three seconds.
 2. It covers every shot shape: RAW with a rendered file, RAW alone, a rendered JPEG, a rendered HEIC, a Live Photo, a video and a file of an unknown type. One shot carries an XMP sidecar.
@@ -424,10 +424,10 @@ With nothing left the answer is `409` with code `nothing_to_undo`. On a roll pas
 
 ```json
 {
-  "tuning": {"weights": {"sharpness": 0.8, "exposure": 0.2}, "blur_floor": 0.05,
-             "burst_gap_seconds": 2.0, "similar_distance": 8},
+  "tuning": {"weights": {"sharpness": 0.8, "exposure": 0.2, "closed_eyes": 0.1},
+             "blur_floor": 0.05, "burst_gap_seconds": 2.0, "similar_distance": 8},
   "defaults": {"…": "the same keys with the values a new dataset starts with"},
-  "signals": ["sharpness", "exposure"]
+  "signals": ["sharpness", "exposure", "closed_eyes"]
 }
 ```
 

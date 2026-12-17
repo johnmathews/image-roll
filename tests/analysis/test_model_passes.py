@@ -149,8 +149,8 @@ def test_files_not_ready_names_each_file_that_is_missing_or_the_wrong_size(
     assert files_not_ready([], tmp_path / "nowhere") == []
 
 
-def test_no_model_signal_is_configured_yet_and_the_tuning_knows_every_signal() -> None:
-    assert DEFAULT_MODEL_SIGNALS == ()
+def test_closed_eyes_is_the_model_signal_and_the_tuning_knows_every_signal() -> None:
+    assert [signal.name for signal in DEFAULT_MODEL_SIGNALS] == ["closed_eyes"]
     assert (*DEFAULT_SIGNALS, *DEFAULT_MODEL_SIGNALS) == TUNED_SIGNALS
 
 

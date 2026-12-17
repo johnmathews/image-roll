@@ -304,6 +304,8 @@ def open_session(file: ModelFile, directory: Path, *, threads: int) -> OnnxSessi
 
     It refuses a file that is missing or the wrong size. It reads the size only: hashing a
     model of hundreds of MB at every open is too slow, so ``image-roll models check`` hashes.
+    A file of the right size that ONNX Runtime cannot load is refused too, with the hint to
+    fetch it again.
 
     ``threads`` is the session's intra-op thread count. Everything else is fixed as it was
     measured (journal 261217-model-measurements): one inter-op thread, sequential execution,
@@ -331,7 +333,16 @@ def open_session(file: ModelFile, directory: Path, *, threads: int) -> OnnxSessi
     options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
     options.add_session_config_entry("session.intra_op.allow_spinning", "0")
     options.add_session_config_entry("session.inter_op.allow_spinning", "0")
-    session: OnnxSession = ort.InferenceSession(
-        str(file.path(directory)), sess_options=options, providers=["CPUExecutionProvider"]
-    )
+    try:
+        session: OnnxSession = ort.InferenceSession(
+            str(file.path(directory)), sess_options=options, providers=["CPUExecutionProvider"]
+        )
+    except Exception as error:
+        # A file of the pinned size whose bytes are wrong: ONNX Runtime raises its own types,
+        # each a plain Exception (InvalidProtobuf, Fail, ...).
+        raise ModelFileError(
+            f"Couldn't open the model {file.name} in {directory}: it is the right size but "
+            f"could not be loaded, so it is damaged. ONNX Runtime said: {error}",
+            hint=f"Fetch it again, then analyse again: {FETCH_COMMAND} --force",
+        ) from error
     return session

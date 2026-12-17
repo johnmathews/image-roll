@@ -152,7 +152,7 @@ def test_the_sharp_frame_of_a_burst_ranks_first_and_is_the_pick(
 ) -> None:
     roll = make_roll(ROLL, burst_of_five())
 
-    summary = analyse_roll(settings, catalogue, ROLL)
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     (group,) = catalogue.list_analysis_groups(roll.id)
     assert group.kind is GroupKind.BURST
@@ -178,7 +178,7 @@ def test_a_frame_blurred_past_the_floor_is_a_suggested_skip_with_a_reason(
 ) -> None:
     roll = make_roll(ROLL, burst_of_five())
 
-    summary = analyse_roll(settings, catalogue, ROLL)
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     worst = result_for(catalogue, roll.id, "burst4")
     assert (worst.suggestion, worst.suggestion_reason) == (Suggestion.REJECT, REASON_BLURRY)
@@ -206,7 +206,7 @@ def test_different_frames_far_apart_are_separate_and_near_identical_ones_share_a
         ],
     )
 
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     first, again = (result_for(catalogue, roll.id, key) for key in ("harbour", "harbour-again"))
     assert first.dhash is not None and again.dhash is not None
@@ -237,7 +237,7 @@ def test_the_gap_and_the_hash_distance_come_from_the_tuning_file(
         replace(default_tuning(), burst_gap_seconds=30.0, similar_distance=0),
     )
 
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     assert [(g.kind, keys(catalogue, g)) for g in catalogue.list_analysis_groups(roll.id)] == [
         (GroupKind.BURST, ["a", "b"]),
@@ -257,7 +257,7 @@ def test_a_shot_without_a_capture_time_is_its_own_group(
         ],
     )
 
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     assert [(g.kind, keys(catalogue, g)) for g in catalogue.list_analysis_groups(roll.id)] == [
         (GroupKind.SINGLE, ["timed"]),
@@ -281,7 +281,7 @@ def test_a_raw_only_shot_with_no_readable_preview_is_kept_and_the_roll_still_fin
         ],
     )
 
-    summary = analyse_roll(settings, catalogue, ROLL)  # the real rawpy decoder
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())  # the real rawpy decoder
 
     groups = catalogue.list_analysis_groups(roll.id)
     assert [keys(catalogue, group) for group in groups] == [["good-1"], ["unreadable"], ["good-2"]]
@@ -318,7 +318,7 @@ def test_a_corrupt_image_in_a_burst_does_not_stop_the_rest(
         ],
     )
 
-    summary = analyse_roll(settings, catalogue, ROLL)
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     (group,) = catalogue.list_analysis_groups(roll.id)
     assert group.kind is GroupKind.BURST
@@ -339,7 +339,7 @@ def test_every_decision_is_still_undecided_after_analyse(
 ) -> None:
     roll = make_roll(ROLL, [*burst_of_five(), video_shot("clip", at(30))])
 
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     results = [catalogue.get_shot_analysis(shot.id) for shot in catalogue.list_shots(roll.id)]
     assert Suggestion.PICK in {r.suggestion for r in results if r is not None}
@@ -354,7 +354,7 @@ def test_the_reviewers_decisions_survive_a_second_analysis_and_a_rerank(
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
 ) -> None:
     roll = make_roll(ROLL, burst_of_five())
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
     shots = shots_by_key(catalogue, roll.id)
     # The reviewer keeps a shot analysis suggests skipping, and the pick holds a ``reject``
     # an earlier release stored: analysis touches neither.
@@ -362,7 +362,7 @@ def test_the_reviewers_decisions_survive_a_second_analysis_and_a_rerank(
     catalogue.set_decision(shots["burst4"].id, Decision.KEEP, actor="web")
     before = [(shot.key, shot.decision) for shot in catalogue.list_shots(roll.id)]
 
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
     rerank_roll(settings, catalogue, ROLL)
 
     assert [(shot.key, shot.decision) for shot in catalogue.list_shots(roll.id)] == before
@@ -388,7 +388,7 @@ def test_changing_a_weight_and_reranking_changes_the_order_without_opening_an_im
 ) -> None:
     roll = make_roll(ROLL, clipped_versus_soft())
     decoder = FakeRawDecoder()
-    analyse_roll(settings, catalogue, ROLL, raw_decoder=decoder)
+    analyse_roll(settings, catalogue, ROLL, raw_decoder=decoder, model_signals=())
     before = catalogue.list_analysis_groups(roll.id)
     assert [(shot.rank, shot.suggestion) for shot in before[0].shots] == [
         (1, Suggestion.PICK),
@@ -435,7 +435,7 @@ def test_reranking_applies_a_changed_blur_floor(
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
 ) -> None:
     roll = make_roll(ROLL, burst_of_five())
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
     assert result_for(catalogue, roll.id, "burst4").suggestion is Suggestion.REJECT
     save_tuning(settings.weights_file, replace(default_tuning(), blur_floor=0.0))
 
@@ -450,7 +450,7 @@ def test_sharpness_ranks_on_the_roll_scale_and_a_rerank_rebuilds_it_from_stored_
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll, opens: ImageOpens
 ) -> None:
     roll = make_roll(ROLL, [*burst_of_five(), jpeg_shot("lone", scene(2), at(60))])
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
     shots = shots_by_key(catalogue, roll.id)
     catalogue.set_decision(shots["burst2"].id, Decision.KEEP, actor="web")
     decisions = {shot.id: shot.decision for shot in catalogue.list_shots(roll.id)}
@@ -498,7 +498,7 @@ def test_a_rerank_is_logged_once_and_changes_no_state(
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
 ) -> None:
     roll = make_roll(ROLL, [*burst_of_five(), video_shot("clip", at(30))])
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
     before = len(catalogue.events(roll_id=roll.id))
 
     rerank_roll(settings, catalogue, ROLL)
@@ -539,14 +539,14 @@ def test_analysing_twice_gives_the_same_results_and_reuses_every_preview(
             video_shot("clip", at(2400)),
         ],
     )
-    first_summary = analyse_roll(settings, catalogue, ROLL)
+    first_summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
     first = catalogue.list_analysis_groups(roll.id)
     cache = tree(settings.previews)
     assert (first_summary.previews_made, first_summary.previews_reused) == (7, 0)
     assert len(opens.under(settings.inbox)) == 6  # each JPEG once; rawpy reads the RAW files
     opens.clear()
 
-    second_summary = analyse_roll(settings, catalogue, ROLL)
+    second_summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     second = catalogue.list_analysis_groups(roll.id)
     assert comparable(second) == comparable(first)
@@ -561,11 +561,11 @@ def test_a_second_run_replaces_the_first_runs_rows(
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
 ) -> None:
     roll = make_roll(ROLL, [jpeg_shot(f"frame{i}", scene(i), at(i)) for i in (1, 2, 3)])
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
     assert [group.kind for group in catalogue.list_analysis_groups(roll.id)] == [GroupKind.BURST]
     save_tuning(settings.weights_file, replace(default_tuning(), burst_gap_seconds=0.0))
 
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     groups = catalogue.list_analysis_groups(roll.id)
     assert [group.kind for group in groups] == [GroupKind.SINGLE] * 3
@@ -576,13 +576,13 @@ def test_a_cached_preview_that_no_longer_decodes_is_rebuilt(
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
 ) -> None:
     roll = make_roll(ROLL, [jpeg_shot("a", scene(1), at(0))])
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
     first = result_for(catalogue, roll.id, "a")
     preview = proxy_path(settings, catalogue, first.shot_id, ProxySize.PREVIEW)
     assert preview is not None
     preview.write_bytes(b"bit rot")
 
-    summary = analyse_roll(settings, catalogue, ROLL)
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     second = result_for(catalogue, roll.id, "a")
     assert (second.score, second.dhash, second.proxy_digest) == (
@@ -600,7 +600,11 @@ def test_a_cached_preview_that_no_longer_decodes_and_cannot_be_rebuilt_is_no_pre
 ) -> None:
     roll = make_roll(ROLL, [raw_shot("r", b"opaque", at(0)), jpeg_shot("fine", scene(2), at(60))])
     analyse_roll(
-        settings, catalogue, ROLL, raw_decoder=FakeRawDecoder(embedded=scene(1, (800, 600)))
+        settings,
+        catalogue,
+        ROLL,
+        raw_decoder=FakeRawDecoder(embedded=scene(1, (800, 600))),
+        model_signals=(),
     )
     first = result_for(catalogue, roll.id, "r")
     preview = proxy_path(settings, catalogue, first.shot_id, ProxySize.PREVIEW)
@@ -610,7 +614,7 @@ def test_a_cached_preview_that_no_longer_decodes_and_cannot_be_rebuilt_is_no_pre
         embedded=RawReadError("data corrupted"), rendered=RawReadError("data corrupted")
     )
 
-    summary = analyse_roll(settings, catalogue, ROLL, raw_decoder=broken)
+    summary = analyse_roll(settings, catalogue, ROLL, raw_decoder=broken, model_signals=())
 
     second = result_for(catalogue, roll.id, "r")
     assert second.has_preview is False
@@ -633,7 +637,7 @@ def test_a_signal_that_fails_is_a_fault_and_stops_the_run_with_nothing_stored(
 
     for _ in range(2):  # the second time the previews are already cached
         with pytest.raises(ZeroDivisionError):
-            analyse_roll(settings, catalogue, ROLL, signals=(Broken(),))
+            analyse_roll(settings, catalogue, ROLL, signals=(Broken(),), model_signals=())
 
     assert catalogue.list_analysis_groups(roll.id) == []
     assert catalogue.get_roll(ROLL).state is RollState.INGESTED
@@ -654,7 +658,7 @@ def test_videos_are_kept_apart_from_the_photos_and_a_bad_one_stops_nothing(
         ],
     )
 
-    summary = analyse_roll(settings, catalogue, ROLL)
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     shots = shots_by_key(catalogue, roll.id)
     groups = catalogue.list_analysis_groups(roll.id)
@@ -736,8 +740,8 @@ def test_the_inbox_is_identical_after_analyse_and_rerank(
     before = tree(settings.inbox)
     assert len(before) > 10
 
-    analyse_roll(settings, catalogue, ROLL)
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
     rerank_roll(settings, catalogue, ROLL)
 
     assert tree(settings.inbox) == before
@@ -756,7 +760,7 @@ def test_analysis_writes_only_to_the_cache_the_tuning_file_and_the_catalogue(
         )
     }
 
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     assert {entry.name for entry in settings.cull.iterdir()} == {
         "catalogue.db",
@@ -780,7 +784,7 @@ def test_every_shot_shape_is_handled_as_one_shot(
 ) -> None:
     roll = make_roll(ROLL, every_shape())
 
-    summary = analyse_roll(settings, catalogue, ROLL)
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     shots = shots_by_key(catalogue, roll.id)
     files = {record.id: record for record in catalogue.list_files(roll_id=roll.id)}
@@ -821,7 +825,7 @@ def test_the_proxy_path_is_none_until_a_shot_is_analysed_and_when_the_file_is_go
     assert proxy_path(settings, catalogue, shot.id, ProxySize.PREVIEW) is None
     assert proxy_path(settings, catalogue, 9999, ProxySize.PREVIEW) is None
 
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
     path = proxy_path(settings, catalogue, shot.id, ProxySize.PREVIEW)
     assert path is not None
     path.unlink()
@@ -853,7 +857,7 @@ def test_a_frame_with_the_same_pixels_as_a_better_ranked_one_is_a_suggested_skip
     )
     assert jpeg_bytes(picture, comment=b"copied") != data
 
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     original = result_for(catalogue, roll.id, "original")
     copy = result_for(catalogue, roll.id, "copy")
@@ -879,7 +883,7 @@ def test_a_first_analysis_moves_the_roll_to_analysed_and_logs_one_event_with_the
     )
     assert roll.state is RollState.INGESTED
 
-    summary = analyse_roll(settings, catalogue, ROLL)
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     assert catalogue.get_roll(ROLL).state is RollState.ANALYSED
     events = catalogue.events(roll_id=roll.id)
@@ -925,9 +929,9 @@ def test_analysing_an_analysed_roll_again_logs_the_run_and_no_state_change(
     settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
 ) -> None:
     roll = make_roll(ROLL, burst_of_five())
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
 
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     actions = [event.action for event in catalogue.events(roll_id=roll.id)]
     assert actions == ["roll_created", "roll_state_changed", ROLL_ANALYSED, ROLL_ANALYSED]
@@ -942,7 +946,7 @@ def test_an_approved_or_uploaded_roll_is_refused_and_nothing_changes(
     state: RollState,
 ) -> None:
     roll = make_roll(ROLL, burst_of_five())
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
     catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="web")
     if state is RollState.UPLOADED:
         catalogue.set_roll_state(roll.id, RollState.UPLOADED, actor="upload")
@@ -978,7 +982,7 @@ def test_a_roll_that_is_finished_is_refused_and_told_where_its_files_went(
 ) -> None:
     """A closed roll has no folder in the inbox: the refusal must not send anyone to look."""
     roll = make_roll(ROLL, burst_of_five())
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
     catalogue.set_roll_state(roll.id, RollState.APPROVED, actor="web")
     for shot in catalogue.list_shots(roll.id):
         catalogue.move_shot_files(shot.id, Stage.REJECTED, actor="promote")
@@ -1018,7 +1022,7 @@ def test_a_roll_whose_folder_is_missing_is_refused_and_stays_ingested(
     roll = catalogue.create_roll(ROLL, "test", [], actor="ingest")
 
     with pytest.raises(RollFolderMissingError) as caught:
-        analyse_roll(settings, catalogue, ROLL)
+        analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     assert str(settings.inbox / ROLL) in caught.value.message
     assert caught.value.hint is not None
@@ -1033,7 +1037,7 @@ def test_a_malformed_tuning_file_stops_the_run_before_any_image_is_opened(
     settings.weights_file.write_text('{"weights": {"sharpness": "lots"}}', encoding="utf-8")
 
     with pytest.raises(TuningFileError) as caught:
-        analyse_roll(settings, catalogue, ROLL)
+        analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     assert str(settings.weights_file) in caught.value.message
     assert len(opens) == 0
@@ -1047,13 +1051,28 @@ def test_a_first_run_writes_the_tuning_file_with_the_defaults(
     make_roll(ROLL, [jpeg_shot("a", scene(1), at(0))])
     assert not settings.weights_file.exists()
 
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     assert load_tuning(settings.weights_file) == default_tuning()
     assert json.loads(settings.weights_file.read_text(encoding="utf-8"))["weights"] == {
         "sharpness": 0.8,
         "exposure": 0.2,
+        "closed_eyes": 0.1,
     }
+
+
+def test_a_run_with_no_model_signal_reads_a_tuning_file_that_weighs_one(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
+) -> None:
+    # The demo roll's case: the app saved every weight, and the demo measures no model signal.
+    make_roll(ROLL, [jpeg_shot("a", scene(1), at(0))])
+    weighted = replace(default_tuning(), weights={"sharpness": 1, "exposure": 0, "closed_eyes": 2})
+    save_tuning(settings.weights_file, weighted)
+
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
+    rerank_roll(settings, catalogue, ROLL, signals=DEFAULT_SIGNALS)
+
+    assert load_tuning(settings.weights_file) == weighted
 
 
 def test_pending_rolls_are_the_ingested_ones_oldest_first(
@@ -1062,7 +1081,7 @@ def test_pending_rolls_are_the_ingested_ones_oldest_first(
     make_roll("roll-a", [jpeg_shot("a", scene(1), at(0))])
     make_roll("roll-b", [jpeg_shot("b", scene(2), at(0))])
     make_roll("roll-c", [jpeg_shot("c", scene(3), at(0))])
-    analyse_roll(settings, catalogue, "roll-b")
+    analyse_roll(settings, catalogue, "roll-b", model_signals=())
 
     assert [roll.name for roll in pending_rolls(catalogue)] == ["roll-a", "roll-c"]
 
@@ -1095,7 +1114,7 @@ def test_an_extra_signal_is_measured_stored_and_weighted(
         signals,
     )
 
-    analyse_roll(settings, catalogue, ROLL, signals=signals)
+    analyse_roll(settings, catalogue, ROLL, signals=signals, model_signals=())
 
     dark_result = result_for(catalogue, roll.id, "dark")
     bright_result = result_for(catalogue, roll.id, "bright")
@@ -1118,7 +1137,7 @@ def test_a_raw_decoder_can_be_passed_in(
     roll = make_roll(ROLL, [raw_shot("r", b"opaque", at(0))])
     decoder = FakeRawDecoder(embedded=scene(1, (800, 600)))
 
-    analyse_roll(settings, catalogue, ROLL, raw_decoder=decoder)
+    analyse_roll(settings, catalogue, ROLL, raw_decoder=decoder, model_signals=())
 
     assert result_for(catalogue, roll.id, "r").has_preview is True
     assert isinstance(RawpyDecoder(), object)
@@ -1151,7 +1170,7 @@ def test_with_no_model_signal_configured_no_model_file_is_needed(
     roll = make_roll(ROLL, burst_of_five())
     assert not settings.models_dir.exists()
 
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     assert not settings.models_dir.exists()
     assert signal_names(catalogue, roll.id, "burst3") == ["sharpness", "exposure"]
@@ -1446,8 +1465,9 @@ def test_two_signals_of_one_name_are_refused_before_anything_is_opened(
 
 SOURCES = sorted(Path(image_roll.analysis.__file__).parent.glob("*.py"))
 
+#: "canonical" is no camera: the face models' reference face is MediaPipe's canonical face.
 CAMERA_NAMES = re.compile(
-    r"fuji|x100|x-trans|iphone|apple|canon|nikon|sony|leica|olympus|panasonic|pentax|"
+    r"fuji|x100|x-trans|iphone|apple|canon(?!ical)|nikon|sony|leica|olympus|panasonic|pentax|"
     r"ricoh|sigma|hasselblad|samsung|gopro|\bdji\b",
     re.IGNORECASE,
 )
@@ -1469,6 +1489,8 @@ def test_the_analysis_code_names_no_camera_and_keeps_no_extension_list() -> None
 def test_the_camera_check_would_catch_a_camera_name_and_an_extension_list() -> None:
     assert CAMERA_NAMES.search('if shot.model == "X100VI":') is not None
     assert CAMERA_NAMES.search("FUJIFILM") is not None
+    assert CAMERA_NAMES.search("Canon EOS R5") is not None
+    assert CAMERA_NAMES.search("the canonical face") is None
     assert EXTENSION_LITERALS.search('RAW = ("raf", "dng")') is not None
     assert EXTENSION_LITERALS.search('if name.endswith(".jpg"):') is not None
     assert EXTENSION_LITERALS.search('image.save(path, "JPEG")') is None

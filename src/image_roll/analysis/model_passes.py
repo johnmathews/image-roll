@@ -22,6 +22,7 @@ from typing import Protocol
 
 from PIL import Image
 
+from image_roll.analysis.eyes import ClosedEyes
 from image_roll.analysis.models import (
     ModelCheck,
     ModelFile,
@@ -73,8 +74,10 @@ class ModelSignal(Weighted, ModelPass[Reading | None], Protocol):
 
 
 #: The model signals an analysis measures, in the order their readings are stored, after the
-#: cheap signals'. A roll is analysed only when every file they need is fetched.
-DEFAULT_MODEL_SIGNALS: tuple[ModelSignal, ...] = ()
+#: cheap signals'. A roll is analysed only when every file they need is fetched. ``image-roll
+#: analyse`` measures them all. The demo roll and the tests pass none, as no model file is
+#: there (``docs/analysis.md`` §4.1).
+DEFAULT_MODEL_SIGNALS: tuple[ModelSignal, ...] = (ClosedEyes(),)
 
 
 def required_files(passes: Iterable[ModelPass[object]]) -> tuple[ModelFile, ...]:

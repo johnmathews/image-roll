@@ -17,6 +17,7 @@ import stat
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -27,6 +28,8 @@ import pytest
 from numpy.typing import NDArray
 from PIL import Image, ImageFilter
 
+from image_roll.analysis import cli as analysis_cli
+from image_roll.analysis import run as analysis_run
 from image_roll.catalogue.models import (
     FileKind,
     FileMetadata,
@@ -86,6 +89,20 @@ class NetworkGuard:
             return
         self.refused.append(address)
         raise NetworkRefusedError(f"an analysis test may not connect to {address!r}")
+
+
+@pytest.fixture
+def no_model_signals(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``image-roll analyse`` with no model signal: CI has no model file.
+
+    The command measures every default model signal (``model_passes.DEFAULT_MODEL_SIGNALS``).
+    A test of what the command does with the rest of the roll asks for this fixture instead
+    of fetching the models, the way a test calling ``analyse_roll`` passes
+    ``model_signals=()``.
+    """
+    monkeypatch.setattr(
+        analysis_cli, "analyse_roll", partial(analysis_run.analyse_roll, model_signals=())
+    )
 
 
 @pytest.fixture(autouse=True)

@@ -98,6 +98,7 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
    1. The catalogue migrates the first time a command opens it. The web app opens it only for a logged-in request, so run `image-roll init` (safe to run again) as the service user after the install to migrate at once, and read `PRAGMA user_version` back as 7.
    2. PyAV comes as a wheel with its own FFmpeg: the install needs no new system package.
    3. A roll analysed before this release has no video posters. Its videos keep "No preview" until `image-roll analyse` runs on it again, which only a roll still in review allows.
+9. **The release with closed eyes** (#76) turns on the first model signal ([analysis.md](analysis.md) §4.2). Every `image-roll analyse` then needs the three face models, so fetch the model files as the service user after the install and before the next card, with the `models fetch` line of §4. Without them the analysis after each ingest refuses the roll and names the missing files: the roll stays `ingested` and can be approved as it is, and `image-roll analyse --pending` analyses it once the files are there. No migration.
 
 ## 4. Configure
 
@@ -109,6 +110,10 @@ sudoedit /etc/image-roll/image-roll.env      # set the root, the Immich server, 
 # Create the dataset folders and the catalogue
 sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll init'
 sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll paths'
+
+# Fetch the model files analysis runs (about 530 MB), then check them
+sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll models fetch'
+sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll models check'
 ```
 
 1. The Immich API key belongs to the Immich user whose library receives the photos. It needs permission to upload assets, create stacks, and create and assign tags ([ADR-0018](adr/0018-every-upload-is-tagged-with-its-roll.md)). Only a key with all permissions has been tried.

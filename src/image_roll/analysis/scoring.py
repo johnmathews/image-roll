@@ -20,6 +20,7 @@ from typing import Any
 import numpy as np
 
 from image_roll.analysis.errors import TuningFileError
+from image_roll.analysis.eyes import CLOSED_EYES
 from image_roll.analysis.grouping import HASH_BITS
 from image_roll.analysis.model_passes import DEFAULT_MODEL_SIGNALS
 from image_roll.analysis.signals import DEFAULT_SIGNALS, REASON_SOFT, SHARPNESS, Weighted
@@ -48,7 +49,7 @@ class Tuning:
 
     #: One weight of 0 or more per signal name.
     weights: Mapping[str, float]
-    #: A frame whose absolute sharpness score is below this is a suggested reject.
+    #: A frame whose absolute sharpness score is below this is a suggested skip.
     blur_floor: float = DEFAULT_BLUR_FLOOR
     #: The largest gap between neighbouring frames of one burst.
     burst_gap_seconds: float = DEFAULT_BURST_GAP_SECONDS
@@ -313,11 +314,16 @@ def _reject_reason(candidate: Candidate, tuning: Tuning, better: set[str | None]
     """Why this frame is a clear failure, or ``None``. ``better`` holds better-ranked digests.
 
     "Blurry" reads the absolute sharpness score, never the roll's scale, so a roll
-    that is blurred throughout still says so.
+    that is blurred throughout still says so. Closed eyes give the reason their stored
+    reading carries ("Eyes closed", or "Eyes closed (2 of 5 faces)"): the reading has one
+    only when a judged face has its eyes shut (``eyes.read_eyes``).
     """
     for signal in candidate.signals:
         if signal.name == SHARPNESS and signal.score < tuning.blur_floor:
             return REASON_BLURRY
+    for signal in candidate.signals:
+        if signal.name == CLOSED_EYES and signal.reasons:
+            return signal.reasons[0]
     if candidate.proxy_digest is not None and candidate.proxy_digest in better:
         return REASON_DUPLICATE
     return None

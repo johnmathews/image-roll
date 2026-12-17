@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,8 @@ import numpy as np
 import pytest
 
 from image_roll.analysis.errors import TuningFileError
+from image_roll.analysis.eyes import read_eyes
+from image_roll.analysis.faces import Face, HeadPose
 from image_roll.analysis.scoring import (
     REASON_BLURRY,
     REASON_DUPLICATE,
@@ -30,7 +33,7 @@ from image_roll.catalogue.analysis_models import ShotRanking, SignalValue, Sugge
 from image_roll.errors import ImageRollError
 
 DEFAULTS: dict[str, Any] = {
-    "weights": {"sharpness": 0.8, "exposure": 0.2},
+    "weights": {"sharpness": 0.8, "exposure": 0.2, "closed_eyes": 0.1},
     "blur_floor": 0.05,
     "burst_gap_seconds": 2.0,
     "similar_distance": 8,
@@ -125,7 +128,7 @@ def test_an_existing_file_is_read_and_left_alone(tmp_path: Path) -> None:
     loaded = load_tuning(path)
 
     assert loaded == tuning(
-        weights={"sharpness": 1.0, "exposure": 3.5},
+        weights={"sharpness": 1.0, "exposure": 3.5, "closed_eyes": 0.1},
         blur_floor=0.2,
         burst_gap_seconds=5.0,
         similar_distance=0,
@@ -139,7 +142,7 @@ def test_a_key_left_out_keeps_its_default(tmp_path: Path) -> None:
 
     loaded = load_tuning(path)
 
-    assert loaded == tuning(weights={"sharpness": 0.8, "exposure": 0.5})
+    assert loaded == tuning(weights={"sharpness": 0.8, "exposure": 0.5, "closed_eyes": 0.1})
 
 
 @pytest.mark.parametrize(
@@ -217,7 +220,9 @@ def test_a_file_that_cannot_be_created_is_refused(tmp_path: Path) -> None:
 def test_save_then_load_round_trips_and_leaves_no_temporary_file(tmp_path: Path) -> None:
     path = tmp_path / "weights.json"
     changed = tuning(
-        weights={"sharpness": 0.1, "exposure": 0.9}, blur_floor=0.0, similar_distance=12
+        weights={"sharpness": 0.1, "exposure": 0.9, "closed_eyes": 0.3},
+        blur_floor=0.0,
+        similar_distance=12,
     )
 
     save_tuning(path, changed)
@@ -439,6 +444,75 @@ def test_when_the_top_frame_is_a_suggested_skip_the_next_one_is_the_pick() -> No
 
     assert (rankings[1].rank, rankings[1].suggestion) == (1, Suggestion.REJECT)
     assert (rankings[2].rank, rankings[2].suggestion) == (2, Suggestion.PICK)
+
+
+def eyes(*blinks: float) -> SignalValue:
+    """The closed-eyes reading of a frame whose judged faces have these blink scores."""
+    level = HeadPose(0.0, 0.0, 0.0)
+    faces = [Face((0.0, 0.0, 300.0, 400.0), blink, 0.0, level) for blink in blinks]
+    reading = read_eyes(faces)
+    assert reading is not None
+    return reading.named("closed_eyes")
+
+
+def with_eyes(base: Candidate, *blinks: float) -> Candidate:
+    return replace(base, signals=(*base.signals, eyes(*blinks)))
+
+
+def test_a_frame_with_eyes_closed_is_a_suggested_skip_with_the_reason() -> None:
+    rankings = by_shot(
+        rank(
+            [
+                with_eyes(candidate(1, 0.95), 0.9),  # the sharpest, but the eyes are shut
+                with_eyes(candidate(2, 0.8), 0.1),
+                with_eyes(candidate(3, 0.7), 0.1, 0.6, 0.7, 0.2, 0.3),
+            ],
+            tuning(),
+        )
+    )
+
+    assert (rankings[1].suggestion, rankings[1].suggestion_reason) == (
+        Suggestion.REJECT,
+        "Eyes closed",
+    )
+    assert rankings[2].suggestion is Suggestion.PICK
+    assert (rankings[3].suggestion, rankings[3].suggestion_reason) == (
+        Suggestion.REJECT,
+        "Eyes closed (2 of 5 faces)",
+    )
+    assert rankings[1].score is not None and rankings[1].rank is not None  # still ranked
+
+
+def test_open_eyes_and_no_judged_face_suggest_nothing() -> None:
+    rankings = rank([with_eyes(candidate(1, 0.9), 0.49), candidate(2, 0.8)], tuning())
+
+    assert [ranking.suggestion for ranking in rankings] == [Suggestion.PICK, Suggestion.NONE]
+
+
+def test_blurry_comes_before_eyes_closed_and_eyes_closed_before_a_duplicate() -> None:
+    rankings = by_shot(
+        rank(
+            [
+                with_eyes(candidate(1, 0.01), 0.9),
+                candidate(2, 0.9, digest="same"),
+                with_eyes(candidate(3, 0.9, digest="same"), 0.9),
+            ],
+            tuning(),
+        )
+    )
+
+    assert rankings[1].suggestion_reason == REASON_BLURRY
+    assert rankings[3].suggestion_reason == "Eyes closed"
+
+
+def test_the_closed_eyes_weight_moves_open_eyes_up() -> None:
+    members = [with_eyes(candidate(1, 0.8), 0.45), with_eyes(candidate(2, 0.8), 0.05)]
+
+    rankings = by_shot(rank(members, tuning(weights={"sharpness": 0.8, "closed_eyes": 0.1})))
+    unweighted = by_shot(rank(members, tuning(weights={"sharpness": 0.8, "closed_eyes": 0.0})))
+
+    assert (rankings[2].rank, rankings[1].rank) == (1, 2)
+    assert unweighted[1].score == unweighted[2].score
 
 
 def test_a_group_with_nothing_worth_picking_has_no_pick() -> None:

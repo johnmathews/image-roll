@@ -86,7 +86,7 @@ def build_closed_roll(settings: Settings) -> dict[str, int]:
     make_read_only(folder)
     with Catalogue.open(settings.catalogue_db) as catalogue:
         roll = catalogue.create_roll(ROLL, "test", drafts, actor="ingest")
-        analyse_roll(settings, catalogue, ROLL)
+        analyse_roll(settings, catalogue, ROLL, model_signals=())
         ids = {shot.key: shot.id for shot in catalogue.list_shots(roll.id)}
     finish_roll(settings, ROLL, not_kept=("B", "V"))
     return ids

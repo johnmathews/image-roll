@@ -17,7 +17,7 @@ from tests.web.support import Json, add_plain_roll, error_of, events, roll_of
 
 DEFAULTS = default_tuning().as_json()
 #: Exposure decides everything and sharpness nothing: the over-exposed frame drops.
-EXPOSURE_ONLY = {"weights": {"sharpness": 0.0, "exposure": 1.0}}
+EXPOSURE_ONLY = {"weights": {"sharpness": 0.0, "exposure": 1.0, "closed_eyes": 0.0}}
 
 
 def ranking(detail: Json) -> list[list[tuple[int, int | None, float | None]]]:
@@ -45,9 +45,9 @@ def test_tuning_reads_the_stored_values_the_defaults_and_the_signals(
     assert response.json() == {
         "tuning": DEFAULTS,
         "defaults": DEFAULTS,
-        "signals": ["sharpness", "exposure"],
+        "signals": ["sharpness", "exposure", "closed_eyes"],
     }
-    assert DEFAULTS["weights"] == {"sharpness": 0.8, "exposure": 0.2}
+    assert DEFAULTS["weights"] == {"sharpness": 0.8, "exposure": 0.2, "closed_eyes": 0.1}
 
 
 def test_a_write_saves_the_file_reranks_the_roll_and_returns_the_new_order(
@@ -103,7 +103,7 @@ def test_a_write_keeps_what_the_request_leaves_out(client: TestClient, dataset: 
 
     assert body == {
         "tuning": {
-            "weights": {"sharpness": 0.8, "exposure": 0.5},
+            "weights": {"sharpness": 0.8, "exposure": 0.5, "closed_eyes": 0.1},
             "blur_floor": 0.3,
             "burst_gap_seconds": 2.0,
             "similar_distance": 12,

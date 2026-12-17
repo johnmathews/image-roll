@@ -203,7 +203,7 @@ def _analyse(
         )
     # Every model file is checked before any image is opened or tuning file written.
     _check_model_files(settings, roll, model_signals)
-    tuning = load_tuning(settings.weights_file, (*signals, *model_signals))
+    tuning = load_tuning(settings.weights_file, _tuned(signals, model_signals))
     decoder = raw_decoder if raw_decoder is not None else RawpyDecoder()
 
     files: dict[int, list[FileRecord]] = {}
@@ -312,7 +312,8 @@ def rerank_roll(
     """Rank an analysed roll again from its stored readings and the tuning file.
 
     The roll's sharpness scale is rebuilt from the stored raw values (ADR-0025).
-    ``signals`` are every signal the tuning file may weigh, cheap and model.
+    ``signals`` are the signals the tuning file may weigh, cheap and model, beside the
+    product's own (``TUNED_SIGNALS``).
     Opens no image and no model, and leaves groups, positions, readings and
     decisions alone. A video's group is left out: a video is never ranked. Raises
     :class:`~image_roll.analysis.errors.RollNotAnalysedError` for a roll that
@@ -325,7 +326,7 @@ def rerank_roll(
             "no stored readings to rank.",
             hint=f"Analyse it first: image-roll analyse {roll.name}",
         )
-    tuning: Tuning = load_tuning(settings.weights_file, signals)
+    tuning: Tuning = load_tuning(settings.weights_file, _tuned(signals))
     shots = catalogue.list_shots(roll.id)
     video_ids = {shot.id for shot in shots if shot.shape is ShotShape.VIDEO}
     groups: list[AnalysisGroup] = []
@@ -378,6 +379,18 @@ def _check_names(signals: Sequence[Weighted], model_signals: Sequence[ModelSigna
             raise ValueError(
                 f"a model signal may not be named {signal.name!r}: the run's seconds use it"
             )
+
+
+def _tuned(*signals: Sequence[Weighted]) -> list[Weighted]:
+    """Every signal the tuning file may weigh: the product's, then any other the run names.
+
+    A run that measures fewer signals than the product, as the demo roll's does (no model
+    signal), still reads a tuning file that weighs them all, and writes a new one with them all.
+    """
+    tuned: dict[str, Weighted] = {signal.name: signal for signal in TUNED_SIGNALS}
+    for signal in (signal for group in signals for signal in group):
+        tuned.setdefault(signal.name, signal)
+    return list(tuned.values())
 
 
 def _check_model_files(

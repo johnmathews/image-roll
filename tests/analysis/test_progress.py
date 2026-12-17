@@ -23,6 +23,9 @@ from tests.analysis.conftest import MakeRoll, at, jpeg_shot, scene, video_shot
 from tests.analysis.model_fakes import FakeModelSignal, FakeOpener, fake_file, place
 from tests.progress.support import START
 
+# The command runs with no model signal here: CI has no model file.
+pytestmark = pytest.mark.usefixtures("no_model_signals")
+
 ROLL = "2026-12-01_test_01"
 OTHER = "2026-12-02_test_01"
 
@@ -82,7 +85,7 @@ def test_an_analysis_counts_its_shots_and_ends_finished(
     clock = Watching(settings.progress_dir)
     writer = ProgressWriter(settings.progress_dir, RunKind.ANALYSIS, roll=ROLL, clock=clock)
 
-    analyse_roll(settings, catalogue, ROLL, progress=writer)
+    analyse_roll(settings, catalogue, ROLL, progress=writer, model_signals=())
     clock.look()
 
     assert clock.seen[0]["phase"] == "analysing"
@@ -147,7 +150,7 @@ def test_a_failed_analysis_ends_failed_with_its_message_and_hint(
     writer = ProgressWriter(settings.progress_dir, RunKind.ANALYSIS, roll=ROLL)
 
     with pytest.raises(RollFolderMissingError) as caught:
-        analyse_roll(settings, catalogue, ROLL, progress=writer)
+        analyse_roll(settings, catalogue, ROLL, progress=writer, model_signals=())
 
     [data] = records(settings)
     assert data["phase"] == "failed"
@@ -163,7 +166,7 @@ def test_without_a_writer_an_analysis_writes_no_progress(
 ) -> None:
     three_stills(make_roll)
 
-    analyse_roll(settings, catalogue, ROLL)
+    analyse_roll(settings, catalogue, ROLL, model_signals=())
 
     assert not settings.progress_dir.exists()
 
