@@ -84,5 +84,5 @@ CI runs the checks among these on every push and pull request (`.github/workflow
 - **Batches:** units are built and reviewed on local branches, merged locally into one branch per batch, and each batch is one pull request. This keeps the CI queue short.
 - **Who merges:** the lead agent, with a squash merge (`gh pr merge --squash`), once the required checks (`checks`, `Front end`, `End-to-end`) pass. No human review is required.
 - **Environments:**
-  - homelab guest: does not exist yet. It will be a manual install from a checkout ([docs/runbook.md](docs/runbook.md) §3).
-    Check: none
+  - homelab guest: a Proxmox VM, installed from a checkout and upgraded by hand after each merge that changes the app ([docs/runbook.md](docs/runbook.md) §3 and §3.1). An upgrade that brings a catalogue migration needs `image-roll init` as the service user (§3.1 item 8). The NAS disks under the dataset sleep from midnight to 09:00: deploy and test outside those hours.
+    Check: `GET /api/health` on the guest answers `"status": "ok"` with the version just installed, and `systemctl list-timers 'image-roll-*'` lists both timers.

@@ -1,6 +1,6 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-16. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. `image-roll-upload.timer` and the nudge after `READY` came later. The first nudge (a change to the outbox folder's times) did not start the unit under the guest's systemd 257; the dot-file nudge that replaced it passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) came on 2026-12-14 and has not run on the guest. **Supersedes:** none. **Covers:** `deploy/`.
+**Status:** draft. **Last updated:** 2026-12-17. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. `image-roll-upload.timer` and the nudge after `READY` came later. The first nudge (a change to the outbox folder's times) did not start the unit under the guest's systemd 257; the dot-file nudge that replaced it passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) came on 2026-12-14 and has not run on the guest. **Supersedes:** none. **Covers:** `deploy/`.
 
 > Purpose
 >
@@ -19,7 +19,7 @@
 
 1. Create one dataset for the pipeline, for example `<pool>/photos`, and share it to the VM.
    Set `logbias=throughput` on it (`zfs set logbias=throughput <pool>/photos`). image-roll syncs every copy to disk, and with the default `latency` each synced byte also goes through the pool's log devices. On a pool whose log devices are slow, the first card run wrote at 2 to 8 MB/s; with `throughput` it wrote at 167 MB/s. The data is as safe either way: a sync returns only once the data is on stable storage. §8's write-speed check confirms the result.
-2. Add a periodic snapshot task on the dataset: hourly kept for a day, daily kept for a month.
+2. Add a periodic snapshot task on the dataset: daily, kept for a month, at a time after 09:00. Hourly snapshots are not needed. The pool's disks sleep from midnight to 09:00 to save energy, so nothing scheduled may read or write the dataset then (§5).
 3. Add a Cloud Sync task to an offsite bucket (for example Backblaze B2). A NAS on its own is no backup. Sync these paths:
 
    | Path | Why |

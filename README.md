@@ -38,7 +38,7 @@ This README records the design discussion and the decisions made so far (Decembe
 | 11 | **The unit of work is a shot, not a file.** A shot is a group of files from one capture: RAW+JPEG, RAW only, JPEG only, HEIC, or a Live Photo (HEIC + MOV). Culling decisions apply to the whole shot. | Decided |
 | 12 | **Videos are stored and tracked, but not analysed or edited** for now. They're catalogued at ingest and passed through to Immich. | Decided |
 | 13 | How iPhone photos get in (Immich app, USB/Image Capture export, or iCloud export). Deferred on 2026-12-12. Until then `image-roll ingest <folder>` takes an exported folder, and nothing in the pipeline may rule a route out. | Deferred |
-| 14 | **Built agentically**, with a Claude Fable agent overseeing the build and handing work to subagents. See [How to build it](#how-to-build-it). | Decided |
+| 14 | **Built agentically**, with a lead agent (the engineering-team skill, on Opus) overseeing the build and handing work to subagents. See [How to build it](#how-to-build-it). Fable was named here at first and was dropped on 2026-12-17: it is never used. | Decided |
 | 15 | Use the **design-system** and **engineering** skills wherever they apply. | Decided |
 | 16 | **Linear (linear.app) is the UI/UX reference**: keyboard-first, fast and dense. It's a reference for how the app behaves, not a visual clone. | Decided |
 | 17 | One Python package, `image_roll`, under `src/` ([ADR-0001](docs/adr/0001-one-python-package-under-src.md)). | Decided |
@@ -264,22 +264,40 @@ The same RAW files are used to check each converted preset. The web app shows Li
 
 ## Roadmap
 
-1. **Phase 0: ingest.** udev + systemd + copy/verify script for SD cards, the file catalogue and grouping into shots (including videos), TrueNAS dataset and snapshots, offsite sync. Then pick and build the iPhone ingest route.
-2. **Phase 1: culling first version.** Capture-time and embedding grouping, blink detection, subject sharpness, review UI, approve → promote → immich-go upload.
-3. **Phase 2: composition scoring.** Saliency, detection, depth bands, IQA models, weight-tuning UI.
-4. **Phase 3: edits.** Edit lists, WebGL preview, exposure, contrast, crop, dodge and burn, server-side render.
-5. **Phase 4: presets.** HALD → LUT conversion, matching LUT, validation set with ΔE comparison.
+The order was set on 2026-12-17: finish the model signals, then RAW and presets, then the Edit view. Each phase has a GitHub tracking issue, filed when the phase starts, with its goal, its checklist and its open questions. John approves a phase before it starts and tests it on a real roll before the next one begins.
+
+| Phase | State | Tracking issue |
+|-------|-------|----------------|
+| 0 Ingest | Done | none |
+| 1 Culling, first version | Most of it built. The model signals are next | [#76](https://github.com/johnmathews/image-roll/issues/76) |
+| 2 Composition scoring | Not started | filed when it starts |
+| 3 RAW and presets | Not started | filed when it starts |
+| 4 Edits | Designed (mockup picked, ADR-0023, ADR-0024) | [#14](https://github.com/johnmathews/image-roll/issues/14) |
+| iPhone ingest | Deferred (decision 13) | none |
+
+1. **Phase 0: ingest.** Done: udev + systemd + copy and verify for SD cards, the catalogue and grouping into shots (videos included), and the dataset with its daily snapshots. Two real-hardware checks are still to run ([#2](https://github.com/johnmathews/image-roll/issues/2)): a video to the real Immich, and the sweep's first deletions on 2026-12-29.
+2. **Phase 1: culling, first version.** Built: grouping by capture time and difference hash, whole-frame sharpness on the roll's scale, exposure, the review app, and approve → promote → immich-go upload → `library/` → sweep. To finish:
+   - each candidate model measured on the guest first: seconds per photo, and what it changes on a real roll
+   - closed eyes (MediaPipe)
+   - subject sharpness inside a saliency mask
+   - near-duplicates by SigLIP or CLIP embeddings
+   - motion blur told apart from missed focus ([#15](https://github.com/johnmathews/image-roll/issues/15))
+   - sliders for the scoring weights
+3. **Phase 2: composition scoring.** An object detector for supporting subjects, depth bands (Depth Anything V2) and aesthetic models (TOPIQ, MUSIQ or LAION), each with its weight on the sliders.
+4. **Phase 3: RAW and presets.** darktable-cli as the RAW engine (decision 9), the X100VI's matching LUT, HALD → LUT conversion of Lightroom presets, and the validation set with ΔE.
+5. **Phase 4: edits.** The Edit view: exposure, contrast and crop, then dodge and burn, the WebGL preview and the server-side render. [ADR-0024](docs/adr/0024-the-first-edit-view-edits-jpg-and-heic.md) limits the first version to JPG and HEIC because RAW development was to come later. RAW now comes first, so Phase 4 starts by asking John whether the first version edits RAW too.
+6. **iPhone ingest** stays deferred. Until a route is picked, `image-roll ingest <folder>` takes an exported folder.
 
 ## How to build it
 
-This project is built by agents. A **Claude Fable** agent oversees the build: it owns the plan, splits work into tasks, hands them to subagents, reviews what comes back, and keeps this README and the decision log current. John approves each phase before the next one starts.
+This project is built by agents. A **lead agent** (the engineering-team skill, on Opus) oversees the build: it owns the plan, splits work into tasks, hands them to subagents, reviews what comes back, and keeps this README and the decision log current. John approves each phase before the next one starts.
 
 ### Roles
 
 | Role | Who | Responsibilities |
 |------|-----|------------------|
 | Product owner | John | Sets priorities, answers open questions, approves phase gates, tests the work on real photos |
-| Overseer | Fable agent | Plans each phase, writes task briefs, assigns subagents, reviews and merges, guards the architecture and the rules below |
+| Overseer | Lead agent | Plans each phase, keeps its tracking issue current, assigns subagents, reviews and merges, guards the architecture and the rules below |
 | Builders | Subagents | Carry out one well-defined task each (a module, a migration, a UI view), with tests, on a branch |
 | Reviewer | A separate subagent | Reviews every change without having seen it being built, so work never grades itself |
 
@@ -353,7 +371,7 @@ image-roll/
 
 ### How each phase runs
 
-1. **Brief:** the overseer writes `docs/phases/phase-N.md` with goals, tasks, acceptance criteria and open questions, and John approves it.
+1. **Tracking issue:** the overseer files the phase's GitHub tracking issue with its goal, its checklist and its open questions, links it from the [roadmap](#roadmap), and John approves it. There is no separate brief: the plan lives in the issue, and the decisions in ADRs and the journal.
 2. **Design** (UI phases): design-system updates and screen specs, then a critique against the Linear reference.
 3. **Build:** subagents take tasks in parallel where they don't depend on each other.
 4. **Review:** an independent code review for every change, an accessibility review for every screen.
@@ -373,6 +391,7 @@ image-roll/
 - Proxmox host (Ryzen 5 PRO 4650G, no discrete GPU).
 - TrueNAS for storage.
 - Immich, Home Assistant, Traefik, Tailscale and Cloudflare Tunnels already running.
+- The NAS disks under the photo dataset sleep from midnight to 09:00 to save energy. Nothing scheduled in image-roll reads or writes the dataset then: the timers keep quiet hours ([runbook](docs/runbook.md) §5), and the dataset's snapshot task runs once a day after 09:00. New scheduled work, such as analysing old rolls again with new models, keeps the same hours.
 
 ## References
 
