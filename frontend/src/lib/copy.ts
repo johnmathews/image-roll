@@ -294,7 +294,11 @@ export const empty = {
     'No rolls yet. Plug a card into the server and the roll appears here once the copy is verified.',
   notAnalysed: 'This roll hasn’t been analysed yet. Scores and groups appear once it has.',
   notAnalysedCommand: 'To start the analysis by hand, on the server run',
-  analyseCommand: (roll: string): string => `image-roll analyse ${roll}`,
+  /**
+   * The server runs analysis through a root-owned helper with no network, so the by-hand run
+   * goes through it too.
+   */
+  analyseCommand: (roll: string): string => `sudo image-roll-analyse ${roll}`,
 } as const
 
 export const header = {

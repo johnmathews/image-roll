@@ -139,6 +139,47 @@ describe('the weights store', () => {
     expect(store.preview?.values.weights.sharpness).toBe(1)
   })
 
+  it('keeps an older preview off the screen while a newer one waits for its pause', async () => {
+    let answerOld: (value: TuningResult) => void = () => {}
+    fake.previewTuning.mockImplementationOnce(
+      () => new Promise<TuningResult>((resolve) => (answerOld = resolve)),
+    )
+    const store = await ready()
+    store.setWeight('sharpness', 0.5)
+    await vi.advanceTimersByTimeAsync(PREVIEW_PAUSE_MS)
+    expect(fake.previewTuning).toHaveBeenCalledTimes(1)
+    // The slider moves again: the newer request waits for its pause, and the older one,
+    // already sent, answers meanwhile.
+    store.setWeight('sharpness', 1)
+    await vi.advanceTimersByTimeAsync(PREVIEW_PAUSE_MS / 2)
+    answerOld(answer(tuning({ sharpness: 0.5 })))
+    await flush()
+    expect(fake.previewTuning).toHaveBeenCalledTimes(1)
+    expect(store.preview).toBeNull()
+    expect(store.previewing).toBe(true)
+    // Its pause over, the newer one is sent and shown.
+    await vi.advanceTimersByTimeAsync(PREVIEW_PAUSE_MS / 2)
+    await flush()
+    expect(fake.previewTuning).toHaveBeenCalledTimes(2)
+    expect(store.preview?.values.weights.sharpness).toBe(1)
+    expect(store.previewing).toBe(false)
+  })
+
+  it('keeps an older failure off the screen while a newer preview waits for its pause', async () => {
+    let failOld: (error: ApiError) => void = () => {}
+    fake.previewTuning.mockImplementationOnce(
+      () => new Promise<TuningResult>((_resolve, reject) => (failOld = reject)),
+    )
+    const store = await ready()
+    store.setWeight('exposure', 1)
+    await vi.advanceTimersByTimeAsync(PREVIEW_PAUSE_MS)
+    store.setWeight('exposure', 1.5)
+    failOld(new ApiError(500, 'internal_error', 'The catalogue is locked.'))
+    await flush()
+    expect(store.previewError).toBeNull()
+    expect(store.previewing).toBe(true)
+  })
+
   it('drops the preview when the sliders come back to the saved values', async () => {
     const store = await ready()
     store.setWeight('exposure', 1)
@@ -214,6 +255,42 @@ describe('the weights store', () => {
     // A slider that moves again forgets the save's message.
     store.setWeight('exposure', 1)
     expect(store.savedNote).toBeNull()
+  })
+
+  it('a slider moved during a save: no Saved, and the moved values are previewed', async () => {
+    const store = await ready()
+    store.setWeight('sharpness', 0)
+    await vi.advanceTimersByTimeAsync(PREVIEW_PAUSE_MS)
+    await flush()
+    let finish: (value: TuningResult) => void = () => {}
+    fake.saveTuning.mockReturnValue(new Promise<TuningResult>((resolve) => (finish = resolve)))
+    const reread = vi.fn(async () => {})
+    const saving = store.save(reread)
+    // The slider moves while the save is on its way.
+    store.setWeight('exposure', 1)
+    finish(answer(tuning({ sharpness: 0 }), true))
+    expect(await saving).toBe(true)
+    expect(reread).toHaveBeenCalledTimes(1)
+    expect(store.saved?.weights.sharpness).toBe(0)
+    expect(store.draft?.weights.exposure).toBe(1)
+    expect(store.changed).toBe(true)
+    expect(store.savedNote).toBeNull()
+    expect(
+      summary({
+        saving: store.saving,
+        saved: store.savedNote,
+        changed: store.changed,
+        previewing: store.previewing,
+        preview: null,
+      }).copy.heading,
+    ).not.toBe('Saved')
+    // The moved values are previewed against the newly saved ones.
+    await vi.advanceTimersByTimeAsync(0)
+    await flush()
+    const [values] = fake.previewTuning.mock.calls.at(-1)!
+    expect(values.weights).toMatchObject({ sharpness: 0, exposure: 1 })
+    expect(store.preview?.values.weights.exposure).toBe(1)
+    expect(store.previewing).toBe(false)
   })
 
   it('takes no second press while a save runs', async () => {

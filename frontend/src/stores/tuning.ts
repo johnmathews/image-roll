@@ -89,6 +89,14 @@ export const useTuningStore = defineStore('tuning', () => {
   const previews = latest<Asked, TuningResult>(
     (asked, signal) => api.previewTuning(asked.values, asked.roll, signal),
     (outcome) => {
+      // `latest` drops an answer once a newer request has gone out, but a slider that moved
+      // again waits out its pause first: an answer that comes back meanwhile is for values no
+      // longer on the sliders. It is not shown, and the preview stays busy for the newer ones.
+      const current =
+        draft.value !== null &&
+        roll.value === outcome.args.roll &&
+        sameValues(outcome.args.values, draft.value)
+      if (!current) return
       previewing.value = false
       if (outcome.ok) {
         preview.value = { ...outcome.args, result: outcome.value }
@@ -227,8 +235,12 @@ export const useTuningStore = defineStore('tuning', () => {
     }
     if (done !== null) {
       await reread()
-      preview.value = null
-      savedNote.value = { roll: name, groups: done.groups }
+      // A slider moved while the save ran holds values the file does not: the panel keeps
+      // previewing them rather than say they are saved.
+      if (!changed.value) {
+        preview.value = null
+        savedNote.value = { roll: name, groups: done.groups }
+      }
     }
     saving.value = false
     if (done === null || changed.value) schedule(true)
