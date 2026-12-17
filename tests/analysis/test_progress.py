@@ -20,6 +20,7 @@ from image_roll.config import Settings
 from image_roll.progress.record import RunKind
 from image_roll.progress.writer import ProgressWriter
 from tests.analysis.conftest import MakeRoll, at, jpeg_shot, scene, video_shot
+from tests.analysis.model_fakes import FakeModelSignal, FakeOpener, fake_file, place
 from tests.progress.support import START
 
 ROLL = "2026-12-01_test_01"
@@ -101,6 +102,38 @@ def test_an_analysis_counts_its_shots_and_ends_finished(
     assert final["roll"] == ROLL
     assert (final["files_done"], final["files_total"]) == (4, 4)
     assert (final["bytes_done"], final["bytes_total"]) == (None, None)
+
+
+def test_each_model_pass_counts_the_photo_shots_it_looks_at(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
+) -> None:
+    three_stills(make_roll)
+    opener = FakeOpener()
+    detector, mask = fake_file("detector.onnx"), fake_file("mask.onnx", 80)
+    place(settings.models_dir, detector, mask)
+    model_signals = (
+        FakeModelSignal("faces", (detector,), opener=opener),
+        FakeModelSignal("subject", (mask,), opener=opener),
+    )
+    clock = Watching(settings.progress_dir)
+    writer = ProgressWriter(settings.progress_dir, RunKind.ANALYSIS, roll=ROLL, clock=clock)
+
+    analyse_roll(
+        settings, catalogue, ROLL, progress=writer, model_signals=model_signals, open_model=opener
+    )
+    clock.look()
+
+    counted = [
+        (data["files_done"], data["files_total"])
+        for data in clock.seen
+        if data["phase"] == "analysing" and data["files_total"] is not None
+    ]
+    # Every shot once, then the three photos again for each model pass: never a long silence.
+    first = [(done, 4) for done in range(5)]
+    again = [(done, 3) for done in range(4)]
+    assert counted == [*first, *again, *again]
+    final = clock.seen[-1]
+    assert (final["phase"], final["files_done"], final["files_total"]) == ("finished", 4, 4)
 
 
 def test_a_failed_analysis_ends_failed_with_its_message_and_hint(

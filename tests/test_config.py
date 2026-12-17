@@ -6,7 +6,9 @@ import pytest
 
 from image_roll.config import (
     DEFAULT_ALLOWED_HOSTS,
+    DEFAULT_ANALYSIS_THREADS,
     ENV_ALLOWED_HOSTS,
+    ENV_ANALYSIS_THREADS,
     ENV_CATALOGUE_DB,
     ENV_DEBUG,
     ENV_DOCS_LINK_BASE,
@@ -105,6 +107,31 @@ def test_the_model_files_folder_can_be_set(tmp_path: Path) -> None:
         Path("~/models").expanduser()
     )
     assert ENV_MODELS_DIR == "IMAGE_ROLL_MODELS_DIR"
+
+
+def test_analysis_runs_its_models_on_two_threads_unless_told_otherwise(tmp_path: Path) -> None:
+    root = {ENV_PHOTOS_ROOT: str(tmp_path)}
+
+    assert ENV_ANALYSIS_THREADS == "IMAGE_ROLL_ANALYSIS_THREADS"
+    assert DEFAULT_ANALYSIS_THREADS == 2
+    assert Settings(photos_root=tmp_path).analysis_threads == 2
+    assert Settings.from_env(root).analysis_threads == 2
+    assert Settings.from_env({**root, ENV_ANALYSIS_THREADS: "  "}).analysis_threads == 2
+    assert Settings.from_env({**root, ENV_ANALYSIS_THREADS: " 4 "}).analysis_threads == 4
+    assert Settings.from_env({**root, ENV_ANALYSIS_THREADS: "1"}).analysis_threads == 1
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "two", "1.5", "2 threads", "٣"])
+def test_a_thread_count_that_is_not_a_whole_number_of_one_or_more_is_refused(
+    tmp_path: Path, value: str
+) -> None:
+    with pytest.raises(ConfigError) as caught:
+        Settings.from_env({ENV_PHOTOS_ROOT: str(tmp_path), ENV_ANALYSIS_THREADS: value})
+
+    assert ENV_ANALYSIS_THREADS in caught.value.message
+    assert repr(value) in caught.value.message
+    assert caught.value.hint is not None
+    assert f"{ENV_ANALYSIS_THREADS}=2" in caught.value.hint
 
 
 def test_the_library_is_part_of_the_layout(tmp_path: Path) -> None:

@@ -42,6 +42,7 @@ from image_roll.analysis.models import not_ready
 from image_roll.analysis.preview import ProxySize
 from image_roll.analysis.run import rerank_roll
 from image_roll.analysis.scoring import (
+    TUNED_SIGNALS,
     Candidate,
     Tuning,
     default_tuning,
@@ -50,7 +51,6 @@ from image_roll.analysis.scoring import (
     save_tuning,
     sharpness_scale,
 )
-from image_roll.analysis.signals import DEFAULT_SIGNALS
 from image_roll.catalogue.analysis_models import ShotRanking
 from image_roll.catalogue.models import (
     MAX_RATING,
@@ -111,7 +111,7 @@ type Json = dict[str, Any]
 type ShotId = Annotated[int, PathParameter(ge=1, le=_MAX_ID)]
 type _Weight = Annotated[float, Field(ge=0, allow_inf_nan=False, strict=True)]
 
-_SIGNAL_NAMES = tuple(signal.name for signal in DEFAULT_SIGNALS)
+_SIGNAL_NAMES = tuple(signal.name for signal in TUNED_SIGNALS)
 
 
 class _Body(BaseModel):

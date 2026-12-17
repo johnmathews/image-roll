@@ -1,27 +1,35 @@
 # Analysis
 
-**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-16 ([tests](../tests/analysis/), on generated images and clips, with no real camera file in the tests). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
+**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-17 ([tests](../tests/analysis/), on generated images and clips, with no real camera file in the tests). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
 
 > Purpose
 >
 > What `image-roll analyse` does to a roll, what it stores and how the review API reads it, for an
 > engineer or agent changing the analysis or building on its results. The tables are in
-> [catalogue.md](catalogue.md) §10. Model-based signals (faces, embeddings, saliency) are being
-> built: their model files and how they are fetched and opened are in §11, and no signal uses
-> them yet.
+> [catalogue.md](catalogue.md) §10. Model signals (faces, the subject) run one model at a time
+> (§4.1), and none is configured yet. Their model files and how they are fetched and opened are
+> in §11.
 
 ## 1. What a run does
 
 `analyse_roll(settings, catalogue, roll_name)` in `run.py` works through one roll in one process, one image at a time. No worker processes exist, because rawpy can deadlock in a forked worker.
 
 1. Refuse a roll that is past review (`approved`, `uploaded`, `nothing_kept` or `closed`), and a roll whose inbox folder is missing. For a roll that is `uploaded`, `nothing_kept` or `closed` the hint says where its files went: the close empties the inbox folder ([promote-upload.md](promote-upload.md) §14).
-2. Read the tuning file (§5). A malformed file stops the run before any image is opened.
-3. For each shot that is not a video, make or reuse its two cached proxies (§2), then open the cached preview once and measure it: a difference hash, a digest of the preview file, and one reading per signal (§4).
-4. For each shot of shape `video`, make or reuse its poster (§2.5). A video is never measured, grouped with photos, scored, ranked or suggested (README decision 12).
-5. Group the photo shots (§3), build the roll's sharpness scale from all of them, and rank each group on it (§5, §5.2). Each video gets a group of its own after them (§2.5).
-6. Replace the roll's previous results in one transaction, move the roll from `ingested` to `analysed`, and log one `roll_analysed` event with the counts.
+2. Check the size of every model file the model signals need (§4.1). A file that is missing or the wrong size refuses the roll before any image is opened or the tuning file is written.
+3. Read the tuning file (§5). A malformed file stops the run before any image is opened.
+4. **The cheap pass.** For each shot that is not a video, make or reuse its two cached proxies (§2), then open the cached preview once and measure it: a difference hash, a digest of the preview file, and one reading per cheap signal (§4).
+5. For each shot of shape `video`, make or reuse its poster (§2.5). A video is never measured, grouped with photos, scored, ranked or suggested (README decision 12).
+6. **The model passes.** Each model signal in turn loads its models, reads the cached preview of every photo shot that has one, and lets its models go before the next one loads (§4.1).
+7. Group the photo shots (§3), build the roll's sharpness scale from all of them, and rank each group on it (§5, §5.2). Each video gets a group of its own after them (§2.5).
+8. Replace the roll's previous results in one transaction, move the roll from `ingested` to `analysed`, and log one `roll_analysed` event with the counts and the seconds.
 
-`image-roll analyse` reports its progress per roll the way ingest does ([ingest.md](ingest.md) §9): a record of kind `analysis` named for the roll, in phase `analysing` with shots done and total in `files_done` and `files_total`, then `finished` or `failed`. `--pending` with no roll waiting writes one finished record with no roll, so the app can tell that the card script has passed its unmount. `--rerank` writes none.
+**The seconds.** The event's `detail.seconds`, and `RollSummary.seconds`, hold how long the run took, rounded to the millisecond: `cheap_pass` for steps 4 and 5, then each model signal's pass under its name, then `total` for the whole run. A model signal may not be named `cheap_pass` or `total`, and two signals may not share a name: the run refuses either with a `ValueError` before it opens anything. A re-rank records no seconds. A run with no model signal records, for example:
+
+```json
+"seconds": {"cheap_pass": 812.4, "total": 815.9}
+```
+
+`image-roll analyse` reports its progress per roll the way ingest does ([ingest.md](ingest.md) §9): a record of kind `analysis` named for the roll, in phase `analysing` with shots done and total in `files_done` and `files_total`, then `finished` or `failed`. Each model pass then counts again from 0, over the photo shots that have a preview, so the app shows it moving and a long pass never reads as stalled. `--pending` with no roll waiting writes one finished record with no roll, so the app can tell that the card script has passed its unmount. `--rerank` writes none.
 
 Analysis opens files under `00_inbox/<roll>/` for reading only. It writes to the preview cache, the tuning file and its own three tables. It never sets a decision: `shots.decision` belongs to the reviewer.
 
@@ -100,7 +108,7 @@ Photo groups are ordered by their earliest shot, and the videos' groups follow t
 
 ## 4. Signals
 
-A signal measures one thing about a decoded proxy. `Signal` in `signals.py` is a protocol with a `name`, a `default_weight` and `measure(frame) -> Reading`. A `Reading` holds the raw `value`, a `score` from 0 to 1 where 1 is best, and short reasons in plain words. `Frame` wraps the preview reduced to at most 1024 px, as an RGB image (`frame.image`) and as a greyscale array (`frame.grey`).
+A signal measures one thing about a decoded proxy. A cheap signal is measured in the run's single pass over the roll. `Signal` in `signals.py` is its protocol, with a `name`, a `default_weight` and `measure(frame) -> Reading`. A `Reading` holds the raw `value`, a `score` from 0 to 1 where 1 is best, and short reasons in plain words. `Frame` wraps the preview reduced to at most 1024 px, as an RGB image (`frame.image`) and as a greyscale array (`frame.grey`).
 
 | Signal | Raw value | Score | Reasons |
 | --- | --- | --- | --- |
@@ -111,7 +119,25 @@ The store keeps each reading per shot (value, score and reasons), so ranking nee
 
 A signal's stored score is absolute: the same frame gets the same score in any roll. Sharpness has a second, relative score that ranking uses and nothing stores, because it depends on the rest of the roll (§5.2). The absolute score keeps "Blurry" and "Soft" meaning the same thing in every roll.
 
-Sharpness covers the whole frame. Measuring it inside the subject needs a saliency model, which is a later plan.
+Sharpness covers the whole frame. Measuring it inside the subject needs a saliency model: a model signal (§4.1), not built yet.
+
+### 4.1 Model signals
+
+A signal that needs a model is a model signal: `ModelSignal` in `model_passes.py`. Like a cheap signal it has a `name` and a `default_weight`, so the tuning file weighs it the same way (both are `Weighted`, and `TUNED_SIGNALS` in `scoring.py` lists every name the file takes). It also has `files`, the model files it needs (§11), and `load(sessions)`. `load` gets one open session per file, in that order, and returns the function that measures one preview: the cached 2048 px preview (§2.2) in RGB, not the 1024 px frame. The function returns a `Reading`, or `None` when it has nothing to say about the shot, a frame with no face to judge for one. That shot then has no reading of the signal, and its score weighs its other signals.
+
+How a run takes them:
+
+1. **Checked first.** Before any image is opened, the run checks the size of every file that the model signals need, as opening a session does (§11 item 4). A file that is missing or the wrong size refuses the roll with `ModelFileError` (John's call D5 (a) on #76). The message names the roll, the folder and each such file, the hint is `image-roll models fetch`, and nothing is read or written. With no model signal configured, no model file is needed and the models folder is not read.
+2. **After the cheap pass.** The cheap signals keep their single pass over the roll. The model passes start once every preview exists.
+3. **One model signal at a time.** For each model signal in turn, the run opens its files through `open_session` (§11), measures every photo shot that has a preview, then drops the measuring function, which holds the sessions, and collects garbage. ONNX Runtime frees a session's memory once nothing refers to it, so one signal's models are gone before the next signal's open. Peak memory is then the largest single model signal's, not their sum: U²-Net alone peaked at 987 MiB on the guest and CLIP at 699 MiB, on a guest of 3 GiB ([journal](../journal/261217-model-measurements.md) §2). The files of one signal load together: the three face models of closed eyes are one signal.
+4. **A preview is read again by each pass.** Decoding a 2048 px JPEG costs little beside a model's run on it, and keeping a roll's previews decoded from one pass to the next would take gigabytes. A pass with no preview to read opens no model.
+5. **Threads.** Each session runs on `IMAGE_ROLL_ANALYSIS_THREADS` intra-op threads (`Settings.analysis_threads`), 2 when it is unset: the guest has 2 vCPUs, and the models were measured on it at 2. A value that is not a whole number of 1 or more stops the command before it starts.
+6. **Stored like any reading.** A model signal's readings are stored after the cheap signals', in the order of `DEFAULT_MODEL_SIGNALS`, and count toward the score with their tuned weight. A re-rank reads them from the catalogue and loads no model.
+7. **A fault stops the run**, as a cheap signal's does: no result is stored and the roll keeps its earlier results.
+
+`DEFAULT_MODEL_SIGNALS` is empty for now, so a run is as it was before model signals and needs no model file.
+
+**A pass whose result is no reading.** `ModelSignal` is a `ModelPass` whose result is a reading. A pass whose result feeds grouping instead, such as CLIP's embeddings for look-alike groups, is a `ModelPass` of its own result type. `run_model_pass` runs it the same way, one model at a time, and the run takes it in the same place: after the cheap pass and before grouping, which reads its result. It is checked with the model signals' files before the run reads anything.
 
 ## 5. Scoring and the tuning file
 
@@ -228,11 +254,16 @@ result = catalogue.get_shot_analysis(shot_id)  # ShotAnalysis | None
 3. Add tests on generated images that show the score moving in the right direction.
 4. Run `analyse` again on rolls that need the new reading. `--rerank` alone only sees readings already stored.
 
-A signal that needs more than the 1024 px frame, or a model file, needs a change to `Frame` first.
+A signal that needs a model is a model signal (§4.1):
+
+1. Pin its files in `MODEL_FILES` (§11). A new model is a reviewed change to its pin ([ADR-0026](adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)).
+2. Write a class with a `name`, a `default_weight`, its `files` and `load(sessions)`. Keep the sessions in the function `load` returns and nowhere else, or they outlive the pass.
+3. Add an instance to `DEFAULT_MODEL_SIGNALS` in `model_passes.py`. Every analysis then needs its files, the demo roll's (`image_roll.demo`) included, and CI has none of them: settle in the same change what the demo and CI run.
+4. Test it with a real session on a small model where one exists, and the run's handling with the fakes in `tests/analysis/model_fakes.py`, which need no model file and no ONNX Runtime.
 
 ## 11. Model files
 
-The model signals run on ONNX Runtime, on the CPU ([ADR-0026](adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)). `models.py` pins each file by address, size and SHA-256 in `MODEL_FILES`, with its licence. Nothing in analysis opens a model yet.
+The model signals run on ONNX Runtime, on the CPU ([ADR-0026](adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)). `models.py` pins each file by address, size and SHA-256 in `MODEL_FILES`, with its licence. A model signal opens its files (§4.1), and none is configured yet.
 
 | File | Size | For | From |
 | --- | --- | --- | --- |
@@ -243,7 +274,7 @@ The model signals run on ONNX Runtime, on the CPU ([ADR-0026](adr/0026-models-ru
 1. **Where they live.** `Settings.models_dir`: `IMAGE_ROLL_MODELS_DIR`, or `models/` beside the catalogue when it is unset, so on local disk when the catalogue is moved there. It is no pipeline folder: the fetch makes it.
 2. **`image-roll models fetch`** downloads each file that is missing or wrong. It runs at install, never during analysis. A download goes to a temporary name in the same folder and takes the file's name only once its size and SHA-256 match. A file that fails its check is removed before the download, so a failed fetch leaves nothing at the file's name for a session to open. `--force` downloads every file again, and a present file stays until its new copy passes. The command prints one line per file, `fetched` or `present`, and stops at the first failure. The error names the file, and for a wrong download the expected and the downloaded SHA-256. Each read waits at most 60 seconds.
 3. **`image-roll models check`** prints each file as `present`, `missing` or `wrong`. It checks the size first, then the SHA-256, and exits 1 unless every file is present.
-4. **Opening a model.** `open_session(file, directory, threads=n)` is the one way to open one. It refuses a file that is missing or the wrong size with `ModelFileError` and the hint `image-roll models fetch`. It reads the size only: hashing 528 MB at every open is too slow, so `check` is what hashes. The session uses the CPU provider alone, with `n` intra-op threads, one inter-op thread, sequential execution and no spinning, as the models were measured ([journal](../journal/261217-model-measurements.md) §2).
+4. **Opening a model.** `open_session(file, directory, threads=n)` is the one way to open one. It refuses a file that is missing or the wrong size with `ModelFileError` and the hint `image-roll models fetch`. It reads the size only: hashing 528 MB at every open is too slow, so `check` is what hashes. The session uses the CPU provider alone, with `n` intra-op threads (analysis passes `IMAGE_ROLL_ANALYSIS_THREADS`, §4.1), one inter-op thread, sequential execution and no spinning, as the models were measured ([journal](../journal/261217-model-measurements.md) §2).
 5. **Telemetry off.** ONNX Runtime sends usage telemetry to Microsoft by default. `open_session` sets `ORT_DISABLE_TELEMETRY=1` before the first `import onnxruntime` and calls `onnxruntime.disable_telemetry_events()`. Nothing else imports the runtime, so importing `models.py`, as the health check does, loads none. The analysis tests refuse every connection but one to their own server on 127.0.0.1 (`tests/analysis/conftest.py`).
 6. **CLIP's input** comes from constants in `models.py`: `CLIP_EDGE` (shorter edge to 224 px, bicubic, then the centre 224 by 224), `CLIP_MEAN` and `CLIP_STD`. The export's `preprocessor_config.json` holds nothing else, so it is not fetched.
 7. `GET /api/health` lists the files that are missing or the wrong size in `models_not_ready` ([api.md](api.md) §4.1).
@@ -259,7 +290,7 @@ Each is an `ImageRollError` with a message and a hint. `AnalysisError` is their 
 | `RollFolderMissingError` | `00_inbox/<roll>/` is not a folder |
 | `TuningFileError` | the tuning file is unreadable or holds an unusable value |
 | `PreviewCacheError` | a proxy cannot be written to the cache |
-| `ModelFileError` | a model file cannot be fetched or written, or is missing or the wrong size when a session opens it |
+| `ModelFileError` | a model file cannot be fetched or written, or is missing or the wrong size when an analysis starts (§4.1) or a session opens it |
 
 ## 13. What is unverified
 
@@ -267,8 +298,8 @@ Each is an `ImageRollError` with a message and a hint. `AnalysisError` is their 
 2. **Embedded previews of real RAW files.** Whether a given camera's RAW carries a full-size embedded JPEG, and whether that JPEG carries its own EXIF orientation, is unchecked. A camera that stores the rotation only in the RAW would give a sideways proxy for a RAW-only shot.
 3. **The thresholds.** The blur floor, the reason thresholds, the burst gap and the hash distance were chosen on generated images and a few desktop wallpapers. The first real roll, `2026-05-04_x100vi_02`, showed that the absolute sharpness curve left a burst's ranks a median 0.21 points apart, which led to the roll's scale (§5.2), and that nothing in it fell below the blur floor or "Soft". Its exposure score was 0.995 or more for 74% of frames (exactly 1.0 for 14%), so exposure separates few frames; that is unchanged. A frame with shallow depth of field can score low on whole-frame sharpness while its subject is sharp.
 4. **The roll's sharpness scale.** Its percentiles, tails and narrowest spread were chosen on a generated roll shaped like the real one, not on the real roll's stored values. On a copy of that roll's catalogue the scale changed the pick in 6 of 139 groups of two or more shots, and widened the median gap between first and second place in groups of three or more from 0.21 to 0.46 points. Inside a group of equal exposure the order changes only where the old score rounded to a tie (§5.2). The roll's 16 keepers were a demo selection, not real choices, so they cannot say whether the picks got better: that needs a roll culled for real.
-5. **Speed on the homelab CPU.** Making a real roll's previews from the dataset took 0.84 s a shot on the guest (908 shots of `2026-05-04_x100vi_02`). The candidate models for the next signals were timed there one by one ([journal](../journal/261217-model-measurements.md) §2); a whole `analyse` of a full-resolution roll is untimed.
+5. **Speed on the homelab CPU.** Making a real roll's previews from the dataset took 0.84 s a shot on the guest (908 shots of `2026-05-04_x100vi_02`). The candidate models for the next signals were timed there one by one ([journal](../journal/261217-model-measurements.md) §2); a whole `analyse` of a full-resolution roll is untimed. The `roll_analysed` event's `seconds` (§1) will time it pass by pass.
 6. **Other rendered formats.** JPEG, HEIC, 8-bit TIFF and 16-bit greyscale TIFF and PNG are tested, each from a file Pillow wrote. A 16-bit colour TIFF, AVIF and JPEG XL are untested, and a file Pillow cannot decode becomes a shot with no preview.
 7. **Real video.** Posters are tested on clips PyAV writes (MPEG-4 Part 2 in MOV, MP4, Matroska and AVI), with each quarter-turn display rotation. No camera or phone clip has been through this code, neither an X100VI MOV nor an iPhone's. An HDR clip's frame becomes 8-bit RGB with no tone mapping and can look flat. Reaching the frame at 1 second decodes every frame before it, and its cost on the homelab CPU is untimed.
 8. **Near-duplicates.** A difference hash catches frames that are almost the same picture. Two framings of one scene need embeddings: on the real roll CLIP ViT-B/32 merged groups that John marked right 94 times in 98 ([journal](../journal/261217-model-measurements.md) §3), and it is not built yet.
-9. **The model files on the guest.** `models fetch` has downloaded all five from their real addresses on the Mac, and each opened in a session there. It has not run on the guest, and no model has run inside `analyse`.
+9. **The model files on the guest.** `models fetch` has downloaded all five from their real addresses on the Mac, and each opened in a session there. It has not run on the guest, and no real model has run inside `analyse`: the run's model passes are tested with fakes and with a tiny identity model in a real session.

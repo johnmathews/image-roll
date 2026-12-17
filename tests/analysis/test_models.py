@@ -38,51 +38,8 @@ from image_roll.analysis.models import (
 from image_roll.config import ENV_MODELS_DIR, ENV_PHOTOS_ROOT
 from tests.analysis.conftest import LOOPBACK, NetworkGuard
 
-# --- a tiny ONNX model, written by hand ------------------------------------------------------
-#
-# The ``onnx`` package is not a dependency, so the test writes the protobuf itself: a model
-# whose one Identity node passes a float[1] input ``x`` through to its output ``y``.
-
-
-def _varint(value: int) -> bytes:
-    out = bytearray()
-    while True:
-        byte, value = value & 0x7F, value >> 7
-        if not value:
-            out.append(byte)
-            return bytes(out)
-        out.append(byte | 0x80)
-
-
-def _field(number: int, value: int | bytes) -> bytes:
-    """One protobuf field: a varint for an int, length-delimited for bytes."""
-    if isinstance(value, int):
-        return _varint(number << 3) + _varint(value)
-    return _varint(number << 3 | 2) + _varint(len(value)) + value
-
-
-def identity_model() -> bytes:
-    float_1 = _field(1, _field(1, 1) + _field(2, _field(1, _field(1, 1))))  # TypeProto
-    x = _field(1, b"x") + _field(2, float_1)  # ValueInfoProto
-    y = _field(1, b"y") + _field(2, float_1)
-    node = _field(1, b"x") + _field(2, b"y") + _field(4, b"Identity")  # NodeProto
-    graph = _field(1, node) + _field(2, b"tiny") + _field(11, x) + _field(12, y)  # GraphProto
-    return _field(1, 8) + _field(7, graph) + _field(8, _field(2, 13))  # IR 8, opset 13
-
-
-TINY = identity_model()
-
-
-def pinned(name: str, data: bytes, url: str = "http://unused.invalid/") -> ModelFile:
-    """A pinned file for ``data``: its size and SHA-256, under ``name``."""
-    return ModelFile(
-        name=name,
-        url=url,
-        sha256=hashlib.sha256(data).hexdigest(),
-        size=len(data),
-        licence="test data",
-    )
-
+# A tiny ONNX model, written by hand: one Identity node from ``x`` to ``y``, float[1] each.
+from tests.analysis.model_fakes import TINY, pinned
 
 # --- a server on 127.0.0.1 -------------------------------------------------------------------
 

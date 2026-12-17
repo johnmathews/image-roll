@@ -4,9 +4,10 @@ A signal turns a :class:`Frame` into a :class:`Reading`: the raw value, a score
 from 0 to 1 where 1 is best, and short reasons in plain words. The store keeps
 every reading, so a re-rank needs no image. ``docs/analysis.md`` §4 and §10.
 
-This version has two signals, both plain numpy on the greyscale frame. The
-model-based ones (faces, saliency, embeddings) are a later plan and plug in
-here.
+The two cheap signals here are plain numpy on the greyscale frame, measured in the run's
+single pass over the roll. A signal that needs a model is a model signal
+(:mod:`image_roll.analysis.model_passes`), which runs in a pass of its own. Both kinds are
+:class:`Weighted`: the tuning file weighs them alike.
 """
 
 from __future__ import annotations
@@ -69,8 +70,8 @@ class Reading:
         return SignalValue(name=name, value=self.value, score=self.score, reasons=self.reasons)
 
 
-class Signal(Protocol):
-    """One thing measured on a frame."""
+class Weighted(Protocol):
+    """What the tuning file knows of a signal, cheap or model: its name and default weight."""
 
     @property
     def name(self) -> str:
@@ -79,6 +80,10 @@ class Signal(Protocol):
     @property
     def default_weight(self) -> float:
         """The weight a tuning file gets when it does not name the signal."""
+
+
+class Signal(Weighted, Protocol):
+    """One thing measured on a frame, in the run's single pass over the roll."""
 
     def measure(self, frame: Frame) -> Reading:
         """Measure one frame."""
@@ -147,5 +152,6 @@ class Exposure:
         return Reading(value, max(0.0, 1.0 - value / self.WORST), reasons)
 
 
-#: The signals an analysis run measures, in the order their readings are stored.
+#: The cheap signals an analysis run measures, in the order their readings are stored. The
+#: model signals' readings follow them (``model_passes.DEFAULT_MODEL_SIGNALS``).
 DEFAULT_SIGNALS: tuple[Signal, ...] = (Sharpness(), Exposure())

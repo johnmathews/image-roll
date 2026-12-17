@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 import re
+import weakref
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -14,12 +17,14 @@ from PIL import Image
 import image_roll.analysis
 from image_roll.analysis.errors import (
     AnalysisError,
+    ModelFileError,
     RollFolderMissingError,
     RollNotAnalysableError,
     RollNotAnalysedError,
     TuningFileError,
 )
 from image_roll.analysis.grouping import hamming, hash_from_hex
+from image_roll.analysis.models import ModelFile, OnnxSession
 from image_roll.analysis.preview import (
     CACHE_VERSION,
     ProxySize,
@@ -46,7 +51,13 @@ from image_roll.analysis.scoring import (
     save_tuning,
     sharpness_scale,
 )
-from image_roll.analysis.signals import DEFAULT_SIGNALS, REASON_HIGHLIGHTS, Frame, Reading
+from image_roll.analysis.signals import (
+    DEFAULT_SIGNALS,
+    REASON_HIGHLIGHTS,
+    Frame,
+    Reading,
+    Weighted,
+)
 from image_roll.catalogue.analysis_models import (
     AnalysisGroup,
     GroupKind,
@@ -78,6 +89,16 @@ from tests.analysis.conftest import (
     tree,
     video_shot,
     with_white_block,
+)
+from tests.analysis.model_fakes import (
+    TINY,
+    FakeModelSignal,
+    FakeOpener,
+    Scorer,
+    fake_file,
+    in_turn,
+    pinned,
+    place,
 )
 from tests.support.decisions import store_old_reject
 
@@ -868,7 +889,13 @@ def test_a_first_analysis_moves_the_roll_to_analysed_and_logs_one_event_with_the
         (ROLL_ANALYSED, ACTOR),
     ]
     assert (events[1].old, events[1].new) == ("ingested", "analysed")
-    assert events[2].detail == {
+    detail = dict(events[2].detail)
+    # How long the run took: with no model signal, the cheap pass and the whole run.
+    seconds = detail.pop("seconds")
+    assert seconds == summary.seconds
+    assert list(seconds) == ["cheap_pass", "total"]
+    assert 0 <= seconds["cheap_pass"] <= seconds["total"]
+    assert detail == {
         "shots": 6,
         "groups": 2,
         "no_preview": 1,
@@ -1096,6 +1123,323 @@ def test_a_raw_decoder_can_be_passed_in(
     assert result_for(catalogue, roll.id, "r").has_preview is True
     assert isinstance(RawpyDecoder(), object)
     assert [name for name, _ in decoder.calls] == ["embedded_preview"]
+
+
+# --- model signals -------------------------------------------------------------------------
+
+DETECTOR, LANDMARKS = fake_file("detector.onnx"), fake_file("landmarks.onnx", 80)
+MASK = fake_file("mask.onnx", 96)
+
+
+def with_a_large_frame() -> list[NewShot]:
+    """The burst of five, a RAW nothing reads, a video, and a frame larger than a preview."""
+    return [
+        *burst_of_five(),
+        raw_shot("unreadable", b"junk" * 100, at(60)),
+        video_shot("clip", at(90)),
+        jpeg_shot("large", scene(7, (2400, 1600)), at(120)),
+    ]
+
+
+def signal_names(catalogue: Catalogue, roll_id: int, key: str) -> list[str]:
+    return [signal.name for signal in result_for(catalogue, roll_id, key).signals]
+
+
+def test_with_no_model_signal_configured_no_model_file_is_needed(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
+) -> None:
+    roll = make_roll(ROLL, burst_of_five())
+    assert not settings.models_dir.exists()
+
+    analyse_roll(settings, catalogue, ROLL)
+
+    assert not settings.models_dir.exists()
+    assert signal_names(catalogue, roll.id, "burst3") == ["sharpness", "exposure"]
+
+
+def test_model_signals_load_one_at_a_time_and_each_lets_go_before_the_next_loads(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
+) -> None:
+    roll = make_roll(ROLL, with_a_large_frame())
+    opener = FakeOpener()
+    faces = FakeModelSignal("faces", (DETECTOR, LANDMARKS), opener=opener)
+    subject = FakeModelSignal("subject", (MASK,), opener=opener)
+    place(settings.models_dir, DETECTOR, LANDMARKS, MASK)
+    threaded = replace(settings, analysis_threads=3)
+
+    analyse_roll(threaded, catalogue, ROLL, model_signals=(faces, subject), open_model=opener)
+
+    # The face signal's two models load together and go together, then the subject's loads.
+    assert opener.events[:2] == [("load", "detector.onnx"), ("load", "landmarks.onnx")]
+    assert set(opener.events[2:4]) == {("release", "detector.onnx"), ("release", "landmarks.onnx")}
+    assert opener.events[4:] == [("load", "mask.onnx"), ("release", "mask.onnx")]
+    assert set(faces.live) == {frozenset({"detector.onnx", "landmarks.onnx"})}
+    assert set(subject.live) == {frozenset({"mask.onnx"})}
+    assert opener.live == set()
+    assert faces.loads == [["detector.onnx", "landmarks.onnx"]]
+    assert opener.calls == [
+        ("detector.onnx", settings.models_dir, 3),
+        ("landmarks.onnx", settings.models_dir, 3),
+        ("mask.onnx", settings.models_dir, 3),
+    ]
+    # Each looks at every photo shot with a preview, once, through its 2048 px preview.
+    assert len(faces.sizes) == len(subject.sizes) == 6
+    assert max(max(size) for size in faces.sizes) == 2048
+    for key in ("burst1", "burst3", "large"):
+        assert signal_names(catalogue, roll.id, key) == [
+            "sharpness",
+            "exposure",
+            "faces",
+            "subject",
+        ]
+    assert result_for(catalogue, roll.id, "unreadable").signals == ()
+    assert result_for(catalogue, roll.id, "clip").signals == ()
+
+
+def test_a_model_signals_reading_is_stored_weighted_and_kept_by_a_rerank(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll, opens: ImageOpens
+) -> None:
+    roll = make_roll(ROLL, burst_of_five())
+    opener = FakeOpener()
+    # The sharp third frame is the one the model dislikes.
+    faces = FakeModelSignal("faces", (DETECTOR,), opener=opener, score=in_turn(1, 1, 0, 1, 1))
+    place(settings.models_dir, DETECTOR)
+    signals: tuple[Weighted, ...] = (*DEFAULT_SIGNALS, faces)
+    weighted = {"sharpness": 0.8, "exposure": 0.2, "faces": 5.0}
+    save_tuning(settings.weights_file, replace(default_tuning(signals), weights=weighted), signals)
+
+    analyse_roll(settings, catalogue, ROLL, model_signals=(faces,), open_model=opener)
+
+    disliked = result_for(catalogue, roll.id, "burst3")
+    assert disliked.signals[-1] == SignalValue("faces", 0.0, 0.0, ("faces low",))
+    assert disliked.reasons[-1] == "faces low"
+    assert result_for(catalogue, roll.id, "burst2").suggestion is Suggestion.PICK
+    assert disliked.suggestion is Suggestion.NONE
+    loads = list(opener.events)
+    opens.clear()
+    save_tuning(
+        settings.weights_file,
+        replace(default_tuning(signals), weights={**weighted, "faces": 0.0}),
+        signals,
+    )
+
+    rerank_roll(settings, catalogue, ROLL, signals=signals)
+
+    assert result_for(catalogue, roll.id, "burst3").suggestion is Suggestion.PICK
+    assert result_for(catalogue, roll.id, "burst3").signals == disliked.signals
+    assert opener.events == loads  # a re-rank loads no model
+    assert len(opens) == 0
+
+
+def test_a_model_signal_with_nothing_to_say_about_a_shot_stores_no_reading_for_it(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
+) -> None:
+    roll = make_roll(
+        ROLL, [jpeg_shot("small", scene(1), at(0)), jpeg_shot("other", scene(2), at(60))]
+    )
+    opener = FakeOpener()
+    faces = FakeModelSignal("faces", (DETECTOR,), opener=opener, score=in_turn(0.9, None))
+    place(settings.models_dir, DETECTOR)
+
+    analyse_roll(settings, catalogue, ROLL, model_signals=(faces,), open_model=opener)
+
+    assert signal_names(catalogue, roll.id, "small") == ["sharpness", "exposure", "faces"]
+    assert signal_names(catalogue, roll.id, "other") == ["sharpness", "exposure"]
+    assert result_for(catalogue, roll.id, "other").score is not None
+
+
+def test_a_missing_or_wrong_model_file_refuses_the_roll_before_any_preview_is_made(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll, opens: ImageOpens
+) -> None:
+    roll = make_roll(ROLL, burst_of_five())
+    opener = FakeOpener()
+    faces = FakeModelSignal("faces", (DETECTOR, LANDMARKS), opener=opener)
+    subject = FakeModelSignal("subject", (MASK,), opener=opener)
+    place(settings.models_dir, DETECTOR)
+    MASK.path(settings.models_dir).write_bytes(b"cut short")
+
+    with pytest.raises(ModelFileError) as caught:
+        analyse_roll(settings, catalogue, ROLL, model_signals=(faces, subject), open_model=opener)
+
+    error = caught.value
+    assert isinstance(error, ImageRollError)
+    assert ROLL in error.message
+    assert "landmarks.onnx is missing" in error.message
+    assert f"mask.onnx is wrong: 9 bytes, expected {MASK.size}" in error.message
+    assert "detector.onnx" not in error.message
+    assert str(settings.models_dir) in error.message
+    assert error.hint is not None
+    assert "image-roll models fetch" in error.hint
+    # Refused before anything was read or written.
+    assert len(opens) == 0
+    assert tree(settings.previews) == {}
+    assert opener.events == []
+    assert not settings.weights_file.exists()
+    assert catalogue.get_roll(ROLL).state is RollState.INGESTED
+    assert catalogue.list_analysis_groups(roll.id) == []
+    assert [event.action for event in catalogue.events(roll_id=roll.id)] == ["roll_created"]
+
+
+def test_a_roll_with_no_photo_preview_checks_the_model_files_and_loads_no_model(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
+) -> None:
+    make_roll(ROLL, [raw_shot("unreadable", b"junk" * 100, at(0)), video_shot("clip", at(60))])
+    opener = FakeOpener()
+    faces = FakeModelSignal("faces", (DETECTOR,), opener=opener)
+
+    with pytest.raises(ModelFileError):
+        analyse_roll(settings, catalogue, ROLL, model_signals=(faces,), open_model=opener)
+    place(settings.models_dir, DETECTOR)
+    summary = analyse_roll(settings, catalogue, ROLL, model_signals=(faces,), open_model=opener)
+
+    assert opener.events == []
+    assert (summary.shots, summary.no_preview, summary.videos) == (1, 1, 1)
+    assert set(summary.seconds) == {"cheap_pass", "faces", "total"}
+
+
+class Stopwatch:
+    """A clock that moves only when a test moves it."""
+
+    def __init__(self) -> None:
+        self.now = 100.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def spend(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class Ticking:
+    """A cheap signal that takes one second of the stopwatch per frame."""
+
+    name = "ticking"
+    default_weight = 0.0
+
+    def __init__(self, clock: Stopwatch) -> None:
+        self.clock = clock
+
+    def measure(self, frame: Frame) -> Reading:
+        self.clock.spend(1.0)
+        return Reading(0.0, 0.5)
+
+
+def test_the_run_records_the_seconds_of_the_cheap_pass_of_each_model_pass_and_of_the_whole(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    roll = make_roll(
+        ROLL,
+        [
+            jpeg_shot("a", scene(1), at(0)),
+            jpeg_shot("b", scene(2), at(60)),
+            raw_shot("unreadable", b"junk" * 100, at(120)),
+            jpeg_shot("c", scene(3), at(180)),
+            video_shot("clip", at(240)),
+        ],
+    )
+    clock = Stopwatch()
+    monkeypatch.setattr("image_roll.analysis.run.perf_counter", clock)
+
+    def costing(seconds: float) -> Scorer:
+        def score(_preview: Image.Image) -> float:
+            clock.spend(seconds)
+            return 0.5
+
+        return score
+
+    opener = FakeOpener()
+    faces = FakeModelSignal("faces", (DETECTOR,), opener=opener, score=costing(2.0))
+    subject = FakeModelSignal("subject", (MASK,), opener=opener, score=costing(0.25))
+    place(settings.models_dir, DETECTOR, MASK)
+
+    summary = analyse_roll(
+        settings,
+        catalogue,
+        ROLL,
+        signals=(*DEFAULT_SIGNALS, Ticking(clock)),
+        model_signals=(faces, subject),
+        open_model=opener,
+    )
+
+    # Three photo shots have a preview: each pass spends its cost on each of them.
+    expected = {"cheap_pass": 3.0, "faces": 6.0, "subject": 0.75, "total": 9.75}
+    assert summary.seconds == expected
+    assert list(summary.seconds) == list(expected)
+    (event,) = [e for e in catalogue.events(roll_id=roll.id) if e.action == ROLL_ANALYSED]
+    assert event.detail["seconds"] == expected
+    tuned: tuple[Weighted, ...] = (*DEFAULT_SIGNALS, Ticking(clock), faces, subject)
+    assert rerank_roll(settings, catalogue, ROLL, signals=tuned).seconds == {}
+
+
+class MeanGrey:
+    """A model signal on the tiny identity model, which hands back the preview's mean grey."""
+
+    name = "mean_grey"
+    default_weight = 0.0
+
+    def __init__(self, file: ModelFile) -> None:
+        self.files = (file,)
+        #: The intra-op thread count of each session it was given.
+        self.threads: list[int] = []
+        #: A weak reference to each session it was given, to see that it was freed.
+        self.sessions: list[weakref.ref[Any]] = []
+
+    def load(self, sessions: Sequence[OnnxSession]) -> Callable[[Image.Image], Reading | None]:
+        (session,) = sessions
+        raw: Any = session
+        self.threads.append(raw.get_session_options().intra_op_num_threads)
+        self.sessions.append(weakref.ref(raw))
+
+        def measure(preview: Image.Image) -> Reading:
+            level = float(np.asarray(preview.convert("L"), dtype=np.float64).mean()) / 255.0
+            (out,) = session.run(None, {"x": np.asarray([level], dtype=np.float32)})
+            value = float(out[0])
+            return Reading(value=value, score=value)
+
+        return measure
+
+
+def test_a_model_signal_runs_a_real_onnx_runtime_session_through_the_opener(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
+) -> None:
+    dark = Image.fromarray((np.asarray(scene(1)) * 0.3).astype(np.uint8))
+    roll = make_roll(ROLL, [jpeg_shot("dark", dark, at(0)), jpeg_shot("light", scene(2), at(60))])
+    identity = pinned("identity.onnx", TINY)
+    settings.models_dir.mkdir()
+    identity.path(settings.models_dir).write_bytes(TINY)
+    signal = MeanGrey(identity)
+
+    # No opener passed: the run opens the model through models.open_session.
+    analyse_roll(replace(settings, analysis_threads=1), catalogue, ROLL, model_signals=(signal,))
+
+    for key in ("dark", "light"):
+        result = result_for(catalogue, roll.id, key)
+        preview = proxy_path(settings, catalogue, result.shot_id, ProxySize.PREVIEW)
+        assert preview is not None
+        with Image.open(preview) as image:
+            level = float(np.asarray(image.convert("L"), dtype=np.float64).mean()) / 255.0
+        (reading,) = [signal for signal in result.signals if signal.name == "mean_grey"]
+        assert reading.value == pytest.approx(level, abs=1e-6)
+    assert result_for(catalogue, roll.id, "dark").signals[-1].value < 0.3
+    assert signal.threads == [1]
+    assert [session() for session in signal.sessions] == [None]  # freed once the pass ended
+
+
+def test_two_signals_of_one_name_are_refused_before_anything_is_opened(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll, opens: ImageOpens
+) -> None:
+    make_roll(ROLL, burst_of_five())
+    opener = FakeOpener()
+    place(settings.models_dir, DETECTOR)
+
+    for clash in ("exposure", "cheap_pass", "total"):
+        model = FakeModelSignal(clash, (DETECTOR,), opener=opener)
+        with pytest.raises(ValueError, match=repr(clash)):
+            analyse_roll(settings, catalogue, ROLL, model_signals=(model,), open_model=opener)
+
+    assert len(opens) == 0
+    assert opener.events == []
+    assert catalogue.get_roll(ROLL).state is RollState.INGESTED
 
 
 # --- camera-agnostic and single-process ----------------------------------------------------

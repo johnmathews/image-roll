@@ -21,7 +21,8 @@ import numpy as np
 
 from image_roll.analysis.errors import TuningFileError
 from image_roll.analysis.grouping import HASH_BITS
-from image_roll.analysis.signals import DEFAULT_SIGNALS, REASON_SOFT, SHARPNESS, Signal
+from image_roll.analysis.model_passes import DEFAULT_MODEL_SIGNALS
+from image_roll.analysis.signals import DEFAULT_SIGNALS, REASON_SOFT, SHARPNESS, Weighted
 from image_roll.catalogue.analysis_models import ShotRanking, SignalValue, Suggestion
 
 REASON_BLURRY = "Blurry"
@@ -32,6 +33,9 @@ _BLUR_FLOOR = "blur_floor"
 _BURST_GAP = "burst_gap_seconds"
 _SIMILAR_DISTANCE = "similar_distance"
 _KEYS = (_WEIGHTS, _BLUR_FLOOR, _BURST_GAP, _SIMILAR_DISTANCE)
+
+#: Every signal the tuning file weighs, cheap and model: their names are its legal weights.
+TUNED_SIGNALS: tuple[Weighted, ...] = (*DEFAULT_SIGNALS, *DEFAULT_MODEL_SIGNALS)
 
 DEFAULT_BLUR_FLOOR = 0.05
 DEFAULT_BURST_GAP_SECONDS = 2.0
@@ -60,12 +64,12 @@ class Tuning:
         }
 
 
-def default_tuning(signals: Sequence[Signal] = DEFAULT_SIGNALS) -> Tuning:
+def default_tuning(signals: Sequence[Weighted] = TUNED_SIGNALS) -> Tuning:
     """The tuning a new dataset starts with."""
     return Tuning(weights={signal.name: signal.default_weight for signal in signals})
 
 
-def load_tuning(path: Path, signals: Sequence[Signal] = DEFAULT_SIGNALS) -> Tuning:
+def load_tuning(path: Path, signals: Sequence[Weighted] = TUNED_SIGNALS) -> Tuning:
     """Read the tuning file, writing it with the defaults first when it is missing.
 
     A key left out keeps its default. Anything else unusable raises
@@ -86,7 +90,7 @@ def load_tuning(path: Path, signals: Sequence[Signal] = DEFAULT_SIGNALS) -> Tuni
     return _from_json(path, data, signals)
 
 
-def save_tuning(path: Path, tuning: Tuning, signals: Sequence[Signal] = DEFAULT_SIGNALS) -> None:
+def save_tuning(path: Path, tuning: Tuning, signals: Sequence[Weighted] = TUNED_SIGNALS) -> None:
     """Check ``tuning`` and write it to ``path`` in one step, so no reader sees half a file."""
     checked = _from_json(path, tuning.as_json(), signals)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -103,7 +107,7 @@ def save_tuning(path: Path, tuning: Tuning, signals: Sequence[Signal] = DEFAULT_
         ) from error
 
 
-def _from_json(path: Path, data: object, signals: Sequence[Signal]) -> Tuning:
+def _from_json(path: Path, data: object, signals: Sequence[Weighted]) -> Tuning:
     if not isinstance(data, dict):
         raise _unusable(path, "it must hold one JSON object with the keys " + ", ".join(_KEYS))
     unknown = sorted(str(key) for key in data if key not in _KEYS)

@@ -1,6 +1,6 @@
 # Development
 
-**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-16 ([CI workflow](../.github/workflows/ci.yml) runs the same commands; the settings table read against `src/`). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`, `scripts/check_docs.py`, `scripts/measure_models.py`.
+**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-17 ([CI workflow](../.github/workflows/ci.yml) runs the same commands; the settings table read against `src/`). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`, `scripts/check_docs.py`, `scripts/measure_models.py`.
 
 > Purpose
 >
@@ -63,6 +63,7 @@ CI runs them in these jobs:
 | `IMAGE_ROLL_PHOTOS_ROOT` | the dataset root | required |
 | `IMAGE_ROLL_CATALOGUE_DB` | path of the catalogue database | `<root>/10_cull/catalogue.db` |
 | `IMAGE_ROLL_MODELS_DIR` | the folder of the model files analysis runs, which `image-roll models fetch` fills ([analysis.md](analysis.md) §11) | `models/` beside the catalogue |
+| `IMAGE_ROLL_ANALYSIS_THREADS` | the intra-op threads of each model session analysis opens, a whole number of 1 or more. Analysis runs one model at a time ([analysis.md](analysis.md) §4.1) | `2` |
 | `IMAGE_ROLL_EXIFTOOL` | exiftool binary | `exiftool` |
 | `IMAGE_ROLL_IMMICH_GO` | immich-go binary | `immich-go` |
 | `IMAGE_ROLL_IMMICH_SERVER` | Immich server URL | none |

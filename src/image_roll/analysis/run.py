@@ -2,10 +2,12 @@
 
 ``analyse_roll`` looks at every photo shot through its proxy, groups those shots,
 ranks each group and stores the results. A video gets a poster and nothing more:
-it is never measured, grouped with photos, scored or ranked (ADR-0021).
-``rerank_roll`` redoes only the ranking, from the stored readings, and opens no
-image. Both run in the calling process, one image at a time: there are no worker
-processes. ``docs/analysis.md`` §1 and §7.
+it is never measured, grouped with photos, scored or ranked (ADR-0021). The cheap
+signals are measured in one pass over the roll; each model signal then takes a
+pass of its own, one model at a time (``model_passes``). ``rerank_roll`` redoes
+only the ranking, from the stored readings, and opens no image and no model. Both
+run in the calling process, one image at a time: there are no worker processes.
+``docs/analysis.md`` §1, §4.1 and §7.
 
 Neither sets a decision. What they store is a suggestion for the reviewer.
 """
@@ -14,15 +16,26 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass, field, replace
+from time import perf_counter
+from typing import Any
 
 from image_roll.analysis.errors import (
+    ModelFileError,
     RollFolderMissingError,
     RollNotAnalysableError,
     RollNotAnalysedError,
 )
 from image_roll.analysis.grouping import Member, difference_hash, group_shots, hash_to_hex
+from image_roll.analysis.model_passes import (
+    DEFAULT_MODEL_SIGNALS,
+    ModelSignal,
+    SessionOpener,
+    files_not_ready,
+    run_model_pass,
+)
+from image_roll.analysis.models import FETCH_COMMAND, ModelCheck, ModelState, open_session
 from image_roll.analysis.preview import (
     Proxies,
     RawDecoder,
@@ -30,13 +43,14 @@ from image_roll.analysis.preview import (
     ensure_proxies,
 )
 from image_roll.analysis.scoring import (
+    TUNED_SIGNALS,
     Candidate,
     Tuning,
     load_tuning,
     rank_group,
     sharpness_scale,
 )
-from image_roll.analysis.signals import DEFAULT_SIGNALS, Signal, load_frame
+from image_roll.analysis.signals import DEFAULT_SIGNALS, Signal, Weighted, load_frame
 from image_roll.catalogue.analysis_models import (
     AnalysisGroup,
     AnalysisGroupDraft,
@@ -63,6 +77,9 @@ from image_roll.progress.writer import Progress
 ACTOR = "analysis"
 ROLL_ANALYSED = "roll_analysed"
 ROLL_RERANKED = "roll_reranked"
+#: The keys of ``RollSummary.seconds`` that are not a model signal's name.
+CHEAP_PASS = "cheap_pass"
+TOTAL = "total"
 
 logger = logging.getLogger("image_roll.analysis")
 
@@ -87,10 +104,20 @@ class RollSummary:
     previews_reused: int = 0
     picks: int = 0
     suggested_rejects: int = 0
+    #: How long an analysis took, in seconds: ``cheap_pass`` (every shot's proxies and cheap
+    #: signals, and every video's poster), each model signal's pass under its name, then
+    #: ``total``. Empty for a re-rank. No two runs take the same time, so it is not compared.
+    seconds: Mapping[str, float] = field(default_factory=dict, compare=False)
 
     def counts(self) -> dict[str, int]:
-        """The numbers, for the event log."""
-        return {name: value for name, value in asdict(self).items() if name != "roll"}
+        """The numbers."""
+        return {
+            name: value for name, value in asdict(self).items() if name not in ("roll", "seconds")
+        }
+
+    def detail(self) -> dict[str, Any]:
+        """What the event log keeps of an analysis: the numbers, then the seconds."""
+        return {**self.counts(), "seconds": dict(self.seconds)}
 
 
 #: The states of a roll whose review is over and whose files leave the inbox.
@@ -110,6 +137,8 @@ def analyse_roll(
     roll_name: str,
     *,
     signals: Sequence[Signal] = DEFAULT_SIGNALS,
+    model_signals: Sequence[ModelSignal] = DEFAULT_MODEL_SIGNALS,
+    open_model: SessionOpener = open_session,
     raw_decoder: RawDecoder | None = None,
     progress: Progress | None = None,
 ) -> RollSummary:
@@ -119,16 +148,31 @@ def analyse_roll(
     gets a poster in a group of its own, and is never scored. A shot that gives
     no image is stored with the reason and no score. Raises an
     :class:`~image_roll.analysis.errors.AnalysisError` for a roll that is past
-    review (approved, uploaded, closed), a missing roll folder, an unusable
-    tuning file or a preview cache that cannot be written.
+    review (approved, uploaded, closed), a missing roll folder, a model file that
+    a model signal needs and is missing or the wrong size, an unusable tuning file
+    or a preview cache that cannot be written. All but the last are raised before
+    any image is opened.
 
-    ``progress`` is told each shot looked at and how the run ended
-    (``docs/ingest.md`` §9). Left out, nothing is reported.
+    The cheap ``signals`` are measured in one pass over the roll. Each of
+    ``model_signals`` then takes a pass of its own: ``open_model`` opens its
+    models with ``settings.analysis_threads`` threads, and they are let go
+    before the next one's open. ``progress`` is told each shot looked at, in
+    each pass, and how the run ended (``docs/ingest.md`` §9). Left out, nothing
+    is reported.
     """
     report = Progress() if progress is None else progress
     report.start(Phase.ANALYSING)
     try:
-        summary = _analyse(settings, catalogue, roll_name, signals, raw_decoder, report)
+        summary = _analyse(
+            settings,
+            catalogue,
+            roll_name,
+            signals,
+            model_signals,
+            open_model,
+            raw_decoder,
+            report,
+        )
     except BaseException as error:
         report.fail(error)
         raise
@@ -141,9 +185,13 @@ def _analyse(
     catalogue: Catalogue,
     roll_name: str,
     signals: Sequence[Signal],
+    model_signals: Sequence[ModelSignal],
+    open_model: SessionOpener,
     raw_decoder: RawDecoder | None,
     report: Progress,
 ) -> RollSummary:
+    began = perf_counter()
+    _check_names(signals, model_signals)
     roll = _reviewable(catalogue, roll_name, "analyse")
     folder = settings.inbox / roll.name
     if not folder.is_dir():
@@ -153,7 +201,9 @@ def _analyse(
             hint="Check that the photos dataset is mounted and that the roll's folder is "
             "still in 00_inbox. A roll under review keeps its folder there until it is closed.",
         )
-    tuning = load_tuning(settings.weights_file, signals)
+    # Every model file is checked before any image is opened or tuning file written.
+    _check_model_files(settings, roll, model_signals)
+    tuning = load_tuning(settings.weights_file, (*signals, *model_signals))
     decoder = raw_decoder if raw_decoder is not None else RawpyDecoder()
 
     files: dict[int, list[FileRecord]] = {}
@@ -163,6 +213,7 @@ def _analyse(
     stills = [shot for shot in shots if shot.shape is not ShotShape.VIDEO]
     videos = [shot for shot in shots if shot.shape is ShotShape.VIDEO]
     report.phase(Phase.ANALYSING, files_total=len(shots))
+    cheap = perf_counter()
     seen: list[tuple[ShotAnalysisDraft, Proxies | None]] = []
     for shot in stills:
         seen.append(_look_at(settings, roll, shot, files[shot.id], signals, decoder))
@@ -171,8 +222,32 @@ def _analyse(
     for shot in videos:
         posters.append(_poster(settings, roll, shot, files[shot.id], decoder))
         report.advance(files=1)
+    seconds = {CHEAP_PASS: perf_counter() - cheap}
 
     by_shot = {draft.shot_id: draft for draft, _ in seen}
+    # The model passes run once every preview exists and before grouping, so a pass whose
+    # result feeds grouping rather than the score belongs here too (docs/analysis.md §4.1).
+    previews = [(draft.shot_id, proxies.preview) for draft, proxies in seen if proxies is not None]
+    for signal in model_signals:
+        started = perf_counter()
+        if previews:
+            report.phase(Phase.ANALYSING, files_total=len(previews))
+        readings = run_model_pass(
+            signal,
+            previews,
+            directory=settings.models_dir,
+            threads=settings.analysis_threads,
+            opener=open_model,
+            measured=lambda: report.advance(files=1),
+        )
+        for shot_id, reading in readings.items():
+            if reading is not None:
+                draft = by_shot[shot_id]
+                by_shot[shot_id] = replace(
+                    draft, signals=(*draft.signals, reading.named(signal.name))
+                )
+        seconds[signal.name] = perf_counter() - started
+
     hashes = {shot_id: draft.dhash for shot_id, draft in by_shot.items()}
     grouped = group_shots(
         [
@@ -210,16 +285,20 @@ def _analyse(
     catalogue.set_roll_state(roll.id, RollState.ANALYSED, actor=ACTOR)
     made = sum(1 for _, proxies in (*seen, *posters) if proxies is not None and not proxies.reused)
     reused = sum(1 for _, proxies in (*seen, *posters) if proxies is not None and proxies.reused)
-    summary = _summary(
-        roll,
-        shots,
-        [ranking for group in groups[:photo_groups] for ranking in group.shots],
-        groups=photo_groups,
-        videos_no_poster=sum(1 for draft, _ in posters if draft.source_file_id is None),
-        previews_made=made,
-        previews_reused=reused,
+    seconds[TOTAL] = perf_counter() - began
+    summary = replace(
+        _summary(
+            roll,
+            shots,
+            [ranking for group in groups[:photo_groups] for ranking in group.shots],
+            groups=photo_groups,
+            videos_no_poster=sum(1 for draft, _ in posters if draft.source_file_id is None),
+            previews_made=made,
+            previews_reused=reused,
+        ),
+        seconds={name: round(value, 3) for name, value in seconds.items()},
     )
-    catalogue.record_event(ROLL_ANALYSED, actor=ACTOR, roll_id=roll.id, detail=summary.counts())
+    catalogue.record_event(ROLL_ANALYSED, actor=ACTOR, roll_id=roll.id, detail=summary.detail())
     return summary
 
 
@@ -228,13 +307,14 @@ def rerank_roll(
     catalogue: Catalogue,
     roll_name: str,
     *,
-    signals: Sequence[Signal] = DEFAULT_SIGNALS,
+    signals: Sequence[Weighted] = TUNED_SIGNALS,
 ) -> RollSummary:
     """Rank an analysed roll again from its stored readings and the tuning file.
 
     The roll's sharpness scale is rebuilt from the stored raw values (ADR-0025).
-    Opens no image and leaves groups, positions, readings and decisions alone. A video's
-    group is left out: a video is never ranked. Raises
+    ``signals`` are every signal the tuning file may weigh, cheap and model.
+    Opens no image and no model, and leaves groups, positions, readings and
+    decisions alone. A video's group is left out: a video is never ranked. Raises
     :class:`~image_roll.analysis.errors.RollNotAnalysedError` for a roll that
     has not been analysed yet.
     """
@@ -285,6 +365,40 @@ def rerank_roll(
         },
     )
     return summary
+
+
+def _check_names(signals: Sequence[Weighted], model_signals: Sequence[ModelSignal]) -> None:
+    """Each signal has a name of its own, and no model signal takes a name its seconds use."""
+    names = [signal.name for signal in (*signals, *model_signals)]
+    for name in names:
+        if names.count(name) > 1:
+            raise ValueError(f"two signals are named {name!r}: each needs a name of its own")
+    for signal in model_signals:
+        if signal.name in (CHEAP_PASS, TOTAL):
+            raise ValueError(
+                f"a model signal may not be named {signal.name!r}: the run's seconds use it"
+            )
+
+
+def _check_model_files(
+    settings: Settings, roll: Roll, model_signals: Sequence[ModelSignal]
+) -> None:
+    """Refuse the roll when a file a model signal needs is missing or the wrong size."""
+    directory = settings.models_dir
+    problems = files_not_ready(model_signals, directory)
+    if problems:
+        raise ModelFileError(
+            f"Couldn't analyse roll {roll.name!r}: its model signals need files that are "
+            f"missing or wrong in {directory}. {'; '.join(map(_problem, problems))}. "
+            "Nothing was read or changed.",
+            hint=f"Fetch the model files, then analyse again: {FETCH_COMMAND}",
+        )
+
+
+def _problem(check: ModelCheck) -> str:
+    if check.state is ModelState.MISSING:
+        return f"{check.file.name} is missing"
+    return f"{check.file.name} is wrong: {check.detail}"
 
 
 def _reviewable(catalogue: Catalogue, roll_name: str, doing: str) -> Roll:

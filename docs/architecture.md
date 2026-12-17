@@ -33,7 +33,7 @@ card or folder ──ingest──▶ 00_inbox/<roll>/   read-only once complete
 | `image_roll.cli` | the `image-roll` command and command registration | [development.md](development.md) |
 | `image_roll.catalogue` | models, the SQLite store, file formats, metadata, shot grouping | [catalogue.md](catalogue.md), [shots.md](shots.md) |
 | `image_roll.ingest` | copy, verify, and turn a card or folder into a roll | [ingest.md](ingest.md) |
-| `image_roll.analysis` | previews, burst grouping, signals, scoring on the roll's sharpness scale, and the pinned model files with their fetch and their ONNX Runtime sessions | [analysis.md](analysis.md) |
+| `image_roll.analysis` | previews, burst grouping, signals, scoring on the roll's sharpness scale, the model passes that run one model at a time, and the pinned model files with their fetch and their ONNX Runtime sessions | [analysis.md](analysis.md) |
 | `image_roll.promote` | copy kept shots to the outbox | [promote-upload.md](promote-upload.md) |
 | `image_roll.upload` | run immich-go, record the upload, archive the kept files into `library/`, and close the roll | [promote-upload.md](promote-upload.md) |
 | `image_roll.retention` | the daily sweep, which deletes set-aside files after 14 days and retires finished rolls, and `remove-roll` | [promote-upload.md](promote-upload.md) §15 and §16 |
