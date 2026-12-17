@@ -36,7 +36,10 @@ import type {
   Session,
   ShotFull,
   ShotSearch,
+  TuningResult,
+  TuningState,
   UndoResult,
+  WeightValues,
 } from './types'
 
 /** Every endpoint this client calls, as the API's OpenAPI document names it. */
@@ -59,6 +62,9 @@ export const ENDPOINTS = [
   { method: 'GET', path: '/api/search/shots' },
   { method: 'GET', path: '/api/search/docs' },
   { method: 'POST', path: '/api/search/ask' },
+  { method: 'GET', path: '/api/tuning' },
+  { method: 'PUT', path: '/api/tuning' },
+  { method: 'POST', path: '/api/tuning/preview' },
 ] as const
 
 type Method = (typeof ENDPOINTS)[number]['method']
@@ -244,6 +250,15 @@ export interface Client {
    * Each step the chat reports goes to `onStep` as it arrives, once read by {@link readStep}.
    */
   ask(question: string, signal?: AbortSignal, onStep?: (step: AskStep) => void): Promise<AskAnswer>
+  /** The stored scoring weights, a new dataset's and the signals (§4.8). */
+  getTuning(): Promise<TuningState>
+  /**
+   * Writes the weights and the blur floor to the tuning file, then re-ranks `roll` (§4.8). The
+   * server checks the roll first, so a refused roll (`404`, `409`) or value (`422`) writes nothing.
+   */
+  saveTuning(values: WeightValues, roll: string): Promise<TuningResult>
+  /** Ranks `roll` with these values and writes nothing (§4.8), for a slider that moves. */
+  previewTuning(values: WeightValues, roll: string, signal?: AbortSignal): Promise<TuningResult>
 }
 
 /** One event of a server-sent event stream. */
@@ -657,8 +672,25 @@ export function createClient(
         tab === undefined ? undefined : { 'X-Search-Tab': tab },
       ),
     ask,
+    getTuning: () => request<TuningState>('GET', '/api/tuning'),
+    saveTuning: (values, name) =>
+      request<TuningResult>('PUT', '/api/tuning', { tuning: tuningBody(values), roll: name }),
+    previewTuning: (values, name, signal) =>
+      request<TuningResult>(
+        'POST',
+        '/api/tuning/preview',
+        { tuning: tuningBody(values), roll: name },
+        TIMEOUTS_MS.write,
+        signal,
+      ),
   }
 }
+
+/** The part of the tuning the panel sends: the weights and the blur floor, nothing else (§4.8). */
+const tuningBody = (values: WeightValues): WeightValues => ({
+  weights: { ...values.weights },
+  blur_floor: values.blur_floor,
+})
 
 /** The client the app uses. Tests build their own with a fake fetcher. */
 export const api: Client = createClient()

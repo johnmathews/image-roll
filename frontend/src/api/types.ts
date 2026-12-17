@@ -502,3 +502,39 @@ export interface AskAnswer {
   answer: string
   sources: AskSource[]
 }
+
+/**
+ * The tuning file's values (§4.8). The weights are one number of 0 or more per signal: only their
+ * ratios count, since a shot's score is a weighted average. `blur_floor` runs 0 to 1. The last
+ * three change the groups, so they take effect at the next analysis: the panel leaves them be.
+ */
+export interface Tuning {
+  weights: Record<string, number>
+  blur_floor: number
+  burst_gap_seconds: number
+  similar_distance: number
+  look_alike_similarity: number
+}
+
+/** `GET /api/tuning` (§4.8): the stored values, a new dataset's, and the signals in their order. */
+export interface TuningState {
+  tuning: Tuning
+  defaults: Tuning
+  signals: string[]
+}
+
+/** What the panel changes and sends: the weights and the blur floor. */
+export interface WeightValues {
+  weights: Record<string, number>
+  blur_floor: number
+}
+
+/**
+ * The answer to `PUT /api/tuning` and `POST /api/tuning/preview` (§4.8): the tuning with the
+ * values sent, whether it was written, and, when a roll was named, the roll ranked with it, as
+ * `GET /api/rolls/{name}` gives it.
+ */
+export interface TuningResult extends Partial<RollDetail> {
+  tuning: Tuning
+  saved: boolean
+}

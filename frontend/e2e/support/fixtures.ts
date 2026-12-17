@@ -156,7 +156,14 @@ export interface ApiRoll {
       files: { path: string; library_path: string | null; reason: string }[]
     }
   }
-  groups: { id: number; position: number; kind: string; shots: ApiShot[] }[]
+  groups: {
+    id: number
+    position: number
+    kind: string
+    /** The suggested pick, or null when the group has none. */
+    pick_shot_id: number | null
+    shots: ApiShot[]
+  }[]
   not_scored: ApiShot[]
 }
 

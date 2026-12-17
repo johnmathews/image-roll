@@ -21,6 +21,11 @@ export interface Section {
   kind: string | null
   /** When the group's first shot was taken: "14:02". Null where there is none. */
   time: string | null
+  /**
+   * While the scoring weights' preview moves the group's suggested pick: "Pick moves from shot
+   * 3 to shot 2" (lib/tuning.ts). Absent otherwise.
+   */
+  move?: string
 }
 
 /**

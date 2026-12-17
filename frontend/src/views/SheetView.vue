@@ -5,6 +5,10 @@
  * it, as ⏎ and the bar's "Open shot" do. E shows the focused shot in the large view, over this
  * screen; the keys here keep working there. 1 to 5 rate the focused shot and 0 clears its
  * stars, then focus moves on, as P does (mockup 261216-star-ratings).
+ *
+ * "Weights" in the header shows the scoring weights' panel (mockup 261217-weight-sliders, A):
+ * beside the sheet at 1000px and wider, above it below that. While a slider is moved the sheet
+ * shows the preview's picks, with nothing saved.
  */
 import { computed, nextTick, onBeforeUnmount, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -21,6 +25,7 @@ import RefusedDecisions from '@/components/RefusedDecisions.vue'
 import SheetHeader from '@/components/SheetHeader.vue'
 import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
 import UndoToast from '@/components/UndoToast.vue'
+import WeightsPanel from '@/components/WeightsPanel.vue'
 import { useEditShortcut } from '@/composables/editComing'
 import {
   approveByKey,
@@ -32,13 +37,16 @@ import {
 import * as copy from '@/lib/copy'
 import { CAPS, keycap } from '@/lib/keymap'
 import { rollFailure } from '@/lib/failures'
+import { analysisById, blurryCount, overlaySections, pickChanges, rankedCount } from '@/lib/tuning'
 import { useRollsStore } from '@/stores/rolls'
 import { useSheetStore } from '@/stores/sheet'
+import { useTuningStore } from '@/stores/tuning'
 
 const props = defineProps<{ name: string }>()
 
 const sheet = useSheetStore()
 const rolls = useRollsStore()
+const tuning = useTuningStore()
 const router = useRouter()
 const grid = useTemplateRef<InstanceType<typeof ContactSheet>>('grid')
 
@@ -80,6 +88,55 @@ const uploadProblem = computed(() => {
     return copy.errors.upload(roll.name, sheet.figures.kept, roll.upload.reason)
   }
   return roll.upload.reason ? copy.errors.uploadWaiting(roll.upload.reason) : null
+})
+
+/**
+ * Weights are offered on a roll that is analysed and still in review: a save re-ranks the roll,
+ * and the server fixes a roll's ranking once it is approved.
+ */
+const weighable = computed(
+  () => ready.value && sheet.reviewable && sheet.roll !== null && sheet.roll.state !== 'ingested',
+)
+const weightsShown = computed(() => weighable.value && tuning.open)
+
+// The weights load the first time the panel shows. The preview ranks the roll on screen, and
+// only while the panel shows: closing it puts the saved picks back on the sheet.
+watch(
+  weightsShown,
+  (shown) => {
+    if (shown && tuning.status === 'idle') void tuning.load()
+  },
+  { immediate: true },
+)
+watch(
+  () => (weightsShown.value ? props.name : null),
+  (name) => tuning.setRoll(name),
+  { immediate: true },
+)
+onBeforeUnmount(() => tuning.setRoll(null))
+
+/** The preview of the roll on screen, while the panel shows it. */
+const previewed = computed(() => {
+  const preview = tuning.preview
+  if (!weightsShown.value || preview === null || preview.roll !== props.name) return null
+  return preview.result.groups
+    ? { groups: preview.result.groups, not_scored: preview.result.not_scored ?? [] }
+    : null
+})
+const pickMoves = computed(() =>
+  previewed.value ? pickChanges(sheet.groups, previewed.value.groups) : [],
+)
+/** The sheet's groups with the preview's picks over them, or as the server ranked them. */
+const sections = computed(() =>
+  previewed.value
+    ? overlaySections(sheet.sections, analysisById(previewed.value), pickMoves.value)
+    : sheet.sections,
+)
+const blurry = computed(() => {
+  if (!previewed.value) return null
+  const now = blurryCount(previewed.value)
+  const was = blurryCount({ groups: sheet.groups, not_scored: sheet.notScored })
+  return now === was ? null : { now, was, shots: rankedCount(sheet.groups) }
 })
 
 function open(id: number | null = sheet.focusedId): void {
@@ -205,6 +262,16 @@ watch(
     data-part="sheet-scroll"
   >
     <SheetHeader :name="name" :counts="counts" :past-review="pastReview">
+      <AppButton
+        v-if="weighable"
+        id="weights-toggle"
+        reach
+        :aria-expanded="tuning.open ? 'true' : 'false'"
+        aria-controls="weights-panel"
+        @click="tuning.toggle()"
+      >
+        {{ copy.weights.toggle }}
+      </AppButton>
       <ApproveRoll
         v-if="ready && sheet.roll"
         :roll="sheet.roll"
@@ -244,88 +311,111 @@ watch(
       </template>
     </SheetHeader>
 
-    <!-- While a toast shows, the focused tile scrolls clear of it (data-toast, ShotTile). -->
+    <!-- The weights' panel sits beside the sheet from 1000px, and above it below that, where
+         the two scroll as one from 640px. With the panel closed the sheet scrolls as before. -->
     <div
-      class="flex-none sm:min-h-0 sm:flex-1 sm:overflow-y-auto"
-      data-part="sheet-region"
-      :data-toast="sheet.toast ? '' : undefined"
+      class="flex flex-col sm:min-h-0 sm:flex-1 lg:flex-row"
+      :class="weightsShown ? 'weights-beside sm:max-lg:overflow-y-auto' : ''"
+      data-part="sheet-body"
     >
-      <!-- Pinned: a change that wasn't saved stays in view while the sheet scrolls under it.
+      <WeightsPanel
+        v-if="weightsShown"
+        class="lg:order-last"
+        :changes="pickMoves"
+        :total="sheet.groups.length"
+        :blurry="blurry"
+        :reread="sheet.refresh"
+      />
+      <!-- While a toast shows, the focused tile scrolls clear of it (data-toast, ShotTile). -->
+      <div
+        class="flex-none"
+        :class="
+          weightsShown
+            ? 'lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-y-auto'
+            : 'sm:min-h-0 sm:flex-1 sm:overflow-y-auto lg:min-w-0'
+        "
+        data-part="sheet-region"
+        :data-toast="sheet.toast ? '' : undefined"
+      >
+        <!-- Pinned: a change that wasn't saved stays in view while the sheet scrolls under it.
            Past half the window's height the block scrolls in itself, so the sheet still shows.
            While the large view covers the sheet, the view shows it instead: one copy a page. -->
-      <div
-        v-if="(sheet.refusals.length > 0 || sheet.problem) && !sheet.large"
-        class="bg-canvas border-line sticky top-0 z-10 grid max-h-[50dvh] gap-3 overflow-y-auto border-b px-3 py-3 sm:px-6"
-        data-part="unsaved"
-      >
-        <RefusedDecisions
-          :refusals="sheet.refusals"
-          @retry="sheet.retryRefusal($event)"
-          @show="showRefused($event)"
-          @dismiss="sheet.dismissRefusal($event)"
-        />
-        <InlineError v-if="sheet.problem" :copy="sheet.problem.copy">
-          <div class="flex flex-wrap gap-2">
-            <AppButton v-if="sheet.problem.retry" @click="sheet.problem.retry()">
-              {{ sheet.problem.retryLabel }}
-            </AppButton>
-            <AppButton @click="sheet.dismissProblem()">{{ copy.errors.dismiss }}</AppButton>
-          </div>
-        </InlineError>
-      </div>
-      <!-- Under the header, where a refused decision's message sits, and scrolls with the sheet:
+        <div
+          v-if="(sheet.refusals.length > 0 || sheet.problem) && !sheet.large"
+          class="bg-canvas border-line sticky top-0 z-10 grid max-h-[50dvh] gap-3 overflow-y-auto border-b px-3 py-3 sm:px-6"
+          data-part="unsaved"
+        >
+          <RefusedDecisions
+            :refusals="sheet.refusals"
+            @retry="sheet.retryRefusal($event)"
+            @show="showRefused($event)"
+            @dismiss="sheet.dismissRefusal($event)"
+          />
+          <InlineError v-if="sheet.problem" :copy="sheet.problem.copy">
+            <div class="flex flex-wrap gap-2">
+              <AppButton v-if="sheet.problem.retry" @click="sheet.problem.retry()">
+                {{ sheet.problem.retryLabel }}
+              </AppButton>
+              <AppButton @click="sheet.dismissProblem()">{{ copy.errors.dismiss }}</AppButton>
+            </div>
+          </InlineError>
+        </div>
+        <!-- Under the header, where a refused decision's message sits, and scrolls with the sheet:
            the files immich-go left out. It has no Dismiss, because the fact does not change. -->
-      <div v-if="notInImmich.length > 0" class="px-3 pt-3 sm:px-6">
-        <NotInImmich :key="name" :files="notInImmich" />
-      </div>
-      <div
-        v-if="
-          loadFailure ||
-          sheet.approval.failed ||
-          uploadProblem ||
-          (ready && sheet.roll?.state === 'ingested')
-        "
-        class="grid gap-3 px-3 pt-3 sm:px-6 sm:pt-4"
-      >
-        <InlineError v-if="loadFailure" :copy="loadFailure">
-          <AppButton v-if="sheet.status === 'failed'" @click="sheet.load(name)">
-            {{ copy.errors.retryRoll }}
-          </AppButton>
-          <AppButton v-else :to="{ name: 'rolls' }">{{ copy.actions.showRolls }}</AppButton>
-        </InlineError>
-        <InlineError v-if="sheet.approval.failed" :copy="sheet.approval.failed" />
-        <InlineError v-if="uploadProblem" :copy="uploadProblem" />
-        <EmptyState v-if="ready && sheet.roll?.state === 'ingested'">
-          {{ copy.empty.notAnalysed }} {{ copy.empty.notAnalysedCommand }}
-          <code class="font-mono text-xs wrap-anywhere">{{ copy.empty.analyseCommand(name) }}</code>
-        </EmptyState>
-      </div>
+        <div v-if="notInImmich.length > 0" class="px-3 pt-3 sm:px-6">
+          <NotInImmich :key="name" :files="notInImmich" />
+        </div>
+        <div
+          v-if="
+            loadFailure ||
+            sheet.approval.failed ||
+            uploadProblem ||
+            (ready && sheet.roll?.state === 'ingested')
+          "
+          class="grid gap-3 px-3 pt-3 sm:px-6 sm:pt-4"
+        >
+          <InlineError v-if="loadFailure" :copy="loadFailure">
+            <AppButton v-if="sheet.status === 'failed'" @click="sheet.load(name)">
+              {{ copy.errors.retryRoll }}
+            </AppButton>
+            <AppButton v-else :to="{ name: 'rolls' }">{{ copy.actions.showRolls }}</AppButton>
+          </InlineError>
+          <InlineError v-if="sheet.approval.failed" :copy="sheet.approval.failed" />
+          <InlineError v-if="uploadProblem" :copy="uploadProblem" />
+          <EmptyState v-if="ready && sheet.roll?.state === 'ingested'">
+            {{ copy.empty.notAnalysed }} {{ copy.empty.notAnalysedCommand }}
+            <code class="font-mono text-xs wrap-anywhere">{{
+              copy.empty.analyseCommand(name)
+            }}</code>
+          </EmptyState>
+        </div>
 
-      <p
-        v-if="ready && sheet.approval.showing === 'notKept'"
-        class="caption text-ink-secondary px-3 pt-3 sm:px-6 sm:pt-4"
-        role="status"
-        data-part="showing"
-      >
-        {{ copy.approve.showing(sheet.figures) }}
-      </p>
-      <ContactSheet
-        v-if="ready"
-        ref="grid"
-        :sections="sheet.sections"
-        :focused-id="sheet.focusedId"
-        :notes="sheet.notes"
-        @pick="sheet.focus($event)"
-        @focus="sheet.focus($event)"
-        @open="open($event)"
-      />
-      <p
-        v-else-if="sheet.status === 'loading'"
-        class="caption text-ink-secondary px-3 py-4 sm:px-6"
-        role="status"
-      >
-        {{ copy.detail.loading }}
-      </p>
+        <p
+          v-if="ready && sheet.approval.showing === 'notKept'"
+          class="caption text-ink-secondary px-3 pt-3 sm:px-6 sm:pt-4"
+          role="status"
+          data-part="showing"
+        >
+          {{ copy.approve.showing(sheet.figures) }}
+        </p>
+        <ContactSheet
+          v-if="ready"
+          ref="grid"
+          :sections="sections"
+          :focused-id="sheet.focusedId"
+          :notes="sheet.notes"
+          @pick="sheet.focus($event)"
+          @focus="sheet.focus($event)"
+          @open="open($event)"
+        />
+        <p
+          v-else-if="sheet.status === 'loading'"
+          class="caption text-ink-secondary px-3 py-4 sm:px-6"
+          role="status"
+        >
+          {{ copy.detail.loading }}
+        </p>
+      </div>
     </div>
   </div>
 
