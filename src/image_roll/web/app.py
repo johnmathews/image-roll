@@ -38,6 +38,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import image_roll
 from image_roll.analysis.grouping import HASH_BITS
+from image_roll.analysis.models import not_ready
 from image_roll.analysis.preview import ProxySize
 from image_roll.analysis.run import rerank_roll
 from image_roll.analysis.scoring import (
@@ -325,6 +326,8 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             "status": "ok",
             "version": image_roll.__version__,
             "dataset_ready": settings.catalogue_db.is_file(),
+            # Each file's size alone: no model file is opened or hashed (docs/api.md §4.1).
+            "models_not_ready": not_ready(settings.models_dir),
         }
 
     @app.get("/api/progress")

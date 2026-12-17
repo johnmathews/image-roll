@@ -1,14 +1,18 @@
-"""Rolls of generated images for the analysis tests.
+"""Rolls of generated images for the analysis tests, and the guard that keeps them offline.
 
 Every image is made here with Pillow and numpy: no camera file is involved.
 A roll is written under ``settings.inbox/<roll>/``, made read-only like a real
 ingested roll, and catalogued with ``Catalogue.create_roll``.
+
+No analysis test reaches the network (:func:`no_network`). The fetch tests talk to a server
+of their own on 127.0.0.1, and they ask the guard for that address alone.
 """
 
 from __future__ import annotations
 
 import hashlib
 import io
+import socket
 import stat
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
@@ -43,6 +47,68 @@ SIZE = (320, 240)
 
 def at(seconds: float) -> datetime:
     return T0 + timedelta(seconds=seconds)
+
+
+# --- no network ----------------------------------------------------------------------------
+
+#: The one address a test may connect to, and only after :meth:`NetworkGuard.allow_loopback`.
+LOOPBACK = "127.0.0.1"
+
+
+class NetworkRefusedError(OSError):
+    """An analysis test tried to connect somewhere it may not."""
+
+
+class NetworkGuard:
+    """Refuses every connection a test makes, except to 127.0.0.1 once a test allows it.
+
+    A socket of the machine's own (``AF_UNIX``) is no network and is let through.
+    """
+
+    def __init__(self) -> None:
+        self.loopback = False
+        #: Every address refused, in order.
+        self.refused: list[object] = []
+
+    def allow_loopback(self) -> None:
+        """Let this test connect to :data:`LOOPBACK`, for a server it runs itself."""
+        self.loopback = True
+
+    def check(self, family: int, address: object) -> None:
+        if family == getattr(socket, "AF_UNIX", None):
+            return
+        if (
+            self.loopback
+            and family == socket.AF_INET
+            and isinstance(address, tuple)
+            and address[0] == LOOPBACK
+        ):
+            return
+        self.refused.append(address)
+        raise NetworkRefusedError(f"an analysis test may not connect to {address!r}")
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch: pytest.MonkeyPatch) -> NetworkGuard:
+    """Make every connection an analysis test opens raise, so none can reach the network.
+
+    Every connection Python opens goes through ``socket.socket.connect`` or ``connect_ex``.
+    """
+    guard = NetworkGuard()
+    real_connect = socket.socket.connect
+    real_connect_ex = socket.socket.connect_ex
+
+    def connect(self: socket.socket, address: Any) -> None:
+        guard.check(self.family, address)
+        real_connect(self, address)
+
+    def connect_ex(self: socket.socket, address: Any) -> int:
+        guard.check(self.family, address)
+        return real_connect_ex(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
+    return guard
 
 
 # --- images --------------------------------------------------------------------------------

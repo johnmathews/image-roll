@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-16 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-16 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -203,10 +203,10 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 ### 4.1 `GET /api/health`
 
 ```json
-{"status": "ok", "version": "0.1.0", "dataset_ready": true}
+{"status": "ok", "version": "0.1.0", "dataset_ready": true, "models_not_ready": []}
 ```
 
-It opens no file and creates none. `dataset_ready` is false until the catalogue exists.
+It opens no file and creates none. `dataset_ready` is false until the catalogue exists. `models_not_ready` lists by name each model file that is missing or the wrong size in the models folder, in the order `image-roll models check` prints them, and is empty when every one is there ([analysis.md](analysis.md) §11). It reads each file's size and hashes nothing, so a file of the right size with the wrong bytes is not listed: `image-roll models check` finds that. `status` stays `ok` either way.
 
 ### 4.2 `GET /api/rolls`
 
@@ -750,6 +750,7 @@ data: {"answer": "Sharpness is measured on each shot's cached preview…", "sour
 | immich-go | the v0.32.0 release archive for the image's architecture (`amd64` or `arm64`). The `Dockerfile` pins the SHA-256 from the release's own `checksums.txt`, and a download that differs fails the build |
 | User | `image-roll`, uid 10001 |
 | Data | `IMAGE_ROLL_PHOTOS_ROOT=/photos`, declared as a volume |
+| Model files | none: the image has ONNX Runtime and no model file, so its health lists all five in `models_not_ready`. `image-roll models fetch` inside the container puts them beside the catalogue, under `/photos` unless `IMAGE_ROLL_MODELS_DIR` says otherwise ([analysis.md](analysis.md) §11) |
 | Port | 8420 |
 | Health | `GET /api/health` every 30 seconds, asked by Python inside the container |
 | Command | `image-roll serve --host 0.0.0.0 --port 8420` |
@@ -771,7 +772,7 @@ docker exec <container> image-roll demo-roll
 
 1. **One client.** The review app in `frontend/` is the only client, and its end-to-end tests are the only thing that has driven the API from a browser. It found three gaps: no video poster or resolution, no analysis progress, and no route for the event log. Posters and the resolution are now in the shot payload (§4.3, [ADR-0021](adr/0021-video-frames-come-from-pyav.md)). Analysis and ingest progress are now served by `GET /api/progress` (§4.11), which the app reads for its card copy band ([frontend.md](frontend.md) §11). The band has been driven only by the records `image-roll demo-card` writes (§2.1).
 2. **No real roll.** Every test runs on the demo roll: drawn pictures, stand-in RAW files and metadata from the demo's own reader. No camera file has been served.
-3. **Real video.** Every poster served so far came from a clip PyAV wrote, in the tests and the demo. No camera or phone clip has been served ([analysis.md](analysis.md) §12).
+3. **Real video.** Every poster served so far came from a clip PyAV wrote, in the tests and the demo. No camera or phone clip has been served ([analysis.md](analysis.md) §13).
 4. **Load.** No timing exists for a roll of several hundred shots. `GET /api/rolls/{name}` reads the roll's whole event log to count undoable actions.
 5. **The image on `amd64`, and the push to GHCR.** The image was built and run on `arm64` only. The workflow has not run, so the `amd64` download of immich-go and the push have never happened.
 6. **The image against a real dataset.** It ran with an empty scratch volume and the demo roll only. immich-go inside the image was started for its version and uploaded nothing.

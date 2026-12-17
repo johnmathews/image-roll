@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
 import pytest
 from fastapi.testclient import TestClient
 
 import image_roll
+from image_roll.analysis.models import MODEL_FILES
 from image_roll.catalogue.models import (
     REJECT_RETENTION,
     FileKind,
@@ -36,7 +38,39 @@ def test_health_says_the_server_is_up(reader: TestClient) -> None:
         "status": "ok",
         "version": image_roll.__version__,
         "dataset_ready": True,
+        # The demo dataset has no model files: each is listed, and the server is still ok.
+        "models_not_ready": [entry.name for entry in MODEL_FILES],
     }
+
+
+def test_health_lists_the_model_files_missing_or_of_the_wrong_size(tmp_path: Path) -> None:
+    settings = replace(new_settings(tmp_path / "photos"), models_dir_override=tmp_path / "models")
+    settings.models_dir.mkdir()
+    for entry in MODEL_FILES:
+        # The right size and not the right bytes: health reads sizes and hashes nothing.
+        with (settings.models_dir / entry.name).open("wb") as sparse:
+            sparse.truncate(entry.size)
+    first, second = MODEL_FILES[0], MODEL_FILES[1]
+    (settings.models_dir / first.name).unlink()
+    with (settings.models_dir / second.name).open("r+b") as short:
+        short.truncate(second.size - 1)
+
+    with TestClient(create_app(settings), base_url=BASE_URL) as client:
+        body = client.get("/api/health").json()
+
+    assert body["status"] == "ok"
+    assert body["models_not_ready"] == [first.name, second.name]
+
+
+def test_health_with_every_model_file_present_lists_none(tmp_path: Path) -> None:
+    settings = replace(new_settings(tmp_path / "photos"), models_dir_override=tmp_path / "models")
+    settings.models_dir.mkdir()
+    for entry in MODEL_FILES:
+        with (settings.models_dir / entry.name).open("wb") as sparse:
+            sparse.truncate(entry.size)
+
+    with TestClient(create_app(settings), base_url=BASE_URL) as client:
+        assert client.get("/api/health").json()["models_not_ready"] == []
 
 
 def test_health_on_a_dataset_that_is_not_set_up_creates_nothing(tmp_path: Path) -> None:

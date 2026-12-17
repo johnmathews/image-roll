@@ -6,8 +6,9 @@
 >
 > What `image-roll analyse` does to a roll, what it stores and how the review API reads it, for an
 > engineer or agent changing the analysis or building on its results. The tables are in
-> [catalogue.md](catalogue.md) §10. Model-based signals (faces, embeddings, saliency) are a later
-> plan. This version builds the frame they plug into.
+> [catalogue.md](catalogue.md) §10. Model-based signals (faces, embeddings, saliency) are being
+> built: their model files and how they are fetched and opened are in §11, and no signal uses
+> them yet.
 
 ## 1. What a run does
 
@@ -229,7 +230,25 @@ result = catalogue.get_shot_analysis(shot_id)  # ShotAnalysis | None
 
 A signal that needs more than the 1024 px frame, or a model file, needs a change to `Frame` first.
 
-## 11. Errors
+## 11. Model files
+
+The model signals run on ONNX Runtime, on the CPU ([ADR-0026](adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)). `models.py` pins each file by address, size and SHA-256 in `MODEL_FILES`, with its licence. Nothing in analysis opens a model yet.
+
+| File | Size | For | From |
+| --- | --- | --- | --- |
+| `clip_b32_vision.onnx` | 352 MB | look-alike groups: CLIP ViT-B/32's vision tower | Hugging Face, `Xenova/clip-vit-base-patch32` at a fixed commit |
+| `u2net.onnx` | 176 MB | the subject's mask: U²-Net | rembg's release `v0.0.0` |
+| `mediapipe_face_detector.onnx`, `mediapipe_face_landmarks.onnx`, `mediapipe_face_blendshapes.onnx` | 6.4 MB together | closed eyes: MediaPipe's Face Landmarker as ONNX | image-roll's release `models-2026-12-17` |
+
+1. **Where they live.** `Settings.models_dir`: `IMAGE_ROLL_MODELS_DIR`, or `models/` beside the catalogue when it is unset, so on local disk when the catalogue is moved there. It is no pipeline folder: the fetch makes it.
+2. **`image-roll models fetch`** downloads each file that is missing or wrong. It runs at install, never during analysis. A download goes to a temporary name in the same folder and takes the file's name only once its size and SHA-256 match. A file that fails its check is removed before the download, so a failed fetch leaves nothing at the file's name for a session to open. `--force` downloads every file again, and a present file stays until its new copy passes. The command prints one line per file, `fetched` or `present`, and stops at the first failure. The error names the file, and for a wrong download the expected and the downloaded SHA-256. Each read waits at most 60 seconds.
+3. **`image-roll models check`** prints each file as `present`, `missing` or `wrong`. It checks the size first, then the SHA-256, and exits 1 unless every file is present.
+4. **Opening a model.** `open_session(file, directory, threads=n)` is the one way to open one. It refuses a file that is missing or the wrong size with `ModelFileError` and the hint `image-roll models fetch`. It reads the size only: hashing 528 MB at every open is too slow, so `check` is what hashes. The session uses the CPU provider alone, with `n` intra-op threads, one inter-op thread, sequential execution and no spinning, as the models were measured ([journal](../journal/261217-model-measurements.md) §2).
+5. **Telemetry off.** ONNX Runtime sends usage telemetry to Microsoft by default. `open_session` sets `ORT_DISABLE_TELEMETRY=1` before the first `import onnxruntime` and calls `onnxruntime.disable_telemetry_events()`. Nothing else imports the runtime, so importing `models.py`, as the health check does, loads none. The analysis tests refuse every connection but one to their own server on 127.0.0.1 (`tests/analysis/conftest.py`).
+6. **CLIP's input** comes from constants in `models.py`: `CLIP_EDGE` (shorter edge to 224 px, bicubic, then the centre 224 by 224), `CLIP_MEAN` and `CLIP_STD`. The export's `preprocessor_config.json` holds nothing else, so it is not fetched.
+7. `GET /api/health` lists the files that are missing or the wrong size in `models_not_ready` ([api.md](api.md) §4.1).
+
+## 12. Errors
 
 Each is an `ImageRollError` with a message and a hint. `AnalysisError` is their base.
 
@@ -240,8 +259,9 @@ Each is an `ImageRollError` with a message and a hint. `AnalysisError` is their 
 | `RollFolderMissingError` | `00_inbox/<roll>/` is not a folder |
 | `TuningFileError` | the tuning file is unreadable or holds an unusable value |
 | `PreviewCacheError` | a proxy cannot be written to the cache |
+| `ModelFileError` | a model file cannot be fetched or written, or is missing or the wrong size when a session opens it |
 
-## 12. What is unverified
+## 13. What is unverified
 
 1. **No real camera file is in the tests.** Every test image is generated with Pillow and numpy. The RAW tests use a small DNG written by hand in `tests/analysis/dng.py`, which LibRaw reads. Outside the tests only one roll from an X100VI, `2026-05-04_x100vi_02`, has been analysed (§5.2), so no CR3, NEF, ARW or ProRAW file has been through this code.
 2. **Embedded previews of real RAW files.** Whether a given camera's RAW carries a full-size embedded JPEG, and whether that JPEG carries its own EXIF orientation, is unchecked. A camera that stores the rotation only in the RAW would give a sideways proxy for a RAW-only shot.
@@ -251,3 +271,4 @@ Each is an `ImageRollError` with a message and a hint. `AnalysisError` is their 
 6. **Other rendered formats.** JPEG, HEIC, 8-bit TIFF and 16-bit greyscale TIFF and PNG are tested, each from a file Pillow wrote. A 16-bit colour TIFF, AVIF and JPEG XL are untested, and a file Pillow cannot decode becomes a shot with no preview.
 7. **Real video.** Posters are tested on clips PyAV writes (MPEG-4 Part 2 in MOV, MP4, Matroska and AVI), with each quarter-turn display rotation. No camera or phone clip has been through this code, neither an X100VI MOV nor an iPhone's. An HDR clip's frame becomes 8-bit RGB with no tone mapping and can look flat. Reaching the frame at 1 second decodes every frame before it, and its cost on the homelab CPU is untimed.
 8. **Near-duplicates.** A difference hash catches frames that are almost the same picture. Two framings of one scene need embeddings: on the real roll CLIP ViT-B/32 merged groups that John marked right 94 times in 98 ([journal](../journal/261217-model-measurements.md) §3), and it is not built yet.
+9. **The model files on the guest.** `models fetch` has downloaded all five from their real addresses on the Mac, and each opened in a session there. It has not run on the guest, and no model has run inside `analyse`.

@@ -27,3 +27,7 @@ class TuningFileError(AnalysisError):
 
 class PreviewCacheError(AnalysisError):
     """A proxy could not be written to the preview cache."""
+
+
+class ModelFileError(AnalysisError):
+    """A model file could not be fetched, or is missing or wrong where it is opened."""

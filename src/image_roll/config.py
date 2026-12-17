@@ -15,6 +15,7 @@ from image_roll.errors import ConfigError
 
 ENV_PHOTOS_ROOT = "IMAGE_ROLL_PHOTOS_ROOT"
 ENV_CATALOGUE_DB = "IMAGE_ROLL_CATALOGUE_DB"
+ENV_MODELS_DIR = "IMAGE_ROLL_MODELS_DIR"
 ENV_EXIFTOOL = "IMAGE_ROLL_EXIFTOOL"
 ENV_IMMICH_GO = "IMAGE_ROLL_IMMICH_GO"
 ENV_IMMICH_SERVER = "IMAGE_ROLL_IMMICH_SERVER"
@@ -73,6 +74,8 @@ class Settings:
     #: Overrides the catalogue's place in ``10_cull``. Set it to a path on local disk
     #: when the dataset is a network share: SQLite is not safe over NFS or SMB.
     catalogue_db_override: Path | None = None
+    #: Overrides where the model files live, beside the catalogue (:attr:`models_dir`).
+    models_dir_override: Path | None = None
     exiftool: str = "exiftool"
     immich_go: str = "immich-go"
     immich_server: str | None = None
@@ -113,6 +116,7 @@ class Settings:
                 hint=f"Set it to the dataset root: export {ENV_PHOTOS_ROOT}=/mnt/photos",
             )
         catalogue_db = source.get(ENV_CATALOGUE_DB, "").strip()
+        models_dir = source.get(ENV_MODELS_DIR, "").strip()
         hosts = tuple(
             host.strip().lower()
             for host in source.get(ENV_ALLOWED_HOSTS, "").split(",")
@@ -121,6 +125,7 @@ class Settings:
         return cls(
             photos_root=Path(root).expanduser(),
             catalogue_db_override=Path(catalogue_db).expanduser() if catalogue_db else None,
+            models_dir_override=Path(models_dir).expanduser() if models_dir else None,
             exiftool=source.get(ENV_EXIFTOOL, "").strip() or "exiftool",
             immich_go=source.get(ENV_IMMICH_GO, "").strip() or "immich-go",
             immich_server=source.get(ENV_IMMICH_SERVER, "").strip() or None,
@@ -172,6 +177,16 @@ class Settings:
         no pipeline folder: the first run that writes progress makes it.
         """
         return self.catalogue_db.parent / "progress"
+
+    @property
+    def models_dir(self) -> Path:
+        """The model files analysis runs, which ``image-roll models fetch`` downloads.
+
+        Beside the catalogue unless ``IMAGE_ROLL_MODELS_DIR`` moves it, so on local disk when
+        the catalogue is moved there, as it is when the dataset is a network share. Analysis
+        and the health check read it. It is no pipeline folder: the fetch makes it.
+        """
+        return self.models_dir_override or self.catalogue_db.parent / "models"
 
     @property
     def previews(self) -> Path:

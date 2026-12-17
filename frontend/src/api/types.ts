@@ -336,6 +336,8 @@ export interface Health {
   status: string
   version: string
   dataset_ready: boolean
+  /** The model files that are missing or the wrong size, by name (§4.1). Empty when all are there. */
+  models_not_ready: string[]
 }
 
 /**

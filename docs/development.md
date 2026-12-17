@@ -10,12 +10,17 @@
 
 1. Install [uv](https://docs.astral.sh/uv/) and exiftool 12.88 or later (`brew install exiftool`, or `apt install libimage-exiftool-perl` where the package is new enough: Ubuntu 24.04 and Debian 12 ship older ones. exiftool is a Perl script, so a release unpacked from [exiftool.org](https://exiftool.org) and named in `IMAGE_ROLL_EXIFTOOL` works too).
 2. Run `uv sync`. uv installs Python 3.13 if it is missing.
-   - `uv sync --group measure` adds ONNX Runtime and MediaPipe for `scripts/measure_models.py`, the harness that times candidate models and makes a report of what each flags on a closed roll. Run `python scripts/measure_models.py --help` for its commands. CI does not install the group.
+   - ONNX Runtime comes with `uv sync`: analysis runs its models on it ([ADR-0026](adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)).
+   - `uv sync --group measure` adds MediaPipe for `scripts/measure_models.py`, the harness that times candidate models and makes a report of what each flags on a closed roll. Run `python scripts/measure_models.py --help` for its commands. CI does not install the group.
 3. Point image-roll at a scratch dataset. Never use the real one for development.
+4. Fetch the model files once, into one folder outside the dataset, so every scratch and demo dataset shares them. They are about 530 MB, from GitHub and Hugging Face. Without them `GET /api/health` lists all five in `models_not_ready`. The tests need none: they build their own small model and serve it on 127.0.0.1.
 
 ```bash
 export IMAGE_ROLL_PHOTOS_ROOT="$PWD/.local/photos"
+export IMAGE_ROLL_MODELS_DIR="$HOME/.cache/image-roll/models"
 uv run image-roll paths
+uv run image-roll models fetch       # one line per file: fetched, or present when already right
+uv run image-roll models check       # present, missing or wrong for each; exits 1 unless all present
 ```
 
 ## 2. Checks
@@ -57,6 +62,7 @@ CI runs them in these jobs:
 | --- | --- | --- |
 | `IMAGE_ROLL_PHOTOS_ROOT` | the dataset root | required |
 | `IMAGE_ROLL_CATALOGUE_DB` | path of the catalogue database | `<root>/10_cull/catalogue.db` |
+| `IMAGE_ROLL_MODELS_DIR` | the folder of the model files analysis runs, which `image-roll models fetch` fills ([analysis.md](analysis.md) §11) | `models/` beside the catalogue |
 | `IMAGE_ROLL_EXIFTOOL` | exiftool binary | `exiftool` |
 | `IMAGE_ROLL_IMMICH_GO` | immich-go binary | `immich-go` |
 | `IMAGE_ROLL_IMMICH_SERVER` | Immich server URL | none |

@@ -1,6 +1,6 @@
 # Decisions in force
 
-**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-16 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
+**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-17 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
 
 > Purpose
 >
@@ -85,4 +85,6 @@
 
 - Ranking counts sharpness on its roll's scale: a straight line on `ln(1 + variance)` from the roll's 5th percentile (0.15) to its 95th (0.85), bending toward 0 and 1 beyond them, at least a factor of 4 wide. It is built from every photo shot's stored raw value, so a re-rank opens no image. "Blurry" (the tuned `blur_floor`) and "Soft" stay on the absolute score `v / (v + 100)`, so a roll blurred throughout still says so. ([analysis.md](../analysis.md) §5.2.) (0025)
 
-- **In force:** 0021, 0025
+- ONNX Runtime, on the CPU, is the one model runtime. Each model file is pinned by address, size and SHA-256 in `image_roll.analysis.models` and downloaded only by `image-roll models fetch`, at install, into `IMAGE_ROLL_MODELS_DIR` (beside the catalogue by default). Analysis never downloads, and refuses a file that is missing or the wrong size. The face models are MediaPipe's Face Landmarker as ONNX, served from image-roll's release `models-2026-12-17`, not the `mediapipe` package. The session opener switches ONNX Runtime's telemetry off before it loads, and the deploy blocks outbound network for analysis as a second layer (not built yet). ([analysis.md](../analysis.md) §11.) (0026)
+
+- **In force:** 0021, 0025, 0026

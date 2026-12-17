@@ -10,6 +10,7 @@ dependencies = [
     "httpx>=0.28",
     "itsdangerous>=2.2.0",
     "numpy>=2.5",
+    "onnxruntime>=1.32.0",
     "pillow>=13.0",
     "pillow-heif>=1.9",
     "rawpy>=0.28",
@@ -98,8 +99,9 @@ explicit_package_bases = true
 module = ["rawpy.*", "pillow_heif.*"]
 ignore_missing_imports = true
 
-# The model runtimes of the measurement harness (scripts/measure_*.py, the `measure` group).
-# Neither ships type information, and CI does not install them.
+# The model runtimes. ONNX Runtime is a dependency (ADR-0026); MediaPipe is only in the
+# `measure` group, for scripts/measure_*.py, which CI does not install. Neither ships type
+# information.
 [[tool.mypy.overrides]]
 module = ["onnxruntime.*", "mediapipe.*"]
 ignore_missing_imports = true

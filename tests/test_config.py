@@ -16,6 +16,7 @@ from image_roll.config import (
     ENV_LOCAL_PORT_ONLY,
     ENV_LOGIN_PASSWORD_HASH,
     ENV_LOGIN_USER,
+    ENV_MODELS_DIR,
     ENV_PHOTOS_ROOT,
     ENV_SESSION_SECRET,
     Settings,
@@ -73,6 +74,37 @@ def test_progress_follows_a_catalogue_moved_to_local_disk(tmp_path: Path) -> Non
     assert settings.progress_dir == tmp_path / "local" / "progress"
     # It is no pipeline folder: the first run that writes progress makes it.
     assert settings.progress_dir not in settings.layout()
+
+
+def test_the_model_files_sit_beside_the_catalogue(tmp_path: Path) -> None:
+    settings = Settings(photos_root=tmp_path)
+
+    assert settings.models_dir == tmp_path / "10_cull" / "models"
+    # It is no pipeline folder: image-roll models fetch makes it.
+    assert settings.models_dir not in settings.layout()
+
+
+def test_the_model_files_follow_a_catalogue_moved_to_local_disk(tmp_path: Path) -> None:
+    settings = Settings.from_env(
+        {ENV_PHOTOS_ROOT: str(tmp_path / "nfs"), ENV_CATALOGUE_DB: str(tmp_path / "local" / "c.db")}
+    )
+
+    assert settings.models_dir == tmp_path / "local" / "models"
+
+
+def test_the_model_files_folder_can_be_set(tmp_path: Path) -> None:
+    root = {ENV_PHOTOS_ROOT: str(tmp_path / "photos")}
+
+    assert Settings.from_env({**root, ENV_MODELS_DIR: str(tmp_path / "m")}).models_dir == (
+        tmp_path / "m"
+    )
+    assert Settings.from_env({**root, ENV_MODELS_DIR: "  "}).models_dir == (
+        tmp_path / "photos" / "10_cull" / "models"
+    )
+    assert Settings.from_env({**root, ENV_MODELS_DIR: "~/models"}).models_dir == (
+        Path("~/models").expanduser()
+    )
+    assert ENV_MODELS_DIR == "IMAGE_ROLL_MODELS_DIR"
 
 
 def test_the_library_is_part_of_the_layout(tmp_path: Path) -> None:
