@@ -4,7 +4,8 @@
 # Usage: image-roll-ingest-card <kernel-device-name>     e.g. sdb1
 #
 # Runs as root from image-roll-ingest@.service, because mounting needs root. The
-# ingest and the analysis run as the unprivileged service user.
+# ingest and the analysis run as the unprivileged service user, the analysis with no
+# network (image-roll-analyse).
 #
 # That user reads card files nobody has checked and serves the web app, so nothing
 # here that runs as root may come from a place it can write. The user, the
@@ -21,6 +22,7 @@ set -eu
 # script must stay owned by root and writable by root only.
 run_as="image-roll"
 image_roll="/opt/image-roll/bin/image-roll"
+analyse="/usr/local/sbin/image-roll-analyse"
 settings_file="/etc/image-roll/image-roll.env"
 PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 export PATH
@@ -115,5 +117,5 @@ if [ "$ingest_status" -ne 0 ]; then
 fi
 
 # Analysis is optional: if it fails, the roll is still ingested and can be approved as it is.
-as_service_user analyse --pending ||
-    echo "image-roll: analysis failed. The roll is ingested. Run 'image-roll analyse --pending' to try again." >&2
+"$analyse" --pending ||
+    echo "image-roll: analysis failed. The roll is ingested. Run 'sudo image-roll-analyse --pending' to try again." >&2
