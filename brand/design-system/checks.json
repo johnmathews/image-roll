@@ -4,7 +4,7 @@
     "SettingsScreen", "CardProgress",
     "SheetHeader", "ContactSheet", "ShotGroup", "ApproveRoll",
     "ShotTile", "VideoTile", "PhotoTag", "PencilMark", "ShotDetail", "LargeView",
-    "Button", "TextField", "Keycap", "ShortcutBar", "PhoneActionBar",
+    "Button", "TextField", "WeightSlider", "Keycap", "ShortcutBar", "PhoneActionBar",
     "Toast", "EmptyState", "InlineError", "NotInImmich", "ProgressBar",
     "Cover"
   ],

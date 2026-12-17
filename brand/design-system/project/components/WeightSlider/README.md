@@ -1,0 +1,31 @@
+One weight on a slider: a name, a value, a track and a hint, for the scoring weights and the blur floor.
+
+## Use
+
+- **The name** is a `<label>` in `body` and `ink`, on the left. It names the signal in the product's words: "Sharpness, whole photo", "Exposure", "Subject sharpness", "Closed eyes".
+- **The value** sits on the right in `code` and `ink`, with the same number of places as the step: "0.80". When it differs from the saved value, "· was 0.20" follows it in `ink-secondary`.
+- **The track** is 4px tall with `radius-sm` corners. Up to the thumb it is `ink-secondary`, after it `control-border` (3:1 against `canvas` and `panel`).
+- **The thumb** is a fader cap, 10px by 20px, `radius-sm`, filled `ink`, with a 2px border in the colour of the surface under it (`canvas` or `panel`). Never round: a pill is not in the brand.
+- **The default** is a 2px by 6px tick in `ink-secondary` under the track, at the default's place. It tells the reader how far a weight has moved. It carries no meaning alone: the value says the same.
+- **The hint** sits `space-1` under the track, in `caption` and `ink-secondary`: one sentence on what the signal measures. The input names it as its description (`aria-describedby`).
+- **Under 640px** the control is 44px tall and the thumb 14px by 28px, so a thumb is easy to hit. The row of name and value does not wrap.
+- A weight of 0 is a legal value: the signal stops counting. No colour changes.
+
+## States
+
+- **At the default:** no "was".
+- **Moved:** the value shows "was" and the saved number.
+- **Focus:** a solid 2px `focus` ring at a 2px offset round the thumb. Arrow keys move one step, Page Up and Page Down ten, Home and End go to the ends.
+- **Busy:** a slider stays usable while a preview loads. The preview's own message says it is loading.
+
+## Never
+
+A value in `accent`, `keep` or `error-ink`. A slider with no label. A hint that says what a number should be: the hint says what the signal measures. A fill that shades from one colour to another. A slider whose only mark of its value is colour.
+
+## You provide
+
+The label and the hint, the range and the step, the value, the default, and the saved value when it differs.
+
+## In the app
+
+A `<label>` and an `<input type="range">`, so a keyboard, a touch and a screen reader work without a primitive. A set of sliders sits in a `<fieldset>` with a `<legend>`. Reka UI's Slider is not needed.
