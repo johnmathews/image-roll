@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import http.client
 import os
+import re
 import stat
 import tempfile
 import urllib.error
@@ -201,12 +202,13 @@ def fetch_file(
     target = file.path(directory)
     try:
         directory.mkdir(parents=True, exist_ok=True)
+        _remove_stale_parts(file, directory)
         found = check_file(file, directory)
         if found.state is ModelState.PRESENT and not force:
             return False
         if found.state is ModelState.WRONG and not target.is_dir():
             target.unlink()
-        handle, temporary = tempfile.mkstemp(dir=directory, prefix=f".{file.name}.")
+        handle, temporary = tempfile.mkstemp(dir=directory, prefix=_part_prefix(file))
         part = Path(temporary)
         try:
             with os.fdopen(handle, "wb") as out:
@@ -227,6 +229,23 @@ def fetch_file(
     return True
 
 
+def _part_prefix(file: ModelFile) -> str:
+    """The start of a download's temporary name, as ``mkstemp`` is given it."""
+    return f".{file.name}."
+
+
+def _remove_stale_parts(file: ModelFile, directory: Path) -> None:
+    """Remove the temporary files a fetch of ``file`` killed part way left in ``directory``.
+
+    Only names of ``mkstemp``'s shape for this file's prefix are touched: the prefix, then
+    eight of its characters, lower-case letters, digits and the underscore.
+    """
+    shape = re.compile(re.escape(_part_prefix(file)) + r"[a-z0-9_]{8}")
+    for path in directory.iterdir():
+        if shape.fullmatch(path.name) and path.is_file() and not path.is_symlink():
+            path.unlink(missing_ok=True)
+
+
 def _download(file: ModelFile, out: IO[bytes], timeout: float) -> tuple[int, str]:
     """Stream the file into ``out``. Its size and SHA-256 as downloaded."""
     request = urllib.request.Request(file.url, headers={"User-Agent": f"image-roll/{__version__}"})
@@ -234,7 +253,7 @@ def _download(file: ModelFile, out: IO[bytes], timeout: float) -> tuple[int, str
     size = 0
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            while chunk := response.read(_CHUNK):
+            while chunk := _read(file, response):
                 size += len(chunk)
                 if size > file.size:
                     raise ModelFileError(
@@ -251,6 +270,21 @@ def _download(file: ModelFile, out: IO[bytes], timeout: float) -> tuple[int, str
     except (TimeoutError, ConnectionError, http.client.HTTPException) as error:
         raise _unreachable(file, str(error) or type(error).__name__) from error
     return size, digest.hexdigest()
+
+
+def _read(file: ModelFile, response: IO[bytes]) -> bytes:
+    """The next chunk of the body. A broken link while it comes is a failed download.
+
+    Only the read is guarded, so an error writing the chunk stays a write error.
+    """
+    try:
+        return response.read(_CHUNK)
+    except (OSError, http.client.HTTPException) as error:
+        reason = getattr(error, "strerror", None) or str(error) or type(error).__name__
+        raise ModelFileError(
+            f"Couldn't download {file.name} from {file.url}: {reason}. The download was not kept.",
+            hint=f"Check the network, then run {FETCH_COMMAND} again.",
+        ) from error
 
 
 def _verify(file: ModelFile, size: int, got: str) -> None:
@@ -304,8 +338,9 @@ def open_session(file: ModelFile, directory: Path, *, threads: int) -> OnnxSessi
 
     It refuses a file that is missing or the wrong size. It reads the size only: hashing a
     model of hundreds of MB at every open is too slow, so ``image-roll models check`` hashes.
-    A file of the right size that ONNX Runtime cannot load is refused too, with the hint to
-    fetch it again.
+    A file of the right size that ONNX Runtime cannot parse is damaged, and is refused with the
+    hint to fetch it again. Any other load error is refused with ONNX Runtime's own message and
+    a hint about memory and the runtime's version (:func:`_is_damage` tells them apart).
 
     ``threads`` is the session's intra-op thread count. Everything else is fixed as it was
     measured (journal 261217-model-measurements): one inter-op thread, sequential execution,
@@ -338,11 +373,35 @@ def open_session(file: ModelFile, directory: Path, *, threads: int) -> OnnxSessi
             str(file.path(directory)), sess_options=options, providers=["CPUExecutionProvider"]
         )
     except Exception as error:
-        # A file of the pinned size whose bytes are wrong: ONNX Runtime raises its own types,
-        # each a plain Exception (InvalidProtobuf, Fail, ...).
+        said = str(error) or type(error).__name__
+        if _is_damage(error):
+            raise ModelFileError(
+                f"Couldn't open the model {file.name} in {directory}: it is the right size but "
+                f"could not be loaded, so it is damaged. ONNX Runtime said: {said}",
+                hint=f"Fetch it again, then analyse again: {FETCH_COMMAND} --force",
+            ) from error
+        # Out of memory, an opset or IR version this runtime lacks, ...: fetching the file
+        # again would not help.
         raise ModelFileError(
-            f"Couldn't open the model {file.name} in {directory}: it is the right size but "
-            f"could not be loaded, so it is damaged. ONNX Runtime said: {error}",
-            hint=f"Fetch it again, then analyse again: {FETCH_COMMAND} --force",
+            f"Couldn't open the model {file.name} in {directory}: ONNX Runtime "
+            f"{ort.__version__} could not load it. It said: {said}",
+            hint="Check that the machine has memory free for the model, and that the "
+            "installed ONNX Runtime is the version ADR-0026 pins, then analyse again.",
         ) from error
     return session
+
+
+def _is_damage(error: Exception) -> bool:
+    """Whether ONNX Runtime's error means the file's bytes are wrong, not the machine.
+
+    Measured on ONNX Runtime 1.32 with files of a model's own size whose bytes were cut
+    short, zeroed or flipped: the protobuf does not parse (``InvalidProtobuf``), the graph
+    it holds is invalid (``InvalidGraph``, or ``InvalidArgument`` while loading the model),
+    or a name in it is not UTF-8 (``UnicodeDecodeError``). Any other error, out of memory
+    or an opset the runtime lacks (``Fail``), is not the file's fault.
+    """
+    from onnxruntime.capi import onnxruntime_pybind11_state as state
+
+    if isinstance(error, (state.InvalidProtobuf, state.InvalidGraph, UnicodeDecodeError)):
+        return True
+    return isinstance(error, state.InvalidArgument) and "Load model from" in str(error)

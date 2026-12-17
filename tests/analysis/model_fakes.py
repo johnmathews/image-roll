@@ -44,13 +44,14 @@ def _field(number: int, value: int | bytes) -> bytes:
     return _varint(number << 3 | 2) + _varint(len(value)) + value
 
 
-def identity_model() -> bytes:
+def identity_model(opset: int = 13) -> bytes:
+    """The model, importing the default domain at ``opset``."""
     float_1 = _field(1, _field(1, 1) + _field(2, _field(1, _field(1, 1))))  # TypeProto
     x = _field(1, b"x") + _field(2, float_1)  # ValueInfoProto
     y = _field(1, b"y") + _field(2, float_1)
     node = _field(1, b"x") + _field(2, b"y") + _field(4, b"Identity")  # NodeProto
     graph = _field(1, node) + _field(2, b"tiny") + _field(11, x) + _field(12, y)  # GraphProto
-    return _field(1, 8) + _field(7, graph) + _field(8, _field(2, 13))  # IR 8, opset 13
+    return _field(1, 8) + _field(7, graph) + _field(8, _field(2, opset))  # IR 8
 
 
 TINY = identity_model()

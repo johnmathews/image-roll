@@ -1351,6 +1351,32 @@ def test_a_roll_with_no_photo_preview_checks_the_model_files_and_loads_no_model(
     assert set(summary.seconds) == {"cheap_pass", "faces", "total"}
 
 
+def test_a_roll_of_videos_alone_needs_no_model_file(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
+) -> None:
+    roll = make_roll(ROLL, [video_shot("clip", at(0)), video_shot("other", at(60))])
+    opener = FakeOpener()
+    faces = FakeModelSignal("faces", (DETECTOR,), opener=opener)
+    embedder = FakeLookAlikes((EMBEDDER,), opener=opener, angles=())
+    assert not settings.models_dir.exists()
+
+    summary = analyse_roll(
+        settings,
+        catalogue,
+        ROLL,
+        model_signals=(faces,),
+        look_alikes=embedder,
+        open_model=opener,
+    )
+
+    # No pass would open a model, so the missing files refuse nothing.
+    assert not settings.models_dir.exists()
+    assert opener.events == []
+    assert (summary.shots, summary.videos) == (0, 2)
+    assert catalogue.get_roll(ROLL).state is RollState.ANALYSED
+    assert result_for(catalogue, roll.id, "clip").signals == ()
+
+
 # --- look-alikes -----------------------------------------------------------------------------
 
 

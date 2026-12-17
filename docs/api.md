@@ -637,6 +637,7 @@ Finds shots by what the catalogue knows about them. The search panel calls it as
    | Query | Finds a shot |
    | --- | --- |
    | `blurry`, `soft`, `exact duplicate` or `duplicate`, `highlights clipped` or `highlights` or `clipped`, `shadows crushed` or `shadows` or `crushed` | that shows the reason in `reasons` |
+   | `eyes closed` or `closed eyes` or `eyes` | that shows "Eyes closed" in `reasons`, alone or with its count of faces, "Eyes closed (2 of 5 faces)" ([analysis.md](analysis.md) §4.2) |
    | `kept`, `undecided`, `rejected` | whose `state` it is |
    | `pick` | that the analysis suggests as its group's pick |
    | `video`, `videos` | that is a video |
@@ -647,7 +648,7 @@ Finds shots by what the catalogue knows about them. The search panel calls it as
 6. `shots` holds the first 200 matches. `count` counts them all.
 7. **A shot.** `frame`, `name`, `shape`, `capture_time`, `decision`, `outcome` and `thumb_url` are as in §4.3, and `make` and `model` as in §4.4. `group` is the shot's analysis group, or `null` for a video and a roll not analysed. `reasons` are what its tile shows: each signal's reason, then why it is a suggested skip, with "Soft" left out for a "Blurry" shot ([analysis.md](analysis.md) §5.1). `suggestion` is `pick`, `skip`, `none`, or `null` for a video and without analysis. A video's `thumb_url` is its poster's, as in §4.3.
 8. **`state`** is `kept` or `undecided` while the roll is under review, from `decision`. Past the approval it is `kept` or `rejected`, from `outcome`: a shot whose `outcome` is `not_kept`, `set_aside` or `deleted` is `rejected`.
-9. `Catalogue.search_shots` finds the candidates in one query. The state and the reasons are then worked out as for the contact sheet, and a query for a reason or a state keeps the shots that show it.
+9. `Catalogue.search_shots` finds the candidates in one query. A reason is always a parameter of that query, never part of its text. For "Eyes closed" it also matches a reason that starts with "Eyes closed (", compared with `substr`, so nothing in a reason acts as a wildcard. The state and the reasons are then worked out as for the contact sheet, and a query for a reason or a state keeps the shots that show it.
 
 ### 4.15 `GET /api/search/docs`
 

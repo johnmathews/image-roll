@@ -6,13 +6,16 @@ Every download comes from a server the test runs on 127.0.0.1. No test reaches t
 
 from __future__ import annotations
 
+import errno
 import functools
 import hashlib
 import os
 import socket
+import ssl
 import subprocess
 import sys
 import threading
+import urllib.request
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -39,7 +42,7 @@ from image_roll.config import ENV_MODELS_DIR, ENV_PHOTOS_ROOT
 from tests.analysis.conftest import LOOPBACK, NetworkGuard
 
 # A tiny ONNX model, written by hand: one Identity node from ``x`` to ``y``, float[1] each.
-from tests.analysis.model_fakes import TINY, pinned
+from tests.analysis.model_fakes import TINY, identity_model, pinned
 
 # --- a server on 127.0.0.1 -------------------------------------------------------------------
 
@@ -398,6 +401,108 @@ def test_a_folder_fetch_cannot_write_to_is_an_error_with_a_hint(
     assert ENV_MODELS_DIR in caught.value.hint
 
 
+class _BrokenBody:
+    """A response whose body breaks after its first chunk, as a dropped TLS link does."""
+
+    def __init__(self, data: bytes, error: OSError) -> None:
+        self.data = data
+        self.error = error
+        self.reads = 0
+
+    def __enter__(self) -> _BrokenBody:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        pass
+
+    def read(self, size: int = -1) -> bytes:
+        self.reads += 1
+        if self.reads == 1:
+            return self.data[: len(self.data) // 2]
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ssl.SSLError(1, "[SSL: DECRYPTION_FAILED_OR_BAD_RECORD_MAC] decryption failed"),
+        ConnectionResetError(54, "Connection reset by peer"),
+        OSError(5, "Input/output error"),
+    ],
+    ids=["ssl", "reset", "oserror"],
+)
+def test_a_download_broken_part_way_is_a_download_failure_not_a_write_failure(
+    store: Path, monkeypatch: pytest.MonkeyPatch, error: OSError
+) -> None:
+    entry = pinned("tiny.onnx", TINY, "https://models.example/tiny.onnx")
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *args, **kwargs: _BrokenBody(TINY, error))
+
+    with pytest.raises(ModelFileError) as caught:
+        fetch_file(entry, store)
+
+    message = caught.value.message
+    assert message.startswith(f"Couldn't download tiny.onnx from {entry.url}: ")
+    assert (error.strerror or str(error)) in message
+    assert "Couldn't write" not in message
+    assert caught.value.hint is not None
+    assert "network" in caught.value.hint
+    assert "image-roll models fetch" in caught.value.hint
+    assert ENV_MODELS_DIR not in caught.value.hint
+    assert list(store.iterdir()) == []
+
+
+def test_a_write_that_fails_part_way_is_still_a_write_failure(
+    server: Served, store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = pinned("tiny.onnx", TINY, server.add("tiny.onnx", TINY))
+    real_fdopen = os.fdopen
+
+    class Full:
+        def __init__(self, handle: Any) -> None:
+            self.handle = handle
+
+        def __enter__(self) -> Full:
+            return self
+
+        def __exit__(self, *exc: object) -> None:
+            self.handle.close()
+
+        def write(self, data: bytes) -> int:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(os, "fdopen", lambda fd, mode: Full(real_fdopen(fd, mode)))
+
+    with pytest.raises(ModelFileError) as caught:
+        fetch_file(entry, store)
+
+    assert caught.value.message.startswith(f"Couldn't write tiny.onnx in {store}: ")
+    assert "No space left on device" in caught.value.message
+    assert list(store.iterdir()) == []
+
+
+def test_a_fetch_removes_the_temporary_files_a_killed_fetch_left_and_nothing_else(
+    server: Served, store: Path
+) -> None:
+    entry = pinned("tiny.onnx", TINY, server.add("tiny.onnx", TINY))
+    fetch_file(entry, store)
+    # What mkstemp names a download of tiny.onnx: the prefix, then 8 of [a-z0-9_].
+    stale = [".tiny.onnx.k3j_x9a2", ".tiny.onnx.00000000"]
+    kept = [
+        ".tiny.onnx.keep",  # not mkstemp's shape
+        ".tiny.onnx.k3j-x9a2",  # mkstemp never uses a hyphen
+        ".tiny.onnx.k3j_x9a2.bak",
+        "tiny.onnx.k3j_x9a2",  # no leading dot
+        ".other.onnx.k3j_x9a2",  # another file's
+        ".tinyXonnx.k3j_x9a2",  # the dot in the name is a dot, not any character
+    ]
+    for name in stale + kept:
+        (store / name).write_bytes(b"part")
+
+    assert fetch_file(entry, store) is False  # present, so nothing is downloaded
+
+    assert sorted(path.name for path in store.iterdir()) == sorted([entry.name, *kept])
+
+
 # --- the commands ----------------------------------------------------------------------------
 
 
@@ -538,11 +643,20 @@ def test_opening_a_model_of_the_wrong_size_is_refused(store: Path) -> None:
     assert "image-roll models fetch" in caught.value.hint
 
 
-def test_a_model_of_the_right_size_that_does_not_load_is_refused_with_the_fetch_hint(
-    store: Path,
+#: Bytes of TINY's size that ONNX Runtime cannot parse: what a damaged copy looks like.
+_DAMAGED = {
+    "zeros": bytes(len(TINY)),
+    "garbage": b"\xff" * len(TINY),
+    "truncated": TINY[: len(TINY) // 2] + bytes(len(TINY) - len(TINY) // 2),
+}
+
+
+@pytest.mark.parametrize("damage", sorted(_DAMAGED))
+def test_a_model_of_the_right_size_that_does_not_parse_is_damaged_with_the_fetch_hint(
+    store: Path, damage: str
 ) -> None:
     store.mkdir()
-    corrupt = bytes(len(TINY))  # the pinned size, but no model
+    corrupt = _DAMAGED[damage]  # the pinned size, but no model
     entry = pinned("tiny.onnx", corrupt)
     (store / entry.name).write_bytes(corrupt)
 
@@ -550,10 +664,119 @@ def test_a_model_of_the_right_size_that_does_not_load_is_refused_with_the_fetch_
         open_session(entry, store, threads=1)
 
     assert "tiny.onnx" in caught.value.message
-    assert "could not be loaded" in caught.value.message
+    assert "damaged" in caught.value.message
+    assert "Protobuf parsing failed" in caught.value.message
     assert caught.value.hint is not None
     assert "image-roll models fetch --force" in caught.value.hint
     assert caught.value.__cause__ is not None  # ONNX Runtime's own error stays attached
+
+
+def _ort_error(kind: str, message: str) -> Exception:
+    """One of ONNX Runtime's own exception types, as its loader raises them."""
+    from onnxruntime.capi import onnxruntime_pybind11_state as state
+
+    error: Exception = getattr(state, kind)(message)
+    return error
+
+
+@pytest.mark.parametrize(
+    ("kind", "message"),
+    [
+        ("InvalidProtobuf", "Load model from m.onnx failed:Protobuf parsing failed."),
+        ("InvalidGraph", "Load model from m.onnx failed:This is an invalid model."),
+        ("InvalidArgument", "Load model from m.onnx failed:Invalid model. Node input 'h4'"),
+    ],
+)
+def test_each_load_error_that_means_damage_says_damaged(
+    store: Path, monkeypatch: pytest.MonkeyPatch, kind: str, message: str
+) -> None:
+    store.mkdir()
+    entry = pinned("tiny.onnx", TINY)
+    (store / entry.name).write_bytes(TINY)
+    raised = _ort_error(kind, message)
+    _refuse_to_load(monkeypatch, raised)
+
+    with pytest.raises(ModelFileError) as caught:
+        open_session(entry, store, threads=1)
+
+    assert "damaged" in caught.value.message
+    assert caught.value.hint is not None
+    assert "image-roll models fetch --force" in caught.value.hint
+    assert caught.value.__cause__ is raised
+
+
+def test_a_name_that_is_not_utf8_is_damage_too(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A byte flipped in a node's name: the runtime's Python layer fails to decode it.
+    store.mkdir()
+    entry = pinned("tiny.onnx", TINY)
+    (store / entry.name).write_bytes(TINY)
+    _refuse_to_load(monkeypatch, UnicodeDecodeError("utf-8", b"\xb7", 0, 1, "invalid start byte"))
+
+    with pytest.raises(ModelFileError, match="damaged"):
+        open_session(entry, store, threads=1)
+
+
+def _refuse_to_load(monkeypatch: pytest.MonkeyPatch, error: BaseException) -> None:
+    import onnxruntime
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr(onnxruntime, "InferenceSession", refuse)
+
+
+def _assert_not_damaged(error: ModelFileError, said: str) -> None:
+    assert "tiny.onnx" in error.message
+    assert "damaged" not in error.message
+    assert said in error.message  # ONNX Runtime's message, quoted
+    assert error.hint is not None
+    assert "--force" not in error.hint
+    assert "memory" in error.hint
+    assert "ADR-0026" in error.hint
+    assert error.__cause__ is not None
+
+
+def test_a_model_of_an_opset_the_runtime_lacks_is_not_called_damaged(store: Path) -> None:
+    store.mkdir()
+    future = identity_model(opset=99)  # a sound file this runtime cannot run
+    entry = pinned("tiny.onnx", future)
+    (store / entry.name).write_bytes(future)
+
+    with pytest.raises(ModelFileError) as caught:
+        open_session(entry, store, threads=1)
+
+    _assert_not_damaged(caught.value, "opset")
+    assert "image-roll models fetch" not in caught.value.hint  # type: ignore[operator]
+
+
+@pytest.mark.parametrize(
+    ("raised", "said"),
+    [
+        (MemoryError(), "MemoryError"),
+        (
+            "RuntimeException",
+            "Exception during initialization: Failed to allocate memory for requested buffer",
+        ),
+        ("InvalidArgument", "Unknown session option"),
+    ],
+)
+def test_any_other_load_error_quotes_the_runtime_and_gives_a_neutral_hint(
+    store: Path, monkeypatch: pytest.MonkeyPatch, raised: object, said: str
+) -> None:
+    store.mkdir()
+    entry = pinned("tiny.onnx", TINY)
+    (store / entry.name).write_bytes(TINY)
+    error = raised if isinstance(raised, BaseException) else _ort_error(str(raised), said)
+    _refuse_to_load(monkeypatch, error)
+
+    with pytest.raises(ModelFileError) as caught:
+        open_session(entry, store, threads=1)
+
+    _assert_not_damaged(caught.value, said)
+    assert str(store) in caught.value.message
+    assert caught.value.__cause__ is error
 
 
 def test_a_session_needs_at_least_one_thread(store: Path) -> None:

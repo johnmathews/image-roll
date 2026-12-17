@@ -220,17 +220,19 @@ def _analyse(
             hint="Check that the photos dataset is mounted and that the roll's folder is "
             "still in 00_inbox. A roll under review keeps its folder there until it is closed.",
         )
-    # Every model file is checked before any image is opened or tuning file written.
-    _check_model_files(settings, roll, passes)
+    shots = catalogue.list_shots(roll.id)
+    stills = [shot for shot in shots if shot.shape is not ShotShape.VIDEO]
+    videos = [shot for shot in shots if shot.shape is ShotShape.VIDEO]
+    # Every model file is checked before any image is opened or tuning file written. A roll
+    # with no photo shot gives no pass a preview, so no model would open: nothing is checked.
+    if stills:
+        _check_model_files(settings, roll, passes)
     tuning = load_tuning(settings.weights_file, _tuned(signals, model_signals))
     decoder = raw_decoder if raw_decoder is not None else RawpyDecoder()
 
     files: dict[int, list[FileRecord]] = {}
     for record in catalogue.list_files(roll_id=roll.id):
         files.setdefault(record.shot_id, []).append(record)
-    shots = catalogue.list_shots(roll.id)
-    stills = [shot for shot in shots if shot.shape is not ShotShape.VIDEO]
-    videos = [shot for shot in shots if shot.shape is ShotShape.VIDEO]
     report.phase(Phase.ANALYSING, files_total=len(shots))
     cheap = perf_counter()
     seen: list[tuple[ShotAnalysisDraft, Proxies | None]] = []

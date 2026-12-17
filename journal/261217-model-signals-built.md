@@ -16,7 +16,7 @@
 1. The demo build and the tests run without model files: they pass no model signals and no look-alike pass. Production analysis runs all three by default. CI never downloads a model.
 2. The closed-eyes and look-alike thresholds are module constants or tuning keys that take effect on `analyse`: the catalogue stores one reading per signal and shot, and no migration was wanted.
 3. A merged look-alike group takes the kind `similar`, which the schema already allows.
-4. "Eyes closed" is not searchable yet: shot search matches a fixed list of reason words.
+4. "Eyes closed" is searchable like the other reasons: `eyes closed`, `closed eyes` or `eyes` finds it, and the "Eyes closed (2 of 5 faces)" form too, by a match on the reason's start that is always a query parameter (review finding on #79).
 
 ## 3. Still open
 
