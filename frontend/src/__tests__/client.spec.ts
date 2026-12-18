@@ -312,6 +312,7 @@ describe('the API client', () => {
       'GET /api/rolls/{name}',
       'GET /api/shots/{shot_id}',
       'GET /api/shots/{shot_id}/preview',
+      'GET /api/shots/{shot_id}/overlay',
       'PUT /api/shots/{shot_id}/decision',
       'PUT /api/rolls/{name}/decisions',
       'POST /api/rolls/{name}/undo',
@@ -329,6 +330,24 @@ describe('the API client', () => {
       'GET /api/tuning',
       'PUT /api/tuning',
       'POST /api/tuning/preview',
+    ])
+  })
+})
+
+describe('the overlay call', () => {
+  it('reads the overlay of GET /api/shots/{id}/overlay, and null for a shot with none', async () => {
+    const overlay = { aspect: 1.5, objects: [], subject: null, depth: null }
+    const fetcher = vi
+      .fn<Fetcher>()
+      .mockResolvedValueOnce(answer(200, { overlay }))
+      .mockResolvedValueOnce(answer(200, { overlay: null }))
+    const client = createClient(fetcher)
+
+    expect(await client.getOverlay(7)).toEqual(overlay)
+    expect(await client.getOverlay(8)).toBeNull()
+    expect(fetcher.mock.calls.map(([path]) => path)).toEqual([
+      '/api/shots/7/overlay',
+      '/api/shots/8/overlay',
     ])
   })
 })

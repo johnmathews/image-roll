@@ -53,6 +53,9 @@ describe('the keyboard map', () => {
       'Edit shot (⇧E)',
       'Open shot (⏎)',
       'Full screen (E)',
+      'Show or hide objects (O)',
+      'Show or hide the subject mask (M)',
+      'Show or hide depth (D)',
       'Back to contact sheet (Esc or G)',
       'Roll list (G then R)',
       'Contact sheet (G then C)',
@@ -85,6 +88,7 @@ describe('the keyboard map', () => {
     expect(note('Approve roll')).toBe('⏎ approves, Esc cancels')
     expect(note('Edit shot')).toBe('Coming')
     expect(note('Full screen')).toBe('E or Esc to leave')
+    expect(note('Show or hide depth')).toBe('Overlay. The same key again hides it')
     expect(note('Back to contact sheet')).toBe('Shot view and full screen. G also starts Going to')
     expect(note('Contact sheet')).toBe('The last roll open')
     expect(note('Next roll')).toBe('In the roll list’s order')

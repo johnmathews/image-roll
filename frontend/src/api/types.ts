@@ -228,6 +228,52 @@ export interface ShotFull extends Omit<Shot, 'analysis'> {
   analysis: ShotAnalysisFull | null
 }
 
+/** A position on the photo: a fraction of its width (`x`) and of its height (`y`), 0 to 1. */
+export type OverlayPoint = [x: number, y: number]
+
+/** The roles the overlay draws. A minor object is left out (§4.17). */
+export type OverlayRole = 'subject' | 'supporting' | 'competing'
+
+export interface OverlayObject {
+  left: number
+  top: number
+  right: number
+  bottom: number
+  /** The COCO class as the model names it: "person", "diningtable". */
+  name: string
+  role: OverlayRole
+}
+
+export type OverlaySide = 'top' | 'right' | 'bottom' | 'left'
+
+export interface OverlaySubject {
+  /** Closed lines round the subject, one per separate part. */
+  outlines: OverlayPoint[][]
+  /** Left, top, right and bottom round the subject, or null with no subject. */
+  box: [number, number, number, number] | null
+  /** Each stretch of a side the subject touches, as fractions along that side. */
+  edges: { side: OverlaySide; from: number; to: number }[]
+}
+
+export type OverlayBandName = 'foreground' | 'middle' | 'background'
+
+export interface OverlayBand {
+  band: OverlayBandName
+  share: number
+  /** Where the band starts, from the top. */
+  top: number
+  /** True for the band that holds the subject. */
+  subject: boolean
+}
+
+/** `GET /api/shots/{id}/overlay` (§4.17): what the composition overlay draws. A part not read is null. */
+export interface Overlay {
+  aspect: number | null
+  objects: OverlayObject[] | null
+  subject: OverlaySubject | null
+  depth: { lines: OverlayPoint[][]; bands: OverlayBand[] } | null
+}
+
 export interface DecisionChange {
   shot_id: number
   from: Decision

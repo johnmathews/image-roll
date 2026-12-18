@@ -38,6 +38,9 @@ export type ShortcutId =
   | 'edit'
   | 'open'
   | 'fullScreen'
+  | 'overlayObjects'
+  | 'overlayMask'
+  | 'overlayDepth'
   | 'back'
   | 'rollList'
   | 'lastSheet'
@@ -100,6 +103,9 @@ export const CAPS = {
   x: { k: 'X' },
   z: { k: 'Z' },
   e: { k: 'E' },
+  o: { k: 'O' },
+  m: { k: 'M' },
+  d: { k: 'D' },
   g: { k: 'G' },
   r: { k: 'R' },
   c: { k: 'C' },
@@ -205,6 +211,28 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
       label: copy.actions.fullScreen,
       note: notes.leaveLarge,
       ways: [[CAPS.e]],
+    },
+    // The composition overlay (mockup 261218-composition-overlay, A): one layer at a time.
+    {
+      id: 'overlayObjects',
+      group: 'viewing',
+      label: copy.actions.overlayObjects,
+      note: notes.overlay,
+      ways: [[CAPS.o]],
+    },
+    {
+      id: 'overlayMask',
+      group: 'viewing',
+      label: copy.actions.overlayMask,
+      note: notes.overlay,
+      ways: [[CAPS.m]],
+    },
+    {
+      id: 'overlayDepth',
+      group: 'viewing',
+      label: copy.actions.overlayDepth,
+      note: notes.overlay,
+      ways: [[CAPS.d]],
     },
     {
       id: 'back',

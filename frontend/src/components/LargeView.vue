@@ -15,6 +15,9 @@
  * A modal dialog named by the shot's file name. The shot's words in the bar are the dialog's
  * live description, so a move reads the next shot's name.
  *
+ * The layer of the composition overlay the reviewer turned on is drawn over the photo, as in the
+ * shot detail view (components/CompositionOverlay/README.md). O, M and D are the screen's keys.
+ *
  * The modal covers the screen under it, so the view says what the screen would: a decision the
  * server refused and a failed undo at its top, and the screen's own toast, moved in above the bar
  * (`toastHome`). The screen leaves its copy of the refusals out while the view is open.
@@ -26,10 +29,12 @@ import { dropHeldEnter } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
 import { CAPS, keycap } from '@/lib/keymap'
 import { isVideo } from '@/lib/navigation'
-import { isKept, starsOf, stateOf } from '@/lib/shot'
+import { isKept, reasonsOf, starsOf, stateOf } from '@/lib/shot'
+import { useOverlayStore } from '@/stores/overlay'
 import { useSheetStore } from '@/stores/sheet'
 
 import AppButton from './AppButton.vue'
+import CompositionOverlay from './CompositionOverlay.vue'
 import InlineError from './InlineError.vue'
 import KeyCap from './KeyCap.vue'
 import RatingControl from './RatingControl.vue'
@@ -48,6 +53,7 @@ const nextKey = keycap('nextShot').k
 const previousKey = keycap('previousShot').k
 
 const sheet = useSheetStore()
+const overlays = useOverlayStore()
 const content = useTemplateRef<{ $el: HTMLElement }>('content')
 
 const shot = computed(() => sheet.focused)
@@ -75,9 +81,34 @@ const gone = computed(() => {
 
 const previewFailed = ref(false)
 const previewAttempt = ref(0)
+/** The photo's width over its height once it has loaded: the overlay lies on it exactly. */
+const photoAspect = ref<number | null>(null)
 watch(
   () => shot.value?.id,
-  () => (previewFailed.value = false),
+  () => {
+    previewFailed.value = false
+    photoAspect.value = null
+  },
+)
+
+function photoLoaded(event: Event): void {
+  const image = event.target as HTMLImageElement
+  photoAspect.value = image.naturalHeight > 0 ? image.naturalWidth / image.naturalHeight : null
+}
+
+/** What the overlay draws over this photo, or null for a shot that has none to draw. */
+const overlay = computed(() =>
+  open.value && shot.value?.preview_url && !video.value && !previewFailed.value
+    ? overlays.of(shot.value.id)
+    : null,
+)
+const reasons = computed(() => (shot.value ? reasonsOf(shot.value) : []))
+watch(
+  () => (open.value && shot.value?.preview_url && !video.value ? shot.value.id : null),
+  (id) => {
+    if (id !== null) void overlays.load(id)
+  },
+  { immediate: true },
 )
 
 function retryPreview(): void {
@@ -187,7 +218,15 @@ const KEY =
               decoding="async"
               draggable="false"
               class="absolute inset-0 block size-full rounded-xs object-contain"
+              @load="photoLoaded"
               @error="previewFailed = true"
+            />
+            <CompositionOverlay
+              v-if="overlay && overlays.layer"
+              :overlay="overlay"
+              :layer="overlays.layer"
+              :reasons="reasons"
+              :aspect="photoAspect"
             />
             <div
               v-else
