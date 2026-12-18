@@ -145,6 +145,8 @@ class SubjectSharpness:
     files: tuple[ModelFile, ...] = (U2NET,)
     reads: tuple[str, ...] = ()
     gives: tuple[str, ...] = (SUBJECT_MASK,)
+    #: U²-Net reads the preview.
+    reads_preview = True
 
     @property
     def readings(self) -> tuple[Weighted, ...]:

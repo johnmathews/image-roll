@@ -16,6 +16,7 @@ import pytest
 from numpy.typing import NDArray
 from PIL import Image
 
+from image_roll.analysis.composition import PLACEMENT, Composition
 from image_roll.analysis.model_passes import (
     DEFAULT_MODEL_SIGNALS,
     SHARED_LIMIT,
@@ -24,6 +25,7 @@ from image_roll.analysis.model_passes import (
     Shared,
     SignalPass,
     files_not_ready,
+    no_preview,
     open_preview,
     readings_of,
     required_files,
@@ -34,8 +36,9 @@ from image_roll.analysis.model_passes import (
 from image_roll.analysis.models import ModelState
 from image_roll.analysis.scoring import TUNED_SIGNALS
 from image_roll.analysis.signals import DEFAULT_SIGNALS, Reading, Weighted
+from image_roll.analysis.subject import SUBJECT_MASK, SubjectSharpness
 from image_roll.catalogue.analysis_models import SignalValue
-from tests.analysis.conftest import jpeg_bytes, scene
+from tests.analysis.conftest import ImageOpens, jpeg_bytes, scene
 from tests.analysis.model_fakes import (
     FakeModelSignal,
     FakeOpener,
@@ -174,6 +177,7 @@ def test_the_model_signals_and_the_tuning_knows_every_signal() -> None:
         "subject_sharpness",
         "closed_eyes",
         "composition",
+        "aesthetic",
     ]
     assert [signal.name for signal in TUNED_SIGNALS] == [
         "sharpness",
@@ -182,6 +186,7 @@ def test_the_model_signals_and_the_tuning_knows_every_signal() -> None:
         "closed_eyes",
         "placement",
         "subject_size",
+        "aesthetic",
     ]
 
 
@@ -456,9 +461,99 @@ def test_a_model_signal_runs_as_a_signal_pass_of_its_one_reading(tmp_path: Path)
         (),
         (),
     )
+    assert model.reads_preview
     assert results == {11: (SignalValue("faces", 2.0, 0.2, ("faces low",)),), 12: ()}
     assert faces.loads == [["a.onnx"]]
     assert opener.live == set()
+
+
+# --- a pass that reads no preview ------------------------------------------------------------
+
+
+def test_a_pass_that_reads_no_preview_never_opens_one(tmp_path: Path, opens: ImageOpens) -> None:
+    opener = FakeOpener()
+    folder = tmp_path / "previews"
+    shots = previews(folder, scene(1), scene(2), scene(3))
+    seen: list[tuple[int, int]] = []
+
+    def count(preview: Image.Image, shared: Shared) -> dict[str, Reading]:
+        seen.append(preview.size)
+        mask = shared.get("mask")
+        return {} if mask is None else {"covered": Reading(float(mask.mean()), 1.0)}
+
+    blind = FakeSignalPass(
+        "placement",
+        (),
+        opener=opener,
+        readings=(Weight("covered"),),
+        reads=("mask",),
+        reads_preview=False,
+        look=count,
+    )
+    # The first shot has a mask, the second none; the third has a mask but no preview.
+    table: dict[int, dict[str, NDArray[Any]]] = {
+        11: {"mask": np.full((2, 2), 3, np.uint8)},
+        99: {"mask": np.full((2, 2), 5, np.uint8)},
+    }
+    opens.clear()
+
+    results = run_signal_pass(blind, shots[:2], table, directory=tmp_path, threads=1, opener=opener)
+
+    assert opens.under(folder) == []
+    assert seen == [(0, 0), (0, 0)]
+    # Only the shots with a preview are measured: one with none still gets no reading.
+    assert results == {11: (SignalValue("covered", 3.0, 1.0),), 12: ()}
+    assert 99 not in results
+    assert opener.calls == []
+
+
+def test_a_pass_that_reads_the_preview_opens_each_once(tmp_path: Path, opens: ImageOpens) -> None:
+    opener = FakeOpener()
+    folder = tmp_path / "previews"
+    shots = previews(folder, scene(1), scene(2))
+    looking = FakeSignalPass("subject", (A,), opener=opener)
+    opens.clear()
+
+    run_signal_pass(looking, shots, {}, directory=tmp_path, threads=1, opener=opener)
+
+    assert opens.under(folder) == [path for _shot_id, path in shots]
+    assert looking.sizes == [scene(1).size, scene(2).size]
+
+
+def test_composition_reads_no_preview_and_every_other_default_pass_does() -> None:
+    passes = {model.name: signal_pass(model) for model in DEFAULT_MODEL_SIGNALS}
+
+    assert {name: model.reads_preview for name, model in passes.items()} == {
+        "subject_sharpness": True,
+        "closed_eyes": True,
+        "composition": False,
+        "aesthetic": True,
+    }
+    assert SubjectSharpness().reads_preview
+    assert no_preview().size == (0, 0)
+    assert no_preview().mode == "RGB"
+
+
+def test_composition_measures_from_the_mask_without_opening_the_preview(
+    tmp_path: Path, opens: ImageOpens
+) -> None:
+    folder = tmp_path / "previews"
+    shots = previews(folder, scene(1))
+    mask = np.zeros((43, 64), np.uint8)
+    mask[17:26, 26:38] = 255
+    opens.clear()
+
+    results = run_signal_pass(
+        Composition(),
+        shots,
+        {11: {SUBJECT_MASK: mask}},
+        directory=tmp_path,
+        threads=1,
+        opener=FakeOpener(),
+    )
+
+    assert opens.under(folder) == []
+    assert results[11][0].name == PLACEMENT
 
 
 def test_a_signal_pass_is_taken_as_it_is_and_a_model_signal_is_not_one() -> None:

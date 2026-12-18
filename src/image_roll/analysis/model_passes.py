@@ -28,6 +28,7 @@ import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
 
+from image_roll.analysis.aesthetic import Aesthetic
 from image_roll.analysis.composition import Composition
 from image_roll.analysis.eyes import ClosedEyes
 from image_roll.analysis.grouping import Embedding
@@ -108,6 +109,11 @@ class SignalPass(Protocol):
     anything. A shared result is a small numpy array for one shot, kept in memory for the run
     alone (:data:`SHARED_LIMIT`).
 
+    ``reads_preview`` says whether the pass looks at the preview at all. A pass that measures
+    only what the passes before it handed on, as composition reads the subject's mask, says
+    no: the run then never opens its shots' previews, and hands its function an empty image,
+    0 by 0, in their place (:func:`run_signal_pass`).
+
     ``load`` gets one open session for each of ``files``, in that order, and returns the
     function that measures one RGB preview, given its shot's shared results. The function
     returns the shot's readings by name, leaving out any it has nothing to say about, and hands
@@ -135,6 +141,10 @@ class SignalPass(Protocol):
     def gives(self) -> tuple[str, ...]:
         """The shared results the pass hands to the passes after it."""
 
+    @property
+    def reads_preview(self) -> bool:
+        """Whether the pass looks at the preview. With ``False`` the run opens none for it."""
+
     def load(self, sessions: Sequence[OnnxSession]) -> Measure:
         """Ready the pass on its open sessions. The function measures one RGB preview."""
 
@@ -143,14 +153,19 @@ class SignalPass(Protocol):
 #: signals'. A pass that reads a shared result comes after the pass that gives it: composition
 #: reads the subject's mask, so it follows subject sharpness. The tuning file and
 #: ``GET /api/tuning`` list their readings in the same order, the sliders mockup's (John's call
-#: D15 on #76) with composition's two after it. A roll is analysed only when every file they
-#: need is fetched; composition needs none. ``image-roll analyse`` runs them all. The demo roll
-#: and the tests pass none, as no model file is there (``docs/analysis.md`` §4.1).
-#: ``scoring.TUNED_SIGNALS`` lists every reading they can give (:func:`readings_of`).
-DEFAULT_MODEL_SIGNALS: tuple[SubjectSharpness, ClosedEyes, Composition] = (
+#: D15 on #76) with composition's two after it, then the aesthetic score. The aesthetic pass
+#: reads and hands on nothing, so it may run anywhere: it runs last so that every earlier
+#: reading keeps its place and its slider, and as each pass's sessions are freed before the
+#: next opens, the order moves no peak (NIMA's 586 MiB is under U²-Net's 987 MiB). A roll is
+#: analysed only when every file they need is fetched; composition needs none. ``image-roll
+#: analyse`` runs them all. The demo roll and the tests pass none, as no model file is there
+#: (``docs/analysis.md`` §4.1). ``scoring.TUNED_SIGNALS`` lists every reading they can give
+#: (:func:`readings_of`).
+DEFAULT_MODEL_SIGNALS: tuple[SubjectSharpness, ClosedEyes, Composition, Aesthetic] = (
     SubjectSharpness(),
     ClosedEyes(),
     Composition(),
+    Aesthetic(),
 )
 
 #: The pass whose embeddings merge look-alike groups (John's call D8 on #76): CLIP ViT-B/32.
@@ -164,6 +179,8 @@ class _OneReading:
 
     reads: tuple[str, ...] = ()
     gives: tuple[str, ...] = ()
+    #: A model signal's model reads the preview.
+    reads_preview = True
 
     def __init__(self, signal: ModelSignal) -> None:
         self._signal = signal
@@ -275,6 +292,8 @@ def run_signal_pass(
     ``shared`` maps a shot id to the shared results the passes before this one handed on for
     it, and gains those this pass hands on. The result maps each shot id to the readings the
     pass gave it, named, in the order of its ``readings``: none when it had nothing to say. A
+    pass whose ``reads_preview`` is false still measures each shot in ``previews``, and only
+    those, but no preview is opened for it: its function gets an empty image instead. A
     reading its ``readings`` do not name, or a shared result it uses without declaring it or
     larger than :data:`SHARED_LIMIT`, is a fault in the pass, raised as ``ValueError``.
     """
@@ -299,7 +318,13 @@ def run_signal_pass(
         threads=threads,
         opener=opener,
         measured=measured,
+        reads_preview=model.reads_preview,
     )
+
+
+def no_preview() -> Image.Image:
+    """What a pass that reads no preview is handed in its place: an empty RGB image, 0 by 0."""
+    return Image.new("RGB", (0, 0))
 
 
 def _each_preview[M, T](
@@ -312,15 +337,21 @@ def _each_preview[M, T](
     threads: int,
     opener: SessionOpener,
     measured: Callable[[], None] | None,
+    reads_preview: bool = True,
 ) -> dict[int, T]:
-    """Open ``files``, ready the pass on them, look at each preview, then let the models go."""
+    """Open ``files``, ready the pass on them, look at each preview, then let the models go.
+
+    Only shots with a preview are looked at. With ``reads_preview`` false none is opened or
+    decoded: the pass gets :func:`no_preview` for each, which saves a decode per shot.
+    """
     if not previews:
         return {}
     measure = load([opener(file, directory, threads=threads) for file in files])
     try:
         results: dict[int, T] = {}
         for shot_id, path in previews:
-            results[shot_id] = look(measure, shot_id, open_preview(path))
+            preview = open_preview(path) if reads_preview else no_preview()
+            results[shot_id] = look(measure, shot_id, preview)
             if measured is not None:
                 measured()
         return results

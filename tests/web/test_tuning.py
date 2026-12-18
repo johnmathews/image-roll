@@ -25,6 +25,7 @@ EXPOSURE_ONLY = {
         "closed_eyes": 0.0,
         "placement": 0.0,
         "subject_size": 0.0,
+        "aesthetic": 0.0,
     }
 }
 
@@ -61,6 +62,7 @@ def test_tuning_reads_the_stored_values_the_defaults_and_the_signals(
             "closed_eyes",
             "placement",
             "subject_size",
+            "aesthetic",
         ],
     }
     assert DEFAULTS["weights"] == {
@@ -70,6 +72,7 @@ def test_tuning_reads_the_stored_values_the_defaults_and_the_signals(
         "closed_eyes": 0.1,
         "placement": 0.2,
         "subject_size": 0.0,
+        "aesthetic": 0.1,
     }
 
 
@@ -135,6 +138,7 @@ def test_a_write_keeps_what_the_request_leaves_out(client: TestClient, dataset: 
                 "closed_eyes": 0.1,
                 "placement": 0.2,
                 "subject_size": 0.0,
+                "aesthetic": 0.1,
             },
             "blur_floor": 0.3,
             "burst_gap_seconds": 2.0,
