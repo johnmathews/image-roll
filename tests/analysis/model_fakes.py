@@ -263,6 +263,7 @@ class FakeSignalPass:
         readings: Sequence[Weighted] = (),
         reads: Sequence[str] = (),
         gives: Sequence[str] = (),
+        reads_preview: bool = True,
         look: Look = says_nothing,
     ) -> None:
         self.name = name
@@ -270,6 +271,7 @@ class FakeSignalPass:
         self.readings: tuple[Weighted, ...] = tuple(readings)
         self.reads: tuple[str, ...] = tuple(reads)
         self.gives: tuple[str, ...] = tuple(gives)
+        self.reads_preview = reads_preview
         self._opener = opener
         self._look = look
         #: The names of the sessions each load was given, in order.

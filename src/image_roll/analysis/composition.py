@@ -280,15 +280,18 @@ class _Tuned:
 class Composition:
     """Where the subject sits and how large it is, from the mask subject sharpness hands on.
 
-    A signal pass with no model file: it reads :data:`~image_roll.analysis.subject.SUBJECT_MASK`
-    and so runs after subject sharpness. A shot with no mask, or a subject under its floor,
-    gets no reading and ranks on its other signals.
+    A signal pass with no model file and no look at the preview: it reads
+    :data:`~image_roll.analysis.subject.SUBJECT_MASK` and so runs after subject sharpness. A
+    shot with no mask, or a subject under its floor, gets no reading and ranks on its other
+    signals.
     """
 
     name = COMPOSITION
     files: tuple[ModelFile, ...] = ()
     reads: tuple[str, ...] = (SUBJECT_MASK,)
     gives: tuple[str, ...] = ()
+    #: It reads the mask alone, so the run opens no preview for it.
+    reads_preview = False
 
     @property
     def readings(self) -> tuple[Weighted, ...]:
@@ -301,7 +304,8 @@ class Composition:
     def load(
         self, sessions: Sequence[OnnxSession]
     ) -> Callable[[Image.Image, MutableMapping[str, NDArray[Any]]], Mapping[str, Reading]]:
-        # No model file, so no session: the run hands it none.
+        # No model file, so no session: the run hands it none. Nor does it read the preview: the
+        # run hands it an empty image (``reads_preview``).
         def measure(
             _preview: Image.Image, shared: MutableMapping[str, NDArray[Any]]
         ) -> Mapping[str, Reading]:
