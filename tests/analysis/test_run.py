@@ -1073,6 +1073,7 @@ def test_a_first_run_writes_the_tuning_file_with_the_defaults(
         "placement": 0.2,
         "subject_size": 0.0,
         "subject_prominence": 0.2,
+        "depth": 0.1,
         "aesthetic": 0.1,
     }
 
@@ -1092,6 +1093,7 @@ def test_a_run_with_no_model_signal_reads_a_tuning_file_that_weighs_one(
             "placement": 0.5,
             "subject_size": 0.25,
             "subject_prominence": 0.75,
+            "depth": 0.5,
             "aesthetic": 0.75,
         },
     )

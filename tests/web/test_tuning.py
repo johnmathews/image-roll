@@ -26,6 +26,7 @@ EXPOSURE_ONLY = {
         "placement": 0.0,
         "subject_size": 0.0,
         "subject_prominence": 0.0,
+        "depth": 0.0,
         "aesthetic": 0.0,
     }
 }
@@ -64,6 +65,7 @@ def test_tuning_reads_the_stored_values_the_defaults_and_the_signals(
             "placement",
             "subject_size",
             "subject_prominence",
+            "depth",
             "aesthetic",
         ],
     }
@@ -75,6 +77,7 @@ def test_tuning_reads_the_stored_values_the_defaults_and_the_signals(
         "placement": 0.2,
         "subject_size": 0.0,
         "subject_prominence": 0.2,
+        "depth": 0.1,
         "aesthetic": 0.1,
     }
 
@@ -142,6 +145,7 @@ def test_a_write_keeps_what_the_request_leaves_out(client: TestClient, dataset: 
                 "placement": 0.2,
                 "subject_size": 0.0,
                 "subject_prominence": 0.2,
+                "depth": 0.1,
                 "aesthetic": 0.1,
             },
             "blur_floor": 0.3,
