@@ -1496,6 +1496,29 @@ def _check_aesthetic(
     }
 
 
+#: The share of boxes that may go unmatched between the export and PyTorch: a box near the
+#: graph's 0.1 confidence can fall either side of it.
+UNMATCHED_SHARE = 0.02
+
+
+def detection_mismatch(check: dict[str, Any]) -> str | None:
+    """Why a detector's export fails its check on matching boxes, or ``None`` when it passes.
+
+    The score difference covers matched boxes alone, so an export whose boxes match none of
+    PyTorch's (all zeros, a shifted class) would pass on it. A check with no ``matched`` count
+    is not a detector's and passes here.
+    """
+    if "matched" not in check:
+        return None
+    matched, unmatched = int(check["matched"]), int(check["unmatched"])
+    total = matched + unmatched
+    if total and matched == 0:
+        return f"none of the {total} boxes match between the export and PyTorch"
+    if unmatched > max(2, UNMATCHED_SHARE * total):
+        return f"{unmatched} of {total} boxes do not match between the export and PyTorch"
+    return None
+
+
 def _check_detection(
     built: Built, session: Any, candidate: Candidate, photos: Sequence[Any]
 ) -> dict[str, Any]:
@@ -1600,6 +1623,8 @@ def convert_one(
             file=candidate.file,
             check=check,
         )
+    if (unmatched := detection_mismatch(check)) is not None:
+        return failed(unmatched, max_diff=max_diff, file=candidate.file, check=check)
     entry = make_entry(
         name=candidate.name,
         kind=candidate.kind,

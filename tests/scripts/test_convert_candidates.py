@@ -543,3 +543,12 @@ def test_verify_checks_a_written_manifest(
 
     (tmp_path / "laion-b32-linear.onnx").write_bytes(b"changed")
     assert cc.main(["verify", "--out", str(tmp_path)]) == 1
+
+
+def test_a_detector_export_whose_boxes_match_none_fails() -> None:
+    """Score differences cover matched boxes only, so no match at all must fail (review)."""
+    assert cc.detection_mismatch({"matched": 0, "unmatched": 6}) is not None
+    assert cc.detection_mismatch({"matched": 100, "unmatched": 10}) is not None
+    assert cc.detection_mismatch({"matched": 150, "unmatched": 2}) is None
+    assert cc.detection_mismatch({"matched": 0, "unmatched": 0}) is None
+    assert cc.detection_mismatch({"score_range": [1.0, 2.0]}) is None

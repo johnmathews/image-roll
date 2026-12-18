@@ -363,6 +363,10 @@ def _todays_pick(members: Sequence[int], shots: dict[int, dict[str, Any]]) -> in
 def _sample(ids: Sequence[int], count: int) -> list[int]:
     if len(ids) <= count:
         return list(ids)
+    if count <= 0:
+        return []
+    if count == 1:
+        return [ids[len(ids) // 2]]
     return [ids[round(i * (len(ids) - 1) / (count - 1))] for i in range(count)]
 
 

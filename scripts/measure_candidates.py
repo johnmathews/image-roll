@@ -1264,11 +1264,17 @@ class Geometry:
 
     @classmethod
     def centre_crop(cls, frame: tuple[int, int], edge: int) -> Geometry:
-        """The shorter side to ``edge``, the aspect kept, then the middle square of it."""
+        """The shorter side to ``edge``, the aspect kept, then the middle square of it.
+
+        As torchvision does it, so as the converter checked it: the longer side truncates and
+        the crop's offset rounds (``convert_candidates.resized_size`` and ``centre_crop_box``).
+        """
         width, height = frame
-        ratio = edge / min(width, height)
-        resized = (round(width * ratio), round(height * ratio))
-        offset = (-((resized[0] - edge) // 2), -((resized[1] - edge) // 2))
+        if width <= height:
+            resized = (edge, int(edge * height / width))
+        else:
+            resized = (int(edge * width / height), edge)
+        offset = (-round((resized[0] - edge) / 2), -round((resized[1] - edge) / 2))
         return cls(frame, resized, offset, (edge, edge))
 
     def to_frame(self, points: NDArray[Any]) -> NDArray[np.float64]:
@@ -1852,7 +1858,11 @@ class ConvertedAesthetic(_ConvertedCandidate):
         frame: Prepared = prepared
         names = [str(output.name) for output in self._session.get_outputs()]
         wanted = self.entry.output["name"]
-        answer = self._run(frame.tensor, wanted if wanted in names else None)
+        if wanted not in names:
+            raise ManifestError(
+                f"{self.name}: the manifest names the output {wanted!r}, the graph has {names}"
+            )
+        answer = self._run(frame.tensor, wanted)
         low, high = self.entry.output["range"]
         return Output(
             score=float(answer.reshape(-1)[0]), extra={"low": float(low), "high": float(high)}

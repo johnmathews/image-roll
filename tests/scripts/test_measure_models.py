@@ -1064,10 +1064,11 @@ def test_geometry_maps_model_input_pixels_back_to_the_frame() -> None:
         np.asarray([[200.0, 80.0]])
     )
     # The shorter side to 224, then the middle 224 of the longer one.
+    # As torchvision: the longer side truncates (298.67 to 298), the offset rounds.
     crop = mc.Geometry.centre_crop((400, 300), 224)
-    assert crop.resized == (299, 224) and crop.offset == (-37, 0)
+    assert crop.resized == (298, 224) and crop.offset == (-37, 0)
     assert crop.to_frame(np.asarray([[0.0, 0.0]])) == pytest.approx(
-        np.asarray([[37 * 400 / 299, 0.0]])
+        np.asarray([[37 * 400 / 298, 0.0]])
     )
     image = Image.new("RGB", (400, 300), (10, 20, 30))
     assert crop.image(image, Image.Resampling.BICUBIC).size == (224, 224)
@@ -1636,3 +1637,21 @@ def test_each_band_has_its_sharpness_and_the_subject_has_a_band() -> None:
     small = mm.band_reading(nearness[::3, ::3], grey, None)
     assert small["subject_band"] is None and small["subject_shares"] is None
     assert sum(band["share"] for band in small["bands"]) == pytest.approx(1.0)
+
+
+def test_a_sample_of_one_takes_the_middle_and_none_takes_nothing() -> None:
+    """A section with one slot left samples one id, not a division by zero (review of W1)."""
+    assert mr._sample([1, 2, 3, 4, 5], 1) == [3]
+    assert mr._sample([1, 2, 3], 0) == []
+    assert mr._sample([1, 2], 5) == [1, 2]
+
+
+def test_the_harness_crops_as_the_converter_checked() -> None:
+    """The harness's centre crop is the converter's, on 4:3, 3:2 and portrait frames."""
+    from scripts import convert_candidates as cc
+
+    for size in ((2048, 1536), (2048, 1365), (1365, 2048), (400, 300)):
+        crop = mc.Geometry.centre_crop(size, 224)
+        left, top, _, _ = cc.centre_crop_box(cc.resized_size(size, 224), 224)
+        assert crop.resized == cc.resized_size(size, 224)
+        assert crop.offset == (-left, -top)
