@@ -58,6 +58,7 @@ from image_roll.analysis.preview import (
     RawDecoder,
     RawpyDecoder,
     ensure_proxies,
+    write_overlay,
 )
 from image_roll.analysis.scoring import (
     TUNED_SIGNALS,
@@ -180,7 +181,8 @@ def analyse_roll(
     pass's models with ``settings.analysis_threads`` threads, and they are let go
     before the next one's open. A signal pass may give several readings, and hand
     small per-shot results to the passes after it, which the run keeps in memory
-    until it ends (``docs/analysis.md`` §4.1). The look-alike
+    until it ends (``docs/analysis.md`` §4.1). Those the shot view's overlay draws are
+    written beside each photo's previews first (``docs/analysis.md`` §2.6). The look-alike
     pass's embeddings merge groups whose frames look alike (``docs/analysis.md``
     §3). ``None`` merges none, as before look-alikes were built. ``progress``
     is told each shot looked at, in each pass, and how the run ended
@@ -294,6 +296,12 @@ def _analyse(
             if values:
                 draft = by_shot[shot_id]
                 by_shot[shot_id] = replace(draft, signals=(*draft.signals, *values))
+    # What the shot view's overlay draws outlives the run, in the preview cache beside each
+    # photo's previews, before the shared results go (docs/analysis.md §2.6, #81 D24). A shot
+    # the passes gave no part has any older overlay removed, so the cache holds this run's.
+    for draft, proxies in seen:
+        if proxies is not None:
+            write_overlay(settings, roll.name, proxies.source.sha256, shared.get(draft.shot_id, {}))
     # The look-alike pass's embeddings feed grouping alone: nothing of them is stored.
     embeddings: dict[int, Embedding] = {}
     if look_alikes is not None:
