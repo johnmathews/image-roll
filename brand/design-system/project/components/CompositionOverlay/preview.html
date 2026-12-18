@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shot" height=1500 subtitle="The composition overlay: objects, the subject mask or the depth bands traced over the large photo, one at a time" -->
+<!-- @dsCard group="Shot" height=2000 subtitle="The composition overlay: objects and the subject mask traced over the large photo, or the depth bands shaded, one at a time" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -31,7 +31,25 @@
   :is(.ov, .sample) .halo { stroke: var(--canvas); stroke-width: 5px; opacity: 0.7; }
   :is(.ov, .sample) .ink { stroke: var(--ink); stroke-width: 2px; }
   :is(.ov, .sample) .is-competes.ink { stroke-dasharray: 7 5; }
-  :is(.ov, .sample) .is-band.ink { stroke-dasharray: 1 5; stroke-width: 3px; }
+  :is(.ov, .sample) .is-supports.ink { stroke-dasharray: 1 5; stroke-width: 3px; }
+  /* Depth: each band's area in its hue, the photo showing through. Three hues by default; pale to
+     deep with a 1px ink line on a 3px halo where two bands meet. */
+  .hues { --band-far: var(--band-hues-far); --band-middle: var(--band-hues-middle); --band-near: var(--band-hues-near); --band-fill: 0.4; }
+  .ramp { --band-far: var(--band-ramp-far); --band-middle: var(--band-ramp-middle); --band-near: var(--band-ramp-near); --band-fill: 0.35; }
+  .ov .bands { opacity: var(--band-fill); }
+  .ov .bands path { stroke: none; vector-effect: none; }
+  .ov .band-far { fill: var(--band-far); }
+  .ov .band-middle { fill: var(--band-middle); }
+  .ov .band-near { fill: var(--band-near); }
+  :is(.ov, .sample) .is-band.halo { stroke-width: 3px; }
+  :is(.ov, .sample) .is-band.ink { stroke-width: 1px; }
+  /* A band's chip: its hue in a 1px ink ring, on its tag and in the legend. */
+  .chip { display: inline-block; width: 10px; height: 10px; flex: none; box-sizing: border-box; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--ink); }
+  .chip-far { background: var(--band-far); }
+  .chip-middle { background: var(--band-middle); }
+  .chip-near { background: var(--band-near); }
+  .legend .chip { width: 16px; height: 12px; }
+  .tag { gap: var(--space-1); }
   :is(.ov, .sample) .is-edge.halo { stroke-width: 9px; }
   :is(.ov, .sample) .is-edge.ink { stroke-width: 5px; }
   .ov-tags { position: absolute; inset: 0; pointer-events: none; }
@@ -85,19 +103,19 @@
 
 <div class="stack">
 <div class="row">
-<div class="eg-block"><p class="eg caption">Objects shown, O. Two things compete with the subject</p>
+<div class="eg-block"><p class="eg caption">Objects shown, O. Each box names its role alone; two things compete with the subject</p>
 <figure class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" preserveAspectRatio="none" role="img" aria-label="Shot 31, DSCF4136"><use href="#night-street"/></svg></div>
 <svg class="ov" viewBox="0 0 300 200" preserveAspectRatio="none" aria-hidden="true" focusable="false">
 <path class="halo" d="M153 72 H207 V160 H153 Z"/><path class="ink" d="M153 72 H207 V160 H153 Z"/>
-<path class="halo" d="M197 138 H233 V162 H197 Z"/><path class="ink" d="M197 138 H233 V162 H197 Z"/>
+<path class="halo is-supports" d="M197 138 H233 V162 H197 Z"/><path class="ink is-supports" d="M197 138 H233 V162 H197 Z"/>
 <path class="halo is-competes" d="M14 94 H80 V161 H14 Z"/><path class="ink is-competes" d="M14 94 H80 V161 H14 Z"/>
 <path class="halo is-competes" d="M228 108 H296 V152 H228 Z"/><path class="ink is-competes" d="M228 108 H296 V152 H228 Z"/>
 </svg>
-<div class="ov-tags" aria-hidden="true"><span class="tag code-small" style="left:51%;top:calc(36% - 22px)">Person · subject</span><span class="tag code-small" style="right:23%;top:calc(81% + 4px)">Dog · supports</span><span class="tag code-small" style="left:4.7%;top:calc(47% - 22px)">Bicycle · competes</span><span class="tag code-small" style="right:2%;top:calc(54% - 22px)">Car · competes</span></div>
-<ul class="sr-only"><li>Person: subject.</li><li>Dog: supports.</li><li>Bicycle: competes.</li><li>Car: competes.</li></ul>
+<div class="ov-tags" aria-hidden="true"><span class="tag code-small" style="left:51%;top:calc(36% - 22px)">Subject</span><span class="tag code-small" style="left:65.7%;top:calc(69% - 22px)">Supports</span><span class="tag code-small" style="left:4.7%;top:calc(47% - 22px)">Competes</span><span class="tag code-small" style="left:76%;top:calc(54% - 22px)">Competes</span></div>
+<ul class="sr-only"><li>Subject: 1 box.</li><li>Supports: 1 box.</li><li>Competes: 2 boxes.</li></ul>
 <span class="tag code-small tag-formats">RAW+JPG</span></figure>
 <div class="ov-bar" role="group" aria-label="Overlay"><span class="ov-bar-h caption">Overlay</span><button class="btn label" type="button" aria-pressed="true">Objects<kbd>O</kbd></button><button class="btn label" type="button" aria-pressed="false">Subject mask<kbd>S</kbd></button><button class="btn label" type="button" aria-pressed="false">Depth<kbd>D</kbd></button></div>
-<div class="ov-legend"><div class="legend caption"><p class="legend-h caption-strong">Objects</p><ul><li><svg class="sample" viewBox="0 0 28 10" aria-hidden="true"><path class="halo" d="M2 5 H26"/><path class="ink" d="M2 5 H26"/></svg><span>The subject, and what supports it</span></li><li><svg class="sample" viewBox="0 0 28 10" aria-hidden="true"><path class="halo is-competes" d="M2 5 H26"/><path class="ink is-competes" d="M2 5 H26"/></svg><span>Competes with the subject</span></li></ul><p class="note">2 objects compete with the subject.</p></div><p class="caption ov-why">The overlay explains the score. It keeps and skips nothing.</p></div>
+<div class="ov-legend"><div class="legend caption"><p class="legend-h caption-strong">Objects</p><ul><li><svg class="sample" viewBox="0 0 28 10" aria-hidden="true"><path class="halo" d="M2 5 H26"/><path class="ink" d="M2 5 H26"/></svg><span>Subject</span></li><li><svg class="sample" viewBox="0 0 28 10" aria-hidden="true"><path class="halo is-supports" d="M2 5 H26"/><path class="ink is-supports" d="M2 5 H26"/></svg><span>Supports the subject</span></li><li><svg class="sample" viewBox="0 0 28 10" aria-hidden="true"><path class="halo is-competes" d="M2 5 H26"/><path class="ink is-competes" d="M2 5 H26"/></svg><span>Competes with the subject</span></li></ul><p class="note">2 objects compete with the subject.</p><p class="note">Only what the detector knows has a box.</p></div><p class="caption ov-why">The overlay explains the score. It keeps and skips nothing.</p></div>
 </div>
 
 <div class="eg-block"><p class="eg caption">Subject mask shown, S. The subject is cut off at the right edge</p>
@@ -115,19 +133,34 @@
 </div>
 
 <div class="row">
-<div class="eg-block"><p class="eg caption">Depth shown, D. The bands meet along the dotted lines</p>
+<div class="eg-block hues"><p class="eg caption">Depth shown, D, in three hues, the default: each band shaded at 40%, no line</p>
 <figure class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" preserveAspectRatio="none" role="img" aria-label="Shot 31, DSCF4136"><use href="#night-street"/></svg></div>
 <svg class="ov" viewBox="0 0 300 200" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-<path class="halo is-band" d="M0 92 L50 90 L100 95 L150 92 L200 89 L250 93 L300 91"/><path class="ink is-band" d="M0 92 L50 90 L100 95 L150 92 L200 89 L250 93 L300 91"/>
-<path class="halo is-band" d="M0 168 L60 165 L120 166 L180 163 L240 166 L300 164"/><path class="ink is-band" d="M0 168 L60 165 L120 166 L180 163 L240 166 L300 164"/>
+<g class="bands"><path class="band-far" fill-rule="evenodd" d="M0 0 L300 0 L300 91 L250 93 L200 89 L150 92 L100 95 L50 90 L0 92 Z"/><path class="band-middle" fill-rule="evenodd" d="M0 92 L50 90 L100 95 L150 92 L200 89 L250 93 L300 91 L300 164 L240 166 L180 163 L120 166 L60 165 L0 168 Z"/><path class="band-near" fill-rule="evenodd" d="M0 168 L60 165 L120 166 L180 163 L240 166 L300 164 L300 200 L0 200 Z"/><path class="band-middle" d="M180 72 L188 73 L192 78 L190 84 L186 85 L198 89 L205 94 L207 113 L202 115 L199 100 L198 120 L194 159 L186 160 L183 125 L177 125 L174 160 L166 159 L162 120 L161 100 L158 115 L153 113 L155 94 L162 89 L174 85 L170 84 L168 78 L172 73 Z"/></g>
 </svg>
-<div class="ov-tags" aria-hidden="true"><span class="tag code-small" style="right:6px;top:calc(0% + 4px)">Background 46%</span><span class="tag code-small" style="right:6px;top:calc(45.5% + 4px)">Middle 37% · subject</span><span class="tag code-small" style="right:6px;top:min(calc(82% + 4px), calc(100% - 22px))">Foreground 17%</span></div>
+<div class="ov-tags" aria-hidden="true"><span class="tag code-small" style="right:6px;top:calc(0% + 4px)"><i class="chip chip-far"></i>Background 46%</span><span class="tag code-small" style="right:6px;top:calc(45.5% + 4px)"><i class="chip chip-middle"></i>Middle 37% · subject</span><span class="tag code-small" style="right:6px;top:min(calc(82% + 4px), calc(100% - 22px))"><i class="chip chip-near"></i>Foreground 17%</span></div>
 <ul class="sr-only"><li>Background: 46% of the photo.</li><li>Middle: 37% of the photo, with the subject.</li><li>Foreground: 17% of the photo.</li></ul>
 <span class="tag code-small tag-formats">RAW+JPG</span></figure>
 <div class="ov-bar" role="group" aria-label="Overlay"><span class="ov-bar-h caption">Overlay</span><button class="btn label" type="button" aria-pressed="false">Objects<kbd>O</kbd></button><button class="btn label" type="button" aria-pressed="false">Subject mask<kbd>S</kbd></button><button class="btn label" type="button" aria-pressed="true">Depth<kbd>D</kbd></button></div>
-<div class="ov-legend"><div class="legend caption"><p class="legend-h caption-strong">Depth</p><ul><li><svg class="sample" viewBox="0 0 28 10" aria-hidden="true"><path class="halo is-band" d="M2 5 H26"/><path class="ink is-band" d="M2 5 H26"/></svg><span>Where one band meets the next</span></li><li class="code">Background 46% · Middle 37% · Foreground 17%</li></ul><p class="note">The subject is in the middle band.</p></div><p class="caption ov-why">The overlay explains the score. It keeps and skips nothing.</p></div>
+<div class="ov-legend"><div class="legend caption"><p class="legend-h caption-strong">Depth</p><ul><li><i class="chip chip-far"></i><span>Background <span class="code">46%</span></span></li><li><i class="chip chip-middle"></i><span>Middle <span class="code">37%</span>, with the subject</span></li><li><i class="chip chip-near"></i><span>Foreground <span class="code">17%</span></span></li></ul><p class="note">The subject is in the middle band.</p><p class="note">Colours: three hues. Change them in Settings.</p></div><p class="caption ov-why">The overlay explains the score. It keeps and skips nothing.</p></div>
 </div>
 
+<div class="eg-block ramp"><p class="eg caption">Depth in pale to deep, chosen in Settings: far to near at 35%, a thin line between bands</p>
+<figure class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" preserveAspectRatio="none" role="img" aria-label="Shot 31, DSCF4136"><use href="#night-street"/></svg></div>
+<svg class="ov" viewBox="0 0 300 200" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+<g class="bands"><path class="band-far" fill-rule="evenodd" d="M0 0 L300 0 L300 91 L250 93 L200 89 L150 92 L100 95 L50 90 L0 92 Z"/><path class="band-middle" fill-rule="evenodd" d="M0 92 L50 90 L100 95 L150 92 L200 89 L250 93 L300 91 L300 164 L240 166 L180 163 L120 166 L60 165 L0 168 Z"/><path class="band-near" fill-rule="evenodd" d="M0 168 L60 165 L120 166 L180 163 L240 166 L300 164 L300 200 L0 200 Z"/><path class="band-middle" d="M180 72 L188 73 L192 78 L190 84 L186 85 L198 89 L205 94 L207 113 L202 115 L199 100 L198 120 L194 159 L186 160 L183 125 L177 125 L174 160 L166 159 L162 120 L161 100 L158 115 L153 113 L155 94 L162 89 L174 85 L170 84 L168 78 L172 73 Z"/></g>
+<path class="halo is-band" d="M0 92 L50 90 L100 95 L150 92 L200 89 L250 93 L300 91"/><path class="ink is-band" d="M0 92 L50 90 L100 95 L150 92 L200 89 L250 93 L300 91"/>
+<path class="halo is-band" d="M0 168 L60 165 L120 166 L180 163 L240 166 L300 164"/><path class="ink is-band" d="M0 168 L60 165 L120 166 L180 163 L240 166 L300 164"/>
+</svg>
+<div class="ov-tags" aria-hidden="true"><span class="tag code-small" style="right:6px;top:calc(0% + 4px)"><i class="chip chip-far"></i>Background 46%</span><span class="tag code-small" style="right:6px;top:calc(45.5% + 4px)"><i class="chip chip-middle"></i>Middle 37% · subject</span><span class="tag code-small" style="right:6px;top:min(calc(82% + 4px), calc(100% - 22px))"><i class="chip chip-near"></i>Foreground 17%</span></div>
+<ul class="sr-only"><li>Background: 46% of the photo.</li><li>Middle: 37% of the photo, with the subject.</li><li>Foreground: 17% of the photo.</li></ul>
+<span class="tag code-small tag-formats">RAW+JPG</span></figure>
+<div class="ov-bar" role="group" aria-label="Overlay"><span class="ov-bar-h caption">Overlay</span><button class="btn label" type="button" aria-pressed="false">Objects<kbd>O</kbd></button><button class="btn label" type="button" aria-pressed="false">Subject mask<kbd>S</kbd></button><button class="btn label" type="button" aria-pressed="true">Depth<kbd>D</kbd></button></div>
+<div class="ov-legend"><div class="legend caption"><p class="legend-h caption-strong">Depth</p><ul><li><i class="chip chip-far"></i><span>Background <span class="code">46%</span></span></li><li><i class="chip chip-middle"></i><span>Middle <span class="code">37%</span>, with the subject</span></li><li><i class="chip chip-near"></i><span>Foreground <span class="code">17%</span></span></li></ul><p class="note">The subject is in the middle band.</p><p class="note">Colours: pale to deep. Change them in Settings.</p></div><p class="caption ov-why">The overlay explains the score. It keeps and skips nothing.</p></div>
+</div>
+</div>
+
+<div class="row">
 <div class="eg-block"><p class="eg caption">No layer shown: the photo is clean, as it opens</p>
 <figure class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" preserveAspectRatio="none" role="img" aria-label="Shot 34, DSCF4139"><use href="#snowfield"/></svg></div><span class="tag code-small tag-formats">RAW+JPG</span></figure>
 <div class="ov-bar" role="group" aria-label="Overlay"><span class="ov-bar-h caption">Overlay</span><button class="btn label" type="button" aria-pressed="false">Objects<kbd>O</kbd></button><button class="btn label" type="button" aria-pressed="false">Subject mask<kbd>S</kbd></button><button class="btn label" type="button" aria-pressed="false">Depth<kbd>D</kbd></button></div>

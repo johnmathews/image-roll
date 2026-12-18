@@ -37,6 +37,7 @@ import { serverSays } from '@/lib/failures'
 import { starsOf } from '@/lib/shot'
 import { lastRoll, logOut as endSession, typingKept } from '@/router'
 import { backToSheet } from '@/router/backToSheet'
+import { usePreferencesStore } from '@/stores/preferences'
 import { useProgressStore } from '@/stores/progress'
 import { useRollsStore } from '@/stores/rolls'
 import { useSessionStore } from '@/stores/session'
@@ -48,6 +49,7 @@ const rolls = useRollsStore()
 const session = useSessionStore()
 const sheet = useSheetStore()
 const progress = useProgressStore()
+const preferences = usePreferencesStore()
 const { other, toggle } = useTheme()
 
 /**
@@ -347,9 +349,10 @@ watch(rollMoments, (now, before) => {
   if (inApp.value && now !== before && now !== '') void rolls.load()
 })
 
-// The rolls are read when the app shows: at the start, and again after each login. The palette
-// starts closed on either side: its shortcut does nothing visible on the login screen, and a
-// press there must not open it once the reader is in.
+// The rolls and the reviewer's preferences are read when the app shows: at the start, and again
+// after each login, which may be another account's. The palette starts closed on either side:
+// its shortcut does nothing visible on the login screen, and a press there must not open it once
+// the reader is in.
 watch(
   inApp,
   (shown) => {
@@ -359,8 +362,12 @@ watch(
     if (shown) {
       void rolls.load()
       void readDocsFact()
+      void preferences.load()
       progress.start()
-    } else progress.stop()
+    } else {
+      progress.stop()
+      preferences.reset()
+    }
   },
   { immediate: true },
 )

@@ -1,10 +1,10 @@
 # Depth bands as shaded areas, and role-only object tags
 
-**Question (open, round 2):** 3. How does the reviewer choose the depth colours on the Settings screen: a row like the theme's with one button, or a two-choice radio group? Settled in round 1: 1 and 2 below.
+**Question (round 2, decided):** 3. How does the reviewer choose the depth colours on the Settings screen: a row like the theme's with one button, or a two-choice radio group? Settled in round 1: 1 and 2 below.
 
 **Question (round 1, decided):** two changes to the CompositionOverlay after John tried it on a real roll. 1. How should the depth bands be shaded, one hue per band: which hues, how strong, and with or without an edge line? 2. How do object boxes whose tags name only their role read well, with several "Subject" boxes that overlap, a box at the photo's corner and an object the detector missed? These stay as they are: one layer at a time, the row under the photo, the legend, the reason buttons, the shot view and its side panel, and the subject mask's lines.
 
-**Status:** open (round 2): question 3. Questions 1 and 2 decided 2026-12-18 (D36, D37).
+**Status:** decided 2026-12-19: D36 (B as the default, A as a setting), D37 (2b), D38 (the colours belong to the account) and D39 (3a), #81. Built in W16 and W17.
 
 **Link:** https://claude.ai/artifact/EHuJYrPR4FvQzpcdYU8J9e (private, created 2026-12-18; slug `6ba2ef7d-40e3-41cc-83b8-bba0e2c1a501`).
 
@@ -17,7 +17,7 @@ John tested the overlay (mockup `261218-composition-overlay`, A, built in W14) o
 
 W17's key change (another unit) is drawn here: S shows the subject mask in place of M, and O, S and D each switch straight to their layer from any other.
 
-## Open: 3. The depth colours in Settings
+## 3. The depth colours in Settings (decided: 3a, kept for the account)
 
 John's D36 makes the depth colours the reviewer's choice. Settings already shows "the theme of this browser first, with 'Switch to light theme', the one thing changed here" (docs/frontend.md §13 item 4, `SettingsView.vue`), kept in localStorage by `composables/theme.ts`. The colours join it under "This browser", kept the same way.
 
@@ -34,7 +34,7 @@ Options:
 
 Both are drawn at 1000px and 390px in both themes, live (`settings.js`, `settings.css`, from the SettingsScreen preview), with the overlay under each setting. No new colour: the chips are the band hues of question 1, the rest the screen's own tokens. Measured on the page: a chip's ring and the checked dot, `ink` on `canvas`, 15.3:1 and 15.8:1; the two lines, `ink-secondary` on `canvas`, 6.6:1 and 7.8:1.
 
-### What the setting adds
+### What the setting adds (as proposed: D38 moved it to the account, see Decision)
 
 - **A localStorage key,** `image-roll-depth-colours`, holding `hues` or `ramp`, read and written as `composables/theme.ts` does the theme (a composable beside it, `depthColours.ts`), with `hues` when it is missing, unreadable or storage is off. It is set on `<html>` as `data-depth-colours`, so the overlay's CSS picks the hues with no prop.
 - **A Settings row** in `SettingsView.vue` under the theme, its words in `copy.settings`; the SettingsScreen card gains the row (and, with 3b, a RadioGroup component and its line in `checks.json`).
@@ -108,9 +108,16 @@ Round 1, John on 2026-12-18 (#81), as relayed by the lead:
 - **D36:** "depth fill B (three hues at one lightness, 40%, no edge line) is the default, AND the reviewer can choose between A (the pale-to-deep ramp) and B in Settings." C is dropped.
 - **D37:** "2b, every box drawn on its own with its own tag (not merged outlines)." 2a is dropped.
 
-Question 3, how the choice looks on the Settings screen, is open.
+Round 2, John on 2026-12-19 (#81), as relayed by the lead:
+
+- **D39:** 3a, a row like the theme's, with one button. 3b, the radio group, is dropped, and the system gains no RadioGroup.
+- **D38:** the choice belongs to the reviewer's account, not the browser. John overrode the page's "this browser": the server keeps it (`GET` and `PUT /api/preferences`), so no localStorage key, no `composables/depthColours.ts` and no `data-depth-colours` on `<html>`; the app reads it once after the login, and the overlay sets the attribute on itself. The row sits under a new heading, "Your account", above "This browser", and "Kept in this browser only." becomes **"Kept for your account, on every browser."** The colour-blindness line follows it in the same caption.
+
+In short: D36, B (three hues, 40%, no line) is the default and A (pale to deep, 35%, the 1px edge line) the setting; D37, 2b; D38, the account; D39, 3a. Recorded in `docs/brand-design.md` §10, calls 94 to 97.
 
 ## Rounds
+
+- **Decided, 2026-12-19:** John picked 3a and moved the choice from the browser to the account (D38, D39). Nothing on the page changed: its "Kept in this browser only." is the one sentence the build words otherwise.
 
 - **2, 2026-12-19:** John picked (on 2026-12-18) B with A as a setting (D36) and 2b (D37). C and 2a left the page. New open question 3, the Settings row: 3a (one button, recommended) and 3b (a radio group), at 1000px and 390px in both themes, with the depth legend naming the colours in use. The comparison of today's placement left the page too.
 - **1, 2026-12-18:** depth A, B and C on a night street and a kitchen, in both themes, at 1000px and 390px, and under simulated deuteranopia and protanopia; object tags 2a and 2b on the kitchen case, beside today's placement with the class names removed.

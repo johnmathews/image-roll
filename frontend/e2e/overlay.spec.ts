@@ -1,8 +1,12 @@
 // W14 (#81, mockup 261218-composition-overlay, A): the composition overlay on the demo roll. The
 // demo's overlays are made up from the shapes its pictures are drawn with (docs/api.md §2 item
 // 12); the mountain, IMG_0002, has none, as a shot analysed before the overlay was kept.
+//
+// W16 and W17 (#81, mockup 261218-overlay-depth-fill): a box's tag names its role alone, a tag
+// never covers another, and the depth bands are shaded areas in the colours kept for the account
+// (D36 to D39).
 import AxeBuilder from '@axe-core/playwright'
-import type { Page } from '@playwright/test'
+import type { Browser, Page } from '@playwright/test'
 
 import type { Demo } from './support/demo.ts'
 import {
@@ -12,6 +16,7 @@ import {
   expect,
   readingOrder,
   settled,
+  signIn,
   test,
 } from './support/fixtures.ts'
 
@@ -44,6 +49,62 @@ const drawn = (page: Page) => page.locator('[data-part="detail-photo"] [data-par
 const largeDrawn = (page: Page) => page.locator('[data-part="large-photo"] [data-part="overlay"]')
 const tags = (page: Page) => drawn(page).locator('[data-part="overlay-tag"]')
 const legend = (page: Page) => page.locator('[data-part="overlay-legend"]')
+const fills = (page: Page) => drawn(page).locator('[data-part="overlay-fills"] path')
+
+/** The colours of the depth layer's three areas, far to near, as the browser paints them. */
+const fillColours = (page: Page): Promise<string[]> =>
+  fills(page).evaluateAll((paths) => paths.map((path) => getComputedStyle(path).fill))
+
+/** The two sets, as `rgb()`: the tokens' values (tokens.json, band-hues-* and band-ramp-*). */
+const COLOURS = {
+  hues: ['rgb(42, 166, 192)', 'rgb(122, 92, 242)', 'rgb(196, 69, 154)'],
+  ramp: ['rgb(134, 203, 230)', 'rgb(63, 123, 224)', 'rgb(90, 42, 156)'],
+} as const
+
+/** Keeps the depth colours for the demo's account, as Settings does. */
+async function keepColours(demo: Demo, colours: 'hues' | 'ramp'): Promise<void> {
+  const answer = await demo.fetch('/api/preferences', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ depth_colours: colours }),
+  })
+  expect(answer.status).toBe(200)
+}
+
+/**
+ * Every tag on the photo and the formats tag, in pixels: none covers another, and each overlay
+ * tag stays 4px inside the photo.
+ */
+async function tagsApart(page: Page): Promise<void> {
+  const photo = (await drawn(page).boundingBox())!
+  const boxes = await tags(page).evaluateAll((all) =>
+    all.map((tag) => {
+      const box = tag.getBoundingClientRect()
+      return { x: box.x, y: box.y, w: box.width, h: box.height }
+    }),
+  )
+  const formats = await page
+    .locator('[data-part="detail-photo"] > [data-part="tag"]')
+    .evaluateAll((all) =>
+      all.map((tag) => {
+        const box = tag.getBoundingClientRect()
+        return { x: box.x, y: box.y, w: box.width, h: box.height }
+      }),
+    )
+  for (const box of boxes) {
+    expect(box.x).toBeGreaterThanOrEqual(photo.x + 4 - 1)
+    expect(box.y).toBeGreaterThanOrEqual(photo.y + 4 - 1)
+    expect(box.x + box.w).toBeLessThanOrEqual(photo.x + photo.width - 4 + 1)
+    expect(box.y + box.h).toBeLessThanOrEqual(photo.y + photo.height - 4 + 1)
+  }
+  const all = [...boxes, ...formats]
+  for (const [index, a] of all.entries()) {
+    for (const b of all.slice(index + 1)) {
+      const apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y
+      expect(apart, `${JSON.stringify(a)} and ${JSON.stringify(b)} overlap`).toBe(true)
+    }
+  }
+}
 
 async function setTheme(page: Page, theme: 'light' | 'dark'): Promise<void> {
   await page.evaluate((to) => document.documentElement.setAttribute('data-theme', to), theme)
@@ -71,14 +132,13 @@ test('each layer draws on a photo with an overlay, and O, S and D switch it by k
   await page.keyboard.press('o')
   await expect(drawn(page)).toHaveAttribute('data-layer', 'objects')
   await expect(layerButton(page, 'Objects')).toHaveAttribute('aria-pressed', 'true')
-  await expect(tags(page)).toHaveText([
-    'Person · subject',
-    'Dining table · supports',
-    'Umbrella · competes',
-    'Person · competes',
-  ])
+  // The role alone: the detector's class names misled (D33).
+  await expect(tags(page)).toHaveText(['Subject', 'Supports', 'Competes', 'Competes'])
+  await expect(drawn(page).locator('path.ink.solid')).toHaveCount(1)
+  await expect(drawn(page).locator('path.ink.supports')).toHaveCount(1)
   await expect(drawn(page).locator('path.ink.competes')).toHaveCount(2)
   await expect(legend(page)).toContainText('2 objects compete with the subject.')
+  await expect(legend(page)).toContainText('Only what the detector knows has a box.')
 
   await page.keyboard.press('s')
   await expect(drawn(page)).toHaveAttribute('data-layer', 'mask')
@@ -88,13 +148,16 @@ test('each layer draws on a photo with an overlay, and O, S and D switch it by k
 
   await page.keyboard.press('d')
   await expect(drawn(page)).toHaveAttribute('data-layer', 'depth')
-  await expect(drawn(page).locator('path.ink.band')).toHaveCount(2)
+  // Three hues by default: a shaded area per band and no line between them.
+  await expect(fills(page)).toHaveCount(3)
+  await expect(drawn(page).locator('path.ink')).toHaveCount(0)
   await expect(tags(page)).toHaveText([
     /^Background \d+%$/,
     /^Middle \d+% · subject$/,
     /^Foreground \d+%$/,
   ])
   await expect(legend(page)).toContainText('The subject is in the middle band.')
+  await expect(legend(page)).toContainText('Colours: three hues. Change them in Settings.')
 
   await page.keyboard.press('d')
   await expect(drawn(page)).toHaveCount(0)
@@ -244,6 +307,37 @@ for (const viewport of [
       })
     }
 
+    for (const theme of ['light', 'dark'] as const) {
+      test(`the depth layer in pale-to-deep colours: no WCAG A or AA violation in ${theme}`, async ({
+        page,
+        freshDemo,
+      }) => {
+        await keepColours(freshDemo, 'ramp')
+        await openShot(page, freshDemo, CAFE)
+        await setTheme(page, theme)
+        await layerButton(page, 'Depth').click()
+        await expect(drawn(page)).toHaveAttribute('data-depth-colours', 'ramp')
+        await settled(page)
+        expect(await violations(page)).toEqual([])
+      })
+    }
+
+    test('no tag covers another or the formats tag, and each stays on the photo', async ({
+      page,
+      demo,
+    }) => {
+      for (const name of [CAFE, FOREST]) {
+        await openShot(page, demo, name)
+        for (const layer of ['Objects', 'Subject mask', 'Depth']) {
+          await layerButton(page, layer).click()
+          await expect(legend(page)).toBeVisible()
+          await settled(page)
+          await expect(tags(page).first()).toBeVisible()
+          await tagsApart(page)
+        }
+      }
+    })
+
     test('the row and the legend do not scroll sideways', async ({ page, demo }) => {
       await openShot(page, demo, FOREST)
       await layerButton(page, 'Subject mask').click()
@@ -379,5 +473,132 @@ test.describe('a layer key switches straight to its layer', () => {
     await page.keyboard.press('o')
     release()
     await expect(largeDrawn(page)).toHaveAttribute('data-layer', 'objects')
+  })
+})
+
+// W16 and W17 (#81, D36 to D39): the depth colours belong to the reviewer's account, not to the
+// browser: Settings keeps them on the server, and every browser draws them.
+test.describe('the depth colours', () => {
+  test('shade each band in three hues by default, and name them in the legend with chips', async ({
+    page,
+    demo,
+  }) => {
+    await openShot(page, demo, CAFE)
+    await page.keyboard.press('d')
+    await expect(drawn(page)).toHaveAttribute('data-depth-colours', 'hues')
+    await expect(fills(page)).toHaveCount(3)
+    await expect(fills(page).first()).toHaveAttribute('fill-rule', 'evenodd')
+    expect(await fillColours(page)).toEqual(COLOURS.hues)
+    await expect(drawn(page).locator('path.ink')).toHaveCount(0)
+    // The tags and the legend carry the chips, in their ink rings.
+    await expect(tags(page).locator('.band-chip')).toHaveCount(3)
+    await expect(legend(page).locator('[data-part="overlay-band"] .band-chip')).toHaveCount(3)
+    const fillOpacity = await drawn(page)
+      .locator('[data-part="overlay-fills"]')
+      .evaluate((group) => getComputedStyle(group).opacity)
+    expect(fillOpacity).toBe('0.4')
+  })
+
+  /** Opens Settings and switches the depth colours with the row's one button. */
+  async function switchInSettings(page: Page, demo: Demo, to: 'hues' | 'ramp'): Promise<void> {
+    await page.goto(`${demo.url}/settings`)
+    const button = page.locator('#settings-depth-colours')
+    const words = { hues: 'Use three hues', ramp: 'Use pale-to-deep colours' }
+    const name = { hues: 'Three hues', ramp: 'Pale to deep: far to near' }
+    await expect(button).toHaveText(words[to])
+    await button.click()
+    await expect(page.locator('#settings-account')).toContainText(name[to])
+    await expect(button).toHaveText(words[to === 'hues' ? 'ramp' : 'hues'])
+  }
+
+  async function seesColours(page: Page, demo: Demo, colours: 'hues' | 'ramp'): Promise<void> {
+    await openShot(page, demo, CAFE)
+    await page.keyboard.press('d')
+    await expect(drawn(page)).toHaveAttribute('data-depth-colours', colours)
+    await expect(fills(page)).toHaveCount(3)
+    expect(await fillColours(page)).toEqual(COLOURS[colours])
+    // The line where two bands meet comes with pale to deep only.
+    if (colours === 'ramp') {
+      await expect(drawn(page).locator('path.ink.band')).not.toHaveCount(0)
+    } else await expect(drawn(page).locator('path.ink')).toHaveCount(0)
+    await expect(legend(page)).toContainText(
+      colours === 'ramp'
+        ? 'Colours: pale to deep. Change them in Settings.'
+        : 'Colours: three hues. Change them in Settings.',
+    )
+  }
+
+  async function freshBrowser(browser: Browser, demo: Demo): Promise<Page> {
+    const context = await browser.newContext()
+    await signIn(context, demo)
+    return context.newPage()
+  }
+
+  test('switched in Settings, show on the overlay, after a reload, and in another browser', async ({
+    page,
+    browser,
+    freshDemo,
+  }) => {
+    await seesColours(page, freshDemo, 'hues')
+
+    await switchInSettings(page, freshDemo, 'ramp')
+    // The server keeps it for the account.
+    expect(await (await freshDemo.fetch('/api/preferences')).json()).toEqual({
+      depth_colours: 'ramp',
+    })
+    await seesColours(page, freshDemo, 'ramp')
+
+    await page.reload()
+    await expect(row(page)).toBeVisible()
+    await page.keyboard.press('d')
+    await expect(drawn(page)).toHaveAttribute('data-depth-colours', 'ramp')
+
+    // A browser that never opened Settings, with nothing in its storage: the account's colours.
+    const other = await freshBrowser(browser, freshDemo)
+    expect(await other.evaluate(() => localStorage.length)).toBe(0)
+    await seesColours(other, freshDemo, 'ramp')
+    await other.goto(`${freshDemo.url}/settings`)
+    await expect(other.locator('#settings-account')).toContainText('Pale to deep: far to near')
+    await other.context().close()
+
+    // And back.
+    await switchInSettings(page, freshDemo, 'hues')
+    await seesColours(page, freshDemo, 'hues')
+  })
+
+  test('stay as they were, with a message, when the server turns the change down', async ({
+    page,
+    freshDemo,
+  }) => {
+    // A real server refuses only a value the app never sends, so the refusal is made here.
+    await page.route('**/api/preferences', async (route) => {
+      if (route.request().method() !== 'PUT') return route.continue()
+      await route.fulfill({
+        status: 422,
+        json: {
+          error: { code: 'preference_invalid', message: 'No such colours.', hint: 'Use hues.' },
+        },
+      })
+    })
+    await page.goto(`${freshDemo.url}/settings`)
+    await page.locator('#settings-depth-colours').click()
+    const alert = page.locator('#settings-account [role="alert"]')
+    await expect(alert).toContainText('The depth colours weren’t changed.')
+    await expect(alert).toContainText('No such colours. Use hues.')
+    await expect(page.locator('#settings-account')).toContainText('Three hues')
+    expect(await (await freshDemo.fetch('/api/preferences')).json()).toEqual({
+      depth_colours: 'hues',
+    })
+  })
+
+  test('fall back to three hues and say nothing when the preferences do not load', async ({
+    page,
+    demo,
+  }) => {
+    await page.route('**/api/preferences', (route) => route.abort())
+    await openShot(page, demo, CAFE)
+    await page.keyboard.press('d')
+    await expect(drawn(page)).toHaveAttribute('data-depth-colours', 'hues')
+    await expect(errorBanners(page)).toHaveCount(0)
   })
 })

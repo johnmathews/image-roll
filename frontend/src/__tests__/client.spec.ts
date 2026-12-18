@@ -324,6 +324,8 @@ describe('the API client', () => {
       'GET /api/account',
       'POST /api/account/password',
       'GET /api/settings',
+      'GET /api/preferences',
+      'PUT /api/preferences',
       'GET /api/search/shots',
       'GET /api/search/docs',
       'POST /api/search/ask',
@@ -615,6 +617,34 @@ describe('the account and settings calls (docs/api.md §4.12, §4.13)', () => {
 
     expect(await createClient(fetcher).getSettings()).toEqual(settings)
     expect(fetcher.mock.calls[0]![0]).toBe('/api/settings')
+  })
+
+  it('reads the preferences, and keeps one with a PUT of that one alone', async () => {
+    const fetcher = vi.fn<Fetcher>(async () => answer(200, { depth_colours: 'ramp' }))
+    const client = createClient(fetcher)
+
+    expect(await client.getPreferences()).toEqual({ depth_colours: 'ramp' })
+    expect(fetcher.mock.calls[0]![0]).toBe('/api/preferences')
+    expect(fetcher.mock.calls[0]![1]?.method).toBe('GET')
+
+    expect(await client.savePreferences({ depth_colours: 'ramp' })).toEqual({
+      depth_colours: 'ramp',
+    })
+    const [path, init] = fetcher.mock.calls[1]!
+    expect(path).toBe('/api/preferences')
+    expect(init?.method).toBe('PUT')
+    expect(JSON.parse(String(init?.body))).toEqual({ depth_colours: 'ramp' })
+  })
+
+  it('fails with the server’s code when it turns a preference down', async () => {
+    const fetcher = vi.fn<Fetcher>(async () =>
+      answer(422, {
+        error: { code: 'preference_invalid', message: 'No such colours.', hint: 'Use hues.' },
+      }),
+    )
+    const error = await failure(createClient(fetcher).savePreferences({ depth_colours: 'ramp' }))
+    expect(error.status).toBe(422)
+    expect(error.code).toBe('preference_invalid')
   })
 })
 

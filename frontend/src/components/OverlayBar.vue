@@ -2,7 +2,8 @@
 /**
  * The overlay's row under the photo and the legend under it (components/CompositionOverlay/
  * README.md): "Overlay", then Objects O, Subject mask S and Depth D, the layer shown pressed;
- * then what its lines mean, one fact, and that the overlay keeps and skips nothing.
+ * then what its lines or its bands' colours mean, its facts, and that the overlay keeps and
+ * skips nothing. The depth legend's chips take the colours chosen for the account.
  *
  * Below 640px the row is a grid of three 36px buttons that take presses over 52px, with no
  * keycaps. A shot with no overlay has no row: the screen leaves this out.
@@ -12,6 +13,7 @@ import { computed } from 'vue'
 import type { Overlay } from '@/api/types'
 import * as copy from '@/lib/copy'
 import { LAYERS, LAYER_KEYS, type LayerId, legendOf } from '@/lib/overlay'
+import { usePreferencesStore } from '@/stores/preferences'
 
 import AppButton from './AppButton.vue'
 import KeyCap from './KeyCap.vue'
@@ -27,8 +29,12 @@ const emit = defineEmits<{
   toggle: [layer: LayerId]
 }>()
 
+const preferences = usePreferencesStore()
+
 const legend = computed(() =>
-  props.layer === null ? null : legendOf(props.overlay, props.layer, props.reasons),
+  props.layer === null
+    ? null
+    : legendOf(props.overlay, props.layer, props.reasons, preferences.depthColours),
 )
 
 /** The phone's buttons are 36px and reach 52px; from 640px up they are the row's 28px. */
@@ -58,7 +64,12 @@ const BUTTON =
         }}<KeyCap class="max-sm:hidden" :k="LAYER_KEYS[each].toUpperCase()" />
       </AppButton>
     </div>
-    <div v-if="legend" class="border-line mt-3 grid gap-1 border-t pt-3" data-part="overlay-legend">
+    <div
+      v-if="legend"
+      class="border-line mt-3 grid gap-1 border-t pt-3"
+      data-part="overlay-legend"
+      :data-depth-colours="preferences.depthColours"
+    >
       <div class="caption grid gap-1">
         <p class="caption-strong text-ink">{{ legend.title }}</p>
         <ul class="grid gap-0.5">
@@ -69,9 +80,26 @@ const BUTTON =
             </svg>
             <span>{{ line.text }}</span>
           </li>
-          <li v-if="legend.shares" class="code">{{ legend.shares }}</li>
+          <li
+            v-for="band in legend.bands"
+            :key="band.band"
+            class="flex items-center gap-2"
+            data-part="overlay-band"
+          >
+            <span class="band-chip band-chip-legend" :data-band="band.band"></span>
+            <span
+              >{{ band.name }} <span class="code">{{ band.share }}</span>{{ band.after }}</span
+            >
+          </li>
         </ul>
-        <p class="text-ink-secondary" data-part="overlay-fact">{{ legend.fact }}</p>
+        <p
+          v-for="fact in legend.facts"
+          :key="fact"
+          class="text-ink-secondary"
+          data-part="overlay-fact"
+        >
+          {{ fact }}
+        </p>
       </div>
       <p class="caption text-ink-secondary">{{ copy.overlay.why }}</p>
     </div>

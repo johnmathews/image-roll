@@ -853,3 +853,63 @@ test('the focus ring is a solid outline at a 2px offset: 2px on a control, 4px o
   }
   await expect(page.locator('[data-shot-id][aria-current="true"]')).toBeFocused()
 })
+
+// W16 and W17 (#81, mockup 261218-overlay-depth-fill, 3a): the Settings page with the depth
+// colours switched to pale to deep, and with a change the server turned down, in both themes, at
+// a desktop's width and at 390px. The row's button takes presses over 44px on a phone.
+test.describe('the depth colours on the Settings page', () => {
+  for (const viewport of [
+    { name: 'desktop', width: 1000, height: 800 },
+    { name: 'phone', width: 390, height: 844 },
+  ]) {
+    test.describe(`at ${viewport.width}px`, () => {
+      test.use({ viewport: { width: viewport.width, height: viewport.height } })
+
+      for (const theme of THEMES) {
+        test(`switched to pale to deep: no WCAG A or AA violation in ${theme}`, async ({
+          page,
+          freshDemo,
+        }) => {
+          await page.goto(`${freshDemo.url}/settings`)
+          await page.locator('#settings-depth-colours').click()
+          await expect(page.locator('#settings-account')).toContainText('Pale to deep')
+          await setTheme(page, theme)
+          expect(await violations(page)).toEqual([])
+          expect(await fitsItsWidth(page)).toBe(true)
+        })
+
+        test(`a change turned down: no WCAG A or AA violation in ${theme}`, async ({
+          page,
+          demo,
+        }) => {
+          // A real server refuses only a value the app never sends: the refusal is made here.
+          await page.route('**/api/preferences', async (route) => {
+            if (route.request().method() !== 'PUT') return route.continue()
+            await route.fulfill({
+              status: 422,
+              json: { error: { code: 'preference_invalid', message: 'No.', hint: null } },
+            })
+          })
+          await page.goto(`${demo.url}/settings`)
+          await page.locator('#settings-depth-colours').click()
+          await expect(page.locator('#settings-account [role="alert"]')).toBeVisible()
+          await setTheme(page, theme)
+          expect(await violations(page)).toEqual([])
+          expect(await fitsItsWidth(page)).toBe(true)
+        })
+      }
+    })
+  }
+
+  test('the button takes presses over 44px at 390px', async ({ page, demo }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`${demo.url}/settings`)
+    const reach = await page.locator('#settings-depth-colours').evaluate((element) => {
+      const after = getComputedStyle(element, '::after')
+      return (
+        element.getBoundingClientRect().height - parseFloat(after.top) - parseFloat(after.bottom)
+      )
+    })
+    expect(reach).toBeGreaterThanOrEqual(44)
+  })
+})

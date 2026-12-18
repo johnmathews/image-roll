@@ -125,6 +125,16 @@ export const settings = {
   /** "image-roll 0.1.0" */
   title: (version: string | null): string =>
     version === null ? app.name : `${app.name} ${version}`,
+  yourAccount: 'Your account',
+  depthColours: 'Depth colours',
+  /** The two sets, by what they do (mockup 261218-overlay-depth-fill, D39). */
+  depthColourName: { hues: 'Three hues', ramp: 'Pale to deep: far to near' },
+  /** The one button names the other set. */
+  useDepthColours: { hues: 'Use three hues', ramp: 'Use pale-to-deep colours' },
+  /** Kept on the server for the account (D38), and why the second set exists. */
+  depthColoursWhere:
+    'Kept for your account, on every browser. Pale to deep is easier to tell apart with red-green colour blindness.',
+  saving: 'Saving…',
   thisBrowser: 'This browser',
   theme: 'Theme',
   themeName: { dark: 'Dark', light: 'Light' },
@@ -890,35 +900,30 @@ type Role = 'subject' | 'supporting' | 'competing'
 type Band = 'foreground' | 'middle' | 'background'
 type Side = 'top' | 'right' | 'bottom' | 'left'
 
+/** A box's tag names its role alone: the detector's class names misled (D33, D37). */
 const ROLE_WORDS: Record<Role, string> = {
-  subject: 'subject',
-  supporting: 'supports',
-  competing: 'competes',
+  subject: 'Subject',
+  supporting: 'Supports',
+  competing: 'Competes',
 }
 const BAND_WORDS: Record<Band, string> = {
   foreground: 'Foreground',
   middle: 'Middle',
   background: 'Background',
 }
-/** The detector's class names that are not words as they stand. */
-const CLASS_WORDS: Record<string, string> = {
-  diningtable: 'Dining table',
-  pottedplant: 'Potted plant',
-  tvmonitor: 'TV',
-  aeroplane: 'Aeroplane',
-  motorbike: 'Motorbike',
-  sofa: 'Sofa',
-}
 const LAYER_IN_NAME: Record<OverlayLayerId, string> = {
   objects: 'the objects',
   mask: 'the subject mask',
   depth: 'the depth',
 }
+/** The depth layer's two sets of colours, as Settings and the legend name them (D36, D39). */
+type DepthColours = 'hues' | 'ramp'
 const percent = (share: number): string => `${Math.round(share * 100)}%`
 
 /**
- * The composition overlay (components/CompositionOverlay/README.md, mockup
- * 261218-composition-overlay, A). It explains a score; no word of it says what to keep or skip.
+ * The composition overlay (components/CompositionOverlay/README.md, mockups
+ * 261218-composition-overlay, A, and 261218-overlay-depth-fill). It explains a score; no word of
+ * it says what to keep or skip.
  */
 export const overlay = {
   /** The row's name, and the group's name for a screen reader. */
@@ -938,19 +943,17 @@ export const overlay = {
   why: 'The overlay explains the score. It keeps and skips nothing.',
   /** The legend's lines, beside a sample of each. */
   samples: {
-    subject: 'The subject, and what supports it',
+    subject: 'Subject',
+    supports: 'Supports the subject',
     competes: 'Competes with the subject',
     mask: 'The subject, as the analysis sees it',
     edge: 'Where it meets the edge of the photo',
-    band: 'Where one band meets the next',
   },
-  /** The detector's class in words: "person" is "Person", "diningtable" "Dining table". */
-  className: (name: string): string =>
-    CLASS_WORDS[name] ?? `${name.charAt(0).toUpperCase()}${name.slice(1)}`,
-  /** An object's tag: "Person · subject", "Dog · supports", "Bicycle · competes". */
-  objectTag: (name: string, role: Role): string => `${name} · ${ROLE_WORDS[role]}`,
-  /** The same for a screen reader: "Person: subject." */
-  objectSaid: (name: string, role: Role): string => `${name}: ${ROLE_WORDS[role]}.`,
+  /** A box's tag: its role and nothing else, "Subject", "Supports", "Competes". */
+  roleTag: (role: Role): string => ROLE_WORDS[role],
+  /** The boxes of one role for a screen reader: "Subject: 3 boxes.", "Competes: 1 box." */
+  roleSaid: (role: Role, count: number): string =>
+    `${ROLE_WORDS[role]}: ${count} ${count === 1 ? 'box' : 'boxes'}.`,
   subjectTag: 'Subject',
   /** By the heavier line: "Cut off at the right edge" with the reason, "At the bottom edge" without. */
   edgeTag: (side: Side, cutOff: boolean): string =>
@@ -961,16 +964,23 @@ export const overlay = {
       'The subject mask.',
       ...(edges.length > 0 ? edges.map((edge) => `${edge}.`) : ['It meets no edge.']),
     ].join(' '),
-  /** A band's tag: "Background 46%", "Middle 37% · subject". */
+  /** A band's tag, after its colour chip: "Background 46%", "Middle 37% · subject". */
   bandTag: (band: Band, share: number, subject: boolean): string =>
     `${BAND_WORDS[band]} ${percent(share)}${subject ? ' · subject' : ''}`,
   /** The same for a screen reader: "Middle: 37% of the photo, with the subject." */
   bandSaid: (band: Band, share: number, subject: boolean): string =>
     `${BAND_WORDS[band]}: ${percent(share)} of the photo${subject ? ', with the subject' : ''}.`,
-  /** The legend's shares, far to near: "Background 46% · Middle 37% · Foreground 17%". */
-  bandShares: (bands: readonly { band: Band; share: number }[]): string =>
-    bands.map((each) => `${BAND_WORDS[each.band]} ${percent(each.share)}`).join(' · '),
-  /** The one fact under a legend's lines. */
+  /** A band's line in the legend, beside its chip: "Middle", "37%", ", with the subject". */
+  bandLegend: (
+    band: Band,
+    share: number,
+    subject: boolean,
+  ): { name: string; share: string; after: string } => ({
+    name: BAND_WORDS[band],
+    share: percent(share),
+    after: subject ? ', with the subject' : '',
+  }),
+  /** The facts under a legend's lines. */
   facts: {
     competing: (n: number): string =>
       n === 0
@@ -978,6 +988,10 @@ export const overlay = {
         : n === 1
           ? '1 object competes with the subject.'
           : `${n} objects compete with the subject.`,
+    /** Several boxes on the subject, each drawn as found. */
+    subjectBoxes: (n: number): string => `${n} boxes mark the subject.`,
+    /** Under the objects: a thing the detector has no class for has no box (D33). */
+    detectorKnows: 'Only what the detector knows has a box.',
     noSubject: 'No subject was found in this shot.',
     noObjects: 'No objects were read for this shot.',
     cutOff: 'The subject is cut off.',
@@ -986,6 +1000,9 @@ export const overlay = {
     noDepth: 'No depth was read for this shot.',
     inBand: (band: Band): string => `The subject is in the ${band} band.`,
     noBand: 'No band holds the subject.',
+    /** The colours in use, and where they change (D36). */
+    colours: (colours: DepthColours): string =>
+      `Colours: ${colours === 'ramp' ? 'pale to deep' : 'three hues'}. Change them in Settings.`,
   },
 } as const
 
@@ -1429,6 +1446,19 @@ export const errors = {
       : {
           failed: 'The settings didn’t load.',
           items: ['Nothing has changed.'],
+          reason: serverSays,
+        },
+  /** The depth colours weren't kept: the overlay keeps the colours it had. */
+  depthColours: (serverSays: string | null): ErrorCopy =>
+    serverSays === null
+      ? {
+          failed: 'The depth colours weren’t changed.',
+          items: [SERVER_SILENT, 'The overlay keeps the colours it had.'],
+          closing: CHECK_RUNNING,
+        }
+      : {
+          failed: 'The depth colours weren’t changed.',
+          items: ['The overlay keeps the colours it had.'],
           reason: serverSays,
         },
   /** A card copy that failed. The card is said to be free only when the server says so. */

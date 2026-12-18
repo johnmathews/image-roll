@@ -266,12 +266,37 @@ export interface OverlayBand {
   subject: boolean
 }
 
+/**
+ * A band's area as closed paths on the photo, filled with SVG's `evenodd` rule so a hole is a
+ * path inside another. The regions of one overlay tile the photo.
+ */
+export interface OverlayRegion {
+  band: OverlayBandName
+  outlines: OverlayPoint[][]
+}
+
+export interface OverlayDepth {
+  /** Where one band meets the next. Drawn only with the pale-to-deep colours. */
+  lines: OverlayPoint[][]
+  bands: OverlayBand[]
+  /** One per band present, near to far: the shaded areas. */
+  regions: OverlayRegion[]
+}
+
 /** `GET /api/shots/{id}/overlay` (§4.17): what the composition overlay draws. A part not read is null. */
 export interface Overlay {
   aspect: number | null
   objects: OverlayObject[] | null
   subject: OverlaySubject | null
-  depth: { lines: OverlayPoint[][]; bands: OverlayBand[] } | null
+  depth: OverlayDepth | null
+}
+
+/** The depth layer's colours: three hues (the default) or pale to deep, far to near. */
+export type DepthColours = 'hues' | 'ramp'
+
+/** `GET` and `PUT /api/preferences`: the reviewer's own choices, kept for the account. */
+export interface Preferences {
+  depth_colours: DepthColours
 }
 
 export interface DecisionChange {

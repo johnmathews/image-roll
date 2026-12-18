@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shell" height=3400 subtitle="The server’s settings, each with the setting that changes it, and this browser’s theme" -->
+<!-- @dsCard group="Shell" height=3800 subtitle="The depth colours of your account, this browser’s theme, and the server’s settings, each with the setting that changes it" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -59,14 +59,27 @@
   .key { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; color: var(--ink-secondary); line-height: 20px; }
   .screen.is-phone .keys { display: none; }
   .note { max-width: 520px; }
+  /* The depth colours (mockup 261218-overlay-depth-fill, 3a): the set in use as three chips,
+     background to foreground, each its band hue in a 1px ink ring, and its name. */
+  .hues { --band-far: var(--band-hues-far); --band-middle: var(--band-hues-middle); --band-near: var(--band-hues-near); }
+  .ramp { --band-far: var(--band-ramp-far); --band-middle: var(--band-ramp-middle); --band-near: var(--band-ramp-near); }
+  .colours-now { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+  .chips { display: inline-flex; gap: var(--space-1); align-items: center; }
+  .chip { display: inline-block; width: 16px; height: 12px; flex: none; box-sizing: border-box; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--ink); }
+  .chip-far { background: var(--band-far); }
+  .chip-middle { background: var(--band-middle); }
+  .chip-near { background: var(--band-near); }
+  .screen.is-phone .btn { height: 36px; }
 </style>
 </head>
 <body>
 <div class="stack">
-<div class="eg-block"><p class="eg caption">Read: the theme, then the server’s facts with the note on where they come from. The title has focus</p><div class="screen"><header class="head">
+<div class="eg-block"><p class="eg caption">Read: the depth colours of your account in three hues, the theme, then the server’s facts with the note on where they come from. The title has focus</p><div class="screen"><header class="head">
 <div class="head-title"><span class="crumb caption">Settings</span><h1 class="head-name title-1 is-focus" tabindex="-1">image-roll 0.1.0</h1></div>
 <button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
-</header><div class="page"><section class="sec"><h2 class="sec-h caption">This browser</h2><dl class="facts">
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">Your account</h2><dl class="facts">
+<div class="fact"><dt class="body">Depth colours</dt><dd><span class="colours-now hues"><span class="chips" aria-hidden="true"><i class="chip chip-far"></i><i class="chip chip-middle"></i><i class="chip chip-near"></i></span><span class="body">Three hues</span></span><button class="btn btn-secondary label" type="button">Use pale-to-deep colours</button><span class="caption fact-where">Kept for your account, on every browser. Pale to deep is easier to tell apart with red-green colour blindness.</span></dd></div>
+</dl></section><section class="sec"><h2 class="sec-h caption">This browser</h2><dl class="facts">
 <div class="fact"><dt class="body">Theme</dt><dd><span class="body">Dark</span><button class="btn btn-secondary label" type="button">Switch to light theme</button><span class="caption fact-where">Kept in this browser only. The command palette switches it too.</span></dd></div>
 </dl></section><section class="sec"><h2 class="sec-h caption">The server</h2>
 <section class="note" aria-label="Where these settings come from"><p class="label">Set on the server, not here</p><ul class="m-items body"><li>image-roll reads them from its settings file, <code>/etc/image-roll/image-roll.env</code>.</li><li>To change one, edit that file on the server, then restart image-roll: <code>sudo systemctl restart image-roll-web.service</code></li></ul></section>
@@ -78,10 +91,16 @@
 <div class="fact"><dt class="body">Rejected shots</dt><dd><span class="body">Deleted 14 days after the upload finishes</span><span class="caption fact-where">Fixed in image-roll. No setting changes it.</span></dd></div>
 <div class="fact"><dt class="body">Sessions</dt><dd><span class="body">End after 7 days unused, and 30 days after the login</span><span class="caption fact-where">Fixed in image-roll.</span></dd></div>
 </dl></section></div><footer class="keys"><span class="key caption"><kbd>Esc</kbd>Back</span><span class="key caption"><kbd>?</kbd>Shortcuts</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div></div>
-<div class="eg-block"><p class="eg caption">Immich did not answer when the page opened, and the documentation server is set</p><div class="screen"><header class="head">
+<div class="eg-block"><p class="eg caption">The depth colours: saving, then a change the server turned down. Only the Your account section is shown</p><div class="screen"><div class="page"><section class="sec"><h2 class="sec-h caption">Your account</h2><dl class="facts">
+<div class="fact"><dt class="body">Depth colours</dt><dd><span class="colours-now hues"><span class="chips" aria-hidden="true"><i class="chip chip-far"></i><i class="chip chip-middle"></i><i class="chip chip-near"></i></span><span class="body">Three hues</span></span><button class="btn btn-secondary label" type="button" aria-busy="true">Saving…</button><span class="caption fact-where">Kept for your account, on every browser. Pale to deep is easier to tell apart with red-green colour blindness.</span></dd></div>
+<div class="fact"><dt class="body">Depth colours</dt><dd><span class="colours-now hues"><span class="chips" aria-hidden="true"><i class="chip chip-far"></i><i class="chip chip-middle"></i><i class="chip chip-near"></i></span><span class="body">Three hues</span></span><button class="btn btn-secondary label" type="button">Use pale-to-deep colours</button><div class="msg" role="alert"><p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The depth colours weren’t changed.</span></p><ul class="m-items"><li>The server didn’t answer.</li><li>The overlay keeps the colours it had.</li></ul><p class="m-todo">Check that image-roll is running on the server.</p></div><span class="caption fact-where">Kept for your account, on every browser. Pale to deep is easier to tell apart with red-green colour blindness.</span></dd></div>
+</dl></section></div></div></div>
+<div class="eg-block"><p class="eg caption">The depth colours switched to pale to deep. Immich did not answer when the page opened, and the documentation server is set</p><div class="screen"><header class="head">
 <div class="head-title"><span class="crumb caption">Settings</span><h1 class="head-name title-1" tabindex="-1">image-roll 0.1.0</h1></div>
 <button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
-</header><div class="page"><section class="sec"><h2 class="sec-h caption">This browser</h2><dl class="facts">
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">Your account</h2><dl class="facts">
+<div class="fact"><dt class="body">Depth colours</dt><dd><span class="colours-now ramp"><span class="chips" aria-hidden="true"><i class="chip chip-far"></i><i class="chip chip-middle"></i><i class="chip chip-near"></i></span><span class="body">Pale to deep: far to near</span></span><button class="btn btn-secondary label" type="button">Use three hues</button><span class="caption fact-where">Kept for your account, on every browser. Pale to deep is easier to tell apart with red-green colour blindness.</span></dd></div>
+</dl></section><section class="sec"><h2 class="sec-h caption">This browser</h2><dl class="facts">
 <div class="fact"><dt class="body">Theme</dt><dd><span class="body">Dark</span><button class="btn btn-secondary label" type="button">Switch to light theme</button><span class="caption fact-where">Kept in this browser only. The command palette switches it too.</span></dd></div>
 </dl></section><section class="sec"><h2 class="sec-h caption">The server</h2>
 <section class="note" aria-label="Where these settings come from"><p class="label">Set on the server, not here</p><ul class="m-items body"><li>image-roll reads them from its settings file, <code>/etc/image-roll/image-roll.env</code>.</li><li>To change one, edit that file on the server, then restart image-roll: <code>sudo systemctl restart image-roll-web.service</code></li></ul></section>
@@ -93,16 +112,20 @@
 <div class="fact"><dt class="body">Rejected shots</dt><dd><span class="body">Deleted 14 days after the upload finishes</span><span class="caption fact-where">Fixed in image-roll. No setting changes it.</span></dd></div>
 <div class="fact"><dt class="body">Sessions</dt><dd><span class="body">End after 7 days unused, and 30 days after the login</span><span class="caption fact-where">Fixed in image-roll.</span></dd></div>
 </dl></section></div><footer class="keys"><span class="key caption"><kbd>Esc</kbd>Back</span><span class="key caption"><kbd>?</kbd>Shortcuts</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div></div>
-<div class="eg-block"><p class="eg caption">The settings did not load: the theme still works</p><div class="screen"><header class="head">
+<div class="eg-block"><p class="eg caption">The settings did not load: the depth colours and the theme still work</p><div class="screen"><header class="head">
 <div class="head-title"><span class="crumb caption">Settings</span><h1 class="head-name title-1" tabindex="-1">image-roll</h1></div>
 <button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
-</header><div class="page"><section class="sec"><h2 class="sec-h caption">This browser</h2><dl class="facts">
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">Your account</h2><dl class="facts">
+<div class="fact"><dt class="body">Depth colours</dt><dd><span class="colours-now hues"><span class="chips" aria-hidden="true"><i class="chip chip-far"></i><i class="chip chip-middle"></i><i class="chip chip-near"></i></span><span class="body">Three hues</span></span><button class="btn btn-secondary label" type="button">Use pale-to-deep colours</button><span class="caption fact-where">Kept for your account, on every browser. Pale to deep is easier to tell apart with red-green colour blindness.</span></dd></div>
+</dl></section><section class="sec"><h2 class="sec-h caption">This browser</h2><dl class="facts">
 <div class="fact"><dt class="body">Theme</dt><dd><span class="body">Light</span><button class="btn btn-secondary label" type="button">Switch to dark theme</button><span class="caption fact-where">Kept in this browser only. The command palette switches it too.</span></dd></div>
 </dl></section><section class="sec"><h2 class="sec-h caption">The server</h2><div class="msg" role="alert"><p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The settings didn’t load.</span></p><ul class="m-items"><li>The server didn’t answer.</li><li>Nothing has changed.</li></ul><p class="m-todo">Check that image-roll is running on the server.</p><button class="btn btn-secondary label" type="button">Retry settings</button></div></section></div><footer class="keys"><span class="key caption"><kbd>Esc</kbd>Back</span><span class="key caption"><kbd>?</kbd>Shortcuts</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div></div>
 <div class="eg-block"><p class="eg caption">Under 640px: each fact’s name sits above its value</p><div class="screen is-phone"><header class="head">
 <div class="head-title"><span class="crumb caption">Settings</span><h1 class="head-name title-1" tabindex="-1">image-roll 0.1.0</h1></div>
 <button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
-</header><div class="page"><section class="sec"><h2 class="sec-h caption">This browser</h2><dl class="facts">
+</header><div class="page"><section class="sec"><h2 class="sec-h caption">Your account</h2><dl class="facts">
+<div class="fact"><dt class="body">Depth colours</dt><dd><span class="colours-now ramp"><span class="chips" aria-hidden="true"><i class="chip chip-far"></i><i class="chip chip-middle"></i><i class="chip chip-near"></i></span><span class="body">Pale to deep: far to near</span></span><button class="btn btn-secondary label" type="button">Use three hues</button><span class="caption fact-where">Kept for your account, on every browser. Pale to deep is easier to tell apart with red-green colour blindness.</span></dd></div>
+</dl></section><section class="sec"><h2 class="sec-h caption">This browser</h2><dl class="facts">
 <div class="fact"><dt class="body">Theme</dt><dd><span class="body">Light</span><button class="btn btn-secondary label" type="button">Switch to dark theme</button><span class="caption fact-where">Kept in this browser only. The command palette switches it too.</span></dd></div>
 </dl></section><section class="sec"><h2 class="sec-h caption">The server</h2>
 <section class="note" aria-label="Where these settings come from"><p class="label">Set on the server, not here</p><ul class="m-items body"><li>image-roll reads them from its settings file, <code>/etc/image-roll/image-roll.env</code>.</li><li>To change one, edit that file on the server, then restart image-roll: <code>sudo systemctl restart image-roll-web.service</code></li></ul></section>
