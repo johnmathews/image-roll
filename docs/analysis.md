@@ -269,7 +269,7 @@ IMAGE_ROLL_MODELS_DIR=/path/to/models uv run pytest -m requires_models
 
 `Composition` in `composition.py` is the signal pass `composition`. It gives two readings, `placement` (default weight 0.2) and `subject_size` (default weight 0), and opens no model file: it reads the subject's mask that subject sharpness hands on (`SUBJECT_MASK`, §4.3), so it runs after that pass in `DEFAULT_MODEL_SIGNALS`, and the run refuses another order (§4.1). Its seconds are recorded under `composition` like any pass's, though it only reads each preview, which it does not use, and the mask.
 
-**What it reads.** The pure functions of `composition.py` read the shared mask: 64 cells on its longer edge, the frame's aspect kept, each cell the subject's share of the pixels it covers from 0 to 255. Positions are fractions of the frame's width and height. They mirror the measuring harness's placement geometry (`mask_geometry` and `placement_verdict` in `scripts/measure_models.py`), so John's marks of its verdicts tune these numbers.
+**What it reads.** The pure functions of `composition.py` read the shared mask: 64 cells on its longer edge, the frame's aspect kept, each cell the subject's share of the pixels it covers from 0 to 255. Positions are fractions of the frame's width and height. They mirror the measuring harness's placement geometry (`mask_geometry` and `placement_verdict` in `scripts/measure_models.py`), with the thresholds John's marks of its verdicts set at gate G1 (#81, D28).
 
 | Measure | Function | How |
 | --- | --- | --- |
@@ -277,16 +277,26 @@ IMAGE_ROLL_MODELS_DIR=/path/to/models uv run pytest -m requires_models
 | its centre of mass, `(x, y)` | `centroid` | each cell weighed by its share of subject, at the cell's centre; none for an empty mask |
 | distance to the nearest thirds point, and to the centre | `thirds_distance`, `centre_distance` | straight-line, in fractions of the frame |
 | how much of each frame edge it covers | `edge_shares` | the mean share of the top and bottom rows and the left and right columns |
-| how much of it is cut off | `cut_off_share` | the share of the subject's border on the frame's edge. The subject is the cells at least half subject (`CELL_THRESHOLD`, 128), and its border those with a side neighbour outside it, outside the frame included |
+| how much of it is cut off | `cut_off_share` | the weighted share of the subject's border on the frame's edge. The subject is the cells at least half subject (`CELL_THRESHOLD`, 128), and its border those with a side neighbour outside it, outside the frame included. A border cell on the top, left or right edge counts 1, and one on the bottom edge alone 0.75 (`BOTTOM_EDGE_WEIGHT`) |
 
 `geometry` gathers them, and `placement` gives the harness's word, in this order:
 
-1. **no subject**: a mask under the subject floor, 0.2% of the frame (`MIN_SUBJECT_AREA`, §4.3), or an empty one.
-2. **cut off**: 15% or more of the subject's border on the frame's edge (`CUT_OFF`).
-3. **centred** or **on a third**: the centroid within 0.08 of the centre or of a thirds point (`PLACEMENT_NEAR`), whichever is nearer.
-4. **elsewhere**: any other whole subject.
+1. **no subject**: a subject under 1% of the frame (`MIN_PLACEMENT_AREA`), or an empty mask.
+2. **cut off**: a weighted share of 0.28 or more of the subject's border on the frame's edge (`CUT_OFF`).
+3. **centred**: the centroid within 0.06 of the centre (`CENTRE_NEAR`). It is checked before a third, so it keeps a tie.
+4. **on a third**: the centroid within 0.09 of a thirds point (`THIRDS_NEAR`).
+5. **elsewhere**: any other whole subject.
 
-**The readings.** With no subject the pass gives no reading, and the shot ranks on its other signals, as subject sharpness does (§4.3). So does a shot with no mask: one with no preview, which no pass looks at, and a video, which is never measured. Otherwise:
+**Set at G1.** John marked 20 of the harness's verdicts on the measured roll, 11 of them right, and set the rules from them (D28 on #81):
+
+1. Centred was right at 0.047 and 0.049 from the centre and wrong at 0.072 twice, so its reach is 0.06, down from the harness's 0.08. A third's widens to 0.09.
+2. Cut off was right at a border share of 0.295 and 0.384 and wrong at 0.247 and 0.264, so the line is 0.28, up from 0.15.
+3. A subject cropped by the bottom edge alone, a person cut at the waist or chest, is framing to John, not cut off. So a border cell on the bottom edge counts less. D28 suggested half to start, but at half both frames John marked cut off fell under 0.28 on the 64-cell mask, below a frame cropped at the top that he marked wrong, so no line could hold all four. Three quarters is the round weight nearest half that keeps both of his cut-off frames cut off and the wrong ones not.
+4. A very small subject is no subject. John put the floor at about 1%. Frames he marked wrong as elsewhere had subjects of 0.8% and 3%, and one he marked right as centred had 0.5%, so no floor agrees with all three. The floor is 1%, John's figure: on the 64-cell mask it is about 27 cells, the least that gives a centroid and a border worth reading. That one centred frame is the mark it costs. Subject sharpness keeps its own floor of 0.2% (§4.3).
+
+Rebuilt from the harness's saved masks the way `subject.py` reduces a mask, the marked frames' verdicts agree with John's marks 16 times in 20 under these rules, against 12 under the harness's rules on the same 64-cell masks. A mark of wrong says the word was wrong, not which word was right, so a verdict counts as agreeing when it keeps a word marked right or changes one marked wrong.
+
+**The readings.** With no subject the pass gives no reading, and the shot ranks on its other signals, as subject sharpness does under its own floor (§4.3). So does a shot with no mask: one with no preview, which no pass looks at, and a video, which is never measured. Otherwise:
 
 | Reading | Value | Score | Reason |
 | --- | --- | --- | --- |
@@ -295,9 +305,9 @@ IMAGE_ROLL_MODELS_DIR=/path/to/models uv run pytest -m requires_models
 
 **Never a skip on its own.** "Subject cut off" lowers the score and shows on the tile. It never makes a shot a suggested skip: `scoring._reject_reason` reads neither reading, so a cut-off frame alone in its group is still its pick (§5, §6).
 
-**Provisional.** Every threshold, score and both weights are module constants in one block at the top of `composition.py`, each marked provisional until John's marks of the placement verdicts at gate G1 on #81 tune them. The thresholds are the harness's (`PLACEMENT_NEAR`, `CUT_OFF`). The scores and the weights are a starting point with no measured basis: `placement` weighs 0.2, as exposure does, and `subject_size` weighs 0, so it is stored and has a slider but counts toward no score until the marks say how a subject's size should count. Like the other model signals' thresholds, they are constants and not tuning-file keys: the mask is not stored, so a change takes effect on the next `analyse`. The weights are tuned like any other.
+**Provisional.** Every threshold, score and both weights are module constants in one block at the top of `composition.py`, each with a comment saying where it came from. The thresholds were set from G1's 20 marks (#81, D28), and the next marks move them. The scores and the weights are a starting point the marks did not reach, as John marked verdicts, not scores: `placement` weighs 0.2, as exposure does, and `subject_size` weighs 0, so it is stored and has a slider but counts toward no score until the marks say how a subject's size should count. Like the other model signals' thresholds, they are constants and not tuning-file keys: the mask is not stored, so a change takes effect on the next `analyse`. The weights are tuned like any other.
 
-**Tests.** `tests/analysis/test_composition.py` runs every function on generated masks, a centred, a thirds-placed, an elsewhere, a cut-off and an empty one, and runs the pass through `analyse_roll` behind subject sharpness on `subject_fakes.MaskSession`'s masks, with a shot with no preview and a video in the roll.
+**Tests.** `tests/analysis/test_composition.py` runs every function on generated masks, a centred, a thirds-placed, an elsewhere, a cut-off, a bottom-cropped, a too-small and an empty one, and runs the pass through `analyse_roll` behind subject sharpness on `subject_fakes.MaskSession`'s masks, with a shot with no preview and a video in the roll.
 
 ## 5. Scoring and the tuning file
 
@@ -478,4 +488,4 @@ Each is an `ImageRollError` with a message and a hint. `AnalysisError` is their 
 9. **Closed eyes.** The pitch cut-off rests on 13 frames, 6 of them marked (§4.2), and is to be checked on John's next real roll. One open face tipped up 22° is still flagged. Faces under 182 px wide, faces turned far to the side and faces partly hidden were not measured.
 10. **The model files on the guest.** `models fetch` has downloaded all five from their real addresses on the Mac, and each opened in a session there. It has not run on the guest. The face models ran through `ClosedEyes`, U²-Net through `SubjectSharpness` and CLIP through `LookAlikes` over the real roll's previews on the Mac, outside `analyse` (§3.1, §4.2, §4.3). Inside `analyse` the real models have run only on the opt-in tests' public-domain photos, and on the guest U²-Net alone timed 0.78 s a photo at 2 threads ([journal](../journal/261217-model-measurements.md) §2), about 12 minutes for a roll of 908.
 11. **Subject sharpness.** Its weights rest on 20 groups of one roll, all marked the same way, and 42 more groups the report showed were not marked. The 0.2% floor rests on three marked masks of 0.2% to 0.7%. A shot with no subject reading ranks on its other signals (D9 (a)), so in a group where some frames have a subject and some do not, the two are scored on different signals: on the measured roll 2 of its 7 such groups pick a frame with no subject (3 did before), group 336 among them, where it beats a frame whose mask covers 1.3%. Whether a subject's "Blurry" and "Soft" fire where John would say so is untested on a real roll: no subject on the measured roll was soft.
-12. **Composition.** Its thresholds are the measuring harness's, and its scores and weights a starting point: none is tuned yet. John is marking the harness's placement verdicts (gate G1 on #81), and the constants of `composition.py` wait on those marks (§4.4). The pass has run on generated masks only, never on a real roll's. The cut-off share is traced on the 64-cell mask, not on the frame's pixels as the harness traces it, so a subject within a cell of the edge may read as touching it.
+12. **Composition.** Its thresholds rest on 20 marked frames of one roll (§4.4), and two of them sit close to their line: one cut-off frame John marked right reads a weighted share just over 0.28, and the frame that widened a third's reach sits just inside 0.09. The bottom edge's weight of three quarters is not John's half, and wants his word. Its scores and weights are a starting point with no marks behind them. The pass has run inside `analyse` on generated masks only; the verdicts were checked on the measured roll's saved masks outside it. The cut-off share is traced on the 64-cell mask, not on the frame's pixels as the harness traces it, so a subject within a cell of the edge may read as touching it, and shares read a little higher than the harness's.

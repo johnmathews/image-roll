@@ -9,9 +9,9 @@ frame. A subject cut off by the frame's edge carries the reason :data:`REASON_CU
 reading ever makes a shot a suggested skip: ``scoring._reject_reason`` reads neither.
 
 The geometry is pure functions of the mask (:func:`geometry`), mirroring the measuring harness's
-placement verdict (``scripts/measure_models.py``, ``placement_verdict``) so John's marks on its
-verdicts tune these numbers. Every threshold and both weights are provisional until then: they
-are the module constants below, in one place. ``docs/analysis.md`` §4.4.
+placement verdict (``scripts/measure_models.py``, ``placement_verdict``), with the thresholds John's
+marks of its verdicts set at gate G1 (#81, D28). Every threshold, score and weight is a module
+constant below, in one place, and stays provisional. ``docs/analysis.md`` §4.4.
 """
 
 from __future__ import annotations
@@ -28,44 +28,62 @@ from PIL import Image
 
 from image_roll.analysis.models import ModelFile, OnnxSession
 from image_roll.analysis.signals import Reading, Weighted
-from image_roll.analysis.subject import MIN_SUBJECT_AREA, SUBJECT_MASK
+from image_roll.analysis.subject import SUBJECT_MASK
 
 COMPOSITION = "composition"
 PLACEMENT = "placement"
 SUBJECT_SIZE = "subject_size"
 REASON_CUT_OFF = "Subject cut off"
 
-# --- Provisional: every number below waits on John's marks at gate G1 on #81. ----------------
+# --- Every number below was set from John's 20 marks of the harness's placement verdicts at
+# gate G1 (#81, D28), or is a starting point the marks did not reach. All are provisional: the
+# next marks move them, here and nowhere else. ``docs/analysis.md`` §4.4.
 
 #: The rule of thirds' four points, as fractions of the frame's width and height.
 THIRDS_POINTS = ((1 / 3, 1 / 3), (2 / 3, 1 / 3), (1 / 3, 2 / 3), (2 / 3, 2 / 3))
-#: A centroid this near a thirds point or the centre, in fractions of the frame's width and
-#: height, is on it. Provisional pending G1's marks on #81: the harness's ``PLACEMENT_NEAR``.
-PLACEMENT_NEAR = 0.08
-#: A subject with this share of its border or more on the frame's edge is cut off. Provisional
-#: pending G1's marks on #81: the harness's ``CUT_OFF``.
-CUT_OFF = 0.15
+#: A centroid this near the centre, in fractions of the frame's width and height, is centred.
+#: Set from G1's 20 marks (#81, D28): centred was right at 0.047 and 0.049 from the centre and
+#: wrong at 0.072 twice. It is checked before a third, so it keeps a tie.
+CENTRE_NEAR = 0.06
+#: A centroid this near a thirds point is on a third. Set from G1's 20 marks (#81, D28): widened
+#: from the harness's 0.08 to take in a frame John marked wrong as elsewhere.
+THIRDS_NEAR = 0.09
+#: A subject whose weighted border share on the frame's edge (:func:`cut_off_share`) is this or
+#: more is cut off. Set from G1's 20 marks (#81, D28): right at 0.295 and 0.384 and wrong at
+#: 0.247 and 0.264 on the harness's frame.
+CUT_OFF = 0.28
+#: What a border cell on the bottom edge alone counts for in the cut-off share, where one on
+#: the top, left or right edge counts 1: a person cropped at the waist or chest is framed, not
+#: cut off (#81, D28). Half, the start D28 suggested, took both frames John marked cut off
+#: below :data:`CUT_OFF`; three quarters is the round weight nearest half that keeps them.
+BOTTOM_EDGE_WEIGHT = 0.75
+#: A subject covering less of the frame than this is no subject here, and gives no reading.
+#: Set from G1's 20 marks (#81, D28): John put it at about 1%. Frames he marked wrong as
+#: elsewhere had subjects of 0.8% and 3%, and one he marked right as centred 0.5%, so no floor
+#: keeps both; 1% is his figure, and the smallest at which the 64-cell mask holds a subject of
+#: some 27 cells, enough for its centroid and border to mean something. Subject sharpness keeps
+#: its own floor of 0.2% (``subject.MIN_SUBJECT_AREA``).
+MIN_PLACEMENT_AREA = 0.01
 #: A mask cell at or above this (of 255) is the subject's when the border is traced: half the
-#: cell's pixels, as U²-Net's mask is cut at half (``subject.MASK_THRESHOLD``). Provisional
-#: pending G1's marks on #81.
+#: cell's pixels, as U²-Net's mask is cut at half (``subject.MASK_THRESHOLD``). Not marked.
 CELL_THRESHOLD = 128
-#: The placement score of a subject on a third or in the centre. Provisional pending G1's marks
-#: on #81.
+#: The placement score of a subject on a third or in the centre. A starting point: G1 marked
+#: verdicts, not scores (#81, D28).
 PLACED_SCORE = 1.0
-#: The placement score of a whole subject that is neither on a third nor in the centre.
-#: Provisional pending G1's marks on #81.
+#: The placement score of a whole subject that is neither on a third nor in the centre. A
+#: starting point: G1 marked verdicts, not scores (#81, D28).
 ELSEWHERE_SCORE = 0.5
-#: The placement score of a subject cut off by the frame's edge: the lowest. Provisional pending
-#: G1's marks on #81.
+#: The placement score of a subject cut off by the frame's edge: the lowest. A starting point:
+#: G1 marked verdicts, not scores (#81, D28).
 CUT_OFF_SCORE = 0.0
 #: A subject covering this share of the frame or more scores 1 for its size, and a smaller one
-#: in proportion. Provisional pending G1's marks on #81: no size verdict was marked yet.
+#: in proportion. A starting point: G1 marked no size verdict (#81, D28).
 SIZE_FULL = 0.1
-#: The placement reading's default weight: a minor signal, as exposure's 0.2. Provisional
-#: pending G1's marks on #81.
+#: The placement reading's default weight: a minor signal, as exposure's 0.2. A starting point:
+#: G1 marked verdicts, not weights (#81, D28).
 PLACEMENT_WEIGHT = 0.2
 #: The size reading's default weight: 0, so it is stored and shown with a slider but counts
-#: toward no score until the marks say how it should. Provisional pending G1's marks on #81.
+#: toward no score until marks say how it should. A starting point (#81, D28).
 SUBJECT_SIZE_WEIGHT = 0.0
 
 
@@ -156,11 +174,13 @@ def edge_shares(mask: NDArray[np.uint8]) -> Edges:
 
 
 def cut_off_share(mask: NDArray[np.uint8]) -> float:
-    """The share of the subject's border that lies on the frame's edge, from 0 to 1.
+    """The weighted share of the subject's border that lies on the frame's edge, from 0 to 1.
 
     The subject is the cells at or above :data:`CELL_THRESHOLD`. Its border is the subject's
     cells with a side neighbour outside it, outside the frame included, as the harness traces
-    it. A subject with no such cell has no border, and is not cut off.
+    it. A border cell on the top, left or right edge counts 1, and one on the bottom edge alone
+    :data:`BOTTOM_EDGE_WEIGHT`: a subject cropped at the bottom is often framed so. A subject
+    with no border cell has no border, and is not cut off.
     """
     subject = np.asarray(mask) >= CELL_THRESHOLD
     padded = np.pad(subject, 1, constant_values=False)
@@ -169,9 +189,13 @@ def cut_off_share(mask: NDArray[np.uint8]) -> float:
     count = int(border.sum())
     if count == 0:
         return 0.0
-    frame_edge = np.zeros_like(subject)
-    frame_edge[0, :] = frame_edge[-1, :] = frame_edge[:, 0] = frame_edge[:, -1] = True
-    return int((border & frame_edge).sum()) / count
+    sides = np.zeros_like(subject)
+    sides[0, :] = sides[:, 0] = sides[:, -1] = True
+    bottom = np.zeros_like(subject)
+    bottom[-1, :] = True
+    bottom &= ~sides
+    on_edge = int((border & sides).sum()) + BOTTOM_EDGE_WEIGHT * int((border & bottom).sum())
+    return on_edge / count
 
 
 def geometry(mask: NDArray[np.uint8]) -> Geometry:
@@ -188,22 +212,23 @@ def geometry(mask: NDArray[np.uint8]) -> Geometry:
 
 
 def placement(found: Geometry) -> Placement:
-    """The word on the subject's placement, as the harness's ``placement_verdict`` gives it.
+    """The word on the subject's placement: the harness's ``placement_verdict``, tuned at G1.
 
-    "no subject" under the subject floor (``subject.MIN_SUBJECT_AREA``); "cut off" when
-    :data:`CUT_OFF` of its border or more is on the frame's edge; "on a third" or "centred" when
-    its centroid is within :data:`PLACEMENT_NEAR` of a thirds point or the centre, whichever is
-    nearer; else "elsewhere".
+    "no subject" under :data:`MIN_PLACEMENT_AREA` of the frame; "cut off" when the weighted
+    share of its border on the frame's edge is :data:`CUT_OFF` or more; "centred" when its
+    centroid is within :data:`CENTRE_NEAR` of the centre; "on a third" when it is within
+    :data:`THIRDS_NEAR` of a thirds point; else "elsewhere". Centred is checked first, so it
+    keeps a tie.
     """
     if found.thirds_distance is None or found.centre_distance is None:
         return Placement.NO_SUBJECT
-    if found.area < MIN_SUBJECT_AREA:
+    if found.area < MIN_PLACEMENT_AREA:
         return Placement.NO_SUBJECT
     if found.cut_off >= CUT_OFF:
         return Placement.CUT_OFF
-    if min(found.thirds_distance, found.centre_distance) <= PLACEMENT_NEAR:
-        if found.centre_distance <= found.thirds_distance:
-            return Placement.CENTRED
+    if found.centre_distance <= CENTRE_NEAR:
+        return Placement.CENTRED
+    if found.thirds_distance <= THIRDS_NEAR:
         return Placement.ON_A_THIRD
     return Placement.ELSEWHERE
 
@@ -256,7 +281,7 @@ class Composition:
     """Where the subject sits and how large it is, from the mask subject sharpness hands on.
 
     A signal pass with no model file: it reads :data:`~image_roll.analysis.subject.SUBJECT_MASK`
-    and so runs after subject sharpness. A shot with no mask, or a mask under the subject floor,
+    and so runs after subject sharpness. A shot with no mask, or a subject under its floor,
     gets no reading and ranks on its other signals.
     """
 

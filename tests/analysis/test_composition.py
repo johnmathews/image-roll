@@ -16,15 +16,18 @@ from numpy.typing import NDArray
 
 from image_roll.analysis import composition
 from image_roll.analysis.composition import (
+    BOTTOM_EDGE_WEIGHT,
+    CENTRE_NEAR,
     COMPOSITION,
     CUT_OFF,
+    MIN_PLACEMENT_AREA,
     PLACEMENT,
-    PLACEMENT_NEAR,
     PLACEMENT_WEIGHT,
     REASON_CUT_OFF,
     SIZE_FULL,
     SUBJECT_SIZE,
     SUBJECT_SIZE_WEIGHT,
+    THIRDS_NEAR,
     Composition,
     Edges,
     Geometry,
@@ -72,7 +75,7 @@ SHAPE = (43, 64)
 CENTRED: Box = (0.4, 0.4, 0.6, 0.6)
 ON_A_THIRD: Box = (0.23, 0.23, 0.43, 0.43)
 ELSEWHERE: Box = (0.45, 0.08, 0.55, 0.22)
-CUT: Box = (0.0, 0.3, 0.25, 0.7)
+CUT: Box = (0.0, 0.2, 0.15, 0.8)
 
 
 def mask(box: Box | None, shape: tuple[int, int] = SHAPE, value: int = 255) -> NDArray[np.uint8]:
@@ -142,13 +145,42 @@ def test_edge_shares_say_how_much_of_each_edge_the_subject_covers() -> None:
 def test_cut_off_is_the_share_of_the_subjects_border_on_the_frames_edge() -> None:
     assert cut_off_share(mask(CENTRED)) == 0.0
     assert cut_off_share(mask(None)) == 0.0
-    # The whole frame: its border is the frame's edge.
-    assert cut_off_share(np.full(SHAPE, 255, np.uint8)) == 1.0
+    # The whole frame: its border is the frame's edge, 210 cells, of which the 62 on the bottom
+    # edge alone count three quarters.
+    whole = np.full(SHAPE, 255, np.uint8)
+    assert cut_off_share(whole) == pytest.approx((210 - 62 * (1 - BOTTOM_EDGE_WEIGHT)) / 210)
     # A 4 by 4 box on the left edge: 12 border cells, 4 of them in the frame's first column.
     cells = np.zeros((10, 10), np.uint8)
     cells[3:7, 0:4] = 255
     assert cut_off_share(cells) == pytest.approx(4 / 12)
     assert cut_off_share(mask(CUT)) >= CUT_OFF
+
+
+def test_a_border_cell_on_the_bottom_edge_alone_counts_for_less() -> None:
+    # The same 4 by 4 box against the bottom edge: its 4 bottom cells count three quarters.
+    bottom = np.zeros((10, 10), np.uint8)
+    bottom[6:10, 3:7] = 255
+    # In the bottom-left corner, the cells on the left edge count in full.
+    corner = np.zeros((10, 10), np.uint8)
+    corner[6:10, 0:4] = 255
+
+    assert BOTTOM_EDGE_WEIGHT == 0.75
+    assert cut_off_share(bottom) == pytest.approx(4 * BOTTOM_EDGE_WEIGHT / 12)
+    assert cut_off_share(corner) == pytest.approx((4 + 3 * BOTTOM_EDGE_WEIGHT) / 12)
+
+
+def test_a_subject_cropped_by_the_bottom_alone_is_framed_not_cut_off() -> None:
+    # A wide subject 12 cells tall: a third of its border lies on the edge it meets.
+    top = np.zeros(SHAPE, np.uint8)
+    top[0:12, 22:42] = 255
+    bottom = np.flipud(top)
+
+    assert cut_off_share(top) == pytest.approx(1 / 3)
+    assert placement(geometry(top)) is Placement.CUT_OFF
+    # At the bottom, a person cropped at the waist, say, the same border reads under the line.
+    assert cut_off_share(bottom) == pytest.approx(BOTTOM_EDGE_WEIGHT / 3)
+    assert cut_off_share(bottom) < CUT_OFF
+    assert placement(geometry(bottom)) is Placement.ELSEWHERE
 
 
 def test_cells_under_half_subject_are_not_traced_as_its_border() -> None:
@@ -195,33 +227,55 @@ def test_each_mask_gets_the_harness_verdict(box: Box | None, verdict: Placement)
 
 
 def test_a_subject_under_the_floor_is_no_subject() -> None:
-    # One cell of 2752 is 0.04% of the frame, under the 0.2% floor.
-    cells = np.zeros(SHAPE, np.uint8)
-    cells[21, 32] = 255
-    assert subject_share(cells) < MIN_SUBJECT_AREA
+    # One cell of 2752 is 0.04% of the frame, under even subject sharpness's 0.2% floor.
+    speck = np.zeros(SHAPE, np.uint8)
+    speck[21, 32] = 255
+    # 14 cells are 0.5%: a subject to subject sharpness, too small to place.
+    small = np.zeros(SHAPE, np.uint8)
+    small[20:22, 29:36] = 255
+    # 28 cells are 1.02%, just over the floor.
+    placed = np.zeros(SHAPE, np.uint8)
+    placed[19:23, 29:36] = 255
 
-    assert placement(geometry(cells)) is Placement.NO_SUBJECT
-    assert read_composition(cells) == {}
+    assert MIN_PLACEMENT_AREA == 0.01
+    assert subject_share(speck) < MIN_SUBJECT_AREA < subject_share(small) < MIN_PLACEMENT_AREA
+    for cells in (speck, small):
+        assert placement(geometry(cells)) is Placement.NO_SUBJECT
+        assert read_composition(cells) == {}
+    assert subject_share(placed) > MIN_PLACEMENT_AREA
+    assert placement(geometry(placed)) is Placement.CENTRED
+    assert set(read_composition(placed)) == {PLACEMENT, SUBJECT_SIZE}
 
 
-def test_the_nearer_of_a_third_and_the_centre_decides() -> None:
-    # Were the reach wide enough to take in both, the nearer would win.
+@pytest.mark.parametrize(
+    ("centre", "third", "verdict"),
+    [
+        (CENTRE_NEAR, 0.2, Placement.CENTRED),
+        (CENTRE_NEAR + 0.001, 0.2, Placement.ELSEWHERE),
+        (0.2, THIRDS_NEAR, Placement.ON_A_THIRD),
+        (0.2, THIRDS_NEAR + 0.001, Placement.ELSEWHERE),
+        # Within reach of both, centred keeps priority, even when a third is nearer.
+        (0.05, 0.03, Placement.CENTRED),
+        (0.07, 0.085, Placement.ON_A_THIRD),
+    ],
+)
+def test_centred_reaches_006_and_a_third_009_and_centred_wins_a_tie(
+    centre: float, third: float, verdict: Placement
+) -> None:
     edges = Edges(top=0.0, bottom=0.0, left=0.0, right=0.0)
-    both = Geometry(
-        0.1, (0.45, 0.45), thirds_distance=0.05, centre_distance=0.04, edges=edges, cut_off=0.0
+    found = Geometry(
+        0.1, (0.5, 0.5), thirds_distance=third, centre_distance=centre, edges=edges, cut_off=0.0
     )
 
-    assert placement(both) is Placement.CENTRED
-    assert placement(replace(both, thirds_distance=0.03)) is Placement.ON_A_THIRD
-    assert placement(replace(both, centre_distance=PLACEMENT_NEAR + 0.01, thirds_distance=0.2)) is (
-        Placement.ELSEWHERE
-    )
-    assert placement(geometry(mask((0.42, 0.42, 0.62, 0.62)))) is Placement.CENTRED
+    assert (CENTRE_NEAR, THIRDS_NEAR) == (0.06, 0.09)
+    assert placement(found) is verdict
+    assert placement(replace(found, cut_off=CUT_OFF)) is Placement.CUT_OFF
 
 
 def test_a_cut_off_subject_is_cut_off_wherever_its_centroid_is() -> None:
-    # Centred side to side, but running off the bottom of the frame.
-    cells = mask((0.4, 0.5, 0.6, 1.0))
+    # Its centroid on the centre, but running off the top and the bottom of the frame.
+    cells = mask((0.3, 0.0, 0.7, 1.0))
+    assert geometry(cells).centre_distance == pytest.approx(0.0, abs=0.01)
 
     assert geometry(cells).cut_off >= CUT_OFF
     assert placement(geometry(cells)) is Placement.CUT_OFF
@@ -256,7 +310,7 @@ def test_the_placement_value_is_the_distance_to_the_nearer_point() -> None:
 
     assert found.thirds_distance is not None and found.centre_distance is not None
     assert reading.value == min(found.thirds_distance, found.centre_distance)
-    assert reading.value <= PLACEMENT_NEAR
+    assert reading.value <= THIRDS_NEAR
 
 
 def test_the_size_reading_is_the_subjects_share_scored_up_to_full() -> None:
@@ -356,8 +410,11 @@ def test_the_tuning_and_the_sliders_weigh_both_readings() -> None:
 def test_every_threshold_and_weight_is_a_module_constant() -> None:
     # Tuning from G1's marks changes these and nothing else.
     for name in (
-        "PLACEMENT_NEAR",
+        "CENTRE_NEAR",
+        "THIRDS_NEAR",
         "CUT_OFF",
+        "BOTTOM_EDGE_WEIGHT",
+        "MIN_PLACEMENT_AREA",
         "CELL_THRESHOLD",
         "PLACED_SCORE",
         "ELSEWHERE_SCORE",
