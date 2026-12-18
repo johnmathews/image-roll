@@ -62,7 +62,11 @@ These are not decided here; each goes to John with the pick.
 
 ## Decision
 
-Waiting for John.
+John picked A on 2026-12-18 (#81, G2), and answered the three questions above:
+
+1. The overlay's data lives in the preview cache (D24, a).
+2. The layer stays on through H and L (D25, a).
+3. The large view (E) shows the overlay too (D26, a).
 
 ## Rounds
 
