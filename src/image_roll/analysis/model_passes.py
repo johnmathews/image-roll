@@ -331,8 +331,8 @@ class _SharedResults(MutableMapping[str, NDArray[Any]]):
 
     The pass reads only those its ``reads`` name and hands on only those its ``gives`` name.
     A result handed on is kept as a copy that owns its memory, so a view of a larger array
-    keeps nothing else alive, and that cannot be written to, so no pass changes another's. It
-    must hold numbers and take at most :data:`SHARED_LIMIT` bytes.
+    keeps nothing else alive, and that is marked read-only, so no pass changes another's by
+    accident. It must hold numbers and take at most :data:`SHARED_LIMIT` bytes.
     """
 
     def __init__(self, model: SignalPass, results: dict[str, NDArray[Any]]) -> None:
