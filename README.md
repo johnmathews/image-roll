@@ -161,9 +161,9 @@ Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime fr
 | Grouping | EXIF capture-time gaps (bursts) and a difference hash first, then CLIP ViT-B/32 embeddings join groups of look-alikes taken further apart |
 | Closed eyes | MediaPipe Face Landmarker's models as ONNX: `eyeBlinkLeft` / `eyeBlinkRight` per face, judged only when the head faces the camera |
 | Sharpness | Laplacian variance across the whole frame and **inside the subject region** (U²-Net), each with its weight |
-| Subject and supporting subjects | Salient-object model (BiRefNet / U²-Net) for the main subject. Object detector (YOLO / RT-DETR) for secondary objects. Scores: one dominant subject vs clutter, subject size and placement (thirds, cut-off at edges), whether supporting subjects sit near the main one or compete with it |
-| Depth layering | Depth Anything V2 → foreground, middle and background bands. Check each band has content, and that the subject's band is sharper than the others |
-| Overall aesthetics | `pyiqa` models (TOPIQ / MUSIQ) or the LAION aesthetic predictor, used as one input to the score, not the verdict |
+| Subject and supporting subjects | Salient-object model (BiRefNet / U²-Net) for the main subject. D-FINE-S (COCO, as ONNX) for secondary objects ([ADR-0027](docs/adr/0027-d-fine-s-finds-the-supporting-subjects.md)). Scores: one dominant subject vs clutter, subject size and placement (thirds, cut-off at edges), whether supporting subjects sit near the main one or compete with it |
+| Depth layering | MiDaS v2.1 small at 256 px ([ADR-0028](docs/adr/0028-midas-small-reads-the-depth.md)) → foreground, middle and background bands. Check each band has content, and that the subject's band is sharper than the others |
+| Overall aesthetics | NIMA (Inception-ResNet-v2, AVA; exported to ONNX from `pyiqa`, [ADR-0029](docs/adr/0029-nima-scores-the-aesthetics.md)), used as one input to the score, not the verdict |
 
 **Scoring**: a weighted sum with weights set by hand, ranked within each group; the top one or two are pre-selected.
 
@@ -283,7 +283,7 @@ The order was set on 2026-12-17: finish the model signals, then RAW and presets,
    - near-duplicates by CLIP embeddings: built
    - motion blur told apart from missed focus ([#15](https://github.com/johnmathews/image-roll/issues/15))
    - sliders for the scoring weights
-3. **Phase 2: composition scoring.** An object detector for supporting subjects, depth bands (Depth Anything V2) and aesthetic models (TOPIQ, MUSIQ or LAION), each with its weight on the sliders.
+3. **Phase 2: composition scoring.** An object detector for supporting subjects, depth bands (MiDaS small) and an aesthetic score (NIMA), each with its weight on the sliders.
 4. **Phase 3: RAW and presets.** darktable-cli as the RAW engine (decision 9), the X100VI's matching LUT, HALD → LUT conversion of Lightroom presets, and the validation set with ΔE.
 5. **Phase 4: edits.** The Edit view: exposure, contrast and crop, then dodge and burn, the WebGL preview and the server-side render. [ADR-0024](docs/adr/0024-the-first-edit-view-edits-jpg-and-heic.md) limits the first version to JPG and HEIC because RAW development was to come later. RAW now comes first, so Phase 4 starts by asking John whether the first version edits RAW too.
 6. **iPhone ingest** stays deferred. Until a route is picked, `image-roll ingest <folder>` takes an exported folder.
