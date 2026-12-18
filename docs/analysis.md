@@ -1,13 +1,14 @@
 # Analysis
 
-**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-17 ([tests](../tests/analysis/), on generated images and clips, with no real camera file in the tests; closed eyes, subject sharpness and look-alikes also on a real roll's previews and, opt-in, on public-domain photos with the real models, §3.1, §4.2 and §4.3). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
+**Status:** active. **Last updated:** 2026-12-18. **Last verified:** 2026-12-18 ([tests](../tests/analysis/), on generated images and clips, with no real camera file in the tests; closed eyes, subject sharpness and look-alikes also on a real roll's previews and, opt-in, on public-domain photos with the real models, §3.1, §4.2 and §4.3; the signal passes' readings and shared results of §4.1 on fakes only; composition, §4.4, on generated masks only). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
 
 > Purpose
 >
 > What `image-roll analyse` does to a roll, what it stores and how the review API reads it, for an
 > engineer or agent changing the analysis or building on its results. The tables are in
-> [catalogue.md](catalogue.md) §10. Model signals run one model at a time (§4.1). Two are
-> built: closed eyes (§4.2) and subject sharpness (§4.3). A model pass of CLIP embeddings
+> [catalogue.md](catalogue.md) §10. Model signals run one model at a time (§4.1). Three are
+> built: closed eyes (§4.2), subject sharpness (§4.3) and composition (§4.4), which reads the
+> subject's mask and needs no model of its own. A model pass of CLIP embeddings
 > merges look-alike groups (§3.1). Their model files and how they are fetched and opened are
 > in §11.
 
@@ -20,11 +21,11 @@
 3. Read the tuning file (§5). A malformed file stops the run before any image is opened.
 4. **The cheap pass.** For each shot that is not a video, make or reuse its two cached proxies (§2), then open the cached preview once and measure it: a difference hash, a digest of the preview file, and one reading per cheap signal (§4).
 5. For each shot of shape `video`, make or reuse its poster (§2.5). A video is never measured, grouped with photos, scored, ranked or suggested (README decision 12).
-6. **The model passes.** Each model signal in turn loads its models, reads the cached preview of every photo shot that has one, and lets its models go before the next one loads (§4.1). The look-alike pass comes last, the same way, and gives each of those shots an embedding (§3.1).
+6. **The model passes.** Each model pass in turn loads its models, reads the cached preview of every photo shot that has one, and lets its models go before the next one loads (§4.1). A pass may give several readings, and may hand a small result for each shot, such as the subject's mask, to the passes after it, in memory for this run only. The look-alike pass comes last, the same way, and gives each of those shots an embedding (§3.1).
 7. Group the photo shots (§3), merging look-alikes on their embeddings, build the roll's two sharpness scales from all of them, and rank each group on them (§5, §5.2). Before that, "Soft" is settled on the subject of each shot that has one (§4.3). Each video gets a group of its own after them (§2.5).
 8. Replace the roll's previous results in one transaction, move the roll from `ingested` to `analysed`, and log one `roll_analysed` event with the counts and the seconds.
 
-**The seconds.** The event's `detail.seconds`, and `RollSummary.seconds`, hold how long the run took, rounded to the millisecond: `cheap_pass` for steps 4 and 5, then each model signal's pass under its name, then the look-alike pass under `look_alikes`, then `total` for the whole run. A model pass may not be named `cheap_pass` or `total`, and no two signals or passes may share a name: the run refuses either with a `ValueError` before it opens anything. A re-rank records no seconds. A run with no model signal records, for example:
+**The seconds.** The event's `detail.seconds`, and `RollSummary.seconds`, hold how long the run took, rounded to the millisecond: `cheap_pass` for steps 4 and 5, then each model pass under its name, then the look-alike pass under `look_alikes`, then `total` for the whole run. A model pass may not be named `cheap_pass` or `total`, no two readings or passes may share a name, and a pass may read only a shared result that a pass before it gives: the run refuses any of these with a `ValueError` before it opens anything (§4.1). A re-rank records no seconds. A run with no model signal records, for example:
 
 ```json
 "seconds": {"cheap_pass": 812.4, "total": 815.9}
@@ -147,22 +148,44 @@ Sharpness covers the whole frame. Subject sharpness, a model signal, measures it
 
 A signal that needs a model is a model signal: `ModelSignal` in `model_passes.py`. Like a cheap signal it has a `name` and a `default_weight`, so the tuning file weighs it the same way (both are `Weighted`, and `TUNED_SIGNALS` in `scoring.py` lists every name the file takes). It also has `files`, the model files it needs (§11), and `load(sessions)`. `load` gets one open session per file, in that order, and returns the function that measures one preview: the cached 2048 px preview (§2.2) in RGB, not the 1024 px frame. The function returns a `Reading`, or `None` when it has nothing to say about the shot, a frame with no face to judge for one. That shot then has no reading of the signal, and its score weighs its other signals.
 
+A model pass that gives several readings, or hands a result on to the passes after it, is a signal pass (`SignalPass`, below). A model signal is the short form of one: `signal_pass` in `model_passes.py` turns it into a signal pass whose one reading has the signal's name and that reads and hands on nothing, and the run takes either.
+
 How a run takes them:
 
-1. **Checked first.** Before any image is opened, the run checks the size of every file that the model signals and the look-alike pass (§3.1) need, as opening a session does (§11 item 4). A file that is missing or the wrong size refuses the roll with `ModelFileError` (John's call D5 (a) on #76). The message names the roll, the folder and each such file, the hint is `image-roll models fetch`, and nothing is read or written. With no model pass configured, no model file is needed and the models folder is not read. Nor is it for a roll with no photo shot, only videos: no pass would open a model, so the roll is analysed with the files missing. A roll with at least one photo shot is checked even when none of its photos has a preview.
+1. **Checked first.** Before any image is opened, the run checks the passes' names and order (item 5 of the next list), then the size of every file that the model passes and the look-alike pass (§3.1) need, as opening a session does (§11 item 4). A file that is missing or the wrong size refuses the roll with `ModelFileError` (John's call D5 (a) on #76). The message names the roll, the folder and each such file, the hint is `image-roll models fetch`, and nothing is read or written. With no model pass configured, no model file is needed and the models folder is not read. Nor is it for a roll with no photo shot, only videos: no pass would open a model, so the roll is analysed with the files missing. A roll with at least one photo shot is checked even when none of its photos has a preview.
 2. **After the cheap pass.** The cheap signals keep their single pass over the roll. The model passes start once every preview exists.
-3. **One model signal at a time.** For each model signal in turn, the run opens its files through `open_session` (§11), measures every photo shot that has a preview, then drops the measuring function, which holds the sessions, and collects garbage. ONNX Runtime frees a session's memory once nothing refers to it, so one signal's models are gone before the next signal's open. Peak memory is then the largest single model signal's, not their sum: U²-Net alone peaked at 987 MiB on the guest and CLIP at 699 MiB, on a guest of 3 GiB ([journal](../journal/261217-model-measurements.md) §2). The files of one signal load together: the three face models of closed eyes are one signal.
+3. **One model pass at a time.** For each model pass in turn, the run opens its files through `open_session` (§11), measures every photo shot that has a preview, then drops the measuring function, which holds the sessions, and collects garbage. ONNX Runtime frees a session's memory once nothing refers to it, so one pass's models are gone before the next pass's open. Peak memory is then the largest single pass's, not their sum: U²-Net alone peaked at 987 MiB on the guest and CLIP at 699 MiB, on a guest of 3 GiB ([journal](../journal/261217-model-measurements.md) §2). The files of one pass load together: the three face models of closed eyes are one signal.
 4. **A preview is read again by each pass.** Decoding a 2048 px JPEG costs little beside a model's run on it, and keeping a roll's previews decoded from one pass to the next would take gigabytes. A pass with no preview to read opens no model.
 5. **Threads.** Each session runs on `IMAGE_ROLL_ANALYSIS_THREADS` intra-op threads (`Settings.analysis_threads`), 2 when it is unset: the guest has 2 vCPUs, and the models were measured on it at 2. A value that is not a whole number of 1 or more stops the command before it starts.
-6. **Stored like any reading.** A model signal's readings are stored after the cheap signals', in the order of `DEFAULT_MODEL_SIGNALS`, and count toward the score with their tuned weight. A re-rank reads them from the catalogue and loads no model.
+6. **Stored like any reading.** A model pass's readings are stored after the cheap signals', pass by pass in the order of `DEFAULT_MODEL_SIGNALS`, and one pass's in the order of its `readings`. They count toward the score with their tuned weight. A re-rank reads them from the catalogue and loads no model.
 7. **A fault stops the run**, as a cheap signal's does: no result is stored and the roll keeps its earlier results.
 
-**Who measures them.** `DEFAULT_MODEL_SIGNALS` holds subject sharpness (§4.3) and closed eyes (§4.2), in that order, and `analyse_roll` measures them unless told otherwise, then runs the look-alike pass, `DEFAULT_LOOK_ALIKES` (§3.1). So does every production run: `image-roll analyse`, and the card script's `image-roll-analyse --pending` after each ingest. Those need the model files, fetched once at install (§11 item 2). Two callers pass `model_signals=()` and `look_alikes=None` explicitly and run no model, because no model file is there:
+**Several readings and shared results.** `SignalPass` in `model_passes.py` is the general form of a model pass, and every pass the run takes before the look-alike pass is one, or a model signal it turns into one:
+
+| Member | What it is |
+| --- | --- |
+| `name` | the pass's name: the run records its seconds under it (§1) |
+| `files` | the model files it needs, as for a model signal |
+| `readings` | every reading it can give, each `Weighted`: a name and a default weight |
+| `reads` | the names of the shared results it needs from the passes before it |
+| `gives` | the names of the shared results it hands to the passes after it |
+| `load(sessions)` | as for a model signal, but the function it returns takes the preview and the shot's shared results (`shared`), and returns the shot's readings by name |
+
+1. **Readings.** The function returns a mapping of reading names to `Reading`s. A reading it leaves out has nothing to say about the shot, as `None` does for a model signal. A name that `readings` does not hold is a `ValueError`, which stops the run.
+2. **Shared results.** A shared result is a small numpy array that a pass hands on for one shot, `shared[name] = array` for a name in its `gives`. A pass after it reads it with `shared.get(name)` for a name in its `reads`, and gets `None` when the giving pass gave nothing for that shot. Reading, testing for or handing on a name the pass does not declare, or deleting one, is a `ValueError`, and a pass that lists its shared results sees only those it reads. A shot with no preview has no shared result. The name is a constant in the module of the pass that gives it, such as `SUBJECT_MASK` in `subject.py` (§4.3), and a pass that reads it imports it from there.
+3. **In memory for one run.** The run keeps each shot's shared results while its model passes run and lets them go when it ends. Nothing of them is stored, so the catalogue needed no migration and a re-rank has none.
+4. **Bounded.** The run keeps a copy of each array that owns its memory and is marked read-only. So a view of a larger array cannot keep that array alive, and no pass changes another pass's result by accident: the flag stops an accidental write, not a pass that sets it back. An array over `SHARED_LIMIT`, 16 KiB for one shot (a 64 by 64 map of float32), or one that holds Python objects, is a `ValueError`. The subject's mask takes at most 4 KiB (§4.3), so a roll of 900 photos holds under 4 MB of masks, and each other shared result at most 16 KiB a shot.
+5. **Names and order.** Before anything is opened, the run refuses with a `ValueError`: two passes of one name, or a pass named `cheap_pass` or `total`; two readings of one name, cheap or model; a pass named like a reading that is not its own; two passes that give one shared result; and a pass that reads a shared result no pass before it gives. The message names the pass and the result. The order is the code's, `DEFAULT_MODEL_SIGNALS`, and nothing a user sets changes it, so these are errors in the code, raised as `ValueError` like the names' check, not as `ImageRollError`.
+6. **Tuning.** Each of a pass's `readings` is a weight in the tuning file (§5). A run reads the file with every reading of every pass it is given (`readings_of`). `TUNED_SIGNALS`, which the weights panel and `GET /api/tuning` list, is the cheap signals then `readings_of(DEFAULT_MODEL_SIGNALS)`: every reading of every default pass, under the reading's name, never the pass's. Composition (§4.4) so adds two weights, `placement` and `subject_size`, and no `composition`. A test fails when a default pass can give a reading `TUNED_SIGNALS` does not list.
+
+Subject sharpness is a signal pass that hands on the subject's mask (§4.3). Closed eyes is a model signal. Composition is a signal pass of two readings that reads the mask and opens no model file (§4.4).
+
+**Who measures them.** `DEFAULT_MODEL_SIGNALS` holds subject sharpness (§4.3), closed eyes (§4.2) and composition (§4.4), in that order, and `analyse_roll` measures them unless told otherwise, then runs the look-alike pass, `DEFAULT_LOOK_ALIKES` (§3.1). So does every production run: `image-roll analyse`, and the card script's `image-roll-analyse --pending` after each ingest. Those need the model files, fetched once at install (§11 item 2). Two callers pass `model_signals=()` and `look_alikes=None` explicitly and run no model, because no model file is there:
 
 1. **The demo roll** (`image_roll.demo`, so `image-roll demo-roll`, `npm run demo`, the end-to-end tests and the API tests built on it). Its drawn pictures hold no face, so closed eyes would say nothing about them anyway, its shots rank on whole-frame sharpness as before, and its groups are made by time and hash alone.
 2. **The tests.** Every test that calls `analyse_roll` passes `model_signals=()` and `look_alikes=None`, or fakes of its own, and the tests of `image-roll analyse` replace the command's `analyse_roll` with one that passes neither (the `no_model_signals` fixture). One test runs the command as it is and sees it refuse a roll for the missing model files. CI fetches no model file. The tests on the real models are opt-in (§3.1, §4.2, §4.3).
 
-A run that measures fewer signals than the product still reads a tuning file that weighs them all: the names the file may hold are `TUNED_SIGNALS` plus any signal the run is given, so a demo run reads a file the app saved with `subject_sharpness` and `closed_eyes` in it.
+A run that measures fewer signals than the product still reads a tuning file that weighs them all: the names the file may hold are `TUNED_SIGNALS` plus every reading of any pass the run is given, so a demo run reads a file the app saved with `subject_sharpness`, `closed_eyes`, `placement` and `subject_size` in it.
 
 ### 4.2 Closed eyes
 
@@ -193,15 +216,22 @@ A run that measures fewer signals than the product still reads a tuning file tha
 IMAGE_ROLL_MODELS_DIR=/path/to/models uv run pytest -m requires_models
 ```
 
-**A pass whose result is no reading.** `ModelSignal` is a `ModelPass` whose result is a reading. A pass whose result feeds grouping instead, the look-alike pass's embeddings (§3.1), is a `ModelPass` of its own result type, passed to `analyse_roll` as `look_alikes`. `run_model_pass` runs it the same way, one model at a time, after the model signals and before grouping, which reads its result. Its file is checked with the model signals' before the run reads anything, its seconds are recorded under its name, and nothing of its result is stored.
+**A pass whose result is no reading.** `ModelSignal` is a `ModelPass` whose result is a reading. A pass whose result feeds grouping instead, the look-alike pass's embeddings (§3.1), is a `ModelPass` of its own result type, passed to `analyse_roll` as `look_alikes`. `run_model_pass` runs it the same way, one model at a time, after the signal passes and before grouping, which reads its result. It is no signal pass: it gives no reading, and hands nothing to another pass. Its file is checked with the model signals' before the run reads anything, its seconds are recorded under its name, and nothing of its result is stored.
 
 ### 4.3 Subject sharpness
 
-`SubjectSharpness` in `subject.py` is the model signal `subject_sharpness`, default weight 2.4. It measures the detail of the frame's subject, so a frame with a sharp subject before a soft background (shallow depth of field) no longer ranks as a soft frame. It is a signal of its own beside whole-frame sharpness, which stays as it was (John's call D3 (a) on #76).
+`SubjectSharpness` in `subject.py` is the signal pass that gives the reading `subject_sharpness`, default weight 2.4. It measures the detail of the frame's subject, so a frame with a sharp subject before a soft background (shallow depth of field) no longer ranks as a soft frame. It is a signal of its own beside whole-frame sharpness, which stays as it was (John's call D3 (a) on #76).
 
 **What it reads.** U²-Net (§11) finds the subject in the 2048 px preview, squashed to 320 by 320 and normalised as rembg does it: divided by the image's brightest value, then by ImageNet's mean and spread per channel. Its first output is stretched to 0..1 as rembg stretches it, laid on the 1024 px frame bilinearly and cut at 0.5 (`MASK_THRESHOLD`). The frame is the preview reduced as the cheap pass reduces it (`signals.frame_of`), and the value is the variance of the same 4-neighbour Laplacian as whole-frame sharpness (§4), over the subject's pixels only. So the two are the same kind of number, and the score is the same `value / (value + 100)`.
 
 **No subject.** A mask covering less than 0.2% of the frame (`MIN_SUBJECT_AREA`) is no subject, and the signal has no reading for that shot: it ranks on its other signals (John's call D9 (a)). Masks of 0.2%, 0.5% and 0.7% were marked right on the measured roll. A floor of 1% would have left 156 of its 908 frames with no subject; 0.2% leaves 56.
+
+**What it hands on.** `SubjectSharpness` is a signal pass (§4.1). It gives one reading, `subject_sharpness`, and hands on one shared result, `subject_mask` (`SUBJECT_MASK`), for every shot it measures, a mask under the floor included, so the passes after it can read the subject's size and place. Handing it on changes nothing of the reading.
+
+1. It is the mask the reading reads: the frame's pixels above `MASK_THRESHOLD`, reduced to 64 px on its longer edge (`MASK_EDGE`) with the frame's aspect kept. A 1024 by 683 frame gives 64 by 43, and a frame of 64 px or less keeps its size.
+2. Each cell holds the subject's share of the frame pixels it covers, averaged with Pillow's `BOX` filter, from 0 (none) to 255 (all), as `uint8`. So the mask's mean is the subject's share of the frame, and a reader cuts it where it needs.
+3. It takes at most 4,096 bytes a shot, a quarter of `SHARED_LIMIT`.
+4. The aspect is kept, not squashed to 64 by 64, so a reader measures placement and distance in the frame's own proportions, and lays the mask on the frame, a depth map or a detector's boxes by scaling alone.
 
 **Blurry and Soft read the subject.** With a subject reading, both words read the subject's absolute score, not the whole frame's (D3 (a)):
 
@@ -235,13 +265,58 @@ IMAGE_ROLL_MODELS_DIR=/path/to/models uv run pytest -m requires_models
 
 **Tests.** `tests/analysis/subject_fakes.py` stands in for U²-Net with masks made to order, on generated scenes whose subject and background are each sharp or soft, so every branch above is tested without a model file. The tests marked `requires_models` run the real U²-Net on the public-domain portrait `tests/fixtures/faces/open.jpg`: the signal alone finds its subject and reads a blurred copy as softer, and `analyse_roll` picks the sharp copy over a blurred one.
 
+### 4.4 Composition
+
+`Composition` in `composition.py` is the signal pass `composition`. It gives two readings, `placement` (default weight 0.2) and `subject_size` (default weight 0), and opens no model file: it reads the subject's mask that subject sharpness hands on (`SUBJECT_MASK`, §4.3), so it runs after that pass in `DEFAULT_MODEL_SIGNALS`, and the run refuses another order (§4.1). Its seconds are recorded under `composition` like any pass's, though it only reads each preview, which it does not use, and the mask.
+
+**What it reads.** The pure functions of `composition.py` read the shared mask: 64 cells on its longer edge, the frame's aspect kept, each cell the subject's share of the pixels it covers from 0 to 255. Positions are fractions of the frame's width and height. They mirror the measuring harness's placement geometry (`mask_geometry` and `placement_verdict` in `scripts/measure_models.py`), with the thresholds John's marks of its verdicts set at gate G1 (#81, D28).
+
+| Measure | Function | How |
+| --- | --- | --- |
+| the subject's share of the frame | `subject_share` | the mask's mean over 255 |
+| its centre of mass, `(x, y)` | `centroid` | each cell weighed by its share of subject, at the cell's centre; none for an empty mask |
+| distance to the nearest thirds point, and to the centre | `thirds_distance`, `centre_distance` | straight-line, in fractions of the frame |
+| how much of each frame edge it covers | `edge_shares` | the mean share of the top and bottom rows and the left and right columns |
+| how much of it is cut off | `cut_off_share` | the weighted share of the subject's border on the frame's edge. The subject is the cells at least half subject (`CELL_THRESHOLD`, 128), and its border those with a side neighbour outside it, outside the frame included. A border cell on the top, left or right edge counts 1, and one on the bottom edge alone 0.75 (`BOTTOM_EDGE_WEIGHT`) |
+
+`geometry` gathers them, and `placement` gives the harness's word, in this order:
+
+1. **no subject**: a subject under 1% of the frame (`MIN_PLACEMENT_AREA`), or an empty mask.
+2. **cut off**: a weighted share of 0.28 or more of the subject's border on the frame's edge (`CUT_OFF`).
+3. **centred**: the centroid within 0.06 of the centre (`CENTRE_NEAR`). It is checked before a third, so it keeps a tie.
+4. **on a third**: the centroid within 0.09 of a thirds point (`THIRDS_NEAR`).
+5. **elsewhere**: any other whole subject.
+
+**Set at G1.** John marked 20 of the harness's verdicts on the measured roll, 11 of them right, and set the rules from them (D28 on #81):
+
+1. Centred was right at 0.047 and 0.049 from the centre and wrong at 0.072 twice, so its reach is 0.06, down from the harness's 0.08. A third's widens to 0.09.
+2. Cut off was right at a border share of 0.295 and 0.384 and wrong at 0.247 and 0.264, so the line is 0.28, up from 0.15.
+3. A subject cropped by the bottom edge alone, a person cut at the waist or chest, is framing to John, not cut off. So a border cell on the bottom edge counts less. D28 suggested half to start, but at half both frames John marked cut off fell under 0.28 on the 64-cell mask, below a frame cropped at the top that he marked wrong, so no line could hold all four. Three quarters is the round weight nearest half that keeps both of his cut-off frames cut off and the wrong ones not.
+4. A very small subject is no subject. John put the floor at about 1%. Frames he marked wrong as elsewhere had subjects of 0.8% and 3%, and one he marked right as centred had 0.5%, so no floor agrees with all three. The floor is 1%, John's figure: on the 64-cell mask it is about 27 cells, the least that gives a centroid and a border worth reading. That one centred frame is the mark it costs. Subject sharpness keeps its own floor of 0.2% (§4.3).
+
+Rebuilt from the harness's saved masks the way `subject.py` reduces a mask, the marked frames' verdicts agree with John's marks 16 times in 20 under these rules, against 12 under the harness's rules on the same 64-cell masks. A mark of wrong says the word was wrong, not which word was right, so a verdict counts as agreeing when it keeps a word marked right or changes one marked wrong.
+
+**The readings.** With no subject the pass gives no reading, and the shot ranks on its other signals, as subject sharpness does under its own floor (§4.3). So does a shot with no mask: one with no preview, which no pass looks at, and a video, which is never measured. Otherwise:
+
+| Reading | Value | Score | Reason |
+| --- | --- | --- | --- |
+| `placement` | the centroid's distance to the nearer of a thirds point and the centre | 1 centred or on a third (`PLACED_SCORE`), 0.5 elsewhere (`ELSEWHERE_SCORE`), 0 cut off (`CUT_OFF_SCORE`) | "Subject cut off" when cut off (`REASON_CUT_OFF`) |
+| `subject_size` | the subject's share of the frame | that share over 0.1 (`SIZE_FULL`), at most 1 | none |
+
+**Never a skip on its own.** "Subject cut off" lowers the score and shows on the tile. It never makes a shot a suggested skip: `scoring._reject_reason` reads neither reading, so a cut-off frame alone in its group is still its pick (§5, §6).
+
+**Provisional.** Every threshold, score and both weights are module constants in one block at the top of `composition.py`, each with a comment saying where it came from. The thresholds were set from G1's 20 marks (#81, D28), and the next marks move them. The scores and the weights are a starting point the marks did not reach, as John marked verdicts, not scores: `placement` weighs 0.2, as exposure does, and `subject_size` weighs 0, so it is stored and has a slider but counts toward no score until the marks say how a subject's size should count. Like the other model signals' thresholds, they are constants and not tuning-file keys: the mask is not stored, so a change takes effect on the next `analyse`. The weights are tuned like any other.
+
+**Tests.** `tests/analysis/test_composition.py` runs every function on generated masks, a centred, a thirds-placed, an elsewhere, a cut-off, a bottom-cropped, a too-small and an empty one, and runs the pass through `analyse_roll` behind subject sharpness on `subject_fakes.MaskSession`'s masks, with a shot with no preview and a video in the roll.
+
 ## 5. Scoring and the tuning file
 
 `Settings.weights_file` (`10_cull/weights.json`) holds everything a person tunes. `load_tuning` writes the file with the defaults when it is missing.
 
 ```json
 {
-  "weights": {"sharpness": 0.8, "exposure": 0.2, "subject_sharpness": 2.4, "closed_eyes": 0.1},
+  "weights": {"sharpness": 0.8, "exposure": 0.2, "subject_sharpness": 2.4, "closed_eyes": 0.1,
+              "placement": 0.2, "subject_size": 0.0},
   "blur_floor": 0.05,
   "burst_gap_seconds": 2.0,
   "similar_distance": 8,
@@ -265,7 +340,7 @@ An unknown key, an unknown signal name or a value outside its range raises `Tuni
 2. Shots rank by score, best first. Capture order breaks a tie. A shot with no preview has no score and no rank.
 3. A frame whose absolute sharpness score is below `blur_floor` is a suggested skip with the reason "Blurry". The score is the subject's when the frame has a subject reading, else the whole frame's (§4.3). The roll's scales play no part.
 4. A frame with a judged face whose eyes are shut is a suggested skip with its closed-eyes reading's reason, "Eyes closed" or "Eyes closed (2 of 5 faces)" (§4.2). "Blurry" comes first when both hold.
-5. A frame whose preview file is byte-identical to a better-ranked frame in its group is a suggested skip with the reason "Exact duplicate".
+5. A frame whose preview file is byte-identical to a better-ranked frame in its group is a suggested skip with the reason "Exact duplicate". No other reading makes a frame a suggested skip: "Subject cut off" only lowers its score (§4.4).
 6. The best-ranked frame that is no suggested skip is the suggested pick. A group of one normal frame has that frame as its pick. A group where every frame is a suggested skip or has no preview has no pick.
 
 ### 5.1 Blurry and Soft
@@ -313,7 +388,7 @@ Ranking counts sharpness on a scale built from the roll's own spread ([ADR-0025]
 
 1. `suggestion` is `pick`, `reject` or `none`, stored in `analysis_shots` with a `suggestion_reason`. The stored value `reject` keeps its name ([ADR-0013](adr/0013-keep-or-nothing.md)). The API sends it as `skip` and the app shows "Suggested skip". A suggestion is a hint and never sets a decision: a suggested skip is not kept only because the reviewer did not mark it keep.
 2. A suggestion is the starting point the contact sheet shows. The reviewer's answer is `shots.decision`, which only `Catalogue.set_decision` changes. After `analyse`, every decision is exactly what it was before.
-3. Exposure never produces a suggested skip. It only moves a frame up or down the ranking. Sharpness below the blur floor (the subject's when there is one), closed eyes and an exact duplicate do (§5).
+3. Exposure and composition never produce a suggested skip. They only move a frame up or down the ranking. Sharpness below the blur floor (the subject's when there is one), closed eyes and an exact duplicate do (§5).
 4. Promote reads decisions. It never reads suggestions.
 
 ## 7. Re-ranking
@@ -360,9 +435,18 @@ A signal that needs a model is a model signal (§4.1):
 3. Add an instance to `DEFAULT_MODEL_SIGNALS` in `model_passes.py`. Every production analysis then needs its files. The demo roll and the tests already pass no model signal (§4.1), so CI needs none of them.
 4. Test it with a real session on a small model where one exists, and the run's handling with the fakes in `tests/analysis/model_fakes.py`, which need no model file and no ONNX Runtime.
 
+A model pass that gives several readings, or reads or hands on a shared result, is a signal pass (§4.1):
+
+1. Pin its files as for a model signal.
+2. Write a class with a `name`, its `files`, its `readings` (each a `Weighted`: a name and a default weight), the shared results it `reads` and `gives`, and `load(sessions)`. The function `load` returns takes the preview and `shared`, and returns `{name: Reading}` for each reading it has for the shot.
+3. To hand a result on, name it in `gives`, define the name as a constant in the pass's module, and set `shared[name] = array` in the function. Keep it small: reduce a map to 64 px on its longer edge, as the subject's mask is (§4.3). `SHARED_LIMIT` is 16 KiB a shot.
+4. To read one, import its name from the module of the pass that gives it, name it in `reads`, take it with `shared.get(name)`, and place the pass after that one in `DEFAULT_MODEL_SIGNALS`. The run refuses another order before it opens anything.
+5. Every reading of a default pass is in `TUNED_SIGNALS`, so the weights panel and the tuning file know it (§4.1 item 6 of the second list): `scoring.py` builds it from `readings_of(DEFAULT_MODEL_SIGNALS)`, so adding the pass to `DEFAULT_MODEL_SIGNALS` is enough.
+6. Test the run's handling with `FakeSignalPass` in `tests/analysis/model_fakes.py`, and the pass's own function on arrays made to order.
+
 ## 11. Model files
 
-The model signals run on ONNX Runtime, on the CPU ([ADR-0026](adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)). `models.py` pins each file by address, size and SHA-256 in `MODEL_FILES`, with its licence. A model pass opens its files (§4.1): closed eyes opens the three face models (§4.2), subject sharpness opens U²-Net (§4.3), and the look-alike pass opens CLIP (§3.1).
+The model signals run on ONNX Runtime, on the CPU ([ADR-0026](adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)). `models.py` pins each file by address, size and SHA-256 in `MODEL_FILES`, with its licence. A model pass opens its files (§4.1): closed eyes opens the three face models (§4.2), subject sharpness opens U²-Net (§4.3), and the look-alike pass opens CLIP (§3.1). Composition opens none: it reads subject sharpness's mask (§4.4).
 
 | File | Size | For | From |
 | --- | --- | --- | --- |
@@ -404,3 +488,4 @@ Each is an `ImageRollError` with a message and a hint. `AnalysisError` is their 
 9. **Closed eyes.** The pitch cut-off rests on 13 frames, 6 of them marked (§4.2), and is to be checked on John's next real roll. One open face tipped up 22° is still flagged. Faces under 182 px wide, faces turned far to the side and faces partly hidden were not measured.
 10. **The model files on the guest.** `models fetch` has downloaded all five from their real addresses on the Mac, and each opened in a session there. It has not run on the guest. The face models ran through `ClosedEyes`, U²-Net through `SubjectSharpness` and CLIP through `LookAlikes` over the real roll's previews on the Mac, outside `analyse` (§3.1, §4.2, §4.3). Inside `analyse` the real models have run only on the opt-in tests' public-domain photos, and on the guest U²-Net alone timed 0.78 s a photo at 2 threads ([journal](../journal/261217-model-measurements.md) §2), about 12 minutes for a roll of 908.
 11. **Subject sharpness.** Its weights rest on 20 groups of one roll, all marked the same way, and 42 more groups the report showed were not marked. The 0.2% floor rests on three marked masks of 0.2% to 0.7%. A shot with no subject reading ranks on its other signals (D9 (a)), so in a group where some frames have a subject and some do not, the two are scored on different signals: on the measured roll 2 of its 7 such groups pick a frame with no subject (3 did before), group 336 among them, where it beats a frame whose mask covers 1.3%. Whether a subject's "Blurry" and "Soft" fire where John would say so is untested on a real roll: no subject on the measured roll was soft.
+12. **Composition.** Its thresholds rest on 20 marked frames of one roll (§4.4), and two of them sit close to their line: one cut-off frame John marked right reads a weighted share just over 0.28, and the frame that widened a third's reach sits just inside 0.09. The bottom edge's weight of three quarters is not John's half, and wants his word. Its scores and weights are a starting point with no marks behind them. The pass has run inside `analyse` on generated masks only; the verdicts were checked on the measured roll's saved masks outside it. The cut-off share is traced on the 64-cell mask, not on the frame's pixels as the harness traces it, so a subject within a cell of the edge may read as touching it, and shares read a little higher than the harness's.

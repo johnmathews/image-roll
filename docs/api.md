@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-16 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-18. **Last verified:** 2026-12-16 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -425,11 +425,12 @@ With nothing left the answer is `409` with code `nothing_to_undo`. On a roll pas
 ```json
 {
   "tuning": {"weights": {"sharpness": 0.8, "exposure": 0.2, "subject_sharpness": 2.4,
-                         "closed_eyes": 0.1},
+                         "closed_eyes": 0.1, "placement": 0.2, "subject_size": 0.0},
              "blur_floor": 0.05, "burst_gap_seconds": 2.0, "similar_distance": 8,
              "look_alike_similarity": 0.951},
   "defaults": {"…": "the same keys with the values a new dataset starts with"},
-  "signals": ["sharpness", "exposure", "subject_sharpness", "closed_eyes"]
+  "signals": ["sharpness", "exposure", "subject_sharpness", "closed_eyes", "placement",
+              "subject_size"]
 }
 ```
 

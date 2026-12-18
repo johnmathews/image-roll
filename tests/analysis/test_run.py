@@ -24,6 +24,7 @@ from image_roll.analysis.errors import (
     TuningFileError,
 )
 from image_roll.analysis.grouping import hamming, hash_from_hex
+from image_roll.analysis.model_passes import Shared
 from image_roll.analysis.models import CLIP_VISION, ModelFile, OnnxSession
 from image_roll.analysis.preview import (
     CACHE_VERSION,
@@ -95,7 +96,9 @@ from tests.analysis.model_fakes import (
     FakeLookAlikes,
     FakeModelSignal,
     FakeOpener,
+    FakeSignalPass,
     Scorer,
+    Weight,
     fake_file,
     in_turn,
     pinned,
@@ -1067,6 +1070,8 @@ def test_a_first_run_writes_the_tuning_file_with_the_defaults(
         "exposure": 0.2,
         "subject_sharpness": 2.4,
         "closed_eyes": 0.1,
+        "placement": 0.2,
+        "subject_size": 0.0,
     }
 
 
@@ -1077,7 +1082,14 @@ def test_a_run_with_no_model_signal_reads_a_tuning_file_that_weighs_one(
     make_roll(ROLL, [jpeg_shot("a", scene(1), at(0))])
     weighted = replace(
         default_tuning(),
-        weights={"sharpness": 1, "exposure": 0, "subject_sharpness": 3, "closed_eyes": 2},
+        weights={
+            "sharpness": 1,
+            "exposure": 0,
+            "subject_sharpness": 3,
+            "closed_eyes": 2,
+            "placement": 0.5,
+            "subject_size": 0.25,
+        },
     )
     save_tuning(settings.weights_file, weighted)
 
@@ -1685,6 +1697,230 @@ def test_two_signals_of_one_name_are_refused_before_anything_is_opened(
                 catalogue,
                 ROLL,
                 model_signals=(model,),
+                look_alikes=None,
+                open_model=opener,
+            )
+
+    assert len(opens) == 0
+    assert opener.events == []
+    assert catalogue.get_roll(ROLL).state is RollState.INGESTED
+
+
+# --- signal passes: several readings, and results handed to later passes --------------------
+
+
+def test_a_pass_giving_two_readings_stores_both_and_the_tuning_file_weighs_both(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
+) -> None:
+    roll = make_roll(ROLL, burst_of_five())
+    opener = FakeOpener()
+    frames = iter(range(5))
+
+    def look(_preview: Image.Image, _shared: Shared) -> dict[str, Reading]:
+        # The readings come back in the other order from the one the pass declares, and the
+        # third frame has nothing to say about framing. The names are the fake's own, not the
+        # real composition pass's, whose defaults the tuning file would keep.
+        n = next(frames)
+        size = Reading(value=float(n), score=n / 4)
+        if n == 2:
+            return {"size": size}
+        return {"framing": Reading(10.0 + n, 0.5, ("Off centre",)), "size": size}
+
+    composition = FakeSignalPass(
+        "composition",
+        (MASK,),
+        opener=opener,
+        readings=(Weight("size", 0.5), Weight("framing", 1.5)),
+        look=look,
+    )
+    place(settings.models_dir, MASK)
+
+    summary = analyse_roll(
+        settings, catalogue, ROLL, model_signals=(composition,), look_alikes=None, open_model=opener
+    )
+
+    first = result_for(catalogue, roll.id, "burst1")
+    assert first.signals[2:] == (
+        SignalValue("size", 0.0, 0.0),
+        SignalValue("framing", 10.0, 0.5, ("Off centre",)),
+    )
+    assert signal_names(catalogue, roll.id, "burst1") == [
+        "sharpness",
+        "exposure",
+        "size",
+        "framing",
+    ]
+    assert "Off centre" in first.reasons
+    assert signal_names(catalogue, roll.id, "burst3") == ["sharpness", "exposure", "size"]
+    # One pass, one record of seconds, under the pass's name.
+    assert list(summary.seconds) == ["cheap_pass", "composition", "total"]
+    # The tuning file the run wrote weighs both readings at their defaults, and not the pass.
+    written = json.loads(settings.weights_file.read_text(encoding="utf-8"))["weights"]
+    assert (written["size"], written["framing"]) == (0.5, 1.5)
+    assert "composition" not in written
+    tuned: tuple[Weighted, ...] = (*DEFAULT_SIGNALS, *composition.readings)
+    only_size = {"sharpness": 0.0, "exposure": 0.0, "size": 1.0, "framing": 0.0}
+    save_tuning(settings.weights_file, replace(default_tuning(tuned), weights=only_size), tuned)
+
+    rerank_roll(settings, catalogue, ROLL, signals=tuned)
+
+    # Weighed on size alone, the frames rank by it, from the fifth frame's largest down.
+    ranks = {f"burst{i}": result_for(catalogue, roll.id, f"burst{i}").rank for i in range(1, 6)}
+    assert ranks == {"burst5": 1, "burst4": 2, "burst3": 3, "burst2": 4, "burst1": 5}
+    assert result_for(catalogue, roll.id, "burst1").signals == first.signals
+
+
+def test_a_later_pass_reads_the_mask_an_earlier_pass_hands_on_for_the_same_shot(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
+) -> None:
+    roll = make_roll(ROLL, with_a_large_frame())
+    opener = FakeOpener()
+
+    def grey(image: Image.Image) -> int:
+        return round(float(np.asarray(image.convert("L"), dtype=np.float64).mean()))
+
+    def hand_on(preview: Image.Image, shared: Shared) -> dict[str, Reading]:
+        # Each shot's mask is its own: every cell holds its preview's mean grey.
+        shared["mask"] = np.full((43, 64), grey(preview), np.uint8)
+        return {}
+
+    def read(_preview: Image.Image, shared: Shared) -> dict[str, Reading]:
+        mask = shared.get("mask")
+        assert mask is not None
+        return {"covered": Reading(float(mask.mean()), float(mask.mean()) / 255)}
+
+    subject = FakeSignalPass("subject", (MASK,), opener=opener, gives=("mask",), look=hand_on)
+    placement = FakeSignalPass(
+        "placement",
+        (DETECTOR,),
+        opener=opener,
+        readings=(Weight("covered"),),
+        reads=("mask",),
+        look=read,
+    )
+    place(settings.models_dir, MASK, DETECTOR)
+
+    summary = analyse_roll(
+        settings,
+        catalogue,
+        ROLL,
+        model_signals=(subject, placement),
+        look_alikes=None,
+        open_model=opener,
+    )
+
+    for key in ("burst1", "burst3", "large"):
+        result = result_for(catalogue, roll.id, key)
+        preview = proxy_path(settings, catalogue, result.shot_id, ProxySize.PREVIEW)
+        assert preview is not None
+        with Image.open(preview) as image:
+            own = grey(image)
+        assert result.signals[2:] == (SignalValue("covered", own, own / 255),)
+    # The mask's model is gone before the reader's loads, and each looks at each photo once.
+    assert opener.events == [
+        ("load", "mask.onnx"),
+        ("release", "mask.onnx"),
+        ("load", "detector.onnx"),
+        ("release", "detector.onnx"),
+    ]
+    assert set(placement.live) == {frozenset({"detector.onnx"})}
+    assert len(subject.sizes) == len(placement.sizes) == 6
+    assert list(summary.seconds) == ["cheap_pass", "subject", "placement", "total"]
+    # The mask is no reading: nothing of it is stored.
+    assert result_for(catalogue, roll.id, "unreadable").signals == ()
+
+
+def test_a_pass_that_reads_a_result_no_earlier_pass_gives_refuses_the_run_before_any_image_opens(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll, opens: ImageOpens
+) -> None:
+    roll = make_roll(ROLL, burst_of_five())
+    opener = FakeOpener()
+    place(settings.models_dir, MASK, DETECTOR)
+    subject = FakeSignalPass("subject", (MASK,), opener=opener, gives=("mask",))
+    placement = FakeSignalPass(
+        "placement", (DETECTOR,), opener=opener, readings=(Weight("covered"),), reads=("mask",)
+    )
+    itself = FakeSignalPass("loop", (DETECTOR,), opener=opener, reads=("mask",), gives=("mask",))
+
+    for passes, reader in (
+        ((placement,), "placement"),  # no pass gives it
+        ((placement, subject), "placement"),  # the pass that gives it runs after
+        ((itself,), "loop"),  # only the pass itself gives it
+    ):
+        with pytest.raises(ValueError) as caught:
+            analyse_roll(
+                settings,
+                catalogue,
+                ROLL,
+                model_signals=passes,
+                look_alikes=None,
+                open_model=opener,
+            )
+        assert repr(reader) in str(caught.value)
+        assert "'mask'" in str(caught.value)
+        assert "no pass before it" in str(caught.value)
+
+    # Refused before anything was opened, read or written.
+    assert len(opens) == 0
+    assert opener.events == []
+    assert tree(settings.previews) == {}
+    assert not settings.weights_file.exists()
+    assert catalogue.get_roll(ROLL).state is RollState.INGESTED
+    assert [event.action for event in catalogue.events(roll_id=roll.id)] == ["roll_created"]
+
+
+def test_two_passes_may_not_hand_on_results_of_one_name(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll, opens: ImageOpens
+) -> None:
+    make_roll(ROLL, burst_of_five())
+    opener = FakeOpener()
+    place(settings.models_dir, MASK, DETECTOR)
+    subject = FakeSignalPass("subject", (MASK,), opener=opener, gives=("mask",))
+    depth = FakeSignalPass("depth", (DETECTOR,), opener=opener, gives=("mask",))
+
+    with pytest.raises(ValueError, match="'mask'") as caught:
+        analyse_roll(
+            settings,
+            catalogue,
+            ROLL,
+            model_signals=(subject, depth),
+            look_alikes=None,
+            open_model=opener,
+        )
+
+    assert "'subject'" in str(caught.value) and "'depth'" in str(caught.value)
+    assert len(opens) == 0
+    assert opener.events == []
+
+
+def test_a_signal_passes_readings_may_not_take_a_name_another_signal_or_pass_has(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll, opens: ImageOpens
+) -> None:
+    make_roll(ROLL, burst_of_five())
+    opener = FakeOpener()
+    place(settings.models_dir, MASK, DETECTOR)
+    faces = FakeModelSignal("faces", (DETECTOR,), opener=opener)
+
+    def composition(*readings: str, name: str = "composition") -> FakeSignalPass:
+        return FakeSignalPass(
+            name, (MASK,), opener=opener, readings=tuple(Weight(reading) for reading in readings)
+        )
+
+    for passes, clash in (
+        ((composition("exposure"),), "exposure"),  # a cheap signal's
+        ((faces, composition("faces")), "faces"),  # another pass's reading
+        ((composition("size"), composition("place")), "composition"),  # two passes of one name
+        # a pass named like a reading that is not its own
+        ((composition("size", name="both"), composition("both")), "both"),
+        ((composition("size", "size"),), "size"),  # twice in one pass
+        ((composition("size", name="total"),), "total"),  # one the seconds use
+    ):
+        with pytest.raises(ValueError, match=repr(clash)):
+            analyse_roll(
+                settings,
+                catalogue,
+                ROLL,
+                model_signals=passes,
                 look_alikes=None,
                 open_model=opener,
             )
