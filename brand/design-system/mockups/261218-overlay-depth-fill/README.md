@@ -4,7 +4,7 @@
 
 **Status:** open
 
-**Link:** to be published
+**Link:** https://claude.ai/artifact/EHuJYrPR4FvQzpcdYU8J9e (private, created 2026-12-18; slug `6ba2ef7d-40e3-41cc-83b8-bba0e2c1a501`).
 
 ## Why
 
