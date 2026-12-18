@@ -215,6 +215,32 @@ def test_a_row_for_a_preference_a_later_release_dropped_is_ignored(
     assert catalogue.preferences() == {"depth_colours": "hues"}
 
 
+def test_setting_the_default_over_a_value_a_later_release_wrote_rewrites_its_row(
+    catalogue: Catalogue, db_path: Path
+) -> None:
+    """A later release added ``mono`` and the reviewer chose it, then the install went back.
+
+    ``mono`` reads as ``hues`` here, but choosing ``hues`` on purpose must replace the row,
+    or the next upgrade would bring ``mono`` back.
+    """
+    with closing(sqlite3.connect(db_path, autocommit=True)) as connection:
+        connection.execute(
+            "INSERT INTO preferences VALUES ('depth_colours', 'mono', ?, 'web')",
+            (datetime.now(UTC).isoformat(),),
+        )
+    assert catalogue.preferences() == {"depth_colours": "hues"}
+
+    answer = catalogue.set_preferences({"depth_colours": "hues"}, actor="web")
+
+    assert answer == {"depth_colours": "hues"}
+    assert stored(db_path) == [("depth_colours", "hues", "web")]
+    (event,) = catalogue.events()
+    assert (event.action, event.old, event.new) == (PREFERENCE_CHANGED, "mono", "hues")
+    # Set again, it is no change: the row holds it now.
+    catalogue.set_preferences({"depth_colours": "hues"}, actor="web")
+    assert len(catalogue.events()) == 1
+
+
 def test_an_empty_actor_is_a_fault_in_the_caller(catalogue: Catalogue) -> None:
     with pytest.raises(ValueError, match="actor"):
         catalogue.set_preferences({"depth_colours": "ramp"}, actor=" ")

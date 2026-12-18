@@ -1724,17 +1724,22 @@ class Catalogue:
         Every change is checked first: no change, an unknown name or a value its preference
         does not take raises :class:`~image_roll.catalogue.preferences.InvalidPreferenceError`
         and writes nothing. One transaction writes each row and one ``preference_changed``
-        event per preference whose value changes. A value the preference has already, its
-        default included, is not a change: nothing is written for it.
+        event per preference whose value changes. Whether it changes is decided on the stored
+        row, never on the value read back: a value the row holds already, or the default with no
+        row, is not a change and writes nothing. A row holding text this release does not take
+        reads as the default, yet setting the default rewrites it, and the event's ``old`` is
+        that text.
         """
         _require_actor(actor)
         wanted = checked_preferences(changes)
         now = _now()
         with self._transaction():
             rows = self._connection.execute("SELECT name, value FROM preferences").fetchall()
-            current = filled_preferences({row["name"]: row["value"] for row in rows})
+            stored: dict[str, str] = {row["name"]: row["value"] for row in rows}
+            # The defaults stand in only where no row is: an unknown stored text is kept as is.
+            before = {**filled_preferences({}), **stored}
             for name, value in wanted.items():
-                if current[name] == value:
+                if before[name] == value:
                     continue
                 self._connection.execute(
                     "INSERT INTO preferences (name, value, changed_at, changed_by) "
@@ -1746,13 +1751,13 @@ class Catalogue:
                 self._log(
                     PREFERENCE_CHANGED,
                     actor,
-                    old=current[name],
+                    old=before[name],
                     new=value,
                     detail={"name": name},
                     at=now,
                 )
-                current[name] = value
-        return current
+                stored[name] = value
+        return filled_preferences(stored)
 
     # --- analysis --------------------------------------------------------------------------
     #

@@ -790,7 +790,7 @@ The reviewer's preferences, which the Settings page reads and sets ([ADR-0030](a
 ```
 
 1. **All or none.** Every name and value is checked before anything is written. An empty object, a name that is not a preference, and a value the preference does not take (`"RAMP"`, `null`, a number) each answer `422 preference_invalid` and change nothing. The message names the preference and the values it takes, and the hint gives an example body. A body that is not a JSON object is `422 invalid_request`.
-2. **No change.** A value the preference has already, its default included, writes nothing and answers `200`.
+2. **No change.** The value stored, or the default when none is stored, writes nothing and answers `200`. A stored value this release does not take reads as the default, and setting the default replaces it ([catalogue.md](catalogue.md) §14.2 item 3).
 3. **The log.** Each value that changes writes a `preference_changed` event with the actor `web`, the value before and after, and the preference's name.
 4. **New preferences.** A preference a later release adds appears in `GET` with its default. A client sends only the preferences it knows.
 5. Both need a session (§1.2). `PUT` needs `Content-Type: application/json` and comes from the app's own pages only (§1.1), and its body is capped as every body is (§1.3).
