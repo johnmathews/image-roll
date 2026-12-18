@@ -1,6 +1,6 @@
 # Development
 
-**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-17 ([CI workflow](../.github/workflows/ci.yml) runs the same commands; the settings table read against `src/`). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`, `scripts/check_docs.py`, `scripts/measure_models.py`.
+**Status:** active. **Last updated:** 2026-12-18. **Last verified:** 2026-12-18 ([CI workflow](../.github/workflows/ci.yml) runs the same commands; the settings table read against `src/`). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`, `scripts/check_docs.py`, `scripts/measure_models.py`, `scripts/convert_candidates.py`.
 
 > Purpose
 >
@@ -12,6 +12,7 @@
 2. Run `uv sync`. uv installs Python 3.13 if it is missing.
    - ONNX Runtime comes with `uv sync`: analysis runs its models on it ([ADR-0026](adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)).
    - `uv sync --group measure` adds MediaPipe for `scripts/measure_models.py`, the harness that times candidate models and makes a report of what each flags on a closed roll. Run `python scripts/measure_models.py --help` for its commands. CI does not install the group.
+   - `uv run scripts/convert_candidates.py` converts candidate models that have no ready ONNX file (the aesthetic models, YOLO11) and checks each against its PyTorch original. Its dependencies, PyTorch among them, are declared in the script's own header, so uv builds a throwaway environment and the project's lock never holds them. It writes the files and a `manifest.json` that `measure_models.py` reads.
 3. Point image-roll at a scratch dataset. Never use the real one for development.
 4. Fetch the model files once, into one folder outside the dataset, so every scratch and demo dataset shares them. They are about 530 MB, from GitHub and Hugging Face. Without them `GET /api/health` lists all five in `models_not_ready`. The tests need none: they build their own small model and serve it on 127.0.0.1.
 

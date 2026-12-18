@@ -1,19 +1,33 @@
 """The HTML report of a measurement run, for John to mark by eye.
 
-A tool for Phase 1's measurements (#76), not product UI. ``write_report`` reads a scratch
-folder that ``scripts/measure_models.py`` filled (``manifest.jsonl``, ``results/``) and writes
-one HTML file. Pictures are relative links into the scratch folder, nothing is fetched from
-anywhere else, and the page holds John's photos: it stays a local file and is never published.
+A tool for Phase 1's (#76) and Phase 2's (#81) measurements, not product UI. ``write_report``
+reads a scratch folder that ``scripts/measure_models.py`` filled (``manifest.jsonl``,
+``results/``) and writes one HTML file, with the mask outlines it draws in a folder beside it.
+Pictures are relative links, nothing is fetched from anywhere else, and the page holds John's
+photos: it stays a local file and is never published.
 
-It shows, per candidate:
+Phase 1's sections show, per candidate:
 
 1. faces: every frame with a face whose blink score is 0.5 or more, worst first, with the boxes;
 2. saliency: a sample of frames with the mask laid over them, and every group of two or more
    whose pick would change if it went by sharpness inside the mask;
 3. embeddings: the groups of today that would merge at three similarity thresholds.
 
-Each flagged item has Right and Wrong buttons. The choices are kept in the browser's
-localStorage and leave it as JSON through "Download marks".
+Phase 2's sections each ask for at most :data:`MARKS` marks, stated at the top of the page
+(John's call D23 on #81), one per frame or pair:
+
+4. placement: frames sampled across the placement verdicts, with U²-Net's mask outlined, the
+   thirds drawn and the centroid marked; John marks the verdict right or wrong;
+5. supporting subjects: frames with every detector's boxes coloured by their role, those where
+   the detectors' verdicts differ first; John ticks each detector that is right;
+6. depth bands: frames with each depth model's three bands tinted, those where the models
+   differ on the subject's or the sharpest band first; John ticks each model that is right;
+7. aesthetic order: pairs of frames from one group, those the models order differently first;
+   John picks the better frame, and each model's agreement with him is counted as he goes.
+
+Marks are kept in the browser's localStorage and leave it as JSON through "Download marks",
+with what each mark was about (``items``), so they can be scored offline. ``--section`` limits
+the page to some sections.
 """
 
 from __future__ import annotations
@@ -23,11 +37,13 @@ import json
 import math
 import os
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+from PIL import Image
+from scripts.measure_models import SECTIONS
 
 #: Shown where a value is missing.
 DASH = "\N{EN DASH}"
@@ -43,6 +59,12 @@ THRESHOLD_SHARES = (0.05, 0.15, 0.30)
 MAX_MERGES = 80
 #: The most thumbnails shown for one of today's groups inside a merge.
 MAX_THUMBS = 8
+#: The most marks each of Phase 2's sections asks for (John's call D23 on #81: about 20).
+MARKS = 20
+#: The placement verdicts, in the order the sample takes them.
+PLACEMENTS = ("cut off", "on a third", "centred", "elsewhere", "no subject")
+#: The saliency run whose masks the placement section shows, when there is one.
+PLACEMENT_RUN = "u2net"
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +78,14 @@ class Run:
     def model(self) -> str:
         return str(self.summary["model"])
 
+    @property
+    def name(self) -> str:
+        """The run's name: the model's, unless the run was given its own."""
+        return str(self.summary.get("run") or self.summary["model"])
+
+    def readings(self) -> dict[int, dict[str, Any]]:
+        return {i: row["reading"] for i, row in self.rows.items() if row.get("reading")}
+
 
 def _lines(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
@@ -65,7 +95,7 @@ def load_runs(scratch: Path) -> list[Run]:
     runs: list[Run] = []
     for path in sorted((scratch / "results").glob("*.summary.json")):
         summary = json.loads(path.read_text())
-        rows_path = path.with_name(f"{summary['model']}.jsonl")
+        rows_path = path.with_name(f"{summary.get('run') or summary['model']}.jsonl")
         rows = {row["shot_id"]: row for row in _lines(rows_path)} if rows_path.is_file() else {}
         runs.append(Run(summary, rows))
     return runs
@@ -79,18 +109,38 @@ class Page:
         self.scratch = scratch
         self.out = out
         self.shots = shots
+        #: What each mark is about, by its key: it goes out with the marks.
+        self.items: dict[str, dict[str, Any]] = {}
+        #: Where the pictures the report draws itself go.
+        self.files = out.parent / f"{out.stem}-files"
 
     def link(self, relative: str) -> str:
         return Path(os.path.relpath(self.scratch / relative, self.out.parent)).as_posix()
+
+    def own(self, path: Path) -> str:
+        """A link to a file the report wrote, from the report's folder."""
+        return Path(os.path.relpath(path, self.out.parent)).as_posix()
+
+    def outline(self, mask: str, name: str) -> str:
+        """Draw a saved mask's outline once, and link to it."""
+        path = self.files / "outlines" / f"{name}.png"
+        if not path.is_file():
+            outline_image(self.scratch / mask, path)
+        return self.own(path)
 
     def thumb(
         self,
         shot_id: int,
         *,
         mask: str | None = None,
-        boxes: Iterable[tuple[tuple[float, float, float, float], str, bool]] = (),
+        boxes: Iterable[tuple[tuple[float, float, float, float], str, bool | str]] = (),
+        layers: Iterable[tuple[str, str]] = (),
+        extra: str = "",
         caption: str = "",
     ) -> str:
+        """A thumbnail with what lies over it: a mask darkening the background (relative to
+        the scratch folder), boxes as fractions with a label and a flag or class, pictures
+        ``(link, class)`` relative to the report, and any other markup."""
         shot = self.shots.get(shot_id, {})
         thumb = shot.get("thumb")
         picture = (
@@ -100,12 +150,16 @@ class Page:
         )
         if mask is not None:
             picture += f'<img class="mask" src="{_e(self.link(mask))}" alt="" loading="lazy">'
-        for (left, top, width, height), label, flagged in boxes:
+        for link, kind in layers:
+            picture += f'<img class="layer {_e(kind)}" src="{_e(link)}" alt="" loading="lazy">'
+        for (left, top, width, height), label, flag in boxes:
+            kind = "flagged" if flag is True else "" if flag is False else flag
             picture += (
-                f'<div class="box{" flagged" if flagged else ""}" style="left:{left:.2%};'
+                f'<div class="box{" " + _e(kind) if kind else ""}" style="left:{left:.2%};'
                 f'top:{top:.2%};width:{width:.2%};height:{height:.2%}">'
                 f"<span>{_e(label)}</span></div>"
             )
+        picture += extra
         title = f"{shot.get('key', shot_id)} · {shot.get('source') or ''}"
         return (
             f'<figure><div class="frame">{picture}</div>'
@@ -117,11 +171,18 @@ def _e(text: object) -> str:
     return html.escape(str(text), quote=True)
 
 
-def marks(key: str, right: str = "Right", wrong: str = "Wrong") -> str:
-    return (
-        f'<div class="marks" data-key="{_e(key)}"><button type="button" value="right">'
-        f'{_e(right)}</button><button type="button" value="wrong">{_e(wrong)}</button></div>'
+def choices(key: str, options: Sequence[tuple[str, str]], *, multi: bool = False) -> str:
+    """Buttons for one mark: ``(value, label)`` each. With ``multi`` any number can be on at
+    once, except "none", which stands alone."""
+    buttons = "".join(
+        f'<button type="button" value="{_e(value)}">{_e(label)}</button>'
+        for value, label in options
     )
+    return f'<div class="marks{" multi" if multi else ""}" data-key="{_e(key)}">{buttons}</div>'
+
+
+def marks(key: str, right: str = "Right", wrong: str = "Wrong") -> str:
+    return choices(key, (("right", right), ("wrong", wrong)))
 
 
 def _number(value: float | None, digits: int = 1) -> str:
@@ -152,10 +213,10 @@ def overview(scratch: Path, runs: Sequence[Run]) -> str:
             + "".join(
                 f"<td>{_e(cell)}</td>"
                 for cell in (
-                    s["model"],
+                    s["model"] if run.name == run.model else f"{run.model} ({run.name})",
                     s["kind"],
                     s["shots"],
-                    s["errors"] if not s.get("stopped") else f"{s['errors']} ({s['stopped']})",
+                    _errors(s),
                     s["threads"],
                     _number(per["inference"]["median"], 3),
                     _number(per["total"]["median"], 3),
@@ -204,6 +265,14 @@ def overview(scratch: Path, runs: Sequence[Run]) -> str:
         "<p>Seconds are wall time per shot: inference alone, then with the preview's decode. "
         "Peak RSS is the process's own, from <code>getrusage</code>.</p></section>"
     )
+
+
+def _errors(summary: dict[str, Any]) -> str:
+    if summary.get("load_error"):
+        return f"could not load: {summary['load_error']}"
+    if summary.get("stopped"):
+        return f"{summary['errors']} ({summary['stopped']})"
+    return str(summary["errors"])
 
 
 # --- faces -----------------------------------------------------------------------------------
@@ -491,6 +560,424 @@ def _merges(
     return sorted(merges, key=lambda merge: -merge[1])
 
 
+# --- Phase 2: shared helpers -----------------------------------------------------------------
+
+
+def _allocate(sizes: dict[str, int], budget: int) -> dict[str, int]:
+    """Share ``budget`` among the kinds one at a time, as evenly as their sizes allow."""
+    taken = dict.fromkeys(sizes, 0)
+    left = budget
+    while left > 0:
+        moved = False
+        for kind, size in sizes.items():
+            if left > 0 and taken[kind] < size:
+                taken[kind] += 1
+                left -= 1
+                moved = True
+        if not moved:
+            break
+    return taken
+
+
+def _spread(tiers: Sequence[Sequence[int]], budget: int) -> list[int]:
+    """Up to ``budget`` ids, tier by tier, each tier sampled evenly through the roll."""
+    chosen: list[int] = []
+    for tier in tiers:
+        room = budget - len(chosen)
+        if room <= 0:
+            break
+        chosen.extend(_sample(list(tier), room))
+    return chosen
+
+
+def _share(value: float | None) -> str:
+    return DASH if value is None else f"{value:.0%}"
+
+
+def outline_image(mask: Path, out: Path) -> None:
+    """A saved mask's outline, two pixels wide and yellow, on a clear picture of its size."""
+    with Image.open(mask) as saved:
+        subject = np.asarray(saved.convert("L"), dtype=np.float32) / 255.0 > 0.5
+    padded = np.pad(subject, 1)
+    inner = padded[:-2, 1:-1] & padded[2:, 1:-1] & padded[1:-1, :-2] & padded[1:-1, 2:]
+    border = np.pad(subject & ~inner, 1)
+    thick = (
+        border[1:-1, 1:-1] | border[:-2, 1:-1] | border[2:, 1:-1] | border[1:-1, :-2]
+    ) | border[1:-1, 2:]
+    rgba = np.zeros((*subject.shape, 4), dtype=np.uint8)
+    rgba[thick] = (255, 214, 0, 255)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(rgba, mode="RGBA").save(out)
+
+
+def _thirds(centroid: Sequence[float] | None) -> str:
+    lines = "".join(
+        f'<i style="left:{x:.4%};top:0;bottom:0;width:1px"></i>' for x in (1 / 3, 2 / 3)
+    ) + "".join(f'<i style="top:{y:.4%};left:0;right:0;height:1px"></i>' for y in (1 / 3, 2 / 3))
+    dot = (
+        f'<b class="dot" style="left:{centroid[0]:.2%};top:{centroid[1]:.2%}"></b>'
+        if centroid
+        else ""
+    )
+    return f'<div class="thirds">{lines}{dot}</div>'
+
+
+def _tally(section: str) -> str:
+    return f'<p class="tally" data-section="{_e(section)}">No marks yet.</p>'
+
+
+# --- Phase 2: placement ----------------------------------------------------------------------
+
+
+def placement(page: Page, runs: Sequence[Run]) -> str:
+    parts = ['<section id="placement"><h2>5. Placement</h2>']
+    run = next((r for r in runs if r.name == PLACEMENT_RUN), runs[0] if runs else None)
+    readings = (
+        {}
+        if run is None
+        else {i: r for i, r in run.readings().items() if "geometry" in r and "placement" in r}
+    )
+    if run is None or not readings:
+        parts.append("<p>No saliency run with the mask's geometry.</p></section>")
+        return "".join(parts)
+    by_verdict: dict[str, list[int]] = {}
+    for shot_id in page.shots:
+        if shot_id in readings:
+            by_verdict.setdefault(readings[shot_id]["placement"], []).append(shot_id)
+    order = {v: by_verdict[v] for v in PLACEMENTS if v in by_verdict} | {
+        v: ids for v, ids in by_verdict.items() if v not in PLACEMENTS
+    }
+    counts = _allocate({v: len(ids) for v, ids in order.items()}, MARKS)
+    chosen = [(v, i) for v, ids in order.items() for i in _sample(ids, counts[v])]
+    spread = ", ".join(f"{len(ids)} {_e(v)}" for v, ids in order.items())
+    parts.append(
+        f"<p>{_e(run.name)}'s masks on {len(readings)} frames: {spread}. <b>{len(chosen)} frames "
+        "below, one mark each.</b> The yellow line is the mask's outline, the white lines the "
+        "thirds, the dot the mask's centroid. Mark <i>Verdict right</i> when the word in bold "
+        "says where the subject sits: on a third, centred, cut off by an edge, elsewhere, or no "
+        "subject.</p>" + _tally("placement") + '<div class="grid">'
+    )
+    for verdict, shot_id in chosen:
+        reading = readings[shot_id]
+        geometry = reading["geometry"]
+        key = f"placement:{run.name}:{shot_id}"
+        page.items[key] = {
+            "section": "placement",
+            "run": run.name,
+            "shot_id": shot_id,
+            "verdict": verdict,
+            "geometry": geometry,
+        }
+        caption = (
+            f" · <b>{_e(verdict)}</b> · subject {_share(geometry['area'])}"
+            f" · thirds {_number(geometry['thirds_distance'], 2)}"
+            f" · centre {_number(geometry['centre_distance'], 2)}"
+            f" · border on the edge {_share(geometry['cut_off'])}"
+            f" · parts {geometry['components']}"
+        )
+        parts.append(
+            '<div class="item">'
+            + page.thumb(
+                shot_id,
+                layers=[(page.outline(reading["mask"], f"{run.name}-{shot_id}"), "outline")],
+                extra=_thirds(geometry["centroid"]),
+                caption=caption,
+            )
+            + marks(key, "Verdict right", "Verdict wrong")
+            + "</div>"
+        )
+    parts.append("</div></section>")
+    return "".join(parts)
+
+
+# --- Phase 2: supporting subjects ------------------------------------------------------------
+
+
+def _detector_boxes(
+    reading: dict[str, Any],
+) -> list[tuple[tuple[float, float, float, float], str, bool | str]]:
+    """The boxes at the threshold as fractions of the frame, labelled and classed by role."""
+    width, height = reading["size"]
+    counted = [box for box in reading["boxes"] if box["score"] >= reading["threshold"]]
+    drawn: list[tuple[tuple[float, float, float, float], str, bool | str]] = []
+    for box, relation in zip(counted, reading["relations"], strict=True):
+        left, top, right, bottom = box["box"]
+        role = relation["role"] or ""
+        drawn.append(
+            (
+                (left / width, top / height, (right - left) / width, (bottom - top) / height),
+                f"{box['name']} {box['score']:.2f} {role}".strip(),
+                role,
+            )
+        )
+    return drawn
+
+
+def supporting(page: Page, runs: Sequence[Run]) -> str:
+    parts = ['<section id="supporting"><h2>6. Supporting subjects</h2>']
+    readings = {run.name: run.readings() for run in runs}
+    ids = [i for i in page.shots if any(i in r for r in readings.values())]
+    if not ids:
+        parts.append("<p>No detection run.</p></section>")
+        return "".join(parts)
+
+    def verdicts(shot_id: int) -> set[str]:
+        return {r[shot_id]["verdict"] for r in readings.values() if shot_id in r}
+
+    split = [i for i in ids if len(verdicts(i) - {"no subject"}) > 1]
+    busy = [i for i in ids if i not in split and verdicts(i) - {"lone subject", "no subject"}]
+    rest = [i for i in ids if i not in split and i not in busy]
+    chosen = _spread([split, busy, rest], MARKS)
+    names = list(readings)
+    parts.append(
+        f"<p>{len(names)} detector(s) on {len(ids)} frames; their verdicts differ on "
+        f"{len(split)}. <b>{len(chosen)} frames below, one mark each</b>, those where the "
+        "detectors differ first. Each detector's boxes are drawn on its own copy: white is the "
+        "subject's own box, blue a box beside the subject (supporting), red a large box away "
+        "from it (competing), dashed grey a small one away from it. Tick every detector whose "
+        "boxes and roles are right, or <i>None right</i>.</p>" + _tally("supporting")
+    )
+    for shot_id in chosen:
+        panels = []
+        for name, by_shot in readings.items():
+            reading = by_shot.get(shot_id)
+            if reading is None:
+                continue
+            caption = (
+                f" · <b>{_e(name)}</b>: {_e(reading['verdict'])} · {reading['supporting']} "
+                f"supporting, {reading['competing']} competing"
+            )
+            panels.append(page.thumb(shot_id, boxes=_detector_boxes(reading), caption=caption))
+        key = f"supporting:{shot_id}"
+        page.items[key] = {
+            "section": "supporting",
+            "shot_id": shot_id,
+            "candidates": {
+                name: {
+                    k: by_shot[shot_id][k]
+                    for k in ("verdict", "subject", "supporting", "competing", "minor")
+                }
+                for name, by_shot in readings.items()
+                if shot_id in by_shot
+            },
+        }
+        options = [(name, name) for name in names if shot_id in readings[name]]
+        parts.append(
+            '<div class="pair">'
+            + "".join(panels)
+            + choices(key, [*options, ("none", "None right")], multi=True)
+            + "</div>"
+        )
+    parts.append("</section>")
+    return "".join(parts)
+
+
+# --- Phase 2: depth bands --------------------------------------------------------------------
+
+
+def depth(page: Page, runs: Sequence[Run]) -> str:
+    parts = ['<section id="depth"><h2>7. Depth bands</h2>']
+    readings = {run.name: run.readings() for run in runs}
+    ids = [i for i in page.shots if any(i in r for r in readings.values())]
+    if not ids:
+        parts.append("<p>No depth run.</p></section>")
+        return "".join(parts)
+
+    def answers(shot_id: int) -> set[tuple[str | None, str | None]]:
+        return {
+            (r[shot_id]["subject_band"], r[shot_id]["sharpest_band"])
+            for r in readings.values()
+            if shot_id in r
+        }
+
+    split = [i for i in ids if len(answers(i)) > 1]
+    rest = [i for i in ids if i not in split]
+    chosen = _spread([split, rest], MARKS)
+    names = list(readings)
+    parts.append(
+        f"<p>{len(names)} depth model(s) on {len(ids)} frames; they differ on the subject's band "
+        f"or the sharpest band on {len(split)}. <b>{len(chosen)} frames below, one mark "
+        "each</b>, those where they differ first. Amber is the foreground, green the middle, "
+        "blue the background. Tick every model whose three bands follow the scene's near, "
+        "middle and far, or <i>None right</i>.</p>" + _tally("depth")
+    )
+    for shot_id in chosen:
+        panels = []
+        for name, by_shot in readings.items():
+            reading = by_shot.get(shot_id)
+            if reading is None:
+                continue
+            shares = " / ".join(_share(band["share"]) for band in reading["bands"])
+            caption = (
+                f" · <b>{_e(name)}</b> · near / middle / far {shares}"
+                f" · separation {_number(reading['separation'], 2)}"
+                f" · sharpest {_e(reading['sharpest_band'] or DASH)}"
+                f" · subject in {_e(reading['subject_band'] or DASH)}"
+            )
+            panels.append(
+                page.thumb(
+                    shot_id, layers=[(page.link(reading["overlay"]), "tint")], caption=caption
+                )
+            )
+        key = f"depth:{shot_id}"
+        page.items[key] = {
+            "section": "depth",
+            "shot_id": shot_id,
+            "candidates": {
+                name: {
+                    "shares": [band["share"] for band in by_shot[shot_id]["bands"]],
+                    "sharpest_band": by_shot[shot_id]["sharpest_band"],
+                    "subject_band": by_shot[shot_id]["subject_band"],
+                }
+                for name, by_shot in readings.items()
+                if shot_id in by_shot
+            },
+        }
+        options = [(name, name) for name in names if shot_id in readings[name]]
+        parts.append(
+            '<div class="pair">'
+            + "".join(panels)
+            + choices(key, [*options, ("none", "None right")], multi=True)
+            + "</div>"
+        )
+    parts.append("</section>")
+    return "".join(parts)
+
+
+# --- Phase 2: aesthetic order ----------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Pair:
+    """Two frames of one group, in the group's order, and which each model scores higher."""
+
+    group: str
+    left: int
+    right: int
+    #: ``"left"`` or ``"right"`` by model; a model that ties them or lacks one is left out.
+    prefer: dict[str, str] = field(default_factory=dict)
+
+
+def aesthetic_pairs(
+    groups: dict[str, list[int]], scores: dict[str, dict[int, float]], budget: int
+) -> list[Pair]:
+    """Up to ``budget`` pairs for John to order, the ones the models order differently first.
+
+    Every pair of frames within a group that at least one model orders is a candidate. Pairs
+    the models split come first, the most evenly split first within a group; then the pairs
+    they agree on. Each comes a group at a time in rounds: every group's first pair, then every
+    group's second, and a round larger than the room left is sampled evenly through the roll.
+    """
+    split: dict[str, list[tuple[int, Pair]]] = {}
+    agreed: dict[str, list[tuple[int, Pair]]] = {}
+    for group, members in groups.items():
+        for index, left in enumerate(members):
+            for right in members[index + 1 :]:
+                prefer = {
+                    name: "left" if values[left] > values[right] else "right"
+                    for name, values in scores.items()
+                    if left in values and right in values and values[left] != values[right]
+                }
+                if not prefer:
+                    continue
+                votes = list(prefer.values())
+                balance = min(votes.count("left"), votes.count("right"))
+                (split if balance else agreed).setdefault(group, []).append(
+                    (balance, Pair(group, left, right, prefer))
+                )
+    chosen: list[Pair] = []
+    for kind in (split, agreed):
+        ordered = {
+            g: [p for _, p in sorted(items, key=lambda i: -i[0])] for g, items in kind.items()
+        }
+        depth = 0
+        while len(chosen) < budget:
+            round_ = [pairs[depth] for pairs in ordered.values() if depth < len(pairs)]
+            if not round_:
+                break
+            room = budget - len(chosen)
+            if len(round_) > room:
+                positions = _sample(list(range(len(round_))), room)
+                round_ = [round_[i] for i in positions]
+            chosen.extend(round_)
+            depth += 1
+    return chosen
+
+
+def aesthetic(page: Page, runs: Sequence[Run]) -> str:
+    parts = ['<section id="aesthetic"><h2>8. Aesthetic order</h2>']
+    scores = {
+        run.name: {i: float(r["score"]) for i, r in run.readings().items() if "score" in r}
+        for run in runs
+    }
+    groups = {g: members for g, members in _groups(page.shots).items() if len(members) >= 2}
+    pairs = aesthetic_pairs(groups, scores, MARKS)
+    if not pairs:
+        parts.append("<p>No aesthetic run, or no group of two frames it scored.</p></section>")
+        return "".join(parts)
+    split = sum(1 for p in pairs if len(set(p.prefer.values())) > 1)
+    parts.append(
+        f"<p>{len(scores)} aesthetic model(s). <b>{len(pairs)} pairs of frames below, one mark "
+        f"each</b>, each pair from one group; the models order the first {split} differently. "
+        "Pick the better frame of each pair, or <i>No better</i>. Each model's agreement with "
+        "your picks is counted as you go.</p>" + _tally("aesthetic")
+    )
+    for pair in pairs:
+        key = f"aesthetic:{pair.group}:{pair.left}:{pair.right}"
+        page.items[key] = {
+            "section": "aesthetic",
+            "group": pair.group,
+            "left": pair.left,
+            "right": pair.right,
+            "prefer": pair.prefer,
+        }
+
+        def caption(shot_id: int, side: str) -> str:
+            named = ", ".join(
+                f"{_e(name)} {values[shot_id]:.2f}"
+                for name, values in scores.items()
+                if shot_id in values
+            )
+            return f" · {side} · {named}"
+
+        parts.append(
+            '<div class="pair">'
+            + page.thumb(pair.left, caption=caption(pair.left, "left"))
+            + page.thumb(pair.right, caption=caption(pair.right, "right"))
+            + choices(
+                key, (("left", "Left better"), ("right", "Right better"), ("same", "No better"))
+            )
+            + f'<p class="note">Group {_e(pair.group)}, {len(groups[pair.group])} frames.</p></div>'
+        )
+    parts.append("</section>")
+    return "".join(parts)
+
+
+#: Phase 2's sections, with the words the page uses to ask for their marks.
+ASKED = {
+    "placement": ("Placement", "the placement verdict right or wrong, one mark a frame"),
+    "supporting": ("Supporting subjects", "tick each detector that is right, one mark a frame"),
+    "depth": ("Depth bands", "tick each depth model that is right, one mark a frame"),
+    "aesthetic": ("Aesthetic order", "pick the better frame, one mark a pair"),
+}
+
+
+def asked(body: dict[str, str]) -> str:
+    """The marks each of Phase 2's sections asks for, before the first section."""
+    rows = [
+        f"<li><b>{_e(title)}</b>: {body[name].count(f'data-key="{name}:')} marks; {_e(how)}.</li>"
+        for name, (title, how) in ASKED.items()
+        if name in body
+    ]
+    if not rows:
+        return ""
+    return (
+        '<div id="asked"><h2>Marks asked for</h2>'
+        f"<p>At most {MARKS} a section (D23). Sections 2 to 4 are Phase 1's; their marks are "
+        "optional.</p><ul>" + "".join(rows) + "</ul></div>"
+    )
+
+
 # --- the page --------------------------------------------------------------------------------
 
 _STYLE = """
@@ -500,7 +987,8 @@ td,th{border:1px solid #ddd;padding:.25rem .5rem;text-align:left;vertical-align:
 .grid{display:flex;flex-wrap:wrap;gap:.75rem}.item,.pair,.merge{background:#fff;
 border:1px solid #ddd;padding:.5rem}.pair{display:flex;gap:.75rem;align-items:flex-start;
 margin:.5rem 0;flex-wrap:wrap}.merge{margin:.75rem 0}.row{display:flex;gap:.5rem;
-flex-wrap:wrap;margin:.25rem 0}figure{margin:0;width:240px}figcaption{font-size:12px}
+flex-wrap:wrap;margin:.25rem 0}figure{margin:0;width:240px}
+figcaption{font-size:12px;overflow-wrap:anywhere}
 .frame{position:relative}.frame img{width:100%;display:block}
 .frame img.mask{position:absolute;inset:0;height:100%;mix-blend-mode:multiply;opacity:.75}
 .box{position:absolute;border:2px solid #2a2;box-sizing:border-box}
@@ -510,30 +998,85 @@ font-size:10px;background:#fff;white-space:nowrap}.none{height:120px;background:
 background:#fff;cursor:pointer}.marks button.chosen[value=right]{background:#2a2;color:#fff}
 .marks button.chosen[value=wrong]{background:#d22;color:#fff}.note{color:#666;margin:.25rem 0}
 #bar{position:sticky;top:0;background:#fafafa;padding:.5rem 0;border-bottom:1px solid #ccc}
+.frame img.layer{position:absolute;inset:0;height:100%}.frame img.tint{opacity:.9}
+.thirds{position:absolute;inset:0;pointer-events:none}.thirds i{position:absolute;
+background:rgba(255,255,255,.85);box-shadow:0 0 1px #000}.dot{position:absolute;width:8px;
+height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:#e0e;border:1px solid #fff}
+.box.subject{border-color:#fff}.box.supporting{border-color:#29f}
+.box.competing{border-color:#e22}.box.minor{border-color:#aaa;border-style:dashed}
+.marks button.chosen[value]{background:#2a2;color:#fff}
+.marks button.chosen[value=wrong],.marks button.chosen[value=none]{background:#d22;color:#fff}
+.marks button.chosen[value=same]{background:#888;color:#fff}
+#asked{background:#fff;border:1px solid #ccc;padding:.25rem 1rem;margin:1rem 0}
+#asked h2{margin-top:.5rem}.tally{font-weight:600}
 """
 
 _SCRIPT = """
 const store = "image-roll-measure-marks:" + document.body.dataset.report;
+const items = JSON.parse(document.getElementById("items").textContent);
 let chosen = JSON.parse(localStorage.getItem(store) || "{}");
+function has(key, value) {
+  const mark = chosen[key];
+  return Array.isArray(mark) ? mark.includes(value) : mark === value;
+}
+function tally() {
+  for (const line of document.querySelectorAll(".tally")) {
+    const right = {}, seen = {};
+    let marked = 0;
+    for (const [key, item] of Object.entries(items)) {
+      if (item.section !== line.dataset.section || !(key in chosen)) continue;
+      const mark = chosen[key];
+      if (item.prefer) {
+        if (mark !== "left" && mark !== "right") continue;
+        for (const [name, side] of Object.entries(item.prefer)) {
+          seen[name] = (seen[name] || 0) + 1;
+          right[name] = (right[name] || 0) + (side === mark ? 1 : 0);
+        }
+      } else if (item.candidates) {
+        for (const name of Object.keys(item.candidates)) {
+          seen[name] = (seen[name] || 0) + 1;
+          right[name] = (right[name] || 0) + (Array.isArray(mark) && mark.includes(name) ? 1 : 0);
+        }
+      } else {
+        seen[item.run] = (seen[item.run] || 0) + 1;
+        right[item.run] = (right[item.run] || 0) + (mark === "right" ? 1 : 0);
+      }
+      marked++;
+    }
+    const names = Object.keys(seen).sort((a, b) => right[b] / seen[b] - right[a] / seen[a]);
+    line.textContent = marked === 0 ? "No marks yet." : marked + " marked. Right or agreeing: "
+      + names.map((name) => name + " " + right[name] + " of " + seen[name]).join(" · ");
+  }
+}
 function paint() {
   for (const block of document.querySelectorAll(".marks")) {
     for (const button of block.querySelectorAll("button")) {
-      button.classList.toggle("chosen", chosen[block.dataset.key] === button.value);
+      button.classList.toggle("chosen", has(block.dataset.key, button.value));
     }
   }
   document.getElementById("count").textContent = Object.keys(chosen).length;
+  tally();
 }
 document.addEventListener("click", (event) => {
   const button = event.target.closest(".marks button");
   if (!button) return;
-  const key = button.closest(".marks").dataset.key;
-  if (chosen[key] === button.value) delete chosen[key]; else chosen[key] = button.value;
+  const block = button.closest(".marks");
+  const key = block.dataset.key, value = button.value;
+  if (block.classList.contains("multi")) {
+    let mark = Array.isArray(chosen[key]) ? chosen[key] : [];
+    if (value === "none") mark = mark.includes("none") ? [] : ["none"];
+    else {
+      mark = mark.filter((v) => v !== "none");
+      mark = mark.includes(value) ? mark.filter((v) => v !== value) : [...mark, value];
+    }
+    if (mark.length) chosen[key] = mark; else delete chosen[key];
+  } else if (chosen[key] === value) delete chosen[key]; else chosen[key] = value;
   localStorage.setItem(store, JSON.stringify(chosen));
   paint();
 });
 document.getElementById("download").addEventListener("click", () => {
   const body = {report: document.body.dataset.report, exported: new Date().toISOString(),
-                marks: chosen};
+                marks: chosen, items: items};
   const blob = new Blob([JSON.stringify(body, null, 2)], {type: "application/json"});
   const anchor = document.createElement("a");
   anchor.download = "marks-" + document.body.dataset.report + ".json";
@@ -544,17 +1087,35 @@ paint();
 """
 
 
-def write_report(scratch: Path, out: Path | None = None) -> Path:
-    """Write the report and return its path (``<scratch>/report.html`` by default)."""
+def write_report(
+    scratch: Path, out: Path | None = None, sections: Sequence[str] | None = None
+) -> Path:
+    """Write the report and return its path (``<scratch>/report.html`` by default).
+
+    ``sections`` names the sections to show, of :data:`~scripts.measure_models.SECTIONS`; all
+    of them when it is ``None``. The overview of the runs is always there.
+    """
     scratch = scratch.resolve()
     out = (out or scratch / "report.html").resolve()
     shots = {row["shot_id"]: row for row in _lines(scratch / "manifest.jsonl")}
     runs = load_runs(scratch)
     by_kind = {
         kind: [run for run in runs if run.summary["kind"] == kind]
-        for kind in ("faces", "saliency", "embedding")
+        for kind in ("faces", "saliency", "embedding", "detection", "depth", "aesthetic")
     }
     page = Page(scratch, out, shots)
+    builders = {
+        "faces": lambda: faces(page, by_kind["faces"]),
+        "saliency": lambda: saliency(page, by_kind["saliency"]),
+        "embeddings": lambda: embeddings(page, by_kind["embedding"]),
+        "placement": lambda: placement(page, by_kind["saliency"]),
+        "supporting": lambda: supporting(page, by_kind["detection"]),
+        "depth": lambda: depth(page, by_kind["depth"]),
+        "aesthetic": lambda: aesthetic(page, by_kind["aesthetic"]),
+    }
+    wanted = set(sections or SECTIONS)
+    body = {name: builders[name]() for name in SECTIONS if name in wanted}
+    items = json.dumps(page.items).replace("</", "<\\/")
     proxies = scratch / "proxies.json"
     name = json.loads(proxies.read_text())["roll"] if proxies.is_file() else scratch.name
     document = (
@@ -564,10 +1125,10 @@ def write_report(scratch: Path, out: Path | None = None) -> Path:
         '<div id="bar"><b id="count">0</b> marks kept in this browser. '
         '<button type="button" id="download">Download marks</button> '
         "This page shows private photos: keep it on this machine.</div>"
+        + asked(body)
         + overview(scratch, runs)
-        + faces(page, by_kind["faces"])
-        + saliency(page, by_kind["saliency"])
-        + embeddings(page, by_kind["embedding"])
+        + "".join(body.values())
+        + f'<script type="application/json" id="items">{items}</script>'
         + f"<script>{_SCRIPT}</script></body></html>\n"
     )
     out.parent.mkdir(parents=True, exist_ok=True)

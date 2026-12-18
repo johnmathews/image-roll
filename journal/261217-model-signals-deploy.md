@@ -22,6 +22,8 @@ ADR-0026 switches ONNX Runtime's telemetry off in code and asks the deploy for a
 4. **A real run.** 150 JPGs of the closed roll (16 kept, 134 set aside, 3.9 GB) were copied, ingested and analysed into a scratch root under the block: copy 40 s, ingest 29 s, analysis 258 s (1.7 s a shot with previews made, 1.1 s with them reused). A roll of 900 takes about 26 minutes, not the 15 estimated from the model timings alone.
 5. The stub harness for the card script now runs the real helper too, with stubs for `systemd-run` and `systemctl` that start the analysis in its own process group and stop it the way systemd does.
 
-## 3. Still open
+## 3. The second deploy, 2026-12-18 09:01 CET
 
-1. The helper ships in batch 3 and goes on the guest with the second deploy, by runbook §3.1 item 10.
+1. Batch 3 (#80) went on the guest by runbook §3.1 and item 10: the catalogue was backed up first, then the release was installed and `deploy/bin/image-roll-analyse` with the card script.
+2. `sudo image-roll-analyse --pending` exited 0 with no roll waiting.
+3. `GET /api/health` answered `ok` with the new version, and `systemctl list-timers 'image-roll-*'` listed both timers.

@@ -1,30 +1,46 @@
-"""Candidate models for Phase 1's signals, one class each behind one small protocol.
+"""Candidate models for Phase 1's and Phase 2's signals, one class each behind one protocol.
 
 A tool for measuring, not part of the package. ``scripts/measure_models.py`` runs one candidate
-per process over a roll's proxies. W5 to W7 lift the picked candidates into
-``image_roll.analysis``. Each class loads its model in ``load``, turns a decoded 2048 px preview
-into model input in ``prepare`` and runs the model in ``infer``, so the harness can time the
-two apart. The runtimes (ONNX Runtime, MediaPipe) are imported inside ``load``: they belong to
-the ``measure`` dependency group, and nothing else here needs them.
+per process over a roll's proxies. The picked candidates are lifted into ``image_roll.analysis``
+afterwards. Each class loads its model in ``load``, turns a decoded 2048 px preview into model
+input in ``prepare`` and runs the model in ``infer``, so the harness can time the two apart.
+The runtimes (ONNX Runtime, MediaPipe) are imported inside ``load``; every ONNX Runtime session
+is opened by :func:`onnx_session`, which turns the runtime's telemetry off first.
 
-Every model file is pinned by URL and SHA-256 in :data:`MODEL_FILES`, with its size and its
-licence as its model card states it.
+Every downloaded model file is pinned by URL and SHA-256 in :data:`MODEL_FILES`, with its size
+and its licence as its model card states it. Licences do not filter Phase 2's candidates (John's
+call D19 on #81), but each is recorded.
+
+Phase 2 (#81) adds three kinds:
+
+1. ``detection``: objects as :class:`Box` es in the preview's pixels with a COCO class and a
+   score. D-FINE N and S and RT-DETRv2 S come from onnx-community's exports
+   (:class:`DetrDetector`); Ultralytics YOLO11 comes from W12's conversions.
+2. ``depth``: a map of how near each point is, larger nearer. Depth Anything V2 Small, Base and
+   Large (:class:`DepthAnything`) and MiDaS v2.1 small (:class:`MidasSmall`).
+3. ``aesthetic``: one score, higher better, from W12's conversions.
+
+W12's converted files are not downloaded: they sit in the cache's ``converted/`` folder with a
+``manifest.json`` (the plan's §6 contract), which :func:`read_converted` reads and checks, and
+:func:`resolve` turns into candidates beside :data:`CANDIDATES`.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import os
+import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any, Literal, Protocol
+from dataclasses import dataclass, field, replace
+from pathlib import Path, PurePosixPath
+from typing import Any, Literal, Protocol, TypeGuard
 
 import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
 
-type Kind = Literal["faces", "saliency", "embedding"]
+type Kind = Literal["faces", "saliency", "embedding", "detection", "depth", "aesthetic"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +71,46 @@ _HF_CLIP = (
     "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/"
     "6b7c523703ae26e39be4b03774966f8571c7f523/"
 )
+_HF_DFINE_N = (
+    "https://huggingface.co/onnx-community/dfine_n_coco-ONNX/resolve/"
+    "380d2839c327efaf65dd0fe0c2c10ab7fadd5473/"
+)
+_HF_DFINE_S = (
+    "https://huggingface.co/onnx-community/dfine_s_coco-ONNX/resolve/"
+    "a3cf03147a9b86c78475139115c8ac142577352d/"
+)
+_HF_RTDETR = (
+    "https://huggingface.co/onnx-community/rtdetr_v2_r18vd-ONNX/resolve/"
+    "936f90b6a476c6da4dfe053fc521af55285976ba/"
+)
+_HF_DA_SMALL = (
+    "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/"
+    "4472b7362082ad9968fee890ca0f1e5aca36b93d/"
+)
+_HF_DA_BASE = (
+    "https://huggingface.co/onnx-community/depth-anything-v2-base/resolve/"
+    "dd4557d492cd7b563738ac8d9ccff9094620983c/"
+)
+_HF_DA_LARGE = (
+    "https://huggingface.co/onnx-community/depth-anything-v2-large/resolve/"
+    "1fa1591c7b080e98da9655827c3a33a3972a4a83/"
+)
+_DFINE_LICENCE = (
+    "Apache-2.0 (ustc-community/dfine-{size}-coco's card and D-FINE's repository; the "
+    "onnx-community export's card states none of its own)"
+)
+_RTDETR_LICENCE = "Apache-2.0 (onnx-community/rtdetr_v2_r18vd-ONNX and PekingU/rtdetr_v2_r18vd)"
+_DA_SMALL_LICENCE = (
+    "Apache-2.0 (onnx-community/depth-anything-v2-small and depth-anything/Depth-Anything-V2-Small)"
+)
+_DA_NC_LICENCE = (
+    "CC-BY-NC-4.0, non-commercial (onnx-community/depth-anything-v2-{size} and "
+    "depth-anything/Depth-Anything-V2-{Size}); measured under D19"
+)
+#: The three detectors' preprocessor configs are the same file: squash to 640, scale to 0..1.
+_DETR_CONFIG_SHA = "cd38cd59999e7a95d68e487fbe5132df3d4e5c32a0836add57e6126ba0c4eaf1"
+#: Depth Anything V2's three sizes share one preprocessor config.
+_DPT_CONFIG_SHA = "03576db3c13dd0471fdf5f5e1428befcb95de063fe699879150b293dc9e0a2c6"
 _REMBG = "https://github.com/danielgatis/rembg/releases/download/v0.0.0/"
 _U2NET_LICENCE = (
     "Apache-2.0 (U-2-Net repository, xuebinqin/U-2-Net; the weights state no licence of "
@@ -206,8 +262,124 @@ MODEL_FILES: dict[str, ModelFile] = {
             520,
             "MIT (Xenova/clip-vit-base-patch32)",
         ),
+        # Phase 2: detectors.
+        ModelFile(
+            "dfine_n.onnx",
+            _HF_DFINE_N + "onnx/model.onnx",
+            "0f684f409618ee8a822410e754a29caa817d1aa16283ce89cad936d0a48e2f35",
+            15258358,
+            _DFINE_LICENCE.format(size="nano"),
+        ),
+        ModelFile(
+            "dfine_n.preprocessor_config.json",
+            _HF_DFINE_N + "preprocessor_config.json",
+            _DETR_CONFIG_SHA,
+            444,
+            _DFINE_LICENCE.format(size="nano"),
+        ),
+        ModelFile(
+            "dfine_s.onnx",
+            _HF_DFINE_S + "onnx/model.onnx",
+            "cd8a49a945feda6d28c6304ae8ae85c2759ba1d78a5a83a22c5ce8db82ef7238",
+            41535197,
+            _DFINE_LICENCE.format(size="small"),
+        ),
+        ModelFile(
+            "dfine_s.preprocessor_config.json",
+            _HF_DFINE_S + "preprocessor_config.json",
+            _DETR_CONFIG_SHA,
+            444,
+            _DFINE_LICENCE.format(size="small"),
+        ),
+        ModelFile(
+            "rtdetr_v2_s.onnx",
+            _HF_RTDETR + "onnx/model.onnx",
+            "583a236ac21c95a7fd94f284fc21485e42355bfef82c27011ba78fbc09ee87e2",
+            81057510,
+            _RTDETR_LICENCE,
+        ),
+        ModelFile(
+            "rtdetr_v2_s.preprocessor_config.json",
+            _HF_RTDETR + "preprocessor_config.json",
+            _DETR_CONFIG_SHA,
+            444,
+            _RTDETR_LICENCE,
+        ),
+        # Phase 2: depth.
+        ModelFile(
+            "depth_anything_v2_small.onnx",
+            _HF_DA_SMALL + "onnx/model.onnx",
+            "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c",
+            99060839,
+            _DA_SMALL_LICENCE,
+        ),
+        ModelFile(
+            "depth_anything_v2_small_int8.onnx",
+            _HF_DA_SMALL + "onnx/model_int8.onnx",
+            "01aa7a23de3f4a0ee1a2bb9997e6918104c85a9f95dea46d27b9b3fb0c6b9001",
+            27258801,
+            _DA_SMALL_LICENCE,
+        ),
+        ModelFile(
+            "depth_anything_v2_small.preprocessor_config.json",
+            _HF_DA_SMALL + "preprocessor_config.json",
+            _DPT_CONFIG_SHA,
+            461,
+            _DA_SMALL_LICENCE,
+        ),
+        ModelFile(
+            "depth_anything_v2_base.onnx",
+            _HF_DA_BASE + "onnx/model.onnx",
+            "dab40f67d5ead5e0ed52acfae41a717a708b02bc57f6cb761c5de828f26a7289",
+            388917010,
+            _DA_NC_LICENCE.format(size="base", Size="Base"),
+        ),
+        ModelFile(
+            "depth_anything_v2_base.preprocessor_config.json",
+            _HF_DA_BASE + "preprocessor_config.json",
+            _DPT_CONFIG_SHA,
+            461,
+            _DA_NC_LICENCE.format(size="base", Size="Base"),
+        ),
+        ModelFile(
+            "depth_anything_v2_large.onnx",
+            _HF_DA_LARGE + "onnx/model.onnx",
+            "a93aa89b5e92e30e0afbe0f7c3ec692b35cfca791ae9004a190fb0ca2010e905",
+            1336922232,
+            _DA_NC_LICENCE.format(size="large", Size="Large"),
+        ),
+        ModelFile(
+            "depth_anything_v2_large.preprocessor_config.json",
+            _HF_DA_LARGE + "preprocessor_config.json",
+            _DPT_CONFIG_SHA,
+            461,
+            _DA_NC_LICENCE.format(size="large", Size="Large"),
+        ),
+        ModelFile(
+            "midas_v21_small.onnx",
+            # A release asset: the tag is the pin a GitHub release gives, the SHA-256 the check.
+            "https://github.com/isl-org/MiDaS/releases/download/v2_1/model-small.onnx",
+            "2d8c6cb8f415229daf1eb041024208e2608c9f98e17c81cc7c6ecb449c56fd58",
+            66764249,
+            "MIT (isl-org/MiDaS repository; the v2_1 release's official ONNX export)",
+        ),
     )
 }
+
+#: The 80 COCO classes in the order the detectors number them (the onnx-community exports'
+#: ``config.json`` ``id2label``; Ultralytics uses the same order).
+COCO_NAMES: tuple[str, ...] = (
+    "person", "bicycle", "car", "motorbike", "aeroplane", "bus", "train", "truck", "boat",
+    "traffic light", "fire hydrant", "stop sign", "parking meter", "bench", "bird", "cat", "dog",
+    "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe", "backpack", "umbrella",
+    "handbag", "tie", "suitcase", "frisbee", "skis", "snowboard", "sports ball", "kite",
+    "baseball bat", "baseball glove", "skateboard", "surfboard", "tennis racket", "bottle",
+    "wine glass", "cup", "fork", "knife", "spoon", "bowl", "banana", "apple", "sandwich",
+    "orange", "broccoli", "carrot", "hot dog", "pizza", "donut", "cake", "chair", "sofa",
+    "pottedplant", "bed", "diningtable", "toilet", "tvmonitor", "laptop", "mouse", "remote",
+    "keyboard", "cell phone", "microwave", "oven", "toaster", "sink", "refrigerator", "book",
+    "clock", "vase", "scissors", "teddy bear", "hair drier", "toothbrush",
+)  # fmt: skip
 
 
 # --- what a candidate gives back -------------------------------------------------------------
@@ -247,6 +419,27 @@ class Face:
 
 
 @dataclass(frozen=True, slots=True)
+class Box:
+    """One object a detector found: its corners in the preview's pixels, score and class."""
+
+    left: float
+    top: float
+    right: float
+    bottom: float
+    score: float
+    #: The COCO class's index, 0 to 79 (:data:`COCO_NAMES`).
+    label: int
+
+    @property
+    def name(self) -> str:
+        return COCO_NAMES[self.label] if 0 <= self.label < len(COCO_NAMES) else str(self.label)
+
+    @property
+    def area(self) -> float:
+        return max(0.0, self.right - self.left) * max(0.0, self.bottom - self.top)
+
+
+@dataclass(frozen=True, slots=True)
 class Output:
     """What one candidate says about one image. Only the field of its kind is set."""
 
@@ -255,6 +448,13 @@ class Output:
     mask: NDArray[np.float32] | None = None
     #: The image's embedding, L2-normalised.
     vector: NDArray[np.float32] | None = None
+    #: Every object found at or over the candidate's floor, best first. ``extra["threshold"]``
+    #: is the score a box needs to count.
+    boxes: tuple[Box, ...] | None = None
+    #: How near each point of the frame is, at the model's resolution: relative, larger nearer.
+    depth: NDArray[np.float32] | None = None
+    #: An aesthetic score, higher better, on the model's own scale.
+    score: float | None = None
     #: Anything else worth keeping, such as the raw output's range before normalising.
     extra: dict[str, float] = field(default_factory=dict)
 
@@ -1024,6 +1224,662 @@ class OnnxFaceLandmarker:
         self._sessions = []
 
 
+# --- Phase 2: where a frame sits in a model's input ------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Geometry:
+    """How a frame becomes a model's input, and how the input's pixels map back.
+
+    The frame is resized to ``resized``, then placed at ``offset`` on an input of ``size``: a
+    positive offset pads (letterbox), a negative one crops (centre crop). An input pixel ``p``
+    is frame pixel ``(p - offset) / scale``.
+    """
+
+    frame: tuple[int, int]
+    resized: tuple[int, int]
+    offset: tuple[int, int]
+    size: tuple[int, int]
+
+    @property
+    def scale(self) -> tuple[float, float]:
+        return self.resized[0] / self.frame[0], self.resized[1] / self.frame[1]
+
+    @classmethod
+    def squash(cls, frame: tuple[int, int], size: tuple[int, int]) -> Geometry:
+        """The whole frame stretched to ``size``, its aspect not kept."""
+        return cls(frame, size, (0, 0), size)
+
+    @classmethod
+    def letterbox(cls, frame: tuple[int, int], edge: int) -> Geometry:
+        """The longer side to ``edge``, the aspect kept, padded evenly to a square.
+
+        Ultralytics' ``LetterBox``: the new size rounds, and each pad is ``round(half - 0.1)``.
+        """
+        width, height = frame
+        ratio = edge / max(width, height)
+        resized = (round(width * ratio), round(height * ratio))
+        offset = (round((edge - resized[0]) / 2 - 0.1), round((edge - resized[1]) / 2 - 0.1))
+        return cls(frame, resized, offset, (edge, edge))
+
+    @classmethod
+    def centre_crop(cls, frame: tuple[int, int], edge: int) -> Geometry:
+        """The shorter side to ``edge``, the aspect kept, then the middle square of it."""
+        width, height = frame
+        ratio = edge / min(width, height)
+        resized = (round(width * ratio), round(height * ratio))
+        offset = (-((resized[0] - edge) // 2), -((resized[1] - edge) // 2))
+        return cls(frame, resized, offset, (edge, edge))
+
+    def to_frame(self, points: NDArray[Any]) -> NDArray[np.float64]:
+        """Points ``(x, y)`` in input pixels as frame pixels."""
+        scale = np.asarray(self.scale, np.float64)
+        offset = np.asarray(self.offset, np.float64)
+        result: NDArray[np.float64] = (np.asarray(points, np.float64) - offset) / scale
+        return result
+
+    def image(
+        self,
+        image: Image.Image,
+        resample: Image.Resampling = Image.Resampling.BILINEAR,
+        fill: int = 114,
+    ) -> Image.Image:
+        """The model's input image: resized, then padded with ``fill`` grey or cropped."""
+        resized = image.convert("RGB").resize(self.resized, resample)
+        if self.resized == self.size and self.offset == (0, 0):
+            return resized
+        canvas = Image.new("RGB", self.size, (fill, fill, fill))
+        canvas.paste(resized, self.offset)
+        return canvas
+
+    def box(self, x1: float, y1: float, x2: float, y2: float, score: float, label: int) -> Box:
+        """A box in input pixels as a :class:`Box` in frame pixels, clipped to the frame."""
+        (left, top), (right, bottom) = self.to_frame(np.asarray([[x1, y1], [x2, y2]]))
+        width, height = self.frame
+        return Box(
+            float(np.clip(left, 0, width)),
+            float(np.clip(top, 0, height)),
+            float(np.clip(right, 0, width)),
+            float(np.clip(bottom, 0, height)),
+            float(score),
+            int(label),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Prepared:
+    """A model's input tensor and how the frame was laid on it."""
+
+    tensor: NDArray[np.float32]
+    geometry: Geometry
+
+
+# --- Phase 2: detection ----------------------------------------------------------------------
+
+#: A box scoring under this is not kept at all, whatever a candidate's threshold.
+DETECTION_FLOOR = 0.25
+
+
+def _sigmoid(values: NDArray[Any]) -> NDArray[np.float64]:
+    result: NDArray[np.float64] = 1.0 / (1.0 + np.exp(-np.clip(values.astype(np.float64), -88, 88)))
+    return result
+
+
+def decode_detr(
+    logits: NDArray[Any], boxes: NDArray[Any], size: tuple[int, int], *, min_score: float
+) -> list[Box]:
+    """D-FINE's or RT-DETR's answer for one image as boxes in the frame's pixels, best first.
+
+    As Transformers' ``post_process_object_detection`` reads it with a focal loss: the sigmoid
+    of every query's class logits, the best ``queries`` (query, class) pairs over all of them,
+    each with its query's box, kept at ``min_score`` or more. A box is its centre and size as
+    fractions of the input, which is the whole frame squashed, so the frame's ``size`` scales
+    it. Boxes are clipped to the frame.
+    """
+    scores = _sigmoid(np.asarray(logits))
+    queries, classes = scores.shape
+    flat = scores.reshape(-1)
+    width, height = size
+    found: list[Box] = []
+    for index in np.argsort(-flat, kind="stable")[:queries]:
+        score = float(flat[index])
+        if score < min_score:
+            break
+        query, label = divmod(int(index), classes)
+        cx, cy, w, h = (float(value) for value in np.asarray(boxes)[query])
+        found.append(
+            Box(
+                float(np.clip((cx - w / 2) * width, 0, width)),
+                float(np.clip((cy - h / 2) * height, 0, height)),
+                float(np.clip((cx + w / 2) * width, 0, width)),
+                float(np.clip((cy + h / 2) * height, 0, height)),
+                score,
+                label,
+            )
+        )
+    return found
+
+
+def iou(a: Box, b: Box) -> float:
+    """Intersection over union of two boxes."""
+    width = min(a.right, b.right) - max(a.left, b.left)
+    height = min(a.bottom, b.bottom) - max(a.top, b.top)
+    if width <= 0 or height <= 0:
+        return 0.0
+    both = width * height
+    return both / (a.area + b.area - both)
+
+
+def class_nms(boxes: Sequence[Box], threshold: float) -> list[Box]:
+    """Greedy non-maximum suppression within each class, best first.
+
+    A box is dropped when it overlaps a better box of its own class by more than ``threshold``
+    IoU, as Ultralytics' ``non_max_suppression`` does (not agnostic).
+    """
+    kept: list[Box] = []
+    for box in sorted(boxes, key=lambda b: -b.score):
+        if all(other.label != box.label or iou(other, box) <= threshold for other in kept):
+            kept.append(box)
+    return kept
+
+
+def decode_yolo(
+    output: NDArray[Any],
+    geometry: Geometry,
+    *,
+    nms: bool,
+    min_score: float,
+    iou_threshold: float = 0.7,
+    classes: int = 80,
+) -> list[Box]:
+    """Ultralytics YOLO's answer for one image as boxes in the frame's pixels, best first.
+
+    With the NMS in the graph (``nms``), each row is x1, y1, x2, y2, score and class in input
+    pixels, and empty rows score 0. Raw, each of the anchors (either axis) is a box's centre and
+    size in input pixels then ``classes`` class scores; an anchor's class is its best, and
+    :func:`class_nms` at Ultralytics' default IoU of 0.7 follows.
+    """
+    rows = np.asarray(output, np.float64)
+    if rows.ndim == 3:
+        rows = rows[0]
+    found: list[Box] = []
+    if nms:
+        for x1, y1, x2, y2, score, label in rows[:, :6]:
+            if score >= min_score:
+                found.append(geometry.box(x1, y1, x2, y2, score, int(label)))
+        return sorted(found, key=lambda b: -b.score)
+    if rows.shape[0] == 4 + classes and rows.shape[1] != 4 + classes:
+        rows = rows.T
+    scores = rows[:, 4 : 4 + classes]
+    labels = scores.argmax(axis=1)
+    best = scores[np.arange(len(rows)), labels]
+    for index in np.flatnonzero(best >= min_score):
+        cx, cy, w, h = rows[index, :4]
+        found.append(
+            geometry.box(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, best[index], labels[index])
+        )
+    return class_nms(found, iou_threshold)
+
+
+class DetrDetector(_OnnxCandidate):
+    """D-FINE or RT-DETRv2 from an onnx-community export, preprocessed as its config says.
+
+    The config squashes the preview to 640 by 640 and scales it to 0..1. The export answers
+    300 queries of 80 class logits and a box each (``logits``, ``pred_boxes``), read by
+    :func:`decode_detr`. A box counts at 0.5, the threshold of Transformers' object detection
+    pipeline; boxes down to :data:`DETECTION_FLOOR` are kept for a later choice.
+    """
+
+    kind: Kind = "detection"
+    threshold = 0.5
+
+    def __init__(self, name: str, model: str, config: str) -> None:
+        super().__init__()
+        self.name = name
+        self.files = (model, config)
+        self._prepare: Preprocessing | None = None
+
+    def load(self, cache: Path, threads: int) -> None:
+        self._prepare = Preprocessing.from_config(cache / self.files[1])
+        self._open(cache / self.files[0], threads)
+
+    def prepare(self, image: Image.Image) -> Prepared:
+        assert self._prepare is not None and self._prepare.size is not None, "load the model first"
+        return Prepared(self._prepare(image), Geometry.squash(image.size, self._prepare.size))
+
+    def infer(self, prepared: Any) -> Output:
+        frame: Prepared = prepared
+        logits, boxes = self._session.run(["logits", "pred_boxes"], {self._input: frame.tensor})
+        found = decode_detr(
+            np.asarray(logits)[0],
+            np.asarray(boxes)[0],
+            frame.geometry.frame,
+            min_score=min(DETECTION_FLOOR, self.threshold),
+        )
+        return Output(boxes=tuple(found), extra={"threshold": self.threshold})
+
+
+# --- Phase 2: depth --------------------------------------------------------------------------
+
+
+def _to_multiple(value: float, multiple: int) -> int:
+    """Transformers' ``constrain_to_multiple_of`` with no bounds: the nearest multiple."""
+    return int(round(value / multiple) * multiple)
+
+
+def dpt_size(size: tuple[int, int], edge: int, multiple: int) -> tuple[int, int]:
+    """The ``(width, height)`` Transformers' DPT processor resizes a frame of ``size`` to.
+
+    With ``keep_aspect_ratio``, both sides take whichever of the two scales to ``edge`` is
+    nearer 1: on a downscale the shorter side becomes ``edge``. Each side then rounds to a
+    multiple of ``multiple``, as Python rounds.
+    """
+    width, height = size
+    scale_width, scale_height = edge / width, edge / height
+    if abs(1 - scale_width) < abs(1 - scale_height):
+        scale_height = scale_width
+    else:
+        scale_width = scale_height
+    return _to_multiple(scale_width * width, multiple), _to_multiple(
+        scale_height * height, multiple
+    )
+
+
+class DepthAnything(_OnnxCandidate):
+    """Depth Anything V2 from an onnx-community export, preprocessed as its config says.
+
+    The config keeps the aspect, puts the shorter side at ``edge`` (518 in the config; 364 is
+    measured too), each side a multiple of 14, bicubic, then scales to 0..1 and takes off
+    ImageNet's mean and spread. Its ``predicted_depth`` is relative inverse depth: larger is
+    nearer, which is what :attr:`Output.depth` holds.
+    """
+
+    kind: Kind = "depth"
+
+    def __init__(self, name: str, model: str, config: str, edge: int) -> None:
+        super().__init__()
+        self.name = name
+        self.files = (model, config)
+        self.edge = edge
+        self._prepare: Preprocessing | None = None
+        self._multiple = 14
+
+    def load(self, cache: Path, threads: int) -> None:
+        config = json.loads((cache / self.files[1]).read_text())
+        self._multiple = int(config.get("ensure_multiple_of") or 1)
+        self._prepare = Preprocessing.from_config(cache / self.files[1])
+        self._open(cache / self.files[0], threads)
+
+    def prepare(self, image: Image.Image) -> NDArray[np.float32]:
+        assert self._prepare is not None, "load the model first"
+        size = dpt_size(image.size, self.edge, self._multiple)
+        return replace(self._prepare, size=size, shortest_edge=None)(image)
+
+    def infer(self, prepared: Any) -> Output:
+        depth = self._run(prepared)[0].astype(np.float32)
+        return Output(
+            depth=depth, extra={"raw_min": float(depth.min()), "raw_max": float(depth.max())}
+        )
+
+
+class MidasSmall(_OnnxCandidate):
+    """MiDaS v2.1 small, the official ONNX export, with MiDaS's own ``run_onnx.py`` steps.
+
+    The preview squashed to 256 by 256, bicubic, scaled to 0..1 and normalised by ImageNet's
+    mean and spread. Its output is relative inverse depth: larger is nearer.
+    """
+
+    name = "midas-v21-small-256"
+    kind: Kind = "depth"
+    files: tuple[str, ...] = ("midas_v21_small.onnx",)
+    EDGE = 256
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._prepare = Preprocessing(
+            size=(self.EDGE, self.EDGE),
+            shortest_edge=None,
+            crop=None,
+            resample=Image.Resampling.BICUBIC,
+            rescale=1 / 255,
+            mean=(0.485, 0.456, 0.406),
+            std=(0.229, 0.224, 0.225),
+        )
+
+    def load(self, cache: Path, threads: int) -> None:
+        self._open(cache / self.files[0], threads)
+
+    def prepare(self, image: Image.Image) -> NDArray[np.float32]:
+        return self._prepare(image)
+
+    def infer(self, prepared: Any) -> Output:
+        depth = self._run(prepared)[0].astype(np.float32)
+        return Output(
+            depth=depth, extra={"raw_min": float(depth.min()), "raw_max": float(depth.max())}
+        )
+
+
+# --- Phase 2: W12's converted files (the plan's §6 contract) ---------------------------------
+
+#: The folder of the cache W12 writes its files and manifest to.
+CONVERTED = "converted"
+CONVERTED_MANIFEST = "manifest.json"
+RESIZES = ("squash", "shorter_then_centre_crop", "letterbox")
+_RESAMPLE_NAMES: dict[str, Image.Resampling] = {
+    "nearest": Image.Resampling.NEAREST,
+    "bilinear": Image.Resampling.BILINEAR,
+    "bicubic": Image.Resampling.BICUBIC,
+    "lanczos": Image.Resampling.LANCZOS,
+}
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+class ManifestError(ValueError):
+    """W12's manifest breaks the contract. The message lists every problem found."""
+
+
+@dataclass(frozen=True, slots=True)
+class InputSpec:
+    """How a converted model takes its image (§6 item 4's ``input``).
+
+    ``resample`` and ``pad`` are not in the contract: a manifest may give them, and else the
+    letterbox resizes bilinear with Ultralytics' grey 114, the others bicubic.
+    """
+
+    edge: int
+    resize: str
+    #: Multiplied in first, such as 1/255.
+    scale: float
+    mean: tuple[float, float, float]
+    std: tuple[float, float, float]
+    resample: Image.Resampling
+    pad: int = 114
+
+    def geometry(self, size: tuple[int, int]) -> Geometry:
+        if self.resize == "letterbox":
+            return Geometry.letterbox(size, self.edge)
+        if self.resize == "shorter_then_centre_crop":
+            return Geometry.centre_crop(size, self.edge)
+        return Geometry.squash(size, (self.edge, self.edge))
+
+    def __call__(self, image: Image.Image) -> Prepared:
+        geometry = self.geometry(image.size)
+        pixels = np.asarray(geometry.image(image, self.resample, self.pad), dtype=np.float32)
+        pixels = np.multiply(pixels, self.scale, dtype=np.float32)
+        mean = np.asarray(self.mean, dtype=np.float32)
+        std = np.asarray(self.std, dtype=np.float32)
+        pixels = np.divide(pixels - mean, std, dtype=np.float32)
+        tensor = np.ascontiguousarray(pixels.transpose(2, 0, 1)[np.newaxis], dtype=np.float32)
+        return Prepared(tensor, geometry)
+
+
+@dataclass(frozen=True, slots=True)
+class Converted:
+    """One entry of W12's manifest, checked."""
+
+    name: str
+    kind: Literal["aesthetic", "detection"]
+    #: The file's path inside ``converted/``.
+    file: str
+    size: int
+    sha256: str
+    licence: str
+    source: str
+    input: InputSpec
+    #: Aesthetic: ``name`` and ``range``. Detection: ``nms``, and ``classes`` or ``threshold``
+    #: where given.
+    output: dict[str, Any]
+    #: The largest score difference W12 measured against the PyTorch original.
+    max_diff: float | None
+
+    def pin(self) -> ModelFile:
+        return ModelFile(
+            f"{CONVERTED}/{self.file}",
+            f"converted by W12 from {self.source}",
+            self.sha256,
+            self.size,
+            self.licence,
+        )
+
+
+def _number(value: Any) -> TypeGuard[int | float]:
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _triple_of(value: Any) -> tuple[float, float, float] | None:
+    if isinstance(value, list | tuple) and len(value) == 3 and all(_number(v) for v in value):
+        return float(value[0]), float(value[1]), float(value[2])
+    return None
+
+
+def _check_input(raw: Any, problems: list[str]) -> InputSpec | None:
+    if not isinstance(raw, dict):
+        problems.append("input is not an object")
+        return None
+    before = len(problems)
+    edge, resize, scale = raw.get("edge"), raw.get("resize"), raw.get("scale")
+    edge_value = edge if isinstance(edge, int) and not isinstance(edge, bool) else 0
+    scale_value = float(scale) if _number(scale) else 0.0
+    if edge_value <= 0:
+        problems.append(f"input edge must be a whole number of pixels over 0, not {edge!r}")
+    if resize not in RESIZES:
+        problems.append(f"input resize must be one of {', '.join(RESIZES)}, not {resize!r}")
+    if scale_value <= 0:
+        problems.append(f"input scale must be a number over 0, not {scale!r}")
+    mean, std = _triple_of(raw.get("mean")), _triple_of(raw.get("std"))
+    if mean is None:
+        problems.append(f"input mean must be three numbers, not {raw.get('mean')!r}")
+    if std is None or min(std) <= 0:
+        problems.append(f"input std must be three numbers over 0, not {raw.get('std')!r}")
+    resample_name = raw.get("resample", "bilinear" if resize == "letterbox" else "bicubic")
+    if resample_name not in _RESAMPLE_NAMES:
+        problems.append(f"input resample must be one of {', '.join(_RESAMPLE_NAMES)}")
+    pad = raw.get("pad", 114)
+    if not isinstance(pad, int) or isinstance(pad, bool) or not 0 <= pad <= 255:
+        problems.append(f"input pad must be a grey level from 0 to 255, not {pad!r}")
+    if len(problems) > before or mean is None or std is None:
+        return None
+    return InputSpec(
+        edge_value,
+        str(resize),
+        scale_value,
+        mean,
+        std,
+        _RESAMPLE_NAMES[resample_name],
+        int(pad),
+    )
+
+
+def _check_output(kind: Any, raw: Any, problems: list[str]) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        problems.append("output is not an object")
+        return None
+    before = len(problems)
+    if kind == "aesthetic":
+        if not isinstance(raw.get("name"), str) or not raw["name"]:
+            problems.append("output has no name: the aesthetic score's output must be named")
+        span = raw.get("range")
+        if (
+            not isinstance(span, list | tuple)
+            or len(span) != 2
+            or not all(_number(v) for v in span)
+            or not span[0] < span[1]
+        ):
+            problems.append(f"output range must be [low, high] with low under high, not {span!r}")
+    elif kind == "detection":
+        nms = raw.get("nms")
+        if not isinstance(nms, bool):
+            fmt = raw.get("format")
+            nms = {"nms": True, "raw": False}.get(fmt) if isinstance(fmt, str) else None
+        if nms is None:
+            problems.append("output says neither nms true nor nms false (NMS in the graph or raw)")
+        else:
+            raw = {**raw, "nms": nms}
+        classes = raw.get("classes", 80)
+        if not isinstance(classes, int) or isinstance(classes, bool) or classes <= 0:
+            problems.append(f"output classes must be a whole number over 0, not {classes!r}")
+        threshold = raw.get("threshold", 0.25)
+        if not _number(threshold) or not 0 < threshold < 1:
+            problems.append(f"output threshold must be between 0 and 1, not {threshold!r}")
+    return dict(raw) if len(problems) == before else None
+
+
+def _check_entry(raw: dict[str, Any], problems: list[str]) -> Converted | None:
+    before = len(problems)
+    for key in ("name", "kind", "file", "size", "sha256", "licence", "source", "input", "output"):
+        if key not in raw:
+            problems.append(f"no {key}")
+    if "max_diff" not in raw:
+        problems.append("no max_diff (null when it could not be measured)")
+    name, kind, file = raw.get("name"), raw.get("kind"), raw.get("file")
+    if "name" in raw and (not isinstance(name, str) or not name.strip()):
+        problems.append("name must be a word")
+    if "kind" in raw and kind not in ("aesthetic", "detection"):
+        problems.append(f"kind must be aesthetic or detection, not {kind!r}")
+    if "file" in raw:
+        path = PurePosixPath(file) if isinstance(file, str) and file else None
+        if path is None or path.is_absolute() or ".." in path.parts or "\\" in str(file):
+            problems.append(f"file must be a path inside {CONVERTED}/, not {file!r}")
+    size = raw.get("size")
+    size_value = size if isinstance(size, int) and not isinstance(size, bool) else 0
+    if "size" in raw and size_value <= 0:
+        problems.append(f"size must be a number of bytes over 0, not {size!r}")
+    sha256 = raw.get("sha256")
+    if "sha256" in raw and (not isinstance(sha256, str) or not _SHA256.fullmatch(sha256)):
+        problems.append(f"sha256 must be 64 lowercase hex digits, not {sha256!r}")
+    licence = raw.get("licence")
+    if "licence" in raw and (not isinstance(licence, str) or not licence.strip()):
+        problems.append("licence must be stated")
+    source = raw.get("source")
+    if (
+        "source" in raw
+        and not (isinstance(source, str) and source.strip())
+        and not (isinstance(source, dict) and source)
+    ):
+        problems.append("source must name the repository and commit or version")
+    max_diff = raw.get("max_diff")
+    if max_diff is not None and (not _number(max_diff) or max_diff < 0):
+        problems.append(f"max_diff must be a number of 0 or more, or null, not {max_diff!r}")
+    spec = _check_input(raw["input"], problems) if "input" in raw else None
+    output = _check_output(kind, raw["output"], problems) if "output" in raw else None
+    if len(problems) > before or spec is None or output is None:
+        return None
+    return Converted(
+        name=str(name),
+        kind="aesthetic" if kind == "aesthetic" else "detection",
+        file=str(file),
+        size=size_value,
+        sha256=str(sha256),
+        licence=str(licence),
+        source=source if isinstance(source, str) else json.dumps(source, sort_keys=True),
+        input=spec,
+        output=output,
+        max_diff=None if max_diff is None else float(max_diff),
+    )
+
+
+def parse_converted(data: Any) -> dict[str, Converted]:
+    """W12's manifest, checked against the contract, by candidate name.
+
+    The manifest is a list of entries, or an object holding that list under ``candidates`` (or
+    ``models``). Raises :class:`ManifestError` naming every problem of every entry.
+    """
+    entries = data.get("candidates", data.get("models")) if isinstance(data, dict) else data
+    if not isinstance(entries, list):
+        raise ManifestError(
+            "The manifest must be a list of entries, or an object with a `candidates` list."
+        )
+    found: dict[str, Converted] = {}
+    problems: list[str] = []
+    for index, raw in enumerate(entries):
+        label = f"entry {index + 1}"
+        if isinstance(raw, dict) and isinstance(raw.get("name"), str) and raw["name"]:
+            label = f"{raw['name']} (entry {index + 1})"
+        if not isinstance(raw, dict):
+            problems.append(f"{label}: not an object")
+            continue
+        own: list[str] = []
+        entry = _check_entry(raw, own)
+        problems.extend(f"{label}: {problem}" for problem in own)
+        if entry is None:
+            continue
+        if entry.name in found or entry.name in CANDIDATES:
+            problems.append(f"{label}: the name {entry.name} is used twice")
+            continue
+        found[entry.name] = entry
+    if problems:
+        raise ManifestError(
+            "The converted models' manifest breaks the contract:\n- " + "\n- ".join(problems)
+        )
+    return found
+
+
+def read_converted(cache: Path) -> dict[str, Converted]:
+    """The converted candidates in ``cache/converted/manifest.json``; none when it is absent."""
+    path = cache / CONVERTED / CONVERTED_MANIFEST
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text())
+    except json.JSONDecodeError as error:
+        raise ManifestError(f"{path} is not JSON: {error}") from error
+    return parse_converted(data)
+
+
+class _ConvertedCandidate(_OnnxCandidate):
+    """A converted model: one ONNX file with one image input, pinned by the manifest."""
+
+    def __init__(self, entry: Converted) -> None:
+        super().__init__()
+        self.entry = entry
+        self.name = entry.name
+        self.pins: tuple[ModelFile, ...] = (entry.pin(),)
+        self.files = (self.pins[0].name,)
+
+    def load(self, cache: Path, threads: int) -> None:
+        self._open(cache / self.files[0], threads)
+
+    def prepare(self, image: Image.Image) -> Prepared:
+        return self.entry.input(image)
+
+
+class ConvertedAesthetic(_ConvertedCandidate):
+    """An aesthetic model from W12: its one output is the score, higher better."""
+
+    kind: Kind = "aesthetic"
+
+    def infer(self, prepared: Any) -> Output:
+        frame: Prepared = prepared
+        names = [str(output.name) for output in self._session.get_outputs()]
+        wanted = self.entry.output["name"]
+        answer = self._run(frame.tensor, wanted if wanted in names else None)
+        low, high = self.entry.output["range"]
+        return Output(
+            score=float(answer.reshape(-1)[0]), extra={"low": float(low), "high": float(high)}
+        )
+
+
+class ConvertedDetector(_ConvertedCandidate):
+    """Ultralytics YOLO from W12, with the NMS in its graph or raw as the manifest says.
+
+    A box counts at the manifest's ``threshold``, else 0.25, Ultralytics' default confidence.
+    """
+
+    kind: Kind = "detection"
+
+    def infer(self, prepared: Any) -> Output:
+        frame: Prepared = prepared
+        threshold = float(self.entry.output.get("threshold", 0.25))
+        found = decode_yolo(
+            self._run(frame.tensor),
+            frame.geometry,
+            nms=bool(self.entry.output["nms"]),
+            min_score=min(DETECTION_FLOOR, threshold),
+            classes=int(self.entry.output.get("classes", 80)),
+        )
+        return Output(boxes=tuple(found), extra={"threshold": threshold})
+
+
 #: Every candidate by name. Each call makes a fresh, unloaded candidate.
 CANDIDATES: dict[str, Callable[[], Candidate]] = {
     "mediapipe-tasks": MediaPipeFaces,
@@ -1052,4 +1908,67 @@ CANDIDATES: dict[str, Callable[[], Candidate]] = {
     "clip-b32": lambda: Embedder(
         "clip-b32", "clip_b32_vision.onnx", "clip_b32.preprocessor_config.json"
     ),
+    "dfine-n": lambda: DetrDetector("dfine-n", "dfine_n.onnx", "dfine_n.preprocessor_config.json"),
+    "dfine-s": lambda: DetrDetector("dfine-s", "dfine_s.onnx", "dfine_s.preprocessor_config.json"),
+    "rtdetr-v2-s": lambda: DetrDetector(
+        "rtdetr-v2-s", "rtdetr_v2_s.onnx", "rtdetr_v2_s.preprocessor_config.json"
+    ),
+    "depth-anything-v2-small-518": lambda: DepthAnything(
+        "depth-anything-v2-small-518",
+        "depth_anything_v2_small.onnx",
+        "depth_anything_v2_small.preprocessor_config.json",
+        518,
+    ),
+    "depth-anything-v2-small-364": lambda: DepthAnything(
+        "depth-anything-v2-small-364",
+        "depth_anything_v2_small.onnx",
+        "depth_anything_v2_small.preprocessor_config.json",
+        364,
+    ),
+    "depth-anything-v2-small-int8-518": lambda: DepthAnything(
+        "depth-anything-v2-small-int8-518",
+        "depth_anything_v2_small_int8.onnx",
+        "depth_anything_v2_small.preprocessor_config.json",
+        518,
+    ),
+    "depth-anything-v2-base-518": lambda: DepthAnything(
+        "depth-anything-v2-base-518",
+        "depth_anything_v2_base.onnx",
+        "depth_anything_v2_base.preprocessor_config.json",
+        518,
+    ),
+    "depth-anything-v2-large-518": lambda: DepthAnything(
+        "depth-anything-v2-large-518",
+        "depth_anything_v2_large.onnx",
+        "depth_anything_v2_large.preprocessor_config.json",
+        518,
+    ),
+    "midas-v21-small-256": MidasSmall,
 }
+
+
+def resolve(name: str, cache: Path) -> Candidate:
+    """A fresh candidate by name: one of :data:`CANDIDATES`, else one of W12's in ``cache``.
+
+    Raises :class:`KeyError` naming the candidates there are, and :class:`ManifestError` when
+    the manifest is there but breaks the contract.
+    """
+    if name in CANDIDATES:
+        return CANDIDATES[name]()
+    converted = read_converted(cache)
+    if name in converted:
+        entry = converted[name]
+        if entry.kind == "aesthetic":
+            return ConvertedAesthetic(entry)
+        return ConvertedDetector(entry)
+    known = ", ".join([*sorted(CANDIDATES), *sorted(converted)])
+    raise KeyError(f"{name} is not a candidate. There are: {known}")
+
+
+def pinned_files(candidate: Candidate) -> list[ModelFile]:
+    """The pinned files a candidate needs: a converted one's from the manifest, else
+    :data:`MODEL_FILES`'."""
+    own: Sequence[ModelFile] | None = getattr(candidate, "pins", None)
+    if own is not None:
+        return list(own)
+    return [MODEL_FILES[file] for file in candidate.files]
