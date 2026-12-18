@@ -311,10 +311,17 @@ def verdict(detected: Sequence[Detected], *, has_subject: bool) -> Verdict:
     "no subject" when the frame has none; "cluttered" with :data:`CLUTTERED_FROM` competing
     boxes or more; "with competing" with fewer but one; "with supporting" with none competing
     and one beside the subject; else "lone subject", no box at all included.
+
+    Boxes are counted by their corners: one query scored in two classes (car and truck, cat
+    and dog) gives two boxes with the same corners, and that is one object, not two.
     """
     if not has_subject:
         return Verdict.NO_SUBJECT
-    roles = [found.role for found in detected]
+    objects = {
+        (found.box.left, found.box.top, found.box.right, found.box.bottom): found.role
+        for found in detected
+    }
+    roles = list(objects.values())
     competing = roles.count(Role.COMPETING)
     if competing >= CLUTTERED_FROM:
         return Verdict.CLUTTERED

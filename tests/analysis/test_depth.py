@@ -309,17 +309,29 @@ def test_the_sharpest_band_is_the_nearer_on_a_tie_and_none_with_nothing_measured
     assert sharpest_band((None, None, None)) is None
 
 
-def test_the_subjects_band_is_the_one_under_its_centroid() -> None:
+def test_the_subjects_band_is_the_one_holding_most_of_it() -> None:
     labels = np.full((43, 64), BACKGROUND, np.uint8)
     labels[:, :21] = FOREGROUND
     labels[:, 21:42] = MIDDLE
     on_left = np.zeros((43, 64), np.uint8)
     on_left[10:30, 2:15] = 255
     across = np.zeros((43, 64), np.uint8)
-    across[10:30, 5:59] = 255  # its centroid falls in the middle third
+    across[10:30, 5:59] = 255  # 16 columns near, 21 in the middle, 17 far
 
     assert subject_band(labels, on_left) == FOREGROUND
     assert subject_band(labels, across) == MIDDLE
+
+
+def test_two_people_apart_are_read_in_their_own_band_not_the_gap_between_them() -> None:
+    # Both people stand in the foreground at the edges; the background shows between them,
+    # where their centroid falls.
+    labels = np.full((43, 64), FOREGROUND, np.uint8)
+    labels[:, 16:48] = BACKGROUND
+    two = np.zeros((43, 64), np.uint8)
+    two[5:40, 0:14] = 255
+    two[5:40, 50:64] = 255
+
+    assert subject_band(labels, two) == FOREGROUND
 
 
 def test_the_subjects_band_reads_the_frames_labels_or_the_small_map_alike() -> None:

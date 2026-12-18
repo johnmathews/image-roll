@@ -327,6 +327,18 @@ def test_the_verdict_follows_the_harness() -> None:
     assert CLUTTERED_FROM == 2
 
 
+def test_one_object_found_as_two_classes_is_one_competing_box_not_clutter() -> None:
+    # D-FINE scores every class of a query on its own: a parked pickup can be "car" at 0.62
+    # and "truck" at 0.58, two boxes with the same corners, which are one object.
+    cells = mask(SUBJECT)
+    pickup = [box(TOP_LEFT, label=2, score=0.62), box(TOP_LEFT, label=7, score=0.58)]
+    found = overlay(pickup, cells)
+
+    assert [each.role for each in found] == [Role.COMPETING, Role.COMPETING]
+    assert verdict(found, has_subject=True) is Verdict.WITH_COMPETING
+    assert REASON_CLUTTERED not in str(read_detection(found, cells))
+
+
 def test_a_lone_subject_scores_above_one_among_competing_boxes() -> None:
     lone = prominence(ROUND_SUBJECT)
     supported = prominence(ROUND_SUBJECT, BESIDE)

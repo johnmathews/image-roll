@@ -204,20 +204,28 @@ def sharpest_band(sharpness: Sequence[float | None]) -> int | None:
 
 
 def subject_band(labels: NDArray[np.uint8], mask: NDArray[np.uint8]) -> int | None:
-    """The band under the subject's centroid, or ``None`` with no subject.
+    """The band holding most of the subject, or ``None`` with no subject.
 
     ``mask`` is the shared subject mask (``subject.SUBJECT_MASK``); ``labels`` any band map of
-    the same frame, the frame's own or :func:`band_map`'s, as both keep its aspect. A mask
+    the same frame, the frame's own or :func:`band_map`'s, as both keep its aspect. Each mask
+    cell votes for the band at its centre, weighted by its subject share; a tie goes to the
+    nearer band. The majority, not the band under the centroid: the centroid of two people
+    standing apart, or of a ring-shaped subject, lies on whatever is between them. A mask
     covering less than ``subject.MIN_SUBJECT_AREA`` of the frame is no subject, as for subject
     sharpness.
     """
-    point = centroid(mask)
-    if point is None or labels.size == 0 or subject_share(mask) < MIN_SUBJECT_AREA:
+    if centroid(mask) is None or labels.size == 0 or subject_share(mask) < MIN_SUBJECT_AREA:
         return None
     rows, columns = labels.shape
-    row = min(rows - 1, int(point[1] * rows))
-    column = min(columns - 1, int(point[0] * columns))
-    return int(labels[row, column])
+    mask_rows, mask_columns = mask.shape
+    row_at = np.minimum(rows - 1, ((np.arange(mask_rows) + 0.5) * rows / mask_rows).astype(int))
+    column_at = np.minimum(
+        columns - 1, ((np.arange(mask_columns) + 0.5) * columns / mask_columns).astype(int)
+    )
+    under = labels[np.ix_(row_at, column_at)]
+    weight = np.asarray(mask, dtype=np.float64)
+    votes = [float(weight[under == band].sum()) for band in range(3)]
+    return int(np.argmax(votes))
 
 
 def band_map(labels: NDArray[np.uint8]) -> NDArray[np.uint8]:
