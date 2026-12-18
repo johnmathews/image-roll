@@ -1,0 +1,169 @@
+/* The shot view with the composition overlay, for the 261218-overlay-depth-fill mockup. The shot
+   view's rules are copied from ../261218-composition-overlay/proto.css, which took them from
+   ../../project/components/ShotDetail/preview.html; the overlay's lines are CompositionOverlay's
+   as built. The rules fold on the device's own class (.is-phone), so a 390px phone sits beside a
+   1000px desktop. Only the rules under "New in this mockup" change anything. Every proposed value
+   is a --candidate-* property. */
+
+.co-device {
+  /* The overlay's lines as built (CompositionOverlay README): ink over a canvas halo. */
+  --ov-line: 2px;
+  --ov-halo: 5px;
+  --ov-halo-opacity: 0.7;
+  --ov-edge: 5px;
+  --ov-dash: 7 5;
+
+  position: relative; box-sizing: border-box; overflow: auto; background: var(--canvas); color: var(--ink);
+  font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased; outline: none;
+}
+.co-device:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.co-device p, .co-device h1, .co-device h2, .co-device h3, .co-device ul, .co-device ol, .co-device dl, .co-device dd, .co-device figure { margin: 0; padding: 0; }
+.co-device ul, .co-device ol { list-style: none; }
+.co-device :focus-visible, .co-device .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+.glyph { width: 12px; height: 12px; flex: none; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; font: inherit; font-weight: 500; position: relative; }
+.btn-secondary { border-color: var(--control-border); }
+.btn-secondary:hover, .btn-quiet:hover { background: var(--tile); }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
+.btn[aria-pressed="true"] { background: var(--tile); border-color: var(--control-border); }
+kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
+.tag { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); white-space: nowrap; }
+
+/* ShotDetail. */
+.detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
+.detail-where { color: var(--ink-secondary); }
+.detail-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; align-items: start; }
+.detail-main { min-width: 0; align-self: start; }
+.co-device .detail-photo { position: relative; align-self: start; margin: var(--space-8) var(--space-8) 0; aspect-ratio: 3 / 2; }
+.detail-photo > .tag { position: absolute; left: var(--space-2); bottom: var(--space-2); }
+.photo { position: absolute; inset: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--canvas); }
+.photo > svg { display: block; width: 100%; height: 100%; }
+.detail-side { display: grid; gap: var(--space-4); align-content: start; padding: var(--space-4); background: var(--panel); border-left: 1px solid var(--line); min-height: 100%; box-sizing: border-box; }
+.detail-title { display: grid; gap: var(--space-1); }
+.cap-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.shot-no { margin-right: var(--space-2); }
+.state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; color: var(--ink-secondary); }
+.detail-h { margin-bottom: var(--space-1); color: var(--ink-secondary); font-weight: 400; }
+.facts { display: grid; gap: var(--space-0-5); margin: 0; }
+.facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.facts dt.caption { color: var(--ink-secondary); }
+.files { display: grid; gap: var(--space-0-5); }
+.files li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--space-3); }
+.files .caption { color: var(--ink-secondary); }
+.reasons-list { display: grid; gap: var(--space-0-5); }
+.detail-actions { display: grid; gap: var(--space-2); }
+.detail-actions .btn { justify-content: space-between; }
+.shot-nav { display: none; gap: var(--space-2); align-items: center; padding: var(--space-3) var(--space-3) 0; }
+.shot-nav .btn { flex: 1; min-width: 0; height: 36px; padding: 0 var(--space-1-5); }
+.shot-nav-where { flex: none; color: var(--ink-secondary); }
+.touch { display: none; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); background: var(--canvas); position: sticky; bottom: 0; z-index: 3; }
+.touch .btn { flex: 1; height: 36px; padding: 0 var(--space-1-5); }
+
+/* The phone: the panel moves under the photo, the buttons go to the bar. */
+.is-phone .detail-body { grid-template-columns: minmax(0, 1fr); }
+.co-device.is-phone .detail-photo { margin: var(--space-3) var(--space-3) 0; }
+.is-phone .detail-side { border-left: 0; border-top: 1px solid var(--line); margin-top: var(--space-3); min-height: 0; }
+.is-phone .detail-actions, .is-phone .kbd-desk { display: none; }
+.is-phone .shot-nav, .is-phone .touch { display: flex; }
+
+/* The overlay as built: every line is two paths, a canvas halo and an ink line on it. */
+.ov { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+:is(.ov, .sample) path { vector-effect: non-scaling-stroke; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+:is(.ov, .sample) .halo { stroke: var(--canvas); stroke-width: var(--ov-halo); opacity: var(--ov-halo-opacity); }
+:is(.ov, .sample) .ink { stroke: var(--ink); stroke-width: var(--ov-line); }
+:is(.ov, .sample) .is-competes.ink { stroke-dasharray: var(--ov-dash); }
+:is(.ov, .sample) .is-edge.halo { stroke-width: calc(var(--ov-edge) + 4px); }
+:is(.ov, .sample) .is-edge.ink { stroke-width: var(--ov-edge); }
+/* The subject's outline: drawn twice as wide and masked by the subject, so only its outer half
+   shows and overlapping shapes read as one outline. */
+:is(.ov) .is-mask.halo { stroke-width: calc(2 * var(--ov-halo)); }
+:is(.ov) .is-mask.ink { stroke-width: calc(2 * var(--ov-line)); }
+.ov mask .cut { fill: #000; stroke: none; vector-effect: none; } /* a mask's luminance, not a colour */
+.ov-tags { position: absolute; inset: 0; pointer-events: none; }
+.ov-tags .tag { position: absolute; left: 0; top: 0; }
+
+/* The row under the photo and the legend, as built (OverlayBar). */
+.legend { display: grid; gap: var(--space-1); }
+.legend-h { color: var(--ink); font-weight: 500; }
+.legend ul { display: grid; gap: var(--space-0-5); }
+.legend li { display: flex; align-items: center; gap: var(--space-2); }
+.legend .sample { width: 28px; height: 10px; flex: none; overflow: visible; }
+.legend .note { color: var(--ink-secondary); }
+.ov-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: var(--space-3) var(--space-8) 0; }
+.ov-bar-h { color: var(--ink-secondary); margin-right: var(--space-1); }
+.ov-bar .btn { gap: var(--space-1-5); padding: 0 var(--space-2); }
+.ov-legend { margin: var(--space-3) var(--space-8) var(--space-8); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.ov-why { color: var(--ink-secondary); }
+.is-phone .ov-bar { margin: var(--space-3) var(--space-3) 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.is-phone .ov-bar-h { grid-column: 1 / -1; }
+.is-phone .ov-bar .btn { height: 36px; padding: 0 var(--space-1); }
+.is-phone .ov-bar .btn::after { content: ""; position: absolute; inset: -8px 0; }
+.is-phone .ov-legend { margin: var(--space-3) var(--space-3) 0; }
+.reason-btn { justify-content: space-between; padding: 0 var(--space-1-5); margin-left: calc(-1 * var(--space-1-5)); width: calc(100% + 2 * var(--space-1-5)); font-weight: 400; }
+.reason-btn .then { color: var(--ink-secondary); margin-left: auto; margin-right: var(--space-2); }
+.reason-plain { padding: 5px 0; }
+.is-phone .reason-btn { height: 36px; }
+
+/* ---------------------------------------------------------------------------------------------
+   New in this mockup.
+   --------------------------------------------------------------------------------------------- */
+
+/* D33 (a): a supporting object's box is dotted, so each role has its own line: solid for the
+   subject, dotted for what supports it, dashed for what competes. The depth layer no longer uses
+   a dotted line, so the dot is free. */
+.co-device, .df-option { --candidate-supports-dot: 1 5; }
+:is(.ov, .sample) .is-supports.ink { stroke-dasharray: var(--candidate-supports-dot); stroke-width: calc(var(--ov-line) + 1px); }
+
+/* D34 (b): the depth bands as shaded areas, one hue per band. The hues are the same in both
+   themes, as the photo under them is. Each option sets its own. */
+.fill-A {                                       /* A: a distance ramp, with a thin edge line */
+  --candidate-band-far: #86cbe6;                /* pale cyan: far things turn pale and blue */
+  --candidate-band-middle: #3f7be0;             /* blue */
+  --candidate-band-near: #5a2a9c;               /* deep violet */
+  --candidate-band-fill: 0.35;                  /* the fill's opacity over the photo */
+  --candidate-band-edge: 1px;                   /* the ink line where two bands meet */
+  --candidate-band-edge-halo: 3px;              /* its canvas halo, at the lines' 70% */
+}
+.fill-B {                                       /* B: three equal hues, no edge line */
+  --candidate-band-far: #2aa6c0;                /* cyan */
+  --candidate-band-middle: #7a5cf2;             /* violet */
+  --candidate-band-near: #c4459a;               /* magenta */
+  --candidate-band-fill: 0.4;
+  --candidate-band-edge: 0px;
+  --candidate-band-edge-halo: 0px;
+}
+.fill-C {                                       /* C: A's ramp as a light wash, today's edge line */
+  --candidate-band-far: #86cbe6;
+  --candidate-band-middle: #3f7be0;
+  --candidate-band-near: #5a2a9c;
+  --candidate-band-fill: 0.22;
+  --candidate-band-edge: 2px;
+  --candidate-band-edge-halo: 5px;
+}
+.ov .bands { opacity: var(--candidate-band-fill); }
+.ov .bands path, .ov .bands rect { vector-effect: none; stroke: none; }
+.ov .band-far { fill: var(--candidate-band-far); }
+.ov .band-middle { fill: var(--candidate-band-middle); }
+.ov .band-near { fill: var(--candidate-band-near); }
+.ov .is-band.halo { stroke-width: var(--candidate-band-edge-halo); }
+.ov .is-band.ink { stroke-width: var(--candidate-band-edge); }
+.ov .is-band.is-outer.halo { stroke-width: calc(2 * var(--candidate-band-edge-halo)); }
+.ov .is-band.is-outer.ink { stroke-width: calc(2 * var(--candidate-band-edge)); }
+.fill-B .ov .is-band { display: none; }
+
+/* A band's chip: its hue inside an ink ring, so the ring holds on the tag's canvas whatever the
+   hue, and the words name the band. On a band's tag and beside it in the legend. */
+.chip { width: 10px; height: 10px; flex: none; box-sizing: border-box; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--ink); }
+.chip-far { background: var(--candidate-band-far); }
+.chip-middle { background: var(--candidate-band-middle); }
+.chip-near { background: var(--candidate-band-near); }
+.legend .chip { width: 16px; height: 12px; }
+.legend .bands-list .code { font-family: var(--font-mono); font-size: 12px; }
+
+/* A photo alone, for the colour-vision rows. */
+.co-device.is-photo-only { overflow: hidden; }
+.co-device.is-photo-only .detail-photo { margin: 0; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

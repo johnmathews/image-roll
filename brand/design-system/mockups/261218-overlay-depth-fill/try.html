@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Depth fill and role tags: try it</title>
+<meta name="claude:search" content="A full-window shot view for trying the composition overlay's shaded depth bands and role-only object tags with the keyboard. Switch the depth option, the tag option, the theme, the shot, the width and a colour-vision simulation.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<style>
+  body { margin: 0; padding: var(--space-3) max(var(--space-3), env(safe-area-inset-left, 0px)); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); align-items: center; margin-bottom: var(--space-3); }
+  .bar fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
+  .bar legend { float: left; margin-right: var(--space-2); color: var(--ink-secondary); padding: 0; }
+  .bar button { font: inherit; height: 28px; padding: 0 var(--space-3); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }
+  .bar button:hover { background: var(--tile); }
+  .bar button[aria-pressed="true"] { background: var(--tile); border-color: var(--control-border); }
+  .hint { color: var(--ink-secondary); margin: 0; }
+  #stage .co-device { border: 1px solid var(--line); border-radius: var(--radius-sm); max-width: 100%; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @media (max-width: 639px) { .bar button { height: 36px; } }
+</style>
+<div class="bar caption">
+  <fieldset data-key="fill"><legend>Depth</legend><button type="button" data-v="A">A. Ramp</button><button type="button" data-v="B">B. Equal hues</button><button type="button" data-v="C">C. Wash</button></fieldset>
+  <fieldset data-key="tags"><legend>Tags</legend><button type="button" data-v="a">2a. One outline</button><button type="button" data-v="b">2b. As found</button></fieldset>
+  <fieldset data-key="theme"><legend>Theme</legend><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></fieldset>
+  <fieldset data-key="photo"><legend>Shot</legend><button type="button" data-v="night">Night</button><button type="button" data-v="kitchen">Kitchen</button></fieldset>
+  <fieldset data-key="width"><legend>Width</legend><button type="button" data-v="desktop">Desktop</button><button type="button" data-v="phone">Phone</button></fieldset>
+  <fieldset data-key="cvd"><legend>Vision</legend><button type="button" data-v="">Normal</button><button type="button" data-v="deutan">Deuteranopia</button><button type="button" data-v="protan">Protanopia</button></fieldset>
+  <p class="hint">Click the screen, then O, S, D for the layers, H and L for the other shot.</p>
+</div>
+<div id="stage"></div>
+<script src="proto.js"></script>
+<script>
+  // Every setting comes from these buttons; the page reads nothing from its address.
+  const state = { fill: 'A', tags: 'a', theme: 'dark', photo: 'kitchen', width: innerWidth < 640 ? 'phone' : 'desktop', cvd: '' }
+  let layer = 'depth'
+  DF.addPhotos()
+  function draw() {
+    document.documentElement.dataset.theme = state.theme
+    const stage = document.getElementById('stage')
+    stage.innerHTML = ''
+    const phone = state.width === 'phone'
+    const w = phone ? Math.min(390, innerWidth - 24) : Math.max(820, Math.min(innerWidth - 24, 1400))
+    const h = Math.max(480, innerHeight - stage.getBoundingClientRect().top - 12)
+    const dev = DF.mount(stage, { fill: state.fill, tags: state.tags, photo: state.photo, phone, w, h, layer, cvd: state.cvd || null })
+    // Keep the layer shown across switches. These run after the screen's own handlers redraw it.
+    const remember = () => {
+      const on = dev.querySelector('.ov-bar [aria-pressed="true"]')
+      layer = on ? on.dataset.layer : null
+    }
+    dev.addEventListener('keydown', remember)
+    dev.addEventListener('click', remember)
+    dev.focus({ preventScroll: true })
+    for (const fs of document.querySelectorAll('fieldset[data-key]'))
+      for (const b of fs.querySelectorAll('button')) b.setAttribute('aria-pressed', String(state[fs.dataset.key] === b.dataset.v))
+  }
+  for (const fs of document.querySelectorAll('fieldset[data-key]')) {
+    fs.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-v]')
+      if (!b) return
+      state[fs.dataset.key] = b.dataset.v
+      draw()
+    })
+  }
+  draw()
+  document.fonts?.ready.then(draw)
+</script>
