@@ -1,4 +1,4 @@
-// W14 (#81, mockup 261218-composition-overlay, A): the composition overlay. O, M and D show one
+// W14 (#81, mockup 261218-composition-overlay, A): the composition overlay. O, S and D show one
 // layer at a time over the photo of the shot view and the large view, in traced lines; the layer
 // stays on through L, H and the large view; a reason leads to its layer; a shot with no overlay
 // shows no row, no buttons and no error. These tests mount the real screens.
@@ -215,7 +215,7 @@ describe('the overlay in the shot view', () => {
     expect(row()?.textContent).toContain('Overlay')
     expect(
       [...row()!.querySelectorAll('button')].map((button) => button.textContent?.trim()),
-    ).toEqual(['ObjectsO', 'Subject maskM', 'DepthD'])
+    ).toEqual(['ObjectsO', 'Subject maskS', 'DepthD'])
     expect(pressed()).toEqual([])
     expect(legend()).toBe('')
   })
@@ -256,16 +256,16 @@ describe('the overlay in the shot view', () => {
     expect(legend()).toContain('The overlay explains the score. It keeps and skips nothing.')
   })
 
-  it('shows one layer at a time: M takes the place of O, and the same key hides it', async () => {
+  it('shows one layer at a time: S takes the place of O, and the same key hides it', async () => {
     await screen('shot')
 
     await press('o')
-    await press('m')
+    await press('s')
     expect(drawn()?.dataset.layer).toBe('mask')
     expect(pressed()).toEqual(['mask'])
     expect(document.querySelectorAll('[data-part="overlay"]')).toHaveLength(1)
 
-    await press('m')
+    await press('s')
     expect(drawn()).toBeNull()
     expect(pressed()).toEqual([])
     expect(legend()).toBe('')
@@ -274,7 +274,7 @@ describe('the overlay in the shot view', () => {
   it('draws the subject mask with the heavier line where it meets the edge, cut off with the reason', async () => {
     await screen('shot')
 
-    await press('m')
+    await press('s')
 
     const layer = drawn()!
     expect(layer.querySelectorAll('path.ink')).toHaveLength(2)
@@ -288,7 +288,7 @@ describe('the overlay in the shot view', () => {
   it('names an edge without "cut off" on a shot that does not carry the reason', async () => {
     await screen('shot', 4)
 
-    await press('m')
+    await press('s')
 
     expect(tags(drawn())).toEqual(['Subject', 'At the right edge'])
     expect(legend()).toContain('The subject meets the edge of the photo.')
@@ -375,6 +375,50 @@ describe('the overlay in the shot view', () => {
     expect(drawn()?.dataset.layer).toBe('depth')
   })
 
+  // W15 (#81): any layer key shows its layer in place of the one shown, and M is no key.
+  it('switches straight from any layer to any other, and M does nothing', async () => {
+    await screen('shot')
+    const keys = { o: 'objects', s: 'mask', d: 'depth' } as const
+    for (const from of ['o', 's', 'd'] as const) {
+      for (const to of ['o', 's', 'd'] as const) {
+        if (from === to) continue
+        await press(from)
+        expect(drawn()?.dataset.layer).toBe(keys[from])
+        await press(to)
+        expect(drawn()?.dataset.layer).toBe(keys[to])
+        expect(pressed()).toEqual([keys[to]])
+        await press(to)
+        expect(drawn()).toBeNull()
+      }
+    }
+
+    const event = await press('m')
+    expect(event.defaultPrevented).toBe(false)
+    expect(useOverlayStore().layer).toBeNull()
+  })
+
+  // W15 (#81): with Depth on, O pressed on the next shot before its overlay had come did nothing.
+  it('takes a layer key pressed while the shot’s overlay loads, and draws it when it comes', async () => {
+    const { sheet, wrapper } = await screen('shot')
+    await press('d')
+    expect(drawn()?.dataset.layer).toBe('depth')
+    let arrive!: (overlay: Overlay) => void
+    fake.getOverlay.mockImplementationOnce(() => new Promise<Overlay>((done) => (arrive = done)))
+
+    await press('l')
+    await wrapper.setProps({ id: String(sheet.focusedId) })
+    await flushPromises()
+    expect(sheet.focusedId).toBe(4)
+    expect(row()).toBeNull()
+    const event = await press('o')
+    expect(event.defaultPrevented).toBe(true)
+
+    arrive(structuredClone(STREET))
+    await flushPromises()
+    expect(drawn()?.dataset.layer).toBe('objects')
+    expect(pressed()).toEqual(['objects'])
+  })
+
   it('shows no row, no reason buttons and takes no key on a shot with no overlay', async () => {
     await screen('shot', 2)
 
@@ -433,7 +477,7 @@ describe('the overlay in the shot view', () => {
 describe('the overlay in the large view', () => {
   it('draws the layer over the large photo too, and keeps it when the view closes over the shot view', async () => {
     const { sheet } = await screen('shot')
-    await press('m')
+    await press('s')
 
     await press('e')
     expect(sheet.large).toBe(true)
@@ -449,7 +493,7 @@ describe('the overlay in the large view', () => {
     expect(drawn()?.dataset.layer).toBe('depth')
   })
 
-  it('takes O, M and D over the contact sheet only while the view is open, and turns off as it closes', async () => {
+  it('takes O, S and D over the contact sheet only while the view is open, and turns off as it closes', async () => {
     const { sheet } = await screen('sheet')
     const overlays = useOverlayStore()
 
@@ -469,6 +513,22 @@ describe('the overlay in the large view', () => {
     // The sheet is never drawn over.
     expect(document.querySelector('[data-part="overlay"]')).toBeNull()
   })
+  it('takes a layer key over the contact sheet while the shot’s overlay loads', async () => {
+    const { sheet } = await screen('sheet')
+    await press('e')
+    await press('d')
+    expect(largeDrawn()?.dataset.layer).toBe('depth')
+    let arrive!: (overlay: Overlay) => void
+    fake.getOverlay.mockImplementationOnce(() => new Promise<Overlay>((done) => (arrive = done)))
+
+    await press('l')
+    expect(sheet.focusedId).toBe(4)
+    expect(largeDrawn()).toBeNull()
+    await press('o')
+    arrive(structuredClone(STREET))
+    await flushPromises()
+    expect(largeDrawn()?.dataset.layer).toBe('objects')
+  })
 })
 
 describe('the overlay’s drawing', () => {
@@ -479,7 +539,9 @@ describe('the overlay’s drawing', () => {
     expect(layerOf('Subject in a softer layer')).toBe('depth')
     expect(layerOf('Soft')).toBeNull()
     expect(layerOfKey('o')).toBe('objects')
-    expect(layerOfKey('m')).toBe('mask')
+    expect(layerOfKey('s')).toBe('mask')
+    // M was the mask's key until John moved it to S (call 93).
+    expect(layerOfKey('m')).toBeNull()
     expect(layerOfKey('d')).toBe('depth')
     expect(layerOfKey('x')).toBeNull()
   })

@@ -198,14 +198,15 @@ const above = onSheet(() => grid.value?.moveRow(-1))
 const clear = taking(() => sheet.decideAndMove('undecided'))
 
 /**
- * O, M and D show a layer of the composition overlay in the large view, on a shot that has one.
- * The sheet itself is never drawn over, and the layer goes when the view closes over it.
+ * O, S and D show a layer of the composition overlay in the large view, on a shot that has one or
+ * whose overlay is still on its way. The sheet itself is never drawn over, and the layer goes
+ * when the view closes over it.
  */
 const overlays = useOverlayStore()
 const showing =
   (layer: LayerId) =>
   (event: KeyboardEvent): void => {
-    if (!sheet.large || overlays.of(sheet.focusedId) === null) return
+    if (!sheet.large || !overlays.takesKeys(sheet.focused)) return
     event.preventDefault()
     overlays.toggle(layer)
   }

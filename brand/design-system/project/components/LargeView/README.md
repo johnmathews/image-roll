@@ -16,7 +16,7 @@ One shot's photo filling the app's window, to judge it before keeping it.
 - L and H, or → and ←, move without deciding. J and K, like ↓ and ↑, do nothing here. P keeps and U or X clears the keep and its stars, then the next shot in order shows, still large (the move after a decision, below). 1 to 5 give the shot that many stars and keep it, and 0 clears its stars and keeps it; each then shows the next shot, as P does. Z undoes the last decision and shows the shot it undid.
 - E or Esc goes back to where E was pressed, the contact sheet or the ShotDetail, with the shot now on screen focused. G goes back to the contact sheet at once, from over the ShotDetail too, and starts the G keys with the same press (call 88).
 - A click on the photo goes back too. The bar's keys are buttons for a mouse.
-- O, M and D show or hide a layer of the CompositionOverlay, one at a time, as in the ShotDetail, on a shot that has an overlay. The layer stays on through L and H, and when the view closes over the ShotDetail; closed over the contact sheet, it turns off. The bar does not change.
+- O, S and D show or hide a layer of the CompositionOverlay, one at a time, as in the ShotDetail, on a shot that has an overlay. The layer stays on through L and H, and when the view closes over the ShotDetail; closed over the contact sheet, it turns off. The bar does not change.
 - ⇧E says "Edit is coming. Nothing changed.", as everywhere else. ⌘K opens the CommandPalette over it, with "Leave full screen" (Esc).
 
 ## The move after a decision

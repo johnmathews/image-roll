@@ -16,7 +16,7 @@
  * live description, so a move reads the next shot's name.
  *
  * The layer of the composition overlay the reviewer turned on is drawn over the photo, as in the
- * shot detail view (components/CompositionOverlay/README.md). O, M and D are the screen's keys.
+ * shot detail view (components/CompositionOverlay/README.md). O, S and D are the screen's keys.
  *
  * The modal covers the screen under it, so the view says what the screen would: a decision the
  * server refused and a failed undo at its top, and the screen's own toast, moved in above the bar

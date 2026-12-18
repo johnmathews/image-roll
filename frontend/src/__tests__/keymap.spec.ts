@@ -54,7 +54,7 @@ describe('the keyboard map', () => {
       'Open shot (⏎)',
       'Full screen (E)',
       'Show or hide objects (O)',
-      'Show or hide the subject mask (M)',
+      'Show or hide the subject mask (S)',
       'Show or hide depth (D)',
       'Back to contact sheet (Esc or G)',
       'Roll list (G then R)',
