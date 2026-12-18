@@ -49,6 +49,10 @@ class ModelFile:
 
 #: The release of image-roll that holds the face models, with Google's LICENSE and NOTICE.
 _RELEASE = "https://github.com/johnmathews/image-roll/releases/download/models-2026-12-17/"
+#: The release that holds NIMA, with its LICENSE and NOTICE (it has no public ONNX file).
+_RELEASE_COMPOSITION = (
+    "https://github.com/johnmathews/image-roll/releases/download/models-2026-12-18/"
+)
 _FACE_LICENCE = (
     "Apache-2.0: Google MediaPipe Face Landmarker, copyright Google LLC, converted to ONNX by "
     "QtMeshEditor (fernandotonon/QtMeshEditor-models, commit 7cd04bae, mocap/face/). The "
@@ -100,6 +104,40 @@ FACE_BLENDSHAPES = ModelFile(
     licence=_FACE_LICENCE,
 )
 
+#: D-FINE-S (COCO), the onnx-community export at a fixed commit: supporting subjects (#81, G1).
+DFINE_S = ModelFile(
+    name="dfine_s.onnx",
+    url="https://huggingface.co/onnx-community/dfine_s_coco-ONNX/resolve/"
+    "a3cf03147a9b86c78475139115c8ac142577352d/onnx/model.onnx",
+    sha256="cd8a49a945feda6d28c6304ae8ae85c2759ba1d78a5a83a22c5ce8db82ef7238",
+    size=41535197,
+    licence="Apache-2.0: ustc-community/dfine-small-coco's card and D-FINE's repository "
+    "(Peterande/D-FINE). The onnx-community export's card states none of its own.",
+)
+
+#: MiDaS v2.1 small, the official ONNX export in the isl-org/MiDaS release ``v2_1`` (depth).
+MIDAS_SMALL = ModelFile(
+    name="midas_v21_small.onnx",
+    url="https://github.com/isl-org/MiDaS/releases/download/v2_1/model-small.onnx",
+    sha256="2d8c6cb8f415229daf1eb041024208e2608c9f98e17c81cc7c6ecb449c56fd58",
+    size=66764249,
+    licence="MIT: the isl-org/MiDaS repository, whose v2_1 release holds this ONNX export.",
+)
+
+#: NIMA (Inception-ResNet-v2, trained on AVA) as ONNX: the aesthetic score. No public ONNX
+#: file exists, so ``scripts/convert_candidates.py`` exported pyiqa's model and image-roll
+#: hosts the result. Its input is 299 px, and its output ``score`` is 1 to 10.
+NIMA = ModelFile(
+    name="nima.onnx",
+    url=_RELEASE_COMPOSITION + "nima.onnx",
+    sha256="84a654c9c16b223013761b2a6a527bb3496f594dd0a9850e4d25ddfb1ffbf6bc",
+    size=217349881,
+    licence="CC-BY-NC-SA-4.0 for the weights (chaofengc/IQA-PyTorch-Weights at commit "
+    "f480f1d8, NIMA_InceptionV2_ava-b0c77c00.pth), PolyForm-Noncommercial-1.0.0 for the "
+    "pyiqa 0.1.17 code that built the graph. The release models-2026-12-18 carries both "
+    "licences and a NOTICE. Non-commercial use only; John chose it knowing so (D19).",
+)
+
 #: Every file analysis needs, in the order ``models fetch`` and ``models check`` list them.
 MODEL_FILES: tuple[ModelFile, ...] = (
     CLIP_VISION,
@@ -107,6 +145,9 @@ MODEL_FILES: tuple[ModelFile, ...] = (
     FACE_DETECTOR,
     FACE_LANDMARKS,
     FACE_BLENDSHAPES,
+    DFINE_S,
+    MIDAS_SMALL,
+    NIMA,
 )
 
 # CLIP's input, from the export's preprocessor_config.json at the commit above. The values are
@@ -115,6 +156,26 @@ MODEL_FILES: tuple[ModelFile, ...] = (
 CLIP_EDGE = 224
 CLIP_MEAN: tuple[float, float, float] = (0.48145466, 0.4578275, 0.40821073)
 CLIP_STD: tuple[float, float, float] = (0.26862954, 0.26130258, 0.27577711)
+
+# D-FINE-S's input, from the export's preprocessor_config.json at the commit above (444 bytes,
+# SHA-256 cd38cd59999e7a95d68e487fbe5132df3d4e5c32a0836add57e6126ba0c4eaf1), which is not
+# fetched: squash the whole frame to 640 by 640 (bilinear), scale to 0..1, no normalising
+# (``do_normalize`` is false). The outputs are ``logits`` and ``pred_boxes``.
+DFINE_EDGE = 640
+
+# MiDaS small's input, from MiDaS's own run_onnx.py as the measuring harness used it: squash the
+# frame to 256 by 256 (bicubic), scale to 0..1, then normalise with ImageNet's mean and spread.
+# The output is relative inverse depth: larger is nearer.
+MIDAS_EDGE = 256
+MIDAS_MEAN: tuple[float, float, float] = (0.485, 0.456, 0.406)
+MIDAS_STD: tuple[float, float, float] = (0.229, 0.224, 0.225)
+
+# NIMA's input, from the conversion's manifest: resize the shorter edge to 299 px (bilinear),
+# crop the centre 299 by 299, scale to 0..1, then mean and spread of 0.5 per channel. The
+# output ``score``, shape [1], is 1 to 10, higher better, the AVA ten-bin mean folded in.
+NIMA_EDGE = 299
+NIMA_MEAN: tuple[float, float, float] = (0.5, 0.5, 0.5)
+NIMA_STD: tuple[float, float, float] = (0.5, 0.5, 0.5)
 
 #: How long a fetch waits on the server for each read before it gives up, in seconds.
 FETCH_TIMEOUT = 60.0
