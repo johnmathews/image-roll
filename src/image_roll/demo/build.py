@@ -32,6 +32,7 @@ from image_roll.analysis.run import RollSummary, analyse_roll
 from image_roll.catalogue.models import FileMetadata, ShotShape
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import ENV_PHOTOS_ROOT, Settings
+from image_roll.demo.overlay import write_demo_overlays
 from image_roll.demo.scenes import SCENES
 from image_roll.errors import ImageRollError
 from image_roll.ingest.run import ingest
@@ -425,6 +426,9 @@ def build_demo_roll(
         summary = analyse_roll(
             settings, catalogue, ingested.roll.name, model_signals=(), look_alikes=None
         )
+        # Nothing measured a subject, an object or a depth band: the overlay the shot view
+        # draws comes from the shapes the pictures were drawn with (demo/overlay.py).
+        write_demo_overlays(settings, catalogue, ingested.roll.name, DEMO_SHOTS)
     return DemoResult(
         roll_name=ingested.roll.name,
         shots=ingested.shots,

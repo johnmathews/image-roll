@@ -308,6 +308,9 @@ def _bridge(shift: int) -> Image.Image:
     return pen.finish()
 
 
+#: The pen the scenes draw with, for the demo's overlay, which draws their subjects again.
+Pen = _Pen
+
 #: Every scene by name. Each returns an RGB image: landscape, except ``forest``, which is upright.
 SCENES: dict[str, Callable[[int], Image.Image]] = {
     "hills": _hills,
