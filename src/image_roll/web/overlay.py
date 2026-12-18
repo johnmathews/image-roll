@@ -3,8 +3,9 @@
 The analysis keeps each photo's subject mask, detector boxes and depth bands in the preview
 cache (``image_roll.analysis.preview.write_overlay``). This module reads that file and turns it
 into what option A of the overlay draws (mockup 261218-composition-overlay): every position a
-fraction of the photo's width and height, the subject's outline and the lines between the depth
-bands traced here, so the app draws paths and does no image work. ``docs/api.md`` §4.17.
+fraction of the photo's width and height, the subject's outline, the lines between the depth
+bands and the area each band covers traced here, so the app draws paths and does no image work.
+``docs/api.md`` §4.17.
 
 The path of the file is never taken from the request. It comes from the shot's catalogue rows,
 and must lie inside ``Settings.previews`` once every link is followed, as a preview must.
@@ -147,7 +148,13 @@ def edges_of(cells: NDArray[np.bool_]) -> list[Json]:
 
 
 def depth_of(bands: NDArray[np.uint8], mask: NDArray[np.uint8] | None) -> Json:
-    """The lines where one band meets the next, and each band's share, place and subject."""
+    """Where one band meets the next, the area each band covers, and each band's share and place.
+
+    ``lines`` and ``regions`` come from the same traces: the softened maps of ``labels >= 1``
+    (the middle and the background) and ``labels >= 2`` (the background). Each region's
+    outlines are built from those lines, closed along the photo's edge, so a fill never
+    disagrees with its line and two neighbouring regions share the line between them.
+    """
     labels = np.asarray(bands, dtype=np.uint8)
     rows, columns = labels.shape
     held = None if mask is None or mask.shape != labels.shape else subject_band(labels, mask)
@@ -159,10 +166,21 @@ def depth_of(bands: NDArray[np.uint8], mask: NDArray[np.uint8] | None) -> Json:
     splits = [labels >= 1, labels >= 2]
     if np.array_equal(splits[0], splits[1]):
         splits.pop()
+    # Each split's area, and the rest of the photo beside it, as outlines for ``evenodd``.
+    areas: list[list[Path]] = []
+    rests: list[list[Path]] = []
     for split in splits:
         field = _softened(split.astype(np.float64))
-        lines += _traced(np.pad(field, 1, mode="edge"), 0.5, (rows, columns))
+        traced = _traced(np.pad(field, 1, mode="edge"), 0.5, (rows, columns))
+        lines += traced
+        corner = bool(field[0, 0] >= 0.5)
+        areas.append(closed_along_edge(traced, corner_inside=corner))
+        rests.append(closed_along_edge(traced, corner_inside=not corner))
+    near, far = areas[0], areas[-1]
+    # Near to far: the photo less the first area, the first area less the second, the second.
+    outlines_of = (rests[0], evenodd([*near, *far]), far)
     listed: list[Json] = []
+    regions: list[Json] = []
     for band, name in enumerate(BAND_NAMES):
         inside_band = labels == band
         count = int(inside_band.sum())
@@ -178,7 +196,105 @@ def depth_of(bands: NDArray[np.uint8], mask: NDArray[np.uint8] | None) -> Json:
                 "subject": held == band,
             }
         )
-    return {"lines": lines, "bands": listed}
+        regions.append({"band": name, "outlines": outlines_of[band]})
+    return {"lines": lines, "bands": listed, "regions": regions}
+
+
+#: The photo's own outline, clockwise from the top left, closed.
+PHOTO: Path = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [0.0, 0.0]]
+#: The photo's corners by where they stand on its edge, clockwise from the top left (``_around``).
+_CORNERS: tuple[list[float], ...] = ([0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0])
+
+
+def closed_along_edge(lines: list[Path], *, corner_inside: bool) -> list[Path]:
+    """The closed outlines of the area on one side of ``lines``, for ``evenodd``.
+
+    ``lines`` are what :func:`_traced` makes of a map padded with its own edge: each runs from
+    edge to edge or closes on itself. A line that closes on itself is an outline as it is. The
+    others are joined into outlines along the photo's edge: walking the edge clockwise from
+    the top left corner, the edge is inside the area at the start when ``corner_inside`` says
+    so, and in and out by turns past each line's end. So every outline is made of the lines'
+    own points and the photo's edge and corners, and nothing else. The same lines with
+    ``corner_inside`` turned over give the rest of the photo.
+    """
+    rings = [line for line in lines if line[0] == line[-1] and len(line) >= 4]
+    runs = [line for line in lines if line[0] != line[-1]]
+    if not runs:
+        return [PHOTO, *rings] if corner_inside else rings
+    # Each run's two ends, by where they stand on the edge.
+    ends = sorted(
+        (_around(run[-1 if end else 0]), index, end)
+        for index, run in enumerate(runs)
+        for end in (0, 1)
+    )
+    # The stretch of edge from one end to the next, with the corners it passes, for each end
+    # that starts or finishes a stretch inside the area.
+    along: dict[tuple[int, int], tuple[tuple[int, int], list[list[float]]]] = {}
+    for step, (start, index, end) in enumerate(ends):
+        if corner_inside == (step % 2 == 0):
+            continue  # the stretch after this end is outside the area
+        finish, other, other_end = ends[(step + 1) % len(ends)]
+        corners = _corners_between(start, finish)
+        along[(index, end)] = ((other, other_end), corners)
+        along[(other, other_end)] = ((index, end), corners[::-1])
+    outlines: list[Path] = []
+    used: set[int] = set()
+    for first in range(len(runs)):
+        if first in used:
+            continue
+        points: Path = []
+        index, end = first, 0
+        while True:
+            used.add(index)
+            run = runs[index]
+            points += run if end == 0 else run[::-1]
+            (index, end), corners = along[(index, 1 - end)]
+            points += corners
+            if (index, end) == (first, 0):
+                break
+        points.append(points[0])
+        outline = [point for at, point in enumerate(points) if at == 0 or point != points[at - 1]]
+        if len(outline) >= 4:
+            outlines.append(outline)
+    return outlines + rings
+
+
+def _around(point: list[float]) -> float:
+    """How far round the photo's edge ``point`` stands, clockwise from the top left: 0 to 4."""
+    x, y = point
+    if y == 0.0:
+        return x
+    if x == 1.0:
+        return 1.0 + y
+    if y == 1.0:
+        return 3.0 - x
+    if x == 0.0:
+        return 4.0 - y
+    raise ValueError(f"{point} is not on the photo's edge: a traced line ends only there")
+
+
+def _corners_between(start: float, finish: float) -> list[list[float]]:
+    """The photo's corners passed walking its edge clockwise from ``start`` to ``finish``."""
+    if finish > start:
+        passed = [corner for corner in (1, 2, 3) if start < corner < finish]
+    else:  # past the top left corner
+        passed = [
+            *(corner for corner in (1, 2, 3) if corner > start),
+            0,
+            *(corner for corner in (1, 2, 3) if corner < finish),
+        ]
+    return [list(_CORNERS[corner]) for corner in passed]
+
+
+def evenodd(outlines: list[Path]) -> list[Path]:
+    """The outlines with each pair of equal ones taken out: under ``evenodd`` they cancel."""
+    kept: list[Path] = []
+    for outline in outlines:
+        if outline in kept:
+            kept.remove(outline)
+        else:
+            kept.append(outline)
+    return kept
 
 
 def _softened(field: NDArray[np.float64]) -> NDArray[np.float64]:
