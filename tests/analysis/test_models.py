@@ -29,7 +29,17 @@ import image_roll.cli
 from image_roll.analysis import models
 from image_roll.analysis.errors import ModelFileError
 from image_roll.analysis.models import (
+    DFINE_EDGE,
+    DFINE_S,
+    MIDAS_EDGE,
+    MIDAS_MEAN,
+    MIDAS_SMALL,
+    MIDAS_STD,
     MODEL_FILES,
+    NIMA,
+    NIMA_EDGE,
+    NIMA_MEAN,
+    NIMA_STD,
     ModelFile,
     ModelState,
     check_file,
@@ -101,13 +111,16 @@ def only_final(store: Path, entry: ModelFile) -> None:
 # --- the pinned files ------------------------------------------------------------------------
 
 
-def test_the_store_pins_exactly_the_five_picked_files() -> None:
+def test_the_store_pins_exactly_the_eight_picked_files() -> None:
     assert [entry.name for entry in MODEL_FILES] == [
         "clip_b32_vision.onnx",
         "u2net.onnx",
         "mediapipe_face_detector.onnx",
         "mediapipe_face_landmarks.onnx",
         "mediapipe_face_blendshapes.onnx",
+        "dfine_s.onnx",
+        "midas_v21_small.onnx",
+        "nima.onnx",
     ]
 
 
@@ -117,7 +130,12 @@ def test_every_pinned_file_has_a_hash_a_size_an_https_url_and_a_licence() -> Non
         assert int(entry.sha256, 16) >= 0
         assert entry.size > 0
         assert entry.url.startswith("https://")
-        assert entry.url.rsplit("/", 1)[1] in (entry.name, "vision_model.onnx")
+        assert entry.url.rsplit("/", 1)[1] in (
+            entry.name,
+            "vision_model.onnx",
+            "model.onnx",
+            "model-small.onnx",
+        )
         assert entry.licence
 
 
@@ -127,6 +145,39 @@ def test_the_face_models_come_from_image_rolls_own_release() -> None:
 
     assert [entry.url for entry in faces] == [release + entry.name for entry in faces]
     assert all("Apache-2.0" in entry.licence for entry in faces)
+
+
+def test_nima_comes_from_the_composition_release_with_its_non_commercial_licences() -> None:
+    release = "https://github.com/johnmathews/image-roll/releases/download/models-2026-12-18/"
+
+    assert NIMA.url == release + "nima.onnx"
+    assert NIMA.size == 217349881
+    assert "CC-BY-NC-SA-4.0" in NIMA.licence
+    assert "PolyForm-Noncommercial-1.0.0" in NIMA.licence
+
+
+def test_the_composition_models_pin_their_upstream_files_and_licences() -> None:
+    assert DFINE_S.url.startswith("https://huggingface.co/onnx-community/dfine_s_coco-ONNX/")
+    assert "/a3cf03147a9b86c78475139115c8ac142577352d/" in DFINE_S.url
+    assert "Apache-2.0" in DFINE_S.licence
+    assert (
+        MIDAS_SMALL.url
+        == "https://github.com/isl-org/MiDaS/releases/download/v2_1/model-small.onnx"
+    )
+    assert "MIT" in MIDAS_SMALL.licence
+
+
+def test_every_pinned_name_and_url_is_unique() -> None:
+    assert len({entry.name for entry in MODEL_FILES}) == len(MODEL_FILES)
+    assert len({entry.url for entry in MODEL_FILES}) == len(MODEL_FILES)
+    assert len({entry.sha256 for entry in MODEL_FILES}) == len(MODEL_FILES)
+
+
+def test_the_composition_models_record_their_input() -> None:
+    assert (DFINE_EDGE, MIDAS_EDGE, NIMA_EDGE) == (640, 256, 299)
+    assert MIDAS_MEAN == (0.485, 0.456, 0.406)
+    assert MIDAS_STD == (0.229, 0.224, 0.225)
+    assert NIMA_MEAN == NIMA_STD == (0.5, 0.5, 0.5)
 
 
 def test_a_pinned_file_cannot_be_changed() -> None:
@@ -521,7 +572,7 @@ def test_models_check_exits_1_when_a_file_is_missing(
     captured = capsys.readouterr()
     lines = captured.out.splitlines()
     assert lines == [f"missing  {env / entry.name}" for entry in MODEL_FILES]
-    assert "5 of 5 model files" in captured.err
+    assert f"{len(MODEL_FILES)} of {len(MODEL_FILES)} model files" in captured.err
     assert "image-roll models fetch" in captured.err
 
 

@@ -87,4 +87,10 @@
 
 - ONNX Runtime, on the CPU, is the one model runtime. Each model file is pinned by address, size and SHA-256 in `image_roll.analysis.models` and downloaded only by `image-roll models fetch`, at install, into `IMAGE_ROLL_MODELS_DIR` (beside the catalogue by default). Analysis never downloads, and refuses a file that is missing or the wrong size. The face models are MediaPipe's Face Landmarker as ONNX, served from image-roll's release `models-2026-12-17`, not the `mediapipe` package. The session opener switches ONNX Runtime's telemetry off before it loads, and the deploy runs every analysis with no network as a second layer: `deploy/bin/image-roll-analyse` starts it in a systemd unit that can open no IP connection and look up no name. ([analysis.md](../analysis.md) §11.) (0026)
 
-- **In force:** 0021, 0025, 0026
+- Supporting subjects come from D-FINE-S (COCO), pinned as the onnx-community export at a fixed Hugging Face commit, with its input (squash to 640 px, scale to 0..1) kept as constants. It agreed with 16 of John's 20 marks and takes 0.30 s a photo on the guest. Apache-2.0. (0027)
+
+- Depth comes from MiDaS v2.1 small at 256 px, the official ONNX export from the MiDaS release `v2_1`. The five depth models agreed with 10 to 12 of 20 marks, so the cheapest was picked, 0.07 s a photo on the guest. MIT. John set a low weight and may revisit it. (0028)
+
+- The aesthetic score comes from NIMA (Inception-ResNet-v2, AVA), which agreed with John on 8 of 10 pairs, at a modest weight. No public ONNX file exists, so image-roll hosts its own export in the release `models-2026-12-18`, 0.16 s a photo on the guest. CC-BY-NC-SA-4.0 weights, PolyForm-Noncommercial-1.0.0 code: non-commercial only. (0029)
+
+- **In force:** 0021, 0025, 0026, 0027, 0028, 0029

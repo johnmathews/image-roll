@@ -9,13 +9,18 @@ read the same kind of number, and a frame with a sharp subject before a soft bac
 A mask covering less than :data:`MIN_SUBJECT_AREA` of the frame is no subject (D9 (a)): the
 signal has no reading for that shot, and the shot ranks on its other signals. With a subject,
 "Blurry" and "Soft" read the subject, not the whole frame (``scoring._reject_reason`` and
-:func:`soft_on_subject`). ``docs/analysis.md`` §4.3.
+:func:`soft_on_subject`).
+
+It is a signal pass (``model_passes.SignalPass``): beside its reading it hands the subject's
+mask, reduced to :data:`MASK_EDGE` px, to the passes after it as :data:`SUBJECT_MASK`, in memory
+for the run alone (:func:`shared_mask`). ``docs/analysis.md`` §4.1 and §4.3.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from dataclasses import replace
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -27,12 +32,18 @@ from image_roll.analysis.signals import (
     SHARPNESS,
     Reading,
     Sharpness,
+    Weighted,
     frame_of,
     laplacian,
 )
 from image_roll.catalogue.analysis_models import SignalValue
 
 SUBJECT_SHARPNESS = "subject_sharpness"
+#: The shared result subject sharpness hands to the passes after it: the subject's mask, as
+#: :func:`shared_mask` reduces it. A pass that reads it names this in its ``reads``.
+SUBJECT_MASK = "subject_mask"
+#: The longer edge of the mask handed on, in cells: at most 64 by 64, 4 KiB a shot.
+MASK_EDGE = 64
 
 #: A mask covering less than this share of the frame is no subject (John's call D9 (a)). Masks
 #: of 0.2% to 0.7% were marked right on the measured roll.
@@ -68,6 +79,21 @@ def subject_mask(answer: NDArray[np.floating], size: tuple[int, int]) -> NDArray
     grey = Image.fromarray(np.clip(stretched * 255.0, 0, 255).astype(np.uint8))
     on_frame = np.asarray(grey.resize(size, Image.Resampling.BILINEAR), dtype=np.float32) / 255.0
     return on_frame > MASK_THRESHOLD
+
+
+def shared_mask(subject: NDArray[np.bool_]) -> NDArray[np.uint8]:
+    """The subject's mask as subject sharpness hands it on, :data:`MASK_EDGE` px on its longer edge.
+
+    ``subject`` marks the subject's pixels of the frame, rows by columns. The frame's aspect is
+    kept, and each cell holds the subject's share of the frame pixels it covers, averaged by
+    Pillow's ``BOX`` filter, from 0 (none) to 255 (all), so the mask's mean is the subject's
+    share of the frame. A frame no larger than :data:`MASK_EDGE` keeps its size.
+    """
+    height, width = subject.shape
+    scale = min(1.0, MASK_EDGE / max(height, width))
+    size = (max(1, round(width * scale)), max(1, round(height * scale)))
+    marked = Image.fromarray(np.where(subject, 255, 0).astype(np.uint8))
+    return np.asarray(marked.resize(size, Image.Resampling.BOX), dtype=np.uint8)
 
 
 def read_subject(subject: NDArray[np.bool_], grey: NDArray[np.float32]) -> Reading | None:
@@ -106,22 +132,42 @@ def soft_on_subject(signals: Sequence[SignalValue]) -> tuple[SignalValue, ...]:
 
 
 class SubjectSharpness:
-    """How much fine detail the frame's subject holds, with U²-Net to find the subject."""
+    """How much fine detail the frame's subject holds, with U²-Net to find the subject.
+
+    A signal pass of one reading, under its own name and weight, that hands the subject's mask
+    on to the passes after it (:data:`SUBJECT_MASK`), whether or not the mask is a subject.
+    """
 
     name = SUBJECT_SHARPNESS
     #: Three times the whole frame's 0.8: on the measured roll, the smallest weight that picked
     #: the frame John marked better in 16 of 20 groups (``docs/analysis.md`` §4.3).
     default_weight = 2.4
     files: tuple[ModelFile, ...] = (U2NET,)
+    reads: tuple[str, ...] = ()
+    gives: tuple[str, ...] = (SUBJECT_MASK,)
+    #: U²-Net reads the preview.
+    reads_preview = True
 
-    def load(self, sessions: Sequence[OnnxSession]) -> Callable[[Image.Image], Reading | None]:
+    @property
+    def readings(self) -> tuple[Weighted, ...]:
+        """Its one reading: the tuning file weighs it under the signal's name."""
+        return (self,)
+
+    def load(
+        self, sessions: Sequence[OnnxSession]
+    ) -> Callable[[Image.Image, MutableMapping[str, NDArray[Any]]], Mapping[str, Reading]]:
         (session,) = sessions
         feed = str(session.get_inputs()[0].name)
 
-        def measure(preview: Image.Image) -> Reading | None:
+        def measure(
+            preview: Image.Image, shared: MutableMapping[str, NDArray[Any]]
+        ) -> Mapping[str, Reading]:
             # The first output is U²-Net's finest mask, one batch of one channel.
             answer = np.asarray(session.run(None, {feed: u2net_input(preview)})[0])[0, 0]
             frame = frame_of(preview)
-            return read_subject(subject_mask(answer, frame.image.size), frame.grey)
+            subject = subject_mask(answer, frame.image.size)
+            shared[SUBJECT_MASK] = shared_mask(subject)
+            reading = read_subject(subject, frame.grey)
+            return {} if reading is None else {SUBJECT_SHARPNESS: reading}
 
         return measure

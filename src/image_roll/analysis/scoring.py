@@ -22,7 +22,7 @@ import numpy as np
 from image_roll.analysis.errors import TuningFileError
 from image_roll.analysis.eyes import CLOSED_EYES
 from image_roll.analysis.grouping import HASH_BITS
-from image_roll.analysis.model_passes import DEFAULT_MODEL_SIGNALS
+from image_roll.analysis.model_passes import DEFAULT_MODEL_SIGNALS, readings_of
 from image_roll.analysis.signals import DEFAULT_SIGNALS, REASON_SOFT, SHARPNESS, Weighted
 from image_roll.analysis.subject import SUBJECT_SHARPNESS
 from image_roll.catalogue.analysis_models import ShotRanking, SignalValue, Suggestion
@@ -37,8 +37,9 @@ _SIMILAR_DISTANCE = "similar_distance"
 _LOOK_ALIKE = "look_alike_similarity"
 _KEYS = (_WEIGHTS, _BLUR_FLOOR, _BURST_GAP, _SIMILAR_DISTANCE, _LOOK_ALIKE)
 
-#: Every signal the tuning file weighs, cheap and model: their names are its legal weights.
-TUNED_SIGNALS: tuple[Weighted, ...] = (*DEFAULT_SIGNALS, *DEFAULT_MODEL_SIGNALS)
+#: Every signal the tuning file weighs, cheap and model: their names are its legal weights. A
+#: model pass contributes each reading it can give, so a pass of several readings weighs each.
+TUNED_SIGNALS: tuple[Weighted, ...] = (*DEFAULT_SIGNALS, *readings_of(DEFAULT_MODEL_SIGNALS))
 
 DEFAULT_BLUR_FLOOR = 0.05
 DEFAULT_BURST_GAP_SECONDS = 2.0
