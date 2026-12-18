@@ -299,8 +299,8 @@ def write_routes(client: TestClient) -> list[tuple[str, str]]:
 
 
 def test_the_api_has_the_writes_this_file_expects(reader: TestClient) -> None:
-    """The six writes of the review, logging in and out, changing the password, and a question
-    to the docs.
+    """The six writes of the review, logging in and out, changing the password, setting a
+    preference, and a question to the docs.
 
     The question changes nothing here, and costs the documentation server tokens, so it
     is a POST that only JSON reaches, like a write.
@@ -313,6 +313,7 @@ def test_the_api_has_the_writes_this_file_expects(reader: TestClient) -> None:
         ("POST", "/api/search/ask"),
         ("POST", "/api/session"),
         ("POST", "/api/tuning/preview"),
+        ("PUT", "/api/preferences"),
         ("PUT", "/api/rolls/anything/decisions"),
         ("PUT", "/api/shots/1/decision"),
         ("PUT", "/api/tuning"),
@@ -329,7 +330,7 @@ def test_every_write_takes_json_only(reader: TestClient, content_type: str | Non
 
     # A DELETE takes no body, and no page on another site can send one without a preflight.
     writes = [(method, path) for method, path in write_routes(reader) if method != "DELETE"]
-    assert len(writes) == 9
+    assert len(writes) == 10
     for method, path in writes:
         response = reader.request(method, path, headers=headers, content=b'{"keep_all": true}')
 

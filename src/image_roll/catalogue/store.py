@@ -21,6 +21,10 @@ The login's password, once it is changed, is a row of its own:
 :meth:`Catalogue.forget_password` (ADR-0016). The store keeps the hash as text and
 never reads it, and no event holds it.
 
+The reviewer's preferences are rows of their own too: :meth:`Catalogue.preferences` and
+:meth:`Catalogue.set_preferences` (ADR-0030). Which preferences exist and the values each
+takes are named in ``preferences.py``, never here.
+
 ``docs/catalogue.md`` describes the tables and the event log.
 """
 
@@ -77,6 +81,8 @@ from image_roll.catalogue.models import (
     StoredPassword,
     is_rating,
 )
+from image_roll.catalogue.preferences import checked as checked_preferences
+from image_roll.catalogue.preferences import filled as filled_preferences
 
 ROLL_CREATED = "roll_created"
 DECISION_CHANGED = "decision_changed"
@@ -87,6 +93,7 @@ ROLL_RETIRED = "roll_retired"
 ROLL_REMOVED = "roll_removed"
 PASSWORD_CHANGED = "password_changed"
 PASSWORD_FORGOTTEN = "password_forgotten"
+PREFERENCE_CHANGED = "preference_changed"
 
 #: Actions only the store's own methods write. ``record_event`` refuses them, so an
 #: event with one of these names always stands for a change that really happened.
@@ -101,6 +108,7 @@ STATE_CHANGE_ACTIONS: frozenset[str] = frozenset(
         ROLL_REMOVED,
         PASSWORD_CHANGED,
         PASSWORD_FORGOTTEN,
+        PREFERENCE_CHANGED,
     }
 )
 
@@ -1698,6 +1706,53 @@ class Catalogue:
             self._connection.execute("DELETE FROM account WHERE id = 1")
             self._log(PASSWORD_FORGOTTEN, actor, detail={"user": removed.user})
         return removed
+
+    # --- the reviewer's preferences ----------------------------------------------------------
+    #
+    # A choice the reviewer makes in the app's Settings follows them to every browser, so the
+    # catalogue holds it (ADR-0030, ``docs/catalogue.md`` §14). ``preferences.py`` names each
+    # preference, its values and its default.
+
+    def preferences(self) -> dict[str, str]:
+        """Every known preference: the value set, or its default when none was set."""
+        rows = self._select("SELECT name, value FROM preferences")
+        return filled_preferences({row["name"]: row["value"] for row in rows})
+
+    def set_preferences(self, changes: Mapping[str, object], *, actor: str) -> dict[str, str]:
+        """Set each preference ``changes`` names to its value, all or none. Returns them all.
+
+        Every change is checked first: no change, an unknown name or a value its preference
+        does not take raises :class:`~image_roll.catalogue.preferences.InvalidPreferenceError`
+        and writes nothing. One transaction writes each row and one ``preference_changed``
+        event per preference whose value changes. A value the preference has already, its
+        default included, is not a change: nothing is written for it.
+        """
+        _require_actor(actor)
+        wanted = checked_preferences(changes)
+        now = _now()
+        with self._transaction():
+            rows = self._connection.execute("SELECT name, value FROM preferences").fetchall()
+            current = filled_preferences({row["name"]: row["value"] for row in rows})
+            for name, value in wanted.items():
+                if current[name] == value:
+                    continue
+                self._connection.execute(
+                    "INSERT INTO preferences (name, value, changed_at, changed_by) "
+                    "VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET "
+                    "value = excluded.value, changed_at = excluded.changed_at, "
+                    "changed_by = excluded.changed_by",
+                    (name, value, _timestamp(now), actor),
+                )
+                self._log(
+                    PREFERENCE_CHANGED,
+                    actor,
+                    old=current[name],
+                    new=value,
+                    detail={"name": name},
+                    at=now,
+                )
+                current[name] = value
+        return current
 
     # --- analysis --------------------------------------------------------------------------
     #

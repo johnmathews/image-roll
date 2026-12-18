@@ -84,12 +84,20 @@ def test_a_photo_with_an_overlay_gets_its_boxes_outline_and_bands(
     assert left < 0.27 < right and top < 0.7 < bottom
     assert subject["edges"] == []
     depth = overlay["depth"]
-    assert set(depth) == {"lines", "bands"}
+    assert set(depth) == {"lines", "bands", "regions"}
     assert [band["band"] for band in depth["bands"]] == ["foreground", "middle", "background"]
+    assert [region["band"] for region in depth["regions"]] == [
+        "foreground",
+        "middle",
+        "background",
+    ]
+    for region in depth["regions"]:
+        assert set(region) == {"band", "outlines"}
+        assert region["outlines"] and all(each[0] == each[-1] for each in region["outlines"])
     assert sum(band["share"] for band in depth["bands"]) == pytest.approx(1, abs=0.001)
     assert [band["subject"] for band in depth["bands"]] == [False, True, False]
     assert len(depth["lines"]) == 2
-    # Small enough to fetch on every move: about a kilobyte.
+    # Small enough to fetch on every move: about 2 KB with the regions.
     assert len(response.content) < 4096
 
 

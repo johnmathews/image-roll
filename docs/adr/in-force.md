@@ -1,6 +1,6 @@
 # Decisions in force
 
-**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-17 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
+**Status:** active. **Last updated:** 2026-12-19. **Last verified:** 2026-12-19 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
 
 > Purpose
 >
@@ -71,7 +71,9 @@
 
 - The first Edit view (not built yet, #14) edits a shot's JPG or HEIC; a RAW alone shows Edit switched off. An edited render goes to Immich as its own asset, stacked on the shot's originals with the render as cover, and carries the roll's tag; the originals go to Immich unchanged and stay in `library/`. (0023, 0024)
 
-- **In force:** 0007, 0011, 0013, 0016, 0017, 0020, 0022, 0023, 0024
+- The reviewer's preferences, such as the depth overlay's colours (`depth_colours`: `hues` by default, or `ramp`), belong to the account: the catalogue's `preferences` table holds one row per preference set, and every browser reads the same value through `GET` and `PUT /api/preferences`. The names, values and defaults are in `image_roll.catalogue.preferences`, never in the schema, so a new one needs no migration. A change is all or none, and a name or value not taken is `422 preference_invalid`. The theme stays per browser. Schema 8 is one-way. (0030)
+
+- **In force:** 0007, 0011, 0013, 0016, 0017, 0020, 0022, 0023, 0024, 0030
 
 ## 6. Versions
 
