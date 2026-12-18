@@ -72,6 +72,18 @@ afterEach(() => {
 })
 
 describe('the weights panel', () => {
+  it.each([
+    ['placement', 'Subject placement', 'cut off by an edge lowest'],
+    ['subject_size', 'Subject size', 'At 0 it scores nothing'],
+    ['aesthetic', 'Aesthetic score', 'thin sample'],
+    ['subject_prominence', 'Subject prominence', 'things that compete'],
+    ['depth', 'Depth', 'near, middle and far'],
+  ])('names the %s signal and says what moves it', async (key, name, hint) => {
+    const { wrapper } = await panel(['sharpness', key])
+    expect(wrapper.get(`label[for="weight-${key}"]`).text()).toBe(name)
+    expect(wrapper.get(`#weight-${key}-hint`).text()).toContain(hint)
+  })
+
   it('has one slider per signal, then the blur floor, each with its range and hint', async () => {
     const { wrapper } = await panel([
       'sharpness',

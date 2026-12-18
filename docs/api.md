@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-18. **Last verified:** 2026-12-16 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-18. **Last verified:** 2026-12-18 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -640,6 +640,10 @@ Finds shots by what the catalogue knows about them. The search panel calls it as
    | --- | --- |
    | `blurry`, `soft`, `exact duplicate` or `duplicate`, `highlights clipped` or `highlights` or `clipped`, `shadows crushed` or `shadows` or `crushed` | that shows the reason in `reasons` |
    | `eyes closed` or `closed eyes` or `eyes` | that shows "Eyes closed" in `reasons`, alone or with its count of faces, "Eyes closed (2 of 5 faces)" ([analysis.md](analysis.md) §4.2) |
+   | `subject cut off` or `cut off` | that shows "Subject cut off" in `reasons` ([analysis.md](analysis.md) §4.4) |
+   | `cluttered` or `clutter` | that shows "Cluttered" in `reasons` |
+   | `flat depth` or `flat` | that shows "Flat depth" in `reasons` |
+   | `subject in a softer layer`, `softer layer` or `soft layer` | that shows "Subject in a softer layer" in `reasons` |
    | `kept`, `undecided`, `rejected` | whose `state` it is |
    | `pick` | that the analysis suggests as its group's pick |
    | `video`, `videos` | that is a video |

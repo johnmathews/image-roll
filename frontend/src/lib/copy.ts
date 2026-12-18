@@ -1409,6 +1409,26 @@ const SIGNALS: Record<string, SignalCopy> = {
     name: 'Closed eyes',
     hint: 'Lowers the score of a shot with closed eyes and suggests a skip. A hint: you decide.',
   },
+  placement: {
+    name: 'Subject placement',
+    hint: 'Where the subject sits: centred or on a third scores high, elsewhere lower, cut off by an edge lowest.',
+  },
+  subject_size: {
+    name: 'Subject size',
+    hint: 'How much of the frame the subject fills. At 0 it scores nothing: turn it up to count it.',
+  },
+  aesthetic: {
+    name: 'Aesthetic score',
+    hint: 'How good the photo looks, from a model trained on photo ratings. Kept low: it rests on a thin sample.',
+  },
+  subject_prominence: {
+    name: 'Subject prominence',
+    hint: 'How clearly the subject stands out: alone or with supporting things scores high, with things that compete lower.',
+  },
+  depth: {
+    name: 'Depth',
+    hint: 'How clearly the frame splits into near, middle and far, and whether the subject sits in the sharpest layer.',
+  },
 }
 
 const UNSAVED_FILE = 'The tuning file is as it was.'
