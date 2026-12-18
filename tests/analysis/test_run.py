@@ -1072,6 +1072,7 @@ def test_a_first_run_writes_the_tuning_file_with_the_defaults(
         "closed_eyes": 0.1,
         "placement": 0.2,
         "subject_size": 0.0,
+        "subject_prominence": 0.2,
         "aesthetic": 0.1,
     }
 
@@ -1090,6 +1091,7 @@ def test_a_run_with_no_model_signal_reads_a_tuning_file_that_weighs_one(
             "closed_eyes": 2,
             "placement": 0.5,
             "subject_size": 0.25,
+            "subject_prominence": 0.75,
             "aesthetic": 0.75,
         },
     )
@@ -1937,9 +1939,10 @@ def test_a_signal_passes_readings_may_not_take_a_name_another_signal_or_pass_has
 SOURCES = sorted(Path(image_roll.analysis.__file__).parent.glob("*.py"))
 
 #: "canonical" is no camera: the face models' reference face is MediaPipe's canonical face.
+#: Nor is "apple" after "banana": COCO's fruit, a class D-FINE-S finds (``detection.COCO_NAMES``).
 CAMERA_NAMES = re.compile(
-    r"fuji|x100|x-trans|iphone|apple|canon(?!ical)|nikon|sony|leica|olympus|panasonic|pentax|"
-    r"ricoh|sigma|hasselblad|samsung|gopro|\bdji\b",
+    r'fuji|x100|x-trans|iphone|(?<!"banana", ")apple|canon(?!ical)|nikon|sony|leica|olympus|'
+    r"panasonic|pentax|ricoh|sigma|hasselblad|samsung|gopro|\bdji\b",
     re.IGNORECASE,
 )
 #: A file extension written as a string literal, which is how a list of them would appear.
@@ -1962,6 +1965,8 @@ def test_the_camera_check_would_catch_a_camera_name_and_an_extension_list() -> N
     assert CAMERA_NAMES.search("FUJIFILM") is not None
     assert CAMERA_NAMES.search("Canon EOS R5") is not None
     assert CAMERA_NAMES.search("the canonical face") is None
+    assert CAMERA_NAMES.search('"banana", "apple", "sandwich"') is None
+    assert CAMERA_NAMES.search('if make == "Apple":') is not None
     assert EXTENSION_LITERALS.search('RAW = ("raf", "dng")') is not None
     assert EXTENSION_LITERALS.search('if name.endswith(".jpg"):') is not None
     assert EXTENSION_LITERALS.search('image.save(path, "JPEG")') is None
