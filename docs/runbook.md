@@ -1,6 +1,6 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-17. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. `image-roll-upload.timer` and the nudge after `READY` came later. The first nudge (a change to the outbox folder's times) did not start the unit under the guest's systemd 257; the dot-file nudge that replaced it passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) came on 2026-12-14 and has not run on the guest. The analysis with no network (§5) ran on the guest on 2026-12-17 (§8). **Supersedes:** none. **Covers:** `deploy/`.
+**Status:** draft. **Last updated:** 2026-12-18. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. `image-roll-upload.timer` and the nudge after `READY` came later. The first nudge (a change to the outbox folder's times) did not start the unit under the guest's systemd 257; the dot-file nudge that replaced it passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) came on 2026-12-14 and has not run on the guest. The analysis with no network (§5) ran on the guest on 2026-12-17 (§8). **Supersedes:** none. **Covers:** `deploy/`.
 
 > Purpose
 >
@@ -101,6 +101,8 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
 9. **The release with closed eyes, subject sharpness and look-alike groups** (#76) turns on the first model signals and the look-alike pass ([analysis.md](analysis.md) §3.1, §4.2, §4.3). Every `image-roll analyse` then needs the three face models, U²-Net and CLIP, so fetch the model files as the service user after the install and before the next card, with the `models fetch` line of §4. Without them the analysis after each ingest refuses the roll and names the missing files: the roll stays `ingested` and can be approved as it is, and `sudo image-roll-analyse --pending` (item 10) analyses it once the files are there. No migration. U²-Net adds about 0.8 s a photo on the guest and CLIP about 0.07 s. A whole analysis of 150 shots of a real roll (40-megapixel JPGs) took 258 s on the guest with the previews made and 167 s with them reused: about 26 minutes for a roll of 900. The tuning file keeps its weights and takes subject sharpness at its default, 2.4, and `look_alike_similarity` at 0.951: no edit is needed. A roll analysed before the upgrade keeps its groups until `image-roll analyse` runs on it again.
    1. **To back out** to an earlier release, trim the tuning file `<root>/10_cull/weights.json` ([analysis.md](analysis.md) §5) first: this release writes `look_alike_similarity` into it, and `subject_sharpness` and `closed_eyes` under `weights`, and the earlier release refuses a file with a key it does not know, so every `analyse` and re-rank stops. Remove those three keys, or delete the file: the earlier release then writes its defaults, and every weight, blur floor, burst gap and hash distance tuned since is lost.
 10. **The release that blocks analysis's network** (#76) adds `deploy/bin/image-roll-analyse`, which the card script now runs for the analysis after each ingest (§5, [ADR-0026](adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)). Install it with the card script, by the two `deploy/bin` lines of §5, before the next card: the new card script fails its analysis without it, and the roll stays `ingested`. No migration and no settings change. To analyse by hand from now on, use `sudo image-roll-analyse` (§6) rather than `image-roll analyse` as the service user, which has the network.
+11. **The release with composition scoring** (#81) pins three more model files: D-FINE-S, MiDaS v2.1 small and NIMA, about 325 MB together ([ADR-0027](adr/0027-d-fine-s-finds-the-supporting-subjects.md), [ADR-0028](adr/0028-midas-small-reads-the-depth.md), [ADR-0029](adr/0029-nima-scores-the-aesthetics.md)). Fetch them as the service user after the install, with the `models fetch` line of §4: it skips the files already there. Until then `GET /api/health` lists the three in `models_not_ready` and `image-roll models check` exits 1. No migration.
+    1. **To back out** to an earlier release, trim the tuning file `<root>/10_cull/weights.json` first, as in item 9.1: remove `placement` and `subject_size` under `weights`, or delete the file.
 
 ## 4. Configure
 
@@ -113,7 +115,7 @@ sudoedit /etc/image-roll/image-roll.env      # set the root, the Immich server, 
 sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll init'
 sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll paths'
 
-# Fetch the model files analysis runs (about 530 MB), then check them
+# Fetch the model files analysis runs (about 860 MB), then check them
 sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll models fetch'
 sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll models check'
 ```

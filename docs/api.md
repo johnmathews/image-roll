@@ -754,7 +754,7 @@ data: {"answer": "Sharpness is measured on each shot's cached preview…", "sour
 | immich-go | the v0.32.0 release archive for the image's architecture (`amd64` or `arm64`). The `Dockerfile` pins the SHA-256 from the release's own `checksums.txt`, and a download that differs fails the build |
 | User | `image-roll`, uid 10001 |
 | Data | `IMAGE_ROLL_PHOTOS_ROOT=/photos`, declared as a volume |
-| Model files | none: the image has ONNX Runtime and no model file, so its health lists all five in `models_not_ready`. `image-roll models fetch` inside the container puts them beside the catalogue, under `/photos` unless `IMAGE_ROLL_MODELS_DIR` says otherwise ([analysis.md](analysis.md) §11) |
+| Model files | none: the image has ONNX Runtime and no model file, so its health lists all eight in `models_not_ready`. `image-roll models fetch` inside the container puts them beside the catalogue, under `/photos` unless `IMAGE_ROLL_MODELS_DIR` says otherwise ([analysis.md](analysis.md) §11) |
 | Port | 8420 |
 | Health | `GET /api/health` every 30 seconds, asked by Python inside the container |
 | Command | `image-roll serve --host 0.0.0.0 --port 8420` |

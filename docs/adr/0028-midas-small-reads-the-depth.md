@@ -18,7 +18,7 @@ Depth layering (#81) splits a frame into foreground, middle and background. Five
 
 ## 3. Rejected
 
-1. Depth Anything V2 Small at 518 px agreed with 12 of 20 marks, two more than the pick, and costs 2.0 s a photo: about 30 minutes for a roll of 900.
+1. Depth Anything V2 Small at 518 px agreed with 12 of 20 marks, one more than the pick, and costs 2.0 s a photo: about 30 minutes for a roll of 900.
 2. Depth Anything V2 Large did not fit the guest's memory.
 3. The other models agreed with 10 to 12 marks at no gain.
 
