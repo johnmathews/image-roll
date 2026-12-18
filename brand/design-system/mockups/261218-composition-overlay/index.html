@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Composition overlay on the shot view</title>
+<meta name="claude:search" content="A design mockup of three ways to show a photo review app's composition analysis on its single-shot view: object detector boxes that support or compete with the subject, the subject mask, and foreground, middle and background depth bands. Traced lines on the photo, shaded stacking layers, or a map beside the photo, each live on a dark photo and a bright one, in light and dark themes, at desktop and phone width, with keyboard keys and the path from a reason to its layer.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). One question: how the shot view shows
+  what the composition analysis saw (the object detector's boxes, the subject mask, the depth
+  bands), how each is switched on, and how a reason leads to it. Three options, A, B and C, drawn
+  by proto.js in the ShotDetail and ShotTile previews' markup. Every screen is live: click it, then
+  O, M and D switch the layers, and H and L move to the other shot. Every proposed value is a
+  --candidate-* property in proto.css. No colour is new.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-16, 64px);
+    max-width: 1240px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 80ch; }
+  .mockup-head h1, .option h2, .option h3 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .rules { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); max-width: 82ch; }
+  .option { display: grid; gap: var(--space-4, 16px); }
+  .option > p, .option > ul { max-width: 86ch; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  .stage-h { color: var(--ink-secondary); margin: var(--space-2) 0 0; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+  .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+  .flow { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); }
+  .pane { min-width: 0; background: var(--canvas); color: var(--ink); border: 1px solid var(--line);
+          border-radius: var(--radius-lg, 8px); padding: var(--space-3); display: grid; gap: var(--space-2); align-content: start; }
+  .pane-label { color: var(--ink-secondary); margin: 0; }
+  .pane .step { color: var(--ink); margin: 0; }
+  .co-fit { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+  .co-fit .co-device { position: absolute; top: 0; left: 0; }
+  .facts-list { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  table.costs { border-collapse: collapse; width: 100%; }
+  table.costs th, table.costs td { text-align: left; vertical-align: top; padding: var(--space-1-5) var(--space-3) var(--space-1-5) 0; border-bottom: 1px solid var(--line); }
+  table.costs th { color: var(--ink-secondary); font-weight: 400; }
+  .table-wrap { overflow-x: auto; }
+  a { color: var(--ink); text-underline-offset: 3px; }
+  code { font-family: var(--font-mono); font-size: 12px; }
+  kbd.k { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, sans-serif; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @media (max-width: 899px) {
+    .grid2, .flow { grid-template-columns: minmax(0, 1fr); }
+    .grid3 { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-18 · image-roll · open · issue #81, unit W13, gate G2</p>
+    <h1 class="title-1">Composition overlay on the shot view</h1>
+    <p class="body">Phase 2 adds three composition readings, and John picked (D21, b) an overlay on the shot view that shows what each one saw. Which design should the overlay take: how it draws the layers, how each is switched on, and how a reason leads to its layer?</p>
+    <ul class="rules body">
+      <li>The three layers: <strong>Objects</strong>, the object detector’s boxes, each named by its class and marked as the subject, supporting it or competing with it. <strong>Subject mask</strong>, the subject’s outline from U²-Net. <strong>Depth</strong>, the foreground, middle and background bands, and which one holds the subject.</li>
+      <li>The reasons they explain: “Cluttered” (Objects), “Subject cut off” (Subject mask), “Flat depth” (Depth). The names may change after the measurements.</li>
+      <li>The overlay explains a score. It never suggests a skip, and no layer keeps or skips a shot.</li>
+      <li>Stays as it is: the shot view’s layout, its side panel, its keys, the sheet and its tiles. Every option opens the shot with a clean photo, except where B says otherwise.</li>
+      <li>No new colour in any option. Lines are <code>ink</code> over a <code>canvas</code> halo, the pencil mark’s rule, so they hold on a dark photo and a bright one in either theme. Labels are solid tags, as every tag over a photo is.</li>
+      <li>New keys, unused anywhere in the app today: <kbd class="k">O</kbd> Objects, <kbd class="k">M</kbd> Subject mask, <kbd class="k">D</kbd> Depth. The digits are taken by the stars, and S and C follow G.</li>
+    </ul>
+    <p class="body">Try it: click any screen, then press O, M or D, and H or L for the other shot. <a href="try.html">try.html</a> shows one screen at the window’s size, with a switch for the option, the theme, the shot and the width.</p>
+  </header>
+
+  <!-- ===================================================================================== A -->
+  <section class="option" id="a" data-recommended aria-labelledby="a-h">
+    <div class="option-head"><h2 class="title-2" id="a-h">A. Traced lines, one layer at a time</h2><span class="label option-tag">Option A</span></div>
+    <p class="body">A row under the photo, “Overlay”, holds three toggles. One layer shows at a time, drawn in lines only: a box round each object (solid for the subject and what supports it, dashed for what competes), the subject’s outline, and dotted lines where one depth band meets the next. The photo is never tinted or veiled. Under the row, a legend says what the lines mean.</p>
+    <ul class="facts-list body">
+      <li><strong>Keys:</strong> O, M or D shows that layer in place of the one shown. The same key again hides it. The layer stays on through H and L, so a whole group can be checked for one thing. Esc back to the sheet turns it off.</li>
+      <li><strong>From a reason:</strong> each composition reason in the side panel is a button with its layer’s key: “Subject cut off · Show · M”. The tile is unchanged.</li>
+      <li><strong>On a phone:</strong> the row is three 36px buttons under the photo, with the legend under them.</li>
+      <li><strong>Cost:</strong> one layer at a time, so “Cluttered” and “Flat depth” are never seen together. ShotDetail’s rule “the photo carries the formats tag and nothing else” gains “until the reviewer turns a layer on”.</li>
+    </ul>
+    <p class="label stage-h">Desktop, 1000px: each layer on both shots, dark theme on the left, light on the right</p>
+    <div class="grid2">
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Objects · dark theme · night shot</p><div class="co-fit"><div data-screen='{"opt":"A","photo":"night","layers":["objects"],"h":640}'></div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Objects · light theme · snow shot</p><div class="co-fit"><div data-screen='{"opt":"A","photo":"snow","layers":["objects"],"h":640}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Subject mask · dark theme · snow shot</p><div class="co-fit"><div data-screen='{"opt":"A","photo":"snow","layers":["mask"],"h":640}'></div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Subject mask · light theme · night shot</p><div class="co-fit"><div data-screen='{"opt":"A","photo":"night","layers":["mask"],"h":640}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Depth · dark theme · night shot</p><div class="co-fit"><div data-screen='{"opt":"A","photo":"night","layers":["depth"],"h":640}'></div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Depth · light theme · snow shot</p><div class="co-fit"><div data-screen='{"opt":"A","photo":"snow","layers":["depth"],"h":640}'></div></div></div>
+    </div>
+    <p class="label stage-h">Phone, 390px</p>
+    <div class="grid3">
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Objects · dark · night</p><div class="co-fit"><div data-screen='{"opt":"A","photo":"night","layers":["objects"],"phone":true,"h":760}'></div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Subject mask · light · snow</p><div class="co-fit"><div data-screen='{"opt":"A","photo":"snow","layers":["mask"],"phone":true,"h":760}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Depth · dark · snow</p><div class="co-fit"><div data-screen='{"opt":"A","photo":"snow","layers":["depth"],"phone":true,"h":760}'></div></div></div>
+    </div>
+    <p class="label stage-h">From a reason to its layer (dark theme)</p>
+    <div class="flow">
+      <div class="pane" data-theme="dark"><p class="caption step">1. On the sheet the tile says why, as today. ⏎ opens the shot.</p><div class="co-fit"><div data-screen='{"opt":"A","step":"sheet","w":440}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption step">2. The photo opens clean. “Subject cut off” is a button with M.</p><div class="co-fit"><div data-screen='{"opt":"A","photo":"snow","focusReason":"Subject cut off","h":600}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption step">3. M, or a press on the reason, draws the mask. Where it meets the edge is drawn heavier.</p><div class="co-fit"><div data-screen='{"opt":"A","photo":"snow","layers":["mask"],"focusReason":"Subject cut off","h":600}'></div></div></div>
+    </div>
+  </section>
+
+  <!-- ===================================================================================== B -->
+  <section class="option" id="b" aria-labelledby="b-h">
+    <div class="option-head"><h2 class="title-2" id="b-h">B. Shaded layers that stack, on for the shot’s reasons</h2><span class="label option-tag">Option B</span></div>
+    <p class="body">An “Overlay” section in the side panel holds three checkboxes, and the layers stack. Each shades the photo as well as drawing on it: the Subject mask veils everything that is not the subject in <code>canvas</code>, competing objects are hatched, and the depth bands that do not hold the subject are hatched, the foreground densely and the background loosely. A shot with a composition reason opens with that reason’s layers already on.</p>
+    <ul class="facts-list body">
+      <li><strong>Keys:</strong> O, M and D each turn their layer on or off, in any mix. H and L open the next shot with its own reasons’ layers on.</li>
+      <li><strong>From a reason:</strong> automatic. The section says “On for this shot’s reasons: Subject cut off, Flat depth.” The tile is unchanged.</li>
+      <li><strong>On a phone:</strong> the section moves under the photo.</li>
+      <li><strong>Cost:</strong> a photo with a composition reason opens marked up, which reads as a verdict on it, against “composition scores never decide”. The veil and the hatching hide part of the photo the reviewer is judging. ShotDetail’s clean photo, and the “No photo dims” rule of the sheet, both give way.</li>
+    </ul>
+    <p class="label stage-h">Desktop, 1000px: each layer on both shots, dark theme on the left, light on the right</p>
+    <div class="grid2">
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Objects · dark theme · night shot</p><div class="co-fit"><div data-screen='{"opt":"B","photo":"night","layers":["objects"],"h":640}'></div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Objects · light theme · snow shot</p><div class="co-fit"><div data-screen='{"opt":"B","photo":"snow","layers":["objects"],"h":640}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Subject mask · dark theme · snow shot</p><div class="co-fit"><div data-screen='{"opt":"B","photo":"snow","layers":["mask"],"h":640}'></div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Subject mask · light theme · night shot</p><div class="co-fit"><div data-screen='{"opt":"B","photo":"night","layers":["mask"],"h":640}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Depth · dark theme · night shot</p><div class="co-fit"><div data-screen='{"opt":"B","photo":"night","layers":["depth"],"h":640}'></div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Depth · light theme · snow shot</p><div class="co-fit"><div data-screen='{"opt":"B","photo":"snow","layers":["depth"],"h":640}'></div></div></div>
+    </div>
+    <p class="label stage-h">Phone, 390px</p>
+    <div class="grid3">
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Objects · dark · night</p><div class="co-fit"><div data-screen='{"opt":"B","photo":"night","layers":["objects"],"phone":true,"h":760}'></div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Subject mask · light · snow</p><div class="co-fit"><div data-screen='{"opt":"B","photo":"snow","layers":["mask"],"phone":true,"h":760}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Depth · dark · snow</p><div class="co-fit"><div data-screen='{"opt":"B","photo":"snow","layers":["depth"],"phone":true,"h":760}'></div></div></div>
+    </div>
+    <p class="label stage-h">From a reason to its layer (dark theme)</p>
+    <div class="flow">
+      <div class="pane" data-theme="dark"><p class="caption step">1. On the sheet the tile says why, as today. ⏎ opens the shot.</p><div class="co-fit"><div data-screen='{"opt":"B","step":"sheet","w":440}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption step">2. It opens with the layers of its two reasons on, stacked: Subject mask and Depth.</p><div class="co-fit"><div data-screen='{"opt":"B","photo":"snow","auto":true,"h":600}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption step">3. L: the next shot opens with its own reason’s layer, Objects for “Cluttered”.</p><div class="co-fit"><div data-screen='{"opt":"B","photo":"night","auto":true,"h":600}'></div></div></div>
+    </div>
+  </section>
+
+  <!-- ===================================================================================== C -->
+  <section class="option" id="c" aria-labelledby="c-h">
+    <div class="option-head"><h2 class="title-2" id="c-h">C. A map beside the photo</h2><span class="label option-tag">Option C</span></div>
+    <p class="body">The large photo stays clean, as ShotDetail says today. A “Composition” section in the side panel holds a map: a grey copy of the photo under a <code>canvas</code> veil, 248px wide, with one layer drawn on it. Because the map’s ground is always close to <code>canvas</code>, it reads the same on a dark photo and a bright one, and needs no halo.</p>
+    <ul class="facts-list body">
+      <li><strong>Keys:</strong> O, M or D picks the map’s layer. One layer always shows; nothing is drawn on the photo.</li>
+      <li><strong>From a reason:</strong> each composition reason is a button, “Flat depth · Show on the map · D”, that picks its layer. The tile is unchanged.</li>
+      <li><strong>On a phone:</strong> the map sits in the panel under the photo, after the reasons, 366px wide. The photo and the map are never on screen together there.</li>
+      <li><strong>Cost:</strong> small. At 248px a cut-off edge or a thin foreground band is hard to see, and the eye goes back and forth between the map and the photo. No rule changes.</li>
+    </ul>
+    <p class="label stage-h">Desktop, 1000px: each layer on both shots, dark theme on the left, light on the right</p>
+    <div class="grid2">
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Objects · dark theme · night shot</p><div class="co-fit"><div data-screen='{"opt":"C","photo":"night","map":"objects","h":640}'></div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Objects · light theme · snow shot</p><div class="co-fit"><div data-screen='{"opt":"C","photo":"snow","map":"objects","h":640}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Subject mask · dark theme · snow shot</p><div class="co-fit"><div data-screen='{"opt":"C","photo":"snow","map":"mask","h":640}'></div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Subject mask · light theme · night shot</p><div class="co-fit"><div data-screen='{"opt":"C","photo":"night","map":"mask","h":640}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Depth · dark theme · night shot</p><div class="co-fit"><div data-screen='{"opt":"C","photo":"night","map":"depth","h":640}'></div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Depth · light theme · snow shot</p><div class="co-fit"><div data-screen='{"opt":"C","photo":"snow","map":"depth","h":640}'></div></div></div>
+    </div>
+    <p class="label stage-h">Phone, 390px, scrolled to the map</p>
+    <div class="grid3">
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Objects · dark · night</p><div class="co-fit"><div data-screen='{"opt":"C","photo":"night","map":"objects","phone":true,"h":760,"scrollTo":".detail-side"}'></div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Subject mask · light · snow</p><div class="co-fit"><div data-screen='{"opt":"C","photo":"snow","map":"mask","phone":true,"h":760,"scrollTo":".detail-side"}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Depth · dark · snow</p><div class="co-fit"><div data-screen='{"opt":"C","photo":"snow","map":"depth","phone":true,"h":760,"scrollTo":".detail-side"}'></div></div></div>
+    </div>
+    <p class="label stage-h">From a reason to its layer (dark theme)</p>
+    <div class="flow">
+      <div class="pane" data-theme="dark"><p class="caption step">1. On the sheet the tile says why, as today. ⏎ opens the shot.</p><div class="co-fit"><div data-screen='{"opt":"C","step":"sheet","w":440}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption step">2. The photo is clean; the map shows Objects. “Flat depth” is a button with D.</p><div class="co-fit"><div data-screen='{"opt":"C","photo":"snow","map":"objects","focusReason":"Flat depth","h":600,"scrollTo":".reasons-list"}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption step">3. D, or a press on the reason, puts the depth bands on the map.</p><div class="co-fit"><div data-screen='{"opt":"C","photo":"snow","map":"depth","focusReason":"Flat depth","h":600,"scrollTo":".reasons-list"}'></div></div></div>
+    </div>
+  </section>
+
+  <!-- ============================================================================= Compared -->
+  <section class="option" aria-labelledby="all-h">
+    <h2 class="title-2" id="all-h">What each one costs</h2>
+    <div class="table-wrap">
+      <table class="costs caption">
+        <thead><tr><th scope="col"></th><th scope="col">A. Traced lines</th><th scope="col">B. Shaded, stacked</th><th scope="col">C. Map beside</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Where it draws</th><td>On the photo, lines only</td><td>On the photo, lines, a veil and hatching</td><td>On a grey copy in the side panel</td></tr>
+          <tr><th scope="row">Layers at once</th><td>One</td><td>Any mix of the three</td><td>One, always one</td></tr>
+          <tr><th scope="row">When the shot opens</th><td>Clean</td><td>Its reasons’ layers on</td><td>Clean; the map shows Objects</td></tr>
+          <tr><th scope="row">From a reason</th><td>A button per reason, with its key</td><td>Automatic</td><td>A button per reason, with its key</td></tr>
+          <tr><th scope="row">Keys</th><td>O, M, D: show, or hide when shown</td><td>O, M, D: each on or off</td><td>O, M, D: pick the map’s layer</td></tr>
+          <tr><th scope="row">Large view (E)</th><td>The same keys and lines</td><td>The same keys and shading</td><td>No overlay</td></tr>
+          <tr><th scope="row">On a phone</th><td>Three buttons under the photo</td><td>The section under the photo</td><td>The map in the panel, below the photo</td></tr>
+          <tr><th scope="row">Rule it changes</th><td>ShotDetail: the photo carries a layer when asked</td><td>ShotDetail’s clean photo, and “No photo dims”</td><td>None</td></tr>
+          <tr><th scope="row">New token</th><td>None</td><td>None</td><td>None</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul class="facts-list body">
+      <li>Recommended: A. The reviewer asks for a layer, sees it at full size on the photo, and the photo stays as the camera made it everywhere a line is not. One layer at a time keeps a busy photo readable, and the layer staying on through H and L lets a group be checked for one thing.</li>
+      <li>No option tells one kind of line from another by hue: solid, dashed, dotted and heavy lines, and words on every tag. Each works in greys.</li>
+      <li>Every option leaves video, a shot with no preview and a shot analysed before the release with no overlay: the toggles are absent and nothing says an error.</li>
+    </ul>
+    <p class="label stage-h">Measured (light, dark)</p>
+    <ul class="measures caption" aria-label="Contrast of the overlay's colours">
+      <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="4.5">A and B: the line on its halo, and a tag’s words</li>
+      <li data-fg="var(--ink)" data-bg="#0b0e17">The line alone on the night sky (no minimum: the halo carries it)</li>
+      <li data-fg="var(--ink)" data-bg="#f3f4f2">The line alone on the snow (no minimum: the halo carries it)</li>
+      <li data-fg="var(--canvas)" data-bg="#0b0e17">The halo on the night sky</li>
+      <li data-fg="var(--canvas)" data-bg="#f3f4f2">The halo on the snow</li>
+      <li data-fg="var(--ink)" data-bg="var(--tile)" data-min="4.5">A toggle that is on: its words</li>
+      <li data-fg="var(--control-border)" data-bg="var(--tile)" data-min="3">A toggle that is on: its border</li>
+      <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="4.5">C: a line on the map’s veil (canvas at 60% over the grey copy, so the copy moves it a little)</li>
+    </ul>
+  </section>
+</main>
+
+<script src="proto.js"></script>
+<script>CO.mountAll()</script>
+<script>
+  // Measures: for each <li data-fg data-bg data-min>, the WCAG contrast of the two colours in each
+  // theme, written after the label.
+  (() => {
+    const rgb = (value, scope, theme) => {
+      const probe = document.createElement('span')
+      probe.dataset.theme = theme
+      probe.style.color = value
+      scope.append(probe)
+      const computed = getComputedStyle(probe).color
+      probe.remove()
+      const parts = computed.match(/-?[\d.]+(e-?\d+)?/g).map(Number)
+      return computed.startsWith('color(') ? parts.slice(0, 3).map((c) => c * 255) : parts.slice(0, 3)
+    }
+    const lum = (c3) => c3
+      .map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    for (const li of document.querySelectorAll('.measures li[data-fg]')) {
+      const scope = li.closest('.option') || document.body
+      const min = Number(li.dataset.min || 0)
+      const results = ['light', 'dark'].map((theme) => {
+        const r = ratio(rgb(li.dataset.fg, scope, theme), rgb(li.dataset.bg, scope, theme))
+        return { theme, r, ok: !min || r >= min }
+      })
+      li.dataset.pass = results.every((x) => x.ok) ? 'yes' : 'no'
+      li.append(`: ${results.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.ok ? '' : ' (below ' + min + ':1)'}`).join(', ')}`)
+    }
+  })()
+</script>

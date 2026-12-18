@@ -269,8 +269,8 @@ The order was set on 2026-12-17: finish the model signals, then RAW and presets,
 | Phase | State | Tracking issue |
 |-------|-------|----------------|
 | 0 Ingest | Done | none |
-| 1 Culling, first version | Most of it built. The model signals are next | [#76](https://github.com/johnmathews/image-roll/issues/76) |
-| 2 Composition scoring | Not started | filed when it starts |
+| 1 Culling, first version | Built and deployed. John's test on a real roll is next | [#76](https://github.com/johnmathews/image-roll/issues/76) |
+| 2 Composition scoring | Models picked; building the signals | [#81](https://github.com/johnmathews/image-roll/issues/81) |
 | 3 RAW and presets | Not started | filed when it starts |
 | 4 Edits | Designed (mockup picked, ADR-0023, ADR-0024) | [#14](https://github.com/johnmathews/image-roll/issues/14) |
 | iPhone ingest | Deferred (decision 13) | none |
