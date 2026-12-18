@@ -2,7 +2,7 @@
 
 **Question:** the shot view needs an overlay that shows what the composition analysis saw: the object detector's boxes, the subject mask and the depth bands. How should it draw them, how is each layer switched on, and how does a reason ("Cluttered", "Subject cut off", "Flat depth") lead to its layer? These stay as they are: the shot view's layout and side panel, its keys, the sheet and its tiles, and the rule that composition scores never decide for the reviewer.
 
-**Status:** open
+**Status:** decided (2026-12-18): A, traced lines one layer at a time. Built in W14 as CompositionOverlay.
 
 **Link:** https://claude.ai/artifact/TSauAZb22PCkaU1BZtyta6 (private, created 2026-12-18; slug `d6201735-136f-4f5d-acff-f9f566a8441b`).
 

@@ -13,7 +13,7 @@ The direction is Safelight with grease-pencil marks: warm near-black surfaces, o
 
 ## 2. The design system
 
-The design system is a private claude.ai artifact: <https://claude.ai/artifact/PXMu14tLrbx2CHuyHdmbGb>. `brand/design-system/SYSTEM.md` records the same URL. It holds the brand book, the tokens in 2 themes (dark first, then light), 30 components with live previews and guidelines, a cover, and the assets. Agents designing for image-roll read its README first.
+The design system is a private claude.ai artifact: <https://claude.ai/artifact/PXMu14tLrbx2CHuyHdmbGb>. `brand/design-system/SYSTEM.md` records the same URL. It holds the brand book, the tokens in 2 themes (dark first, then light), 31 components with live previews and guidelines, a cover, and the assets. Agents designing for image-roll read its README first.
 
 Its source lives in this repository, at the same paths the artifact uses.
 
@@ -71,4 +71,4 @@ A visual change starts as a mockup and waits for a pick before any code. Each qu
 | [261213-lists-not-prose](../brand/design-system/mockups/261213-lists-not-prose/README.md) | How a message with several facts is written | A: a heading and plain bullets, "discarded" in review and "rejected" once approved (2026-12-14). Built in every message with several facts: the bullet and indent in foundations.md, the words in voice.md ([brand design](brand-design.md) §10, calls 62 and 63) |
 | [261215-current-frame](../brand/design-system/mockups/261215-current-frame/README.md) | How to see which shot is current on the contact sheet | A: the current shot's focus ring at 4px, the keep ring's weight; controls keep 2px (2026-12-15). Built in ShotTile ([brand design](brand-design.md) §10, call 89) |
 | [261217-weight-sliders](../brand/design-system/mockups/261217-weight-sliders/README.md) | Where the scoring weights live in the review app | A: a panel beside the review view, where the Pick tags move as a slider moves; the blur floor runs 0 to 0.5 (2026-12-17). Built as WeightSlider and the review app's weights panel, with every weight 0 to 3 (D16) ([frontend.md](frontend.md) §15) |
-| [261218-composition-overlay](../brand/design-system/mockups/261218-composition-overlay/README.md) | How the shot view shows the detector's boxes, the subject mask and the depth bands (#81, D21) | Picked 2026-12-18: A, traced lines one layer at a time (#81, G2) |
+| [261218-composition-overlay](../brand/design-system/mockups/261218-composition-overlay/README.md) | How the shot view shows the detector's boxes, the subject mask and the depth bands (#81, D21) | Picked 2026-12-18: A, traced lines one layer at a time (#81, G2). Built as CompositionOverlay with O, M and D on the shot view and the large view, the data in the preview cache (D24), the layer kept through L and H (D25) and drawn in the large view too (D26) ([brand design](brand-design.md) §10, calls 91 and 92) |
