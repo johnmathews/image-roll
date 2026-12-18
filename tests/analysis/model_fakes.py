@@ -3,8 +3,9 @@
 The ``onnx`` package is not a dependency, so :func:`identity_model` writes the protobuf by hand.
 The fakes stand in for ONNX Runtime and for real model files: :class:`FakeOpener` opens a
 :class:`FakeSession` for any pinned file and notes when each one is freed, so a test can see
-that a run holds one model signal's sessions at a time. :class:`FakeLookAlikes` is a look-alike
-pass whose embeddings are made to order. No fake reads a model file.
+that a run holds one model signal's sessions at a time. :class:`FakeSignalPass` is a signal pass
+whose readings and shared results are made to order, and :class:`FakeLookAlikes` a look-alike
+pass whose embeddings are. No fake reads a model file.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import weakref
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -19,8 +21,9 @@ import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
 
+from image_roll.analysis.model_passes import Measure, Shared
 from image_roll.analysis.models import ModelFile, OnnxSession
-from image_roll.analysis.signals import Reading
+from image_roll.analysis.signals import Reading, Weighted
 
 # --- a tiny ONNX model, written by hand ------------------------------------------------------
 #
@@ -183,6 +186,72 @@ def in_turn(*scores: float | None) -> Scorer:
     """A scorer that gives ``scores`` to the previews in the order it sees them."""
     left = list(scores)
     return lambda _preview: left.pop(0)
+
+
+@dataclass(frozen=True, slots=True)
+class Weight:
+    """A reading a signal pass declares: its name and default weight, a ``Weighted``."""
+
+    name: str
+    default_weight: float = 0.0
+
+
+#: What a :class:`FakeSignalPass` makes of one preview and its shot's shared results.
+type Look = Measure
+
+
+def says_nothing(_preview: Image.Image, _shared: Shared) -> Mapping[str, Reading]:
+    """A look with no reading and nothing to hand on."""
+    return {}
+
+
+class FakeSignalPass:
+    """A signal pass over fake sessions.
+
+    ``look`` turns each preview and its shot's shared results into the pass's readings by name,
+    and may read or hand on shared results through them. The pass notes what each load was
+    given, the size of each preview it measured and which sessions were open while it did.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        files: tuple[ModelFile, ...],
+        *,
+        opener: FakeOpener,
+        readings: Sequence[Weighted] = (),
+        reads: Sequence[str] = (),
+        gives: Sequence[str] = (),
+        look: Look = says_nothing,
+    ) -> None:
+        self.name = name
+        self.files = files
+        self.readings: tuple[Weighted, ...] = tuple(readings)
+        self.reads: tuple[str, ...] = tuple(reads)
+        self.gives: tuple[str, ...] = tuple(gives)
+        self._opener = opener
+        self._look = look
+        #: The names of the sessions each load was given, in order.
+        self.loads: list[list[str]] = []
+        #: The size of each preview measured, in order.
+        self.sizes: list[tuple[int, int]] = []
+        #: The sessions open while each preview was measured.
+        self.live: list[frozenset[str]] = []
+
+    def load(self, sessions: Sequence[OnnxSession]) -> Measure:
+        self.loads.append(
+            [session.name for session in sessions if isinstance(session, FakeSession)]
+        )
+
+        def measure(preview: Image.Image, shared: Shared) -> Mapping[str, Reading]:
+            # The sessions stay with the measure, as a real pass's do.
+            assert len(sessions) == len(self.files)
+            assert preview.mode == "RGB"
+            self.sizes.append(preview.size)
+            self.live.append(frozenset(self._opener.live))
+            return self._look(preview, shared)
+
+        return measure
 
 
 def unit(degrees: float) -> NDArray[np.float32]:
