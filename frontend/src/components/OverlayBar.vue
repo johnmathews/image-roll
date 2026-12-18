@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * The overlay's row under the photo and the legend under it (components/CompositionOverlay/
- * README.md): "Overlay", then Objects O, Subject mask M and Depth D, the layer shown pressed;
+ * README.md): "Overlay", then Objects O, Subject mask S and Depth D, the layer shown pressed;
  * then what its lines mean, one fact, and that the overlay keeps and skips nothing.
  *
  * Below 640px the row is a grid of three 36px buttons that take presses over 52px, with no

@@ -734,7 +734,7 @@ export const actions = {
   keyboardShortcuts: 'Keyboard shortcuts',
   fullScreen: 'Full screen',
   shotBelowOrAbove: 'Shot below or above',
-  /** O, M and D: a layer of the composition overlay, one at a time. */
+  /** O, S and D: a layer of the composition overlay, one at a time. */
   overlayObjects: 'Show or hide objects',
   overlayMask: 'Show or hide the subject mask',
   overlayDepth: 'Show or hide depth',
@@ -769,7 +769,7 @@ export const shortcuts = {
     rollOrder: 'In the roll list’s order',
     thisList: 'This list',
     everyCommand: 'Every command, with a key or without',
-    /** O, M and D: on a photo that has an overlay. */
+    /** O, S and D: on a photo that has an overlay. */
     overlay: 'Overlay. The same key again hides it',
   },
   none: (query: string): string => `No shortcut matches “${query}”.`,

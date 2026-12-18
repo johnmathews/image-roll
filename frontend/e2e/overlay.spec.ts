@@ -33,8 +33,8 @@ async function openShot(page: Page, demo: Demo, name: string): Promise<void> {
   await page.goto(`${demo.url}/rolls/${DEMO_ROLL}/shots/${await shotId(demo, name)}`)
   await expect(page.locator('[data-part="detail-photo"] img')).toBeVisible()
   await settled(page)
-  // O, M and D take effect once the shot's overlay has loaded, which its row of buttons shows:
-  // a key pressed before that does nothing, so wait for the row on a shot that has one.
+  // A layer shows once the shot's overlay has loaded, which its row of buttons shows: wait for
+  // the row on a shot that has one, so a check after a key sees the layer drawn.
   if (name !== MOUNTAIN) await expect(row(page)).toBeVisible()
 }
 
@@ -60,13 +60,13 @@ async function violations(page: Page): Promise<string[]> {
   )
 }
 
-test('each layer draws on a photo with an overlay, and O, M and D switch it by keyboard', async ({
+test('each layer draws on a photo with an overlay, and O, S and D switch it by keyboard', async ({
   page,
   demo,
 }) => {
   await openShot(page, demo, CAFE)
   await expect(drawn(page)).toHaveCount(0)
-  await expect(row(page).getByRole('button')).toHaveText(['ObjectsO', 'Subject maskM', 'DepthD'])
+  await expect(row(page).getByRole('button')).toHaveText(['ObjectsO', 'Subject maskS', 'DepthD'])
 
   await page.keyboard.press('o')
   await expect(drawn(page)).toHaveAttribute('data-layer', 'objects')
@@ -80,7 +80,7 @@ test('each layer draws on a photo with an overlay, and O, M and D switch it by k
   await expect(drawn(page).locator('path.ink.competes')).toHaveCount(2)
   await expect(legend(page)).toContainText('2 objects compete with the subject.')
 
-  await page.keyboard.press('m')
+  await page.keyboard.press('s')
   await expect(drawn(page)).toHaveAttribute('data-layer', 'mask')
   await expect(layerButton(page, 'Objects')).toHaveAttribute('aria-pressed', 'false')
   await expect(tags(page)).toHaveText(['Subject'])
@@ -137,7 +137,7 @@ test('the layer stays on through L and H and the large view, and Esc back to the
 
   await page.keyboard.press('e')
   await expect(largeDrawn(page)).toHaveAttribute('data-layer', 'depth')
-  await page.keyboard.press('m')
+  await page.keyboard.press('s')
   await expect(largeDrawn(page)).toHaveAttribute('data-layer', 'mask')
   await page.keyboard.press('e')
   await expect(largeDrawn(page)).toHaveCount(0)
@@ -155,7 +155,7 @@ test('the subject mask meets the edge with a heavier line, and lies on the photo
   demo,
 }) => {
   await openShot(page, demo, FOREST)
-  await page.keyboard.press('m')
+  await page.keyboard.press('s')
 
   await expect(drawn(page).locator('path.ink.edge')).toHaveCount(2)
   await expect(tags(page)).toHaveText(['Subject', 'At the top edge', 'At the bottom edge'])
@@ -215,7 +215,7 @@ test('a photo with no overlay shows no row, takes no key and shows no error', as
   await expect(row(page)).toHaveCount(0)
   await page.keyboard.press('o')
   await page.keyboard.press('e')
-  await page.keyboard.press('m')
+  await page.keyboard.press('s')
   await expect(page.locator('[data-part="overlay"]')).toHaveCount(0)
   await expect(errorBanners(page)).toHaveCount(0)
   expect(failures).toEqual([])
@@ -278,5 +278,106 @@ test.describe('on a phone', () => {
       expect(reach).toBeGreaterThanOrEqual(52)
       await expect(button.locator('kbd')).toBeHidden()
     }
+  })
+})
+
+// W15 (#81): any layer key shows its layer at once, whatever layer is shown, in the shot view and
+// in the large view, and the key of the layer shown hides it.
+test.describe('a layer key switches straight to its layer', () => {
+  const layers = { o: 'objects', s: 'mask', d: 'depth' } as const
+  for (const [from, to] of [
+    ['d', 'o'],
+    ['d', 's'],
+    ['o', 'd'],
+    ['o', 's'],
+    ['s', 'o'],
+    ['s', 'd'],
+  ] as const) {
+    test(`${from.toUpperCase()} then ${to.toUpperCase()}, in the shot view and the large view`, async ({
+      page,
+      demo,
+    }) => {
+      await openShot(page, demo, CAFE)
+      await page.keyboard.press(from)
+      await expect(drawn(page)).toHaveAttribute('data-layer', layers[from])
+      await page.keyboard.press(to)
+      await expect(drawn(page)).toHaveAttribute('data-layer', layers[to])
+      await page.keyboard.press(to)
+      await expect(drawn(page)).toHaveCount(0)
+
+      await page.keyboard.press('e')
+      await expect(page.locator('[data-part="large-photo"]')).toBeVisible()
+      await page.keyboard.press(from)
+      await expect(largeDrawn(page)).toHaveAttribute('data-layer', layers[from])
+      await page.keyboard.press(to)
+      await expect(largeDrawn(page)).toHaveAttribute('data-layer', layers[to])
+      await page.keyboard.press(to)
+      await expect(largeDrawn(page)).toHaveCount(0)
+    })
+  }
+
+  test('G then S still goes to Settings from the shot view and the large view', async ({
+    page,
+    demo,
+  }) => {
+    for (const large of [false, true]) {
+      await openShot(page, demo, CAFE)
+      if (large) {
+        await page.keyboard.press('e')
+        await expect(page.locator('[data-part="large-photo"]')).toBeVisible()
+      }
+      await page.keyboard.press('g')
+      await page.keyboard.press('s')
+      await expect(page).toHaveURL(`${demo.url}/settings`)
+      await expect(page.locator('[data-part="overlay"]')).toHaveCount(0)
+    }
+  })
+
+  /** Holds every overlay request back until `release` is called. */
+  async function holdOverlays(page: Page): Promise<() => void> {
+    let release!: () => void
+    const held = new Promise<void>((done) => (release = done))
+    await page.route('**/api/shots/*/overlay', async (route) => {
+      await held
+      await route.continue()
+    })
+    return release
+  }
+
+  // John's report: with Depth on, O pressed on the next shot before its overlay had come did
+  // nothing, and Depth came up once it had.
+  test('a key pressed while the next shot’s overlay loads takes effect when it comes', async ({
+    page,
+    demo,
+  }) => {
+    await openShot(page, demo, CAFE)
+    await page.keyboard.press('d')
+    await expect(drawn(page)).toHaveAttribute('data-layer', 'depth')
+    const release = await holdOverlays(page)
+
+    await page.keyboard.press('l')
+    await expect(page).not.toHaveURL(new RegExp(`/shots/${await shotId(demo, CAFE)}$`))
+    await expect(row(page)).toHaveCount(0)
+    await page.keyboard.press('o')
+    release()
+    await expect(row(page)).toBeVisible()
+    await expect(drawn(page)).toHaveAttribute('data-layer', 'objects')
+  })
+
+  test('the same in the large view over the contact sheet', async ({ page, demo }) => {
+    await openShot(page, demo, CAFE)
+    await page.keyboard.press('Escape')
+    await expect(page).toHaveURL(new RegExp(`/rolls/${DEMO_ROLL}$`))
+    await page.keyboard.press('e')
+    await expect(page.locator('[data-part="large-photo"]')).toBeVisible()
+    await page.keyboard.press('d')
+    await expect(largeDrawn(page)).toHaveAttribute('data-layer', 'depth')
+    const release = await holdOverlays(page)
+
+    await page.keyboard.press('l')
+    await expect(largeDrawn(page)).toHaveCount(0)
+    await page.keyboard.press('o')
+    release()
+    await expect(largeDrawn(page)).toHaveAttribute('data-layer', 'objects')
   })
 })

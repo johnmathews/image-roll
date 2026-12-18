@@ -9,7 +9,7 @@
  * and so do 1 to 5 and 0, which rate it (mockup 261216-star-ratings). E, or from 640px up a
  * click on the photo, shows the shot in the large view over this screen.
  *
- * O, M and D show a layer of the composition overlay over the photo, one at a time
+ * O, S and D show a layer of the composition overlay over the photo, one at a time
  * (components/CompositionOverlay/README.md). The layer stays on through L and H and the large
  * view, and goes when this screen does. A reason a layer explains is a button to it.
  */
@@ -265,11 +265,14 @@ const next = taking(() => sheet.move(1))
 const previous = taking(() => sheet.move(-1))
 const clear = taking(() => sheet.decideAndMove('undecided'))
 const rate = (stars: number): void => sheet.rateAndMove(stars)
-/** O, M and D, on a shot that has an overlay. They work in the large view too. */
+/**
+ * O, S and D, on a shot that has an overlay or whose overlay is still on its way: a key pressed
+ * before it comes shows its layer once it has. They work in the large view too.
+ */
 const showing =
   (layer: LayerId) =>
   (event: KeyboardEvent): void => {
-    if (!overlay.value) return
+    if (previewFailed.value || !overlays.takesKeys(shot.value)) return
     event.preventDefault()
     overlays.toggle(layer)
   }

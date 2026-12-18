@@ -23,10 +23,13 @@ export type LayerId = copy.OverlayLayerId
 /** The layers in the row's order. */
 export const LAYERS: readonly LayerId[] = ['objects', 'mask', 'depth']
 
-/** The key that shows each layer, as the screens' key maps name it. */
-export const LAYER_KEYS: Readonly<Record<LayerId, 'o' | 'm' | 'd'>> = {
+/**
+ * The key that shows each layer, as the screens' key maps name it. S, the subject mask, alone is
+ * the mask's; after G it is still Settings (brand-design.md §10, call 93).
+ */
+export const LAYER_KEYS: Readonly<Record<LayerId, 'o' | 's' | 'd'>> = {
   objects: 'o',
-  mask: 'm',
+  mask: 's',
   depth: 'd',
 }
 
@@ -46,7 +49,7 @@ export function layerOf(reason: string): LayerId | null {
   return REASON_LAYERS[reason] ?? null
 }
 
-/** The layer a key shows: `o`, `m` or `d`. */
+/** The layer a key shows: `o`, `s` or `d`. */
 export function layerOfKey(key: string): LayerId | null {
   return LAYERS.find((layer) => LAYER_KEYS[layer] === key) ?? null
 }
