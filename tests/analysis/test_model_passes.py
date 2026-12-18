@@ -174,6 +174,7 @@ def test_the_model_signals_and_the_tuning_knows_every_signal() -> None:
         "subject_sharpness",
         "closed_eyes",
         "composition",
+        "aesthetic",
     ]
     assert [signal.name for signal in TUNED_SIGNALS] == [
         "sharpness",
@@ -182,6 +183,7 @@ def test_the_model_signals_and_the_tuning_knows_every_signal() -> None:
         "closed_eyes",
         "placement",
         "subject_size",
+        "aesthetic",
     ]
 
 

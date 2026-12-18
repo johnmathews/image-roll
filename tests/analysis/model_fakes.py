@@ -1,16 +1,17 @@
-"""Model files and sessions for the analysis tests: a tiny real ONNX model, and fakes.
+"""Model files and sessions for the analysis tests: tiny real ONNX models, and fakes.
 
-The ``onnx`` package is not a dependency, so :func:`identity_model` writes the protobuf by hand.
-The fakes stand in for ONNX Runtime and for real model files: :class:`FakeOpener` opens a
-:class:`FakeSession` for any pinned file and notes when each one is freed, so a test can see
-that a run holds one model signal's sessions at a time. :class:`FakeSignalPass` is a signal pass
-whose readings and shared results are made to order, and :class:`FakeLookAlikes` a look-alike
-pass whose embeddings are. No fake reads a model file.
+The ``onnx`` package is not a dependency, so :func:`identity_model` and :func:`mean_model` write
+the protobuf by hand. The fakes stand in for ONNX Runtime and for real model files:
+:class:`FakeOpener` opens a :class:`FakeSession` for any pinned file and notes when each one is
+freed, so a test can see that a run holds one model signal's sessions at a time.
+:class:`FakeSignalPass` is a signal pass whose readings and shared results are made to order,
+and :class:`FakeLookAlikes` a look-alike pass whose embeddings are. No fake reads a model file.
 """
 
 from __future__ import annotations
 
 import hashlib
+import struct
 import weakref
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -58,6 +59,46 @@ def identity_model(opset: int = 13) -> bytes:
 
 
 TINY = identity_model()
+
+
+def _float_tensor(name: str, dims: Sequence[int]) -> bytes:
+    """A ValueInfoProto of a float tensor ``name`` of shape ``dims``."""
+    shape = b"".join(_field(1, _field(1, dim)) for dim in dims)  # TensorShapeProto
+    return _field(1, name.encode()) + _field(2, _field(1, _field(1, 1) + _field(2, shape)))
+
+
+def mean_model(
+    *, feed: str = "image", shape: Sequence[int] = (1, 3, 299, 299), output: str, offset: float
+) -> bytes:
+    """A model whose float[1] ``output`` is the mean of its float input ``feed``, plus ``offset``.
+
+    Three nodes at opset 13: ReduceMean over every axis but the first, keeping none of them, a
+    Constant holding ``offset``, and an Add of the two.
+    """
+    axes = b"".join(_field(8, axis) for axis in range(1, len(shape)))
+    reduce = (
+        _field(1, feed.encode())
+        + _field(2, b"mean")
+        + _field(4, b"ReduceMean")
+        + _field(5, _field(1, b"axes") + axes + _field(20, 7))  # INTS
+        + _field(5, _field(1, b"keepdims") + _field(3, 0) + _field(20, 2))  # INT
+    )
+    tensor = _field(1, 1) + _field(2, 1) + _field(9, struct.pack("<f", offset))  # TensorProto
+    constant = (
+        _field(2, b"offset")
+        + _field(4, b"Constant")
+        + _field(5, _field(1, b"value") + _field(5, tensor) + _field(20, 4))  # TENSOR
+    )
+    add = _field(1, b"mean") + _field(1, b"offset") + _field(2, output.encode()) + _field(4, b"Add")
+    graph = (
+        _field(1, reduce)
+        + _field(1, constant)
+        + _field(1, add)
+        + _field(2, b"mean")
+        + _field(11, _float_tensor(feed, shape))
+        + _field(12, _float_tensor(output, (1,)))
+    )
+    return _field(1, 8) + _field(7, graph) + _field(8, _field(2, 13))
 
 
 def pinned(name: str, data: bytes, url: str = "http://unused.invalid/") -> ModelFile:

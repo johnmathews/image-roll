@@ -1072,6 +1072,7 @@ def test_a_first_run_writes_the_tuning_file_with_the_defaults(
         "closed_eyes": 0.1,
         "placement": 0.2,
         "subject_size": 0.0,
+        "aesthetic": 0.1,
     }
 
 
@@ -1089,6 +1090,7 @@ def test_a_run_with_no_model_signal_reads_a_tuning_file_that_weighs_one(
             "closed_eyes": 2,
             "placement": 0.5,
             "subject_size": 0.25,
+            "aesthetic": 0.75,
         },
     )
     save_tuning(settings.weights_file, weighted)

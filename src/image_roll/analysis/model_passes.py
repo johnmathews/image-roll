@@ -28,6 +28,7 @@ import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
 
+from image_roll.analysis.aesthetic import Aesthetic
 from image_roll.analysis.composition import Composition
 from image_roll.analysis.eyes import ClosedEyes
 from image_roll.analysis.grouping import Embedding
@@ -143,14 +144,19 @@ class SignalPass(Protocol):
 #: signals'. A pass that reads a shared result comes after the pass that gives it: composition
 #: reads the subject's mask, so it follows subject sharpness. The tuning file and
 #: ``GET /api/tuning`` list their readings in the same order, the sliders mockup's (John's call
-#: D15 on #76) with composition's two after it. A roll is analysed only when every file they
-#: need is fetched; composition needs none. ``image-roll analyse`` runs them all. The demo roll
-#: and the tests pass none, as no model file is there (``docs/analysis.md`` §4.1).
-#: ``scoring.TUNED_SIGNALS`` lists every reading they can give (:func:`readings_of`).
-DEFAULT_MODEL_SIGNALS: tuple[SubjectSharpness, ClosedEyes, Composition] = (
+#: D15 on #76) with composition's two after it, then the aesthetic score. The aesthetic pass
+#: reads and hands on nothing, so it may run anywhere: it runs last so that every earlier
+#: reading keeps its place and its slider, and as each pass's sessions are freed before the
+#: next opens, the order moves no peak (NIMA's 586 MiB is under U²-Net's 987 MiB). A roll is
+#: analysed only when every file they need is fetched; composition needs none. ``image-roll
+#: analyse`` runs them all. The demo roll and the tests pass none, as no model file is there
+#: (``docs/analysis.md`` §4.1). ``scoring.TUNED_SIGNALS`` lists every reading they can give
+#: (:func:`readings_of`).
+DEFAULT_MODEL_SIGNALS: tuple[SubjectSharpness, ClosedEyes, Composition, Aesthetic] = (
     SubjectSharpness(),
     ClosedEyes(),
     Composition(),
+    Aesthetic(),
 )
 
 #: The pass whose embeddings merge look-alike groups (John's call D8 on #76): CLIP ViT-B/32.

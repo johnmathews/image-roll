@@ -1,14 +1,14 @@
 # Analysis
 
-**Status:** active. **Last updated:** 2026-12-18. **Last verified:** 2026-12-18 ([tests](../tests/analysis/), on generated images and clips, with no real camera file in the tests; closed eyes, subject sharpness and look-alikes also on a real roll's previews and, opt-in, on public-domain photos with the real models, §3.1, §4.2 and §4.3; the signal passes' readings and shared results of §4.1 on fakes only; composition, §4.4, on generated masks only). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
+**Status:** active. **Last updated:** 2026-12-18. **Last verified:** 2026-12-18 ([tests](../tests/analysis/), on generated images and clips, with no real camera file in the tests; closed eyes, subject sharpness and look-alikes also on a real roll's previews and, opt-in, on public-domain photos with the real models, §3.1, §4.2 and §4.3; the signal passes' readings and shared results of §4.1 on fakes only; composition, §4.4, on generated masks only; the aesthetic score, §4.5, on a tiny stand-in graph, and its input against the conversion's 20 scores with the real model outside the tests). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
 
 > Purpose
 >
 > What `image-roll analyse` does to a roll, what it stores and how the review API reads it, for an
 > engineer or agent changing the analysis or building on its results. The tables are in
-> [catalogue.md](catalogue.md) §10. Model signals run one model at a time (§4.1). Three are
-> built: closed eyes (§4.2), subject sharpness (§4.3) and composition (§4.4), which reads the
-> subject's mask and needs no model of its own. A model pass of CLIP embeddings
+> [catalogue.md](catalogue.md) §10. Model signals run one model at a time (§4.1). Four are
+> built: closed eyes (§4.2), subject sharpness (§4.3), composition (§4.4), which reads the
+> subject's mask and needs no model of its own, and the aesthetic score (§4.5). A model pass of CLIP embeddings
 > merges look-alike groups (§3.1). Their model files and how they are fetched and opened are
 > in §11.
 
@@ -178,14 +178,14 @@ How a run takes them:
 5. **Names and order.** Before anything is opened, the run refuses with a `ValueError`: two passes of one name, or a pass named `cheap_pass` or `total`; two readings of one name, cheap or model; a pass named like a reading that is not its own; two passes that give one shared result; and a pass that reads a shared result no pass before it gives. The message names the pass and the result. The order is the code's, `DEFAULT_MODEL_SIGNALS`, and nothing a user sets changes it, so these are errors in the code, raised as `ValueError` like the names' check, not as `ImageRollError`.
 6. **Tuning.** Each of a pass's `readings` is a weight in the tuning file (§5). A run reads the file with every reading of every pass it is given (`readings_of`). `TUNED_SIGNALS`, which the weights panel and `GET /api/tuning` list, is the cheap signals then `readings_of(DEFAULT_MODEL_SIGNALS)`: every reading of every default pass, under the reading's name, never the pass's. Composition (§4.4) so adds two weights, `placement` and `subject_size`, and no `composition`. A test fails when a default pass can give a reading `TUNED_SIGNALS` does not list.
 
-Subject sharpness is a signal pass that hands on the subject's mask (§4.3). Closed eyes is a model signal. Composition is a signal pass of two readings that reads the mask and opens no model file (§4.4).
+Subject sharpness is a signal pass that hands on the subject's mask (§4.3). Closed eyes is a model signal. Composition is a signal pass of two readings that reads the mask and opens no model file (§4.4). The aesthetic score is a model signal (§4.5).
 
-**Who measures them.** `DEFAULT_MODEL_SIGNALS` holds subject sharpness (§4.3), closed eyes (§4.2) and composition (§4.4), in that order, and `analyse_roll` measures them unless told otherwise, then runs the look-alike pass, `DEFAULT_LOOK_ALIKES` (§3.1). So does every production run: `image-roll analyse`, and the card script's `image-roll-analyse --pending` after each ingest. Those need the model files, fetched once at install (§11 item 2). Two callers pass `model_signals=()` and `look_alikes=None` explicitly and run no model, because no model file is there:
+**Who measures them.** `DEFAULT_MODEL_SIGNALS` holds subject sharpness (§4.3), closed eyes (§4.2), composition (§4.4) and the aesthetic score (§4.5), in that order, and `analyse_roll` measures them unless told otherwise, then runs the look-alike pass, `DEFAULT_LOOK_ALIKES` (§3.1). So does every production run: `image-roll analyse`, and the card script's `image-roll-analyse --pending` after each ingest. Those need the model files, fetched once at install (§11 item 2). Two callers pass `model_signals=()` and `look_alikes=None` explicitly and run no model, because no model file is there:
 
 1. **The demo roll** (`image_roll.demo`, so `image-roll demo-roll`, `npm run demo`, the end-to-end tests and the API tests built on it). Its drawn pictures hold no face, so closed eyes would say nothing about them anyway, its shots rank on whole-frame sharpness as before, and its groups are made by time and hash alone.
 2. **The tests.** Every test that calls `analyse_roll` passes `model_signals=()` and `look_alikes=None`, or fakes of its own, and the tests of `image-roll analyse` replace the command's `analyse_roll` with one that passes neither (the `no_model_signals` fixture). One test runs the command as it is and sees it refuse a roll for the missing model files. CI fetches no model file. The tests on the real models are opt-in (§3.1, §4.2, §4.3).
 
-A run that measures fewer signals than the product still reads a tuning file that weighs them all: the names the file may hold are `TUNED_SIGNALS` plus every reading of any pass the run is given, so a demo run reads a file the app saved with `subject_sharpness`, `closed_eyes`, `placement` and `subject_size` in it.
+A run that measures fewer signals than the product still reads a tuning file that weighs them all: the names the file may hold are `TUNED_SIGNALS` plus every reading of any pass the run is given, so a demo run reads a file the app saved with `subject_sharpness`, `closed_eyes`, `placement`, `subject_size` and `aesthetic` in it.
 
 ### 4.2 Closed eyes
 
@@ -210,7 +210,7 @@ A run that measures fewer signals than the product still reads a tuning file tha
 
 **The measured basis.** On the real roll `2026-05-04_x100vi_02` (908 photo shots, [journal](../journal/261217-model-measurements.md) §3 item 4) the package's `FaceLandmarker` found the same 126 faces in the same 93 frames as the harness that measured the models, with blink scores within 0.00001. Under these rules 84 frames have a reading, 9 frames have faces of which none is judged, and 6 frames are flagged: 4, 463, 466, 724, 726 and 736. John had marked 463, 466, 724 and 736 shut, and all four are flagged. Of the two he marked open, 431 (looking down 15°) is not flagged, and 726 (tipped up 22°, blink 0.52) still is. Frame 4 was never marked: MediaPipe Tasks gave its face a blink of 0.47, the ONNX models 0.59. The pitch rule drops 8 frames whose faces score 0.5 or more while looking down 10° or more.
 
-**Tests.** `tests/analysis/face_fakes.py` stands in for the three models with faces made to order, so every branch above is tested without a model file. The tests marked `requires_models` run the real models on two public-domain photos in `tests/fixtures/faces/`, one face open and one shut, first through the signal alone and then through `analyse_roll`, where the shut one is a suggested skip with "Eyes closed". They run only when `IMAGE_ROLL_MODELS_DIR` names a folder that holds every file the default model passes need (the three face models, U²-Net and CLIP), and skip otherwise, CI included:
+**Tests.** `tests/analysis/face_fakes.py` stands in for the three models with faces made to order, so every branch above is tested without a model file. The tests marked `requires_models` run the real models on two public-domain photos in `tests/fixtures/faces/`, one face open and one shut, first through the signal alone and then through `analyse_roll`, where the shut one is a suggested skip with "Eyes closed". They run only when `IMAGE_ROLL_MODELS_DIR` names a folder that holds every file the default model passes need (the three face models, U²-Net, NIMA and CLIP), and skip otherwise, CI included:
 
 ```bash
 IMAGE_ROLL_MODELS_DIR=/path/to/models uv run pytest -m requires_models
@@ -309,6 +309,41 @@ Rebuilt from the harness's saved masks the way `subject.py` reduces a mask, the 
 
 **Tests.** `tests/analysis/test_composition.py` runs every function on generated masks, a centred, a thirds-placed, an elsewhere, a cut-off, a bottom-cropped, a too-small and an empty one, and runs the pass through `analyse_roll` behind subject sharpness on `subject_fakes.MaskSession`'s masks, with a shot with no preview and a video in the roll.
 
+### 4.5 Aesthetic
+
+`Aesthetic` in `aesthetic.py` is the model signal `aesthetic`, default weight 0.1. It reads how pleasing the whole frame looks, as NIMA scores it ([ADR-0029](adr/0029-nima-scores-the-aesthetics.md)). It is one input to ranking, never the verdict.
+
+**What it reads.** NIMA (Inception-ResNet-v2, trained on AVA, §11) reads the 2048 px preview as torchvision prepared it for the conversion (`nima_input`):
+
+1. The shorter side is resized to 299 px (`NIMA_EDGE`), bilinear, and the longer to `int(299 × longer / shorter)`.
+2. The centre 299 by 299 is cropped. Its offset on each side is `round((resized - 299) / 2)`, rounded half to even as Python's `round` does.
+3. The pixels are scaled by 1/255, then less 0.5 and over 0.5 per channel (`NIMA_MEAN`, `NIMA_STD`), as a 1 by 3 by 299 by 299 float32 array.
+
+Its output `score` (`NIMA_OUTPUT`), shape [1], runs from 1 to 10, higher better: AVA's ten-bin mean, folded into the graph.
+
+**The reading.** The value is NIMA's score as it is. The score maps it from 0 to 1 on the spread of John's real roll, `2026-05-04_x100vi_02`, measured on 2026-12-18 (908 shots, #81, G1): NIMA ran from 2.922 to 5.945 there, median 4.645.
+
+| Constant in `aesthetic.py` | Value | What it is |
+| --- | --- | --- |
+| `AESTHETIC_LOW` | 4.006 | the roll's 5th percentile, which scores 0 |
+| `AESTHETIC_HIGH` | 5.243 | the roll's 95th percentile, which scores 1 |
+| `AESTHETIC_WEIGHT` | 0.1 | the default weight |
+
+1. Between the two ends the score is a straight line, and beyond them it is clipped to 0 or 1 (`aesthetic_score`). It never falls as NIMA's score rises.
+2. The reading carries no reason, so the tile shows no word for it.
+3. A score that is not a finite number is a fault in the model: a `ValueError`, which stops the run (§4.1 item 7).
+4. A shot with no preview and a video get no reading, as for every model signal, and rank on their other signals.
+
+**The weight.** 0.1, as closed eyes, and half of exposure. At G1 NIMA agreed with 8 of the 10 pairs where John preferred one frame, the best of six candidates, but 10 pairs is a thin sample ([journal](../journal/261218-composition-measurements.md)). The weight is tuned like any other.
+
+**Never a skip.** A low aesthetic score lowers a frame's score and so its rank, and nothing more: `scoring._reject_reason` does not read it, so a frame alone in its group is still its pick (§5, §6).
+
+**Its place in the order.** It runs last of `DEFAULT_MODEL_SIGNALS`, after composition. It reads and hands on no shared result, so any place is legal. Last keeps every earlier reading in its stored place and slider, and adds the new slider at the end. Each pass's sessions are freed before the next opens (§4.1 item 3), so the order moves no peak: NIMA peaked at 586 MiB on the guest, under U²-Net's 987 MiB, on a guest of 3 GiB. It takes 0.16 s a photo there at 2 threads, about 2.5 minutes for a roll of 908.
+
+**The measured basis.** On the 20 public photos the conversion checked, each reduced to a 2048 px preview as the run makes one, the signal reproduces the conversion's scores within 0.00001 on the Mac. It has not run on the guest, nor inside `analyse` with the real model.
+
+**Tests.** `tests/analysis/test_aesthetic.py` checks the input against crops and normalisation computed by hand on generated images, and runs the signal on a tiny graph written by hand (`model_fakes.mean_model`), whose `score` is its input's mean plus an offset, under a real ONNX Runtime session: the reading equals the graph's output to 1e-4. It checks that the score is monotone and clipped, that the lowest score is no suggested skip, and, through `analyse_roll`, that a shot with no preview and a video get no reading while the run carries on.
+
 ## 5. Scoring and the tuning file
 
 `Settings.weights_file` (`10_cull/weights.json`) holds everything a person tunes. `load_tuning` writes the file with the defaults when it is missing.
@@ -316,7 +351,7 @@ Rebuilt from the harness's saved masks the way `subject.py` reduces a mask, the 
 ```json
 {
   "weights": {"sharpness": 0.8, "exposure": 0.2, "subject_sharpness": 2.4, "closed_eyes": 0.1,
-              "placement": 0.2, "subject_size": 0.0},
+              "placement": 0.2, "subject_size": 0.0, "aesthetic": 0.1},
   "blur_floor": 0.05,
   "burst_gap_seconds": 2.0,
   "similar_distance": 8,
@@ -340,7 +375,7 @@ An unknown key, an unknown signal name or a value outside its range raises `Tuni
 2. Shots rank by score, best first. Capture order breaks a tie. A shot with no preview has no score and no rank.
 3. A frame whose absolute sharpness score is below `blur_floor` is a suggested skip with the reason "Blurry". The score is the subject's when the frame has a subject reading, else the whole frame's (§4.3). The roll's scales play no part.
 4. A frame with a judged face whose eyes are shut is a suggested skip with its closed-eyes reading's reason, "Eyes closed" or "Eyes closed (2 of 5 faces)" (§4.2). "Blurry" comes first when both hold.
-5. A frame whose preview file is byte-identical to a better-ranked frame in its group is a suggested skip with the reason "Exact duplicate". No other reading makes a frame a suggested skip: "Subject cut off" only lowers its score (§4.4).
+5. A frame whose preview file is byte-identical to a better-ranked frame in its group is a suggested skip with the reason "Exact duplicate". No other reading makes a frame a suggested skip: "Subject cut off" only lowers its score (§4.4), and so does a low aesthetic score (§4.5).
 6. The best-ranked frame that is no suggested skip is the suggested pick. A group of one normal frame has that frame as its pick. A group where every frame is a suggested skip or has no preview has no pick.
 
 ### 5.1 Blurry and Soft
@@ -388,7 +423,7 @@ Ranking counts sharpness on a scale built from the roll's own spread ([ADR-0025]
 
 1. `suggestion` is `pick`, `reject` or `none`, stored in `analysis_shots` with a `suggestion_reason`. The stored value `reject` keeps its name ([ADR-0013](adr/0013-keep-or-nothing.md)). The API sends it as `skip` and the app shows "Suggested skip". A suggestion is a hint and never sets a decision: a suggested skip is not kept only because the reviewer did not mark it keep.
 2. A suggestion is the starting point the contact sheet shows. The reviewer's answer is `shots.decision`, which only `Catalogue.set_decision` changes. After `analyse`, every decision is exactly what it was before.
-3. Exposure and composition never produce a suggested skip. They only move a frame up or down the ranking. Sharpness below the blur floor (the subject's when there is one), closed eyes and an exact duplicate do (§5).
+3. Exposure, composition and the aesthetic score never produce a suggested skip. They only move a frame up or down the ranking. Sharpness below the blur floor (the subject's when there is one), closed eyes and an exact duplicate do (§5).
 4. Promote reads decisions. It never reads suggestions.
 
 ## 7. Re-ranking
@@ -446,7 +481,7 @@ A model pass that gives several readings, or reads or hands on a shared result, 
 
 ## 11. Model files
 
-The model signals run on ONNX Runtime, on the CPU ([ADR-0026](adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)). `models.py` pins each file by address, size and SHA-256 in `MODEL_FILES`, with its licence. A model pass opens its files (§4.1): closed eyes opens the three face models (§4.2), subject sharpness opens U²-Net (§4.3), and the look-alike pass opens CLIP (§3.1). Composition opens none: it reads subject sharpness's mask (§4.4).
+The model signals run on ONNX Runtime, on the CPU ([ADR-0026](adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)). `models.py` pins each file by address, size and SHA-256 in `MODEL_FILES`, with its licence. A model pass opens its files (§4.1): closed eyes opens the three face models (§4.2), subject sharpness opens U²-Net (§4.3), the aesthetic score opens NIMA (§4.5), and the look-alike pass opens CLIP (§3.1). Composition opens none: it reads subject sharpness's mask (§4.4).
 
 | File | Size | For | From |
 | --- | --- | --- | --- |
@@ -457,7 +492,7 @@ The model signals run on ONNX Runtime, on the CPU ([ADR-0026](adr/0026-models-ru
 | `midas_v21_small.onnx` | 67 MB | depth: MiDaS v2.1 small ([ADR-0028](adr/0028-midas-small-reads-the-depth.md)) | the MiDaS release `v2_1` |
 | `nima.onnx` | 217 MB | aesthetic score: NIMA ([ADR-0029](adr/0029-nima-scores-the-aesthetics.md)) | image-roll's release `models-2026-12-18` |
 
-The last three are pinned and fetched, and no pass reads them yet (#81, W6 to W8).
+D-FINE-S and MiDaS small are pinned and fetched, and no pass reads them yet (#81, W6 and W7).
 
 1. **Where they live.** `Settings.models_dir`: `IMAGE_ROLL_MODELS_DIR`, or `models/` beside the catalogue when it is unset, so on local disk when the catalogue is moved there. It is no pipeline folder: the fetch makes it.
 2. **`image-roll models fetch`** downloads each file that is missing or wrong. It runs at install, never during analysis. A download goes to a temporary name in the same folder and takes the file's name only once its size and SHA-256 match. A file that fails its check is removed before the download, so a failed fetch leaves nothing at the file's name for a session to open. `--force` downloads every file again, and a present file stays until its new copy passes. Each file's fetch first removes the temporary files of that file that a killed fetch left: names of `mkstemp`'s shape for its prefix, `.<file name>.` then eight lower-case letters, digits or underscores, and nothing else. The command prints one line per file, `fetched` or `present`, and stops at the first failure. The error names the file, and for a wrong download the expected and the downloaded SHA-256. A link that breaks while the file comes down (a TLS error, a reset connection) is `Couldn't download <file> from <address>`, with the hint to check the network and fetch again; only an error writing the temporary file, renaming it or setting its mode is `Couldn't write <file> in <folder>`. Each read waits at most 60 seconds.
@@ -494,3 +529,4 @@ Each is an `ImageRollError` with a message and a hint. `AnalysisError` is their 
 10. **The model files on the guest.** `models fetch` has downloaded the five Phase 1 files from their real addresses on the Mac, and each opened in a session there. It has not run on the guest. The face models ran through `ClosedEyes`, U²-Net through `SubjectSharpness` and CLIP through `LookAlikes` over the real roll's previews on the Mac, outside `analyse` (§3.1, §4.2, §4.3). Inside `analyse` the real models have run only on the opt-in tests' public-domain photos, and on the guest U²-Net alone timed 0.78 s a photo at 2 threads ([journal](../journal/261217-model-measurements.md) §2), about 12 minutes for a roll of 908.
 11. **Subject sharpness.** Its weights rest on 20 groups of one roll, all marked the same way, and 42 more groups the report showed were not marked. The 0.2% floor rests on three marked masks of 0.2% to 0.7%. A shot with no subject reading ranks on its other signals (D9 (a)), so in a group where some frames have a subject and some do not, the two are scored on different signals: on the measured roll 2 of its 7 such groups pick a frame with no subject (3 did before), group 336 among them, where it beats a frame whose mask covers 1.3%. Whether a subject's "Blurry" and "Soft" fire where John would say so is untested on a real roll: no subject on the measured roll was soft.
 12. **Composition.** Its thresholds rest on 20 marked frames of one roll (§4.4), and two of them sit close to their line: one cut-off frame John marked right reads a weighted share just over 0.28, and the frame that widened a third's reach sits just inside 0.09. The bottom edge's weight of three quarters is not John's half, and wants his word. Its scores and weights are a starting point with no marks behind them. The pass has run inside `analyse` on generated masks only; the verdicts were checked on the measured roll's saved masks outside it. The cut-off share is traced on the 64-cell mask, not on the frame's pixels as the harness traces it, so a subject within a cell of the edge may read as touching it, and shares read a little higher than the harness's.
+13. **The aesthetic score.** Its weight rests on 10 marked pairs of one roll, and its 0 to 1 mapping on that roll's spread (§4.5). A roll of another camera or subject may sit elsewhere on NIMA's scale, so most of its frames could score 0 or 1. The real model has not run inside `analyse`, nor on the guest.
