@@ -9,6 +9,9 @@
                       as found, with a tag each; 'today' is the built placement with the class names
                       dropped, for comparison.
 
+   Round 2: John picked B as the default with A as a setting (D36), and 2b (D37); those are the
+   defaults here.
+
    Every screen is live: click it, then O, S and D switch the layers, H and L move to the other
    shot. The two photos are drawn here. No photograph is loaded. The numbers are made up, in the
    shapes GET /api/shots/{id}/overlay returns. */
@@ -318,6 +321,8 @@
     } else {
       body = scene.depth.map((b) => item(`<i class="chip chip-${b.band}"></i>`, `${b.name} <span class="code">${b.share}%</span>${b.subject ? ', with the subject' : ''}`)).join('')
       notes.push(scene.depthNote)
+      // Round 2 (D36): the colours are a setting of this browser, so the legend names them.
+      notes.push(`Colours: ${st.fill === 'A' ? 'pale to deep' : 'three hues'}. Change them in Settings.`)
     }
     return `<div class="legend caption"><p class="legend-h">${LAYERS[layer].name}</p><ul class="${layer === 'depth' ? 'bands-list' : ''}">${body}</ul>${notes.map((t) => `<p class="note">${esc(t)}</p>`).join('')}</div>`
   }
@@ -375,7 +380,7 @@
 
   function mount(host, cfg) {
     const st = {
-      fill: cfg.fill || 'A', tags: cfg.tags || 'a', photo: cfg.photo || 'night', phone: !!cfg.phone,
+      fill: cfg.fill || 'B', tags: cfg.tags || 'b', photo: cfg.photo || 'night', phone: !!cfg.phone,
       layer: cfg.layer === undefined ? 'depth' : cfg.layer, cvd: cfg.cvd || null, photoOnly: !!cfg.photoOnly,
     }
     const dev = document.createElement('div')

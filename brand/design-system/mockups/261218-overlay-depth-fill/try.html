@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Depth fill and role tags: try it</title>
-<meta name="claude:search" content="A full-window shot view for trying the composition overlay's shaded depth bands and role-only object tags with the keyboard. Switch the depth option, the tag option, the theme, the shot, the width and a colour-vision simulation.">
+<title>Depth colours and role tags: try it</title>
+<meta name="claude:search" content="A full-window shot view for trying the composition overlay's shaded depth bands and role-only object tags with the keyboard. Switch the depth colours, the theme, the shot, the width and a colour-vision simulation.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="proto.css">
@@ -20,8 +20,7 @@
   @media (max-width: 639px) { .bar button { height: 36px; } }
 </style>
 <div class="bar caption">
-  <fieldset data-key="fill"><legend>Depth</legend><button type="button" data-v="A">A. Ramp</button><button type="button" data-v="B">B. Equal hues</button><button type="button" data-v="C">C. Wash</button></fieldset>
-  <fieldset data-key="tags"><legend>Tags</legend><button type="button" data-v="a">2a. One outline</button><button type="button" data-v="b">2b. As found</button></fieldset>
+  <fieldset data-key="fill"><legend>Depth colours</legend><button type="button" data-v="B">Three hues</button><button type="button" data-v="A">Pale to deep</button></fieldset>
   <fieldset data-key="theme"><legend>Theme</legend><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></fieldset>
   <fieldset data-key="photo"><legend>Shot</legend><button type="button" data-v="night">Night</button><button type="button" data-v="kitchen">Kitchen</button></fieldset>
   <fieldset data-key="width"><legend>Width</legend><button type="button" data-v="desktop">Desktop</button><button type="button" data-v="phone">Phone</button></fieldset>
@@ -32,7 +31,7 @@
 <script src="proto.js"></script>
 <script>
   // Every setting comes from these buttons; the page reads nothing from its address.
-  const state = { fill: 'A', tags: 'a', theme: 'dark', photo: 'kitchen', width: innerWidth < 640 ? 'phone' : 'desktop', cvd: '' }
+  const state = { fill: 'B', tags: 'b', theme: 'dark', photo: 'kitchen', width: innerWidth < 640 ? 'phone' : 'desktop', cvd: '' }
   let layer = 'depth'
   DF.addPhotos()
   function draw() {
