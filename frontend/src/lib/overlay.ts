@@ -420,7 +420,7 @@ export function placeTags(
 
   function spotOf(place: TagPlace, w: number, h: number): Spot {
     if (place.kind === 'band') {
-      const x = W - GAP - 2 - w
+      const x = clampX(W - GAP - 2 - w, w)
       let y = Math.min(place.top * H + GAP, H - GAP - h)
       while (hits({ x, y, w, h }) && y + h < H - GAP) y += h + 2
       return { x, y }

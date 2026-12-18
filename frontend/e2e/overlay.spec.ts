@@ -326,9 +326,14 @@ for (const viewport of [
       page,
       demo,
     }) => {
-      for (const name of [CAFE, FOREST]) {
+      // The forest has no subject among the detector's boxes, so its Objects layer has no tag.
+      const drawnLayers = {
+        [CAFE]: ['Objects', 'Subject mask', 'Depth'],
+        [FOREST]: ['Subject mask', 'Depth'],
+      }
+      for (const [name, layers] of Object.entries(drawnLayers)) {
         await openShot(page, demo, name)
-        for (const layer of ['Objects', 'Subject mask', 'Depth']) {
+        for (const layer of layers) {
           await layerButton(page, layer).click()
           await expect(legend(page)).toBeVisible()
           await settled(page)
@@ -555,8 +560,11 @@ test.describe('the depth colours', () => {
 
     // A browser that never opened Settings, with nothing in its storage: the account's colours.
     const other = await freshBrowser(browser, freshDemo)
-    expect(await other.evaluate(() => localStorage.length)).toBe(0)
     await seesColours(other, freshDemo, 'ramp')
+    // Nothing in this browser's storage carries the colours: they came from the account.
+    expect(
+      await other.evaluate(() => Object.keys(localStorage).filter((key) => /depth/i.test(key))),
+    ).toEqual([])
     await other.goto(`${freshDemo.url}/settings`)
     await expect(other.locator('#settings-account')).toContainText('Pale to deep: far to near')
     await other.context().close()

@@ -842,6 +842,13 @@ describe('the overlay’s drawing', () => {
       expect(spots[1]).toEqual({ x: W - GAP - 2 - 100, y: 0.01 * H + GAP + 18 + 2 })
     })
 
+    it('keeps a band’s tag as wide as the photo allows 4px inside it', () => {
+      // On a narrow photo the tag wraps to the photo's width less 4px each side.
+      expect(placeTags(160, H, [tag({ kind: 'band', top: 0 }, 160 - 2 * GAP)])).toEqual([
+        { x: GAP, y: GAP },
+      ])
+    })
+
     it('sets an edge’s tag by its line first, so the Subject tag goes under the top edge’s', () => {
       const spots = placeTags(W, H, [
         tag(box(0.4, 0, 0.6, 1)),
