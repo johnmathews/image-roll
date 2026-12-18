@@ -33,6 +33,9 @@ async function openShot(page: Page, demo: Demo, name: string): Promise<void> {
   await page.goto(`${demo.url}/rolls/${DEMO_ROLL}/shots/${await shotId(demo, name)}`)
   await expect(page.locator('[data-part="detail-photo"] img')).toBeVisible()
   await settled(page)
+  // O, M and D take effect once the shot's overlay has loaded, which its row of buttons shows:
+  // a key pressed before that does nothing, so wait for the row on a shot that has one.
+  if (name !== MOUNTAIN) await expect(row(page)).toBeVisible()
 }
 
 const row = (page: Page) => page.getByRole('group', { name: 'Overlay' })
@@ -97,6 +100,24 @@ test('each layer draws on a photo with an overlay, and O, M and D switch it by k
   await expect(drawn(page)).toHaveCount(0)
   await expect(legend(page)).toHaveCount(0)
   await expect(errorBanners(page)).toHaveCount(0)
+})
+
+test('a photo with a preview shows no placeholder over it, with or without a layer', async ({
+  page,
+  demo,
+}) => {
+  // Review of W14: the overlay sat between the photo and its placeholder, so the
+  // placeholder's v-else paired with the overlay and drew "No preview" over every photo.
+  await openShot(page, demo, CAFE)
+  await expect(page.locator('[data-part="no-preview"]')).toHaveCount(0)
+  await page.keyboard.press('o')
+  await expect(page.locator('[data-part="no-preview"]')).toHaveCount(0)
+  await page.keyboard.press('o')
+  await openShot(page, demo, MOUNTAIN)
+  await expect(page.locator('[data-part="no-preview"]')).toHaveCount(0)
+  await page.keyboard.press('e')
+  await expect(page.locator('[data-part="large-photo"]')).toBeVisible()
+  await expect(page.locator('[data-part="large-no-photo"]')).toHaveCount(0)
 })
 
 test('the layer stays on through L and H and the large view, and Esc back to the sheet turns it off', async ({

@@ -53,7 +53,7 @@ const box = computed(() => photoBox(props.aspect ?? props.overlay.aspect))
       {{ tag.text }}
     </PhotoTag>
     <ul class="sr-only" data-part="overlay-said">
-      <li v-for="line in drawing.said" :key="line">{{ line }}</li>
+      <li v-for="(line, index) in drawing.said" :key="`${index}-${line}`">{{ line }}</li>
     </ul>
   </div>
 </template>

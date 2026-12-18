@@ -388,7 +388,7 @@ onBeforeUnmount(() => {
                  nothing is missing or failed. Deleted: they are gone. A video's disc heads the
                  words, in one stack. -->
             <div
-              v-else
+              v-if="!shot.preview_url"
               class="text-ink-secondary absolute inset-0 grid place-content-center justify-items-center gap-1 p-4 text-center"
               :data-part="setAside ? 'set-aside' : deleted ? 'deleted' : 'no-preview'"
             >

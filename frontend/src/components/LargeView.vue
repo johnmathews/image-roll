@@ -229,7 +229,7 @@ const KEY =
               :aspect="photoAspect"
             />
             <div
-              v-else
+              v-if="!shot.preview_url"
               class="text-ink-secondary absolute inset-0 grid place-content-center justify-items-center gap-1 p-4 text-center"
               data-part="large-no-photo"
             >

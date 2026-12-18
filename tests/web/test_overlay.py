@@ -336,13 +336,25 @@ def test_a_payload_names_a_missing_part_as_null() -> None:
 
 def test_marching_squares_keeps_two_facing_corners_apart_by_the_middle() -> None:
     # Two corners above the level face each other across a middle below it: two pieces.
+    # The pieces are checked by their ends, worked by hand, so a swapped saddle table fails.
+    def ends(lines: list[list[tuple[float, float]]]) -> set[frozenset[tuple[float, float]]]:
+        return {
+            frozenset((round(float(x), 3), round(float(y), 3)) for x, y in line) for line in lines
+        }
+
     apart = np.array([[1.0, 0.0], [0.0, 1.0]])
-    assert len(contours(apart, 0.6)) == 2
+    # Each corner above the level is cut off alone: top left by the left and top sides, bottom
+    # right by the bottom and right sides.
+    assert ends(contours(apart, 0.6)) == {
+        frozenset({(0.0, 0.4), (0.4, 0.0)}),
+        frozenset({(0.6, 1.0), (1.0, 0.6)}),
+    }
     # With the middle above it the same corners join, and the pieces cut off the other two.
     joined = np.array([[1.0, 0.4], [0.4, 1.0]])
-    lines = contours(joined, 0.5)
-    assert len(lines) == 2
-    assert all(len(line) == 2 for line in lines)
+    assert ends(contours(joined, 0.5)) == {
+        frozenset({(0.833, 0.0), (1.0, 0.167)}),
+        frozenset({(0.0, 0.833), (0.167, 1.0)}),
+    }
 
 
 def test_simplifying_drops_points_on_a_straight_run_and_keeps_corners() -> None:
