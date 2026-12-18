@@ -942,7 +942,8 @@ def aesthetic(page: Page, runs: Sequence[Run]) -> str:
                 for name, values in scores.items()
                 if shot_id in values
             )
-            return f" · {side} · {named}"
+            # Hidden until the pair is marked, so the scores do not steer the pick.
+            return f' · {side}<span class="scores"> · {named}</span>'
 
         parts.append(
             '<div class="pair">'
@@ -1009,6 +1010,7 @@ height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:#e0e;border:1px sol
 .box.subject{border-color:#fff}.box.supporting{border-color:#29f}
 .box.competing{border-color:#e22}.box.minor{border-color:#aaa;border-style:dashed}
 .marks button.chosen[value]{background:#2a2;color:#fff}
+.pair .scores{display:none}.pair.marked .scores{display:inline}
 .marks button.chosen[value=wrong],.marks button.chosen[value=none]{background:#d22;color:#fff}
 .marks button.chosen[value=same]{background:#888;color:#fff}
 #asked{background:#fff;border:1px solid #ccc;padding:.25rem 1rem;margin:1rem 0}
@@ -1057,6 +1059,7 @@ function paint() {
     for (const button of block.querySelectorAll("button")) {
       button.classList.toggle("chosen", has(block.dataset.key, button.value));
     }
+    block.closest(".pair")?.classList.toggle("marked", block.dataset.key in chosen);
   }
   document.getElementById("count").textContent = Object.keys(chosen).length;
   tally();

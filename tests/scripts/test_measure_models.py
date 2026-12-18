@@ -952,6 +952,10 @@ def test_report_draws_a_section_per_composition_signal_with_its_marks_asked_up_f
     assert aesthetic.count('class="marks"') == 1
     assert 'data-key="aesthetic:1:11:12"' in aesthetic
     assert "previews/P.jpg" in aesthetic and "previews/Q.jpg" in aesthetic
+    # The scores are on the page but hidden until the pair is marked, so they cannot steer it.
+    assert aesthetic.count('<span class="scores"> · ') == 2 and "aes-up 6.00" in aesthetic
+    assert ".pair .scores{display:none}.pair.marked .scores{display:inline}" in page
+    assert 'classList.toggle("marked", block.dataset.key in chosen)' in page
     # What each mark is about goes out with the marks, so they can be scored offline.
     items = json.loads(
         page[page.index('<script type="application/json" id="items">') :]
