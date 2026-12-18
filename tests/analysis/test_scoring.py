@@ -36,7 +36,14 @@ from image_roll.catalogue.analysis_models import ShotRanking, SignalValue, Sugge
 from image_roll.errors import ImageRollError
 
 DEFAULTS: dict[str, Any] = {
-    "weights": {"sharpness": 0.8, "exposure": 0.2, "subject_sharpness": 2.4, "closed_eyes": 0.1},
+    "weights": {
+        "sharpness": 0.8,
+        "exposure": 0.2,
+        "subject_sharpness": 2.4,
+        "closed_eyes": 0.1,
+        "placement": 0.2,
+        "subject_size": 0.0,
+    },
     "blur_floor": 0.05,
     "burst_gap_seconds": 2.0,
     "similar_distance": 8,
@@ -144,7 +151,7 @@ def test_an_existing_file_is_read_and_left_alone(tmp_path: Path) -> None:
     loaded = load_tuning(path)
 
     assert loaded == tuning(
-        weights={"sharpness": 1.0, "exposure": 3.5, "subject_sharpness": 2.4, "closed_eyes": 0.1},
+        weights={**DEFAULTS["weights"], "sharpness": 1.0, "exposure": 3.5},
         blur_floor=0.2,
         burst_gap_seconds=5.0,
         similar_distance=0,
@@ -160,9 +167,7 @@ def test_a_key_left_out_keeps_its_default(tmp_path: Path) -> None:
 
     loaded = load_tuning(path)
 
-    assert loaded == tuning(
-        weights={"sharpness": 0.8, "exposure": 0.5, "subject_sharpness": 2.4, "closed_eyes": 0.1}
-    )
+    assert loaded == tuning(weights={**DEFAULTS["weights"], "exposure": 0.5})
 
 
 @pytest.mark.parametrize(
@@ -246,7 +251,14 @@ def test_a_file_that_cannot_be_created_is_refused(tmp_path: Path) -> None:
 def test_save_then_load_round_trips_and_leaves_no_temporary_file(tmp_path: Path) -> None:
     path = tmp_path / "weights.json"
     changed = tuning(
-        weights={"sharpness": 0.1, "exposure": 0.9, "subject_sharpness": 0.5, "closed_eyes": 0.3},
+        weights={
+            "sharpness": 0.1,
+            "exposure": 0.9,
+            "subject_sharpness": 0.5,
+            "closed_eyes": 0.3,
+            "placement": 0.4,
+            "subject_size": 0.6,
+        },
         blur_floor=0.0,
         similar_distance=12,
         look_alike_similarity=0.9,

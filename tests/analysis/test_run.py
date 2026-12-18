@@ -1070,6 +1070,8 @@ def test_a_first_run_writes_the_tuning_file_with_the_defaults(
         "exposure": 0.2,
         "subject_sharpness": 2.4,
         "closed_eyes": 0.1,
+        "placement": 0.2,
+        "subject_size": 0.0,
     }
 
 
@@ -1080,7 +1082,14 @@ def test_a_run_with_no_model_signal_reads_a_tuning_file_that_weighs_one(
     make_roll(ROLL, [jpeg_shot("a", scene(1), at(0))])
     weighted = replace(
         default_tuning(),
-        weights={"sharpness": 1, "exposure": 0, "subject_sharpness": 3, "closed_eyes": 2},
+        weights={
+            "sharpness": 1,
+            "exposure": 0,
+            "subject_sharpness": 3,
+            "closed_eyes": 2,
+            "placement": 0.5,
+            "subject_size": 0.25,
+        },
     )
     save_tuning(settings.weights_file, weighted)
 
@@ -1709,18 +1718,19 @@ def test_a_pass_giving_two_readings_stores_both_and_the_tuning_file_weighs_both(
 
     def look(_preview: Image.Image, _shared: Shared) -> dict[str, Reading]:
         # The readings come back in the other order from the one the pass declares, and the
-        # third frame has nothing to say about placement.
+        # third frame has nothing to say about framing. The names are the fake's own, not the
+        # real composition pass's, whose defaults the tuning file would keep.
         n = next(frames)
         size = Reading(value=float(n), score=n / 4)
         if n == 2:
             return {"size": size}
-        return {"placement": Reading(10.0 + n, 0.5, ("Off centre",)), "size": size}
+        return {"framing": Reading(10.0 + n, 0.5, ("Off centre",)), "size": size}
 
     composition = FakeSignalPass(
         "composition",
         (MASK,),
         opener=opener,
-        readings=(Weight("size", 0.5), Weight("placement", 1.5)),
+        readings=(Weight("size", 0.5), Weight("framing", 1.5)),
         look=look,
     )
     place(settings.models_dir, MASK)
@@ -1732,13 +1742,13 @@ def test_a_pass_giving_two_readings_stores_both_and_the_tuning_file_weighs_both(
     first = result_for(catalogue, roll.id, "burst1")
     assert first.signals[2:] == (
         SignalValue("size", 0.0, 0.0),
-        SignalValue("placement", 10.0, 0.5, ("Off centre",)),
+        SignalValue("framing", 10.0, 0.5, ("Off centre",)),
     )
     assert signal_names(catalogue, roll.id, "burst1") == [
         "sharpness",
         "exposure",
         "size",
-        "placement",
+        "framing",
     ]
     assert "Off centre" in first.reasons
     assert signal_names(catalogue, roll.id, "burst3") == ["sharpness", "exposure", "size"]
@@ -1746,10 +1756,10 @@ def test_a_pass_giving_two_readings_stores_both_and_the_tuning_file_weighs_both(
     assert list(summary.seconds) == ["cheap_pass", "composition", "total"]
     # The tuning file the run wrote weighs both readings at their defaults, and not the pass.
     written = json.loads(settings.weights_file.read_text(encoding="utf-8"))["weights"]
-    assert (written["size"], written["placement"]) == (0.5, 1.5)
+    assert (written["size"], written["framing"]) == (0.5, 1.5)
     assert "composition" not in written
     tuned: tuple[Weighted, ...] = (*DEFAULT_SIGNALS, *composition.readings)
-    only_size = {"sharpness": 0.0, "exposure": 0.0, "size": 1.0, "placement": 0.0}
+    only_size = {"sharpness": 0.0, "exposure": 0.0, "size": 1.0, "framing": 0.0}
     save_tuning(settings.weights_file, replace(default_tuning(tuned), weights=only_size), tuned)
 
     rerank_roll(settings, catalogue, ROLL, signals=tuned)

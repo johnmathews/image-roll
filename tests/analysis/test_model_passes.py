@@ -173,8 +173,16 @@ def test_the_model_signals_and_the_tuning_knows_every_signal() -> None:
     assert [signal.name for signal in DEFAULT_MODEL_SIGNALS] == [
         "subject_sharpness",
         "closed_eyes",
+        "composition",
     ]
-    assert (*DEFAULT_SIGNALS, *DEFAULT_MODEL_SIGNALS) == TUNED_SIGNALS
+    assert [signal.name for signal in TUNED_SIGNALS] == [
+        "sharpness",
+        "exposure",
+        "subject_sharpness",
+        "closed_eyes",
+        "placement",
+        "subject_size",
+    ]
 
 
 def test_a_fake_model_signal_has_the_shape_of_a_model_signal() -> None:

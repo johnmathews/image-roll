@@ -28,6 +28,7 @@ import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
 
+from image_roll.analysis.composition import Composition
 from image_roll.analysis.eyes import ClosedEyes
 from image_roll.analysis.grouping import Embedding
 from image_roll.analysis.look_alikes import LookAlikes
@@ -139,14 +140,18 @@ class SignalPass(Protocol):
 
 
 #: The model passes an analysis runs, in the order their readings are stored, after the cheap
-#: signals'. A pass that reads a shared result comes after the pass that gives it. The tuning
-#: file and ``GET /api/tuning`` list their readings in the same order, which is the sliders
-#: mockup's (John's call D15 on #76). A roll is analysed only when every file they need is
-#: fetched. ``image-roll analyse`` runs them all. The demo roll and the tests pass none, as no
-#: model file is there (``docs/analysis.md`` §4.1). Each gives one reading under its own name
-#: and is ``Weighted`` by it, which is how ``scoring.TUNED_SIGNALS`` lists them: a default pass
-#: with two readings needs that list built from :func:`readings_of` instead.
-DEFAULT_MODEL_SIGNALS: tuple[SubjectSharpness, ClosedEyes] = (SubjectSharpness(), ClosedEyes())
+#: signals'. A pass that reads a shared result comes after the pass that gives it: composition
+#: reads the subject's mask, so it follows subject sharpness. The tuning file and
+#: ``GET /api/tuning`` list their readings in the same order, the sliders mockup's (John's call
+#: D15 on #76) with composition's two after it. A roll is analysed only when every file they
+#: need is fetched; composition needs none. ``image-roll analyse`` runs them all. The demo roll
+#: and the tests pass none, as no model file is there (``docs/analysis.md`` §4.1).
+#: ``scoring.TUNED_SIGNALS`` lists every reading they can give (:func:`readings_of`).
+DEFAULT_MODEL_SIGNALS: tuple[SubjectSharpness, ClosedEyes, Composition] = (
+    SubjectSharpness(),
+    ClosedEyes(),
+    Composition(),
+)
 
 #: The pass whose embeddings merge look-alike groups (John's call D8 on #76): CLIP ViT-B/32.
 #: ``image-roll analyse`` runs it after the model signals, and needs its file like theirs. The

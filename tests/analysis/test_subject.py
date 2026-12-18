@@ -251,7 +251,12 @@ def test_subject_sharpness_is_a_signal_pass_on_u2net_that_hands_on_its_mask() ->
 
 def test_subject_sharpness_is_on_by_default_before_closed_eyes() -> None:
     # The order of the sliders mockup: sharpness, exposure, subject sharpness, closed eyes.
-    assert [signal.name for signal in DEFAULT_MODEL_SIGNALS] == [SUBJECT_SHARPNESS, CLOSED_EYES]
+    # Composition, which reads the subject's mask, follows them.
+    assert [signal.name for signal in DEFAULT_MODEL_SIGNALS] == [
+        SUBJECT_SHARPNESS,
+        CLOSED_EYES,
+        "composition",
+    ]
 
 
 def test_the_signal_holds_its_session_in_its_measure_only() -> None:
