@@ -1,0 +1,282 @@
+// W14 (#81, mockup 261218-composition-overlay, A): the composition overlay on the demo roll. The
+// demo's overlays are made up from the shapes its pictures are drawn with (docs/api.md §2 item
+// 12); the mountain, IMG_0002, has none, as a shot analysed before the overlay was kept.
+import AxeBuilder from '@axe-core/playwright'
+import type { Page } from '@playwright/test'
+
+import type { Demo } from './support/demo.ts'
+import {
+  DEMO_ROLL,
+  apiRoll,
+  errorBanners,
+  expect,
+  readingOrder,
+  settled,
+  test,
+} from './support/fixtures.ts'
+
+/** The café's sharp frame: a diner, a table, an umbrella and a second diner. */
+const CAFE = 'DEMO0032'
+/** The forest: an upright photo whose trunk runs from the top edge to the bottom. */
+const FOREST = 'DEMO0019'
+/** The mountain, a HEIC: no overlay. */
+const MOUNTAIN = 'IMG_0002'
+
+async function shotId(demo: Demo, name: string): Promise<number> {
+  const found = readingOrder(await apiRoll(demo)).find((shot) => shot.name === name)
+  if (!found) throw new Error(`The demo roll has no ${name}.`)
+  return found.id
+}
+
+/** Opens a shot's detail view and waits for its photo. */
+async function openShot(page: Page, demo: Demo, name: string): Promise<void> {
+  await page.goto(`${demo.url}/rolls/${DEMO_ROLL}/shots/${await shotId(demo, name)}`)
+  await expect(page.locator('[data-part="detail-photo"] img')).toBeVisible()
+  await settled(page)
+  // O, M and D take effect once the shot's overlay has loaded, which its row of buttons shows:
+  // a key pressed before that does nothing, so wait for the row on a shot that has one.
+  if (name !== MOUNTAIN) await expect(row(page)).toBeVisible()
+}
+
+const row = (page: Page) => page.getByRole('group', { name: 'Overlay' })
+const layerButton = (page: Page, name: string) => row(page).getByRole('button', { name })
+const drawn = (page: Page) => page.locator('[data-part="detail-photo"] [data-part="overlay"]')
+const largeDrawn = (page: Page) => page.locator('[data-part="large-photo"] [data-part="overlay"]')
+const tags = (page: Page) => drawn(page).locator('[data-part="overlay-tag"]')
+const legend = (page: Page) => page.locator('[data-part="overlay-legend"]')
+
+async function setTheme(page: Page, theme: 'light' | 'dark'): Promise<void> {
+  await page.evaluate((to) => document.documentElement.setAttribute('data-theme', to), theme)
+  await settled(page)
+}
+
+async function violations(page: Page): Promise<string[]> {
+  const found = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze()
+  return found.violations.map(
+    (violation) =>
+      `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+  )
+}
+
+test('each layer draws on a photo with an overlay, and O, M and D switch it by keyboard', async ({
+  page,
+  demo,
+}) => {
+  await openShot(page, demo, CAFE)
+  await expect(drawn(page)).toHaveCount(0)
+  await expect(row(page).getByRole('button')).toHaveText(['ObjectsO', 'Subject maskM', 'DepthD'])
+
+  await page.keyboard.press('o')
+  await expect(drawn(page)).toHaveAttribute('data-layer', 'objects')
+  await expect(layerButton(page, 'Objects')).toHaveAttribute('aria-pressed', 'true')
+  await expect(tags(page)).toHaveText([
+    'Person · subject',
+    'Dining table · supports',
+    'Umbrella · competes',
+    'Person · competes',
+  ])
+  await expect(drawn(page).locator('path.ink.competes')).toHaveCount(2)
+  await expect(legend(page)).toContainText('2 objects compete with the subject.')
+
+  await page.keyboard.press('m')
+  await expect(drawn(page)).toHaveAttribute('data-layer', 'mask')
+  await expect(layerButton(page, 'Objects')).toHaveAttribute('aria-pressed', 'false')
+  await expect(tags(page)).toHaveText(['Subject'])
+  await expect(drawn(page).locator('path.ink')).toHaveCount(1)
+
+  await page.keyboard.press('d')
+  await expect(drawn(page)).toHaveAttribute('data-layer', 'depth')
+  await expect(drawn(page).locator('path.ink.band')).toHaveCount(2)
+  await expect(tags(page)).toHaveText([
+    /^Background \d+%$/,
+    /^Middle \d+% · subject$/,
+    /^Foreground \d+%$/,
+  ])
+  await expect(legend(page)).toContainText('The subject is in the middle band.')
+
+  await page.keyboard.press('d')
+  await expect(drawn(page)).toHaveCount(0)
+  await expect(legend(page)).toHaveCount(0)
+  await expect(errorBanners(page)).toHaveCount(0)
+})
+
+test('a photo with a preview shows no placeholder over it, with or without a layer', async ({
+  page,
+  demo,
+}) => {
+  // Review of W14: the overlay sat between the photo and its placeholder, so the
+  // placeholder's v-else paired with the overlay and drew "No preview" over every photo.
+  await openShot(page, demo, CAFE)
+  await expect(page.locator('[data-part="no-preview"]')).toHaveCount(0)
+  await page.keyboard.press('o')
+  await expect(page.locator('[data-part="no-preview"]')).toHaveCount(0)
+  await page.keyboard.press('o')
+  await openShot(page, demo, MOUNTAIN)
+  await expect(page.locator('[data-part="no-preview"]')).toHaveCount(0)
+  await page.keyboard.press('e')
+  await expect(page.locator('[data-part="large-photo"]')).toBeVisible()
+  await expect(page.locator('[data-part="large-no-photo"]')).toHaveCount(0)
+})
+
+test('the layer stays on through L and H and the large view, and Esc back to the sheet turns it off', async ({
+  page,
+  demo,
+}) => {
+  await openShot(page, demo, CAFE)
+  await page.keyboard.press('d')
+  await expect(drawn(page)).toHaveAttribute('data-layer', 'depth')
+
+  await page.keyboard.press('l')
+  await expect(page).not.toHaveURL(new RegExp(`/shots/${await shotId(demo, CAFE)}$`))
+  await expect(drawn(page)).toHaveAttribute('data-layer', 'depth')
+  await page.keyboard.press('h')
+  await expect(page).toHaveURL(new RegExp(`/shots/${await shotId(demo, CAFE)}$`))
+  await expect(drawn(page)).toHaveAttribute('data-layer', 'depth')
+
+  await page.keyboard.press('e')
+  await expect(largeDrawn(page)).toHaveAttribute('data-layer', 'depth')
+  await page.keyboard.press('m')
+  await expect(largeDrawn(page)).toHaveAttribute('data-layer', 'mask')
+  await page.keyboard.press('e')
+  await expect(largeDrawn(page)).toHaveCount(0)
+  await expect(drawn(page)).toHaveAttribute('data-layer', 'mask')
+
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(new RegExp(`/rolls/${DEMO_ROLL}$`))
+  await page.keyboard.press('e')
+  await expect(page.getByRole('dialog', { name: /, full screen$/ })).toBeVisible()
+  await expect(largeDrawn(page)).toHaveCount(0)
+})
+
+test('the subject mask meets the edge with a heavier line, and lies on the photo, not its bands', async ({
+  page,
+  demo,
+}) => {
+  await openShot(page, demo, FOREST)
+  await page.keyboard.press('m')
+
+  await expect(drawn(page).locator('path.ink.edge')).toHaveCount(2)
+  await expect(tags(page)).toHaveText(['Subject', 'At the top edge', 'At the bottom edge'])
+  await expect(legend(page)).toContainText('The subject meets the edge of the photo.')
+  // The upright photo is fitted in a 3:2 frame with bands at its sides: the overlay covers the
+  // photo alone.
+  const photo = await page.locator('[data-part="detail-photo"] img').evaluate((image) => {
+    const box = image.getBoundingClientRect()
+    const img = image as HTMLImageElement
+    const width = (box.height * img.naturalWidth) / img.naturalHeight
+    return { x: box.x + (box.width - width) / 2, width }
+  })
+  const overlay = (await drawn(page).boundingBox())!
+  expect(Math.abs(overlay.x - photo.x)).toBeLessThan(1.5)
+  expect(Math.abs(overlay.width - photo.width)).toBeLessThan(1.5)
+})
+
+test('a reason the overlay explains is a button to its layer', async ({ page, demo }) => {
+  // No demo shot carries a composition reason, so the server's answer is given one here.
+  const id = await shotId(demo, CAFE)
+  await page.route(`**/api/rolls/${DEMO_ROLL}`, async (route) => {
+    const answer = await route.fetch()
+    const body = (await answer.json()) as {
+      groups: { shots: { id: number; analysis: { reasons: string[] } | null }[] }[]
+    }
+    for (const shot of body.groups.flatMap((group) => group.shots)) {
+      if (shot.id === id && shot.analysis) shot.analysis.reasons = ['Cluttered', 'Flat depth']
+    }
+    await route.fulfill({ response: answer, json: body })
+  })
+  await openShot(page, demo, CAFE)
+
+  const cluttered = page.getByRole('button', { name: 'Cluttered, show the objects' })
+  await expect(cluttered).toBeVisible()
+  await cluttered.click()
+  await expect(drawn(page)).toHaveAttribute('data-layer', 'objects')
+  await expect(page.getByRole('button', { name: 'Cluttered, hide the objects' })).toBeVisible()
+  await page.getByRole('button', { name: 'Flat depth, show the depth' }).click()
+  await expect(drawn(page)).toHaveAttribute('data-layer', 'depth')
+})
+
+test('a photo with no overlay shows no row, takes no key and shows no error', async ({
+  page,
+  demo,
+}) => {
+  const failures: string[] = []
+  page.on('console', (message) => {
+    if (message.type() === 'error') failures.push(message.text())
+  })
+  const asked = page.waitForResponse((response) => response.url().endsWith('/overlay'))
+  await openShot(page, demo, MOUNTAIN)
+  // The server answers a shot with no overlay with null, not an error.
+  const answer = await asked
+  expect(answer.status()).toBe(200)
+  expect(await answer.json()).toEqual({ overlay: null })
+
+  await expect(row(page)).toHaveCount(0)
+  await page.keyboard.press('o')
+  await page.keyboard.press('e')
+  await page.keyboard.press('m')
+  await expect(page.locator('[data-part="overlay"]')).toHaveCount(0)
+  await expect(errorBanners(page)).toHaveCount(0)
+  expect(failures).toEqual([])
+})
+
+for (const viewport of [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844 },
+]) {
+  test.describe(`on a ${viewport.name}, ${viewport.width}px`, () => {
+    test.use({ viewport: { width: viewport.width, height: viewport.height } })
+
+    for (const theme of ['light', 'dark'] as const) {
+      test(`each layer and its legend: no WCAG A or AA violation in ${theme}`, async ({
+        page,
+        demo,
+      }) => {
+        await openShot(page, demo, CAFE)
+        await setTheme(page, theme)
+        for (const layer of ['Objects', 'Subject mask', 'Depth']) {
+          await layerButton(page, layer).click()
+          await expect(legend(page)).toBeVisible()
+          await settled(page)
+          expect(await violations(page), layer).toEqual([])
+        }
+      })
+    }
+
+    test('the row and the legend do not scroll sideways', async ({ page, demo }) => {
+      await openShot(page, demo, FOREST)
+      await layerButton(page, 'Subject mask').click()
+      await settled(page)
+      const fits = await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      )
+      expect(fits).toBe(true)
+    })
+  })
+}
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('the row is three buttons that take a press over 52px, with no keycaps', async ({
+    page,
+    demo,
+  }) => {
+    await openShot(page, demo, CAFE)
+    const buttons = row(page).getByRole('button')
+    await expect(buttons).toHaveCount(3)
+    for (const button of await buttons.all()) {
+      const box = (await button.boundingBox())!
+      expect(box.height).toBe(36)
+      const reach = await button.evaluate((element) => {
+        const after = getComputedStyle(element, '::after')
+        return (
+          element.getBoundingClientRect().height - parseFloat(after.top) - parseFloat(after.bottom)
+        )
+      })
+      expect(reach).toBeGreaterThanOrEqual(52)
+      await expect(button.locator('kbd')).toBeHidden()
+    }
+  })
+})

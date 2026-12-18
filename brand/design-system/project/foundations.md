@@ -72,6 +72,10 @@ A kept shot gets a loop drawn round its photo. A shot that is not kept gets no m
 4. **The mark goes under the tags.** The Pick tag and the format tag stay readable on top of it.
 5. **Only the sheet is marked.** On the shot detail view the large photo is clean, so the reviewer can judge it. The state is in the side panel's words.
 
+## Lines on the large photo
+
+The CompositionOverlay traces what the analysis saw over the large photo of the shot detail view and the large view: boxes, the subject's outline, the depth bands. Its lines follow the pencil mark's halo rule: `ink`, 2px, over a `canvas` halo 5px wide at 70% opacity, so a line holds on a dark photo and a bright one in either theme. They show only when the reviewer asks for a layer, one layer at a time, and never tint, veil or hatch the photo. They are no mark of state: rule 5 above stands, and the sheet alone is marked. No hue tells two lines apart: solid, dashed, dotted and heavy lines, and a solid tag's words on each.
+
 The sizes and the wax texture are in the PencilMark component. The assets hold one loop per theme.
 
 ## The film band

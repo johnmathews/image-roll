@@ -8,6 +8,10 @@
  * and L and H walk the roll in the sheet's own order. P and U decide and load the next shot,
  * and so do 1 to 5 and 0, which rate it (mockup 261216-star-ratings). E, or from 640px up a
  * click on the photo, shows the shot in the large view over this screen.
+ *
+ * O, M and D show a layer of the composition overlay over the photo, one at a time
+ * (components/CompositionOverlay/README.md). The layer stays on through L and H and the large
+ * view, and goes when this screen does. A reason a layer explains is a button to it.
  */
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -20,6 +24,8 @@ import InlineError from '@/components/InlineError.vue'
 import KeyCap from '@/components/KeyCap.vue'
 import LargeView from '@/components/LargeView.vue'
 import ComingButton from '@/components/ComingButton.vue'
+import CompositionOverlay from '@/components/CompositionOverlay.vue'
+import OverlayBar from '@/components/OverlayBar.vue'
 import PhoneActionBar from '@/components/PhoneActionBar.vue'
 import PhotoTag from '@/components/PhotoTag.vue'
 import RatingControl from '@/components/RatingControl.vue'
@@ -35,6 +41,7 @@ import { CAPS, keycap } from '@/lib/keymap'
 import { rollFailure, serverSays } from '@/lib/failures'
 import { fileLabel, fileSize, sentenceCase, signalScore } from '@/lib/format'
 import { isVideo } from '@/lib/navigation'
+import { LAYER_KEYS, type LayerId, layerOf } from '@/lib/overlay'
 import {
   isKept,
   lengthOf,
@@ -46,6 +53,7 @@ import {
   suggestionOf,
 } from '@/lib/shot'
 import { backToSheet } from '@/router/backToSheet'
+import { useOverlayStore } from '@/stores/overlay'
 import { useSheetStore } from '@/stores/sheet'
 
 const props = defineProps<{ name: string; id: string }>()
@@ -54,6 +62,7 @@ const props = defineProps<{ name: string; id: string }>()
 const WIDE = '(min-width: 640px)'
 
 const sheet = useSheetStore()
+const overlays = useOverlayStore()
 const router = useRouter()
 const title = useTemplateRef<HTMLElement>('title')
 
@@ -94,6 +103,13 @@ const full = ref<ShotFull | null>(null)
 const detailFailure = ref<copy.ErrorCopy | null>(null)
 const previewFailed = ref(false)
 const previewAttempt = ref(0)
+/** The photo's width over its height once it has loaded: the overlay lies on it exactly. */
+const photoAspect = ref<number | null>(null)
+
+function photoLoaded(event: Event): void {
+  const image = event.target as HTMLImageElement
+  photoAspect.value = image.naturalHeight > 0 ? image.naturalWidth / image.naturalHeight : null
+}
 
 async function loadDetails(): Promise<void> {
   const id = shotId.value
@@ -115,8 +131,10 @@ watch(
   (id) => {
     full.value = null
     previewFailed.value = false
+    photoAspect.value = null
     if (id === undefined) return
     void loadDetails()
+    if (shot.value?.preview_url && !isVideo(shot.value)) void overlays.load(id)
     // Focus says which shot this is. The page does not scroll for it: on a phone the next and
     // previous buttons must stay where the thumb is. In the large view focus stays in it.
     if (!sheet.large) void nextTick(() => title.value?.focus({ preventScroll: true }))
@@ -137,6 +155,17 @@ const rank = computed(() =>
   shot.value && section.value ? rankOf(shot.value, section.value.ranked) : null,
 )
 const reasons = computed(() => (shot.value ? reasonsOf(shot.value) : []))
+/**
+ * What the composition overlay draws over this photo, or null: a video, a shot with no preview or
+ * a photo that did not load, and a shot with none, have no row, no reason buttons and no keys.
+ */
+const overlay = computed(() =>
+  shot.value && shot.value.preview_url && !video.value && !previewFailed.value
+    ? overlays.of(shot.value.id)
+    : null,
+)
+/** The layer a reason leads to, when this shot has an overlay to show it on. */
+const reasonLayer = (reason: string): LayerId | null => (overlay.value ? layerOf(reason) : null)
 const stars = computed(() => (shot.value ? starsOf(shot.value) : null))
 const length = computed(() => (shot.value ? lengthOf(shot.value) : null))
 const where = computed(() => {
@@ -236,6 +265,14 @@ const next = taking(() => sheet.move(1))
 const previous = taking(() => sheet.move(-1))
 const clear = taking(() => sheet.decideAndMove('undecided'))
 const rate = (stars: number): void => sheet.rateAndMove(stars)
+/** O, M and D, on a shot that has an overlay. They work in the large view too. */
+const showing =
+  (layer: LayerId) =>
+  (event: KeyboardEvent): void => {
+    if (!overlay.value) return
+    event.preventDefault()
+    overlays.toggle(layer)
+  }
 
 useEditShortcut()
 // The moves are vim's beside the arrows (brand-design.md §10, call 87). This view has no rows, so
@@ -251,6 +288,9 @@ useShortcuts({
   z: taking(() => void sheet.undo()),
   ...starKeys(taking, rate),
   e: taking(() => (sheet.large ? sheet.closeLarge() : sheet.openLarge())),
+  [LAYER_KEYS.objects]: showing('objects'),
+  [LAYER_KEYS.mask]: showing('mask'),
+  [LAYER_KEYS.depth]: showing('depth'),
   // In the large view Esc is the dialog's: it goes back to this screen, not further.
   Escape: (event) => {
     if (sheet.large) return
@@ -259,8 +299,11 @@ useShortcuts({
   },
 })
 
-// The large view lives over this screen only.
-onBeforeUnmount(() => sheet.closeLarge())
+// The large view lives over this screen only. The overlay's layer goes with this screen too.
+onBeforeUnmount(() => {
+  sheet.closeLarge()
+  overlays.hide()
+})
 </script>
 
 <template>
@@ -331,13 +374,21 @@ onBeforeUnmount(() => sheet.closeLarge())
               decoding="async"
               draggable="false"
               class="block size-full object-contain"
+              @load="photoLoaded"
               @error="previewFailed = true"
+            />
+            <CompositionOverlay
+              v-if="overlay && overlays.layer"
+              :overlay="overlay"
+              :layer="overlays.layer"
+              :reasons="reasons"
+              :aspect="photoAspect"
             />
             <!-- No photo to show. Set aside: the files are in `_rejected/` on the server, and
                  nothing is missing or failed. Deleted: they are gone. A video's disc heads the
                  words, in one stack. -->
             <div
-              v-else
+              v-if="!shot.preview_url"
               class="text-ink-secondary absolute inset-0 grid place-content-center justify-items-center gap-1 p-4 text-center"
               :data-part="setAside ? 'set-aside' : deleted ? 'deleted' : 'no-preview'"
             >
@@ -381,6 +432,13 @@ onBeforeUnmount(() => sheet.closeLarge())
           </span>
           <PhotoTag v-if="video && length" class="absolute right-2 bottom-2">{{ length }}</PhotoTag>
         </figure>
+        <OverlayBar
+          v-if="overlay && !previewFailed"
+          :overlay="overlay"
+          :layer="overlays.layer"
+          :reasons="reasons"
+          @toggle="overlays.toggle($event)"
+        />
         <!-- A phone has no L and H: next and previous sit under the photo, where the thumb is. -->
         <div class="mt-3 flex items-center gap-2 sm:hidden" data-part="shot-nav">
           <AppButton size="phone" :disabled="place.first" @click="sheet.move(-1)">
@@ -460,7 +518,36 @@ onBeforeUnmount(() => sheet.closeLarge())
           <section>
             <h2 class="caption text-ink-secondary mb-1">{{ copy.detail.reasons }}</h2>
             <ul v-if="reasons.length > 0" class="grid gap-0.5">
-              <li v-for="reason in reasons" :key="reason">{{ reason }}</li>
+              <li v-for="reason in reasons" :key="reason">
+                <!-- A reason a layer explains leads to it: a press does what its key does. -->
+                <AppButton
+                  v-if="reasonLayer(reason)"
+                  kind="quiet"
+                  class="-mx-1.5 w-[calc(100%+12px)] justify-between! px-1.5! font-normal! max-sm:h-9"
+                  :aria-label="
+                    copy.overlay.reasonName(
+                      reason,
+                      reasonLayer(reason)!,
+                      overlays.layer === reasonLayer(reason),
+                    )
+                  "
+                  data-part="reason-layer"
+                  :data-layer="reasonLayer(reason)"
+                  @click="overlays.toggle(reasonLayer(reason)!)"
+                >
+                  <span>{{ reason }}</span>
+                  <span class="ml-auto inline-flex items-center gap-2">
+                    <span class="caption text-ink-secondary">{{
+                      overlays.layer === reasonLayer(reason) ? copy.overlay.hide : copy.overlay.show
+                    }}</span>
+                    <KeyCap
+                      class="max-sm:hidden"
+                      :k="LAYER_KEYS[reasonLayer(reason)!].toUpperCase()"
+                    />
+                  </span>
+                </AppButton>
+                <template v-else>{{ reason }}</template>
+              </li>
             </ul>
             <p v-else>{{ copy.detail.noReasons }}</p>
           </section>

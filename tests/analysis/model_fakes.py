@@ -101,6 +101,31 @@ def mean_model(
     return _field(1, 8) + _field(7, graph) + _field(8, _field(2, 13))
 
 
+def constant_model(
+    input_name: str, input_shape: Sequence[int], outputs: Mapping[str, NDArray[np.float32]]
+) -> bytes:
+    """A model of one float input it ignores, answering each of ``outputs`` with its array.
+
+    Each output is an initializer passed through an Identity node, so ONNX Runtime answers it
+    by name as a real model's output, whatever the input holds.
+    """
+    nodes = b""
+    initializers = b""
+    declared = b""
+    for name, value in outputs.items():
+        array = np.ascontiguousarray(value, dtype="<f4")
+        stored = f"{name}_value".encode()
+        dims = b"".join(_field(1, size) for size in array.shape)
+        initializers += _field(
+            5, dims + _field(2, 1) + _field(8, stored) + _field(9, array.tobytes())
+        )
+        nodes += _field(1, _field(1, stored) + _field(2, name.encode()) + _field(4, b"Identity"))
+        declared += _field(12, _float_tensor(name, array.shape))
+    feed = _field(11, _float_tensor(input_name, input_shape))
+    graph = nodes + _field(2, b"constant") + initializers + feed + declared
+    return _field(1, 8) + _field(7, graph) + _field(8, _field(2, 13))  # IR 8, opset 13
+
+
 def pinned(name: str, data: bytes, url: str = "http://unused.invalid/") -> ModelFile:
     """A pinned file for ``data``: its size and SHA-256, under ``name``."""
     return ModelFile(

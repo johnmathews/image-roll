@@ -36,9 +36,11 @@ import {
 } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
 import { CAPS, keycap } from '@/lib/keymap'
+import { LAYER_KEYS, type LayerId } from '@/lib/overlay'
 import { rollFailure } from '@/lib/failures'
 import { analysisById, blurryCount, overlaySections, pickChanges, rankedCount } from '@/lib/tuning'
 import { useRollsStore } from '@/stores/rolls'
+import { useOverlayStore } from '@/stores/overlay'
 import { useSheetStore } from '@/stores/sheet'
 import { useTuningStore } from '@/stores/tuning'
 
@@ -195,6 +197,25 @@ const below = onSheet(() => grid.value?.moveRow(1))
 const above = onSheet(() => grid.value?.moveRow(-1))
 const clear = taking(() => sheet.decideAndMove('undecided'))
 
+/**
+ * O, M and D show a layer of the composition overlay in the large view, on a shot that has one.
+ * The sheet itself is never drawn over, and the layer goes when the view closes over it.
+ */
+const overlays = useOverlayStore()
+const showing =
+  (layer: LayerId) =>
+  (event: KeyboardEvent): void => {
+    if (!sheet.large || overlays.of(sheet.focusedId) === null) return
+    event.preventDefault()
+    overlays.toggle(layer)
+  }
+watch(
+  () => sheet.large,
+  (open) => {
+    if (!open) overlays.hide()
+  },
+)
+
 useEditShortcut()
 // The moves are vim's beside the arrows (brand-design.md §10, call 87). X is U's second key.
 useShortcuts({
@@ -212,6 +233,9 @@ useShortcuts({
   z: taking(() => void sheet.undo()),
   ...starKeys(taking, (stars) => sheet.rateAndMove(stars)),
   e: taking(() => (sheet.large ? sheet.closeLarge() : sheet.openLarge())),
+  [LAYER_KEYS.objects]: showing('objects'),
+  [LAYER_KEYS.mask]: showing('mask'),
+  [LAYER_KEYS.depth]: showing('depth'),
   Enter: (event) => {
     // ⏎ on a button presses the button. Anywhere else it opens the focused shot.
     if (!ready.value || sheet.large || onControl(event)) return
@@ -227,8 +251,11 @@ useShortcuts({
   },
 })
 
-// The large view lives over this screen only.
-onBeforeUnmount(() => sheet.closeLarge())
+// The large view lives over this screen only, and the overlay's layer with it.
+onBeforeUnmount(() => {
+  sheet.closeLarge()
+  overlays.hide()
+})
 
 /** Show shot: focus goes to the refused decision's shot, and the sheet scrolls to it. */
 function showRefused(id: number): void {

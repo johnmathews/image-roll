@@ -734,6 +734,10 @@ export const actions = {
   keyboardShortcuts: 'Keyboard shortcuts',
   fullScreen: 'Full screen',
   shotBelowOrAbove: 'Shot below or above',
+  /** O, M and D: a layer of the composition overlay, one at a time. */
+  overlayObjects: 'Show or hide objects',
+  overlayMask: 'Show or hide the subject mask',
+  overlayDepth: 'Show or hide depth',
 } as const
 
 /** The shortcut sheet (components/ShortcutSheet/README.md, mockup 261213-shortcut-sheet). */
@@ -765,6 +769,8 @@ export const shortcuts = {
     rollOrder: 'In the roll list’s order',
     thisList: 'This list',
     everyCommand: 'Every command, with a key or without',
+    /** O, M and D: on a photo that has an overlay. */
+    overlay: 'Overlay. The same key again hides it',
   },
   none: (query: string): string => `No shortcut matches “${query}”.`,
   /** After the nothing-found line, before the palette's keycap. */
@@ -876,6 +882,111 @@ export const detail = {
   /** "Group 8 · Similar · shot 1 of 4" */
   where: (groupName: string, kind: string | null, index: number, of: number): string =>
     [groupName, kind, `shot ${index} of ${of}`].filter((part) => part !== null).join(' · '),
+} as const
+
+/** The overlay's three layers, as lib/overlay.ts names them. */
+export type OverlayLayerId = 'objects' | 'mask' | 'depth'
+type Role = 'subject' | 'supporting' | 'competing'
+type Band = 'foreground' | 'middle' | 'background'
+type Side = 'top' | 'right' | 'bottom' | 'left'
+
+const ROLE_WORDS: Record<Role, string> = {
+  subject: 'subject',
+  supporting: 'supports',
+  competing: 'competes',
+}
+const BAND_WORDS: Record<Band, string> = {
+  foreground: 'Foreground',
+  middle: 'Middle',
+  background: 'Background',
+}
+/** The detector's class names that are not words as they stand. */
+const CLASS_WORDS: Record<string, string> = {
+  diningtable: 'Dining table',
+  pottedplant: 'Potted plant',
+  tvmonitor: 'TV',
+  aeroplane: 'Aeroplane',
+  motorbike: 'Motorbike',
+  sofa: 'Sofa',
+}
+const LAYER_IN_NAME: Record<OverlayLayerId, string> = {
+  objects: 'the objects',
+  mask: 'the subject mask',
+  depth: 'the depth',
+}
+const percent = (share: number): string => `${Math.round(share * 100)}%`
+
+/**
+ * The composition overlay (components/CompositionOverlay/README.md, mockup
+ * 261218-composition-overlay, A). It explains a score; no word of it says what to keep or skip.
+ */
+export const overlay = {
+  /** The row's name, and the group's name for a screen reader. */
+  heading: 'Overlay',
+  layers: {
+    objects: 'Objects',
+    mask: 'Subject mask',
+    depth: 'Depth',
+  } satisfies Record<OverlayLayerId, string>,
+  /** A reason's button: "Show" or "Hide" before its layer's key. */
+  show: 'Show',
+  hide: 'Hide',
+  /** A reason's button's name: "Subject cut off, show the subject mask". */
+  reasonName: (reason: string, layer: OverlayLayerId, shown: boolean): string =>
+    `${reason}, ${shown ? 'hide' : 'show'} ${LAYER_IN_NAME[layer]}`,
+  /** Under every legend. */
+  why: 'The overlay explains the score. It keeps and skips nothing.',
+  /** The legend's lines, beside a sample of each. */
+  samples: {
+    subject: 'The subject, and what supports it',
+    competes: 'Competes with the subject',
+    mask: 'The subject, as the analysis sees it',
+    edge: 'Where it meets the edge of the photo',
+    band: 'Where one band meets the next',
+  },
+  /** The detector's class in words: "person" is "Person", "diningtable" "Dining table". */
+  className: (name: string): string =>
+    CLASS_WORDS[name] ?? `${name.charAt(0).toUpperCase()}${name.slice(1)}`,
+  /** An object's tag: "Person · subject", "Dog · supports", "Bicycle · competes". */
+  objectTag: (name: string, role: Role): string => `${name} · ${ROLE_WORDS[role]}`,
+  /** The same for a screen reader: "Person: subject." */
+  objectSaid: (name: string, role: Role): string => `${name}: ${ROLE_WORDS[role]}.`,
+  subjectTag: 'Subject',
+  /** By the heavier line: "Cut off at the right edge" with the reason, "At the bottom edge" without. */
+  edgeTag: (side: Side, cutOff: boolean): string =>
+    cutOff ? `Cut off at the ${side} edge` : `At the ${side} edge`,
+  /** The mask for a screen reader: "The subject mask. Cut off at the right edge." */
+  maskSaid: (edges: readonly string[]): string =>
+    [
+      'The subject mask.',
+      ...(edges.length > 0 ? edges.map((edge) => `${edge}.`) : ['It meets no edge.']),
+    ].join(' '),
+  /** A band's tag: "Background 46%", "Middle 37% · subject". */
+  bandTag: (band: Band, share: number, subject: boolean): string =>
+    `${BAND_WORDS[band]} ${percent(share)}${subject ? ' · subject' : ''}`,
+  /** The same for a screen reader: "Middle: 37% of the photo, with the subject." */
+  bandSaid: (band: Band, share: number, subject: boolean): string =>
+    `${BAND_WORDS[band]}: ${percent(share)} of the photo${subject ? ', with the subject' : ''}.`,
+  /** The legend's shares, far to near: "Background 46% · Middle 37% · Foreground 17%". */
+  bandShares: (bands: readonly { band: Band; share: number }[]): string =>
+    bands.map((each) => `${BAND_WORDS[each.band]} ${percent(each.share)}`).join(' · '),
+  /** The one fact under a legend's lines. */
+  facts: {
+    competing: (n: number): string =>
+      n === 0
+        ? 'Nothing competes with the subject.'
+        : n === 1
+          ? '1 object competes with the subject.'
+          : `${n} objects compete with the subject.`,
+    noSubject: 'No subject was found in this shot.',
+    noObjects: 'No objects were read for this shot.',
+    cutOff: 'The subject is cut off.',
+    atEdge: 'The subject meets the edge of the photo.',
+    noEdge: 'The subject meets no edge.',
+    noDepth: 'No depth was read for this shot.',
+    inBand: (band: Band): string => `The subject is in the ${band} band.`,
+    noBand: 'No band holds the subject.',
+  },
 } as const
 
 export const palette = {
@@ -1408,6 +1519,26 @@ const SIGNALS: Record<string, SignalCopy> = {
   closed_eyes: {
     name: 'Closed eyes',
     hint: 'Lowers the score of a shot with closed eyes and suggests a skip. A hint: you decide.',
+  },
+  placement: {
+    name: 'Subject placement',
+    hint: 'Where the subject sits: centred or on a third scores high, elsewhere lower, cut off by an edge lowest.',
+  },
+  subject_size: {
+    name: 'Subject size',
+    hint: 'How much of the frame the subject fills. At 0 it scores nothing: turn it up to count it.',
+  },
+  aesthetic: {
+    name: 'Aesthetic score',
+    hint: 'How good the photo looks, from a model trained on photo ratings. Kept low: it rests on a thin sample.',
+  },
+  subject_prominence: {
+    name: 'Subject prominence',
+    hint: 'How clearly the subject stands out: alone or with supporting things scores high, with things that compete lower.',
+  },
+  depth: {
+    name: 'Depth',
+    hint: 'How clearly the frame splits into near, middle and far, and whether the subject sits in the sharpest layer.',
   },
 }
 

@@ -94,6 +94,7 @@ from image_roll.web.errors import (
 )
 from image_roll.web.guard import RequestGuard, require_json
 from image_roll.web.limits import BodyLimit
+from image_roll.web.overlay import overlay_response
 from image_roll.web.paths import RelativePaths
 from image_roll.web.previews import preview_response
 from image_roll.web.session import install_login
@@ -407,6 +408,12 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     ) -> Response:
         with open_catalogue() as catalogue:
             return preview_response(settings, catalogue, shot_id, size, request)
+
+    @app.get("/api/shots/{shot_id}/overlay")
+    def get_overlay(shot_id: ShotId) -> Json:
+        # What the composition overlay draws, or null: never an error for a shot that exists.
+        with open_catalogue() as catalogue:
+            return overlay_response(settings, catalogue, shot_id)
 
     def decided(
         catalogue: Catalogue,

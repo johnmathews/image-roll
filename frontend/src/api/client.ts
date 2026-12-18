@@ -28,6 +28,7 @@ import type {
   DecisionResult,
   DocsSearch,
   ErrorBody,
+  Overlay,
   PasswordChange,
   ProgressRun,
   RollDetail,
@@ -48,6 +49,7 @@ export const ENDPOINTS = [
   { method: 'GET', path: '/api/rolls/{name}' },
   { method: 'GET', path: '/api/shots/{shot_id}' },
   { method: 'GET', path: '/api/shots/{shot_id}/preview' },
+  { method: 'GET', path: '/api/shots/{shot_id}/overlay' },
   { method: 'PUT', path: '/api/shots/{shot_id}/decision' },
   { method: 'PUT', path: '/api/rolls/{name}/decisions' },
   { method: 'POST', path: '/api/rolls/{name}/undo' },
@@ -207,6 +209,8 @@ export interface Client {
   listRolls(): Promise<RollSummary[]>
   getRoll(name: string): Promise<RollDetail>
   getShot(id: number): Promise<ShotFull>
+  /** What the shot's composition overlay draws, or null when it has none (§4.17). */
+  getOverlay(id: number): Promise<Overlay | null>
   /**
    * One shot goes to the shot's own route. Several go to the roll's batch route as one action.
    * `rating` goes with a keep of one shot only (§4.6): 1 to 5 keeps the shot with that many stars,
@@ -608,6 +612,8 @@ export function createClient(
     listRolls: async () => (await request<{ rolls: RollSummary[] }>('GET', '/api/rolls')).rolls,
     getRoll: (name) => request<RollDetail>('GET', roll(name)),
     getShot: async (id) => (await request<{ shot: ShotFull }>('GET', `/api/shots/${id}`)).shot,
+    getOverlay: async (id) =>
+      (await request<{ overlay: Overlay | null }>('GET', `/api/shots/${id}/overlay`)).overlay,
     setDecision: async (name, shotIds, decision, options = {}) => {
       const [only] = shotIds
       const rated = 'rating' in options

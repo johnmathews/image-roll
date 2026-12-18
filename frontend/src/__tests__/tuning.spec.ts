@@ -407,6 +407,16 @@ describe('the weights rules', () => {
     expect(sameValues(one, valuesOf(tuning({}, 0.06), SIGNALS))).toBe(false)
   })
 
+  it.each(['placement', 'subject_size', 'aesthetic', 'subject_prominence', 'depth'])(
+    'counts the %s signal among the values',
+    (key) => {
+      const signals = [...SIGNALS, key]
+      const one = valuesOf(tuning({ [key]: 0.2 }), signals)
+      expect(sameValues(one, valuesOf(tuning({ [key]: 0.2 }), signals))).toBe(true)
+      expect(sameValues(one, valuesOf(tuning({ [key]: 0.3 }), signals))).toBe(false)
+    },
+  )
+
   it('names the groups whose pick moves, by the shots’ numbers', () => {
     const a = [shot(1, { frame: 3 }), shot(2, { frame: 4 })]
     const b = [shot(5), shot(6)]

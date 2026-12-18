@@ -13,6 +13,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
+from image_roll.analysis.composition import REASON_CUT_OFF
+from image_roll.analysis.depth import REASON_FLAT as REASON_FLAT_DEPTH
+from image_roll.analysis.depth import REASON_SOFTER_LAYER
+from image_roll.analysis.detection import REASON_CLUTTERED
 from image_roll.analysis.eyes import REASON_EYES_CLOSED
 from image_roll.analysis.scoring import REASON_BLURRY, REASON_DUPLICATE
 from image_roll.analysis.signals import REASON_HIGHLIGHTS, REASON_SHADOWS, REASON_SOFT
@@ -26,6 +30,7 @@ MIN_QUERY = 2
 MAX_QUERY = 200
 #: The most shots one answer lists. ``count`` counts them all.
 SHOWN = 200
+
 
 #: The states a shot search names (``docs/api.md`` §4.14 item 8).
 KEPT = "kept"
@@ -83,6 +88,10 @@ def _words() -> dict[str, Word]:
         REASON_DUPLICATE: ("exact duplicate", "duplicate"),
         REASON_HIGHLIGHTS: ("highlights clipped", "highlights", "clipped"),
         REASON_SHADOWS: ("shadows crushed", "shadows", "crushed"),
+        REASON_CUT_OFF: ("subject cut off", "cut off"),
+        REASON_CLUTTERED: ("cluttered", "clutter"),
+        REASON_FLAT_DEPTH: ("flat depth", "flat"),
+        REASON_SOFTER_LAYER: ("subject in a softer layer", "softer layer", "soft layer"),
     }
     words = {
         typed: Word(Kind.REASON, reason, reason)

@@ -177,6 +177,8 @@ def test_the_model_signals_and_the_tuning_knows_every_signal() -> None:
         "subject_sharpness",
         "closed_eyes",
         "composition",
+        "detection",
+        "depth",
         "aesthetic",
     ]
     assert [signal.name for signal in TUNED_SIGNALS] == [
@@ -186,6 +188,8 @@ def test_the_model_signals_and_the_tuning_knows_every_signal() -> None:
         "closed_eyes",
         "placement",
         "subject_size",
+        "subject_prominence",
+        "depth",
         "aesthetic",
     ]
 
@@ -527,6 +531,8 @@ def test_composition_reads_no_preview_and_every_other_default_pass_does() -> Non
         "subject_sharpness": True,
         "closed_eyes": True,
         "composition": False,
+        "detection": True,
+        "depth": True,
         "aesthetic": True,
     }
     assert SubjectSharpness().reads_preview

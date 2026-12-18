@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-18. **Last verified:** 2026-12-16 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-18. **Last verified:** 2026-12-18 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -93,6 +93,7 @@ Search lists passages of image-roll's own docs and asks the documentation server
 9. To start again, delete the folder `IMAGE_ROLL_PHOTOS_ROOT` names and run the command again.
 10. The command ends by naming the two ways to serve the roll: `image-roll serve`, and `image-roll serve --demo-login` for the demo login of §1.2.
 11. Every shot starts undecided and with no stars, and `undoable` is 0. A test that needs a keeper or stars sets them through the API.
+12. The analysis runs no model pass, so nothing measures a subject, an object or a depth band. `image_roll.demo.overlay` writes each photo's composition overlay from the shapes its picture was drawn with ([analysis.md](analysis.md) §2.6): a person, a boat, a car or a tree as the subject, the things round it with their roles, and the bands of its ground. The forest's trunk touches the top and bottom edges. The mountain, a HEIC, has none, so the roll also shows a photo analysed before the overlay was kept (§4.17). The overlays change no reading, score or reason.
 
 ### 2.1 A demo card copy
 
@@ -185,6 +186,7 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `GET /api/rolls/{name}` | one roll arranged for the contact sheet |
 | `GET /api/shots/{id}` | one shot in full |
 | `GET /api/shots/{id}/preview?size=thumb\|preview` | the shot's cached JPEG |
+| `GET /api/shots/{id}/overlay` | what the shot's composition overlay draws, or `null` |
 | `PUT /api/shots/{id}/decision` | sets one shot's decision |
 | `PUT /api/rolls/{name}/decisions` | sets the decision of several shots in one action |
 | `POST /api/rolls/{name}/undo` | undoes the last decision action |
@@ -426,12 +428,12 @@ With nothing left the answer is `409` with code `nothing_to_undo`. On a roll pas
 {
   "tuning": {"weights": {"sharpness": 0.8, "exposure": 0.2, "subject_sharpness": 2.4,
                          "closed_eyes": 0.1, "placement": 0.2, "subject_size": 0.0,
-                         "aesthetic": 0.1},
+                         "subject_prominence": 0.2, "depth": 0.1, "aesthetic": 0.1},
              "blur_floor": 0.05, "burst_gap_seconds": 2.0, "similar_distance": 8,
              "look_alike_similarity": 0.951},
   "defaults": {"…": "the same keys with the values a new dataset starts with"},
   "signals": ["sharpness", "exposure", "subject_sharpness", "closed_eyes", "placement",
-              "subject_size", "aesthetic"]
+              "subject_size", "subject_prominence", "depth", "aesthetic"]
 }
 ```
 
@@ -640,6 +642,10 @@ Finds shots by what the catalogue knows about them. The search panel calls it as
    | --- | --- |
    | `blurry`, `soft`, `exact duplicate` or `duplicate`, `highlights clipped` or `highlights` or `clipped`, `shadows crushed` or `shadows` or `crushed` | that shows the reason in `reasons` |
    | `eyes closed` or `closed eyes` or `eyes` | that shows "Eyes closed" in `reasons`, alone or with its count of faces, "Eyes closed (2 of 5 faces)" ([analysis.md](analysis.md) §4.2) |
+   | `subject cut off` or `cut off` | that shows "Subject cut off" in `reasons` ([analysis.md](analysis.md) §4.4) |
+   | `cluttered` or `clutter` | that shows "Cluttered" in `reasons` |
+   | `flat depth` or `flat` | that shows "Flat depth" in `reasons` |
+   | `subject in a softer layer`, `softer layer` or `soft layer` | that shows "Subject in a softer layer" in `reasons` |
    | `kept`, `undecided`, `rejected` | whose `state` it is |
    | `pick` | that the analysis suggests as its group's pick |
    | `video`, `videos` | that is a video |
@@ -715,6 +721,39 @@ data: {"answer": "Sharpness is measured on each shot's cached preview…", "sour
 8. **When the browser closes the connection,** the server stops reading the documentation server's stream and closes it.
 9. Every question costs the documentation server tokens and one of the allowance's questions, so only this endpoint asks, and the panel calls it only on ⏎.
 
+### 4.17 `GET /api/shots/{id}/overlay`
+
+What the shot view's composition overlay draws ([frontend.md](frontend.md) §5): the objects the detector found with their roles, the subject's outline and the lines between the depth bands. The server reads the shot's overlay file from the preview cache ([analysis.md](analysis.md) §2.6) and traces it, so the app draws paths and does no image work.
+
+```json
+{
+  "overlay": {
+    "aspect": 1.5,
+    "objects": [
+      {"left": 0.229, "top": 0.547, "right": 0.29, "bottom": 0.878, "name": "person", "role": "subject"},
+      {"left": 0.344, "top": 0.672, "right": 0.656, "bottom": 0.875, "name": "diningtable", "role": "supporting"}
+    ],
+    "subject": {
+      "outlines": [[[0.258, 0.54], [0.231, 0.62], [0.258, 0.54]]],
+      "box": [0.2344, 0.5349, 0.2969, 0.8837],
+      "edges": [{"side": "right", "from": 0.125, "to": 0.875}]
+    },
+    "depth": {
+      "lines": [[[0.0, 0.36], [1.0, 0.35]]],
+      "bands": [{"band": "foreground", "share": 0.27, "top": 0.73, "subject": false}]
+    }
+  }
+}
+```
+
+1. **Positions.** Every position is a fraction of the photo's width (`x`, `left`, `right`) or height (`y`, `top`, `bottom`), 0 to 1 from the top left, to four places. `aspect` is the width over the height of the maps the outlines came from, the preview's shape, or `null` when the file holds no map.
+2. **Objects.** The boxes whose role is `subject`, `supporting` or `competing`, in the detector's order. A `minor` box, and every box of a shot with no subject, is left out: the overlay does not draw them ([brand-design.md](brand-design.md) §10, call 92). `name` is the COCO class as the model names it (`person`, `diningtable`): the app turns it into words.
+3. **Subject.** `outlines` are closed lines round the mask's cells at half strength (`composition.CELL_THRESHOLD`), one per boundary, the edge of a hole included, the first point repeated last; a part that meets the photo's edge is closed along it. `box` is `[left, top, right, bottom]` round those cells. `edges` lists each stretch of a side that the subject's cells touch, `side` being `top`, `right`, `bottom` or `left` and `from` and `to` fractions along it. A mask with no subject cell has no outline, `box` `null` and no edge.
+4. **Depth.** `lines` are where the foreground meets the rest and where the background meets the rest, each traced on the band map softened by one cell, so they follow the ground and not the cells' steps; a line runs from edge to edge or closes on itself. With no middle band the two are one line. `bands` lists the bands present, near to far: `share` of the photo, `top` (the first row the band holds most of, or the band's first cell when it never holds most of a row) and `subject`, true for the band that holds the subject (`depth.subject_band`).
+5. **Lines are simplified** to within 0.002 of the traced line, under a pixel of a phone's photo. An overlay is about 1 KB.
+6. **No overlay.** A shot that exists and has nothing to draw answers `200` with `{"overlay": null}`: a video, a shot with no preview, one analysed before the overlay was kept, one whose file was deleted or cannot be read, and one whose file leads outside the cache. That is a normal state of a shot, not an error, so the app shows no overlay and no message. A part the file lacks is `null` in its place. An unknown shot is the usual `404` `unknown_shot`.
+7. **Where it reads.** As §4.5: only inside `10_cull/previews/`, at a path from the shot's catalogue rows, resolved, with a file outside the cache refused. The file is loaded with no pickled object allowed.
+
 ## 5. How undo works
 
 `Catalogue` has no undo of its own. The API keeps the record in the event log through the store's public methods.
@@ -777,11 +816,12 @@ docker exec <container> image-roll demo-roll
 
 1. **One client.** The review app in `frontend/` is the only client, and its end-to-end tests are the only thing that has driven the API from a browser. It found three gaps: no video poster or resolution, no analysis progress, and no route for the event log. Posters and the resolution are now in the shot payload (§4.3, [ADR-0021](adr/0021-video-frames-come-from-pyav.md)). Analysis and ingest progress are now served by `GET /api/progress` (§4.11), which the app reads for its card copy band ([frontend.md](frontend.md) §11). The band has been driven only by the records `image-roll demo-card` writes (§2.1).
 2. **No real roll.** Every test runs on the demo roll: drawn pictures, stand-in RAW files and metadata from the demo's own reader. No camera file has been served.
-3. **Real video.** Every poster served so far came from a clip PyAV wrote, in the tests and the demo. No camera or phone clip has been served ([analysis.md](analysis.md) §13).
-4. **Load.** No timing exists for a roll of several hundred shots. `GET /api/rolls/{name}` reads the roll's whole event log to count undoable actions.
-5. **The image on `amd64`, and the push to GHCR.** The image was built and run on `arm64` only. The workflow has not run, so the `amd64` download of immich-go and the push have never happened.
-6. **The image against a real dataset.** It ran with an empty scratch volume and the demo roll only. immich-go inside the image was started for its version and uploaded nothing.
-7. **Two server processes on one dataset.** The undo lock is per process. The promote lock is a file lock and holds across processes.
-8. **A real browser and a real proxy against the checks of §1.1.** The tests send the headers a browser sends (`Origin`, `Sec-Fetch-Site`, `Host`) through the test client. No browser, no Traefik and no Tailscale has been run against them.
-9. **The login behind a proxy.** The front end's end-to-end tests log in from a browser on `127.0.0.1` over plain HTTP, and run a hold of 4 seconds against the real server. The cookie's `Secure` flag behind a proxy that ends TLS and a hold of 30 seconds have been driven through the test client only, the hold with a clock moved by hand.
-10. **The documentation server.** The search, the answer and the startup check have run only against a fake documentation server in the tests (`tests/search/fake_docs.py`). It models what the documentation server's code, read on 2026-12-14, does in `enforce` mode for a caller on the network: a known token gets the private scope, and a wrong token or none the public scope, which sees only the public sources; `/api/session` and `/health` answer for the scope; the public chat refuses a long message with `400` and a visitor past the hourly allowance with `429`. It does not model the `off` and `log` modes (which give every caller the private scope), the loopback rule, the public search gate or the daily total: a test sets those statuses by hand, as it sets Cloudflare Access's `302`. The score threshold was measured with the real search that day (§4.15 item 3). No request from the guest has reached the real one: that needs the token and the public mark on the home server ([runbook.md](runbook.md) §4).
+3. **The overlay on a real roll.** Every overlay served so far was a fake in the tests or a made-up one of the demo roll (§2 item 12). No overlay the real models wrote has been traced and drawn.
+4. **Real video.** Every poster served so far came from a clip PyAV wrote, in the tests and the demo. No camera or phone clip has been served ([analysis.md](analysis.md) §13).
+5. **Load.** No timing exists for a roll of several hundred shots. `GET /api/rolls/{name}` reads the roll's whole event log to count undoable actions.
+6. **The image on `amd64`, and the push to GHCR.** The image was built and run on `arm64` only. The workflow has not run, so the `amd64` download of immich-go and the push have never happened.
+7. **The image against a real dataset.** It ran with an empty scratch volume and the demo roll only. immich-go inside the image was started for its version and uploaded nothing.
+8. **Two server processes on one dataset.** The undo lock is per process. The promote lock is a file lock and holds across processes.
+9. **A real browser and a real proxy against the checks of §1.1.** The tests send the headers a browser sends (`Origin`, `Sec-Fetch-Site`, `Host`) through the test client. No browser, no Traefik and no Tailscale has been run against them.
+10. **The login behind a proxy.** The front end's end-to-end tests log in from a browser on `127.0.0.1` over plain HTTP, and run a hold of 4 seconds against the real server. The cookie's `Secure` flag behind a proxy that ends TLS and a hold of 30 seconds have been driven through the test client only, the hold with a clock moved by hand.
+11. **The documentation server.** The search, the answer and the startup check have run only against a fake documentation server in the tests (`tests/search/fake_docs.py`). It models what the documentation server's code, read on 2026-12-14, does in `enforce` mode for a caller on the network: a known token gets the private scope, and a wrong token or none the public scope, which sees only the public sources; `/api/session` and `/health` answer for the scope; the public chat refuses a long message with `400` and a visitor past the hourly allowance with `429`. It does not model the `off` and `log` modes (which give every caller the private scope), the loopback rule, the public search gate or the daily total: a test sets those statuses by hand, as it sets Cloudflare Access's `302`. The score threshold was measured with the real search that day (§4.15 item 3). No request from the guest has reached the real one: that needs the token and the public mark on the home server ([runbook.md](runbook.md) §4).

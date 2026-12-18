@@ -350,4 +350,51 @@
   .pencil[data-state='keep'] .wax {
     stroke: var(--keep);
   }
+
+  /* The composition overlay: two strokes on one path, a canvas halo 5px wide at 70% under an
+     ink line 2px wide, in screen pixels whatever the photo's size
+     (components/CompositionOverlay/README.md). No hue tells two lines apart. */
+  .overlay-lines {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+  /* A line's sample in the legend under the row. */
+  .overlay-sample {
+    width: 28px;
+    height: 10px;
+    flex: none;
+    overflow: visible;
+  }
+  :is(.overlay-lines, .overlay-sample) path {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+  :is(.overlay-lines, .overlay-sample) .halo {
+    stroke: var(--canvas);
+    stroke-width: 5px;
+    opacity: 0.7;
+  }
+  :is(.overlay-lines, .overlay-sample) .ink {
+    stroke: var(--ink);
+    stroke-width: 2px;
+  }
+  :is(.overlay-lines, .overlay-sample) .competes.ink {
+    stroke-dasharray: 7 5;
+  }
+  :is(.overlay-lines, .overlay-sample) .band.ink {
+    stroke-width: 3px;
+    stroke-dasharray: 1 5;
+  }
+  :is(.overlay-lines, .overlay-sample) .edge.halo {
+    stroke-width: 9px;
+  }
+  :is(.overlay-lines, .overlay-sample) .edge.ink {
+    stroke-width: 5px;
+  }
 }

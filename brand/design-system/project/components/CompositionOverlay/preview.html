@@ -1,0 +1,158 @@
+<!-- @dsCard group="Shot" height=1500 subtitle="The composition overlay: objects, the subject mask or the depth bands traced over the large photo, one at a time" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CompositionOverlay — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .stack { display: grid; gap: var(--space-6); }
+  .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-4) var(--space-6); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; width: 420px; max-width: 100%; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1-5); height: 28px; padding: 0 var(--space-2); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; font: inherit; font-weight: 500; position: relative; }
+  .btn:hover { background: var(--tile); }
+  .btn[aria-pressed="true"] { background: var(--tile); border-color: var(--control-border); }
+  kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, sans-serif; }
+  .tag { display: inline-flex; align-items: center; justify-content: center; height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); white-space: nowrap; }
+  /* The photo: drawn shapes, no photograph. */
+  .shot-photo { position: relative; aspect-ratio: 3 / 2; }
+  .photo { position: absolute; inset: 0; border-radius: var(--radius-xs); overflow: hidden; }
+  .photo > svg { display: block; width: 100%; height: 100%; }
+  .shot-photo > .tag-formats { position: absolute; left: var(--space-2); bottom: var(--space-2); }
+  /* CompositionOverlay: two strokes per line, a canvas halo and an ink line, in screen pixels. */
+  .ov { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+  :is(.ov, .sample) path { vector-effect: non-scaling-stroke; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+  :is(.ov, .sample) .halo { stroke: var(--canvas); stroke-width: 5px; opacity: 0.7; }
+  :is(.ov, .sample) .ink { stroke: var(--ink); stroke-width: 2px; }
+  :is(.ov, .sample) .is-competes.ink { stroke-dasharray: 7 5; }
+  :is(.ov, .sample) .is-band.ink { stroke-dasharray: 1 5; stroke-width: 3px; }
+  :is(.ov, .sample) .is-edge.halo { stroke-width: 9px; }
+  :is(.ov, .sample) .is-edge.ink { stroke-width: 5px; }
+  .ov-tags { position: absolute; inset: 0; pointer-events: none; }
+  .ov-tags .tag { position: absolute; }
+  /* The row under the photo, and the legend under it. */
+  .ov-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+  .ov-bar-h { color: var(--ink-secondary); margin-right: var(--space-1); }
+  .ov-legend { display: grid; gap: var(--space-1); margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+  .legend-h { color: var(--ink); }
+  .legend ul { display: grid; gap: var(--space-0-5); }
+  .legend li { display: flex; align-items: center; gap: var(--space-2); }
+  .legend .sample { width: 28px; height: 10px; flex: none; overflow: visible; }
+  .legend .note, .ov-why { color: var(--ink-secondary); }
+  /* A reason the overlay can show: a quiet button the panel's width, with its layer's key. */
+  .panel { background: var(--panel); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-sm); width: 280px; max-width: 100%; box-sizing: border-box; display: grid; gap: var(--space-1); }
+  .reasons-list { display: grid; gap: var(--space-0-5); }
+  .reason-btn { justify-content: space-between; font-weight: 400; padding: 0 var(--space-1-5); margin-left: calc(-1 * var(--space-1-5)); width: calc(100% + 2 * var(--space-1-5)); }
+  .reason-btn .then { color: var(--ink-secondary); margin-left: auto; margin-right: var(--space-2); }
+  .reason-plain { padding: 5px 0; }
+  .detail-h { color: var(--ink-secondary); }
+  /* On a phone: three 36px buttons that take presses over 52px, and no Keycaps. */
+  .is-phone { width: 366px; max-width: 100%; }
+  .is-phone .ov-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .is-phone .ov-bar-h { grid-column: 1 / -1; }
+  .is-phone .ov-bar .btn { height: 36px; }
+  .is-phone .ov-bar .btn::after { content: ""; position: absolute; inset: -8px 0; }
+  .is-phone kbd { display: none; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+<symbol id="night-street" viewBox="0 0 300 200">
+<rect width="300" height="91" fill="#0b0e17"/>
+<path d="M0 93V44h22v-10h26v22h18V30h34v16h20V22h30v28h24V38h40v18h30V28h36v65Z" fill="#0f121a"/>
+<rect y="91" width="300" height="109" fill="#24201f"/>
+<path d="M122 120V40" stroke="#2c2b30" stroke-width="2"/><circle cx="122" cy="40" r="3" fill="#fff1d6"/>
+<g stroke="#6a625c" stroke-width="2.2" fill="none"><circle cx="30" cy="147" r="13"/><circle cx="64" cy="147" r="13"/><path d="M30 147 L44 124 L64 147 M44 124 L58 122 L64 147"/></g>
+<path d="M230 144v-14q2-8 10-10l10-8h26l10 8q8 2 8 10v14Z" fill="#2a2d35"/><circle cx="242" cy="146" r="6" fill="#0c0d10"/><circle cx="284" cy="146" r="6" fill="#0c0d10"/>
+<path d="M180 72 L188 73 L192 78 L190 84 L186 85 L198 89 L205 94 L207 113 L202 115 L199 100 L198 120 L194 159 L186 160 L183 125 L177 125 L174 160 L166 159 L162 120 L161 100 L158 115 L153 113 L155 94 L162 89 L174 85 L170 84 L168 78 L172 73 Z" fill="#8a6c52"/>
+<path d="M197 144 L201 140 L204 141 L206 145 L226 144 L230 140 L233 142 L230 148 L229 162 L226 162 L225 153 L211 153 L210 162 L207 162 L206 152 L202 149 Z" fill="#7c5f43"/>
+</symbol>
+<symbol id="snowfield" viewBox="0 0 300 200">
+<rect width="300" height="34" fill="#d4dbe1"/>
+<path d="M0 34 L0 29 L10 26 L20 30 L32 27 L44 30 L56 26 L70 29 L84 27 L98 30 L112 26 L128 29 L144 27 L160 30 L176 26 L192 29 L208 27 L224 30 L240 26 L256 29 L272 27 L288 30 L300 27 L300 34 Z" fill="#aeb6ba"/>
+<rect y="33" width="300" height="167" fill="#f3f4f2"/>
+<path d="M190 152 L194 148 L198 149 L200 153 L220 152 L224 148 L226 150 L224 156 L223 170 L220 170 L219 161 L205 161 L204 170 L201 170 L200 160 L196 157 Z" fill="#4b3b2f"/>
+<path d="M292 60 L301 61 L306 66 L304 72 L299 75 L312 80 L320 86 L323 107 L317 109 L314 91 L312 117 L308 163 L297 164 L294 122 L288 122 L285 164 L274 163 L270 117 L268 91 L265 109 L259 107 L262 86 L270 80 L283 75 L278 72 L276 66 L281 61 Z" fill="#30353d"/>
+</symbol>
+</defs></svg>
+
+<div class="stack">
+<div class="row">
+<div class="eg-block"><p class="eg caption">Objects shown, O. Two things compete with the subject</p>
+<figure class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" preserveAspectRatio="none" role="img" aria-label="Shot 31, DSCF4136"><use href="#night-street"/></svg></div>
+<svg class="ov" viewBox="0 0 300 200" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+<path class="halo" d="M153 72 H207 V160 H153 Z"/><path class="ink" d="M153 72 H207 V160 H153 Z"/>
+<path class="halo" d="M197 138 H233 V162 H197 Z"/><path class="ink" d="M197 138 H233 V162 H197 Z"/>
+<path class="halo is-competes" d="M14 94 H80 V161 H14 Z"/><path class="ink is-competes" d="M14 94 H80 V161 H14 Z"/>
+<path class="halo is-competes" d="M228 108 H296 V152 H228 Z"/><path class="ink is-competes" d="M228 108 H296 V152 H228 Z"/>
+</svg>
+<div class="ov-tags" aria-hidden="true"><span class="tag code-small" style="left:51%;top:calc(36% - 22px)">Person · subject</span><span class="tag code-small" style="right:23%;top:calc(81% + 4px)">Dog · supports</span><span class="tag code-small" style="left:4.7%;top:calc(47% - 22px)">Bicycle · competes</span><span class="tag code-small" style="right:2%;top:calc(54% - 22px)">Car · competes</span></div>
+<ul class="sr-only"><li>Person: subject.</li><li>Dog: supports.</li><li>Bicycle: competes.</li><li>Car: competes.</li></ul>
+<span class="tag code-small tag-formats">RAW+JPG</span></figure>
+<div class="ov-bar" role="group" aria-label="Overlay"><span class="ov-bar-h caption">Overlay</span><button class="btn label" type="button" aria-pressed="true">Objects<kbd>O</kbd></button><button class="btn label" type="button" aria-pressed="false">Subject mask<kbd>M</kbd></button><button class="btn label" type="button" aria-pressed="false">Depth<kbd>D</kbd></button></div>
+<div class="ov-legend"><div class="legend caption"><p class="legend-h caption-strong">Objects</p><ul><li><svg class="sample" viewBox="0 0 28 10" aria-hidden="true"><path class="halo" d="M2 5 H26"/><path class="ink" d="M2 5 H26"/></svg><span>The subject, and what supports it</span></li><li><svg class="sample" viewBox="0 0 28 10" aria-hidden="true"><path class="halo is-competes" d="M2 5 H26"/><path class="ink is-competes" d="M2 5 H26"/></svg><span>Competes with the subject</span></li></ul><p class="note">2 objects compete with the subject.</p></div><p class="caption ov-why">The overlay explains the score. It keeps and skips nothing.</p></div>
+</div>
+
+<div class="eg-block"><p class="eg caption">Subject mask shown, M. The subject is cut off at the right edge</p>
+<figure class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" preserveAspectRatio="none" role="img" aria-label="Shot 34, DSCF4139"><use href="#snowfield"/></svg></div>
+<svg class="ov" viewBox="0 0 300 200" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+<path class="halo" d="M292 60 L300 61 L300 164 L297 164 L294 122 L288 122 L285 164 L274 163 L270 117 L268 91 L265 109 L259 107 L262 86 L270 80 L283 75 L278 72 L276 66 L281 61 Z"/><path class="ink" d="M292 60 L300 61 L300 164 L297 164 L294 122 L288 122 L285 164 L274 163 L270 117 L268 91 L265 109 L259 107 L262 86 L270 80 L283 75 L278 72 L276 66 L281 61 Z"/>
+<path class="halo is-edge" d="M299 61 V163"/><path class="ink is-edge" d="M299 61 V163"/>
+</svg>
+<div class="ov-tags" aria-hidden="true"><span class="tag code-small" style="right:2px;top:calc(30% - 22px)">Subject</span><span class="tag code-small" style="right:4px;top:calc(81.5% + 5px)">Cut off at the right edge</span></div>
+<ul class="sr-only"><li>The subject mask. Cut off at the right edge.</li></ul>
+<span class="tag code-small tag-formats">RAW+JPG</span></figure>
+<div class="ov-bar" role="group" aria-label="Overlay"><span class="ov-bar-h caption">Overlay</span><button class="btn label" type="button" aria-pressed="false">Objects<kbd>O</kbd></button><button class="btn label is-focus" type="button" aria-pressed="true">Subject mask<kbd>M</kbd></button><button class="btn label" type="button" aria-pressed="false">Depth<kbd>D</kbd></button></div>
+<div class="ov-legend"><div class="legend caption"><p class="legend-h caption-strong">Subject mask</p><ul><li><svg class="sample" viewBox="0 0 28 10" aria-hidden="true"><path class="halo" d="M2 5 H26"/><path class="ink" d="M2 5 H26"/></svg><span>The subject, as the analysis sees it</span></li><li><svg class="sample" viewBox="0 0 28 10" aria-hidden="true"><path class="halo is-edge" d="M2 5 H26"/><path class="ink is-edge" d="M2 5 H26"/></svg><span>Where it meets the edge of the photo</span></li></ul><p class="note">The subject is cut off.</p></div><p class="caption ov-why">The overlay explains the score. It keeps and skips nothing.</p></div>
+</div>
+</div>
+
+<div class="row">
+<div class="eg-block"><p class="eg caption">Depth shown, D. The bands meet along the dotted lines</p>
+<figure class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" preserveAspectRatio="none" role="img" aria-label="Shot 31, DSCF4136"><use href="#night-street"/></svg></div>
+<svg class="ov" viewBox="0 0 300 200" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+<path class="halo is-band" d="M0 92 L50 90 L100 95 L150 92 L200 89 L250 93 L300 91"/><path class="ink is-band" d="M0 92 L50 90 L100 95 L150 92 L200 89 L250 93 L300 91"/>
+<path class="halo is-band" d="M0 168 L60 165 L120 166 L180 163 L240 166 L300 164"/><path class="ink is-band" d="M0 168 L60 165 L120 166 L180 163 L240 166 L300 164"/>
+</svg>
+<div class="ov-tags" aria-hidden="true"><span class="tag code-small" style="right:6px;top:calc(0% + 4px)">Background 46%</span><span class="tag code-small" style="right:6px;top:calc(45.5% + 4px)">Middle 37% · subject</span><span class="tag code-small" style="right:6px;top:min(calc(82% + 4px), calc(100% - 22px))">Foreground 17%</span></div>
+<ul class="sr-only"><li>Background: 46% of the photo.</li><li>Middle: 37% of the photo, with the subject.</li><li>Foreground: 17% of the photo.</li></ul>
+<span class="tag code-small tag-formats">RAW+JPG</span></figure>
+<div class="ov-bar" role="group" aria-label="Overlay"><span class="ov-bar-h caption">Overlay</span><button class="btn label" type="button" aria-pressed="false">Objects<kbd>O</kbd></button><button class="btn label" type="button" aria-pressed="false">Subject mask<kbd>M</kbd></button><button class="btn label" type="button" aria-pressed="true">Depth<kbd>D</kbd></button></div>
+<div class="ov-legend"><div class="legend caption"><p class="legend-h caption-strong">Depth</p><ul><li><svg class="sample" viewBox="0 0 28 10" aria-hidden="true"><path class="halo is-band" d="M2 5 H26"/><path class="ink is-band" d="M2 5 H26"/></svg><span>Where one band meets the next</span></li><li class="code">Background 46% · Middle 37% · Foreground 17%</li></ul><p class="note">The subject is in the middle band.</p></div><p class="caption ov-why">The overlay explains the score. It keeps and skips nothing.</p></div>
+</div>
+
+<div class="eg-block"><p class="eg caption">No layer shown: the photo is clean, as it opens</p>
+<figure class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" preserveAspectRatio="none" role="img" aria-label="Shot 34, DSCF4139"><use href="#snowfield"/></svg></div><span class="tag code-small tag-formats">RAW+JPG</span></figure>
+<div class="ov-bar" role="group" aria-label="Overlay"><span class="ov-bar-h caption">Overlay</span><button class="btn label" type="button" aria-pressed="false">Objects<kbd>O</kbd></button><button class="btn label" type="button" aria-pressed="false">Subject mask<kbd>M</kbd></button><button class="btn label" type="button" aria-pressed="false">Depth<kbd>D</kbd></button></div>
+<p class="eg caption" style="margin-top:var(--space-3)">A video, a shot with no preview, and a shot analysed before the overlay have no row at all.</p>
+</div>
+</div>
+
+<div class="row">
+<div class="eg-block" style="width:auto"><p class="eg caption">Reasons in the side panel: a reason a layer explains is a button to it</p>
+<div class="panel"><h2 class="detail-h caption">Reasons</h2><ul class="reasons-list"><li><button class="btn reason-btn is-focus" type="button" aria-pressed="false" aria-label="Subject cut off, show the subject mask">Subject cut off<span class="then caption">Show</span><kbd>M</kbd></button></li><li><button class="btn reason-btn" type="button" aria-pressed="true" aria-label="Flat depth, hide the depth">Flat depth<span class="then caption">Hide</span><kbd>D</kbd></button></li><li class="reason-plain">Soft</li></ul></div>
+</div>
+
+<div class="eg-block is-phone"><p class="eg caption">On a phone, 390px: three buttons under the photo</p>
+<figure class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" preserveAspectRatio="none" role="img" aria-label="Shot 31, DSCF4136"><use href="#night-street"/></svg></div>
+<svg class="ov" viewBox="0 0 300 200" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+<path class="halo" d="M180 72 L188 73 L192 78 L190 84 L186 85 L198 89 L205 94 L207 113 L202 115 L199 100 L198 120 L194 159 L186 160 L183 125 L177 125 L174 160 L166 159 L162 120 L161 100 L158 115 L153 113 L155 94 L162 89 L174 85 L170 84 L168 78 L172 73 Z"/><path class="ink" d="M180 72 L188 73 L192 78 L190 84 L186 85 L198 89 L205 94 L207 113 L202 115 L199 100 L198 120 L194 159 L186 160 L183 125 L177 125 L174 160 L166 159 L162 120 L161 100 L158 115 L153 113 L155 94 L162 89 L174 85 L170 84 L168 78 L172 73 Z"/>
+</svg>
+<div class="ov-tags" aria-hidden="true"><span class="tag code-small" style="left:51%;top:calc(36% - 22px)">Subject</span></div>
+<ul class="sr-only"><li>The subject mask. It meets no edge.</li></ul>
+<span class="tag code-small tag-formats">RAW+JPG</span></figure>
+<div class="ov-bar" role="group" aria-label="Overlay"><span class="ov-bar-h caption">Overlay</span><button class="btn label" type="button" aria-pressed="false">Objects<kbd>O</kbd></button><button class="btn label" type="button" aria-pressed="true">Subject mask<kbd>M</kbd></button><button class="btn label" type="button" aria-pressed="false">Depth<kbd>D</kbd></button></div>
+<div class="ov-legend"><div class="legend caption"><p class="legend-h caption-strong">Subject mask</p><ul><li><svg class="sample" viewBox="0 0 28 10" aria-hidden="true"><path class="halo" d="M2 5 H26"/><path class="ink" d="M2 5 H26"/></svg><span>The subject, as the analysis sees it</span></li></ul><p class="note">The subject meets no edge.</p></div><p class="caption ov-why">The overlay explains the score. It keeps and skips nothing.</p></div>
+</div>
+</div>
+</div>
+<script></script>
+</body>
+</html>

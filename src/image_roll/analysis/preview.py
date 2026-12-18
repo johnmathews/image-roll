@@ -6,27 +6,37 @@ video, is seen through one frame of its video file: its poster. The choice uses
 each file's ``kind`` from the catalogue and nothing else, so no camera or
 extension is named here. The originals are opened for reading only. Everything
 written goes under ``Settings.previews``. ``docs/analysis.md`` §2.
+
+Beside a photo's proxies the cache keeps what the shot view's overlay draws: the
+subject's mask, the detector's boxes and the depth bands, one small ``.npz`` file
+per shot under the same key (:func:`overlay_cache_path`, ``docs/analysis.md`` §2.6).
 """
 
 from __future__ import annotations
 
 import io
+import logging
 import os
 import re
-from collections.abc import Sequence
+import zipfile
+from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import av
 import numpy as np
 import pillow_heif
 import rawpy
+from numpy.typing import NDArray
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from image_roll.analysis.depth import BAND_NAMES, DEPTH_BANDS
+from image_roll.analysis.detection import DETECTIONS, MAX_BOXES, PACKED_COLUMNS
 from image_roll.analysis.errors import PreviewCacheError
+from image_roll.analysis.subject import MASK_EDGE, SUBJECT_MASK
 from image_roll.catalogue.models import FileKind, FileRecord, Roll
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
@@ -56,6 +66,8 @@ POSTER_SECONDS = 1.0
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
+logger = logging.getLogger("image_roll.analysis")
+
 
 def cache_path(settings: Settings, roll_name: str, source_sha256: str, size: ProxySize) -> Path:
     """Where the proxy made from the file with this checksum lives.
@@ -63,11 +75,15 @@ def cache_path(settings: Settings, roll_name: str, source_sha256: str, size: Pro
     The key is the source file's content, which never changes once the file is
     in the inbox, so an entry never goes stale.
     """
+    return _cache_file(settings, roll_name, source_sha256, f"{size.value}.jpg")
+
+
+def _cache_file(settings: Settings, roll_name: str, source_sha256: str, suffix: str) -> Path:
     if _SHA256.fullmatch(source_sha256) is None:
         raise ValueError(
             f"cache key {source_sha256!r} is not a sha256 checksum (64 lower-case hex digits)"
         )
-    return settings.previews / CACHE_VERSION / roll_name / f"{source_sha256}.{size.value}.jpg"
+    return settings.previews / CACHE_VERSION / roll_name / f"{source_sha256}.{suffix}"
 
 
 def proxy_path(
@@ -344,3 +360,127 @@ def _write_jpeg(
             hint="Check that this user can write to the previews folder and that the disk has "
             "space, then run the analysis again.",
         ) from error
+
+
+# --- the overlay's data --------------------------------------------------------------------
+
+#: The shared results the overlay keeps, by their names in the run (``docs/analysis.md`` §2.6):
+#: the subject's mask (uint8, 0 to 255), the detector's boxes (float32 rows of
+#: ``detection.PACKED_COLUMNS``) and the depth bands (uint8, 0 to 2). Each is optional.
+OVERLAY_PARTS: tuple[str, ...] = (SUBJECT_MASK, DETECTIONS, DEPTH_BANDS)
+#: The overlay's file beside the proxies: ``<sha256 of the source file>.overlay.npz``.
+OVERLAY_SUFFIX = "overlay.npz"
+
+type OverlayParts = Mapping[str, NDArray[Any]]
+
+
+def overlay_cache_path(settings: Settings, roll_name: str, source_sha256: str) -> Path:
+    """Where the overlay of the shot seen through the file with this checksum lives.
+
+    The proxies' key (:func:`cache_path`): the file sits beside the shot's previews, so whatever
+    removes them by checksum (the close, a roll's removal) removes it too.
+    """
+    return _cache_file(settings, roll_name, source_sha256, OVERLAY_SUFFIX)
+
+
+def overlay_path(settings: Settings, catalogue: Catalogue, shot_id: int) -> Path | None:
+    """The cached overlay of an analysed photo shot, or ``None`` when there is none.
+
+    There is none for a shot with no analysis result or no preview, for a video, for a shot
+    analysed before the overlay was kept, and when the file was deleted. The path always lies
+    inside ``Settings.previews``.
+    """
+    result = catalogue.get_shot_analysis(shot_id)
+    if result is None or result.source_sha256 is None:
+        return None
+    roll = catalogue.get_roll_by_id(result.roll_id)
+    path = overlay_cache_path(settings, roll.name, result.source_sha256)
+    return path if path.is_file() else None
+
+
+def write_overlay(
+    settings: Settings, roll_name: str, source_sha256: str, parts: OverlayParts
+) -> Path | None:
+    """Keep a shot's overlay, or remove a stale one when the run gave it no part.
+
+    ``parts`` holds the shot's shared results by name; those not in :data:`OVERLAY_PARTS` are
+    left out, and a part the run did not give is simply absent from the file. The file is one
+    compressed ``.npz`` of plain arrays, written under a temporary name and renamed into place,
+    so no reader sees half a file. Returns the path written, or ``None`` when nothing was kept.
+    Raises :class:`PreviewCacheError` when the file cannot be written or removed.
+    """
+    path = overlay_cache_path(settings, roll_name, source_sha256)
+    kept = {name: _part(name, parts[name]) for name in OVERLAY_PARTS if name in parts}
+    if not kept:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as error:
+            raise _cache_error(
+                f"Couldn't remove the stale overlay of a shot of {roll_name} from the cache at "
+                f"{path}: {error}."
+            ) from error
+        return None
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with temporary.open("wb") as file:
+            np.savez_compressed(file, allow_pickle=False, **kept)
+        temporary.replace(path)
+    except OSError as error:
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
+        raise _cache_error(
+            f"Couldn't write the overlay of a shot of {roll_name} to the cache at {path}: {error}."
+        ) from error
+    return path
+
+
+def read_overlay(path: Path) -> dict[str, NDArray[Any]] | None:
+    """The parts a cached overlay holds, or ``None`` when the file is gone or not one.
+
+    Only arrays are read, never a pickled object. A part of the wrong type or shape is left
+    out, and a file that cannot be read at all is logged and taken as no overlay: the overlay is
+    derived, and the next ``analyse`` writes it again.
+    """
+    try:
+        with np.load(path, allow_pickle=False) as archive:
+            stored = {name: np.asarray(archive[name]) for name in archive.files}
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, zipfile.BadZipFile, EOFError) as error:
+        logger.warning("The overlay at %s could not be read and is not shown: %s", path, error)
+        return None
+    parts: dict[str, NDArray[Any]] = {}
+    for name in OVERLAY_PARTS:
+        if name in stored:
+            try:
+                parts[name] = _part(name, stored[name])
+            except ValueError as error:
+                logger.warning("The overlay at %s has a bad part, left out: %s", path, error)
+    return parts
+
+
+def _part(name: str, value: NDArray[Any]) -> NDArray[Any]:
+    """One part, checked and in its stored type: a ``ValueError`` names what is wrong."""
+    array = np.asarray(value)
+    if name == DETECTIONS:
+        if array.dtype.kind != "f" or array.ndim != 2 or array.shape[1] != len(PACKED_COLUMNS):
+            raise ValueError(f"{name} is not rows of {len(PACKED_COLUMNS)} numbers")
+        if array.shape[0] > MAX_BOXES or not np.isfinite(array).all():
+            raise ValueError(f"{name} holds more than {MAX_BOXES} boxes or a value not finite")
+        return np.ascontiguousarray(array, dtype=np.float32)
+    if array.dtype != np.uint8 or array.ndim != 2 or not 0 < max(array.shape) <= MASK_EDGE:
+        raise ValueError(f"{name} is not a uint8 map of at most {MASK_EDGE} cells a side")
+    if min(array.shape) == 0:
+        raise ValueError(f"{name} is empty")
+    if name == DEPTH_BANDS and int(array.max()) >= len(BAND_NAMES):
+        raise ValueError(f"{name} holds a band past {len(BAND_NAMES) - 1}")
+    return np.ascontiguousarray(array)
+
+
+def _cache_error(message: str) -> PreviewCacheError:
+    return PreviewCacheError(
+        message,
+        hint="Check that this user can write to the previews folder and that the disk has "
+        "space, then run the analysis again.",
+    )
