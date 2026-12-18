@@ -423,22 +423,32 @@
     --band-foreground: var(--band-ramp-near);
     --band-fill: 0.35;
   }
-  /* A band's area: its hue over the photo, the photo showing through. */
+  /* A band's area: its hue over the photo, the photo showing through. The areas are opaque
+     inside one group, and the group alone carries the opacity, so where two areas overlap
+     the hue does not double up. Each area is also stroked 1.5px in its own hue, so neighbours
+     overlap across the anti-aliased hairline between them and across the trace's own sliver
+     (up to 0.002 of the photo): no line of the photo shows where two bands meet. The areas are
+     drawn far to near, so the nearer band's stroke lies on top. */
   .overlay-lines .bands {
     opacity: var(--band-fill);
   }
   .overlay-lines .bands path {
-    stroke: none;
-    vector-effect: none;
+    stroke-width: 1.5px;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
   }
   .overlay-lines .bands [data-band='background'] {
     fill: var(--band-background);
+    stroke: var(--band-background);
   }
   .overlay-lines .bands [data-band='middle'] {
     fill: var(--band-middle);
+    stroke: var(--band-middle);
   }
   .overlay-lines .bands [data-band='foreground'] {
     fill: var(--band-foreground);
+    stroke: var(--band-foreground);
   }
   /* A tag on the overlay is never wider than the photo less 4px each side: on a narrow photo
      (an upright one on a phone) its words wrap onto a second line rather than leave the photo. */

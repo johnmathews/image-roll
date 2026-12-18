@@ -504,6 +504,92 @@ test.describe('the depth colours', () => {
     expect(fillOpacity).toBe('0.4')
   })
 
+  for (const colours of ['hues', 'ramp'] as const) {
+    test(`leave no seam of the photo where two bands meet, in ${colours}`, async ({
+      page,
+      freshDemo,
+    }) => {
+      if (colours === 'ramp') await keepColours(freshDemo, 'ramp')
+      await openShot(page, freshDemo, CAFE)
+      await page.keyboard.press('d')
+      await expect(drawn(page)).toHaveAttribute('data-depth-colours', colours)
+      // Opaque areas in one group that carries the opacity, so overlaps never double up; each
+      // area stroked in its own hue, so neighbours overlap across the hairline between them.
+      const group = drawn(page).locator('[data-part="overlay-fills"]')
+      expect(await group.evaluate((g) => getComputedStyle(g).opacity)).toBe(
+        colours === 'hues' ? '0.4' : '0.35',
+      )
+      const styles = await fills(page).evaluateAll((paths) =>
+        paths.map((path) => {
+          const style = getComputedStyle(path)
+          return {
+            band: path.getAttribute('data-band'),
+            opaque: style.opacity === '1' && style.fillOpacity === '1',
+            strokedInItsHue: style.stroke === style.fill,
+            width: style.strokeWidth,
+            scales: style.vectorEffect !== 'non-scaling-stroke',
+            joins: style.strokeLinejoin,
+          }
+        }),
+      )
+      expect(styles.map((style) => style.band)).toEqual(['background', 'middle', 'foreground'])
+      for (const style of styles) {
+        expect(style).toMatchObject({
+          opaque: true,
+          strokedInItsHue: true,
+          width: '1.5px',
+          scales: false,
+          joins: 'round',
+        })
+      }
+      // Measured: the areas drawn opaque over two page colours. A pixel that changes with the
+      // colour under it is one no area covers.
+      await page.addStyleTag({
+        content: `[data-part="detail-photo"] img { visibility: hidden !important }
+          [data-part="overlay-tag"], [data-part="detail-photo"] > [data-part="tag"] { display: none !important }
+          .overlay-lines .bands { opacity: 1 !important }
+          .overlay-lines .halo, .overlay-lines .ink { display: none !important }`,
+      })
+      const box = (await drawn(page).boundingBox())!
+      const clip = {
+        x: Math.ceil(box.x) + 1,
+        y: Math.ceil(box.y) + 1,
+        width: Math.floor(box.width) - 3,
+        height: Math.floor(box.height) - 3,
+      }
+      const under = async (colour: string): Promise<string> => {
+        await drawn(page).evaluate((root, c) => {
+          ;(root as HTMLElement).style.setProperty('background', c, 'important')
+        }, colour)
+        return (await page.screenshot({ clip })).toString('base64')
+      }
+      const [green, magenta] = [await under('rgb(0, 255, 0)'), await under('rgb(255, 0, 255)')]
+      const uncovered = await page.evaluate(
+        async ([a, b]) => {
+          const read = async (png: string): Promise<Uint8ClampedArray> => {
+            const image = new Image()
+            image.src = `data:image/png;base64,${png}`
+            await image.decode()
+            const canvas = document.createElement('canvas')
+            canvas.width = image.width
+            canvas.height = image.height
+            const context = canvas.getContext('2d')!
+            context.drawImage(image, 0, 0)
+            return context.getImageData(0, 0, canvas.width, canvas.height).data
+          }
+          const [x, y] = [await read(a!), await read(b!)]
+          let count = 0
+          for (let i = 0; i < x.length; i += 4) {
+            if (Math.abs(x[i]! - y[i]!) + Math.abs(x[i + 1]! - y[i + 1]!) > 12) count++
+          }
+          return count
+        },
+        [green, magenta],
+      )
+      expect(uncovered).toBe(0)
+    })
+  }
+
   /** Opens Settings and switches the depth colours with the row's one button. */
   async function switchInSettings(page: Page, demo: Demo, to: 'hues' | 'ramp'): Promise<void> {
     await page.goto(`${demo.url}/settings`)

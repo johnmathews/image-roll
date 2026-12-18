@@ -142,12 +142,15 @@ describe('the voice', () => {
     expect(sentences.length).toBeGreaterThan(100)
   })
 
+  // One assertion over every pair, not one per pair: tens of thousands of `expect` calls took
+  // about a second on an idle machine and ran past the 5-second test timeout under load.
   it("never says one of the design system's banned words", () => {
-    for (const sentence of sentences) {
-      for (const word of checks.forbidden_words) {
-        expect(sentence.toLowerCase(), sentence).not.toContain(word)
-      }
-    }
+    const said = sentences.flatMap((sentence) =>
+      checks.forbidden_words
+        .filter((word) => sentence.toLowerCase().includes(word))
+        .map((word) => `${word}: ${sentence}`),
+    )
+    expect(said).toEqual([])
   })
 
   // W22 (ADR-0013): a shot is undecided or kept, and the reader never meets a rejected state.
