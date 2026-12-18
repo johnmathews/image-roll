@@ -18,5 +18,5 @@ After testing the overlay on a real roll, John asked for two changes:
 
 ## 3. What changed
 
-1. `takesKeys(shot)` in `stores/overlay.ts`: a photo with a preview whose overlay has come or is still on its way takes O, S and D. A video, a shot with no preview, and a shot the server answered has none take no key, as before. Both screens use it.
+1. `takesKeys(shot)` in `stores/overlay.ts`: a photo with a preview whose overlay has come or is still on its way takes O, S and D. A video, a shot with no preview, a shot the server answered has none, and a shot whose request failed take no key, as before. "On its way" is the store's own set of requests in flight: the screens ask for a shot's overlay in a watch that runs before the next key press, so a shot on screen is in it until its answer comes. Review caught a first version that read a failed request as still on its way, so O, S and D flipped a layer nobody could see. Both screens use it.
 2. `LAYER_KEYS.mask` is `s`; the keyboard map, the keycaps, the shortcut sheet, the component READMEs, the CompositionOverlay preview and `docs/frontend.md` say S. The call is [brand-design.md](../docs/brand-design.md) §10, call 93. The mockup `261218-composition-overlay` keeps M: it records what was proposed.

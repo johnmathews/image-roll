@@ -18,7 +18,8 @@ import type { LayerId } from '@/lib/overlay'
  * none, says nothing, and is asked again the next time the shot shows.
  *
  * A layer key works while a shot's overlay is still on its way: it sets the layer, and the layer
- * shows once the overlay comes. A key is never lost to a slow answer (W15).
+ * shows once the overlay comes. A key is never lost to a slow answer (W15). Once a request has
+ * failed, the shot takes no key, as a shot with none takes none.
  */
 export const useOverlayStore = defineStore('overlay', () => {
   const layer = ref<LayerId | null>(null)
@@ -45,12 +46,13 @@ export const useOverlayStore = defineStore('overlay', () => {
 
   /**
    * True when O, S and D work on this shot: a photo with a preview whose overlay has come or is
-   * still on its way. A video, a shot with no preview, and a shot the server says has none, take
-   * no key.
+   * still on its way. A video, a shot with no preview, a shot the server says has none, and one
+   * whose request failed take no key. The screens ask for a shot's overlay in a watch that runs
+   * before the next key press can, so a shot on screen is already being asked for.
    */
   function takesKeys(shot: Shot | null | undefined): boolean {
     if (!shot || !shot.preview_url || isVideo(shot)) return false
-    return !(byShot.has(shot.id) && byShot.get(shot.id) === null)
+    return byShot.has(shot.id) ? byShot.get(shot.id) !== null : asking.has(shot.id)
   }
 
   /** O, S or D: shows the layer in place of the one shown, or hides it when it is shown. */

@@ -99,8 +99,11 @@ function roll(): RollDetail {
         shot(2),
       ]),
       group(1, [shot(7)]),
+      // A photo with no preview, at the end so the moves above are unchanged.
+      group(2, [shot(5, { preview_url: null })]),
     ],
-    not_scored: [video(18)],
+    // Video 19 has a poster: a preview, and still no overlay.
+    not_scored: [video(18), video(19, { preview_url: '/api/shots/19/preview?size=preview' })],
   }
 }
 
@@ -430,6 +433,39 @@ describe('the overlay in the shot view', () => {
     expect(useOverlayStore().layer).toBeNull()
   })
 
+  // Review of W15: a failed request is no overlay, not one still on its way.
+  it('takes no key on a shot whose overlay request failed', async () => {
+    // A value queued once comes before the implementation `screen` sets.
+    fake.getOverlay.mockRejectedValueOnce(new ApiError(500, 'internal_error', 'It broke.'))
+    await screen('shot')
+    expect(fake.getOverlay).toHaveBeenCalledWith(3)
+
+    for (const key of ['o', 's', 'd']) {
+      const event = await press(key)
+      expect(event.defaultPrevented).toBe(false)
+    }
+    expect(useOverlayStore().layer).toBeNull()
+    expect(row()).toBeNull()
+  })
+
+  for (const [what, id] of [
+    ['a video', 18],
+    ['a video with a poster', 19],
+    ['a photo with no preview', 5],
+  ] as const) {
+    it(`takes no key on ${what}, and never asks for its overlay`, async () => {
+      await screen('shot', id)
+
+      for (const key of ['o', 's', 'd']) {
+        const event = await press(key)
+        expect(event.defaultPrevented).toBe(false)
+      }
+      expect(useOverlayStore().layer).toBeNull()
+      expect(fake.getOverlay).not.toHaveBeenCalledWith(id)
+      expect(row()).toBeNull()
+    })
+  }
+
   it('never asks for a video, which has no row', async () => {
     await screen('shot', 18)
 
@@ -513,6 +549,31 @@ describe('the overlay in the large view', () => {
     // The sheet is never drawn over.
     expect(document.querySelector('[data-part="overlay"]')).toBeNull()
   })
+  it('takes no key over the contact sheet on a video, a photo with no preview, or a failed request', async () => {
+    const { sheet } = await screen('sheet')
+    const overlays = useOverlayStore()
+    await press('e')
+    expect(sheet.large).toBe(true)
+
+    for (const id of [18, 19, 5]) {
+      sheet.focus(id)
+      await flushPromises()
+      for (const key of ['o', 's', 'd']) {
+        const event = await press(key)
+        expect(event.defaultPrevented).toBe(false)
+      }
+      expect(overlays.layer).toBeNull()
+    }
+
+    fake.getOverlay.mockRejectedValueOnce(new ApiError(500, 'internal_error', 'It broke.'))
+    sheet.focus(7)
+    await flushPromises()
+    expect(fake.getOverlay).toHaveBeenCalledWith(7)
+    const event = await press('o')
+    expect(event.defaultPrevented).toBe(false)
+    expect(overlays.layer).toBeNull()
+  })
+
   it('takes a layer key over the contact sheet while the shot’s overlay loads', async () => {
     const { sheet } = await screen('sheet')
     await press('e')
