@@ -196,6 +196,69 @@ test('an error has the one shape the client reads', async ({ demo }) => {
   expect('hint' in body.error).toBe(true)
 })
 
+// W16 and W17 (#81): the depth colours are the account's, kept by the server (D38).
+test('the preferences have the shapes the client reads, and a bad value is turned down', async ({
+  freshDemo,
+}) => {
+  expect(await get(freshDemo, '/api/preferences')).toEqual({ depth_colours: 'hues' })
+
+  const put = (body: unknown): Promise<Response> =>
+    freshDemo.fetch('/api/preferences', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  const kept = await put({ depth_colours: 'ramp' })
+  expect(kept.status).toBe(200)
+  expect(await kept.json()).toEqual({ depth_colours: 'ramp' })
+  expect(await get(freshDemo, '/api/preferences')).toEqual({ depth_colours: 'ramp' })
+
+  for (const bad of [{ depth_colours: 'sepia' }, { sepia: 'hues' }]) {
+    const refused = await put(bad)
+    expect(refused.status).toBe(422)
+    const { error } = (await refused.json()) as { error: Record<string, unknown> }
+    expect(error.code).toBe('preference_invalid')
+    expect(typeof error.message).toBe('string')
+    expect('hint' in error).toBe(true)
+  }
+  expect(await get(freshDemo, '/api/preferences')).toEqual({ depth_colours: 'ramp' })
+
+  // Behind the login, as every other endpoint.
+  expect((await fetch(`${freshDemo.url}/api/preferences`)).status).toBe(401)
+})
+
+test('the overlay’s depth has the shaded areas the app fills', async ({ demo }) => {
+  const shot = readingOrder(await apiRoll(demo)).find((each) => each.name === 'DEMO0032')!
+  const { overlay } = (await get(demo, `/api/shots/${shot.id}/overlay`)) as {
+    overlay: {
+      depth: {
+        lines: unknown[]
+        bands: { band: string }[]
+        regions: { band: string; outlines: [number, number][][] }[]
+      } | null
+    }
+  }
+  const depth = overlay.depth!
+  expect(Array.isArray(depth.lines)).toBe(true)
+  const order = ['foreground', 'middle', 'background']
+  // One region per band present, near to far.
+  expect(depth.regions.map((region) => region.band)).toEqual(
+    order.filter((band) => depth.bands.some((each) => each.band === band)),
+  )
+  for (const region of depth.regions) {
+    expect(region.outlines.length).toBeGreaterThan(0)
+    for (const outline of region.outlines) {
+      expect(outline.length).toBeGreaterThan(2)
+      for (const [x, y] of outline) {
+        expect(x).toBeGreaterThanOrEqual(0)
+        expect(x).toBeLessThanOrEqual(1)
+        expect(y).toBeGreaterThanOrEqual(0)
+        expect(y).toBeLessThanOrEqual(1)
+      }
+    }
+  }
+})
+
 test('the session answers have the shapes the client reads', async ({ demo }) => {
   // Logged in: who, and that this server asks for a login.
   expect(await get(demo, '/api/session')).toEqual({ username: 'demo', login_required: true })

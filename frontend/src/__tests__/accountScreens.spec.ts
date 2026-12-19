@@ -11,6 +11,7 @@ import type { Account, ServerSettings } from '@/api/types'
 import AccountRows from '@/components/AccountRows.vue'
 import { setTheme } from '@/composables/theme'
 import { lastRoll } from '@/router'
+import { usePreferencesStore } from '@/stores/preferences'
 import { useSessionStore } from '@/stores/session'
 import ProfileView from '@/views/ProfileView.vue'
 import SettingsView from '@/views/SettingsView.vue'
@@ -21,6 +22,8 @@ const fake = vi.hoisted(() => ({
   getAccount: vi.fn(),
   changePassword: vi.fn(),
   getSettings: vi.fn(),
+  getPreferences: vi.fn(),
+  savePreferences: vi.fn(),
   listRolls: vi.fn(),
 }))
 
@@ -460,6 +463,94 @@ describe('the Settings page', () => {
     await flushPromises()
     expect(document.documentElement.dataset.theme).toBe('light')
     expect(text(byId('settings-theme'))).toContain('Theme Light Switch to dark theme')
+  })
+
+  // W16 and W17 (#81, mockup 261218-overlay-depth-fill, 3a): the depth colours are the account's.
+  it('shows the depth colours under Your account, above This browser, with their chips', async () => {
+    fake.getSettings.mockResolvedValue(settings())
+    await open(SettingsView, '/settings')
+
+    const headings = [...document.querySelectorAll('[data-part="settings"] h2')].map((h) => text(h))
+    expect(headings).toEqual(['Your account', 'This browser', 'The server'])
+    expect(text(byId('settings-account'))).toBe(
+      'Depth colours Three hues Use pale-to-deep colours Kept for your account, on every browser. Pale to deep is easier to tell apart with red-green colour blindness.',
+    )
+    const now = document.querySelector<HTMLElement>('[data-part="depth-colours"]')!
+    expect(now.dataset.depthColours).toBe('hues')
+    expect(
+      [...now.querySelectorAll('.band-chip')].map((chip) => chip.getAttribute('data-band')),
+    ).toEqual(['background', 'middle', 'foreground'])
+    expect(now.querySelector('[aria-hidden="true"]')?.querySelectorAll('.band-chip')).toHaveLength(
+      3,
+    )
+    // The theme's row no longer says it is the one thing changed here: its own words stay.
+    expect(text(byId('settings-theme'))).toContain('Kept in this browser only.')
+  })
+
+  it('keeps the other set for the account, and the row shows it once the server says so', async () => {
+    fake.getSettings.mockResolvedValue(settings())
+    let answer!: (value: { depth_colours: 'hues' | 'ramp' }) => void
+    fake.savePreferences.mockImplementation(() => new Promise((done) => (answer = done)))
+    await open(SettingsView, '/settings')
+
+    const button = byId<HTMLButtonElement>('settings-depth-colours')
+    button.click()
+    await flushPromises()
+    expect(fake.savePreferences).toHaveBeenCalledExactlyOnceWith({ depth_colours: 'ramp' })
+    // Pending: the label says so at full colour, and a second press sends nothing.
+    expect(text(button)).toBe('Saving…')
+    expect(button.getAttribute('aria-busy')).toBe('true')
+    expect(text(byId('settings-account'))).toContain('Three hues')
+    button.click()
+    await flushPromises()
+    expect(fake.savePreferences).toHaveBeenCalledTimes(1)
+
+    answer({ depth_colours: 'ramp' })
+    await flushPromises()
+    expect(usePreferencesStore().depthColours).toBe('ramp')
+    expect(text(byId('settings-account'))).toContain(
+      'Depth colours Pale to deep: far to near Use three hues',
+    )
+    expect(
+      document.querySelector<HTMLElement>('[data-part="depth-colours"]')!.dataset.depthColours,
+    ).toBe('ramp')
+    expect(button.getAttribute('aria-busy')).toBeNull()
+  })
+
+  it('says the depth colours were not changed when the server turns them down', async () => {
+    fake.getSettings.mockResolvedValue(settings())
+    fake.savePreferences.mockRejectedValueOnce(
+      new ApiError(422, 'preference_invalid', 'No such colours.', 'Use hues or ramp.'),
+    )
+    await open(SettingsView, '/settings')
+
+    byId('settings-depth-colours').click()
+    await flushPromises()
+    const alert = byId('settings-account').querySelector('[role="alert"]')
+    expect(text(alert)).toContain('The depth colours weren’t changed.')
+    expect(text(alert)).toContain('The overlay keeps the colours it had.')
+    expect(text(alert)).toContain('No such colours. Use hues or ramp.')
+    expect(usePreferencesStore().depthColours).toBe('hues')
+    expect(text(byId('settings-depth-colours'))).toBe('Use pale-to-deep colours')
+
+    fake.savePreferences.mockResolvedValueOnce({ depth_colours: 'ramp' })
+    byId('settings-depth-colours').click()
+    await flushPromises()
+    expect(byId('settings-account').querySelector('[role="alert"]')).toBeNull()
+    expect(usePreferencesStore().depthColours).toBe('ramp')
+  })
+
+  it('reads the preferences again when the read after the login failed', async () => {
+    fake.getSettings.mockResolvedValue(settings())
+    fake.getPreferences.mockRejectedValueOnce(new ApiError(0, 'unreachable', 'Silent.'))
+    const preferences = usePreferencesStore()
+    await preferences.load()
+    expect(preferences.status).toBe('failed')
+
+    fake.getPreferences.mockResolvedValueOnce({ depth_colours: 'ramp' })
+    await open(SettingsView, '/settings')
+    expect(fake.getPreferences).toHaveBeenCalledTimes(2)
+    expect(text(byId('settings-account'))).toContain('Pale to deep: far to near')
   })
 
   it('says the settings did not load, offers Retry settings, and keeps the theme', async () => {

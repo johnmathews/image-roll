@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Depth bands as shaded areas, and role-only object tags</title>
+<meta name="claude:search" content="A design mockup for a photo review app's composition overlay, round 2: where the reviewer chooses the depth band colours on the Settings screen (a row like the theme's with one button, or a two-choice radio group), beside the decided designs: depth bands shaded in three hues by default, a pale-to-deep ramp easier with red-green colour blindness as a setting, and object boxes tagged only Subject, Supports or Competes, each box with its own tag.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="settings.css">
+<!--
+  A mockup (design-system skill, references/mockups.md) on the CompositionOverlay after John tried
+  it on a real roll (#81, units W16 and W17). Round 2: the open question first.
+  3. How the depth colours are chosen in Settings: options 3a and 3b (settings.js, settings.css).
+  1. The depth fill: decided, B by default and A as a setting (D36).
+  2. The object tags: decided, 2b (D37).
+  The shot views are drawn by proto.js and are live: click one, then O, S and D switch the layers,
+  H and L move to the other shot. Every proposed value is a --candidate-* property in proto.css.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-16, 64px);
+    max-width: 1240px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 82ch; }
+  .mockup-head h1, .option h2, .option h3, .question h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p, .question p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .rules { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); max-width: 84ch; }
+  .question { display: grid; gap: var(--space-4); padding-top: var(--space-6); border-top: 1px solid var(--line); }
+  .question > p, .question > ul { max-width: 86ch; }
+  .option { display: grid; gap: var(--space-4, 16px); }
+  .option > p, .option > ul { max-width: 86ch; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  .stage-h { color: var(--ink-secondary); margin: var(--space-2) 0 0; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+  .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+  .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
+  .pane { min-width: 0; background: var(--canvas); color: var(--ink); border: 1px solid var(--line);
+          border-radius: var(--radius-lg, 8px); padding: var(--space-3); display: grid; gap: var(--space-2); align-content: start; }
+  .pane-label { color: var(--ink-secondary); margin: 0; }
+  .co-fit { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+  .co-fit .co-device { position: absolute; top: 0; left: 0; }
+  .facts-list { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  table.costs { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  table.costs th, table.costs td { text-align: left; vertical-align: top; padding: var(--space-1-5) var(--space-3) var(--space-1-5) 0; border-bottom: 1px solid var(--line); }
+  table.costs th { color: var(--ink-secondary); font-weight: 400; }
+  .table-wrap { overflow-x: auto; }
+  .swatches { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+  .swatches span { display: inline-flex; align-items: center; gap: var(--space-1-5); }
+  .swatches .chip { width: 16px; height: 12px; }
+  a { color: var(--ink); text-underline-offset: 3px; }
+  code { font-family: var(--font-mono); font-size: 12px; }
+  kbd.k { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, sans-serif; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @media (max-width: 899px) {
+    .grid2 { grid-template-columns: minmax(0, 1fr); }
+    .grid3, .grid4 { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-18, round 2 2026-12-19 · image-roll · open · issue #81, units W16 and W17</p>
+    <h1 class="title-1">Depth bands as shaded areas, and role-only object tags</h1>
+    <p class="body">John tried the composition overlay on a real roll and decided two changes. Round 1 asked how; he picked on 2026-12-18. One question is still open: how the reviewer chooses the depth colours in Settings.</p>
+    <ul class="rules body">
+      <li><strong>3. The depth colours in Settings: open.</strong> Two ways to show the choice beside the theme. <a href="#q3">Below</a>.</li>
+      <li><strong>1. The depth fill: decided (D36).</strong> B, three hues at one lightness, 40%, no edge line, is the default. A, pale to deep, is the reviewer’s choice in Settings. <a href="#q1">Below</a>.</li>
+      <li><strong>2. The object tags: decided (D37).</strong> 2b, every box drawn on its own with its own tag. <a href="#q2">Below</a>.</li>
+      <li><strong>A written rule changes on purpose.</strong> foundations.md says the overlay “never tint[s], veil[s] or hatch[es] the photo” and “No hue tells two lines apart”. For the depth layer only, a hue now marks each band. Objects and the subject mask stay <code>ink</code> lines over a <code>canvas</code> halo.</li>
+      <li><strong>Keys (W17, another unit):</strong> <kbd class="k">O</kbd> Objects, <kbd class="k">S</kbd> Subject mask (was M), <kbd class="k">D</kbd> Depth. Each switches straight to its layer from any other; the same key again hides it.</li>
+    </ul>
+    <p class="body">Try it: click any screen, then press O, S or D, and H or L for the other shot; on a Settings screen, press the button or a choice. <a href="try.html">try.html</a> shows one shot view at the window’s size, with a switch for the colours, the theme, the shot, the width and colour vision.</p>
+  </header>
+
+  <!-- ================================================================== 3. Settings (open) -->
+  <section class="question" id="q3" aria-labelledby="q3-h">
+    <h2 class="title-2" id="q3-h">3. The depth colours in Settings (open)</h2>
+    <p class="body">Settings shows the theme of this browser first, “the one thing changed here”. The depth colours join it, under “This browser”, and are kept the same way: in this browser only, with three hues until the reviewer changes them.</p>
+    <ul class="facts-list body">
+      <li><strong>Shared by both:</strong> the row is named “Depth colours”. The two choices are named by what they do: “Three hues” and “Pale to deep: far to near”, each shown as its three band chips, background to foreground. One line says why the second exists: “Pale to deep is easier to tell apart with red-green colour blindness.”</li>
+      <li><strong>The overlay says which is in use.</strong> The depth legend gains a line: “Colours: three hues. Change them in Settings.” The shot view has no switch of its own.</li>
+      <li>No command in the palette: the theme has one because it is switched often; the colours are set once.</li>
+    </ul>
+
+    <!-- ---------------------------------------------------------------- 3a -->
+    <section class="option" id="sa" data-recommended aria-labelledby="sa-h">
+      <div class="option-head"><h3 class="title-2" id="sa-h">3a. A row like the theme’s, with one button</h3><span class="label option-tag">Option 3a</span></div>
+      <p class="body">The colours in use, as chips and a name, then one secondary Button that switches to the other: “Use pale-to-deep colours” or “Use three hues”. Under it: “Kept in this browser only.” and the line on colour blindness. It reads as the theme row above it does, and uses only Button and the facts list.</p>
+      <ul class="facts-list body">
+        <li><strong>Cost:</strong> only the colours in use are shown; the other set’s chips appear once switched. A second press switches back.</li>
+      </ul>
+      <p class="label stage-h">Desktop, 1000px: light theme on the left, dark on the right (the main column; the side column stays)</p>
+      <div class="grid2">
+        <div class="pane" data-theme="light"><p class="caption pane-label">Light · three hues, the default</p><div class="co-fit"><div data-settings='{"opt":"a","depth":"B"}'></div></div></div>
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Dark · after “Use pale-to-deep colours”</p><div class="co-fit"><div data-settings='{"opt":"a","depth":"A"}'></div></div></div>
+      </div>
+      <p class="label stage-h">Phone, 390px</p>
+      <div class="grid3">
+        <div class="pane" data-theme="light"><p class="caption pane-label">Light · three hues</p><div class="co-fit"><div data-settings='{"opt":"a","depth":"B","phone":true}'></div></div></div>
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Dark · pale to deep</p><div class="co-fit"><div data-settings='{"opt":"a","depth":"A","phone":true}'></div></div></div>
+      </div>
+    </section>
+
+    <!-- ---------------------------------------------------------------- 3b -->
+    <section class="option" id="sb" aria-labelledby="sb-h">
+      <div class="option-head"><h3 class="title-2" id="sb-h">3b. Two choices side by side, a radio group</h3><span class="label option-tag">Option 3b</span></div>
+      <p class="body">Both choices are listed, each with a radio, its chips and its name, the one in use checked. The line on colour blindness sits under “Pale to deep”. The arrow keys move between the two, as in any radio group.</p>
+      <ul class="facts-list body">
+        <li><strong>Cost:</strong> the system has no radio group yet. The pick adds one (a README, a preview and a line in <code>checks.json</code>): a 14px ring in <code>control-border</code>, an <code>ink</code> dot when checked, each choice 28px tall and 44px on a phone. The theme row above keeps its button, so the section holds two kinds of control.</li>
+      </ul>
+      <p class="label stage-h">Desktop, 1000px: light theme on the left, dark on the right</p>
+      <div class="grid2">
+        <div class="pane" data-theme="light"><p class="caption pane-label">Light · three hues, the default</p><div class="co-fit"><div data-settings='{"opt":"b","depth":"B"}'></div></div></div>
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Dark · pale to deep chosen</p><div class="co-fit"><div data-settings='{"opt":"b","depth":"A"}'></div></div></div>
+      </div>
+      <p class="label stage-h">Phone, 390px</p>
+      <div class="grid3">
+        <div class="pane" data-theme="light"><p class="caption pane-label">Light · three hues</p><div class="co-fit"><div data-settings='{"opt":"b","depth":"B","phone":true}'></div></div></div>
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Dark · pale to deep</p><div class="co-fit"><div data-settings='{"opt":"b","depth":"A","phone":true}'></div></div></div>
+      </div>
+    </section>
+
+    <p class="label stage-h">The overlay under each setting: the depth legend names the colours in use</p>
+    <div class="grid2">
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Three hues (default) · dark · kitchen</p><div class="co-fit"><div data-screen='{"fill":"B","photo":"kitchen","layer":"depth","h":720}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Pale to deep · dark · kitchen</p><div class="co-fit"><div data-screen='{"fill":"A","photo":"kitchen","layer":"depth","h":720}'></div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Three hues (default) · light · night street, phone</p><div class="co-fit"><div data-screen='{"fill":"B","photo":"night","layer":"depth","phone":true,"h":640}'></div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Pale to deep · light · night street, phone</p><div class="co-fit"><div data-screen='{"fill":"A","photo":"night","layer":"depth","phone":true,"h":640}'></div></div></div>
+    </div>
+    <ul class="facts-list body">
+      <li><strong>Recommended: 3a.</strong> It reads as the theme row above it, says the one thing that changes, and needs no new component; the overlay’s legend shows the colours in use either way.</li>
+    </ul>
+    <ul class="measures caption" aria-label="Contrast of the Settings row's colours">
+      <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="3">A chip’s ring, and 3b’s checked dot and ring</li>
+      <li data-fg="var(--control-border)" data-bg="var(--canvas)" data-min="3">3b: a radio’s ring, not checked</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--canvas)" data-min="4.5">The line on colour blindness, and “Kept in this browser only.”</li>
+    </ul>
+  </section>
+
+  <!-- ================================================================== 1. Depth (decided) -->
+  <section class="question" id="q1" aria-labelledby="q1-h">
+    <h2 class="title-2" id="q1-h">1. The depth bands as shaded areas (decided: B, with A in Settings)</h2>
+    <p class="body">John picked on 2026-12-18 (D36): B is the default, and the reviewer can choose A in Settings. C, a light wash with today’s edge line, is dropped; the README keeps it. Each band’s fill takes its own shape, as the depth map found it, and the subject takes its band’s hue. The fill is the same in both themes, as the photo under it is. Each band’s tag names it, with a chip of its hue in an <code>ink</code> ring.</p>
+
+    <!-- ---------------------------------------------------------------- B -->
+    <section class="option fill-B" id="b" aria-labelledby="b-h">
+      <div class="option-head"><h3 class="title-2" id="b-h">B. Three hues: the default</h3><span class="label option-tag">Decided · D36</span></div>
+      <p class="body">Three hues at one lightness, so no band looks heavier than another: the background cyan, the middle violet, the foreground magenta. The fill is 40%; 60% of the photo shows through. No line: the change of hue is the edge.</p>
+      <div class="swatches caption"><span><i class="chip chip-far"></i>Background <code>#2aa6c0</code></span><span><i class="chip chip-middle"></i>Middle <code>#7a5cf2</code></span><span><i class="chip chip-near"></i>Foreground <code>#c4459a</code></span><span>Fill 40%</span></div>
+      <p class="label stage-h">Desktop, 1000px: dark theme on the left, light on the right</p>
+      <div class="grid2">
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Depth · dark theme · night street</p><div class="co-fit"><div data-screen='{"fill":"B","photo":"night","layer":"depth","h":720}'></div></div></div>
+        <div class="pane" data-theme="light"><p class="caption pane-label">Depth · light theme · kitchen</p><div class="co-fit"><div data-screen='{"fill":"B","photo":"kitchen","layer":"depth","h":720}'></div></div></div>
+      </div>
+      <p class="label stage-h">Phone, 390px</p>
+      <div class="grid3">
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Dark · kitchen</p><div class="co-fit"><div data-screen='{"fill":"B","photo":"kitchen","layer":"depth","phone":true,"h":720}'></div></div></div>
+        <div class="pane" data-theme="light"><p class="caption pane-label">Light · night street</p><div class="co-fit"><div data-screen='{"fill":"B","photo":"night","layer":"depth","phone":true,"h":720}'></div></div></div>
+        <div class="pane" data-theme="light"><p class="caption pane-label">Light · kitchen</p><div class="co-fit"><div data-screen='{"fill":"B","photo":"kitchen","layer":"depth","phone":true,"h":720}'></div></div></div>
+      </div>
+      <p class="label stage-h">As seen with deuteranopia and protanopia (simulated, Machado 2009, full strength): background and foreground come close</p>
+      <div class="grid4">
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Deuteranopia · night</p><div class="co-fit"><div data-screen='{"fill":"B","photo":"night","layer":"depth","photoOnly":true,"cvd":"deutan","w":480}'></div></div></div>
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Deuteranopia · kitchen</p><div class="co-fit"><div data-screen='{"fill":"B","photo":"kitchen","layer":"depth","photoOnly":true,"cvd":"deutan","w":480}'></div></div></div>
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Protanopia · night</p><div class="co-fit"><div data-screen='{"fill":"B","photo":"night","layer":"depth","photoOnly":true,"cvd":"protan","w":480}'></div></div></div>
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Protanopia · kitchen</p><div class="co-fit"><div data-screen='{"fill":"B","photo":"kitchen","layer":"depth","photoOnly":true,"cvd":"protan","w":480}'></div></div></div>
+      </div>
+      <ul class="measures caption" aria-label="Contrast of B's new colours">
+        <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="4.5">A band tag’s words, and the chip’s ring</li>
+        <li data-fg="var(--candidate-band-far)" data-bg="var(--canvas)">Background chip (no minimum: the ring and the words carry it)</li>
+        <li data-fg="var(--candidate-band-middle)" data-bg="var(--canvas)">Middle chip</li>
+        <li data-fg="var(--candidate-band-near)" data-bg="var(--canvas)">Foreground chip</li>
+      </ul>
+    </section>
+
+    <!-- ---------------------------------------------------------------- A -->
+    <section class="option fill-A" id="a" aria-labelledby="a-h">
+      <div class="option-head"><h3 class="title-2" id="a-h">A. Pale to deep: the choice in Settings</h3><span class="label option-tag">Decided · D36, a setting</span></div>
+      <p class="body">The hue says how far: the background pale cyan, the middle blue, the foreground deep violet, at 35%, with a 1px <code>ink</code> edge line on a 3px <code>canvas</code> halo. Its hues step in lightness as well as hue, so they stay three steps apart with red-green colour blindness, where B’s background and foreground come close.</p>
+      <div class="swatches caption"><span><i class="chip chip-far"></i>Background <code>#86cbe6</code></span><span><i class="chip chip-middle"></i>Middle <code>#3f7be0</code></span><span><i class="chip chip-near"></i>Foreground <code>#5a2a9c</code></span><span>Fill 35%</span></div>
+      <p class="label stage-h">Desktop, 1000px: dark theme on the left, light on the right</p>
+      <div class="grid2">
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Depth · dark theme · night street</p><div class="co-fit"><div data-screen='{"fill":"A","photo":"night","layer":"depth","h":720}'></div></div></div>
+        <div class="pane" data-theme="light"><p class="caption pane-label">Depth · light theme · kitchen</p><div class="co-fit"><div data-screen='{"fill":"A","photo":"kitchen","layer":"depth","h":720}'></div></div></div>
+      </div>
+      <p class="label stage-h">As seen with deuteranopia and protanopia (simulated): three steps</p>
+      <div class="grid4">
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Deuteranopia · night</p><div class="co-fit"><div data-screen='{"fill":"A","photo":"night","layer":"depth","photoOnly":true,"cvd":"deutan","w":480}'></div></div></div>
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Deuteranopia · kitchen</p><div class="co-fit"><div data-screen='{"fill":"A","photo":"kitchen","layer":"depth","photoOnly":true,"cvd":"deutan","w":480}'></div></div></div>
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Protanopia · night</p><div class="co-fit"><div data-screen='{"fill":"A","photo":"night","layer":"depth","photoOnly":true,"cvd":"protan","w":480}'></div></div></div>
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Protanopia · kitchen</p><div class="co-fit"><div data-screen='{"fill":"A","photo":"kitchen","layer":"depth","photoOnly":true,"cvd":"protan","w":480}'></div></div></div>
+      </div>
+      <ul class="measures caption" aria-label="Contrast of A's new colours">
+        <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="4.5">A band tag’s words, the chip’s ring, and the edge line on its halo</li>
+        <li data-fg="var(--candidate-band-far)" data-bg="var(--canvas)">Background chip (no minimum: the ring and the words carry it)</li>
+        <li data-fg="var(--candidate-band-middle)" data-bg="var(--canvas)">Middle chip</li>
+        <li data-fg="var(--candidate-band-near)" data-bg="var(--canvas)">Foreground chip</li>
+      </ul>
+    </section>
+
+    <h3 class="title-2">How far apart the bands are (CIEDE2000, the closest pair of fills)</h3>
+    <p class="body">Measured on the colours of the two photos: dark is the night sky and street (<code>#0b0e17</code>, <code>#1d1b20</code>, <code>#2e2824</code>), bright is the kitchen wall, the counter and snow (<code>#eceeeb</code>, <code>#dcd9d2</code>, <code>#f3f4f2</code>). About 2 is the smallest difference most people see side by side; 5 and up reads at a glance.</p>
+    <div class="table-wrap">
+      <table class="costs caption">
+        <thead><tr><th scope="col"></th><th scope="col">B. Three hues, 40% (default)</th><th scope="col">A. Pale to deep, 35%, thin line (setting)</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Normal vision, dark / bright photo</th><td>14.0 / 13.5</td><td>12.3 / 12.4</td></tr>
+          <tr><th scope="row">Deuteranopia, dark / bright</th><td>4.1 / 3.7</td><td>5.8 / 5.0</td></tr>
+          <tr><th scope="row">Protanopia, dark / bright</th><td>8.1 / 7.4</td><td>7.3 / 6.1</td></tr>
+          <tr><th scope="row">Tritanopia, dark / bright</th><td>14.4 / 19.0</td><td>7.9 / 6.2</td></tr>
+          <tr><th scope="row">The faintest fill from the photo, dark / bright</th><td>21.1 / 16.9</td><td>16.9 / 9.8</td></tr>
+          <tr><th scope="row">The photo that shows through</th><td>60%</td><td>65%</td></tr>
+          <tr><th scope="row">Where two bands meet</th><td>The change of hue alone</td><td>1px ink line on a 3px halo</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ================================================================== 2. Objects (decided) -->
+  <section class="question" id="q2" aria-labelledby="q2-h">
+    <h2 class="title-2" id="q2-h">2. Object tags that name only the role (decided: 2b)</h2>
+    <p class="body">John picked 2b on 2026-12-18 (D37): every box is drawn on its own, with its own tag. 2a, overlapping boxes merged into one outline, is dropped; the README keeps it. The kitchen is the case from the real roll: three boxes overlap on the subject (a person, a food processor the detector called a toaster, a bowl), a tea towel cut by the bottom-right corner supports it (it was “Chair”), and a big bread board has no box, because the detector does not know bread boards.</p>
+    <ul class="facts-list body">
+      <li><strong>The tag</strong> says “Subject”, “Supports” or “Competes”, and nothing else.</li>
+      <li><strong>Each role has its own line,</strong> so the line alone tells the role in greys and for any colour vision: solid for the subject, dotted for what supports it (1 on, 5 off, 3px), dashed for what competes (7 on, 5 off, as today).</li>
+      <li><strong>Every tag sits above its box,</strong> from the box’s left edge, or ending at its right edge where it would run off the photo. Where there is no room it tries, in turn: inside the box at its top, below the box, inside at its bottom. It never leaves the photo, by 4px, and never covers another tag or the formats tag.</li>
+      <li><strong>The legend says what boxes miss:</strong> “Only what the detector knows has a box.”, and how many boxes mark the subject.</li>
+    </ul>
+    <section class="option" id="tb" aria-labelledby="tb-h">
+      <div class="option-head"><h3 class="title-2" id="tb-h">2b. Every box as found, a tag each, kept apart</h3><span class="label option-tag">Decided · D37</span></div>
+      <p class="label stage-h">Desktop, 1000px: dark theme on the left, light on the right</p>
+      <div class="grid2">
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Objects · dark theme · kitchen</p><div class="co-fit"><div data-screen='{"tags":"b","photo":"kitchen","layer":"objects","h":760}'></div></div></div>
+        <div class="pane" data-theme="light"><p class="caption pane-label">Objects · light theme · kitchen</p><div class="co-fit"><div data-screen='{"tags":"b","photo":"kitchen","layer":"objects","h":760}'></div></div></div>
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Objects · dark theme · night street</p><div class="co-fit"><div data-screen='{"tags":"b","photo":"night","layer":"objects","h":760}'></div></div></div>
+        <div class="pane" data-theme="light"><p class="caption pane-label">Objects · light theme · night street</p><div class="co-fit"><div data-screen='{"tags":"b","photo":"night","layer":"objects","h":760}'></div></div></div>
+      </div>
+      <p class="label stage-h">Phone, 390px</p>
+      <div class="grid3">
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Dark · kitchen</p><div class="co-fit"><div data-screen='{"tags":"b","photo":"kitchen","layer":"objects","phone":true,"h":720}'></div></div></div>
+        <div class="pane" data-theme="light"><p class="caption pane-label">Light · kitchen</p><div class="co-fit"><div data-screen='{"tags":"b","photo":"kitchen","layer":"objects","phone":true,"h":720}'></div></div></div>
+        <div class="pane" data-theme="dark"><p class="caption pane-label">Dark · night street</p><div class="co-fit"><div data-screen='{"tags":"b","photo":"night","layer":"objects","phone":true,"h":720}'></div></div></div>
+      </div>
+      <ul class="measures caption" aria-label="Contrast of the object tags">
+        <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="4.5">A role tag’s words, and every line on its halo</li>
+      </ul>
+    </section>
+  </section>
+</main>
+
+<script src="proto.js"></script>
+<script src="settings.js"></script>
+<script>ST.mountAll(); DF.mountAll()</script>
+<script>
+  // Measures: for each <li data-fg data-bg data-min>, the WCAG contrast of the two colours in each
+  // theme, written after the label.
+  (() => {
+    const rgb = (value, scope, theme) => {
+      const probe = document.createElement('span')
+      probe.dataset.theme = theme
+      probe.style.color = value
+      scope.append(probe)
+      const computed = getComputedStyle(probe).color
+      probe.remove()
+      const parts = computed.match(/-?[\d.]+(e-?\d+)?/g).map(Number)
+      return computed.startsWith('color(') ? parts.slice(0, 3).map((c) => c * 255) : parts.slice(0, 3)
+    }
+    const lum = (c3) => c3
+      .map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    for (const li of document.querySelectorAll('.measures li[data-fg]')) {
+      const scope = li.closest('.option') || li.closest('.question') || document.body
+      const min = Number(li.dataset.min || 0)
+      const results = ['light', 'dark'].map((theme) => {
+        const r = ratio(rgb(li.dataset.fg, scope, theme), rgb(li.dataset.bg, scope, theme))
+        return { theme, r, ok: !min || r >= min }
+      })
+      li.dataset.pass = results.every((x) => x.ok) ? 'yes' : 'no'
+      li.append(`: ${results.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.ok ? '' : ' (below ' + min + ':1)'}`).join(', ')}`)
+    }
+  })()
+</script>

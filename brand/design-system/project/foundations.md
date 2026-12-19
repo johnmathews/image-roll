@@ -10,6 +10,7 @@ Warm browns close to black, cream text, and one accent: the amber of a darkroom 
 - **Green means kept.** `keep` colours the pencil loop, the word Kept with its tick, the tick beside the kept count, and the stars of a kept shot: the stars after Kept and the lit stars of a rating control (mockup `261216-star-ratings`). A star above the rating in a rating control is outlined in `ink-secondary`. Nothing else is green.
 - **Pale amber means work under way.** `notice` fills the CardProgress band while a card is copied and its roll analysed, with `on-notice` for everything on it. It is the one exception to one accent: a pale band, never a button, a state of a shot, an error or decoration. A stall keeps it. A failure does not: it is an InlineError on `panel`.
 - **Red means an error.** `error-ink` is for something that failed, always with the error glyph and a sentence that says what to do. A shot that is not kept is no error and takes no colour: it reads "Undecided" in review and "Rejected" once its roll is approved, in `ink-secondary`.
+- **Cool hues mean a depth band.** The depth layer of the CompositionOverlay shades each band of the photo in its own hue, and the band's chip on its tag and in the legend takes the same hue in a 1px `ink` ring. Two sets, one per reviewer's choice in Settings, kept for the account (mockup `261218-overlay-depth-fill`, D36 to D39): three hues, the default, `band-hues-far`, `-middle` and `-near` (cyan, violet, magenta, near one lightness, at 40%); and pale to deep, far to near, `band-ramp-far`, `-middle` and `-near` (pale cyan, blue, deep violet, at 35%), easier to tell apart with red-green colour blindness. Each holds one value in both themes, as the photo under it does. They keep out of amber, pale amber, red and green: each set's nearest hue is 28 or more (CIEDE2000) from `accent`, `notice`, `error-ink` and `keep`. A band hue never draws a line, a control, a state or decoration, and never stands alone: the tag's words name the band.
 - A suggestion from the analysis is neutral. The Pick tag is `ink` with `on-ink` text. The Suggested skip tag is `canvas` with `ink` text. Neither takes `keep`, because nothing is kept until the reviewer says so.
 - `line` is for dividers only. Controls take `control-border`, which holds 3:1 on `canvas`, `panel` and `tile`.
 - The focus ring is a solid `focus` outline at a 2px offset, in both themes: 4px on the current shot, the keep ring's weight, and 2px on every control.
@@ -74,7 +75,10 @@ A kept shot gets a loop drawn round its photo. A shot that is not kept gets no m
 
 ## Lines on the large photo
 
-The CompositionOverlay traces what the analysis saw over the large photo of the shot detail view and the large view: boxes, the subject's outline, the depth bands. Its lines follow the pencil mark's halo rule: `ink`, 2px, over a `canvas` halo 5px wide at 70% opacity, so a line holds on a dark photo and a bright one in either theme. They show only when the reviewer asks for a layer, one layer at a time, and never tint, veil or hatch the photo. They are no mark of state: rule 5 above stands, and the sheet alone is marked. No hue tells two lines apart: solid, dashed, dotted and heavy lines, and a solid tag's words on each.
+The CompositionOverlay traces what the analysis saw over the large photo of the shot detail view and the large view: boxes, the subject's outline, the depth bands. Its lines follow the pencil mark's halo rule: `ink`, 2px, over a `canvas` halo 5px wide at 70% opacity, so a line holds on a dark photo and a bright one in either theme. They show only when the reviewer asks for a layer, one layer at a time. They are no mark of state: rule 5 above stands, and the sheet alone is marked.
+
+- **Objects and the subject mask** never tint, veil or hatch the photo, and no hue tells two of their lines apart: solid for the subject, dotted for what supports it, dashed for what competes, heavy where the subject meets the edge, and a solid tag's words on each.
+- **The depth layer alone shades the photo** (D36, which overturns the two rules above for this layer only): each band's area takes its band hue (Colour, above), with the photo showing through, 60% or more of it. With three hues the change of hue is the edge; with pale to deep a 1px `ink` line on a 3px `canvas` halo marks where two bands meet. Each band's tag carries its words and its chip, so no band depends on hue.
 
 The sizes and the wax texture are in the PencilMark component. The assets hold one loop per theme.
 
@@ -90,7 +94,7 @@ Six small glyphs, drawn for this system at a 12px box (14px for the error): a ti
 
 Dark is the first theme and the one the app opens in. It suits judging photos: the surfaces stay darker than almost any photo. Light is the second theme, for a bright room. The command palette switches between them, and the browser remembers the choice on that device.
 
-Both themes use the same roles, so no component names a theme. A photo is never tinted by either.
+Both themes use the same roles, so no component names a theme. A photo is never tinted by either. The depth layer's band hues are the same in both themes, because the photo under them is.
 
 ## Motion
 

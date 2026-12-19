@@ -1,6 +1,6 @@
 # Catalogue
 
-**Status:** active. **Last updated:** 2026-12-17. **Last verified:** 2026-12-16 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+**Status:** active. **Last updated:** 2026-12-19. **Last verified:** 2026-12-19 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [preference tests](../tests/catalogue/test_preferences.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
 
 > Purpose
 >
@@ -9,8 +9,9 @@
 > [ADR-0002](adr/0002-sqlite-catalogue-with-numbered-migrations.md),
 > [ADR-0003](adr/0003-stage-changes-go-through-the-catalogue.md),
 > [ADR-0010](adr/0010-keep-only-the-keepers.md),
-> [ADR-0014](adr/0014-a-file-immich-go-leaves-out-is-not-in-immich.md) and
-> [ADR-0016](adr/0016-the-password-lives-in-the-catalogue-once-changed.md).
+> [ADR-0014](adr/0014-a-file-immich-go-leaves-out-is-not-in-immich.md),
+> [ADR-0016](adr/0016-the-password-lives-in-the-catalogue-once-changed.md) and
+> [ADR-0030](adr/0030-reviewer-preferences-live-in-the-catalogue.md).
 
 ## 1. What it is
 
@@ -21,7 +22,7 @@
 
 ## 2. Tables
 
-Every table is `STRICT`: the four of migration 0001, the three analysis tables of 0002 (§10), the two retired tables of 0004 (§11.5) and the `account` table of 0006 (§13). Times are ISO 8601 text in UTC with microseconds, for example `2026-12-12T09:15:49.123456+00:00`, so text order is time order. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3), `0004_retention` made `rolls` and `files` again for the retention stages (§11), `0005_not_in_immich` added one column to `files` (§12), and `0006_account` added the `account` table (§13).
+Every table is `STRICT`: the four of migration 0001, the three analysis tables of 0002 (§10), the two retired tables of 0004 (§11.5), the `account` table of 0006 (§13) and the `preferences` table of 0008 (§14). Times are ISO 8601 text in UTC with microseconds, for example `2026-12-12T09:15:49.123456+00:00`, so text order is time order. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3), `0004_retention` made `rolls` and `files` again for the retention stages (§11), `0005_not_in_immich` added one column to `files` (§12), `0006_account` added the `account` table (§13), `0007_rating` added one column to `shots` (§4), and `0008_preferences` added the `preferences` table (§14).
 
 ### 2.1 `rolls`
 
@@ -167,9 +168,10 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 | `roll_removed` | `remove_roll` | nothing: the roll's rows are gone | null. `detail` holds the roll's name and its counts |
 | `password_changed` | `store_password` | nothing | null. `detail` holds the user name. Never the hash (§13) |
 | `password_forgotten` | `forget_password` | nothing | null. `detail` holds the user name of the row it removed (§13) |
+| `preference_changed` | `set_preferences` | nothing | the preference's value before and after, its default where none was set. `detail` holds its `name` (§14) |
 
-3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the nine action names above, so an event with one of those names always stands for a real change.
-4. `set_decisions` and `record_upload` also write one event under the name their caller gives, for example the review API's `decision_action` and upload's `upload_succeeded`. They refuse the nine action names above too.
+3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the ten action names above, so an event with one of those names always stands for a real change.
+4. `set_decisions` and `record_upload` also write one event under the name their caller gives, for example the review API's `decision_action` and upload's `upload_succeeded`. They refuse the ten action names above too.
 5. Events are append-only. Two triggers in the schema abort any `UPDATE` on the table and any `DELETE` but one: the events of a roll that `retire_roll` is retiring (§11.4) or `remove_roll` is removing (§11.6).
 6. `Catalogue.events(roll_id=..., shot_id=..., file_id=...)` returns matching events, oldest first. An undo is a new event, so the log shows the action and its reversal.
 7. `Catalogue.newest_recorded_time()` is the newest `at` in the log, or `None` for an empty log. The clock check of §11.3 reads it. Retiring a roll writes a `roll_retired` event and removing one a `roll_removed` event, so the log never loses its newest time. `check_clock(now, doing)` raises `ClockBehindError` when `now` is earlier than that time: the sweep calls it before it changes anything.
@@ -220,6 +222,7 @@ with Catalogue.open(settings.catalogue_db) as catalogue:
 | `0005_not_in_immich` | adds the column `not_in_immich` to `files` with its `CHECK`, null in every row it keeps, and the trigger `files_not_in_immich_kept` (§12). A row written before it reads as in Immich. One-way: older code refuses a catalogue at version 5 |
 | `0006_account` | adds the table `account`, empty, for the login's password once it is changed (§13). No other table changes, and until a password is changed the settings file's logs in as before. One-way: older code refuses a catalogue at version 6 |
 | `0007_rating` | adds the column `rating` to `shots` with its `CHECK`, null in every row it keeps: no shot has stars until someone gives them (§4, item 9). A stored `reject` stays as it is. One-way: older code refuses a catalogue at version 7 |
+| `0008_preferences` | adds the table `preferences`, empty, for the reviewer's preferences (§14). No other table changes, and every preference reads as its default until the reviewer sets it. One-way: older code refuses a catalogue at version 8 |
 
 ## 9. Errors
 
@@ -247,6 +250,7 @@ Every error below is an `ImageRollError` with a message and a hint. `CatalogueEr
 | `FileNotDeletableError` | `mark_deleted` is asked to record a deletion that `deletable_files` does not allow |
 | `RollNotRetirableError` | `retire_roll` meets a roll that is not `closed`, or one with a file that is neither `archived` nor `deleted` |
 | `RollNotRemovableError` | `remove_roll` or `check_removable` meets a roll that is past review, or one with a file past `inbox` |
+| `InvalidPreferenceError` | `set_preferences` gets no change, a name that is not a preference, or a value the preference does not take (§14) |
 
 ## 10. Analysis results
 
@@ -430,3 +434,32 @@ At most one row: the app has one user.
 3. `forget_password(actor=...)` removes the row and logs one `password_forgotten` event in the same transaction, and returns the row it removed. With no row it writes nothing and returns `None`.
 4. Neither event's detail holds the hash: only the user name. The event log holds no password and no hash.
 5. Retiring or removing a roll leaves the row alone.
+
+## 14. The reviewer's preferences
+
+[ADR-0030](adr/0030-reviewer-preferences-live-in-the-catalogue.md): a choice the reviewer makes in the app's Settings belongs to the reviewer's account, not to a browser, so the catalogue holds it and every browser reads the same value. The review API serves it ([api.md](api.md) §4.18).
+
+### 14.1 `preferences`
+
+One row per preference the reviewer has set. The app has one user (§13), so no column names one.
+
+| Column | Meaning |
+| --- | --- |
+| `name` | the preference, for example `depth_colours`. The primary key. Never empty |
+| `value` | its value, as text |
+| `changed_at` | UTC time it was set |
+| `changed_by` | what set it: `web` for the app. Never empty |
+
+The schema checks no name and no value. `image_roll.catalogue.preferences` names each preference, the values it takes and its default, so a new preference or a new value is a change there and needs no migration.
+
+| Preference | Values | Default | What it sets |
+| --- | --- | --- | --- |
+| `depth_colours` | `hues`, `ramp` | `hues` | how the composition overlay shades the depth bands: three hues, or one ramp from pale to deep (D36, #81) |
+
+### 14.2 Methods
+
+1. `preferences()` returns every known preference by name: its stored value, or its default when it has none. A row whose name is no longer known, or whose value its preference no longer takes, is ignored and the preference reads as its default.
+2. `set_preferences(changes, actor=...)` sets each preference `changes` names, all or none, and returns every preference as `preferences()` does. It checks every change first: an empty mapping, a name that is not a preference and a value the preference does not take raise `InvalidPreferenceError` (a `CatalogueError`) with nothing written. Its message names the preference and the values it takes.
+3. One transaction writes each row and one `preference_changed` event per preference whose value changes. Whether it changes is decided on the stored row: the value its row holds, or its default when it has no row, is no change, with no row written and no event. A row holding a value this release does not take (one a later release wrote, read back as the default by item 1) is rewritten when the default is set, and the event's `old` is the text the row held, so a rollback and a later upgrade never bring the old choice back.
+4. An empty actor is a fault in the caller and raises `ValueError`.
+5. Retiring or removing a roll leaves the rows alone.

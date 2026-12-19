@@ -1,0 +1,51 @@
+/* The Settings screen, for round 2 of the 261218-overlay-depth-fill mockup. The rules are copied
+   from ../../project/components/SettingsScreen/preview.html, scoped to .st and folded on the
+   screen's own class (.is-phone). Only the rules under "New in round 2" are new. */
+
+.st { display: flex; flex-direction: column; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; box-sizing: border-box; overflow: hidden; outline: none; }
+.st p, .st h1, .st h2, .st ul, .st dl, .st dd { margin: 0; padding: 0; }
+.st ul { list-style: none; }
+.st :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.st .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--line); }
+.st .head-title { display: grid; min-width: 0; margin-right: auto; }
+.st .crumb { color: var(--ink-secondary); }
+.st .page { display: grid; gap: var(--space-6); align-content: start; padding: var(--space-5) var(--space-5) var(--space-6); }
+.st .page > * { max-width: 640px; min-width: 0; }
+.st .sec { display: grid; gap: var(--space-2); min-width: 0; }
+.st .sec-h { color: var(--ink-secondary); font-weight: 400; }
+.st .facts { display: grid; margin: 0; border-top: 1px solid var(--line); }
+.st .fact { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: var(--space-1) var(--space-4); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+.st .fact dd { display: grid; gap: var(--space-1); justify-items: start; min-width: 0; margin: 0; }
+.st .fact code, .st .note code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.st .fact-where { color: var(--ink-secondary); }
+.st .fact-where code { font-size: 11px; }
+.st .note { display: grid; gap: var(--space-1); align-content: start; justify-items: start; max-width: 520px; padding: var(--space-3) var(--space-4) var(--space-4); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); box-sizing: border-box; }
+.st .m-items { display: grid; gap: var(--space-0-5); min-width: 0; }
+.st .m-items li { position: relative; padding-left: var(--space-4); }
+.st .m-items li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
+.st .keys { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); }
+.st .key { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; color: var(--ink-secondary); line-height: 20px; }
+.st.is-phone .page { padding: var(--space-3) var(--space-3) var(--space-5); gap: var(--space-5); }
+.st.is-phone .head { padding: var(--space-3); }
+.st.is-phone .fact { grid-template-columns: minmax(0, 1fr); }
+.st.is-phone .keys { display: none; }
+.st.is-phone .btn { height: 36px; }
+
+/* ---------------------------------------------------------------------------------------------
+   New in round 2: the depth colours, beside the theme. The chips are the band chips of round 1
+   (proto.css, .chip), far to near; each set takes its hues from .fill-A or .fill-B.
+   --------------------------------------------------------------------------------------------- */
+.st .chips { display: inline-flex; gap: var(--space-1); align-items: center; }
+.st .chips .chip { width: 16px; height: 12px; }
+.st .colours-now { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+
+/* 3b: a radio group, two choices. The system has no radio yet: the pick would add one. The ring is
+   control-border, the dot ink, as a checkbox's in the round-1 mockups; each choice is 28px tall,
+   44px under 640px. */
+.st .choices { display: grid; gap: var(--space-1); border: 0; padding: 0; margin: 0; min-width: 0; }
+.st .choice { display: grid; grid-template-columns: auto auto minmax(0, 1fr); column-gap: var(--space-2); align-items: center; min-height: 28px; cursor: pointer; }
+.st .choice input { appearance: none; -webkit-appearance: none; margin: 0; width: 14px; height: 14px; border-radius: var(--radius-full); border: 1.5px solid var(--control-border); display: grid; place-items: center; background: var(--canvas); cursor: pointer; }
+.st .choice input:checked { border-color: var(--ink); }
+.st .choice input:checked::after { content: ""; width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--ink); }
+.st .choice .choice-why { grid-column: 3; color: var(--ink-secondary); }
+.st.is-phone .choice { min-height: 44px; }

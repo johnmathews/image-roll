@@ -30,6 +30,7 @@ import type {
   ErrorBody,
   Overlay,
   PasswordChange,
+  Preferences,
   ProgressRun,
   RollDetail,
   RollSummary,
@@ -61,6 +62,8 @@ export const ENDPOINTS = [
   { method: 'GET', path: '/api/account' },
   { method: 'POST', path: '/api/account/password' },
   { method: 'GET', path: '/api/settings' },
+  { method: 'GET', path: '/api/preferences' },
+  { method: 'PUT', path: '/api/preferences' },
   { method: 'GET', path: '/api/search/shots' },
   { method: 'GET', path: '/api/search/docs' },
   { method: 'POST', path: '/api/search/ask' },
@@ -240,6 +243,13 @@ export interface Client {
   changePassword(change: PasswordChange): Promise<Account>
   /** The server's settings, each with the setting that changes it (docs/api.md §4.13). */
   getSettings(): Promise<ServerSettings>
+  /** The reviewer's preferences, kept for the account, with the defaults filled in. */
+  getPreferences(): Promise<Preferences>
+  /**
+   * Changes some of the reviewer's preferences and answers the full set. An unknown name or
+   * value fails with `422 preference_invalid` and changes nothing.
+   */
+  savePreferences(change: Partial<Preferences>): Promise<Preferences>
   /** Shots by file name, date, camera, reason or state, in one roll or, with `roll` null, all (§4.14). */
   searchShots(query: string, roll: string | null, signal?: AbortSignal): Promise<ShotSearch>
   /** Passages of image-roll's docs on the documentation server (§4.15). */
@@ -660,6 +670,8 @@ export function createClient(
       }
     },
     getSettings: () => request<ServerSettings>('GET', '/api/settings'),
+    getPreferences: () => request<Preferences>('GET', '/api/preferences'),
+    savePreferences: (change) => request<Preferences>('PUT', '/api/preferences', { ...change }),
     searchShots: (query, roll, signal) =>
       request<ShotSearch>(
         'GET',

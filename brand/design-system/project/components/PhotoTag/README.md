@@ -5,6 +5,7 @@ A small solid tag over a photo: the analysis's suggestion, the shot's file forma
 - 18px tall, `space-1-5` of padding at the sides, `radius-sm` corners.
 - Always solid, so its contrast never depends on the photo under it. Most tags are `canvas` with `ink` text in `code-small`.
 - A tag sits `space-2` from the photo's corner, above the PencilMark.
+- **Wrapping** (`wrap`): a tag that can be wider than the room it has, the CompositionOverlay's on an upright photo on a phone, takes the room's width as its most and wraps its words onto more lines, at least 18px tall with 1px above and below. Every other tag is one line, 18px tall, and never wraps.
 
 | Tag | Looks | Where | Says |
 | --- | --- | --- | --- |

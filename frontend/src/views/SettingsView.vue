@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
- * The Settings page (components/SettingsScreen/README.md, mockup 261213-account-settings-profile,
- * 2A): the theme of this browser, the one thing changed here, then the server's settings, each
- * with the setting in the settings file that changes it. `GET /api/settings` sends no secret,
- * so none can show (docs/api.md §4.13). Every value is drawn as text.
+ * The Settings page (components/SettingsScreen/README.md, mockups
+ * 261213-account-settings-profile, 2A, and 261218-overlay-depth-fill, 3a): the depth colours,
+ * kept for the account on the server (D38), then the theme of this browser, then the server's
+ * settings, each with the setting in the settings file that changes it. `GET /api/settings`
+ * sends no secret, so none can show (docs/api.md §4.13). Every value is drawn as text.
  *
  * Esc and "Back to contact sheet" go to the roll open last (`backToWork`, router/index.ts).
  */
@@ -11,7 +12,7 @@ import { computed, onMounted, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { api, asApiError, type ApiError } from '@/api/client'
-import type { ServerSettings } from '@/api/types'
+import type { DepthColours, ServerSettings } from '@/api/types'
 import AppButton from '@/components/AppButton.vue'
 import FactList from '@/components/FactList.vue'
 import FactRow from '@/components/FactRow.vue'
@@ -26,9 +27,22 @@ import { serverSays } from '@/lib/failures'
 import { localClock } from '@/lib/format'
 import { keycap } from '@/lib/keymap'
 import { backToWork } from '@/router'
+import { usePreferencesStore } from '@/stores/preferences'
 
 const router = useRouter()
 const { theme, other, toggle } = useTheme()
+const preferences = usePreferencesStore()
+
+/** The depth colours in use, and the set the one button switches to. */
+const colours = computed(() => preferences.depthColours)
+const otherColours = computed<DepthColours>(() => (colours.value === 'hues' ? 'ramp' : 'hues'))
+const coloursFailure = computed(() =>
+  preferences.saveError ? copy.errors.depthColours(serverSays(preferences.saveError)) : null,
+)
+
+async function switchColours(): Promise<void> {
+  await preferences.setDepthColours(otherColours.value)
+}
 
 const settings = ref<ServerSettings | null>(null)
 const loadError = ref<ApiError | null>(null)
@@ -77,6 +91,8 @@ useShortcuts({
 onMounted(() => {
   title.value?.focus()
   void load()
+  // The preferences are read after the login; a read that failed is tried again here.
+  if (preferences.status === 'failed') void preferences.load()
 })
 </script>
 
@@ -105,6 +121,37 @@ onMounted(() => {
     <div
       class="grid flex-1 content-start gap-5 px-3 pt-3 pb-5 sm:gap-6 sm:px-5 sm:pt-5 sm:pb-6 *:max-w-[640px] *:min-w-0"
     >
+      <section class="grid gap-2" aria-labelledby="settings-account-heading">
+        <h2 id="settings-account-heading" class="caption text-ink-secondary">
+          {{ S.yourAccount }}
+        </h2>
+        <dl id="settings-account" class="border-line m-0 grid border-t">
+          <FactRow :name="S.depthColours" :where="S.depthColoursWhere">
+            <span
+              class="inline-flex flex-wrap items-center gap-x-2 gap-y-1"
+              data-part="depth-colours"
+              :data-depth-colours="colours"
+            >
+              <span class="inline-flex items-center gap-1" aria-hidden="true">
+                <span class="band-chip band-chip-legend" data-band="background"></span>
+                <span class="band-chip band-chip-legend" data-band="middle"></span>
+                <span class="band-chip band-chip-legend" data-band="foreground"></span>
+              </span>
+              <span class="body">{{ S.depthColourName[colours] }}</span>
+            </span>
+            <AppButton
+              id="settings-depth-colours"
+              reach
+              :busy="preferences.saving"
+              @click="switchColours"
+            >
+              {{ preferences.saving ? S.saving : S.useDepthColours[otherColours] }}
+            </AppButton>
+            <InlineError v-if="coloursFailure" :copy="coloursFailure" />
+          </FactRow>
+        </dl>
+      </section>
+
       <section class="grid gap-2" aria-labelledby="settings-browser-heading">
         <h2 id="settings-browser-heading" class="caption text-ink-secondary">
           {{ S.thisBrowser }}

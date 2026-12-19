@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-18. **Last verified:** 2026-12-18 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-19. **Last verified:** 2026-12-19 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -165,6 +165,7 @@ Every error has one shape, FastAPI's own validation errors included.
 | 422 | `password_empty` | `POST /api/account/password` with one or more of its three fields empty. Nothing changed (§4.12) |
 | 422 | `password_too_short`, `password_too_long` | a new password of fewer than 15 or more than 1024 characters. Nothing changed (§4.12) |
 | 422 | `passwords_differ` | the new password and the new password again are not the same. Nothing changed (§4.12) |
+| 422 | `preference_invalid` | `PUT /api/preferences` with no preference, a name that is not a preference, or a value the preference does not take. The message names the preference and the values it takes. Nothing changed (§4.18) |
 | 429 | `login_held` | `POST /api/session` or `POST /api/account/password` during a hold after failed passwords in a row. The password was not checked. The body and `Retry-After` carry the seconds left (§1.2, §4.10) |
 | 429 | `login_busy` | eight logins or password changes already wait for the one being checked (§1.2) |
 | 500 | `operation_failed` | an expected failure with its own message and hint, for example a file missing from the inbox |
@@ -198,6 +199,8 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `GET /api/account` | the user, where the password came from and when it was changed |
 | `POST /api/account/password` | changes the password and ends every other session |
 | `GET /api/settings` | the server's settings, each with the setting that changes it |
+| `GET /api/preferences` | the reviewer's preferences, defaults filled in |
+| `PUT /api/preferences` | sets one or more of them, all or none |
 | `GET /api/search/shots?q=&roll=` | finds shots by file name, date, camera, reason or state |
 | `GET /api/search/docs?q=` | finds passages of image-roll's docs on the documentation server |
 | `POST /api/search/ask` | streams the documentation server's answer to a question |
@@ -723,7 +726,7 @@ data: {"answer": "Sharpness is measured on each shot's cached preview…", "sour
 
 ### 4.17 `GET /api/shots/{id}/overlay`
 
-What the shot view's composition overlay draws ([frontend.md](frontend.md) §5): the objects the detector found with their roles, the subject's outline and the lines between the depth bands. The server reads the shot's overlay file from the preview cache ([analysis.md](analysis.md) §2.6) and traces it, so the app draws paths and does no image work.
+What the shot view's composition overlay draws ([frontend.md](frontend.md) §5): the objects the detector found with their roles, the subject's outline, the lines between the depth bands and the area each band covers. The server reads the shot's overlay file from the preview cache ([analysis.md](analysis.md) §2.6) and traces it, so the app draws paths and does no image work.
 
 ```json
 {
@@ -739,8 +742,18 @@ What the shot view's composition overlay draws ([frontend.md](frontend.md) §5):
       "edges": [{"side": "right", "from": 0.125, "to": 0.875}]
     },
     "depth": {
-      "lines": [[[0.0, 0.36], [1.0, 0.35]]],
-      "bands": [{"band": "foreground", "share": 0.27, "top": 0.73, "subject": false}]
+      "lines": [[[0.0, 0.725], [1.0, 0.725]], [[0.0, 0.35], [1.0, 0.35]]],
+      "bands": [
+        {"band": "foreground", "share": 0.275, "top": 0.725, "subject": false},
+        {"band": "middle", "share": 0.375, "top": 0.35, "subject": true},
+        {"band": "background", "share": 0.35, "top": 0.0, "subject": false}
+      ],
+      "regions": [
+        {"band": "foreground", "outlines": [[[0.0, 0.725], [1.0, 0.725], [1.0, 1.0], [0.0, 1.0], [0.0, 0.725]]]},
+        {"band": "middle", "outlines": [[[0.0, 0.725], [1.0, 0.725], [1.0, 0.0], [0.0, 0.0], [0.0, 0.725]],
+                                        [[0.0, 0.35], [1.0, 0.35], [1.0, 0.0], [0.0, 0.0], [0.0, 0.35]]]},
+        {"band": "background", "outlines": [[[0.0, 0.35], [1.0, 0.35], [1.0, 0.0], [0.0, 0.0], [0.0, 0.35]]]}
+      ]
     }
   }
 }
@@ -750,9 +763,38 @@ What the shot view's composition overlay draws ([frontend.md](frontend.md) §5):
 2. **Objects.** The boxes whose role is `subject`, `supporting` or `competing`, in the detector's order. A `minor` box, and every box of a shot with no subject, is left out: the overlay does not draw them ([brand-design.md](brand-design.md) §10, call 92). `name` is the COCO class as the model names it (`person`, `diningtable`): the app turns it into words.
 3. **Subject.** `outlines` are closed lines round the mask's cells at half strength (`composition.CELL_THRESHOLD`), one per boundary, the edge of a hole included, the first point repeated last; a part that meets the photo's edge is closed along it. `box` is `[left, top, right, bottom]` round those cells. `edges` lists each stretch of a side that the subject's cells touch, `side` being `top`, `right`, `bottom` or `left` and `from` and `to` fractions along it. A mask with no subject cell has no outline, `box` `null` and no edge.
 4. **Depth.** `lines` are where the foreground meets the rest and where the background meets the rest, each traced on the band map softened by one cell, so they follow the ground and not the cells' steps; a line runs from edge to edge or closes on itself. With no middle band the two are one line. `bands` lists the bands present, near to far: `share` of the photo, `top` (the first row the band holds most of, or the band's first cell when it never holds most of a row) and `subject`, true for the band that holds the subject (`depth.subject_band`).
-5. **Lines are simplified** to within 0.002 of the traced line, under a pixel of a phone's photo. An overlay is about 1 KB.
+   - **`regions`** has one entry per band in `bands`, in the same order: `band` and `outlines`, a list of closed paths (the first point repeated last), each point `[x, y]` as above. Filled with SVG's `fill-rule="evenodd"`, a band's outlines cover exactly that band's area, holes included: each path is made of the points of the lines in `lines` and the photo's edge and corners, nothing else, so a fill never strays from its line. The foreground is the photo less the area past the first line, the background the area past the second, and the middle the area between, given as both areas' outlines, which `evenodd` turns into the band. Together the regions tile the photo, with no overlap and no gap: where the foreground meets the background with no middle between, the two lines are simplified apart and can leave a sliver up to 0.002 wide.
+   - One band alone is the whole photo, `[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]`, and `lines` is empty. With the middle band empty there are two regions, which share the one line. A band of a few cells that the softening smooths away is listed with no outline.
+5. **Lines are simplified** to within 0.002 of the traced line, under a pixel of a phone's photo. Every line is sent three times, once in `lines` and once in each region beside it, so the regions make the depth part about three times what its lines alone take. The demo roll's overlays are 1.1 to 3.6 KB with the regions, against 0.6 to 1.9 KB without them (measured 2026-12-19). A band map with ragged edges takes more: synthetic maps of 64 by 43 cells cut from noise smoothed into a ground plane came to 13 KB for the depth part with regions, 4.5 KB without, at the median. No overlay the real models wrote has been measured (§9 item 3).
 6. **No overlay.** A shot that exists and has nothing to draw answers `200` with `{"overlay": null}`: a video, a shot with no preview, one analysed before the overlay was kept, one whose file was deleted or cannot be read, and one whose file leads outside the cache. That is a normal state of a shot, not an error, so the app shows no overlay and no message. A part the file lacks is `null` in its place. An unknown shot is the usual `404` `unknown_shot`.
 7. **Where it reads.** As §4.5: only inside `10_cull/previews/`, at a path from the shot's catalogue rows, resolved, with a file outside the cache refused. The file is loaded with no pickled object allowed.
+
+### 4.18 `GET` and `PUT /api/preferences`
+
+The reviewer's preferences, which the Settings page reads and sets ([ADR-0030](adr/0030-reviewer-preferences-live-in-the-catalogue.md)). They belong to the reviewer's account, not to a browser: the catalogue holds them ([catalogue.md](catalogue.md) §14), so every browser and device reads the same values.
+
+`GET` answers every preference the server knows, each with its value, or its default when none was set:
+
+```json
+{"depth_colours": "hues"}
+```
+
+| Preference | Values | Default | What it sets |
+| --- | --- | --- | --- |
+| `depth_colours` | `hues`, `ramp` | `hues` | how the composition overlay shades the depth bands (§4.17 `regions`): three hues, or one ramp from pale to deep |
+
+`PUT` takes a JSON object of one or more preferences, each with one of its values, and answers `200` with every preference, as `GET` does:
+
+```json
+{"depth_colours": "ramp"}
+```
+
+1. **All or none.** Every name and value is checked before anything is written. An empty object, a name that is not a preference, and a value the preference does not take (`"RAMP"`, `null`, a number) each answer `422 preference_invalid` and change nothing. The message names the preference and the values it takes, and the hint gives an example body. A body that is not a JSON object is `422 invalid_request`.
+2. **No change.** The value stored, or the default when none is stored, writes nothing and answers `200`. A stored value this release does not take reads as the default, and setting the default replaces it ([catalogue.md](catalogue.md) §14.2 item 3).
+3. **The log.** Each value that changes writes a `preference_changed` event with the actor `web`, the value before and after, and the preference's name.
+4. **New preferences.** A preference a later release adds appears in `GET` with its default. A client sends only the preferences it knows.
+5. Both need a session (§1.2). `PUT` needs `Content-Type: application/json` and comes from the app's own pages only (§1.1), and its body is capped as every body is (§1.3).
+6. Both read the catalogue and never create one: with none they answer `503 dataset_not_ready`. A change is checked before the catalogue is opened, so a refused one answers its `422` even then. Another process holding the catalogue's lock gives `503 catalogue_busy`.
 
 ## 5. How undo works
 

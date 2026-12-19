@@ -2,6 +2,10 @@
 // layer at a time over the photo of the shot view and the large view, in traced lines; the layer
 // stays on through L, H and the large view; a reason leads to its layer; a shot with no overlay
 // shows no row, no buttons and no error. These tests mount the real screens.
+//
+// W16 and W17 (#81, mockup 261218-overlay-depth-fill): a box's tag names its role alone and each
+// role has its own line (D37, 2b); the depth bands are shaded areas in the colours kept for the
+// account (D36, D38).
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,6 +15,9 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { ApiError } from '@/api/client'
 import type { Overlay, RollDetail, Shot, ShotFull } from '@/api/types'
 import {
+  GAP,
+  type TagPlace,
+  areaOf,
   boxPath,
   drawingOf,
   farToNear,
@@ -19,8 +26,10 @@ import {
   legendOf,
   pathOf,
   photoBox,
+  placeTags,
 } from '@/lib/overlay'
 import { useOverlayStore } from '@/stores/overlay'
+import { usePreferencesStore } from '@/stores/preferences'
 import { useSheetStore } from '@/stores/sheet'
 import SheetView from '@/views/SheetView.vue'
 import ShotView from '@/views/ShotView.vue'
@@ -80,6 +89,51 @@ const STREET: Overlay = {
       { band: 'foreground', share: 0.17, top: 0.82, subject: false },
       { band: 'middle', share: 0.37, top: 0.455, subject: true },
       { band: 'background', share: 0.46, top: 0, subject: false },
+    ],
+    // Near to far, as the server sends them. The middle band has a hole where the background
+    // shows through it, which `evenodd` leaves unshaded by the middle's hue.
+    regions: [
+      {
+        band: 'foreground',
+        outlines: [
+          [
+            [0, 0.84],
+            [1, 0.82],
+            [1, 1],
+            [0, 1],
+            [0, 0.84],
+          ],
+        ],
+      },
+      {
+        band: 'middle',
+        outlines: [
+          [
+            [0, 0.46],
+            [1, 0.45],
+            [1, 0.82],
+            [0, 0.84],
+            [0, 0.46],
+          ],
+          [
+            [0.2, 0.5],
+            [0.3, 0.5],
+            [0.3, 0.6],
+          ],
+        ],
+      },
+      {
+        band: 'background',
+        outlines: [
+          [
+            [0, 0],
+            [1, 0],
+            [1, 0.45],
+            [0, 0.46],
+            [0, 0],
+          ],
+        ],
+      },
     ],
   },
 }
@@ -223,7 +277,7 @@ describe('the overlay in the shot view', () => {
     expect(legend()).toBe('')
   })
 
-  it('shows the objects on O: a box each, dashed for what competes, and a tag each', async () => {
+  it('shows the objects on O: a box each, a line per role, and a tag that names the role alone', async () => {
     await screen('shot')
 
     await press('o')
@@ -231,32 +285,33 @@ describe('the overlay in the shot view', () => {
     const layer = drawn()!
     expect(layer.dataset.layer).toBe('objects')
     const inks = [...layer.querySelectorAll('path.ink')]
-    expect(inks.map((path) => path.classList.contains('competes'))).toEqual([
-      false,
-      false,
-      true,
-      true,
+    expect(inks.map((path) => path.getAttribute('class'))).toEqual([
+      'ink solid',
+      'ink supports',
+      'ink competes',
+      'ink competes',
     ])
     expect(layer.querySelectorAll('path.halo')).toHaveLength(4)
-    expect(tags(layer)).toEqual([
-      'Person · subject',
-      'Dog · supports',
-      'Bicycle · competes',
-      'Dining table · competes',
-    ])
-    expect(said(layer)).toEqual([
-      'Person: subject.',
-      'Dog: supports.',
-      'Bicycle: competes.',
-      'Dining table: competes.',
-    ])
+    // No class name anywhere: the detector misnames everyday things (D33).
+    expect(tags(layer)).toEqual(['Subject', 'Supports', 'Competes', 'Competes'])
+    expect(said(layer)).toEqual(['Subject: 1 box.', 'Supports: 1 box.', 'Competes: 2 boxes.'])
+    expect(layer.textContent).not.toMatch(/person|dog|bicycle|dining/i)
     expect(layer.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+    expect(layer.querySelector('[data-part="overlay-fills"]')).toBeNull()
     expect(pressed()).toEqual(['objects'])
     expect(legend()).toContain('Objects')
-    expect(legend()).toContain('The subject, and what supports it')
+    expect(legend()).toContain('Subject')
+    expect(legend()).toContain('Supports the subject')
     expect(legend()).toContain('Competes with the subject')
     expect(legend()).toContain('2 objects compete with the subject.')
+    expect(legend()).toContain('Only what the detector knows has a box.')
     expect(legend()).toContain('The overlay explains the score. It keeps and skips nothing.')
+    const samples = [...document.querySelectorAll('[data-part="overlay-legend"] path.ink')]
+    expect(samples.map((path) => path.getAttribute('class'))).toEqual([
+      'ink solid',
+      'ink supports',
+      'ink competes',
+    ])
   })
 
   it('shows one layer at a time: S takes the place of O, and the same key hides it', async () => {
@@ -297,23 +352,69 @@ describe('the overlay in the shot view', () => {
     expect(legend()).toContain('The subject meets the edge of the photo.')
   })
 
-  it('draws the depth bands as dotted lines, each band named with its share', async () => {
+  it('shades the depth bands in three hues, far to near, with no line, each named with its chip', async () => {
     await screen('shot')
 
     await press('d')
 
     const layer = drawn()!
-    const inks = [...layer.querySelectorAll('path.ink')]
-    expect(inks).toHaveLength(2)
-    expect(inks.every((path) => path.classList.contains('band'))).toBe(true)
+    expect(layer.dataset.depthColours).toBe('hues')
+    const fills = [...layer.querySelectorAll('[data-part="overlay-fills"] path')]
+    expect(fills.map((fill) => fill.getAttribute('data-band'))).toEqual([
+      'background',
+      'middle',
+      'foreground',
+    ])
+    expect(fills.every((fill) => fill.getAttribute('fill-rule') === 'evenodd')).toBe(true)
+    // The middle band's hole is a second closed path in the same area.
+    expect(fills[1]!.getAttribute('d')).toBe(
+      'M0 460 L1000 450 L1000 820 L0 840 Z M200 500 L300 500 L300 600 Z',
+    )
+    // With three hues the change of hue is the edge: no line.
+    expect(layer.querySelectorAll('path.ink')).toHaveLength(0)
     expect(tags(layer)).toEqual(['Background 46%', 'Middle 37% · subject', 'Foreground 17%'])
+    const chips = [...layer.querySelectorAll('[data-part="overlay-tag"] .band-chip')]
+    expect(chips.map((chip) => chip.getAttribute('data-band'))).toEqual([
+      'background',
+      'middle',
+      'foreground',
+    ])
     expect(said(layer)).toEqual([
       'Background: 46% of the photo.',
       'Middle: 37% of the photo, with the subject.',
       'Foreground: 17% of the photo.',
     ])
-    expect(legend()).toContain('Background 46% · Middle 37% · Foreground 17%')
+    const bands = [...document.querySelectorAll('[data-part="overlay-band"]')]
+    expect(bands.map((band) => band.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'Background 46%',
+      'Middle 37%, with the subject',
+      'Foreground 17%',
+    ])
+    const legendElement = document.querySelector<HTMLElement>('[data-part="overlay-legend"]')!
+    expect(legendElement.dataset.depthColours).toBe('hues')
     expect(legend()).toContain('The subject is in the middle band.')
+    expect(legend()).toContain('Colours: three hues. Change them in Settings.')
+  })
+
+  it('shades the bands pale to deep, with the line between them, when the account chose it', async () => {
+    await screen('shot')
+    usePreferencesStore().depthColours = 'ramp'
+
+    await press('d')
+
+    const layer = drawn()!
+    expect(layer.dataset.depthColours).toBe('ramp')
+    expect(layer.querySelectorAll('[data-part="overlay-fills"] path')).toHaveLength(3)
+    const inks = [...layer.querySelectorAll('path.ink')]
+    expect(inks).toHaveLength(2)
+    expect(inks.every((path) => path.classList.contains('band'))).toBe(true)
+    expect(legend()).toContain('Colours: pale to deep. Change them in Settings.')
+
+    // A change in Settings shows at once, with no reload.
+    usePreferencesStore().depthColours = 'hues'
+    await flushPromises()
+    expect(drawn()?.dataset.depthColours).toBe('hues')
+    expect(drawn()?.querySelectorAll('path.ink')).toHaveLength(0)
   })
 
   it('works the buttons as the keys do', async () => {
@@ -627,65 +728,229 @@ describe('the overlay’s drawing', () => {
     expect(boxPath(0.1, 0.2, 0.3, 0.4)).toBe('M100 200 H300 V400 H100 Z')
   })
 
-  it('places a tag above a box, a supporting one below, and one past the middle from the right', () => {
-    const { tags: placed } = drawingOf(STREET, 'objects', [])
-    expect(placed[0]!.style).toEqual({ right: '31%', top: 'calc(36% - 22px)' })
-    expect(placed[1]!.style).toEqual({
-      right: '22%',
-      top: 'min(calc(81% + 4px), calc(100% - 22px))',
-    })
-    expect(placed[2]!.style).toEqual({ left: '5%', top: 'calc(47% - 22px)' })
-  })
-
-  it('puts a tag under a box that starts at the top of the photo', () => {
-    const top: Overlay = {
-      ...STREET,
-      objects: [{ left: 0.1, top: 0, right: 0.3, bottom: 0.5, name: 'kite', role: 'subject' }],
-    }
-    expect(drawingOf(top, 'objects', []).tags[0]!.style.top).toBe('calc(0% + 4px)')
-  })
-
-  it('puts the Subject tag under the top edge’s tag when the subject runs off the top', () => {
-    const tall: Overlay = {
-      ...STREET,
-      subject: {
-        outlines: [],
-        box: [0.4, 0, 0.6, 1],
-        edges: [
-          { side: 'top', from: 0.4, to: 0.6 },
-          { side: 'bottom', from: 0.4, to: 0.6 },
+  it('writes a band’s area as closed paths, closing an outline that does not end where it began', () => {
+    expect(
+      areaOf([
+        [
+          [0, 0],
+          [1, 0],
+          [1, 0.5],
         ],
-      },
+        [
+          [0.1, 0.1],
+          [0.2, 0.1],
+          [0.2, 0.2],
+          [0.1, 0.1],
+        ],
+        [[0.5, 0.5]],
+      ]),
+    ).toBe('M0 0 L1000 0 L1000 500 Z M100 100 L200 100 L200 200 Z')
+    // A region with no outline draws nothing, and is left out.
+    const empty: Overlay = {
+      ...STREET,
+      depth: { ...STREET.depth!, regions: [{ band: 'middle', outlines: [] }] },
     }
-    const { tags: placed } = drawingOf(tall, 'mask', [])
-    expect(placed.map((tag) => tag.text)).toEqual([
-      'Subject',
-      'At the top edge',
-      'At the bottom edge',
+    expect(drawingOf(empty, 'depth', []).fills).toEqual([])
+  })
+
+  it('places the tags where the objects and the bands want them', () => {
+    const { tags: wanted } = drawingOf(STREET, 'objects', [])
+    expect(wanted.map((tag) => tag.place)).toEqual([
+      { kind: 'box', box: [0.51, 0.36, 0.69, 0.8] },
+      { kind: 'box', box: [0.66, 0.69, 0.78, 0.81] },
+      { kind: 'box', box: [0.05, 0.47, 0.27, 0.8] },
+      { kind: 'box', box: [0.76, 0.54, 0.99, 0.76] },
     ])
-    expect(placed[0]!.style).toEqual({ left: '40%', top: '29px' })
-    expect(placed[1]!.style).toEqual({ left: '40%', top: '7px' })
+    expect(wanted.every((tag) => tag.chip === null)).toBe(true)
+    const { tags: bands } = drawingOf(STREET, 'depth', [])
+    expect(bands.map((tag) => tag.place)).toEqual([
+      { kind: 'band', top: 0 },
+      { kind: 'band', top: 0.455 },
+      { kind: 'band', top: 0.82 },
+    ])
+  })
+
+  describe('placing the tags (mockup 261218-overlay-depth-fill, 2b)', () => {
+    const W = 600
+    const H = 400
+    const box = (left: number, top: number, right: number, bottom: number): TagPlace => ({
+      kind: 'box',
+      box: [left, top, right, bottom],
+    })
+    const tag = (place: TagPlace, w = 60) => ({ place, w, h: 18 })
+    const overlaps = (
+      a: { x: number; y: number },
+      b: { x: number; y: number },
+      w = 60,
+      h = 18,
+    ): boolean => a.x < b.x + w && b.x < a.x + w && a.y < b.y + h && b.y < a.y + h
+
+    it('sets a box’s tag above it, from its left edge', () => {
+      expect(placeTags(W, H, [tag(box(0.25, 0.5, 0.5, 0.75))])).toEqual([
+        { x: 150, y: 200 - 18 - GAP },
+      ])
+    })
+
+    it('ends a tag at the box’s right edge where it would run off the photo', () => {
+      const [spot] = placeTags(W, H, [tag(box(0.95, 0.5, 1, 0.75))])
+      expect(spot).toEqual({ x: W - GAP - 60, y: 200 - 18 - GAP })
+    })
+
+    it('tries inside the top, then below, then inside the bottom, when there is no room', () => {
+      // At the top of the photo: inside the box at its top.
+      expect(placeTags(W, H, [tag(box(0.25, 0, 0.5, 0.5))])).toEqual([{ x: 150 + GAP, y: GAP }])
+      // The space inside the top is taken by another tag: below the box.
+      const taken = [{ x: 150, y: 0, w: 100, h: 30 }]
+      expect(placeTags(W, H, [tag(box(0.25, 0, 0.5, 0.5))], taken)).toEqual([
+        { x: 150, y: 200 + GAP },
+      ])
+      // A box down to the bottom edge with its top taken too: inside at its bottom.
+      expect(placeTags(W, H, [tag(box(0.25, 0, 0.5, 1))], taken)).toEqual([
+        { x: 150 + GAP, y: H - 18 - GAP },
+      ])
+    })
+
+    it('keeps three overlapping boxes of one role apart, a tag each, all on the photo', () => {
+      // The kitchen: three "Subject" boxes that overlap, and a towel in the bottom-right corner.
+      const spots = placeTags(W, H, [
+        tag(box(104 / 300, 13 / 200, 172 / 300, 101 / 200)),
+        tag(box(149 / 300, 68 / 200, 189 / 300, 128 / 200)),
+        tag(box(162 / 300, 106 / 200, 217 / 300, 133 / 200)),
+        tag(box(249 / 300, 146 / 200, 1, 1)),
+      ])
+      for (const [index, spot] of spots.entries()) {
+        expect(spot.x).toBeGreaterThanOrEqual(GAP)
+        expect(spot.y).toBeGreaterThanOrEqual(GAP)
+        expect(spot.x + 60).toBeLessThanOrEqual(W - GAP)
+        expect(spot.y + 18).toBeLessThanOrEqual(H - GAP)
+        for (const other of spots.slice(index + 1)) expect(overlaps(spot, other)).toBe(false)
+      }
+    })
+
+    it('never covers the formats tag', () => {
+      const formats = { x: 8, y: H - 26, w: 64, h: 18 }
+      const [spot] = placeTags(W, H, [tag(box(0, 0.5, 0.2, 1))], [formats])
+      expect(overlaps(spot!, formats, 64)).toBe(false)
+    })
+
+    it('sets a band’s tag at the right, at its top, moved down past a tag in its way', () => {
+      const spots = placeTags(W, H, [
+        tag({ kind: 'band', top: 0 }, 100),
+        tag({ kind: 'band', top: 0.01 }, 100),
+      ])
+      expect(spots[0]).toEqual({ x: W - GAP - 2 - 100, y: GAP })
+      expect(spots[1]).toEqual({ x: W - GAP - 2 - 100, y: 0.01 * H + GAP + 18 + 2 })
+    })
+
+    /** Every tag inside the photo, 4px from each edge. */
+    const inside = (spots: { x: number; y: number }[], w: number, h: number, sizes: number[]) =>
+      spots.every(
+        (spot, index) =>
+          spot.x >= GAP &&
+          spot.y >= GAP &&
+          spot.x + sizes[index]! <= w - GAP &&
+          spot.y + 18 <= h - GAP,
+      )
+
+    it('never moves a band’s tag down off the photo: it goes up past the one in its way', () => {
+      // A phone's 3:2 photo, 390px less its margins: the middle and the foreground both start
+      // near the bottom, so the second tag has no room below the first.
+      const w = 366
+      const h = 244
+      const spots = placeTags(w, h, [
+        tag({ kind: 'band', top: 0.9 }, 150),
+        tag({ kind: 'band', top: 0.92 }, 150),
+      ])
+      expect(inside(spots, w, h, [150, 150])).toBe(true)
+      expect(spots[0]).toEqual({ x: w - GAP - 2 - 150, y: h - GAP - 18 })
+      expect(spots[1]).toEqual({ x: w - GAP - 2 - 150, y: h - GAP - 18 - 18 - 2 })
+      expect(overlaps(spots[0]!, spots[1]!, 150)).toBe(false)
+    })
+
+    it('keeps a box’s tag on the photo when every place round the box is taken', () => {
+      // A box at the very bottom, as wide as the photo, with tags already in all four places.
+      const taken = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].map(
+        (row) => ({ x: 0, y: H - 20 - row * 20, w: W, h: 18 }),
+      )
+      const spots = placeTags(W, H, [tag(box(0, 0.95, 1, 1))], taken)
+      expect(inside(spots, W, H, [60])).toBe(true)
+      // With no free place it stays inside the photo and covers a tag, rather than leave it.
+      expect(spots[0]!.y + 18).toBeLessThanOrEqual(H - GAP)
+    })
+
+    it('keeps every tag inside the photo however many bands and boxes crowd it', () => {
+      const w = 160
+      const h = 120
+      const tags = [
+        tag({ kind: 'band', top: 0 }, 100),
+        tag({ kind: 'band', top: 0.5 }, 100),
+        tag({ kind: 'band', top: 0.95 }, 100),
+        tag(box(0.1, 0.9, 0.9, 1)),
+        tag(box(0.1, 0.92, 0.9, 1)),
+        tag(box(0, 0, 1, 1)),
+      ]
+      const spots = placeTags(w, h, tags)
+      expect(inside(spots, w, h, [100, 100, 100, 60, 60, 60])).toBe(true)
+    })
+
+    it('keeps a band’s tag as wide as the photo allows 4px inside it', () => {
+      // On a narrow photo the tag wraps to the photo's width less 4px each side.
+      expect(placeTags(160, H, [tag({ kind: 'band', top: 0 }, 160 - 2 * GAP)])).toEqual([
+        { x: GAP, y: GAP },
+      ])
+    })
+
+    it('sets an edge’s tag by its line first, so the Subject tag goes under the top edge’s', () => {
+      const spots = placeTags(W, H, [
+        tag(box(0.4, 0, 0.6, 1)),
+        tag({ kind: 'edge', side: 'top', from: 0.4, to: 0.6 }, 100),
+        tag({ kind: 'edge', side: 'bottom', from: 0.4, to: 0.6 }, 100),
+      ])
+      expect(spots[1]).toEqual({ x: 240, y: GAP + 3 })
+      expect(spots[2]).toEqual({ x: 240, y: H - GAP - 3 - 18 })
+      expect(spots[0]!.y).toBeGreaterThan(GAP + 3 + 18)
+      expect(overlaps(spots[0]!, spots[1]!)).toBe(false)
+      expect(overlaps(spots[0]!, spots[2]!)).toBe(false)
+    })
+
+    it('sets a right or left edge’s tag under the end of its line', () => {
+      expect(
+        placeTags(W, H, [tag({ kind: 'edge', side: 'right', from: 0.3, to: 0.5 }, 100)]),
+      ).toEqual([{ x: W - GAP - 100, y: 200 + GAP }])
+      expect(placeTags(W, H, [tag({ kind: 'edge', side: 'left', from: 0.3, to: 1 }, 100)])).toEqual(
+        [{ x: GAP, y: H - GAP - 18 }],
+      )
+    })
   })
 
   it('says why a layer has nothing to draw, in the legend and to screen readers', () => {
     const none: Overlay = { aspect: 1.5, objects: [], subject: null, depth: null }
     expect(drawingOf(none, 'objects', []).said).toEqual(['No subject was found in this shot.'])
-    expect(legendOf(none, 'objects', []).fact).toBe('No subject was found in this shot.')
-    expect(legendOf({ ...none, objects: null }, 'objects', []).fact).toBe(
+    expect(legendOf(none, 'objects', []).facts).toEqual([
+      'No subject was found in this shot.',
+      'Only what the detector knows has a box.',
+    ])
+    expect(legendOf({ ...none, objects: null }, 'objects', []).facts).toEqual([
       'No objects were read for this shot.',
-    )
+    ])
     expect(drawingOf(none, 'mask', []).strokes).toEqual([])
-    expect(legendOf(none, 'mask', []).fact).toBe('No subject was found in this shot.')
+    expect(legendOf(none, 'mask', []).facts).toEqual(['No subject was found in this shot.'])
     expect(
-      legendOf({ ...none, subject: { outlines: [], box: null, edges: [] } }, 'mask', []).fact,
-    ).toBe('No subject was found in this shot.')
+      legendOf({ ...none, subject: { outlines: [], box: null, edges: [] } }, 'mask', []).facts,
+    ).toEqual(['No subject was found in this shot.'])
     expect(drawingOf(none, 'depth', []).said).toEqual(['No depth was read for this shot.'])
-    expect(legendOf(none, 'depth', []).fact).toBe('No depth was read for this shot.')
-    expect(legendOf(none, 'depth', []).shares).toBeNull()
+    // No band: no chips, and no colours to name.
+    expect(legendOf(none, 'depth', []).facts).toEqual(['No depth was read for this shot.'])
+    expect(legendOf(none, 'depth', []).bands).toEqual([])
     const lone = { ...STREET, objects: STREET.objects!.slice(0, 2) }
-    expect(legendOf(lone, 'objects', []).fact).toBe('Nothing competes with the subject.')
+    expect(legendOf(lone, 'objects', []).facts).toContain('Nothing competes with the subject.')
+    // A legend line only for a role that has a box.
+    expect(legendOf(lone, 'objects', []).lines.map((line) => line.kind)).toEqual([
+      'solid',
+      'supports',
+    ])
     const one = { ...STREET, objects: STREET.objects!.slice(0, 3) }
-    expect(legendOf(one, 'objects', []).fact).toBe('1 object competes with the subject.')
+    expect(legendOf(one, 'objects', []).facts).toContain('1 object competes with the subject.')
   })
 
   it('says a subject that meets no edge, and a band that holds no subject', () => {
@@ -698,9 +963,38 @@ describe('the overlay’s drawing', () => {
       },
     }
     expect(drawingOf(inside, 'mask', []).said).toEqual(['The subject mask. It meets no edge.'])
-    expect(legendOf(inside, 'mask', []).fact).toBe('The subject meets no edge.')
+    expect(legendOf(inside, 'mask', []).facts).toEqual(['The subject meets no edge.'])
     expect(legendOf(inside, 'mask', []).lines).toHaveLength(1)
-    expect(legendOf(inside, 'depth', []).fact).toBe('No band holds the subject.')
+    expect(legendOf(inside, 'depth', [], 'ramp').facts).toEqual([
+      'No band holds the subject.',
+      'Colours: pale to deep. Change them in Settings.',
+    ])
+  })
+
+  it('counts the boxes on the subject when there are several, each drawn as found', () => {
+    const kitchen: Overlay = {
+      ...STREET,
+      objects: [
+        { left: 0.35, top: 0.07, right: 0.57, bottom: 0.5, name: 'person', role: 'subject' },
+        { left: 0.5, top: 0.34, right: 0.63, bottom: 0.64, name: 'toaster', role: 'subject' },
+        { left: 0.54, top: 0.53, right: 0.72, bottom: 0.66, name: 'bowl', role: 'subject' },
+        { left: 0.83, top: 0.73, right: 1, bottom: 1, name: 'chair', role: 'supporting' },
+      ],
+    }
+    const drawing = drawingOf(kitchen, 'objects', [])
+    expect(drawing.strokes).toHaveLength(4)
+    expect(drawing.tags.map((tag) => tag.text)).toEqual([
+      'Subject',
+      'Subject',
+      'Subject',
+      'Supports',
+    ])
+    expect(drawing.said).toEqual(['Subject: 3 boxes.', 'Supports: 1 box.'])
+    expect(legendOf(kitchen, 'objects', []).facts).toEqual([
+      '3 boxes mark the subject.',
+      'Nothing competes with the subject.',
+      'Only what the detector knows has a box.',
+    ])
   })
 
   it('lists the bands far to near', () => {

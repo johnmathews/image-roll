@@ -1,6 +1,6 @@
 # Brand and design system
 
-**Status:** active. **Last updated:** 2026-12-18. **Last verified:** 2026-12-18 (`python3 scripts/check_design_system.py brand/design-system --complete`). **Supersedes:** none. **Covers:** `brand/design-system/`.
+**Status:** active. **Last updated:** 2026-12-19. **Last verified:** 2026-12-19 (`python3 scripts/check_design_system.py brand/design-system --complete`). **Supersedes:** none. **Covers:** `brand/design-system/`.
 
 > Purpose
 >
@@ -72,3 +72,4 @@ A visual change starts as a mockup and waits for a pick before any code. Each qu
 | [261215-current-frame](../brand/design-system/mockups/261215-current-frame/README.md) | How to see which shot is current on the contact sheet | A: the current shot's focus ring at 4px, the keep ring's weight; controls keep 2px (2026-12-15). Built in ShotTile ([brand design](brand-design.md) §10, call 89) |
 | [261217-weight-sliders](../brand/design-system/mockups/261217-weight-sliders/README.md) | Where the scoring weights live in the review app | A: a panel beside the review view, where the Pick tags move as a slider moves; the blur floor runs 0 to 0.5 (2026-12-17). Built as WeightSlider and the review app's weights panel, with every weight 0 to 3 (D16) ([frontend.md](frontend.md) §15) |
 | [261218-composition-overlay](../brand/design-system/mockups/261218-composition-overlay/README.md) | How the shot view shows the detector's boxes, the subject mask and the depth bands (#81, D21) | Picked 2026-12-18: A, traced lines one layer at a time (#81, G2). Built as CompositionOverlay with O, S and D (S since call 93) on the shot view and the large view, the data in the preview cache (D24), the layer kept through L and H (D25) and drawn in the large view too (D26) ([brand design](brand-design.md) §10, calls 91, 92 and 93) |
+| [261218-overlay-depth-fill](../brand/design-system/mockups/261218-overlay-depth-fill/README.md) | How the depth bands are shaded, how role-only object tags read, and how Settings offers the depth colours (#81, D33, D34) | Picked 2026-12-18 and 2026-12-19: B, three hues, as the default with A, pale to deep, as a setting (D36); 2b, every box with its own role-only tag (D37); 3a, a row like the theme's (D39), kept for the reviewer's account, not the browser (D38). Built as the CompositionOverlay's depth fill and tags, the `band-hues-*` and `band-ramp-*` roles, and the SettingsScreen's "Your account" section ([brand design](brand-design.md) §10, calls 94 to 97) |
