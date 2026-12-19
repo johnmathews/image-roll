@@ -28,6 +28,8 @@ export const usePreferencesStore = defineStore('preferences', () => {
   const saveError = ref<ApiError | null>(null)
   /** Counts the reads, so an older read's answer never replaces a newer one or a change. */
   let reads = 0
+  /** Counts the logouts, so a change sent for one reviewer never lands after they have gone. */
+  let session = 0
 
   function take(answer: Preferences): void {
     // A value this app does not know keeps the default: the overlay still draws.
@@ -54,8 +56,10 @@ export const usePreferencesStore = defineStore('preferences', () => {
   /** Puts the defaults back: for a reviewer who logged out, before the next one logs in. */
   function reset(): void {
     reads += 1
+    session += 1
     depthColours.value = DEFAULT_DEPTH_COLOURS
     status.value = 'idle'
+    saving.value = false
     saveError.value = null
   }
 
@@ -65,28 +69,35 @@ export const usePreferencesStore = defineStore('preferences', () => {
    */
   async function setDepthColours(next: DepthColours): Promise<boolean> {
     if (saving.value) return false
+    const mine = session
     saving.value = true
     saveError.value = null
-    // A read still on its way is older than this change: its answer is dropped.
+    // A read still on its way is older than this change: its answer is dropped. If this change
+    // then fails, nothing has said what the account holds, so it is read again.
+    const dropped = status.value === 'loading'
     reads += 1
     try {
-      take(await api.savePreferences({ depth_colours: next }))
+      const answer = await api.savePreferences({ depth_colours: next })
+      // The reviewer logged out while it was on its way: the answer is theirs, not the next one's.
+      if (mine !== session) return false
+      take(answer)
       status.value = 'ready'
       return true
     } catch (failure) {
+      if (mine !== session) return false
       saveError.value = asApiError(failure)
       // With no answer the server may have kept it all the same: a read says which, and a
       // change that was kept is no failure.
       if (isUnreachable(failure)) {
         await load()
-        if (status.value === 'ready' && depthColours.value === next) {
+        if (mine === session && status.value === 'ready' && depthColours.value === next) {
           saveError.value = null
           return true
         }
-      }
+      } else if (dropped) await load()
       return false
     } finally {
-      saving.value = false
+      if (mine === session) saving.value = false
     }
   }
 

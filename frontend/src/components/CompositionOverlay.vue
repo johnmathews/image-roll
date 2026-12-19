@@ -126,7 +126,8 @@ onBeforeUnmount(() => watcher?.disconnect())
     <PhotoTag
       v-for="(tag, index) in drawing.tags"
       :key="`${layer}-${index}-${tag.text}`"
-      class="absolute top-0 left-0"
+      wrap
+      class="absolute top-0 left-0 max-w-[calc(100%-8px)]"
       :style="tagStyle(index)"
       aria-hidden="true"
       data-part="overlay-tag"

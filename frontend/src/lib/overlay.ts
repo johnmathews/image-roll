@@ -417,13 +417,23 @@ export function placeTags(
   const inPhoto = (r: Rect): boolean =>
     r.x >= GAP - 0.5 && r.y >= GAP - 0.5 && r.x + r.w <= W - GAP + 0.5 && r.y + r.h <= H - GAP + 0.5
   const clampX = (x: number, w: number): number => Math.max(GAP, Math.min(x, W - GAP - w))
+  /**
+   * The first free height for a tag at `x`, from `start` (kept inside the photo): down in steps
+   * of its height while it still fits, then up from the start. With no free place it keeps the
+   * start, inside the photo, and may cover a tag rather than leave the photo.
+   */
+  function freeY(x: number, start: number, w: number, h: number): number {
+    const lowest = H - GAP - h
+    const from = Math.max(GAP, Math.min(start, lowest))
+    for (let y = from; y <= lowest + 0.5; y += h + 2) if (!hits({ x, y, w, h })) return y
+    for (let y = from - h - 2; y >= GAP - 0.5; y -= h + 2) if (!hits({ x, y, w, h })) return y
+    return from
+  }
 
   function spotOf(place: TagPlace, w: number, h: number): Spot {
     if (place.kind === 'band') {
       const x = clampX(W - GAP - 2 - w, w)
-      let y = Math.min(place.top * H + GAP, H - GAP - h)
-      while (hits({ x, y, w, h }) && y + h < H - GAP) y += h + 2
-      return { x, y }
+      return { x, y: freeY(x, place.top * H + GAP, w, h) }
     }
     if (place.kind === 'edge') {
       const { side, from, to } = place
@@ -455,9 +465,8 @@ export function placeTags(
     ]
     const found = tries.find((spot) => inPhoto({ ...spot, w, h }) && !hits({ ...spot, w, h }))
     if (found) return found
-    const spot = { x: clampX(inside, w), y: Math.max(GAP, top + GAP) }
-    while (hits({ ...spot, w, h }) && spot.y + h < H - GAP) spot.y += h + 2
-    return spot
+    const x = clampX(inside, w)
+    return { x, y: freeY(x, top + GAP, w, h) }
   }
 
   const spots: Spot[] = new Array<Spot>(tags.length)

@@ -842,6 +842,57 @@ describe('the overlay’s drawing', () => {
       expect(spots[1]).toEqual({ x: W - GAP - 2 - 100, y: 0.01 * H + GAP + 18 + 2 })
     })
 
+    /** Every tag inside the photo, 4px from each edge. */
+    const inside = (spots: { x: number; y: number }[], w: number, h: number, sizes: number[]) =>
+      spots.every(
+        (spot, index) =>
+          spot.x >= GAP &&
+          spot.y >= GAP &&
+          spot.x + sizes[index]! <= w - GAP &&
+          spot.y + 18 <= h - GAP,
+      )
+
+    it('never moves a band’s tag down off the photo: it goes up past the one in its way', () => {
+      // A phone's 3:2 photo, 390px less its margins: the middle and the foreground both start
+      // near the bottom, so the second tag has no room below the first.
+      const w = 366
+      const h = 244
+      const spots = placeTags(w, h, [
+        tag({ kind: 'band', top: 0.9 }, 150),
+        tag({ kind: 'band', top: 0.92 }, 150),
+      ])
+      expect(inside(spots, w, h, [150, 150])).toBe(true)
+      expect(spots[0]).toEqual({ x: w - GAP - 2 - 150, y: h - GAP - 18 })
+      expect(spots[1]).toEqual({ x: w - GAP - 2 - 150, y: h - GAP - 18 - 18 - 2 })
+      expect(overlaps(spots[0]!, spots[1]!, 150)).toBe(false)
+    })
+
+    it('keeps a box’s tag on the photo when every place round the box is taken', () => {
+      // A box at the very bottom, as wide as the photo, with tags already in all four places.
+      const taken = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].map(
+        (row) => ({ x: 0, y: H - 20 - row * 20, w: W, h: 18 }),
+      )
+      const spots = placeTags(W, H, [tag(box(0, 0.95, 1, 1))], taken)
+      expect(inside(spots, W, H, [60])).toBe(true)
+      // With no free place it stays inside the photo and covers a tag, rather than leave it.
+      expect(spots[0]!.y + 18).toBeLessThanOrEqual(H - GAP)
+    })
+
+    it('keeps every tag inside the photo however many bands and boxes crowd it', () => {
+      const w = 160
+      const h = 120
+      const tags = [
+        tag({ kind: 'band', top: 0 }, 100),
+        tag({ kind: 'band', top: 0.5 }, 100),
+        tag({ kind: 'band', top: 0.95 }, 100),
+        tag(box(0.1, 0.9, 0.9, 1)),
+        tag(box(0.1, 0.92, 0.9, 1)),
+        tag(box(0, 0, 1, 1)),
+      ]
+      const spots = placeTags(w, h, tags)
+      expect(inside(spots, w, h, [100, 100, 100, 60, 60, 60])).toBe(true)
+    })
+
     it('keeps a band’s tag as wide as the photo allows 4px inside it', () => {
       // On a narrow photo the tag wraps to the photo's width less 4px each side.
       expect(placeTags(160, H, [tag({ kind: 'band', top: 0 }, 160 - 2 * GAP)])).toEqual([

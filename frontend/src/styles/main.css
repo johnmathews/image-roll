@@ -450,14 +450,6 @@
     fill: var(--band-foreground);
     stroke: var(--band-foreground);
   }
-  /* A tag on the overlay is never wider than the photo less 4px each side: on a narrow photo
-     (an upright one on a phone) its words wrap onto a second line rather than leave the photo. */
-  [data-part='overlay'] > [data-part='overlay-tag'] {
-    max-width: calc(100% - 8px);
-    height: auto;
-    min-height: 18px;
-    white-space: normal;
-  }
   /* A band's chip, on its tag and in the legend: its hue inside a 1px ink ring, so the ring
      holds on the tag's canvas whatever the hue. The words beside it name the band. */
   .band-chip {

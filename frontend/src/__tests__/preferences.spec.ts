@@ -130,6 +130,54 @@ describe('the preferences store', () => {
     expect(store.saveError?.code).toBe('unreachable')
   })
 
+  it('drops a change still on its way when the reviewer logs out', async () => {
+    const put = held<Preferences>()
+    fake.savePreferences.mockReturnValueOnce(put.promise)
+    fake.getPreferences.mockRejectedValue(SILENT)
+    const store = usePreferencesStore()
+    const saving = store.setDepthColours('ramp')
+    store.reset()
+    expect(store.saving).toBe(false)
+    put.answer({ depth_colours: 'ramp' })
+    expect(await saving).toBe(false)
+    // The next reviewer, whose read fails, keeps the defaults, not the last one's colours.
+    expect(store.depthColours).toBe('hues')
+    expect(store.status).toBe('idle')
+    await store.load()
+    expect(store.depthColours).toBe('hues')
+    expect(store.status).toBe('failed')
+  })
+
+  it('drops a refusal that comes after the reviewer logged out', async () => {
+    const put = held<Preferences>()
+    fake.savePreferences.mockReturnValueOnce(put.promise)
+    const store = usePreferencesStore()
+    const saving = store.setDepthColours('ramp')
+    store.reset()
+    put.fail(new ApiError(500, 'internal', 'Broken.'))
+    expect(await saving).toBe(false)
+    expect(store.saveError).toBeNull()
+    expect(store.saving).toBe(false)
+  })
+
+  it('reads again when a change that dropped the login read is refused', async () => {
+    const read = held<Preferences>()
+    fake.getPreferences
+      .mockReturnValueOnce(read.promise)
+      .mockResolvedValueOnce({ depth_colours: 'ramp' })
+    fake.savePreferences.mockRejectedValue(new ApiError(500, 'internal', 'Broken.'))
+    const store = usePreferencesStore()
+    const loading = store.load()
+    expect(await store.setDepthColours('hues')).toBe(false)
+    read.answer({ depth_colours: 'hues' })
+    await loading
+    // Not stuck at loading with the defaults: the account's own colours, read again.
+    expect(fake.getPreferences).toHaveBeenCalledTimes(2)
+    expect(store.status).toBe('ready')
+    expect(store.depthColours).toBe('ramp')
+    expect(store.saveError?.code).toBe('internal')
+  })
+
   it('goes back to the defaults when the reviewer logs out', async () => {
     fake.getPreferences.mockResolvedValue({ depth_colours: 'ramp' })
     const store = usePreferencesStore()

@@ -80,7 +80,14 @@ async function tagsApart(page: Page): Promise<void> {
   const boxes = await tags(page).evaluateAll((all) =>
     all.map((tag) => {
       const box = tag.getBoundingClientRect()
-      return { x: box.x, y: box.y, w: box.width, h: box.height }
+      return {
+        x: box.x,
+        y: box.y,
+        w: box.width,
+        h: box.height,
+        text: tag.textContent ?? '',
+        fits: tag.scrollWidth <= tag.clientWidth && tag.scrollHeight <= tag.clientHeight,
+      }
     }),
   )
   const formats = await page
@@ -92,6 +99,8 @@ async function tagsApart(page: Page): Promise<void> {
       }),
     )
   for (const box of boxes) {
+    // The words stay on the tag's own canvas: a narrow tag wraps them, never lets them run out.
+    expect(box.fits, `${box.text} runs out of its tag`).toBe(true)
     expect(box.x).toBeGreaterThanOrEqual(photo.x + 4 - 1)
     expect(box.y).toBeGreaterThanOrEqual(photo.y + 4 - 1)
     expect(box.x + box.w).toBeLessThanOrEqual(photo.x + photo.width - 4 + 1)
@@ -326,6 +335,19 @@ for (const viewport of [
       page,
       demo,
     }) => {
+      // The forest carries "Subject cut off" here, so its edge tags take their longest words,
+      // "Cut off at the top edge": wider than the upright photo on a phone, so they wrap.
+      const forest = await shotId(demo, FOREST)
+      await page.route(`**/api/rolls/${DEMO_ROLL}`, async (route) => {
+        const answer = await route.fetch()
+        const body = (await answer.json()) as {
+          groups: { shots: { id: number; analysis: { reasons: string[] } | null }[] }[]
+        }
+        for (const shot of body.groups.flatMap((group) => group.shots)) {
+          if (shot.id === forest && shot.analysis) shot.analysis.reasons = ['Subject cut off']
+        }
+        await route.fulfill({ response: answer, json: body })
+      })
       // The forest has no subject among the detector's boxes, so its Objects layer has no tag.
       const drawnLayers = {
         [CAFE]: ['Objects', 'Subject mask', 'Depth'],
