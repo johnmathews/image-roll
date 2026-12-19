@@ -269,21 +269,22 @@ The order was set on 2026-12-17: finish the model signals, then RAW and presets,
 | Phase | State | Tracking issue |
 |-------|-------|----------------|
 | 0 Ingest | Done | none |
-| 1 Culling, first version | Built and deployed. John's test on a real roll is next | [#76](https://github.com/johnmathews/image-roll/issues/76) |
-| 2 Composition scoring | Models picked; building the signals | [#81](https://github.com/johnmathews/image-roll/issues/81) |
-| 3 RAW and presets | Not started | filed when it starts |
+| 1 Culling, first version | Done: John approved it on 2026-12-18 | [#76](https://github.com/johnmathews/image-roll/issues/76) |
+| 2 Composition scoring | Done: John approved it on 2026-12-18 | [#81](https://github.com/johnmathews/image-roll/issues/81) |
+| 3 RAW and presets | Next: starts with the tech-debt pass of Phases 1 and 2 | filed when it starts |
 | 4 Edits | Designed (mockup picked, ADR-0023, ADR-0024) | [#14](https://github.com/johnmathews/image-roll/issues/14) |
 | iPhone ingest | Deferred (decision 13) | none |
 
 1. **Phase 0: ingest.** Done: udev + systemd + copy and verify for SD cards, the catalogue and grouping into shots (videos included), and the dataset with its daily snapshots. Two real-hardware checks are still to run ([#2](https://github.com/johnmathews/image-roll/issues/2)): a video to the real Immich, and the sweep's first deletions on 2026-12-29.
-2. **Phase 1: culling, first version.** Built: grouping by capture time and difference hash, whole-frame sharpness on the roll's scale, exposure, the review app, and approve → promote → immich-go upload → `library/` → sweep. To finish:
-   - each candidate model measured on the guest first: seconds per photo, and what it changes on a real roll: done ([journal](journal/261217-model-measurements.md))
-   - closed eyes (MediaPipe's face models as ONNX): built
-   - subject sharpness inside a saliency mask (U²-Net): built
-   - near-duplicates by CLIP embeddings: built
-   - motion blur told apart from missed focus ([#15](https://github.com/johnmathews/image-roll/issues/15))
-   - sliders for the scoring weights
-3. **Phase 2: composition scoring.** An object detector for supporting subjects, depth bands (MiDaS small) and an aesthetic score (NIMA), each with its weight on the sliders.
+2. **Phase 1: culling, first version.** Done: grouping by capture time and difference hash, whole-frame sharpness on the roll's scale, exposure, the review app, and approve → promote → immich-go upload → `library/` → sweep. The model signals came after it:
+   - each candidate model measured on the guest first ([journal](journal/261217-model-measurements.md));
+   - closed eyes (MediaPipe's face models as ONNX);
+   - subject sharpness inside a saliency mask (U²-Net);
+   - near-duplicates by CLIP embeddings;
+   - sliders for the scoring weights.
+
+   Motion blur told apart from missed focus did not separate on a real roll and stays open ([#15](https://github.com/johnmathews/image-roll/issues/15)).
+3. **Phase 2: composition scoring.** Done: the subject's placement and size, supporting and competing subjects (D-FINE-S), depth bands (MiDaS small) and an aesthetic score (NIMA), each with its weight on the sliders, and an overlay on the shot view that shows objects, the subject mask and the depth bands ([ADR-0027](docs/adr/0027-d-fine-s-finds-the-supporting-subjects.md) to [ADR-0030](docs/adr/0030-reviewer-preferences-live-in-the-catalogue.md)). A better subject model is left for later ([#86](https://github.com/johnmathews/image-roll/issues/86)).
 4. **Phase 3: RAW and presets.** darktable-cli as the RAW engine (decision 9), the X100VI's matching LUT, HALD → LUT conversion of Lightroom presets, and the validation set with ΔE.
 5. **Phase 4: edits.** The Edit view: exposure, contrast and crop, then dodge and burn, the WebGL preview and the server-side render. [ADR-0024](docs/adr/0024-the-first-edit-view-edits-jpg-and-heic.md) limits the first version to JPG and HEIC because RAW development was to come later. RAW now comes first, so Phase 4 starts by asking John whether the first version edits RAW too.
 6. **iPhone ingest** stays deferred. Until a route is picked, `image-roll ingest <folder>` takes an exported folder.
