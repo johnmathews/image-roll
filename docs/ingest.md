@@ -1,6 +1,6 @@
 # Ingest
 
-**Status:** active. **Last updated:** 2026-12-16. **Last verified:** 2026-12-13 ([tests](../tests/ingest/test_run.py), [one-read tests](../tests/ingest/test_one_read.py), [copy tests](../tests/ingest/test_copy.py), [re-insert tests](../tests/ingest/test_reinsert.py), [progress tests](../tests/progress/), on a synthetic card, and on a real 117 GB card on a VM guest with an NFS dataset: one roll of 1844 files, copied once and read back from the dataset, in 37 minutes ([runbook.md](runbook.md) §8)). **Supersedes:** none. **Covers:** `src/image_roll/ingest/`, `src/image_roll/progress/`.
+**Status:** active. **Last updated:** 2026-12-22. **Last verified:** 2026-12-13 ([tests](../tests/ingest/test_run.py), [one-read tests](../tests/ingest/test_one_read.py), [copy tests](../tests/ingest/test_copy.py), [re-insert tests](../tests/ingest/test_reinsert.py), [progress tests](../tests/progress/), on a synthetic card, and on a real 117 GB card on a VM guest with an NFS dataset: one roll of 1844 files, copied once and read back from the dataset, in 37 minutes ([runbook.md](runbook.md) §8)). **Supersedes:** none. **Covers:** `src/image_roll/ingest/`, `src/image_roll/progress/`.
 
 > Purpose
 >
@@ -124,7 +124,7 @@ Each new file is read once from the source, and its copy once from the dataset (
 
 1. The copy reads the source, writes the bytes and computes their SHA-256 as it goes. A file that step 4 read already (§3.3) must give the same SHA-256 again. A difference means the card or the reader returned different data on two reads.
 2. The copy is flushed to disk (`fsync`), then read back. The SHA-256 of the read-back must match.
-3. Before it reads, the read-back asks the kernel to drop the copy's pages from the page cache: `posix_fadvise` with `POSIX_FADV_DONTNEED` on Linux, `F_NOCACHE` on macOS. Without that, the read-back of a copy on an NFS mount reads the guest's memory, not the NAS. Where neither call exists, the read-back may be served from the cache.
+3. Before it reads, the read-back asks the kernel to drop the copy's pages from the page cache: `posix_fadvise` with `POSIX_FADV_DONTNEED` on Linux, `F_NOCACHE` on macOS. Without that, the read-back of a copy on an NFS mount can read the guest's memory, not the NAS. With it, every byte came from the NAS on the homelab's guest ([measured 2026-12-22](../journal/261222-the-read-back-reads-the-nas.md)). Promote, the archive and the close share the call (`image_roll.readback`). Where neither call exists, the read-back may be served from the cache.
 4. The read-back of one file runs in a second thread while the next file is copied. While the dataset reads faster than the card, the read-back costs no time.
 
 A mismatch stops the run with an error that names the file and both checksums. Ingest removes the copy that failed, makes no roll and writes nothing to the catalogue.
@@ -280,5 +280,5 @@ result.roll_path  # 00_inbox/<roll>
 9. The test of a run killed in the middle of a file sends SIGKILL to a real ingest process. A power cut has not been tried.
 10. The check for a catalogued copy (§6.3) costs one `lstat` per duplicate file. Its time on a card of thousands of files over a network share has not been measured.
 11. Progress (§9) has not been watched on a real card. The rate, the ETA and the 60-second stall rule are tested with a clock moved by hand, and `METADATA_SECONDS_PER_FILE` is an estimate, not a measurement.
-12. The read-back's request to drop the cache (§5) is tested by watching the call. Whether the guest's NFS client honours it has not been shown: the client's read counters in `/proc/self/mountstats` should rise by the file's size during a read-back. On macOS `F_NOCACHE` may still serve pages that are already cached.
+12. The read-back's request to drop the cache (§5) is tested by watching the call. The homelab's NFS client honours it: the client's read counter and the network card's rose by the file's size during each read-back ([journal](../journal/261222-the-read-back-reads-the-nas.md)). Whether the NAS answered from its disks or from its own memory was not measured. On macOS `F_NOCACHE` may still serve pages that are already cached.
 13. The copy rate of one real card is measured (§9). The cost of the lookup of paths and sizes (§3.3) on a catalogue of many retired rolls has not been measured: SQLite reads the files tables in full for each 500 paths.
