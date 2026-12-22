@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import fcntl
 import logging
+import os
 import sqlite3
 import stat
 import tempfile
@@ -594,6 +595,37 @@ def test_a_changed_file_of_a_shot_that_is_not_kept_does_not_stop_the_promote(
     assert len(outbox_files(settings, built)) == 8
     assert "DCIM/100TEST/MOV_0005.MP4" not in outbox_files(settings, built)
     assert (settings.outbox / ROLL / READY_MARKER).is_file()
+
+
+def test_each_copy_is_flushed_and_then_read_back_past_the_cache(
+    settings: Settings,
+    catalogue: Catalogue,
+    kept_roll: BuiltRoll,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The kernel drops only pages that are flushed, so the order matters (#73)."""
+    steps: list[tuple[str, int]] = []
+    real_fsync = os.fsync
+
+    def fsync(descriptor: int) -> None:
+        steps.append(("flush", os.fstat(descriptor).st_ino))
+        real_fsync(descriptor)
+
+    def fadvise(descriptor: int, offset: int, length: int, advice: int) -> None:
+        steps.append(("drop", os.fstat(descriptor).st_ino))
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(os, "posix_fadvise", fadvise, raising=False)
+    monkeypatch.setattr(os, "POSIX_FADV_DONTNEED", 4, raising=False)
+
+    promote_roll(catalogue, settings, ROLL)
+
+    outbox = settings.outbox / ROLL
+    copies = [(outbox / path).stat().st_ino for path in outbox_files(settings, kept_roll)]
+    assert copies
+    for inode in copies:
+        assert ("flush", inode) in steps
+        assert steps.index(("flush", inode)) < steps.index(("drop", inode))
 
 
 def test_a_copy_that_does_not_read_back_the_same_stops_the_promote(

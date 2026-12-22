@@ -43,6 +43,7 @@ from image_roll.catalogue.models import (
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
+from image_roll.readback import drop_cache
 from image_roll.upload.archive import library_lock
 from image_roll.upload.close import CloseResult, close_roll, set_aside_file, set_aside_folder
 
@@ -478,6 +479,7 @@ def _remove(settings: Settings, due: DeletableFile, *, dry_run: bool) -> Outcome
             read = os.fstat(handle.fileno())
             if not stat.S_ISREG(read.st_mode) or not _same(status, read):
                 raise _Refused(f"{path} changed while it was being checked. It was left.")
+            drop_cache(handle.fileno())
             digest = hashlib.sha256()
             while chunk := handle.read(_CHUNK):
                 digest.update(chunk)

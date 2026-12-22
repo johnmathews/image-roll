@@ -209,6 +209,32 @@ def test_close_removes_the_keepers_inbox_copies_and_sets_the_other_files_aside(
     assert (set_aside + REJECT_RETENTION).date().isoformat() in result.message
 
 
+def test_close_reads_each_library_copy_past_the_cache_before_it_removes_an_original(
+    settings: Settings, catalogue: Catalogue, archived: Uploaded, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read answered from memory would not show that the NAS holds the photo (#73)."""
+    originals = [settings.inbox / ROLL / path for path in archived.kept]
+    in_library = {
+        library_file(settings, record).stat().st_ino
+        for record in records(catalogue, archived).values()
+        if record.library_path is not None
+    }
+    dropped: set[int] = set()
+
+    def fadvise(descriptor: int, offset: int, length: int, advice: int) -> None:
+        if all(original.exists() for original in originals):
+            dropped.add(os.fstat(descriptor).st_ino)
+
+    monkeypatch.setattr(os, "posix_fadvise", fadvise, raising=False)
+    monkeypatch.setattr(os, "POSIX_FADV_DONTNEED", 4, raising=False)
+
+    close_roll(catalogue, settings, ROLL)
+
+    assert len(in_library) == len(originals) == 7
+    assert in_library <= dropped
+    assert not any(original.exists() for original in originals)
+
+
 def test_a_file_not_kept_keeps_its_bytes_mode_and_time_and_only_its_folder_moves(
     settings: Settings, catalogue: Catalogue, archived: Uploaded
 ) -> None:

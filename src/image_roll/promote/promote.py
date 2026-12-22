@@ -71,6 +71,7 @@ from image_roll.catalogue.store import Catalogue
 from image_roll.catalogue.xmp import StarPlan, generated_sidecars, plan_sidecars
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
+from image_roll.readback import sha256_from_storage
 
 #: Who the event log names for every change promote makes.
 ACTOR = "promote"
@@ -931,11 +932,8 @@ def _copy_verified(source: Path, target: Path, record: FileRecord) -> None:
 
 
 def _sha256_of(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as reader:
-        while chunk := reader.read(_CHUNK):
-            digest.update(chunk)
-    return digest.hexdigest()
+    """The SHA-256 of a copy as the dataset holds it, not as this machine remembers it (#73)."""
+    return sha256_from_storage(path)
 
 
 def _publish(staged: Path, folder: Path) -> None:
