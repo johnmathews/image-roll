@@ -108,6 +108,32 @@ def test_at_fourteen_days_exactly_the_set_aside_files_are_deleted_and_the_roll_r
     assert len(catalogue.list_files(roll_id=open_roll.roll.id)) == len(open_roll.contents)
 
 
+def test_the_sweep_reads_each_file_past_the_cache_before_it_deletes_it(
+    settings: Settings,
+    catalogue: Catalogue,
+    closed_roll: MakeRoll,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    built = closed_roll()
+    clock.set(set_aside_at(catalogue, built) + REJECT_RETENTION)
+    due = {(settings.rejected / ROLL / path).stat().st_ino for path in NOT_KEPT_PATHS}
+    dropped: set[int] = set()
+
+    def fadvise(descriptor: int, offset: int, length: int, advice: int) -> None:
+        dropped.add(os.fstat(descriptor).st_ino)
+
+    monkeypatch.setattr(os, "posix_fadvise", fadvise, raising=False)
+    monkeypatch.setattr(os, "POSIX_FADV_DONTNEED", 4, raising=False)
+
+    result = sweep_module.sweep(catalogue, settings, clock=lambda: clock.now)
+
+    assert result.ok
+    assert len(due) == 2
+    assert due <= dropped
+    assert rejected_tree(settings) == {}
+
+
 def test_each_deletion_is_logged_by_the_sweep_before_the_roll_retires(
     settings: Settings,
     catalogue: Catalogue,

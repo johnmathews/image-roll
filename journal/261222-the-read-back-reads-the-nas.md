@@ -29,8 +29,11 @@ Ingest checks each card copy by reading it back over NFS. In the profile for #45
 
 ## 4. The fix
 
-`image_roll.readback` holds the cache drop that ingest had, and promote, the archive and the close now use it for every checksum. A test per check fails when the drop is missing.
+`image_roll.readback` holds the cache drop that ingest had, and promote, the archive, the close and the sweep now use it for every checksum. A test of each stage fails when its drop is missing.
 
-## 5. Not measured
+The same sequence ran on the guest again with the fixed code, 23:19 CET on 2026-12-22: all five reads of §3's promote, archive and close, on three files, came 100% from the NAS.
 
-1. Whether the NAS answered from its disks or from its own memory. ZFS checksums and scrubs cover its disks (ADR-0015 §3 item 3).
+## 5. Not covered
+
+1. A file a person copies into `library/` or `30_done/` by hand is flushed when `cp` closes it on NFS. On a local disk it may still be unwritten when the next run reads it, and the drop skips unwritten pages.
+2. Whether the NAS answered from its disks or from its own memory. ZFS checksums and scrubs cover its disks (ADR-0015 §3 item 3).

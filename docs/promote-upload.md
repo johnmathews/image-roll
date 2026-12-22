@@ -378,7 +378,7 @@ The rule above every other: at every instant each kept file exists whole in `30_
 5. A name that appears in the folder between step 1 and step 3 stops the archive with an error, and the copy made for that name is removed. The next run picks a name again.
 6. A file in `library/` keeps the modification time and the mode it had in `30_done/`. The archive does not make it read-only. The close does (§14.2).
 7. On one file system each file is read once, for the check of step 2. Across two file systems it is read three times: the check, the copy, and the copy read back.
-8. Every check reads the dataset, not the guest's memory: promote, the archive and the close drop a file's cached pages before they compute its SHA-256 (`image_roll.readback`). Before that change promote's read-back of a new copy fetched nothing from the NAS ([journal](../journal/261222-the-read-back-reads-the-nas.md)).
+8. Every check reads the dataset, not the guest's memory: promote, the archive, the close and the sweep drop a file's cached pages before they compute its SHA-256 (`image_roll.readback`). Before that change promote's read-back of a new copy fetched nothing from the NAS ([journal](../journal/261222-the-read-back-reads-the-nas.md)).
 
 ### 13.6 Crash points
 
