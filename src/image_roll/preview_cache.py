@@ -1,11 +1,11 @@
 """The preview cache's naming rule: where a derived file goes, and which ones a clean-up removes.
 
-Analysis, and any later stage that keeps derived images, writes under
-``10_cull/previews/<area>/<roll>/``. The area names one kind of file and its version (``v1``
-for previews). A file made from an original is named for that original's SHA-256, so the
-catalogue alone says which cached files belong to it. :func:`cache_file` builds such a name,
-and the close and ``remove-roll`` remove files by the same rule, whatever area they are in and
-however deep. ``docs/analysis.md`` §2.3 states the rule.
+Analysis and the render stage write under ``10_cull/previews/<area>/<roll>/``. The area names
+one kind of file and its version (``v1`` for previews, ``renders-v1`` for renders). A file made
+from an original is named for that original's SHA-256, so the catalogue alone says which cached
+files belong to it. :func:`cache_file` builds such a name, and the close, ``remove-roll`` and
+the sweep remove files by the same rule, whatever area they are in and however deep.
+``docs/analysis.md`` §2.3 states the rule.
 
 The clean-up deletes files, so it goes in through folders it holds open, by name, and follows
 no link: it cannot reach anything outside ``10_cull/previews`` (``CLAUDE.md`` §1 rule 1). It
@@ -65,7 +65,7 @@ def what_was_left(dropped: Dropped, roll_name: str) -> str | None:
     named = ", ".join(f"{each.path} ({each.reason})" for each in dropped.left[:_NAMES_SHOWN])
     more = len(dropped.left) - _NAMES_SHOWN
     return (
-        f"The clean-up of roll {roll_name}'s cached previews skipped {named}"
+        f"The clean-up of roll {roll_name}'s cached previews and renders skipped {named}"
         + (f" and {more} more" if more > 0 else "")
         + ". No original is affected. Nothing tries again: remove what is left of the roll "
         "there by hand."
