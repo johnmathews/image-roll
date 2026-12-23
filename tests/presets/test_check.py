@@ -204,6 +204,21 @@ def test_a_changed_export_is_judged_again_and_the_old_result_goes_one_run_later(
     assert kept == done.check.keys
 
 
+def test_a_changed_export_loses_its_verdict_at_once(shoot: Shoot) -> None:
+    """Also when the run stops before it gets there: the verdict was another file's."""
+    _new_export(shoot, "Warm", "P2")
+
+    with pytest.raises(AssertionError):
+        check_module.check_presets(shoot.settings, render=_never)
+
+    check = read_check(shoot.settings)
+    assert check is not None
+    assert photo(check, "Warm", "P2").state is State.WAITING
+    assert photo(check, "Warm", "P2").result is None
+    assert photo(check, "Warm", "P5").state is State.PASSES
+    assert preset(check, "Warm").state is State.WAITING
+
+
 def test_a_photo_that_is_missing_or_wrong_is_never_a_pass(shoot: Shoot) -> None:
     exports = shoot.settings.preset_exports
     (exports / "Warm" / "P5.tif").unlink()
@@ -327,6 +342,7 @@ def test_the_folders_as_they_come_from_the_editors_computer(shoot: Shoot) -> Non
     assert {each.name for each in done.check.presets} == {None, "Warm", "Green"}
     assert preset(done.check, "Warm").state is State.PASSES
     assert {each.name for each in preset(done.check, "Warm").photos} == set(WITH_PRESET)
+    assert preset(done.check, None).state is State.PASSES
     assert done.notes == ()
 
 
