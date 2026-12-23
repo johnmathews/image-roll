@@ -30,6 +30,7 @@ def test_an_analysis_waits_for_the_render_to_end(settings: Settings) -> None:
     with render_turn(settings), pytest.raises(BusyError) as caught, analysis_turn(settings):
         pass
     assert "a render is running" in caught.value.message
+    assert "pgrep -l darktable-cli" in (caught.value.hint or "")
     with analysis_turn(settings):
         pass
 

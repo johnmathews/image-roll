@@ -50,6 +50,16 @@ def test_the_right_version_is_found(settings: Settings, stub: StubEngine) -> Non
     assert find_engine(settings) == Engine(stub.program)
 
 
+def test_darktable_gets_no_secret_when_it_is_asked_for_its_version(
+    settings: Settings, stub: StubEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("IMAGE_ROLL_IMMICH_API_KEY", "secret")
+    find_engine(settings)
+    given = stub.version_environment
+    assert "secret" not in given.values()
+    assert {"PATH", "HOME", "LC_ALL"} <= given.keys()
+
+
 def test_a_missing_engine_says_what_to_install(settings: Settings, tmp_path: Path) -> None:
     with pytest.raises(EngineError) as caught:
         find_engine(replace(settings, darktable_cli=str(tmp_path / "nowhere")))
@@ -185,6 +195,24 @@ def test_no_darktable_is_left_behind_when_the_run_is_stopped(
 
     assert gone(int(stub.held.read_text()))
     stub.held.unlink()
+
+
+def test_darktable_is_told_to_end_with_the_command_where_the_system_can(
+    stub: StubEngine, raw: Path, work: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``setpriv`` is Linux's. It becomes darktable, so there is no process in between."""
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "setpriv").write_text(
+        f'#!/bin/sh\necho "$1 $2" > "{tools}/asked"\nshift 2\nexec "$@"\n'
+    )
+    (tools / "setpriv").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}:/usr/bin:/bin")
+
+    Engine(stub.program).develop(raw, RECIPE, tmp_path / "out.tif", work)
+
+    assert (tools / "asked").read_text() == "--pdeathsig KILL\n"
+    assert stub.calls[0]["argv"][0] == str(raw)
 
 
 def test_a_program_that_went_away_stops_the_run(raw: Path, work: Path, tmp_path: Path) -> None:

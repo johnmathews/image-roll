@@ -24,6 +24,7 @@ from image_roll.config import ENV_CATALOGUE_DB, ENV_DARKTABLE_CLI, ENV_PHOTOS_RO
 from image_roll.heavy_work import BusyError, analysis_turn, render_turn
 from image_roll.preview_cache import drop_roll
 from image_roll.progress.record import Phase, RunKind
+from image_roll.progress.stop import STOPPED_MESSAGE
 from image_roll.progress.writer import ProgressWriter
 from image_roll.promote.promote import promote_roll
 from image_roll.render import run as run_module
@@ -481,15 +482,71 @@ def test_the_progress_counts_the_files_still_to_render(
     assert (record["phase"], record["files_done"]) == ("finished", 2)
 
 
-def test_a_killed_run_goes_on_where_it_was(
-    settings: Settings, catalogue: Catalogue, built: BuiltRoll, stub: StubEngine
-) -> None:
-    before = originals(settings)
-    stub.goes("held", sha256_of(built, DNG))
+def started(settings: Settings, stub: StubEngine, **environment: str) -> subprocess.Popen[str]:
+    """``image-roll render`` of the roll, in a process of its own."""
     env = {name: value for name, value in os.environ.items() if name != ENV_CATALOGUE_DB}
     env |= {ENV_PHOTOS_ROOT: str(settings.photos_root), ENV_DARKTABLE_CLI: str(stub.program)}
-    command = [sys.executable, "-m", "image_roll.cli", "render", ROLL]
-    child = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, text=True)
+    return subprocess.Popen(
+        [sys.executable, "-m", "image_roll.cli", "render", ROLL],
+        env=env | environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+@pytest.mark.parametrize("sent", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
+def test_a_stopped_run_ends_darktable_first_and_records_the_stop(
+    settings: Settings,
+    catalogue: Catalogue,
+    built: BuiltRoll,
+    stub: StubEngine,
+    sent: signal.Signals,
+) -> None:
+    """Only the command gets the signal here, as when a person kills it by its id."""
+    before = originals(settings)
+    stub.goes("held", sha256_of(built, DNG))
+    child = started(settings, stub)
+    try:
+        stub.wait_until_held()
+        child.send_signal(sent)
+        child.communicate(timeout=60)
+        assert child.returncode == -sent
+        with render_turn(settings):  # Refused while darktable still ran.
+            pass
+    finally:
+        child.kill()
+        child.communicate()
+    record = only_record(settings.progress_dir)
+    assert record["phase"] == "failed"
+    if sent != signal.SIGINT:
+        assert record["error"]["message"] == STOPPED_MESSAGE
+    assert originals(settings) == before
+
+
+@pytest.mark.skipif(shutil.which("setpriv") is None, reason="setpriv is Linux only")
+def test_darktable_ends_with_a_command_that_is_killed_outright(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, stub: StubEngine
+) -> None:
+    stub.goes("held", sha256_of(built, DNG))
+    child = started(settings, stub)
+    try:
+        stub.wait_until_held()
+    finally:
+        child.kill()
+        child.communicate()
+    with settings.heavy_work_lock.open() as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # Returns only if the kernel ended darktable.
+
+
+def test_a_killed_run_goes_on_where_it_was(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, stub: StubEngine, tmp_path: Path
+) -> None:
+    """Without ``setpriv`` on its path, a killed command leaves darktable running."""
+    before = originals(settings)
+    stub.goes("held", sha256_of(built, DNG))
+    (tmp_path / "empty").mkdir()
+    child = started(settings, stub, PATH=str(tmp_path / "empty"))
     try:
         stub.wait_until_held()
     finally:
@@ -504,8 +561,9 @@ def test_a_killed_run_goes_on_where_it_was(
 
     # darktable outlived the command, and still has the memory: nothing starts beside it.
     stub.goes("well", sha256_of(built, DNG))
-    with pytest.raises(BusyError, match="another render"):
+    with pytest.raises(BusyError, match="another render") as caught:
         render_roll(settings, catalogue, ROLL)
+    assert "pgrep -l darktable-cli" in (caught.value.hint or "")
 
     stub.end()
     with settings.heavy_work_lock.open() as lock:

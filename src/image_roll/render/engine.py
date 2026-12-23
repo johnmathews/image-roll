@@ -8,14 +8,19 @@ because darktable has a second RAW reader to fall back on. ``docs/render.md`` §
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import shutil
+import signal
 import subprocess
+import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
+from types import FrameType
+from typing import Any, Self
 
 from image_roll.config import ENV_DARKTABLE_CLI, Settings
 from image_roll.render.errors import EngineError, FileNotRenderedError
@@ -31,6 +36,8 @@ _INSTALL = (
     f"Install darktable {ENGINE_VERSION} as docs/runbook.md §3.2 says, and set "
     f"{ENV_DARKTABLE_CLI} to the full path of its darktable-cli."
 )
+#: A home that is not there: darktable needs none to say its version.
+_NO_HOME = Path("/nonexistent")
 #: How much of darktable's log a failure quotes.
 _LOG_LINES = 3
 _LOG_CHARACTERS = 400
@@ -103,10 +110,12 @@ class Engine:
         time_limit: float,
     ) -> int | None:
         """The exit code, or ``None`` when the time ran out. Never leaves the process running."""
-        with log.open("wb") as said:
+        if not os.access(self.program, os.X_OK):
+            raise _does_not_start(self.program, "it is no longer there")
+        with log.open("wb") as said, _StopsFirst() as stops:
             try:
-                child = subprocess.Popen(
-                    command,
+                child = stops.child = subprocess.Popen(
+                    [*_dies_with_us(), *command],
                     cwd=work,
                     env=_environment(home),
                     stdin=subprocess.DEVNULL,
@@ -118,6 +127,7 @@ class Engine:
                 raise _does_not_start(self.program, error.strerror or str(error)) from error
             deadline = monotonic() + time_limit
             try:
+                stops.now()
                 while (left := deadline - monotonic()) > 0:
                     try:
                         return child.wait(timeout=min(left, _TICK_SECONDS))
@@ -128,6 +138,69 @@ class Engine:
                 if child.poll() is None:
                     child.kill()
                     child.wait()
+
+
+class _StopsFirst:
+    """While inside, a signal that ends this process ends ``child`` before it.
+
+    SIGTERM ends Python with no ``finally`` run (``image_roll.progress.stop``), and darktable
+    would go on with the server's memory and the lock. Each signal then has the effect it had
+    before. One this process ignores stays ignored. Only the main thread can set handlers: on
+    another one this does nothing.
+    """
+
+    def __init__(self) -> None:
+        self.child: subprocess.Popen[bytes] | None = None
+        self._before: dict[int, Any] = {}
+        self._waiting: int | None = None
+
+    def __enter__(self) -> Self:
+        if threading.current_thread() is threading.main_thread():
+            for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+                before = signal.getsignal(number)
+                if before is not None and before is not signal.SIG_IGN:
+                    self._before[number] = before
+                    signal.signal(number, self._stopped)
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._restore()
+        self.now()  # A signal that came while darktable failed to start.
+
+    def now(self) -> None:
+        """Act on a signal that came before ``child`` was known."""
+        if (number := self._waiting) is not None:
+            self._waiting = None
+            self._end(number)
+
+    def _stopped(self, number: int, frame: FrameType | None) -> None:
+        if self.child is None:
+            self._waiting = number
+        else:
+            self._end(number)
+
+    def _end(self, number: int) -> None:
+        if self.child is not None:
+            # Not ``wait()``: the signal may have come in the middle of one, which holds a lock.
+            self.child.kill()
+            with contextlib.suppress(ChildProcessError):
+                os.waitid(os.P_PID, self.child.pid, os.WEXITED | os.WNOWAIT)
+        self._restore()
+        signal.raise_signal(number)
+
+    def _restore(self) -> None:
+        while self._before:
+            signal.signal(*self._before.popitem())
+
+
+def _dies_with_us() -> list[str]:
+    """Linux's ``setpriv`` has the kernel end darktable when this process is killed outright.
+
+    It becomes darktable, so there is no process in between. Where it is missing, such as on a
+    Mac, darktable then finishes its photo on its own.
+    """
+    setpriv = shutil.which("setpriv")
+    return [] if setpriv is None else [setpriv, "--pdeathsig", "KILL"]
 
 
 def find_engine(settings: Settings) -> Engine:
@@ -145,6 +218,7 @@ def find_engine(settings: Settings) -> Engine:
             [str(program), "--version"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
+            env=_environment(_NO_HOME),
             text=True,
             errors="replace",
             timeout=_VERSION_SECONDS,

@@ -27,6 +27,8 @@ import hashlib, json, os, signal, sys
 
 here = {here!r}
 if sys.argv[1:] == ["--version"]:
+    with open(here + "/version-env", "w") as file:
+        json.dump(dict(os.environ), file)
     print(open(here + "/version").read())
     sys.exit(0)
 raw, xmp, output = sys.argv[1:4]
@@ -88,6 +90,12 @@ class StubEngine:
         if not path.exists():
             return []
         return [json.loads(line) for line in path.read_text().splitlines()]
+
+    @property
+    def version_environment(self) -> dict[str, str]:
+        """What the script was given when it was asked for its version."""
+        found: dict[str, str] = json.loads((self.folder / "version-env").read_text())
+        return found
 
     @property
     def held(self) -> Path:

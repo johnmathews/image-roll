@@ -17,6 +17,11 @@ from contextlib import contextmanager
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 
+_LEFT_BEHIND = (
+    "When nobody is rendering, a darktable was left behind by a command that was killed: find "
+    "it with `pgrep -l darktable-cli` and end it with `kill <its number>`."
+)
+
 
 class BusyError(ImageRollError):
     """A render was asked for while an analysis runs, or the other way round."""
@@ -32,7 +37,7 @@ def analysis_turn(settings: Settings) -> Iterator[None]:
                 "Couldn't start the analysis: a render is running, and the server does not have "
                 "the memory for both. Nothing was changed.",
                 hint="Wait for the render to end, or stop it: it goes on where it was when it is "
-                "started again. Then run the analysis again.",
+                f"started again. Then run the analysis again. {_LEFT_BEHIND}",
             )
         yield
     finally:
@@ -50,11 +55,13 @@ def render_turn(settings: Settings) -> Iterator[int]:
     try:
         if not _taken(descriptor, fcntl.LOCK_EX):
             # Only analyses share the lock, so what still leaves room for one is an analysis.
-            other = "an analysis" if _taken(descriptor, fcntl.LOCK_SH) else "another render"
+            analysing = _taken(descriptor, fcntl.LOCK_SH)
+            other = "an analysis" if analysing else "another render"
             raise BusyError(
                 f"Couldn't start the render: {other} is running, and the server does not have "
                 "the memory for both. Nothing was rendered.",
-                hint=f"Wait for {other} to end, then run the render again.",
+                hint=f"Wait for {other} to end, then run the render again."
+                + ("" if analysing else f" {_LEFT_BEHIND}"),
             )
         yield descriptor
     finally:
