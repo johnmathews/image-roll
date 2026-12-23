@@ -1,6 +1,6 @@
 """Write a run's progress to its own JSON file, without ever getting in the run's way.
 
-:class:`ProgressWriter` is what ``image-roll ingest`` and ``image-roll analyse``
+:class:`ProgressWriter` is what ``image-roll ingest``, ``analyse`` and ``render``
 hand to the pipeline. :class:`Progress` has the same methods and does nothing:
 it is what the pipeline uses when it is called without a writer, as the demo
 and the tests call it.

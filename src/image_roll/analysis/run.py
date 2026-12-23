@@ -89,6 +89,7 @@ from image_roll.catalogue.models import (
 )
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
+from image_roll.heavy_work import analysis_turn
 from image_roll.progress.record import Phase
 from image_roll.progress.writer import Progress
 
@@ -173,7 +174,9 @@ def analyse_roll(
     a model pass needs and is missing or the wrong size, an unusable tuning file
     or a preview cache that cannot be written. All but the last are raised before
     any image is opened. So is the ``ValueError`` for passes whose names clash, or
-    a pass that reads a shared result no pass before it gives.
+    a pass that reads a shared result no pass before it gives. While a render runs, a
+    :class:`~image_roll.heavy_work.BusyError` is raised before anything is read: the server
+    has the memory for one of the two.
 
     The cheap ``signals`` are measured in one pass over the roll. Each of
     ``model_signals``, model signals and signal passes, then takes a pass of its
@@ -191,17 +194,18 @@ def analyse_roll(
     report = Progress() if progress is None else progress
     report.start(Phase.ANALYSING)
     try:
-        summary = _analyse(
-            settings,
-            catalogue,
-            roll_name,
-            signals,
-            model_signals,
-            look_alikes,
-            open_model,
-            raw_decoder,
-            report,
-        )
+        with analysis_turn(settings):
+            summary = _analyse(
+                settings,
+                catalogue,
+                roll_name,
+                signals,
+                model_signals,
+                look_alikes,
+                open_model,
+                raw_decoder,
+                report,
+            )
     except BaseException as error:
         report.fail(error)
         raise

@@ -10,6 +10,7 @@ from image_roll.config import (
     ENV_ALLOWED_HOSTS,
     ENV_ANALYSIS_THREADS,
     ENV_CATALOGUE_DB,
+    ENV_DARKTABLE_CLI,
     ENV_DEBUG,
     ENV_DOCS_LINK_BASE,
     ENV_DOCS_SERVER,
@@ -31,6 +32,7 @@ def test_from_env_reads_the_photos_root(tmp_path: Path) -> None:
     assert settings.photos_root == tmp_path
     assert settings.exiftool == "exiftool"
     assert settings.immich_go == "immich-go"
+    assert settings.darktable_cli == "darktable-cli"
     assert settings.immich_server is None
     assert settings.ntfy_url is None
 
@@ -58,6 +60,8 @@ def test_every_pipeline_path_hangs_off_the_root(tmp_path: Path) -> None:
     assert settings.rejected == tmp_path / "_rejected"
     assert settings.library == tmp_path / "library"
     assert settings.archive_lock == tmp_path / "10_cull" / ".archive.lock"
+    assert settings.heavy_work_lock == tmp_path / "10_cull" / ".heavy-work.lock"
+    assert settings.render_scratch == tmp_path / "10_cull" / "render-scratch"
 
 
 def test_the_archive_lock_sits_beside_a_catalogue_that_was_moved(tmp_path: Path) -> None:
@@ -311,3 +315,9 @@ def test_a_local_port_setting_that_is_not_1_is_refused(tmp_path: Path, value: st
     assert caught.value.hint is not None
     assert f"{ENV_LOCAL_PORT_ONLY}=1" in caught.value.hint
     assert "leave it out" in caught.value.hint
+
+
+def test_the_raw_engine_can_be_named(tmp_path: Path) -> None:
+    env = {ENV_PHOTOS_ROOT: str(tmp_path), ENV_DARKTABLE_CLI: " /opt/darktable-cli "}
+    assert Settings.from_env(env).darktable_cli == "/opt/darktable-cli"
+    assert Settings.from_env({**env, ENV_DARKTABLE_CLI: " "}).darktable_cli == "darktable-cli"
