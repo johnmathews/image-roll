@@ -366,7 +366,8 @@ def test_a_half_set_trio_refuses_to_start(shared: Settings, missing: str) -> Non
         "docs_token": TOKEN,
         "docs_link_base": LINK_BASE,
     }
-    settings = replace(shared, **{**values, missing: None})
+    values[missing] = None
+    settings = replace(shared, **values)
 
     with pytest.raises(ConfigError) as raised:
         create_app(settings, static_dir=None)

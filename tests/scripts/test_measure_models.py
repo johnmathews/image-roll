@@ -1590,7 +1590,9 @@ def planes(rows: tuple[int, int, int], noise: float = 0.05) -> NDArray[np.float3
     """A nearness map of 90 rows by 120: far (1) above, middle (5), near (9) below."""
     far, middle, near = rows
     values = np.concatenate([np.full(far, 1.0), np.full(middle, 5.0), np.full(near, 9.0)])
-    noisy = values[:, None] + np.random.default_rng(3).uniform(-noise, noise, (len(values), 120))
+    noisy: NDArray[np.float64] = values[:, None] + np.random.default_rng(3).uniform(
+        -noise, noise, (len(values), 120)
+    )
     return noisy.astype(np.float32)
 
 
