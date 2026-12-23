@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 from image_roll.lut.colour import srgb_decode, srgb_encode, srgb_to_lab
 from image_roll.lut.cube import Lut, write_cube
@@ -17,14 +20,16 @@ from image_roll.lut.matching import (
     MatchingLut,
     Seen,
     find_photos,
+    read_pair,
 )
 from image_roll.lut.pair import Colours, halve, reduce_picture
 from image_roll.lut.validate import PASS_MARK, PhotoReport, Report, Score, compare, make_report
 from image_roll.lut.words import KINDS, kinds
 from image_roll.render.recipe import RECIPE
 from tests.lut.colours import film_look, lut_of
-from tests.lut.scenes import Floats, Shoot, develop, scene
+from tests.lut.scenes import Floats, Shoot, develop, scene, write_tiff
 
+NOON = datetime(2026, 12, 1, 12)
 EVERYTHING = Coverage(np.ones((NODES - 1,) * 3, dtype=np.bool_))
 
 
@@ -296,6 +301,203 @@ def test_a_photo_held_out_that_is_gone_leaves_the_verdict_open(judged: Judged) -
     assert alone.verdict == "undecided"
     assert any("P1 was held out" in reason for reason in alone.reasons)
     assert any("P2 has no export" in reason for reason in alone.reasons)
+
+
+def with_warm(judged: Judged, *names: str) -> None:
+    judged.preset("Warm", 1.1, 0.85)
+    judged.preset("Hot", 1.1, 0.85)
+    for name in ("P1", "P2"):
+        judged.export("Hot", name, warm=True)
+    for name in names:
+        judged.export("Warm", name, warm=True)
+
+
+def test_a_photo_that_only_another_preset_has_leaves_the_verdict_open(judged: Judged) -> None:
+    with_warm(judged, "P1")
+
+    _, hot, warm = judged.report().presets
+
+    assert (hot.verdict, hot.unjudged) == ("passes", ())
+    assert warm.verdict == "undecided"
+    assert ["P2 has no export with this preset" in each for each in warm.unjudged] == [True]
+
+
+def test_an_export_that_was_renamed_leaves_the_verdict_open_and_is_named(judged: Judged) -> None:
+    with_warm(judged, "P1", "P2")
+    for folder in ("Warm", "Hot"):
+        path = judged.shoot.exports / folder / "P2.tif"
+        path.rename(path.with_name("P2-Edit.tif"))
+
+    _, hot, warm = judged.report().presets
+
+    assert (hot.verdict, warm.verdict) == ("undecided", "undecided")
+    assert any("P2-Edit.tif" in each for each in warm.unjudged)
+
+
+def test_a_photo_gone_from_every_preset_since_the_fit_leaves_the_verdict_open(
+    judged: Judged,
+) -> None:
+    with_warm(judged, "P1", "P2")
+    judged.match = replace(
+        judged.match,
+        held_out=tuple(replace(each, with_preset=True) for each in judged.match.held_out),
+    )
+    for folder in ("Warm", "Hot"):
+        (judged.shoot.exports / folder / "P2.tif").unlink()
+
+    _, hot, warm = judged.report().presets
+
+    assert (hot.verdict, warm.verdict) == ("undecided", "undecided")
+    (judged.shoot.raws / "P2.RAF").unlink()
+    assert any("its RAW file is missing" in each for each in judged.report().presets[1].unjudged)
+
+
+def test_a_photo_that_was_never_exported_can_only_be_missed_by_a_person(judged: Judged) -> None:
+    """No file is left that says so. The report names what the verdict rests on."""
+    with_warm(judged, "P1")
+    (judged.shoot.exports / "Hot" / "P2.tif").unlink()
+
+    _, _, warm = judged.report().presets
+
+    assert warm.verdict == "passes"
+    assert "meets the pass mark: P1." in warm.reasons[0]
+    assert "one photo" in warm.reasons[1]
+
+
+def test_what_lies_in_the_wrong_place_is_named(judged: Judged) -> None:
+    judged.preset("Warm", 1.1, 0.85)
+    judged.export("no-preset", "P1")
+    judged.shoot.add_export(UNTOUCHED, "P9", develop(scene(9)))
+    write_tiff(judged.shoot.exports / "P2.tif", develop(scene(9)))
+
+    report = judged.report()
+
+    assert report.presets[0].verdict == "passes"
+    assert any("P9.tif" in reason for reason in report.presets[0].reasons)
+    assert any("P2.tif" in problem for problem in report.problems)
+    assert any(problem.startswith("Warm: no folder") for problem in report.problems)
+
+
+def test_a_photo_the_fit_never_saw_is_named_and_leaves_the_verdict_alone(judged: Judged) -> None:
+    judged.shoot.add_raw("P4", develop(scene(1)))
+
+    (alone,) = judged.report().presets
+
+    assert alone.verdict == "passes"
+    assert any("P4 is not judged" in reason for reason in alone.reasons)
+
+
+def test_a_failing_preset_says_that_photos_are_missing_too(judged: Judged) -> None:
+    with_warm(judged, "P1")
+    judged.preset("Warm", 0.85, 1.1)
+
+    warm = judged.report().presets[2]
+
+    assert warm.verdict == "fails"
+    assert len(warm.unjudged) == 1
+
+
+def test_the_reasons_point_to_the_lut_that_is_off(judged: Judged) -> None:
+    judged.preset("Cold", 0.85, 1.1)
+    judged.export("Cold", "P1")
+
+    (photo,) = judged.report().presets[1].photos
+
+    assert any("it is the preset's own LUT that is off" in each for each in photo.reasons)
+    assert not any("image-roll lut fit" in each for each in photo.reasons)
+
+    # With the matching LUT off too, the preset's own is not to blame.
+    judged.match = replace(judged.match, lut=Lut.identity(17))
+    (photo,) = judged.report().presets[1].photos
+    assert any("image-roll lut fit" in each for each in photo.reasons)
+
+    (judged.shoot.exports / UNTOUCHED / "P1.tif").unlink()
+    (photo,) = judged.report().presets[1].photos
+    assert any("not known whether the matching LUT" in each for each in photo.reasons)
+
+
+def test_the_presets_lut_comes_after_the_matching_lut(judged: Judged) -> None:
+    """In the other order red and blue would change places before the look is put on."""
+
+    def turned(colours: NDArray[np.floating]) -> Floats:
+        return film_look(colours)[..., [2, 1, 0]]
+
+    write_cube(judged.presets / "Turned.cube", Lut(Lut.identity(17).table[..., [2, 1, 0]]))
+    judged.shoot.add_export("Turned", "P1", develop(judged.scenes["P1"], turned))
+
+    (photo,) = judged.report().presets[1].photos
+
+    assert photo.score.median < 0.2
+
+
+def test_the_luts_are_applied_to_the_full_picture_and_not_to_averages(judged: Judged) -> None:
+    """On averages, noise would go through the look as if it were not there."""
+    pixels = develop(judged.scenes["P1"])[:140, :960].repeat(4, axis=0).repeat(4, axis=1)
+    noise = np.random.default_rng(1).choice([0.0, 0.5], pixels.shape[:2])[..., None]
+    noisy = pixels / 65535 * 0.5 + noise
+    steep = Lut((Lut.identity(33).table ** 3).astype(np.float32))
+    judged.match = replace(judged.match, lut=steep)
+    (judged.shoot.raws / "P2.RAF").unlink()
+    judged.shoot.add_raw("P1", np.rint(noisy * 65535).astype(np.uint16))
+    judged.shoot.add_export(UNTOUCHED, "P1", np.rint(noisy**3 * 65535).astype(np.uint16))
+
+    (photo,) = judged.report().presets[0].photos
+
+    assert photo.score.p95 < 0.5
+
+
+def test_an_export_a_pixel_narrower_is_fitted_and_judged(judged: Judged) -> None:
+    """3,840 pixels are reduced by 2, and 3,839 on their own by 1."""
+    pixels = develop(judged.scenes["P1"])[:140, :960].repeat(4, axis=0).repeat(4, axis=1)
+    judged.match = replace(judged.match, lut=Lut.identity(17))
+    (judged.shoot.raws / "P2.RAF").unlink()
+    judged.shoot.add_raw("P1", pixels)
+    export = judged.shoot.add_export(UNTOUCHED, "P1", pixels[:, :3839])
+    photo = find_photos(judged.shoot.raws, judged.shoot.renders, RECIPE.identity)[0]
+
+    first, second, _ = read_pair(photo, export)
+
+    assert (first.step, second.step) == (2, 2)
+    assert [each.name for each in judged.report().presets[0].photos] == ["P1"]
+
+
+def test_an_export_of_another_capture_time_is_not_judged(judged: Judged) -> None:
+    pixels = develop(judged.scenes["P1"], film_look)
+    judged.shoot.add_export(UNTOUCHED, "P1", pixels, taken="2026:12:01 10:00:01")
+
+    (alone,) = judged.report().presets
+
+    assert alone.verdict == "undecided"
+    assert any("two photos" in each for each in alone.unjudged)
+
+
+def test_a_photo_taken_with_one_of_the_fit_is_said_to_flatter(judged: Judged) -> None:
+    def times(minutes: int) -> MatchingLut:
+        held = tuple(replace(each, taken=NOON) for each in judged.match.held_out)
+        near = Seen("P3", judged.shas["P3"], NOON + timedelta(minutes=minutes))
+        return replace(judged.match, held_out=held, fitted=(near,))
+
+    def flatters() -> bool:
+        return any(
+            "figures flatter" in each for each in judged.report().presets[0].photos[0].reasons
+        )
+
+    judged.match = times(4)
+    assert flatters()
+    judged.match = times(6)
+    assert not flatters()
+
+
+def test_an_export_that_lacks_a_strip_of_the_photo_is_not_judged(judged: Judged) -> None:
+    whole = judged.report().presets[0].photos[0]
+    pixels = develop(judged.scenes["P1"], film_look)
+    write_tiff(judged.shoot.exports / UNTOUCHED / "P1.tif", pixels[18:, 18:])
+
+    (alone,) = judged.report().presets
+
+    assert 0.94 < whole.judged < 0.96
+    assert alone.verdict == "undecided"
+    assert any("lacks" in each and "of the photo" in each for each in alone.unjudged)
 
 
 def test_presets_without_a_lut_or_an_export_are_named(judged: Judged) -> None:
