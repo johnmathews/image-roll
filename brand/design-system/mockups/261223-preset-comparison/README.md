@@ -4,7 +4,7 @@
 
 **Status:** open (2026-12-23). A is recommended.
 
-**Link:** not published. Build it (below) and open `dist/preview.html`, or `dist/try.html` for one option at the window's size.
+**Link:** https://claude.ai/artifact/CpLtYsyb9nY9PgCGLaRbbu (private, created 2026-12-23; slug `5fb0bd46-0ede-46c2-88ea-a808ebb360a0`).
 
 ## Why
 
