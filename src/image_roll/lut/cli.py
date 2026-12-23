@@ -12,8 +12,9 @@ import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from image_roll.lut.chart import Undo, change_from_chart, read_chart, undo_change, write_chart
-from image_roll.lut.colour import delta_e
+from image_roll.lut.chart import Undo, change_from_chart, undo_change, write_chart
+from image_roll.lut.convert import CHART_NAME as CHART_NAME
+from image_roll.lut.convert import convert_chart, read_exported_chart
 from image_roll.lut.cube import Lut, write_cube
 from image_roll.lut.errors import CubeError, ExportError, LutError, MatchError
 from image_roll.lut.matching import (
@@ -30,9 +31,6 @@ from image_roll.render.recipe import RECIPE
 
 if TYPE_CHECKING:
     from image_roll.cli import Subparsers
-
-#: The chart's file name. The editor keeps it, so it is the same in every folder of exports.
-CHART_NAME = "image-roll-chart.tif"
 
 #: The mean difference (CIEDE2000) under which a preset is taken to have done nothing.
 _NO_EFFECT = 0.05
@@ -146,8 +144,7 @@ def run_convert(args: argparse.Namespace) -> int:
             f"{untouched_path} is missing: the chart exported with no preset.",
             hint="Every preset is compared with it. Export it as docs/presets.md §2 says.",
         )
-    _check_one_chart(untouched_path)
-    untouched = read_chart(untouched_path)
+    untouched = read_exported_chart(untouched_path.parent)
     undo = _decide(untouched, args)
 
     presets = []
@@ -169,33 +166,19 @@ def run_convert(args: argparse.Namespace) -> int:
     failed = 0
     for folder in presets:
         try:
-            _check_one_chart(folder / CHART_NAME)
-            preset = read_chart(folder / CHART_NAME, title=folder.name)
-            effect = float(delta_e(untouched.table, preset.table).mean())
-            lut, left = undo.correct(preset) if undo else (preset, 0.0)
-            _write(args, folder.name, lut)
+            converted = convert_chart(folder, untouched, undo)
+            _write(args, folder.name, converted.lut)
         except LutError as error:
             print(f"error: {error}", file=sys.stderr)
             failed += 1
             continue
-        if effect < _NO_EFFECT:
+        if converted.effect < _NO_EFFECT:
             print(f"  {folder.name} changes no colour. Check that the preset was applied.")
         else:
-            print(f"  It changes colours by {effect:.1f} on average (dE00).")
+            print(f"  It changes colours by {converted.effect:.1f} on average (dE00).")
         if undo:
-            print(f"  With the correction checked, it is off by {left:.2f} at most.")
+            print(f"  With the correction checked, it is off by {converted.left:.2f} at most.")
     return 1 if failed else 0
-
-
-def _check_one_chart(chart: Path) -> None:
-    """Refuse a chart with a numbered one beside it, as the editor names a second export."""
-    others = sorted(chart.parent.glob(f"{chart.stem}-*{chart.suffix}"))
-    if others:
-        raise ExportError(
-            f"{chart} has another chart beside it, {others[-1]}, which is probably newer.",
-            hint="Empty the folder and export into it again, or keep only the right chart, "
-            f"named {CHART_NAME}.",
-        )
 
 
 def _check_names(sources: list[tuple[str, Path]]) -> None:

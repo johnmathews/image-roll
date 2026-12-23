@@ -99,13 +99,18 @@ class Photo:
     render: Render
 
 
-def find_photos(raws: Path, renders: Path, recipe: str) -> list[Photo]:
+def find_photos(
+    raws: Path, renders: Path, recipe: str, *, leave_out: Collection[str] = ()
+) -> list[Photo]:
     """The RAW files directly in ``raws``, each with its render by ``recipe``.
 
+    ``leave_out`` holds the file names of those that are known to have none.
     ``MatchError`` names every file without one, and says when it has one by another recipe.
     """
     paths = sorted(
-        path for path in _entries(raws) if classify(path)[0] is FileKind.RAW and path.is_file()
+        path
+        for path in _entries(raws)
+        if classify(path)[0] is FileKind.RAW and path.is_file() and path.name not in leave_out
     )
     if not paths:
         raise MatchError(f"{raws} holds no RAW file.", hint="Name the folder with the RAW files.")
