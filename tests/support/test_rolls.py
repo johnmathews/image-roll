@@ -56,16 +56,19 @@ def test_the_card_has_the_cases_later_units_rely_on(tmp_path: Path) -> None:
 
 
 def test_the_card_is_the_same_for_the_same_seed_and_small(tmp_path: Path) -> None:
-    make_card(tmp_path / "a", seed=7)
-    started = time.perf_counter()
-    make_card(tmp_path / "b", seed=7)
-    elapsed = time.perf_counter() - started
+    # Most tests make a card, so it must stay cheap: about 0.03 s of work. The work is counted, not
+    # the time on the clock, which a busy machine stretches, and the cheapest of three stands.
+    work: list[float] = []
+    for name in ("a", "b", "c"):
+        started = time.process_time()
+        make_card(tmp_path / name, seed=7)
+        work.append(time.process_time() - started)
 
     first, second = tree_snapshot(tmp_path / "a"), tree_snapshot(tmp_path / "b")
 
     assert first == second
     assert sum(size for size, _, _ in first.values()) < 100_000
-    assert elapsed < 1.0
+    assert min(work) < 1.0
 
 
 def test_every_file_has_its_own_bytes_and_a_new_seed_changes_them_all(tmp_path: Path) -> None:

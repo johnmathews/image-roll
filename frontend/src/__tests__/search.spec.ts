@@ -686,9 +686,8 @@ describe('the answer’s markdown', () => {
     ])
   })
 
-  it('reads a hostile 64 KB answer of any shape in well under a second (review M1)', () => {
-    const n = 64 * 1024 - 16
-    const answers: Record<string, string> = {
+  it('reads a hostile 64 KB answer of any shape in time that grows with its length (review M1)', () => {
+    const answersOf = (n: number): Record<string, string> => ({
       'a heading with spaces': '# a' + ' '.repeat(n) + 'x',
       'a heading of space-hash pairs': '# a' + ' #'.repeat(n / 2) + ' x',
       'a table rule with spaces': '|--' + ' '.repeat(n) + 'x',
@@ -701,13 +700,34 @@ describe('the answer’s markdown', () => {
       'spaced stars': ' *a'.repeat(n / 3),
       'spaced underscores': ' _a'.repeat(n / 3),
       'angle brackets': '<http://a'.repeat(n / 9),
-      'lines of 4 KB': ('# a' + ' '.repeat(4000) + 'x\n').repeat(16),
+      'lines of 4 KB': ('# a' + ' '.repeat(4000) + 'x\n').repeat(Math.ceil(n / 4096)),
       'a list carried on': '- a\n  b\n'.repeat(n / 8),
-    }
-    for (const [name, answer] of Object.entries(answers)) {
-      const start = performance.now()
+    })
+    /** The processor time a read takes, in ms: a busy machine stretches the time on the clock. */
+    const read = (answer: string): number => {
+      const start = process.cpuUsage()
       parseMarkdown(answer)
-      expect(performance.now() - start, name).toBeLessThan(50)
+      const { user, system } = process.cpuUsage(start)
+      return (user + system) / 1000
+    }
+    // 16 times the length takes 16 times as long in linear time and up to 256 times in quadratic
+    // time. The best reading of each counts, over at least five rounds and as many as it takes for
+    // the growth to show as linear: more rounds take the noise out, and never the growth. Under
+    // 10 ms there is too little to compare, and nothing to hold up a tab.
+    const n = 64 * 1024 - 16
+    const short = answersOf(n / 16)
+    for (const [name, long] of Object.entries(answersOf(n))) {
+      let part = Infinity
+      let whole = Infinity
+      const linear = (): boolean => whole < 10 || whole / part < 32
+      for (let round = 0; round < 5 || (round < 50 && !linear()); round += 1) {
+        part = Math.min(part, read(short[name]!))
+        const took = read(long)
+        // A pattern that backtracks takes seconds: say so at once.
+        expect(took, name).toBeLessThan(2000)
+        whole = Math.min(whole, took)
+      }
+      expect(linear(), `${name}: ${part} ms, and ${whole} ms at 16 times the length`).toBe(true)
     }
   })
 

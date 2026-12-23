@@ -105,6 +105,8 @@ def run_remove_roll(args: argparse.Namespace, settings: Settings) -> int:
         removal = remove_roll(catalogue, settings, args.roll)
     for line in _removed(plan, removal):
         print(line)
+    if removal.previews_left is not None:
+        print(f"warning: {removal.previews_left}", file=sys.stderr)
     return 0
 
 

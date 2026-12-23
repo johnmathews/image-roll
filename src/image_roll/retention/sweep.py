@@ -723,7 +723,9 @@ def report(result: SweepResult) -> list[str]:
     ]
     if dry:
         lines.extend(f"Would close roll {name}." for name in result.closable)
-    lines.extend(each.message for each in result.closed)
+    for closed in result.closed:
+        lines.append(closed.message)
+        lines.extend(f"Warning: {warning}" for warning in closed.warnings)
     lines.extend(f"Could not close roll {each.roll}: {each.error}" for each in result.close_failed)
 
     gone = [each for each in result.files if each.outcome is not Outcome.LEFT]

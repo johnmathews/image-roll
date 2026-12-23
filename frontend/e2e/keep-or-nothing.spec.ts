@@ -291,10 +291,11 @@ test('X clears a keep as U does on the sheet and in the shot view, and a second 
   await expect(tile(page, first!.id).locator('[data-part="state"]')).toHaveText('Undecided')
   await expect(count(page, 'kept')).toHaveText('0')
   await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(second!.id))
+  // The requests first: the shot is undecided on the server before the keep arrives there too.
+  await expect.poll(() => writes).toEqual([keep, clear])
   await expect
     .poll(async () => shotOf(await apiRoll(freshDemo), first!.id).decision)
     .toBe('undecided')
-  expect(writes).toEqual([keep, clear])
   await page.keyboard.press('z')
   await expect(toast(page)).toContainText(`Undone. ${first!.name} is kept again.`)
   await expect(count(page, 'kept')).toHaveText('1')

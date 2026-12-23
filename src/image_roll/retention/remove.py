@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
-import glob
 import os
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -23,6 +22,7 @@ from image_roll.catalogue.models import Decision, RetiredRoll, Roll
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
+from image_roll.preview_cache import drop_roll, what_was_left
 
 #: Who the event log names for a removal.
 ACTOR = "remove-roll"
@@ -55,6 +55,8 @@ class Removal:
     #: The roll's folder, left exactly as it was. ``None`` when there was none.
     folder: Path | None
     previews_removed: int
+    #: What the clean-up of the cache skipped, as a sentence. ``None`` when it skipped nothing.
+    previews_left: str | None = None
 
 
 def plan_removal(catalogue: Catalogue, settings: Settings, roll_name: str) -> RemovalPlan:
@@ -82,13 +84,20 @@ def remove_roll(catalogue: Catalogue, settings: Settings, roll_name: str) -> Rem
     The catalogue checks the roll and removes its rows in one transaction
     (``Catalogue.remove_roll``), under the lock a promote of the roll holds:
     :class:`RollBusyError` when a promote is running. Then the roll's cached previews are removed.
-    The roll's folder is never opened.
+    The roll's folder is never opened. A cached file that cannot be removed is left and named
+    in the result: the cache is no record of anything.
     """
     roll = catalogue.get_roll(roll_name)
     folder = _folder(settings, roll.name)
     with _promote_lock(settings, roll):
         record = catalogue.remove_roll(roll.id, actor=ACTOR)
-    return Removal(record=record, folder=folder, previews_removed=_drop_previews(settings, roll))
+    dropped = drop_roll(settings, roll.name)
+    return Removal(
+        record=record,
+        folder=folder,
+        previews_removed=dropped.removed,
+        previews_left=what_was_left(dropped, roll.name),
+    )
 
 
 @contextlib.contextmanager
@@ -147,23 +156,3 @@ def _folder(settings: Settings, roll_name: str) -> Path | None:
         if place.is_dir():
             return place
     return None
-
-
-def _drop_previews(settings: Settings, roll: Roll) -> int:
-    """Remove the roll's cached previews, of every cache version. Returns how many went.
-
-    A preview is ``previews/<cache version>/<roll>/<checksum>.<size>.jpg``. Only
-    regular files directly in such a folder go, then the folder when it is
-    empty. A cache that cannot be changed is left: it is no record of anything.
-    """
-    removed = 0
-    for folder in sorted(settings.previews.glob(f"*/{glob.escape(roll.name)}")):
-        if folder.is_symlink() or not folder.is_dir():
-            continue
-        with contextlib.suppress(OSError):
-            for path in sorted(folder.iterdir()):
-                if path.is_file() and not path.is_symlink():
-                    path.unlink()
-                    removed += 1
-            folder.rmdir()
-    return removed

@@ -86,12 +86,23 @@ if sys.argv[1:2] == ["stop"]:
     except (OSError, ValueError):
         pass
 """
+# A long step is one process that says when it runs. The stub becomes it (exec), so there is no
+# child to start: on macOS a child forked while the group is signalled misses the signal, and a
+# `sleep` started that way held the output open until it ended. It writes <log>.running only once
+# nothing is left to start, so a signal sent after that reaches the step itself.
+LONG_STEP = """#!{python}
+import sys, time
+
+seconds, running = sys.argv[1:]
+open(running, "w").close()
+time.sleep(float(seconds))
+"""
 IMAGE_ROLL = """#!/bin/sh
 mounted=no; [ -e "$CARD/.mounted" ] && mounted=yes
 echo "image-roll $* | card mounted: $mounted | root=${IMAGE_ROLL_PHOTOS_ROOT:-unset} | ntfy=${IMAGE_ROLL_NTFY_URL:-unset} | quoted=${IMAGE_ROLL_QUOTED:-unset} | PATH=$PATH" >> "$LOG"
 case "$1" in
-    ingest) [ -z "${INGEST_SLEEP:-}" ] || sleep "$INGEST_SLEEP"; exit "${INGEST_EXIT:-0}" ;;
-    analyse) [ -z "${ANALYSE_SLEEP:-}" ] || sleep "$ANALYSE_SLEEP"; exit "${ANALYSE_EXIT:-0}" ;;
+    ingest) [ -z "${INGEST_SLEEP:-}" ] || exec "${0%/*}/long-step" "$INGEST_SLEEP" "$LOG.running"; exit "${INGEST_EXIT:-0}" ;;
+    analyse) [ -z "${ANALYSE_SLEEP:-}" ] || exec "${0%/*}/long-step" "$ANALYSE_SLEEP" "$LOG.running"; exit "${ANALYSE_EXIT:-0}" ;;
 esac
 """
 SETTINGS = """# image-roll settings
@@ -151,6 +162,8 @@ def build(shell: str, settings: str = SETTINGS) -> dict[str, Path]:
         (paths["evil"] / name).chmod(0o755)
     (paths["opt"] / "image-roll").write_text(IMAGE_ROLL)
     (paths["opt"] / "image-roll").chmod(0o755)
+    (paths["opt"] / "long-step").write_text(LONG_STEP.format(python=sys.executable))
+    (paths["opt"] / "long-step").chmod(0o755)
     (paths["dev"] / "sdb1").write_text("")
     paths["log"] = HERE / "log"
     paths["pwned"] = HERE / "pwned"
@@ -229,6 +242,21 @@ def run(
         done.stderr + done.stdout,
         [line.replace(str(HERE), "<scratch>") for line in log],
     )
+
+
+def running(paths: dict[str, Path]) -> bool:
+    """Wait until the long step itself runs. False when it has not started within 20 s.
+
+    The log cannot say this: the systemd-run stub logs its command, "image-roll analyse", before
+    it starts it, and a signal sent then ends the stub, or finds no unit to stop.
+    """
+    mark = paths["log"].with_name("log.running")
+    deadline = time.monotonic() + 20
+    while not mark.exists():
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.05)
+    return True
 
 
 def show(code: int, said: str, log: list[str]) -> None:
@@ -384,11 +412,7 @@ def scenarios(shell: str) -> None:
             text=True,
             start_new_session=True,
         )
-        deadline = time.monotonic() + 20
-        while time.monotonic() < deadline:
-            if paths["log"].exists() and f"image-roll {target}" in paths["log"].read_text():
-                break
-            time.sleep(0.05)
+        check("the step was running when the signal came", running(paths))
         started = time.monotonic()
         if whole_group:
             os.killpg(process.pid, signal.SIGTERM)
@@ -502,11 +526,7 @@ def scenarios(shell: str) -> None:
         text=True,
         start_new_session=True,
     )
-    deadline = time.monotonic() + 20
-    while time.monotonic() < deadline:
-        if paths["log"].exists() and "image-roll analyse" in paths["log"].read_text():
-            break
-        time.sleep(0.05)
+    check("the analysis was running when the signal came", running(paths))
     started = time.monotonic()
     os.kill(process.pid, signal.SIGTERM)
     said, _ = process.communicate(timeout=40)

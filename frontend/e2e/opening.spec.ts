@@ -156,14 +156,28 @@ test.describe('on a phone, by touch', () => {
     page,
     demo,
   }) => {
-    const order = readingOrder(await apiRoll(demo)).map((shot) => shot.id)
+    const order = readingOrder(await apiRoll(demo))
     await openSheet(page, demo)
-    await tile(page, order[0]!).tap()
+    await tile(page, order[0]!.id).tap()
     const next = page.getByRole('button', { name: 'Next shot' })
 
-    for (const id of order.slice(1)) {
-      await next.tap()
+    /**
+     * The shot is on screen and its overlay's row, if it has one, has come. The row pushes Next
+     * shot down when it comes, so a tap on its way then lands on the row.
+     */
+    const arrived = async ({ id, name }: { id: number; name: string }): Promise<void> => {
       await expect(page).toHaveURL(shotUrl(id))
+      await expect(page.getByRole('heading', { level: 1 })).toContainText(name)
+      const answer = await demo.fetch(`/api/shots/${id}/overlay`)
+      const { overlay } = (await answer.json()) as { overlay: unknown }
+      const rows = page.getByRole('group', { name: 'Overlay' })
+      await expect(rows).toHaveCount(overlay === null ? 0 : 1)
+    }
+
+    await arrived(order[0]!)
+    for (const shot of order.slice(1)) {
+      await next.tap()
+      await arrived(shot)
     }
     await expect(next).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Previous shot' })).toBeEnabled()

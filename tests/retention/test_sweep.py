@@ -845,6 +845,28 @@ def test_a_roll_promoted_with_keep_everything_loses_nothing_and_retires(
     assert (retired.files_archived, retired.files_deleted) == (len(built.contents), 0)
 
 
+def test_what_a_close_warns_about_is_in_the_sweeps_output(
+    settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, clock: Clock, tmp_path: Path
+) -> None:
+    """The sweep runs on a timer, so its log is the only place a person can see it."""
+    closed_roll(ROLL, close=False)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    linked = settings.previews / "linked"
+    linked.parent.mkdir(parents=True, exist_ok=True)
+    linked.symlink_to(elsewhere)
+
+    result = sweep_module.sweep(catalogue, settings)
+
+    assert result.ok
+    [closed] = result.closed
+    assert closed.warnings
+    lines = sweep_module.report(result)
+    assert [line for line in lines if str(linked) in line] == [
+        f"Warning: {warning}" for warning in closed.warnings
+    ]
+
+
 def test_a_close_that_fails_is_reported_and_the_sweep_goes_on(
     settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, clock: Clock
 ) -> None:

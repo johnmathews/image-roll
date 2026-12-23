@@ -9,6 +9,7 @@ the phases and the figures.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -31,7 +32,7 @@ KEPT_FOR = timedelta(minutes=10)
 
 
 class RunKind(StrEnum):
-    """Which command a record is from."""
+    """Which command a record is from. Each has its entry in :data:`KIND_RULES`."""
 
     INGEST = "ingest"
     ANALYSIS = "analysis"
@@ -175,32 +176,58 @@ def is_stalled(record: ProgressRecord, now: datetime) -> bool:
 def eta_seconds(record: ProgressRecord, now: datetime) -> int | None:
     """The whole seconds the run still needs, rounded up, or ``None`` when that is unknown.
 
-    An ingest's ETA covers every phase still to come: the bytes still to
-    check and every byte still to copy, at the measured rate, plus
-    ``METADATA_SECONDS_PER_FILE`` for each file whose metadata is still to be
-    read. An analysis's covers its shots left at the measured shot rate. It is
+    The run's kind says how the work left is timed (:data:`KIND_RULES`). It is
     counted down from the record's last write to ``now``.
     """
     if record.ended or is_stalled(record, now) or record.phase is Phase.SCANNING:
         return None
-    if record.kind is RunKind.ANALYSIS:
-        if record.files_total is None or record.files_done is None:
-            return None
-        seconds = _time_for(record.files_total - record.files_done, record.files_per_second)
-    else:
-        bytes_left = record.later_bytes
-        if record.bytes_total is not None and record.bytes_done is not None:
-            bytes_left += record.bytes_total - record.bytes_done
-        files_left = record.later_files
-        if record.phase is Phase.READING_METADATA and record.files_total is not None:
-            files_left += record.files_total - (record.files_done or 0)
-        reading = _time_for(bytes_left, record.bytes_per_second)
-        seconds = None if reading is None else reading + files_left * METADATA_SECONDS_PER_FILE
+    seconds = KIND_RULES[record.kind].seconds_left(record)
     if seconds is None:
         return None
     seconds -= (now - record.updated_at).total_seconds()
     # Rounded first, so that 60 files at 0.05 seconds are 3 seconds and not 4.
     return max(0, math.ceil(round(seconds, 6)))
+
+
+def ingest_seconds(record: ProgressRecord) -> float | None:
+    """The seconds an ingest had left at its last write, over every phase still to come.
+
+    The bytes still to check and every byte still to copy, at the measured
+    rate, plus ``METADATA_SECONDS_PER_FILE`` for each file whose metadata is
+    still to be read.
+    """
+    bytes_left = record.later_bytes
+    if record.bytes_total is not None and record.bytes_done is not None:
+        bytes_left += record.bytes_total - record.bytes_done
+    files_left = record.later_files
+    if record.phase is Phase.READING_METADATA and record.files_total is not None:
+        files_left += record.files_total - (record.files_done or 0)
+    reading = _time_for(bytes_left, record.bytes_per_second)
+    return None if reading is None else reading + files_left * METADATA_SECONDS_PER_FILE
+
+
+def counted_seconds(record: ProgressRecord) -> float | None:
+    """The seconds left for a run that counts one thing in ``files_*``, at its measured rate."""
+    if record.files_total is None or record.files_done is None:
+        return None
+    return _time_for(record.files_total - record.files_done, record.files_per_second)
+
+
+@dataclass(frozen=True, slots=True)
+class KindRules:
+    """What differs between run kinds. No field has a default: a new kind decides each."""
+
+    #: The seconds the run had left at its last write, or ``None`` while that is unknown.
+    seconds_left: Callable[[ProgressRecord], float | None]
+    #: Whether the run reads a camera card, so whether "can the card come out" is about it.
+    reads_card: bool
+
+
+#: Every run kind's rules. A kind missing here has none to fall back on, and a test says so.
+KIND_RULES: Mapping[RunKind, KindRules] = {
+    RunKind.INGEST: KindRules(seconds_left=ingest_seconds, reads_card=True),
+    RunKind.ANALYSIS: KindRules(seconds_left=counted_seconds, reads_card=False),
+}
 
 
 def _time_for(work: int, rate: float | None) -> float | None:

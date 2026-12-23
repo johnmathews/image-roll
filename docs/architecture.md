@@ -1,6 +1,6 @@
 # Architecture
 
-**Status:** active. **Last updated:** 2026-12-22. **Last verified:** 2026-12-14 ([test suite](../.github/workflows/ci.yml)). **Supersedes:** none. **Covers:** `src/image_roll/`.
+**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-23 for §4 only, by listing every import and outbound call in `src/image_roll/`; the rest on 2026-12-14 ([test suite](../.github/workflows/ci.yml)). **Supersedes:** none. **Covers:** `src/image_roll/`.
 
 > Purpose
 >
@@ -30,6 +30,9 @@ card or folder ──ingest──▶ 00_inbox/<roll>/   read-only once complete
 | --- | --- | --- |
 | `image_roll.config` | `Settings` and every pipeline path | [development.md](development.md) |
 | `image_roll.errors` | `ImageRollError`, the error a person reads | [development.md](development.md) |
+| `image_roll.lut` | the colour chart, exported charts and creative profiles as `.cube` LUTs, and applying a LUT to a 16-bit sRGB picture. Reads no catalogue and no dataset | [presets.md](presets.md) |
+| `image_roll.originals` | where a catalogued original is now: inbox, `library/`, set aside or gone | [analysis.md](analysis.md) |
+| `image_roll.preview_cache` | the names of the cached files under `10_cull/previews/`, and the only code that removes them | [analysis.md](analysis.md) |
 | `image_roll.readback` | reading a stored file's checksum from the disk or the NAS, not from memory | [ingest.md](ingest.md) §5 |
 | `image_roll.cli` | the `image-roll` command and command registration | [development.md](development.md) |
 | `image_roll.catalogue` | models, the SQLite store, file formats, metadata, shot grouping | [catalogue.md](catalogue.md), [shots.md](shots.md) |
@@ -60,9 +63,28 @@ Outside the package:
 
 ## 4. Dependencies between modules
 
-`errors`, `readback` and `catalogue.models` depend on nothing in the package. `ingest`, `promote`, `upload` and `retention` use `readback`. `config` depends on `errors` only. `progress` depends on `errors` only, and `ingest`, `analysis` and `web` use it. `catalogue.store` depends on the models. `ingest`, `analysis`, `promote` and `upload` depend on the catalogue and on `config`, and they do not import each other. `retention` runs after all of them and imports two things from them: the close and the library lock from `upload`, and the notification sender from `ingest`. `web` may call any of the four. `search` depends on `config`, `errors`, `catalogue` and `analysis.scoring`, and `web` calls it. `demo` calls `ingest` and `analysis`. The front end reaches the pipeline only through the API under `/api`.
+The list covers every module, the `cli.py` files included. It leaves out two imports many modules share: the package's version, and `image_roll.cli`, which the command modules import for a type only.
 
-image-roll reaches three services: Immich, through the immich-go that `upload` runs; ntfy, which `ingest` and `retention` post to with the standard library; and the documentation server, whose REST API `search` calls with `httpx`: passages with a service token, and answers without one, on its public scope ([ADR-0017](adr/0017-docs-search-goes-through-the-image-roll-server.md)). The browser calls only the review API.
+1. `errors`, `readback` and `catalogue.models` import nothing from the package.
+2. `config` and `progress` import `errors` only.
+3. `catalogue` imports `config` and `errors`. `catalogue.store` builds on the models, `catalogue.db` and `catalogue.preferences`.
+4. `ingest`, `analysis`, `promote` and `upload` import `catalogue`, `config` and `errors`, and they do not import each other. `ingest` and `analysis` also import `progress`. `ingest`, `promote`, `upload` and `retention` import `readback`. `analysis`, `upload` and `retention` import `preview_cache`, and `analysis` imports `originals`.
+5. `retention` runs after those four. Beside `catalogue`, `config` and `errors`, it imports the close and the library lock from `upload`, and the notification sender from `ingest`.
+6. `search` imports `config`, `errors`, `catalogue` and `analysis`. From `analysis` it takes the reasons a query can name, in `scoring`, `signals`, `composition`, `depth`, `detection` and `eyes`.
+7. `web` imports `analysis`, `promote`, `upload`, `search`, `progress`, `catalogue`, `config` and `errors`, and the demo login from `demo.login`. It does not import `ingest` or `retention`.
+8. `demo` imports `ingest`, `analysis`, `promote`, `upload`, `progress`, `catalogue`, `config` and `errors`.
+9. `lut` imports `errors` only, and nothing imports it yet: the render stage will.
+
+The front end reaches the pipeline only through the API under `/api`.
+
+image-roll reaches these services:
+
+- **Immich**, in three places: the immich-go that `upload` runs, the checksum check after it (`upload.immich_check`), and the ping behind `GET /api/settings` (`web.account`).
+- **ntfy**, which `ingest` and `retention` post to with the standard library.
+- **The documentation server**, whose REST API `search` calls with `httpx`: passages with a service token, and answers without one, on its public scope ([ADR-0017](adr/0017-docs-search-goes-through-the-image-roll-server.md)).
+- **GitHub and Hugging Face**, from which `image-roll models fetch` downloads the model files at install ([ADR-0026](adr/0026-models-run-on-onnx-runtime-from-pinned-files.md)).
+
+The browser calls only the review API.
 
 ## 5. How each rule is enforced
 
