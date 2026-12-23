@@ -2,7 +2,8 @@
 /**
  * One shot, large (components/ShotDetail/README.md): its photo, what the analysis measured and
  * saw, its files, and Keep shot and Clear keep. The photo is never drawn over: the reviewer
- * opened it to judge it. Below 640px "Previous shot" and "Next shot" sit under the photo.
+ * opened it to judge it. Below 640px "Previous shot" and "Next shot" come straight after the
+ * photo, above the overlay's row.
  *
  * The shot on screen is the sheet's focused shot, so Esc goes back with the same shot focused,
  * and L and H walk the roll in the sheet's own order. P and U decide and load the next shot,
@@ -435,14 +436,9 @@ onBeforeUnmount(() => {
           </span>
           <PhotoTag v-if="video && length" class="absolute right-2 bottom-2">{{ length }}</PhotoTag>
         </figure>
-        <OverlayBar
-          v-if="overlay && !previewFailed"
-          :overlay="overlay"
-          :layer="overlays.layer"
-          :reasons="reasons"
-          @toggle="overlays.toggle($event)"
-        />
-        <!-- A phone has no L and H: next and previous sit under the photo, where the thumb is. -->
+        <!-- A phone has no L and H: next and previous sit under the photo, where the thumb is. They
+             come before the overlay's row, which arrives later than the shot and would push them
+             down under a tap. From 640px up they are not shown, so the row is under the photo. -->
         <div class="mt-3 flex items-center gap-2 sm:hidden" data-part="shot-nav">
           <AppButton size="phone" :disabled="place.first" @click="sheet.move(-1)">
             {{ copy.actions.previousShot }}
@@ -458,6 +454,13 @@ onBeforeUnmount(() => {
             {{ copy.actions.nextShot }}
           </AppButton>
         </div>
+        <OverlayBar
+          v-if="overlay && !previewFailed"
+          :overlay="overlay"
+          :layer="overlays.layer"
+          :reasons="reasons"
+          @toggle="overlays.toggle($event)"
+        />
       </div>
 
       <aside

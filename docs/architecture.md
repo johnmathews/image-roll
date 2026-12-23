@@ -32,7 +32,7 @@ Beside that line, `image-roll render` turns a roll's RAW files into 16-bit TIFFs
 | --- | --- | --- |
 | `image_roll.config` | `Settings` and every pipeline path | [development.md](development.md) |
 | `image_roll.errors` | `ImageRollError`, the error a person reads | [development.md](development.md) |
-| `image_roll.lut` | the colour chart, exported charts and creative profiles as `.cube` LUTs, and applying a LUT to a 16-bit sRGB picture. Reads no catalogue and no dataset | [presets.md](presets.md) |
+| `image_roll.lut` | the colour chart, exported charts and creative profiles as `.cube` LUTs, applying a LUT to a 16-bit sRGB picture, the matching LUT of a camera, and the report on how close the results come. Reads no catalogue and no dataset | [presets.md](presets.md), [matching.md](matching.md) |
 | `image_roll.originals` | where a catalogued original is now: inbox, `library/`, set aside or gone | [analysis.md](analysis.md) |
 | `image_roll.preview_cache` | the names of the cached files under `10_cull/previews/`, renders included, and the only code that removes them | [analysis.md](analysis.md) |
 | `image_roll.readback` | reading a stored file's checksum from the disk or the NAS, not from memory | [ingest.md](ingest.md) §5 |
@@ -77,8 +77,8 @@ The list covers every module, the `cli.py` files included. It leaves out two imp
 6. `search` imports `config`, `errors`, `catalogue` and `analysis`. From `analysis` it takes the reasons a query can name, in `scoring`, `signals`, `composition`, `depth`, `detection` and `eyes`.
 7. `web` imports `analysis`, `promote`, `upload`, `search`, `progress`, `catalogue`, `config` and `errors`, and the demo login from `demo.login`. It does not import `ingest` or `retention`.
 8. `demo` imports `ingest`, `analysis`, `promote`, `upload`, `progress`, `catalogue`, `config` and `errors`.
-9. `lut` imports `errors` only.
-10. `render` imports `catalogue`, `config`, `errors`, `heavy_work`, `originals`, `preview_cache`, `progress` and, from `lut`, the test of an sRGB profile. Nothing imports it but the command line.
+9. `lut` imports `errors`, the file formats and `FileKind` from `catalogue`, and the current recipe from `render`.
+10. `render` imports `catalogue`, `config`, `errors`, `heavy_work`, `originals`, `preview_cache`, `progress` and, from `lut`, the test of an sRGB profile. Only the command line and `lut` import it.
 
 The front end reaches the pipeline only through the API under `/api`.
 

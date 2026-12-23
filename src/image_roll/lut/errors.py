@@ -19,3 +19,11 @@ class CubeError(LutError):
 
 class ProfileError(LutError):
     """A preset or profile file holds no colour table these tools can read."""
+
+
+class PairError(LutError):
+    """Two pictures are not one photo developed twice, or do not lie on one another."""
+
+
+class MatchError(LutError):
+    """A matching LUT cannot be fitted, or belongs to another camera or recipe."""

@@ -14,8 +14,9 @@ import image_roll.lut
 from image_roll.cli import main
 from image_roll.config import ENV_PHOTOS_ROOT
 from image_roll.lut.chart import chart_pixels
-from image_roll.lut.cli import CHART_NAME, UNTOUCHED
+from image_roll.lut.cli import CHART_NAME
 from image_roll.lut.cube import read_cube
+from image_roll.lut.matching import UNTOUCHED
 from tests.lut.colours import film_look, lut_of
 from tests.lut.profiles import binary, write_profile
 from tests.lut.test_chart import developed, export, slight_change
@@ -78,6 +79,17 @@ def test_each_preset_folder_becomes_a_cube_file(
     assert "came back unchanged" in said
     assert str(out / "Warm film.cube") in said
     assert "notes: skipped" in said
+
+
+def test_the_folder_with_no_preset_is_no_preset_in_any_letter_case(
+    exports: Path, out: Path
+) -> None:
+    add(exports, "No-Preset", unchanged)
+    add(exports, "Warm film", film_look)
+
+    assert convert(exports, out) == 0
+
+    assert [path.name for path in out.iterdir()] == ["Warm film.cube"]
 
 
 def test_an_altered_chart_stops_the_run_and_offers_the_correction(
