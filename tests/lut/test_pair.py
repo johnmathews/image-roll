@@ -108,6 +108,35 @@ def test_a_few_pixels_more_or_less_are_the_same_photo() -> None:
     assert align(picture(pixels), picture(pixels[4:, 3:-5]), "photo").left < 0.1
 
 
+@pytest.mark.parametrize(("ours", "theirs"), [(3840, 3839), (3839, 3840)])
+def test_a_pixel_less_across_a_step_of_the_reduction_is_the_same_photo(
+    ours: int, theirs: int
+) -> None:
+    """3,840 pixels are reduced by 2 and 3,839 by 1, so the first picture's step holds for both."""
+    pixels = develop(scene(4))[:140, :960].repeat(4, axis=0).repeat(4, axis=1)
+    first = reduce_picture(pixels[:, :ours])
+    assert first.step != reduce_picture(pixels[:, :theirs]).step
+
+    second = reduce_picture(pixels[:, :theirs], step=first.step)
+
+    assert align(first, second, "photo").left < 0.1
+
+
+def test_pictures_reduced_by_two_steps_are_a_mistake_of_the_caller() -> None:
+    pixels = develop(scene(4))
+
+    with pytest.raises(ValueError, match="one step"):
+        align(picture(pixels), reduce_picture(pixels, step=2), "photo")
+
+
+def test_a_picture_stretched_further_than_a_lens_does_is_refused() -> None:
+    """Every place in it lines up after the movement, so only the movement's size tells."""
+    photo = scene(1)
+
+    with pytest.raises(PairError, match="do not line up"):
+        align(picture(develop(photo)), picture(develop(photo, bend=0.055)), "photo")
+
+
 def turned(pixels: Pixels, how: str) -> Pixels:
     ways: dict[str, Pixels] = {
         "on its side": np.rot90(pixels),
