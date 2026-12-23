@@ -14,7 +14,7 @@ Once presets carry a verdict, changing how it is measured makes old and new verd
 
 1. A matching LUT belongs to one camera make and model and one recipe identity, which holds the engine's version. A record beside the LUT names them, and anything else is refused.
 2. At least a third of the photos is kept out of the fit: first those exported with a preset, then those with the lowest SHA-256. The record names them, and only they are judged.
-3. Pictures are compared at about 1,000 pixels on the long side, after one smooth movement lays them on one another. Only the outer 1% is left out.
+3. Pictures are compared at about 1,000 pixels on the long side, after one smooth movement lays them on one another. Only the outer 1% and what the export lacks beside it are left out.
 4. The LUTs are applied at full size, before the reduction.
 5. One photo over the mark fails the preset. A photo that cannot be judged leaves it undecided.
 6. The LUT is a smooth table held to doing nothing where no photo showed a colour.
