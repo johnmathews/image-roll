@@ -1,12 +1,13 @@
 <script setup lang="ts">
 /**
- * The overlay's row under the photo and the legend under it (components/CompositionOverlay/
+ * The overlay's row below the photo and the legend under it (components/CompositionOverlay/
  * README.md): "Overlay", then Objects O, Subject mask S and Depth D, the layer shown pressed;
  * then what its lines or its bands' colours mean, its facts, and that the overlay keeps and
  * skips nothing. The depth legend's chips take the colours chosen for the account.
  *
  * Below 640px the row is a grid of three 36px buttons that take presses over 52px, with no
- * keycaps. A shot with no overlay has no row: the screen leaves this out.
+ * keycaps, under next and previous. A shot with no overlay has no row: the screen leaves this
+ * out.
  */
 import { computed } from 'vue'
 

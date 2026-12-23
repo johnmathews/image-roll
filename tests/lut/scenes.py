@@ -124,14 +124,27 @@ class Shoot:
         self.raws.mkdir(parents=True)
 
     def add_raw(
-        self, name: str, pixels: Pixels, *, recipe: str = RECIPE.identity, model: str = "One"
+        self,
+        name: str,
+        pixels: Pixels,
+        *,
+        recipe: str = RECIPE.identity,
+        model: str = "One",
+        taken: str | None = "2026:12:01 10:00:00",
     ) -> str:
         """A RAW file and its render. Returns the file's SHA-256."""
         content = f"the RAW file {name}".encode()
         (self.raws / f"{name}.RAF").write_bytes(content)
         sha256 = hashlib.sha256(content).hexdigest()
-        write_tiff(self.renders / f"{sha256}.{recipe}.tif", pixels, model=model)
+        write_tiff(self.renders / f"{sha256}.{recipe}.tif", pixels, model=model, taken=taken)
         return sha256
 
-    def add_export(self, folder: str, name: str, pixels: Pixels) -> Path:
-        return write_tiff(self.exports / folder / f"{name}.tif", pixels)
+    def add_export(
+        self,
+        folder: str,
+        name: str,
+        pixels: Pixels,
+        *,
+        taken: str | None = "2026:12:01 10:00:00",
+    ) -> Path:
+        return write_tiff(self.exports / folder / f"{name}.tif", pixels, taken=taken)

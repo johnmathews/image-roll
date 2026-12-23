@@ -1778,9 +1778,9 @@ export const presets = {
       'Export the chart and your 15 RAW photos from Lightroom with no preset.',
       'Export the chart and the same 2 photos with each preset.',
       {
-        before: 'Put the exports in ',
+        before: 'Copy ',
         code: 'lightroom-exports',
-        after: ' on the server, and the RAW files beside them.',
+        after: ' to the server, and the folder with the RAW files beside it.',
       },
     ],
     closing:

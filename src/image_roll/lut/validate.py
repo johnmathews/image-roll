@@ -2,14 +2,15 @@
 
 A photo is judged with the matching LUT, and a preset's LUT after it, on every pixel of the
 render. Both pictures are then averaged to about 1,000 pixels on the long side, laid on one
-another and compared with CIEDE2000. Inside the outer frame no pixel is left out: not at edges,
-not where something is clipped. ``docs/matching.md`` §5 says so for whoever reads a figure.
+another and compared with CIEDE2000. Inside the outer frame every pixel that both pictures have
+counts, at edges and where something is clipped too. ``docs/matching.md`` §5 says so for whoever
+reads a figure.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import timedelta
 from pathlib import Path
@@ -20,7 +21,7 @@ from numpy.typing import NDArray
 
 from image_roll.lut.colour import delta_e, srgb_to_lab
 from image_roll.lut.cube import Lut, read_cube
-from image_roll.lut.errors import LutError, MatchError
+from image_roll.lut.errors import LutError, MatchError, PairError
 from image_roll.lut.files import write_whole
 from image_roll.lut.fit import Coverage
 from image_roll.lut.matching import (
@@ -29,8 +30,11 @@ from image_roll.lut.matching import (
     Photo,
     check_same_photo,
     find_exports,
+    find_strays,
     near_in_time,
     preset_folders,
+    record_path,
+    untouched_folder,
 )
 from image_roll.lut.pair import FRAME, Colours, Mask, align, box, halve, reduce_picture
 from image_roll.lut.tiff import read_rgb16
@@ -57,6 +61,9 @@ _SPOT = 1 / 16
 _NAMED = 0.01
 #: The share of a photo's colours that the fit must have shown before the rest is remarked on.
 _WELL_COVERED = 0.95
+#: The share of a photo inside the frame that the export may lack. Real pairs lack nothing: they
+#: move by less than the frame is wide.
+_MOST_LACKING = 0.01
 #: How many averages a side go into one for the figure of broad areas.
 _BROAD = 8
 _CELLS = 32
@@ -128,6 +135,9 @@ class PhotoReport:
     kinds: tuple[Kind, ...]
     worst_spot: Spot
     reasons: tuple[str, ...]
+    #: The share of the whole photo that was compared: all but the frame and what the export
+    #: lacks beside it.
+    judged: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +148,9 @@ class PresetReport:
     verdict: str
     reasons: tuple[str, ...]
     photos: tuple[PhotoReport, ...]
+    #: Photos of it that could not be judged, and why. Whatever the verdict, it does not speak
+    #: for these.
+    unjudged: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,12 +164,24 @@ class Report:
 
 
 def compare(
-    ours: Colours, without: Colours, plain: Colours, theirs: Colours, inside: Mask, cover: Coverage
+    ours: Colours,
+    without: Colours,
+    plain: Colours,
+    theirs: Colours,
+    inside: Mask,
+    cover: Coverage,
+    *,
+    with_preset: bool = False,
+    plain_passes: bool | None = None,
 ) -> PhotoReport:
     """Compare a photo's pictures, all at the size of :func:`~image_roll.lut.pair.halve`.
 
     ``ours`` is the judged result, ``without`` the same with no matching LUT, ``plain`` the
     render with no LUT at all, and ``theirs`` the editor's, brought onto them.
+
+    ``with_preset`` says that ``ours`` has a preset's LUT in it, and ``plain_passes`` whether the
+    same photo passes with no preset, or ``None`` when that is not known. They decide which LUT
+    the reasons point to.
     """
     theirs_lab, ours_lab = srgb_to_lab(theirs[inside]), srgb_to_lab(ours[inside])
     off = np.zeros(inside.shape)
@@ -179,8 +204,9 @@ def compare(
         kinds=named,
         worst_spot=spot,
         reasons=(),
+        judged=round(float(inside.mean()), 3),
     )
-    return replace(report, reasons=_reasons(report))
+    return replace(report, reasons=_reasons(report, with_preset, plain_passes))
 
 
 def _by_kind(
@@ -242,7 +268,7 @@ def _broad(ours: Colours, theirs: Colours, inside: Mask) -> Score:
     return Score.of(delta_e(averaged(ours)[whole], averaged(theirs)[whole]))
 
 
-def _reasons(report: PhotoReport) -> tuple[str, ...]:
+def _reasons(report: PhotoReport, with_preset: bool, plain_passes: bool | None) -> tuple[str, ...]:
     """Why a photo fails, or what to look at in one that passes. Empty for a plain pass."""
     if report.passes and not report.look:
         return ()
@@ -269,13 +295,25 @@ def _reasons(report: PhotoReport) -> tuple[str, ...]:
         f"The worst place is {spot.across:.0%} from the left and {spot.down:.0%} from the top, off "
         f"by {spot.mean:.1f} on average."
     )
-    if report.covered < _WELL_COVERED:
+    presets_own = with_preset and plain_passes is True
+    if report.covered < _WELL_COVERED and not presets_own:
         reasons.append(
             f"No photo of the fit showed the colours of {1 - report.covered:.0%} of this photo."
         )
     if report.passes:
         return tuple(reasons)
-    if report.best_lut.passes and report.covered < _WELL_COVERED:
+    if report.best_lut.passes and presets_own:
+        reasons.append(
+            "With no preset this photo passes, so it is the preset's own LUT that is off. Export "
+            "its chart and convert it again. If that changes nothing, the preset sets something "
+            "the chart cannot show, such as a camera profile or a white balance."
+        )
+    elif report.best_lut.passes and with_preset and plain_passes is None:
+        reasons.append(
+            "A LUT could do better on these colours. This photo was not judged with no preset, so "
+            "it is not known whether the matching LUT or the preset's own is off."
+        )
+    elif report.best_lut.passes and report.covered < _WELL_COVERED:
         reasons.append("A LUT could do better on these colours: more photos with them would help.")
     elif report.best_lut.passes:
         reasons.append(
@@ -306,6 +344,8 @@ class _Group:
     exports: dict[str, Path]
     photos: list[PhotoReport] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
+    #: What is worth saying and leaves the verdict alone.
+    notes: list[str] = field(default_factory=list)
 
 
 def make_report(
@@ -331,26 +371,33 @@ def make_report(
             "on.",
             hint="Use the folder of RAW files the LUT was fitted with.",
         )
-    groups, problems = _groups(exports, photos, presets)
-    for group in groups:
-        for name in group.exports:
-            photo = next(each for each in photos if each.name == name)
-            if photo.render.sha256 in held:
-                continue
-            if group.preset is not None:
+    groups, problems = _groups(exports, photos, presets, match)
+    untouched = groups[0]
+    for photo in photos:
+        if photo.render.sha256 in held:
+            continue
+        if photo.render.sha256 not in fitted:
+            untouched.notes.append(
+                f"{photo.name} is not judged: the fit neither used it nor held it out."
+            )
+        for group in groups[1:]:
+            if photo.name in group.exports:
                 known = "was in the fit" if photo.render.sha256 in fitted else "is new to it"
                 group.problems.append(
-                    f"{name} {known}, so it is not judged. Fit the LUT again: it then holds out "
-                    "every photo that was exported with a preset."
+                    f"{photo.name} {known}, so it is not judged. Fit the LUT again: it then holds "
+                    "out every photo that was exported with a preset."
                 )
-    for name in [each.name for each in match.held_out if each.sha256 not in _shas(judged)]:
-        groups[0].problems.append(f"{name} was held out of the fit, and its RAW file is missing.")
+    for gone in [each for each in match.held_out if each.sha256 not in _shas(judged)]:
+        for group in groups if gone.with_preset else [untouched]:
+            group.problems.append(
+                f"{gone.name} was held out of the fit, and its RAW file is missing."
+            )
     for photo in judged:
-        if photo.name not in groups[0].exports:
-            groups[0].problems.append(f"{photo.name} has no export in {UNTOUCHED}.")
+        if photo.name not in untouched.exports:
+            untouched.problems.append(f"{photo.name} has no export in {UNTOUCHED}.")
         _judge(photo, [group for group in groups if photo.name in group.exports], match)
         say(f"{photo.name}: compared.")
-    return Report(match, tuple(_verdict(group, groups[0]) for group in groups), tuple(problems))
+    return Report(match, tuple(_verdict(group, untouched) for group in groups), tuple(problems))
 
 
 def _shas(photos: Sequence[Photo]) -> set[str]:
@@ -358,24 +405,65 @@ def _shas(photos: Sequence[Photo]) -> set[str]:
 
 
 def _groups(
-    exports: Path, photos: Sequence[Photo], presets: Path | None
+    exports: Path, photos: Sequence[Photo], presets: Path | None, match: MatchingLut
 ) -> tuple[list[_Group], list[str]]:
+    """The folders to judge, no preset first, with what is missing from each or unknown in it.
+
+    Every preset is expected to have the photos that any preset has, or had when the LUT was
+    fitted. A photo that no preset ever had cannot be known here.
+    """
     names = [photo.name for photo in photos]
-    groups = [_Group(None, None, find_exports(exports / UNTOUCHED, names))]
-    problems = []
-    for folder in preset_folders(exports):
-        found = find_exports(folder, names)
+    folder = untouched_folder(exports)
+    untouched = _Group(None, None, find_exports(folder, names))
+    # Which photos belong here is in the LUT's record, so a file too many hides nothing.
+    untouched.notes += [
+        f"{path.name} in {UNTOUCHED} matches no RAW file." for path in find_strays(folder, names)
+    ]
+    groups = [untouched]
+    problems = [f"{path}: it is in no preset's folder." for path in find_strays(exports, ())]
+    folders = {folder: find_exports(folder, names) for folder in preset_folders(exports)}
+    once = {each.sha256 for each in match.held_out if each.with_preset}
+    exported = set().union(*folders.values())
+    expected = exported | {photo.name for photo in photos if photo.render.sha256 in once}
+    for folder, found in folders.items():
+        strays = [
+            f"{path.name} matches no RAW file, so it is not judged."
+            for path in find_strays(folder, names)
+        ]
         if not found:
-            problems.append(f"{folder.name}: it holds no export of these photos.")
+            problems.append(" ".join([f"{folder.name}: it holds no export of a photo.", *strays]))
             continue
         if presets is None:
             problems.append(f"{folder.name}: no folder with the presets' LUTs was named.")
             continue
         try:
-            groups.append(_Group(folder.name, read_cube(presets / f"{folder.name}.cube"), found))
+            group = _Group(folder.name, read_cube(presets / f"{folder.name}.cube"), found)
         except LutError as error:
             problems.append(f"{folder.name}: {error.message}")
+            continue
+        group.problems += [
+            f"{name} has no export with this preset, and "
+            + ("has one with another." if name in exported else "had one when the LUT was fitted.")
+            for name in sorted(expected - found.keys())
+        ]
+        group.problems += strays
+        groups.append(group)
+    problems += _without_folder(presets, folders)
     return groups, problems
+
+
+def _without_folder(presets: Path | None, folders: Collection[Path]) -> list[str]:
+    """The presets' LUTs that no folder of exports is named for."""
+    if presets is None:
+        return []
+    known = {folder.name.casefold() for folder in folders}
+    return [
+        f"{path.stem}: no folder of exports has this name, so its LUT is not judged."
+        for path in sorted(presets.glob("*.cube"))
+        if not path.name.startswith(".")
+        and path.stem.casefold() not in known
+        and not record_path(path).exists()
+    ]
 
 
 def _judge(photo: Photo, groups: Sequence[_Group], match: MatchingLut) -> None:
@@ -411,19 +499,32 @@ def compare_exports(
     if not exports:
         return
     base, plain, developed = _developed(photo, [lut for _, lut in exports], match)
-    for (export, _), (fine, result, without) in zip(exports, developed, strict=True):
+    plain_passes: bool | None = None
+    for (export, lut), (fine, result, without) in zip(exports, developed, strict=True):
         try:
             check_same_photo(photo, export)
-            picture = reduce_picture(read_rgb16(export))
+            picture = reduce_picture(read_rgb16(export), step=base.step)
             brought, inside = align(base, picture, photo.name).bring(
                 picture.colours, base.colours.shape
             )
+            _check_whole(photo.name, inside)
         except LutError as error:
             yield error
             continue
         whole = halve(inside[..., None].astype(np.float32))[..., 0] == 1
         theirs = halve(brought)
-        found = compare(result, without, plain, theirs, whole, match.coverage)
+        found = compare(
+            result,
+            without,
+            plain,
+            theirs,
+            whole,
+            match.coverage,
+            with_preset=lut is not None,
+            plain_passes=plain_passes,
+        )
+        if lut is None:
+            plain_passes = found.passes
         reasons = found.reasons
         seen = next(each for each in match.held_out if each.sha256 == photo.render.sha256)
         if near := near_in_time(seen, match.fitted, _SAME_SCENE):
@@ -437,6 +538,19 @@ def compare_exports(
             _in_8_bits(brought),
             delta_e(result, theirs),
             whole,
+        )
+
+
+def _check_whole(name: str, inside: Mask) -> None:
+    """Refuse an export that lacks too much of the photo for the figures to speak for it."""
+    height, width = inside.shape
+    frame = round(max(height, width) * FRAME)
+    lacking = 1 - float(inside[frame : height - frame, frame : width - frame].mean())
+    if lacking > _MOST_LACKING:
+        raise PairError(
+            f"{name}: the export lacks {lacking:.1%} of the photo at its borders, and at most "
+            f"{_MOST_LACKING:.0%} may be missing.",
+            hint="Undo any crop and export the photo again.",
         )
 
 
@@ -463,28 +577,33 @@ def _developed(photo: Photo, luts: Sequence[Lut | None], match: MatchingLut) -> 
 def _verdict(group: _Group, untouched: _Group) -> PresetReport:
     """One photo that fails fails the preset. With one missing, nothing else can pass it."""
     photos = tuple(group.photos)
+    unjudged = tuple(group.problems) or (() if photos else ("No photo was judged.",))
     failed = [photo for photo in photos if not photo.passes]
     reasons = []
     if failed:
         verdict = _FAILS
         reasons.append(f"{_names(failed)} of {len(photos)} judged: the pass mark is not met.")
-    elif group.problems or not photos:
+    elif unjudged:
         verdict = _UNDECIDED
     else:
         verdict = _PASSES
-        reasons.append(f"All {len(photos)} photos meet the pass mark.")
+        # The names are for a person to check: a photo that was never exported leaves no trace.
+        reasons.append(f"Every photo judged meets the pass mark: {_names(photos)}.")
+        if len(photos) == 1:
+            reasons.append("That is one photo, which is little to judge by.")
     if group.preset is not None and failed:
         plain = {photo.name for photo in untouched.photos if photo.passes}
         alone = [photo for photo in failed if photo.name in plain]
         if alone:
             reasons.append(
-                f"With no preset {_names(alone)} pass, so what differs is the preset's own LUT."
+                f"With no preset these pass: {_names(alone)}. So what differs is the preset's own "
+                "LUT."
             )
     if looks := [photo for photo in photos if photo.look]:
         reasons.append(f"Look at {_names(looks)}: the figures pass, and the eye may not.")
-    if not photos and not group.problems:
-        reasons.append("No photo was judged.")
-    return PresetReport(group.preset, verdict, (*reasons, *group.problems), photos)
+    return PresetReport(
+        group.preset, verdict, (*reasons, *unjudged, *group.notes), photos, unjudged
+    )
 
 
 def _names(photos: Sequence[PhotoReport]) -> str:

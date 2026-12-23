@@ -609,6 +609,16 @@ def test_a_folder_outside_the_rolls_is_rendered_and_only_read(
     assert render_folder(settings, folder).reused == 3
 
 
+def test_the_files_macos_writes_beside_the_photos_are_no_photos(
+    settings: Settings, folder: Path
+) -> None:
+    (folder / "._c.nef").write_bytes(b"no photo")
+
+    summary = render_folder(settings, folder)
+
+    assert [each.name for each in summary.files] == ["a.raf", "b.RAF", "c.nef"]
+
+
 def test_files_of_a_folder_can_be_named(settings: Settings, folder: Path) -> None:
     summary = render_folder(settings, folder, ["c"])
     assert [each.name for each in summary.files] == ["c.nef"]

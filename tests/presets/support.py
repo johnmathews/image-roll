@@ -12,8 +12,7 @@ from numpy.typing import NDArray
 
 from image_roll.config import Settings
 from image_roll.lut.chart import chart_pixels
-from image_roll.lut.convert import CHART_NAME
-from image_roll.lut.matching import UNTOUCHED
+from image_roll.lut.matching import CHART_NAME, UNTOUCHED
 from image_roll.presets.check import Done, check_presets
 from image_roll.presets.record import Check, PhotoCheck, PresetCheck
 from image_roll.render.run import (
@@ -109,7 +108,7 @@ class Shoot:
     ) -> RenderSummary:
         """In place of darktable: writes the renders where the render stage would."""
         results: list[FileResult] = []
-        for raw in sorted(folder.glob("*.RAF")):
+        for raw in sorted(folder.glob("[!.]*.RAF")):
             result: FileResult
             if raw.name in self.fails:
                 result = NotRendered(raw.name, self.fails[raw.name])

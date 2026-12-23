@@ -25,11 +25,14 @@ from image_roll.lut.matching import (
     choose_held_out,
     find_exports,
     find_photos,
+    find_strays,
     fit_matching,
     near_in_time,
+    preset_folders,
     read_matching,
     read_render,
     record_path,
+    untouched_folder,
     write_matching,
 )
 from image_roll.render.recipe import RECIPE
@@ -56,7 +59,7 @@ def match_for(model: str = "One", recipe: str = RECIPE.identity) -> MatchingLut:
         recipe,
         "5.8.0",
         (Seen("A", "a" * 64, NOON, 1.25),),
-        (Seen("B", "b" * 64, None),),
+        (Seen("B", "b" * 64, None, with_preset=True),),
         Coverage(cells),
     )
 
@@ -211,6 +214,107 @@ def test_folders_that_do_not_say_which_photo_is_which_are_refused(tmp_path: Path
     (shoot.raws / "p1.DNG").write_bytes(b"another")
     with pytest.raises(MatchError, match="have one name"):
         find_photos(shoot.raws, shoot.renders, RECIPE.identity)
+
+
+def test_one_raw_file_under_two_names_is_refused(tmp_path: Path) -> None:
+    """One of them could be fitted and the other judged."""
+    shoot = Shoot(tmp_path)
+    shoot.add_raw("P1", SMALL)
+    (shoot.raws / "P1 copy.RAF").write_bytes((shoot.raws / "P1.RAF").read_bytes())
+
+    with pytest.raises(MatchError, match=r"P1 copy\.RAF and P1\.RAF are the same photo"):
+        find_photos(shoot.raws, shoot.renders, RECIPE.identity)
+
+
+def test_the_hidden_files_macos_leaves_are_no_photos(tmp_path: Path) -> None:
+    shoot = Shoot(tmp_path)
+    shoot.add_raw("P1", SMALL)
+    (shoot.raws / "._P1.RAF").write_bytes(b"not a photo")
+
+    found = find_photos(shoot.raws, shoot.renders, RECIPE.identity)
+
+    assert [photo.name for photo in found] == ["P1"]
+
+
+def test_files_among_the_exports_that_match_no_photo_are_found(tmp_path: Path) -> None:
+    for name in (
+        "P1.tif",
+        "P1.xmp",
+        "P2-Edit.tif",
+        "P2.jpg",
+        "P9.TIFF",
+        "image-roll-chart.tif",
+        "Thumbs.db",
+        "._P1.tif",
+    ):
+        (tmp_path / name).touch()
+    (tmp_path / "folder.tif").mkdir()
+
+    found = find_strays(tmp_path, ["P1", "P2"])
+
+    assert [path.name for path in found] == ["P2-Edit.tif", "P2.jpg", "P9.TIFF"]
+
+
+def test_the_folder_with_no_preset_is_known_in_any_letter_case(tmp_path: Path) -> None:
+    (tmp_path / "No-Preset").mkdir()
+    (tmp_path / "Warm").mkdir()
+
+    assert untouched_folder(tmp_path) == tmp_path / "No-Preset"
+    assert preset_folders(tmp_path) == [tmp_path / "Warm"]
+
+
+def test_a_fit_names_the_files_it_could_not_place(tmp_path: Path) -> None:
+    """A preset's export that was renamed leaves its photo in the fit, so it has to be said."""
+    shoot = Shoot(tmp_path)
+    for number in range(3):
+        name, colours = f"P{number}", scene(number)
+        shoot.add_raw(name, develop(colours))
+        shoot.add_export(UNTOUCHED, name, develop(colours, film_look))
+    shoot.add_export(UNTOUCHED, "P7", SMALL)
+    shoot.add_export("Warm", "P0", SMALL)
+    shoot.add_export("Warm", "P1-Edit", SMALL)
+    write_tiff(shoot.exports / "P2.tif", SMALL)
+
+    fitted = fit_matching(find_photos(shoot.raws, shoot.renders, RECIPE.identity), shoot.exports)
+
+    assert [each.name for each in fitted.match.held_out if each.with_preset] == ["P0"]
+    assert any("P7.tif" in note for note in fitted.notes)
+    assert ["P2.tif" in each for each in fitted.problems] == [True, False]
+    assert ["P1-Edit.tif" in each for each in fitted.problems] == [False, True]
+
+
+def test_a_photo_that_does_not_agree_with_the_others_is_named(tmp_path: Path) -> None:
+    shoot = Shoot(tmp_path)
+    shas = {}
+    for number in range(6):
+        name, colours = f"P{number}", scene(number)
+        shas[name] = shoot.add_raw(name, develop(colours))
+        shoot.add_export(UNTOUCHED, name, develop(colours, film_look))
+    odd = max(shas, key=lambda name: shas[name])
+    dark = develop(scene(int(odd[1:])), lambda colours: film_look(np.asarray(colours) * 0.6))
+    shoot.add_export(UNTOUCHED, odd, dark)
+
+    fitted = fit_matching(find_photos(shoot.raws, shoot.renders, RECIPE.identity), shoot.exports)
+
+    assert [note.split()[0] for note in fitted.notes] == [odd]
+    assert "does not agree with the other photos" in fitted.notes[0]
+
+
+def test_a_fit_leaves_out_an_export_of_another_photo_by_its_exif(tmp_path: Path) -> None:
+    shoot = Shoot(tmp_path)
+    shas = {}
+    for number in range(3):
+        name, colours = f"P{number}", scene(number)
+        shas[name] = shoot.add_raw(name, develop(colours))
+        shoot.add_export(UNTOUCHED, name, develop(colours, film_look))
+    wrong = max(shas, key=lambda name: shas[name])
+    pixels = develop(scene(int(wrong[1:])), film_look)
+    shoot.add_export(UNTOUCHED, wrong, pixels, taken="2026:12:01 10:00:01")
+
+    fitted = fit_matching(find_photos(shoot.raws, shoot.renders, RECIPE.identity), shoot.exports)
+
+    assert ["two photos" in str(error) for error in fitted.refused] == [True]
+    assert wrong not in {each.name for each in fitted.match.fitted}
 
 
 def test_a_render_must_say_its_recipe_and_its_camera(tmp_path: Path) -> None:

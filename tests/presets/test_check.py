@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -19,10 +20,17 @@ from image_roll.config import ENV_DARKTABLE_CLI, ENV_PHOTOS_ROOT, Settings
 from image_roll.heavy_work import BusyError, analysis_turn, render_turn
 from image_roll.lut.convert import read_exported_chart
 from image_roll.lut.cube import write_cube
-from image_roll.lut.errors import LutError
-from image_roll.lut.matching import UNTOUCHED, find_photos, fit_matching, read_matching
+from image_roll.lut.errors import LutError, MatchError
+from image_roll.lut.matching import (
+    CHART_NAME,
+    UNTOUCHED,
+    find_photos,
+    fit_matching,
+    read_matching,
+)
 from image_roll.lut.validate import compare_exports, make_report
 from image_roll.presets import check as check_module
+from image_roll.presets import folders as folders_module
 from image_roll.presets.check import ChartChange
 from image_roll.presets.errors import PresetCheckError
 from image_roll.presets.files import matching_folder, results_folder, store_result
@@ -36,6 +44,7 @@ from tests.presets.support import (
     NAMES,
     WITH_PRESET,
     Shoot,
+    after,
     content,
     photo,
     preset,
@@ -301,14 +310,88 @@ def test_a_chart_the_editor_changed_needs_a_decision(
         assert "--correct" in (photo(check, "Warm", "P2").hint or "")
 
 
-def test_a_folder_beside_the_exports_is_no_preset(shoot: Shoot) -> None:
+def test_the_folders_as_they_come_from_the_editors_computer(shoot: Shoot) -> None:
+    """docs/presets.md §2: the chart lies with the RAW files, and a third folder beside them."""
     beside = shoot.settings.presets / "exposure-test"
     beside.mkdir()
     (beside / "P2.tif").write_bytes(b"not looked at")
+    (beside / "P9.RAF").write_bytes(b"not looked at")
+    (shoot.settings.preset_raws / CHART_NAME).write_bytes(b"the chart")
+    for folder in (shoot.settings.preset_raws, shoot.settings.preset_exports / "Warm"):
+        # macOS writes these on some disks.
+        (folder / "._P2.RAF").write_bytes(b"no photo")
+        (folder / "._P2.tif").write_bytes(b"no photo")
+
+    done = shoot.check()
+
+    assert {each.name for each in done.check.presets} == {None, "Warm", "Green"}
+    assert preset(done.check, "Warm").state is State.PASSES
+    assert {each.name for each in preset(done.check, "Warm").photos} == set(WITH_PRESET)
+    assert done.notes == ()
+
+
+def test_the_folder_with_no_preset_is_known_in_any_letter_case(shoot: Shoot) -> None:
+    exports = shoot.settings.preset_exports
+    (exports / UNTOUCHED).rename(exports / "aside")
+    (exports / "aside").rename(exports / "No-Preset")
 
     check = shoot.check().check
 
     assert {each.name for each in check.presets} == {None, "Warm", "Green"}
+    assert preset(check, "Warm").state is State.PASSES
+
+
+def test_two_folders_with_no_preset_stop_it_before_the_renders(
+    shoot: Shoot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    error = MatchError("a and b are both for exports with no preset.", hint="Keep the right one.")
+    monkeypatch.setattr(folders_module, "untouched_folder", Mock(side_effect=error))
+
+    with pytest.raises(MatchError, match="both for exports with no preset"):
+        check_module.check_presets(shoot.settings, render=_never)
+
+    check = read_check(shoot.settings)
+    assert check is not None
+    assert check.stopped is not None
+    assert "both for exports" in check.stopped.message
+
+
+def test_an_export_in_another_format_is_named_and_never_a_pass(shoot: Shoot) -> None:
+    export = shoot.settings.preset_exports / "Warm" / "P5.tif"
+    export.rename(export.with_suffix(".jpg"))
+
+    check = shoot.check().check
+
+    found = photo(check, "Warm", "P5")
+    assert found.state is State.NOT_JUDGED
+    assert "P5.jpg is no TIFF" in (found.reason or "")
+    assert preset(check, "Warm").state is State.NOT_JUDGED
+
+
+def test_an_export_in_no_presets_folder_is_said(shoot: Shoot) -> None:
+    shoot.export("", "P2", develop(scene(61), after(warm)))
+
+    assert any("P2.tif is in no preset's folder" in note for note in shoot.check().notes)
+
+
+def test_one_photo_under_two_names_stops_it(shoot: Shoot) -> None:
+    """One could be in the fit and the other judge it."""
+    raws = shoot.settings.preset_raws
+    (raws / "P7.RAF").write_bytes(content("P1"))
+    shoot.renders["P7"] = shoot.renders["P1"]
+
+    with pytest.raises(LutError, match="the same photo under two names"):
+        shoot.check()
+
+
+def test_an_export_that_lacks_part_of_the_photo_is_not_judged(shoot: Shoot) -> None:
+    whole = develop(scene(61), after(warm), shift=(1.5, -1), bend=0.001)
+    shoot.export("Warm", "P2", whole[:, : -(whole.shape[1] // 8)])
+
+    check = shoot.check().check
+
+    assert photo(check, "Warm", "P2").state is State.NOT_JUDGED
+    assert preset(check, "Warm").state is not State.PASSES
 
 
 # --- what stops a run ---
@@ -327,13 +410,13 @@ def test_no_exports_with_no_preset_stops_it_before_the_renders(shoot: Shoot) -> 
     assert check.stopped is not None
 
 
-@pytest.mark.parametrize("missing", ["lightroom-exports", "raw-copies"])
+@pytest.mark.parametrize("missing", ["lightroom-exports", "lightroom"])
 def test_a_missing_folder_is_named(settings: Settings, missing: str) -> None:
     for folder in (settings.preset_exports, settings.preset_raws):
         if folder.name != missing:
             folder.mkdir(parents=True)
 
-    with pytest.raises(PresetCheckError, match=missing):
+    with pytest.raises(PresetCheckError, match=f"no folder .*/{missing} with"):
         check_module.check_presets(settings)
 
     assert not settings.preset_check.exists()

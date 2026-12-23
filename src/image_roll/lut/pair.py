@@ -79,15 +79,22 @@ def fine_step(size: tuple[int, int]) -> int:
 
 
 def reduce_picture(
-    pixels: NDArray[np.uint16], *, luts: Sequence[Lut] = (), clipping: bool = False
+    pixels: NDArray[np.uint16],
+    *,
+    luts: Sequence[Lut] = (),
+    clipping: bool = False,
+    step: int | None = None,
 ) -> Picture:
     """The picture with ``luts`` applied one after the other, reduced to the fine size.
 
     The LUTs are applied to every pixel and the result is averaged, as in a finished picture
     seen at that size. It is worked on in bands, so no second full picture is held.
+
+    ``step`` is for the second picture of a pair: the first one's, for only pictures reduced
+    alike can be laid on one another, and a few pixels more or less can change the step.
     """
     height, width = pixels.shape[:2]
-    step = fine_step((width, height))
+    step = step or fine_step((width, height))
     rows, columns = height // step, width // step
     colours = np.empty((rows, columns, 3), dtype=np.float32)
     black = np.empty(colours.shape, dtype=np.uint8) if clipping else None
@@ -180,8 +187,10 @@ def align(first: Picture, second: Picture, name: str) -> Alignment:
     """Find how the second picture lies on the first. ``name`` is the photo's, for messages.
 
     Raises :class:`PairError` when the two are not the same photo, or when they differ by more
-    than a small smooth movement.
+    than a small smooth movement. Both must have been reduced by one step.
     """
+    if first.step != second.step:
+        raise ValueError(f"reduced by {first.step} and by {second.step}: give both one step")
     _check_sizes(first, second, name)
     height = min(first.colours.shape[0], second.colours.shape[0])
     width = min(first.colours.shape[1], second.colours.shape[1])
@@ -243,9 +252,8 @@ def _check_sizes(first: Picture, second: Picture, name: str) -> None:
     sizes = f"{width} by {height} pixels, and the export {other_width} by {other_height}"
     most = max(width, height) * _MOST_SHIFT
     if abs(width - other_width) <= most and abs(height - other_height) <= most:
-        if first.step == second.step:
-            return
-    elif abs(width - other_height) <= most and abs(height - other_width) <= most:
+        return
+    if abs(width - other_height) <= most and abs(height - other_width) <= most:
         raise PairError(
             f"{name}: one picture is upright and the other on its side: the render is {sizes}.",
             hint="Turn the photo back and export it again.",

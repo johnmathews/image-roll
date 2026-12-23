@@ -9,9 +9,7 @@ from image_roll.lut.chart import Undo, read_chart
 from image_roll.lut.colour import delta_e
 from image_roll.lut.cube import Lut
 from image_roll.lut.errors import ExportError
-
-#: The chart's file name. The editor keeps it, so it is the same in every folder of exports.
-CHART_NAME = "image-roll-chart.tif"
+from image_roll.lut.matching import CHART_NAME
 
 
 @dataclass(frozen=True, slots=True, eq=False)

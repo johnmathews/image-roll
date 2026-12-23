@@ -63,7 +63,7 @@ def test_every_pipeline_path_hangs_off_the_root(tmp_path: Path) -> None:
     assert settings.heavy_work_lock == tmp_path / "10_cull" / ".heavy-work.lock"
     assert settings.render_scratch == tmp_path / "10_cull" / "render-scratch"
     assert settings.presets == tmp_path / "presets"
-    assert settings.preset_raws == tmp_path / "presets" / "raw-copies"
+    assert settings.preset_raws == tmp_path / "presets" / "lightroom"
     assert settings.preset_exports == tmp_path / "presets" / "lightroom-exports"
     assert settings.preset_check == tmp_path / "10_cull" / "preset-check"
     assert not {settings.presets, settings.preset_check} & set(settings.layout())

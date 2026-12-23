@@ -36,3 +36,13 @@ A script broke twenty guards, one at a time. Two were not noticed at first, the 
 1. Whether the recipe keeps undoing exposure compensation.
 2. Whether a photo that passes with a mark should fail.
 3. The first fit to real exports.
+4. The photo for the exposure test, which decides the first point ([docs/matching.md](../docs/matching.md) §7).
+
+## 7. What an independent review found
+
+Eleven findings, all confirmed, on a made-up set of 15 photos and two presets. The ones to remember:
+
+1. **A preset passed when one of its two photos was missing.** The report looked at the exports that were there, and never asked which should be. Now it compares the presets with one another and with what was there at the time of the fit, and it names the photos a pass rests on. A photo that was never exported at all still leaves no trace.
+2. **A renamed export vanished without a word.** Every TIFF that matches no photo is now named.
+3. **Tests that only see the right answer miss an exchanged order.** A preset's LUT applied before the matching LUT gave nearly the same colours in the first tests. The new test uses a preset that exchanges red and blue.
+4. **"Nothing else is left out" was not true.** Pixels the export lacks after it is moved were dropped too. The report now says which share was judged.

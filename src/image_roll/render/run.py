@@ -230,7 +230,10 @@ def render_folder(
             raws = sorted(
                 path
                 for path in folder.iterdir()
-                if classify(path)[0] is FileKind.RAW and path.is_file()
+                # macOS writes a "._" file beside each file on some disks. It is no photo.
+                if not path.name.startswith(".")
+                and classify(path)[0] is FileKind.RAW
+                and path.is_file()
             )
         except OSError as error:
             raise RenderError(

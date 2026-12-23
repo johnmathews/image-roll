@@ -254,7 +254,7 @@ class Settings:
     @property
     def preset_raws(self) -> Path:
         """Copies of the RAW files that were exported."""
-        return self.presets / "raw-copies"
+        return self.presets / "lightroom"
 
     @property
     def preset_exports(self) -> Path:

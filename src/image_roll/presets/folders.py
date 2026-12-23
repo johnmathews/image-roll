@@ -11,14 +11,18 @@ from pathlib import Path
 from image_roll.catalogue.formats import classify
 from image_roll.catalogue.models import FileKind
 from image_roll.config import Settings
-from image_roll.lut.convert import CHART_NAME
-from image_roll.lut.errors import LutError
-from image_roll.lut.matching import find_exports
+from image_roll.lut.errors import LutError, MatchError
+from image_roll.lut.matching import (
+    CHART_NAME,
+    find_exports,
+    find_strays,
+    preset_folders,
+    untouched_folder,
+)
 from image_roll.presets.errors import PresetCheckError
 from image_roll.presets.files import matching_folder, results_folder
 from image_roll.render.run import AREA, OUTSIDE, is_within
 
-_EXPORT_SUFFIXES = frozenset({".tif", ".tiff"})
 EVERY_STEP = "docs/presets.md §2 has every step."
 
 
@@ -31,6 +35,7 @@ def check_apart(settings: Settings) -> None:
     exports = settings.preset_exports
     theirs = [
         settings.presets,
+        *_folders_in(settings.presets),
         settings.preset_raws,
         exports,
         *_folders_in(exports),
@@ -104,6 +109,8 @@ class Exports:
     fault: LutError | None = None
     #: TIFFs that no RAW copy has the name of.
     strangers: tuple[str, ...] = ()
+    #: By photo, the file that has its name and is no TIFF.
+    other_kinds: dict[str, Path] = field(default_factory=dict)
 
     @property
     def id(self) -> str:
@@ -114,6 +121,15 @@ class Exports:
         return (self.folder / CHART_NAME).is_file()
 
 
+def read_all_exports(exports: Path, photos: Sequence[str]) -> tuple[Exports, list[Exports]]:
+    """The folder with no preset, and one for each preset."""
+    try:
+        untouched = read_exports(untouched_folder(exports), None, photos)
+    except MatchError as error:  # Two folders are named for it.
+        untouched = Exports(exports, None, fault=error)
+    return untouched, [read_exports(each, each.name, photos) for each in preset_folders(exports)]
+
+
 def read_exports(folder: Path, name: str | None, photos: Sequence[str]) -> Exports:
     found = Exports(folder, name)
     try:
@@ -121,16 +137,12 @@ def read_exports(folder: Path, name: str | None, photos: Sequence[str]) -> Expor
     except LutError as error:
         found.fault = error
         return found
-    known = {photo.casefold() for photo in photos} | {Path(CHART_NAME).stem.casefold()}
-    found.strangers = tuple(
-        sorted(
-            path.stem
-            for path in folder.iterdir()
-            if path.suffix.lower() in _EXPORT_SUFFIXES
-            and not path.name.startswith(".")
-            and path.stem.casefold() not in known
-        )
-    )
+    by_name = {photo.casefold(): photo for photo in photos}
+    strays = find_strays(folder, photos)
+    found.other_kinds = {
+        by_name[path.stem.casefold()]: path for path in strays if path.stem.casefold() in by_name
+    }
+    found.strangers = tuple(path.stem for path in strays if path.stem.casefold() not in by_name)
     return found
 
 
@@ -149,7 +161,9 @@ def raw_copies(folder: Path) -> dict[str, Path]:
         return {
             path.stem: path
             for path in sorted(folder.iterdir())
-            if classify(path)[0] is FileKind.RAW and path.is_file()
+            if not path.name.startswith(".")
+            and classify(path)[0] is FileKind.RAW
+            and path.is_file()
         }
     except OSError as error:
         raise PresetCheckError(

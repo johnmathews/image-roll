@@ -13,16 +13,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from image_roll.lut.chart import Undo, change_from_chart, undo_change, write_chart
-from image_roll.lut.convert import CHART_NAME as CHART_NAME
 from image_roll.lut.convert import convert_chart, read_exported_chart
 from image_roll.lut.cube import Lut, write_cube
 from image_roll.lut.errors import CubeError, ExportError, LutError, MatchError
+from image_roll.lut.matching import CHART_NAME as CHART_NAME
 from image_roll.lut.matching import (
     UNTOUCHED,
     find_photos,
     fit_matching,
+    is_untouched,
     matching_name,
     read_matching,
+    record_path,
+    untouched_folder,
     write_matching,
 )
 from image_roll.lut.profile import read_profile
@@ -90,7 +93,8 @@ def register(subparsers: Subparsers) -> None:
         help="Measure how close the matching LUT and the presets come to the editor's exports.",
         description="Compare whole photos that were kept out of the fit with the editor's "
         "exports of them, with no preset and with each preset that was exported. Exits 1 when "
-        "something could not be judged. A preset that fails is a result, and exits 0.",
+        "something could not be judged. A preset that fails with every photo judged is a "
+        "result, and exits 0.",
     )
     _add_folders(report)
     report.add_argument(
@@ -100,6 +104,9 @@ def register(subparsers: Subparsers) -> None:
         "--presets", type=Path, help="the folder with the presets' .cube files from `lut convert`"
     )
     report.add_argument("--out", type=Path, required=True, help="the .json file to write")
+    report.add_argument(
+        "--replace", action="store_true", help="write over a report that is already there"
+    )
     report.set_defaults(plain_handler=run_report)
 
     profile = actions.add_parser(
@@ -138,7 +145,8 @@ def run_convert(args: argparse.Namespace) -> int:
     exports: Path = args.exports
     if not exports.is_dir():
         raise ExportError(f"{exports} is not a folder.", hint="Name the folder of exports.")
-    untouched_path = exports / UNTOUCHED / CHART_NAME
+    _check_outside(args.out, exports)
+    untouched_path = untouched_folder(exports) / CHART_NAME
     if not untouched_path.is_file():
         raise ExportError(
             f"{untouched_path} is missing: the chart exported with no preset.",
@@ -149,7 +157,7 @@ def run_convert(args: argparse.Namespace) -> int:
 
     presets = []
     for folder in sorted(path for path in exports.iterdir() if path.is_dir()):
-        if folder.name == UNTOUCHED or folder.name.startswith("."):
+        if is_untouched(folder) or folder.name.startswith("."):
             continue
         if (folder / CHART_NAME).is_file():
             presets.append(folder)
@@ -226,6 +234,7 @@ def _decide(untouched: Lut, args: argparse.Namespace) -> Undo | None:
 
 def run_fit(args: argparse.Namespace) -> int:
     """Fit and write a matching LUT. A photo that cannot be used is named, and the rest are."""
+    _check_outside(args.out, args.raws, args.renders, args.exports)
     photos = find_photos(args.raws, args.renders, RECIPE.identity)
     out = _folder(args.out)
     _check_free(out / matching_name(photos[0].render), args)
@@ -238,8 +247,10 @@ def run_fit(args: argparse.Namespace) -> int:
         print(f"  {note}")
     for error in fitted.refused:
         print(f"error: left out of the fit: {error}", file=sys.stderr)
+    for problem in fitted.problems:
+        print(f"error: not used: {problem}", file=sys.stderr)
     print("Next: image-roll lut report. Only that says how good the LUT is.")
-    return 1 if fitted.refused else 0
+    return 1 if fitted.refused or fitted.problems else 0
 
 
 def run_report(args: argparse.Namespace) -> int:
@@ -247,6 +258,14 @@ def run_report(args: argparse.Namespace) -> int:
     out: Path = args.out
     if out.suffix.lower() != ".json" or out.is_dir():
         raise MatchError(f"{out} is not the name of a .json file.", hint="End it in .json.")
+    _check_outside(out.parent, args.raws, args.renders, args.exports)
+    record = record_path(args.match)
+    if out.name.lower().endswith(".cube.json") or _same(out, record):
+        raise MatchError(
+            f"{out} is the name of a matching LUT's record, and the LUT is of no use without it.",
+            hint="Give the report another name, such as report.json.",
+        )
+    _check_free(out, args)
     match = read_matching(args.match)
     photos = find_photos(args.raws, args.renders, match.recipe)
     report = make_report(match, photos, args.exports, args.presets, say=print)
@@ -261,8 +280,8 @@ def run_report(args: argparse.Namespace) -> int:
     for problem in report.problems:
         print(f"error: not judged: {problem}", file=sys.stderr)
     print(f"Wrote {out}.")
-    undecided = any(preset.verdict == "undecided" for preset in report.presets)
-    return 1 if report.problems or undecided else 0
+    unjudged = any(preset.unjudged for preset in report.presets)
+    return 1 if report.problems or unjudged else 0
 
 
 def _print_preset(preset: PresetReport) -> None:
@@ -308,11 +327,29 @@ def _write(args: argparse.Namespace, name: str, lut: Lut) -> None:
     print(f"Wrote {path}.")
 
 
+def _check_outside(out: Path, *inputs: Path) -> None:
+    """Refuse to write into a folder that is only read, by whatever link or letter case."""
+    whole = out.resolve()
+    for folder in inputs:
+        if any(_same(place, folder) for place in (whole, *whole.parents)):
+            raise MatchError(
+                f"{out} is in {folder}, which this command only reads.",
+                hint="Name a folder outside it with --out.",
+            )
+
+
+def _same(one: Path, other: Path) -> bool:
+    try:
+        return one.samefile(other)
+    except OSError:
+        return False
+
+
 def _check_free(path: Path, args: argparse.Namespace) -> None:
     if path.exists() and not args.replace:
         raise CubeError(
             f"{path} already exists, and is not replaced.",
-            hint="Add --replace to write over it, or name another folder with --out.",
+            hint="Add --replace to write over it, or give another place with --out.",
         )
 
 

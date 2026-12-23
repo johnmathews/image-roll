@@ -81,6 +81,17 @@ def test_each_preset_folder_becomes_a_cube_file(
     assert "notes: skipped" in said
 
 
+def test_the_folder_with_no_preset_is_no_preset_in_any_letter_case(
+    exports: Path, out: Path
+) -> None:
+    add(exports, "No-Preset", unchanged)
+    add(exports, "Warm film", film_look)
+
+    assert convert(exports, out) == 0
+
+    assert [path.name for path in out.iterdir()] == ["Warm film.cube"]
+
+
 def test_an_altered_chart_stops_the_run_and_offers_the_correction(
     exports: Path, out: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

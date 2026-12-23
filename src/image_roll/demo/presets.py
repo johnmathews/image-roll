@@ -21,8 +21,7 @@ from image_roll.config import Settings
 from image_roll.demo.scenes import SCENES
 from image_roll.lut.chart import chart_pixels
 from image_roll.lut.colour import srgb_profile
-from image_roll.lut.convert import CHART_NAME
-from image_roll.lut.matching import UNTOUCHED
+from image_roll.lut.matching import CHART_NAME, UNTOUCHED
 from image_roll.presets.check import Done, check_presets
 from image_roll.render.run import (
     AREA,

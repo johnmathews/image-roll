@@ -21,15 +21,16 @@ image-roll lut report <raws> <renders> <exports> --match <luts>/<camera>.<recipe
 
 | Folder | What is in it |
 | --- | --- |
-| `<raws>` | the same copies of the RAW files that Lightroom exported, and no others |
+| `<raws>` | the same copies of the RAW files that Lightroom exported, and no other RAW files. The chart may lie there |
 | `<renders>` | image-roll's renders of them. `render --from` writes them to `renders-v1/outside/` in the preview cache ([render.md](render.md) §2) |
 | `<exports>` | `lightroom-exports`, with one folder per preset and `no-preset` |
 
-1. `lut` commands only read these folders. They need no dataset, only all three folders on one computer.
+1. `lut` commands only read these folders, and refuse an `--out` inside one, by a link either. They need no dataset, only all three folders on one computer.
 2. `fit` keeps a third of the photos out of the fit. `report` judges on those only.
-3. `fit` exits 1 when a photo could not be used. It names the photo, and fits the LUT to the rest.
-4. `report` exits 1 when something could not be judged. A preset that fails is a result, and exits 0.
-5. Fifteen pairs of 40 megapixels, on two cores of a container limited to 700 MB: `fit` took 4 minutes and peaked at 597 MB, `report` under a minute and 500 MB. One full-size picture is in memory at a time.
+3. `fit` exits 1 when a photo could not be used, or when a file among the presets' exports matches no RAW file. It names them, and fits the LUT to the rest.
+4. `report` exits 1 when something could not be judged, also when the preset fails already. A preset that fails with every photo judged is a result, and exits 0.
+5. A file that is there is replaced only with `--replace`. `report` never writes over a LUT's record.
+6. Fifteen pairs of 40 megapixels, on two cores of a container limited to 700 MB: `fit` took 4 minutes and peaked at 597 MB, `report` under a minute and 500 MB. One full-size picture is in memory at a time.
 
 ## 2. What a matching LUT holds for
 
@@ -38,12 +39,13 @@ One camera, by the make and model in the EXIF, and one render recipe with its en
 1. **Two files** belong together: `<make>-<model>.<recipe>.cube` and the record beside it, `<the same>.cube.json`. The record holds:
    - the camera, the recipe and the engine's version
    - the SHA-256 of the `.cube` file
-   - the photos of the fit and the photos held out, by name, checksum and capture time
+   - the photos of the fit and the photos held out, by name, checksum and capture time, and which of them had an export with a preset
    - which colours the photos of the fit showed
-2. **What is refused:** a render by another recipe, a photo from another camera, photos of two cameras in one fit, and a LUT without its own record.
-3. **How a photo's files are found.** The render by the SHA-256 of the RAW file and the recipe. The export by the RAW file's name, without its extension. The preset by the name of the export's folder.
+2. **What is refused:** a render by another recipe, a photo from another camera, photos of two cameras in one fit, one RAW file under two names, and a LUT without its own record.
+3. **How a photo's files are found.** The render by the SHA-256 of the RAW file and the recipe. The export by the RAW file's name, without its extension. The preset by the name of the export's folder. Hidden files, whose names start with a dot, are skipped.
 4. **What is refused among the exports:** a second export of one photo, such as `DSCF0074-2.tif`, and an export whose EXIF names another camera or capture time.
-5. **Which photos are held out.** The rule looks at no picture and no result, and the fit never opens an export it holds out:
+5. **What is named, and not used:** a TIFF among the exports that matches no RAW file, such as `DSCF0074-Edit.tif` or one outside the presets' folders, and a photo exported in another format.
+6. **Which photos are held out.** The rule looks at no picture and no result, and the fit never opens an export it holds out:
    - every photo that was exported with a preset too
    - then the photos with the lowest SHA-256 of the RAW file, until a third is reached
 
@@ -56,6 +58,7 @@ Two programs do not put a photo's pixels in the same places: the crop and the le
 3. One smooth movement is fitted to the patches: a shift, a stretch and the bend of a lens.
 4. The export is moved by it. Both are then averaged by 2 again. **Colours are compared at about 1,000 pixels on the long side**, where one pixel is the average of 8 by 8 pixels of a 40-megapixel photo.
 5. The outer 1% of the long side is left out along every border.
+6. Both pictures are averaged by the render's step, so a pixel more or less in the export changes nothing.
 
 **A pair is refused** when:
 
@@ -93,21 +96,29 @@ The LUT is a table of 33 by 33 by 33 colours. It follows the photos, and is othe
 
 **What is compared:** the render with the matching LUT, and then the preset's LUT, beside Lightroom's export. The LUTs are applied to every pixel of the full-size render. Then both pictures are reduced and laid on one another as in §3.
 
-**What is left out:** the outer 1% along the borders. Nothing else: edges, clipped places and colours the fit never saw all count.
+**What is left out:**
+
+- the outer 1% of the long side along each border, which is about 5% of a photo
+- pixels inside that frame that the export does not have, once it is laid on the render. A photo that lacks more than 1% this way is not judged. Real pairs lack none, because they move by less than the frame is wide.
+
+Everything else counts: edges, clipped places and colours the fit never saw. `judged` in the report file says which share of the photo that was.
 
 **The pass mark**, `PASS_MARK` in `validate.py`: a median of 2 or less and a 95th percentile of 5 or less, in CIEDE2000, on the one decimal that is shown. A difference shows from about 1.
 
 1. **Per preset** the verdict is one of:
    - `fails`: one photo is over the pass mark
    - `undecided`: no photo fails, and one could not be judged
-   - `passes`: every photo was judged and meets it
-2. **Per photo** the report gives the two figures, the same without the matching LUT, the kinds of colour with the direction each is off, and the worst place.
-3. **Why a photo fails** is told apart:
+   - `passes`: every photo known to belong to it was judged and meets it
+2. **Which photos belong to a preset:** those that any preset has an export of now, or had when the LUT was fitted. One that is missing, or a file that matches no photo, leaves the verdict open.
+3. **What the report cannot know:** that a photo was never exported with any preset. So it names the photos a pass rests on, and says when that is only one.
+4. **Per photo** the report gives the two figures, the same without the matching LUT, the kinds of colour with the direction each is off, and the worst place.
+5. **Why a photo fails** is told apart:
 
 | The report says | It means |
 | --- | --- |
 | a LUT could do better, more photos would help | the fit had not seen these colours |
 | the photos of the fit ask for something else | look at the photos `fit` named |
+| it is the preset's own LUT that is off | the photo passes with no preset: export the preset's chart again and convert it |
 | broad areas pass | noise or fine detail |
 | no LUT could make this photo pass | dark corners, a local change |
 
@@ -171,15 +182,16 @@ The recipe has no noise reduction, and the exports have it off. Measured with si
 | `camera`, `recipe`, `engine_version` | what the LUT holds for |
 | `pass_mark`, `frame_left_out` | the limits and the border left out |
 | `fitted`, `held_out`, `colours_covered` | the photos, and the share of the colour space the fit saw |
-| `presets[]` | `preset` (`null` for the matching LUT alone), `verdict`, `reasons`, `photos` |
+| `presets[]` | `preset` (`null` for the matching LUT alone), `verdict`, `reasons`, `photos`, and `unjudged`: each photo that could not be judged, and why |
 | `presets[].photos[]` | `name`, `sha256`, `passes`, `look`, `reasons`, and the fields below |
 | `score`, `without_matching` | `median` and `p95`, with the matching LUT and without it |
 | `best_lut` | the same if every colour had the best answer one LUT can give in this photo |
 | `broad` | the same for averages eight times as wide, where noise is gone |
+| `judged` | the share of the photo that was compared (§5) |
 | `covered` | the share of the photo whose colours the fit had seen |
 | `kinds[]` | `name`, `share`, `median` and `direction`, such as "darker and bluer" |
 | `worst_spot` | its middle, `across` and `down`, and its `side`, as shares of the photo, and its `mean` difference |
-| `not_judged` | folders that were left out, and why |
+| `not_judged` | presets, folders and files that were left out as a whole, and why |
 
 ## 7. Open: exposure compensation
 
@@ -188,6 +200,7 @@ The recipe leaves darktable's exposure step to its defaults, and those **undo th
 1. A photo taken at -1 EV came out 0.66 stops brighter than the camera's JPG. Rendered with that setting off, it came out 0.69 stops darker.
 2. If Lightroom does not undo it too, no LUT can follow both kinds of photo.
 3. Until this is decided, fit and judge with photos at 0 EV only.
+4. **One photo settles it:** the one in `exposure-test`, taken at about -1 or +1 EV and exported with no preset ([presets.md](presets.md) §2). Render it with `image-roll render --from exposure-test` and compare its brightness with the export's. When the gap is the same as in the 15 photos at 0 EV, Lightroom undoes the compensation too. When it differs by about 1 stop, Lightroom does not. No command makes this comparison yet, and `fit`, `convert` and `report` never look in that folder.
 
 A camera's dynamic-range mode (DR200, DR400) is a similar case. darktable brightens such a photo when the file names the mode. One file without it came out 1.2 stops darker than its JPG. DR100 avoids the question.
 

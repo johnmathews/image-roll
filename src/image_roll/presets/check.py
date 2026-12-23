@@ -26,17 +26,17 @@ from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.heavy_work import render_turn
 from image_roll.lut.chart import Undo, change_from_chart, undo_change
-from image_roll.lut.convert import CHART_NAME, convert_chart, read_exported_chart
+from image_roll.lut.convert import convert_chart, read_exported_chart
 from image_roll.lut.cube import Lut
 from image_roll.lut.errors import LutError
 from image_roll.lut.files import write_whole
 from image_roll.lut.matching import (
-    UNTOUCHED,
+    CHART_NAME,
     MatchingLut,
     Photo,
     find_photos,
+    find_strays,
     fit_matching,
-    preset_folders,
     read_matching,
     write_matching,
 )
@@ -56,7 +56,7 @@ from image_roll.presets.folders import (
     check_there,
     mark,
     raw_copies,
-    read_exports,
+    read_all_exports,
 )
 from image_roll.presets.record import (
     Alive,
@@ -179,13 +179,15 @@ class _Run:
         self._turn = turn
         self._raws = raw_copies(settings.preset_raws)
         exports = settings.preset_exports
-        self._untouched = read_exports(exports / UNTOUCHED, None, list(self._raws))
-        self._presets = [
-            read_exports(folder, folder.name, list(self._raws))
-            for folder in preset_folders(exports)
+        self._untouched, self._presets = read_all_exports(exports, list(self._raws))
+        self.notes += [
+            f"{shown(path.name)} is in no preset's folder, so it is not judged."
+            for path in find_strays(exports, ())
         ]
         #: The photos every preset is to be judged on: each that was exported with one of them.
-        self._wanted = sorted({name for preset in self._presets for name in preset.exports})
+        self._wanted = sorted(
+            {name for each in self._presets for name in (*each.exports, *each.other_kinds)}
+        )
         self._before = self._last_check()
         self.check = Check(datetime.now(UTC))
 
@@ -273,6 +275,13 @@ class _Run:
         """What the folders alone say against judging a photo."""
         if preset.fault is not None:
             return _unjudged(photo, preset.fault)
+        if (other := preset.other_kinds.get(photo)) is not None:
+            return PhotoCheck(
+                shown(photo),
+                State.NOT_JUDGED,
+                reason=f"The export {shown(other.name)} is no TIFF.",
+                hint=f"Export the photo as a 16-bit TIFF. {EVERY_STEP}",
+            )
         if photo not in preset.exports:
             return PhotoCheck(shown(photo), State.PHOTO_MISSING)
         if preset.name is not None and not preset.has_chart:
