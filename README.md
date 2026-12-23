@@ -33,7 +33,7 @@ This README records the design discussion and the decisions made so far (Decembe
 | 6 | The web UI is where I review groups and scores and **approve** moving files to the next stage. | Decided |
 | 7 | Lightroom presets on RAW via **preset → 3D LUT conversion** (approach 2). Close is good enough. | Decided |
 | 8 | immich-go does the upload (RAW+JPEG stacking). It has no watch mode, so a systemd `.path` unit starts it. | Decided |
-| 9 | Main RAW engine: darktable-cli for final renders, pinned at 5.8.0 with one full recipe, and rawpy for fast previews. image-roll's own code applies the LUTs ([ADR-0032](docs/adr/0032-darktable-renders-raw-files.md)). A test render on the guest still has to show that the memory is enough. | Decided |
+| 9 | Main RAW engine: darktable-cli for final renders, pinned at 5.8.0 with one full recipe, and rawpy for fast previews. image-roll's own code applies the LUTs ([ADR-0032](docs/adr/0032-darktable-renders-raw-files.md)). One render took 22 s and 1.8 GB on the guest. The render stage is built ([docs/render.md](docs/render.md)). | Decided |
 | 10 | **Camera-agnostic.** Fujifilm first, iPhone second. Camera-specific behaviour (e.g. matching LUTs) is keyed by camera make and model from EXIF, never hard-coded. | Decided |
 | 11 | **The unit of work is a shot, not a file.** A shot is a group of files from one capture: RAW+JPEG, RAW only, JPEG only, HEIC, or a Live Photo (HEIC + MOV). Culling decisions apply to the whole shot. | Decided |
 | 12 | **Videos are stored and tracked, but not analysed or edited** for now. They're catalogued at ingest and passed through to Immich. | Decided |
@@ -285,7 +285,7 @@ The order was set on 2026-12-17: finish the model signals, then RAW and presets,
 
    Motion blur told apart from missed focus did not separate on a real roll and stays open ([#15](https://github.com/johnmathews/image-roll/issues/15)).
 3. **Phase 2: composition scoring.** Done: the subject's placement and size, supporting and competing subjects (D-FINE-S), depth bands (MiDaS small) and an aesthetic score (NIMA), each with its weight on the sliders, and an overlay on the shot view that shows objects, the subject mask and the depth bands ([ADR-0027](docs/adr/0027-d-fine-s-finds-the-supporting-subjects.md) to [ADR-0030](docs/adr/0030-reviewer-preferences-live-in-the-catalogue.md)). A better subject model is left for later ([#86](https://github.com/johnmathews/image-roll/issues/86)).
-4. **Phase 3: RAW and presets.** Started on 2026-12-23 ([#94](https://github.com/johnmathews/image-roll/issues/94)): darktable-cli as the RAW engine (decision 9), the X100VI's matching LUT, HALD → LUT conversion of Lightroom presets, and the validation set with ΔE. The phase stops at rendering and comparing. Choosing a preset for a photo and sending a render to Immich come in Phase 4 ([#14](https://github.com/johnmathews/image-roll/issues/14)).
+4. **Phase 3: RAW and presets.** Started on 2026-12-23 ([#94](https://github.com/johnmathews/image-roll/issues/94)): darktable-cli as the RAW engine (decision 9), the X100VI's matching LUT, HALD → LUT conversion of Lightroom presets, and the validation set with ΔE. The render stage is built: `image-roll render` ([docs/render.md](docs/render.md)). The phase stops at rendering and comparing. Choosing a preset for a photo and sending a render to Immich come in Phase 4 ([#14](https://github.com/johnmathews/image-roll/issues/14)).
 5. **Phase 4: edits.** The Edit view: exposure, contrast and crop, then dodge and burn, the WebGL preview and the server-side render. [ADR-0024](docs/adr/0024-the-first-edit-view-edits-jpg-and-heic.md) limits the first version to JPG and HEIC because RAW development was to come later. RAW now comes first, so Phase 4 starts by asking John whether the first version edits RAW too.
 6. **iPhone ingest** stays deferred. Until a route is picked, `image-roll ingest <folder>` takes an exported folder.
 
@@ -356,6 +356,8 @@ image-roll/
     analysis/             ← previews, grouping, signals, scoring (CPU)
     promote/              ← copy kept shots to the outbox
     upload/               ← run immich-go
+    lut/                  ← Lightroom presets as LUTs
+    render/               ← RAW files to 16-bit TIFFs with darktable
     web/                  ← FastAPI review API, and serving the built review app
     demo/                 ← a drawn demo roll with every shot shape
   tests/                  ← mirrors the package; builders for synthetic rolls of every shot shape

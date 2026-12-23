@@ -1,6 +1,6 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-23. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. `image-roll-upload.timer` and the nudge after `READY` came later. The dot-file nudge passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) came on 2026-12-14 and has not run on the guest. The analysis with no network (§5) ran on the guest on 2026-12-17 (§8); §3.1 item 11 was timed there on 2026-12-18. §3.1 item 12 came on 2026-12-19 and has not run on the guest. **Supersedes:** none. **Covers:** `deploy/`.
+**Status:** draft. **Last updated:** 2026-12-23. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. `image-roll-upload.timer` and the nudge after `READY` came later. The dot-file nudge passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) came on 2026-12-14 and has not run on the guest. The analysis with no network (§5) ran on the guest on 2026-12-17 (§8); §3.1 item 11 was timed there on 2026-12-18. §3.1 items 12 and 13, §3.2 and §6.1 have not run on the guest. **Supersedes:** none. **Covers:** `deploy/`.
 
 > Purpose
 >
@@ -110,6 +110,36 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
     1. Run `image-roll init` (safe to run again) as the service user after the install to migrate at once, as in item 8.1, and read `PRAGMA user_version` back as 8.
     2. Every preference reads as its default until it is set: the depth bands are shaded in three hues. No settings change and no new model file.
     3. To back out, stop the units, copy the backup over the catalogue and install the previous release. A preference set since the upgrade goes with it.
+13. **The release with the render stage** (#94) adds `image-roll render` and its wrapper `deploy/bin/image-roll-render`. Nothing renders until someone runs it. No migration, and no new unit or timer.
+    1. Install darktable (§3.2), the wrapper (its line in §5) and the setting `IMAGE_ROLL_DARKTABLE_CLI` (§4). Without them everything else works as before.
+    2. While a render runs, an analysis is refused. A card inserted then is copied, and its roll stays `ingested` until `sudo image-roll-analyse --pending` (§6.1).
+    3. The sweep now also removes a roll's cached previews and renders when it retires the roll. The caches of rolls retired before this release stay: remove their folders under `<root>/10_cull/previews/v1/` by hand if the room is wanted.
+    4. To back out, install the previous release and delete `<root>/10_cull/previews/renders-v1/`.
+
+### 3.2 Install darktable
+
+`image-roll render` needs darktable 5.8.0 and refuses any other version ([ADR-0032](adr/0032-darktable-renders-raw-files.md)). Debian's package is older, so the server uses the official AppImage, unpacked. It needs about 1 GB on local disk.
+
+```bash
+cd "$(mktemp -d)"
+curl -fLO https://github.com/darktable-org/darktable/releases/download/release-5.8.0/Darktable-5.8.0-x86_64.AppImage
+echo '62dd003880061ca3840ec5087bfbf0a3873afffde55fedbd992a3a91d9607346  Darktable-5.8.0-x86_64.AppImage' | sha256sum -c     # expect: OK. Stop here when it is not
+chmod +x Darktable-5.8.0-x86_64.AppImage
+./Darktable-5.8.0-x86_64.AppImage --appimage-extract > /dev/null
+sudo install -d -o root -g root -m 755 /opt/darktable-5.8.0
+sudo cp -R squashfs-root /opt/darktable-5.8.0/
+sudo chown -R root:root /opt/darktable-5.8.0
+sudo chmod -R u=rwX,go=rX /opt/darktable-5.8.0
+rm -r squashfs-root Darktable-5.8.0-x86_64.AppImage
+
+sudo -u image-roll /opt/darktable-5.8.0/squashfs-root/usr/bin/darktable-cli --version     # expect: darktable 5.8.0
+ldd /opt/darktable-5.8.0/squashfs-root/usr/bin/darktable-cli | grep 'not found'           # expect: nothing
+```
+
+1. **Call `darktable-cli` itself.** The AppImage and its `AppRun` always start the desktop program.
+2. **A library that is not found** is one the AppImage expects from the system. In a bare Debian 13 container these packages were enough: `libusb-1.0-0 libgpg-error0 libgcrypt20 libcom-err2 zlib1g fontconfig libfribidi0 libharfbuzz0b libx11-6 libgmp10 libgl1 libegl1 libglib2.0-0t64 libgtk-3-0t64`.
+3. **Root owns the folder,** so the service user, which reads camera files nobody has checked, cannot change the program it runs.
+4. Set `IMAGE_ROLL_DARKTABLE_CLI=/opt/darktable-5.8.0/squashfs-root/usr/bin/darktable-cli` in the settings file (§4).
 
 ## 4. Configure
 
@@ -128,8 +158,8 @@ sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-r
 ```
 
 1. The Immich API key belongs to the Immich user whose library receives the photos. It needs permission to upload assets, create stacks, and create and assign tags ([ADR-0018](adr/0018-every-upload-is-tagged-with-its-roll.md)). Only a key with all permissions has been tried.
-2. **Root owns the settings file and the service user only reads it**, through the group `image-roll` (mode 640). The same holds for the folder `/etc/image-roll`, for `/usr/local/sbin/image-roll-ingest-card` and `/usr/local/sbin/image-roll-analyse`, and for `/opt/image-roll`. The service user reads card files nobody has checked and serves the web app. The card ingest runs as root, so a file that user could change must never decide what root runs.
-3. The card ingest unit loads no environment file. Its script takes the user (`image-roll`), the binary (`/opt/image-roll/bin/image-roll`) and `PATH` from its own first lines, and so does `image-roll-analyse`. For another install path, edit those lines in both installed scripts.
+2. **Root owns the settings file and the service user only reads it**, through the group `image-roll` (mode 640). The same holds for the folder `/etc/image-roll`, for `image-roll-ingest-card`, `image-roll-analyse` and `image-roll-render` in `/usr/local/sbin`, and for `/opt/image-roll` and `/opt/darktable-5.8.0`. The service user reads card files nobody has checked and serves the web app. The card ingest runs as root, so a file that user could change must never decide what root runs.
+3. The card ingest unit loads no environment file. Its script takes the user (`image-roll`), the binary (`/opt/image-roll/bin/image-roll`) and `PATH` from its own first lines, and so do `image-roll-analyse` and `image-roll-render`. For another install path, edit those lines in all three installed scripts.
 4. systemd and the card script read the settings file as plain `NAME=value` lines and run nothing in it. The two `sh -c` lines above read it with the shell, so they need values with no spaces and no shell characters. For a value that has them, give the variables on the command line instead.
 5. Set `IMAGE_ROLL_ALLOWED_HOSTS` to every host name a browser uses to open the app, comma-separated and without ports: the name Traefik serves, the Tailscale name. Keep `localhost` and `127.0.0.1` in the list for use on the host itself. The app answers `400 host_not_allowed` to any other name, and the answer names the host it refused ([api.md](api.md) §1.1).
 
@@ -186,6 +216,7 @@ sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-r
 ```bash
 sudo install -o root -g root -m 755 deploy/bin/image-roll-ingest-card /usr/local/sbin/
 sudo install -o root -g root -m 755 deploy/bin/image-roll-analyse /usr/local/sbin/
+sudo install -o root -g root -m 755 deploy/bin/image-roll-render /usr/local/sbin/
 sudo install -m 644 deploy/systemd/image-roll-ingest@.service /etc/systemd/system/
 sudo install -m 644 deploy/systemd/image-roll-upload.service /etc/systemd/system/
 sudo install -m 644 deploy/systemd/image-roll-upload.path /etc/systemd/system/
@@ -261,6 +292,21 @@ sudo image-roll-analyse <roll>                 # one roll; --rerank and the othe
 ```
 
 Stopping the card's unit, or Ctrl-C at the terminal, stops the analysis unit too.
+
+### 6.1 Render RAW files
+
+```bash
+sudo image-roll-render <roll>                          # every RAW file of a roll whose shot was not set aside
+sudo image-roll-render <roll> DSCF0074 DSCF0075        # only these
+sudo image-roll-render --from /full/path/to/folder     # RAW files outside the rolls
+```
+
+1. **Only a person starts a render.** No timer, unit or button does. A 40-megapixel photo takes about 22 to 26 s, so 100 take about 40 minutes. The dataset's disks sleep from midnight to 09:00: start a long render early enough to end before.
+2. **The limits.** The wrapper runs the command in a unit of its own as the service user: 2200 MB of memory and no swap, a low share of the CPU and the disk, and no network. If darktable needs more memory, the kernel ends darktable, that photo is reported as failed, and the next one starts.
+3. **The renders** go to `<root>/10_cull/previews/renders-v1/` on the dataset, about 205 MB each. `<root>/10_cull/previews/renders-v1/outside/` holds those of `--from`, and nothing cleans that folder: delete it by hand when it is done with.
+4. **To stop it,** press Ctrl-C. Run the same command to go on where it was.
+5. **A render and an analysis never run together.** The second one stops with a message. When a card was inserted during a render, its roll is copied and stays `ingested`. Run `sudo image-roll-analyse --pending` after the render.
+6. [render.md](render.md) §7 lists the messages and what to do.
 
 ## 7. When something fails
 
@@ -410,6 +456,7 @@ The first run was on 2026-12-13, on a Proxmox VM guest (Debian 13) with the card
 | The path unit with two rolls, one failing | approve two rolls with the server unreachable for one | that a failure does not loop the unit | Failed on the first run: approving a roll writes `READY` inside a folder already in the outbox, and the unit did not see it, so the upload did not start ([#43](https://github.com/johnmathews/image-roll/issues/43)). The first fix changed the outbox folder's times after `READY`: probe path units on the guest (systemd 257, NFS and local disk) never fired on that, and fired within 1 s on a file made and removed in the folder. Fixed again in code: promote now makes and removes a `.nudge-` dot file in `20_outbox/` after `READY`, and `image-roll-upload.timer` starts the upload every 15 minutes as a fallback. A Linux test reproduces the unit's watch with inotify, using the mask v252 and v257 share. Passed on 2026-12-13, with the fix installed in a separate environment on the guest and copies of the shipped upload units pointed at a scratch root on the same NFS mount: approving started the upload within 0.1 s of promote's last step, twice; with the Immich server unreachable the roll was marked `FAILED` and the unit started once in 60 s; `touch …/READY` then `systemctl start` uploaded it. On 2026-12-14 the installed units saw a real approval: the upload unit started about 1 s after `READY` (`roll_promoted` 22:35:49.1Z, `upload_started` 22:35:50.2Z) |
 | The card script under systemd | insert a card and read `journalctl -u 'image-roll-ingest@*'` and `findmnt /run/image-roll/card-<name>` during the analysis | that `runuser` drops to the service user, that the settings reach image-roll, and that the card is unmounted before the analysis starts | Passed: the card mounts read-only, `runuser` runs the ingest as the service user with the settings, the card is unmounted before the analysis starts, and stopping the unit unmounts the card and makes no roll. Each run logs a stray `umount` line ([#37](https://github.com/johnmathews/image-roll/issues/37)) |
 | Analysis with no network | run `image-roll-analyse`'s block (`IPAddressDeny=any`, resolver hidden) as the service user under `tcpdump`: read a dataset file, connect out, connect to localhost, look up a name; then ingest and analyse a 150-shot copy of a real roll under it | that the block stops every connection and lookup and leaves the dataset readable | Passed on 2026-12-17: the dataset file hashed as root read it, every connection timed out, the lookup failed and the capture saw no DNS query. With the block alone, a lookup still left through systemd-resolved, and with its socket hidden, a lookup over D-Bus still resolved, hence both are hidden. The copy ingested in 29 s and analysed in 258 s. Stopping the helper stopped its unit |
+| A render under its limits | install darktable (§3.2), then `sudo image-roll-render <roll> <one shot>`. Look at the TIFF beside the camera's JPG, and at the app meanwhile | that the recipe fits in 2200 MB on this CPU, that darktable reads and writes the dataset with no network, and that the app stays quick | Not run with `image-roll render`. On 2026-12-23 darktable 5.8.0 alone, with its default steps, took 22 s and 1.8 GB a photo under the same memory limit, and no health check failed ([journal](../journal/261223-one-render-fits-on-the-guest.md)) |
 | The settings file's owner and mode | `sudo -u image-roll test -w /etc/image-roll/image-roll.env` must fail and `test -r` must pass | that the service user reads the file and cannot change it | Passed |
 | Write speed to the dataset | `dd if=/dev/urandom of=<root>/speed bs=1M count=1024 conv=fsync`, then delete the file | that the dataset takes a card in reasonable time: aim for 60 MB/s or more | Passed after a fix on the NAS: 167 MB/s for 4 GiB. The first run measured 2 to 8 MB/s: the NAS's sync-write log devices were slow. The dataset now needs `logbias=throughput`, which the homelab's NAS configuration keeps. Run this check before the first card and after any change to the NAS |
 | A real roll to Immich and the library | approve a few shots of a real card's roll, start the upload, then compare each `library/` file with Immich by SHA-1 | that the whole path holds on real files | Passed: 10 kept RAW+JPG shots, all 20 files byte-identical in Immich and each pair stacked with the JPG as cover; the files are in `library/YYYY/MM/DD`, the inbox copies were removed after the read-back, and 1824 files not kept are in `_rejected/<roll>/`. On 2026-12-14 the same card went to the real Immich 3.4.2 with each upload tagged by roll: 10 kept RAW+JPG shots, approve to close in 1 min 39 s, all 20 files matched by SHA-1 and tagged, each pair stacked with the JPG as cover. No video was kept, so video upload is still untried on real files. The approval froze the review app for about 20 s ([#56](https://github.com/johnmathews/image-roll/issues/56)). That run was a test: Immich was cleared by tag, the card checked read-only against the catalogue's SHA-256, the roll removed and its dataset copies deleted, and the card ingested again. On 2026-12-15 the first real cull, 16 kept RAW+JPG shots of 936, went from approval to closed in 2 min 12 s: promote 0.9 s with all 1844 stage changes in 61 ms, the review app answering in under 10 ms during the upload, upload 80 s; all 32 files matched by SHA-1 and tagged, 16 stacks with the JPG as cover, 1812 files set aside |
