@@ -1,6 +1,6 @@
 # Presets as LUTs
 
-**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-23 ([tests](../tests/lut/), and the figures in §3, §5 and §6 measured on a Mac. No chart has been through Lightroom yet). **Supersedes:** none. **Covers:** `src/image_roll/lut/`.
+**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-23 ([tests](../tests/lut/), and the figures in §3, §5 and §6 measured on a Mac. No chart has been through Lightroom yet). **Supersedes:** none. **Covers:** `src/image_roll/lut/`, but for the matching LUT ([matching.md](matching.md)).
 
 > Purpose
 >
@@ -17,6 +17,8 @@ A LUT is a table that says which colour each colour becomes. The steps:
 3. `image-roll lut convert <exports> --out <folder>` reads the exports and writes one `.cube` file per preset (§4).
 4. `image_roll.lut.apply.apply_lut` applies a LUT to a picture (§6).
 
+The photos exported beside the charts are for the matching LUT and for judging the result: [matching.md](matching.md).
+
 The commands need no photos dataset, so they run on the computer Lightroom is on. They read exports and never change one.
 
 ## 2. What to export from Lightroom
@@ -28,8 +30,16 @@ The labels are the ones in Lightroom Classic 16.1 and, where Adobe's help pages 
 **You need**
 
 - the file `image-roll-chart.tif`
-- copies of about 15 RAW photos from the X100VI, as different as possible: skin, sky, leaves, low light, lamp light, strong colours
+- copies of about 15 RAW photos from the X100VI (see below)
 - an empty folder named `lightroom-exports`, with about 250 MB free per exported photo
+
+**Which 15 photos**
+
+- As different as possible: skin, sky, leaves, low light, lamp light, strong colours. Fifteen scenes are better than three scenes five times.
+- At least three with skin and three with sky. The two photos you export with presets only judge the result, so other photos have to teach image-roll those colours.
+- Taken at **0 EV**, with no exposure compensation, and with dynamic range **DR100** ([matching.md](matching.md) §7 says why).
+- At **ISO 1600 or lower**. Noise makes the comparison worse from about ISO 6400.
+- Not cropped or edited in the camera.
 
 **A. Import**
 
@@ -91,7 +101,9 @@ lightroom-exports/
   Soft mono/      image-roll-chart.tif and the 2 photos
 ```
 
-Do not crop, rotate or rename anything. If Lightroom asks what to do about a file that exists:
+The folder's name is the preset and the file's name is the photo. That is how the tools tell them apart, so do not crop, rotate or rename anything. **Keep the folder with the 15 RAW copies:** fitting needs the same files, with the same names. Next: [matching.md](matching.md) §1.
+
+If Lightroom asks what to do about a file that exists:
 
 - **Overwrite**, when you are exporting that preset again on purpose
 - cancel, when you are not: the subfolder's name is probably still the last preset's
@@ -102,7 +114,7 @@ A chart named `image-roll-chart-2.tif` means the subfolder already held one. Emp
 
 - Not converted at all: **Clarity, Texture, Dehaze, Grain, vignetting, sharpening and noise reduction**.
 - Converted only roughly: **Highlights, Shadows, Whites, Blacks and Auto**, which depend on what is in the photo, and masks.
-- Not seen by the chart: a preset's camera **Profile** and its white balance in Kelvin, which apply to RAW photos only. The two photos per preset show how much that matters.
+- Not seen by the chart: a preset's camera **Profile** and its white balance in Kelvin, which apply to RAW photos only. The two photos per preset show how much that matters ([matching.md](matching.md) §5).
 
 ## 3. The chart
 
