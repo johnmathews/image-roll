@@ -2,7 +2,7 @@
 
 **Question:** where does the "Overlay" row sit on a phone, so that a tap on Next shot never lands on Depth? These stay as they are: the row's three buttons and its legend, next and previous and their 36px, the bar at the foot, every word of the row, and the shot view at 640px and wider, which has no Next shot button.
 
-**Status:** open (2026-12-23). A is recommended.
+**Status:** picked, A (2026-12-23). Built.
 
 **Link:** https://claude.ai/artifact/35SFbPnSkCoENtHmDVooJ6 (private, created 2026-12-23; slug `10d0d072-e7a6-4273-81db-690f2ffce8c7`).
 
@@ -40,11 +40,12 @@ The drawn stand-ins of `../shared/photos.js`. No photograph is loaded. The layer
 
 ## Decision
 
-Open.
+A, picked by John on 2026-12-23. Below 640px next and previous come straight after the photo, and the overlay row and its legend come under them, in the DOM as on screen. At 640px and wider nothing changes. The app measured at 390px: "Next shot" moved 72px when the row came and 229px with Depth on, and now moves 0px in both.
 
 ## Rounds
 
 - **1, 2026-12-23:** today's screen and A, B and C, with the late row replayed on all four, a shot with no overlay and Depth on.
+- **Pick, 2026-12-23:** A.
 
 ## How this mockup is built
 
