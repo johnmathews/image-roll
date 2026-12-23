@@ -128,9 +128,12 @@ test('the header counts are the roll’s, and videos count as shots', async ({ p
   expect(counts.deleted).toBe(0)
 })
 
-test('thumbnails load lazily, and one filter serves every pencil mark', async ({ page, demo }) => {
-  const roll = await apiRoll(demo)
-  await openSheet(page, demo)
+test('thumbnails load lazily, and one filter serves every pencil mark', async ({
+  page,
+  freshDemo,
+}) => {
+  const roll = await apiRoll(freshDemo)
+  await openSheet(page, freshDemo)
   const withThumb = readingOrder(roll).filter((shot) => shot.thumb_url !== null).length
   await expect(page.locator('[data-shot-id] img[loading="lazy"]')).toHaveCount(withThumb)
 
@@ -138,8 +141,6 @@ test('thumbnails load lazily, and one filter serves every pencil mark', async ({
   await page.keyboard.press('p')
   await expect(page.locator('svg.pencil')).toHaveCount(2)
   await expect(page.locator('filter')).toHaveCount(1)
-  await page.keyboard.press('z')
-  await page.keyboard.press('z')
 })
 
 test('the roll list names the roll and its state, and marks it current', async ({ page, demo }) => {

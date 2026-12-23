@@ -1,6 +1,6 @@
 # Decisions in force
 
-**Status:** active. **Last updated:** 2026-12-19. **Last verified:** 2026-12-19 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
+**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-23 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
 
 > Purpose
 >
@@ -96,3 +96,11 @@
 - The aesthetic score comes from NIMA (Inception-ResNet-v2, AVA), which agreed with John on 8 of 10 pairs, at a modest weight. No public ONNX file exists, so image-roll hosts its own export in the release `models-2026-12-18`, 0.16 s a photo on the guest. CC-BY-NC-SA-4.0 weights, PolyForm-Noncommercial-1.0.0 code: non-commercial only. (0029)
 
 - **In force:** 0021, 0025, 0026, 0027, 0028, 0029
+
+## 8. Rendering and edits
+
+- An edit list is identified by the SHA-256 of the original it was made on, and a render by that checksum and its recipe. Neither is tied to a shot, a file row or a roll, so retiring a roll deletes no edit list. Cached render files can be rebuilt and are never the only copy of anything. Not built yet: the Edit view (#14) designs the table. (0031)
+
+- darktable, pinned at 5.8.0 with one full, explicit recipe, renders RAW files to a 16-bit TIFF. image-roll's own code applies the LUTs to it, and rawpy stays for previews. An engine upgrade means a refit of the matching LUT. Not built yet (#94), and a test render on the guest still has to show that the memory is enough. (0032)
+
+- **In force:** 0031, 0032

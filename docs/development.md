@@ -1,6 +1,6 @@
 # Development
 
-**Status:** active. **Last updated:** 2026-12-18. **Last verified:** 2026-12-18 ([CI workflow](../.github/workflows/ci.yml) runs the same commands; the settings table read against `src/`). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`, `scripts/check_docs.py`, `scripts/measure_models.py`, `scripts/convert_candidates.py`.
+**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-18 ([CI workflow](../.github/workflows/ci.yml) runs the same commands; the settings table read against `src/`). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`, `scripts/check_docs.py`, `scripts/measure_models.py`, `scripts/convert_candidates.py`.
 
 > Purpose
 >
@@ -56,6 +56,7 @@ CI runs them in these jobs:
 2. Tests marked `requires_exiftool` skip when exiftool is absent. Set `IMAGE_ROLL_REQUIRE_TOOLS=1` to make them fail instead, as CI does.
 3. A merge to `main` needs the checks named `checks`, `Front end` and `End-to-end`. A check's name is its job's `name`, so those three names stay as they are. `ci.yml` takes no `paths` filter: a filtered workflow does not start on a pull request that misses the filter, its checks never report, and the merge waits for ever. `image.yml` has one because `Build` is not required.
 4. Tests run in parallel, in any order. A test keeps its files under `tmp_path`, binds port 0 when it needs a port, and shares nothing with another test.
+5. A test never sets a limit on the clock's time, which a busy machine stretches. It compares processor time, as `test_the_card_is_the_same_for_the_same_seed_and_small` does, or how the time grows with the input, as the markdown parser's test in `search.spec.ts` does.
 
 ## 3. Settings
 

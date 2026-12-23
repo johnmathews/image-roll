@@ -1039,6 +1039,75 @@ def test_the_preview_folder_of_a_roll_with_nothing_kept_goes_with_its_last_previ
     assert result.previews_removed == 1
 
 
+def test_close_drops_cached_files_in_subfolders_and_under_every_name_of_a_file_not_kept(
+    settings: Settings, catalogue: Catalogue, archived: Uploaded
+) -> None:
+    rows = records(catalogue, archived)
+    reject, keeper = rows[REJECT_PATH].sha256, rows[FIRST_KEEPER].sha256
+    folder = settings.previews / "renders-v1" / ROLL
+
+    def made(sha256: str) -> list[Path]:
+        paths = [
+            folder / f"{sha256}-9f8e7d.tif",
+            folder / "9f8e7d" / f"{sha256}.tif",
+            folder / sha256 / "9f8e7d.tif",
+        ]
+        for path in paths:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"a render")
+        return paths
+
+    gone, kept = made(reject), made(keeper)
+
+    result = close_roll(catalogue, settings, ROLL)
+
+    assert [path.exists() for path in gone] == [False] * 3
+    assert [path.exists() for path in kept] == [True] * 3
+    assert result.previews_removed == 3
+
+
+@pytest.mark.parametrize("where", ["lost+found", f"v1/{ROLL}/renders", f"v1/{ROLL}"])
+def test_a_cache_folder_that_cannot_be_read_never_stops_the_close_and_is_named(
+    settings: Settings, catalogue: Catalogue, archived: Uploaded, where: str
+) -> None:
+    record = records(catalogue, archived)[REJECT_PATH]
+    path = cache_path(settings, ROLL, record.sha256, ProxySize.PREVIEW)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"a proxy")
+    closed_off = settings.previews / where
+    closed_off.mkdir(parents=True, exist_ok=True)
+    closed_off.chmod(0)
+    try:
+        result = close_roll(catalogue, settings, ROLL)
+    finally:
+        closed_off.chmod(0o700)
+
+    assert_closed(settings, catalogue, archived)
+    (warning,) = result.warnings
+    assert str(closed_off) in warning
+    assert "Permission denied" in warning
+    # What can be read is still cleaned up.
+    assert result.previews_removed == (0 if closed_off == path.parent else 1)
+
+
+def test_a_cached_file_that_cannot_be_removed_never_stops_the_close_and_is_named(
+    settings: Settings, catalogue: Catalogue, archived: Uploaded
+) -> None:
+    record = records(catalogue, archived)[REJECT_PATH]
+    path = cache_path(settings, ROLL, record.sha256, ProxySize.PREVIEW)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"a proxy")
+    path.parent.chmod(0o500)
+    try:
+        result = close_roll(catalogue, settings, ROLL)
+    finally:
+        path.parent.chmod(0o700)
+
+    assert_closed(settings, catalogue, archived)
+    (warning,) = result.warnings
+    assert str(path) in warning
+
+
 # --- failures on the way -------------------------------------------------------------------
 
 

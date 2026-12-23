@@ -7,6 +7,7 @@ import type { Page } from '@playwright/test'
 import {
   DEMO_ROLL,
   apiRoll,
+  errorBanners,
   expect,
   focusedId,
   focusedShot,
@@ -173,7 +174,11 @@ test('? Shortcuts is in the shortcut bar, and after G the bar lists where G goes
   page,
   demo,
 }) => {
+  // The page's clock stands still but where the test moves it, so G's 1.5 seconds pass when the
+  // test says so and never between two keys.
+  await page.clock.install()
   await openSheet(page, demo)
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
   const bar = page.locator('footer').filter({ hasText: 'Shortcuts' })
   await expect(bar).toContainText('Commands')
 
@@ -184,14 +189,22 @@ test('? Shortcuts is in the shortcut bar, and after G the bar lists where G goes
   await expect(go).toContainText('Contact sheet')
   await expect(go).toContainText('Cancel')
   // A stray G times out after 1.5 seconds, and the hints come back.
-  await expect(go).toHaveText('', { timeout: 3000 })
+  await page.clock.runFor(1499)
+  await expect(go).toContainText('Roll list')
+  await page.clock.runFor(1)
+  await expect(go).toHaveText('')
   await expect(bar).toContainText('Shortcuts')
 
-  // G then P goes nowhere and keeps nothing.
+  // After G, P is a place and not Keep shot: it opens Profile and keeps nothing.
   await page.keyboard.press('g')
+  await expect(go).toContainText('Profile')
   await page.keyboard.press('p')
-  await expect(page.locator('[data-count="kept"] b')).toHaveText('0')
+  await expect(page).toHaveURL(`${demo.url}/profile`)
   await expect(go).toHaveText('')
+  await page.keyboard.press('g')
+  await page.keyboard.press('c')
+  await expect(page).toHaveURL(new RegExp(`/rolls/${DEMO_ROLL}$`))
+  await expect(page.locator('[data-count="kept"] b')).toHaveText('0')
 })
 
 test('G then R shows the roll list, and G then C the contact sheet of the last roll open', async ({
@@ -450,7 +463,8 @@ test('⇧A with a change that wasn’t saved says Approve roll is off, and stays
   await expect(page).toHaveURL(/\/shots\//)
   await page.route('**/api/shots/*/decision', (route) => route.abort())
   await page.keyboard.press('p')
-  await expect(page.getByRole('alert')).toBeVisible()
+  // The error, not any alert: the toast "Kept ..." is one too, and shows before the refusal.
+  await expect(errorBanners(page)).toBeVisible()
   const here = page.url()
   await page.keyboard.press('Shift+A')
   await expect(

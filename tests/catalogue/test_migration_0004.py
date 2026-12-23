@@ -755,16 +755,17 @@ def test_after_a_retirement_no_event_can_be_deleted(
     retire(connection, roll)
 
     assert connection.execute("SELECT count(*) FROM events").fetchone() == (3,)
-    for target in (connection, sqlite3.connect(db_path, autocommit=True)):
-        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
-            target.execute("DELETE FROM events")
-        for row in target.execute("SELECT id FROM events").fetchall():
+    with closing(sqlite3.connect(db_path, autocommit=True)) as other:
+        for target in (connection, other):
             with pytest.raises(sqlite3.IntegrityError, match="append-only"):
-                target.execute("DELETE FROM events WHERE id = ?", row)
-        target.execute("BEGIN IMMEDIATE")
-        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
-            target.execute("DELETE FROM events")
-        target.execute("ROLLBACK")
+                target.execute("DELETE FROM events")
+            for row in target.execute("SELECT id FROM events").fetchall():
+                with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+                    target.execute("DELETE FROM events WHERE id = ?", row)
+            target.execute("BEGIN IMMEDIATE")
+            with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+                target.execute("DELETE FROM events")
+            target.execute("ROLLBACK")
     assert connection.execute("SELECT count(*) FROM events").fetchone() == (3,)
 
 

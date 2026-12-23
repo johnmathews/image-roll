@@ -1,6 +1,6 @@
 # Analysis
 
-**Status:** active. **Last updated:** 2026-12-19. **Last verified:** 2026-12-18 ([tests](../tests/analysis/), on generated images and clips, with no real camera file in the tests; closed eyes, subject sharpness and look-alikes also on a real roll's previews and, opt-in, on public-domain photos with the real models, §3.1, §4.2 and §4.3; §4.1's shared results on fakes only; composition, detection and depth, §4.4, §4.6 and §4.7, on generated masks and maps, the last two also opt-in; the aesthetic score, §4.5, on a stand-in graph, its input checked against the conversion's 20 scores outside the tests). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
+**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-18 ([tests](../tests/analysis/), on generated images and clips, with no real camera file in the tests; closed eyes, subject sharpness and look-alikes also on a real roll's previews and, opt-in, on public-domain photos with the real models, §3.1, §4.2 and §4.3; §4.1's shared results on fakes only; composition, detection and depth, §4.4, §4.6 and §4.7, on generated masks and maps, the last two also opt-in; the aesthetic score, §4.5, on a stand-in graph, its input checked against the conversion's 20 scores outside the tests). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
 
 > Purpose
 >
@@ -71,6 +71,9 @@ A proxy lives at `10_cull/previews/v1/<roll name>/<sha256 of the source file>.<s
 4. Each file is written under a temporary name and renamed into place, so a reader never sees half a JPEG.
 5. A cached preview that no longer decodes is rebuilt from the original once.
 6. Deleting `10_cull/previews/` is safe. The next `analyse` rebuilds it.
+7. **The naming rule** has one owner, `image_roll.preview_cache`. A cached file lies under `10_cull/previews/<area>/<roll name>/`, where the area names a kind of file and its version (`v1` here), and is named for the checksum of its source file. `cache_file` builds the path.
+8. **The clean-up** follows the same rule. `drop_files` removes what was made from given files: every file whose name starts with one of the checksums and goes on with anything but a letter or a digit (`<sha256>.preview.jpg`, `<sha256>-<recipe>.tif`, a killed writer's `.<sha256>….tmp`), and everything in a folder so named, in every area and at any depth. The close calls it for the files not kept. `drop_roll` removes all of a roll's cached files, for `remove-roll`. Neither follows a link, so neither can reach a file outside `10_cull/previews/`. Neither ever raises, because a cached file is no record of anything: what cannot be read or removed, and every link in the way, is skipped, the rest still goes, and the answer names each path skipped and why (`Dropped.left`). If `10_cull/previews` is itself a link, they remove nothing and say so.
+9. The original is read from the roll's inbox folder. When it is not there, `locate_original` (`image_roll.originals`) reads the file's row and then looks: in the inbox, in `library/`, in `_rejected/`, or gone.
 
 ### 2.4 The path of a shot's proxy
 
@@ -104,7 +107,7 @@ The shot view's composition overlay (mockup `261218-composition-overlay`, A) dra
 3. **What.** One compressed NumPy archive of plain arrays, named as the shared results are (`OVERLAY_PARTS`): the mask as `uint8` 0 to 255, the boxes as `pack` packs them (float32 rows of 7), the bands as `uint8` 0 to 2. Each map is at most 64 cells on its longer edge. A part the run did not give, such as the bands of a map that was not a number, is simply absent. A file holds about 1 KB.
 4. **Again.** Each `analyse` writes the file anew. A shot the run gave no part, as in a run with no model pass (the demo, the tests), has any older file removed, so the cache holds the last run's.
 5. **Safe writes and reads.** The file is written under a temporary name and renamed into place, as a proxy is (§2.3). It is read with `allow_pickle=False`, so no stored object is ever loaded; each part's type and shape is checked, a bad part is left out, and a file that cannot be read is logged and read as no overlay (`read_overlay`). A file that cannot be written is a `PreviewCacheError`, as a preview's is.
-6. **Safe to delete.** Deleting the file, or all of `10_cull/previews/`, loses nothing: the app then shows no overlay for the shot, and the next `analyse` writes it again. The close's removal of a rejected file's previews, and a roll's removal, match it by its checksum and folder and remove it with them.
+6. **Safe to delete.** Deleting the file, or all of `10_cull/previews/`, loses nothing: the app then shows no overlay for the shot, and the next `analyse` writes it again. The close's removal of a rejected file's previews, and a roll's removal, remove it with them (§2.3 item 8).
 7. **Why an archive.** The three parts are NumPy arrays already, and `np.savez_compressed` keeps them exact in one small file, written and renamed in one step, with no new dependency. A JSON file with PNG maps beside it would be three files to keep in step, or base64 in JSON. The tracing of outlines, lines and the bands' areas is the review API's (`web/overlay.py`, [api.md](api.md) §4.17), so the cache keeps the analysis's own data, and a change to how the overlay is drawn needs no new analysis.
 
 The demo roll runs no model pass, so `image_roll.demo.overlay` writes each photo's overlay from the shapes its picture was drawn with, through the same `write_overlay` ([api.md](api.md) §2).
@@ -527,7 +530,7 @@ Ranking counts sharpness on a scale built from the roll's own spread ([ADR-0025]
 2. Inside a group of frames with equal exposure the order is the same as on the absolute curve, because both scores rise with the variance. The exception is two frames the absolute curve rounded to the same score, which capture order used to break: on the demo roll the near-identical DEMO0029 now outranks DEMO0001 on 0.5% more variance. The scale changes how far apart scores sit, and how much sharpness weighs against exposure.
 3. The tuning file keeps every key and its meaning.
 
-**Where it is built.** `analyse` builds the scales from the readings it has just taken, and `analyse --rerank` and the tuning preview (`POST /api/tuning/preview`) from the raw values the catalogue stores (`analysis_signals.value`), so none opens an image. A roll analysed before this change keeps its old scores until `analyse --rerank`. No migration is needed.
+**Where it is built.** `analyse` builds the scales from the readings it has just taken, and `analyse --rerank` and the tuning preview (`POST /api/tuning/preview`) from the raw values the catalogue stores (`analysis_signals.value`), so none opens an image. All three rank through `rank_roll` in `run.py`, the one place that builds the scales. A roll analysed before this change keeps its old scores until `analyse --rerank`. No migration is needed.
 
 ## 6. What a suggestion is
 
@@ -538,11 +541,11 @@ Ranking counts sharpness on a scale built from the roll's own spread ([ADR-0025]
 
 ## 7. Re-ranking
 
-`rerank_roll(settings, catalogue, roll_name)` reads the stored readings and the tuning file, builds the roll's sharpness scales from the stored raw values of every photo shot (§5.2), runs `rank_group` on every group of photos and rewrites rank, score and suggestion. A video's group is left alone. It opens no image, leaves groups, positions, readings and decisions alone, and logs one `roll_reranked` event. So a change to `burst_gap_seconds`, `similar_distance` or `look_alike_similarity` waits for the next `analyse`.
+`rerank_roll(settings, catalogue, roll_name)` reads the stored readings and the tuning file, ranks every group of photos on the roll's sharpness scales, built from the stored raw values of every photo shot (`rank_stored_roll`, §5.2), and rewrites rank, score and suggestion. A video's group is left alone. It opens no image, leaves groups, positions, readings and decisions alone, and logs one `roll_reranked` event. So a change to `burst_gap_seconds`, `similar_distance` or `look_alike_similarity` waits for the next `analyse`.
 
 1. A roll still `ingested` has nothing to re-rank. The error says to run `analyse` first.
 2. A roll that is past review is refused, as for `analyse`.
-3. A caller that wants a ranking without storing it (a live slider, for one) calls `rank_group` with a `Tuning` of its own and the roll's scales from `roll_scales`, built from every group of the roll.
+3. A caller that wants a ranking without storing it (a live slider, for one) calls `rank_stored_roll(catalogue, roll, tuning)` with a `Tuning` of its own. The re-rank stores what the same function gives, so the sliders' preview and the saved ranking cannot differ.
 4. A roll analysed before the roll's sharpness scale (§5.2) gets it on its next re-rank.
 
 ## 8. Commands

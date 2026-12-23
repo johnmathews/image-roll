@@ -12,6 +12,7 @@ from image_roll.errors import ImageRollError
 from image_roll.ingest.notify import NotificationError, failure_message, roll_message, send
 from image_roll.ingest.run import IngestResult, Repair, format_size, ingest
 from image_roll.progress.record import RunKind
+from image_roll.progress.stop import recorded_stop
 from image_roll.progress.writer import ProgressWriter
 
 if TYPE_CHECKING:
@@ -52,7 +53,8 @@ def run_ingest(args: argparse.Namespace, settings: Settings) -> int:
         source_label=args.source or source.name,
     )
     try:
-        result = ingest(source, settings, source_name=args.source, progress=progress)
+        with recorded_stop(progress):
+            result = ingest(source, settings, source_name=args.source, progress=progress)
     except ImageRollError as error:
         _notify(settings, failure_message(source, error.message))
         raise

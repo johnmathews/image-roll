@@ -3,7 +3,9 @@
  *
  * `demo` is one server per worker, for tests that only look. `freshDemo` is a new dataset and a
  * new server for one test, for tests that decide, undo or approve, so no test depends on what
- * another left behind. Each dataset is its own copy of the one the run built (demo.ts).
+ * another left behind. Each dataset is its own copy of the one the run built (demo.ts). A test
+ * on `demo` that sends a decision, an undo or an approval fails: undoing it does not help,
+ * because the test can end before the undo is sent, and the next test then finds a kept shot.
  *
  * Every server asks for the demo login. `startDemo` logs in once through the API, and both
  * fixtures put that session's cookie into the test's browser, so a test opens the app logged
@@ -15,6 +17,7 @@ import {
   expect,
   type Locator,
   type Page,
+  type Request,
 } from '@playwright/test'
 
 import { DEMO_ROLL, type Demo, SESSION_COOKIE, startDemo } from './demo.ts'
@@ -43,6 +46,15 @@ export async function signIn(context: BrowserContext, demo: Demo): Promise<void>
 export const signOut = (context: BrowserContext): Promise<void> =>
   context.clearCookies({ name: SESSION_COOKIE })
 
+/**
+ * Makes a route a test adds to a loaded page work from its first request. Chromium applies the
+ * first route of a page a few milliseconds after `page.route` returns, and a request sent in
+ * between goes past it: a decision meant to fail is saved. With a route from before the page
+ * loads, which matches nothing, later ones apply at once.
+ */
+const interceptFromTheStart = (context: BrowserContext): Promise<unknown> =>
+  context.route('http://no-such-host.invalid/**', (route) => route.abort())
+
 export const test = base.extend<{ demo: Demo; freshDemo: Demo }, { workerDemo: Demo }>({
   workerDemo: [
     async ({}, use) => {
@@ -54,12 +66,28 @@ export const test = base.extend<{ demo: Demo; freshDemo: Demo }, { workerDemo: D
   ],
   demo: async ({ workerDemo, context }, use) => {
     await signIn(context, workerDemo)
+    await interceptFromTheStart(context)
+    // Counted when it is sent, so one still on its way when the test ends counts too. One the
+    // test itself stopped never reached the server.
+    const changes = new Map<Request, string>()
+    context.on('request', (request) => {
+      const { pathname } = new URL(request.url())
+      if (request.method() !== 'GET' && /^\/api\/(shots|rolls)\//.test(pathname)) {
+        changes.set(request, `${request.method()} ${pathname}`)
+      }
+    })
+    context.on('requestfailed', (request) => changes.delete(request))
     await use(workerDemo)
+    expect(
+      [...changes.values()],
+      'changes to the demo roll other tests share: use freshDemo',
+    ).toEqual([])
   },
   freshDemo: [
     async ({ context }, use) => {
       const demo = await startDemo()
       await signIn(context, demo)
+      await interceptFromTheStart(context)
       await use(demo)
       await demo.stop()
     },

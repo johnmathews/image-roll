@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-19. **Last verified:** 2026-12-19 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-19 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -449,7 +449,7 @@ With nothing left the answer is `409` with code `nothing_to_undo`. On a roll pas
 1. A key left out of `tuning` keeps its stored value. A signal left out of `weights` keeps its stored weight.
 2. A weight is a number of 0 or more for a known signal. `blur_floor` runs from 0 to 1. `burst_gap_seconds` is 0 or more. `similar_distance` is a whole number from 0 to 64. `look_alike_similarity` runs from 0 to 1. Anything else, a number sent as a string and an unknown key included, is a `422` that names the field and the value, and nothing is written.
 3. `PUT` writes the tuning file, then re-ranks the roll named in `roll` with `rerank_roll`, which rebuilds the roll's sharpness scales ([analysis.md](analysis.md) §5.2). `roll` may be left out, and then only the file changes. The server checks the roll before it writes, so an unknown roll (`404`), a roll still `ingested` (`409 roll_not_analysed`) or a roll past review (`409 roll_not_reviewable`) leaves the file alone.
-4. The preview needs `roll`. It ranks the roll's stored readings with the values given through `rank_group`, on the roll's sharpness scales built from all its groups ([analysis.md](analysis.md) §5.2), and writes nothing, for a slider that moves. It works on a roll past review too.
+4. The preview needs `roll`. It ranks the roll's stored readings with the values given through `rank_stored_roll`, the function the re-rank stores the result of ([analysis.md](analysis.md) §7), and writes nothing, for a slider that moves. It works on a roll past review too.
 5. Both answer with `tuning`, `saved` (true for `PUT`) and, when a roll was named, `roll`, `groups` and `not_scored` exactly as in 4.3, in the new order.
 6. The tuning file belongs to the whole dataset. Other analysed rolls keep their stored ranking until they are re-ranked. `burst_gap_seconds`, `similar_distance` and `look_alike_similarity` change the groups, so they take effect at the next `image-roll analyse` ([analysis.md](analysis.md) §3): a re-rank does not regroup.
 
@@ -552,11 +552,13 @@ The runs of `image-roll ingest` and `image-roll analyse` that are running, or th
 1. `kind` is `ingest` or `analysis`. `phase` is one of `scanning`, `checking`, `copying`, `reading_metadata`, `saving` (ingest), `analysing` (analysis), then `finished` or `failed`. A record written by an ingest from before [ADR-0015](adr/0015-a-card-file-is-read-once.md) can carry `checksumming` in place of `checking`. [ingest.md](ingest.md) §9 says what each phase counts.
 2. `files_done`, `files_total`, `bytes_done` and `bytes_total` count the current phase, and are null where it counts nothing. An analysis counts shots in `files_*`. A finished ingest counts the files and bytes it copied. `later_files` and `later_bytes` are the work of the ingest phases still to come.
 3. `roll` is the roll's name once it is known: an ingest names it in `saving`, an analysis from the start. An analysis record with `roll` null and `phase` `finished` is an `analyse --pending` that found no roll waiting.
-4. `error` is null, or for a `failed` run `{"message": "…", "hint": "…", "phase": "copying"}`: the message and hint the command printed, and the phase it stopped in.
+4. `error` is null, or for a `failed` run `{"message": "…", "hint": "…", "phase": "copying"}`: the message and hint the command printed, and the phase it stopped in. A run that SIGTERM stopped is `failed` too, with the message "The run was stopped before it finished." ([ingest.md](ingest.md) §9 item 6).
 5. `bytes_per_second` and `files_per_second` are measured by the run over its last 30 seconds. They are null for its first 3 seconds and once it has ended.
 6. `eta_seconds` is the whole seconds left, rounded up, counted from the moment of the answer. For an ingest it covers the bytes still to check, every byte still to copy and an allowance for metadata, so it does not jump when the copy starts. It is null until there is a rate, for a stalled run and for an ended one. A client counts it down between two requests.
-7. `stalled` is true for a run that has not ended and whose record has not changed for 60 seconds: it was killed, or a read is hanging.
-8. `card_removable` is null for an analysis. For an ingest it is true once the ingest has finished and an analysis record exists for its roll, or an analysis started after the ingest ended. The card script unmounts the card between the two (`deploy/bin/image-roll-ingest-card`), so either means the card is out of use. It stays false for an ingest that failed: the script unmounts after a failure too, and nothing reports it.
+7. `stalled` is true for a run that has not ended and whose record has not changed for 60 seconds: it was killed outright, or a read is hanging.
+8. `card_removable` is null for a run that reads no card, such as an analysis, and false until an ingest has ended. **It is always false for an ingest of any path but the card script's own mount folder,** exactly `/run/image-roll/card-<device>`: the script unmounts only what it mounted, so nothing proves that a card at `/mnt/card`, or a folder inside a mounted card, can come out. For the script's own card:
+   1. **The mount folder answers first.** The card script makes `/run/image-roll/card-<device>` for the mount. After the ingest, whatever its result, it unmounts the card and removes the folder, which the system refuses while anything is mounted there (`deploy/bin/image-roll-ingest-card`). So a folder that is gone means true, for a failed or stopped ingest too, and a folder that is still there means false: the unmount has not happened yet, or it failed.
+   2. **Where the app cannot see that folder,** as in a container, it is true once the ingest has finished and an analysis record exists for its roll, or an analysis started after the ingest ended: the script unmounts between the two. A failed ingest then stays false, because nothing proves the unmount.
 9. Paths follow §1.3's rule: a path under the photos root or the catalogue's folder is made relative. A card's mount point is outside both and is shown as it is.
 10. The reader removes an ended record older than 10 minutes. A record that cannot be read is left out.
 

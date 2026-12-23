@@ -40,18 +40,14 @@ import image_roll
 from image_roll.analysis.grouping import HASH_BITS
 from image_roll.analysis.models import not_ready
 from image_roll.analysis.preview import ProxySize
-from image_roll.analysis.run import rerank_roll
+from image_roll.analysis.run import rank_stored_roll, rerank_roll
 from image_roll.analysis.scoring import (
     TUNED_SIGNALS,
-    Candidate,
     Tuning,
     default_tuning,
     load_tuning,
-    rank_group,
-    roll_scales,
     save_tuning,
 )
-from image_roll.catalogue.analysis_models import ShotRanking
 from image_roll.catalogue.models import (
     MAX_RATING,
     MIN_RATING,
@@ -529,16 +525,8 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
         with open_catalogue() as catalogue:
             tuning = body.tuning.onto(load_tuning(settings.weights_file))
             roll = ranked_roll(catalogue, body.roll, to_store=False)
-            groups = [
-                [Candidate(shot.shot_id, shot.signals, shot.proxy_digest) for shot in group.shots]
-                for group in catalogue.list_analysis_groups(roll.id)
-            ]
-            scales = roll_scales(candidate for members in groups for candidate in members)
-            rankings: dict[int, ShotRanking] = {}
-            for members in groups:
-                rankings.update(
-                    (ranking.shot_id, ranking) for ranking in rank_group(members, tuning, scales)
-                )
+            ranked = rank_stored_roll(catalogue, roll, tuning)
+            rankings = {ranking.shot_id: ranking for ranking in ranked.rankings}
             return {
                 "tuning": tuning.as_json(),
                 "saved": False,
