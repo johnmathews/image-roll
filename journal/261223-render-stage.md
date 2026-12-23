@@ -19,14 +19,29 @@
 
 1. **darktable gets a copy, never the original.** The copy is checksummed as it is made. That closes two gaps at once: no sidecar beside an original, and no change between the check and the render. It costs one read, and up to 90 MB on local disk for the length of a render.
 2. **The renders are on the dataset,** not on the guest's 15 GB of free local disk.
-3. **Whoever comes second is refused, and does not wait.** A card inserted during a long render is copied, and its analysis is refused with a message. Whether a render should give way instead is a question for John.
+3. **Whoever comes second is refused, and does not wait.** A card inserted during a long render is copied, and its analysis is refused with a message. Decided for this phase, while only people start renders. It is to be looked at again before anything starts them by itself.
 4. **One failure, one file.** `OOMPolicy=continue` keeps an out-of-memory kill of darktable from ending the whole run.
 
 ## 4. How the tests were tested
 
 A script broke ten guards, one at a time. A test failed each time: the checksum check, the check before the rename, the rename itself, both sides of the lock, the inherited lock, the copy, the room, the version and the clean-up.
 
-## 5. Not done
+## 5. On the guest
 
-- The command has not run on the guest, and `image-roll-render` has only met a stand-in for systemd.
+The branch's wheel and the x86_64 AppImage ran there from a separate folder: 30 to 32 s a photo under 2200 MB, and none of 182 health checks of the app failed. [docs/render.md](../docs/render.md) §9 has every check. The first test took 22 s a photo, with darktable's default steps and no lens correction.
+
+## 6. What the review found
+
+An independent review ran before the merge. The findings that changed the code:
+
+1. **`--from` on the scratch folder deleted a person's photos.** The folder was emptied whole. It is refused now, and the clean-up removes only the work folders a render made.
+2. **SIGTERM left darktable running with the lock.** `recorded_stop` lets the signal end Python, so no `finally` ran. The signals now end darktable first, and `setpriv` covers a command that is killed outright.
+3. **systemd filled in `$NAME` in arguments,** so the Immich key could end up in an argument. Seen in a container with systemd 257 and gone with `--expand-environment=no`.
+4. **A lock file made by root** would have kept the service user out of every later analysis.
+5. **A dropped SSH session** ended a render with a traceback. It now stops the render as Ctrl-C does.
+6. **A RAW file under about 2 megapixels** was rendered again on every run.
+
+## 7. Not done
+
+- A real roll whose cache is on the dataset, and a render beside a card ingest, have not been tried on the guest.
 - Nobody has compared the look with Lightroom. That is the matching LUT's work.

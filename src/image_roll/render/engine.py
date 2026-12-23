@@ -26,7 +26,7 @@ from image_roll.config import ENV_DARKTABLE_CLI, Settings
 from image_roll.render.errors import EngineError, FileNotRenderedError
 from image_roll.render.recipe import ENGINE_VERSION, Recipe
 
-#: A render took 22 s on the server. One that takes this long hangs.
+#: A render takes about 30 s on the server. One that takes this long hangs.
 TIME_LIMIT_SECONDS = 600.0
 _VERSION_SECONDS = 60.0
 #: How often a running render says that it is alive.

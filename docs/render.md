@@ -1,6 +1,6 @@
 # Rendering RAW files
 
-**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-23 ([tests](../tests/render/) on a stand-in for darktable, and real renders with darktable 5.8.0 in a Linux container on a Mac, §9). `image-roll render` has not run on the guest yet. **Supersedes:** none. **Covers:** `src/image_roll/render/`, `src/image_roll/heavy_work.py`, `deploy/bin/image-roll-render`.
+**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-23 ([tests](../tests/render/) on a stand-in for darktable, and real renders with darktable 5.8.0 on the guest and in a Linux container, §9). A real roll, with its cache on the dataset, has not been rendered yet. **Supersedes:** none. **Covers:** `src/image_roll/render/`, `src/image_roll/heavy_work.py`, `deploy/bin/image-roll-render`.
 
 > Purpose
 >
@@ -18,7 +18,7 @@ image-roll render --from <folder> [<name> ...] # RAW files outside the rolls
 
 1. **A name** is a shot's key, a file's path in the roll, or the last part of either, with or without its extension: `DSCF0074`, `DSCF0074.RAF`. A name that matches no RAW file stops the command before anything is rendered.
 2. **A roll** can be at any stage from ingest until it is retired. A kept file is read from the inbox or from `library/`, wherever it is now. A file marked not kept at approval, set aside or deleted gets no render, and the last line counts the ones left out.
-3. **A folder** is only read. The command takes the RAW files directly in it and not those in its subfolders. Give a full path. A folder in `00_inbox/` or `_rejected/` is refused: name the roll instead. The keepers of a retired roll are in `library/`, which `--from` accepts.
+3. **A folder** is only read. The command takes the RAW files directly in it and not those in its subfolders. Give a full path. A folder in `00_inbox/` or `_rejected/` is refused: name the roll instead. So is the scratch folder (§2 item 5), under any name or link: nothing is safe there. The keepers of a retired roll are in `library/`, which `--from` accepts.
 4. **The output** is one line per file as it is done, with the path of its TIFF, then a summary.
 5. **The exit code** is 1 when any file got no render. The other files are rendered all the same.
 6. **On the server,** use `sudo image-roll-render` with the same arguments ([runbook.md](runbook.md) §6.1). It sets the memory limit and takes the network away. Nothing starts a render by itself: no timer, no unit and no button in the app.
@@ -32,9 +32,9 @@ image-roll render --from <folder> [<name> ...] # RAW files outside the rolls
 
 1. **On the photos dataset,** in the cache the previews use ([analysis.md](analysis.md) §2.3). Not on the server's own disk.
 2. **Size.** A 40-megapixel photo gives about 205 MB, so 100 RAW files give about 20 GB, and a roll of 900 about 185 GB. Render the shots that are needed rather than a whole roll.
-3. **Time.** 22 to 26 s for a 40-megapixel photo: about 40 minutes for 100.
+3. **Time.** About 30 s on the guest for a 40-megapixel photo: about 50 minutes for 100.
 4. **Room.** Before each file the command needs 1 GB free where the renders go, and 1 GB plus the size of the RAW file where the scratch folder is (item 5). Without it the run stops, says which disk, and keeps what is done.
-5. **The scratch folder** is `render-scratch/` beside the catalogue (`Settings.render_scratch`), so on local disk on a server that moved the catalogue there. It holds a copy of one RAW file and darktable's own files. The run removes it at the end, and the next run empties what a killed one left.
+5. **The scratch folder** is `render-scratch/` beside the catalogue (`Settings.render_scratch`), so on local disk on a server that moved the catalogue there. Each file gets a work folder of its own in it, `render-<8 characters>/`, with a copy of the RAW file and darktable's own files. The clean-up removes only folders with such a name, at the end of each file and at the start of the next run. It follows no link and leaves anything else that is there.
 6. **Clean-up.** The cache's clean-up covers renders ([analysis.md](analysis.md) §2.3 item 8):
    - the close removes the renders of shots that were not kept;
    - `remove-roll` removes all of the roll's;
@@ -71,7 +71,7 @@ image-roll render --from <folder> [<name> ...] # RAW files outside the rolls
 
 | Step | What happens | A kill right after it leaves |
 | --- | --- | --- |
-| 1 | Look for a render under the file's checksum and the recipe. A readable one ends the work on this file | nothing new |
+| 1 | Look for a render under the file's checksum and the recipe. One whose header and length are right ends the work on this file (§5) | nothing new |
 | 2 | Find the original and check the room (§2 item 4) | nothing new |
 | 3 | Copy the original to the scratch folder and checksum the bytes on the way. Another checksum than expected stops this file | a copy in the scratch folder |
 | 4 | Run `darktable-cli` on the copy. It writes to a temporary name, `.<sha256>.….part.tif`, in the render's own folder | a temporary file |
@@ -82,7 +82,9 @@ image-roll render --from <folder> [<name> ...] # RAW files outside the rolls
 2. **A stopped run is resumed by running the same command again.** Finished files are skipped. The file that was being rendered starts again, and its temporary file is replaced.
 3. **darktable's own files** (settings, cache, home, temporary files, log) are in the scratch folder and new for each photo. Its library is in memory and it never uses a graphics card. It gets none of the caller's environment but `PATH`.
 4. **Two files with the same bytes** in one roll or folder share one render.
-5. **If the roll is closed or retired while a file renders,** the new render is removed again when the file has lost its place.
+5. **Stopping** with Ctrl-C, SIGTERM or a session that ends (SIGHUP) ends darktable before the command ends. When the command is killed outright (SIGKILL), Linux ends darktable with it, through `setpriv`. On a system without `setpriv`, such as a Mac, darktable finishes its photo alone (§6 item 4).
+6. **When nobody can read the output any more,** the command stops after the file it is on, with exit code 1.
+7. **If the roll is closed or retired while a file renders,** the new render is removed again when the file has lost its place.
 
 ## 5. What counts as a render
 
@@ -91,6 +93,8 @@ darktable's exit code and its log do not say whether a picture is good. The comm
 1. It opens as a TIFF with 16 bits a channel, three channels, and an sRGB profile, judged by what the profile does and not by its name.
 2. Every strip of the picture is there and unpacks with its checksum right.
 3. It has at least half as many pixels as the RAW file says it has. When the RAW file does not say, at least one million.
+
+**A rerun looks at less.** It reads the header of each finished render and compares the file's length with it. That finds a file that is cut short, and not damage in the middle, because reading 205 MB a file on every rerun costs too much. To make a damaged render again, delete its TIFF and run the command. The size in pixels is judged only when the render is made.
 
 The log line `corrupt: rawspeed` is no failure. Lossy Fujifilm files give it, and darktable then uses its second reader.
 
@@ -103,7 +107,9 @@ The server has the memory for a render or an analysis, not for both.
    - **a render while an analysis or another render runs** renders nothing. Run it again later;
    - **an analysis while a render runs** changes nothing. After a card ingest the roll stays `ingested`, and the app's card band shows the message. Run `sudo image-roll-analyse --pending` when the render has ended.
 3. `image-roll analyse --rerank` takes no lock: it opens no photo and no model.
-4. darktable inherits the lock. When the command is killed and darktable is not, the lock lasts until darktable ends.
+4. darktable inherits the lock. If it outlives its command (§4 item 5), the lock lasts until darktable ends. Find it with `pgrep -l darktable-cli` and end it with `kill <its number>`.
+5. **The lock file never needs care.** It stays where it is. One that root made is given to the owner of the folder. When this user cannot open it, the message names its owner and the command that fixes it.
+6. **Decided for this phase:** a card that goes in during a render is copied, its analysis is refused, and a person runs it afterwards. Only people start renders now. This is to be looked at again before anything starts renders by itself.
 
 ## 7. When something fails
 
@@ -113,6 +119,8 @@ The server has the memory for a render or an analysis, not for both.
 | an analysis, or another render, is running | nothing was rendered | run it again later |
 | the disk has … free, and a render needs … | the run stopped, and finished files stay | free some room, run it again |
 | its content is no longer what its checksum says | the file on disk differs from the catalogue. It was not touched | look at the original: its disk or its copy is damaged |
+| nobody can read its output any more | the session or the program that read the output has ended | run it again: it goes on where it was |
+| the lock file could not be opened, or locked | nothing was started | the hint has the command. A lock needs a catalogue on local disk |
 | darktable wrote no picture | it cannot read this file. The end of its log follows | §8 |
 | darktable was ended by signal 9 | most likely it ran out of memory | run it again for that file, and check the limit in `image-roll-render` |
 | darktable was stopped after 600 seconds | it hung | run it again for that file |
@@ -128,7 +136,21 @@ Progress is recorded as for an ingest ([ingest.md](ingest.md) §9): kind `render
 
 ## 9. What was checked with the real engine
 
-On 2026-12-23, with the official aarch64 AppImage of darktable 5.8.0 in a Debian 13 container, limited to 2 cores and 2200 MB:
+**On the guest,** on 2026-12-23, with the x86_64 AppImage on local disk, through `image-roll-render` with only its paths changed:
+
+| Check | Result |
+| --- | --- |
+| Three X100VI samples | 30 to 32 s each, 94 s together. Upright, whole, natural colours |
+| The review app meanwhile | 182 health checks, none failed, the slowest 19 ms |
+| The unit | 2200 MB and no swap, a network of its own, the service user |
+| A rerun | skipped all three. The RAW files were unchanged |
+| SIGTERM after 12 s | no process and no unit left. The next run gave the same pixels |
+| A limit of 1300 MB | "darktable was ended by signal 9, most likely because it ran out of memory", exit 1, no file left |
+| The dataset with no network | a unit read a RAW file and wrote 50 MB to the cache folder |
+
+Not measured on the guest: a real roll with its cache on the dataset, and a render beside a card ingest with this recipe.
+
+**In a container,** on the same day, with the official aarch64 AppImage in Debian 13, limited to 2 cores and 2200 MB:
 
 | File | Result | Time |
 | --- | --- | --- |
@@ -138,5 +160,5 @@ On 2026-12-23, with the official aarch64 AppImage of darktable 5.8.0 in a Debian
 | iPhone 12 Pro ProRAW | no picture (§8 item 1) | |
 
 1. darktable's own peak was 1.86 GB with this recipe. The Python process beside it takes about 0.1 GB.
-2. The guest's test (22 s, [journal](../journal/261223-one-render-fits-on-the-guest.md)) used darktable's default steps, not this recipe. Still to run there: this recipe, on the x86_64 build, through `image-roll-render`.
+2. The first test on the guest (22 s, [journal](../journal/261223-one-render-fits-on-the-guest.md)) used darktable's default steps, without lens correction. This recipe takes about 30 s there.
 3. One test runs the real engine on a small synthetic DNG and is marked `requires_darktable` ([development.md](development.md) §2). It skips where darktable is absent, in CI too.

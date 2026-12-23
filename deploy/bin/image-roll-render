@@ -7,7 +7,7 @@
 #
 # Runs as root, by hand (docs/runbook.md §6.1). Nothing starts it: no timer, no other unit.
 #
-# A render takes most of the server's memory for about 22 seconds a photo, so it runs in a
+# A render takes most of the server's memory for about 30 seconds a photo, so it runs in a
 # transient systemd unit of its own:
 #   - 2200M of memory and no swap. When darktable needs more, the kernel ends darktable alone,
 #     that photo is reported as failed, and the run goes on with the next one.

@@ -33,7 +33,7 @@ This README records the design discussion and the decisions made so far (Decembe
 | 6 | The web UI is where I review groups and scores and **approve** moving files to the next stage. | Decided |
 | 7 | Lightroom presets on RAW via **preset → 3D LUT conversion** (approach 2). Close is good enough. | Decided |
 | 8 | immich-go does the upload (RAW+JPEG stacking). It has no watch mode, so a systemd `.path` unit starts it. | Decided |
-| 9 | Main RAW engine: darktable-cli for final renders, pinned at 5.8.0 with one full recipe, and rawpy for fast previews. image-roll's own code applies the LUTs ([ADR-0032](docs/adr/0032-darktable-renders-raw-files.md)). One render took 22 s and 1.8 GB on the guest. The render stage is built ([docs/render.md](docs/render.md)). | Decided |
+| 9 | Main RAW engine: darktable-cli for final renders, pinned at 5.8.0 with one full recipe, and rawpy for fast previews. image-roll's own code applies the LUTs ([ADR-0032](docs/adr/0032-darktable-renders-raw-files.md)). A render takes about 30 s on the guest, inside 2200 MB. The render stage is built ([docs/render.md](docs/render.md)). | Decided |
 | 10 | **Camera-agnostic.** Fujifilm first, iPhone second. Camera-specific behaviour (e.g. matching LUTs) is keyed by camera make and model from EXIF, never hard-coded. | Decided |
 | 11 | **The unit of work is a shot, not a file.** A shot is a group of files from one capture: RAW+JPEG, RAW only, JPEG only, HEIC, or a Live Photo (HEIC + MOV). Culling decisions apply to the whole shot. | Decided |
 | 12 | **Videos are stored and tracked, but not analysed or edited** for now. They're catalogued at ingest and passed through to Immich. | Decided |
