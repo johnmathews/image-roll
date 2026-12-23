@@ -15,6 +15,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import numpy as np
 import pytest
 
 from image_roll.catalogue.models import Stage
@@ -24,6 +25,7 @@ from image_roll.heavy_work import BusyError, analysis_turn, render_turn
 from image_roll.preview_cache import drop_roll
 from image_roll.progress.record import Phase, RunKind
 from image_roll.progress.writer import ProgressWriter
+from image_roll.promote.promote import promote_roll
 from image_roll.render import run as run_module
 from image_roll.render.check import tiff_fault
 from image_roll.render.errors import EngineError, NoRoomError, RenderError
@@ -38,12 +40,16 @@ from image_roll.render.run import (
     render_folder,
     render_roll,
 )
+from tests.analysis.dng import dng_bytes
 from tests.ingest.support import finish_roll
 from tests.progress.support import only_record
 from tests.promote.rolls import RAW_ONLY, ROLL, BuiltRoll, build_roll, snapshot
 from tests.render.conftest import originals
-from tests.render.stub import StubEngine
+from tests.render.stub import StubEngine, picture
+from tests.support.decisions import keep_all_but
 
+#: A name the render stage gives a work folder.
+WORK_FOLDER = "render-abcd1234"
 RAF = "DCIM/100TEST/IMG_0001.RAF"
 DNG = "DCIM/100TEST/IMG_0002.DNG"
 
@@ -227,6 +233,49 @@ def test_a_broken_picture_never_has_a_renders_name(
     assert seen == [{f".{sha256}.{RECIPE.identity}.part.tif"}]
 
 
+def test_a_render_is_on_the_disk_before_it_gets_its_name(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After a power cut a file with a render's name must be whole."""
+    flushed: list[tuple[str, set[str]]] = []
+    monkeypatch.setattr(
+        run_module, "_flush", lambda path: flushed.append((path.name, names_in_cache(settings)))
+    )
+    render_roll(settings, catalogue, ROLL, [RAW_ONLY])
+
+    unfinished = f".{sha256_of(built, DNG)}.{RECIPE.identity}.part.tif"
+    assert flushed == [
+        (unfinished, {unfinished}),
+        (ROLL, rendered_names(settings, built, DNG)),
+    ]
+
+
+def test_what_a_killed_run_left_is_removed_before_darktable_starts(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, stub: StubEngine
+) -> None:
+    """darktable writes beside a file that is there, under another name."""
+    path = render_file(settings, ROLL, sha256_of(built, DNG))
+    path.parent.mkdir(parents=True)
+    path.with_name(f".{path.stem}.part.tif").write_bytes(b"half")
+
+    assert render_roll(settings, catalogue, ROLL, [RAW_ONLY]).made == 1
+    assert [call["output_was_there"] for call in stub.calls] == [False]
+
+
+def test_a_shot_the_approval_leaves_out_during_the_run_gets_no_render(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, stub: StubEngine
+) -> None:
+    def approve(result: Any) -> None:
+        if isinstance(result, Rendered):
+            keep_all_but(catalogue, built.roll.id, [RAW_ONLY])
+            promote_roll(catalogue, settings, ROLL)
+
+    summary = render_roll(settings, catalogue, ROLL, on_file=approve)
+
+    assert reasons(summary) == {DNG: "its shot was not kept"}
+    assert names_in_cache(settings) == rendered_names(settings, built, RAF)
+
+
 def test_a_file_whose_checksum_no_longer_matches_is_not_rendered(
     settings: Settings, catalogue: Catalogue, stub: StubEngine
 ) -> None:
@@ -366,10 +415,37 @@ def test_a_dataset_that_is_not_mounted_stops_the_run(
 def test_a_link_where_the_scratch_folder_belongs_is_not_followed(
     settings: Settings, catalogue: Catalogue, built: BuiltRoll, stub: StubEngine
 ) -> None:
-    settings.render_scratch.symlink_to(settings.inbox)
+    """Not even when the folder behind it holds what looks like a killed run's leftovers."""
+    (settings.cull / "elsewhere" / WORK_FOLDER).mkdir(parents=True)
+    settings.render_scratch.symlink_to(settings.cull / "elsewhere")
     with pytest.raises(RenderError, match="work folder"):
         render_roll(settings, catalogue, ROLL)
     assert stub.calls == []
+    assert (settings.cull / "elsewhere" / WORK_FOLDER).is_dir()
+
+
+def test_the_scratch_clean_up_removes_only_what_a_render_made(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, tmp_path: Path
+) -> None:
+    """Whatever a person put there stays, and so does everything behind a link."""
+    scratch = settings.render_scratch
+    leftover = scratch / WORK_FOLDER / "darktable"
+    leftover.mkdir(parents=True)
+    (scratch / WORK_FOLDER / "photo.RAF").write_bytes(b"a killed run's copy")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "mine.raf").write_bytes(b"the only copy")
+    (leftover / "link").symlink_to(elsewhere)
+    (scratch / "render-linked00").symlink_to(elsewhere)
+    (scratch / "file").mkdir()
+    (scratch / "file" / "mine.raf").write_bytes(b"the only copy")
+    (scratch / "mine.raf").write_bytes(b"the only copy")
+
+    assert render_roll(settings, catalogue, ROLL).made == 2
+
+    assert {path.name for path in scratch.iterdir()} == {"mine.raf", "file", "render-linked00"}
+    assert (scratch / "file" / "mine.raf").read_bytes() == b"the only copy"
+    assert (elsewhere / "mine.raf").read_bytes() == b"the only copy"
 
 
 @pytest.mark.parametrize("turn", [analysis_turn, render_turn])
@@ -517,6 +593,79 @@ def test_a_rolls_own_folder_is_refused(
         with pytest.raises(RenderError, match="belong to a roll"):
             render_folder(settings, inside)
     assert stub.calls == []
+
+
+@pytest.mark.parametrize("where", ["itself", "inside", "linked", "linked inside"])
+def test_the_scratch_folder_is_refused_and_keeps_its_files(
+    settings: Settings, stub: StubEngine, tmp_path: Path, where: str
+) -> None:
+    inside = settings.render_scratch / "mine"
+    inside.mkdir(parents=True)
+    for folder in (settings.render_scratch, inside):
+        (folder / "a.raf").write_bytes(b"the only copy")
+    folder = inside if "inside" in where else settings.render_scratch
+    if "linked" in where:
+        (tmp_path / "link").symlink_to(folder)
+        folder = tmp_path / "link"
+    before = snapshot(settings.render_scratch)
+
+    with pytest.raises(RenderError, match="work folder"):
+        render_folder(settings, folder)
+
+    assert snapshot(settings.render_scratch) == before
+    assert stub.calls == []
+
+
+def test_a_photo_beside_the_scratch_folder_is_rendered_and_stays(settings: Settings) -> None:
+    (settings.render_scratch.parent / "a.raf").write_bytes(b"the only copy")
+    assert render_folder(settings, settings.render_scratch.parent).made == 1
+    assert (settings.render_scratch.parent / "a.raf").read_bytes() == b"the only copy"
+
+
+def test_the_library_and_the_cache_are_only_read(settings: Settings) -> None:
+    folders = (settings.library / "2026", settings.previews / AREA / OUTSIDE)
+    for number, folder in enumerate(folders):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "a.raf").write_bytes(b"the only copy %d" % number)
+        assert render_folder(settings, folder).made == 1
+        assert (folder / "a.raf").read_bytes() == b"the only copy %d" % number
+
+
+def test_a_link_to_a_rolls_folder_is_refused(
+    settings: Settings, built: BuiltRoll, stub: StubEngine, tmp_path: Path
+) -> None:
+    (tmp_path / "link").symlink_to(settings.inbox / ROLL / "DCIM" / "100TEST")
+    with pytest.raises(RenderError, match="belong to a roll"):
+        render_folder(settings, tmp_path / "link")
+    assert stub.calls == []
+
+
+@pytest.mark.parametrize("pixels", [(64, 96), (1000, 1500)])
+def test_a_small_raw_file_is_rendered_once(
+    settings: Settings, tmp_path: Path, stub: StubEngine, pixels: tuple[int, int]
+) -> None:
+    """The size a render must have is judged when it is made, and not again on a rerun."""
+    folder = tmp_path / "exported"
+    folder.mkdir()
+    (folder / "a.dng").write_bytes(dng_bytes(np.full(pixels, 4000, dtype=np.uint16)))
+    stub.makes(picture(pixels[0] * 3 // 4, pixels[1] * 3 // 4))
+
+    assert render_folder(settings, folder).made == 1
+    assert render_folder(settings, folder).reused == 1
+    assert len(stub.calls) == 1
+
+
+def test_a_picture_much_smaller_than_the_raw_file_is_no_render(
+    settings: Settings, tmp_path: Path, stub: StubEngine
+) -> None:
+    """1.5 megapixels of 4: enough for a RAW of unknown size, and not for this one."""
+    folder = tmp_path / "exported"
+    folder.mkdir()
+    (folder / "a.dng").write_bytes(dng_bytes(np.full((2000, 2000), 4000, dtype=np.uint16)))
+
+    summary = render_folder(settings, folder)
+
+    assert "the RAW has 4,000,000 pixels" in reasons(summary)["a.dng"]
 
 
 def test_a_folder_that_is_not_there_is_refused(settings: Settings, tmp_path: Path) -> None:

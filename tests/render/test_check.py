@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from PIL import ImageCms
 
-from image_roll.render.check import raw_pixels, tiff_fault
+from image_roll.render.check import header_fault, raw_pixels, tiff_fault
 from tests.analysis.dng import dng_bytes
 from tests.render.stub import picture, write_tiff
 
@@ -69,8 +69,8 @@ def test_a_picture_that_ends_early_is_a_fault(tmp_path: Path) -> None:
     write_tiff(path, GOOD)
     path.write_bytes(path.read_bytes()[:-2000])
 
-    for read_all in (True, False):
-        assert tiff_fault(path, expected_pixels=None, read_all=read_all) is not None
+    assert tiff_fault(path, expected_pixels=None) is not None
+    assert header_fault(path) is not None
 
 
 def test_damage_inside_the_picture_is_found_by_reading_all_of_it(tmp_path: Path) -> None:
@@ -81,7 +81,7 @@ def test_damage_inside_the_picture_is_found_by_reading_all_of_it(tmp_path: Path)
     content[middle : middle + 200] = bytes(200)
     path.write_bytes(content)
 
-    assert tiff_fault(path, expected_pixels=None, read_all=False) is None
+    assert header_fault(path) is None
     assert tiff_fault(path, expected_pixels=None) is not None
 
 

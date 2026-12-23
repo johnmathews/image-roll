@@ -13,9 +13,12 @@ nothing beside an original, and no render is filed under the checksum of other b
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import os
+import re
 import shutil
+import tempfile
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,7 +33,7 @@ from image_roll.originals import locate_original
 from image_roll.preview_cache import cache_file
 from image_roll.progress.record import Phase
 from image_roll.progress.writer import Progress
-from image_roll.render.check import raw_pixels, tiff_fault
+from image_roll.render.check import header_fault, raw_pixels, tiff_fault
 from image_roll.render.engine import Engine, find_engine
 from image_roll.render.errors import FileNotRenderedError, NoRoomError, RenderError
 from image_roll.render.recipe import RECIPE, Recipe
@@ -49,6 +52,9 @@ ROOM_BESIDE_THE_COPY = 1024**3
 
 #: The stages of a file whose shot was not kept. It is on its way out and gets no render.
 _NOT_KEPT = frozenset({Stage.REJECTED, Stage.SET_ASIDE, Stage.DELETED})
+#: The name of a work folder, one per file, and the only thing the scratch clean-up removes.
+_WORK_PREFIX = "render-"
+_WORK_FOLDER = re.compile(r"render-[a-z0-9_]{8}")
 _CHUNK = 1024 * 1024
 _NAMES_SHOWN = 5
 
@@ -205,8 +211,14 @@ def render_folder(
     folder = folder.expanduser().absolute()
 
     def items(work: _Work) -> tuple[list[_Item], int]:
+        if _is_within(folder, settings.render_scratch):
+            raise RenderError(
+                f"Couldn't render {folder}: it is in the work folder of the render stage, "
+                f"{settings.render_scratch}, where nothing is safe to keep. Nothing was rendered.",
+                hint="Move the photos to another folder first.",
+            )
         for inside in (settings.inbox, settings.rejected):
-            if folder.resolve().is_relative_to(inside.resolve()):
+            if _is_within(folder, inside):
                 raise RenderError(
                     f"Couldn't render {folder}: it is in {inside}, where the files belong to a "
                     "roll. Nothing was rendered.",
@@ -283,13 +295,13 @@ def _render_all(work: _Work, items: Sequence[_Item]) -> None:
     if not waiting:
         return
     work.report.phase(Phase.RENDERING, files_total=len(waiting))
-    with _scratch(work.settings) as scratch:
+    with _scratch(work.settings):
         for item in waiting:
             # Two files with the same bytes share one render.
             if not _reused(work, item):
                 began = perf_counter()
                 try:
-                    path = _render_one(work, item, scratch)
+                    path = _render_one(work, item)
                 except FileNotRenderedError as error:
                     work.add(NotRendered(item.name, error.message))
                 else:
@@ -298,27 +310,28 @@ def _render_all(work: _Work, items: Sequence[_Item]) -> None:
 
 
 def _reused(work: _Work, item: _Item) -> bool:
-    """Whether the file has its render already. A damaged one does not count."""
+    """Whether the file has its render already. One that is cut short does not count."""
     path = render_file(work.settings, work.cache_folder, item.sha256, work.recipe)
-    if not path.is_file() or tiff_fault(path, expected_pixels=None, read_all=False) is not None:
+    if not path.is_file() or header_fault(path) is not None:
         return False
     work.add(Rendered(item.name, path, None))
     return True
 
 
-def _render_one(work: _Work, item: _Item, scratch: Path) -> Path:
+def _render_one(work: _Work, item: _Item) -> Path:
     """Render one file and give the render its name, once it has been read back."""
     path = render_file(work.settings, work.cache_folder, item.sha256, work.recipe)
     #: Named for the checksum too, so the cache's clean-up finds one a killed run left.
     unfinished = path.with_name(f".{path.stem}.part{path.suffix}")
-    folder = scratch / "file"
+    scratch = work.settings.render_scratch
+    folder: Path | None = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         # darktable would write beside a file that is there, under another name.
         unfinished.unlink(missing_ok=True)
-        _emptied(folder)
         original = item.find()
         _check_room(work, original, path.parent, scratch)
+        folder = Path(tempfile.mkdtemp(prefix=_WORK_PREFIX, dir=scratch))
         copy = folder / f"photo{original.suffix}"
         if _copied(original, copy, work.report.tick) != item.sha256:
             raise FileNotRenderedError(
@@ -352,6 +365,8 @@ def _render_one(work: _Work, item: _Item, scratch: Path) -> Path:
     finally:
         with contextlib.suppress(OSError):
             unfinished.unlink(missing_ok=True)
+        if folder is not None:
+            shutil.rmtree(folder, ignore_errors=True)
     return path
 
 
@@ -386,11 +401,17 @@ def _copied(source: Path, target: Path | None, alive: Callable[[], None]) -> str
 
 
 @contextlib.contextmanager
-def _scratch(settings: Settings) -> Iterator[Path]:
-    """The scratch folder, empty. Only copies are ever in it, and one run uses it at a time."""
-    path = settings.render_scratch.absolute()
+def _scratch(settings: Settings) -> Iterator[None]:
+    """The scratch folder, without what a killed run left in it. One run uses it at a time."""
+    path = settings.render_scratch
     try:
-        _emptied(path)
+        path.mkdir(exist_ok=True)
+        if path.is_symlink():
+            raise NotADirectoryError(errno.ENOTDIR, "it is a link")
+        for entry in list(path.iterdir()):
+            # Nothing else is removed: whoever put it there may have no other copy.
+            if _WORK_FOLDER.fullmatch(entry.name) and entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)  # Removes a link inside, never what it points at.
     except OSError as error:
         raise RenderError(
             f"Couldn't render: the work folder {path} could not be made or emptied "
@@ -398,16 +419,23 @@ def _scratch(settings: Settings) -> Iterator[Path]:
             hint=f"Check that this user can write to {path.parent}.",
         ) from error
     try:
-        yield path
+        yield
     finally:
-        shutil.rmtree(path, ignore_errors=True)
+        with contextlib.suppress(OSError):
+            path.rmdir()  # Only when it is empty.
 
 
-def _emptied(folder: Path) -> None:
-    """Make ``folder`` anew. A link in its place is refused, never followed."""
-    if os.path.lexists(folder):
-        shutil.rmtree(folder)
-    folder.mkdir()
+def _is_within(folder: Path, root: Path) -> bool:
+    """Whether ``folder`` is ``root`` or inside it, by any link or other name it has."""
+    folder, root = folder.resolve(), root.resolve()
+    if folder.is_relative_to(root):
+        return True
+    for each in (folder, *folder.parents):
+        # The same folder under another name: other case, or mounted twice.
+        with contextlib.suppress(OSError):
+            if each.samefile(root):
+                return True
+    return False
 
 
 def _check_room(work: _Work, original: Path, cache: Path, scratch: Path) -> None:

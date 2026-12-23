@@ -6,6 +6,7 @@ darktable's exit code does not answer that, so every render is read back before 
 from __future__ import annotations
 
 import zlib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -33,23 +34,41 @@ def raw_pixels(path: Path) -> int | None:
         return None
 
 
-def tiff_fault(path: Path, *, expected_pixels: int | None, read_all: bool = True) -> str | None:
-    """What is wrong with the TIFF, in a few words, or ``None`` when nothing is.
+def tiff_fault(path: Path, *, expected_pixels: int | None) -> str | None:
+    """What is wrong with a new TIFF, in a few words, or ``None`` when nothing is.
 
-    With ``read_all`` every strip is unpacked, so a picture cut short or damaged is found.
-    Without it only the file's header is read.
+    Every strip is unpacked, so a picture cut short or damaged is found. ``expected_pixels``
+    is what the RAW file says it has (:func:`raw_pixels`).
     """
+    return _fault(
+        path,
+        lambda page: (
+            _header_fault(page, path)
+            or _size_fault(page, expected_pixels)
+            or _strip_fault(page, path)
+        ),
+    )
+
+
+def header_fault(path: Path) -> str | None:
+    """What the header and the length of a finished render say is wrong, or ``None``.
+
+    For a render that passed :func:`tiff_fault` when it was made. It finds a file that is cut
+    short or is no render. It does not judge the size in pixels again, and it does not find
+    damage inside the picture: that would take reading all 200 MB.
+    """
+    return _fault(path, lambda page: _header_fault(page, path))
+
+
+def _fault(path: Path, look: Callable[[Any], str | None]) -> str | None:
     try:
         with tifffile.TiffFile(path) as tiff:
-            page: Any = tiff.pages.first
-            return _header_fault(page, path.stat().st_size, expected_pixels) or (
-                _strip_fault(page, path) if read_all else None
-            )
+            return look(tiff.pages.first)
     except Exception as error:  # tifffile raises many kinds on a file that is damaged
         return f"it is not a TIFF that can be read ({error})"
 
 
-def _header_fault(page: Any, size: int, expected_pixels: int | None) -> str | None:
+def _header_fault(page: Any, path: Path) -> str | None:
     if page.bitspersample != 16 or page.sampleformat != tifffile.SAMPLEFORMAT.UINT:
         return f"it has {page.bitspersample} bits a channel, not 16"
     if page.photometric != tifffile.PHOTOMETRIC.RGB or page.axes != "YXS":
@@ -60,15 +79,19 @@ def _header_fault(page: Any, size: int, expected_pixels: int | None) -> str | No
         return "it is not compressed as the recipe says"
     if not page.iccprofile or not is_srgb(page.iccprofile):
         return "it is not marked as sRGB"
-    pixels = page.imagewidth * page.imagelength
-    least = MIN_PIXELS if expected_pixels is None else expected_pixels * MIN_SHARE
-    if pixels < least:
-        whole = "" if expected_pixels is None else f", and the RAW has {expected_pixels:,} pixels"
-        return f"it is only {page.imagewidth} by {page.imagelength} pixels{whole}"
+    size = path.stat().st_size
     strips = list(zip(page.dataoffsets, page.databytecounts, strict=True))
     if not strips or any(count == 0 or offset + count > size for offset, count in strips):
         return "part of the picture is missing"
     return None
+
+
+def _size_fault(page: Any, expected_pixels: int | None) -> str | None:
+    least = MIN_PIXELS if expected_pixels is None else expected_pixels * MIN_SHARE
+    if page.imagewidth * page.imagelength >= least:
+        return None
+    whole = "" if expected_pixels is None else f", and the RAW has {expected_pixels:,} pixels"
+    return f"it is only {page.imagewidth} by {page.imagelength} pixels{whole}"
 
 
 def _strip_fault(page: Any, path: Path) -> str | None:
