@@ -50,8 +50,9 @@ _WHITE = 65535
 def _editor(colours: Colours) -> Colours:
     """What the made-up editor does to every photo: a soft curve and a little more colour."""
     curved = colours + 0.12 * colours * (1 - colours) * (2 * colours - 0.8)
-    light = (curved @ _LIGHT)[..., None]
-    return np.clip(light + 1.08 * (curved - light), 0, 1)
+    light: Colours = (curved @ _LIGHT)[..., None]
+    richer: Colours = np.clip(light + 1.08 * (curved - light), 0, 1)
+    return richer
 
 
 def _warm(colours: Colours) -> Colours:
