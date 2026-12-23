@@ -498,11 +498,12 @@ def test_a_link_from_its_own_folder_into_the_persons_is_refused(
     assert tree(settings.presets) == before
 
 
-def test_exports_that_are_a_link_to_the_cache_are_refused(settings: Settings) -> None:
-    results = results_folder(settings)
-    results.mkdir(parents=True)
+@pytest.mark.parametrize("deeper", [".", "kept here"])
+def test_exports_that_are_a_link_to_the_cache_are_refused(settings: Settings, deeper: str) -> None:
+    kept = results_folder(settings) / deeper
+    kept.mkdir(parents=True)
     settings.preset_raws.mkdir(parents=True)
-    settings.preset_exports.symlink_to(results)
+    settings.preset_exports.symlink_to(kept)
 
     with pytest.raises(PresetCheckError, match="are not apart"):
         check_module.check_presets(settings)

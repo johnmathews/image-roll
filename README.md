@@ -242,7 +242,7 @@ How it is done, and how a third of the photos is kept out to judge it on: [docs/
 
 ### Validation set
 
-The same RAW files are used to check each converted preset. The web app shows Lightroom's export and our output side by side, with a colour-difference score (ΔE), to show which presets convert well.
+The same RAW files are used to check each converted preset. The web app shows Lightroom's export and our output in the same place, one switched for the other, with a colour-difference score (ΔE), to show which presets convert well.
 
 ### Known limits
 
@@ -359,6 +359,7 @@ image-roll/
     promote/              ← copy kept shots to the outbox
     upload/               ← run immich-go
     lut/                  ← Lightroom presets as LUTs
+    presets/              ← the preset check behind the app's Presets page
     render/               ← RAW files to 16-bit TIFFs with darktable
     web/                  ← FastAPI review API, and serving the built review app
     demo/                 ← a drawn demo roll with every shot shape
