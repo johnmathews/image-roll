@@ -35,6 +35,8 @@ from image_roll.lut.words import direction
 
 #: The folder of what was exported with no preset. Every other folder is named for its preset.
 UNTOUCHED = "no-preset"
+#: The chart's file name. The editor keeps it, so it is the same in every folder of exports.
+CHART_NAME = "image-roll-chart.tif"
 
 #: The share of the photos kept out of the fit, at least.
 HELD_OUT_SHARE = 1 / 3
@@ -105,7 +107,10 @@ def find_photos(raws: Path, renders: Path, recipe: str) -> list[Photo]:
     ``MatchError`` names every file without one, and says when it has one by another recipe.
     """
     paths = sorted(
-        path for path in _entries(raws) if classify(path)[0] is FileKind.RAW and path.is_file()
+        path
+        for path in _entries(raws)
+        # macOS writes a "._" file beside each file on some disks. It is no photo.
+        if not path.name.startswith(".") and classify(path)[0] is FileKind.RAW and path.is_file()
     )
     if not paths:
         raise MatchError(f"{raws} holds no RAW file.", hint="Name the folder with the RAW files.")
@@ -120,8 +125,16 @@ def find_photos(raws: Path, renders: Path, recipe: str) -> list[Photo]:
             )
     there = {path.name for path in _entries(renders)}
     photos, missing, others = [], [], []
+    of_content: dict[str, Path] = {}
     for path in paths:
         sha256 = _sha256(path)
+        other = of_content.setdefault(sha256, path)
+        if other != path:
+            raise MatchError(
+                f"{other.name} and {path.name} are the same photo under two names, so the LUT "
+                "could be judged on a photo it was fitted to.",
+                hint="Take one of them out of the folder, and its exports with it.",
+            )
         if f"{sha256}.{recipe}.tif" in there:
             photos.append(Photo(path.stem, read_render(renders / f"{sha256}.{recipe}.tif")))
         elif any(name.startswith(f"{sha256}.") for name in there):
@@ -172,12 +185,55 @@ def find_exports(folder: Path, names: Collection[str]) -> dict[str, Path]:
     return found
 
 
+def find_strays(folder: Path, names: Collection[str]) -> list[Path]:
+    """The files in a folder of exports that look like a photo's and match no photo.
+
+    That is every TIFF but the chart that has no photo's name, and a file of another kind that
+    has the name of a photo without a TIFF. An export that was renamed, or exported in another
+    format, is among them.
+    """
+    files = [
+        path
+        for path in sorted(_entries(folder))
+        if not path.name.startswith(".")
+        and path.name.casefold() != CHART_NAME
+        and not path.is_dir()
+    ]
+    tiffs = {path.stem.casefold() for path in files if path.suffix.lower() in _EXPORT_SUFFIXES}
+    known = {name.casefold() for name in names}
+    return [
+        path
+        for path in files
+        if (
+            path.stem.casefold() not in known
+            if path.suffix.lower() in _EXPORT_SUFFIXES
+            else path.stem.casefold() in known - tiffs
+        )
+    ]
+
+
+def is_untouched(folder: Path) -> bool:
+    """Whether a folder is the one for exports with no preset, in any letter case."""
+    return folder.name.casefold() == UNTOUCHED
+
+
+def untouched_folder(exports: Path) -> Path:
+    """The folder of what was exported with no preset, however its name is capitalised."""
+    found = sorted(path for path in _entries(exports) if path.is_dir() and is_untouched(path))
+    if len(found) > 1:
+        raise MatchError(
+            f"{found[0]} and {found[1]} are both for exports with no preset.",
+            hint=f"Keep the right one, named {UNTOUCHED}.",
+        )
+    return found[0] if found else exports / UNTOUCHED
+
+
 def preset_folders(exports: Path) -> list[Path]:
     """The folders of exports that were made with a preset."""
     return sorted(
         path
         for path in _entries(exports)
-        if path.is_dir() and path.name != UNTOUCHED and not path.name.startswith(".")
+        if path.is_dir() and not is_untouched(path) and not path.name.startswith(".")
     )
 
 
@@ -205,6 +261,9 @@ class Seen:
     #: For a photo of the fit, how far it is off (CIEDE2000) from what the others say of the
     #: same colours.
     off: float | None = None
+    #: Whether it had an export with a preset at the time of the fit, so a report can tell when
+    #: that export is gone.
+    with_preset: bool = False
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -313,7 +372,7 @@ def read_pair(photo: Photo, export: Path) -> tuple[Picture, Picture, Alignment]:
     """A photo's render and export, reduced one after the other, and how they lie."""
     check_same_photo(photo, export)
     first = reduce_picture(read_rgb16(photo.render.path), clipping=True)
-    second = reduce_picture(read_rgb16(export), clipping=True)
+    second = reduce_picture(read_rgb16(export), clipping=True, step=first.step)
     return first, second, align(first, second, photo.name)
 
 
@@ -341,6 +400,8 @@ class Fitted:
     match: MatchingLut
     refused: tuple[LutError, ...]
     notes: tuple[str, ...]
+    #: Files among the exports that could be a photo's and match none.
+    problems: tuple[str, ...] = ()
 
 
 def fit_matching(
@@ -351,11 +412,15 @@ def fit_matching(
 ) -> Fitted:
     """Fit the LUT to all photos but those held out, whose pictures are not even opened."""
     camera, recipe = _one_kind(photos)
-    untouched = find_exports(exports / UNTOUCHED, [photo.name for photo in photos])
-    missing = [photo.name for photo in photos if photo.name not in untouched]
+    names = [photo.name for photo in photos]
+    folder = untouched_folder(exports)
+    untouched = find_exports(folder, names)
+    strays = [path.name for path in find_strays(folder, names)]
+    missing = [name for name in names if name not in untouched]
     if missing:
+        beside = f" It holds {_some(strays)}, of no known photo." if strays else ""
         raise MatchError(
-            f"{exports / UNTOUCHED} holds no export of {_some(missing)}.",
+            f"{folder} holds no export of {_some(missing)}.{beside}",
             hint="Export every photo with no preset, as docs/presets.md §2 says. Or take the RAW "
             "file out of its folder.",
         )
@@ -365,9 +430,15 @@ def fit_matching(
             "about 15 to be of use.",
             hint="Add photos that differ from one another as much as possible.",
         )
+    problems = [f"{path}: it is in no preset's folder." for path in find_strays(exports, ())]
     with_preset: set[str] = set()
     for folder in preset_folders(exports):
-        with_preset |= find_exports(folder, [photo.name for photo in photos]).keys()
+        with_preset |= find_exports(folder, names).keys()
+        problems += [
+            f"{path}: no RAW file has its name. A photo exported with a preset is held out only "
+            "when its export has the photo's name."
+            for path in find_strays(folder, names)
+        ]
     held = choose_held_out(photos, with_preset)
     used = [photo for photo in photos if photo not in held]
     if not used:
@@ -400,7 +471,8 @@ def fit_matching(
         )
     lut = fit_lut(evidence, title=f"{camera} to the editor's rendering")
 
-    notes, fitted = [], []
+    notes = [f"{name} in {UNTOUCHED} matches no RAW file, and was not used." for name in strays]
+    fitted = []
     for photo, off in zip(taken, disagreement(evidence), strict=True):
         typical = None if off is None else round(float(off[0]), 2)
         fitted.append(Seen(photo.name, photo.render.sha256, photo.render.taken, typical))
@@ -419,10 +491,18 @@ def fit_matching(
         recipe,
         photos[0].render.engine_version,
         tuple(fitted),
-        tuple(Seen(each.name, each.render.sha256, each.render.taken) for each in held),
+        tuple(
+            Seen(
+                each.name,
+                each.render.sha256,
+                each.render.taken,
+                with_preset=each.name in with_preset,
+            )
+            for each in held
+        ),
         Coverage.of(evidence),
     )
-    return Fitted(match, tuple(refused), tuple(notes))
+    return Fitted(match, tuple(refused), tuple(notes), tuple(problems))
 
 
 def _one_kind(photos: Sequence[Photo]) -> tuple[Camera, str]:
@@ -473,7 +553,11 @@ def _seen_out(seen: Seen) -> dict[str, object]:
         "sha256": seen.sha256,
         "taken": seen.taken.isoformat() if seen.taken else None,
     }
-    return record if seen.off is None else {**record, "off": seen.off}
+    if seen.off is not None:
+        record["off"] = seen.off
+    if seen.with_preset:
+        record["with_preset"] = True
+    return record
 
 
 def _seen_in(record: dict[str, Any]) -> Seen:
@@ -483,6 +567,7 @@ def _seen_in(record: dict[str, Any]) -> Seen:
         record["sha256"],
         datetime.fromisoformat(taken) if taken else None,
         record.get("off"),
+        record.get("with_preset", False),
     )
 
 
