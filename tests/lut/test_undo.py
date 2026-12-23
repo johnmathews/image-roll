@@ -17,9 +17,10 @@ from PIL import Image
 from image_roll.cli import main
 from image_roll.lut.apply import sample
 from image_roll.lut.chart import chart_pixels
-from image_roll.lut.cli import CHART_NAME, UNTOUCHED
+from image_roll.lut.cli import CHART_NAME
 from image_roll.lut.colour import delta_e, srgb_decode, srgb_encode
 from image_roll.lut.cube import Lut, read_cube
+from image_roll.lut.matching import UNTOUCHED
 from tests.lut.colours import film_look
 from tests.lut.test_chart import developed, export
 
