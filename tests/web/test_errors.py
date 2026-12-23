@@ -66,8 +66,9 @@ def test_an_unexpected_failure_is_a_500_with_a_reference_and_no_internals(
     # The server's own log has the detail under the same reference.
     logged = [record for record in caplog.records if reference in record.getMessage()]
     assert len(logged) == 1
-    assert logged[0].exc_info is not None
-    assert "secret-internal-detail" in str(logged[0].exc_info[1])
+    exc_info = logged[0].exc_info
+    assert exc_info
+    assert "secret-internal-detail" in str(exc_info[1])
 
 
 def test_an_expected_failure_with_no_status_of_its_own_is_a_500_with_its_message_and_hint(

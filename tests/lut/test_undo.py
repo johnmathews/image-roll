@@ -237,14 +237,16 @@ def test_a_chart_turned_upside_down_is_refused_and_a_negative_is_named(
 def steps(rgb: Colours) -> NDArray[np.float64]:
     """A posterising curve of six soft steps."""
     scaled = np.asarray(rgb, dtype=np.float64) * 6
-    return np.clip((np.floor(scaled) + contrast(12)(scaled % 1)) / 6, 0, 1)
+    stepped: NDArray[np.float64] = np.clip((np.floor(scaled) + contrast(12)(scaled % 1)) / 6, 0, 1)
+    return stepped
 
 
 def split_tones(rgb: Colours) -> NDArray[np.float64]:
     hard = contrast(10)(rgb)
     grey = black_and_white(hard)
     cold, warm = np.array([-0.15, 0.02, 0.2]), np.array([0.2, 0.05, -0.2])
-    return np.clip(hard + cold * (1 - grey) ** 2 + warm * grey**2, 0, 1)
+    toned: NDArray[np.float64] = np.clip(hard + cold * (1 - grey) ** 2 + warm * grey**2, 0, 1)
+    return toned
 
 
 def green_clip(rgb: Colours) -> NDArray[np.float64]:
