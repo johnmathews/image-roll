@@ -463,6 +463,7 @@ OWN: dict[str, Callable[[Settings], Path]] = {
     "the results": results_folder,
     "the cache": lambda settings: settings.preset_check,
     "the matching LUTs": matching_folder,
+    "one matching LUT": lambda settings: matching_folder(settings) / ("d" * 64),
     "the renders": lambda settings: settings.previews / AREA / OUTSIDE,
     "the scratch folder": lambda settings: settings.render_scratch,
 }
@@ -540,12 +541,15 @@ def test_the_clean_up_takes_only_its_own_files(shoot: Shoot) -> None:
     left = results / f".{'c' * 64}.ours.jpg.123.tmp"
     left.write_text("half")
     (matching_folder(shoot.settings) / ("d" * 64)).mkdir()
+    kept = matching_folder(shoot.settings) / "kept by hand"
+    kept.mkdir()
     link = matching_folder(shoot.settings) / ("e" * 64)
     link.symlink_to(outside)
 
     shoot.check()
 
     assert notes.exists()
+    assert kept.is_dir()
     assert not old.exists()
     assert not left.exists()
     assert not (matching_folder(shoot.settings) / ("d" * 64)).exists()
