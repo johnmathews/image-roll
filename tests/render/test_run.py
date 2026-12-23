@@ -1,0 +1,553 @@
+"""Rendering a roll or a folder: what is skipped, what is refused, and what a failure leaves."""
+
+from __future__ import annotations
+
+import errno
+import fcntl
+import hashlib
+import os
+import shutil
+import signal
+import subprocess
+import sys
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+from typing import Any, NamedTuple
+
+import pytest
+
+from image_roll.catalogue.models import Stage
+from image_roll.catalogue.store import Catalogue
+from image_roll.config import ENV_CATALOGUE_DB, ENV_DARKTABLE_CLI, ENV_PHOTOS_ROOT, Settings
+from image_roll.heavy_work import BusyError, analysis_turn, render_turn
+from image_roll.preview_cache import drop_roll
+from image_roll.progress.record import Phase, RunKind
+from image_roll.progress.writer import ProgressWriter
+from image_roll.render import run as run_module
+from image_roll.render.check import tiff_fault
+from image_roll.render.errors import EngineError, NoRoomError, RenderError
+from image_roll.render.recipe import RECIPE
+from image_roll.render.run import (
+    AREA,
+    OUTSIDE,
+    NotRendered,
+    Rendered,
+    RenderSummary,
+    render_file,
+    render_folder,
+    render_roll,
+)
+from tests.ingest.support import finish_roll
+from tests.progress.support import only_record
+from tests.promote.rolls import RAW_ONLY, ROLL, BuiltRoll, build_roll, snapshot
+from tests.render.conftest import originals
+from tests.render.stub import StubEngine
+
+RAF = "DCIM/100TEST/IMG_0001.RAF"
+DNG = "DCIM/100TEST/IMG_0002.DNG"
+
+
+def sha256_of(built: BuiltRoll, path: str) -> str:
+    return hashlib.sha256(built.contents[path]).hexdigest()
+
+
+def names_in_cache(settings: Settings) -> set[str]:
+    return {path.name for path in (settings.previews / AREA).rglob("*") if path.is_file()}
+
+
+def reasons(summary: RenderSummary) -> dict[str, str]:
+    return {each.name: each.reason for each in summary.failed}
+
+
+def rendered_names(settings: Settings, built: BuiltRoll, *paths: str) -> set[str]:
+    return {render_file(settings, built.name, sha256_of(built, path)).name for path in paths}
+
+
+# --- a whole roll --------------------------------------------------------------------------
+
+
+def test_every_raw_file_gets_a_render_named_for_its_checksum_and_the_recipe(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, stub: StubEngine
+) -> None:
+    heard: list[Any] = []
+    summary = render_roll(settings, catalogue, ROLL, on_file=heard.append)
+
+    assert (summary.made, summary.reused, summary.failed) == (2, 0, ())
+    assert heard == list(summary.files)
+    assert [each.name for each in summary.files] == [RAF, DNG]
+    for each, path in zip(summary.files, (RAF, DNG), strict=True):
+        assert isinstance(each, Rendered)
+        sha256 = sha256_of(built, path)
+        folder = settings.previews / AREA / ROLL
+        assert each.path == folder / f"{sha256}.{RECIPE.identity}.tif"
+        assert each.path.read_bytes() == (stub.folder / "picture.tif").read_bytes()
+    assert names_in_cache(settings) == rendered_names(settings, built, RAF, DNG)
+    assert not settings.render_scratch.exists()
+
+
+def test_darktable_gets_a_copy_and_its_sidecar_never_lands_beside_an_original(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, stub: StubEngine
+) -> None:
+    before = originals(settings)
+
+    render_roll(settings, catalogue, ROLL)
+
+    assert originals(settings) == before
+    for call, path in zip(stub.calls, (RAF, DNG), strict=True):
+        assert Path(call["argv"][0]).is_relative_to(settings.render_scratch)
+        assert call["raw_sha256"] == sha256_of(built, path)
+        assert call["output_was_there"] is False
+        # The first file's copy is gone when the second is rendered.
+        assert call["beside_raw"] == ["darktable", f"photo{Path(path).suffix}"]
+
+
+def test_a_second_run_renders_nothing_again(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, stub: StubEngine
+) -> None:
+    render_roll(settings, catalogue, ROLL)
+    before = snapshot(settings.previews)
+
+    again = render_roll(settings, catalogue, ROLL)
+
+    assert (again.made, again.reused) == (0, 2)
+    assert len(stub.calls) == 2
+    assert snapshot(settings.previews) == before
+
+
+def test_a_changed_recipe_makes_another_render_beside_the_first(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll
+) -> None:
+    render_roll(settings, catalogue, ROLL)
+    other = replace(RECIPE, xmp=RECIPE.xmp + b"\n")
+
+    summary = render_roll(settings, catalogue, ROLL, recipe=other)
+
+    assert summary.made == 2
+    assert len(names_in_cache(settings)) == 4
+
+
+def test_a_damaged_render_is_made_again(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll
+) -> None:
+    render_roll(settings, catalogue, ROLL)
+    path = render_file(settings, ROLL, sha256_of(built, RAF))
+    whole = path.read_bytes()
+    path.write_bytes(whole[:5000])
+
+    summary = render_roll(settings, catalogue, ROLL)
+
+    assert (summary.made, summary.reused) == (1, 1)
+    assert path.read_bytes() == whole
+
+
+@pytest.mark.parametrize(
+    "name", [RAW_ONLY, DNG, "IMG_0002", "IMG_0002.DNG"], ids=["shot", "path", "stem", "file"]
+)
+def test_one_shot_or_file_can_be_named(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, name: str
+) -> None:
+    summary = render_roll(settings, catalogue, ROLL, [name])
+    assert [each.name for each in summary.files] == [DNG]
+
+
+@pytest.mark.parametrize("name", ["IMG_9999", "IMG_0003", "IMG_0001.JPG"])
+def test_a_name_without_a_raw_file_is_refused_before_anything_is_rendered(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, stub: StubEngine, name: str
+) -> None:
+    with pytest.raises(RenderError, match=f"{name}: roll {ROLL} has no RAW file"):
+        render_roll(settings, catalogue, ROLL, [RAW_ONLY, name])
+    assert stub.calls == []
+
+
+def test_a_closed_rolls_keepers_are_rendered_from_the_library_and_the_rest_left_out(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, stub: StubEngine
+) -> None:
+    finish_roll(settings, ROLL, not_kept=(RAW_ONLY,))
+    stages = {str(each.rel_path): each.stage for each in catalogue.list_files()}
+    assert (stages[RAF], stages[DNG]) == (Stage.ARCHIVED, Stage.SET_ASIDE)
+
+    summary = render_roll(settings, catalogue, ROLL)
+
+    assert [each.name for each in summary.files] == [RAF]
+    assert summary.not_kept == 1
+    assert stub.calls[0]["raw_sha256"] == sha256_of(built, RAF)
+    with pytest.raises(RenderError, match="was not kept"):
+        render_roll(settings, catalogue, ROLL, [RAW_ONLY])
+
+
+# --- one file goes wrong -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("how", "reason"),
+    [
+        ("nothing", "wrote no picture"),
+        ("cut short", "no good"),
+        ("killed", "ran out of memory"),
+    ],
+)
+def test_a_file_darktable_fails_on_is_reported_and_the_others_are_rendered(
+    settings: Settings,
+    catalogue: Catalogue,
+    built: BuiltRoll,
+    stub: StubEngine,
+    how: str,
+    reason: str,
+) -> None:
+    stub.goes(how, sha256_of(built, RAF))
+
+    summary = render_roll(settings, catalogue, ROLL)
+
+    assert summary.made == 1
+    assert list(reasons(summary)) == [RAF] and reason in reasons(summary)[RAF]
+    # Nothing under the failed file's checksum, whole or not.
+    assert names_in_cache(settings) == rendered_names(settings, built, DNG)
+
+
+def test_a_broken_picture_never_has_a_renders_name(
+    settings: Settings,
+    catalogue: Catalogue,
+    built: BuiltRoll,
+    stub: StubEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The check comes before the rename: while it runs, only the temporary name is there."""
+    real = tiff_fault
+    seen: list[set[str]] = []
+
+    def watched(path: Path, **options: Any) -> str | None:
+        seen.append(names_in_cache(settings))
+        return real(path, **options)
+
+    monkeypatch.setattr(run_module, "tiff_fault", watched)
+    render_roll(settings, catalogue, ROLL, [RAW_ONLY])
+
+    sha256 = sha256_of(built, DNG)
+    assert seen == [{f".{sha256}.{RECIPE.identity}.part.tif"}]
+
+
+def test_a_file_whose_checksum_no_longer_matches_is_not_rendered(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine
+) -> None:
+    built = build_roll(settings, catalogue, changed_on_disk=[RAF])
+
+    summary = render_roll(settings, catalogue, ROLL)
+
+    assert "no longer what its checksum says" in reasons(summary)[RAF]
+    assert [call["raw_sha256"] for call in stub.calls] == [sha256_of(built, DNG)]
+    assert names_in_cache(settings) == rendered_names(settings, built, DNG)
+
+
+def test_a_file_that_is_missing_is_reported(settings: Settings, catalogue: Catalogue) -> None:
+    build_roll(settings, catalogue, missing_on_disk=[RAF])
+    summary = render_roll(settings, catalogue, ROLL)
+    assert "not where the catalogue says" in reasons(summary)[RAF]
+    assert summary.made == 1
+
+
+def test_a_disk_error_costs_one_file(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = run_module._copied
+
+    def failing(source: Path, target: Path | None, alive: Callable[[], None]) -> str:
+        if source.name == "IMG_0001.RAF":
+            raise OSError(errno.EIO, os.strerror(errno.EIO), str(source))
+        return real(source, target, alive)
+
+    monkeypatch.setattr(run_module, "_copied", failing)
+    summary = render_roll(settings, catalogue, ROLL)
+    assert os.strerror(errno.EIO) in reasons(summary)[RAF]
+    assert summary.made == 1
+
+
+def test_a_roll_retired_during_a_render_leaves_no_render_behind(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    finish_roll(settings, ROLL, keep_all=True)
+    roll = catalogue.get_roll(ROLL)
+    real = tiff_fault
+
+    def retire_first(path: Path, **options: Any) -> str | None:
+        fault = real(path, **options)
+        if catalogue.retirable_rolls():
+            catalogue.retire_roll(roll.id, actor="test")
+            drop_roll(settings, ROLL)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(settings.previews.parent / "kept.tif", path)
+        return fault
+
+    shutil.copy(Path(settings.darktable_cli).with_name("picture.tif"), settings.cull / "kept.tif")
+    monkeypatch.setattr(run_module, "tiff_fault", retire_first)
+
+    summary = render_roll(settings, catalogue, ROLL)
+
+    assert summary.made == 0
+    assert all("left the catalogue" in reason for reason in reasons(summary).values())
+    assert names_in_cache(settings) == set()
+
+
+# --- what stops a run ----------------------------------------------------------------------
+
+
+class Usage(NamedTuple):
+    total: int
+    used: int
+    free: int
+
+
+def disk_with(monkeypatch: pytest.MonkeyPatch, free: Callable[[Path], int]) -> None:
+    monkeypatch.setattr(shutil, "disk_usage", lambda folder: Usage(10**13, 0, free(Path(folder))))
+
+
+def test_no_room_for_the_next_file_stops_the_run_and_keeps_what_is_done(
+    settings: Settings,
+    catalogue: Catalogue,
+    built: BuiltRoll,
+    stub: StubEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    room = run_module.ROOM_FOR_A_RENDER
+    cache = settings.previews / AREA / ROLL
+    disk_with(
+        monkeypatch,
+        lambda folder: room - len(stub.calls) if folder == cache else 10**12,
+    )
+
+    with pytest.raises(NoRoomError) as caught:
+        render_roll(settings, catalogue, ROLL)
+
+    assert str(cache) in caught.value.message and "1 of this run's files" in caught.value.message
+    assert names_in_cache(settings) == rendered_names(settings, built, RAF)
+    monkeypatch.undo()
+    assert render_roll(settings, catalogue, ROLL).made == 1
+
+
+def test_no_room_for_the_copy_beside_the_catalogue_stops_the_run(
+    settings: Settings,
+    catalogue: Catalogue,
+    built: BuiltRoll,
+    stub: StubEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    disk_with(
+        monkeypatch,
+        lambda folder: 10**6 if folder == settings.render_scratch else 10**12,
+    )
+    with pytest.raises(NoRoomError, match=str(settings.render_scratch)):
+        render_roll(settings, catalogue, ROLL)
+    assert stub.calls == []
+
+
+def test_a_wrong_engine_stops_the_run_and_the_app_shows_why(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, stub: StubEngine
+) -> None:
+    stub.says_version("darktable 5.4.1")
+    progress = ProgressWriter(settings.progress_dir, RunKind.RENDER, roll=ROLL)
+
+    with pytest.raises(EngineError):
+        render_roll(settings, catalogue, ROLL, progress=progress)
+
+    record = only_record(settings.progress_dir)
+    assert (record["kind"], record["phase"], record["roll"]) == ("render", "failed", ROLL)
+    assert "5.4.1" in record["error"]["message"]
+
+
+def test_a_dataset_that_is_not_mounted_stops_the_run(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll
+) -> None:
+    settings.previews.rmdir()
+    with pytest.raises(RenderError, match="is missing"):
+        render_roll(settings, catalogue, ROLL)
+    assert not settings.previews.exists()
+
+
+def test_a_link_where_the_scratch_folder_belongs_is_not_followed(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, stub: StubEngine
+) -> None:
+    settings.render_scratch.symlink_to(settings.inbox)
+    with pytest.raises(RenderError, match="work folder"):
+        render_roll(settings, catalogue, ROLL)
+    assert stub.calls == []
+
+
+@pytest.mark.parametrize("turn", [analysis_turn, render_turn])
+def test_nothing_is_rendered_while_an_analysis_or_a_render_runs(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, stub: StubEngine, turn: Any
+) -> None:
+    with turn(settings), pytest.raises(BusyError, match="Couldn't start the render"):
+        render_roll(settings, catalogue, ROLL)
+    assert stub.calls == []
+    assert render_roll(settings, catalogue, ROLL).made == 2
+
+
+# --- progress and a kill -------------------------------------------------------------------
+
+
+def test_the_progress_counts_the_files_still_to_render(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    render_roll(settings, catalogue, ROLL, [RAW_ONLY])
+    progress = ProgressWriter(settings.progress_dir, RunKind.RENDER, roll=ROLL)
+    totals: list[int | None] = []
+    real = progress.phase
+
+    def phase(phase: Phase, *, files_total: int | None = None, **options: int) -> None:
+        totals.append(files_total)
+        real(phase, files_total=files_total, **options)
+
+    monkeypatch.setattr(progress, "phase", phase)
+    render_roll(settings, catalogue, ROLL, progress=progress)
+
+    assert totals == [1]
+    record = only_record(settings.progress_dir)
+    assert (record["phase"], record["files_done"]) == ("finished", 2)
+
+
+def test_a_killed_run_goes_on_where_it_was(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, stub: StubEngine
+) -> None:
+    before = originals(settings)
+    stub.goes("held", sha256_of(built, DNG))
+    env = {name: value for name, value in os.environ.items() if name != ENV_CATALOGUE_DB}
+    env |= {ENV_PHOTOS_ROOT: str(settings.photos_root), ENV_DARKTABLE_CLI: str(stub.program)}
+    command = [sys.executable, "-m", "image_roll.cli", "render", ROLL]
+    child = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, text=True)
+    try:
+        stub.wait_until_held()
+    finally:
+        child.kill()
+        said, _ = child.communicate()
+    assert child.returncode == -signal.SIGKILL
+    assert said.startswith(f"{RAF}: rendered")
+    unfinished = f".{sha256_of(built, DNG)}.{RECIPE.identity}.part.tif"
+    assert names_in_cache(settings) == {*rendered_names(settings, built, RAF), unfinished}
+    assert settings.render_scratch.exists()
+    assert originals(settings) == before
+
+    # darktable outlived the command, and still has the memory: nothing starts beside it.
+    stub.goes("well", sha256_of(built, DNG))
+    with pytest.raises(BusyError, match="another render"):
+        render_roll(settings, catalogue, ROLL)
+
+    stub.end()
+    with settings.heavy_work_lock.open() as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # Returns once the kernel has ended darktable.
+    summary = render_roll(settings, catalogue, ROLL)
+
+    assert (summary.made, summary.reused) == (1, 1)
+    assert names_in_cache(settings) == rendered_names(settings, built, RAF, DNG)
+    assert not settings.render_scratch.exists()
+
+
+# --- files outside the pipeline ------------------------------------------------------------
+
+
+@pytest.fixture
+def folder(tmp_path: Path) -> Path:
+    """Photos exported from elsewhere: two RAW files with the same bytes, and other things."""
+    path = tmp_path / "exported"
+    (path / "deeper").mkdir(parents=True)
+    (path / "a.raf").write_bytes(b"one photo")
+    (path / "b.RAF").write_bytes(b"one photo")
+    (path / "c.nef").write_bytes(b"another photo")
+    (path / "c.jpg").write_bytes(b"its picture")
+    (path / "deeper" / "d.nef").write_bytes(b"not looked at")
+    return path
+
+
+def test_a_folder_outside_the_rolls_is_rendered_and_only_read(
+    settings: Settings, folder: Path, stub: StubEngine
+) -> None:
+    before = snapshot(folder)
+
+    summary = render_folder(settings, folder)
+
+    assert snapshot(folder) == before
+    assert [each.name for each in summary.files] == ["a.raf", "b.RAF", "c.nef"]
+    assert summary.folder == settings.previews / AREA / OUTSIDE
+    # Two files with the same bytes share one render.
+    first, second, _ = summary.files
+    assert isinstance(first, Rendered) and isinstance(second, Rendered)
+    assert first.path == second.path
+    assert (summary.made, summary.reused, len(stub.calls)) == (2, 1, 2)
+    assert render_folder(settings, folder).reused == 3
+
+
+def test_files_of_a_folder_can_be_named(settings: Settings, folder: Path) -> None:
+    summary = render_folder(settings, folder, ["c"])
+    assert [each.name for each in summary.files] == ["c.nef"]
+    with pytest.raises(RenderError, match=r"z: .* has no RAW file"):
+        render_folder(settings, folder, ["c", "z"])
+
+
+def test_a_file_that_changes_after_it_was_checksummed_is_not_rendered(
+    settings: Settings, folder: Path, stub: StubEngine
+) -> None:
+    def change(result: Any) -> None:
+        (folder / "c.nef").write_bytes(b"changed meanwhile")
+
+    summary = render_folder(settings, folder, on_file=change)
+
+    assert "no longer what its checksum says" in reasons(summary)["c.nef"]
+    assert len(stub.calls) == 1
+
+
+def test_a_file_of_a_folder_that_cannot_be_read_costs_that_file(
+    settings: Settings, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = run_module._copied
+
+    def failing(source: Path, target: Path | None, alive: Callable[[], None]) -> str:
+        if source.name == "a.raf":
+            raise OSError(errno.EIO, os.strerror(errno.EIO))
+        return real(source, target, alive)
+
+    monkeypatch.setattr(run_module, "_copied", failing)
+    summary = render_folder(settings, folder)
+    assert summary.files[0] == NotRendered("a.raf", os.strerror(errno.EIO))
+    assert summary.made == 2
+
+
+def test_a_rolls_own_folder_is_refused(
+    settings: Settings, built: BuiltRoll, stub: StubEngine
+) -> None:
+    for inside in (settings.inbox / ROLL / "DCIM", settings.rejected):
+        with pytest.raises(RenderError, match="belong to a roll"):
+            render_folder(settings, inside)
+    assert stub.calls == []
+
+
+def test_a_folder_that_is_not_there_is_refused(settings: Settings, tmp_path: Path) -> None:
+    with pytest.raises(RenderError, match="Couldn't render the files in"):
+        render_folder(settings, tmp_path / "nowhere")
+
+
+# --- the clean-up --------------------------------------------------------------------------
+
+
+def test_the_caches_clean_up_takes_a_rolls_renders_and_no_others(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, folder: Path
+) -> None:
+    render_roll(settings, catalogue, ROLL)
+    render_folder(settings, folder)
+    # As a killed run leaves it.
+    unfinished = render_file(settings, ROLL, sha256_of(built, RAF))
+    unfinished.with_name(f".{unfinished.stem}.part.tif").write_bytes(b"half")
+
+    dropped = drop_roll(settings, ROLL)
+
+    assert (dropped.removed, dropped.left) == (3, ())
+    assert not (settings.previews / AREA / ROLL).exists()
+    assert len(names_in_cache(settings)) == 2
+
+
+def test_the_close_takes_the_render_of_a_shot_that_was_not_kept(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll
+) -> None:
+    render_roll(settings, catalogue, ROLL)
+
+    finish_roll(settings, ROLL, not_kept=(RAW_ONLY,))
+
+    assert names_in_cache(settings) == rendered_names(settings, built, RAF)

@@ -1,0 +1,109 @@
+"""``image-roll render``: the RAW files of a roll, or of a folder outside the pipeline."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from image_roll.catalogue.store import Catalogue
+from image_roll.config import Settings
+from image_roll.progress.record import RunKind
+from image_roll.progress.stop import recorded_stop
+from image_roll.progress.writer import ProgressWriter
+from image_roll.render.errors import RenderError
+from image_roll.render.run import (
+    FileResult,
+    NotRendered,
+    RenderSummary,
+    render_folder,
+    render_roll,
+)
+
+if TYPE_CHECKING:
+    from image_roll.cli import Subparsers
+
+
+def register(subparsers: Subparsers) -> None:
+    parser = subparsers.add_parser(
+        "render",
+        help="Turn a roll's RAW files into 16-bit TIFFs with darktable, one at a time.",
+        description="Render the RAW files of a roll, or with --from those in a folder outside "
+        "the rolls. A file that has its render is skipped, so a stopped run goes on when the "
+        "command is run again. The originals are only read. Never runs beside an analysis.",
+        usage="image-roll render <roll> [<name> ...]\n"
+        "       image-roll render --from <folder> [<name> ...]",
+    )
+    parser.add_argument(
+        "names",
+        nargs="*",
+        metavar="<name>",
+        help="the roll, then the shots or files to render. Without any, every RAW file "
+        "whose shot was not set aside",
+    )
+    parser.add_argument(
+        "--from",
+        dest="folder",
+        type=Path,
+        metavar="<folder>",
+        help="render the RAW files directly in this folder instead of a roll's",
+    )
+    parser.set_defaults(handler=run_render)
+
+
+def run_render(args: argparse.Namespace, settings: Settings) -> int:
+    """Run the command. Returns 1 when a file got no render."""
+    folder: Path | None = args.folder
+    names: list[str] = args.names
+    if folder is None and not names:
+        raise RenderError(
+            "Couldn't render: neither a roll nor a folder was named.",
+            hint="Run: image-roll render <roll>, or: image-roll render --from <folder>",
+        )
+    progress = ProgressWriter(
+        settings.progress_dir,
+        RunKind.RENDER,
+        source_path=folder,
+        roll=names[0] if folder is None else None,
+    )
+    try:
+        with recorded_stop(progress):
+            if folder is not None:
+                summary = render_folder(settings, folder, names, progress=progress, on_file=_say)
+            else:
+                with Catalogue.open(settings.catalogue_db) as catalogue:
+                    summary = render_roll(
+                        settings, catalogue, names[0], names[1:], progress=progress, on_file=_say
+                    )
+    finally:
+        if progress.warning is not None:
+            print(f"warning: {progress.warning}", file=sys.stderr)
+    print(_summed(summary))
+    return 1 if summary.failed else 0
+
+
+def _say(result: FileResult) -> None:
+    """One line per file as it is done: a roll takes hours."""
+    if isinstance(result, NotRendered):
+        print(f"error: {result.name}: {result.reason}.", file=sys.stderr, flush=True)
+        return
+    how = "already rendered" if result.seconds is None else f"rendered in {result.seconds:.0f} s"
+    print(f"{result.name}: {how}: {result.path}", flush=True)
+
+
+def _summed(summary: RenderSummary) -> str:
+    if not summary.files:
+        text = "No RAW file to render."
+    else:
+        text = (
+            f"{_count(summary.made, 'file')} rendered, {summary.reused} already rendered, "
+            f"{len(summary.failed)} failed. The renders are in {summary.folder}."
+        )
+    if summary.not_kept:
+        text += f" Left out {_count(summary.not_kept, 'RAW file')} of shots that were not kept."
+    return text
+
+
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
