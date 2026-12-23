@@ -1,6 +1,6 @@
 # Presets as LUTs
 
-**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-23 ([tests](../tests/lut/), and the figures in §3, §5 and §6 measured on a Mac. No chart has been through Lightroom yet). **Supersedes:** none. **Covers:** `src/image_roll/lut/`.
+**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-23 ([tests](../tests/lut/), and the figures in §3, §5 and §6 measured on a Mac. No chart has been through Lightroom yet). **Supersedes:** none. **Covers:** `src/image_roll/lut/`, but for the matching LUT ([matching.md](matching.md)).
 
 > Purpose
 >
@@ -17,6 +17,8 @@ A LUT is a table that says which colour each colour becomes. The steps:
 3. `image-roll lut convert <exports> --out <folder>` reads the exports and writes one `.cube` file per preset (§4).
 4. `image_roll.lut.apply.apply_lut` applies a LUT to a picture (§6).
 
+The photos exported beside the charts are for the matching LUT and for judging the result: [matching.md](matching.md).
+
 The commands need no photos dataset, so they run on the computer Lightroom is on. They read exports and never change one.
 
 ## 2. What to export from Lightroom
@@ -25,18 +27,33 @@ For Lightroom Classic. Three to five presets are enough for a first round.
 
 The labels are the ones in Lightroom Classic 16.1 and, where Adobe's help pages name them, the ones there. Nobody has followed these steps from start to end yet. **(?)** marks what could not be confirmed.
 
-**You need**
+**Before you start, make three folders** beside each other:
 
-- the file `image-roll-chart.tif`
-- copies of about 15 RAW photos from the X100VI, as different as possible: skin, sky, leaves, low light, lamp light, strong colours
-- an empty folder named `lightroom-exports`, with about 250 MB free per exported photo
+```text
+lightroom/           the chart, and copies of 15 RAW photos
+exposure-test/       a copy of 1 more RAW photo
+lightroom-exports/   empty
+```
+
+1. Write the chart: `uv run image-roll lut chart ~/lightroom`. It is named `image-roll-chart.tif`.
+2. Copy the photos below into their folders. Copy only the RAW files (`.RAF`), not the JPGs beside them: a JPG with the same name would be exported under that name too.
+3. Check the free space: about 250 MB per exported photo. With four presets that is 24 photos, or 6 GB.
+
+**The 15 photos**, all from the X100VI:
+
+- As different as possible: skin, sky, leaves, low light, lamp light, strong colours. Fifteen scenes are better than three scenes five times.
+- At least three with skin and three with sky. The two photos you export with presets only judge the result, so other photos have to teach image-roll those colours.
+- Taken at **0 EV**, with no exposure compensation, and with dynamic range **DR100** ([matching.md](matching.md) §7 says why).
+- At **ISO 1600 or lower**. Noise makes the comparison worse from about ISO 6400.
+
+**The 1 photo in `exposure-test`** is taken at about **-1 or +1 EV**, in daylight, and also at DR100 and ISO 1600 or lower. It shows whether Lightroom undoes the camera's exposure compensation. It is not one of the 15, and it never goes into `lightroom` or `lightroom-exports`.
 
 **A. Import**
 
-1. Put the chart and the 15 copies in one new folder.
-2. Choose **File > Import Photos and Video...**, pick that folder on the left, and click **Add** at the top.
-3. On the right, under **Apply During Import**, set **Develop Settings** to **None (?)**.
-4. Click **Import**.
+1. Choose **File > Import Photos and Video...**, pick the folder `lightroom` on the left, and click **Add** at the top.
+2. On the right, under **Apply During Import**, set **Develop Settings** to **None (?)**.
+3. Click **Import**.
+4. Do the same with the folder `exposure-test`.
 
 **B. Make a helper preset, once**
 
@@ -49,12 +66,13 @@ It turns off what a LUT cannot hold.
 5. Click **Check None**. Then tick only the settings from steps 2 and 3. **(?)** The tick boxes may be grouped or named a little differently.
 6. Name it `image-roll neutral` and click **Create**.
 
-**C. Export with no preset**
+**C. Export the 15 photos with no preset**
 
-1. In **Library**, switch to **Grid view** (press **G** **(?)**), and select the chart and all 15 photos there. In Loupe view, Quick Develop changes only the photo on screen **(?)**.
-2. Choose **Photo > Develop Settings > Reset**.
-3. In **Quick Develop**, choose **Saved Preset > User Presets > image-roll neutral**.
-4. Choose **File > Export...** and set:
+1. In **Library**, click the folder `lightroom` in the **Folders** panel on the left **(?)**. After the import, Lightroom may still show only `exposure-test`.
+2. Switch to **Grid view** (press **G** **(?)**), and select the chart and all 15 photos: 16 pictures. In Loupe view, Quick Develop changes only the photo on screen **(?)**.
+3. Choose **Photo > Develop Settings > Reset**.
+4. In **Quick Develop**, choose **Saved Preset > User Presets > image-roll neutral**.
+5. Choose **File > Export...** and set:
 
 | Panel | Setting |
 | --- | --- |
@@ -69,40 +87,58 @@ It turns off what a LUT cannot hold.
 | Output Sharpening | **Sharpen For** not ticked |
 | Watermarking | **Watermark** not ticked |
 
-5. Click **Export**.
+6. Click **Export**.
 
 **D. Export with each preset**
 
-Pick two of the 15 photos, one with skin and one with sky, and use the same two every time. For each preset:
+Pick two of the 15 photos, one with skin and one with sky. Use **the same two for every preset**. Then, for each preset:
 
-1. In **Library**, switch to **Grid view** as in part C, and select the chart and the two photos there.
+1. In **Library**, in Grid view as in part C, select the chart and the two photos: 3 pictures.
 2. Choose **Photo > Develop Settings > Reset**.
 3. In **Quick Develop**, choose the preset under **Saved Preset**.
-4. Then choose `image-roll neutral` there too.
-5. Choose **File > Export...** and change one thing: type the preset's name in **Put in Subfolder**.
+4. Then choose `image-roll neutral` there too. The order matters: it has to come after the preset.
+5. Choose **File > Export...** and change one thing: type the preset's name in **Put in Subfolder**. Use `-` for a `/` or a `:` in the name.
 6. Click **Export**.
 
-**The result**
+**E. Export the photo of the exposure test**
+
+Do this last, because it changes where Lightroom exports to.
+
+1. In **Library**, click the folder `exposure-test`, switch to Grid view and select its one photo. No chart this time.
+2. Choose **Photo > Develop Settings > Reset**, and then `image-roll neutral` as in part C. No other preset.
+3. Choose **File > Export...** and change two things: **Specific folder** to `exposure-test`, and **Put in Subfolder** not ticked.
+4. Click **Export**.
+
+To export another preset later, first set both back: the folder `lightroom-exports`, and **Put in Subfolder** ticked.
+
+**F. Check the result**
 
 ```text
+lightroom/           image-roll-chart.tif and the 15 RAW copies
+exposure-test/       1 RAW copy and its .tif
 lightroom-exports/
-  no-preset/      image-roll-chart.tif and the 15 photos
-  Warm evening/   image-roll-chart.tif and the 2 photos
-  Soft mono/      image-roll-chart.tif and the 2 photos
+  no-preset/         image-roll-chart.tif and the 15 photos: 16 files
+  Warm evening/      image-roll-chart.tif and the 2 photos: 3 files
+  Soft mono/         image-roll-chart.tif and the same 2 photos: 3 files
 ```
 
-Do not crop, rotate or rename anything. If Lightroom asks what to do about a file that exists:
+1. Count the files. A photo that was never exported leaves no trace, so only you can see that it is missing.
+2. A folder's name is the preset, and a file's name is the photo. That is how the tools tell them apart, so do not crop, rotate, rename or edit anything.
+3. Keep `lightroom` as it is: fitting needs the same RAW files, with the same names.
+4. Next: [matching.md](matching.md) §1. There `<raws>` is `lightroom` and `<exports>` is `lightroom-exports`.
+
+**If Lightroom asks what to do about a file that exists:**
 
 - **Overwrite**, when you are exporting that preset again on purpose
 - cancel, when you are not: the subfolder's name is probably still the last preset's
 
-A chart named `image-roll-chart-2.tif` means the subfolder already held one. Empty the subfolder and export again.
+A file whose name ends in `-2.tif`, such as `image-roll-chart-2.tif`, means the subfolder already held one. Empty the subfolder and export again.
 
 **What a preset loses on the way**
 
 - Not converted at all: **Clarity, Texture, Dehaze, Grain, vignetting, sharpening and noise reduction**.
 - Converted only roughly: **Highlights, Shadows, Whites, Blacks and Auto**, which depend on what is in the photo, and masks.
-- Not seen by the chart: a preset's camera **Profile** and its white balance in Kelvin, which apply to RAW photos only. The two photos per preset show how much that matters.
+- Not seen by the chart: a preset's camera **Profile** and its white balance in Kelvin, which apply to RAW photos only. The two photos per preset show how much that matters ([matching.md](matching.md) §5).
 
 ## 3. The chart
 
@@ -148,7 +184,7 @@ uv run image-roll lut chart ~/lightroom
 uv run image-roll lut convert ~/lightroom-exports --out ~/luts
 ```
 
-1. Each folder that holds `image-roll-chart.tif` becomes `<folder name>.cube`. A folder without one is skipped and named. A chart that is refused is named, the others are converted, and the exit code is 1. A folder with a numbered chart beside the chart, such as `image-roll-chart-2.tif`, is refused, because the numbered one is probably newer.
+1. Each folder that holds `image-roll-chart.tif` becomes `<folder name>.cube`, but for `no-preset`, in any letter case. A folder without one is skipped and named. A chart that is refused is named, the others are converted, and the exit code is 1. A folder with a numbered chart beside the chart, such as `image-roll-chart-2.tif`, is refused, because the numbered one is probably newer.
 2. The chart in `no-preset` is compared with the original. When it came back unchanged, the run says so.
 3. When Lightroom changed it, by more than 1 at most or 0.2 on average (CIEDE2000), the run says by how much and writes nothing. Three ways on:
    - reset the chart in Lightroom and export every chart again, which is best
@@ -158,7 +194,7 @@ uv run image-roll lut convert ~/lightroom-exports --out ~/luts
    - The nodes are sent forward through the change. The run prints the share that is visibly off (more than 1) and the worst error. More than 1% is refused: one layer of nodes on one side of the table is 1.6%, so below that only a part of the rim is affected, such as the darkest colours under lifted blacks. The message separates colours the change clipped or faded away, which are lost, from colours for which no way back was found.
    - The finished LUT is applied to the untouched chart and compared with the preset's chart. The run prints the largest error. When more than 0.1% of the colours are visibly off, the LUT is not written. That happens when the change clipped colours that the preset still tells apart.
 5. The run prints how much each preset changes colours, and points out one that changes nothing.
-6. A `.cube` file already there is kept, unless `--replace` is given. A file is written in one step. Two sources that would write the same file are refused, also when only letter case differs.
+6. `--out` may not be the folder of exports or lie inside it, by a link either. A `.cube` file already there is kept, unless `--replace` is given. A file is written in one step. Two sources that would write the same file are refused, also when only letter case differs.
 
 `.cube` files of other programs are read with `image_roll.lut.cube.read_cube`: 3D tables of 2 to 256 steps that take colours from 0 to 1. A malformed file, a one-dimensional LUT and another input range are refused. So is a file whose last line has no line end: a number cut in two is still a number, so nothing else shows that a file was cut short. All 71 `.cube` files found on one Mac (28 different ones, from several programs) end their last line. A 256-step file takes about 200 MB to read.
 
