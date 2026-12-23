@@ -9,6 +9,7 @@ import {
   focusedId,
   openSheet,
   readingOrder,
+  settled,
   shotOf,
   test,
   tile,
@@ -24,6 +25,31 @@ async function apart(page: Page, first: string, second: string): Promise<boolean
   return (
     a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
   )
+}
+
+/**
+ * Holds every overlay answer back. The function it returns lets one shot's answer through, before
+ * or after the app has asked for it.
+ */
+function overlaysHeld(page: Page): (id: number) => Promise<void> {
+  const gates = new Map<number, { open: () => void; opened: Promise<void> }>()
+  const gate = (id: number) => {
+    let found = gates.get(id)
+    if (!found) {
+      let open = (): void => {}
+      const opened = new Promise<void>((resolve) => (open = resolve))
+      gates.set(id, (found = { open, opened }))
+    }
+    return found
+  }
+  const routed = page.route('**/api/shots/*/overlay*', async (route) => {
+    await gate(Number(/shots\/(\d+)\/overlay/.exec(route.request().url())![1])).opened
+    await route.continue()
+  })
+  return async (id) => {
+    await routed
+    gate(id).open()
+  }
 }
 
 test('one click on a shot without focus only focuses it, and a second click, however slow, opens it', async ({
@@ -161,17 +187,10 @@ test.describe('on a phone, by touch', () => {
     await tile(page, order[0]!.id).tap()
     const next = page.getByRole('button', { name: 'Next shot' })
 
-    /**
-     * The shot is on screen and its overlay's row, if it has one, has come. The row pushes Next
-     * shot down when it comes, so a tap on its way then lands on the row.
-     */
+    /** The shot is on screen. Its overlay may still be on its way: the tap does not wait. */
     const arrived = async ({ id, name }: { id: number; name: string }): Promise<void> => {
       await expect(page).toHaveURL(shotUrl(id))
       await expect(page.getByRole('heading', { level: 1 })).toContainText(name)
-      const answer = await demo.fetch(`/api/shots/${id}/overlay`)
-      const { overlay } = (await answer.json()) as { overlay: unknown }
-      const rows = page.getByRole('group', { name: 'Overlay' })
-      await expect(rows).toHaveCount(overlay === null ? 0 : 1)
     }
 
     await arrived(order[0]!)
@@ -181,11 +200,11 @@ test.describe('on a phone, by touch', () => {
     }
     await expect(next).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Previous shot' })).toBeEnabled()
-    // The controls stay under the thumb: the row is on screen and nothing scrolls sideways.
+    // The controls stay under the thumb: next and previous are on screen.
     await expect(page.locator('[data-part="shot-nav"]')).toBeInViewport()
   })
 
-  test('the row sits under the photo, above the panel, and the bar keeps Keep shot', async ({
+  test('next and previous sit under the photo, above the panel, and the bar keeps Keep shot', async ({
     page,
     demo,
   }) => {
@@ -208,6 +227,64 @@ test.describe('on a phone, by touch', () => {
       'Keep shot',
       /^Edit shot/,
     ])
+  })
+
+  test('Next shot stays where it is when the overlay’s row comes, and with Depth on', async ({
+    page,
+    demo,
+  }) => {
+    const [first, second] = readingOrder(await apiRoll(demo))
+    const answer = overlaysHeld(page)
+    await openSheet(page, demo)
+    await tile(page, first!.id).tap()
+    await expect(page).toHaveURL(shotUrl(first!.id))
+    await expect(page.locator('[data-part="detail"] figure img')).toBeVisible()
+    await settled(page)
+
+    const next = page.getByRole('button', { name: 'Next shot' })
+    const row = page.getByRole('group', { name: 'Overlay' })
+    const place = async () => (await next.boundingBox())!
+    await expect(row).toHaveCount(0)
+    const before = await place()
+
+    await answer(first!.id)
+    await expect(row).toBeVisible()
+    expect(await place()).toEqual(before)
+
+    await row.getByRole('button', { name: 'Depth' }).tap()
+    await expect(page.locator('[data-part="overlay-legend"]')).toBeVisible()
+    expect(await place()).toEqual(before)
+
+    // Depth stays on. The next shot starts without its row, and then has it and its legend.
+    await next.tap()
+    await expect(page).toHaveURL(shotUrl(second!.id))
+    await expect(row).toHaveCount(0)
+    expect(await place()).toEqual(before)
+    await answer(second!.id)
+    await expect(page.locator('[data-part="overlay-legend"]')).toBeVisible()
+    expect(await place()).toEqual(before)
+  })
+
+  test('next and previous come before the overlay’s row, on screen and by Tab', async ({
+    page,
+    demo,
+  }) => {
+    const [first] = readingOrder(await apiRoll(demo))
+    await openSheet(page, demo)
+    await tile(page, first!.id).tap()
+    const row = page.getByRole('group', { name: 'Overlay' })
+    await expect(row).toBeVisible()
+
+    const nav = (await page.locator('[data-part="shot-nav"]').boundingBox())!
+    const bar = (await page.locator('[data-part="overlay-bar"]').boundingBox())!
+    expect(bar.y).toBeGreaterThanOrEqual(nav.y + nav.height)
+
+    // Previous shot is off on the first shot, so Tab passes it.
+    await page.getByRole('button', { name: 'Back to contact sheet' }).focus()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Next shot' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(row.getByRole('button', { name: 'Objects' })).toBeFocused()
   })
 
   test('the palette lists Next shot and Previous shot on the shot view', async ({ page, demo }) => {
@@ -235,6 +312,24 @@ test('at 640px and wider the shot view has no next and previous row: L and H are
   await expect(page.locator('[data-part="detail"] figure')).toBeVisible()
   await expect(page.locator('[data-part="shot-nav"]')).toBeHidden()
 })
+
+for (const width of [640, 1280]) {
+  test(`at ${width}px the overlay’s row is straight under the photo`, async ({ page, demo }) => {
+    const [first] = readingOrder(await apiRoll(demo))
+    await page.setViewportSize({ width, height: 800 })
+    await openSheet(page, demo)
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(shotUrl(first!.id))
+    await expect(page.getByRole('group', { name: 'Overlay' })).toBeVisible()
+    await expect(page.locator('[data-part="shot-nav"]')).toBeHidden()
+    await settled(page)
+
+    const photo = (await page.locator('[data-part="detail"] figure').boundingBox())!
+    const bar = (await page.locator('[data-part="overlay-bar"]').boundingBox())!
+    // `space-3` under the photo, with nothing between them.
+    expect(bar.y - (photo.y + photo.height)).toBeCloseTo(12, 0)
+  })
+}
 
 // F24: a video with no poster has a play disc and the words "No preview" in one small box.
 for (const width of [1280, 390]) {
