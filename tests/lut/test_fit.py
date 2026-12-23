@@ -154,6 +154,9 @@ def test_a_mix_of_clipped_and_unclipped_pixels_is_no_evidence() -> None:
 
     assert whole.left_out_clipped == 0
     assert mixed.left_out_clipped > 0.3
+    white[..., 0] = 100
+    with pytest.raises(PairError, match="nothing in this photo"):
+        gather(first, dataclasses.replace(second, white=white), alignment, "photo")
 
 
 def test_a_shift_nobody_noticed_does_not_lie_about_colours() -> None:

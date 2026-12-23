@@ -169,8 +169,10 @@ def test_nothing_is_written_into_a_folder_that_is_only_read(
 ) -> None:
     link = tmp_path / "link"
     link.symlink_to(shoot.exports)
+    deeper = tmp_path / "deeper"
+    deeper.symlink_to(shoot.exports / UNTOUCHED)
     before = sorted(shoot.raws.parent.rglob("*"))
-    for out in (shoot.raws, shoot.renders / "new", link, link / UNTOUCHED):
+    for out in (shoot.raws, shoot.renders / "new", link, link / UNTOUCHED, deeper):
         fit = ["lut", "fit", *folders(shoot), "--out", str(out)]
         report = ["lut", "report", *folders(shoot), "--match", "none.cube", "--out"]
         for command in (fit, [*report, str(out / "report.json")]):
@@ -217,6 +219,20 @@ def test_a_photo_kept_apart_confuses_nothing(
 
     said = capsys.readouterr()
     assert "P9" not in out.read_text() + said.out + said.err
+
+
+def test_a_fit_with_an_export_of_no_known_photo_exits_1_and_names_it(
+    shoot: Shoot, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    exports = tmp_path / "exports"
+    shutil.copytree(shoot.exports, exports)
+    (exports / "Warm" / "P2.tif").rename(exports / "Warm" / "P2-Edit.tif")
+    command = ["lut", "fit", str(shoot.raws), str(shoot.renders), str(exports), "--out"]
+
+    assert main([*command, str(tmp_path / "luts")]) == 1
+
+    assert "P2-Edit.tif: no RAW file has its name" in capsys.readouterr().err
+    assert list((tmp_path / "luts").glob("*.cube"))
 
 
 @pytest.mark.parametrize("name", ["report.txt", "folder.json"])

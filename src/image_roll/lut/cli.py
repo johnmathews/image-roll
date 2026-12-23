@@ -93,7 +93,8 @@ def register(subparsers: Subparsers) -> None:
         help="Measure how close the matching LUT and the presets come to the editor's exports.",
         description="Compare whole photos that were kept out of the fit with the editor's "
         "exports of them, with no preset and with each preset that was exported. Exits 1 when "
-        "something could not be judged. A preset that fails is a result, and exits 0.",
+        "something could not be judged. A preset that fails with every photo judged is a "
+        "result, and exits 0.",
     )
     _add_folders(report)
     report.add_argument(
