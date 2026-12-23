@@ -19,12 +19,14 @@ from fastapi.responses import FileResponse
 
 from image_roll.config import Settings
 from image_roll.lut.validate import PASS_MARK
+from image_roll.lut.words import NO_DIRECTION
 from image_roll.presets.errors import PresetCheckError
 from image_roll.presets.files import PictureKind, picture_path, results_folder
 from image_roll.presets.record import (
     Check,
     PhotoCheck,
     PresetCheck,
+    Result,
     left_unfinished,
     read_check,
     running_step,
@@ -86,8 +88,16 @@ def _photo(photo: PhotoCheck) -> Json:
         "state": photo.state.value,
         "reason": photo.reason,
         "hint": photo.hint,
-        "result": None if photo.result is None else asdict(photo.result),
+        "result": None if photo.result is None else _result(photo.result),
     }
+
+
+def _result(result: Result) -> Json:
+    data = asdict(result)
+    for kind in data["kinds"]:
+        if kind["direction"] == NO_DIRECTION:
+            kind["direction"] = None
+    return data
 
 
 def _picture(settings: Settings, key: str, kind: PictureKind, request: Request) -> Response:
