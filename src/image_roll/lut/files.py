@@ -7,10 +7,13 @@ from collections.abc import Iterable
 from contextlib import suppress
 from pathlib import Path
 
+from image_roll.errors import ImageRollError
 from image_roll.lut.errors import LutError
 
 
-def write_whole(path: Path, lines: Iterable[str], *, failure: type[LutError] = LutError) -> None:
+def write_whole(
+    path: Path, lines: Iterable[str], *, failure: type[ImageRollError] = LutError
+) -> None:
     """Write text beside its place, flush it to the disk and rename it to ``path``.
 
     A file already there is replaced. When that fails it is left as it was, and ``failure``

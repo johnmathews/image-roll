@@ -352,9 +352,14 @@ def fit_matching(
     photos: Sequence[Photo],
     exports: Path,
     *,
+    with_preset: Collection[str] | None = None,
     say: Callable[[str], None] = lambda text: None,
 ) -> Fitted:
-    """Fit the LUT to all photos but those held out, whose pictures are not even opened."""
+    """Fit the LUT to all photos but those held out, whose pictures are not even opened.
+
+    ``with_preset`` names the photos that were exported with a preset too. Left out, they are
+    looked up in ``exports``.
+    """
     camera, recipe = _one_kind(photos)
     untouched = find_exports(exports / UNTOUCHED, [photo.name for photo in photos])
     missing = [photo.name for photo in photos if photo.name not in untouched]
@@ -370,9 +375,10 @@ def fit_matching(
             "about 15 to be of use.",
             hint="Add photos that differ from one another as much as possible.",
         )
-    with_preset: set[str] = set()
-    for folder in preset_folders(exports):
-        with_preset |= find_exports(folder, [photo.name for photo in photos]).keys()
+    if with_preset is None:
+        names = [photo.name for photo in photos]
+        folders = preset_folders(exports)
+        with_preset = {name for folder in folders for name in find_exports(folder, names)}
     held = choose_held_out(photos, with_preset)
     used = [photo for photo in photos if photo not in held]
     if not used:

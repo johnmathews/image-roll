@@ -1,0 +1,228 @@
+"""``GET /api/presets`` and its pictures, over a finished check."""
+
+from __future__ import annotations
+
+import io
+import json
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from image_roll.config import Settings
+from image_roll.lut.colour import is_srgb
+from image_roll.presets.files import results_folder
+from image_roll.presets.record import (
+    Alive,
+    Check,
+    PhotoCheck,
+    PresetCheck,
+    State,
+    Step,
+    read_check,
+    write_check,
+)
+from image_roll.web.app import create_app
+from tests.presets.support import Shoot, photo, tree
+from tests.web.support import BASE_URL, Json, error_of, logged_in, with_login
+
+
+@pytest.fixture(scope="module")
+def reader(finished: Shoot) -> Iterator[TestClient]:
+    with logged_in(create_app(with_login(finished.settings), static_dir=None)) as client:
+        yield client
+
+
+@pytest.fixture
+def empty(settings: Settings) -> Iterator[TestClient]:
+    with logged_in(create_app(with_login(settings), static_dir=None)) as client:
+        yield client
+
+
+def named(body: Json, name: str | None) -> Json:
+    found: Json = next(each for each in body["presets"] if each["name"] == name)
+    return found
+
+
+def key_in(finished: Shoot, name: str | None = "Green", of: str = "P2") -> str:
+    check = read_check(finished.settings)
+    assert check is not None
+    result = photo(check, name, of).result
+    assert result is not None
+    return result.key
+
+
+def test_the_page_gets_every_verdict_with_its_figures(reader: TestClient) -> None:
+    body = reader.get("/api/presets").json()
+
+    assert set(body) == {"folder", "running", "finished_at", "stopped", "limits", "presets"}
+    assert body["folder"] == "lightroom-exports"
+    assert body["running"] is None
+    assert body["stopped"] is None
+    assert datetime.fromisoformat(body["finished_at"]).tzinfo is not None
+    assert body["limits"] == {"typical": 2.0, "worst": 5.0}
+    assert [(each["name"], each["state"], each["unjudged"]) for each in body["presets"]] == [
+        (None, "passes", 0),
+        ("Green", "fails", 0),
+        ("Warm", "passes", 0),
+    ]
+    (first, _) = named(body, "Green")["photos"]
+    assert set(first) == {"name", "state", "reason", "hint", "result"}
+    result = first["result"]
+    assert result["typical"] == round(result["typical"], 1)
+    assert set(result["spot"]) == {"across", "down", "side", "mean"}
+    assert set(result["kinds"][0]) == {"name", "typical", "direction"}
+    assert "inputs" not in json.dumps(body)
+
+
+def test_nothing_checked_yet_is_an_empty_answer(empty: TestClient) -> None:
+    body = empty.get("/api/presets").json()
+    assert body["presets"] == []
+    assert body["finished_at"] is None
+    assert body["stopped"] is None
+
+
+def test_asking_changes_nothing_on_the_disk(shoot: Shoot) -> None:
+    before = tree(shoot.settings.photos_root)
+    app = create_app(with_login(shoot.settings), static_dir=None)
+    with logged_in(app) as client:
+        key = key_in(shoot)
+        assert client.get("/api/presets").status_code == 200
+        assert client.get(f"/api/presets/pictures/{key}/ours").status_code == 200
+    assert tree(shoot.settings.photos_root) == before
+
+
+@pytest.mark.parametrize("kind", ["ours", "lightroom", "seen", "over"])
+def test_a_picture_is_served_as_it_was_written(
+    reader: TestClient, finished: Shoot, kind: str
+) -> None:
+    key = key_in(finished)
+
+    answer = reader.get(f"/api/presets/pictures/{key}/{kind}")
+
+    assert answer.status_code == 200
+    (path,) = results_folder(finished.settings).glob(f"{key}.{kind}.*")
+    assert answer.content == path.read_bytes()
+    assert answer.headers["content-type"] == (
+        "image/jpeg" if kind in ("ours", "lightroom") else "image/png"
+    )
+    assert answer.headers["cache-control"] == "private, no-cache"
+    if kind in ("ours", "lightroom"):
+        with Image.open(io.BytesIO(answer.content)) as picture:
+            assert is_srgb(picture.info["icc_profile"])
+    again = reader.get(
+        f"/api/presets/pictures/{key}/{kind}", headers={"If-None-Match": answer.headers["etag"]}
+    )
+    assert again.status_code == 304
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "x/ours",
+        f"{'A' * 64}/ours",
+        f"{'a' * 64}/json",
+        f"{'a' * 64}/ours.jpg",
+        f"{'a' * 64}/..%2f..%2fcheck",
+        "..%2f..%2fcheck.json/ours",
+        f"{'a' * 63}%0a/ours",
+        "%2e%2e/check.json",
+    ],
+)
+def test_no_other_file_can_be_asked_for(reader: TestClient, path: str) -> None:
+    answer = reader.get(f"/api/presets/pictures/{path}")
+    assert answer.status_code in (404, 422)
+    assert set(answer.json()) == {"error"}
+
+
+def test_a_picture_that_is_gone_is_said(reader: TestClient) -> None:
+    error_of(reader.get(f"/api/presets/pictures/{'a' * 64}/ours"), 404, "no_picture")
+
+
+@pytest.mark.parametrize("what", ["the picture", "the folder"])
+def test_a_link_out_of_the_results_is_not_followed(shoot: Shoot, what: str, tmp_path: Path) -> None:
+    key, results = key_in(shoot), results_folder(shoot.settings)
+    picture = results / f"{key}.ours.jpg"
+    if what == "the picture":
+        secret = tmp_path / "secret.jpg"
+        picture.replace(secret)
+        picture.symlink_to(secret)
+    else:
+        (results / f"{'b' * 64}.ours.jpg").symlink_to(results.parent / "check.json")
+        key = "b" * 64
+    with logged_in(create_app(with_login(shoot.settings), static_dir=None)) as client:
+        error_of(client.get(f"/api/presets/pictures/{key}/ours"), 404, "no_picture")
+
+
+def test_both_need_a_session_and_a_known_host(finished: Shoot) -> None:
+    app = create_app(with_login(finished.settings), static_dir=None)
+    paths = ("/api/presets", f"/api/presets/pictures/{key_in(finished)}/ours")
+    with TestClient(app, base_url=BASE_URL) as client:
+        for path in paths:
+            error_of(client.get(path), 401, "login_required")
+            other = client.get(path, headers={"Host": "elsewhere.example"})
+            error_of(other, 400, "host_not_allowed")
+
+
+def test_a_running_check_says_what_it_does_and_a_killed_one_that_it_is_not_done(
+    settings: Settings, empty: TestClient
+) -> None:
+    settings.preset_check.mkdir()
+    waiting = PresetCheck("id", "Warm", (PhotoCheck("P1", State.WAITING),))
+    write_check(settings, Check(datetime.now(UTC), presets=(waiting,)))
+    alive = Alive(settings)
+    with alive.running():
+        alive.step(Step.FITTING)
+        body = empty.get("/api/presets").json()
+        assert body["running"] == "fitting"
+        assert body["stopped"] is None
+
+    body = empty.get("/api/presets").json()
+
+    assert body["running"] is None
+    assert "stopped before it was done" in body["stopped"]["message"]
+    assert body["presets"][0]["state"] == "waiting"
+
+
+def test_results_that_cannot_be_read_are_an_error_with_a_way_on(
+    settings: Settings, empty: TestClient
+) -> None:
+    settings.preset_check.mkdir()
+    (settings.preset_check / "check.json").write_text("{")
+    error = error_of(empty.get("/api/presets"), 503, "preset_check_unreadable")
+    assert str(settings.photos_root) not in error["message"]
+    assert "Run the preset check again" in error["hint"]
+
+
+def test_odd_names_are_data_and_reasons_have_no_server_paths(shoot: Shoot) -> None:
+    """Folder names somebody typed, and a message that names a file on the disk."""
+    exports = shoot.settings.preset_exports
+    odd = [
+        "<img src=x onerror=alert(1)>",
+        "..",
+        "%2e%2e",
+        'a"b & c',
+        "evil\u202egnp.exe",
+        "\u00e9t\u00e9",
+    ]
+    for name in odd:
+        if name != "..":
+            (exports / name).mkdir()
+    shoot.export("Warm", "P2-2", shoot.renders["P2"])
+
+    shoot.check()
+
+    with logged_in(create_app(with_login(shoot.settings), static_dir=None)) as client:
+        answer = client.get("/api/presets")
+    names = {each["name"] for each in answer.json()["presets"]}
+    assert "<img src=x onerror=alert(1)>" in names
+    assert "evil\ufffdgnp.exe" in names
+    assert "%2e%2e" in names
+    assert answer.headers["content-type"] == "application/json"
+    assert answer.headers["x-content-type-options"] == "nosniff"
+    assert str(shoot.settings.photos_root) not in answer.text
+    reason = named(answer.json(), "Warm")["photos"][0]["reason"]
+    assert reason.startswith("presets/lightroom-exports/Warm/P2-2.tif is a second export")

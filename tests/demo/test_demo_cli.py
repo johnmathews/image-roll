@@ -16,6 +16,18 @@ from tests.demo import support
 from tests.demo.test_demo import real_roll
 
 
+@pytest.fixture(autouse=True)
+def presets(monkeypatch: pytest.MonkeyPatch) -> list[Settings]:
+    """The datasets a command would have built a preset check in, which takes 20 seconds."""
+    asked: list[Settings] = []
+
+    def build(settings: Settings) -> None:
+        asked.append(settings)
+
+    monkeypatch.setattr(demo_cli, "build_demo_presets", build)
+    return asked
+
+
 def run(argv: list[str], settings: Settings) -> int:
     """Run a command through a parser built the way ``image_roll.cli`` builds its own."""
     parser = argparse.ArgumentParser(prog="image-roll")
@@ -41,6 +53,18 @@ def test_demo_roll_builds_the_roll_on_a_dataset_that_does_not_exist_yet(
     assert "groups" in out
     assert "image-roll serve" in out
     assert (empty.inbox / roll.name).is_dir()
+
+
+def test_the_preset_check_is_built_too_but_not_among_real_rolls(
+    demo: Settings, tmp_path: Path, presets: list[Settings]
+) -> None:
+    settings = support.copy_of(demo, tmp_path / "photos")
+
+    run(["demo-roll", "--force"], settings)
+    assert presets == []
+
+    run(["demo-roll"], settings)
+    assert presets == [settings]
 
 
 def test_demo_roll_run_twice_says_the_roll_is_there_and_exits_0(
