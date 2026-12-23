@@ -148,7 +148,18 @@ Progress is recorded as for an ingest ([ingest.md](ingest.md) §9): kind `render
 | A limit of 1300 MB | "darktable was ended by signal 9, most likely because it ran out of memory", exit 1, no file left |
 | The dataset with no network | a unit read a RAW file and wrote 50 MB to the cache folder |
 
-Not measured on the guest: a real roll with its cache on the dataset, and a render beside a card ingest with this recipe.
+**Installed, on a real roll,** on 2026-12-23, with the cache on the dataset:
+
+| Check | Result |
+| --- | --- |
+| Two X100VI photos in lamp light, ISO 1000 and 2500 | 31 and 32 s, 213 and 217 MB. Upright and whole |
+| Beside the camera's JPG | less contrast and a pinker cast in the wood. At full size the noise is about the same, with slightly more colour in it |
+| An analysis started meanwhile | refused with the message of §7 |
+| A stop after 14 s | no process and no unit left. The next run made the render |
+| The originals and `library/` | unchanged |
+| The review app meanwhile | 158 health checks, none failed, the slowest 13 ms |
+
+Not measured on the guest: a render beside a card ingest with this recipe.
 
 **In a container,** on the same day, with the official aarch64 AppImage in Debian 13, limited to 2 cores and 2200 MB:
 
