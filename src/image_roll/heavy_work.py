@@ -9,10 +9,14 @@ so a run that died keeps nobody out.
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import os
+import pwd
+import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
@@ -32,7 +36,7 @@ def analysis_turn(settings: Settings) -> Iterator[None]:
     """Hold the turn for an analysis. Raises :class:`BusyError` while a render runs."""
     descriptor = _opened(settings, "analyse")
     try:
-        if not _taken(descriptor, fcntl.LOCK_SH):
+        if not _taken(settings, descriptor, fcntl.LOCK_SH):
             raise BusyError(
                 "Couldn't start the analysis: a render is running, and the server does not have "
                 "the memory for both. Nothing was changed.",
@@ -53,9 +57,9 @@ def render_turn(settings: Settings) -> Iterator[int]:
     """
     descriptor = _opened(settings, "render")
     try:
-        if not _taken(descriptor, fcntl.LOCK_EX):
+        if not _taken(settings, descriptor, fcntl.LOCK_EX):
             # Only analyses share the lock, so what still leaves room for one is an analysis.
-            analysing = _taken(descriptor, fcntl.LOCK_SH)
+            analysing = _taken(settings, descriptor, fcntl.LOCK_SH)
             other = "an analysis" if analysing else "another render"
             raise BusyError(
                 f"Couldn't start the render: {other} is running, and the server does not have "
@@ -72,19 +76,81 @@ def _opened(settings: Settings, doing: str) -> int:
     """The lock file, open. It is never removed: two runs would then lock two files."""
     path = settings.heavy_work_lock
     try:
-        return os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o644)
+        except FileExistsError:
+            return _reopened(path)
+        _given_to_the_folders_owner(descriptor, path)
+        return descriptor
     except OSError as error:
         raise ImageRollError(
             f"Couldn't {doing}: the lock file {path} could not be opened "
-            f"({error.strerror or error}). Nothing was changed.",
-            hint=f"Check that {path.parent} exists and that this user can write to it and to the "
-            "file.",
+            f"({error.strerror or error}).{_whose(path)} Nothing was changed.",
+            hint=_fix(path),
         ) from error
 
 
-def _taken(descriptor: int, how: int) -> bool:
+def _reopened(path: Path) -> int:
+    try:
+        return os.open(path, os.O_RDWR)
+    except PermissionError:
+        # Another user's file. Reading it is enough to lock it on a local disk.
+        return os.open(path, os.O_RDONLY)
+
+
+def _given_to_the_folders_owner(descriptor: int, path: Path) -> None:
+    """Make a new lock file one that every user of the catalogue can lock.
+
+    A command run once as root would otherwise leave a file that keeps the service user out
+    of every later analysis.
+    """
+    with contextlib.suppress(OSError):
+        os.fchmod(descriptor, 0o644)
+        if os.geteuid() == 0:
+            folder = path.parent.stat()
+            os.fchown(descriptor, folder.st_uid, folder.st_gid)
+
+
+def _whose(path: Path) -> str:
+    try:
+        found = path.stat()
+    except OSError:
+        return ""
+    return f" It belongs to {_user(found.st_uid)} with mode {stat.S_IMODE(found.st_mode):03o}."
+
+
+def _fix(path: Path) -> str:
+    if not path.is_file():
+        return f"Check that {path.parent} exists and that this user can write to it."
+    try:
+        owner = _user(path.parent.stat().st_uid)
+    except OSError:
+        return f"Check that this user can read {path.parent}."
+    return (
+        f"Give the file to the user that runs image-roll: sudo chown {owner} {path} && "
+        f"sudo chmod 644 {path}"
+    )
+
+
+def _user(number: int) -> str:
+    try:
+        return pwd.getpwuid(number).pw_name
+    except KeyError:
+        return str(number)
+
+
+def _taken(settings: Settings, descriptor: int, how: int) -> bool:
     try:
         fcntl.flock(descriptor, how | fcntl.LOCK_NB)
     except BlockingIOError:
         return False
+    except OSError as error:
+        path = settings.heavy_work_lock
+        raise ImageRollError(
+            f"Couldn't start: the lock file {path}, which keeps a render and an analysis apart, "
+            f"could not be locked ({error.strerror or error}). Nothing was changed.",
+            hint="The catalogue's folder has to be on a disk that can lock files, which a "
+            "network share may not. Set IMAGE_ROLL_CATALOGUE_DB to a path on local disk "
+            "(docs/runbook.md §1), or run the command again if the share was away for a moment.",
+        ) from error
     return True

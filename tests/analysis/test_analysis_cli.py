@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import errno
+import fcntl
 import json
+import os
 import shutil
 import stat
 
@@ -346,3 +349,28 @@ def test_no_roll_is_analysed_while_a_render_runs(
         assert catalogue.get_roll(ROLL).state is RollState.INGESTED
     # Once the render has ended, the same command analyses the roll.
     assert image_roll.cli.main(["analyse", "--pending"]) == 0
+
+
+@pytest.mark.usefixtures("command")
+def test_a_lock_that_fails_on_one_roll_does_not_hold_up_the_next(
+    make_roll: MakeRoll, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    second = "2026-12-02_test_01"
+    small_roll(make_roll)
+    small_roll(make_roll, second, seed=5)
+    real = fcntl.flock
+    asked: list[int] = []
+
+    def fails_once(descriptor: int, operation: int) -> None:
+        asked.append(operation)
+        if len(asked) == 1:
+            raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
+        real(descriptor, operation)
+
+    monkeypatch.setattr(fcntl, "flock", fails_once)
+
+    assert image_roll.cli.main(["analyse", "--pending"]) == 1
+
+    said = capsys.readouterr()
+    assert "could not be locked" in said.err
+    assert f"{second}: analysed 4 shots" in said.out
