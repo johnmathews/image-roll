@@ -122,6 +122,9 @@ def test_clipped_pixels_do_not_bend_what_lies_below_them() -> None:
 
     assert (evidence.clipped == 1).any()
     np.testing.assert_allclose(result, brighter(greys), atol=0.012)
+    # The table carries on above white, as the look does before it is cut off there.
+    light = np.full((1, 3), 0.7, dtype=np.float32)
+    assert sample(lut, light).min() > 1.03
 
 
 def test_a_first_picture_that_is_clipped_is_no_evidence() -> None:
@@ -136,13 +139,16 @@ def test_a_first_picture_that_is_clipped_is_no_evidence() -> None:
     assert evidence.colours.max() < 0.999
 
 
-def test_colours_beside_an_edge_are_left_out() -> None:
+def test_a_shift_nobody_noticed_does_not_lie_about_colours() -> None:
+    """Beside an edge one pixel is enough to make a colour look like its neighbour."""
     photo = scene(3, texture=0.02)
-    photo[:, ::60] = photo[:, 1::60] = 0.9
-    photo[:, 2::60] = 0.9
+    for column in range(3):
+        photo[:, column::60] = 0.9
     first, second = picture(develop(photo)), picture(develop(photo, shift=(1, 0)))
+    alignment = align(first, second, "photo")
+    unnoticed = dataclasses.replace(alignment, movement=np.zeros_like(alignment.movement))
 
-    evidence = gather(first, second, align(first, second, "photo"), "photo")
+    evidence = gather(first, second, unnoticed, "photo")
 
     assert evidence.left_out_edges > 0.08
     assert np.abs(evidence.colours - evidence.wanted).max() < 0.02

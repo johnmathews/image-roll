@@ -3,7 +3,7 @@
 Every pair of pictures (``pair``) gives evidence: this colour became that colour. The LUT is the
 table that follows the evidence and is otherwise as smooth and as near to doing nothing as it
 can be. So it follows a photo where there are photos, carries on smoothly where they end, and
-fades out to no change over about a fifth of the colour space.
+fades out to about no change over a third of the colour space or a little more.
 
 This is regularised lattice regression. It is written from the idea, not from anyone's code.
 ``docs/matching.md`` §4 has the measurements behind the numbers here.
@@ -28,7 +28,7 @@ NODES = 33
 #: How much the table resists bending, against the evidence of one well-shown colour.
 SMOOTHNESS = 3.0
 #: How much it is held to doing nothing. With the smoothness it sets how far from the last
-#: evidence a change fades out: ``(SMOOTHNESS / HOLD) ** 0.25`` nodes, times about one and a half.
+#: evidence a change fades out: that distance grows with the fourth root of their ratio.
 HOLD = 0.001
 
 #: The largest difference between a colour and those beside it, 0 to 1 and per channel, at which
