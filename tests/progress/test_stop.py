@@ -78,8 +78,8 @@ def held(argv: list[str], settings: Settings, **extra_env: str) -> Iterator[subp
             child.stdout.close()
 
 
-def stop(child: subprocess.Popen[str]) -> int:
-    child.send_signal(signal.SIGTERM)
+def stop(child: subprocess.Popen[str], sent: signal.Signals = signal.SIGTERM) -> int:
+    child.send_signal(sent)
     return child.wait(timeout=30)
 
 
@@ -124,6 +124,17 @@ def test_an_analysis_stopped_by_sigterm_records_that_it_stopped(settings: Settin
     assert snapshot(settings.inbox) == inbox
     with Catalogue.open(settings.catalogue_db) as catalogue:
         assert catalogue.get_roll(ROLL).state is RollState.INGESTED
+
+
+def test_an_analysis_whose_terminal_goes_away_records_that_it_stopped(settings: Settings) -> None:
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        build_roll(settings, catalogue)
+
+    with held(["analyse", ROLL], settings) as child:
+        status = stop(child, signal.SIGHUP)
+
+    assert status == -signal.SIGHUP
+    assert_stopped(only_record(settings.progress_dir), "analysing")
 
 
 def test_a_second_sigterm_during_the_write_does_not_lose_the_record(settings: Settings) -> None:

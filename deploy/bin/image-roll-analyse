@@ -39,7 +39,9 @@ trap 'stop_analysis 130' INT
 trap 'stop_analysis 143' TERM
 
 # In the background, so that the shell can run the trap while it waits.
-systemd-run --quiet --wait --pipe --collect \
+# --expand-environment=no: systemd would otherwise put a setting's value, a key among them,
+# wherever an argument says $NAME.
+systemd-run --quiet --wait --pipe --collect --expand-environment=no \
     --unit="$unit" \
     --description="image-roll: analyse, with no network" \
     --uid="$run_as" --gid="$run_as" \

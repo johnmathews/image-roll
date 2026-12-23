@@ -22,6 +22,8 @@ card or folder ──ingest──▶ 00_inbox/<roll>/   read-only once complete
                ──sweep───▶ (deleted)          and the roll leaves the catalogue's live tables
 ```
 
+Beside that line, `image-roll render` turns a roll's RAW files into 16-bit TIFFs in the cache under `10_cull/previews/`. It runs by command only and moves no file of a roll ([render.md](render.md)).
+
 `30_done/<roll>/` is a stop on the way: the archive moves each kept file on to `library/` and removes the folder once it is empty ([promote-upload.md](promote-upload.md) §13). The close removes the keepers' inbox copies and renames what remains of the inbox roll to `_rejected/<roll>/` (§14). The daily sweep deletes those files 14 days later and retires the roll (§15). So a finished roll leaves two things: its kept files in `library/` and a short record in the catalogue. `00_inbox/.incoming/` and `20_outbox/.staging/` hold work in progress. A folder appears in `00_inbox/` or `20_outbox/` only by an atomic rename, so a half-copied roll is never mistaken for a complete one.
 
 ## 2. Modules
@@ -32,7 +34,7 @@ card or folder ──ingest──▶ 00_inbox/<roll>/   read-only once complete
 | `image_roll.errors` | `ImageRollError`, the error a person reads | [development.md](development.md) |
 | `image_roll.lut` | the colour chart, exported charts and creative profiles as `.cube` LUTs, and applying a LUT to a 16-bit sRGB picture. Reads no catalogue and no dataset | [presets.md](presets.md) |
 | `image_roll.originals` | where a catalogued original is now: inbox, `library/`, set aside or gone | [analysis.md](analysis.md) |
-| `image_roll.preview_cache` | the names of the cached files under `10_cull/previews/`, and the only code that removes them | [analysis.md](analysis.md) |
+| `image_roll.preview_cache` | the names of the cached files under `10_cull/previews/`, renders included, and the only code that removes them | [analysis.md](analysis.md) |
 | `image_roll.readback` | reading a stored file's checksum from the disk or the NAS, not from memory | [ingest.md](ingest.md) §5 |
 | `image_roll.cli` | the `image-roll` command and command registration | [development.md](development.md) |
 | `image_roll.catalogue` | models, the SQLite store, file formats, metadata, shot grouping | [catalogue.md](catalogue.md), [shots.md](shots.md) |
@@ -41,7 +43,9 @@ card or folder ──ingest──▶ 00_inbox/<roll>/   read-only once complete
 | `image_roll.promote` | copy kept shots to the outbox | [promote-upload.md](promote-upload.md) |
 | `image_roll.upload` | run immich-go, record the upload, archive the kept files into `library/`, and close the roll | [promote-upload.md](promote-upload.md) |
 | `image_roll.retention` | the daily sweep, which deletes set-aside files after 14 days and retires finished rolls, and `remove-roll` | [promote-upload.md](promote-upload.md) §15 and §16 |
-| `image_roll.progress` | the progress files of running ingests and analyses, and reading them for the app | [ingest.md](ingest.md) §9 |
+| `image_roll.progress` | the progress files of running ingests, analyses and renders, and reading them for the app | [ingest.md](ingest.md) §9 |
+| `image_roll.render` | the recipe, running darktable on one RAW file, checking its TIFF, and `image-roll render` | [render.md](render.md) |
+| `image_roll.heavy_work` | the lock that keeps a render and an analysis apart | [render.md](render.md) §6 |
 | `image_roll.search` | reading a search query for shots, and the calls to the documentation server: its settings, passages and the relayed answer | [api.md](api.md) §1.4, §4.14 to §4.16 |
 | `image_roll.web` | the review API, and serving the built front end | [api.md](api.md) |
 | `image_roll.demo` | a drawn demo roll with every shot shape | [api.md](api.md) |
@@ -52,7 +56,7 @@ Outside the package:
 | --- | --- | --- |
 | `frontend/` | the review app (Vue 3, Vite, Tailwind v4). Its build lands in `src/image_roll/web/static/` | [frontend.md](frontend.md) |
 | `brand/design-system/` | the brand, its tokens and components | [brand.md](brand.md) |
-| `deploy/` | the udev rule, the card-ingest script and the systemd units: the upload's path unit with its fallback timer ([promote-upload.md](promote-upload.md) §3.1), and the sweep's timer | [runbook.md](runbook.md) |
+| `deploy/` | the udev rule, the card-ingest script, the wrappers that analyse and render with no network, and the systemd units: the upload's path unit with its fallback timer ([promote-upload.md](promote-upload.md) §3.1), and the sweep's timer | [runbook.md](runbook.md) |
 
 ## 3. The catalogue is the record
 
@@ -66,14 +70,15 @@ Outside the package:
 The list covers every module, the `cli.py` files included. It leaves out two imports many modules share: the package's version, and `image_roll.cli`, which the command modules import for a type only.
 
 1. `errors`, `readback` and `catalogue.models` import nothing from the package.
-2. `config` and `progress` import `errors` only.
+2. `config` and `progress` import `errors` only. `heavy_work` imports `config` and `errors`.
 3. `catalogue` imports `config` and `errors`. `catalogue.store` builds on the models, `catalogue.db` and `catalogue.preferences`.
-4. `ingest`, `analysis`, `promote` and `upload` import `catalogue`, `config` and `errors`, and they do not import each other. `ingest` and `analysis` also import `progress`. `ingest`, `promote`, `upload` and `retention` import `readback`. `analysis`, `upload` and `retention` import `preview_cache`, and `analysis` imports `originals`.
+4. `ingest`, `analysis`, `promote` and `upload` import `catalogue`, `config` and `errors`, and they do not import each other. `ingest` and `analysis` also import `progress`. `ingest`, `promote`, `upload` and `retention` import `readback`. `analysis`, `upload` and `retention` import `preview_cache`, and `analysis` imports `originals` and `heavy_work`.
 5. `retention` runs after those four. Beside `catalogue`, `config` and `errors`, it imports the close and the library lock from `upload`, and the notification sender from `ingest`.
 6. `search` imports `config`, `errors`, `catalogue` and `analysis`. From `analysis` it takes the reasons a query can name, in `scoring`, `signals`, `composition`, `depth`, `detection` and `eyes`.
 7. `web` imports `analysis`, `promote`, `upload`, `search`, `progress`, `catalogue`, `config` and `errors`, and the demo login from `demo.login`. It does not import `ingest` or `retention`.
 8. `demo` imports `ingest`, `analysis`, `promote`, `upload`, `progress`, `catalogue`, `config` and `errors`.
-9. `lut` imports `errors` only, and nothing imports it yet: the render stage will.
+9. `lut` imports `errors` only.
+10. `render` imports `catalogue`, `config`, `errors`, `heavy_work`, `originals`, `preview_cache`, `progress` and, from `lut`, the test of an sRGB profile. Nothing imports it but the command line.
 
 The front end reaches the pipeline only through the API under `/api`.
 
@@ -90,9 +95,9 @@ The browser calls only the review API.
 
 | Rule | Check |
 | --- | --- |
-| Originals are sacred | Rolls are read-only on disk after ingest. Tests compare the inbox tree before and after each operation. The systemd unit mounts the card read-only. Every sweep test compares `library/` and every open inbox roll before and after the sweep. |
+| Originals are sacred | Rolls are read-only on disk after ingest. Tests compare the inbox tree before and after each operation. The systemd unit mounts the card read-only. Every sweep test compares `library/` and every open inbox roll before and after the sweep. Every render test compares the inbox, `library/` and `_rejected/`, and darktable only ever gets a copy. |
 | No silent loss | `Catalogue` refuses illegal stage moves and logs every change. Tests assert one event row per change. The sweep deletes only what `Catalogue.deletable_files` returns, after it checks each file's place, size and checksum. |
-| Camera-agnostic | Tests fail if a camera make or model appears in the catalogue, ingest or analysis code. |
+| Camera-agnostic | Tests fail if a camera make or model appears in the catalogue, ingest, analysis or render code. |
 | Shots, not files | Fixture rolls cover every shot shape and each stage's tests run on them. |
 | Decisions are written down | CI fails when an ADR is missing from the digest. |
 

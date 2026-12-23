@@ -18,6 +18,8 @@
 
 `analyse_roll(settings, catalogue, roll_name)` in `run.py` works through one roll in one process, one image at a time. No worker processes exist, because rawpy can deadlock in a forked worker.
 
+Before step 1 the run takes the shared side of a lock. While a render runs it is refused, and the roll stays as it was ([render.md](render.md) §6).
+
 1. Refuse a roll that is past review (`approved`, `uploaded`, `nothing_kept` or `closed`), and a roll whose inbox folder is missing. For a roll that is `uploaded`, `nothing_kept` or `closed` the hint says where its files went: the close empties the inbox folder ([promote-upload.md](promote-upload.md) §14).
 2. Check the size of every model file the model signals and the look-alike pass need (§4.1). A file that is missing or the wrong size refuses the roll before any image is opened or the tuning file is written. A roll with no photo shot, only videos, is not checked: no pass would open a model for it.
 3. Read the tuning file (§5). A malformed file stops the run before any image is opened.
@@ -71,8 +73,8 @@ A proxy lives at `10_cull/previews/v1/<roll name>/<sha256 of the source file>.<s
 4. Each file is written under a temporary name and renamed into place, so a reader never sees half a JPEG.
 5. A cached preview that no longer decodes is rebuilt from the original once.
 6. Deleting `10_cull/previews/` is safe. The next `analyse` rebuilds it.
-7. **The naming rule** has one owner, `image_roll.preview_cache`. A cached file lies under `10_cull/previews/<area>/<roll name>/`, where the area names a kind of file and its version (`v1` here), and is named for the checksum of its source file. `cache_file` builds the path.
-8. **The clean-up** follows the same rule. `drop_files` removes what was made from given files: every file whose name starts with one of the checksums and goes on with anything but a letter or a digit (`<sha256>.preview.jpg`, `<sha256>-<recipe>.tif`, a killed writer's `.<sha256>….tmp`), and everything in a folder so named, in every area and at any depth. The close calls it for the files not kept. `drop_roll` removes all of a roll's cached files, for `remove-roll`. Neither follows a link, so neither can reach a file outside `10_cull/previews/`. Neither ever raises, because a cached file is no record of anything: what cannot be read or removed, and every link in the way, is skipped, the rest still goes, and the answer names each path skipped and why (`Dropped.left`). If `10_cull/previews` is itself a link, they remove nothing and say so.
+7. **The naming rule** has one owner, `image_roll.preview_cache`. A cached file lies under `10_cull/previews/<area>/<roll name>/`, where the area names a kind of file and its version (`v1` here, `renders-v1` for renders, [render.md](render.md) §2), and is named for the checksum of its source file. `cache_file` builds the path.
+8. **The clean-up** follows the same rule. `drop_files` removes what was made from given files: every file whose name starts with one of the checksums and goes on with anything but a letter or a digit (`<sha256>.preview.jpg`, `<sha256>-<recipe>.tif`, a killed writer's `.<sha256>….tmp`), and everything in a folder so named, in every area and at any depth. The close calls it for the files not kept. `drop_roll` removes all of a roll's cached files, for `remove-roll` and for the sweep when it retires the roll. Neither follows a link, so neither can reach a file outside `10_cull/previews/`. Neither ever raises, because a cached file is no record of anything: what cannot be read or removed, and every link in the way, is skipped, the rest still goes, and the answer names each path skipped and why (`Dropped.left`). If `10_cull/previews` is itself a link, they remove nothing and say so.
 9. The original is read from the roll's inbox folder. When it is not there, `locate_original` (`image_roll.originals`) reads the file's row and then looks: in the inbox, in `library/`, in `_rejected/`, or gone.
 
 ### 2.4 The path of a shot's proxy
@@ -624,6 +626,7 @@ Each is an `ImageRollError` with a message and a hint. `AnalysisError` is their 
 | Error | Raised when |
 | --- | --- |
 | `RollNotAnalysableError` | the roll is past review: `approved`, `uploaded`, `nothing_kept` or `closed` |
+| `BusyError` (`image_roll.heavy_work`) | a render is running |
 | `RollNotAnalysedError` | `--rerank` names a roll that is still `ingested` |
 | `RollFolderMissingError` | `00_inbox/<roll>/` is not a folder |
 | `TuningFileError` | the tuning file is unreadable or holds an unusable value |

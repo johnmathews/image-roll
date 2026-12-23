@@ -285,6 +285,7 @@ def blocked_run(line: str, binary: str = "<scratch>/opt/image-roll") -> bool:
         and "--property=InaccessiblePaths=-/run/dbus/system_bus_socket" in options
         and "--property=EnvironmentFile=<scratch>/image-roll.env" in options
         and "--wait" in options
+        and "--expand-environment=no" in options
         and any(option.startswith("--unit=image-roll-analyse-") for option in options)
         and line.split(" | ")[1].startswith(f"{binary} analyse")
     )

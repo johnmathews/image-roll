@@ -430,7 +430,7 @@ export interface ErrorBody {
  * The phases of a run (docs/api.md §4.11). An ingest goes `scanning`, then the check for files
  * an earlier roll may hold, then `copying`, `reading_metadata` and `saving`. The check is
  * `checksumming` until the card is read once and `checking` after it: the app takes both. An
- * analysis has `analysing`. Both end `finished` or `failed`.
+ * analysis has `analysing` and a render `rendering`. All end `finished` or `failed`.
  */
 export const PROGRESS_PHASES = [
   'scanning',
@@ -440,6 +440,7 @@ export const PROGRESS_PHASES = [
   'reading_metadata',
   'saving',
   'analysing',
+  'rendering',
   'finished',
   'failed',
 ] as const
@@ -453,13 +454,13 @@ export interface ProgressError {
 }
 
 /**
- * One run of `image-roll ingest` or `image-roll analyse`, as `GET /api/progress` gives it.
+ * One run of `image-roll ingest`, `analyse` or `render`, as `GET /api/progress` gives it.
  * The counts are for the current phase and are null where it counts nothing. An analysis
- * counts shots in `files_*`.
+ * counts shots in `files_*`, a render RAW files. No screen shows a render yet.
  */
 export interface ProgressRun {
   run_id: string
-  kind: 'ingest' | 'analysis'
+  kind: 'ingest' | 'analysis' | 'render'
   source_label: string | null
   source_path: string | null
   /** The roll's name once it is known. */

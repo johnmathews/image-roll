@@ -1,4 +1,4 @@
-"""The progress of a running ingest or analysis, for the review app to show.
+"""The progress of a running ingest, analysis or render, for the review app to show.
 
 Each run writes one JSON file beside the catalogue (``Settings.progress_dir``):
 :mod:`.writer` writes it, :mod:`.reader` reads it for ``GET /api/progress``,

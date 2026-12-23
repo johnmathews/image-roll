@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Preset check: try it</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<style>
+  html, body { height: 100%; }
+  body { margin: 0; box-sizing: border-box; padding: var(--space-2) var(--space-3); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); display: flex; flex-direction: column; gap: var(--space-2); }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); align-items: center; }
+  .bar fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; min-width: 0; }
+  .bar legend { float: left; margin-right: var(--space-1); color: var(--ink-secondary); padding: 0; }
+  .bar button { font: inherit; height: 28px; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }
+  .bar button:hover, .bar button[aria-pressed="true"] { background: var(--tile); }
+  .bar button[aria-pressed="true"] { border-color: var(--control-border); }
+  .bar a { color: var(--ink); }
+  #stage { flex: 1; min-height: 420px; }
+  #stage .pc-device { border: 1px solid var(--line); border-radius: var(--radius-sm); margin: 0 auto; height: 100%; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @media (max-width: 639px) { body { padding: 0; } .bar { padding: var(--space-2) var(--space-3) 0; } #stage .pc-device { border-width: 1px 0 0; border-radius: 0; } }
+</style>
+<div class="bar caption">
+  <fieldset data-key="opt"><legend>Option</legend><button type="button" data-v="A">A. Presets first</button><button type="button" data-v="B">B. Side by side</button><button type="button" data-v="C">C. Same place</button></fieldset>
+  <fieldset data-key="theme"><legend>Theme</legend><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></fieldset>
+  <fieldset data-key="exports"><legend>Exports</legend><button type="button" data-v="some">Some done</button><button type="button" data-v="none">None yet</button></fieldset>
+  <a href="preview.html">All options</a>
+</div>
+<div id="stage"><p class="caption" role="status">Drawing the pictures…</p></div>
+<script src="photos.js"></script>
+<script src="pictures.js"></script>
+<script src="proto.js"></script>
+<script>
+  // Every setting comes from these buttons; the page reads nothing from its address.
+  const state = { opt: 'A', theme: matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark', exports: 'some' }
+  let width = 0
+  function draw() {
+    document.documentElement.dataset.theme = state.theme
+    for (const fs of document.querySelectorAll('fieldset[data-key]'))
+      for (const b of fs.querySelectorAll('button')) b.setAttribute('aria-pressed', String(state[fs.dataset.key] === b.dataset.v))
+    const stage = document.getElementById('stage')
+    stage.textContent = ''
+    width = stage.clientWidth
+    PC.mount(stage, { opt: state.opt, w: width, global: true, empty: state.exports === 'none' })
+  }
+  for (const fs of document.querySelectorAll('fieldset[data-key]')) {
+    fs.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-v]')
+      if (!b) return
+      state[fs.dataset.key] = b.dataset.v
+      if (fs.dataset.key === 'theme') { document.documentElement.dataset.theme = state.theme; for (const o of fs.querySelectorAll('button')) o.setAttribute('aria-pressed', String(o === b)); return }
+      draw()
+    })
+  }
+  document.documentElement.dataset.theme = state.theme
+  PC.ready().then(() => { draw(); document.documentElement.dataset.ready = 'yes' })
+  addEventListener('resize', () => { if (document.documentElement.dataset.ready && document.getElementById('stage').clientWidth !== width) draw() })
+</script>

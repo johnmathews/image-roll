@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import errno
 import fcntl
+import hashlib
 import os
 import shutil
 from datetime import datetime, timedelta
@@ -21,6 +22,7 @@ import pytest
 from image_roll.catalogue.models import REJECT_RETENTION, RetiredOutcome, RollState, Stage
 from image_roll.catalogue.store import Catalogue, ClockBehindError, UnknownRollError
 from image_roll.config import Settings
+from image_roll.preview_cache import cache_file
 from image_roll.retention import sweep as sweep_module
 from image_roll.retention.sweep import ACTOR, Outcome, SweepError
 from image_roll.upload.archive import library_file
@@ -106,6 +108,49 @@ def test_at_fourteen_days_exactly_the_set_aside_files_are_deleted_and_the_roll_r
     assert (retired.files_archived, retired.files_deleted) == (len(built.contents) - 2, 2)
     assert catalogue.get_roll(SECOND).state is RollState.INGESTED
     assert len(catalogue.list_files(roll_id=open_roll.roll.id)) == len(open_roll.contents)
+
+
+def test_a_retired_rolls_previews_and_renders_go_with_it(
+    settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, clock: Clock
+) -> None:
+    built = closed_roll()
+    keeper = hashlib.sha256(built.contents["DCIM/100TEST/IMG_0002.DNG"]).hexdigest()
+    mine = cache_file(settings, "renders-v1", ROLL, keeper, "darktable.tif")
+    unfinished = mine.with_name(f".{keeper}.darktable.part.tif")
+    others = cache_file(settings, "renders-v1", SECOND, keeper, "darktable.tif")
+    outside = cache_file(settings, "renders-v1", "outside", keeper, "darktable.tif")
+    for path in (mine, unfinished, others, outside):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"a render")
+
+    sweep_module.sweep(catalogue, settings)
+    assert mine.exists(), "the roll is closed and not retired yet"
+    clock.set(set_aside_at(catalogue, built) + REJECT_RETENTION)
+    dry = sweep_module.sweep(catalogue, settings, dry_run=True)
+    assert dry.retired == (ROLL,) and mine.exists()
+    result = sweep_module.sweep(catalogue, settings)
+
+    assert result.ok and result.retired == (ROLL,)
+    assert not mine.parent.exists()
+    assert others.exists() and outside.exists()
+
+
+def test_a_render_that_cannot_be_removed_is_reported_and_the_roll_retires(
+    settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, clock: Clock, tmp_path: Path
+) -> None:
+    built = closed_roll()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    linked = settings.previews / "renders-v1"
+    linked.symlink_to(elsewhere)
+    clock.set(set_aside_at(catalogue, built) + REJECT_RETENTION)
+
+    result = sweep_module.sweep(catalogue, settings)
+
+    assert result.retired == (ROLL,)
+    assert not result.ok
+    assert any(str(linked) in problem for problem in result.problems)
+    assert elsewhere.is_dir()
 
 
 def test_the_sweep_reads_each_file_past_the_cache_before_it_deletes_it(

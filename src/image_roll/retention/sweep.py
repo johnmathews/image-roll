@@ -15,7 +15,8 @@ The rules above every other:
 
 One run does three things in order: it closes every roll that is ready to be
 closed, it deletes what is due, and it retires every roll that has nothing left
-to do. A failure on one roll or one file is reported and the run goes on.
+to do, with its cached previews and renders. A failure on one roll or one file is
+reported and the run goes on.
 ``docs/promote-upload.md`` section 15 has the steps and what a crash after each leaves.
 """
 
@@ -43,6 +44,7 @@ from image_roll.catalogue.models import (
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
+from image_roll.preview_cache import drop_roll, what_was_left
 from image_roll.readback import drop_cache
 from image_roll.upload.archive import library_lock
 from image_roll.upload.close import CloseResult, close_roll, set_aside_file, set_aside_folder
@@ -291,6 +293,11 @@ def sweep(
                     retire_failed.append(Failure(roll.name, str(error)))
                 else:
                     retired.append(roll.name)
+                    # Nothing reads a retired roll's previews and renders again, and nothing
+                    # later would remove them: a render is about 200 MB.
+                    left = what_was_left(drop_roll(settings, roll.name), roll.name)
+                    if left is not None:
+                        problems.append(left)
 
     return SweepResult(
         dry_run=dry_run,

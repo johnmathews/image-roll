@@ -476,7 +476,7 @@ The rule above every other: a kept file's inbox copy is removed only after its `
 4. A `nothing_kept` roll has no kept file. Steps 2 to 5 do nothing and the whole folder is renamed.
 5. Two catalogue rows can share one `library/` file: two sidecars of one name and day with the same bytes. Each row's inbox copy is removed after that one file has read back.
 6. Step 4 changes the modes of this roll's folders only. An inbox roll is read-only from ingest ([ingest.md](ingest.md) §1 step 11), and a file can be removed only from a folder its owner may write to. The folders stay writable in `<aside>`, so a file can be taken out by hand and the deletion after 14 days can remove it.
-7. Kept shots keep their previews. A set-aside shot's preview URLs are null in the API ([api.md](api.md) §4.3).
+7. Kept shots keep their previews and renders until the roll is retired (§15.1). A set-aside shot's preview URLs are null in the API ([api.md](api.md) §4.3).
 
 ### 14.3 What is in the folder
 
@@ -561,14 +561,15 @@ The rules above every other:
 | 3 | Take the library lock (§13.4 item 4), read the clock once, and ask `deletable_files` for that time |
 | 4 | For each file in the answer, do the steps of §15.2. A failure on one file is reported and the run goes on |
 | 5 | Remove the empty folders under `_rejected/<roll>/` of every closed roll. The roll's own folder goes last, and only once no file of the roll is at `set_aside` any more |
-| 6 | Retire every roll `Catalogue.retirable_rolls` returns: closed, with every file `archived` or `deleted` ([catalogue.md](catalogue.md) §11.4) |
+| 6 | Retire every roll `Catalogue.retirable_rolls` returns: closed, with every file `archived` or `deleted` ([catalogue.md](catalogue.md) §11.4). Then remove each retired roll's cached previews and renders from `10_cull/previews/` ([analysis.md](analysis.md) §2.3 item 8) |
 | 7 | Report what `_rejected/` holds that the catalogue does not list (§15.4), print the report and send the notification (§15.6) |
 
 1. A roll closed in phase 2 has its files set aside at that moment, so they are due 14 days later, never in the same run.
 2. A roll with nothing set aside (promoted with "keep everything", or with every shot marked keep) is closed in phase 2 and retired in phase 6 of the same run.
 3. The close takes the library lock itself, one roll at a time. The sweep holds the lock from phase 3 to phase 6, so no archive, close or second sweep runs beside a deletion.
 4. If files are due and `_rejected/` itself is missing, the sweep stops and records nothing: a missing folder means an unmounted dataset.
-5. If a roll has files due and its own folder `_rejected/<roll>/` is missing, the sweep records nothing for that roll, names it, goes on with the other rolls and exits 1 (§15.3).
+5. A cached file that cannot be removed in phase 6 does not stop the retirement. The report names it and the run exits 1. No later run tries again, so remove it by hand. A crash between the retirement and the clean-up leaves the roll's cache in place, and no later run removes it either.
+6. If a roll has files due and its own folder `_rejected/<roll>/` is missing, the sweep records nothing for that roll, names it, goes on with the other rolls and exits 1 (§15.3).
 
 ### 15.2 The steps for one file
 
@@ -629,7 +630,7 @@ An unlisted file is reported on standard output only. It changes neither the exi
 
 1. The report says what was closed, lists each deleted file with its size, gives a count and the bytes per roll, lists each file left in place with the reason, says which set-aside files are kept and until when, names the folders it removed and the rolls it retired, and ends with one summary line.
 2. `--dry-run` makes the same selection and the same checks and prints the same file list. It closes no roll, removes no file or folder, writes nothing to the catalogue, takes no lock and sends no notification. A dry run does not know about files a real run would set aside by closing a roll: they are not due for 14 more days.
-3. The exit code is 1 when a due file was left in place, a roll with files due has no folder, a roll could not be closed or retired, or an empty folder could not be removed. Otherwise 0.
+3. The exit code is 1 when a due file was left in place, a roll with files due has no folder, a roll could not be closed or retired, or an empty folder or a retired roll's cached file could not be removed. Otherwise 0.
 4. When `IMAGE_ROLL_NTFY_URL` is set, the sweep sends its summary line when it deleted something or when something failed, and names up to five files it left. A run that had nothing to delete sends nothing. A sweep that cannot start (the clock, a missing catalogue) sends the reason. A notification that cannot be sent is a warning on standard error.
 
 ### 15.7 Calling from code

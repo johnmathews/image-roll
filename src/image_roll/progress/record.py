@@ -1,6 +1,6 @@
 """What a progress record holds, and what a reader works out from one.
 
-A record is one run of ``image-roll ingest`` or ``image-roll analyse`` as it
+A record is one run of ``image-roll ingest``, ``analyse`` or ``render`` as it
 was at its last write. :mod:`image_roll.progress.writer` writes it and
 :mod:`image_roll.progress.reader` reads it. ``docs/ingest.md`` §9 describes
 the phases and the figures.
@@ -36,10 +36,11 @@ class RunKind(StrEnum):
 
     INGEST = "ingest"
     ANALYSIS = "analysis"
+    RENDER = "render"
 
 
 class Phase(StrEnum):
-    """Where a run is. An ingest goes through the first five in order, an analysis has one.
+    """Where a run is. An ingest goes through the first five in order, the others have one each.
 
     An ingest checks only when the card holds files the catalogue may know
     (``docs/ingest.md`` §3.3). ``CHECKSUMMING`` is no ingest's phase since
@@ -52,6 +53,7 @@ class Phase(StrEnum):
     READING_METADATA = "reading_metadata"
     SAVING = "saving"
     ANALYSING = "analysing"
+    RENDERING = "rendering"
     FINISHED = "finished"
     FAILED = "failed"
     #: Every file read before the copy, by an ingest from before ADR-0015.
@@ -79,7 +81,7 @@ class ProgressRecord:
     """One run as its last write left it.
 
     The counts are for the current phase and are ``None`` where it counts
-    nothing. An analysis counts shots in ``files_*``. ``later_files`` and
+    nothing. An analysis counts shots in ``files_*``, a render RAW files. ``later_files`` and
     ``later_bytes`` are the work of the ingest phases still to come.
     """
 
@@ -213,6 +215,18 @@ def counted_seconds(record: ProgressRecord) -> float | None:
     return _time_for(record.files_total - record.files_done, record.files_per_second)
 
 
+def averaged_seconds(record: ProgressRecord) -> float | None:
+    """The seconds left for a run whose files each take longer than the rate looks back.
+
+    The rate over ``ETA_WINDOW`` holds one render, or two, or none, and would halve and
+    double. The average since the start does not. Unknown until the first file is done.
+    """
+    if record.files_total is None or not record.files_done:
+        return None
+    took = (record.updated_at - record.started_at).total_seconds()
+    return (record.files_total - record.files_done) * took / record.files_done
+
+
 @dataclass(frozen=True, slots=True)
 class KindRules:
     """What differs between run kinds. No field has a default: a new kind decides each."""
@@ -227,6 +241,7 @@ class KindRules:
 KIND_RULES: Mapping[RunKind, KindRules] = {
     RunKind.INGEST: KindRules(seconds_left=ingest_seconds, reads_card=True),
     RunKind.ANALYSIS: KindRules(seconds_left=counted_seconds, reads_card=False),
+    RunKind.RENDER: KindRules(seconds_left=averaged_seconds, reads_card=False),
 }
 
 

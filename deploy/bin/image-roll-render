@@ -1,0 +1,67 @@
+#!/bin/sh
+# image-roll: render RAW files as the service user, with a memory limit and no network.
+#
+# Usage: image-roll-render <roll> [<name> ...]
+#        image-roll-render --from <folder> [<name> ...]
+#        (any arguments of image-roll render)
+#
+# Runs as root, by hand (docs/runbook.md §6.1). Nothing starts it: no timer, no other unit.
+#
+# A render takes most of the server's memory for about 30 seconds a photo, so it runs in a
+# transient systemd unit of its own:
+#   - 2200M of memory and no swap. When darktable needs more, the kernel ends darktable alone,
+#     that photo is reported as failed, and the run goes on with the next one.
+#   - a low share of the CPU and the disk, so the review app stays quick.
+#   - a network of its own with nothing in it, and no way to ask for a name. The photos
+#     dataset still reads and writes: the kernel's NFS client is outside the unit.
+#
+# Like the card script, nothing here comes from the environment. systemd, as root,
+# parses the settings file as plain NAME=value lines (runbook §4) and puts the variables
+# into the service user's process only, never into this one. Nothing in the file runs.
+set -eu
+
+# The install paths of docs/runbook.md. For another install, edit them here: this
+# script must stay owned by root and writable by root only.
+run_as="image-roll"
+image_roll="/opt/image-roll/bin/image-roll"
+settings_file="/etc/image-roll/image-roll.env"
+PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH
+
+unit="image-roll-render-$$"
+
+# systemd-run only waits for the unit: stopped itself, it leaves the render running.
+# So Ctrl-C at a terminal stops the render's unit too, darktable with it, and so does an SSH
+# session that ends.
+stop_render() {
+    systemctl stop "$unit.service" 2>/dev/null || true
+    exit "$1"
+}
+trap 'stop_render 129' HUP
+trap 'stop_render 130' INT
+trap 'stop_render 143' TERM
+
+# In the background, so that the shell can run the trap while it waits.
+# --expand-environment=no: systemd would otherwise put a setting's value, a key among them,
+# wherever an argument says $NAME.
+systemd-run --quiet --wait --pipe --collect --expand-environment=no \
+    --unit="$unit" \
+    --description="image-roll: render, with no network" \
+    --uid="$run_as" --gid="$run_as" \
+    --property=EnvironmentFile="$settings_file" \
+    --property=MemoryMax=2200M \
+    --property=MemorySwapMax=0 \
+    --property=OOMPolicy=continue \
+    --property=CPUWeight=20 \
+    --property=IOWeight=20 \
+    --property=Nice=10 \
+    --property=PrivateNetwork=yes \
+    --property=IPAddressDeny=any \
+    --property=InaccessiblePaths=-/run/systemd/resolve \
+    --property=InaccessiblePaths=-/run/dbus/system_bus_socket \
+    -- "$image_roll" render "$@" &
+render=$!
+
+status=0
+wait "$render" || status=$?
+exit "$status"

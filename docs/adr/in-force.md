@@ -99,8 +99,10 @@
 
 ## 8. Rendering and edits
 
-- An edit list is identified by the SHA-256 of the original it was made on, and a render by that checksum and its recipe. Neither is tied to a shot, a file row or a roll, so retiring a roll deletes no edit list. Cached render files can be rebuilt and are never the only copy of anything. Not built yet: the Edit view (#14) designs the table. (0031)
+- An edit list is identified by the SHA-256 of the original it was made on, and a render by that checksum and its recipe. Neither is tied to a shot, a file row or a roll, so retiring a roll deletes no edit list. Cached render files can be rebuilt and are never the only copy of anything. The render cache is built ([render.md](../render.md) §2). The edit list is not: the Edit view (#14) designs its table. (0031)
 
-- darktable, pinned at 5.8.0 with one full, explicit recipe, renders RAW files to a 16-bit TIFF. image-roll's own code applies the LUTs to it, and rawpy stays for previews. An engine upgrade means a refit of the matching LUT. Not built yet (#94), and a test render on the guest still has to show that the memory is enough. (0032)
+- darktable, pinned at 5.8.0 with one full, explicit recipe, renders RAW files to a 16-bit TIFF. image-roll's own code applies the LUTs to it, and rawpy stays for previews. An engine upgrade means a refit of the matching LUT. Renders run one at a time and never beside an analysis. On the guest this recipe took about 30 s a photo inside a limit of 2200 MB, and the review app stayed quick, so the memory is enough. Applying a LUT to a roll's photos is not built yet (#94). ([render.md](../render.md).) (0032)
 
-- **In force:** 0031, 0032
+- One recipe renders every camera's RAW files: twelve modules, lens correction among them, with empty parameters where darktable works the settings out from the file. Its automatic presets are off and its resource level is pinned. A render's identity is a hash of the recipe, the options and the engine's version, so any change makes another render and needs a refit of the matching LUT. ([render.md](../render.md) §3.) (0033)
+
+- **In force:** 0031, 0032, 0033

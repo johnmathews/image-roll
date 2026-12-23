@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The overlay row on a phone</title>
+<meta name="claude:search" content="A design mockup of three fixes for a row of buttons that arrives late on a phone photo screen and pushes the Next shot button down: under the next and previous buttons, room kept from the start, or in the panel under the score. Live phones with the late arrival replayed.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). One question: where the overlay's row sits
+  on a phone, so that Next shot never moves. Three options beside today's screen, drawn by proto.js.
+  No colour, size or word of the system changes; B adds one sentence.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-16, 64px);
+    max-width: 1240px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 80ch; }
+  .mockup-head h1, .option h2, .option h3 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .rules { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); max-width: 82ch; }
+  .option { display: grid; gap: var(--space-4, 16px); }
+  .option > p, .option > ul { max-width: 86ch; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  .stage-h { color: var(--ink-secondary); margin: var(--space-2) 0 0; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+  .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+  .flow { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); }
+  .pane { min-width: 0; background: var(--canvas); color: var(--ink); border: 1px solid var(--line);
+          border-radius: var(--radius-lg, 8px); padding: var(--space-3); display: grid; gap: var(--space-2); align-content: start; }
+  .pane-label { color: var(--ink-secondary); margin: 0; }
+  .pane .step { color: var(--ink); margin: 0; }
+  .or-fit { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+  .or-fit .or-device { position: absolute; top: 0; left: 0; }
+  .facts-list { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  table.costs { border-collapse: collapse; width: 100%; }
+  table.costs th, table.costs td { text-align: left; vertical-align: top; padding: var(--space-1-5) var(--space-3) var(--space-1-5) 0; border-bottom: 1px solid var(--line); }
+  table.costs th { color: var(--ink-secondary); font-weight: 400; }
+  .table-wrap { overflow-x: auto; }
+  a { color: var(--ink); text-underline-offset: 3px; }
+  code { font-family: var(--font-mono); font-size: 12px; }
+  kbd.k { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, sans-serif; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @media (max-width: 899px) {
+    .grid2, .flow { grid-template-columns: minmax(0, 1fr); }
+    .grid3 { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  }
+  .play { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+  .play .btn { height: 28px; padding: 0 var(--space-3); border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }
+  .play .btn:hover, .play .btn[aria-pressed="true"] { background: var(--tile); }
+  .play fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: 0; padding: 0; border: 0; }
+  .play legend { float: left; margin-right: var(--space-2); padding: 0; color: var(--ink-secondary); }
+  .play [data-delay]:not([aria-pressed="true"]) { border-color: transparent; }
+  .four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
+  .result { margin: 0; min-height: 36px; }
+  @media (max-width: 899px) { .four { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); } .four .pane { padding: var(--space-1-5); } }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-23 · image-roll · open</p>
+    <h1 class="title-1">The overlay row on a phone</h1>
+    <p class="body">Where should the “Overlay” row sit, so that a tap on Next shot never lands on Depth?</p>
+    <ul class="rules body">
+      <li>Today the row comes after the shot and pushes Next shot down 72px. The next shot starts without its row, so Next shot jumps back up first.</li>
+      <li>With a layer on, its legend comes too, and Next shot moves further.</li>
+      <li>Below 640px only. On a wider screen nothing changes: it has no Next shot button.</li>
+      <li>Every phone is live. <a href="try.html">Try one at full size</a>, best on a phone.</li>
+    </ul>
+  </header>
+
+  <section class="option" aria-labelledby="feel-h">
+    <h2 class="title-2" id="feel-h">The late row, played on all four</h2>
+    <p class="body">Two taps on the same spot, going from a video, which has no row, to a photo: one on Next shot, one just after the photo’s row has come.</p>
+    <div class="play caption"><button class="btn label" type="button" data-play>Play the two taps</button>
+      <fieldset><legend>The row comes after</legend><button class="btn" type="button" data-delay="150" aria-pressed="false">0.15 s</button><button class="btn" type="button" data-delay="400" aria-pressed="true">0.4 s</button><button class="btn" type="button" data-delay="1000" aria-pressed="false">1 s</button></fieldset></div>
+    <div class="four">
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Today</p><div class="or-fit"><div data-screen='{"place": "today", "h": 760, "replay": true}'></div></div><p class="caption result" role="status">Not played yet.</p></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">A. Under next and previous</p><div class="or-fit"><div data-screen='{"place": "A", "h": 760, "replay": true}'></div></div><p class="caption result" role="status">Not played yet.</p></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">B. Room kept</p><div class="or-fit"><div data-screen='{"place": "B", "h": 760, "replay": true}'></div></div><p class="caption result" role="status">Not played yet.</p></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">C. In the panel</p><div class="or-fit"><div data-screen='{"place": "C", "h": 760, "replay": true}'></div></div><p class="caption result" role="status">Not played yet.</p></div>
+    </div>
+  </section>
+
+  <section class="option" id="a" data-recommended aria-labelledby="a-h">
+    <div class="option-head"><h2 class="title-2" id="a-h">A. Under next and previous</h2><span class="label option-tag">Option A</span></div>
+    <p class="body">Next and previous come straight after the photo, and the row comes under them.</p>
+    <ul class="facts-list body">
+      <li><strong>Next shot:</strong> never moves, with or without a layer on.</li>
+      <li><strong>A shot with no overlay:</strong> costs nothing: no gap and no words.</li>
+      <li><strong>Cost:</strong> the shot’s name and score move down 72px when the row comes. The row sits 48px further from the photo.</li>
+    </ul>
+    <div class="four">
+      <div class="pane" data-theme="light"><p class="caption pane-label">Before the row comes</p><div class="or-fit"><div data-screen='{"place": "A", "h": 760, "i": 1, "arrived": false, "still": true}'></div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">After</p><div class="or-fit"><div data-screen='{"place": "A", "h": 760, "i": 1}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">A shot with no overlay</p><div class="or-fit"><div data-screen='{"place": "A", "h": 760, "i": 5}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Depth on</p><div class="or-fit"><div data-screen='{"place": "A", "h": 760, "i": 1, "layer": "depth"}'></div></div></div>
+    </div>
+  </section>
+
+  <section class="option" id="b" aria-labelledby="b-h">
+    <div class="option-head"><h2 class="title-2" id="b-h">B. Room kept from the start</h2><span class="label option-tag">Option B</span></div>
+    <p class="body">The row stays where it is. Its three buttons are drawn faded with the shot, and switch on when the overlay comes.</p>
+    <ul class="facts-list body">
+      <li><strong>Next shot:</strong> stays still while no layer is on. With a layer on, the legend still pushes it.</li>
+      <li><strong>A shot with no overlay:</strong> loses 72px to one line: “This shot has no overlay.”</li>
+      <li><strong>Cost:</strong> every shot gives the room, videos too, and next and previous sit 72px lower on all of them.</li>
+    </ul>
+    <div class="four">
+      <div class="pane" data-theme="light"><p class="caption pane-label">Before the row comes</p><div class="or-fit"><div data-screen='{"place": "B", "h": 760, "i": 1, "arrived": false, "still": true}'></div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">After</p><div class="or-fit"><div data-screen='{"place": "B", "h": 760, "i": 1}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">A shot with no overlay</p><div class="or-fit"><div data-screen='{"place": "B", "h": 760, "i": 5}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Depth on</p><div class="or-fit"><div data-screen='{"place": "B", "h": 760, "i": 1, "layer": "depth"}'></div></div></div>
+    </div>
+  </section>
+
+  <section class="option" id="c" aria-labelledby="c-h">
+    <div class="option-head"><h2 class="title-2" id="c-h">C. In the panel, under the score</h2><span class="label option-tag">Option C</span></div>
+    <p class="body">The row leaves the photo and joins the panel, next to the score it explains.</p>
+    <ul class="facts-list body">
+      <li><strong>Next shot:</strong> never moves, with or without a layer on.</li>
+      <li><strong>A shot with no overlay:</strong> costs nothing.</li>
+      <li><strong>Cost:</strong> the row is about 180px below the photo, and its legend can fall below the screen. A phone and a wide screen no longer share one order.</li>
+    </ul>
+    <div class="four">
+      <div class="pane" data-theme="light"><p class="caption pane-label">Before the row comes</p><div class="or-fit"><div data-screen='{"place": "C", "h": 760, "i": 1, "arrived": false, "still": true}'></div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">After</p><div class="or-fit"><div data-screen='{"place": "C", "h": 760, "i": 1}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">A shot with no overlay</p><div class="or-fit"><div data-screen='{"place": "C", "h": 760, "i": 5}'></div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Depth on</p><div class="or-fit"><div data-screen='{"place": "C", "h": 760, "i": 1, "layer": "depth"}'></div></div></div>
+    </div>
+  </section>
+
+  <section class="option" aria-labelledby="all-h">
+    <h2 class="title-2" id="all-h">Compared</h2>
+    <div class="table-wrap"><table class="costs caption">
+      <thead><tr><th scope="col">Measured on these phones</th><th scope="col">Today</th><th scope="col">A</th><th scope="col">B</th><th scope="col">C</th></tr></thead>
+      <tbody id="table"></tbody>
+    </table></div>
+  </section>
+
+  <section class="option" aria-labelledby="col-h">
+    <h2 class="title-2" id="col-h">Contrast</h2>
+    <ul class="measures caption">
+      <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="4.5">A button’s words on canvas</li>
+      <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="4.5">C: a button’s words on panel</li>
+      <li data-fg="var(--ink)" data-bg="var(--tile)" data-min="4.5">A layer that is on</li>
+      <li data-fg="var(--control-border)" data-bg="var(--tile)" data-min="3">Its border</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--canvas)" data-min="4.5">B: “This shot has no overlay.”</li>
+    </ul>
+  </section>
+</main>
+<script>
+  // The tokens are dark first: the page follows the viewer's theme, the panes keep their own.
+  document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+</script>
+<script src="photos.js"></script>
+<script src="proto.js"></script>
+<script>
+  OR.pictures()
+  const phones = []
+  for (const el of document.querySelectorAll('[data-screen]')) {
+    const cfg = JSON.parse(el.dataset.screen)
+    const result = el.closest('.pane').querySelector('.result')
+    const phone = OR.mount(el, { ...cfg, onChange: (what, p) => {
+      if (!result) return
+      if (what === 'playing') result.textContent = 'Playing…'
+      if (what === 'played') result.textContent = `The second tap hit ${p.st.hit}. Next shot had moved ${Math.abs(p.st.moved || 0)}px.`
+    } })
+    if (cfg.replay) phones.push(phone)
+  }
+  OR.fit()
+  addEventListener('resize', OR.fit)
+  document.querySelector('[data-play]').addEventListener('click', () => phones.forEach((p) => p.replay()))
+  for (const b of document.querySelectorAll('[data-delay]')) b.addEventListener('click', () => {
+    for (const o of document.querySelectorAll('[data-delay]')) o.setAttribute('aria-pressed', String(o === b))
+    phones.forEach((p) => { p.st.delay = Number(b.dataset.delay) })
+  })
+  // The table: measured on phones drawn off screen, never typed in.
+  const lab = document.createElement('div')
+  lab.style.cssText = 'position:absolute;visibility:hidden;left:0;top:0;width:0;height:0;overflow:hidden'
+  document.body.append(lab)
+  const place = (cfg, q) => { const p = OR.mount(lab, { h: 760, i: 1, ...cfg }); const v = p.dev.querySelector(q)?.offsetTop ?? null; p.dev.remove(); return v }
+  const NEXT = '[data-move="1"]'
+  const rows = [
+    ['Next shot moves when the row comes', (o) => place({ place: o }, NEXT) - place({ place: o, arrived: false }, NEXT)],
+    ['Next shot moves with Depth on', (o) => place({ place: o, layer: 'depth' }, NEXT) - place({ place: o, layer: 'depth', arrived: false }, NEXT)],
+    ['The shot’s name moves when the row comes', (o) => place({ place: o }, 'h3') - place({ place: o, arrived: false }, 'h3')],
+    ['Room taken on a shot with no overlay', (o) => place({ place: o, i: 5 }, 'h3') - place({ place: 'A', i: 5 }, 'h3')],
+  ]
+  document.getElementById('table').innerHTML = rows.map(([name, f]) => `<tr><th scope="row">${name}</th>${['today', 'A', 'B', 'C'].map((p) => `<td class="code">${f(p)}px</td>`).join('')}</tr>`).join('')
+  lab.remove()
+  document.documentElement.dataset.ready = 'yes'
+</script>
+<script>
+  // Measures: for each <li data-fg data-bg data-min>, the WCAG contrast of the two colours in each
+  // theme, written after the label.
+  (() => {
+    const rgb = (value, scope, theme) => {
+      const probe = document.createElement('span')
+      probe.dataset.theme = theme
+      probe.style.color = value
+      scope.append(probe)
+      const computed = getComputedStyle(probe).color
+      probe.remove()
+      const parts = computed.match(/-?[\d.]+(e-?\d+)?/g).map(Number)
+      return computed.startsWith('color(') ? parts.slice(0, 3).map((c) => c * 255) : parts.slice(0, 3)
+    }
+    const lum = (c3) => c3
+      .map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    for (const li of document.querySelectorAll('.measures li[data-fg]')) {
+      const scope = li.closest('.option') || document.body
+      const min = Number(li.dataset.min || 0)
+      const results = ['light', 'dark'].map((theme) => {
+        const r = ratio(rgb(li.dataset.fg, scope, theme), rgb(li.dataset.bg, scope, theme))
+        return { theme, r, ok: !min || r >= min }
+      })
+      li.dataset.pass = results.every((x) => x.ok) ? 'yes' : 'no'
+      li.append(`: ${results.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.ok ? '' : ' (below ' + min + ':1)'}`).join(', ')}`)
+    }
+  })()
+</script>
