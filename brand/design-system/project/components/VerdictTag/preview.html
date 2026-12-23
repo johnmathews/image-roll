@@ -1,0 +1,44 @@
+<!-- @dsCard group="Shot" height=120 subtitle="Passes or Fails, and the plain words for a check with no verdict" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VerdictTag — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .stack { display: grid; gap: var(--space-5); }
+  .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3) var(--space-6); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  .dim { color: var(--ink-secondary); }
+  /* VerdictTag. */
+  .verdict { display: inline-flex; align-items: center; height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); white-space: nowrap; }
+  .verdict[data-verdict="passes"] { background: var(--ink); color: var(--on-ink); }
+  .verdict[data-verdict="fails"] { background: var(--canvas); border: 1px solid var(--control-border); color: var(--ink); }
+  .verdict-none { color: var(--ink-secondary); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="row"><div class="eg-block"><p class="eg caption">Every photo passed</p>
+<span class="verdict label-small" data-verdict="passes">Passes</span>
+</div><div class="eg-block"><p class="eg caption">One photo failed</p>
+<span class="verdict label-small" data-verdict="fails">Fails</span>
+</div><div class="eg-block"><p class="eg caption">The check runs</p>
+<span class="verdict-none caption">Rendering</span>
+</div><div class="eg-block"><p class="eg caption">Lightroom’s file is not there</p>
+<span class="verdict-none caption">Export missing</span>
+</div><div class="eg-block"><p class="eg caption">The chart is not there</p>
+<span class="verdict-none caption">Chart missing</span>
+</div><div class="eg-block"><p class="eg caption">Judging it failed</p>
+<span class="verdict-none caption">Not judged</span>
+</div><div class="eg-block"><p class="eg caption">The check stopped</p>
+<span class="verdict-none caption">Not finished</span>
+</div></div>
+<script></script>
+</body>
+</html>

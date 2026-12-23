@@ -9,7 +9,7 @@ What an empty screen says: what will appear here, and how to make it appear.
 
 ## States
 
-One today: before the first roll. The CommandPalette has its own line for a search that matches nothing.
+Before the first roll. The PresetsScreen has its own panel, a heading and a list, because its next step has three parts. The CommandPalette has its own line for a search that matches nothing.
 
 ## You provide
 
