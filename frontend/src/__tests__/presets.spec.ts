@@ -496,6 +496,27 @@ describe('the keys', () => {
     await press('l')
     expect(shows()).toBe('ours')
     expect(said(part('zoom'))).toBe('1×')
+    expect(
+      document.querySelector<HTMLElement>('[data-version="ours"]')!.parentElement!.style.transform,
+    ).toBe('scale(1) translate(0%, 0%)')
+  })
+
+  it('takes F and a held button for one press', async () => {
+    await open()
+    act('flip').dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }))
+    await press('f')
+    expect(shows()).toBe('lightroom')
+  })
+
+  it('keeps the map through the photos, until one has nothing to draw', async () => {
+    await open()
+    await press('d')
+    await press('l')
+    expect(shows()).toBe('map')
+    await press('j')
+    expect(has('photo-box')).toBe(false)
+    await press('k')
+    expect(shows()).toBe('ours')
   })
 
   it('hands focus on when a button turns itself off', async () => {
