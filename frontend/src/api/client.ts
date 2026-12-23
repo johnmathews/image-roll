@@ -31,6 +31,7 @@ import type {
   Overlay,
   PasswordChange,
   Preferences,
+  PresetCheck,
   ProgressRun,
   RollDetail,
   RollSummary,
@@ -64,6 +65,8 @@ export const ENDPOINTS = [
   { method: 'GET', path: '/api/settings' },
   { method: 'GET', path: '/api/preferences' },
   { method: 'PUT', path: '/api/preferences' },
+  { method: 'GET', path: '/api/presets' },
+  { method: 'GET', path: '/api/presets/pictures/{key}/{kind}' },
   { method: 'GET', path: '/api/search/shots' },
   { method: 'GET', path: '/api/search/docs' },
   { method: 'POST', path: '/api/search/ask' },
@@ -250,6 +253,8 @@ export interface Client {
    * value fails with `422 preference_invalid` and changes nothing.
    */
   savePreferences(change: Partial<Preferences>): Promise<Preferences>
+  /** The last preset check: each preset's verdict and what it found per photo (§4.19). */
+  getPresets(): Promise<PresetCheck>
   /** Shots by file name, date, camera, reason or state, in one roll or, with `roll` null, all (§4.14). */
   searchShots(query: string, roll: string | null, signal?: AbortSignal): Promise<ShotSearch>
   /** Passages of image-roll's docs on the documentation server (§4.15). */
@@ -672,6 +677,7 @@ export function createClient(
     getSettings: () => request<ServerSettings>('GET', '/api/settings'),
     getPreferences: () => request<Preferences>('GET', '/api/preferences'),
     savePreferences: (change) => request<Preferences>('PUT', '/api/preferences', { ...change }),
+    getPresets: () => request<PresetCheck>('GET', '/api/presets'),
     searchShots: (query, roll, signal) =>
       request<ShotSearch>(
         'GET',

@@ -151,13 +151,18 @@ test('W5 criterion 3: Settings lists each fact with its setting, and the theme s
 test.describe('at 1440px', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
-  test('the side column holds the three rows; the open page is marked; Esc goes back to the roll', async ({
+  test('the side column holds the four rows; the open page is marked; Esc goes back to the roll', async ({
     page,
     demo,
   }) => {
     await openSheet(page, demo)
     const rows = accountRows(page)
-    await expect(rows.getByRole('listitem')).toHaveText(['Profile', 'Settings', 'Log out'])
+    await expect(rows.getByRole('listitem')).toHaveText([
+      'Presets',
+      'Profile',
+      'Settings',
+      'Log out',
+    ])
     await expect(rows.locator('[aria-current="page"]')).toHaveCount(0)
 
     await rows.getByRole('link', { name: 'Profile' }).click()
@@ -267,18 +272,22 @@ test.describe('a server with no login', () => {
     await open.stop()
   })
 
-  test('has Profile and Settings and no Log out row, beside the sheet and on the phone’s Rolls screen', async ({
+  test('has Presets, Profile and Settings and no Log out row, beside the sheet and on the phone’s Rolls screen', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto(open.url)
     await expect(page.locator('[data-shot-id]').first()).toBeVisible()
-    await expect(accountRows(page).getByRole('listitem')).toHaveText(['Profile', 'Settings'])
+    await expect(accountRows(page).getByRole('listitem')).toHaveText([
+      'Presets',
+      'Profile',
+      'Settings',
+    ])
 
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(`${open.url}/rolls`)
     const rows = page.getByRole('main').getByRole('navigation', { name: 'Account' })
-    await expect(rows.getByRole('listitem')).toHaveText(['Profile', 'Settings'])
+    await expect(rows.getByRole('listitem')).toHaveText(['Presets', 'Profile', 'Settings'])
   })
 })
 
@@ -295,7 +304,12 @@ test.describe('on a phone, 390px', () => {
     await expect(page).toHaveURL(`${demo.url}/rolls`)
 
     const rows = page.locator('main').getByRole('navigation', { name: 'Account' })
-    await expect(rows.getByRole('listitem')).toHaveText(['Profile', 'Settings', 'Log out'])
+    await expect(rows.getByRole('listitem')).toHaveText([
+      'Presets',
+      'Profile',
+      'Settings',
+      'Log out',
+    ])
     for (const row of await rows.locator('a, button').all()) {
       const box = await row.boundingBox()
       expect(box?.height).toBeGreaterThanOrEqual(44)

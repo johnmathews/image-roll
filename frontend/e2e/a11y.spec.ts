@@ -18,6 +18,7 @@ import {
   DEMO_ROLL,
   expect,
   openSheet,
+  picturesArrived,
   readingOrder,
   settled,
   sheetUrl,
@@ -75,6 +76,12 @@ async function openWeights(page: Page, demo: Demo): Promise<void> {
   )
   await page.locator('[data-part="weights-groups"] summary').click()
   await expect(page.locator('[data-part="pick-move"]').first()).toBeVisible()
+}
+
+const openPresets = async (page: Page, demo: Demo): Promise<void> => {
+  await page.goto(`${demo.url}/presets`)
+  await expect(page.locator('[data-part="photo-title"]')).toHaveText('Faded green DSCF4103')
+  await picturesArrived(page)
 }
 
 const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }[] = [
@@ -264,6 +271,57 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     },
   },
   {
+    name: 'the Presets page on a photo that fails',
+    open: openPresets,
+  },
+  {
+    name: 'the Presets page with the difference map, zoomed to the worst spot',
+    open: async (page, demo) => {
+      await openPresets(page, demo)
+      await page.keyboard.press('d')
+      await page.keyboard.press('w')
+      await expect(page.locator('[data-part="map-legend"]')).toBeVisible()
+      await expect(page.locator('[data-part="zoom"]')).toHaveText('4×')
+    },
+  },
+  {
+    name: 'the Presets page with the split line',
+    open: async (page, demo) => {
+      await openPresets(page, demo)
+      await page.keyboard.press('s')
+      await expect(page.getByRole('slider')).toBeVisible()
+    },
+  },
+  {
+    name: 'the Presets page on a photo that was not judged',
+    open: async (page, demo) => {
+      await openPresets(page, demo)
+      await page.keyboard.press('j')
+      await page.keyboard.press('l')
+      await expect(page.locator('[data-part="why"]')).toContainText('do not show the same photo')
+    },
+  },
+  {
+    name: 'the Presets page before the first check',
+    open: async (page, demo) => {
+      await page.route('**/api/presets', async (route) => {
+        const answer = await route.fetch()
+        const check = (await answer.json()) as Record<string, unknown>
+        await route.fulfill({ json: { ...check, finished_at: null, presets: [] } })
+      })
+      await page.goto(`${demo.url}/presets`)
+      await expect(page.getByRole('heading', { name: 'No results yet' })).toBeVisible()
+    },
+  },
+  {
+    name: 'the Presets page while the server does not answer',
+    open: async (page, demo) => {
+      await page.route('**/api/presets', (route) => route.abort())
+      await page.goto(`${demo.url}/presets`)
+      await expect(page.getByRole('alert')).toBeVisible()
+    },
+  },
+  {
     name: 'a roll that does not exist',
     open: async (page, demo) => {
       await page.goto(`${demo.url}/rolls/2020-01-01_nothing_01`)
@@ -411,6 +469,10 @@ test.describe('at 390px', () => {
         await page.goto(`${demo.url}/settings`)
         await expect(page.locator('#settings-server')).toBeVisible()
       },
+    },
+    {
+      name: 'the Presets page',
+      open: openPresets,
     },
     {
       name: 'the shot detail view with next and previous under the photo',

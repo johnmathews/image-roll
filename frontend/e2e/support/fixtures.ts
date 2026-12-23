@@ -220,3 +220,10 @@ export const shotOf = (roll: ApiRoll, id: number): ApiShot => {
 /** True while the page's focus is on something: it is never left on the body. */
 export const hasFocus = (page: Page): Promise<boolean> =>
   page.evaluate(() => document.activeElement !== null && document.activeElement !== document.body)
+
+/** Waits until both versions on the Presets page are drawn, so a check sees the final page. */
+export const picturesArrived = (page: Page): Promise<unknown> =>
+  page.waitForFunction(() => {
+    const versions = [...document.querySelectorAll<HTMLImageElement>('[data-version]')]
+    return versions.length === 2 && versions.every((each) => each.complete && each.naturalWidth > 0)
+  })

@@ -9,9 +9,10 @@
  * foundations.md "Lists", brand-design.md §10, call 62). A shot that is not marked keep is
  * "discarded" while its roll is in review and "rejected" once the roll is approved (call 63).
  */
-import type { Counts, Decision, GroupKind, RollState, RollSummary } from '@/api/types'
+import type { Counts, Decision, GroupKind, PresetState, RollState, RollSummary } from '@/api/types'
 
 import { count, localDay } from './format'
+import type { Step } from './presets'
 
 const shots = (n: number): string => count(n, 'shot')
 
@@ -74,8 +75,12 @@ const inSettingsFile = (setting: string): Fact => ({
 export const account = {
   /** What a screen reader calls the three rows. */
   rows: 'Account',
+  presets: 'Presets',
   profile: 'Profile',
   settings: 'Settings',
+  openPresets: 'Open presets',
+  /** More words that find "Open presets" in the palette. */
+  presetsWords: 'lightroom compare colours',
   openProfile: 'Open profile',
   openSettings: 'Open settings',
   /** More words that find "Open profile" in the palette. */
@@ -761,6 +766,7 @@ export const shortcuts = {
     deciding: 'Deciding',
     viewing: 'Viewing',
     going: 'Going to',
+    presets: 'Presets',
     app: 'App',
   },
   /** The notes under a row's name, where a key works on one screen only or does more. */
@@ -781,6 +787,9 @@ export const shortcuts = {
     everyCommand: 'Every command, with a key or without',
     /** O, S and D: on a photo that has an overlay. */
     overlay: 'Overlay. The same key again hides it',
+    hold: 'Or hold to look',
+    spot: 'At 4×',
+    zoomed: 'When zoomed',
   },
   none: (query: string): string => `No shortcut matches “${query}”.`,
   /** After the nothing-found line, before the palette's keycap. */
@@ -1435,6 +1444,23 @@ export const errors = {
     serverSays === null
       ? { failed: 'The profile didn’t load.', items: [SERVER_SILENT], closing: CHECK_RUNNING }
       : { failed: 'The profile didn’t load.', items: ['Nothing has changed.'], reason: serverSays },
+  /** The Presets page could not read the check. What it showed before stays on screen. */
+  presets: (serverSays: string | null, shown: boolean): ErrorCopy => {
+    const items = shown ? ['The results below are from before.'] : []
+    return serverSays === null
+      ? {
+          failed: 'The presets didn’t load.',
+          items: [SERVER_SILENT, ...items],
+          closing: CHECK_RUNNING,
+        }
+      : { failed: 'The presets didn’t load.', items, reason: serverSays }
+  },
+  /** The last check stopped. What it found stays, and the next run goes on from there. */
+  presetsStopped: (serverSays: string): ErrorCopy => ({
+    failed: 'The last preset check stopped.',
+    items: ['What it found so far is below.', 'The next run carries on where it stopped.'],
+    reason: serverSays,
+  }),
   /** The Settings page could not read the server's settings. */
   settings: (serverSays: string | null): ErrorCopy =>
     serverSays === null
@@ -1711,5 +1737,191 @@ export const weights = {
         : {}),
       ...(serverSays === null ? {} : { reason: serverSays }),
     }
+  },
+} as const
+
+const PRESET_WORDS: Record<PresetState, string> = {
+  passes: 'Passes',
+  fails: 'Fails',
+  waiting: 'Not finished',
+  photo_missing: 'Export missing',
+  chart_missing: 'Chart missing',
+  not_judged: 'Not judged',
+}
+
+/** The Presets page (components/PresetsScreen/README.md, mockup 261223-preset-comparison, C). */
+export const presets = {
+  title: 'Presets',
+  photos: 'Photos',
+  noPreset: 'No preset',
+  /** A verdict, or why there is none. What a running check has not come to is on its way. */
+  state: (state: PresetState, running: boolean): string =>
+    state === 'waiting' && running ? 'Rendering' : PRESET_WORDS[state],
+  /** The word of "No preset", which is not judged as one: "13 of 15" */
+  passing: (n: number, of: number): string => `${n} of ${of}`,
+  counts: {
+    presets: (n: number): string => (n === 1 ? 'preset' : 'presets'),
+    pass: (n: number): string => (n === 1 ? 'passes' : 'pass'),
+    fail: (n: number): string => (n === 1 ? 'fails' : 'fail'),
+    unfinished: 'not finished',
+  },
+  look: 'Check for new results',
+  looking: 'Checking…',
+  found: { new: 'New results.', none: 'No new results.' },
+  running: 'A preset check is running. This page updates by itself.',
+  loading: 'Loading…',
+  retry: 'Load presets again',
+
+  empty: {
+    heading: 'No results yet',
+    items: [
+      'Export the chart and your 15 RAW photos from Lightroom with no preset.',
+      'Export the chart and the same 2 photos with each preset.',
+      {
+        before: 'Put the exports in ',
+        code: 'lightroom-exports',
+        after: ' on the server, and the RAW files beside them.',
+      },
+    ],
+    closing:
+      'Then run the preset check on the server. Every step is in docs/presets.md, §2 and §7.',
+  } satisfies ListCopy,
+
+  view: {
+    group: 'View',
+    ours: 'image-roll',
+    lightroom: 'Lightroom',
+    map: 'Difference map',
+    showLightroom: 'Show Lightroom',
+    split: 'Split',
+    spot: 'Worst spot',
+    zoomIn: 'Zoom in',
+    zoomOut: 'Zoom out',
+    fit: 'Fit',
+    zoom: (times: number): string => `${times}×`,
+    splitLabel: 'Where the split sits: Lightroom at the left, image-roll at the right',
+    /** What the two pictures and the map are, for who cannot see them. */
+    oursAlt: (photo: string): string => `${photo}, rendered by image-roll`,
+    lightroomAlt: (photo: string): string => `${photo}, exported from Lightroom`,
+    mapAlt: (photo: string): string => `The difference map of ${photo}`,
+    legend: {
+      within: (share: string): string => `2 or less, ${share} of the photo`,
+      seen: (share: string): string => `2 to 5, ${share}`,
+      over: (share: string): string => `Over 5, ${share}`,
+    },
+    /** "66%", or "under 1%" for a share that rounds to nothing. */
+    share: (percent: number | 'less'): string => (percent === 'less' ? 'under 1%' : `${percent}%`),
+    /** Why there is no picture, in the picture's place. */
+    none: {
+      photo_missing: 'No export',
+      chart_missing: 'No chart',
+      not_judged: 'Not judged',
+      waiting: 'Not finished',
+      rendering: 'Rendering…',
+    },
+    /** One of a photo's pictures did not arrive: said in their place. */
+    failed: 'The pictures didn’t load.',
+    retry: 'Load the pictures again',
+    previous: 'Previous photo',
+    next: 'Next photo',
+    /** "1 of 2" */
+    place: (at: number, of: number): string => `${at} of ${of}`,
+  },
+
+  score: {
+    heading: 'Score',
+    typical: 'Typical',
+    worst: 'Worst spots',
+    typicalCovers: 'Half of the photo differs by no more than this.',
+    worstCovers: '95% of the photo differs by no more than this.',
+    step: {
+      none: 'No difference to the eye',
+      just: 'Just visible',
+      glance: 'Visible at a glance',
+      another: 'Another colour',
+    } satisfies Record<Step, string>,
+    limit: (limit: number, over: boolean): string =>
+      over ? `over the limit of ${limit}` : `limit ${limit}`,
+    /** The same photo without the preset, which tells the preset's fault from the rendering's. */
+    plain: (typical: string, worst: string, passes: boolean): string =>
+      `With no preset this photo has ${typical} and ${worst}: it ${passes ? 'passes' : 'fails'}.`,
+    presetIsCause: 'The preset is the cause.',
+  },
+
+  where: {
+    heading: 'Where it differs',
+    /** "image-roll is redder and paler" */
+    way: (direction: string): string => `image-roll is ${direction}`,
+    note: 'The typical score of each kind of colour, the furthest off first.',
+  },
+
+  /** What the facts say of a photo with no scores. The server's reason follows. */
+  why: {
+    photoMissing: (photo: string, preset: string | null): string =>
+      preset === null ? `${photo} has no export` : `${photo} has no export with ${preset}`,
+    photoMissingDo: 'Export the photo under its own name, then run the preset check again.',
+    chartMissing: (preset: string | null): string =>
+      preset === null ? 'The chart has no export' : `The chart has no export with ${preset}`,
+    chartMissingDo: 'Export the chart with this preset, then run the preset check again.',
+    notJudged: (photo: string): string => `${photo} was not judged`,
+    waiting: (photo: string): string => `${photo} is not finished`,
+    waitingDo: 'Run the preset check again on the server.',
+    rendering: (photo: string): string => `${photo} is on its way`,
+    step: {
+      rendering: 'image-roll is rendering the RAW copies.',
+      fitting: 'image-roll is matching its colours to Lightroom’s.',
+      judging: 'image-roll is judging the photos.',
+    },
+    renderingDo: 'The scores and the pictures come by themselves.',
+  },
+
+  leftOut: {
+    heading: 'What the scores leave out',
+    items: [
+      'Off in both pictures, because a LUT can’t hold them: Clarity, Texture, Dehaze, Grain, vignetting, sharpening and noise reduction.',
+      'Copied only roughly, because they depend on the photo: Highlights, Shadows, Whites, Blacks, Auto and masks.',
+      'Not copied: a preset’s camera profile and its white balance in Kelvin.',
+    ],
+    closing:
+      'A preset that uses the first group looks different in Lightroom, also when it passes here.',
+  } satisfies ListCopy,
+
+  means: {
+    heading: 'What the scores mean',
+    lead: 'A score says how far apart two colours look.',
+    scale: [
+      ['under 1', 'No difference to the eye'],
+      ['1 to 2', 'Just visible, side by side'],
+      ['2 to 5', 'Visible at a glance'],
+      ['over 5', 'Another colour'],
+    ],
+    when: 'A photo passes when both hold:',
+    items: [
+      'Typical is 2 or less. Half of the photo differs by no more than Typical.',
+      'Worst spots is 5 or less. 95% of the photo differs by no more than Worst spots.',
+    ],
+    measure: 'The measure is CIEDE2000.',
+  },
+
+  /** The ShortcutBar's words. */
+  keys: {
+    photo: 'Photo',
+    preset: 'Preset',
+    flip: 'Switch, or hold to look',
+    zoom: 'Zoom',
+    pan: 'Move when zoomed',
+  },
+  /** The shortcut sheet's rows. */
+  actions: {
+    next: 'Next photo',
+    previous: 'Previous photo',
+    preset: 'Next or previous preset',
+    flip: 'Switch to Lightroom’s version',
+    split: 'Show or hide the split line',
+    map: 'Show or hide the difference map',
+    spot: 'Go to the worst spot',
+    zoom: 'Zoom in or out',
+    fit: 'Fit the photo',
+    pan: 'Move the photo',
   },
 } as const

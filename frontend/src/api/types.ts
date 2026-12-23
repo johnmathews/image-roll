@@ -610,3 +610,75 @@ export interface TuningResult extends Partial<RollDetail> {
   tuning: Tuning
   saved: boolean
 }
+
+/**
+ * How a photo with a preset, or a preset, came out of the preset check (§4.19). Only the first
+ * two are verdicts.
+ */
+export const PRESET_STATES = [
+  'passes',
+  'fails',
+  'waiting',
+  'photo_missing',
+  'chart_missing',
+  'not_judged',
+] as const
+export type PresetState = (typeof PRESET_STATES)[number]
+
+/** One kind of colour in a photo: its typical score, and which way image-roll is off. */
+export interface PresetKind {
+  name: string
+  typical: number
+  direction: string | null
+}
+
+/** The figures of one photo with one preset, and the key its pictures are asked for by. */
+export interface PresetResult {
+  key: string
+  width: number
+  height: number
+  /** The two scores, on the one decimal they are judged on. */
+  typical: number
+  worst: number
+  /** The share of the photo that was judged. */
+  judged: number
+  /** The shares of what was judged: a score of 2 or less, up to 5, and over 5. */
+  within: number
+  seen: number
+  over: number
+  kinds: PresetKind[]
+  /** The place furthest off, in shares of the picture. */
+  spot: { across: number; down: number; side: number; mean: number }
+}
+
+export interface PresetPhoto {
+  name: string
+  state: PresetState
+  reason: string | null
+  hint: string | null
+  result: PresetResult | null
+}
+
+export interface Preset {
+  id: string
+  /** Null for the photos with no preset. */
+  name: string | null
+  state: PresetState
+  unjudged: number
+  photos: PresetPhoto[]
+}
+
+/** The pictures of a result: both versions, and the two masks of the difference map. */
+export type PresetPicture = 'ours' | 'lightroom' | 'seen' | 'over'
+
+/** `GET /api/presets` (§4.19). `presets` is empty before the first check. */
+export interface PresetCheck {
+  folder: string
+  /** What the check does now, or null when none runs. */
+  running: 'rendering' | 'fitting' | 'judging' | null
+  finished_at: string | null
+  /** Why the last check ended before it was done. */
+  stopped: { message: string; hint: string | null } | null
+  limits: { typical: number; worst: number }
+  presets: Preset[]
+}

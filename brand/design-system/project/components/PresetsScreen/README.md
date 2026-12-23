@@ -12,7 +12,7 @@ Which presets image-roll copies well enough to use, and where one goes wrong: ea
   - "Where it differs": up to four kinds of colour with their typical score, the furthest off first, and from a score of 1 how: "image-roll is redder".
   - "What the scores leave out", the same for every preset.
   - "What the scores mean", below 1000px.
-- **The ShortcutBar** along the foot, absent below 640px.
+- **The ShortcutBar** along the foot, absent below 640px. Esc goes back to the roll that was open last, as on the ProfileScreen and the SettingsScreen.
 
 ## States
 

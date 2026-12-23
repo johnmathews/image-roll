@@ -50,9 +50,29 @@ const MOVES: ReadonlySet<string> = new Set([
 const FIELDS = 'input, textarea, select, [contenteditable="true"]'
 const CONTROLS = 'button, a[href], summary'
 
-/** True when the key was pressed in a field that takes typing. */
-export const isTyping = (event: KeyboardEvent): boolean =>
-  event.target instanceof Element && event.target.closest(FIELDS) !== null
+/** The keys a slider moves by. */
+const SLIDER_KEYS: ReadonlySet<string> = new Set([
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+])
+
+/**
+ * True when the key was pressed in a field that takes it. A slider with `data-keys="screen"`
+ * takes only the keys that move it and leaves the rest to the screen: the split line's, where
+ * S must still put the line away.
+ */
+export function isTyping(event: KeyboardEvent): boolean {
+  const field = event.target instanceof Element ? event.target.closest(FIELDS) : null
+  if (field === null) return false
+  if (field.matches('input[type="range"][data-keys="screen"]')) return SLIDER_KEYS.has(event.key)
+  return true
+}
 
 /** True when the key was pressed on a control that acts on ⏎ itself. */
 export const onControl = (event: KeyboardEvent): boolean =>

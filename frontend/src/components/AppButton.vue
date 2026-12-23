@@ -17,8 +17,11 @@ import { dropHeldEnter } from '@/composables/shortcuts'
 const props = withDefaults(
   defineProps<{
     kind?: 'primary' | 'secondary' | 'quiet'
-    /** 28px by default. 26px inside a toast and on a shot. 36px in the phone bar. */
-    size?: 'default' | 'small' | 'phone'
+    /**
+     * 28px by default. 26px inside a toast and on a shot. 36px in the phone bar. `tool` is one
+     * of a set in rows: 28px, and 36px under 640px, where it takes presses over 44px.
+     */
+    size?: 'default' | 'small' | 'phone' | 'tool'
     /** Below 640px the button takes presses 8px above and below itself: 44px in all. */
     reach?: boolean
     /** True while the action runs. The label says what is happening, at full colour. */
@@ -61,6 +64,8 @@ const SIZES = {
   small: 'h-6.5 px-2',
   // The press target runs the 52px of the row: the bar's 8px above and below the button.
   phone: 'h-9 min-w-0 flex-1 px-1.5 after:absolute after:inset-x-0 after:-inset-y-[9px]',
+  // 4px above and below on a phone: the rows are 8px apart, so no two targets meet.
+  tool: 'h-7 px-2 aria-pressed:border-control-border aria-pressed:bg-tile max-sm:h-9 max-sm:min-w-0 max-sm:px-1 max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-[5px]',
 } as const
 /**
  * The same 8px for a 28px button, where a thumb is what presses it. The target is placed from

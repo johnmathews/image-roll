@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * The roll list as a screen of its own: where "Rolls" in the top bar leads below 1000px
- * (components/AppShell/README.md). Below 1000px the account's three rows sit at its foot,
+ * (components/AppShell/README.md). Below 1000px the account's rows sit at its foot,
  * 44px tall under 640px; from 1000px up the side column holds them.
  */
 import { computed } from 'vue'
