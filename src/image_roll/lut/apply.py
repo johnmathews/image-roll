@@ -57,11 +57,29 @@ def apply_lut(
 def _interpolate(lut: Lut, scaled: NDArray[np.float32]) -> NDArray[np.float32]:
     """Look up colours, one a row, given in steps of the table: 0 to ``lut.size - 1``."""
     nodes = lut.table.reshape(-1, 3)
-    # How far apart two neighbours along red, green and blue lie in ``nodes``.
-    red_step, green_step, blue_step = 1, lut.size, lut.size**2
+    (near, near_weight), *others = corners(lut.size, scaled)
+    result: NDArray[np.float32] = nodes[near]
+    result *= near_weight[:, None]
+    for index, weight in others:
+        corner = nodes[index]
+        corner *= weight[:, None]
+        result += corner
+    return result
+
+
+def corners(
+    size: int, scaled: NDArray[np.float32]
+) -> list[tuple[NDArray[np.int32], NDArray[np.float32]]]:
+    """The four nodes each colour is mixed from, and the share of each: the near corner first.
+
+    ``scaled`` holds one colour a row, in steps of a table with ``size`` steps a side. A node
+    is given by its row in the table laid flat.
+    """
+    # How far apart two neighbours along red, green and blue lie in the flat table.
+    red_step, green_step, blue_step = 1, size, size**2
     whole_cell = red_step + green_step + blue_step
 
-    cell = np.minimum(scaled.astype(np.int32), lut.size - 2)
+    cell = np.minimum(scaled.astype(np.int32), size - 2)
     red, green, blue = (scaled - cell).T
     near = cell[:, 0] * red_step + cell[:, 1] * green_step + cell[:, 2] * blue_step
 
@@ -77,15 +95,9 @@ def _interpolate(lut: Lut, scaled: NDArray[np.float32]) -> NDArray[np.float32]:
     low, high = np.minimum(red, green), np.maximum(red, green)
     largest, smallest = np.maximum(high, blue), np.minimum(low, blue)
     middle = np.maximum(low, np.minimum(high, blue))
-
-    result: NDArray[np.float32] = nodes[near]
-    result *= (1 - largest)[:, None]
-    for index, weight in (
+    return [
+        (near, 1 - largest),
         (near + largest_step, largest - middle),
         (near + whole_cell - smallest_step, middle - smallest),
         (near + whole_cell, smallest),
-    ):
-        corner = nodes[index]
-        corner *= weight[:, None]
-        result += corner
-    return result
+    ]

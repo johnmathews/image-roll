@@ -6,6 +6,8 @@ Pillow holds no 16-bit colour image, so tifffile does the reading and writing.
 from __future__ import annotations
 
 from contextlib import suppress
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +22,9 @@ _EXPORT_AS = (
     "Export it again as TIFF with Compression None, Color Space sRGB and Bit Depth "
     "16 bits/component."
 )
+#: The compressed bytes held while a picture is read. The library's own limit holds a whole
+#: 40-megapixel render, beside the picture itself.
+_READ_AT_ONCE = 16 * 2**20
 _READABLE = (
     tifffile.COMPRESSION.NONE,
     tifffile.COMPRESSION.ADOBE_DEFLATE,
@@ -62,7 +67,7 @@ def read_rgb16(path: Path, *, size: tuple[int, int] | None = None) -> NDArray[np
         with tifffile.TiffFile(path) as tiff:
             page: Any = tiff.pages.first
             _check(path, page, size)
-            pixels: NDArray[np.uint16] = page.asarray()
+            pixels: NDArray[np.uint16] = page.asarray(buffersize=_READ_AT_ONCE)
     except ExportError:
         raise
     except OSError as error:
@@ -75,6 +80,49 @@ def read_rgb16(path: Path, *, size: tuple[int, int] | None = None) -> NDArray[np
             f"{path} is not a TIFF that can be read: {error}.", hint=_EXPORT_AS
         ) from error
     return pixels
+
+
+@dataclass(frozen=True, slots=True)
+class Facts:
+    """What a TIFF's EXIF says about the photo in it. Empty where it says nothing."""
+
+    make: str = ""
+    model: str = ""
+    #: When the photo was taken, by the camera's clock and without a time zone.
+    taken: datetime | None = None
+
+
+def read_facts(path: Path) -> Facts:
+    """The camera and the capture time in a TIFF. ``ExportError`` when it is no TIFF."""
+    try:
+        with tifffile.TiffFile(path) as tiff:
+            tags = tiff.pages.first.tags
+            # Some programs put the capture time beside the picture's own tags, and some in a
+            # directory of its own.
+            exif = tags.valueof("ExifTag")
+            inner = exif if isinstance(exif, dict) else {}
+            taken = tags.valueof("DateTimeOriginal") or inner.get("DateTimeOriginal")
+            return Facts(_text(tags.valueof("Make")), _text(tags.valueof("Model")), _time(taken))
+    except OSError as error:
+        raise ExportError(
+            f"{path} cannot be read: {error.strerror or error}.",
+            hint="Check the path and try again.",
+        ) from error
+    except Exception as error:  # tifffile raises many kinds on a file that is damaged
+        raise ExportError(
+            f"{path} is not a TIFF that can be read: {error}.", hint=_EXPORT_AS
+        ) from error
+
+
+def _text(value: object) -> str:
+    return " ".join(value.replace("\0", " ").split()) if isinstance(value, str) else ""
+
+
+def _time(value: object) -> datetime | None:
+    try:
+        return datetime.strptime(_text(value)[:19], "%Y:%m:%d %H:%M:%S")
+    except ValueError:
+        return None
 
 
 def _check(path: Path, page: Any, size: tuple[int, int] | None) -> None:

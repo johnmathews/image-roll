@@ -6,10 +6,9 @@ three numbers per node, red moving fastest, then green, then blue.
 
 from __future__ import annotations
 
-import os
 from array import array
-from contextlib import suppress
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 from typing import TextIO
 
@@ -17,6 +16,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from image_roll.lut.errors import CubeError
+from image_roll.lut.files import write_whole
 
 #: The sizes the format allows for a 3D table.
 MIN_SIZE = 2
@@ -128,21 +128,9 @@ def write_cube(path: Path, lut: Lut) -> None:
     """
     title = " ".join(lut.title.replace('"', "'").split())
     rows = lut.table.reshape(-1, 3).tolist()
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    try:
-        with temporary.open("w", encoding="utf-8") as file:
-            file.write(f'TITLE "{title}"\nLUT_3D_SIZE {lut.size}\n')
-            file.writelines(f"{red:.8f} {green:.8f} {blue:.8f}\n" for red, green, blue in rows)
-            file.flush()
-            os.fsync(file.fileno())
-        temporary.replace(path)
-    except OSError as error:
-        with suppress(OSError):
-            temporary.unlink(missing_ok=True)
-        raise CubeError(
-            f"{path} cannot be written: {error.strerror}.",
-            hint="Check that the folder exists, has space and can be written to.",
-        ) from error
+    head = f'TITLE "{title}"\nLUT_3D_SIZE {lut.size}\n'
+    nodes = (f"{red:.8f} {green:.8f} {blue:.8f}\n" for red, green, blue in rows)
+    write_whole(path, chain([head], nodes), failure=CubeError)
 
 
 def _malformed(path: Path, problem: str) -> CubeError:
