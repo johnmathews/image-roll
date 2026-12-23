@@ -15,7 +15,7 @@ from image_roll.lut.errors import MatchError, PairError
 from image_roll.lut.fit import NODES, Coverage, Evidence, disagreement, fit_lut, gather
 from image_roll.lut.pair import align
 from tests.lut.colours import film_look
-from tests.lut.scenes import Floats, Look, develop, picture, scene
+from tests.lut.scenes import WIDTH, Floats, Look, develop, picture, scene
 
 
 def bold_look(colours: NDArray[np.floating]) -> Floats:
@@ -137,6 +137,23 @@ def test_a_first_picture_that_is_clipped_is_no_evidence() -> None:
 
     assert evidence.left_out_clipped > 0.05
     assert evidence.colours.max() < 0.999
+
+
+def test_a_mix_of_clipped_and_unclipped_pixels_is_no_evidence() -> None:
+    """Its average is a colour that the second program gave to nothing."""
+    pixels = develop(scene(2))
+    first = picture(pixels)
+    second = picture(pixels)
+    assert second.white is not None
+    white = second.white.copy()
+    white[:, : WIDTH // 2, 0] = 100
+    alignment = align(first, second, "photo")
+
+    whole = gather(first, second, alignment, "photo")
+    mixed = gather(first, dataclasses.replace(second, white=white), alignment, "photo")
+
+    assert whole.left_out_clipped == 0
+    assert mixed.left_out_clipped > 0.3
 
 
 def test_a_shift_nobody_noticed_does_not_lie_about_colours() -> None:
