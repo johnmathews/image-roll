@@ -1,0 +1,166 @@
+"""Two developments of one photo: measured, laid on one another, or refused."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from image_roll.lut.colour import delta_e
+from image_roll.lut.cube import Lut
+from image_roll.lut.errors import PairError
+from image_roll.lut.pair import FRAME, align, fine_step, halve, reduce_picture
+from tests.lut.colours import film_look, lut_of, random_image
+from tests.lut.scenes import HEIGHT, WIDTH, Pixels, develop, picture, scene
+
+
+def test_a_picture_is_reduced_by_plain_averages() -> None:
+    pixels = random_image(1284, 3846)
+
+    reduced = reduce_picture(pixels)
+
+    assert reduced.step == 2
+    assert reduced.size == (3846, 1284)
+    assert reduced.colours.shape == (642, 1923, 3)
+    corner = pixels[:2, :2].mean(axis=(0, 1)) / 65535
+    np.testing.assert_allclose(reduced.colours[0, 0], corner, atol=1e-5)
+    np.testing.assert_allclose(
+        reduced.colours[-1, -1], pixels[-2:, -2:].mean(axis=(0, 1)) / 65535, atol=1e-5
+    )
+
+
+def test_a_40_megapixel_photo_is_compared_at_about_1000_pixels() -> None:
+    step = fine_step((7728, 5152))
+
+    assert step == 4
+    assert halve(np.zeros((5152 // step, 7728 // step, 3), np.float32)).shape == (644, 966, 3)
+
+
+def test_luts_are_applied_to_every_pixel_before_the_average() -> None:
+    """A LUT on averages would hide what it does to noise and detail."""
+    pixels = random_image(1000, 3900)
+    look = lut_of(33)
+    dark = Lut(Lut.identity(2).table * np.float32(0.5))
+
+    both = reduce_picture(pixels, luts=[look, dark]).colours
+
+    changed = film_look(pixels / 65535)
+    np.testing.assert_allclose(both[3, 5], changed[6:8, 10:12].mean(axis=(0, 1)) / 2, atol=2e-3)
+
+
+def test_clipped_pixels_are_counted_and_a_single_one_is_not_lost() -> None:
+    pixels = np.full((400, 3900, 3), 30000, dtype=np.uint16)
+    pixels[:2, :2] = 65535
+    pixels[2, 0, 0] = 0
+
+    reduced = reduce_picture(pixels, clipping=True)
+
+    assert reduced.white is not None
+    assert reduced.black is not None
+    assert reduced.white[0, 0].tolist() == [255, 255, 255]
+    assert reduced.white[1:].max() == 0
+    assert 0 < reduced.black[1, 0, 0] < 255
+    assert reduced.black[1, 0, 1:].max() == 0
+
+
+@pytest.mark.parametrize("shift", [(0, 0), (2, -2), (-1.5, 0.5), (9, 6)])
+def test_a_shift_is_measured_through_another_look_and_noise(shift: tuple[float, float]) -> None:
+    photo = scene(1)
+    first = picture(develop(photo, noise=0.01, seed=1))
+    second = picture(develop(photo, film_look, shift=shift, noise=0.01, seed=2))
+
+    found = align(first, second, "photo")
+
+    np.testing.assert_allclose(found.movement[:, 0], shift, atol=0.1)
+    assert found.left < 0.3
+    assert found.alike > 0.95
+
+
+def test_another_lens_correction_is_followed_into_the_corners() -> None:
+    photo = scene(2)
+    first = picture(develop(photo))
+    second = picture(develop(photo, bend=0.004))
+
+    found = align(first, second, "photo")
+    brought, inside = found.bring(second.colours, first.colours.shape)
+
+    assert found.largest == pytest.approx(0.004 * np.hypot(WIDTH, HEIGHT) / 2, abs=0.7)
+    before = delta_e(second.colours[inside], first.colours[inside])
+    after = delta_e(brought[inside], first.colours[inside])
+    assert np.percentile(after, 95) < np.percentile(before, 95) / 4
+
+
+def test_the_frame_and_what_the_second_picture_lacks_are_not_used() -> None:
+    photo = scene(3)
+    first, second = picture(develop(photo)), picture(develop(photo, shift=(15, 0)))
+
+    brought, inside = align(first, second, "photo").bring(second.colours, first.colours.shape)
+
+    frame = round(WIDTH * FRAME)
+    assert not inside[:frame].any()
+    assert not inside[:, -14:].any()
+    assert inside[frame:-frame, frame : -frame - 6].all()
+    assert np.abs(brought - first.colours)[inside].max() < 0.02
+
+
+def test_a_few_pixels_more_or_less_are_the_same_photo() -> None:
+    pixels = develop(scene(4))
+
+    assert align(picture(pixels), picture(pixels[4:, 3:-5]), "photo").left < 0.1
+
+
+def turned(pixels: Pixels, how: str) -> Pixels:
+    ways: dict[str, Pixels] = {
+        "on its side": np.rot90(pixels),
+        "upside down": pixels[::-1, ::-1],
+        "mirrored": pixels[:, ::-1],
+        "negative": 65535 - pixels,
+        "cropped": pixels[60:, 60:],
+        "half the size": pixels[::2, ::2],
+    }
+    return ways[how]
+
+
+@pytest.mark.parametrize(
+    ("how", "words"),
+    [
+        ("on its side", "on its side"),
+        ("upside down", "same photo"),
+        ("mirrored", "same photo"),
+        ("negative", "same photo"),
+        ("cropped", "not the same size"),
+        ("half the size", "not the same size"),
+    ],
+)
+def test_a_picture_that_was_changed_is_refused_and_says_how(how: str, words: str) -> None:
+    pixels = develop(scene(5))
+
+    with pytest.raises(PairError, match=words) as refused:
+        align(picture(pixels), picture(turned(pixels, how).copy()), "DSCF0001")
+
+    assert "DSCF0001" in refused.value.message
+    assert refused.value.hint
+
+
+def test_another_photo_is_refused() -> None:
+    with pytest.raises(PairError, match="do not show the same photo"):
+        align(picture(develop(scene(6))), picture(develop(scene(7))), "photo")
+
+
+def test_the_next_photo_of_a_series_is_refused() -> None:
+    """The same things, a little further on: near things moved more than far ones."""
+    near, far = scene(8), scene(9)
+    split = np.zeros(near.shape[:2], dtype=np.bool_)
+    split[:, : near.shape[1] // 2] = True
+
+    def frame(moved: int) -> Pixels:
+        return develop(np.where(split[..., None], np.roll(near, moved, axis=1), far))
+
+    with pytest.raises(PairError):
+        align(picture(frame(0)), picture(frame(8)), "photo")
+
+
+def test_a_photo_with_nothing_to_measure_by_is_refused() -> None:
+    plain = np.full((HEIGHT, WIDTH, 3), 40000, dtype=np.uint16)
+
+    with pytest.raises(PairError, match="too little detail"):
+        align(picture(plain), picture(plain), "photo")
