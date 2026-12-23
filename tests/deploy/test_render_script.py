@@ -60,7 +60,7 @@ def wrapper(tmp_path: Path, request: pytest.FixtureRequest) -> Wrapper:
 
 
 def test_the_render_runs_with_the_limits_and_without_a_network(wrapper: Wrapper) -> None:
-    arguments = ["2026-12-01_test_01", "IMG 0001", "IMG_0002"]
+    arguments = ["2026-12-01_test_01", "IMG 0001", "${IMAGE_ROLL_IMMICH_API_KEY}"]
 
     done = subprocess.run([*wrapper.command, *arguments], check=False, timeout=60)
 
@@ -73,6 +73,8 @@ def test_the_render_runs_with_the_limits_and_without_a_network(wrapper: Wrapper)
         "--uid=image-roll",
         "--gid=image-roll",
         "--wait",
+        # systemd would put the settings' values where an argument says $NAME.
+        "--expand-environment=no",
         "--property=EnvironmentFile=/etc/image-roll/image-roll.env",
         "--property=MemoryMax=2200M",
         "--property=MemorySwapMax=0",
@@ -91,7 +93,9 @@ def test_the_renders_exit_code_is_the_wrappers(wrapper: Wrapper) -> None:
     assert subprocess.run([*wrapper.command, "roll"], check=False, timeout=60).returncode == 1
 
 
-@pytest.mark.parametrize(("sent", "code"), [(signal.SIGTERM, 143), (signal.SIGINT, 130)])
+@pytest.mark.parametrize(
+    ("sent", "code"), [(signal.SIGTERM, 143), (signal.SIGINT, 130), (signal.SIGHUP, 129)]
+)
 def test_stopping_the_wrapper_stops_the_unit(
     wrapper: Wrapper, sent: signal.Signals, code: int
 ) -> None:

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TextIO
 
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
@@ -78,18 +79,43 @@ def run_render(args: argparse.Namespace, settings: Settings) -> int:
                     )
     finally:
         if progress.warning is not None:
-            print(f"warning: {progress.warning}", file=sys.stderr)
-    print(_summed(summary))
+            _written(f"warning: {progress.warning}", sys.stderr)
+    _written(_summed(summary), sys.stdout)
     return 1 if summary.failed else 0
 
 
 def _say(result: FileResult) -> None:
-    """One line per file as it is done: a roll takes hours."""
+    """One line per file as it is done: a roll takes hours.
+
+    When the line has nowhere to go, because the SSH session ended or the program that read it
+    did, nobody is watching and the run stops, as Ctrl-C stops it.
+    """
     if isinstance(result, NotRendered):
-        print(f"error: {result.name}: {result.reason}.", file=sys.stderr, flush=True)
-        return
-    how = "already rendered" if result.seconds is None else f"rendered in {result.seconds:.0f} s"
-    print(f"{result.name}: {how}: {result.path}", flush=True)
+        heard = _written(f"error: {result.name}: {result.reason}.", sys.stderr)
+    else:
+        seconds = result.seconds
+        how = "already rendered" if seconds is None else f"rendered in {seconds:.0f} s"
+        heard = _written(f"{result.name}: {how}: {result.path}", sys.stdout)
+    if not heard:
+        # Tried now, so that the message to come does not fail either.
+        _written("warning: the output of this command was closed.", sys.stderr)
+        raise RenderError(
+            f"Stopped the render after {result.name}: nobody can read its output any more. "
+            "The files that are done stay.",
+            hint="Run the same command again: it goes on where it was.",
+        )
+
+
+def _written(text: str, stream: TextIO) -> bool:
+    """Print a line at once. When that fails, whatever is printed there later goes nowhere."""
+    try:
+        print(text, file=stream, flush=True)
+    except OSError:
+        nowhere = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(nowhere, stream.fileno())
+        os.close(nowhere)
+        return False
+    return True
 
 
 def _summed(summary: RenderSummary) -> str:

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -111,3 +114,35 @@ def test_progress_that_cannot_be_written_is_a_warning_and_no_more(
     monkeypatch.setattr(writer_module, "save_record", full)
     assert image_roll.cli.main(["render", ROLL]) == 0
     assert "warning: " in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("both", [False, True], ids=["output", "output and errors"])
+def test_a_render_nobody_can_read_any_more_stops_after_that_file(
+    settings: Settings, built: BuiltRoll, stub: StubEngine, both: bool
+) -> None:
+    """As when an SSH session ends without a signal: the next line has nowhere to go."""
+    reading, writing = os.pipe()
+    os.close(reading)
+    try:
+        done = subprocess.run(
+            [sys.executable, "-m", "image_roll.cli", "render", ROLL],
+            stdout=writing,
+            stderr=writing if both else subprocess.PIPE,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    finally:
+        os.close(writing)
+
+    assert done.returncode == 1
+    if not both:
+        assert "error: Stopped the render" in done.stderr
+        assert "Traceback" not in done.stderr and "Exception ignored" not in done.stderr
+    assert len(stub.calls) == 1
+    record = only_record(settings.progress_dir)
+    assert record["phase"] == "failed"
+    assert "nobody can read" in record["error"]["message"]
+    # The file that was done stays done.
+    assert image_roll.cli.main(["render", ROLL]) == 0
+    assert len(stub.calls) == 2

@@ -31,16 +31,20 @@ export PATH
 unit="image-roll-render-$$"
 
 # systemd-run only waits for the unit: stopped itself, it leaves the render running.
-# So Ctrl-C at a terminal stops the render's unit too, darktable with it.
+# So Ctrl-C at a terminal stops the render's unit too, darktable with it, and so does an SSH
+# session that ends.
 stop_render() {
     systemctl stop "$unit.service" 2>/dev/null || true
     exit "$1"
 }
+trap 'stop_render 129' HUP
 trap 'stop_render 130' INT
 trap 'stop_render 143' TERM
 
 # In the background, so that the shell can run the trap while it waits.
-systemd-run --quiet --wait --pipe --collect \
+# --expand-environment=no: systemd would otherwise put a setting's value, a key among them,
+# wherever an argument says $NAME.
+systemd-run --quiet --wait --pipe --collect --expand-environment=no \
     --unit="$unit" \
     --description="image-roll: render, with no network" \
     --uid="$run_as" --gid="$run_as" \
