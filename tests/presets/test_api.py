@@ -14,6 +14,7 @@ from PIL import Image
 
 from image_roll.config import Settings
 from image_roll.lut.colour import is_srgb
+from image_roll.lut.words import NO_DIRECTION
 from image_roll.presets.files import results_folder
 from image_roll.presets.record import (
     Alive,
@@ -75,6 +76,16 @@ def test_the_page_gets_every_verdict_with_its_figures(reader: TestClient) -> Non
     assert result["typical"] == round(result["typical"], 1)
     assert set(result["spot"]) == {"across", "down", "side", "mean"}
     assert set(result["kinds"][0]) == {"name", "typical", "direction"}
+    # A sentence about no direction reads as one in the page's own words, so it is null instead.
+    ways = {
+        kind["direction"]
+        for preset in body["presets"]
+        for photo in preset["photos"]
+        for kind in photo["result"]["kinds"]
+    }
+    assert None in ways
+    assert len(ways) > 1
+    assert NO_DIRECTION not in ways
     assert "inputs" not in json.dumps(body)
 
 
