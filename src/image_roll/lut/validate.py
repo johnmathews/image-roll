@@ -10,7 +10,7 @@ reads a figure.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import timedelta
 from pathlib import Path
@@ -467,13 +467,40 @@ def _without_folder(presets: Path | None, folders: Collection[Path]) -> list[str
 
 
 def _judge(photo: Photo, groups: Sequence[_Group], match: MatchingLut) -> None:
-    """Compare one photo with each export of it. One full picture is in memory at a time."""
-    if not groups:
+    compared = compare_exports(photo, [(g.exports[photo.name], g.lut) for g in groups], match)
+    for group, found in zip(groups, compared, strict=True):
+        if isinstance(found, LutError):
+            group.problems.append(found.message)
+        else:
+            group.photos.append(found.report)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Compared:
+    """One photo beside one export of it: the figures, and what a page needs to show them."""
+
+    report: PhotoReport
+    #: Ours and the editor's in 8 bits, sRGB-encoded, at the fine size and one on the other.
+    ours: NDArray[np.uint8]
+    theirs: NDArray[np.uint8]
+    #: The difference (CIEDE2000) at the size that is judged, and where it was judged.
+    off: NDArray[np.float64]
+    inside: Mask
+
+
+def compare_exports(
+    photo: Photo, exports: Sequence[tuple[Path, Lut | None]], match: MatchingLut
+) -> Iterator[Compared | LutError]:
+    """Compare one held-out photo with exports of it, each with its preset's LUT, in order.
+
+    An export that cannot be judged gives the reason in its place. One full picture is in
+    memory at a time.
+    """
+    if not exports:
         return
-    base, plain, ours = _developed(photo, groups, match)
+    base, plain, developed = _developed(photo, [lut for _, lut in exports], match)
     plain_passes: bool | None = None
-    for group, (result, without) in zip(groups, ours, strict=True):
-        export = group.exports[photo.name]
+    for (export, lut), (fine, result, without) in zip(exports, developed, strict=True):
         try:
             check_same_photo(photo, export)
             picture = reduce_picture(read_rgb16(export), step=base.step)
@@ -482,20 +509,21 @@ def _judge(photo: Photo, groups: Sequence[_Group], match: MatchingLut) -> None:
             )
             _check_whole(photo.name, inside)
         except LutError as error:
-            group.problems.append(error.message)
+            yield error
             continue
         whole = halve(inside[..., None].astype(np.float32))[..., 0] == 1
+        theirs = halve(brought)
         found = compare(
             result,
             without,
             plain,
-            halve(brought),
+            theirs,
             whole,
             match.coverage,
-            with_preset=group.preset is not None,
+            with_preset=lut is not None,
             plain_passes=plain_passes,
         )
-        if group.preset is None:
+        if lut is None:
             plain_passes = found.passes
         reasons = found.reasons
         seen = next(each for each in match.held_out if each.sha256 == photo.render.sha256)
@@ -504,8 +532,12 @@ def _judge(photo: Photo, groups: Sequence[_Group], match: MatchingLut) -> None:
                 f"It was taken within minutes of {near.name}, which was in the fit. If they show "
                 "one scene, these figures flatter.",
             )
-        group.photos.append(
-            replace(found, name=photo.name, sha256=photo.render.sha256, reasons=reasons)
+        yield Compared(
+            replace(found, name=photo.name, sha256=photo.render.sha256, reasons=reasons),
+            fine,
+            _in_8_bits(brought),
+            delta_e(result, theirs),
+            whole,
         )
 
 
@@ -522,19 +554,23 @@ def _check_whole(name: str, inside: Mask) -> None:
         )
 
 
-def _developed(photo: Photo, groups: Sequence[_Group], match: MatchingLut) -> Any:
-    """The render at the fine size, and with each group's LUTs at the size compared at."""
+def _in_8_bits(colours: Colours) -> NDArray[np.uint8]:
+    return np.rint(np.clip(colours, 0, 1) * 255).astype(np.uint8)
+
+
+def _developed(photo: Photo, luts: Sequence[Lut | None], match: MatchingLut) -> Any:
+    """The render at the fine size and at the size compared at, then with each preset's LUT.
+
+    For each: with the matching LUT, in 8 bits and at the size compared at, and without it.
+    """
     pixels = read_rgb16(photo.render.path)
     base = reduce_picture(pixels)
     ours = []
-    for group in groups:
-        after = [] if group.lut is None else [group.lut]
-        ours.append(
-            tuple(
-                halve(reduce_picture(pixels, luts=luts).colours)
-                for luts in ([match.lut, *after], after)
-            )
-        )
+    for lut in luts:
+        after = [] if lut is None else [lut]
+        fine = reduce_picture(pixels, luts=[match.lut, *after]).colours
+        without = halve(reduce_picture(pixels, luts=after).colours)
+        ours.append((_in_8_bits(fine), halve(fine), without))
     return base, halve(base.colours), ours
 
 

@@ -324,6 +324,14 @@
     }
   }
 
+  /* A step of the difference map: the theme's own role, shown through the step's mask
+     (components/ComparisonView/README.md). */
+  .preset-mask {
+    position: absolute;
+    inset: 0;
+    mask: center / 100% 100% no-repeat;
+  }
+
   /* The pencil mark: a canvas-coloured halo under the wax keeps the line visible on any photo.
      It covers the photo box and 5px more on every side (components/PencilMark/README.md). */
   .pencil {

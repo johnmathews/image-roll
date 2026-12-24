@@ -107,4 +107,6 @@
 
 - A matching LUT holds for one camera make and model and one recipe, and a record beside it says which. A third of the photos is kept out of the fit by a rule that looks at no result: first those exported with a preset, then the lowest checksums. Only those are judged, whole but for the outer 1% and what the export lacks beside it, at about 1,000 pixels on the long side. The mark is a median CIEDE2000 of 2 and a 95th percentile of 5, for every photo. No Lightroom export has been measured yet. ([matching.md](../matching.md).) (0034)
 
-- **In force:** 0031, 0032, 0033, 0034
+- `image-roll presets check` judges the presets exported from Lightroom and keeps its results as files in `10_cull/preset-check/`, each named by a hash of what it was made from. The app's Presets page only reads them. The catalogue holds nothing of this. The exports and RAW copies in `presets/` are a person's own, and no command writes there. ([presets.md](../presets.md) §7.) (0035)
+
+- **In force:** 0031, 0032, 0033, 0034, 0035

@@ -3,7 +3,7 @@
 // checked here against real answers: every field the app reads is there, with a value the types
 // allow.
 import { ENDPOINTS } from '../src/api/client.ts'
-import { PROGRESS_PHASES } from '../src/api/types.ts'
+import { PRESET_STATES, PROGRESS_PHASES } from '../src/api/types.ts'
 import { DEMO_LOGIN, type Demo, imageRoll, startDemo } from './support/demo.ts'
 import { DEMO_ROLL, apiRoll, expect, readingOrder, test } from './support/fixtures.ts'
 
@@ -349,6 +349,86 @@ test('a login the server holds back has the shape the client counts down from', 
   await new Promise((done) => setTimeout(done, 1000))
   const worked = await logIn(DEMO_LOGIN.password)
   expect(await worked.json()).toEqual({ username: 'demo', login_required: true })
+})
+
+test('the preset check has the fields the Presets page reads, and serves its four pictures', async ({
+  demo,
+}) => {
+  const check = await get(demo, '/api/presets')
+  expect(Object.keys(check).sort()).toEqual([
+    'finished_at',
+    'folder',
+    'limits',
+    'presets',
+    'running',
+    'stopped',
+  ])
+  expect(check.limits).toEqual({ typical: 2, worst: 5 })
+  expect(check.running).toBeNull()
+  expect(check.stopped).toBeNull()
+  type Photo = { state: string; result: null | Record<string, unknown> }
+  const presets = check.presets as { state: string; photos: Photo[] }[]
+  expect(presets.map((each) => each.state)).toEqual([
+    'passes',
+    'photo_missing',
+    'fails',
+    'not_judged',
+    'passes',
+  ])
+  for (const preset of presets) {
+    expect(Object.keys(preset).sort()).toEqual([
+      'hint',
+      'id',
+      'name',
+      'photos',
+      'reason',
+      'state',
+      'unjudged',
+    ])
+    for (const photo of preset.photos) {
+      expect(Object.keys(photo).sort()).toEqual(['hint', 'name', 'reason', 'result', 'state'])
+      expect(PRESET_STATES as readonly string[]).toContain(photo.state)
+      // Only a verdict has figures, and a photo with none is never a pass.
+      expect(photo.result !== null).toBe(['passes', 'fails'].includes(photo.state))
+      if (photo.result === null) continue
+      expect(Object.keys(photo.result).sort()).toEqual([
+        'height',
+        'judged',
+        'key',
+        'kinds',
+        'over',
+        'seen',
+        'spot',
+        'typical',
+        'width',
+        'within',
+        'worst',
+      ])
+      expect(Object.keys(photo.result.spot as object).sort()).toEqual([
+        'across',
+        'down',
+        'mean',
+        'side',
+      ])
+      for (const kind of photo.result.kinds as object[]) {
+        expect(Object.keys(kind).sort()).toEqual(['direction', 'name', 'typical'])
+      }
+    }
+  }
+  const { key } = presets[2]!.photos[0]!.result as { key: string }
+  for (const [picture, type] of [
+    ['ours', 'image/jpeg'],
+    ['lightroom', 'image/jpeg'],
+    ['seen', 'image/png'],
+    ['over', 'image/png'],
+  ]) {
+    const answer = await demo.fetch(`/api/presets/pictures/${key}/${picture}`)
+    expect(answer.status).toBe(200)
+    expect(answer.headers.get('Content-Type')).toBe(type)
+  }
+  // Behind the same login as the rest.
+  expect((await fetch(`${demo.url}/api/presets`)).status).toBe(401)
+  expect((await fetch(`${demo.url}/api/presets/pictures/${key}/ours`)).status).toBe(401)
 })
 
 test('a server with no login says so, and answers without a session', async () => {

@@ -2,7 +2,7 @@
 
 **Question:** what is the page of the README's [Validation set](../../../../README.md#validation-set) built round: the presets, two pictures side by side, or one photo switched in place? It answers two things for John: is this preset good enough to use, and where does it go wrong? These stay as they are: the shell, every colour role, the 15px type ceiling, and what gets exported from Lightroom ([docs/presets.md](../../../../docs/presets.md) §2).
 
-**Status:** open (2026-12-23). A is recommended.
+**Status:** picked 2026-12-23: C, "Same place". The recommendation had been A.
 
 **Link:** https://claude.ai/artifact/CpLtYsyb9nY9PgCGLaRbbu (private, created 2026-12-23; slug `5fb0bd46-0ede-46c2-88ea-a808ebb360a0`).
 
@@ -21,11 +21,11 @@ Phase 3 (issue #94) ends in a comparison. John exports about 15 RAW photos with 
 
 ## Options
 
-- **A. Presets first.** (Recommended.) Each preset is a row: its verdict, why, and its photos, each half Lightroom and half image-roll. A photo opens large in C's view and Esc comes back. Answers best: is this preset good enough to use? Cost: the most to build, a list and a photo view, and the pictures in the list are too small to judge by eye.
+- **A. Presets first.** (Recommended before the pick.) Each preset is a row: its verdict, why, and its photos, each half Lightroom and half image-roll. A photo opens large in C's view and Esc comes back. Answers best: is this preset good enough to use? Cost: the most to build, a list and a photo view, and the pictures in the list are too small to judge by eye.
 - **B. Side by side, linked zoom.** One photo at a time, Lightroom at the left, image-roll at the right. Zoom and drag move both. Answers best: what does each version look like? Cost: each picture has half the width. On a phone they stack, and a small shift in colour is easy to miss when the eye travels.
 - **C. Same place.** One photo, large. F switches it to Lightroom's version, holding F or the photo looks and lets go, S draws a split line. Answers best: can I see the difference, and where? Cost: the two are never whole on screen together, and a verdict is one word in a row of presets.
 
-**Why A:** the choice John makes is per preset, and A alone shows all the verdicts with their reasons on one page. The eye finds a small difference best when the picture changes in place, so the large view is C's, not B's.
+**Why A was recommended:** the choice John makes is per preset, and A alone shows all the verdicts with their reasons on one page. The eye finds a small difference best when the picture changes in place, so the large view is C's, not B's.
 
 ## Keys
 
@@ -45,7 +45,7 @@ S, D and 0 do other things on the shot view (Subject mask, Depth, Clear stars). 
 
 ## What the design system lacks
 
-Nothing here is added to the system. Each is proposed, and joins it after the pick:
+Written before the pick. Items 1 to 4 have joined the system since, as VerdictTag, ScoreMeter, ComparisonView and the AppShell's Presets row, with the screen itself as PresetsScreen:
 
 1. **A verdict tag.** Drawn as a PhotoTag: Passes in `ink` with `on-ink`, Fails in `canvas` with a `control-border` border. Not green, because `keep` means a kept shot. Not red, because `error-ink` means that something broke.
 2. **A score meter.** A figure on a track with a tick at its limit. ProgressBar lives on `notice` only, and WeightSlider is a control.
@@ -54,6 +54,8 @@ Nothing here is added to the system. Each is proposed, and joins it after the pi
 5. **A button in the EmptyState.** The system says it has none. "Check for new exports" sits in the header instead.
 
 ## To confirm with the pick
+
+Answered under Decision.
 
 1. The pass mark, and that one failing photo fails the preset.
 2. Where "Presets" sits in the shell.
@@ -66,11 +68,28 @@ No photograph is loaded. Six scenes are the drawn stand-ins of `../shared/photos
 
 ## Decision
 
-Open.
+**C, "Same place"** (John, 2026-12-23). The recommendation had been A, "Presets first". John picked C against it: one photo, large, and the presets as a row with a verdict word each. A's list and B's side by side are not built.
+
+- **The pass mark stands:** a photo passes at Typical 2 or less and Worst spots 5 or less, on the one decimal shown. One failing photo fails the preset.
+- **"Presets" sits where it was drawn:** a row above Profile, and at the foot of the Rolls screen below 1000px.
+- **The list of settings a LUT can't hold** is the same for every preset, as drawn. No `.xmp` file is read.
+- **The exports** are copied to a folder of the photos dataset, and one command on the server does the work ([docs/presets.md](../../../../docs/presets.md) §7). The page reads its results and starts nothing.
+
+Built with four differences:
+
+- The button reads "Check for new results", not "Check for new exports": the app never looks at the exports. The empty state says to run the preset check on the server.
+- "No preset" lists the photos the match was not fitted to, and any that could not be used, so its count is not of all 15. A photo the match was fitted to says little about how well it does.
+- A photo with no export shows no picture of image-roll's: a picture is made when a photo is judged.
+- A check that stopped has a state of its own, "Not finished", and a photo that could not be judged another, "Not judged", each with its reason.
+
+**Where the page differs from the mockup**, by the lead on 2026-12-24 after the review:
+
+- **On a phone, the split's slider and the map's legend stand under "Previous photo" and "Next photo".** The mockup draws them between the photo and those buttons, so "Next photo" went down when the map came on. The user had the same jump taken out for "Next shot" (mockup `261223-overlay-row-phone`, option A). "Next photo" now stays where it is with the map, with the split, and on a photo that was not judged.
+- **The head says when the check was done:** "Checked on 2026-12-24 at 14:02". The mockup has no time.
 
 ## Rounds
 
-- **1, 2026-12-23:** A, B and C, live at 1280px and 390px in both themes, with the five states.
+- **1, 2026-12-23:** A, B and C, live at 1280px and 390px in both themes, with the five states. John picked C.
 
 ## How this mockup is built
 

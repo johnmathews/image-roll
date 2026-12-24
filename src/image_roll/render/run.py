@@ -202,23 +202,25 @@ def render_folder(
     recipe: Recipe = RECIPE,
     progress: Progress | None = None,
     on_file: Callable[[FileResult], None] = lambda result: None,
+    turn: int | None = None,
 ) -> RenderSummary:
     """Render the RAW files directly in a folder outside the pipeline, or those named.
 
     The folder is only read. The renders go into the cache's folder :data:`OUTSIDE`, which no
-    clean-up empties. Otherwise as :func:`render_roll`.
+    clean-up empties. ``turn`` is the lock of a caller that holds the turn for heavy work
+    already (:func:`~image_roll.heavy_work.render_turn`). Otherwise as :func:`render_roll`.
     """
     folder = folder.expanduser().absolute()
 
     def items(work: _Work) -> tuple[list[_Item], int]:
-        if _is_within(folder, settings.render_scratch):
+        if is_within(folder, settings.render_scratch):
             raise RenderError(
                 f"Couldn't render {folder}: it is in the work folder of the render stage, "
                 f"{settings.render_scratch}, where nothing is safe to keep. Nothing was rendered.",
                 hint="Move the photos to another folder first.",
             )
         for inside in (settings.inbox, settings.rejected):
-            if _is_within(folder, inside):
+            if is_within(folder, inside):
                 raise RenderError(
                     f"Couldn't render {folder}: it is in {inside}, where the files belong to a "
                     "roll. Nothing was rendered.",
@@ -228,7 +230,10 @@ def render_folder(
             raws = sorted(
                 path
                 for path in folder.iterdir()
-                if classify(path)[0] is FileKind.RAW and path.is_file()
+                # macOS writes a "._" file beside each file on some disks. It is no photo.
+                if not path.name.startswith(".")
+                and classify(path)[0] is FileKind.RAW
+                and path.is_file()
             )
         except OSError as error:
             raise RenderError(
@@ -247,7 +252,7 @@ def render_folder(
             found.append(_Item(path.name, sha256, lambda path=path: path))  # type: ignore[misc]
         return found, 0
 
-    return _render(settings, OUTSIDE, items, recipe, progress, on_file)
+    return _render(settings, OUTSIDE, items, recipe, progress, on_file, turn)
 
 
 # --- the run -------------------------------------------------------------------------------
@@ -260,11 +265,12 @@ def _render(
     recipe: Recipe,
     progress: Progress | None,
     on_file: Callable[[FileResult], None],
+    turn: int | None = None,
 ) -> RenderSummary:
     report = Progress() if progress is None else progress
     report.start(Phase.RENDERING)
     try:
-        with render_turn(settings) as lock:
+        with render_turn(settings) if turn is None else contextlib.nullcontext(turn) as lock:
             engine = find_engine(settings)
             if not settings.previews.is_dir():
                 # Made here, it could end up under a mount that is down.
@@ -425,7 +431,7 @@ def _scratch(settings: Settings) -> Iterator[None]:
             path.rmdir()  # Only when it is empty.
 
 
-def _is_within(folder: Path, root: Path) -> bool:
+def is_within(folder: Path, root: Path) -> bool:
     """Whether ``folder`` is ``root`` or inside it, by any link or other name it has."""
     folder, root = folder.resolve(), root.resolve()
     if folder.is_relative_to(root):

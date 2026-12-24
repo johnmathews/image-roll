@@ -1,0 +1,121 @@
+/**
+ * The last preset check, and the preset and photo of it on screen (docs/frontend.md §16).
+ *
+ * The page asks when it opens, when the reader comes back to it and when the button is pressed.
+ * While a check runs it asks every 5 seconds, so a result shows soon after it is found. With
+ * no check running it never asks by itself: the results lie on disks that sleep at night
+ * (docs/runbook.md §2).
+ *
+ * The place on screen lives here, so a visit to a roll and back returns to the same photo.
+ */
+import { defineStore } from 'pinia'
+import { computed, ref, shallowRef } from 'vue'
+
+import { api, asApiError, type ApiError } from '@/api/client'
+import type { PresetCheck } from '@/api/types'
+import { firstPlace, photoIn, type Place, samePlace } from '@/lib/presets'
+
+/** How long to wait between two questions while a check runs, in milliseconds. */
+export const CHECK_POLL_MS = 5_000
+
+export const usePresetsStore = defineStore('presets', () => {
+  const check = shallowRef<PresetCheck | null>(null)
+  const status = ref<'loading' | 'ready' | 'failed'>('loading')
+  const error = shallowRef<ApiError | null>(null)
+  const place = ref<Place>({ preset: 0, photo: 0 })
+  /**
+   * What the button found, until the next press or visit. It is a line above the photo, so
+   * going to another photo leaves it: "Next photo" would move from under a thumb.
+   */
+  const found = ref<'new' | 'none' | null>(null)
+  const checking = ref(false)
+
+  let open = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  /** Bumped by every question and by stop, so only the newest answer counts. */
+  let asked = 0
+
+  const preset = computed(() => check.value?.presets[place.value.preset] ?? null)
+  const photo = computed(() => preset.value?.photos[place.value.photo] ?? null)
+
+  function schedule(): void {
+    clearTimeout(timer)
+    if (open && check.value?.running != null) timer = setTimeout(() => void load(), CHECK_POLL_MS)
+  }
+
+  /** Asks once. A failure keeps the results on screen and says that they may be old. */
+  async function load(): Promise<void> {
+    const mine = (asked += 1)
+    clearTimeout(timer)
+    try {
+      const now = await api.getPresets()
+      if (mine !== asked) return
+      place.value =
+        check.value === null ? firstPlace(now) : samePlace(check.value, place.value, now)
+      check.value = now
+      error.value = null
+      status.value = 'ready'
+    } catch (failed) {
+      if (mine !== asked) return
+      error.value = asApiError(failed)
+      status.value = 'failed'
+    }
+    schedule()
+  }
+
+  /** The button's question, which says whether anything changed. */
+  async function look(): Promise<void> {
+    if (checking.value) return
+    checking.value = true
+    found.value = null
+    const before = JSON.stringify(check.value)
+    try {
+      await load()
+      if (error.value === null) {
+        found.value = JSON.stringify(check.value) === before ? 'none' : 'new'
+      }
+    } finally {
+      checking.value = false
+    }
+  }
+
+  function start(): void {
+    open = true
+    found.value = null
+    void load()
+  }
+
+  function stop(): void {
+    open = false
+    asked += 1
+    clearTimeout(timer)
+  }
+
+  function toPreset(at: number): void {
+    const next = check.value?.presets[at]
+    if (!next) return
+    place.value = { preset: at, photo: photoIn(next, photo.value?.name) }
+  }
+
+  function toPhoto(at: number): void {
+    if (!preset.value?.photos[at]) return
+    place.value = { ...place.value, photo: at }
+  }
+
+  return {
+    check,
+    status,
+    error,
+    place,
+    found,
+    checking,
+    preset,
+    photo,
+    load,
+    look,
+    start,
+    stop,
+    toPreset,
+    toPhoto,
+  }
+})

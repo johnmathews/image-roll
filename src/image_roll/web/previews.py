@@ -119,7 +119,7 @@ def preview_response(
         f'{stat.st_mtime_ns:x}-{stat.st_size:x}"'
     )
     headers = {"ETag": etag, "Cache-Control": CACHE_CONTROL}
-    if etag in _tags(request.headers.get("if-none-match", "")):
+    if etag in etags(request.headers.get("if-none-match", "")):
         return Response(status_code=304, headers=headers)
     return FileResponse(path, media_type="image/jpeg", headers=headers)
 
@@ -159,7 +159,7 @@ def _originals(catalogue: Catalogue, roll: Roll, shot: Shot) -> _Originals:
     return _Originals(Stage.INBOX, f"The original is safe in the inbox, in 00_inbox/{roll.name}.")
 
 
-def _tags(header: str) -> set[str]:
+def etags(header: str) -> set[str]:
     """The entity tags of an ``If-None-Match`` header, weak ones included."""
     return {tag.strip().removeprefix("W/") for tag in header.split(",") if tag.strip()}
 

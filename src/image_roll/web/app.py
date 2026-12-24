@@ -93,6 +93,7 @@ from image_roll.web.limits import BodyLimit
 from image_roll.web.overlay import overlay_response
 from image_roll.web.paths import RelativePaths
 from image_roll.web.preferences import install_preferences
+from image_roll.web.presets import install_presets
 from image_roll.web.previews import preview_response
 from image_roll.web.session import install_login
 from image_roll.web.static import page_response
@@ -309,6 +310,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     install_login(app, login)
     install_account(app, login=login, settings=settings, open_catalogue=open_catalogue)
     install_preferences(app, open_catalogue=open_catalogue)
+    install_presets(app, settings)
     app.add_middleware(BodyLimit)
     app.add_middleware(RequestGuard, allowed_hosts=settings.allowed_hosts)
     json_only = [Depends(require_json)]

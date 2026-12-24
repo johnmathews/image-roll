@@ -55,7 +55,7 @@ const rows = (): string[] =>
   )
 
 describe('the shortcut sheet', () => {
-  it('opens on its filter, named by its title, with five groups as named sections', async () => {
+  it('opens on its filter, named by its title, with six groups as named sections', async () => {
     await openSheet()
     expect(dialog().getAttribute('role')).toBe('dialog')
     expect(document.getElementById(dialog().getAttribute('aria-labelledby')!)?.textContent).toBe(
@@ -70,8 +70,8 @@ describe('the shortcut sheet', () => {
       sections.map(
         (section) => document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent,
       ),
-    ).toEqual(['Moving', 'Deciding', 'Viewing', 'Going to', 'App'])
-    expect(rows()).toHaveLength(26)
+    ).toEqual(['Moving', 'Deciding', 'Viewing', 'Going to', 'Presets', 'App'])
+    expect(rows()).toHaveLength(36)
   })
 
   it('is a list, not a menu: rows are list items, and no row is a button', async () => {

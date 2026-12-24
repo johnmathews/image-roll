@@ -18,7 +18,7 @@ image-roll render --from <folder> [<name> ...] # RAW files outside the rolls
 
 1. **A name** is a shot's key, a file's path in the roll, or the last part of either, with or without its extension: `DSCF0074`, `DSCF0074.RAF`. A name that matches no RAW file stops the command before anything is rendered.
 2. **A roll** can be at any stage from ingest until it is retired. A kept file is read from the inbox or from `library/`, wherever it is now. A file marked not kept at approval, set aside or deleted gets no render, and the last line counts the ones left out.
-3. **A folder** is only read. The command takes the RAW files directly in it and not those in its subfolders. Give a full path. A folder in `00_inbox/` or `_rejected/` is refused: name the roll instead. So is the scratch folder (§2 item 5), under any name or link: nothing is safe there. The keepers of a retired roll are in `library/`, which `--from` accepts.
+3. **A folder** is only read. The command takes the RAW files directly in it, not those in its subfolders and not hidden files. Give a full path. A folder in `00_inbox/` or `_rejected/` is refused: name the roll instead. So is the scratch folder (§2 item 5), under any name or link: nothing is safe there. The keepers of a retired roll are in `library/`, which `--from` accepts.
 4. **The output** is one line per file as it is done, with the path of its TIFF, then a summary.
 5. **The exit code** is 1 when any file got no render. The other files are rendered all the same.
 6. **On the server,** use `sudo image-roll-render` with the same arguments ([runbook.md](runbook.md) §6.1). It sets the memory limit and takes the network away. Nothing starts a render by itself: no timer, no unit and no button in the app.

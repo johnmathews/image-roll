@@ -1,12 +1,12 @@
 # Presets as LUTs
 
-**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-23 ([tests](../tests/lut/), and the figures in §3, §5 and §6 measured on a Mac. No chart has been through Lightroom yet). **Supersedes:** none. **Covers:** `src/image_roll/lut/`, but for the matching LUT ([matching.md](matching.md)).
+**Status:** active. **Last updated:** 2026-12-24. **Last verified:** 2026-12-23 ([tests](../tests/lut/), and the figures in §3, §5 and §6 measured on a Mac. No chart has been through Lightroom yet). **Supersedes:** none. **Covers:** `src/image_roll/lut/`, but for the matching LUT ([matching.md](matching.md)), and `src/image_roll/presets/`.
 
 > Purpose
 >
 > How a Lightroom preset becomes a LUT that image-roll can apply, what to export from Lightroom
-> for that, and what a LUT cannot hold. §2 is for the person at Lightroom. The rest is for an
-> engineer.
+> for that, what a LUT cannot hold, and how the server checks the result for the app's Presets
+> page (§7). §2 is for the person at Lightroom. The rest is for an engineer.
 
 ## 1. What the tools do
 
@@ -19,7 +19,9 @@ A LUT is a table that says which colour each colour becomes. The steps:
 
 The photos exported beside the charts are for the matching LUT and for judging the result: [matching.md](matching.md).
 
-The commands need no photos dataset, so they run on the computer Lightroom is on. They read exports and never change one.
+`image-roll presets check` does all of this on the server, in one run (§7).
+
+The `lut` commands need no photos dataset, so they run on the computer Lightroom is on. They read exports and never change one.
 
 ## 2. What to export from Lightroom
 
@@ -125,7 +127,7 @@ lightroom-exports/
 1. Count the files. A photo that was never exported leaves no trace, so only you can see that it is missing.
 2. A folder's name is the preset, and a file's name is the photo. That is how the tools tell them apart, so do not crop, rotate, rename or edit anything.
 3. Keep `lightroom` as it is: fitting needs the same RAW files, with the same names.
-4. Next: [matching.md](matching.md) §1. There `<raws>` is `lightroom` and `<exports>` is `lightroom-exports`.
+4. Next: copy the three folders to the server and run the check there (§7). To run the steps one by one on this computer instead, see [matching.md](matching.md) §1, where `<raws>` is `lightroom` and `<exports>` is `lightroom-exports`.
 
 **If Lightroom asks what to do about a file that exists:**
 
@@ -224,7 +226,88 @@ A creative profile, the kind in Lightroom's Profile Browser, can hold a colour t
 3. **Cost** for 7728 by 5152 pixels (40 megapixels) and a 64-step LUT, on John's Mac: 2.7 seconds on one core, and 311 MB more memory, 239 MB of it the result. The guest has not been measured.
 4. A result outside 0 to 1 is clamped.
 
-## 7. Libraries and sources
+## 7. Check the presets on the server
+
+One command does all of the work on the server, and the app's **Presets** page shows the result: each preset with its verdict, and Lightroom's version of each photo beside image-roll's.
+
+### 7.1 Copy the folders
+
+Copy the three folders of §2 as they are into `<root>/presets/`, where `<root>` is `IMAGE_ROLL_PHOTOS_ROOT`:
+
+```text
+<root>/presets/
+  lightroom/           read: the RAW copies
+  lightroom-exports/   read: the exports
+  exposure-test/       ignored. It may stay away
+```
+
+1. Nothing in image-roll makes these folders or writes to them. A run stops before it starts when a folder it writes to and one of these lead into one another, links followed.
+2. The chart in `lightroom/`, hidden files and JPGs beside the RAW files are passed over.
+
+### 7.2 Run it
+
+```bash
+sudo image-roll-check-presets        # on the server, with its memory limit (runbook.md §6.2)
+image-roll presets check             # elsewhere
+```
+
+1. The run renders the RAW copies ([render.md](render.md)), fits the matching LUT ([matching.md](matching.md)), turns each preset's chart into a LUT (§4), and compares the photos. It reads the render engine from the same setting as `image-roll render`.
+2. **It uses again what is done.** Renders, the matching LUT and results are found by what they were made from: the RAW files' checksums, the recipe, the exports' and the charts' size and time, and the pass mark. A run after a stop goes on where it was, and a run with nothing new ends within seconds.
+3. **A changed set of photos fits the LUT again**, and then every photo is judged again, because a result belongs to one matching LUT. The set is the RAW copies, the exports with no preset, and which photos have an export with a preset. When one of these changes, every verdict goes at the start of the run, so the page never shows one that is from other photos.
+4. It never runs beside an analysis or a render ([render.md](render.md) §6).
+5. When Lightroom changed the chart it exported with no preset, no preset is judged until the run gets `--correct` or `--as-is` (§4 item 3). The matching LUT alone is still judged.
+6. It exits 1 when a photo could not be judged, or when a preset has none. A preset that fails is a result, and exits 0.
+
+### 7.3 The verdicts
+
+A preset has the worst of its photos' states. One photo that fails fails it, and it passes only when every photo passes.
+
+| State | Meaning |
+| --- | --- |
+| Passes, Fails | judged on every photo, by the pass mark of [matching.md](matching.md) §5: 2 for the typical score and 5 for the worst spots, on the one decimal shown |
+| Export missing | another preset has this photo, and this one has not. Or no preset has a photo: then the preset itself says so |
+| Chart missing | the preset's folder has no chart, so there is no LUT |
+| Not judged | something stood in the way, with the reason: the RAW copy did not render, the export shows another photo, lacks part of it or is no TIFF, or no RAW copy has its name |
+| Rendering, Not finished | not reached yet: while the check runs, and after it stopped |
+
+1. **What it cannot know:** a photo that no preset was exported with leaves no trace (§2 F item 1).
+2. **"No preset"** is the matching LUT alone. It is judged on the photos held out of the fit ([matching.md](matching.md) §2), and the photos of the fit are not listed.
+3. `image-roll lut report` ([matching.md](matching.md) §6) judges by the same code and prints more remarks, such as what would help.
+
+### 7.4 What the pictures can show
+
+The page shows the two pictures that were compared, already laid on one another, at twice the size that is judged: about 2,000 pixels on the long side. They carry an sRGB profile, so every browser shows the same colours.
+
+A web page holds 8 bits a colour, and a JPEG loses a little more. The difference between a stored picture and the 16-bit one that was judged (CIEDE2000, median and 99th percentile, at the size that is judged):
+
+| Stored as | Difference |
+| --- | --- |
+| 8 bits, no JPEG | 0.10, 0.33 |
+| **JPEG at quality 98**, a smooth picture | 0.34, 1.10 |
+| **JPEG at quality 98**, a picture with noise of 0.4% and of 1.2% | 0.37, 1.31 and 0.45, 1.64 |
+| JPEG at quality 95 | 0.36 to 0.73 for the median |
+| JPEG at quality 100 | 0.26 to 0.31 for the median, at 3 to 4 times the file size |
+
+1. A difference shows from about 1, so the pictures are safe to judge by eye. Zoomed in to single pixels the loss is larger: 0.43 to 1.17 for the median.
+2. **The scores and the map come from the 16-bit pictures**, never from the JPEGs.
+3. The map marks where a score is over 2 and over 5. The outer 1% of a photo is not judged ([matching.md](matching.md) §5), and has no mark.
+
+### 7.5 What it writes
+
+Everything is in `<root>/10_cull/preset-check/`, and all of it can be made again. Delete the folder to start over.
+
+| Path | Holds |
+| --- | --- |
+| `check.json` | the presets, their photos, and each photo's state |
+| `running.json` | what a running check does. It is written again every 10 seconds and goes when the check ends or is stopped. After a crash it counts as stopped after 60 seconds |
+| `results/<key>.*` | the figures, both pictures and the two masks of the map |
+| `matching/<key>/` | the matching LUT, its record and the remarks of the fit |
+
+1. Every file is written beside its place and renamed, and a result's figures go last. A page that is open during a run sees the last whole result.
+2. A finished run removes results that neither it nor the run before it names. It removes only files with a name of its own form, and never follows a link.
+3. The renders are in `<root>/10_cull/previews/renders-v1/outside/`, about 205 MB each. Nothing cleans that folder.
+
+## 8. Libraries and sources
 
 1. **tifffile** (BSD-3-Clause) reads and writes the TIFFs, because Pillow holds no 16-bit colour picture. It is Python only and needs numpy alone.
 2. **colour-science** (BSD-3-Clause) is the reference in the tests, and not installed with the app.

@@ -31,13 +31,14 @@ const said = (groups: readonly ShortcutGroup[]): string[] =>
   )
 
 describe('the keyboard map', () => {
-  it('holds five groups in the mockup’s order, with every key built so far', () => {
+  it('holds the mockup’s five groups and the Presets page’s, with every key built so far', () => {
     const groups = shortcutGroups(context())
     expect(groups.map((group) => group.title)).toEqual([
       'Moving',
       'Deciding',
       'Viewing',
       'Going to',
+      'Presets',
       'App',
     ])
     expect(said(groups)).toEqual([
@@ -64,6 +65,16 @@ describe('the keyboard map', () => {
       'Next roll (⇧J)',
       'Previous roll (⇧K)',
       'Search (/)',
+      'Next photo (L or →)',
+      'Previous photo (H or ←)',
+      'Next or previous preset (J or K or ↓ or ↑)',
+      'Switch to Lightroom’s version (F)',
+      'Show or hide the split line (S)',
+      'Show or hide the difference map (D)',
+      'Go to the worst spot (W)',
+      'Zoom in or out (+ or −)',
+      'Fit the photo (0)',
+      'Move the photo (⇧← or ⇧→ or ⇧↑ or ⇧↓)',
       'Keyboard shortcuts (?)',
       'Commands (⌘K)',
       'Switch to light theme (⇧T)',
@@ -189,7 +200,7 @@ describe('the star keys in the map (W13, mockup 261216-star-ratings)', () => {
     for (const digit of ['1', '3', '5']) {
       expect(said(filterShortcuts(groups, digit))).toEqual(['Rate shot (1 to 5)'])
     }
-    expect(said(filterShortcuts(groups, '0'))).toEqual(['Clear stars (0)'])
+    expect(said(filterShortcuts(groups, '0'))).toEqual(['Clear stars (0)', 'Fit the photo (0)'])
     expect(filterShortcuts(groups, '6')).toEqual([])
     expect(said(filterShortcuts(groups, 'stars'))).toEqual([
       'Rate shot (1 to 5)',
@@ -247,9 +258,13 @@ describe('the sheet’s filter', () => {
       'Settings (G then S)',
       'Profile (G then P)',
     ])
-    expect(found('j')).toEqual(['Shot below or above (J or K or ↓ or ↑)', 'Next roll (⇧J)'])
-    expect(found('l')).toEqual(['Next shot (L or →)'])
-    expect(found('h')).toEqual(['Previous shot (H or ←)'])
+    expect(found('j')).toEqual([
+      'Shot below or above (J or K or ↓ or ↑)',
+      'Next roll (⇧J)',
+      'Next or previous preset (J or K or ↓ or ↑)',
+    ])
+    expect(found('l')).toEqual(['Next shot (L or →)', 'Next photo (L or →)'])
+    expect(found('h')).toEqual(['Previous shot (H or ←)', 'Previous photo (H or ←)'])
     expect(found('x')).toEqual(['Clear keep (U or X)'])
     expect(found('?')).toEqual(['Keyboard shortcuts (?)'])
     expect(found('/')).toEqual(['Search (/)'])

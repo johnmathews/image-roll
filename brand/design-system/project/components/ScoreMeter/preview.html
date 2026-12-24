@@ -1,0 +1,37 @@
+<!-- @dsCard group="Shot" height=240 subtitle="A score on a track, with a tick where its limit sits" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScoreMeter — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .stack { display: grid; gap: var(--space-5); }
+  .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3) var(--space-6); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  .dim { color: var(--ink-secondary); }
+  /* ScoreMeter. */
+  .meter { display: grid; gap: var(--space-1); }
+  .meter-top { display: flex; justify-content: space-between; }
+  .meter-track { position: relative; height: 4px; border-radius: var(--radius-sm); background: var(--control-border); }
+  .meter-fill { position: absolute; inset: 0 auto 0 0; border-radius: var(--radius-sm); background: var(--ink); }
+  .meter-limit { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); box-shadow: 0 0 0 2px var(--canvas); }
+</style>
+</head>
+<body>
+<div class="row"><div class="eg-block" style="width:280px;max-width:100%"><p class="eg caption">Within the limit</p>
+<div class="meter"><p class="meter-top"><span>Typical</span><span class="code">0.8</span></p><div class="meter-track" aria-hidden="true"><span class="meter-fill" style="width:8%"></span><i class="meter-limit" style="left:20%"></i></div><p class="caption dim">No difference to the eye · limit 2. Half of the photo differs by no more than this.</p></div>
+</div><div class="eg-block" style="width:280px;max-width:100%"><p class="eg caption">Over the limit</p>
+<div class="meter"><p class="meter-top"><span>Typical</span><span class="code">2.6</span></p><div class="meter-track" aria-hidden="true"><span class="meter-fill" style="width:26%"></span><i class="meter-limit" style="left:20%"></i></div><p class="caption dim">Visible at a glance · over the limit of 2. Half of the photo differs by no more than this.</p></div>
+</div><div class="eg-block" style="width:280px;max-width:100%"><p class="eg caption">Past the end of the track</p>
+<div class="meter"><p class="meter-top"><span>Worst spots</span><span class="code">12.4</span></p><div class="meter-track" aria-hidden="true"><span class="meter-fill" style="width:100%"></span><i class="meter-limit" style="left:50%"></i></div><p class="caption dim">Another colour · over the limit of 5. 95% of the photo differs by no more than this.</p></div>
+</div></div>
+<script></script>
+</body>
+</html>

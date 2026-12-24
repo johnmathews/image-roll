@@ -243,6 +243,30 @@ class Settings:
         return self.cull / "weights.json"
 
     @property
+    def presets(self) -> Path:
+        """What the preset check reads, put there by hand (``docs/presets.md`` §7).
+
+        The person's own data, and read-only for every command. It is no pipeline folder:
+        nothing makes it.
+        """
+        return self.photos_root / "presets"
+
+    @property
+    def preset_raws(self) -> Path:
+        """Copies of the RAW files that were exported."""
+        return self.presets / "lightroom"
+
+    @property
+    def preset_exports(self) -> Path:
+        """The editor's exports, one folder per preset."""
+        return self.presets / "lightroom-exports"
+
+    @property
+    def preset_check(self) -> Path:
+        """What the preset check found, for the app's Presets page. All of it can be made again."""
+        return self.cull / "preset-check"
+
+    @property
     def outbox(self) -> Path:
         """Approved rolls waiting for upload, each with a READY file."""
         return self.photos_root / "20_outbox"

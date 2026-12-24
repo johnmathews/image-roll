@@ -1,6 +1,6 @@
 # Brand design
 
-**Status:** draft for the owner's review. **Last updated:** 2026-12-19. **Last verified:** 2026-12-15 ([the design-system gate](../scripts/check_design_system.py), and the built app's screenshots compared with the system's previews). **Supersedes:** none. **Covers:** `brand/design-system/`.
+**Status:** draft for the owner's review. **Last updated:** 2026-12-23. **Last verified:** 2026-12-15 ([the design-system gate](../scripts/check_design_system.py), and the built app's screenshots compared with the system's previews). **Supersedes:** none. **Covers:** `brand/design-system/`.
 
 > Purpose
 >
@@ -132,14 +132,14 @@ image-roll writes in plain words: short, exact and calm. The full rules, the "In
 
 ## 6. Components
 
-The system holds 28 components and a cover, for the six screens that exist (the login screen, the roll list, the contact sheet, the shot detail view, Profile and Settings), the large view of one photo, the sheet of keyboard shortcuts, the band of a card copy above them, and the note that names the files not in Immich.
+The system holds 35 components and a cover, for the seven screens that exist (the login screen, the roll list, the contact sheet, the shot detail view, Presets, Profile and Settings), the large view of one photo, the sheet of keyboard shortcuts, the band of a card copy above them, and the note that names the files not in Immich.
 
 | Group | Components |
 | --- | --- |
-| Shell | AppShell, RollList, CommandPalette, ShortcutSheet, LoginScreen, ProfileScreen, SettingsScreen, CardProgress |
+| Shell | AppShell, RollList, CommandPalette, SearchPanel, ShortcutSheet, LoginScreen, ProfileScreen, SettingsScreen, PresetsScreen, CardProgress |
 | Sheet | SheetHeader, ContactSheet, ShotGroup, ApproveRoll |
-| Shot | ShotTile, VideoTile, PhotoTag, PencilMark, ShotDetail, LargeView |
-| Controls | Button, TextField, Keycap, ShortcutBar, PhoneActionBar |
+| Shot | ShotTile, VideoTile, PhotoTag, PencilMark, ShotDetail, LargeView, CompositionOverlay, ComparisonView, ScoreMeter, VerdictTag |
+| Controls | Button, TextField, WeightSlider, Keycap, ShortcutBar, PhoneActionBar |
 | Messages | Toast, EmptyState, InlineError, NotInImmich, ProgressBar |
 
 Each has a README (use, states, what the consumer provides) and a preview in real copy, in both themes. The assets hold one pencil loop per theme and six glyphs, the star (filled, and its outline for a rating control) among them.
@@ -273,6 +273,10 @@ Each row is a call for the owner to confirm or correct.
 | 95 | A box's tag names its role alone, "Subject", "Supports" or "Competes", and never the detector's class. Every box is drawn as found with its own tag (2b), each role with its own line: solid for the subject, dotted (1 on, 5 off, 3px, the dot the depth layer gave up) for what supports it, dashed for what competes. A tag sits above its box, from its left edge or ending at its right edge, else inside at its top, below it, inside at its bottom; 4px inside the photo; never covering another tag or the formats tag. The legend shows a line only for a role with a box and adds "Only what the detector knows has a box." and, with several, "3 boxes mark the subject." Screen readers hear "Subject: 3 boxes." with no class name either. | John's D33 (a) and D37 (2b) on #81, in the same mockup: the detector (COCO, 80 classes) named a towel "Chair" and a food processor "Toaster"; "lets focus on doing that well". With no class name the screen-reader list says the roles and their counts, as the mockup's does. |
 | 96 | The depth colours belong to the reviewer's account, not the browser: the server keeps them (`GET` and `PUT /api/preferences`), the app reads them once after each login, and every browser the reviewer logs in from draws them. A read that fails leaves three hues and says nothing, as the overlay does for a shot with none. Settings shows them under a new heading, "Your account", above "This browser", with "Kept for your account, on every browser." in place of the mockup's "Kept in this browser only." | John's D38, overriding the mockup's "this browser" (#81, 2026-12-19). A reviewer who needs pale to deep needs it on every device. |
 | 97 | The Settings row is the theme's (3a): "Depth colours", the set in use as three chips and its name, one secondary Button that names the other set ("Use pale-to-deep colours", "Use three hues"), and "Pale to deep is easier to tell apart with red-green colour blindness." While the change is on its way the button reads "Saving…" and takes no second press; a refusal is an InlineError under it, "The depth colours weren’t changed.", and the colours stay as they were. Below 640px the button takes presses over 44px. The shot view has no switch of its own and the palette no command. | John's D39 (3a) on #81: it reads as the theme row, says the one thing that changes and needs no new component. The colours are set once, where the theme is switched often. |
+| 98 | **Verdicts are not states of a shot.** Passes is `ink` with `on-ink`, Fails is `canvas` with a `control-border` border, and a check with no verdict is plain words | `keep` means a kept shot and nothing else, and red means that something broke. A preset that fails is a result |
+| 99 | **The difference map has three grey steps**, in roles that exist: a grey copy of the photo at 40%, `control-border`, `ink`. The masks are pictures and the theme gives the fill | No new colour, a map that reads with any colour vision, and the legend gives each step's share of the photo as a figure |
+| 100 | **S, D and 0 mean other things on the PresetsScreen** than on the shot view: Split, Difference map and Fit, where they are Subject mask, Depth and Clear stars. J and K move by preset | The two screens never show together, each key is the first letter of its word, and each button carries its Keycap |
+| 101 | **The PresetsScreen starts nothing.** Its button reads "Check for new results" and reads the results again. The mockup drew "Check for new exports" | The check takes the server's memory for minutes, so a person starts it there. A button that promised to look at the exports would promise what the app never does |
 
 ## 11. Mockup values changed
 

@@ -1,0 +1,90 @@
+<!-- @dsCard group="Shot" height=3520 subtitle="One photo in one place: switched to Lightroom’s version, split, or as a map of the difference" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ComparisonView — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .stack { display: grid; gap: var(--space-5); }
+  .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3) var(--space-6); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  .dim { color: var(--ink-secondary); }
+  .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-secondary { border-color: var(--control-border); }
+  .btn:hover:not(:disabled), .btn[aria-pressed="true"] { background: var(--tile); }
+  .btn[aria-pressed="true"] { border-color: var(--control-border); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
+  /* ComparisonView: both pictures in one box, one on top of the other. */
+  .cmp { display: grid; gap: var(--space-3); min-width: 0; }
+  .cmp-single { display: grid; gap: var(--space-1); width: 100%; max-width: 900px; }
+  .cmp-photo { position: relative; aspect-ratio: 3 / 2; overflow: hidden; border-radius: var(--radius-xs); cursor: pointer; }
+  .cmp-photo > svg, .cmp-map > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .cmp-photo.is-split { cursor: ew-resize; }
+  .is-split .cmp-lightroom { clip-path: inset(0 calc(100% - var(--split)) 0 0); }
+  .cmp-divider { position: absolute; inset: 0 auto; left: calc(var(--split) - 1px); width: 2px; background: var(--ink); box-shadow: 0 0 0 1px var(--canvas); }
+  .cmp-tag { position: absolute; bottom: var(--space-2); left: var(--space-2); display: inline-flex; align-items: center; height: 18px; padding: 0 var(--space-1-5); border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); }
+  .cmp-tag.at-right { left: auto; right: var(--space-2); }
+  .cmp-none { position: absolute; inset: 0; display: grid; place-content: center; box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--radius-xs); color: var(--ink-secondary); }
+  .cmp-map { position: absolute; inset: 0; background: var(--canvas); }
+  .cmp-map > .grey { filter: grayscale(1); opacity: 0.4; }
+  .cmp-map .seen { fill: var(--control-border); }
+  .cmp-map .over { fill: var(--ink); }
+  .cmp-legend, .cmp-legend ul { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); }
+  .cmp-legend li { display: flex; align-items: center; gap: var(--space-1-5); }
+  .cmp-chip { width: 16px; height: 12px; box-sizing: border-box; border: 1px solid var(--ink); border-radius: var(--radius-xs); background: var(--canvas); }
+  .cmp-chip[data-step="seen"] { background: var(--control-border); }
+  .cmp-chip[data-step="over"] { background: var(--ink); }
+  .cmp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-2); }
+  .cmp-tools .btn { padding: 0 var(--space-2); }
+  .cmp-zoom { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+  .wslider input[type="range"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 28px; margin: 0; background: transparent; cursor: pointer; }
+  .wslider input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: var(--radius-sm); background: linear-gradient(to right, var(--ink-secondary) calc(var(--f) * (100% - 10px) + 5px), var(--control-border) calc(var(--f) * (100% - 10px) + 5px)); }
+  .wslider input[type="range"]::-moz-range-track { height: 4px; border-radius: var(--radius-sm); background: var(--control-border); }
+  .wslider input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 10px; height: 20px; margin-top: -8px; box-sizing: border-box; border: 2px solid var(--canvas); border-radius: var(--radius-sm); background: var(--ink); }
+  .wslider input[type="range"]::-moz-range-thumb { width: 10px; height: 20px; box-sizing: border-box; border: 2px solid var(--canvas); border-radius: var(--radius-sm); background: var(--ink); }
+  .wslider input[type="range"]:focus-visible { outline: none; }
+  .wslider input[type="range"]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  @media (max-width: 639px) {
+    .btn kbd { display: none; }
+    .btn { height: 36px; }
+    .cmp-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+    .cmp-tools .btn { padding: 0 var(--space-1); }
+    .cmp-zoom { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, auto) 28px; }
+    .wslider input[type="range"] { height: 44px; }
+    .cmp-nav { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+    .cmp-nav .btn { flex: 1; min-width: 0; padding: 0 var(--space-1-5); }
+  }
+  @media (min-width: 640px) { .cmp-nav { display: none; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<defs><radialGradient id="ph-vignette" cx=".5" cy=".5" r=".72"><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".42"/></radialGradient></defs>
+<symbol id="ph-c1" viewBox="0 0 300 200"><defs><linearGradient id="c6a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2846"/><stop offset=".45" stop-color="#75587a"/><stop offset=".74" stop-color="#e08e60"/><stop offset="1" stop-color="#f7d096"/></linearGradient><linearGradient id="c6b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a7391"/><stop offset=".25" stop-color="#3d4864"/><stop offset="1" stop-color="#111827"/></linearGradient><radialGradient id="c6c"><stop offset="0" stop-color="#fff1cf" stop-opacity=".95"/><stop offset=".35" stop-color="#ffc98a" stop-opacity=".55"/><stop offset="1" stop-color="#ffb070" stop-opacity="0"/></radialGradient><filter id="c6d" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="3"/></filter></defs><rect width="300" height="119" fill="url(#c6a)"/><circle cx="214" cy="112" r="52" fill="url(#c6c)"/><circle cx="214" cy="113" r="6.5" fill="#fff5dc"/><g filter="url(#c6d)" opacity=".6"><ellipse cx="78" cy="38" rx="74" ry="6" fill="#39345a"/><ellipse cx="226" cy="60" rx="62" ry="4.5" fill="#b3627c"/><ellipse cx="140" cy="78" rx="46" ry="3.5" fill="#d98a72"/></g><path d="M300 118 L300 109 C272 103 250 110 236 118 Z" fill="#6d6583"/><rect y="118" width="300" height="82" fill="url(#c6b)"/><g fill="#ffd8a4" opacity=".75"><ellipse cx="214" cy="123" rx="27" ry="1.5"/><ellipse cx="212" cy="131" rx="19" ry="1.6"/><ellipse cx="216" cy="141" rx="13" ry="1.7"/><ellipse cx="211" cy="154" rx="8" ry="1.9"/></g><path d="M-2 126 C28 109 82 105 122 115 C150 123 172 132 192 142 L-2 152 Z" fill="#222a3d"/><g transform="translate(96 110) scale(1)"><path d="M-7 1 L-4.6 -44 L4.6 -44 L7 1 Z" fill="#f0e9dd"/><rect x="-5.7" y="-27" width="11.4" height="8.5" fill="#b33a2e"/><path d="M0 1 L0 -44 L4.6 -44 L7 1 Z" fill="#000" opacity=".24"/><rect x="-6.2" y="-50.5" width="12.4" height="6.5" fill="#1d1f29"/><path d="M-5.4 -50.5 L0 -58.5 L5.4 -50.5 Z" fill="#1d1f29"/><circle cx="0" cy="-47.2" r="2.3" fill="#fff0b8"/><path d="M8 -4 h14 v5 h-14 Z" fill="#d9d0c2"/><path d="M7 -4 l8 -5 l8 5 Z" fill="#7a3a31"/></g><path d="M0 201 L0 166 C38 149 92 160 142 172 C192 184 252 177 300 158 L300 201 Z" fill="#0c0f17"/><g stroke="#0c0f17" stroke-width="1.6" stroke-linecap="round" fill="none"><path d="M22 160 q-3 -11 2 -17 M30 158 q1 -9 6 -13 M61 157 q-4 -9 -1 -16 M250 172 q-2 -10 4 -17 M262 169 q2 -9 7 -12 M281 163 q-3 -8 1 -14"/></g><rect width="300" height="200" fill="url(#ph-vignette)"/></symbol>
+<symbol id="ph-ours" viewBox="0 0 300 200"><use href="#ph-c1" width="300" height="200"/><rect width="300" height="200" fill="#7a5a2c" opacity=".16"/></symbol>
+<symbol id="ph-seen" viewBox="0 0 300 200"><path d="M0 0h300v70c-60 18-120-8-180 6S30 92 0 84z"/><path d="M0 150c70-14 150 10 300-6v56H0z"/></symbol>
+<symbol id="ph-over" viewBox="0 0 300 200"><path d="M60 0h120c10 24-22 44-58 40S52 22 60 0z"/><path d="M196 168c34-10 70-4 104 0v32h-96c-14-10-18-26-8-32z"/></symbol>
+</svg>
+<div class="stack"><div class="eg-block"><p class="eg caption">As it opens: image-roll’s version</p>
+<div class="cmp"><div class="cmp-single"><figure class="cmp-photo"><svg class="" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-ours"/></svg><figcaption class="cmp-tag code-small">image-roll</figcaption></figure><div class="cmp-nav"><button class="btn btn-secondary label" type="button" disabled>Previous photo</button><span class="caption dim">1 of 2</span><button class="btn btn-secondary label" type="button">Next photo</button></div></div><div class="cmp-tools" role="group" aria-label="View"><button class="btn btn-secondary label" type="button" aria-pressed="false">Show Lightroom<kbd>F</kbd></button><button class="btn btn-quiet label" type="button" aria-pressed="false">Split<kbd>S</kbd></button><button class="btn btn-quiet label" type="button" aria-pressed="false">Difference map<kbd>D</kbd></button><span class="cmp-zoom"><button class="btn btn-quiet label" type="button">Worst spot<kbd>W</kbd></button><button class="btn btn-quiet label" type="button">Zoom in<kbd>+</kbd></button><button class="btn btn-quiet label" type="button" disabled>Zoom out<kbd>−</kbd></button><button class="btn btn-quiet label" type="button" disabled>Fit<kbd>0</kbd></button><span class="caption dim">1×</span></span></div></div>
+</div><div class="eg-block"><p class="eg caption">F, or a press on the photo: Lightroom’s version, in the same place</p>
+<div class="cmp"><div class="cmp-single"><figure class="cmp-photo"><svg class="" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-c1"/></svg><figcaption class="cmp-tag code-small">Lightroom</figcaption></figure><div class="cmp-nav"><button class="btn btn-secondary label" type="button" disabled>Previous photo</button><span class="caption dim">1 of 2</span><button class="btn btn-secondary label" type="button">Next photo</button></div></div><div class="cmp-tools" role="group" aria-label="View"><button class="btn btn-secondary label" type="button" aria-pressed="true">Show Lightroom<kbd>F</kbd></button><button class="btn btn-quiet label" type="button" aria-pressed="false">Split<kbd>S</kbd></button><button class="btn btn-quiet label" type="button" aria-pressed="false">Difference map<kbd>D</kbd></button><span class="cmp-zoom"><button class="btn btn-quiet label" type="button">Worst spot<kbd>W</kbd></button><button class="btn btn-quiet label" type="button">Zoom in<kbd>+</kbd></button><button class="btn btn-quiet label" type="button" disabled>Zoom out<kbd>−</kbd></button><button class="btn btn-quiet label" type="button" disabled>Fit<kbd>0</kbd></button><span class="caption dim">1×</span></span></div></div>
+</div><div class="eg-block"><p class="eg caption">S: the split line, with its slider</p>
+<div class="cmp"><div class="cmp-single"><figure class="cmp-photo is-split" style="--split:50%"><svg class="" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-ours"/></svg><svg class="cmp-lightroom" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-c1"/></svg><span class="cmp-divider" aria-hidden="true"></span><span class="cmp-tag code-small">Lightroom</span><span class="cmp-tag at-right code-small">image-roll</span></figure><div class="cmp-nav"><button class="btn btn-secondary label" type="button" disabled>Previous photo</button><span class="caption dim">1 of 2</span><button class="btn btn-secondary label" type="button">Next photo</button></div><label class="wslider"><span class="sr-only">Where the split sits: Lightroom at the left, image-roll at the right</span><input type="range" min="0" max="100" value="50" style="--f:0.5"></label></div><div class="cmp-tools" role="group" aria-label="View"><button class="btn btn-secondary label" type="button" aria-pressed="false" disabled>Show Lightroom<kbd>F</kbd></button><button class="btn btn-quiet label" type="button" aria-pressed="true">Split<kbd>S</kbd></button><button class="btn btn-quiet label" type="button" aria-pressed="false">Difference map<kbd>D</kbd></button><span class="cmp-zoom"><button class="btn btn-quiet label" type="button">Worst spot<kbd>W</kbd></button><button class="btn btn-quiet label" type="button">Zoom in<kbd>+</kbd></button><button class="btn btn-quiet label" type="button" disabled>Zoom out<kbd>−</kbd></button><button class="btn btn-quiet label" type="button" disabled>Fit<kbd>0</kbd></button><span class="caption dim">1×</span></span></div></div>
+</div><div class="eg-block"><p class="eg caption">D: the difference map</p>
+<div class="cmp"><div class="cmp-single"><figure class="cmp-photo"><div class="cmp-map"><svg class="grey" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-ours"/></svg><svg class="seen" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-seen"/></svg><svg class="over" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-over"/></svg></div><figcaption class="cmp-tag code-small">Difference map</figcaption></figure><div class="cmp-nav"><button class="btn btn-secondary label" type="button" disabled>Previous photo</button><span class="caption dim">1 of 2</span><button class="btn btn-secondary label" type="button">Next photo</button></div></div><div class="cmp-legend caption"><p class="caption-strong">Difference map</p><ul><li><span class="cmp-chip" data-step="within"></span>2 or less, 34% of the photo</li><li><span class="cmp-chip" data-step="seen"></span>2 to 5, 55%</li><li><span class="cmp-chip" data-step="over"></span>Over 5, 11%</li></ul></div><div class="cmp-tools" role="group" aria-label="View"><button class="btn btn-secondary label" type="button" aria-pressed="false">Show Lightroom<kbd>F</kbd></button><button class="btn btn-quiet label" type="button" aria-pressed="false">Split<kbd>S</kbd></button><button class="btn btn-quiet label" type="button" aria-pressed="true">Difference map<kbd>D</kbd></button><span class="cmp-zoom"><button class="btn btn-quiet label" type="button">Worst spot<kbd>W</kbd></button><button class="btn btn-quiet label" type="button">Zoom in<kbd>+</kbd></button><button class="btn btn-quiet label" type="button" disabled>Zoom out<kbd>−</kbd></button><button class="btn btn-quiet label" type="button" disabled>Fit<kbd>0</kbd></button><span class="caption dim">1×</span></span></div></div>
+</div><div class="eg-block"><p class="eg caption">With no picture to show</p>
+<div class="cmp"><div class="cmp-single"><div class="cmp-photo"><p class="cmp-none">No export</p></div><div class="cmp-nav"><button class="btn btn-secondary label" type="button" disabled>Previous photo</button><span class="caption dim">1 of 2</span><button class="btn btn-secondary label" type="button">Next photo</button></div></div><div class="cmp-tools" role="group" aria-label="View"><button class="btn btn-secondary label" type="button" aria-pressed="false" disabled>Show Lightroom<kbd>F</kbd></button><button class="btn btn-quiet label" type="button" aria-pressed="false" disabled>Split<kbd>S</kbd></button><button class="btn btn-quiet label" type="button" aria-pressed="false" disabled>Difference map<kbd>D</kbd></button><span class="cmp-zoom"><button class="btn btn-quiet label" type="button" disabled>Worst spot<kbd>W</kbd></button><button class="btn btn-quiet label" type="button" disabled>Zoom in<kbd>+</kbd></button><button class="btn btn-quiet label" type="button" disabled>Zoom out<kbd>−</kbd></button><button class="btn btn-quiet label" type="button" disabled>Fit<kbd>0</kbd></button><span class="caption dim">1×</span></span></div></div>
+</div></div>
+<script></script>
+</body>
+</html>

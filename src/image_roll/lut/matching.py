@@ -101,16 +101,22 @@ class Photo:
     render: Render
 
 
-def find_photos(raws: Path, renders: Path, recipe: str) -> list[Photo]:
+def find_photos(
+    raws: Path, renders: Path, recipe: str, *, leave_out: Collection[str] = ()
+) -> list[Photo]:
     """The RAW files directly in ``raws``, each with its render by ``recipe``.
 
+    ``leave_out`` holds the file names of those that are known to have none.
     ``MatchError`` names every file without one, and says when it has one by another recipe.
     """
     paths = sorted(
         path
         for path in _entries(raws)
         # macOS writes a "._" file beside each file on some disks. It is no photo.
-        if not path.name.startswith(".") and classify(path)[0] is FileKind.RAW and path.is_file()
+        if not path.name.startswith(".")
+        and classify(path)[0] is FileKind.RAW
+        and path.is_file()
+        and path.name not in leave_out
     )
     if not paths:
         raise MatchError(f"{raws} holds no RAW file.", hint="Name the folder with the RAW files.")
@@ -408,9 +414,14 @@ def fit_matching(
     photos: Sequence[Photo],
     exports: Path,
     *,
+    with_preset: Collection[str] | None = None,
     say: Callable[[str], None] = lambda text: None,
 ) -> Fitted:
-    """Fit the LUT to all photos but those held out, whose pictures are not even opened."""
+    """Fit the LUT to all photos but those held out, whose pictures are not even opened.
+
+    ``with_preset`` names the photos that were exported with a preset too. Left out, they are
+    looked up in ``exports``.
+    """
     camera, recipe = _one_kind(photos)
     names = [photo.name for photo in photos]
     folder = untouched_folder(exports)
@@ -431,14 +442,15 @@ def fit_matching(
             hint="Add photos that differ from one another as much as possible.",
         )
     problems = [f"{path}: it is in no preset's folder." for path in find_strays(exports, ())]
-    with_preset: set[str] = set()
-    for folder in preset_folders(exports):
-        with_preset |= find_exports(folder, names).keys()
-        problems += [
-            f"{path}: no RAW file has its name. A photo exported with a preset is held out only "
-            "when its export has the photo's name."
-            for path in find_strays(folder, names)
-        ]
+    if with_preset is None:
+        with_preset = set()
+        for folder in preset_folders(exports):
+            with_preset |= find_exports(folder, names).keys()
+            problems += [
+                f"{path}: no RAW file has its name. A photo exported with a preset is held out "
+                "only when its export has the photo's name."
+                for path in find_strays(folder, names)
+            ]
     held = choose_held_out(photos, with_preset)
     used = [photo for photo in photos if photo not in held]
     if not used:

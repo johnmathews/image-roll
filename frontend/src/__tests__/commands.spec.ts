@@ -45,6 +45,7 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
       leaveLarge: noop,
       rollList: noop,
       shortcuts: noop,
+      openPresets: noop,
       openProfile: noop,
       openSettings: noop,
     },
@@ -83,6 +84,7 @@ describe('the command palette’s list', () => {
       'Keep picks',
       'Approve roll',
       'Roll list',
+      'Open presets',
       'Open profile',
       'Open settings',
       '2026-12-02_x100vi_02',
@@ -208,6 +210,7 @@ describe('the command palette’s list', () => {
       'View full screen',
       'Open shot',
       'Roll list',
+      'Open presets',
       'Open profile',
       'Open settings',
       '2026-12-02_x100vi_02',
@@ -360,7 +363,7 @@ describe('the command palette’s list', () => {
     expect(found('uploaded')).toEqual(['2026-12-02_x100vi_02'])
     expect(found('theme light')).toEqual(['Switch to light theme'])
     expect(found('aprove')).toEqual([])
-    expect(found('  ')).toHaveLength(18)
+    expect(found('  ')).toHaveLength(19)
   })
 })
 
@@ -423,10 +426,11 @@ describe('Open profile and Open settings (mockup 261213-account-settings-profile
   const goTo = (c: CommandContext) =>
     buildCommands(c).find((section) => section.title === 'Go to')!.commands
 
-  it('lists both under Go to after Roll list, with G then P and G then S', () => {
+  it('lists both under Go to after Roll list and Open presets, with G then P and G then S', () => {
     const rows = goTo(context())
-    expect(rows.slice(0, 3).map((command) => [command.label, capOf(command)])).toEqual([
+    expect(rows.slice(0, 4).map((command) => [command.label, capOf(command)])).toEqual([
       ['Roll list', 'G then R'],
+      ['Open presets', undefined],
       ['Open profile', 'G then P'],
       ['Open settings', 'G then S'],
     ])

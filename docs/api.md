@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-19 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-24. **Last verified:** 2026-12-19 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -82,7 +82,7 @@ Search lists passages of image-roll's own docs and asks the documentation server
 
 `image-roll demo-roll [--seed N] [--force]` draws a synthetic card in a temporary folder, runs the real ingest on it and then the real analysis, without the model signals. It needs no camera file, no exiftool and no model file: a metadata reader inside the package supplies the metadata for the files it writes.
 
-1. The roll is named `2026-12-11_demo_01` and has the source `demo`. It holds 43 shots: 25 RAW with a rendered file, 2 RAW alone, 12 rendered, 1 Live Photo, 2 videos and 1 file of an unknown type. Building it takes about three seconds.
+1. The roll is named `2026-12-11_demo_01` and has the source `demo`. It holds 43 shots: 25 RAW with a rendered file, 2 RAW alone, 12 rendered, 1 Live Photo, 2 videos and 1 file of an unknown type. Building the roll takes about three seconds, and the preset check of item 13 about 16 more.
 2. It covers every shot shape: RAW with a rendered file, RAW alone, a rendered JPEG, a rendered HEIC, a Live Photo, a video and a file of an unknown type. One shot carries an XMP sidecar.
 3. The pictures are drawn with Pillow: twelve scenes, bursts of one scene where one frame is sharp and the others are blurred by different amounts, two near-identical frames far apart in time, an over-exposed frame, a portrait-orientation frame and an exact duplicate.
 4. The RAW files are stand-ins that no decoder reads. A RAW with a rendered file is seen through the rendered file. A RAW alone has no preview, which is the state the contact sheet has to show.
@@ -94,6 +94,7 @@ Search lists passages of image-roll's own docs and asks the documentation server
 10. The command ends by naming the two ways to serve the roll: `image-roll serve`, and `image-roll serve --demo-login` for the demo login of §1.2.
 11. Every shot starts undecided and with no stars, and `undoable` is 0. A test that needs a keeper or stars sets them through the API.
 12. The analysis runs no model pass, so nothing measures a subject, an object or a depth band. `image_roll.demo.overlay` writes each photo's composition overlay from the shapes its picture was drawn with ([analysis.md](analysis.md) §2.6): a person, a boat, a car or a tree as the subject, the things round it with their roles, and the bands of its ground. The forest's trunk touches the top and bottom edges. The mountain, a HEIC, has none, so the roll also shows a photo analysed before the overlay was kept (§4.17). The overlays change no reading, score or reason.
+13. It writes a made-up preset check too (`image_roll.demo.presets`), so the Presets page can be seen without Lightroom: five drawn photos as RAW stand-ins and exports in `presets/`, and the real check of them with drawn renders in place of darktable's. "Warm evening" passes, "Faded green" fails on DSCF4103, "Clean sky" lacks an export and "Soft mono" has one that shows another photo. A dataset that has a `presets/` folder keeps it and gets none of this.
 
 ### 2.1 A demo card copy
 
@@ -147,6 +148,7 @@ Every error has one shape, FastAPI's own validation errors included.
 | 403 | `cross_site_request` | a request that is not a `GET` or `HEAD` came from another site (§1.1) |
 | 404 | `unknown_roll`, `unknown_shot` | no roll has that name, no shot has that id |
 | 404 | `no_preview` | the shot has no cached preview. The message gives the reason |
+| 404 | `no_picture` | the picture of the preset check was replaced by a newer check's (§4.19) |
 | 404 | `not_found` | no such path |
 | 405 | `method_not_allowed` | the path exists and does not take that method |
 | 409 | `roll_not_reviewable` | a decision, an undo or a re-rank on a roll that is no longer under review: `approved`, `uploaded`, `nothing_kept` or `closed` |
@@ -171,6 +173,7 @@ Every error has one shape, FastAPI's own validation errors included.
 | 500 | `operation_failed` | an expected failure with its own message and hint, for example a file missing from the inbox |
 | 500 | `internal_error` | anything unexpected. The body carries a reference and no detail. The server log holds the traceback under the same reference |
 | 503 | `dataset_not_ready` | the dataset has no catalogue yet. Run `image-roll init` |
+| 503 | `preset_check_unreadable` | the record of the last preset check is damaged. Run the check again (§4.19) |
 | 503 | `catalogue_busy` | another process held the catalogue's lock for five seconds. Try again |
 
 ## 4. Endpoints
@@ -201,6 +204,8 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `GET /api/settings` | the server's settings, each with the setting that changes it |
 | `GET /api/preferences` | the reviewer's preferences, defaults filled in |
 | `PUT /api/preferences` | sets one or more of them, all or none |
+| `GET /api/presets` | what the last preset check found |
+| `GET /api/presets/pictures/{key}/{kind}` | one picture of it |
 | `GET /api/search/shots?q=&roll=` | finds shots by file name, date, camera, reason or state |
 | `GET /api/search/docs?q=` | finds passages of image-roll's docs on the documentation server |
 | `POST /api/search/ask` | streams the documentation server's answer to a question |
@@ -797,6 +802,69 @@ The reviewer's preferences, which the Settings page reads and sets ([ADR-0030](a
 4. **New preferences.** A preference a later release adds appears in `GET` with its default. A client sends only the preferences it knows.
 5. Both need a session (§1.2). `PUT` needs `Content-Type: application/json` and comes from the app's own pages only (§1.1), and its body is capped as every body is (§1.3).
 6. Both read the catalogue and never create one: with none they answer `503 dataset_not_ready`. A change is checked before the catalogue is opened, so a refused one answers its `422` even then. Another process holding the catalogue's lock gives `503 catalogue_busy`.
+
+### 4.19 `GET /api/presets` and `GET /api/presets/pictures/{key}/{kind}`
+
+What the last `image-roll presets check` found ([presets.md](presets.md) §7), for the Presets page. Both only read. Nothing in the API starts a check.
+
+```json
+{
+  "folder": "lightroom-exports",
+  "running": null,
+  "finished_at": "2026-12-23T13:00:00+00:00",
+  "stopped": null,
+  "limits": {"typical": 2.0, "worst": 5.0},
+  "presets": [
+    {
+      "id": "5f0c…", "name": "Faded green", "state": "fails", "unjudged": 0,
+      "reason": null, "hint": null,
+      "photos": [
+        {
+          "name": "DSCF4103", "state": "fails", "reason": null, "hint": null,
+          "result": {
+            "key": "9b1d…", "width": 1080, "height": 720,
+            "typical": 4.6, "worst": 6.0, "judged": 0.96,
+            "within": 0.1005, "seen": 0.6433, "over": 0.2563,
+            "kinds": [{"name": "yellows", "typical": 5.0, "direction": "redder and paler"}],
+            "spot": {"across": 0.31, "down": 0.62, "side": 0.063, "mean": 5.9}
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Holds |
+| --- | --- |
+| `running` | `rendering`, `fitting` or `judging` while a check runs, else `null` |
+| `finished_at` | when the check was done, or `null`: it runs, it stopped, or there was none |
+| `stopped` | why the check ended before it was done, as `message` and `hint`, else `null` |
+| `presets` | in the order of their names, with no preset first. Empty before the first check |
+| `name` | the folder's name. `null` for the photos with no preset |
+| `state` | `passes`, `fails`, `waiting`, `photo_missing`, `chart_missing` or `not_judged` ([presets.md](presets.md) §7.3) |
+| `unjudged` | how many of its photos have no verdict, also when the preset fails already |
+| `reason`, `hint` | of a photo: why it was not judged and what to do. Of a preset: why it has no photos. Else `null` |
+| `result` | the figures of a photo that was judged, else `null` |
+| `typical`, `worst` | the two scores, on the one decimal they are judged on |
+| `judged` | the share of the photo that was compared. About 0.95 is normal |
+| `within`, `seen`, `over` | the shares of what was judged with a score of 2 or less, up to 5, and over 5 |
+| `kinds` | the kinds of colour in the photo, the furthest off first. `direction` is `null` when image-roll is off in no one direction |
+| `spot` | the place furthest off: its middle and its side, in shares of the photo |
+
+A picture is asked for by a result's `key` and a `kind`:
+
+| `kind` | Is |
+| --- | --- |
+| `ours`, `lightroom` | a JPEG of each version, both of one size and laid on one another |
+| `seen`, `over` | a PNG that is opaque where the score is over 2 up to 5, and where it is over 5 |
+
+1. **Names are data.** The name of a preset or a photo is what somebody called a folder or a file. It stands in the JSON and never in an address, and a character that no text can hold is replaced.
+2. **No path comes from the request.** `key` is 64 hexadecimal digits and `kind` one of the four. Anything else is `422 invalid_request`. The file must lie in the folder of the results with links followed.
+3. A key names one picture for good, so the answer has an `ETag` and the cache rule of a preview (§4.5), and `If-None-Match` gives `304`.
+4. A picture that is gone is `404 no_picture`: a newer check took its place. Read `GET /api/presets` again.
+5. A record that cannot be read is `503 preset_check_unreadable`. Running the check again writes a new one.
+6. Neither endpoint opens the catalogue, so both answer on a dataset without one.
 
 ## 5. How undo works
 

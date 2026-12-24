@@ -56,8 +56,8 @@ export interface CommandContext {
   large: boolean
   /** False on a phone, which has no keys: the Help row is absent there. */
   keyboard: boolean
-  /** The account page on screen, if any: its own row is absent there. */
-  page: 'profile' | 'settings' | null
+  /** The page on screen that is no roll, if any: its own row is absent there. */
+  page: 'presets' | 'profile' | 'settings' | null
   actions: {
     keep: () => void
     /** Puts the focused shot back to undecided. */
@@ -83,6 +83,7 @@ export interface CommandContext {
     rollList: () => void
     /** ?: the shortcut sheet. */
     shortcuts: () => void
+    openPresets: () => void
     /** G then P: the Profile page. */
     openProfile: () => void
     /** G then S: the Settings page. */
@@ -207,6 +208,14 @@ export function buildCommands(context: CommandContext): CommandSection[] {
       run: actions.rollList,
     },
   ]
+  if (context.page !== 'presets') {
+    goTo.push({
+      id: 'open-presets',
+      label: copy.account.openPresets,
+      words: copy.account.presetsWords,
+      run: actions.openPresets,
+    })
+  }
   // The account's pages (mockup 261213-account-settings-profile), each absent on itself.
   if (context.page !== 'profile') {
     goTo.push({

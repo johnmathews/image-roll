@@ -48,7 +48,8 @@ once = here + "/how-" + sha256
 if os.path.exists(once):
     how = open(once).read()
 print("[rawspeed] corrupt: rawspeed", file=sys.stderr)
-picture = open(here + "/picture.tif", "rb").read()
+own = here + "/picture-" + sha256 + ".tif"
+picture = open(own if os.path.exists(own) else here + "/picture.tif", "rb").read()
 if how == "nothing":
     print("no pixels came out", file=sys.stderr)
     sys.exit(0)
@@ -109,8 +110,10 @@ class StubEngine:
     def says_version(self, text: str) -> None:
         (self.folder / "version").write_text(text)
 
-    def makes(self, pixels: NDArray[Any], **options: Any) -> None:
-        write_tiff(self.folder / "picture.tif", pixels, **options)
+    def makes(self, pixels: NDArray[Any], *, of: str | None = None, **options: Any) -> None:
+        """What it renders from now on, for every photo or for the one with this checksum."""
+        name = "picture.tif" if of is None else f"picture-{of}.tif"
+        write_tiff(self.folder / name, pixels, **options)
 
     def wait_until_held(self) -> int:
         """Block until the script hangs. Its process id."""

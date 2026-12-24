@@ -11,6 +11,7 @@ The button, in three kinds: primary for the one main action, secondary for the r
 - The label is a verb and its object, in sentence case.
 - Three other heights exist: 26px inside a Toast and on a ShotTile, 36px in the PhoneActionBar, and 44px for "Log in" under 640px, where it is as wide as its panel.
 - **The touch target under 640px.** A button in the top bar, the SheetHeader or the ShotDetail's head keeps its 28px and takes presses 8px above and below it, 44px in all. A 26px button on the CardProgress band takes them 10px above and below, 44px too. A 36px button takes them over 52px, the height of its bar. The button looks the same: only the area that takes the press grows. Rows of these buttons sit at least 16px apart, so two targets never overlap.
+- **A tool**, one of a set of Buttons in rows (the ComparisonView's, the PresetsScreen's picker): `space-2` of padding at the sides, 28px tall, and under 640px 36px tall with presses 4px above and below, 44px in all. Its rows sit 8px apart. When it turns something on or marks the choice on screen, `aria-pressed="true"` gives it a `tile` fill and a `control-border` border.
 
 ## States
 

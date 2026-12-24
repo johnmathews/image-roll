@@ -1,6 +1,6 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-23. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. `image-roll-upload.timer` and the nudge after `READY` came later. The dot-file nudge passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) came on 2026-12-14 and has not run on the guest. The analysis with no network (§5) ran on the guest on 2026-12-17 (§8); §3.1 item 11 was timed there on 2026-12-18. §3.1 items 12 and 13 have not run on the guest. §6.1 ran there on 2026-12-23 from a separate folder (§8). **Supersedes:** none. **Covers:** `deploy/`.
+**Status:** draft. **Last updated:** 2026-12-24. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. `image-roll-upload.timer` and the nudge after `READY` came later. The dot-file nudge passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) came on 2026-12-14 and has not run on the guest. The analysis with no network (§5) ran on the guest on 2026-12-17 (§8); §3.1 item 11 was timed there on 2026-12-18. §3.1 items 12 and 13 have not run on the guest. §6.1 ran there on 2026-12-23 from a separate folder (§8). **Supersedes:** none. **Covers:** `deploy/`.
 
 > Purpose
 >
@@ -115,6 +115,7 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
     2. While a render runs, an analysis is refused. A card inserted then is copied, and its roll stays `ingested` until `sudo image-roll-analyse --pending` (§6.1).
     3. The sweep now also removes a roll's cached previews and renders when it retires the roll. The caches of rolls retired before this release stay: remove their folders under `<root>/10_cull/previews/v1/` by hand if the room is wanted.
     4. To back out, install the previous release and delete `<root>/10_cull/previews/renders-v1/`.
+14. **The release with the Presets page** (#94) adds `image-roll presets check` and its wrapper `deploy/bin/image-roll-check-presets` (§5). The app gets a Presets page, which says "No results yet" until the first check (§6.2). No migration, and no new unit or timer.
 
 ### 3.2 Install darktable
 
@@ -161,8 +162,8 @@ sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-r
 ```
 
 1. The Immich API key belongs to the Immich user whose library receives the photos. It needs permission to upload assets, create stacks, and create and assign tags ([ADR-0018](adr/0018-every-upload-is-tagged-with-its-roll.md)). Only a key with all permissions has been tried.
-2. **Root owns the settings file and the service user only reads it**, through the group `image-roll` (mode 640). The same holds for the folder `/etc/image-roll`, for `image-roll-ingest-card`, `image-roll-analyse` and `image-roll-render` in `/usr/local/sbin`, and for `/opt/image-roll` and `/opt/darktable-5.8.0`. The service user reads card files nobody has checked and serves the web app. The card ingest runs as root, so a file that user could change must never decide what root runs.
-3. The card ingest unit loads no environment file. Its script takes the user (`image-roll`), the binary (`/opt/image-roll/bin/image-roll`) and `PATH` from its own first lines, and so do `image-roll-analyse` and `image-roll-render`. For another install path, edit those lines in all three installed scripts. Both wrappers need systemd 254 or later, for `--expand-environment`.
+2. **Root owns the settings file and the service user only reads it**, through the group `image-roll` (mode 640). The same holds for the folder `/etc/image-roll`, for `image-roll-ingest-card`, `image-roll-analyse`, `image-roll-render` and `image-roll-check-presets` in `/usr/local/sbin`, and for `/opt/image-roll` and `/opt/darktable-5.8.0`. The service user reads card files nobody has checked and serves the web app. The card ingest runs as root, so a file that user could change must never decide what root runs.
+3. The card ingest unit loads no environment file. Its script takes the user (`image-roll`), the binary (`/opt/image-roll/bin/image-roll`) and `PATH` from its own first lines, and so do `image-roll-analyse`, `image-roll-render` and `image-roll-check-presets`. For another install path, edit those lines in all four installed scripts. The three wrappers need systemd 254 or later, for `--expand-environment`.
 4. systemd and the card script read the settings file as plain `NAME=value` lines and run nothing in it. The two `sh -c` lines above read it with the shell, so they need values with no spaces and no shell characters. For a value that has them, give the variables on the command line instead.
 5. Set `IMAGE_ROLL_ALLOWED_HOSTS` to every host name a browser uses to open the app, comma-separated and without ports: the name Traefik serves, the Tailscale name. Keep `localhost` and `127.0.0.1` in the list for use on the host itself. The app answers `400 host_not_allowed` to any other name, and the answer names the host it refused ([api.md](api.md) §1.1).
 
@@ -220,6 +221,7 @@ sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-r
 sudo install -o root -g root -m 755 deploy/bin/image-roll-ingest-card /usr/local/sbin/
 sudo install -o root -g root -m 755 deploy/bin/image-roll-analyse /usr/local/sbin/
 sudo install -o root -g root -m 755 deploy/bin/image-roll-render /usr/local/sbin/
+sudo install -o root -g root -m 755 deploy/bin/image-roll-check-presets /usr/local/sbin/
 sudo install -m 644 deploy/systemd/image-roll-ingest@.service /etc/systemd/system/
 sudo install -m 644 deploy/systemd/image-roll-upload.service /etc/systemd/system/
 sudo install -m 644 deploy/systemd/image-roll-upload.path /etc/systemd/system/
@@ -309,9 +311,39 @@ sudo image-roll-render --from /full/path/to/folder     # RAW files outside the r
 3. **The renders** go to `<root>/10_cull/previews/renders-v1/` on the dataset, about 205 MB each. `<root>/10_cull/previews/renders-v1/outside/` holds those of `--from`, and nothing cleans that folder: delete it by hand when it is done with.
 4. **To stop it,** press Ctrl-C. **An SSH session that ends stops it too.** Run the same command to go on where it was. For a long render, start it inside `tmux`, which keeps it running when the session ends.
 5. **A render and an analysis never run together.** The second one stops with a message. When a card was inserted during a render, its roll is copied and stays `ingested`. Run `sudo image-roll-analyse --pending` after the render. This is decided for now, while only people start renders ([render.md](render.md) §6).
-   - What runs now: `systemctl list-units 'image-roll-render-*' 'image-roll-analyse-*'`.
+   - What runs now: `systemctl list-units 'image-roll-render-*' 'image-roll-analyse-*' 'image-roll-check-presets-*'`.
    - When no unit runs and the message stays, a darktable was left behind: `pgrep -l darktable-cli`, then `sudo kill <its number>`.
 6. [render.md](render.md) §7 lists the messages and what to do.
+
+### 6.2 Check the presets
+
+This compares Lightroom's version of a few photos with image-roll's, for the app's Presets page ([presets.md](presets.md) §7). darktable must be installed (§3.2).
+
+1. Export from Lightroom as [presets.md](presets.md) §2 says. That gives three folders.
+2. Copy them to the dataset, as a user who may write there. The service user needs to read them only:
+
+   ```bash
+   sudo mkdir -p <root>/presets
+   sudo cp -R lightroom lightroom-exports <root>/presets/
+   sudo chmod -R a+rX <root>/presets
+   ```
+
+3. Run the check, in `tmux` because it takes a while: about 30 s a photo for the renders, and then some minutes.
+
+   ```bash
+   sudo image-roll-check-presets
+   ```
+
+4. Open the app and choose **Presets**. The page updates by itself while the check runs.
+
+What to know:
+
+1. **Only a person starts a check.** The page has no button for it. Start it early enough to end before midnight, when the dataset's disks go to sleep.
+2. **The limits** are those of §6.1 item 2. Ctrl-C or the end of the SSH session stops it. The same command goes on where it was.
+3. **It never runs beside an analysis or a render** (§6.1 item 5).
+4. **"could not be judged"** at the end: the lines above it name each photo, or preset without photos, and why. Put it right, copy the file again and run the command again: only what changed is judged. A new RAW copy or export with no preset fits the matching LUT again, and then everything is judged again.
+5. **"The editor changed the chart exported with no preset":** [presets.md](presets.md) §4 item 3 has the three ways on. `sudo image-roll-check-presets --correct` is one of them.
+6. **To make room** after the last check, delete `<root>/10_cull/preset-check/` and the renders in `<root>/10_cull/previews/renders-v1/outside/`. image-roll never deletes `<root>/presets/`.
 
 ## 7. When something fails
 
@@ -462,6 +494,7 @@ The first run was on 2026-12-13, on a Proxmox VM guest (Debian 13) with the card
 | The card script under systemd | insert a card and read `journalctl -u 'image-roll-ingest@*'` and `findmnt /run/image-roll/card-<name>` during the analysis | that `runuser` drops to the service user, that the settings reach image-roll, and that the card is unmounted before the analysis starts | Passed: the card mounts read-only, `runuser` runs the ingest as the service user with the settings, the card is unmounted before the analysis starts, and stopping the unit unmounts the card and makes no roll. Each run logs a stray `umount` line ([#37](https://github.com/johnmathews/image-roll/issues/37)) |
 | Analysis with no network | run `image-roll-analyse`'s block (`IPAddressDeny=any`, resolver hidden) as the service user under `tcpdump`: read a dataset file, connect out, connect to localhost, look up a name; then ingest and analyse a 150-shot copy of a real roll under it | that the block stops every connection and lookup and leaves the dataset readable | Passed on 2026-12-17: the dataset file hashed as root read it, every connection timed out, the lookup failed and the capture saw no DNS query. With the block alone, a lookup still left through systemd-resolved, and with its socket hidden, a lookup over D-Bus still resolved, hence both are hidden. The copy ingested in 29 s and analysed in 258 s. Stopping the helper stopped its unit |
 | A render under its limits | install darktable (§3.2), then `sudo image-roll-render <roll> <one shot>`. Look at the TIFF beside the camera's JPG, and at the app meanwhile | that the recipe fits in 2200 MB on this CPU, that darktable reads and writes the dataset with no network, and that the app stays quick | Passed on 2026-12-23 for three X100VI samples in a separate folder on local disk: 30 to 32 s each, 182 health checks with none failed, nothing left after a stop, and a clear message at a limit of 1300 MB. A unit with no network read a RAW file from the dataset and wrote 50 MB to the cache there ([render.md](render.md) §9). Passed the same day, installed, on two photos of a real roll with the cache on the dataset: 31 and 32 s, originals unchanged. Not run: a render beside a card ingest |
+| A preset check under its limits | copy a round of exports, then `sudo image-roll-check-presets` (§6.2), and use the app meanwhile | that the fit and the comparison fit in 2200 MB after the renders, how long it takes, and that the app stays quick | Not run: no exports exist yet |
 | The settings file's owner and mode | `sudo -u image-roll test -w /etc/image-roll/image-roll.env` must fail and `test -r` must pass | that the service user reads the file and cannot change it | Passed |
 | Write speed to the dataset | `dd if=/dev/urandom of=<root>/speed bs=1M count=1024 conv=fsync`, then delete the file | that the dataset takes a card in reasonable time: aim for 60 MB/s or more | Passed after a fix on the NAS: 167 MB/s for 4 GiB. The first run measured 2 to 8 MB/s: the NAS's sync-write log devices were slow. The dataset now needs `logbias=throughput`, which the homelab's NAS configuration keeps. Run this check before the first card and after any change to the NAS |
 | A real roll to Immich and the library | approve a few shots of a real card's roll, start the upload, then compare each `library/` file with Immich by SHA-1 | that the whole path holds on real files | Passed: 10 kept RAW+JPG shots, all 20 files byte-identical in Immich and each pair stacked with the JPG as cover; the files are in `library/YYYY/MM/DD`, the inbox copies were removed after the read-back, and 1824 files not kept are in `_rejected/<roll>/`. On 2026-12-14 the same card went to the real Immich 3.4.2 with each upload tagged by roll: 10 kept RAW+JPG shots, approve to close in 1 min 39 s, all 20 files matched by SHA-1 and tagged, each pair stacked with the JPG as cover. No video was kept, so video upload is still untried on real files. The approval froze the review app for about 20 s ([#56](https://github.com/johnmathews/image-roll/issues/56)). That run was a test: Immich was cleared by tag, the card checked read-only against the catalogue's SHA-256, the roll removed and its dataset copies deleted, and the card ingested again. On 2026-12-15 the first real cull, 16 kept RAW+JPG shots of 936, went from approval to closed in 2 min 12 s: promote 0.9 s with all 1844 stage changes in 61 ms, the review app answering in under 10 ms during the upload, upload 80 s; all 32 files matched by SHA-1 and tagged, 16 stacks with the JPG as cover, 1812 files set aside |

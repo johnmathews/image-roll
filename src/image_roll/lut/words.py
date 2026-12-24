@@ -36,6 +36,10 @@ def kinds(lab: NDArray[np.floating]) -> NDArray[np.int64]:
     return np.asarray(np.where(chroma < _GREY, by_light, by_hue), dtype=np.int64)
 
 
+#: What :func:`direction` says of a difference with no word worth its size.
+NO_DIRECTION = "off in no one direction"
+
+
 def direction(off: NDArray[np.floating], colour: NDArray[np.floating]) -> str:
     """Which way a difference goes, in words: ``off`` is ours minus theirs, in CIE Lab.
 
@@ -60,6 +64,6 @@ def direction(off: NDArray[np.floating], colour: NDArray[np.floating]) -> str:
         if abs(size) >= _WORTH_A_WORD and abs(size) >= np.abs(across).max() / 2:
             words.append((abs(size), more if size > 0 else less))
     if not words:
-        return "off in no one direction"
+        return NO_DIRECTION
     chosen = [word for _, word in sorted(words, key=lambda each: -each[0])[:2]]
     return " and ".join(chosen)
