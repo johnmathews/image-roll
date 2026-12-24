@@ -42,6 +42,8 @@
       "order": [
         "kept.svg",
         "undecided.svg",
+        "star.svg",
+        "star-empty.svg",
         "video.svg",
         "error.svg",
         "out.svg",
@@ -83,6 +85,18 @@
           "blob": "a82111ec425a651f94e021be7168530f",
           "size": 257,
           "type": "image/svg+xml"
+        },
+        "star.svg": {
+          "name": "star.svg",
+          "blob": "d16a3e70e4a47ca99a2a083683ff2c8b",
+          "size": 262,
+          "type": "image/svg+xml"
+        },
+        "star-empty.svg": {
+          "name": "star-empty.svg",
+          "blob": "1a4024d031a8b97af1277494f2269556",
+          "size": 259,
+          "type": "image/svg+xml"
         }
       }
     }
@@ -97,8 +111,8 @@
   },
   "lastChange": {
     "by": "John Mathews",
-    "at": "2026-12-16T17:51:00Z",
+    "at": "2026-12-24T01:11:12Z",
     "via": "Claude Code",
-    "note": "Adds the out glyph (↗) to Icons: the mark after a SearchPanel source that opens a doc in a new tab."
+    "note": "Catches up with the repository: the overlay, search, settings and presets components, the star glyphs, and the tokens and guidelines changed with them."
   }
 }
