@@ -72,12 +72,13 @@ def _payload(settings: Settings, check: Check | None, step: str | None) -> Json:
 
 
 def _preset(preset: PresetCheck) -> Json:
-    unjudged = sum(photo.result is None for photo in preset.photos)
     return {
         "id": preset.id,
         "name": preset.name,
         "state": preset.state.value,
-        "unjudged": unjudged,
+        "unjudged": preset.unjudged,
+        "reason": preset.reason,
+        "hint": preset.hint,
         "photos": [_photo(photo) for photo in preset.photos],
     }
 

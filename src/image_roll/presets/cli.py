@@ -36,7 +36,8 @@ def register(subparsers: Subparsers) -> None:
         "a LUT and compare the photos. The app's Presets page shows the result. What is done "
         "already is used again, so a stopped run goes on when the command is run again. The "
         "exports and the RAW copies are only read. Never runs beside an analysis or a render. "
-        "Exits 1 when a photo could not be judged. A preset that fails is a result, and exits 0.",
+        "Exits 1 when a photo could not be judged or a preset has none. A preset that fails is a "
+        "result, and exits 0.",
     )
     changed = check.add_mutually_exclusive_group()
     for choice, does in (
@@ -66,14 +67,15 @@ def run_check(args: argparse.Namespace, settings: Settings) -> int:
     for preset in done.check.presets:
         _print_preset(preset)
     print("\nThe Presets page of the app shows the photos.")
-    unjudged = any(photo.result is None for preset in done.check.presets for photo in preset.photos)
+    unjudged = any(not each.photos or each.unjudged for each in done.check.presets)
     if unjudged:
-        print("error: some photos could not be judged. The reasons are above.", file=sys.stderr)
+        print("error: not everything could be judged. The reasons are above.", file=sys.stderr)
     return 1 if unjudged else 0
 
 
 def _print_preset(preset: PresetCheck) -> None:
-    print(f"{preset.name or 'No preset, the matching LUT alone'}: {_WORDS[preset.state]}")
+    why = f": {preset.reason}" if preset.reason else ""
+    print(f"{preset.name or 'No preset, the matching LUT alone'}: {_WORDS[preset.state]}{why}")
     for photo in preset.photos:
         if photo.result is not None:
             scores = f", {photo.result.typical:.1f} and {photo.result.worst:.1f}"

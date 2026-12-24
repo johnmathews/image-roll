@@ -30,6 +30,7 @@ from image_roll.lut.matching import (
 )
 from image_roll.lut.validate import compare_exports, make_report
 from image_roll.presets import check as check_module
+from image_roll.presets import cli as cli_module
 from image_roll.presets import folders as folders_module
 from image_roll.presets.check import ChartChange
 from image_roll.presets.errors import PresetCheckError
@@ -219,6 +220,119 @@ def test_a_changed_export_loses_its_verdict_at_once(shoot: Shoot) -> None:
     assert preset(check, "Warm").state is State.WAITING
 
 
+def _change(shoot: Shoot, what: str) -> None:
+    """One change to the files the matching LUT is from, or to which photos it may use."""
+    settings = shoot.settings
+    if what == "an export with no preset":
+        _new_export(shoot, UNTOUCHED, "P3")
+    elif what == "a photo more":
+        shoot.photo("P6", 65)
+    elif what == "an export less":
+        (settings.preset_exports / UNTOUCHED / "P4.tif").unlink()
+    elif what == "a RAW copy":
+        raw = settings.preset_raws / "P1.RAF"
+        os.utime(raw, ns=(1, raw.stat().st_mtime_ns + 1))
+    elif what == "a photo that is held out now":
+        shoot.export("Warm", "P3", develop(scene(62), after(warm)))
+
+
+@pytest.mark.parametrize(
+    "what",
+    [
+        "an export with no preset",
+        "a photo more",
+        "an export less",
+        "a RAW copy",
+        "a photo that is held out now",
+    ],
+)
+def test_no_verdict_outlives_the_photos_of_the_matching_lut(shoot: Shoot, what: str) -> None:
+    """From the first moment of a run, and also when it ends in the fit."""
+    _change(shoot, what)
+
+    with pytest.raises(AssertionError):
+        check_module.check_presets(shoot.settings, render=_never)
+
+    check = read_check(shoot.settings)
+    assert check is not None
+    for each in check.presets:
+        assert each.state in (State.WAITING, State.PHOTO_MISSING), each.name
+        assert each.unjudged == len(each.photos)
+
+
+def test_a_fit_that_fails_leaves_no_old_verdict(
+    shoot: Shoot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _change(shoot, "an export with no preset")
+    monkeypatch.setattr(
+        check_module, "fit_matching", Mock(side_effect=MatchError("No fit.", hint="Look."))
+    )
+
+    with pytest.raises(LutError, match="No fit"):
+        shoot.check()
+
+    check = read_check(shoot.settings)
+    assert check is not None
+    assert check.stopped is not None
+    assert {each.state for each in check.presets} == {State.WAITING}
+
+
+def test_a_photo_that_gets_a_preset_leaves_the_fit(shoot: Shoot) -> None:
+    """It would else be judged on a LUT that was fitted to it."""
+    (old,) = matching_folder(shoot.settings).iterdir()
+    assert "P3" not in {each.name for each in read_matching(*old.glob("*.cube")).held_out}
+    _change(shoot, "a photo that is held out now")
+
+    check = shoot.check().check
+
+    assert photo(check, None, "P3").result is not None
+    (new,) = [each for each in matching_folder(shoot.settings).iterdir() if each != old]
+    assert "P3" in {each.name for each in read_matching(*new.glob("*.cube")).held_out}
+
+
+def test_two_presets_with_files_of_one_name_size_and_time_keep_their_own_results(
+    shoot: Shoot,
+) -> None:
+    exports = shoot.settings.preset_exports
+    for path in (exports / "Warm").iterdir():
+        other = exports / "Green" / path.name
+        assert other.stat().st_size == path.stat().st_size
+        os.utime(other, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns))
+
+    check = shoot.check().check
+
+    assert preset(check, "Warm").state is State.PASSES
+    assert preset(check, "Green").state is State.FAILS
+
+
+@pytest.mark.parametrize("fault", [None, "a second export"])
+def test_a_preset_without_photos_says_why(
+    shoot: Shoot, fault: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exports = shoot.settings.preset_exports
+    for name in ("Warm", "Green"):
+        for photo_name in WITH_PRESET:
+            (exports / name / f"{photo_name}.tif").unlink()
+    if fault:
+        shoot.export("Warm", "P2", develop(scene(61), warm))
+        shoot.export("Warm", "P2-2", develop(scene(61), warm))
+
+    done = shoot.check()
+
+    found = preset(done.check, "Warm")
+    assert found.photos == ()
+    assert found.state is State.PHOTO_MISSING
+    assert found.reason is not None
+    assert found.hint
+    assert ("second export" if fault else "holds no export of a photo") in found.reason
+    assert preset(done.check, None).photos, "a third of the photos is held out all the same"
+    assert read_check(shoot.settings) == done.check
+
+    monkeypatch.setattr(cli_module, "check_presets", Mock(return_value=done))
+    monkeypatch.setenv(ENV_PHOTOS_ROOT, str(shoot.settings.photos_root))
+    assert main(["presets", "check"]) == 1
+
+
 def test_a_photo_that_is_missing_or_wrong_is_never_a_pass(shoot: Shoot) -> None:
     exports = shoot.settings.preset_exports
     (exports / "Warm" / "P5.tif").unlink()
@@ -323,6 +437,29 @@ def test_a_chart_the_editor_changed_needs_a_decision(
     assert preset(check, "Warm").state is expected
     if choice is None:
         assert "--correct" in (photo(check, "Warm", "P2").hint or "")
+
+
+def test_the_other_decision_on_the_chart_judges_again(shoot: Shoot) -> None:
+    (shoot.settings.preset_exports / UNTOUCHED / CHART_NAME).unlink()
+
+    def darker(colours: Any) -> Any:
+        return colours**1.3
+
+    shoot.chart(UNTOUCHED, darker)
+    first = shoot.check(chart_change=ChartChange.CORRECT).check
+
+    with pytest.raises(AssertionError):
+        check_module.check_presets(shoot.settings, chart_change=ChartChange.AS_IS, render=_never)
+    stopped = read_check(shoot.settings)
+    assert stopped is not None
+    assert preset(stopped, "Warm").state is State.WAITING
+    assert preset(stopped, None).state is not State.FAILS
+
+    second = shoot.check(chart_change=ChartChange.AS_IS).check
+    was, now = photo(first, "Warm", "P2").result, photo(second, "Warm", "P2").result
+    assert was is not None
+    assert now is not None
+    assert (was.typical, was.worst) != (now.typical, now.worst)
 
 
 def test_the_folders_as_they_come_from_the_editors_computer(shoot: Shoot) -> None:
@@ -515,6 +652,26 @@ def test_a_link_from_its_own_folder_into_the_persons_is_refused(
     assert tree(settings.presets) == before
 
 
+@pytest.mark.parametrize("own", OWN)
+@pytest.mark.parametrize("where", ["a preset", "beside the exports"])
+def test_a_link_from_the_persons_folders_into_its_own_is_refused(
+    settings: Settings, own: str, where: str
+) -> None:
+    """A preset's folder that is kept elsewhere may be kept in the cache."""
+    cache = OWN[own](settings)
+    cache.mkdir(parents=True)
+    (cache / f"{'a' * 64}.ours.jpg").write_text("the only copy")
+    settings.preset_exports.mkdir(parents=True)
+    settings.preset_raws.mkdir()
+    folder = settings.preset_exports if where == "a preset" else settings.presets
+    (folder / "Warm").symlink_to(cache)
+
+    with pytest.raises(PresetCheckError, match="are not apart"):
+        check_module.check_presets(settings)
+
+    assert (cache / f"{'a' * 64}.ours.jpg").read_text() == "the only copy"
+
+
 @pytest.mark.parametrize("deeper", [".", "kept here"])
 def test_exports_that_are_a_link_to_the_cache_are_refused(settings: Settings, deeper: str) -> None:
     kept = results_folder(settings) / deeper
@@ -645,6 +802,7 @@ def test_a_signal_leaves_the_reason(shoot: Shoot, tmp_path: Path, sent: signal.S
     assert check.stopped is not None
     assert "stopped before it finished" in check.stopped.message
     assert preset(check, "Warm").state is State.PASSES, "what was judged still shows"
+    assert running_step(settings) is None, "the page would wait for a run that is gone"
 
 
 def test_an_unexpected_error_is_recorded_without_its_text(

@@ -143,8 +143,15 @@ class _Stop(Progress):
 
     def fail(self, error: BaseException) -> None:
         run = self._run
-        if run.check.finished is not None or run.check.stopped is not None:
-            return
+        try:
+            if run.check.finished is None and run.check.stopped is None:
+                self._record(error)
+        finally:
+            # Last, so that a page never reads that nothing runs before it can read why.
+            run.alive.end()
+
+    def _record(self, error: BaseException) -> None:
+        run = self._run
         if isinstance(error, ImageRollError):
             stopped = Stopped(error.message, error.hint)
         elif isinstance(error, KeyboardInterrupt):
@@ -188,6 +195,7 @@ class _Run:
         self._wanted = sorted(
             {name for each in self._presets for name in (*each.exports, *each.other_kinds)}
         )
+        self._shared = self._shared_inputs()
         self._before = self._last_check()
         self.check = Check(datetime.now(UTC))
 
@@ -226,8 +234,24 @@ class _Run:
 
     # --- before the photos are opened ---
 
+    def _shared_inputs(self) -> str:
+        """Stands for what every verdict hangs on: the files the matching LUT is fitted to.
+
+        The photos exported with a preset are held out of the fit, so which they are counts too.
+        """
+        untouched = self._untouched.exports
+        return key_of(
+            [
+                *(part for name, raw in sorted(self._raws.items()) for part in (name, mark(raw))),
+                "exported with no preset",
+                *(part for name in sorted(untouched) for part in (name, mark(untouched[name]))),
+                "exported with a preset",
+                *self._wanted,
+            ]
+        )
+
     def _inputs(self, preset: Exports, photo: str) -> str:
-        """Stands for the files a photo is judged from, but for those the matching LUT is from."""
+        """Stands for the files that only this photo with this preset is judged from."""
         charts = [] if preset.name is None else [preset.folder, self._untouched.folder]
         export = preset.exports.get(photo)
         return key_of(
@@ -235,7 +259,6 @@ class _Run:
                 _JUDGED_BY,
                 PASS_MARK,
                 RECIPE.identity,
-                mark(self._raws[photo]),
                 "none" if export is None else mark(export),
                 *(mark(folder / CHART_NAME) for folder in charts),
                 (self._chart_change or "undecided") if charts else "",
@@ -264,10 +287,14 @@ class _Run:
         self.check = replace(self.check, presets=tuple(shown_now))
         self.save()
 
+    def _all_inputs(self, preset: Exports, photo: str) -> str:
+        """Stands for every file a verdict is from. All are known before the first render."""
+        return key_of([self._shared, self._inputs(preset, photo)])
+
     def _still_holds(self, before: PhotoCheck, preset: Exports, name: str) -> bool:
         return (
             before.result is not None
-            and before.inputs == self._inputs(preset, name)
+            and before.inputs == self._all_inputs(preset, name)
             and stored_result(self.settings, before.result.key) is not None
         )
 
@@ -301,7 +328,14 @@ class _Run:
             for name in preset.strangers
         ]
         name = None if preset.name is None else shown(preset.name)
-        return PresetCheck(preset.id, name, (*photos, *extra), still_open)
+        found = PresetCheck(preset.id, name, (*photos, *extra), still_open)
+        if found.photos or preset.name is None:
+            return found
+        why = preset.fault or LutError(
+            "The preset's folder holds no export of a photo.",
+            hint=f"Export 2 of the photos with this preset. {EVERY_STEP}",
+        )
+        return replace(found, reason=why.message, hint=why.hint)
 
     # --- the renders and the matching LUT ---
 
@@ -404,7 +438,9 @@ class _Run:
                 checks[name] = self._outcome(preset, name, photo, faults, held)
                 if checks[name].state is not State.WAITING or photo is None:
                     continue
-                key = key_of([self._inputs(preset, name), photo.render.sha256, fit])
+                # Two presets may hold files of one name, size and time.
+                own = self._inputs(preset, name)
+                key = key_of([preset.id, own, photo.render.sha256, fit])
                 if (result := stored_result(self.settings, key)) is not None:
                     checks[name] = self._judged(preset, name, result)
                 else:
@@ -460,7 +496,7 @@ class _Run:
 
     def _judged(self, preset: Exports, name: str, result: Result) -> PhotoCheck:
         return PhotoCheck(
-            shown(name), result.state, inputs=self._inputs(preset, name), result=result
+            shown(name), result.state, inputs=self._all_inputs(preset, name), result=result
         )
 
     def _put(self, entries: dict[str, dict[str, PhotoCheck]]) -> None:

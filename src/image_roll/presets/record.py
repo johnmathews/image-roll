@@ -126,6 +126,14 @@ class PresetCheck:
     photos: tuple[PhotoCheck, ...]
     #: Whether photos may still be added, before it is known which.
     open: bool = False
+    #: Why it has no photos. With photos, each has its own reason.
+    reason: str | None = None
+    hint: str | None = None
+
+    @property
+    def unjudged(self) -> int:
+        """How many of its photos have no figures."""
+        return sum(photo.result is None for photo in self.photos)
 
     @property
     def state(self) -> State:
@@ -217,9 +225,7 @@ def read_check(settings: Settings) -> Check | None:
 
 
 def _preset_in(data: dict[str, Any]) -> PresetCheck:
-    return PresetCheck(
-        data["id"], data["name"], tuple(_photo_in(each) for each in data["photos"]), data["open"]
-    )
+    return PresetCheck(**{**data, "photos": tuple(_photo_in(each) for each in data["photos"])})
 
 
 def _photo_in(data: dict[str, Any]) -> PhotoCheck:
@@ -244,7 +250,8 @@ class Alive:
         self._path = settings.preset_check / _ALIVE
         self._step = Step.RENDERING
         self._ended = threading.Event()
-        self._writing = threading.Lock()
+        # A signal can come while this thread writes, and what it runs ends the writing.
+        self._writing = threading.RLock()
 
     def step(self, step: Step) -> None:
         self._step = step
@@ -271,10 +278,14 @@ class Alive:
         try:
             yield
         finally:
-            self._ended.set()
+            self.end()
             thread.join()
-            with suppress(OSError):
-                self._path.unlink(missing_ok=True)
+
+    def end(self) -> None:
+        """Say that it no longer runs. A signal ends a run where it is, so it calls this too."""
+        self._ended.set()
+        with self._writing, suppress(OSError):
+            self._path.unlink(missing_ok=True)
 
 
 def running_step(settings: Settings, now: datetime | None = None) -> Step | None:
