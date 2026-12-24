@@ -171,6 +171,16 @@ export async function removeDataset(root: string): Promise<void> {
 }
 
 /**
+ * Removes what only a new preset check reads: the made-up exports and RAW copies, and their
+ * renders. That is most of the dataset, and every demo would copy it. The app reads what the
+ * check wrote, in `10_cull/preset-check/`.
+ */
+async function dropPresetShoot(root: string): Promise<void> {
+  await rm(join(root, 'presets'), { recursive: true })
+  await rm(join(root, '10_cull', 'previews', 'renders-v1', 'outside'), { recursive: true })
+}
+
+/**
  * Builds the dataset every demo of a run is copied from: the catalogue and the analysed demo
  * roll, in a temporary folder. The caller deletes it with `removeDataset`.
  *
@@ -184,6 +194,7 @@ export async function buildTemplate(): Promise<string> {
   try {
     await imageRoll(root, ['init'])
     await imageRoll(root, ['demo-roll'])
+    await dropPresetShoot(root)
     const catalogue = await readFile(join(root, '10_cull', 'catalogue.db'))
     // The folder's own name, so the check holds whichever way the path to it was spelt.
     if (catalogue.includes(basename(root))) {
