@@ -13,6 +13,7 @@ import {
   photoIn,
   pictureUrl,
   presetCounts,
+  proportions,
   samePlace,
   stepOf,
   wholeShares,
@@ -51,12 +52,20 @@ const photo = (
   why: Partial<PresetPhoto> = {},
 ): PresetPhoto => ({ name, state, reason: null, hint: null, result: found, ...why })
 
-const preset = (name: string | null, state: PresetState, photos: PresetPhoto[]): Preset => ({
+const preset = (
+  name: string | null,
+  state: PresetState,
+  photos: PresetPhoto[],
+  why: Partial<Preset> = {},
+): Preset => ({
   id: name === null ? 'none' : `id-${name}`,
   name,
   state,
   unjudged: photos.filter((each) => each.result === null).length,
+  reason: null,
+  hint: null,
   photos,
+  ...why,
 })
 
 const FAILING = result('b', {
@@ -208,6 +217,21 @@ describe('what the page works out', () => {
       seen: 50,
       over: 50,
     })
+  })
+
+  it('knows a photo’s proportions from any preset that has a picture of it', () => {
+    const upright = check({
+      presets: [
+        preset(null, 'waiting', []),
+        preset('Soft mono', 'not_judged', [photo('DSCF4112', 'not_judged')]),
+        preset('Warm', 'passes', [
+          photo('DSCF4112', 'passes', result('c', { width: 800, height: 1200 })),
+        ]),
+      ],
+    })
+    expect(proportions(upright, 'DSCF4112')).toBeCloseTo(2 / 3)
+    expect(proportions(upright, 'DSCF4103')).toBeNull()
+    expect(proportions(upright, undefined)).toBeNull()
   })
 
   it('asks for a picture by its key alone', () => {
@@ -367,6 +391,76 @@ describe('the questions to the server', () => {
     expect(fake.getPresets).toHaveBeenCalledTimes(1)
   })
 
+  it('says when the check was done, in the reader’s time, and nothing for one that is not', async () => {
+    const wrapper = await open()
+    const at = new Date('2026-12-23T13:00:00+00:00')
+    const clock = `${String(at.getHours()).padStart(2, '0')}:00`
+    expect(said(part('checked'))).toBe(`Checked on 2026-12-23 at ${clock}`)
+    wrapper.unmount()
+    mounted.pop()
+    setActivePinia(createPinia())
+    await open(check({ finished_at: null, running: 'judging' }))
+    expect(has('checked')).toBe(false)
+  })
+
+  it('keeps the picker and gives the reason when a preset has no photos', async () => {
+    const why = { reason: 'The preset’s folder holds no export of a photo.', hint: 'Export 2.' }
+    await open(
+      check({
+        presets: [
+          preset(null, 'passes', [photo('DSCF4103', 'passes', result('0'))]),
+          preset('Warm', 'photo_missing', [], why),
+        ],
+      }),
+    )
+    expect(title()).toBe('Warm')
+    expect(said(part('verdict'))).toBe('Export missing')
+    expect(document.querySelectorAll('[data-part="preset"]')).toHaveLength(2)
+    expect(said(part('no-photo'))).toBe('No export')
+    expect(said(part('why'))).toBe(`Warm has no photos${why.reason}${why.hint}`)
+    expect(document.querySelectorAll('[data-part="view-tools"] button:enabled')).toHaveLength(0)
+    await press('l')
+    expect(title()).toBe('Warm')
+    await press('k')
+    expect(title()).toBe('No preset DSCF4103')
+    expect(shows()).toBe('ours')
+  })
+
+  it('keeps the box of an upright photo where it was not judged', async () => {
+    const upright = result('b', { width: 800, height: 1200, typical: 3 })
+    await open(
+      check({
+        presets: [
+          preset('Faded green', 'fails', [photo('DSCF4103', 'fails', upright)]),
+          preset('Soft mono', 'not_judged', [photo('DSCF4103', 'not_judged')]),
+        ],
+      }),
+    )
+    const before = part('photo-box').style.aspectRatio
+    await press('j')
+    expect(title()).toBe('Soft mono DSCF4103')
+    expect(before).not.toBe('')
+    expect(part('no-photo').style.aspectRatio).toBe(before)
+  })
+
+  it('says what goes on when the only preset has no photos yet', async () => {
+    const first = [preset(null, 'waiting', [])]
+    await open(check({ presets: first, finished_at: null, running: 'fitting' }))
+    expect(title()).toBe('No preset')
+    expect(said(part('preset'))).toBe('No presetRendering')
+    expect(said(part('why'))).toContain('No photo is judged yet')
+    expect(said(part('why'))).toContain('matching its colours')
+    fake.getPresets.mockResolvedValue(
+      check({ presets: first, finished_at: null, stopped: { message: 'Stopped.', hint: null } }),
+    )
+    document.getElementById('presets-look')!.click()
+    await flushPromises()
+    expect(said(part('why'))).toBe(
+      'No photo is judged yetRun the preset check again on the server.',
+    )
+    expect(said(part('preset'))).toBe('No presetNot finished')
+  })
+
   it('says whether the button found anything new', async () => {
     await open()
     const look = document.getElementById('presets-look')!
@@ -376,6 +470,10 @@ describe('the questions to the server', () => {
     fake.getPresets.mockResolvedValue(check({ finished_at: '2026-12-23T14:00:00+00:00' }))
     look.click()
     await flushPromises()
+    expect(said(part('said'))).toBe('New results.')
+    // The line stands above the photo: without it "Next photo" would move from under a thumb.
+    await press('l')
+    expect(title()).toBe('Faded green DSCF4112')
     expect(said(part('said'))).toBe('New results.')
   })
 })
@@ -446,6 +544,24 @@ describe('the keys', () => {
     await press('s')
     expect(shows()).toBe('ours')
     expect(has('split-at')).toBe(false)
+    expect(document.activeElement).toBe(act('split'))
+
+    await press('s')
+    part('split-at').focus()
+    await press('d')
+    expect(shows()).toBe('map')
+    expect(document.activeElement).toBe(act('map'))
+  })
+
+  it('leaves the focus with the photo’s title when a key goes on from the slider', async () => {
+    await open()
+    await press('l')
+    await press('s')
+    part('split-at').focus()
+    // To a photo with nothing to split.
+    await press('j')
+    expect(title()).toBe('Soft mono DSCF4112')
+    expect(document.activeElement).toBe(part('photo-title'))
   })
 
   it('shows the map with D in place of the split, with the shares of its three steps', async () => {

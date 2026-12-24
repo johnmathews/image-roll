@@ -376,7 +376,15 @@ test('the preset check has the fields the Presets page reads, and serves its fou
     'passes',
   ])
   for (const preset of presets) {
-    expect(Object.keys(preset).sort()).toEqual(['id', 'name', 'photos', 'state', 'unjudged'])
+    expect(Object.keys(preset).sort()).toEqual([
+      'hint',
+      'id',
+      'name',
+      'photos',
+      'reason',
+      'state',
+      'unjudged',
+    ])
     for (const photo of preset.photos) {
       expect(Object.keys(photo).sort()).toEqual(['hint', 'name', 'reason', 'result', 'state'])
       expect(PRESET_STATES as readonly string[]).toContain(photo.state)

@@ -18,7 +18,7 @@ const emit = defineEmits<{ preset: [at: number]; photo: [at: number] }>()
 const photos = computed(() => props.presets[props.place.preset]?.photos ?? [])
 
 const word = (preset: Preset): string =>
-  preset.name === null
+  preset.name === null && preset.photos.length > 0
     ? copy.presets.passing(passing(preset), preset.photos.length)
     : copy.presets.state(preset.state, props.running)
 

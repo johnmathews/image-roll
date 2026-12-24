@@ -1765,6 +1765,8 @@ export const presets = {
     fail: (n: number): string => (n === 1 ? 'fails' : 'fail'),
     unfinished: 'not finished',
   },
+  /** "Checked on 2026-12-24 at 14:02" */
+  checked: (when: string): string => `Checked on ${when}`,
   look: 'Check for new results',
   looking: 'Checking…',
   found: { new: 'New results.', none: 'No new results.' },
@@ -1864,6 +1866,8 @@ export const presets = {
       preset === null ? 'The chart has no export' : `The chart has no export with ${preset}`,
     chartMissingDo: 'Export the chart with this preset, then run the preset check again.',
     notJudged: (photo: string): string => `${photo} was not judged`,
+    noPhotos: (preset: string): string => `${preset} has no photos`,
+    nothingYet: 'No photo is judged yet',
     waiting: (photo: string): string => `${photo} is not finished`,
     waitingDo: 'Run the preset check again on the server.',
     rendering: (photo: string): string => `${photo} is on its way`,

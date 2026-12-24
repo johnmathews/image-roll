@@ -76,6 +76,18 @@ export function plainResult(check: PresetCheck, photo: PresetPhoto): PresetResul
   return plain?.photos.find((each) => each.name === photo.name)?.result ?? null
 }
 
+/**
+ * A photo's proportions, from whichever preset has a picture of it. So the box, and what
+ * stands under it, keeps its place in a preset where the photo was not judged.
+ */
+export function proportions(check: PresetCheck, name: string | undefined): number | null {
+  for (const { photos } of check.presets) {
+    const result = photos.find((photo) => photo.name === name)?.result
+    if (result) return result.width / result.height
+  }
+  return null
+}
+
 export const passes = (result: PresetResult, limits: PresetCheck['limits']): boolean =>
   result.typical <= limits.typical && result.worst <= limits.worst
 

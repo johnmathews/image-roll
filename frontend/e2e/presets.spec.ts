@@ -139,6 +139,34 @@ test.describe('at 1280px, by keyboard alone', () => {
     await expect(title(page)).toHaveText('Faded green DSCF4103')
     await page.keyboard.press('s')
     await expect(slider).toHaveCount(0)
+    await expect(page.locator('[data-act="split"]')).toBeFocused()
+  })
+
+  test('says when the check was done, and what a preset without photos lacks', async ({
+    page,
+    demo,
+  }) => {
+    await page.route('**/api/presets', async (route) => {
+      const answer = await route.fetch()
+      const check = (await answer.json()) as { presets: { name: string | null }[] }
+      const why = { reason: 'The preset’s folder holds no export of a photo.', hint: 'Export 2.' }
+      const presets = check.presets.map((each) =>
+        each.name === null
+          ? each
+          : { ...each, ...why, state: 'photo_missing', unjudged: 0, photos: [] },
+      )
+      await route.fulfill({ json: { ...check, presets } })
+    })
+    await page.goto(`${demo.url}/presets`)
+    await expect(page.locator('[data-part="checked"]')).toHaveText(
+      /^Checked on \d{4}-\d{2}-\d{2} at \d{2}:\d{2}$/,
+    )
+    await expect(title(page)).toHaveText('Clean sky')
+    await expect(page.locator('[data-part="preset"]')).toHaveCount(5)
+    await expect(page.locator('[data-part="why"]')).toContainText('holds no export of a photo')
+    await page.keyboard.press('k')
+    await expect(title(page)).toHaveText('No preset DSCF4103')
+    await expect(box(page)).toBeVisible()
   })
 
   test('D draws the map in place of the photo, and W, + and 0 zoom', async ({ page, demo }) => {
@@ -198,6 +226,84 @@ test.describe('at 1280px, by keyboard alone', () => {
 
 test.describe('on a phone, 390px', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+
+  test('nothing that comes and goes moves Next photo', async ({ page, demo }, info) => {
+    await open(page, demo)
+    const next = page.getByRole('button', { name: 'Next photo' })
+    const tap = (name: string) => page.getByRole('button', { name, exact: true }).tap()
+    const at: Record<string, number> = {}
+    const measure = async (what: string): Promise<void> => {
+      await settled(page)
+      at[what] = (await next.boundingBox())!.y
+    }
+    await measure('the photo alone')
+    await tap('Difference map')
+    await expect(page.locator('[data-part="map-legend"]')).toBeVisible()
+    await measure('with the map')
+    await tap('Split')
+    await expect(page.locator('[data-part="split-at"]')).toBeVisible()
+    await measure('with the split')
+    await tap('Check for new results')
+    await expect(page.locator('[data-part="said"]')).toHaveText('No new results.')
+    await measure('after the button, before')
+    await next.tap()
+    await expect(title(page)).toHaveText('Faded green DSCF4112')
+    await measure('after the button, on the next photo')
+    expect(at['after the button, on the next photo']).toBe(at['after the button, before'])
+
+    await page.reload()
+    await expect(title(page)).toHaveText('Faded green DSCF4103')
+    await picturesArrived(page)
+    await next.tap()
+    await measure('a photo that passes')
+    await page.locator('[data-part="preset"]', { hasText: 'Soft mono' }).tap()
+    await expect(page.locator('[data-part="no-photo"]')).toHaveText('Not judged')
+    await page
+      .locator('[data-part="presets"] > div')
+      .first()
+      .evaluate((each) => {
+        each.scrollTop = 0
+      })
+    await measure('a photo not judged')
+
+    info.annotations.push({ type: 'Next photo, y in px', description: JSON.stringify(at) })
+    const { 'the photo alone': still, ...others } = at
+    for (const what of [
+      'with the map',
+      'with the split',
+      'a photo that passes',
+      'a photo not judged',
+    ]) {
+      expect(others[what], what).toBe(still)
+    }
+  })
+
+  test('a long preset name wraps the same with every verdict', async ({ page, demo }) => {
+    // Between the two lengths at which "Fails" and "Export missing" would each wrap.
+    const name = 'Faded green, stronger'
+    const next = page.getByRole('button', { name: 'Next photo' })
+    const tops: number[] = []
+    for (const state of ['passes', 'photo_missing', 'not_judged']) {
+      await page.route('**/api/presets', async (route) => {
+        const answer = await route.fetch()
+        const check = (await answer.json()) as { presets: { name: string; photos: object[] }[] }
+        const [first, ...rest] = check.presets.find((each) => each.name === 'Faded green')!.photos
+        const photos = [{ ...first, state, ...(state === 'passes' ? {} : { result: null }) }]
+        await route.fulfill({
+          json: {
+            ...check,
+            presets: [{ ...check.presets[2], name, photos: [...photos, ...rest] }],
+          },
+        })
+      })
+      await page.goto(`${demo.url}/presets`)
+      await expect(title(page)).toHaveText(`${name} DSCF4103`)
+      await settled(page)
+      tops.push((await next.boundingBox())!.y)
+      await page.unroute('**/api/presets')
+    }
+    expect(new Set(tops).size, tops.join(', ')).toBe(1)
+  })
 
   test('opens from the foot of the Rolls screen, photo first, with buttons a thumb can hit', async ({
     page,

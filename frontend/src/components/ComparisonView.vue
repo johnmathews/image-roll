@@ -28,6 +28,8 @@ const props = defineProps<{
   name: string
   /** Why there is no picture, said in its place. */
   none: string
+  /** The photo's proportions when there is no picture of it here, if they are known. */
+  ratio?: number | null
 }>()
 const emit = defineEmits<{ reload: [] }>()
 
@@ -58,7 +60,7 @@ const ready = computed(() => props.result !== null && !failed.value)
 
 const box = computed(() => {
   const { result } = props
-  const ratio = result === null ? 3 / 2 : result.width / result.height
+  const ratio = result === null ? (props.ratio ?? 3 / 2) : result.width / result.height
   return { aspectRatio: String(ratio), maxWidth: `${Math.min(WIDEST, TALLEST * ratio)}px` }
 })
 
@@ -261,11 +263,23 @@ useShortcuts({
   ArrowDown: panKey(0, 1),
 })
 
-/** A button that turns off while it has focus hands it to the nearest one that is on. */
+/**
+ * A button that turns off while it has focus hands it to the nearest one that is on, and the
+ * slider hands it to the button whose press took the slider away.
+ */
 const tools = useTemplateRef<HTMLElement>('tools')
+const slider = useTemplateRef<HTMLElement>('slider')
 watch([split, zoom, ready], async () => {
   const active = document.activeElement
+  const onSlider = active !== null && active === slider.value
   await nextTick()
+  if (onSlider && !split.value) {
+    const act = map.value ? 'map' : 'split'
+    tools.value
+      ?.querySelector<HTMLElement>(`[data-act="${act}"]:not(:disabled)`)
+      ?.focus({ preventScroll: true })
+    return
+  }
   if (!(active instanceof HTMLButtonElement) || !active.disabled) return
   const all = [...(tools.value?.querySelectorAll('button') ?? [])]
   const at = all.indexOf(active)
@@ -367,12 +381,15 @@ function retry(): void {
       >
         <p :role="failed ? 'alert' : undefined">{{ failed ? V.failed : none }}</p>
       </div>
+      <!-- Next to the photo, so that nothing which comes and goes moves what is in it. -->
+      <slot />
       <AppButton v-if="failed" class="justify-self-start" reach @click="retry">
         {{ V.retry }}
       </AppButton>
       <div v-if="ready && split" class="wslider">
         <span class="wslider-track">
           <input
+            ref="slider"
             type="range"
             min="0"
             max="100"
@@ -405,8 +422,6 @@ function retry(): void {
         </li>
       </ul>
     </div>
-
-    <slot />
 
     <div
       ref="tools"

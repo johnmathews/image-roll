@@ -22,8 +22,9 @@ import VerdictTag from '@/components/VerdictTag.vue'
 import { paletteKeycap, useShortcuts } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
 import { serverSays } from '@/lib/failures'
+import { localClock, localDay } from '@/lib/format'
 import { CAPS } from '@/lib/keymap'
-import { presetCounts } from '@/lib/presets'
+import { presetCounts, proportions } from '@/lib/presets'
 import { backToWork } from '@/router'
 import { usePresetsStore } from '@/stores/presets'
 
@@ -60,12 +61,21 @@ const counts = computed(() => {
   ]
 })
 
+const checked = computed(() => {
+  const at = store.check?.finished_at
+  return at ? P.checked(copy.account.when(localDay(at), localClock(at))) : null
+})
+
 const presetName = computed(() => store.preset?.name ?? P.noPreset)
 const none = computed(() => {
-  const state = store.photo?.state ?? 'waiting'
+  const state = store.photo?.state ?? store.preset?.state ?? 'waiting'
   if (state === 'passes' || state === 'fails') return ''
   return state === 'waiting' && running.value ? P.view.none.rendering : P.view.none[state]
 })
+
+const ratio = computed(() =>
+  store.check === null ? null : proportions(store.check, store.photo?.name),
+)
 
 /**
  * On a phone the photo comes before the picker. The order on the page is the order of the
@@ -130,10 +140,12 @@ const hints = computed<KeyHint[]>(() => {
     { keys: [CAPS.esc], does: copy.keys.back },
     { keys: [paletteKeycap()], does: copy.keys.commands },
   ]
-  if (store.photo === null) return app
+  if (store.preset === null) return app
+  const presets = { keys: [CAPS.j, CAPS.k], does: P.keys.preset }
+  if (store.photo === null) return [presets, ...app]
   return [
     { keys: [CAPS.l, CAPS.h], does: P.keys.photo },
-    { keys: [CAPS.j, CAPS.k], does: P.keys.preset },
+    presets,
     { keys: [CAPS.f], does: P.keys.flip },
     { keys: [CAPS.s], does: P.view.split },
     { keys: [CAPS.d], does: P.view.map },
@@ -184,6 +196,9 @@ onBeforeUnmount(() => {
           >
             {{ store.check?.folder ?? P.title }}
           </h1>
+          <span v-if="checked" class="caption text-ink-secondary" data-part="checked">{{
+            checked
+          }}</span>
         </div>
         <ul
           v-if="counts.length > 0"
@@ -239,10 +254,7 @@ onBeforeUnmount(() => {
         </div>
       </template>
 
-      <div
-        v-else-if="store.check && store.preset && store.photo"
-        class="grid gap-3 p-3 sm:px-5 sm:pt-4 sm:pb-6"
-      >
+      <div v-else-if="store.check && store.preset" class="grid gap-3 p-3 sm:px-5 sm:pt-4 sm:pb-6">
         <PresetPicker
           v-if="!phone"
           :presets="store.check.presets"
@@ -259,23 +271,30 @@ onBeforeUnmount(() => {
             data-part="photo-title"
           >
             {{ presetName }}
-            <span class="text-ink-secondary ml-3 font-normal">{{ store.photo.name }}</span>
+            <span v-if="store.photo" class="text-ink-secondary ml-3 font-normal">{{
+              store.photo.name
+            }}</span>
           </h2>
-          <VerdictTag :state="store.photo.state" :running="running" />
+          <!-- As large as the largest verdict, so a long name wraps the same with every one and
+               "Next photo" keeps its place. -->
+          <span class="flex max-sm:min-h-4.5 max-sm:min-w-22 max-sm:items-center">
+            <VerdictTag :state="store.photo?.state ?? store.preset.state" :running="running" />
+          </span>
         </div>
         <div
           class="grid items-start gap-3 min-[1200px]:grid-cols-[minmax(0,1fr)_280px] min-[1200px]:gap-6"
         >
           <ComparisonView
-            :result="store.photo.result"
-            :name="`${store.photo.name}, ${presetName}`"
+            :result="store.photo?.result ?? null"
+            :name="store.photo ? `${store.photo.name}, ${presetName}` : presetName"
             :none="none"
+            :ratio="ratio"
             @reload="store.load()"
           >
             <div
               v-if="phone && photos > 1"
               ref="nav"
-              class="flex items-center gap-2"
+              class="mt-2 flex items-center gap-2"
               data-part="photo-nav"
             >
               <AppButton

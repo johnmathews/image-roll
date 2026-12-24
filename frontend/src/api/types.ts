@@ -665,6 +665,9 @@ export interface Preset {
   name: string | null
   state: PresetState
   unjudged: number
+  /** Why it has no photos. Null when it has some, or when none is known yet. */
+  reason: string | null
+  hint: string | null
   photos: PresetPhoto[]
 }
 

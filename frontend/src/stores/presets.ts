@@ -23,7 +23,10 @@ export const usePresetsStore = defineStore('presets', () => {
   const status = ref<'loading' | 'ready' | 'failed'>('loading')
   const error = shallowRef<ApiError | null>(null)
   const place = ref<Place>({ preset: 0, photo: 0 })
-  /** What the button found, until the next press or another photo. */
+  /**
+   * What the button found, until the next press or visit. It is a line above the photo, so
+   * going to another photo leaves it: "Next photo" would move from under a thumb.
+   */
   const found = ref<'new' | 'none' | null>(null)
   const checking = ref(false)
 
@@ -92,13 +95,11 @@ export const usePresetsStore = defineStore('presets', () => {
     const next = check.value?.presets[at]
     if (!next) return
     place.value = { preset: at, photo: photoIn(next, photo.value?.name) }
-    found.value = null
   }
 
   function toPhoto(at: number): void {
     if (!preset.value?.photos[at]) return
     place.value = { ...place.value, photo: at }
-    found.value = null
   }
 
   return {

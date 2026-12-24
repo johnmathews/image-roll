@@ -2,7 +2,7 @@
 /**
  * What the check found in one photo: its two scores against their limits, the same photo with
  * no preset, and the kinds of colour that differ, or, with no scores, why there are none
- * (components/PresetsScreen/README.md). The reason and the hint are the server's words.
+ * (components/PresetsScreen/README.md). A preset can also have no photos at all. The reason and the hint are the server's words.
  */
 import { computed } from 'vue'
 
@@ -13,7 +13,7 @@ import { passes, plainResult } from '@/lib/presets'
 
 import ScoreMeter from './ScoreMeter.vue'
 
-const props = defineProps<{ check: PresetCheck; preset: Preset; photo: PresetPhoto }>()
+const props = defineProps<{ check: PresetCheck; preset: Preset; photo: PresetPhoto | null }>()
 
 /** How many kinds of colour are named: the furthest off come first. */
 const KINDS = 4
@@ -21,7 +21,7 @@ const KINDS = 4
 const { score, where, why } = copy.presets
 
 const plain = computed(() => {
-  if (props.preset.name === null || props.photo.result === null) return null
+  if (props.preset.name === null || !props.photo?.result) return null
   const result = plainResult(props.check, props.photo)
   if (result === null) return null
   const fine = passes(result, props.check.limits)
@@ -29,17 +29,26 @@ const plain = computed(() => {
   return fine && props.photo.state === 'fails' ? `${line} ${score.presetIsCause}` : line
 })
 
-const kinds = computed(() => (props.photo.result?.kinds ?? []).slice(0, KINDS))
+const kinds = computed(() => (props.photo?.result?.kinds ?? []).slice(0, KINDS))
 
 /** Why there are no scores: what is so, the server's reason, and what to do. */
 const missing = computed(() => {
   const { photo, preset } = props
   const { running } = props.check
+  const given = photo ?? preset
   const says = (heading: string, fact: string | null, closing: string) => ({
     heading,
-    fact: photo.reason ?? fact,
-    closing: photo.hint ?? closing,
+    fact: given.reason ?? fact,
+    closing: given.hint ?? closing,
   })
+  if (photo === null) {
+    if (preset.state !== 'waiting') {
+      return says(why.noPhotos(preset.name ?? copy.presets.noPreset), null, '')
+    }
+    return running
+      ? says(why.nothingYet, why.step[running], why.renderingDo)
+      : says(why.nothingYet, null, why.waitingDo)
+  }
   switch (photo.state) {
     case 'photo_missing':
       return says(why.photoMissing(photo.name, preset.name), null, why.photoMissingDo)
@@ -56,7 +65,7 @@ const missing = computed(() => {
 </script>
 
 <template>
-  <template v-if="photo.result">
+  <template v-if="photo?.result">
     <section class="grid max-w-[60ch] content-start gap-2" data-part="scores">
       <h3 class="caption text-ink-secondary">{{ score.heading }}</h3>
       <ScoreMeter
