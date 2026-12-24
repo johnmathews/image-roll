@@ -20,7 +20,11 @@
 3. macOS writes a `._` file beside each file on some disks. `image-roll render --from` took `._DSCF0074.RAF` for a photo. It passes over hidden files now.
 4. Esc did nothing on the new page, while it goes back from Profile and Settings. An end-to-end test that uses no mouse found it.
 
-## 3. Open
+## 3. How the tests were tested
+
+A script broke 21 guards of the check and its API, and 9 rules of the page, one at a time. Six of the first and three of the second went unnoticed and got sharper tests. The one that mattered most: a changed export could have kept its old verdict on the page after a run that stopped early. One change of the page made no difference to what it does, so no test can see it.
+
+## 4. Open
 
 1. The first run with real exports: how close the presets come, how long it takes on the guest, and whether 2200 MB is enough for the fit ([docs/runbook.md](../docs/runbook.md) §8).
 2. Whether the recipe keeps undoing exposure compensation ([docs/matching.md](../docs/matching.md) §7).
