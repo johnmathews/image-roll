@@ -1,6 +1,6 @@
 # The matching LUT and the closeness report
 
-**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-23 ([tests](../tests/lut/), and the figures below, measured on public sample photos with the camera's own JPG in Lightroom's place). No export from Lightroom has been through these tools yet, so nothing here says how close image-roll comes to Lightroom. **Supersedes:** none. **Covers:** `fit.py`, `pair.py`, `matching.py`, `validate.py` and `words.py` in `src/image_roll/lut/`.
+**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 for §7, on 16 Lightroom exports; 2026-12-23 for the rest ([tests](../tests/lut/), and the figures below, measured on public sample photos with the camera's own JPG in Lightroom's place). The first real presets do not pass with this method, and it is about to change ([journal](../journal/261225-first-real-presets.md)). **Supersedes:** none. **Covers:** `fit.py`, `pair.py`, `matching.py`, `validate.py` and `words.py` in `src/image_roll/lut/`.
 
 > Purpose
 >
@@ -193,15 +193,21 @@ The recipe has no noise reduction, and the exports have it off. Measured with si
 | `worst_spot` | its middle, `across` and `down`, and its `side`, as shares of the photo, and its `mean` difference |
 | `not_judged` | presets, folders and files that were left out as a whole, and why |
 
-## 7. Open: exposure compensation
+## 7. Exposure compensation and dynamic range
 
-The recipe leaves darktable's exposure step to its defaults, and those **undo the exposure compensation set on the camera**.
+**Lightroom does not undo the exposure compensation set on the camera. The recipe does.** darktable's exposure step undoes it by default, and the recipe leaves that step to its defaults ([render.md](render.md) §3).
 
-1. A photo taken at -1 EV came out 0.66 stops brighter than the camera's JPG. Rendered with that setting off, it came out 0.69 stops darker.
-2. If Lightroom does not undo it too, no LUT can follow both kinds of photo.
-3. Until this is decided, fit and judge with photos at 0 EV only.
-4. **One photo settles it:** the one in `exposure-test`, taken at about -1 or +1 EV and exported with no preset ([presets.md](presets.md) §2). Render it with `image-roll render --from exposure-test` and compare its brightness with the export's. When the gap is the same as in the 15 photos at 0 EV, Lightroom undoes the compensation too. When it differs by about 1 stop, Lightroom does not. No command makes this comparison yet, and `fit`, `convert` and `report` never look in that folder.
+How much brighter Lightroom's picture is than image-roll's render, in stops, measured on 2026-12-25 on X100VI photos exported with no preset:
 
-A camera's dynamic-range mode (DR200, DR400) is a similar case. darktable brightens such a photo when the file names the mode. One file without it came out 1.2 stops darker than its JPG. DR100 avoids the question.
+| Set on the camera | Photos | Lightroom is brighter by |
+| --- | --- | --- |
+| 0 EV | 3 | 0.23 to 0.39 |
+| +0.33 EV | 11 | 0.55 to 0.76 |
+| +1 EV | 2 | 1.21 and 1.56 |
 
-A change here is a change to the recipe, so it means new renders and a new fit ([ADR-0033](adr/0033-one-recipe-that-reads-each-file.md)).
+1. The difference grows with the setting, so one LUT cannot follow photos with different settings.
+2. The photo at 1.56 has a black and white film simulation with a red filter, which makes its brightness harder to compare.
+3. **Decided:** the recipe will follow Lightroom. It does not yet. The change means new renders and a new fit ([ADR-0033](adr/0033-one-recipe-that-reads-each-file.md)).
+4. Until then, fit and judge with photos at 0 EV only.
+
+**The dynamic-range mode** (DR200, DR400) is a similar case. darktable brightens such a photo when the file names the mode. All 16 photos above are DR400, and at 0 EV the two programs differ by a third of a stop, which a LUT can hold. A set that mixes modes has not been measured, so use one mode: the one the photos to be rendered have. One file that did not name its mode came out 1.2 stops darker than its JPG.

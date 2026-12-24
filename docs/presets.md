@@ -1,6 +1,6 @@
 # Presets as LUTs
 
-**Status:** active. **Last updated:** 2026-12-24. **Last verified:** 2026-12-23 ([tests](../tests/lut/), and the figures in §3, §5 and §6 measured on a Mac. No chart has been through Lightroom yet). **Supersedes:** none. **Covers:** `src/image_roll/lut/`, but for the matching LUT ([matching.md](matching.md)), and `src/image_roll/presets/`.
+**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 for §2, by a first round of exports ([journal](../journal/261225-first-real-presets.md)); 2026-12-23 for the rest ([tests](../tests/lut/), and the figures in §3, §5 and §6 measured on a Mac). **Supersedes:** none. **Covers:** `src/image_roll/lut/`, but for the matching LUT ([matching.md](matching.md)), and `src/image_roll/presets/`.
 
 > Purpose
 >
@@ -27,7 +27,9 @@ The `lut` commands need no photos dataset, so they run on the computer Lightroom
 
 For Lightroom Classic. Three to five presets are enough for a first round.
 
-The labels are the ones in Lightroom Classic 16.1 and, where Adobe's help pages name them, the ones there. Nobody has followed these steps from start to end yet. **(?)** marks what could not be confirmed.
+The labels are the ones in Lightroom Classic 16.1 and, where Adobe's help pages name them, the ones there. A first round went through these steps on 2026-12-24 and 2026-12-25. **(?)** marks a label or a detail that round did not record.
+
+**An ended subscription is enough.** Lightroom Classic 16.1 then locks **Develop**, but **Quick Develop** and **Export** still work, and these steps need nothing else.
 
 **Before you start, make three folders** beside each other:
 
@@ -45,21 +47,29 @@ lightroom-exports/   empty
 
 - As different as possible: skin, sky, leaves, low light, lamp light, strong colours. Fifteen scenes are better than three scenes five times.
 - At least three with skin and three with sky. The two photos you export with presets only judge the result, so other photos have to teach image-roll those colours.
-- Taken at **0 EV**, with no exposure compensation, and with dynamic range **DR100** ([matching.md](matching.md) §7 says why).
+- Taken at **0 EV**, with no exposure compensation, where you have such photos ([matching.md](matching.md) §7 says why).
+- In the **dynamic range mode you shoot in**, the same for all 15. If nearly all your photos are DR400, use DR400.
 - At **ISO 1600 or lower**. Noise makes the comparison worse from about ISO 6400.
 
-**The 1 photo in `exposure-test`** is taken at about **-1 or +1 EV**, in daylight, and also at DR100 and ISO 1600 or lower. It shows whether Lightroom undoes the camera's exposure compensation. It is not one of the 15, and it never goes into `lightroom` or `lightroom-exports`.
+**The 1 photo in `exposure-test`** is taken at about **-1 or +1 EV**, in daylight, and also in your own dynamic range mode and at ISO 1600 or lower. It shows whether Lightroom undoes the camera's exposure compensation. For the X100VI that is settled: Lightroom does not ([matching.md](matching.md) §7), so you can leave this photo and part E out. It is not one of the 15, and it never goes into `lightroom` or `lightroom-exports`.
 
 **A. Import**
 
 1. Choose **File > Import Photos and Video...**, pick the folder `lightroom` on the left, and click **Add** at the top.
 2. On the right, under **Apply During Import**, set **Develop Settings** to **None (?)**.
-3. Click **Import**.
-4. Do the same with the folder `exposure-test`.
+3. Under **File Handling**, untick **Don't Import Suspected Duplicates**. The copies are the same photos as the ones Lightroom already has, so it would leave them out.
+4. Click **Import**.
+5. Do the same with the folder `exposure-test`.
 
-**B. Make a helper preset, once**
+**B. Add the helper preset, once**
 
-It turns off what a LUT cannot hold.
+It turns off what a LUT cannot hold: texture, clarity, dehaze, sharpening, noise reduction, vignetting and grain. It turns lens correction on.
+
+1. Download [image-roll neutral.xmp](lightroom/image-roll%20neutral.xmp).
+2. Put it in Lightroom's folder of presets. On a Mac: `~/Library/Application Support/Adobe/CameraRaw/Settings/`.
+3. Quit Lightroom and open it again. The preset is under **User Presets** as `image-roll neutral`.
+
+**Or make it by hand**, which needs **Develop**:
 
 1. Open one of the RAW photos in **Develop**.
 2. Set these to 0: **Texture**, **Clarity**, **Dehaze**, Sharpening **Amount**, Noise Reduction **Luminance** and **Color**, Post-Crop Vignetting **Amount**, Grain **Amount**.
@@ -139,7 +149,7 @@ A file whose name ends in `-2.tif`, such as `image-roll-chart-2.tif`, means the 
 **What a preset loses on the way**
 
 - Not converted at all: **Clarity, Texture, Dehaze, Grain, vignetting, sharpening and noise reduction**.
-- Converted only roughly: **Highlights, Shadows, Whites, Blacks and Auto**, which depend on what is in the photo, and masks.
+- Converted only roughly: **Highlights, Shadows, Whites, Blacks and Auto**, which depend on what is in the photo, and masks. When a preset moves the first four far, the tool refuses its chart (§3 item 4).
 - Not seen by the chart: a preset's camera **Profile** and its white balance in Kelvin, which apply to RAW photos only. The two photos per preset show how much that matters ([matching.md](matching.md) §5).
 
 ## 3. The chart
