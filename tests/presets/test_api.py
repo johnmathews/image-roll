@@ -198,6 +198,24 @@ def test_a_running_check_says_what_it_does_and_a_killed_one_that_it_is_not_done(
     assert body["presets"][0]["state"] == "waiting"
 
 
+def test_a_preset_without_photos_carries_its_reason(settings: Settings, empty: TestClient) -> None:
+    settings.preset_check.mkdir()
+    bare = PresetCheck("id", "Warm", (), reason="No photo.", hint="Export 2.")
+    write_check(settings, Check(datetime.now(UTC), datetime.now(UTC), presets=(bare,)))
+
+    assert empty.get("/api/presets").json()["presets"] == [
+        {
+            "id": "id",
+            "name": "Warm",
+            "state": "photo_missing",
+            "unjudged": 0,
+            "reason": "No photo.",
+            "hint": "Export 2.",
+            "photos": [],
+        }
+    ]
+
+
 def test_results_that_cannot_be_read_are_an_error_with_a_way_on(
     settings: Settings, empty: TestClient
 ) -> None:
