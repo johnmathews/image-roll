@@ -82,6 +82,11 @@ Built with four differences:
 - A photo with no export shows no picture of image-roll's: a picture is made when a photo is judged.
 - A check that stopped has a state of its own, "Not finished", and a photo that could not be judged another, "Not judged", each with its reason.
 
+**Where the page differs from the mockup**, by the lead on 2026-12-24 after the review:
+
+- **On a phone, the split's slider and the map's legend stand under "Previous photo" and "Next photo".** The mockup draws them between the photo and those buttons, so "Next photo" went down when the map came on. The user had the same jump taken out for "Next shot" (mockup `261223-overlay-row-phone`, option A). "Next photo" now stays where it is with the map, with the split, and on a photo that was not judged.
+- **The head says when the check was done:** "Checked on 2026-12-24 at 14:02". The mockup has no time.
+
 ## Rounds
 
 - **1, 2026-12-23:** A, B and C, live at 1280px and 390px in both themes, with the five states. John picked C.

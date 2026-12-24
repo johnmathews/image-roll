@@ -817,6 +817,7 @@ What the last `image-roll presets check` found ([presets.md](presets.md) §7), f
   "presets": [
     {
       "id": "5f0c…", "name": "Faded green", "state": "fails", "unjudged": 0,
+      "reason": null, "hint": null,
       "photos": [
         {
           "name": "DSCF4103", "state": "fails", "reason": null, "hint": null,
@@ -843,7 +844,7 @@ What the last `image-roll presets check` found ([presets.md](presets.md) §7), f
 | `name` | the folder's name. `null` for the photos with no preset |
 | `state` | `passes`, `fails`, `waiting`, `photo_missing`, `chart_missing` or `not_judged` ([presets.md](presets.md) §7.3) |
 | `unjudged` | how many of its photos have no verdict, also when the preset fails already |
-| `reason`, `hint` | why a photo was not judged and what to do, else `null` |
+| `reason`, `hint` | of a photo: why it was not judged and what to do. Of a preset: why it has no photos. Else `null` |
 | `result` | the figures of a photo that was judged, else `null` |
 | `typical`, `worst` | the two scores, on the one decimal they are judged on |
 | `judged` | the share of the photo that was compared. About 0.95 is normal |

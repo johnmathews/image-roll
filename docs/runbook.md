@@ -341,7 +341,7 @@ What to know:
 1. **Only a person starts a check.** The page has no button for it. Start it early enough to end before midnight, when the dataset's disks go to sleep.
 2. **The limits** are those of §6.1 item 2. Ctrl-C or the end of the SSH session stops it. The same command goes on where it was.
 3. **It never runs beside an analysis or a render** (§6.1 item 5).
-4. **"could not be judged"** at the end names each photo and why. Put it right, copy the file again and run the command again: only what changed is judged.
+4. **"could not be judged"** at the end: the lines above it name each photo, or preset without photos, and why. Put it right, copy the file again and run the command again: only what changed is judged. A new RAW copy or export with no preset fits the matching LUT again, and then everything is judged again.
 5. **"The editor changed the chart exported with no preset":** [presets.md](presets.md) §4 item 3 has the three ways on. `sudo image-roll-check-presets --correct` is one of them.
 6. **To make room** after the last check, delete `<root>/10_cull/preset-check/` and the renders in `<root>/10_cull/previews/renders-v1/outside/`. image-roll never deletes `<root>/presets/`.
 

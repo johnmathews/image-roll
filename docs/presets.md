@@ -253,10 +253,10 @@ image-roll presets check             # elsewhere
 
 1. The run renders the RAW copies ([render.md](render.md)), fits the matching LUT ([matching.md](matching.md)), turns each preset's chart into a LUT (§4), and compares the photos. It reads the render engine from the same setting as `image-roll render`.
 2. **It uses again what is done.** Renders, the matching LUT and results are found by what they were made from: the RAW files' checksums, the recipe, the exports' and the charts' size and time, and the pass mark. A run after a stop goes on where it was, and a run with nothing new ends within seconds.
-3. **A changed set of photos fits the LUT again**, and then every photo is judged again, because a result belongs to one matching LUT.
+3. **A changed set of photos fits the LUT again**, and then every photo is judged again, because a result belongs to one matching LUT. The set is the RAW copies, the exports with no preset, and which photos have an export with a preset. When one of these changes, every verdict goes at the start of the run, so the page never shows one that is from other photos.
 4. It never runs beside an analysis or a render ([render.md](render.md) §6).
 5. When Lightroom changed the chart it exported with no preset, no preset is judged until the run gets `--correct` or `--as-is` (§4 item 3). The matching LUT alone is still judged.
-6. It exits 1 when a photo could not be judged. A preset that fails is a result, and exits 0.
+6. It exits 1 when a photo could not be judged, or when a preset has none. A preset that fails is a result, and exits 0.
 
 ### 7.3 The verdicts
 
@@ -265,7 +265,7 @@ A preset has the worst of its photos' states. One photo that fails fails it, and
 | State | Meaning |
 | --- | --- |
 | Passes, Fails | judged on every photo, by the pass mark of [matching.md](matching.md) §5: 2 for the typical score and 5 for the worst spots, on the one decimal shown |
-| Export missing | another preset has this photo, and this one has not |
+| Export missing | another preset has this photo, and this one has not. Or no preset has a photo: then the preset itself says so |
 | Chart missing | the preset's folder has no chart, so there is no LUT |
 | Not judged | something stood in the way, with the reason: the RAW copy did not render, the export shows another photo, lacks part of it or is no TIFF, or no RAW copy has its name |
 | Rendering, Not finished | not reached yet: while the check runs, and after it stopped |
@@ -299,7 +299,7 @@ Everything is in `<root>/10_cull/preset-check/`, and all of it can be made again
 | Path | Holds |
 | --- | --- |
 | `check.json` | the presets, their photos, and each photo's state |
-| `running.json` | what a running check does. It is written again every 10 seconds, and counts as stopped after 60 |
+| `running.json` | what a running check does. It is written again every 10 seconds and goes when the check ends or is stopped. After a crash it counts as stopped after 60 seconds |
 | `results/<key>.*` | the figures, both pictures and the two masks of the map |
 | `matching/<key>/` | the matching LUT, its record and the remarks of the fit |
 

@@ -22,9 +22,23 @@
 
 ## 3. How the tests were tested
 
-A script broke 21 guards of the check and its API, and 9 rules of the page, one at a time. Six of the first and three of the second went unnoticed and got sharper tests. The one that mattered most: a changed export could have kept its old verdict on the page after a run that stopped early. One change of the page made no difference to what it does, so no test can see it.
+A script broke 21 guards of the check and its API, and 9 rules of the page, one at a time. Six of the first and three of the second went unnoticed and got sharper tests. One change of the page made no difference to what it does, so no test can see it.
+
+This entry said that the most important guard was found this way: a changed export losing its old verdict when a run stops early. That was half of it. The test changed an export of the preset itself. The review changed photos the matching LUT is fitted to, stopped the run, and both presets still read "Passes" (§5 item 1). Breaking guards tests only the guards somebody thought of.
 
 ## 4. Open
 
 1. The first run with real exports: how close the presets come, how long it takes on the guest, and whether 2200 MB is enough for the fit ([docs/runbook.md](../docs/runbook.md) §8).
 2. Whether the recipe keeps undoing exposure compensation ([docs/matching.md](../docs/matching.md) §7).
+
+## 5. After the review
+
+An independent review on 2026-12-24 found two things of medium weight and six small ones. The lead added one.
+
+1. **A verdict now hangs on every photo it comes from.** A stored verdict counts only while the RAW copies, the exports with no preset and the set of photos exported with a preset are the same too. All of that is known before the first render, so an old verdict goes at the start of a run and not after the fit.
+2. **A preset without photos** left the page blank, with no way to another preset, and the command exited 0. The preset now carries its reason, and the page keeps its picker.
+3. **Two presets could share a result** when their files had one name, size and time. The preset is part of the key now.
+4. **A stopped run said for a minute that it still ran.** The signal ends the process before its clean-up, so the stop itself now removes `running.json`, after it wrote the reason.
+5. **Nothing moves "Next photo" on a phone.** The legend and the slider went under it. Measuring found two more movers: the line "New results." went away with the next photo, and a long preset name wrapped by the length of the verdict beside it.
+6. **The end-to-end tests copy 17 MB for each demo, not 64.** The made-up exports and renders stay with the demo command only.
+7. **The demo still tests each photo against the others.** That step was thought to be slow. It takes 1.7 of the 17 seconds, so an option to leave it out is not worth its place in two functions.

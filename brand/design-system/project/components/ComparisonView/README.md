@@ -12,13 +12,13 @@ One photo in one place, large: image-roll's version, Lightroom's on top of it wh
 
 ## On a phone
 
-Below 640px "Previous photo", "2 of 3" and "Next photo" stand under the photo, then the buttons in three columns, 36px tall, each taking presses over 44px. The Keycaps are absent and the slider is 44px tall. A finger that moves up or down on a photo that is not zoomed scrolls the page.
+Below 640px "Previous photo", "2 of 3" and "Next photo" stand straight under the photo. Whatever comes and goes stands under them: the slider, the legend, "Load the pictures again". So "Next photo" stays under the thumb. A photo with no picture keeps the proportions it has elsewhere for the same reason. Then come the buttons in three columns, 36px tall, each taking presses over 44px. The Keycaps are absent and the slider is 44px tall. A finger that moves up or down on a photo that is not zoomed scrolls the page.
 
 ## States
 
-- **No picture to show:** the box has a 1px `line` border and says why in `ink-secondary`: "No export", "Rendering…", "Not judged". Every button that needs a picture is off.
+- **No picture to show:** the box has a 1px `line` border and says why in `ink-secondary`: "No export", "Rendering…", "Not judged". A preset without photos looks the same. Every button that needs a picture is off.
 - **A picture that didn't load:** the box says "The pictures didn’t load.", with "Load the pictures again" under it.
-- **A button that turns off while it has focus** gives it to its neighbour, so a key press never loses its place.
+- **A button that turns off while it has focus** gives it to its neighbour, so a key press never loses its place. A slider that goes away while it has focus gives it to "Split", or to "Difference map" when that took its place.
 
 ## Never
 

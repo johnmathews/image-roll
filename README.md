@@ -68,12 +68,13 @@ This README records the design discussion and the decisions made so far (Decembe
 ```
 photos/
   00_inbox/2026-12-11_x100vi_01/ ← one roll per import, named by date and source; read-only until the roll is closed
-  10_cull/                      ← culling app state (SQLite, thumbnails, embeddings, masks); the SQLite file moves to local disk if this is a network share
+  10_cull/                      ← culling app state (SQLite, thumbnails, embeddings, masks, and the preset check's results in `preset-check/`); the SQLite file moves to local disk if this is a network share
   20_outbox/.staging/           ← promote step writes here first
   20_outbox/2026-12-11_x100vi_01/ ← approved roll + READY file
   30_done/                      ← batches already uploaded to Immich, on their way to library/
   library/2026/12/11/           ← the kept originals, by capture date in local time: year, month, day
   _rejected/2026-12-11_x100vi_01/ ← a closed roll's files not kept, deleted 14 days after they are set aside
+  presets/                      ← exports and RAW copies for the preset check, put there by hand; only ever read, and perhaps the only copies
 ```
 
 `library/` and `_rejected/<roll>/` were decided on 2026-12-12 ([ADR-0010](docs/adr/0010-keep-only-the-keepers.md)). A finished roll leaves its kept originals in `library/` and nothing else: its inbox folder and its `30_done/` folder are gone, and the files it did not keep are deleted after 14 days ([docs/promote-upload.md](docs/promote-upload.md) §13 to §15).
