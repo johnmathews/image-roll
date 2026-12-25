@@ -887,6 +887,60 @@ describe('the questions to the server', () => {
       expect(store.place).toEqual({ preset: 0, photo: 1 })
     })
 
+    it('stays on the photo of the last check until the new one has a result', async () => {
+      vi.useFakeTimers()
+      const fails = [photo('a', 'passes', result('3')), photo('b', 'fails', FAILING)]
+      const named = (some: PresetPhoto[], state: PresetState): Preset[] => [
+        preset('Cold', 'waiting', waits()),
+        preset('Warm', state, some),
+      ]
+      const plain = preset(null, 'waiting', waits())
+      fake.getPresets.mockResolvedValue(check({ presets: [plain, ...named(fails, 'fails')] }))
+      const store = usePresetsStore()
+      store.start()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(store.place).toEqual({ preset: 2, photo: 1 })
+      const begun = { running: 'rendering', finished_at: null } as const
+      fake.getPresets.mockResolvedValue(
+        check({ ...begun, presets: [plain, ...named(waits(), 'waiting')] }),
+      )
+      await store.load()
+      expect(store.place).toEqual({ preset: 2, photo: 1 })
+      await next(
+        check({
+          ...begun,
+          presets: [preset(null, 'waiting', seen()), ...named(waits(), 'waiting')],
+        }),
+      )
+      expect(store.place).toEqual({ preset: 0, photo: 1 })
+    })
+
+    it('goes to the first result in the preset on screen too', async () => {
+      vi.useFakeTimers()
+      const only = (photos: PresetPhoto[]): PresetCheck =>
+        check({ running: 'judging', finished_at: null, presets: [preset(null, 'waiting', photos)] })
+      fake.getPresets.mockResolvedValue(only(waits()))
+      const store = usePresetsStore()
+      store.start()
+      await vi.advanceTimersByTimeAsync(10)
+      await next(only(seen()))
+      expect(store.place).toEqual({ preset: 0, photo: 1 })
+      await next(only([photo('a', 'passes', result('4')), ...seen().slice(1)]))
+      expect(store.place).toEqual({ preset: 0, photo: 1 })
+    })
+
+    it('stays where it is when no check runs', async () => {
+      const fails = [photo('a', 'fails', FAILING), photo('b', 'waiting')]
+      const stopped = (...more: Preset[]): PresetCheck =>
+        check({ presets: [preset('Warm', 'waiting', waits()), ...more] })
+      fake.getPresets.mockResolvedValue(stopped())
+      const store = usePresetsStore()
+      await store.load()
+      fake.getPresets.mockResolvedValue(stopped(preset('Cold', 'fails', fails)))
+      await store.load()
+      expect(store.place).toEqual({ preset: 0, photo: 0 })
+    })
+
     it.each([
       ['preset', (store: ReturnType<typeof usePresetsStore>) => store.toPreset(1)],
       ['photo', (store: ReturnType<typeof usePresetsStore>) => store.toPhoto(0)],

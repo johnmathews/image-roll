@@ -45,12 +45,18 @@ export const usePresetsStore = defineStore('presets', () => {
     if (open && check.value?.running != null) timer = setTimeout(() => void load(), CHECK_POLL_MS)
   }
 
-  /** The same photo as before, unless there is nothing of its preset to see and nobody chose it. */
+  /**
+   * The same photo as before. While a check runs and nobody chose it, a preset with nothing to
+   * see gives way to the first result, as soon as there is one.
+   */
   function nextPlace(now: PresetCheck): Place {
     if (check.value === null) return firstPlace(now)
     const same = samePlace(check.value, place.value, now)
-    const empty = now.running !== null && !hasResult(now.presets[same.preset])
-    return empty && !chosen ? firstPlace(now) : same
+    if (chosen || now.running === null) return same
+    const had = hasResult(check.value.presets[place.value.preset])
+    if (had && hasResult(now.presets[same.preset])) return same
+    const first = firstPlace(now)
+    return hasResult(now.presets[first.preset]) ? first : same
   }
 
   /** Asks once. A failure keeps the results on screen and says that they may be old. */
