@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edit view: the RAW, presets and perspective</title>
+<meta name="claude:search" content="A design mockup of the Edit view in a photo review app: waiting for a RAW file, choosing a preset, straightening and perspective in crop mode, and which tones one photo gets. Live at desktop and phone width, in dark and light themes.">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="adjust.css">
+<link rel="stylesheet" href="curve.css">
+<link rel="stylesheet" href="edit.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). The question: how the Edit view handles
+  presets, the RAW file, the curve and perspective. photo.js holds what an edit does to a picture,
+  edit.js the view, edit.css what is new. tone.js, curve.js and curve.css are 261225-tone-curve's.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page { padding: var(--space-8) 16px var(--space-12); max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-12); }
+  :where(.mockup-page) :is(h1, h2, h3, p) { margin: 0; text-wrap: pretty; }
+  .mockup-head, .option { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: start; }
+  .dimmed { color: var(--ink-secondary); }
+  .facts-list { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); max-width: 82ch; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+  .phones { display: flex; gap: var(--space-3); overflow-x: auto; padding-bottom: var(--space-2); }
+  .phones .pane { flex: 0 0 338px; }
+  .pane { min-width: 0; box-sizing: border-box; background: var(--canvas); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-3); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-content: start; }
+  .pc-fit { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+  .pc-fit .pc-device { position: absolute; top: 0; left: 0; }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 2px var(--space-2); }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; }
+  th, td { text-align: left; vertical-align: top; padding: var(--space-1-5) var(--space-5) var(--space-1-5) 0; border-bottom: 1px solid var(--line); }
+  th { color: var(--ink-secondary); font-weight: 400; }
+  a { color: var(--ink); text-underline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+  .looks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
+  .looks > div { display: grid; gap: var(--space-2); align-content: start; }
+  .looks canvas { display: block; width: 100%; aspect-ratio: 3 / 2; border-radius: var(--radius-xs); }
+  .looks figure { margin: 0; }
+  .shared { border-top: 1px solid var(--line); padding-top: var(--space-6); }
+  @media (max-width: 899px) { .grid2, .grid3 { grid-template-columns: minmax(0, 1fr); } .looks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption dimmed">Mockup · 2026-12-26 · image-roll · issue #14 · round 1</p>
+    <h1 class="title-1">Edit view: the RAW, presets and perspective</h1>
+    <p class="body">The layout is the one you picked. These six things are open. An answer is a number and a letter, such as “1A”.</p>
+    <ul class="facts-list body">
+      <li><a href="#q1">1. The first change of a tone:</a> what you see while the RAW is prepared. A, B or C.</li>
+      <li><a href="#q2">2. Choosing a preset:</a> pictures, names, or large pictures. A, B or C.</li>
+      <li><a href="#q3">3. Straighten and perspective:</a> sliders, or lines on the photo. A or B.</li>
+      <li><a href="#q4">4. Sliders for one photo:</a> with Shadows and Highlights, or without. A or B.</li>
+      <li><a href="#q5">5. Black and white points:</a> replace the preset’s, or add to them. A or B.</li>
+      <li><a href="#q6">6. The RAW with no preset:</a> which look it starts from. A, B or C.</li>
+    </ul>
+    <ul class="facts-list body">
+      <li><strong>Recommended:</strong> A for all six.</li>
+      <li><strong>Try it:</strong> every screen is live. <a href="try.html">Open the view at full size</a>, also on a phone. The RAW takes 8 seconds there.</li>
+      <li><strong>Made up:</strong> the pictures, the presets and their settings. No photo of yours is here.</li>
+    </ul>
+  </header>
+
+  <section class="option" aria-labelledby="whole">
+    <h2 class="title-2" id="whole">The whole, as recommended</h2>
+    <ul class="facts-list body">
+      <li><strong>Three tabs:</strong> Preset, Light and Curve. Crop, “Show original” and “Reset edits” stay at the foot.</li>
+      <li><strong>File</strong> at the top says which file you see: the JPG, or the RAW once a tone or a preset is changed.</li>
+      <li><strong>On a phone</strong> Clipping and Crop are tabs too.</li>
+    </ul>
+    <div data-host="W"></div>
+  </section>
+
+  <section class="option" aria-labelledby="q1">
+    <h2 class="title-2" id="q1">1. The first change of a tone</h2>
+    <p class="body">A preset or a tone needs the RAW file. The server takes about 30 seconds to prepare it, once for each photo. What do you see until it is there?</p>
+    <div class="option" id="o1A"><div class="option-head"><h3 class="title-3">1A. Edit asks for the RAW as it opens</h3><span class="caption dimmed">Recommended</span></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> the 30 seconds start at once. You look and crop meanwhile. Presets and tones wait.</li>
+      <li><strong>Best at:</strong> the shortest wait, and the look changes only when you change something.</li>
+      <li><strong>Cost:</strong> the server prepares every photo you open, also one that you only crop: 30 seconds of work and about 200 MB each.</li>
+      <li><strong>Could join it later:</strong> the server prepares every photo you keep, before you open Edit. Then most have no wait. 100 photos take it about 50 minutes and 20 GB.</li>
+    </ul><div data-host="1A"></div></div>
+    <div class="option" id="o1B"><div class="option-head"><h3 class="title-3">1B. The first change asks for the RAW</h3></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> every control works, and the first press starts the 30 seconds.</li>
+      <li><strong>Best at:</strong> no work for a photo that you only crop.</li>
+      <li><strong>Cost:</strong> the wait comes in the middle of your work. Your change and the new look arrive at the same moment, so you can’t tell which did what.</li>
+    </ul><div data-host="1B"></div></div>
+    <div class="option" id="o1C"><div class="option-head"><h3 class="title-3">1C. The JPG stands in</h3></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> tones work at once, on the JPG. The RAW takes its place when it comes.</li>
+      <li><strong>Best at:</strong> no wait for a tone.</li>
+      <li><strong>Cost:</strong> you judge the change on the wrong picture, and the photo jumps when the RAW comes. Presets wait all the same.</li>
+    </ul><div data-host="1C"></div></div>
+    <div class="option shared"><h3 class="title-3">The same in every option</h3>
+    <ul class="facts-list body">
+      <li><strong>One crop:</strong> a shot has one crop, straightening and perspective, for its JPG and its RAW. When the RAW comes, only the look changes. Compare pictures 2 and 3 of 1A: the crop does not move.</li>
+      <li><strong>Back to the JPG:</strong> when every tone is back at 0 and no preset is chosen, the JPG returns, with the same crop.</li>
+      <li><strong>If the camera cropped the JPG,</strong> to 16:9 for example, the RAW holds more of the scene. The crop starts at the JPG’s edge and can grow past it. Back on the JPG it shrinks to that edge again.</li>
+      <li><strong>If it fails or has to wait,</strong> the panel says why, and crop still works.</li>
+    </ul><div data-host="1S"></div></div>
+  </section>
+  <section class="option" aria-labelledby="q2">
+    <h2 class="title-2" id="q2">2. Choosing a preset</h2>
+    <p class="body">Five presets now, perhaps fifteen later. “No preset” is always the first choice.</p>
+    <div class="option" id="o2A"><div class="option-head"><h3 class="title-3">2A. Small pictures of this photo</h3><span class="caption dimmed">Recommended</span></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> a tab with this photo under every preset. The arrows go from one to the next, and the large photo follows.</li>
+      <li><strong>Best at:</strong> you see at once which ones are worth a try.</li>
+      <li><strong>Cost:</strong> a third tab. With fifteen the tab scrolls. There are no pictures until the RAW is there.</li>
+    </ul><div data-host="2A"></div></div>
+    <div class="option" id="o2B"><div class="option-head"><h3 class="title-3">2B. Names</h3></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> the same tab with one line for each preset.</li>
+      <li><strong>Best at:</strong> fifteen fit without scrolling, and the names are there from the start.</li>
+      <li><strong>Cost:</strong> you have to know the names, or try them one by one.</li>
+    </ul><div data-host="2B"></div></div>
+    <div class="option" id="o2C"><div class="option-head"><h3 class="title-3">2C. Large pictures in the photo’s place</h3></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> “Change preset” (P) shows this photo large under every preset. A press picks one and P goes back.</li>
+      <li><strong>Best at:</strong> judging the presets against each other.</li>
+      <li><strong>Cost:</strong> one step more, and the photo is away while you choose. The preset has no tab.</li>
+    </ul><div data-host="2C"></div></div>
+    <div class="option shared"><h3 class="title-3">Switched off, in every option</h3>
+    <ul class="facts-list body"><li>The place where you choose stays, and says why it is empty.</li><li>In A and B the line “Preset” at the top gives the reason in short.</li></ul><div data-host="2S"></div></div>
+  </section>
+  <section class="option" aria-labelledby="q3">
+    <h2 class="title-2" id="q3">3. Straighten and perspective</h2>
+    <p class="body">Both join crop mode (R), which you picked before. How do you set them?</p>
+    <div class="option" id="o3A"><div class="option-head"><h3 class="title-3">3A. Three sliders</h3><span class="caption dimmed">Recommended</span></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> Straighten, Vertical and Horizontal, under the ratios. S, V and H go to them, and the arrows move them.</li>
+      <li><strong>Best at:</strong> small steps (0.1°), the keyboard, and a phone.</li>
+      <li><strong>Cost:</strong> you judge by eye, with a grid over the photo.</li>
+    </ul><div data-host="3A"></div></div>
+    <div class="option" id="o3B"><div class="option-head"><h3 class="title-3">3B. Lines on the photo</h3></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> draw a line along a wall or the horizon, and the photo turns to match. Two lines correct the perspective.</li>
+      <li><strong>Best at:</strong> buildings: two lines and it is right. Try it below.</li>
+      <li><strong>Cost:</strong> pointer only. It needs a straight thing in the photo, and a finger covers it on a phone. It could join 3A later.</li>
+    </ul><div data-host="3B"></div></div>
+    <div class="option shared"><h3 class="title-3">Empty corners, in both</h3>
+    <ul class="facts-list body"><li>There are none. The crop stays inside the turned photo and gets smaller when it has to.</li><li>Turn the photo back, and the crop gets its old size back.</li><li>“Size” shows what is left. In 3:2, 1° costs <span data-lost="1"></span>% of the photo and 3° costs <span data-lost="3"></span>%.</li></ul></div>
+  </section>
+  <section class="option" aria-labelledby="q4">
+    <h2 class="title-2" id="q4">4. Which sliders one photo gets</h2>
+    <p class="body">Exposure, Contrast and the curve are picked. Do Shadows and Highlights join them?</p><div class="grid2">
+    <div class="option" id="o4A"><div class="option-head"><h3 class="title-3">4A. Exposure, Contrast, Shadows, Highlights</h3><span class="caption dimmed">Recommended</span></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> the two sliders that a preset has too, with the same effect. They add to the preset’s.</li>
+      <li><strong>Best at:</strong> the most common correction, lighter shadows, in one move.</li>
+      <li><strong>Cost:</strong> two more rows, and a second way to do what a point on the curve does.</li>
+    </ul><div data-host="4A"></div></div>
+    <div class="option" id="o4B"><div class="option-head"><h3 class="title-3">4B. Exposure and Contrast</h3></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> the tab as you picked it before. Shadows and highlights go through the curve.</li>
+      <li><strong>Best at:</strong> the shortest panel.</li>
+      <li><strong>Cost:</strong> lighter shadows take a point on the curve: a tab further, and at least one drag.</li>
+    </ul><div data-host="4B"></div></div></div>
+  </section>
+  <section class="option" aria-labelledby="q5">
+    <h2 class="title-2" id="q5">5. A photo’s own black and white points</h2>
+    <p class="body">A preset can have a black and a white point. Here Warm evening has a black point of 20.</p><div class="grid2">
+    <div class="option" id="o5A"><div class="option-head"><h3 class="title-3">5A. The photo’s point replaces the preset’s</h3><span class="caption dimmed">Recommended</span></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> the slider starts at the preset’s 20. Move it to 45, and it is 45 for this photo.</li>
+      <li><strong>Best at:</strong> one number that says what you get. ⌫ goes back to the preset’s.</li>
+      <li><strong>Cost:</strong> if you change the preset later, this photo keeps its 45.</li>
+    </ul><div data-host="5A"></div></div>
+    <div class="option" id="o5B"><div class="option-head"><h3 class="title-3">5B. The photo’s point adds to the preset’s</h3></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> the slider starts at 0. +25 on the preset’s 20 gives 45.</li>
+      <li><strong>Best at:</strong> it follows when the preset changes later.</li>
+      <li><strong>Cost:</strong> two numbers to add up, and the sum stops at 0 and at 100.</li>
+    </ul><div data-host="5B"></div></div></div>
+  </section>
+  <section class="option" aria-labelledby="q6">
+    <h2 class="title-2" id="q6">6. The RAW with no preset</h2>
+    <p class="body">You change the exposure and choose no preset. The camera’s look is on the JPG alone, so what does the RAW start from?</p>
+    <div data-looks></div>
+    <div class="option" id="o6A"><div class="option-head"><h3 class="title-3">6A. Lightroom’s default look</h3><span class="caption dimmed">Recommended</span></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> the fit that your exports without a preset already gave.</li>
+      <li><strong>Best at:</strong> the look you know from Lightroom, and the one that the presets start from.</li>
+      <li><strong>Cost:</strong> it is fitted to the X100VI only. A RAW from another camera gets 6B.</li>
+    </ul></div>
+    <div class="option" id="o6B"><div class="option-head"><h3 class="title-3">6B. The plain render</h3></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> what the server makes, with nothing on it.</li>
+      <li><strong>Best at:</strong> nothing to keep up to date, and the same for every camera.</li>
+      <li><strong>Cost:</strong> darker and flatter, so nearly every photo needs work first.</li>
+    </ul></div>
+    <div class="option" id="o6C"><div class="option-head"><h3 class="title-3">6C. A look fitted to the camera’s JPG</h3></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> the RAW made to look like your JPG, so that the first change hardly changes the look.</li>
+      <li><strong>Best at:</strong> no surprise when the RAW comes.</li>
+      <li><strong>Cost:</strong> not made yet, and not tried. It needs a fit for each film simulation that you use.</li>
+    </ul></div>
+  </section>
+
+  <section class="option" aria-labelledby="col-h">
+    <h2 class="title-2" id="col-h">Contrast</h2>
+    <ul class="measures caption">
+      <li data-fg="var(--on-notice)" data-bg="var(--notice)" data-min="4.5">“Preparing the RAW file” on its band</li>
+      <li data-fg="var(--error-ink)" data-bg="var(--panel)" data-min="4.5">“The RAW file couldn’t be prepared.”</li>
+      <li data-fg="var(--ink)" data-bg="var(--tile)" data-min="4.5">The chosen preset’s name</li>
+      <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="3">The chosen preset’s border</li>
+      <li data-fg="var(--accent)" data-bg="var(--tile)" data-min="3">2B: the chosen name’s marker</li>
+      <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="3">The crop’s edge, and 3B’s lines, on their halo</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="4.5">Hints under a slider</li>
+    </ul>
+  </section>
+</main>
+<script>
+  // The tokens are dark first: the page follows the viewer's theme, the panes keep their own.
+  document.documentElement.dataset.theme ||= matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+</script>
+<script src="photos.js"></script>
+<script src="pictures.js"></script>
+<script src="tone.js"></script>
+<script src="curve.js"></script>
+<script src="photo.js"></script>
+<script src="edit.js"></script>
+<script>
+  // Every screen: where it stands, its label, its theme, its size and its settings (edit.js).
+  const D = { w: 1280, h: 800 }; const S = { w: 1000, h: 720 }; const P = { w: 390, h: 844 }; const CUT = { w: 600, h: 530, cut: true }
+  const CROP = { shape: { crop: { x: 0.27, y: 0.2, w: 0.56, h: 0.63 }, ratio: '4:3', st: 2.6, v: 46 } }
+  const WARM = { preset: 'warm', raw: true }; const LEAN = { shape: { st: 2.6, v: 46 } }
+  const OWN = { ...WARM, ev: 3, s: 20, pts: [[0.35, 0.29], [0.6, 0.66]] }
+  const LINES = { shape: { st: 2.6, v: 46, lines: [[[0.646, 0.2359], [0.6872, 0.8076]], [[0.8613, 0.2212], [0.9359, 0.7906]]] } }
+  const SCREENS = {
+    W: [
+      ['', [['dark', 'Desktop, 1280px · Presets', { ...D, tab: 'preset', draft: { ...WARM, ev: 3 } }]]],
+      ['grid2', [['light', 'Desktop, 1280px · Light', { ...D, tab: 'light', draft: OWN }], ['dark', 'Desktop, 1280px · Crop mode', { ...D, photo: 'DSCF4116', cropping: true, draft: LEAN }]]],
+      ['grid2', [['light', 'Desktop, 1000px · Presets', { ...S, tab: 'preset', draft: { preset: 'mono', raw: true } }], ['dark', 'Desktop, 1000px · Curve, the panel scrolls', { ...S, tab: 'curve', chosen: 1, draft: OWN }]]],
+      ['phones', [['dark', 'Phone, 390px · Presets', { ...P, tab: 'preset', draft: WARM }], ['light', 'Phone, 390px · Light', { ...P, tab: 'light', draft: OWN }], ['dark', 'Phone, 390px · Curve', { ...P, tab: 'curve', chosen: 1, draft: OWN }], ['light', 'Phone, 390px · Clipping', { ...P, tab: 'clipping', draft: { ...WARM, black: 45 } }], ['dark', 'Phone, 390px · Crop', { ...P, photo: 'DSCF4116', cropping: true, draft: LEAN }]]],
+    ],
+    '1A': [
+      ['grid2', [['dark', '1. Edit opens. The photo is the JPG, and you crop it', { ...CUT, h: 590, photo: 'DSCF4116', tab: 'light', raw: 'none', draft: CROP }], ['light', '2. The RAW is ready. The photo is still the JPG', { ...CUT, h: 590, photo: 'DSCF4116', tab: 'light', draft: CROP }]]],
+      ['grid2', [['dark', '3. The first change: the RAW, and the crop where it was', { ...CUT, photo: 'DSCF4116', tab: 'light', said: true, draft: { ...CROP, raw: true, ev: 1 } }], ['light', '3. The same moment on a phone', { ...P, h: 760, photo: 'DSCF4116', tab: 'light', said: true, draft: { ...CROP, raw: true, ev: 1 } }]]],
+    ],
+    '1B': [['grid2', [['dark', '1. Edit opens. Nothing is asked for', { ...CUT, tab: 'light', first: 'press', raw: 'none' }], ['light', '2. After the first change. The photo does not show it yet', { ...CUT, tab: 'light', first: 'press', raw: 'preparing', draft: { ev: 7 } }]]]],
+    '1C': [['grid2', [['dark', '1. The change shows on the JPG', { ...CUT, tab: 'light', first: 'stand', raw: 'preparing', draft: { ev: 7 } }], ['light', '2. The RAW comes, and the photo jumps', { ...CUT, tab: 'light', first: 'stand', said: true, draft: { ev: 7, raw: true } }]]]],
+    '1S': [['grid2', [['light', 'The RAW could not be prepared', { ...CUT, h: 590, tab: 'light', raw: 'failed' }], ['dark', 'A roll is being analysed', { ...CUT, h: 590, tab: 'preset', raw: 'waits' }]]]],
+    '2A': [['grid2', [['dark', 'Five presets', { ...CUT, h: 700, tab: 'preset', draft: WARM }], ['light', 'Fifteen: the tab scrolls', { ...CUT, h: 700, tab: 'preset', presets: 15, draft: { preset: 'green', raw: true } }]]]],
+    '2B': [['grid2', [['dark', 'Five presets', { ...CUT, tab: 'preset', choose: 'names', draft: WARM }], ['light', 'Fifteen, as tall as in an 800px window', { ...CUT, h: 763, tab: 'preset', choose: 'names', presets: 15, draft: { preset: 'green', raw: true } }]]]],
+    '2C': [['grid2', [['dark', 'Desktop, 1280px · Choosing', { ...D, choose: 'grid', over: true, draft: WARM }], ['light', 'Desktop, 1280px · Chosen', { ...D, choose: 'grid', tab: 'light', draft: WARM }]]]],
+    '2S': [['grid2', [['dark', 'A phone’s photo, with no RAW', { ...CUT, h: 460, photo: 'IMG_0127', tab: 'preset' }], ['light', 'A RAW from another camera', { ...CUT, h: 460, photo: 'DSC_0412', tab: 'preset' }]]]],
+    '3A': [['grid2', [['dark', 'Desktop, 1280px · Before', { ...D, photo: 'DSCF4116', cropping: true }], ['light', 'Desktop, 1280px · Straightened, with the vertical corrected', { ...D, photo: 'DSCF4116', cropping: true, row: 'v', draft: LEAN }]]], ['grid2', [['light', 'After “Apply crop”', { ...CUT, h: 590, photo: 'DSCF4116', tab: 'light', draft: LEAN }], ['dark', 'On a phone', { ...P, h: 700, photo: 'DSCF4116', cropping: true, draft: LEAN }]]]],
+    '3B': [['grid2', [['dark', 'Desktop, 1280px · Draw a line yourself', { ...D, photo: 'DSCF4116', cropping: true, shape: 'lines' }], ['light', 'Desktop, 1280px · Two lines drawn', { ...D, photo: 'DSCF4116', cropping: true, shape: 'lines', draft: LINES }]]]],
+    '4A': [['', [['dark', 'Four sliders', { ...CUT, tab: 'light', draft: { ...WARM, s: 20 } }]]]],
+    '4B': [['', [['light', 'Two sliders', { ...CUT, tab: 'light', tones: 'two', draft: WARM }]]]],
+    '5A': [['', [['dark', 'Phone · The preset’s 20 is now 45', { ...P, h: 600, tab: 'clipping', draft: { ...WARM, black: 45 } }]]]],
+    '5B': [['', [['light', 'Phone · +25 on the preset’s 20', { ...P, h: 600, tab: 'clipping', points: 'add', draft: { ...WARM, black: 25 } }]]]],
+  }
+  const pane = (theme, label, cfg) => {
+    const el = document.createElement('div')
+    el.className = 'pane'; el.dataset.theme = theme
+    el.innerHTML = `<p class="caption dimmed">${label} · ${theme}</p><div class="pc-fit"${cfg.w === 390 ? ' style="max-width:390px"' : ''}><div></div></div>`
+    el.querySelector('.pc-fit > div').dataset.screen = JSON.stringify(cfg)
+    return el
+  }
+  for (const host of document.querySelectorAll('[data-host]')) {
+    host.className = 'option'
+    for (const [cls, panes] of SCREENS[host.dataset.host]) {
+      const el = document.createElement('div'); el.className = cls || 'option'
+      el.append(...panes.map((p) => pane(...p)))
+      if (cls === 'phones') { el.tabIndex = 0; el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Phones') }
+      host.append(el)
+    }
+  }
+  const looks = document.querySelector('[data-looks]'); looks.className = 'looks'
+  for (const [look, name] of [['jpg', 'The camera’s JPG'], ['std', '6A. Lightroom’s default look'], ['plain', '6B. The plain render'], ['cam', '6C. Fitted to the JPG']]) {
+    const el = document.createElement('div'); el.innerHTML = `<p class="caption">${name}</p>`; looks.append(el)
+    for (const file of ['DSCF4116', 'DSCF4112']) ED.looks(el, file, look, name)
+  }
+  for (const el of document.querySelectorAll('[data-lost]')) { const c = PH.inside({ x: 0, y: 0, w: 1, h: 1 }, { st: Number(el.dataset.lost) }, 1.5); el.textContent = Math.round(100 * (1 - c.w * c.h)) }
+  ED.mountAll()
+</script>
+<script>
+  // Measures: the WCAG contrast of each <li>'s two colours in each theme, written after its label.
+  (() => {
+    const pixel = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+    const rgb = (value, theme) => {
+      const probe = document.createElement('span')
+      probe.dataset.theme = theme; probe.style.color = value
+      document.body.append(probe)
+      pixel.fillStyle = getComputedStyle(probe).color; pixel.fillRect(0, 0, 1, 1)
+      probe.remove()
+      return [...pixel.getImageData(0, 0, 1, 1).data].slice(0, 3)
+    }
+    const lum = (c3) => c3.map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    for (const li of document.querySelectorAll('.measures li')) {
+      const min = Number(li.dataset.min)
+      const results = ['light', 'dark'].map((theme) => ({ theme, r: ratio(rgb(li.dataset.fg, theme), rgb(li.dataset.bg, theme)) }))
+      li.dataset.pass = results.every((x) => x.r >= min) ? 'yes' : 'no'
+      li.append(`: ${results.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.r >= min ? '' : ` (below ${min}:1)`}`).join(', ')}`)
+    }
+  })()
+</script>
