@@ -485,7 +485,7 @@ describe('the verdict and its reasons', () => {
       'a fails badly: Worst spots is 17.4, over 16.',
       'b fails badly: Typical is 7.0, over 6.',
       'c fails badly: Typical is 7.0, over 6.',
-      '2 photos more fail badly.',
+      '2 more photos fail badly.',
       'No photo may fail badly.',
       '5 photos fail. Up to 3 of 15 may.',
     ])
@@ -572,6 +572,32 @@ describe('the verdict and its reasons', () => {
     await flushPromises()
     expect(title()).toBe('Warm evening Chart missing a Chart missing')
     expect(has('why')).toBe(false)
+  })
+
+  it('says of each photo that it has no export when none of them has one', async () => {
+    const reason = 'The folder holds no export of a photo.'
+    const all = [photo('a', 'photo_missing'), photo('b', 'photo_missing')]
+    await only(preset('Warm evening', 'not_judged', all, { reason, hint: 'Export the photos.' }))
+    expect(said(part('reasons'))).toBe(`Warm evening has no verdict${reason}Export the photos.`)
+    for (const name of ['a', 'b']) {
+      expect(names()).toBe(`Warm evening ${name}`)
+      expect(said(part('why').querySelector('h3')!)).toBe(`${name} has no export with Warm evening`)
+      expect(said(part('hint'))).toMatch(/^Export the photo under its own name/)
+      await press('l')
+    }
+  })
+
+  it('never gives No preset the look of a verdict while a photo of it waits', async () => {
+    for (const verdict of ['passes', 'fails'] as const) {
+      const some = [photo('a', verdict, result('c')), photo('b', 'waiting')]
+      await only(preset(null, verdict, some), { running: 'judging', finished_at: null })
+      const word = part('of-preset').querySelector('[data-part="verdict"]')!
+      expect(said(word)).toBe('Rendering')
+      expect([...word.classList]).toContain('text-ink-secondary')
+      expect([...word.classList]).not.toContain('label-small')
+      mounted.pop()!.unmount()
+      setActivePinia(createPinia())
+    }
   })
 
   it('counts No preset and never judges it', async () => {
@@ -676,6 +702,90 @@ describe('the row of photos', () => {
     expect(buttons()[0]!.querySelector('[data-part="small"]')!.className).toContain('border')
     expect(said(buttons()[0]!)).toBe('DSCF4103 Passes')
     expect(shows()).toBe('ours')
+  })
+
+  /** Another answer of the server, asked for by the button. */
+  async function answers(next: PresetCheck): Promise<void> {
+    fake.getPresets.mockResolvedValue(next)
+    document.getElementById('presets-look')!.click()
+    await flushPromises()
+  }
+  const small = (at = 0): HTMLImageElement | null => buttons()[at]!.querySelector('img')
+  const fault = async (): Promise<void> => {
+    small()!.dispatchEvent(new Event('error'))
+    await flushPromises()
+    expect(small()).toBeNull()
+  }
+
+  it('asks for a small picture that failed once more when the check ends', async () => {
+    await open(check({ running: 'judging', finished_at: null }))
+    await fault()
+    await answers(check())
+    expect(small()?.getAttribute('src')).toBe(`/api/presets/pictures/${key('b')}/small`)
+    await fault()
+    await answers(check({ finished_at: '2026-12-23T14:00:00+00:00' }))
+    expect(small()).toBeNull()
+  })
+
+  it('leaves a small picture that failed alone while the check runs, until its result is new', async () => {
+    const running = (found: PresetResult) =>
+      check({
+        running: 'judging',
+        finished_at: null,
+        presets: [preset('Warm evening', 'fails', [photo('a', 'fails', found)])],
+      })
+    await open(running(FAILING))
+    await fault()
+    for (let times = 0; times < 3; times += 1) {
+      await answers(running(FAILING))
+      expect(small()).toBeNull()
+    }
+    await answers(running(result('d')))
+    expect(small()?.getAttribute('src')).toBe(`/api/presets/pictures/${key('d')}/small`)
+  })
+
+  it('never shows one photo’s picture in the place of another’s', async () => {
+    await open()
+    const before = small()!
+    await press('k')
+    expect(names()).toBe('Clean sky DSCF4103')
+    // A browser keeps what an <img> shows until its next picture is there.
+    expect(small()).not.toBe(before)
+  })
+
+  it('draws what counts as failing darker than what passes or waits', async () => {
+    const states = ['passes', 'waiting', 'not_judged', 'photo_missing'] as const
+    const photos = states.map((state) =>
+      photo(state, state, state === 'passes' ? result('c') : null),
+    )
+    await open(check({ presets: [preset('Warm evening', 'passes', photos)] }))
+    const words = buttons().map((each) => each.querySelector('[data-part="verdict"]')!)
+    expect(
+      words.map((each) => [said(each), [...each.classList].find((is) => /^text-/.test(is))]),
+    ).toEqual([
+      ['Passes', 'text-ink-secondary'],
+      ['Not finished', 'text-ink-secondary'],
+      ['Not compared', 'text-ink'],
+      ['Export missing', 'text-ink'],
+    ])
+  })
+
+  it('shows the photo it opens on, and shows it again when a phone is turned', async () => {
+    layOut()
+    const warm = many('fails')
+    warm.photos[14] = photo('P15', 'fails', FAILING)
+    await open(check({ presets: [warm] }))
+    expect(names()).toBe('Warm P15')
+    expect(row().scrollLeft).toBe(1376 - 136)
+
+    // The address bar changes the height alone: a row that somebody scrolled stays.
+    row().scrollLeft = 0
+    window.dispatchEvent(new Event('resize'))
+    expect(row().scrollLeft).toBe(0)
+    vi.stubGlobal('innerWidth', window.innerWidth - 200)
+    window.dispatchEvent(new Event('resize'))
+    vi.unstubAllGlobals()
+    expect(row().scrollLeft).toBe(1376 - 136)
   })
 
   it('brings the photo on screen into view, and only when it is out of it', async () => {

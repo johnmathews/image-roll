@@ -20,11 +20,17 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ photo: [at: number] }>()
 
-/** The results whose small picture didn't load, by key: they get the empty place. */
+/**
+ * The results whose small picture didn't load, by key: they get the empty place. A new result has
+ * a new key, so its picture is asked for. The others get one more try when the check ends, and not
+ * with each answer of a running one, which comes every 5 seconds.
+ */
 const lost = ref(new Set<string>())
 watch(
-  () => props.preset,
-  () => lost.value.clear(),
+  () => props.running,
+  (running) => {
+    if (!running) lost.value.clear()
+  },
 )
 
 /** What needs no second look is quiet. The other words count as failing. */

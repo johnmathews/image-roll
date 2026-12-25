@@ -37,8 +37,8 @@ Proposed with this mockup, and settled by John on 2026-12-25 as they are here. T
 
 ## Options
 
-- **A. Groups, what fails first.** (Recommended.) Each result is said once, with its count, in front of its photos: "Fails 2", then "Passes 13". "Next photo" goes through what fails first. Cost: the photos are not in the order they were taken, and a photo's scores show only when it is open.
-- **B. A row of small pictures.** One row in the order the photos were taken, with the result under each. It scrolls sideways. Best at knowing a photo by its picture. Cost: what fails can be out of sight, since a phone shows 4 of 15, and the server has to make small pictures.
+- **A. Groups, what fails first.** (Recommended.) Each result is said once, with its count, in front of its photos: "Fails 2", then "Passes 13". "Next photo" goes through what fails first. Cost: the photos are not in the order of their file names, and a photo's scores show only when it is open.
+- **B. A row of small pictures.** One row in the order of the file names, with the result under each. It scrolls sideways. Best at knowing a photo by its picture. Cost: what fails can be out of sight, since a phone shows 4 of 15, and the server has to make small pictures.
 - **C. A list with the scores.** Every photo with its two scores, the furthest off first, beside the photo. On a phone the photos that pass are closed until asked for. Best at seeing by how much each photo fails. Cost: on a desktop the open photo's own scores and "Where it differs" move down, below the first screen.
 
 **Why A:** the question the page answers first is which photos fail, and A answers it at the top of the list, in words, on a desktop and on a phone. It keeps the scores beside the photo, and it changes the least of what is built.
@@ -75,12 +75,14 @@ No photograph is loaded. The 15 scenes are the drawn stand-ins of `../shared/pho
 
 **B, a row of small pictures,** picked by John on 2026-12-25. [Brand design](../../../../docs/brand-design.md) §10, calls 102 to 105.
 
+The mockup page says "in the order the photos were taken". The order is the file names', which is the same until a camera's counter starts over or it names its files another way.
+
 What the built page has that the mockup did not draw:
 
 - "Export missing" on a photo, with the reason "1 photo has no export, and counts as failing."
 - The check's remarks on a preset's chart, as items of the reasons.
 - A preset with no verdict to come: "Warm evening has no verdict", with the server's reason.
-- More than three bad photos: three are named, then "2 photos more fail badly."
+- More than three bad photos: three are named, then "2 more photos fail badly."
 - An upright photo is shown whole in the same 84 by 56px, and a long file name ends in "…".
 - A photo that Tab reaches at the edge of the row is moved into view whole.
 

@@ -252,6 +252,7 @@ const STATES = [
   {
     preset: 'Warm evening',
     photo: 'DSCF4142',
+    pictures: 15,
     title: 'Warm evening Passes 13 of 15 DSCF4142 Fails',
     reasons: [
       '2 photos fail. Up to 3 of 15 may.',
@@ -262,18 +263,21 @@ const STATES = [
   {
     preset: 'Faded green',
     photo: 'DSCF4155',
+    pictures: 15,
     title: 'Faded green Fails 5 of 15 DSCF4155 Fails',
     reasons: ['5 photos fail. Up to 3 of 15 may.', 'None fails badly.'],
   },
   {
     preset: 'Soft mono',
     photo: 'DSCF4121',
+    pictures: 15,
     title: 'Soft mono Fails 1 badly DSCF4121 Fails badly',
     reasons: [/^DSCF4121 fails badly: Typical is \d+\.\d, over 6\.$/, 'No photo may fail badly.'],
   },
   {
     preset: 'Clean sky',
     photo: 'DSCF4146',
+    pictures: 14,
     title: 'Clean sky Passes 13 of 15 DSCF4146 Not compared',
     reasons: [
       '1 photo fails.',
@@ -285,6 +289,7 @@ const STATES = [
   {
     preset: 'Low lamp',
     photo: 'DSCF4150',
+    pictures: 9,
     title: 'Low lamp Rendering 9 of 15 DSCF4150 Rendering',
     reasons: [
       '9 of 15 photos are done.',
@@ -321,16 +326,16 @@ for (const [width, height] of [
           all.map((each) => each.getBoundingClientRect().top),
         )
         expect(new Set(tops).size, 'one row').toBe(1)
-        // The small pictures arrived, each no larger than its place.
+        // The small pictures arrived, one for each photo with a result.
+        const pictures = page.locator('[data-part="small"] img')
+        await expect(pictures).toHaveCount(state.pictures)
         await expect
           .poll(() =>
-            page
-              .locator('[data-part="small"] img')
-              .evaluateAll((all) =>
-                (all as HTMLImageElement[]).every((each) => each.naturalWidth === 252),
-              ),
+            pictures.evaluateAll((all) =>
+              (all as HTMLImageElement[]).map((each) => each.naturalWidth),
+            ),
           )
-          .toBe(true)
+          .toEqual(Array<number>(state.pictures).fill(252))
         for (const theme of ['light', 'dark']) {
           await page.evaluate(
             (to) => document.documentElement.setAttribute('data-theme', to),

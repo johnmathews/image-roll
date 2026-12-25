@@ -1807,8 +1807,8 @@ export const presets = {
   empty: {
     heading: 'No results yet',
     items: [
-      'Export the chart and your 15 RAW photos from Lightroom with no preset.',
-      'Export the chart and the same 15 photos with each preset.',
+      'Export the chart and your RAW photos from Lightroom with no preset.',
+      'Export the chart and the same photos with each preset.',
       {
         before: 'Copy ',
         code: 'lightroom-exports',
@@ -1905,7 +1905,8 @@ export const presets = {
     /** "DSCF4121 fails badly: Typical is 7.0, over 6." */
     badly: (photo: string, name: string, score: string, limit: number): string =>
       `${photo} fails badly: ${name} is ${score}, over ${limit}.`,
-    moreBadly: (n: number): string => `${photos(n)} more ${n === 1 ? 'fails' : 'fail'} badly.`,
+    moreBadly: (n: number): string =>
+      n === 1 ? '1 more photo fails badly.' : `${n} more photos fail badly.`,
     noneMay: 'No photo may fail badly.',
     noneBadly: (soFar: boolean): string => `None fails badly${soFar ? ' so far' : ''}.`,
     failing: (n: number, soFar: boolean): string =>

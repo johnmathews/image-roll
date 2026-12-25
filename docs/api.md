@@ -845,6 +845,7 @@ What the last `image-roll presets check` found ([presets.md](presets.md) §7), f
 | `presets` | in the order of their names, with no preset first. Empty before the first check |
 | `name` | the folder's name. `null` for the photos with no preset |
 | `state` | `passes`, `fails`, `waiting`, `photo_missing`, `chart_missing` or `not_judged` ([presets.md](presets.md) §7.3). `photo_missing` is a photo's alone: a preset without any export is `not_judged`. A preset may be `passes` or `fails` while photos of it still wait |
+| `photos` | in the order of their file names, which need not be the order they were taken in. An export without a RAW copy comes after the others |
 | `verdict` | of a preset: `passes`, `fails`, or `null` while there is none |
 | `count` | how many photos the preset is judged on: every RAW copy, and every photo in its folder without one, in any picture format. A chart is no photo |
 | `not_passing`, `may_fail` | how many of them do not pass so far, those that cannot be compared or have no export among them, and how many may |

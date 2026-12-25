@@ -3,7 +3,7 @@ A preset's photos as one row of small pictures, each with its name and its resul
 ## Use
 
 - In the PresetsScreen, for the photos of the preset on screen: above the photo, and on a phone after its buttons (mockup `261225-preset-verdict`, option B).
-- **One row at every width,** in the order the photos were taken, which their names give. It never wraps and never sorts by result. What doesn't fit scrolls sideways.
+- **One row at every width,** in the order of the file names. It never wraps and never sorts by result. What doesn't fit scrolls sideways.
 - **The photo on screen is always in view.** When it changes, by key, by "Next photo" or by a press, the row moves it to the middle if it was out of sight. The row moves at once, without an animation. Scrolling it by hand changes nothing else.
 - **One photo** is a button: a picture of 84 by 56px, the file's name in `code-small`, and its word in 18px. `space-1` of padding, `radius-sm` corners, `space-1` between two.
 - **The picture** is image-roll's version, `radius-xs`. An upright photo is shown whole, in the middle of the same 84 by 56px.
@@ -13,7 +13,7 @@ A preset's photos as one row of small pictures, each with its name and its resul
 ## States
 
 - **The one on screen:** a `tile` fill and a 1px `control-border` border, with `aria-pressed`. Hover: the fill.
-- **No picture,** because the photo has no result or its picture didn't load: a 1px `control-border` border, 84 by 56px, with nothing in it. The name and the word stay.
+- **No picture,** because the photo has no result or its picture didn't load: a 1px `control-border` border, 84 by 56px, with nothing in it. The name and the word stay. A picture that didn't load is asked for again when the photo has a new result, and once when the check ends.
 - **Focus:** the 2px ring, inside the row's own `space-1` of padding, so the row never cuts it off.
 
 ## By keyboard and by ear
