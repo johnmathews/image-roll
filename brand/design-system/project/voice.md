@@ -89,6 +89,8 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Set aside | What happens to the files of a rejected shot once the roll's upload has finished: they move to `_rejected/<roll>/` on the server and are deleted a set number of days later. The app never says a file "stays" anywhere. |
 | Closed | A roll whose kept files are in the library and whose other files are set aside. |
 | Outbox | Where approved shots wait for upload. |
+| Define preset | Set how a preset looks, for all of its photos, with the sliders Shadows, Midtone contrast and Highlights. |
+| Adjusted | A preset with saved sliders. It follows the count: "13 of 15 · adjusted". It says nothing about a verdict. |
 | Log in, log out | Start and end a session with the one user name and password set on the server. "Login" is the noun: "The login didn't work." |
 
 ## Banned words

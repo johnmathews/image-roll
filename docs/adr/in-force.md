@@ -113,7 +113,9 @@
 
 - Before the LUT, a photo's exposure and contrast change by a rule that reads two figures of its render. The rule is learned with the LUT, from the same photos, so a photo is judged by a rule that saw nothing of its group. The record beside the `.cube` holds the rule, so the `.cube` alone is not the whole preset. A folder whose fits have fewer than six scenes gets no rule. John's first five presets pass on the present recipe. ([matching.md](../matching.md) §4.3.) (0038, which adds to 0037 item 1)
 
-- `image-roll presets check` judges the presets exported from Lightroom and keeps its results as files in `10_cull/preset-check/`, each named by a hash of what it was made from. One changed export takes the verdicts of its whole preset, since each photo is judged by a LUT fitted to the others. The app's Presets page only reads them. The catalogue holds nothing of this. The exports and RAW copies in `presets/` are a person's own, and no command writes there. ([presets.md](../presets.md) §7.) (0035)
+- `image-roll presets check` judges the presets exported from Lightroom and keeps its results as files in `10_cull/preset-check/`, each named by a hash of what it was made from. One changed export takes the verdicts of its whole preset, since each photo is judged by a LUT fitted to the others. The app's Presets page only reads them. The catalogue holds nothing of the check. The exports and RAW copies in `presets/` are a person's own, and no command writes there. ([presets.md](../presets.md) §7.) (0035)
 
-- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038
+- A preset has three sliders for its look, Shadows, Midtone contrast and Highlights, from -100 to 100 and the same for all of its photos. The catalogue holds them by the name of the preset's folder. They are a tone curve on the finished picture, after the match: the check never reads them, and saving changes no score or verdict. The browser draws the curve. Rendered photos get it with the Edit view (#14). ([presets.md](../presets.md) §7.6.) (0039)
+
+- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039
 - **In force in part:** 0034

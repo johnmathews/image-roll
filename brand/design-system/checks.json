@@ -1,10 +1,10 @@
 {
   "required_components": [
     "AppShell", "RollList", "CommandPalette", "SearchPanel", "ShortcutSheet", "LoginScreen", "ProfileScreen",
-    "SettingsScreen", "PresetsScreen", "CardProgress",
+    "SettingsScreen", "PresetsScreen", "DefineScreen", "CardProgress",
     "SheetHeader", "ContactSheet", "ShotGroup", "ApproveRoll",
     "ShotTile", "VideoTile", "PhotoTag", "PencilMark", "ShotDetail", "LargeView", "CompositionOverlay",
-    "ComparisonView", "PhotoRow", "ScoreMeter", "VerdictTag",
+    "ComparisonView", "PhotoRow", "PhotoPairs", "ScoreMeter", "VerdictTag",
     "Button", "TextField", "WeightSlider", "Keycap", "ShortcutBar", "PhoneActionBar",
     "Toast", "EmptyState", "InlineError", "NotInImmich", "ProgressBar",
     "Cover"

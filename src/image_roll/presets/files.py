@@ -43,6 +43,9 @@ _JPEG = {"quality": 98, "subsampling": 0}
 #: pixels in each of them. Nobody judges a colour by it.
 _SMALL = (3 * 84, 3 * 56)
 _SMALL_JPEG = {"quality": 90, "subsampling": 0}
+#: The long side of a reduced picture. A place in the view of all photos is about 230 px wide on
+#: a laptop and 460 on a large screen, with two pixels in each.
+_REDUCED = 960
 
 
 class PictureKind(StrEnum):
@@ -65,6 +68,21 @@ class PictureKind(StrEnum):
     @property
     def media_type(self) -> str:
         return "image/jpeg" if self.suffix == ".jpg" else "image/png"
+
+
+class ReducedKind(StrEnum):
+    """The same two versions, made smaller when they are asked for. None of them is a file."""
+
+    OURS = "ours-reduced"
+    LIGHTROOM = "lightroom-reduced"
+
+    @property
+    def whole(self) -> PictureKind:
+        return PictureKind.OURS if self is ReducedKind.OURS else PictureKind.LIGHTROOM
+
+    @property
+    def media_type(self) -> str:
+        return self.whole.media_type
 
 
 def key_of(parts: Iterable[object]) -> str:
@@ -155,6 +173,19 @@ def _small(pixels: NDArray[np.uint8]) -> bytes:
     """The whole photo, as large as fits the row, whatever its shape."""
     picture = Image.fromarray(np.ascontiguousarray(pixels))
     picture.thumbnail(_SMALL, Image.Resampling.LANCZOS)
+    return _saved(picture, _SMALL_JPEG)
+
+
+def reduced_picture(path: Path) -> bytes:
+    """A picture of a result, 960 pixels on the long side at most. ``OSError`` when it is none.
+
+    The view of all photos shows 30 at once. Whole they are about 1.5 MB each, and 0.15 MB so.
+    """
+    with Image.open(path) as whole:
+        # The decoder leaves out what the smaller one cannot show, which saves most of the time.
+        whole.draft("RGB", (_REDUCED, _REDUCED))
+        picture = whole.convert("RGB")
+    picture.thumbnail((_REDUCED, _REDUCED), Image.Resampling.LANCZOS)
     return _saved(picture, _SMALL_JPEG)
 
 

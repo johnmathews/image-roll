@@ -18,6 +18,7 @@ The button, in three kinds: primary for the one main action, secondary for the r
 - **Hover:** the primary fades to 88%. The secondary and the quiet take a `tile` fill. On the `notice` band they take an `on-notice` fill with `notice` text instead (7.81:1 dark, 12.52:1 light): `tile` sits within 1.04:1 of `notice` in light and would not show.
 - **Focus:** a solid 2px `focus` ring at a 2px offset.
 - **Busy:** the label says what is happening ("Approving…") with `aria-busy="true"`, at full colour.
+- **Acts while held:** "Hold to see without" on the DefineScreen, a secondary Button. While a pointer, a finger or the space bar holds it, `aria-pressed="true"` gives it the `tile` fill, and what it shows is on screen. It ends when the button is let go, and also when the window loses focus or a touch is cancelled. A long touch opens no menu and selects no text. ⏎ does nothing. The label begins with "Hold to", so nobody waits for a press to stay.
 - **Coming:** a control for something not built yet is marked `aria-disabled="true"`, never the `disabled` attribute, and takes the same 40% opacity. It stays in the tab order, so a keyboard and a screen reader find it. A press changes nothing and shows a Toast that says so. "Edit shot" is the one case.
 - **Disabled:** 40% opacity. Rare: leave a control out when it cannot act. "Log in" is switched off while the server holds logins back, and the message above it says why and counts the seconds left.
 

@@ -69,11 +69,11 @@ Run these from `frontend/`. CI runs the checks among them (`.github/workflows/ci
 | `src/styles/tokens.css` | generated from `tokens.json`. Never edited by hand |
 | `src/styles/main.css` | the roles mapped onto Tailwind utilities, and the few drawn pieces: the sheet's grid, the film band, the pencil strokes, the keycap |
 | `src/api/` | `client.ts` is the one module that calls the API. `types.ts` holds the response shapes |
-| `src/stores/` | `sheet.ts` holds the roll on screen: its shots, the focus, decisions, undo and approval. `rolls.ts` holds the roll list. `session.ts` holds who is logged in, and changes the password. `progress.ts` asks the server about card copies and counts the time left down. `tuning.ts` holds the scoring weights: the saved values, the sliders' values, the preview and the save (§15). `overlay.ts` holds the composition overlay's layer and each shot's overlay. `preferences.ts` holds the reviewer's preferences, kept for the account: the depth colours (§13) |
+| `src/stores/` | `sheet.ts` holds the roll on screen: its shots, the focus, decisions, undo and approval. `rolls.ts` holds the roll list. `session.ts` holds who is logged in, and changes the password. `progress.ts` asks the server about card copies and counts the time left down. `tuning.ts` holds the scoring weights: the saved values, the sliders' values, the preview and the save (§15). `presets.ts` holds the preset check and the place in it, and `sliders.ts` the sliders of the preset in the define view (§16.1). `overlay.ts` holds the composition overlay's layer and each shot's overlay. `preferences.ts` holds the reviewer's preferences, kept for the account: the depth colours (§13) |
 | `src/lib/` | pure logic: reading order and row movement, the pencil paths, the command list, the keyboard map (`keymap.ts`), formatting, `card.ts`, which turns the server's progress records into the band's state, `account.ts`, which checks a new password and reads a refused change, `search.ts`, the search panel's rules (prefixes, the question, its rows) and the debounced search that keeps only the newest answer, `markdown.ts`, which reads the documentation server's answer into a few parts set as text, `tuning.ts`, the scoring weights' ranges, the groups whose pick a preview moves and the preview laid over the sheet (§15), and `copy.ts` with every sentence the app says |
-| `src/composables/` | the theme and the keyboard |
+| `src/composables/` | the theme, the keyboard, the phone's width, and the switch and the zoom that the two views of a preset's photo share |
 | `src/components/` | one file per design-system component, with the same name where Vue allows it. `ShortcutKeys.vue` draws a shortcut's keys with "or" and "then" for KeyCap |
-| `src/views/` | one file per address: the contact sheet, the shot detail, the roll list, the opening page, the login screen, Presets, Profile, Settings, the unknown page |
+| `src/views/` | one file per address: the contact sheet, the shot detail, the roll list, the opening page, the login screen, Presets, the view that defines a preset, Profile, Settings, the unknown page |
 | `src/router/` | the addresses, in history mode, the rule that sends a reader with no session to the login screen, the roll last open (`lastRoll`) and Log out |
 | `src/__tests__/` | the unit tests |
 | `e2e/` | the end-to-end tests. `e2e/support/demo.ts` starts the real server they run against, `e2e/support/global-setup.ts` builds the dataset each server copies, and `e2e/support/pipeline.ts` takes a roll through approve, upload and close with the real commands |
@@ -238,7 +238,7 @@ The design system comes first ([CLAUDE.md](../CLAUDE.md) §5).
 1. **Unit tests** (`src/__tests__/`, Vitest with jsdom) cover the logic with no browser: focus movement across groups and rows, the sheet store, the session store and its count of a held login with a fake clock (a sleep, and a wall clock set back), the router's login rule and where a login leads back to, the card copy's states and words (`card.spec.ts`), the band's markup in each state and the progress store's polling, its countdown with a fake clock, a failed poll and a dismissed copy (`cardProgress.spec.ts`), the API client's requests, failures, time limits, the wait it reads from a refused login and its word to the router when a login is required, the command list, the theme, the keyboard guard and its repeat rule, the button's held ⏎, a click on a shot with and without focus, the phone bar's buttons, the tab icon against the design system's file, the copy against the design system's banned words, every message with several facts as a heading and a list and the markup that draws it (`lists.spec.ts`), and the pencil paths against the design system's own generator for 602 shot numbers.
 2. The sheet store's tests (`sheet.spec.ts`) cover optimistic decisions, undo, approval and read-only rolls with canned answers. Its write-queue tests run against a fake server that holds the roll and answers each write when the test says so: accept it, refuse it, or do it and lose the answer. Each of those tests ends by comparing the screen and the counts with what that server holds.
 3. **End-to-end tests** (`e2e/`, Playwright) run the built app against a real `image-roll serve`. `e2e/support/demo.ts` makes a dataset with the demo roll and starts the server on a free port. A test that decides, undoes or approves gets a dataset and a server of its own (`freshDemo`). Tests that only look share one per worker (`demo`).
-   1. **A test on `demo` that sends a change to a shot or a roll fails**, and the message names the request. Undoing the change is no way round it: the test can end before the undo is sent, and the next test on that server then finds a kept shot.
+   1. **A test on `demo` that sends a change to a shot, a roll or a preset fails**, and the message names the request. Undoing the change is no way round it: the test can end before the undo is sent, and the next test on that server then finds a kept shot.
    2. **A route works from its first request.** Chromium applies the first route of a loaded page a few milliseconds after `page.route` returns, and a request sent in between goes past it. Both fixtures add a route that matches nothing before any page loads, so a later one applies at once. A test that makes a browser context of its own adds its routes before `page.goto`.
    3. **A test waits on what the page shows, never on time.** `getByRole('alert')` also finds the toast, so a test of a refused change waits on `errorBanners`. A test of G's 1.5 seconds stops the page's clock (`page.clock`) and moves it by hand.
 4. **Every end-to-end server asks for the demo login.** `startDemo` logs in once through the API when the server is up and keeps the session cookie's value. Both fixtures put that cookie into the test's browser (`signIn`), so a test opens the app logged in and never types into the form. `demo.fetch` sends the same cookie from Node, whose `fetch` keeps none. A test that starts a server of its own calls `signIn` before it opens a page. A test of the login screen calls `signOut` first. `startDemo({ login: false })` starts a server with no login.
@@ -396,6 +396,7 @@ The Presets page (`views/PresetsView.vue`, mockups `261223-preset-comparison`, o
 | S | the split line: Lightroom left of it, image-roll right. Its slider takes ← and → while it has focus |
 | D | the difference map |
 | W | the worst spot, at 4× |
+| A | the view that defines this preset (§16.1) |
 | + or =, −, 0 | zoom in, zoom out, fit. 8× at most |
 | ⇧ and an arrow | move a zoomed photo |
 | Esc | back to the contact sheet of the last roll open |
@@ -421,3 +422,28 @@ The Presets page (`views/PresetsView.vue`, mockups `261223-preset-comparison`, o
 13. **Names are text.** A preset or a photo is called what its folder or file is called. Vue draws it as text, and a picture is asked for by its result's key.
 14. **No limit is written into the front end.** What a photo and a preset may have, the steps of the map and the words of a meter all come from `limits`, `count` and `may_fail` in the answer. A unit test gives other limits and finds none of the usual ones on the page. The scale of what the eye sees (under 1, 1 to 2, 2 to 5, over 5) is no limit and is in `copy.presets.means`.
 15. **The row of photos** (`PhotoRow`) scrolls sideways, and the photo on screen is always in view. The row moves when the preset, the photo or the width changes, and not when a running check brings new results: that would move it under a hand. A photo that Tab reaches is brought into view too, whole. The photos stand in the order of their file names, as the server gives them ([api.md](api.md) §4.19). A small picture that doesn't load leaves its place empty. It is asked for again when the photo has a new result, and once when the check ends.
+16. **An adjusted preset**, one whose saved sliders are not all 0, has the word "adjusted" after its count. Every picture of image-roll's then shows the sliders: the row, the photo and the split. The difference map doesn't, for it shows what the check compared, and its tag says "without the sliders". The facts begin with the three values (`AdjustedFacts`).
+
+### 16.1 Define a preset
+
+`views/DefineView.vue` (mockup `261225-preset-sliders`, option B; [brand-design.md](brand-design.md) §10, calls 106 to 111) has three sliders that set how a preset looks, the same for all of its photos. They are a choice of look on top of the match, and the check never reads them ([ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md)).
+
+1. **Addresses.** `/presets/<id>/define` shows every photo as a pair, Lightroom above and image-roll below. `?photo=3` opens the third photo, so a reload keeps it and Back closes it. An id that the check doesn't have, and "No preset", get a page that says so.
+2. **The keys:**
+
+| Key | Does |
+| --- | --- |
+| Esc | closes the open photo or, with none open, goes back to the Presets page |
+| L or →, H or ← | the next or previous photo, while one is open. An arrow moves a slider that has focus |
+| S | two pictures side by side, or one |
+| F | with one picture: switches between the two versions, as on the Presets page |
+| + or =, −, 0, and ⇧ with an arrow | zoom and move, both pictures together |
+
+3. **The parts:** `PhotoPairs` (every photo), `OpenPhoto` (one photo), `SlidersPanel` with `WeightSlider` and `HoldButton`, `ToneFilter` and `SlidersToast`. `PresetVerdict` is the title's word and count, on both pages.
+4. **How a picture changes.** `lib/tone.ts` holds the curve. `ToneFilter` draws it once per page as an SVG filter, and each picture of image-roll's points at it by a name with the values in it. Nothing is rendered again on the server. The filter must work in sRGB (`color-interpolation-filters`), or the browser bends the curve.
+5. **"Hold to see without"** takes the filter off while a pointer, a finger or the space bar holds the button. It lets go when the window loses focus or a touch is cancelled too.
+6. **Saving** sends one `PUT /api/presets/{id}/sliders` ([api.md](api.md) §4.19). A failure keeps the sliders on screen with the server's reason. A save with no answer is followed by a read, which says whether it worked.
+7. **Leaving with unsaved sliders** puts them back. A toast says so, and Undo or Z returns to them and to the photo that was open. The toast stands on the pages of the rolls too. A session that ends keeps the sliders for the login that follows, and Log out forgets them.
+8. **The pairs load smaller pictures**, 960px on the longer side, because fifteen photos in full size are about 45 MB. An open photo has the full size.
+9. **On a phone** the panel stands at the foot of the window and an open photo is one picture. Where the window is lower than 560px, the panel scrolls with the page.
+10. **Tests.** `define.spec.ts` in `e2e/` measures the painted pictures, saves and reloads on a server of its own, and covers the toast, the phone and the finger. The unit tests are `tone`, `holdButton`, `slidersStore` and `define`.

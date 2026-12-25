@@ -24,6 +24,7 @@ import PhoneActionBar from '@/components/PhoneActionBar.vue'
 import RefusedDecisions from '@/components/RefusedDecisions.vue'
 import SheetHeader from '@/components/SheetHeader.vue'
 import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
+import SlidersToast from '@/components/SlidersToast.vue'
 import UndoToast from '@/components/UndoToast.vue'
 import WeightsPanel from '@/components/WeightsPanel.vue'
 import { useEditShortcut } from '@/composables/editComing'
@@ -449,6 +450,7 @@ watch(
 
   <!-- While the large view is open this one toast moves into it, above its bar. -->
   <UndoToast :toast="sheet.toast" @undo="sheet.undo()" @dismiss="sheet.dismissToast($event)" />
+  <SlidersToast />
   <ShortcutBar class="hidden sm:flex" :hints="hints" />
   <LargeView @closed="grid?.focusCurrent()" />
   <!-- Open shot works on every roll, so the bar stays when Keep shot has gone. -->

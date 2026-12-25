@@ -298,6 +298,25 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     },
   },
   {
+    name: 'the view that defines a preset, with a slider moved',
+    open: async (page, demo) => {
+      await openPresets(page, demo)
+      await page.keyboard.press('a')
+      await page.getByRole('slider', { name: 'Shadows' }).fill('30')
+      await expect(page.locator('[data-part="sliders-said"]')).toHaveText('Not saved yet.')
+    },
+  },
+  {
+    name: 'the view that defines a preset, with a photo open',
+    open: async (page, demo) => {
+      await openPresets(page, demo)
+      await page.keyboard.press('a')
+      await page.locator('[data-part="pair"]').first().click()
+      await page.getByRole('slider', { name: 'Shadows' }).fill('30')
+      await picturesArrived(page)
+    },
+  },
+  {
     name: 'the Presets page before the first check',
     open: async (page, demo) => {
       await page.route('**/api/presets', async (route) => {

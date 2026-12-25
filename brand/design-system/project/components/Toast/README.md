@@ -7,6 +7,7 @@ One sentence about what just changed, with Undo beside it.
 - The button is a secondary Button, 26px tall, "Undo" with the Z Keycap.
 - It sits at the bottom right of the sheet, above the ShortcutBar, and in the LargeView above its bar. Below 640px it spans the width above the PhoneActionBar. On the contact sheet the focused shot scrolls clear of it.
 - One toast at a time. A new decision replaces the last toast: after two quick presses of P it names the second shot, the one Z undoes. Opening or leaving the LargeView moves the toast with it, and its 8 seconds go on.
+- **On the PresetsScreen** it says that sliders were left unsaved: "Left Warm evening’s sliders unsaved." Undo and Z go back to the DefineScreen with the sliders as they were. The same toast shows on whichever screen the person went to.
 - A press that changes nothing has no toast: P on a kept shot, U on an undecided one, a star key on a shot that already has that rating, 0 on a shot with no stars. Focus still moves on.
 - It stays for 8 seconds. Z still undoes the last decision after the toast has gone.
 
@@ -18,7 +19,7 @@ One sentence about what just changed, with Undo beside it.
 
 ## Never
 
-An error in a toast. An error stays on screen in an InlineError until it is dealt with. A toast as the only place a fact appears: the caption under the photo already holds it.
+An error in a toast. An error stays on screen in an InlineError until it is dealt with. A toast as the only place a fact appears: the caption under the photo already holds it. Sliders left unsaved are the one exception, because nothing on the screen after them can say it.
 
 ## You provide
 

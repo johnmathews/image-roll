@@ -1,4 +1,4 @@
-<!-- @dsCard group="Controls" height=300 subtitle="One weight on a slider, with its value, its saved value and a hint" -->
+<!-- @dsCard group="Controls" height=520 subtitle="One value on a slider, with its saved value and a hint, filled from its start or from 0 in the middle" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -21,7 +21,7 @@
   .wslider-value { font-family: var(--font-mono), ui-monospace, monospace; font-size: 12px; line-height: 16px; color: var(--ink); white-space: nowrap; }
   .wslider-was { color: var(--ink-secondary); }
   .wslider-hint { color: var(--ink-secondary); }
-  .wslider-track { position: relative; display: block; }
+  .wslider-track { position: relative; display: block; --thumb: 10px; }
   .wslider input[type="range"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 28px; margin: 0; padding: 0; background: transparent; cursor: pointer; }
   .wslider input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: var(--radius-sm); background: linear-gradient(to right, var(--ink-secondary) calc(var(--f) * (100% - 10px) + 5px), var(--control-border) calc(var(--f) * (100% - 10px) + 5px)); }
   .wslider input[type="range"]::-moz-range-track { height: 4px; border-radius: var(--radius-sm); background: linear-gradient(to right, var(--ink-secondary) calc(var(--f) * (100% - 10px) + 5px), var(--control-border) calc(var(--f) * (100% - 10px) + 5px)); }
@@ -40,6 +40,19 @@
     .wslider input[type="range"]::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--ink-secondary) calc(var(--f) * (100% - 14px) + 7px), var(--control-border) calc(var(--f) * (100% - 14px) + 7px)); }
     .wslider input[type="range"]::-moz-range-track { background: linear-gradient(to right, var(--ink-secondary) calc(var(--f) * (100% - 14px) + 7px), var(--control-border) calc(var(--f) * (100% - 14px) + 7px)); }
     .wslider-default { top: 28px; left: calc(var(--d) * (100% - 14px) + 6px); }
+  }
+  /* With 0 in the middle: the fill runs from 0 to the thumb. */
+  .wslider.is-centred input[type="range"] { --from: calc(var(--lo) * (100% - var(--thumb)) + var(--thumb) / 2); --to: calc(var(--hi) * (100% - var(--thumb)) + var(--thumb) / 2); }
+  .wslider.is-centred input[type="range"]::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--control-border) var(--from), var(--ink-secondary) var(--from) var(--to), var(--control-border) var(--to)); }
+  .wslider.is-centred input[type="range"]::-moz-range-track { background: linear-gradient(to right, var(--control-border) var(--from), var(--ink-secondary) var(--from) var(--to), var(--control-border) var(--to)); }
+  .wslider.is-centred input[type="range"]::-webkit-slider-thumb { border-color: var(--surface, var(--canvas)); }
+  .wslider.is-centred input[type="range"]::-moz-range-thumb { border-color: var(--surface, var(--canvas)); }
+  .wslider.is-centred .wslider-default { position: absolute; top: 20px; left: calc(50% - 1px); width: 2px; height: 6px; background: var(--ink-secondary); pointer-events: none; }
+  @media (max-width: 639px) {
+    .wslider-track { --thumb: 14px; }
+    .wslider.is-centred input[type="range"]::-webkit-slider-thumb { width: 14px; height: 28px; margin-top: -12px; }
+    .wslider.is-centred input[type="range"]::-moz-range-thumb { width: 14px; height: 28px; }
+    .wslider.is-centred .wslider-default { top: 28px; }
   }
 </style>
 </head>
@@ -60,6 +73,16 @@
 <div class="row">
 <div class="eg-block"><p class="eg caption">The blur floor, 0 to 0.5</p>
 <div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w5">Blur floor</label><span class="wslider-value">0.08 <span class="wslider-was">· was 0.05</span></span></div><span class="wslider-track" style="--d:0.1"><input id="w5" type="range" min="0" max="0.5" step="0.01" value="0.08" style="--f:0.16" aria-describedby="h5" aria-valuetext="0.08, was 0.05"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="h5">Below this sharpness a photo reads Blurry and is a suggested skip.</p></div></div>
+</div>
+<div class="row">
+<div class="eg-block"><p class="eg caption">0 in the middle, moved right</p>
+<div class="wslider is-centred"><div class="wslider-top"><label class="body wslider-name" for="w6">Shadows</label><span class="wslider-value">+20 <span class="wslider-was">· was 0</span></span></div><span class="wslider-track"><input id="w6" type="range" min="-100" max="100" step="1" value="20" style="--lo:0.5;--hi:0.6" aria-describedby="w6-h" aria-valuetext="+20, was 0"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="w6-h">Right makes the dark parts lighter.</p></div></div>
+<div class="eg-block"><p class="eg caption">Moved left</p>
+<div class="wslider is-centred"><div class="wslider-top"><label class="body wslider-name" for="w7">Highlights</label><span class="wslider-value">−25 <span class="wslider-was">· was 0</span></span></div><span class="wslider-track"><input id="w7" type="range" min="-100" max="100" step="1" value="-25" style="--lo:0.375;--hi:0.5" aria-describedby="w7-h" aria-valuetext="−25, was 0"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="w7-h">Left makes the bright parts darker.</p></div></div>
+<div class="eg-block"><p class="eg caption">At 0: no fill</p>
+<div class="wslider is-centred"><div class="wslider-top"><label class="body wslider-name" for="w8">Midtone contrast</label><span class="wslider-value">0</span></div><span class="wslider-track"><input id="w8" type="range" min="-100" max="100" step="1" value="0" style="--lo:0.5;--hi:0.5" aria-describedby="w8-h" aria-valuetext="0"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="w8-h">Right spreads the middle greys further apart.</p></div></div>
+<div class="eg-block"><p class="eg caption">Back at 0, with focus, the saved value shown</p>
+<div class="wslider is-centred"><div class="wslider-top"><label class="body wslider-name" for="w9">Midtone contrast</label><span class="wslider-value">0 <span class="wslider-was">· was +35</span></span></div><span class="wslider-track"><input id="w9" class=is-focus type="range" min="-100" max="100" step="1" value="0" style="--lo:0.5;--hi:0.5" aria-describedby="w9-h" aria-valuetext="0, was +35"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="w9-h">Right spreads the middle greys further apart.</p></div></div>
 </div>
 </div>
 <script></script>

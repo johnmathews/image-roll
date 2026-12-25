@@ -126,6 +126,10 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
 17. **The release with each photo's own exposure and contrast** (#94, [ADR-0038](adr/0038-each-photo-gets-its-own-change-before-the-lut.md)) changes how presets are fitted. No migration, no new package and no new unit.
     1. Results of an earlier check are not read any more: the page says so until the next check (§6.2). That check judges every photo again and uses the renders that are there.
     2. To back out, install the previous release and run its check again.
+18. **The release with the sliders of a preset** (#94, [ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md)) brings catalogue schema 9. Back up the catalogue with the `.backup` command in §2 item 6 before its first start, with the web app and the ingest and upload units stopped. The migration adds an empty `preset_sliders` table, changes no row, and is one-way: the previous release refuses schema 9.
+    1. Run `image-roll init` (safe to run again) as the service user after the install to migrate at once, as in item 8.1, and read `PRAGMA user_version` back as 9.
+    2. No preset is adjusted until somebody saves its sliders. The results of the last check stay: no new check is needed, and there is no new package or unit.
+    3. To back out, stop the units, copy the backup over the catalogue and install the previous release. Sliders saved since the upgrade go with it.
 
 ### 3.2 Install darktable
 

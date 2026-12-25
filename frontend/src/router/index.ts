@@ -40,6 +40,13 @@ export const router = createRouter({
     },
     // No preset or photo is named in the address: a name may hold a dot or a slash.
     { path: '/presets', name: 'presets', component: () => import('@/views/PresetsView.vue') },
+    // The preset's id is made by the server from its folder's name (docs/api.md §4.19).
+    {
+      path: '/presets/:id/define',
+      name: 'define',
+      component: () => import('@/views/DefineView.vue'),
+      props: true,
+    },
     { path: '/profile', name: 'profile', component: () => import('@/views/ProfileView.vue') },
     { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
     { path: '/:path(.*)*', name: 'missing', component: () => import('@/views/NotFoundView.vue') },
@@ -118,6 +125,7 @@ export async function logOut(on: Router = router): Promise<void> {
 
 const PAGE_TITLES: Partial<Record<string, string>> = {
   presets: copy.presets.title,
+  define: copy.presets.define.open,
   profile: copy.account.profile,
   settings: copy.account.settings,
 }

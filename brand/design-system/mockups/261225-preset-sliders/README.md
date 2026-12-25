@@ -2,7 +2,7 @@
 
 **Question:** three sliders set how a preset looks, the same for all of its photos: Shadows, Midtone contrast and Highlights. Where in the app do they stand? These stay as they are: the shell, the photo with its keys and buttons, the PhotoRow, the verdicts, and every colour role.
 
-**Status:** John picked B on 2026-12-25, with a side-by-side view of one photo. Not built yet.
+**Status:** John picked B on 2026-12-25, with a side-by-side view of one photo. Built the same day as DefineScreen and PhotoPairs ([brand design](../../../../docs/brand-design.md) §10, calls 106 to 111).
 
 **Link:** https://claude.ai/artifact/RfDJGT38YWhCFkS3SwTLUe (private, created 2026-12-25; slug `c7b12b79-9777-47df-ba58-e041bfe60bff`).
 

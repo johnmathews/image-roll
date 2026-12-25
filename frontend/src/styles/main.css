@@ -266,6 +266,23 @@
       var(--control-border) calc(var(--f) * (100% - var(--thumb)) + var(--thumb) / 2)
     );
   }
+  /* With 0 in the middle the fill runs from there to the thumb (--lo to --hi). */
+  .wslider.is-centred input[type='range'] {
+    --from: calc(var(--lo) * (100% - var(--thumb)) + var(--thumb) / 2);
+    --to: calc(var(--hi) * (100% - var(--thumb)) + var(--thumb) / 2);
+    --centred: linear-gradient(
+      to right,
+      var(--control-border) var(--from),
+      var(--ink-secondary) var(--from) var(--to),
+      var(--control-border) var(--to)
+    );
+  }
+  .wslider.is-centred input[type='range']::-webkit-slider-runnable-track {
+    background: var(--centred);
+  }
+  .wslider.is-centred input[type='range']::-moz-range-track {
+    background: var(--centred);
+  }
   .wslider input[type='range']::-webkit-slider-thumb {
     appearance: none;
     width: var(--thumb);

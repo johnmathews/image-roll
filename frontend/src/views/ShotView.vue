@@ -34,6 +34,7 @@ import RefusedDecisions from '@/components/RefusedDecisions.vue'
 import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
 import ShotStars from '@/components/ShotStars.vue'
 import StateGlyph from '@/components/StateGlyph.vue'
+import SlidersToast from '@/components/SlidersToast.vue'
 import UndoToast from '@/components/UndoToast.vue'
 import { sayEditComing, useEditShortcut } from '@/composables/editComing'
 import { paletteKeycap, starKeys, useShortcuts } from '@/composables/shortcuts'
@@ -628,6 +629,7 @@ onBeforeUnmount(() => {
 
   <!-- While the large view is open this one toast moves into it, above its bar. -->
   <UndoToast :toast="sheet.toast" @undo="sheet.undo()" @dismiss="sheet.dismissToast($event)" />
+  <SlidersToast />
   <ShortcutBar class="hidden sm:flex" :hints="hints" />
   <LargeView @closed="title?.focus({ preventScroll: true })" />
   <PhoneActionBar

@@ -4,7 +4,13 @@
  */
 import type { Page } from '@playwright/test'
 
-import type { Preset, PresetCheck, PresetPhoto, PresetState } from '../../src/api/types.ts'
+import type {
+  Preset,
+  PresetCheck,
+  PresetPhoto,
+  PresetSliders,
+  PresetState,
+} from '../../src/api/types.ts'
 
 const FILES = [4103, 4108, 4112, 4116, 4121, 4127, 4131, 4134, 4139, 4142, 4146, 4150, 4155, 4158]
   .concat(4163)
@@ -31,7 +37,13 @@ const PRESETS: { name: string | null; how: Record<string, How>; waits?: number }
   { name: 'Warm evening', how: { DSCF4142: 'fails', DSCF4155: 'fails' } },
 ]
 
-export function fifteen(check: PresetCheck): PresetCheck {
+const ZERO: PresetSliders = { shadows: 0, midtone_contrast: 0, highlights: 0 }
+
+/** `sliders` are saved ones, by the made-up preset's id. */
+export function fifteen(
+  check: PresetCheck,
+  sliders: Record<string, PresetSliders> = {},
+): PresetCheck {
   const of = (state: How): PresetPhoto[] =>
     check.presets
       .flatMap((preset) => preset.photos)
@@ -66,16 +78,31 @@ export function fifteen(check: PresetCheck): PresetCheck {
       remarks: name === 'Warm evening' ? ['Warm evening uses Clarity, which no LUT can hold.'] : [],
       reason: null,
       hint: null,
+      sliders: name === null ? null : { ...ZERO, ...sliders[`made-up-${index}`] },
       photos,
     }
   })
   return { ...check, presets }
 }
 
-/** Answers the page's question with {@link fifteen}, and with `more` changed in it. */
-export async function answerFifteen(page: Page, more: Partial<PresetCheck> = {}): Promise<void> {
+/**
+ * Answers the page's question with {@link fifteen}, and with `more` changed in it. A preset's
+ * sliders are kept here, for the server knows no made-up preset. The object it returns holds
+ * them, by the preset's id: `made-up-0` and on.
+ */
+export async function answerFifteen(
+  page: Page,
+  more: Partial<PresetCheck> = {},
+  sliders: Record<string, PresetSliders> = {},
+): Promise<Record<string, PresetSliders>> {
   await page.route('**/api/presets', async (route) => {
     const check = (await (await route.fetch()).json()) as PresetCheck
-    await route.fulfill({ json: { ...fifteen(check), ...more } })
+    await route.fulfill({ json: { ...fifteen(check, sliders), ...more } })
   })
+  await page.route('**/api/presets/made-up-*/sliders', async (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-2)!
+    sliders[id] = route.request().postDataJSON() as PresetSliders
+    await route.fulfill({ json: sliders[id] })
+  })
+  return sliders
 }

@@ -1,4 +1,4 @@
-One weight on a slider: a name, a value, a track and a hint, for the scoring weights and the blur floor.
+One value on a slider: a name, a value, a track and a hint, for the scoring weights, the blur floor and the sliders that define a preset.
 
 ## Use
 
@@ -17,15 +17,26 @@ One weight on a slider: a name, a value, a track and a hint, for the scoring wei
 | --- | --- | --- | --- |
 | A signal's weight | 0 to 3 | 0.05 | 2 |
 | The blur floor | 0 to 0.5 | 0.01 | 2 |
+| A preset's Shadows, Midtone contrast and Highlights | −100 to 100, 0 in the middle | 1 | 0 |
 
 - A weight counts against the others: a shot's score is a weighted average, so only the ratios between the weights matter. No copy calls a weight a percentage or a share, and no slider shows a % sign.
 - A stored value past the end of its range (the API takes any weight of 0 or more, and a floor up to 1) shows as it is in the value, with the thumb at the end, until the slider moves.
+
+## With 0 in the middle
+
+For a value that goes both ways from 0, on the DefineScreen (mockup `261225-preset-sliders`, option B).
+
+- **The fill** runs from 0 to the thumb, in `ink-secondary`, so its length is the size of the change. At 0 there is no fill.
+- **The tick** stands at 0, which is the default.
+- **The value** has a sign: "+20", "−25" with a true minus, and "0" with none. When it differs from the saved value, "· was 0" follows it.
+- **The hint** says what a move to one side does: "Right makes the dark parts lighter."
+- The name, the thumb, the focus ring and the 44px on a phone are the same.
 
 ## States
 
 - **At the default:** no "was".
 - **Moved:** the value shows "was" and the saved number.
-- **Focus:** a solid 2px `focus` ring at a 2px offset round the thumb. Arrow keys move one step, Page Up and Page Down ten, Home and End go to the ends.
+- **Focus:** a solid 2px `focus` ring at a 2px offset round the thumb. Arrow keys move one step, Page Up and Page Down about a tenth of the range, Home and End go to the ends.
 - **What a screen reader hears:** the label, the value ("0.45") and, once moved, the saved value (`aria-valuetext` "0.45, was 0.20"), then the hint.
 - **Busy:** a slider stays usable while a preview loads. The preview's own message says it is loading.
 

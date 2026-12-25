@@ -19,6 +19,7 @@ import InlineError from '@/components/InlineError.vue'
 import PencilFilter from '@/components/PencilFilter.vue'
 import SearchPanel from '@/components/SearchPanel.vue'
 import ShortcutSheet from '@/components/ShortcutSheet.vue'
+import SlidersToast from '@/components/SlidersToast.vue'
 import { sayEditComing } from '@/composables/editComing'
 import {
   approveByKey,
@@ -42,6 +43,7 @@ import { useProgressStore } from '@/stores/progress'
 import { useRollsStore } from '@/stores/rolls'
 import { useSessionStore } from '@/stores/session'
 import { useSheetStore } from '@/stores/sheet'
+import { useSlidersStore } from '@/stores/sliders'
 
 const route = useRoute()
 const router = useRouter()
@@ -50,6 +52,7 @@ const session = useSessionStore()
 const sheet = useSheetStore()
 const progress = useProgressStore()
 const preferences = usePreferencesStore()
+const sliders = useSlidersStore()
 const { other, toggle } = useTheme()
 
 /**
@@ -69,11 +72,15 @@ const currentRoll = computed(() =>
   typeof route.params.name === 'string' ? route.params.name : null,
 )
 /** The page on screen that is no roll, if any: the shell marks its row. */
-const page = computed(() =>
-  route.name === 'presets' || route.name === 'profile' || route.name === 'settings'
+const page = computed(() => {
+  // The view that defines a preset is part of the Presets page.
+  if (route.name === 'define') return 'presets'
+  return route.name === 'presets' || route.name === 'profile' || route.name === 'settings'
     ? route.name
-    : null,
-)
+    : null
+})
+/** The screens with no shortcut bar, where the toast about unsaved sliders hangs from the foot. */
+const barless = computed(() => ['home', 'rolls', 'missing'].includes(String(route.name)))
 /** True when the roll in the store is the one on screen, loaded. */
 const onRoll = computed(
   () => screen.value !== 'other' && sheet.status === 'ready' && sheet.name === currentRoll.value,
@@ -247,7 +254,8 @@ const sections = computed(() =>
     canLogOut: session.canLogOut,
     large: onRoll.value && sheet.large,
     keyboard: !phone.value,
-    page: page.value,
+    // From the view that defines a preset, "Open presets" leads back.
+    page: route.name === 'define' ? null : page.value,
     actions: {
       // As P and U: decide, then focus the next shot (mockup 261213-keyboard-review-flow).
       keep: () => sheet.decideAndMove('keep'),
@@ -371,6 +379,7 @@ watch(
     } else {
       progress.stop()
       preferences.reset()
+      sliders.forgetLeft()
     }
   },
   { immediate: true },
@@ -425,6 +434,7 @@ onBeforeUnmount(() => {
         </InlineError>
       </div>
       <RouterView />
+      <SlidersToast v-if="barless" />
     </AppShell>
     <CommandPalette v-model:open="paletteOpen" :sections="sections" @closed="restoreFocus" />
     <SearchPanel

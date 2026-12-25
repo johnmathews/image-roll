@@ -8,12 +8,13 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from image_roll.config import Settings
-from image_roll.lut.colour import is_srgb
+from image_roll.lut.colour import is_srgb, srgb_profile
 from image_roll.lut.words import NO_DIRECTION
 from image_roll.presets.files import results_folder
 from image_roll.presets.record import (
@@ -77,7 +78,7 @@ def test_the_page_gets_every_verdict_with_its_figures(reader: TestClient) -> Non
         ("Warm", "passes", "passes", 6, 0, 1, 0),
     ]
     green = named(body, "Green")
-    assert set(green) == {*figures, "id", "remarks", "reason", "hint", "photos"}
+    assert set(green) == {*figures, "id", "remarks", "reason", "hint", "sliders", "photos"}
     assert green["remarks"] == []
     assert [(each["name"], each["state"]) for each in green["photos"] if each["badly"]] == [
         ("P2", "fails")
@@ -142,10 +143,59 @@ def test_a_picture_is_served_as_it_was_written(
     assert again.status_code == 304
 
 
+@pytest.mark.parametrize("kind", ["ours", "lightroom"])
+def test_a_reduced_picture_is_the_same_one_smaller_and_leaves_no_file(
+    shoot: Shoot, kind: str
+) -> None:
+    """The view of all photos shows 30 at once, and 30 whole ones are about 45 MB."""
+    key, results = key_in(shoot), results_folder(shoot.settings)
+    whole = results / f"{key}.{kind}.jpg"
+    noisy = np.random.default_rng(1).integers(0, 256, (1300, 1900, 3), dtype=np.uint8)
+    Image.fromarray(noisy).save(whole, "JPEG", quality=98, icc_profile=srgb_profile())
+    before = tree(shoot.settings.photos_root)
+    url = f"/api/presets/pictures/{key}/{kind}-reduced"
+    with logged_in(create_app(with_login(shoot.settings), static_dir=None)) as client:
+        answer = client.get(url)
+        again = client.get(url, headers={"If-None-Match": answer.headers["etag"]})
+        plain = client.get(f"/api/presets/pictures/{key}/{kind}")
+
+    assert answer.status_code == 200
+    assert answer.headers["content-type"] == "image/jpeg"
+    assert answer.headers["cache-control"] == "private, no-cache"
+    assert answer.headers["etag"] != plain.headers["etag"]
+    with Image.open(io.BytesIO(answer.content)) as picture:
+        assert picture.size == (960, 657)
+        assert is_srgb(picture.info["icc_profile"])
+    assert len(answer.content) < len(plain.content) / 2
+    assert again.status_code == 304
+    assert tree(shoot.settings.photos_root) == before
+
+
+def test_a_small_picture_is_not_made_larger(shoot: Shoot) -> None:
+    key = key_in(shoot)
+    Image.new("RGB", (400, 600)).save(results_folder(shoot.settings) / f"{key}.ours.jpg", "JPEG")
+    with logged_in(create_app(with_login(shoot.settings), static_dir=None)) as client:
+        answer = client.get(f"/api/presets/pictures/{key}/ours-reduced")
+    with Image.open(io.BytesIO(answer.content)) as picture:
+        assert picture.size == (400, 600)
+
+
+def test_a_picture_that_cannot_be_read_cannot_be_reduced(shoot: Shoot) -> None:
+    key = key_in(shoot)
+    (results_folder(shoot.settings) / f"{key}.ours.jpg").write_bytes(b"no picture")
+    with logged_in(create_app(with_login(shoot.settings), static_dir=None)) as client:
+        answer = client.get(f"/api/presets/pictures/{key}/ours-reduced")
+    error = error_of(answer, 404, "no_picture")
+    assert "Run the preset check again" in error["hint"]
+
+
 @pytest.mark.parametrize(
     "path",
     [
         "x/ours",
+        f"{'a' * 64}/small-reduced",
+        f"{'a' * 64}/seen-reduced",
+        f"{'A' * 64}/ours-reduced",
         f"{'A' * 64}/ours",
         f"{'a' * 64}/json",
         f"{'a' * 64}/ours.jpg",
@@ -163,7 +213,7 @@ def test_no_other_file_can_be_asked_for(reader: TestClient, path: str) -> None:
     assert set(answer.json()) == {"error"}
 
 
-@pytest.mark.parametrize("kind", ["ours", "small"])
+@pytest.mark.parametrize("kind", ["ours", "small", "ours-reduced"])
 def test_a_picture_that_is_gone_is_said(reader: TestClient, kind: str) -> None:
     error_of(reader.get(f"/api/presets/pictures/{'a' * 64}/{kind}"), 404, "no_picture")
 
@@ -180,13 +230,14 @@ def test_a_link_out_of_the_results_is_not_followed(shoot: Shoot, what: str, tmp_
         (results / f"{'b' * 64}.ours.jpg").symlink_to(results.parent / "check.json")
         key = "b" * 64
     with logged_in(create_app(with_login(shoot.settings), static_dir=None)) as client:
-        error_of(client.get(f"/api/presets/pictures/{key}/ours"), 404, "no_picture")
+        for kind in ("ours", "ours-reduced"):
+            error_of(client.get(f"/api/presets/pictures/{key}/{kind}"), 404, "no_picture")
 
 
 def test_both_need_a_session_and_a_known_host(finished: Shoot) -> None:
     app = create_app(with_login(finished.settings), static_dir=None)
     pictures = f"/api/presets/pictures/{key_in(finished)}"
-    paths = ("/api/presets", f"{pictures}/ours", f"{pictures}/small")
+    paths = ("/api/presets", f"{pictures}/ours", f"{pictures}/small", f"{pictures}/ours-reduced")
     with TestClient(app, base_url=BASE_URL) as client:
         for path in paths:
             error_of(client.get(path), 401, "login_required")
@@ -232,6 +283,7 @@ def test_a_preset_without_photos_carries_its_reason(settings: Settings, empty: T
             "remarks": ["A remark."],
             "reason": "No photo.",
             "hint": "Export 2.",
+            "sliders": {"shadows": 0, "midtone_contrast": 0, "highlights": 0},
             "photos": [],
         }
     ]

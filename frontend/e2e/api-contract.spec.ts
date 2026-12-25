@@ -373,7 +373,12 @@ test('the preset check has the fields the Presets page reads, and serves its fiv
   expect(check.stopped).toBeNull()
   type Photo = { state: string; badly: boolean; result: null | Record<string, unknown> }
   type Counted = { state: string; count: number; not_passing: number; may_fail: number }
-  const presets = check.presets as (Counted & { verdict: string; photos: Photo[] })[]
+  const presets = check.presets as (Counted & {
+    name: string | null
+    sliders: unknown
+    verdict: string
+    photos: Photo[]
+  })[]
   const counts = presets.map((each) => [each.count, each.not_passing, each.may_fail])
   expect(presets.map((each) => each.state)).toEqual([
     'passes',
@@ -401,10 +406,14 @@ test('the preset check has the fields the Presets page reads, and serves its fiv
       'photos',
       'reason',
       'remarks',
+      'sliders',
       'state',
       'unjudged',
       'verdict',
     ])
+    expect(preset.sliders).toEqual(
+      preset.name === null ? null : { shadows: 0, midtone_contrast: 0, highlights: 0 },
+    )
     for (const photo of preset.photos) {
       expect(Object.keys(photo).sort()).toEqual([
         'badly',

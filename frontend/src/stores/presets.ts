@@ -12,7 +12,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 
 import { api, asApiError, type ApiError } from '@/api/client'
-import type { PresetCheck } from '@/api/types'
+import type { PresetCheck, PresetSliders } from '@/api/types'
 import { firstPlace, hasResult, photoIn, type Place, samePlace } from '@/lib/presets'
 
 /** How long to wait between two questions while a check runs, in milliseconds. */
@@ -29,6 +29,8 @@ export const usePresetsStore = defineStore('presets', () => {
    */
   const found = ref<'new' | 'none' | null>(null)
   const checking = ref(false)
+  /** True when the reader came from the view that defines a preset: its button has the focus. */
+  const fromDefine = ref(false)
 
   /** Whether the reader went to a preset or a photo. From then on the page never moves by itself. */
   let chosen = false
@@ -78,16 +80,34 @@ export const usePresetsStore = defineStore('presets', () => {
     schedule()
   }
 
+  /**
+   * The sliders a preset was saved with. An answer on its way may have left before that, so it
+   * is dropped, and a running check is asked about again.
+   */
+  function setSliders(id: string, sliders: PresetSliders): void {
+    if (check.value === null) return
+    asked += 1
+    const presets = check.value.presets.map((each) =>
+      each.id === id ? { ...each, sliders } : each,
+    )
+    check.value = { ...check.value, presets }
+    schedule()
+  }
+
+  /** What the check found. The sliders are the reader's own, and saving them is no result. */
+  const results = (): string =>
+    JSON.stringify(check.value, (name, value: unknown) => (name === 'sliders' ? undefined : value))
+
   /** The button's question, which says whether anything changed. */
   async function look(): Promise<void> {
     if (checking.value) return
     checking.value = true
     found.value = null
-    const before = JSON.stringify(check.value)
+    const before = results()
     try {
       await load()
       if (error.value === null) {
-        found.value = JSON.stringify(check.value) === before ? 'none' : 'new'
+        found.value = results() === before ? 'none' : 'new'
       }
     } finally {
       checking.value = false
@@ -126,10 +146,12 @@ export const usePresetsStore = defineStore('presets', () => {
     place,
     found,
     checking,
+    fromDefine,
     preset,
     photo,
     load,
     look,
+    setSliders,
     start,
     stop,
     toPreset,

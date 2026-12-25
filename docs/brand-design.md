@@ -132,13 +132,13 @@ image-roll writes in plain words: short, exact and calm. The full rules, the "In
 
 ## 6. Components
 
-The system holds 36 components and a cover, for the seven screens that exist (the login screen, the roll list, the contact sheet, the shot detail view, Presets, Profile and Settings), the large view of one photo, the sheet of keyboard shortcuts, the band of a card copy above them, and the note that names the files not in Immich.
+The system holds 38 components and a cover, for the eight screens that exist (the login screen, the roll list, the contact sheet, the shot detail view, Presets, the view that defines a preset, Profile and Settings), the large view of one photo, the sheet of keyboard shortcuts, the band of a card copy above them, and the note that names the files not in Immich.
 
 | Group | Components |
 | --- | --- |
-| Shell | AppShell, RollList, CommandPalette, SearchPanel, ShortcutSheet, LoginScreen, ProfileScreen, SettingsScreen, PresetsScreen, CardProgress |
+| Shell | AppShell, RollList, CommandPalette, SearchPanel, ShortcutSheet, LoginScreen, ProfileScreen, SettingsScreen, PresetsScreen, DefineScreen, CardProgress |
 | Sheet | SheetHeader, ContactSheet, ShotGroup, ApproveRoll |
-| Shot | ShotTile, VideoTile, PhotoTag, PencilMark, ShotDetail, LargeView, CompositionOverlay, ComparisonView, PhotoRow, ScoreMeter, VerdictTag |
+| Shot | ShotTile, VideoTile, PhotoTag, PencilMark, ShotDetail, LargeView, CompositionOverlay, ComparisonView, PhotoRow, PhotoPairs, ScoreMeter, VerdictTag |
 | Controls | Button, TextField, WeightSlider, Keycap, ShortcutBar, PhoneActionBar |
 | Messages | Toast, EmptyState, InlineError, NotInImmich, ProgressBar |
 
@@ -281,6 +281,12 @@ Each row is a call for the owner to confirm or correct.
 | 103 | **A count follows a preset's verdict and counts that word:** "Passes 13 of 15", "Fails 5 of 15", "Fails 1 badly". The title of the PresetsScreen has two verdicts, the preset's and the photo's | A preset may pass with photos that fail, so "Warm evening DSCF4142 Fails" read as a preset that fails. "Fails 10 of 15" for 10 that pass would read as 10 that fail |
 | 104 | **A photo has two words more:** "Fails badly", in the look of Fails, and "Not compared", which takes the place of "Not judged". "Not judged" stays the word of a preset none of whose photos could be compared. "Export missing" and "Not compared" are in `ink` in the row | The rule of 2026-12-25 ([presets.md](presets.md) §7.3): one bad photo fails its preset, and a photo without a comparison or an export counts as failing |
 | 105 | **The limits stand in words and never in the design.** The page says the rule at every width, a ScoreMeter past the end of its track says "more than twice the limit of 8", and every number comes with the check | The limits changed on 2026-12-25, and the page's own words went on naming the old ones |
+| 106 | **A preset's sliders stand in a view of their own**, the new DefineScreen, with every photo as a pair in the new PhotoPairs: Lightroom above, image-roll below. An open photo has the two versions side by side | John's pick, B, in [261225-preset-sliders](../brand/design-system/mockups/261225-preset-sliders/README.md), 2026-12-25, with the side-by-side view added. A look is set for all photos, so all of them are in sight while a slider moves |
+| 107 | **The WeightSlider has a form with 0 in the middle.** Its fill starts at 0, a tick marks 0, and its values carry a sign | The sliders go from −100 to 100, and the distance from 0 is what the eye needs |
+| 108 | **A Button may act while it is held:** "Hold to see without", by a pointer, a finger or the space bar | The preset as the check compared it is one press away, and nothing stays switched on by mistake |
+| 109 | **"adjusted" is a word after the count, never a verdict or a colour.** The panel and the facts say that the check compared the preset without the sliders | The sliders are a choice of look and the verdict is about the match ([ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md)) |
+| 110 | **Leaving puts unsaved sliders back, with a toast and Undo** and no question | The voice asks for Undo in place of a question. Undo also returns to the photo that was open |
+| 111 | **On a phone an open photo is one picture**, and the panel stands at the foot without its hints | Two pictures at 390px would be no larger than the pairs. The sliders and the photo have to be in sight together |
 
 ## 11. Mockup values changed
 
