@@ -12,7 +12,15 @@ from image_roll.lut.apply import sample
 from image_roll.lut.colour import delta_e
 from image_roll.lut.cube import Lut
 from image_roll.lut.errors import MatchError, PairError
-from image_roll.lut.fit import NODES, Coverage, Evidence, disagreement, fit_lut, gather
+from image_roll.lut.fit import (
+    NODES,
+    Coverage,
+    Evidence,
+    fit_lut,
+    followed_by,
+    gather,
+    seen_through,
+)
 from image_roll.lut.pair import align
 from tests.lut.colours import film_look
 from tests.lut.scenes import WIDTH, Floats, Look, develop, picture, scene
@@ -204,23 +212,29 @@ def test_coverage_knows_the_colours_that_were_shown(shown: list[Evidence]) -> No
     np.testing.assert_array_equal(Coverage.unpacked(packed).cells, coverage.cells)
 
 
-def test_a_photo_that_contradicts_the_others_is_found(shown: list[Evidence]) -> None:
-    """As a photo does whose exposure one of the programs read differently."""
+def test_two_luts_become_one_that_does_both_in_their_order() -> None:
+    """The other way round, a steep curve and a cast give other colours."""
+    steep = Lut((Lut.identity(33).table ** 2).astype(np.float32))
+    cast = Lut(np.clip(Lut.identity(17).table * np.array([1.2, 1, 0.7], dtype=np.float32), 0, 1))
+    colours = np.random.default_rng(3).random((5000, 3)).astype(np.float32)
 
-    def a_stop_brighter(colours: NDArray[np.floating]) -> Floats:
-        return bold_look(np.clip(np.asarray(colours) * 1.37, 0, 1))
+    both = followed_by(steep, cast, title="both")
 
-    found = disagreement([shown[0], shown[1], pair_of(2, a_stop_brighter)])
-
-    assert found[0] is not None
-    assert found[2] is not None
-    assert found[2][0] > 2 * found[0][0]
-    assert found[2][1] < -5
-    assert disagreement(shown[:1]) == [None]
+    assert (both.size, both.title) == (33, "both")
+    one_by_one = sample(cast, sample(steep, colours))
+    np.testing.assert_allclose(sample(both, colours), one_by_one, atol=0.01)
+    assert np.abs(sample(steep, sample(cast, colours)) - one_by_one).max() > 0.1
 
 
-def test_a_photo_that_shares_no_colour_with_the_others_is_not_judged() -> None:
-    dark, light = pair_of(1, bold_look), pair_of(2, bold_look)
-    dark = dataclasses.replace(dark, colours=dark.colours * np.float32(0.1))
+def test_what_a_chart_leaves_is_what_the_correction_is_fitted_to(shown: list[Evidence]) -> None:
+    """With the look itself as the chart there is nothing left to correct."""
+    chart = Lut(bold_look(Lut.identity(64).table).astype(np.float32))
 
-    assert disagreement([dark, light]) == [None, None]
+    left = [seen_through(each, chart) for each in shown]
+
+    before = delta_e(shown[0].colours, shown[0].wanted)
+    after = delta_e(left[0].colours, left[0].wanted)
+    assert np.median(after) < np.median(before) / 10
+    np.testing.assert_array_equal(left[0].wanted, shown[0].wanted)
+    correction = fit_lut(left, nodes=17)
+    assert np.abs(correction.table - Lut.identity(17).table).max() < 0.02

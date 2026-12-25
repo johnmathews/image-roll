@@ -22,6 +22,7 @@ from image_roll.lut.apply import sample
 from image_roll.lut.colour import delta_e
 from image_roll.lut.cube import Lut
 from image_roll.lut.errors import ExportError
+from image_roll.lut.settings import ChartSettings, listed, settings_of
 from image_roll.lut.tiff import read_rgb16, write_rgb16
 
 CHART_NODES = 64
@@ -35,9 +36,15 @@ _WHITE = 65535
 _MOST_BEND = 1.0
 
 #: How much sharper the table may bend where the chart starts a new row of blocks than between
-#: those places (:func:`_seam`). Real looks stay under 0.1 and the worst made-up one at 0.3.
-#: Whatever moves or mixes pixels goes above it: a crop, a mirror image, blur, sharpening.
+#: those places (:func:`_seam`). A look that gives one colour one answer stays under 0.1, and
+#: the worst made-up one at 0.3. Whatever moves or mixes pixels goes above it, and so does a
+#: preset that treats a colour by what lies round it, at 1.4 to 3.3.
 _MOST_SEAM = 0.4
+
+#: How far the first and last row of the chart's blocks may lie off the others
+#: (:func:`_rows_off`), which tells most of the two apart. Five real presets with such settings
+#: are at 0.18 or less, and a crop, a blur and a tilt at 0.21 or more. No other look is over 0.1.
+_MOST_ROWS_OFF = 0.2
 
 #: The change, in CIEDE2000, from which an untouched chart counts as altered: about 1 is the
 #: smallest difference seen side by side. An average is noticed sooner than one odd colour.
@@ -85,32 +92,72 @@ def write_chart(path: Path) -> None:
     write_rgb16(path, chart_pixels())
 
 
-def read_chart(path: Path, *, title: str = "") -> Lut:
-    """The LUT an exported chart holds. A chart exported wrongly raises ``ExportError``."""
+def read_chart(path: Path, *, title: str = "", with_preset: bool = False) -> Lut:
+    """The LUT an exported chart holds. A chart exported wrongly raises ``ExportError``.
+
+    ``with_preset`` says that a preset was applied. One may have settings that depend on the
+    place in the picture, which :func:`depends_on_place` then tells. With no preset nothing may.
+    """
     pixels = read_rgb16(path, size=(CHART_SIDE, CHART_SIDE))
+    settings = settings_of(path)
+    if settings is not None and settings.moved:
+        raise ExportError(
+            f"{path} was exported with {listed(settings.moved)}, so its colours are not where "
+            "they were.",
+            hint="Reset that and export the chart again.",
+        )
     # A node lies between two 16-bit values, so the chart holds it rounded. A value that came
     # back unchanged stands for the node itself, which makes an untouched chart the identity.
     exact = Lut.identity(CHART_NODES).table
     values = (pixels / _WHITE).astype(np.float32).reshape(exact.shape)
     table = np.where((pixels == chart_pixels()).reshape(exact.shape), exact, values)
-    _check_places(path, table)
-    return Lut(table, title)
+    lut = Lut(table, title)
+    _check_places(path, table, settings if with_preset else None)
+    if not with_preset and depends_on_place(lut):
+        raise _moved(path)
+    return lut
 
 
-def _check_places(path: Path, table: NDArray[np.float32]) -> None:
+def depends_on_place(chart: Lut) -> bool:
+    """Whether a preset's chart shows colours that depend on where they lie in the chart.
+
+    Settings such as highlights and shadows do that, and so does the removal of colour fringes.
+    So do a crop from the left or right alone, a shift of less than a pixel, slight sharpening
+    and a vignette. The pixels do not tell those apart, and the file's own settings may
+    (:mod:`image_roll.lut.settings`). A picture that gets darker from top to
+    bottom alone shows nothing here: blue grows that way, so it looks like a change of blue.
+    """
+    return _seam(chart.table) > _MOST_SEAM
+
+
+def _moved(path: Path, settings: ChartSettings | None = None) -> ExportError:
+    hint = (
+        "Undo any crop, rotation or flip, set sharpening, noise reduction, vignetting and grain "
+        "to 0, and export the chart again."
+    )
+    if settings is not None and settings.tones and not settings.mixed:
+        hint += (
+            f" The file names none of these, but {listed(settings.tones)}. Set very strong, "
+            "those can leave the same trace, and then the chart of this preset cannot be used."
+        )
+    return ExportError(
+        f"{path} is not the chart with only its colours changed: neighbouring pixels have "
+        "moved or mixed.",
+        hint=hint,
+    )
+
+
+def _check_places(
+    path: Path, table: NDArray[np.float32], settings: ChartSettings | None = None
+) -> None:
     """Refuse a chart whose pixels moved or mixed, which its form does not show."""
     bend = max(
         float(np.abs(np.diff(table, n=2, axis=axis)).mean()) * (CHART_NODES - 1)
         for axis in range(3)
     )
-    if bend > _MOST_BEND or _seam(table) > _MOST_SEAM:
-        raise ExportError(
-            f"{path} is not the chart with only its colours changed: neighbouring pixels have "
-            "moved or mixed.",
-            hint="Undo any crop, rotation or flip, set sharpening, noise reduction, vignetting "
-            "and grain to 0, and export the chart again.",
-        )
     light = table.sum(axis=-1)
+    if bend > _MOST_BEND or _turned_over(light) or _rows_off(light) > _MOST_ROWS_OFF:
+        raise _moved(path, settings)
     if all(float((light.take(-1, axis) - light.take(0, axis)).mean()) < 0 for axis in range(3)):
         raise ExportError(
             f"{path} gets darker where the chart gets lighter: it was turned by half a turn, or "
@@ -118,6 +165,33 @@ def _check_places(path: Path, table: NDArray[np.float32]) -> None:
             hint="Turn the chart back and export it again. A preset that makes a true negative "
             "cannot be told from that, and cannot be converted.",
         )
+
+
+def _turned_over(light: NDArray[np.float32]) -> bool:
+    """Whether the chart is a mirror image or upside down.
+
+    Seven steps of green lie side by side, and eight steps lie one row down. When one of the two
+    is turned round and the other is not, they get lighter in opposite directions.
+    """
+    across = float(np.diff(light, axis=1).mean(axis=(0, 2))[np.arange(63) % 8 != 7].mean())
+    down = float((light[:, 8:] - light[:, :-8]).mean())
+    return across * down < 0
+
+
+def _rows_off(light: NDArray[np.float32]) -> float:
+    """How far the first and the last row of the chart's blocks lie off, as a share of green.
+
+    A block is eight rows, and the next one starts at green 0 again. So the first and last row
+    have a hard edge beside them, and those between have not. Mixing or moving rows pulls the
+    two toward the other side of the edge, and leaves the others where they were.
+    """
+    steps = np.diff(light.astype(np.float64), axis=1)
+    seams = np.arange(7, CHART_NODES - 1, 8)
+    jumps = steps[:, seams] - (steps[:, seams - 1] + steps[:, seams + 1]) / 2
+    ends, between = jumps[:, [0, -1]], jumps[:, 1:-1].mean(axis=1, keepdims=True)
+    # From a quarter to three quarters of green, where no look is clipped at both ends.
+    middle = float(np.abs(light[:, 47] - light[:, 16]).mean()) / 31 * (CHART_NODES - 1)
+    return float(np.abs(ends - between).mean()) / (middle + 1e-6)
 
 
 def _seam(table: NDArray[np.float32]) -> float:

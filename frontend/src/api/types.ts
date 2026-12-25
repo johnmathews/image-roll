@@ -613,7 +613,7 @@ export interface TuningResult extends Partial<RollDetail> {
 
 /**
  * How a photo with a preset, or a preset, came out of the preset check (§4.19). Only the first
- * two are verdicts.
+ * two are verdicts. `photo_missing` is a photo's alone.
  */
 export const PRESET_STATES = [
   'passes',
@@ -642,7 +642,7 @@ export interface PresetResult {
   worst: number
   /** The share of the photo that was judged. */
   judged: number
-  /** The shares of what was judged: a score of 2 or less, up to 5, and over 5. */
+  /** The shares of what was judged: within the first limit, up to the second, and over that. */
   within: number
   seen: number
   over: number
@@ -654,6 +654,8 @@ export interface PresetResult {
 export interface PresetPhoto {
   name: string
   state: PresetState
+  /** Whether it fails by so much that its preset can't pass. */
+  badly: boolean
   reason: string | null
   hint: string | null
   result: PresetResult | null
@@ -664,15 +666,36 @@ export interface Preset {
   /** Null for the photos with no preset. */
   name: string | null
   state: PresetState
+  /** Null while there is none. It can come before the last photo is judged. */
+  verdict: 'passes' | 'fails' | null
+  /** How many photos it is judged on, how many of them don't pass so far, and how many may. */
+  count: number
+  not_passing: number
+  may_fail: number
   unjudged: number
-  /** Why it has no photos. Null when it has some, or when none is known yet. */
+  /** What is worth knowing about its chart, in whole sentences. */
+  remarks: string[]
+  /** Why it has no verdict and gets none: there whenever no photo of it waits any more. */
   reason: string | null
   hint: string | null
   photos: PresetPhoto[]
 }
 
-/** The pictures of a result: both versions, and the two masks of the difference map. */
-export type PresetPicture = 'ours' | 'lightroom' | 'seen' | 'over'
+/**
+ * The pictures of a result: both versions, image-roll's again as a small one, and the two masks
+ * of the difference map.
+ */
+export type PresetPicture = 'ours' | 'lightroom' | 'small' | 'seen' | 'over'
+
+/** What the check judged by. The page has no limit of its own. */
+export interface PresetLimits {
+  typical: number
+  worst: number
+  /** A photo over one of these fails badly. */
+  badly: { typical: number; worst: number }
+  /** One photo in this many may fail. */
+  one_in: number
+}
 
 /** `GET /api/presets` (§4.19). `presets` is empty before the first check. */
 export interface PresetCheck {
@@ -682,6 +705,6 @@ export interface PresetCheck {
   finished_at: string | null
   /** Why the last check ended before it was done. */
   stopped: { message: string; hint: string | null } | null
-  limits: { typical: number; worst: number }
+  limits: PresetLimits
   presets: Preset[]
 }

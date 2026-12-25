@@ -1,6 +1,6 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-25. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. `image-roll-upload.timer` and the nudge after `READY` came later. The dot-file nudge passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) has not run on the guest. The analysis with no network (§5) ran on the guest on 2026-12-17 (§8); §3.1 item 11 was timed there on 2026-12-18. §3.1 items 12 and 13 have not run on the guest. §6.1 ran there on 2026-12-23 and §6.2 on 2026-12-24, from separate folders (§8). **Supersedes:** none. **Covers:** `deploy/`.
+**Status:** draft. **Last updated:** 2026-12-25. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. The dot-file nudge passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) has not run on the guest. The analysis with no network (§5) ran on the guest on 2026-12-17 (§8); §3.1 item 11 was timed there on 2026-12-18. §3.1 items 12 to 15 are installed there (2026-12-25). §6.1 ran there on 2026-12-23 and §6.2 on 2026-12-24, from separate folders (§8). **Supersedes:** none. **Covers:** `deploy/`.
 
 > Purpose
 >
@@ -119,6 +119,10 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
 15. **The release with the recipe that keeps exposure compensation** (#94, [ADR-0036](adr/0036-the-recipe-keeps-the-cameras-exposure-compensation.md)) renders every photo anew. No migration, no new package and no new unit.
     1. Renders of the earlier recipe stay and are no longer used. To make room, delete the files in `<root>/10_cull/previews/renders-v1/` whose names hold `darktable-5.8.0-` and another code than the new renders'.
     2. The next preset check renders its photos again, fits again and judges everything again.
+16. **The release with one LUT per preset** (#94, [ADR-0037](adr/0037-one-lut-per-preset-judged-by-the-other-photos.md)) changes how presets are fitted and judged, the limits, and the Presets page. No migration, no new package and no new unit.
+    1. Results of an earlier check are not read any more: the page says so until the next check (§6.2). That check judges every photo again and uses the renders that are there.
+    2. Every preset now needs all photos exported ([presets.md](presets.md) §2).
+    3. To back out, install the previous release and run its check again.
 
 ### 3.2 Install darktable
 
@@ -322,7 +326,7 @@ sudo image-roll-render --from /full/path/to/folder     # RAW files outside the r
 
 This compares Lightroom's version of a few photos with image-roll's, for the app's Presets page ([presets.md](presets.md) §7). darktable must be installed (§3.2).
 
-1. Export from Lightroom as [presets.md](presets.md) §2 says. That gives three folders.
+1. Export from Lightroom as [presets.md](presets.md) §2 says. That gives two folders, with 3.6 GB of exports per preset.
 2. Copy them to the dataset, as a user who may write there. The service user needs to read them only:
 
    ```bash
@@ -331,7 +335,7 @@ This compares Lightroom's version of a few photos with image-roll's, for the app
    sudo chmod -R a+rX <root>/presets
    ```
 
-3. Run the check, in `tmux` because it takes a while: about 30 s a photo for the renders, and then some minutes.
+3. Run the check, in `tmux` because it takes a while: about 30 s a photo for the renders, and then some minutes a preset ([presets.md](presets.md) §7.2).
 
    ```bash
    sudo image-roll-check-presets
@@ -344,9 +348,11 @@ What to know:
 1. **Only a person starts a check.** The page has no button for it. Start it early enough to end before midnight, when the dataset's disks go to sleep.
 2. **The limits** are those of §6.1 item 2. Ctrl-C or the end of the SSH session stops it. The same command goes on where it was.
 3. **It never runs beside an analysis or a render** (§6.1 item 5).
-4. **"could not be judged"** at the end: the lines above it name each photo, or preset without photos, and why. Put it right, copy the file again and run the command again: only what changed is judged. A new RAW copy or export with no preset fits the matching LUT again, and then everything is judged again.
+4. **"could not be judged"** at the end: the lines above it name each photo, or preset without photos, and why. Put it right, copy the file again and run the command again: a new export judges its own preset again, and a new RAW copy judges every preset again.
 5. **"The editor changed the chart exported with no preset":** [presets.md](presets.md) §4 item 3 has the three ways on. `sudo image-roll-check-presets --correct` is one of them.
-6. **To make room** after the last check, delete `<root>/10_cull/preset-check/` and the renders in `<root>/10_cull/previews/renders-v1/outside/`. image-roll never deletes `<root>/presets/`.
+6. **"The photos show 3 scenes, and at least 5 are needed":** the photos of a scene are judged by a LUT that saw none of them, so at least five scenes are needed, more than five minutes apart ([matching.md](matching.md) §2). Add photos, and export them with every preset.
+7. **An older check left files.** `<root>/10_cull/preset-check/matching/` and `<root>/presets/exposure-test/` are not used any more and may be deleted.
+8. **To make room** after the last check, delete `<root>/10_cull/preset-check/` and the renders in `<root>/10_cull/previews/renders-v1/outside/`. image-roll never deletes `<root>/presets/`.
 
 ## 7. When something fails
 

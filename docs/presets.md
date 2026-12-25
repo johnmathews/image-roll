@@ -1,6 +1,6 @@
 # Presets as LUTs
 
-**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 for §2, by a first round of exports ([journal](../journal/261225-first-real-presets.md)); 2026-12-23 for the rest ([tests](../tests/lut/), and the figures in §3, §5 and §6 measured on a Mac). **Supersedes:** none. **Covers:** `src/image_roll/lut/`, but for the matching LUT ([matching.md](matching.md)), and `src/image_roll/presets/`.
+**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25. §2 by a first round of exports ([journal](../journal/261225-first-real-presets.md)). §3 item 4, §4 and §7 by [tests](../tests/presets/) and by measuring John's five presets. The rest on 2026-12-23 ([tests](../tests/lut/), and the figures in §3, §5 and §6 measured on a Mac). **Supersedes:** none. **Covers:** `src/image_roll/lut/`, but for the fit and the comparison ([matching.md](matching.md)), and `src/image_roll/presets/`.
 
 > Purpose
 >
@@ -13,13 +13,11 @@
 A LUT is a table that says which colour each colour becomes. The steps:
 
 1. `image-roll lut chart <folder>` writes a picture that holds 262,144 evenly spaced colours, `image-roll-chart.tif`.
-2. Lightroom exports that chart once with no preset and once with each preset (§2).
-3. `image-roll lut convert <exports> --out <folder>` reads the exports and writes one `.cube` file per preset (§4).
+2. Lightroom exports that chart and 15 photos, once with no preset and once with each preset (§2).
+3. `image-roll lut fit` fits one LUT per preset, from image-roll's renders of the photos to the exports. It starts from the preset's chart, and judges each LUT on photos it has not seen ([matching.md](matching.md)).
 4. `image_roll.lut.apply.apply_lut` applies a LUT to a picture (§6).
 
-The photos exported beside the charts are for the matching LUT and for judging the result: [matching.md](matching.md).
-
-`image-roll presets check` does all of this on the server, in one run (§7).
+`image-roll presets check` renders, fits and judges on the server, in one run (§7).
 
 The `lut` commands need no photos dataset, so they run on the computer Lightroom is on. They read exports and never change one.
 
@@ -31,27 +29,25 @@ The labels are the ones in Lightroom Classic 16.1 and, where Adobe's help pages 
 
 **An ended subscription is enough.** Lightroom Classic 16.1 then locks **Develop**, but **Quick Develop** and **Export** still work, and these steps need nothing else.
 
-**Before you start, make three folders** beside each other:
+**Before you start, make two folders** beside each other:
 
 ```text
 lightroom/           the chart, and copies of 15 RAW photos
-exposure-test/       a copy of 1 more RAW photo
 lightroom-exports/   empty
 ```
 
 1. Write the chart: `uv run image-roll lut chart ~/lightroom`. It is named `image-roll-chart.tif`.
-2. Copy the photos below into their folders. Copy only the RAW files (`.RAF`), not the JPGs beside them: a JPG with the same name would be exported under that name too.
-3. Check the free space: about 250 MB per exported photo. With four presets that is 24 photos, or 6 GB.
+2. Copy the photos below into `lightroom`. Copy only the RAW files (`.RAF`), not the JPGs beside them: a JPG with the same name would be exported under that name too.
+3. Check the free space: about 240 MB per exported photo, so 3.6 GB per folder of 15. With four presets that is five folders, or 18 GB.
 
 **The 15 photos**, all from the X100VI:
 
 - As different as possible: skin, sky, leaves, low light, lamp light, strong colours. Fifteen scenes are better than three scenes five times.
-- At least three with skin and three with sky. The two photos you export with presets only judge the result, so other photos have to teach image-roll those colours.
+- From **five scenes at least**, taken more than five minutes apart. With fewer the check refuses, because each photo is judged by a LUT that saw nothing of its scene ([matching.md](matching.md) §2).
+- At least three with skin and three with sky, each in another scene. A colour that only one scene shows cannot be learnt from the others.
 - With whatever exposure compensation they were taken with ([matching.md](matching.md) §7).
 - In the **dynamic range mode you shoot in**, the same for all 15. If nearly all your photos are DR400, use DR400.
 - At **ISO 1600 or lower**. Noise makes the comparison worse from about ISO 6400.
-
-**The 1 photo in `exposure-test`** is taken at about **-1 or +1 EV**, in daylight, and also in your own dynamic range mode and at ISO 1600 or lower. It shows whether Lightroom undoes the camera's exposure compensation. For the X100VI that is settled: Lightroom does not ([matching.md](matching.md) §7), so you can leave this photo and part E out. It is not one of the 15, and it never goes into `lightroom` or `lightroom-exports`.
 
 **A. Import**
 
@@ -59,7 +55,6 @@ lightroom-exports/   empty
 2. On the right, under **Apply During Import**, set **Develop Settings** to **None (?)**.
 3. Under **File Handling**, untick **Don't Import Suspected Duplicates**. The copies are the same photos as the ones Lightroom already has, so it would leave them out.
 4. Click **Import**.
-5. Do the same with the folder `exposure-test`.
 
 **B. Add the helper preset, once**
 
@@ -80,7 +75,7 @@ It turns off what a LUT cannot hold: texture, clarity, dehaze, sharpening, noise
 
 **C. Export the 15 photos with no preset**
 
-1. In **Library**, click the folder `lightroom` in the **Folders** panel on the left **(?)**. After the import, Lightroom may still show only `exposure-test`.
+1. In **Library**, click the folder `lightroom` in the **Folders** panel on the left **(?)**.
 2. Switch to **Grid view** (press **G** **(?)**), and select the chart and all 15 photos: 16 pictures. In Loupe view, Quick Develop changes only the photo on screen **(?)**.
 3. Choose **Photo > Develop Settings > Reset**.
 4. In **Quick Develop**, choose **Saved Preset > User Presets > image-roll neutral**.
@@ -97,47 +92,36 @@ It turns off what a LUT cannot hold: texture, clarity, dehaze, sharpening, noise
 | File Settings | **HDR Output** and **Save Transparency** not ticked |
 | Image Sizing | **Resize to Fit** not ticked |
 | Output Sharpening | **Sharpen For** not ticked |
+| Metadata | **Include: All Metadata** **(?)**. The files then say which camera, time and settings they are from (§3 item 5) |
 | Watermarking | **Watermark** not ticked |
 
 6. Click **Export**.
 
 **D. Export with each preset**
 
-Pick two of the 15 photos, one with skin and one with sky. Use **the same two for every preset**. Then, for each preset:
+For each preset, export **the chart and all 15 photos** again:
 
-1. In **Library**, in Grid view as in part C, select the chart and the two photos: 3 pictures.
+1. In **Library**, in Grid view as in part C, select the chart and all 15 photos: 16 pictures.
 2. Choose **Photo > Develop Settings > Reset**.
 3. In **Quick Develop**, choose the preset under **Saved Preset**.
 4. Then choose `image-roll neutral` there too. The order matters: it has to come after the preset.
 5. Choose **File > Export...** and change one thing: type the preset's name in **Put in Subfolder**. Use `-` for a `/` or a `:` in the name.
 6. Click **Export**.
 
-**E. Export the photo of the exposure test**
-
-Do this last, because it changes where Lightroom exports to.
-
-1. In **Library**, click the folder `exposure-test`, switch to Grid view and select its one photo. No chart this time.
-2. Choose **Photo > Develop Settings > Reset**, and then `image-roll neutral` as in part C. No other preset.
-3. Choose **File > Export...** and change two things: **Specific folder** to `exposure-test`, and **Put in Subfolder** not ticked.
-4. Click **Export**.
-
-To export another preset later, first set both back: the folder `lightroom-exports`, and **Put in Subfolder** ticked.
-
-**F. Check the result**
+**E. Check the result**
 
 ```text
 lightroom/           image-roll-chart.tif and the 15 RAW copies
-exposure-test/       1 RAW copy and its .tif
 lightroom-exports/
   no-preset/         image-roll-chart.tif and the 15 photos: 16 files
-  Warm evening/      image-roll-chart.tif and the 2 photos: 3 files
-  Soft mono/         image-roll-chart.tif and the same 2 photos: 3 files
+  Warm evening/      image-roll-chart.tif and the 15 photos: 16 files
+  Soft mono/         image-roll-chart.tif and the 15 photos: 16 files
 ```
 
-1. Count the files. A photo that was never exported leaves no trace, so only you can see that it is missing.
+1. Count the files: 16 in every folder. A photo whose export is missing counts as one that does not pass.
 2. A folder's name is the preset, and a file's name is the photo. That is how the tools tell them apart, so do not crop, rotate, rename or edit anything.
 3. Keep `lightroom` as it is: fitting needs the same RAW files, with the same names.
-4. Next: copy the three folders to the server and run the check there (§7). To run the steps one by one on this computer instead, see [matching.md](matching.md) §1, where `<raws>` is `lightroom` and `<exports>` is `lightroom-exports`.
+4. Next: copy both folders to the server and run the check there (§7). To run the steps one by one on this computer instead, see [matching.md](matching.md) §1, where `<raws>` is `lightroom` and `<exports>` is `lightroom-exports`.
 
 **If Lightroom asks what to do about a file that exists:**
 
@@ -149,8 +133,8 @@ A file whose name ends in `-2.tif`, such as `image-roll-chart-2.tif`, means the 
 **What a preset loses on the way**
 
 - Not converted at all: **Clarity, Texture, Dehaze, Grain, vignetting, sharpening and noise reduction**.
-- Converted only roughly: **Highlights, Shadows, Whites, Blacks and Auto**, which depend on what is in the photo, and masks. When a preset moves the first four far, the tool refuses its chart (§3 item 4).
-- Not seen by the chart: a preset's camera **Profile** and its white balance in Kelvin, which apply to RAW photos only. The two photos per preset show how much that matters ([matching.md](matching.md) §5).
+- Converted only roughly: **Highlights, Shadows, Whites, Blacks and Auto**, which depend on what is in the photo, and masks. The check then names them in a remark (§3 item 5), and the photos judge.
+- Not seen by the chart, but learnt from the photos: a preset's camera **Profile** and its white balance in Kelvin, which apply to RAW photos only.
 
 ## 3. The chart
 
@@ -167,46 +151,65 @@ A file whose name ends in `-2.tif`, such as `image-roll-chart-2.tif`, means the 
 
    A difference shows from about 1. Level 8 is far below that, and a larger chart gains nothing visible for a `.cube` file 4 to 11 times the size. The largest single error in the hard case is 1.2, where a colour starts to clip.
 3. **What is refused**, with what to do about it: a chart that is not 512 by 512 pixels, not 16 bits, not RGB, without a profile, in another colour space than sRGB, or cut short. The profile is judged by what it does to colours, not by its name.
-4. **What is refused by its content.** A distorted chart can have the right form and wrong colours. Three checks look for that, in the chart with a preset and without:
-   - **Bend at the seams.** Eight steps of green lie side by side in the chart and the ninth starts a new row, which no look knows. A crop, a mirror image, blur, sharpening or a vignette leaves a bend at every eighth step of green and nowhere else. The limit is 0.4.
-   - **Bend anywhere.** Grain and a quarter turn break up the whole table. The limit is 1.0.
-   - **Dark where the chart is light**, along all three axes: half a turn. A preset that makes a true negative looks the same and is refused too. The message says so.
+4. **What its content shows.** A distorted chart can have the right form and wrong colours. A preset with local tone settings leaves the same trace as some distortions, so the chart with a preset is held to less than the one without:
 
-| Chart | Seams, limit 0.4 | Anywhere, limit 1.0 |
-| --- | --- | --- |
-| 225 real tables (§5) | at most 0.09 | at most 0.65 |
-| Harsh made-up looks: posterising curve, split tones, black and white, hard clip, three stops brighter | at most 0.01 | at most 0.23 |
-| Green alone clipped at a quarter and three quarters | 0.29 | 0.02 |
-| Every channel cut to 0 or 1 | 0.00 | 0.68 |
-| Black and white cut to pure black or pure white: a look, and refused | 0.38 | 2.0 |
-| Cropped by 1 or 2 pixels and enlarged back | 3.9 to 4.8 | |
-| Mirrored | 6.3 | |
-| Blurred, 3 x 3 pixels | 3.8 to 4.0 | |
-| Vignette of 20%, of 10% | 0.94 to 1.20, 0.60 to 1.16 | |
-| Sharpened by 0.4, by 0.1 | 1.75 to 2.14, 0.57 to 0.64 | |
-| Grain of 1% | | 1.2 |
+| Check | Limit | With a preset | With no preset |
+| --- | --- | --- | --- |
+| **Bend anywhere.** Grain and a quarter turn break up the whole table | 1.0 | refused | refused |
+| **Rows.** The first and the last row of each block of eight lie beside a hard edge. Pixels that move or mix pull them across it | 0.2 | refused | refused |
+| **Turned over.** Steps side by side and steps down get lighter in opposite directions: a mirror image, or upside down | | refused | refused |
+| **Dark where the chart is light**, along all three axes: half a turn. A true negative looks the same, and the message says so | | refused | refused |
+| **Bend at the seams.** Eight steps of green lie side by side and the ninth starts a new row, which no look knows. The trace is a bend at every eighth step of green and nowhere else | 0.4 | a remark, and the photos judge | refused |
 
-   Each distortion was measured on five looks: none, film, black and white, two stops darker, and faded. The bend anywhere cannot do the work alone: 11 of the 225 real tables score 0.4 or more on it, above most of the distortions. One honest look is refused: a cut to pure black or pure white with nothing between. A very hard black and white curve passes (0.34).
-5. **What still passes**, with the mean error it causes (CIEDE2000): a vignette of 3% (0.5 at most) and in some looks 5% (0.8), sharpening of 0.05 (0.2) and grain up to 0.8% (0.6). In the chart without a preset they show as a change (§4) when they are large enough to see.
+   **Why the last one only remarks.** John's five real presets score 1.40 to 3.26 on it. The settings behind that are Highlights, Shadows, Whites and Blacks, and in four of them **Remove Chromatic Aberration**. A vignette scores 0.6 to 1.2 and a crop by a pixel 3.9 to 4.8, so no limit tells the two apart. The rows do for most distortions: the five real charts score 0.014 to 0.179, 226 real tables (§5) 0.007 at most, and harsh made-up looks 0.098 at most.
 
-## 4. Convert the exports
+   What became of ten charts with a preset, five made-up looks and the five real ones, after each distortion:
 
-```bash
-uv run image-roll lut chart ~/lightroom
-uv run image-roll lut convert ~/lightroom-exports --out ~/luts
-```
+| Distortion | Refused | A remark | Nothing said |
+| --- | --- | --- | --- |
+| none | 0 | 5, the real ones | 5 |
+| cropped by 1 pixel or more on all sides, or at the top | 10 | 0 | 0 |
+| cropped by half a pixel on all sides | 3 | 7 | 0 |
+| cropped by 1 pixel at the bottom | 8 | 2 | 0 |
+| cropped on the left by 20 pixels, by 4, by 1 | 10, 2, 0 | 0, 8, 10 | 0 |
+| tilted by 0.5 degrees, by 0.1 | 10, 4 | 0, 6 | 0 |
+| mirrored, upside down, a quarter or half a turn | 10 | 0 | 0 |
+| blurred, or halved and enlarged back | 10 | 0 | 0 |
+| sharpened by 0.4 or by 0.1 | 0 | 10 | 0 |
+| vignette of 20%, of 10%, of 3% | 2, 0, 0 | 8, 10, 5 | 0, 0, 5 |
+| grain of 1%, of 0.5% | 10, 2 | 0, 3 | 0, 5 |
 
-1. Each folder that holds `image-roll-chart.tif` becomes `<folder name>.cube`, but for `no-preset`, in any letter case. A folder without one is skipped and named. A chart that is refused is named, the others are converted, and the exit code is 1. A folder with a numbered chart beside the chart, such as `image-roll-chart-2.tif`, is refused, because the numbered one is probably newer.
-2. The chart in `no-preset` is compared with the original. When it came back unchanged, the run says so.
-3. When Lightroom changed it, by more than 1 at most or 0.2 on average (CIEDE2000), the run says by how much and writes nothing. Three ways on:
+   One honest look is refused: a cut to pure black or pure white with nothing between (2.0 anywhere). A very hard black and white curve passes.
+5. **What its file says.** Lightroom writes the develop settings into an export, and the tools read those of the chart:
+
+| The chart's file names | What becomes of it |
+| --- | --- |
+| a crop, Transform or a manual Distortion | refused by its name, with a preset and without |
+| Texture, Clarity, Dehaze, Sharpening, Noise Reduction, Vignetting or Grain | a remark with its name: `image-roll neutral` did not come after the preset |
+| Highlights, Shadows, Whites, Blacks or Remove Chromatic Aberration, and it bends at the seams | a remark with their names, and the photos judge |
+| none of these, and it bends at the seams | a remark that no setting explains it: look at Output Sharpening and Watermark in the export |
+| no settings that were applied, for instance because it was exported without all metadata | the general remark, when it bends at the seams |
+
+   John's five charts name settings of the third row only. No chart that was cropped in Lightroom has been tried yet. So the checks of item 4 are as strict for a file that names no crop as for one that says nothing.
+6. **Two limits of the checks in item 4**, which its scores cannot remove:
+   - **A bad chart can get by with a remark.** The chart of John's preset "cool", cropped by 1 pixel at the bottom and enlarged back, does when its file names no crop. The LUT for use was then off by 0.3 (CIEDE2000, median) on the photos' colours and by 2.5 at the 95th percentile, though it was fitted to all photos.
+   - **An honest preset can be refused.** The same chart without any fault scores 0.179 on the rows, and the limit is 0.2. A preset with stronger Highlights and Shadows may go over it. The message then names those settings as a possible cause. The limit is not moved to suit five presets.
+7. **What nothing is said about:** a very slight vignette or grain that the file does not name, and a picture that gets darker from top to bottom alone. In the chart that is a change of blue, and a preset may make one. In the chart without a preset such faults show as a change (§4) when they are large enough to see. In the chart with one, the photos have to show them.
+
+## 4. The chart exported with no preset
+
+`lut fit` and `presets check` read the chart in each folder of exports. A folder without one is not judged, and named. A folder with a numbered chart beside the chart, such as `image-roll-chart-2.tif`, is refused, because the numbered one is probably newer. In `no-preset` that refuses every preset, since each is compared with that chart. A refused preset loses the verdict it had.
+
+1. `no-preset` is compared with the original. Its own LUT does not use the chart, so it is judged in any case.
+2. When the chart came back unchanged, nothing is said.
+3. When Lightroom changed it, by more than 1 at most or 0.2 on average (CIEDE2000), the run says by how much and judges no preset. Three ways on:
    - reset the chart in Lightroom and export every chart again, which is best
-   - `--correct` takes the change out of each LUT. The result turns Lightroom's picture without the preset into its picture with it.
+   - `--correct` takes the change out of each preset's chart, which is then what the preset alone does
    - `--as-is` leaves the change in
 4. **How `--correct` checks itself.** It finds, for each node of the table, the chart colour that Lightroom turned into it. The steps adjust to how steep the change is, so a change of two stops or a hard contrast curve is undone too. Then:
-   - The nodes are sent forward through the change. The run prints the share that is visibly off (more than 1) and the worst error. More than 1% is refused: one layer of nodes on one side of the table is 1.6%, so below that only a part of the rim is affected, such as the darkest colours under lifted blacks. The message separates colours the change clipped or faded away, which are lost, from colours for which no way back was found.
-   - The finished LUT is applied to the untouched chart and compared with the preset's chart. The run prints the largest error. When more than 0.1% of the colours are visibly off, the LUT is not written. That happens when the change clipped colours that the preset still tells apart.
-5. The run prints how much each preset changes colours, and points out one that changes nothing.
-6. `--out` may not be the folder of exports or lie inside it, by a link either. A `.cube` file already there is kept, unless `--replace` is given. A file is written in one step. Two sources that would write the same file are refused, also when only letter case differs.
+   - The nodes are sent forward through the change. The remark on the preset has the share that is visibly off (more than 1) and the worst error. More than 1% is refused: one layer of nodes on one side of the table is 1.6%, so below that only a part of the rim is affected, such as the darkest colours under lifted blacks. The message separates colours the change clipped or faded away, which are lost, from colours for which no way back was found.
+   - The result is applied to the untouched chart and compared with the preset's chart. The remark has the largest error. When more than 0.1% of the colours are visibly off, the preset is not judged. That happens when the change clipped colours that the preset still tells apart.
+5. A preset that changes no colour of the chart gets a remark: it was probably not applied.
 
 `.cube` files of other programs are read with `image_roll.lut.cube.read_cube`: 3D tables of 2 to 256 steps that take colours from 0 to 1. A malformed file, a one-dimensional LUT and another input range are refused. So is a file whose last line has no line end: a number cut in two is still a number, so nothing else shows that a file was cut short. All 71 `.cube` files found on one Mac (28 different ones, from several programs) end their last line. A 256-step file takes about 200 MB to read.
 
@@ -242,17 +245,17 @@ One command does all of the work on the server, and the app's **Presets** page s
 
 ### 7.1 Copy the folders
 
-Copy the three folders of §2 as they are into `<root>/presets/`, where `<root>` is `IMAGE_ROLL_PHOTOS_ROOT`:
+Copy the two folders of §2 as they are into `<root>/presets/`, where `<root>` is `IMAGE_ROLL_PHOTOS_ROOT`:
 
 ```text
 <root>/presets/
   lightroom/           read: the RAW copies
   lightroom-exports/   read: the exports
-  exposure-test/       ignored. It may stay away
 ```
 
 1. Nothing in image-roll makes these folders or writes to them. A run stops before it starts when a folder it writes to and one of these lead into one another, links followed.
 2. The chart in `lightroom/`, hidden files and JPGs beside the RAW files are passed over.
+3. A folder `exposure-test/` from the first round may still lie there. It is ignored, and may be deleted.
 
 ### 7.2 Run it
 
@@ -261,28 +264,34 @@ sudo image-roll-check-presets        # on the server, with its memory limit (run
 image-roll presets check             # elsewhere
 ```
 
-1. The run renders the RAW copies ([render.md](render.md)), fits the matching LUT ([matching.md](matching.md)), turns each preset's chart into a LUT (§4), and compares the photos. It reads the render engine from the same setting as `image-roll render`.
-2. **It uses again what is done.** Renders, the matching LUT and results are found by what they were made from: the RAW files' checksums, the recipe, the exports' and the charts' size and time, and the pass mark. A run after a stop goes on where it was, and a run with nothing new ends within seconds.
-3. **A changed set of photos fits the LUT again**, and then every photo is judged again, because a result belongs to one matching LUT. The set is the RAW copies, the exports with no preset, and which photos have an export with a preset. When one of these changes, every verdict goes at the start of the run, so the page never shows one that is from other photos.
+1. The run renders the RAW copies ([render.md](render.md)). Then, one folder of exports at a time, it fits the LUTs and judges the photos ([matching.md](matching.md) §2). It reads the render engine from the same setting as `image-roll render`.
+2. **It uses again what is done.** Renders, LUTs and results are found by what they were made from: the RAW files' checksums, the recipe, the exports' and the charts' size and time, and the limits. A run after a stop goes on where it was, and a run with nothing new ends within seconds.
+3. **One changed export takes the verdicts of its whole preset**, because each photo is judged by a LUT that was fitted to the others. The other presets keep theirs. A changed set of RAW copies takes every verdict, and a changed or a second chart in `no-preset` that of every preset. They go at the start of the run, so the page never shows a verdict from other files.
 4. It never runs beside an analysis or a render ([render.md](render.md) §6).
-5. When Lightroom changed the chart it exported with no preset, no preset is judged until the run gets `--correct` or `--as-is` (§4 item 3). The matching LUT alone is still judged.
+5. When Lightroom changed the chart it exported with no preset, no preset is judged until the run gets `--correct` or `--as-is` (§4 item 3).
 6. It exits 1 when a photo could not be judged, or when a preset has none. A preset that fails is a result, and exits 0.
+
+**What it takes:** about 30 s a photo on the guest for the renders. The rest took 80 to 130 s a folder of 15 photos on a Mac held to the guest's 2 cores and 2200 MB ([matching.md](matching.md) §1). The guest itself has not been timed.
 
 ### 7.3 The verdicts
 
-A preset has the worst of its photos' states. One photo that fails fails it, and it passes only when every photo passes.
+**A preset passes** when at most one in five of its photos does not pass, rounded down, and none fails badly ([matching.md](matching.md) §5). Of 15 photos, 3 may fail. A photo that cannot be judged or whose export is missing counts as one that does not pass.
 
-| State | Meaning |
-| --- | --- |
-| Passes, Fails | judged on every photo, by the pass mark of [matching.md](matching.md) §5: 2 for the typical score and 5 for the worst spots, on the one decimal shown |
-| Export missing | another preset has this photo, and this one has not. Or no preset has a photo: then the preset itself says so |
-| Chart missing | the preset's folder has no chart, so there is no LUT |
-| Not judged | something stood in the way, with the reason: the RAW copy did not render, the export shows another photo, lacks part of it or is no TIFF, or no RAW copy has its name |
-| Rendering, Not finished | not reached yet: while the check runs, and after it stopped |
+| State | Of a photo | Of a preset |
+| --- | --- | --- |
+| Passes | at most 3 for the typical score and 8 for the worst spots, on the one decimal shown | by the rule above, also with a photo or two that fail |
+| Fails | over one of them. It fails **badly** over 6 or 16 | more photos do not pass than may, or one fails badly |
+| Rendering, Not finished | not reached yet: while the check runs, and after it stopped | the photos still to come can change the verdict |
+| Export missing | this folder has no export of the RAW copy | never: a folder without any export is "Not judged" |
+| Chart missing | | the folder has no chart, so no photo was judged |
+| Not judged | something stood in the way, with the reason: the RAW copy did not render, the export shows another photo, lacks part of it or is no TIFF, or no RAW copy has its name | its chart was refused, its folder is empty or missing, no photo could be judged, or fewer than five scenes are left |
 
-1. **What it cannot know:** a photo that no preset was exported with leaves no trace (§2 F item 1).
-2. **"No preset"** is the matching LUT alone. It is judged on the photos held out of the fit ([matching.md](matching.md) §2), and the photos of the fit are not listed.
-3. `image-roll lut report` ([matching.md](matching.md) §6) judges by the same code and prints more remarks, such as what would help.
+1. **A preset can fail before the check has finished:** as soon as one photo fails badly, or more do not pass than may.
+2. **"No preset"** is judged like the others, on all photos. Its LUT starts from no change in place of a chart.
+3. **A preset without a verdict says why** as soon as none of its photos waits any more, "Chart missing" included.
+4. **What counts:** every RAW copy, and every photo in the folder that has no RAW copy, a JPG or a PNG too. It cannot be compared, so it counts as one that does not pass. A chart never counts.
+5. **A remark** stands with a preset when its chart was exported with a setting that no LUT can hold (§3 item 5), or when the chart needed `--correct` or `--as-is`. It does not change the verdict.
+6. `image-roll lut fit` ([matching.md](matching.md) §1) judges by the same code. Its report file has more, such as what would help.
 
 ### 7.4 What the pictures can show
 
@@ -300,7 +309,8 @@ A web page holds 8 bits a colour, and a JPEG loses a little more. The difference
 
 1. A difference shows from about 1, so the pictures are safe to judge by eye. Zoomed in to single pixels the loss is larger: 0.43 to 1.17 for the median.
 2. **The scores and the map come from the 16-bit pictures**, never from the JPEGs.
-3. The map marks where a score is over 2 and over 5. The outer 1% of a photo is not judged ([matching.md](matching.md) §5), and has no mark.
+3. The map marks where a score is over 3 and where it is over 8, the limits of a pass (§7.3). The outer 1% of a photo is not judged ([matching.md](matching.md) §5), and has no mark.
+4. **Each photo has a small picture too,** image-roll's version at 252 by 168 pixels at most, for the page's row of photos. It is a JPEG at quality 90, of 10 to 14 kB for the demo's photos. Judge no colour by it.
 
 ### 7.5 What it writes
 
@@ -310,12 +320,15 @@ Everything is in `<root>/10_cull/preset-check/`, and all of it can be made again
 | --- | --- |
 | `check.json` | the presets, their photos, and each photo's state |
 | `running.json` | what a running check does. It is written again every 10 seconds and goes when the check ends or is stopped. After a crash it counts as stopped after 60 seconds |
-| `results/<key>.*` | the figures, both pictures and the two masks of the map |
-| `matching/<key>/` | the matching LUT, its record and the remarks of the fit |
+| `results/<key>.*` | the figures, both pictures, the small one and the two masks of the map |
+| `luts/<key>/` | the LUT of one preset, fitted to all its photos, and its record |
+| `reduced/` | the pictures reduced to what is compared, while a run needs them: 45 MB a photo, for one preset at a time. A finished run leaves it empty |
 
 1. Every file is written beside its place and renamed, and a result's figures go last. A page that is open during a run sees the last whole result.
-2. A finished run removes results that neither it nor the run before it names. It removes only files with a name of its own form, and never follows a link.
+2. A finished run removes results that neither it nor the run before it names, and LUTs that it does not name. It removes only files with a name of its own form, and never follows a link.
 3. The renders are in `<root>/10_cull/previews/renders-v1/outside/`, about 205 MB each. Nothing cleans that folder.
+4. **A result counts only when it is whole,** with all five of its pictures. One from a version without the small picture lacks it, so the next run judges that photo once more: until then its preset has no verdict. The renders and the LUTs for use are kept. What it costs is the fits and the comparisons, 80 to 130 s a folder of 15 photos on a Mac held to the guest's 2 cores (§7.2). Results from before the limits of 2026-12-25 are judged again anyway, so an upgrade past both does it once.
+5. A folder `matching/` is from a version before 2026-12-25. Nothing reads it, and it may be deleted.
 
 ## 8. Libraries and sources
 

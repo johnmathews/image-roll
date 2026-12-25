@@ -11,14 +11,11 @@ photo, or that does not lie still under one smooth movement, is refused.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
 
-from image_roll.lut.apply import apply_lut
-from image_roll.lut.cube import Lut
 from image_roll.lut.errors import PairError
 
 type Colours = NDArray[np.float32]
@@ -85,14 +82,11 @@ def fine_step(size: tuple[int, int]) -> int:
 def reduce_picture(
     pixels: NDArray[np.uint16],
     *,
-    luts: Sequence[Lut] = (),
     clipping: bool = False,
     step: int | None = None,
 ) -> Picture:
-    """The picture with ``luts`` applied one after the other, reduced to the fine size.
-
-    The LUTs are applied to every pixel and the result is averaged, as in a finished picture
-    seen at that size. It is worked on in bands, so no second full picture is held.
+    """The picture averaged to the fine size. It is worked on in bands, so no second full
+    picture is held.
 
     ``step`` is for the second picture of a pair: the first one's, for only pictures reduced
     alike can be laid on one another, and a few pixels more or less can change the step.
@@ -107,8 +101,6 @@ def reduce_picture(
     for top in range(0, rows, band):
         rows_here = slice(top * step, min(top + band, rows) * step)
         part: NDArray[np.uint16] = pixels[rows_here, : columns * step]
-        for lut in luts:
-            part = apply_lut(part, lut)
         place = slice(top, top + band)
         colours[place] = _averaged(part, step) / _WHITE
         if black is not None and white is not None:

@@ -28,11 +28,10 @@ from tests.lut.colours import film_look
 from tests.lut.scenes import Floats, Look, Pixels, develop, same, scene
 from tests.render.stub import write_tiff as write_render
 
-#: P2 and P5 are exported with every preset.
-NAMES = ("P1", "P2", "P3", "P4", "P5")
-WITH_PRESET = ("P2", "P5")
-
-_TAGS = [(271, "s", 0, "ACME", True), (272, "s", 0, "One", True)]
+#: One more than the five scenes a check needs, so that one may be missing or no good.
+NAMES = ("P1", "P2", "P3", "P4", "P5", "P6")
+#: The fitted tables are small, which is quicker.
+NODES = 9
 
 
 def warm(colours: NDArray[np.floating]) -> Floats:
@@ -44,6 +43,19 @@ def warm(colours: NDArray[np.floating]) -> Floats:
 def green(colours: NDArray[np.floating]) -> Floats:
     result: Floats = np.clip(np.asarray(colours) * np.array([0.8, 1.05, 0.8]), 0, 1)
     return result
+
+
+def dark(colours: NDArray[np.floating]) -> Floats:
+    """What no photo of a preset may look like when the others are light."""
+    result: Floats = np.asarray(colours, dtype=np.float64) * 0.55
+    return result
+
+
+def tags_of(name: str) -> list[tuple[int, str, int, str, bool]]:
+    """The camera, and a capture time an hour from the next photo's."""
+    taken = f"2026:12:01 {int(name[1:]) + 8:02}:00:00" if name[1:].isdigit() else None
+    camera = [(271, "s", 0, "ACME", True), (272, "s", 0, "One", True)]
+    return camera if taken is None else [*camera, (36867, "s", 0, taken, True)]
 
 
 def after(look: Look) -> Look:
@@ -60,7 +72,8 @@ def sha256(name: str) -> str:
 
 def write_export(path: Path, pixels: Pixels) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_render(path, pixels, extratags=_TAGS, compression=None, predictor=False)
+    tags = tags_of(path.stem.split("-")[0])
+    write_render(path, pixels, extratags=tags, compression=None, predictor=False)
 
 
 class Shoot:
@@ -91,13 +104,16 @@ class Shoot:
         write_export(path, pixels)
         return path
 
-    def preset(self, folder: str, chart: Look, photos: Look, names: tuple[str, ...]) -> None:
-        """A preset that does ``chart`` to the chart and ``photos`` to the photos."""
-        self.chart(folder, chart)
-        for name in names:
-            seed = 60 + NAMES.index(name)
-            pixels = develop(scene(seed), after(photos), shift=(1.5, -1), bend=0.001)
-            self.export(folder, name, pixels)
+    def preset(self, folder: str, look: Look, but: dict[str, Look] | None = None) -> None:
+        """A preset that does ``look`` to the chart and to all photos ``but`` some."""
+        self.chart(folder, look)
+        for name in NAMES:
+            self.with_look(folder, name, (but or {}).get(name, look))
+
+    def with_look(self, folder: str, name: str, look: Look) -> Path:
+        """A photo as the editor exports it when the preset does ``look`` to it."""
+        photo = scene(60 + NAMES.index(name))
+        return self.export(folder, name, develop(photo, after(look), shift=(1.5, -1), bend=0.001))
 
     def render(
         self,
@@ -117,7 +133,7 @@ class Shoot:
                 seconds = None
                 if not path.exists():
                     path.parent.mkdir(parents=True, exist_ok=True)
-                    write_render(path, self.renders[raw.stem], extratags=_TAGS)
+                    write_render(path, self.renders[raw.stem], extratags=tags_of(raw.stem))
                     self.rendered.append(raw.stem)
                     seconds = 1.0
                 result = Rendered(raw.name, path, seconds)
@@ -126,17 +142,17 @@ class Shoot:
         return RenderSummary(settings.previews / AREA / OUTSIDE, tuple(results))
 
     def check(self, **options: Any) -> Done:
-        return check_presets(self.settings, render=self.render, **options)
+        return check_presets(self.settings, render=self.render, nodes=NODES, **options)
 
 
 def standard(settings: Settings) -> Shoot:
-    """Five photos and two presets: Warm is what its chart says, and Green is not."""
+    """Six photos and two presets. Warm does one thing to all. Green makes one far too dark."""
     shoot = Shoot(settings)
     for number, name in enumerate(NAMES):
         shoot.photo(name, 60 + number)
     shoot.chart(UNTOUCHED)
-    shoot.preset("Warm", warm, warm, WITH_PRESET)
-    shoot.preset("Green", green, warm, WITH_PRESET)
+    shoot.preset("Warm", warm)
+    shoot.preset("Green", green, {"P2": dark})
     return shoot
 
 

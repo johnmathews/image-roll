@@ -164,6 +164,8 @@ Progress is recorded as for an ingest ([ingest.md](ingest.md) §9): kind `render
 | A limit of 1300 MB | "darktable was ended by signal 9, most likely because it ran out of memory", exit 1, no file left |
 | The dataset with no network | a unit read a RAW file and wrote 50 MB to the cache folder |
 
+**On another processor,** on 2026-12-25: one photo rendered on the guest (x86_64) and in a container on a Mac (arm64) differs by at most 1 step of 65,535, and 99.5% of the values are equal. So figures measured on one hold for the other.
+
 **Installed, on a real roll,** on 2026-12-23, with the cache on the dataset:
 
 | Check | Result |

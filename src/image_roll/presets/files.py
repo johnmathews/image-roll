@@ -1,9 +1,10 @@
 """The files of the preset check: the pictures the page shows, and a folder to keep them in.
 
-Every result has a key made from all it depends on: the photo's bytes, the recipe, the matching
-LUT and the exports. Its files are named for the key, so a changed export gives new files, and
-one that is there can be used again. The figures are written after the pictures, so figures
-that are there have their pictures.
+Every result has a key made from all it depends on: the photos' bytes, the recipe, the limits
+and every export with that preset, for the LUT that judges a photo is fitted to the others. Its
+files are named for the key, so a changed export gives new files, and one that is there can be
+used again. The figures are written after the pictures, so figures that are there have their
+pictures.
 
 What a page shows are JPEGs of 8 bits a channel. ``docs/presets.md`` §7.4 has what that costs.
 """
@@ -38,6 +39,10 @@ _OURS = re.compile(r"\.?([0-9a-f]{64})\.[a-z.0-9]+")
 #: The typical loss at the size that is judged is 0.3 to 0.5 (CIEDE2000), against 0.8 at quality
 #: 92 for a noisy photo. No channel is averaged. ``docs/presets.md`` §7.4 has the measurements.
 _JPEG = {"quality": 98, "subsampling": 0}
+#: The small picture goes in a place of 84 by 56 px on the page, and a phone's screen has three
+#: pixels in each of them. Nobody judges a colour by it.
+_SMALL = (3 * 84, 3 * 56)
+_SMALL_JPEG = {"quality": 90, "subsampling": 0}
 
 
 class PictureKind(StrEnum):
@@ -46,13 +51,16 @@ class PictureKind(StrEnum):
     #: image-roll's version and the editor's, pixel on pixel.
     OURS = "ours"
     LIGHTROOM = "lightroom"
-    #: The two parts of the difference map: opaque where the score is over 2, and over 5.
+    #: image-roll's version again, for the page's row of small pictures.
+    SMALL = "small"
+    #: The two parts of the difference map: opaque where a score is over the typical limit of a
+    #: pass, and where it is over the one for the worst spots.
     SEEN = "seen"
     OVER = "over"
 
     @property
     def suffix(self) -> str:
-        return ".jpg" if self in (PictureKind.OURS, PictureKind.LIGHTROOM) else ".png"
+        return ".png" if self in (PictureKind.SEEN, PictureKind.OVER) else ".jpg"
 
     @property
     def media_type(self) -> str:
@@ -68,8 +76,18 @@ def results_folder(settings: Settings) -> Path:
     return settings.preset_check / "results"
 
 
-def matching_folder(settings: Settings) -> Path:
-    return settings.preset_check / "matching"
+def luts_folder(settings: Settings) -> Path:
+    return settings.preset_check / "luts"
+
+
+def reduced_folder(settings: Settings) -> Path:
+    """The reduced pictures a run works with. A finished run leaves it empty."""
+    return settings.preset_check / "reduced"
+
+
+def lut_path(settings: Settings, key: str) -> Path:
+    """The LUT that was fitted to the files a key stands for. Its record lies beside it."""
+    return luts_folder(settings) / key / "preset.cube"
 
 
 def picture_path(settings: Settings, key: str, kind: PictureKind) -> Path:
@@ -105,19 +123,18 @@ def store_result(settings: Settings, key: str, compared: Compared) -> Result:
         key=key,
         width=width,
         height=height,
-        typical=round(report.score.median, 1),
-        worst=round(report.score.p95, 1),
+        typical=report.score.median,
+        worst=report.score.p95,
         judged=round(float(inside.mean()), 3),
         within=round(1 - float((seen | over).sum()) / judged, 4),
         seen=round(float(seen.sum()) / judged, 4),
         over=round(float(over.sum()) / judged, 4),
-        kinds=tuple(
-            KindOff(kind.name, round(kind.median, 1), kind.direction) for kind in report.kinds
-        ),
+        kinds=tuple(KindOff(kind.name, kind.median, kind.direction) for kind in report.kinds),
         spot=SpotOff(**asdict(report.worst_spot)),
     )
     for kind, content in (
         (PictureKind.OURS, _jpeg(compared.ours[:height, :width])),
+        (PictureKind.SMALL, _small(compared.ours[:height, :width])),
         (PictureKind.LIGHTROOM, _jpeg(compared.theirs[:height, :width])),
         (PictureKind.SEEN, _mask(seen)),
         (PictureKind.OVER, _mask(over)),
@@ -130,10 +147,19 @@ def store_result(settings: Settings, key: str, compared: Compared) -> Result:
 
 def _jpeg(pixels: NDArray[np.uint8]) -> bytes:
     """A JPEG that says it is sRGB, so every browser shows the colours that were judged."""
+    return _saved(Image.fromarray(np.ascontiguousarray(pixels)), _JPEG)
+
+
+def _small(pixels: NDArray[np.uint8]) -> bytes:
+    """The whole photo, as large as fits the row, whatever its shape."""
+    picture = Image.fromarray(np.ascontiguousarray(pixels))
+    picture.thumbnail(_SMALL, Image.Resampling.LANCZOS)
+    return _saved(picture, _SMALL_JPEG)
+
+
+def _saved(picture: Image.Image, how: dict[str, int]) -> bytes:
     buffer = io.BytesIO()
-    Image.fromarray(np.ascontiguousarray(pixels)).save(
-        buffer, "JPEG", icc_profile=srgb_profile(), **_JPEG
-    )
+    picture.save(buffer, "JPEG", icc_profile=srgb_profile(), **how)
     return buffer.getvalue()
 
 
@@ -163,13 +189,13 @@ def _write(path: Path, content: bytes) -> None:
         ) from error
 
 
-def drop_unused(settings: Settings, results: Collection[str], matching: Collection[str]) -> None:
-    """Remove the results and matching LUTs with other keys. Anything else in there stays."""
+def drop_unused(settings: Settings, results: Collection[str], luts: Collection[str]) -> None:
+    """Remove the results and LUTs with other keys. Anything else in there stays."""
     with suppress(OSError):
         for path in list(results_folder(settings).iterdir()):
             named = _OURS.fullmatch(path.name)
             if named and named[1] not in results and not path.is_dir():
                 path.unlink(missing_ok=True)
-        for path in list(matching_folder(settings).iterdir()):
-            if _KEY.fullmatch(path.name) and path.name not in matching and not path.is_symlink():
+        for path in list(luts_folder(settings).iterdir()):
+            if _KEY.fullmatch(path.name) and path.name not in luts and not path.is_symlink():
                 shutil.rmtree(path, ignore_errors=True)

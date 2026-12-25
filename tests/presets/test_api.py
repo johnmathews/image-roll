@@ -64,15 +64,27 @@ def test_the_page_gets_every_verdict_with_its_figures(reader: TestClient) -> Non
     assert body["running"] is None
     assert body["stopped"] is None
     assert datetime.fromisoformat(body["finished_at"]).tzinfo is not None
-    assert body["limits"] == {"typical": 2.0, "worst": 5.0}
-    assert [(each["name"], each["state"], each["unjudged"]) for each in body["presets"]] == [
-        (None, "passes", 0),
-        ("Green", "fails", 0),
-        ("Warm", "passes", 0),
+    assert body["limits"] == {
+        "typical": 3.0,
+        "worst": 8.0,
+        "badly": {"typical": 6.0, "worst": 16.0},
+        "one_in": 5,
+    }
+    figures = ("name", "state", "verdict", "count", "not_passing", "may_fail", "unjudged")
+    assert [tuple(each[key] for key in figures) for each in body["presets"]] == [
+        (None, "passes", "passes", 6, 0, 1, 0),
+        ("Green", "fails", "fails", 6, 1, 1, 0),
+        ("Warm", "passes", "passes", 6, 0, 1, 0),
     ]
-    (first, _) = named(body, "Green")["photos"]
-    assert set(first) == {"name", "state", "reason", "hint", "result"}
-    result = first["result"]
+    green = named(body, "Green")
+    assert set(green) == {*figures, "id", "remarks", "reason", "hint", "photos"}
+    assert green["remarks"] == []
+    assert [(each["name"], each["state"]) for each in green["photos"] if each["badly"]] == [
+        ("P2", "fails")
+    ]
+    bad = green["photos"][1]
+    assert set(bad) == {"name", "state", "badly", "reason", "hint", "result"}
+    result = bad["result"]
     assert result["typical"] == round(result["typical"], 1)
     assert set(result["spot"]) == {"across", "down", "side", "mean"}
     assert set(result["kinds"][0]) == {"name", "typical", "direction"}
@@ -106,7 +118,7 @@ def test_asking_changes_nothing_on_the_disk(shoot: Shoot) -> None:
     assert tree(shoot.settings.photos_root) == before
 
 
-@pytest.mark.parametrize("kind", ["ours", "lightroom", "seen", "over"])
+@pytest.mark.parametrize("kind", ["ours", "lightroom", "small", "seen", "over"])
 def test_a_picture_is_served_as_it_was_written(
     reader: TestClient, finished: Shoot, kind: str
 ) -> None:
@@ -117,11 +129,10 @@ def test_a_picture_is_served_as_it_was_written(
     assert answer.status_code == 200
     (path,) = results_folder(finished.settings).glob(f"{key}.{kind}.*")
     assert answer.content == path.read_bytes()
-    assert answer.headers["content-type"] == (
-        "image/jpeg" if kind in ("ours", "lightroom") else "image/png"
-    )
+    is_photo = kind in ("ours", "lightroom", "small")
+    assert answer.headers["content-type"] == ("image/jpeg" if is_photo else "image/png")
     assert answer.headers["cache-control"] == "private, no-cache"
-    if kind in ("ours", "lightroom"):
+    if is_photo:
         with Image.open(io.BytesIO(answer.content)) as picture:
             assert is_srgb(picture.info["icc_profile"])
     again = reader.get(
@@ -137,6 +148,8 @@ def test_a_picture_is_served_as_it_was_written(
         f"{'A' * 64}/ours",
         f"{'a' * 64}/json",
         f"{'a' * 64}/ours.jpg",
+        f"{'A' * 64}/small",
+        f"{'a' * 64}/small.jpg",
         f"{'a' * 64}/..%2f..%2fcheck",
         "..%2f..%2fcheck.json/ours",
         f"{'a' * 63}%0a/ours",
@@ -149,8 +162,9 @@ def test_no_other_file_can_be_asked_for(reader: TestClient, path: str) -> None:
     assert set(answer.json()) == {"error"}
 
 
-def test_a_picture_that_is_gone_is_said(reader: TestClient) -> None:
-    error_of(reader.get(f"/api/presets/pictures/{'a' * 64}/ours"), 404, "no_picture")
+@pytest.mark.parametrize("kind", ["ours", "small"])
+def test_a_picture_that_is_gone_is_said(reader: TestClient, kind: str) -> None:
+    error_of(reader.get(f"/api/presets/pictures/{'a' * 64}/{kind}"), 404, "no_picture")
 
 
 @pytest.mark.parametrize("what", ["the picture", "the folder"])
@@ -170,7 +184,8 @@ def test_a_link_out_of_the_results_is_not_followed(shoot: Shoot, what: str, tmp_
 
 def test_both_need_a_session_and_a_known_host(finished: Shoot) -> None:
     app = create_app(with_login(finished.settings), static_dir=None)
-    paths = ("/api/presets", f"/api/presets/pictures/{key_in(finished)}/ours")
+    pictures = f"/api/presets/pictures/{key_in(finished)}"
+    paths = ("/api/presets", f"{pictures}/ours", f"{pictures}/small")
     with TestClient(app, base_url=BASE_URL) as client:
         for path in paths:
             error_of(client.get(path), 401, "login_required")
@@ -200,20 +215,41 @@ def test_a_running_check_says_what_it_does_and_a_killed_one_that_it_is_not_done(
 
 def test_a_preset_without_photos_carries_its_reason(settings: Settings, empty: TestClient) -> None:
     settings.preset_check.mkdir()
-    bare = PresetCheck("id", "Warm", (), reason="No photo.", hint="Export 2.")
+    bare = PresetCheck("id", "Warm", (), ("A remark.",), reason="No photo.", hint="Export 2.")
     write_check(settings, Check(datetime.now(UTC), datetime.now(UTC), presets=(bare,)))
 
     assert empty.get("/api/presets").json()["presets"] == [
         {
             "id": "id",
             "name": "Warm",
-            "state": "photo_missing",
+            "state": "not_judged",
+            "verdict": None,
+            "count": 0,
+            "not_passing": 0,
+            "may_fail": 0,
             "unjudged": 0,
+            "remarks": ["A remark."],
             "reason": "No photo.",
             "hint": "Export 2.",
             "photos": [],
         }
     ]
+
+
+def test_a_photo_that_is_missing_or_waits_leaves_the_counts_true(
+    settings: Settings, empty: TestClient
+) -> None:
+    """A page can say "3 of 6 do not pass" while the check still runs."""
+    settings.preset_check.mkdir()
+    states = [State.PHOTO_MISSING, State.NOT_JUDGED, State.CHART_MISSING, State.WAITING]
+    photos = tuple(PhotoCheck(f"P{n}", state) for n, state in enumerate(states))
+    write_check(settings, Check(datetime.now(UTC), presets=(PresetCheck("id", "Warm", photos),)))
+
+    (found,) = empty.get("/api/presets").json()["presets"]
+
+    assert (found["count"], found["not_passing"], found["may_fail"]) == (4, 3, 0)
+    assert (found["verdict"], found["state"], found["unjudged"]) == (None, "waiting", 4)
+    assert not any(photo["badly"] for photo in found["photos"])
 
 
 def test_results_that_cannot_be_read_are_an_error_with_a_way_on(

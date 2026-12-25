@@ -1,4 +1,4 @@
-// The Presets page (mockup 261223-preset-comparison, option C): the store and its questions to
+// The Presets page (mockups 261223-preset-comparison, C, and 261225-preset-verdict, B): the store and its questions to
 // the server, the words of every state, the switch, the split, the map and the zoom, by key and
 // by press. These tests mount the real components.
 import { flushPromises, mount } from '@vue/test-utils'
@@ -10,6 +10,7 @@ import { ApiError } from '@/api/client'
 import type { Preset, PresetCheck, PresetPhoto, PresetResult, PresetState } from '@/api/types'
 import {
   firstPlace,
+  countOf,
   photoIn,
   pictureUrl,
   presetCounts,
@@ -50,7 +51,15 @@ const photo = (
   state: PresetState,
   found: PresetResult | null = null,
   why: Partial<PresetPhoto> = {},
-): PresetPhoto => ({ name, state, reason: null, hint: null, result: found, ...why })
+): PresetPhoto => ({
+  name,
+  state,
+  badly: false,
+  reason: null,
+  hint: null,
+  result: found,
+  ...why,
+})
 
 const preset = (
   name: string | null,
@@ -61,6 +70,12 @@ const preset = (
   id: name === null ? 'none' : `id-${name}`,
   name,
   state,
+  verdict: state === 'passes' || state === 'fails' ? state : null,
+  count: photos.length,
+  not_passing: photos.filter((each) => !['passes', 'waiting'].includes(each.state)).length,
+  // The server's number. The page never works it out.
+  may_fail: 1,
+  remarks: [],
   unjudged: photos.filter((each) => each.result === null).length,
   reason: null,
   hint: null,
@@ -69,14 +84,14 @@ const preset = (
 })
 
 const FAILING = result('b', {
-  typical: 4.6,
-  worst: 6,
+  typical: 7,
+  worst: 9.4,
   within: 0.1,
   seen: 0.64,
   over: 0.26,
   kinds: [
-    { name: 'yellows', typical: 5, direction: 'redder and paler' },
-    { name: 'greys', typical: 4.5, direction: null },
+    { name: 'yellows', typical: 8.2, direction: 'redder and paler' },
+    { name: 'greys', typical: 5.5, direction: null },
     { name: 'blues', typical: 0.9, direction: 'redder' },
     { name: 'reds', typical: 0.5, direction: null },
     { name: 'teals', typical: 0.1, direction: null },
@@ -88,21 +103,21 @@ const check = (overrides: Partial<PresetCheck> = {}): PresetCheck => ({
   running: null,
   finished_at: '2026-12-23T13:00:00+00:00',
   stopped: null,
-  limits: { typical: 2, worst: 5 },
+  limits: { typical: 3, worst: 8, badly: { typical: 6, worst: 16 }, one_in: 5 },
   presets: [
     preset(null, 'passes', [
       photo('DSCF4103', 'passes', result('0', { typical: 0.1, worst: 0.6 })),
       photo('DSCF4112', 'passes', result('1')),
     ]),
-    preset('Clean sky', 'photo_missing', [
+    preset('Clean sky', 'passes', [
       photo('DSCF4103', 'passes', result('2')),
       photo('DSCF4112', 'photo_missing'),
     ]),
     preset('Faded green', 'fails', [
-      photo('DSCF4103', 'fails', FAILING),
+      photo('DSCF4103', 'fails', FAILING, { badly: true }),
       photo('DSCF4112', 'passes', result('c')),
     ]),
-    preset('Soft mono', 'not_judged', [
+    preset('Soft mono', 'passes', [
       photo('DSCF4103', 'passes', result('4')),
       photo('DSCF4112', 'not_judged', null, {
         reason: 'DSCF4112: the two pictures do not show the same photo.',
@@ -155,6 +170,9 @@ const act = (name: string): HTMLButtonElement =>
   document.querySelector<HTMLButtonElement>(`[data-act="${name}"]`)!
 const shows = (): string | undefined => part('photo-box').dataset.shows
 const title = (): string => said(part('photo-title'))
+/** The names in the title, without the two verdicts. */
+const names = (): string =>
+  [...part('photo-title').children].map((line) => said(line.children[0]!)).join(' ')
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -163,6 +181,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const wrapper of mounted.splice(0)) wrapper.unmount()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 describe('what the page works out', () => {
@@ -178,23 +197,65 @@ describe('what the page works out', () => {
   })
 
   it('counts no verdict as not finished, and No preset as no preset', () => {
-    expect(presetCounts(check())).toEqual({ presets: 3, pass: 0, fail: 1, unfinished: 2 })
+    expect(presetCounts(check())).toEqual({ presets: 3, pass: 2, fail: 1, unfinished: 0 })
+    const more = [...check().presets, preset('New', 'waiting', []), preset('Odd', 'not_judged', [])]
+    expect(presetCounts(check({ presets: more }))).toEqual({
+      presets: 5,
+      pass: 2,
+      fail: 1,
+      unfinished: 2,
+    })
+  })
+
+  it('counts what the word before the count says', () => {
+    const five = (...states: PresetState[]) => states.map((state, at) => photo(`P${at}`, state))
+    const bad = photo('P9', 'fails', FAILING, { badly: true })
+    const some = five('passes', 'passes', 'fails', 'photo_missing')
+    expect(countOf(preset('A', 'passes', some))).toEqual({ n: 2, of: 4 })
+    // Two do not pass, and one may.
+    expect(countOf(preset('A', 'fails', some))).toEqual({ n: 2, of: 4 })
+    expect(countOf(preset('A', 'fails', [bad, ...five('passes', 'passes')]))).toEqual({ badly: 1 })
+    expect(countOf(preset('A', 'fails', [bad, ...some]))).toEqual({ n: 3, of: 5 })
+    expect(countOf(preset('A', 'waiting', five('passes', 'fails', 'waiting')))).toEqual({
+      n: 2,
+      of: 3,
+    })
+    expect(countOf(preset('A', 'not_judged', five('not_judged')))).toBeNull()
+    expect(countOf(preset(null, 'fails', [bad, ...some]))).toEqual({ n: 2, of: 5 })
+    expect(countOf(preset(null, 'fails', [bad, ...five('passes', 'waiting')]))).toEqual({
+      n: 2,
+      of: 3,
+    })
   })
 
   it('opens at the first failure, else at the first preset', () => {
     expect(firstPlace(check())).toEqual({ preset: 2, photo: 0 })
     expect(firstPlace(check({ presets: check().presets.slice(0, 2) }))).toEqual({
       preset: 1,
-      photo: 0,
+      photo: 1,
     })
     expect(firstPlace(check({ presets: [] }))).toEqual({ preset: 0, photo: 0 })
+  })
+
+  it('opens at a bad photo before one that fails, and at that before one not compared', () => {
+    const photos = [
+      photo('a', 'passes'),
+      photo('b', 'not_judged'),
+      photo('c', 'fails'),
+      photo('d', 'fails', FAILING, { badly: true }),
+    ]
+    const at = (some: PresetPhoto[]) => firstPlace(check({ presets: [preset('A', 'fails', some)] }))
+    expect(at(photos).photo).toBe(3)
+    expect(at(photos.slice(0, 3)).photo).toBe(2)
+    expect(at(photos.slice(0, 2)).photo).toBe(1)
+    expect(at(photos.slice(0, 1)).photo).toBe(0)
   })
 
   it('keeps the place in a newer check, by what it is and not by where it was', () => {
     const now = check({ presets: [preset('New', 'waiting', []), ...check().presets] })
     expect(samePlace(check(), { preset: 2, photo: 1 }, now)).toEqual({ preset: 3, photo: 1 })
     const fewer = check({ presets: check().presets.slice(0, 2) })
-    expect(samePlace(check(), { preset: 2, photo: 1 }, fewer)).toEqual({ preset: 1, photo: 0 })
+    expect(samePlace(check(), { preset: 2, photo: 1 }, fewer)).toEqual({ preset: 1, photo: 1 })
   })
 
   it('tells two photos of one name apart by their place', () => {
@@ -244,12 +305,13 @@ describe('the page', () => {
     await open()
     expect(document.activeElement).toBe(document.getElementById('presets-title'))
     expect(said(document.getElementById('presets-title')!)).toBe('lightroom-exports')
-    expect(said(part('counts'))).toBe('3presets0pass1fails2not finished')
-    expect(title()).toBe('Faded green DSCF4103')
-    expect(said(part('verdict'))).toBe('Fails')
-    expect(said(part('scores'))).toContain(
-      'Typical4.6Visible at a glance · over the limit of 2. Half of the photo differs by no more than this.',
-    )
+    expect(said(part('counts'))).toBe('3presets2pass1fails0not finished')
+    expect(title()).toBe('Faded green Fails 1 badly DSCF4103 Fails badly')
+    const scores = [...part('scores').querySelectorAll('[data-part="meter"]')].map(said)
+    expect(scores).toEqual([
+      'Typical7.0Another colour · more than twice the limit of 3. Half of the photo differs by no more than this.',
+      'Worst spots9.4Another colour · over the limit of 8. 95% of the photo differs by no more than this.',
+    ])
     expect(said(part('plain'))).toBe(
       'With no preset this photo has 0.1 and 0.6: it passes. The preset is the cause.',
     )
@@ -259,8 +321,8 @@ describe('the page', () => {
     await open()
     const rows = [...part('where').querySelectorAll('dl > div')].map(said)
     expect(rows).toEqual([
-      'Yellowsimage-roll is redder and paler5.0',
-      'Greys4.5',
+      'Yellowsimage-roll is redder and paler8.2',
+      'Greys5.5',
       'Blues0.9',
       'Reds0.5',
     ])
@@ -270,47 +332,44 @@ describe('the page', () => {
     await open()
     const words = [...document.querySelectorAll('[data-part="preset"]')].map(said)
     expect(words).toEqual([
-      'No preset2 of 2',
-      'Clean skyExport missing',
-      'Faded greenFails',
-      'Soft monoNot judged',
+      'No preset 2 of 2',
+      'Clean sky Passes 1 of 2',
+      'Faded green Fails 1 badly',
+      'Soft mono Passes 1 of 2',
     ])
     expect(document.querySelectorAll('[data-part="preset"][aria-pressed="true"]')).toHaveLength(1)
   })
 
   it('draws a name as text, whatever it holds', async () => {
     const name = '<img src=x onerror=alert(1)>'
-    await open(check({ presets: [preset(name, 'fails', [photo(name, 'fails', FAILING)])] }))
-    expect(title()).toBe(`${name} ${name}`)
+    await open(check({ presets: [preset(name, 'passes', [photo(name, 'fails', FAILING)])] }))
+    expect(names()).toBe(`${name} ${name}`)
     expect(document.querySelector('img[src="x"]')).toBeNull()
   })
 
   it.each([
     ['Clean sky', 'Export missing', 'No export', 'DSCF4112 has no export with Clean sky'],
-    ['Soft mono', 'Not judged', 'Not judged', 'the two pictures do not show the same photo'],
-  ])(
-    'says why a photo of %s has no verdict, and shows no picture',
-    async (name, word, box, why) => {
-      const wrapper = await open()
-      const buttons = wrapper.findAll('[data-part="preset"]')
-      await buttons.find((each) => each.text().startsWith(name))!.trigger('click')
-      await wrapper.findAll('[data-part="photo"]')[1]!.trigger('click')
-      expect(said(part('verdict'))).toBe(word)
-      expect(part('verdict').className).not.toContain('bg-ink')
-      expect(said(part('no-photo'))).toBe(box)
-      expect(said(part('why'))).toContain(why)
-      expect(has('photo-box')).toBe(false)
-      expect(has('scores')).toBe(false)
-      expect(
-        [...part('view-tools').querySelectorAll('button')].every((each) => each.disabled),
-      ).toBe(true)
-    },
-  )
+    ['Soft mono', 'Not compared', 'Not compared', 'the two pictures do not show the same photo'],
+  ])('says why a photo of %s has no result, and shows no picture', async (name, word, box, why) => {
+    const wrapper = await open()
+    const buttons = wrapper.findAll('[data-part="preset"]')
+    await buttons.find((each) => each.text().startsWith(name))!.trigger('click')
+    await wrapper.findAll('[data-part="photo"]')[1]!.trigger('click')
+    expect(said(part('of-photo'))).toBe(`DSCF4112 ${word}`)
+    expect(part('of-photo').innerHTML).not.toContain('bg-ink')
+    expect(said(part('no-photo'))).toBe(box)
+    expect(said(part('why'))).toContain(why)
+    expect(has('photo-box')).toBe(false)
+    expect(has('scores')).toBe(false)
+    expect([...part('view-tools').querySelectorAll('button')].every((each) => each.disabled)).toBe(
+      true,
+    )
+  })
 
   it('says Rendering only while a check runs, and Not finished when it stopped', async () => {
     const waiting = [preset('Low lamp', 'waiting', [photo('DSCF4121', 'waiting')])]
     await open(check({ presets: waiting, running: 'fitting', finished_at: null }))
-    expect(said(part('verdict'))).toBe('Rendering')
+    expect(title()).toBe('Low lamp Rendering 0 of 1 DSCF4121 Rendering')
     expect(said(part('said'))).toBe('A preset check is running. This page updates by itself.')
     expect(said(part('why'))).toContain('image-roll is matching its colours to Lightroom’s.')
 
@@ -323,7 +382,7 @@ describe('the page', () => {
     )
     document.getElementById('presets-look')!.click()
     await flushPromises()
-    expect(said(part('verdict'))).toBe('Not finished')
+    expect(title()).toBe('Low lamp Not finished 0 of 1 DSCF4121 Not finished')
     const alert = document.querySelector('#presets-stopped, [role="alert"]')!
     expect(said(alert)).toContain('The disk is full. Make room.')
   })
@@ -347,7 +406,7 @@ describe('the page', () => {
     document.getElementById('presets-look')!.click()
     await flushPromises()
     expect(said(document.querySelector('[role="alert"]')!)).toContain('from before')
-    expect(title()).toBe('Faded green DSCF4103')
+    expect(names()).toBe('Faded green DSCF4103')
   })
 
   it('shows the server’s reason when the first question fails, and asks again', async () => {
@@ -360,7 +419,404 @@ describe('the page', () => {
     fake.getPresets.mockResolvedValue(check())
     await wrapper.find('[role="alert"] button').trigger('click')
     await flushPromises()
-    expect(title()).toBe('Faded green DSCF4103')
+    expect(names()).toBe('Faded green DSCF4103')
+  })
+})
+
+describe('the verdict and its reasons', () => {
+  /** A preset of 15 photos: the first ones as given, the rest pass. */
+  const fifteen = (
+    state: PresetState,
+    some: PresetPhoto[],
+    why: Partial<Preset> = {},
+    name: string | null = 'Warm evening',
+  ): Preset =>
+    preset(
+      name,
+      state,
+      [
+        ...some,
+        ...Array.from({ length: 15 - some.length }, (_, at) =>
+          photo(`DSCF42${10 + at}`, 'passes', result('c')),
+        ),
+      ],
+      { may_fail: 3, ...why },
+    )
+  const fails = (name: string) => photo(name, 'fails', result('f', { typical: 4.2, worst: 7 }))
+  const bad = (name: string, found: Partial<PresetResult> = { typical: 7, worst: 9.4 }) =>
+    photo(name, 'fails', result('b', found), { badly: true })
+  const waits = (n: number) =>
+    Array.from({ length: n }, (_, at) => photo(`DSCF43${10 + at}`, 'waiting'))
+  const only = (each: Preset, more: Partial<PresetCheck> = {}) =>
+    open(check({ presets: [each], ...more }))
+  const heading = (name: string): string => said(part(name).querySelector('h3')!)
+  const items = (name: string): string[] =>
+    [...part(name).querySelectorAll('li, [data-part="fact"]')].map(said)
+
+  it('says that a preset passes with photos that fail, and which one is on screen', async () => {
+    await only(fifteen('passes', [fails('DSCF4142'), fails('DSCF4155')]))
+    expect(title()).toBe('Warm evening Passes 13 of 15 DSCF4142 Fails')
+    expect(said(part('preset'))).toBe('Warm evening Passes 13 of 15')
+    expect(heading('reasons')).toBe('Why Warm evening passes')
+    expect(items('reasons')).toEqual(['2 photos fail. Up to 3 of 15 may.', 'None fails badly.'])
+  })
+
+  it('counts what fails when that is too many', async () => {
+    await only(fifteen('fails', ['a', 'b', 'c', 'd', 'e'].map(fails)))
+    expect(title()).toBe('Warm evening Fails 5 of 15 a Fails')
+    expect(heading('reasons')).toBe('Why Warm evening fails')
+    expect(items('reasons')).toEqual(['5 photos fail. Up to 3 of 15 may.', 'None fails badly.'])
+  })
+
+  it('names a bad photo with the score and the limit that make it one', async () => {
+    await only(fifteen('fails', [bad('DSCF4121')]))
+    expect(title()).toBe('Warm evening Fails 1 badly DSCF4121 Fails badly')
+    expect(items('reasons')).toEqual([
+      'DSCF4121 fails badly: Typical is 7.0, over 6.',
+      'No photo may fail badly.',
+    ])
+  })
+
+  it('names three bad photos at most, and says how many photos fail when that is too many', async () => {
+    const worst = { typical: 2, worst: 17.4 }
+    await only(fifteen('fails', [bad('a', worst), bad('b'), bad('c'), bad('d'), bad('e')]))
+    expect(title()).toBe('Warm evening Fails 5 of 15 a Fails badly')
+    expect(items('reasons')).toEqual([
+      'a fails badly: Worst spots is 17.4, over 16.',
+      'b fails badly: Typical is 7.0, over 6.',
+      'c fails badly: Typical is 7.0, over 6.',
+      '2 more photos fail badly.',
+      'No photo may fail badly.',
+      '5 photos fail. Up to 3 of 15 may.',
+    ])
+  })
+
+  it('counts a photo without a comparison and one without an export as failing', async () => {
+    const lost = photo('DSCF4146', 'not_judged', null, { reason: 'They show two photos.' })
+    await only(fifteen('passes', [fails('DSCF4142'), lost, photo('DSCF4150', 'photo_missing')], {}))
+    expect(title()).toBe('Warm evening Passes 12 of 15 DSCF4142 Fails')
+    expect(items('reasons')).toEqual([
+      '1 photo fails.',
+      '1 photo can’t be compared, and counts as failing.',
+      '1 photo has no export, and counts as failing.',
+      'That makes 3. Up to 3 of 15 may.',
+      'None fails badly.',
+    ])
+  })
+
+  it('counts an export that is missing when nothing else fails', async () => {
+    await only(fifteen('passes', [photo('DSCF4150', 'photo_missing')]))
+    expect(title()).toBe('Warm evening Passes 14 of 15 DSCF4150 Export missing')
+    expect(items('reasons')).toEqual([
+      '1 photo has no export, and counts as failing.',
+      'That makes 1. Up to 3 of 15 may.',
+      'None fails badly.',
+    ])
+  })
+
+  it('says "so far" while the check runs, and gives a verdict that comes early', async () => {
+    const running = { running: 'judging', finished_at: null } as const
+    await only(fifteen('waiting', [fails('DSCF4108'), ...waits(6)]), running)
+    expect(title()).toBe('Warm evening Rendering 9 of 15 DSCF4108 Fails')
+    expect(heading('reasons')).toBe('Warm evening has no verdict yet')
+    expect(items('reasons')).toEqual([
+      '9 of 15 photos are done.',
+      '1 photo fails so far. Up to 3 of 15 may.',
+      'None fails badly so far.',
+    ])
+
+    fake.getPresets.mockResolvedValue(
+      check({ presets: [fifteen('fails', [bad('DSCF4108'), ...waits(6)])], ...running }),
+    )
+    document.getElementById('presets-look')!.click()
+    await flushPromises()
+    expect(title()).toBe('Warm evening Fails 1 badly DSCF4108 Fails badly')
+    expect(items('reasons')[0]).toBe('9 of 15 photos are done.')
+  })
+
+  it('shows the remarks on a preset as items of the same list, whatever the verdict', async () => {
+    const remarks = ['Warm evening uses Clarity.', 'The chart needed --correct.']
+    await only(fifteen('passes', [], { remarks }))
+    expect(items('reasons')).toEqual([
+      'No photo fails. Up to 3 of 15 may.',
+      'None fails badly.',
+      ...remarks,
+    ])
+    fake.getPresets.mockResolvedValue(
+      check({ presets: [fifteen('not_judged', [], { remarks, reason: 'The chart is off.' })] }),
+    )
+    document.getElementById('presets-look')!.click()
+    await flushPromises()
+    expect(heading('reasons')).toBe('Warm evening has no verdict')
+    expect(items('reasons')).toEqual(['The chart is off.', ...remarks])
+  })
+
+  it('gives a reason that is the preset’s once, and a photo’s own beside it', async () => {
+    const reason = 'The chart is off.'
+    const all = [
+      photo('a', 'not_judged', null, { reason }),
+      photo('b', 'not_judged', null, { reason: 'It is no TIFF.', hint: 'Export it again.' }),
+    ]
+    await only(preset('Warm evening', 'not_judged', all, { reason, hint: 'Export the chart.' }))
+    expect(title()).toBe('Warm evening Not judged a Not compared')
+    expect(said(part('reasons'))).toBe(`Warm evening has no verdict${reason}Export the chart.`)
+    expect(has('why')).toBe(false)
+    await press('l')
+    expect(said(part('why'))).toBe('b can’t be comparedIt is no TIFF.Export it again.')
+
+    const charts = [photo('a', 'chart_missing')]
+    fake.getPresets.mockResolvedValue(
+      check({ presets: [preset('Warm evening', 'chart_missing', charts, { reason })] }),
+    )
+    document.getElementById('presets-look')!.click()
+    await flushPromises()
+    expect(title()).toBe('Warm evening Chart missing a Chart missing')
+    expect(has('why')).toBe(false)
+  })
+
+  it('says of each photo that it has no export when none of them has one', async () => {
+    const reason = 'The folder holds no export of a photo.'
+    const all = [photo('a', 'photo_missing'), photo('b', 'photo_missing')]
+    await only(preset('Warm evening', 'not_judged', all, { reason, hint: 'Export the photos.' }))
+    expect(said(part('reasons'))).toBe(`Warm evening has no verdict${reason}Export the photos.`)
+    for (const name of ['a', 'b']) {
+      expect(names()).toBe(`Warm evening ${name}`)
+      expect(said(part('why').querySelector('h3')!)).toBe(`${name} has no export with Warm evening`)
+      expect(said(part('hint'))).toMatch(/^Export the photo under its own name/)
+      await press('l')
+    }
+  })
+
+  it('never gives No preset the look of a verdict while a photo of it waits', async () => {
+    for (const verdict of ['passes', 'fails'] as const) {
+      const some = [photo('a', verdict, result('c')), photo('b', 'waiting')]
+      await only(preset(null, verdict, some), { running: 'judging', finished_at: null })
+      const word = part('of-preset').querySelector('[data-part="verdict"]')!
+      expect(said(word)).toBe('Rendering')
+      expect([...word.classList]).toContain('text-ink-secondary')
+      expect([...word.classList]).not.toContain('label-small')
+      mounted.pop()!.unmount()
+      setActivePinia(createPinia())
+    }
+  })
+
+  it('counts No preset and never judges it', async () => {
+    await only(fifteen('fails', ['a', 'b', 'c', 'd'].map(fails), {}, null))
+    expect(title()).toBe('No preset 11 of 15 pass a Fails')
+    expect(said(part('preset'))).toBe('No preset 11 of 15')
+    expect(has('reasons')).toBe(false)
+    expect(has('rule')).toBe(true)
+  })
+
+  it('takes every number from the check: other limits change every one of them', async () => {
+    const limits = { typical: 2.5, worst: 7, badly: { typical: 9, worst: 19 }, one_in: 4 }
+    const odd = result('b', { typical: 9.1, worst: 18, within: 0.1, seen: 0.64, over: 0.26 })
+    const photos = [photo('a', 'fails', odd, { badly: true }), photo('b', 'passes', result('c'))]
+    const one = preset('Warm evening', 'fails', photos, { count: 40, may_fail: 10 })
+    await only(one, { limits })
+    await press('d')
+
+    expect(items('reasons')[0]).toBe('a fails badly: Typical is 9.1, over 9.')
+    expect(items('rule')).toEqual([
+      'At most 1 in 4 photos fail: 10 of 40.',
+      'No photo fails badly.',
+      'A photo that can’t be compared, or has no export, counts as failing.',
+      'Typical is 2.5 or less.',
+      'Worst spots is 7 or less.',
+      'It fails badly when Typical is over 9, or Worst spots over 19.',
+    ])
+    const meters = [...part('scores').querySelectorAll('[data-part="meter"]')]
+    expect(meters.map(said)).toEqual([
+      expect.stringContaining('over 9, where a photo fails badly.'),
+      expect.stringContaining('over the limit of 7.'),
+    ])
+    expect(meters.map((each) => each.querySelector('i')!.style.left)).toEqual(['25%', '70%'])
+    expect([...part('map-legend').querySelectorAll('li')].map(said)).toEqual([
+      '2.5 or less, 10% of the photo',
+      '2.5 to 7, 64%',
+      'Over 7, 26%',
+    ])
+    // Nowhere on the page is one of the limits of now.
+    const page = said(part('presets')).replace(/What the scores mean.*/, '')
+    expect(page).not.toMatch(/\b(3|8|6|16) or less|over (6|16|3|8)\b|1 in 5|Over 8|3 to 8/)
+  })
+
+  it('has the rule before the first check, without a preset’s share', async () => {
+    await open(check({ presets: [], finished_at: null }))
+    expect(items('rule')[0]).toBe('At most 1 in 5 photos fail.')
+    expect(said(part('scores-means'))).not.toContain('or less')
+  })
+})
+
+describe('the row of photos', () => {
+  const row = (): HTMLElement => part('photo-row')
+  const buttons = (): HTMLButtonElement[] => [
+    ...row().querySelectorAll<HTMLButtonElement>('button'),
+  ]
+
+  /** jsdom lays nothing out: 98px a photo in a row of 366px, as on a phone. */
+  function layOut(): void {
+    for (const [name, get] of [
+      ['clientWidth', () => 366],
+      ['offsetWidth', () => 94],
+      [
+        'offsetLeft',
+        function (this: HTMLElement) {
+          return 4 + 98 * [...(this.parentElement?.children ?? [])].indexOf(this)
+        },
+      ],
+    ] as const) {
+      vi.spyOn(HTMLElement.prototype, name, 'get').mockImplementation(get)
+    }
+  }
+  const many = (state: PresetState = 'passes', name = 'Warm'): Preset =>
+    preset(
+      name,
+      state,
+      Array.from({ length: 15 }, (_, at) => photo(`P${at + 1}`, 'passes', result('c'))),
+    )
+
+  it('has each photo with its small picture, its name and its word', async () => {
+    await open()
+    expect(row().getAttribute('role')).toBe('group')
+    expect(row().getAttribute('aria-label')).toBe('Photos')
+    expect(buttons().map(said)).toEqual(['DSCF4103 Fails badly', 'DSCF4112 Passes'])
+    expect(buttons().map((each) => each.getAttribute('aria-pressed'))).toEqual(['true', 'false'])
+    const small = buttons().map((each) => each.querySelector('img')!)
+    expect(small.map((each) => each.getAttribute('src'))).toEqual([
+      `/api/presets/pictures/${key('b')}/small`,
+      `/api/presets/pictures/${key('c')}/small`,
+    ])
+    expect(small.every((each) => each.alt === '')).toBe(true)
+  })
+
+  it('leaves the place empty when there is no picture, or none that loads', async () => {
+    await open()
+    await press('k')
+    expect(names()).toBe('Clean sky DSCF4103')
+    expect(said(buttons()[1]!)).toBe('DSCF4112 Export missing')
+    expect(buttons().map((each) => each.querySelectorAll('img').length)).toEqual([1, 0])
+    buttons()[0]!.querySelector('img')!.dispatchEvent(new Event('error'))
+    await flushPromises()
+    expect(buttons()[0]!.querySelector('img')).toBeNull()
+    expect(buttons()[0]!.querySelector('[data-part="small"]')!.className).toContain('border')
+    expect(said(buttons()[0]!)).toBe('DSCF4103 Passes')
+    expect(shows()).toBe('ours')
+  })
+
+  /** Another answer of the server, asked for by the button. */
+  async function answers(next: PresetCheck): Promise<void> {
+    fake.getPresets.mockResolvedValue(next)
+    document.getElementById('presets-look')!.click()
+    await flushPromises()
+  }
+  const small = (at = 0): HTMLImageElement | null => buttons()[at]!.querySelector('img')
+  const fault = async (): Promise<void> => {
+    small()!.dispatchEvent(new Event('error'))
+    await flushPromises()
+    expect(small()).toBeNull()
+  }
+
+  it('asks for a small picture that failed once more when the check ends', async () => {
+    await open(check({ running: 'judging', finished_at: null }))
+    await fault()
+    await answers(check())
+    expect(small()?.getAttribute('src')).toBe(`/api/presets/pictures/${key('b')}/small`)
+    await fault()
+    await answers(check({ finished_at: '2026-12-23T14:00:00+00:00' }))
+    expect(small()).toBeNull()
+  })
+
+  it('leaves a small picture that failed alone while the check runs, until its result is new', async () => {
+    const running = (found: PresetResult) =>
+      check({
+        running: 'judging',
+        finished_at: null,
+        presets: [preset('Warm evening', 'fails', [photo('a', 'fails', found)])],
+      })
+    await open(running(FAILING))
+    await fault()
+    for (let times = 0; times < 3; times += 1) {
+      await answers(running(FAILING))
+      expect(small()).toBeNull()
+    }
+    await answers(running(result('d')))
+    expect(small()?.getAttribute('src')).toBe(`/api/presets/pictures/${key('d')}/small`)
+  })
+
+  it('never shows one photo’s picture in the place of another’s', async () => {
+    await open()
+    const before = small()!
+    await press('k')
+    expect(names()).toBe('Clean sky DSCF4103')
+    // A browser keeps what an <img> shows until its next picture is there.
+    expect(small()).not.toBe(before)
+  })
+
+  it('draws what counts as failing darker than what passes or waits', async () => {
+    const states = ['passes', 'waiting', 'not_judged', 'photo_missing'] as const
+    const photos = states.map((state) =>
+      photo(state, state, state === 'passes' ? result('c') : null),
+    )
+    await open(check({ presets: [preset('Warm evening', 'passes', photos)] }))
+    const words = buttons().map((each) => each.querySelector('[data-part="verdict"]')!)
+    expect(
+      words.map((each) => [said(each), [...each.classList].find((is) => /^text-/.test(is))]),
+    ).toEqual([
+      ['Passes', 'text-ink-secondary'],
+      ['Not finished', 'text-ink-secondary'],
+      ['Not compared', 'text-ink'],
+      ['Export missing', 'text-ink'],
+    ])
+  })
+
+  it('shows the photo it opens on, and shows it again when a phone is turned', async () => {
+    layOut()
+    const warm = many('fails')
+    warm.photos[14] = photo('P15', 'fails', FAILING)
+    await open(check({ presets: [warm] }))
+    expect(names()).toBe('Warm P15')
+    expect(row().scrollLeft).toBe(1376 - 136)
+
+    // The address bar changes the height alone: a row that somebody scrolled stays.
+    row().scrollLeft = 0
+    window.dispatchEvent(new Event('resize'))
+    expect(row().scrollLeft).toBe(0)
+    vi.stubGlobal('innerWidth', window.innerWidth - 200)
+    window.dispatchEvent(new Event('resize'))
+    vi.unstubAllGlobals()
+    expect(row().scrollLeft).toBe(1376 - 136)
+  })
+
+  it('brings the photo on screen into view, and only when it is out of it', async () => {
+    layOut()
+    await open(check({ presets: [many(), many('passes', 'Cold')] }))
+    for (let times = 0; times < 2; times += 1) await press('l')
+    expect(row().scrollLeft).toBe(0)
+    await press('l')
+    // P4 is cut off at the edge: 298 to 392 of 366. It goes to the middle.
+    expect(row().scrollLeft).toBe(298 - (366 - 94) / 2)
+    buttons()[14]!.click()
+    await flushPromises()
+    expect(names()).toBe('Warm P15')
+    expect(row().scrollLeft).toBe(1376 - 136)
+    row().scrollLeft = 0
+    await press('j')
+    expect(names()).toBe('Cold P15')
+    expect(row().scrollLeft).toBe(1376 - 136)
+  })
+
+  it('leaves a row that somebody scrolled where it is when only new results come', async () => {
+    layOut()
+    await open(check({ presets: [many()] }))
+    row().scrollLeft = 700
+    fake.getPresets.mockResolvedValue(
+      check({ presets: [many()], finished_at: '2026-12-23T14:00:00+00:00' }),
+    )
+    document.getElementById('presets-look')!.click()
+    await flushPromises()
+    expect(said(part('said'))).toBe('New results.')
+    expect(row().scrollLeft).toBe(700)
   })
 })
 
@@ -409,20 +865,20 @@ describe('the questions to the server', () => {
       check({
         presets: [
           preset(null, 'passes', [photo('DSCF4103', 'passes', result('0'))]),
-          preset('Warm', 'photo_missing', [], why),
+          preset('Warm', 'not_judged', [], why),
         ],
       }),
     )
-    expect(title()).toBe('Warm')
-    expect(said(part('verdict'))).toBe('Export missing')
+    expect(title()).toBe('Warm Not judged')
     expect(document.querySelectorAll('[data-part="preset"]')).toHaveLength(2)
-    expect(said(part('no-photo'))).toBe('No export')
-    expect(said(part('why'))).toBe(`Warm has no photos${why.reason}${why.hint}`)
+    expect(said(part('no-photo'))).toBe('No photos')
+    expect(said(part('reasons'))).toBe(`Warm has no photos${why.reason}${why.hint}`)
+    expect(has('why')).toBe(false)
     expect(document.querySelectorAll('[data-part="view-tools"] button:enabled')).toHaveLength(0)
     await press('l')
-    expect(title()).toBe('Warm')
+    expect(names()).toBe('Warm')
     await press('k')
-    expect(title()).toBe('No preset DSCF4103')
+    expect(title()).toBe('No preset 1 of 1 pass DSCF4103 Passes')
     expect(shows()).toBe('ours')
   })
 
@@ -438,7 +894,7 @@ describe('the questions to the server', () => {
     )
     const before = part('photo-box').style.aspectRatio
     await press('j')
-    expect(title()).toBe('Soft mono DSCF4103')
+    expect(names()).toBe('Soft mono DSCF4103')
     expect(before).not.toBe('')
     expect(part('no-photo').style.aspectRatio).toBe(before)
   })
@@ -446,19 +902,19 @@ describe('the questions to the server', () => {
   it('says what goes on when the only preset has no photos yet', async () => {
     const first = [preset(null, 'waiting', [])]
     await open(check({ presets: first, finished_at: null, running: 'fitting' }))
-    expect(title()).toBe('No preset')
-    expect(said(part('preset'))).toBe('No presetRendering')
-    expect(said(part('why'))).toContain('No photo is judged yet')
-    expect(said(part('why'))).toContain('matching its colours')
+    expect(title()).toBe('No preset Rendering')
+    expect(said(part('preset'))).toBe('No preset Rendering')
+    expect(said(part('reasons'))).toContain('No photo is judged yet')
+    expect(said(part('reasons'))).toContain('matching its colours')
     fake.getPresets.mockResolvedValue(
       check({ presets: first, finished_at: null, stopped: { message: 'Stopped.', hint: null } }),
     )
     document.getElementById('presets-look')!.click()
     await flushPromises()
-    expect(said(part('why'))).toBe(
+    expect(said(part('reasons'))).toBe(
       'No photo is judged yetRun the preset check again on the server.',
     )
-    expect(said(part('preset'))).toBe('No presetNot finished')
+    expect(said(part('preset'))).toBe('No preset Not finished')
   })
 
   it('says whether the button found anything new', async () => {
@@ -473,7 +929,7 @@ describe('the questions to the server', () => {
     expect(said(part('said'))).toBe('New results.')
     // The line stands above the photo: without it "Next photo" would move from under a thumb.
     await press('l')
-    expect(title()).toBe('Faded green DSCF4112')
+    expect(names()).toBe('Faded green DSCF4112')
     expect(said(part('said'))).toBe('New results.')
   })
 })
@@ -482,17 +938,17 @@ describe('the keys', () => {
   it('moves by photo with L and H and by preset with J and K, and focuses the title', async () => {
     await open()
     await press('l')
-    expect(title()).toBe('Faded green DSCF4112')
+    expect(names()).toBe('Faded green DSCF4112')
     expect(document.activeElement).toBe(part('photo-title'))
     await press('ArrowRight')
-    expect(title()).toBe('Faded green DSCF4112')
+    expect(names()).toBe('Faded green DSCF4112')
     await press('j')
-    expect(title()).toBe('Soft mono DSCF4112')
+    expect(names()).toBe('Soft mono DSCF4112')
     await press('ArrowUp')
     await press('k')
-    expect(title()).toBe('Clean sky DSCF4112')
+    expect(names()).toBe('Clean sky DSCF4112')
     await press('h')
-    expect(title()).toBe('Clean sky DSCF4103')
+    expect(names()).toBe('Clean sky DSCF4103')
   })
 
   it('switches with a short press of F, and looks and lets go with a long one', async () => {
@@ -540,7 +996,7 @@ describe('the keys', () => {
 
     slider.focus()
     await press('ArrowRight')
-    expect(title()).toBe('Faded green DSCF4103')
+    expect(names()).toBe('Faded green DSCF4103')
     await press('s')
     expect(shows()).toBe('ours')
     expect(has('split-at')).toBe(false)
@@ -560,7 +1016,7 @@ describe('the keys', () => {
     part('split-at').focus()
     // To a photo with nothing to split.
     await press('j')
-    expect(title()).toBe('Soft mono DSCF4112')
+    expect(names()).toBe('Soft mono DSCF4112')
     expect(document.activeElement).toBe(part('photo-title'))
   })
 
@@ -571,9 +1027,9 @@ describe('the keys', () => {
     expect(shows()).toBe('map')
     expect(has('split-at')).toBe(false)
     expect([...part('map-legend').querySelectorAll('li')].map(said)).toEqual([
-      '2 or less, 10% of the photo',
-      '2 to 5, 64%',
-      'Over 5, 26%',
+      '3 or less, 10% of the photo',
+      '3 to 8, 64%',
+      'Over 8, 26%',
     ])
     expect(document.querySelectorAll('.preset-mask')).toHaveLength(2)
     await press('l')
@@ -587,7 +1043,7 @@ describe('the keys', () => {
     const whole = at()
     await press('ArrowRight', { shiftKey: true })
     expect(at()).toBe(whole)
-    expect(title()).toBe('Faded green DSCF4103')
+    expect(names()).toBe('Faded green DSCF4103')
     await press('w')
     expect(said(part('zoom'))).toBe('4×')
     expect(at()).toBe('scale(4) translate(20%, -10%)')

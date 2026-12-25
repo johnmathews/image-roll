@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
- * The Presets page (components/PresetsScreen/README.md, mockup 261223-preset-comparison, C):
- * how well image-roll copies each Lightroom preset, by the last preset check. A row of presets
- * with their verdicts, the photos of the one on screen, and one photo compared in one place.
+ * The Presets page (components/PresetsScreen/README.md, mockups 261223-preset-comparison, C, and
+ * 261225-preset-verdict, B): how well image-roll copies each Lightroom preset, by the last
+ * preset check. The presets with their verdicts, the photos of the one on screen as a row of
+ * small pictures, and one photo compared in one place.
  *
  * The page reads results and starts nothing: `image-roll presets check` runs on the server
  * (docs/presets.md §7).
@@ -16,6 +17,8 @@ import FactList from '@/components/FactList.vue'
 import InlineError from '@/components/InlineError.vue'
 import PresetFacts from '@/components/PresetFacts.vue'
 import PresetPicker from '@/components/PresetPicker.vue'
+import PresetReasons from '@/components/PresetReasons.vue'
+import PresetRule from '@/components/PresetRule.vue'
 import ScoreNotes from '@/components/ScoreNotes.vue'
 import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
 import VerdictTag from '@/components/VerdictTag.vue'
@@ -68,9 +71,23 @@ const checked = computed(() => {
 
 const presetName = computed(() => store.preset?.name ?? P.noPreset)
 const none = computed(() => {
-  const state = store.photo?.state ?? store.preset?.state ?? 'waiting'
-  if (state === 'passes' || state === 'fails') return ''
-  return state === 'waiting' && running.value ? P.view.none.rendering : P.view.none[state]
+  const state = (store.photo ?? store.preset)?.state ?? 'waiting'
+  if (state === 'waiting') return running.value ? P.view.none.rendering : P.view.none.waiting
+  if (store.photo === null) return P.view.none.photos
+  return state === 'passes' || state === 'fails' ? '' : P.view.none[state]
+})
+/** The verdict on the preset in the title. "No preset" has a count and no verdict. */
+const verdict = computed(() => {
+  const { preset } = store
+  if (preset === null) return null
+  const word = P.presetWord(preset, running.value)
+  const count = P.countWord(preset)
+  return {
+    word,
+    // "No preset" says only that it is on its way, whatever its verdict will be.
+    state: preset.name === null && preset.verdict !== null ? ('waiting' as const) : preset.state,
+    count: word === '' && count !== '' ? `${count} ${P.pass}` : count,
+  }
 })
 
 const ratio = computed(() =>
@@ -246,9 +263,8 @@ onBeforeUnmount(() => {
             <FactList :items="P.empty.items" :closing="P.empty.closing" />
           </section>
         </div>
-        <div
-          class="border-line grid gap-x-8 gap-y-5 border-t px-3 py-4 sm:grid-cols-2 sm:gap-y-3 sm:px-5"
-        >
+        <div class="border-line grid gap-x-8 gap-y-5 border-t px-3 py-4 sm:grid-cols-2 sm:px-5">
+          <PresetRule v-if="store.check" :limits="store.check.limits" />
           <ScoreNotes about="means" />
           <ScoreNotes about="left-out" />
         </div>
@@ -263,29 +279,47 @@ onBeforeUnmount(() => {
           @preset="store.toPreset"
           @photo="store.toPhoto"
         />
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h2
-            ref="title"
-            class="title-1 outline-none wrap-anywhere"
-            tabindex="-1"
-            data-part="photo-title"
+        <!-- Two verdicts: a preset that passes can have a photo that fails. On a phone each has a
+             line of its own, and the words keep the room of the longest, so a long name wraps the
+             same with every one and "Next photo" keeps its place. The spaces are for who hears
+             the title: nothing draws them. -->
+        <h2
+          ref="title"
+          class="title-1 grid gap-1 outline-none sm:flex sm:flex-wrap sm:gap-x-5"
+          tabindex="-1"
+          data-part="photo-title"
+        >
+          <span
+            class="flex min-h-5 min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+            data-part="of-preset"
           >
-            {{ presetName }}
-            <span v-if="store.photo" class="text-ink-secondary ml-3 font-normal">{{
+            <span class="min-w-0 wrap-anywhere">{{ presetName }}</span>{{ ' ' }}
+            <span v-if="verdict" class="flex items-center gap-2 max-sm:min-h-4.5 max-sm:min-w-32">
+              <VerdictTag v-if="verdict.word" :state="verdict.state" :word="verdict.word" />{{ ' '
+              }}<span v-if="verdict.count" class="caption text-ink-secondary" data-part="count">{{
+                verdict.count
+              }}</span>
+            </span> </span
+          >{{ ' ' }}
+          <span
+            v-if="store.photo"
+            class="flex min-h-5 min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+            data-part="of-photo"
+          >
+            <span class="text-ink-secondary min-w-0 font-normal wrap-anywhere">{{
               store.photo.name
-            }}</span>
-          </h2>
-          <!-- As large as the largest verdict, so a long name wraps the same with every one and
-               "Next photo" keeps its place. -->
-          <span class="flex max-sm:min-h-4.5 max-sm:min-w-22 max-sm:items-center">
-            <VerdictTag :state="store.photo?.state ?? store.preset.state" :running="running" />
+            }}</span>{{ ' ' }}
+            <span class="flex max-sm:min-h-4.5 max-sm:min-w-22 max-sm:items-center">
+              <VerdictTag :state="store.photo.state" :word="P.photoWord(store.photo, running)" />
+            </span>
           </span>
-        </div>
+        </h2>
         <div
           class="grid items-start gap-3 min-[1200px]:grid-cols-[minmax(0,1fr)_280px] min-[1200px]:gap-6"
         >
           <ComparisonView
             :result="store.photo?.result ?? null"
+            :limits="store.check.limits"
             :name="store.photo ? `${store.photo.name}, ${presetName}` : presetName"
             :none="none"
             :ratio="ratio"
@@ -330,7 +364,14 @@ onBeforeUnmount(() => {
             class="border-line grid gap-x-6 gap-y-4 border-t pt-3 sm:grid-cols-2 lg:grid-cols-3 min-[1200px]:grid-cols-1 min-[1200px]:border-t-0 min-[1200px]:pt-0"
             data-part="preset-facts"
           >
-            <PresetFacts :check="store.check" :preset="store.preset" :photo="store.photo" />
+            <PresetReasons :check="store.check" :preset="store.preset" />
+            <PresetFacts
+              v-if="store.photo"
+              :check="store.check"
+              :preset="store.preset"
+              :photo="store.photo"
+            />
+            <PresetRule :limits="store.check.limits" :preset="store.preset" />
             <ScoreNotes about="left-out" />
             <ScoreNotes class="lg:hidden" about="means" />
           </div>

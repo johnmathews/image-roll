@@ -7,15 +7,22 @@ from pathlib import Path
 import pytest
 
 from image_roll.config import Settings
-from image_roll.demo.presets import JUDGED, build_demo_presets
+from image_roll.demo.presets import (
+    FAILS,
+    FAILS_BADLY,
+    MISSING,
+    NOT_JUDGED,
+    PHOTOS,
+    build_demo_presets,
+)
 from image_roll.presets.record import State, read_check
-from tests.presets.support import photo, preset, tree
+from tests.presets.support import photo, tree
 
 
-def test_it_has_a_pass_a_fail_a_missing_export_and_a_photo_not_judged(
+def test_it_has_every_state_the_page_draws(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    # No program may be needed.
+    # No program may be needed: neither darktable nor exiftool.
     monkeypatch.setenv("PATH", str(tmp_path))
 
     done = build_demo_presets(settings)
@@ -24,22 +31,29 @@ def test_it_has_a_pass_a_fail_a_missing_export_and_a_photo_not_judged(
     check = read_check(settings)
     assert check == done.check
     assert check.finished is not None
-    first, second = JUDGED
-    assert {each.name: each.state for each in check.presets} == {
-        None: State.PASSES,
-        "Clean sky": State.PHOTO_MISSING,
-        "Faded green": State.FAILS,
-        "Soft mono": State.NOT_JUDGED,
-        "Warm evening": State.PASSES,
+    assert {each.name: (each.state, each.tally.not_passing) for each in check.presets} == {
+        None: (State.PASSES, 0),
+        "Clean sky": (State.PASSES, 1),
+        "Faded green": (State.FAILS, 1),
+        "Soft mono": (State.PASSES, 1),
+        "Warm evening": (State.PASSES, 1),
     }
-    assert photo(check, "Faded green", first).state is State.FAILS
-    assert photo(check, "Faded green", second).state is State.PASSES
-    failing = photo(check, "Faded green", first).result
-    assert failing is not None
-    assert failing.seen > 0.1
-    assert failing.over > 0.1
-    assert photo(check, "Soft mono", second).reason
-    assert len(preset(check, None).photos) == len(JUDGED)
+    for each in check.presets:
+        assert [found.name for found in each.photos] == list(PHOTOS)
+        assert each.tally.may_fail == 1
+
+    # A preset that passes with a photo that does not, and one that fails for a bad photo.
+    failing = photo(check, "Warm evening", FAILS)
+    assert (failing.state, failing.badly) == (State.FAILS, False)
+    bad = photo(check, "Faded green", FAILS_BADLY)
+    assert (bad.state, bad.badly) == (State.FAILS, True)
+    # Its map shows all three steps.
+    assert bad.result is not None
+    assert min(bad.result.within, bad.result.seen, bad.result.over) > 0.1
+    # One that cannot be judged, and one that is not there.
+    assert photo(check, "Soft mono", NOT_JUDGED).state is State.NOT_JUDGED
+    assert photo(check, "Soft mono", NOT_JUDGED).reason
+    assert photo(check, "Clean sky", MISSING).state is State.PHOTO_MISSING
 
 
 def test_a_presets_folder_that_is_there_is_left_alone(settings: Settings) -> None:

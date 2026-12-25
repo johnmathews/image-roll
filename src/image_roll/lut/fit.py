@@ -12,13 +12,12 @@ This is regularised lattice regression. It is written from the idea, not from an
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from numpy.typing import NDArray
 
 from image_roll.lut.apply import corners, sample
-from image_roll.lut.colour import delta_e, srgb_to_lab
 from image_roll.lut.cube import Lut
 from image_roll.lut.errors import MatchError, PairError
 from image_roll.lut.pair import Alignment, Colours, Mask, Picture, halve
@@ -46,7 +45,9 @@ _ODD = 0.02
 _SIZES = (9, 17, NODES)
 _ROUNDS = 4
 _STEPS = 1000
-_CLOSE = 1e-5
+#: How exactly each round is solved. Ten times as exact takes twice as long, and moves the
+#: photos' own colours by 0.004 on average and 0.2 at most (CIEDE2000).
+_CLOSE = 1e-4
 #: The evidence, summed over all photos, from which a cell counts as shown.
 _SHOWN = 0.5
 #: The fewest cells of evidence that make a fit.
@@ -69,14 +70,27 @@ class Evidence:
     left_out_clipped: float
 
 
-def gather(first: Picture, second: Picture, alignment: Alignment, name: str) -> Evidence:
-    """The evidence of one pair. Both pictures must have been read with ``clipping``."""
+def gather(
+    first: Picture,
+    second: Picture,
+    alignment: Alignment,
+    name: str,
+    *,
+    laid: tuple[Colours, Mask] | None = None,
+) -> Evidence:
+    """The evidence of one pair. Both pictures must have been read with ``clipping``.
+
+    ``laid`` is what the alignment made of the second one's colours, when that is known already.
+    """
     assert first.black is not None and first.white is not None
     assert second.black is not None and second.white is not None
     shape = first.colours.shape
-    wanted, inside = alignment.bring(second.colours, shape)
-    black, _ = alignment.bring(second.black, shape)
-    white, _ = alignment.bring(second.white, shape)
+    wanted, inside = laid or alignment.bring(second.colours, shape)
+    # Most pictures have no clipped pixel at one end, and then there is nothing to move.
+    black, white = (
+        alignment.bring(shares, shape)[0] if shares.any() else np.zeros(shape, dtype=np.float32)
+        for shares in (second.black, second.white)
+    )
     inside = halve(inside[..., None].astype(np.float32))[..., 0] == 1
     colours, wanted = halve(first.colours), halve(wanted)
 
@@ -213,27 +227,14 @@ def fit_lut(evidence: Sequence[Evidence], *, title: str = "", nodes: int = NODES
     return Lut(table.astype(np.float32), title)
 
 
-def disagreement(evidence: Sequence[Evidence]) -> list[NDArray[np.float64] | None]:
-    """How far each photo is off from what the other photos say of the same colours.
+def seen_through(evidence: Evidence, lut: Lut) -> Evidence:
+    """The same evidence when ``lut`` has been applied to the first picture."""
+    return replace(evidence, colours=np.clip(sample(lut, evidence.colours), 0, 1))
 
-    For each, ours minus theirs for the typical colour, in CIE Lab, with the typical difference
-    (CIEDE2000) before it. ``None`` for a photo that shares too few colours with the others.
-    """
-    result: list[NDArray[np.float64] | None] = []
-    for place, each in enumerate(evidence):
-        others = [*evidence[:place], *evidence[place + 1 :]]
-        if not others:
-            return [None]
-        shared = Coverage.of(others).covers(each.colours)
-        if shared.sum() < _FEWEST:
-            result.append(None)
-            continue
-        lut = fit_lut(others, nodes=_SIZES[1])
-        ours = np.clip(sample(lut, each.colours[shared]), 0, 1)
-        theirs = np.clip(each.wanted[shared], 0, 1)
-        way = np.median(srgb_to_lab(ours) - srgb_to_lab(theirs), axis=0)
-        result.append(np.array([np.median(delta_e(ours, theirs)), *way]))
-    return result
+
+def followed_by(first: Lut, second: Lut, *, title: str = "") -> Lut:
+    """One LUT that does what the two do one after the other, at the first one's nodes."""
+    return Lut(sample(second, first.table), title)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -263,6 +264,40 @@ class _Grid:
         spread = (self.share * values).ravel()
         return np.bincount(self.index.ravel(), spread, self.size**3)
 
+    def pull(self, weight: NDArray[np.float64]) -> _Pull:
+        """How the evidence, with these weights, ties the nodes to one another."""
+        size, total = self.size, self.size**3
+        # The four nodes of a colour lie on a path through its cell, so two of them are always
+        # one of these seven steps apart in the table laid flat.
+        steps = (1, size, size**2, 1 + size, size + size**2, 1 + size**2, 1 + size + size**2)
+        kind = np.zeros(steps[-1] + 1, dtype=np.int64)
+        kind[list(steps)] = np.arange(len(steps))
+        ties = np.zeros(len(steps) * total)
+        for one in range(4):
+            for other in range(one + 1, 4):
+                place = kind[self.index[other] - self.index[one]] * total + self.index[one]
+                share = weight * self.share[one] * self.share[other]
+                ties += np.bincount(place, share, len(ties))
+        itself = np.bincount(self.index.ravel(), (self.share**2 * weight).ravel(), total)
+        return _Pull(steps, itself, ties.reshape(len(steps), total))
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _Pull:
+    """The evidence gathered at the nodes. Its size does not grow with the number of photos."""
+
+    steps: tuple[int, ...]
+    #: What ties each node to itself, and to the node each step further on.
+    itself: NDArray[np.float64]
+    ties: NDArray[np.float64]
+
+    def on(self, nodes: NDArray[np.float64]) -> NDArray[np.float64]:
+        result: NDArray[np.float64] = self.itself * nodes
+        for step, ties in zip(self.steps, self.ties, strict=True):
+            result[:-step] += ties[:-step] * nodes[step:]
+            result[step:] += ties[:-step] * nodes[:-step]
+        return result
+
 
 def _solve(
     grid: _Grid,
@@ -274,10 +309,10 @@ def _solve(
     # The same bend per colour, whatever the size of the table's steps.
     wider = (NODES - 1) / (grid.size - 1)
     smooth, hold = SMOOTHNESS / wider, HOLD * wider**3
+    evidence, bend = grid.pull(weight), _Bend.of(grid.size)
 
     def pulled(nodes: NDArray[np.float64]) -> NDArray[np.float64]:
-        evidence = grid.onto_nodes(weight * grid.seen(nodes))
-        return evidence + smooth * _bend(nodes, grid.size) + hold * nodes
+        return evidence.on(nodes) + smooth * bend.on(nodes) + hold * nodes
 
     scale = grid.onto_nodes(grid.share * weight) + smooth * _BEND_AT_NODE + hold
     wanted = grid.onto_nodes(weight * aim)
@@ -300,33 +335,38 @@ def _solve(
     return nodes
 
 
-#: What :func:`_bend` makes of a node by itself, away from the table's sides.
+#: What :class:`_Bend` makes of a node by itself, away from the table's sides.
 _BEND_AT_NODE = 42
 
 
-def _bend(nodes: NDArray[np.float64], size: int) -> NDArray[np.float64]:
-    """How the table's bending changes with each node.
+@dataclass(frozen=True, slots=True, eq=False)
+class _Bend:
+    """How a table's bending changes with each node.
 
     The bending is the sum of the squared second differences, along and across the axes. A
     table that is a straight stretch of colours, whatever its slope, does not bend.
     """
-    table = nodes.reshape(size, size, size)
-    result = np.zeros_like(table)
-    for axis in range(3):
-        view, into = np.moveaxis(table, axis, 0), np.moveaxis(result, axis, 0)
-        bend = view[2:] - 2 * view[1:-1] + view[:-2]
-        into[2:] += bend
-        into[1:-1] -= 2 * bend
-        into[:-2] += bend
-    for one, other in ((0, 1), (0, 2), (1, 2)):
-        view = np.moveaxis(table, (one, other), (0, 1))
-        into = np.moveaxis(result, (one, other), (0, 1))
-        twist = 2 * (view[1:, 1:] - view[1:, :-1] - view[:-1, 1:] + view[:-1, :-1])
-        into[1:, 1:] += twist
-        into[1:, :-1] -= twist
-        into[:-1, 1:] -= twist
-        into[:-1, :-1] += twist
-    return result.reshape(-1)
+
+    #: What the squared first and second differences along one axis make of its nodes.
+    first: NDArray[np.float64]
+    second: NDArray[np.float64]
+
+    @classmethod
+    def of(cls, size: int) -> _Bend:
+        nodes = np.eye(size)
+        once, twice = np.diff(nodes, axis=0), np.diff(nodes, 2, axis=0)
+        return cls(once.T @ once, twice.T @ twice)
+
+    def on(self, nodes: NDArray[np.float64]) -> NDArray[np.float64]:
+        size = len(self.first)
+        table = nodes.reshape(size, size, size)
+        # Along the third axis and the second, and what the two make together with the first.
+        third, middle = table @ self.first, self.first @ table
+        across = self.first @ (third + middle).reshape(size, -1)
+        result = (self.second @ table.reshape(size, -1) + 2 * across).reshape(table.shape)
+        result += self.second @ table + table @ self.second + 2 * (self.first @ third)
+        flat: NDArray[np.float64] = result.reshape(-1)
+        return flat
 
 
 def _finer(nodes: NDArray[np.float64], size: int) -> NDArray[np.float64]:

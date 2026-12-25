@@ -21,7 +21,8 @@ def write_whole(
     """
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
-        with temporary.open("w", encoding="utf-8") as file:
+        # A folder's name need not be text. What UTF-8 cannot hold is written as JSON writes it.
+        with temporary.open("w", encoding="utf-8", errors="backslashreplace") as file:
             file.writelines(lines)
             file.flush()
             os.fsync(file.fileno())

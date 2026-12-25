@@ -4,7 +4,7 @@
     "SettingsScreen", "PresetsScreen", "CardProgress",
     "SheetHeader", "ContactSheet", "ShotGroup", "ApproveRoll",
     "ShotTile", "VideoTile", "PhotoTag", "PencilMark", "ShotDetail", "LargeView", "CompositionOverlay",
-    "ComparisonView", "ScoreMeter", "VerdictTag",
+    "ComparisonView", "PhotoRow", "ScoreMeter", "VerdictTag",
     "Button", "TextField", "WeightSlider", "Keycap", "ShortcutBar", "PhoneActionBar",
     "Toast", "EmptyState", "InlineError", "NotInImmich", "ProgressBar",
     "Cover"

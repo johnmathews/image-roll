@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -10,12 +11,13 @@ import pytest
 from PIL import Image, ImageCms
 
 from image_roll.lut.colour import delta_e, is_srgb
-from image_roll.lut.matching import find_photos, read_matching
-from image_roll.lut.validate import Compared, compare_exports
+from image_roll.lut.matching import find_photos, read_fitted
+from image_roll.lut.pairs import Pairs
+from image_roll.lut.validate import Compared, compare_pair
 from image_roll.presets.files import (
     PictureKind,
     key_of,
-    matching_folder,
+    luts_folder,
     picture_path,
     store_result,
     stored_result,
@@ -27,16 +29,17 @@ from tests.presets.support import Shoot
 
 
 @pytest.fixture(scope="module")
-def compared(finished: Shoot) -> Compared:
-    """P2 with no preset, compared once more."""
+def compared(finished: Shoot, tmp_path_factory: pytest.TempPathFactory) -> Compared:
+    """P2 with no preset, compared once more, by the LUT that is for use."""
     settings = finished.settings
-    (cube,) = matching_folder(settings).glob("*/*.cube")
+    kept = [read_fitted(path) for path in luts_folder(settings).glob("*/preset.cube")]
+    (fitted,) = (each for each in kept if each.preset is None)
     photos = find_photos(settings.preset_raws, settings.previews / AREA / OUTSIDE, RECIPE.identity)
     photo = next(each for each in photos if each.name == "P2")
     export = settings.preset_exports / "no-preset" / "P2.tif"
-    (found,) = compare_exports(photo, [(export, None)], read_matching(cube))
-    assert isinstance(found, Compared)
-    return found
+    pairs = Pairs(tmp_path_factory.mktemp("reduced"))
+    render, laid = pairs.render(photo), pairs.laid(photo, export)
+    return compare_pair(render, laid, fitted.lut, None, fitted.coverage)
 
 
 def as_a_browser_shows(path: Path) -> Floats:
@@ -87,6 +90,36 @@ def test_the_jpegs_have_the_colours_that_were_judged(shoot: Shoot, compared: Com
     assert np.percentile(off, 95) == pytest.approx(result.worst, abs=0.6)
 
 
+@pytest.mark.parametrize(
+    ("shape", "size"),
+    [((600, 900), (252, 168)), ((900, 600), (112, 168)), ((300, 900), (252, 84))],
+)
+def test_the_small_picture_is_the_whole_photo_as_image_roll_made_it(
+    shoot: Shoot, compared: Compared, shape: tuple[int, int], size: tuple[int, int]
+) -> None:
+    """Whatever its shape, it fits the 84 by 56 px of the page's row at three times that size."""
+    height, width = shape
+    left, right = (200, 40, 30), (30, 60, 200)
+    ours = np.zeros((height, width, 3), dtype=np.uint8)
+    ours[:, : width // 2], ours[:, width // 2 :] = left, right
+    other = replace(
+        compared,
+        ours=ours,
+        theirs=np.zeros_like(ours),
+        off=np.zeros((height // 2, width // 2), dtype=compared.off.dtype),
+        inside=np.ones((height // 2, width // 2), dtype=np.bool_),
+    )
+
+    result = store_result(shoot.settings, key_of(["small", shape]), other)
+
+    path = picture_path(shoot.settings, result.key, PictureKind.SMALL)
+    with Image.open(path) as picture:
+        assert picture.size == size
+    shown = as_a_browser_shows(path) * 255
+    assert np.abs(shown[:, : size[0] // 4].mean(axis=(0, 1)) - left).max() < 2
+    assert np.abs(shown[:, -size[0] // 4 :].mean(axis=(0, 1)) - right).max() < 2
+
+
 def test_the_two_jpegs_lie_pixel_on_pixel(finished: Shoot, compared: Compared) -> None:
     """The export was shifted by 1.5 pixels. Moved by one pixel, the two agree less."""
     ours, theirs = compared.ours.astype(int), compared.theirs.astype(int)
@@ -101,8 +134,8 @@ def test_the_two_jpegs_lie_pixel_on_pixel(finished: Shoot, compared: Compared) -
 
 def test_the_map_is_where_the_difference_is(shoot: Shoot, compared: Compared) -> None:
     compared.off[:] = 0
-    compared.off[100:120, 50:100] = 3
-    compared.off[200:210, 50:100] = 5.04  # shown as 5.0, which is not over 5
+    compared.off[100:120, 50:100] = 5
+    compared.off[200:210, 50:100] = 8.04  # shown as 8.0, which is not over 8
     compared.off[300:320, 50:100] = 9
     compared.off[0, :] = 99  # the border was not judged
 
@@ -130,7 +163,20 @@ def test_a_result_that_is_not_whole_is_not_used(shoot: Shoot, compared: Compared
     figures.write_text(text.replace(key, key_of(["other"])))
     assert stored_result(settings, key) is None
     figures.write_text(text)
-    picture_path(settings, key, PictureKind.SEEN).unlink()
+    assert stored_result(settings, key) == result
+
+
+@pytest.mark.parametrize("kind", ["ours", "lightroom", "small", "seen", "over"])
+def test_a_result_without_one_of_its_pictures_is_not_used(
+    shoot: Shoot, compared: Compared, kind: str
+) -> None:
+    """Results from before the small picture lack that one, and the next check makes them again."""
+    settings, key = shoot.settings, key_of(["without", kind])
+    store_result(settings, key, compared)
+    assert stored_result(settings, key) is not None
+
+    picture_path(settings, key, PictureKind(kind)).unlink()
+
     assert stored_result(settings, key) is None
 
 

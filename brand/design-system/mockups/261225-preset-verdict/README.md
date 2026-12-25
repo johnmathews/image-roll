@@ -2,7 +2,7 @@
 
 **Question:** a preset now has about 15 photos, and up to 1 in 5 of them may fail. How does the built Presets page (option C of [261223-preset-comparison](../261223-preset-comparison/README.md)) say the verdict, and how does it show which photos fail? These stay as they are: the shell, the head, the photo with its keys and buttons, "Score", "Where it differs", every colour role, and the order of the page on a phone.
 
-**Status:** waiting for John's pick. Recommended: A.
+**Status:** John picked B on 2026-12-25. Built as the PhotoRow and the PresetsScreen. The recommendation had been A.
 
 **Link:** https://claude.ai/artifact/Kc9rMwr5JX9wCUFeRTHjMW (private, created 2026-12-25; slug `96acfb84-2d9a-4e5d-847e-ded3f0bc54ed`).
 
@@ -16,9 +16,9 @@ John decided the rule on 2026-12-25:
 
 The built page puts a word on every photo. With 15 photos that is "Passes" 13 times, and 8 rows on a phone. Its title has one verdict, the photo's, so "Warm evening DSCF4142 Fails" would read as a preset that fails.
 
-## The limits are proposed
+## The limits
 
-John has not confirmed them. The mockup uses them to have something to show.
+Proposed with this mockup, and settled by John on 2026-12-25 as they are here. The page takes them from the check and has none of its own.
 
 | A photo | Typical | Worst spots |
 | --- | --- | --- |
@@ -37,8 +37,8 @@ John has not confirmed them. The mockup uses them to have something to show.
 
 ## Options
 
-- **A. Groups, what fails first.** (Recommended.) Each result is said once, with its count, in front of its photos: "Fails 2", then "Passes 13". "Next photo" goes through what fails first. Cost: the photos are not in the order they were taken, and a photo's scores show only when it is open.
-- **B. A row of small pictures.** One row in the order the photos were taken, with the result under each. It scrolls sideways. Best at knowing a photo by its picture. Cost: what fails can be out of sight, since a phone shows 4 of 15, and the server has to make small pictures.
+- **A. Groups, what fails first.** (Recommended.) Each result is said once, with its count, in front of its photos: "Fails 2", then "Passes 13". "Next photo" goes through what fails first. Cost: the photos are not in the order of their file names, and a photo's scores show only when it is open.
+- **B. A row of small pictures.** One row in the order of the file names, with the result under each. It scrolls sideways. Best at knowing a photo by its picture. Cost: what fails can be out of sight, since a phone shows 4 of 15, and the server has to make small pictures.
 - **C. A list with the scores.** Every photo with its two scores, the furthest off first, beside the photo. On a phone the photos that pass are closed until asked for. Best at seeing by how much each photo fails. Cost: on a desktop the open photo's own scores and "Where it differs" move down, below the first screen.
 
 **Why A:** the question the page answers first is which photos fail, and A answers it at the top of the list, in words, on a desktop and on a phone. It keeps the scores beside the photo, and it changes the least of what is built.
@@ -61,11 +61,11 @@ While a check runs, "Next photo" sits 8px lower for every photo, because the pag
 6. **ScoreMeter ends at 10.** "Badly" for Worst spots starts over 16, so the track can't show it. Drawn in words: "more than twice the limit of 8". Its README names the limits 2 and 5.
 7. **The words of the scale and the new limits meet oddly.** A photo with Worst spots at 7 passes and reads "Another colour · limit 8". The scale is not changed here.
 
-## To confirm with the pick
+## Asked with the pick, and answered
 
-1. The limits.
-2. A photo with no export ("Export missing"): does it count as failing, as a photo that can't be compared does? The mockup does not draw it. Today such a preset has no verdict.
-3. "Not compared" in place of "Not judged".
+1. The limits: as proposed.
+2. A photo with no export counts as failing, as one that can't be compared does.
+3. "Not compared" takes the place of "Not judged" for a photo.
 
 ## The pictures
 
@@ -73,7 +73,18 @@ No photograph is loaded. The 15 scenes are the drawn stand-ins of `../shared/pho
 
 ## Decision
 
-Pending.
+**B, a row of small pictures,** picked by John on 2026-12-25. [Brand design](../../../../docs/brand-design.md) §10, calls 102 to 105.
+
+The mockup page says "in the order the photos were taken". The order is the file names', which is the same until a camera's counter starts over or it names its files another way.
+
+What the built page has that the mockup did not draw:
+
+- "Export missing" on a photo, with the reason "1 photo has no export, and counts as failing."
+- The check's remarks on a preset's chart, as items of the reasons.
+- A preset with no verdict to come: "Warm evening has no verdict", with the server's reason.
+- More than three bad photos: three are named, then "2 more photos fail badly."
+- An upright photo is shown whole in the same 84 by 56px, and a long file name ends in "…".
+- A photo that Tab reaches at the edge of the row is moved into view whole.
 
 ## Rounds
 

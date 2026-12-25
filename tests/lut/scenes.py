@@ -11,7 +11,9 @@ import tifffile
 from numpy.typing import NDArray
 from PIL import Image
 
+from image_roll.lut.chart import chart_pixels
 from image_roll.lut.colour import srgb_profile
+from image_roll.lut.matching import CHART_NAME
 from image_roll.lut.pair import Picture, reduce_picture
 from image_roll.render.recipe import RECIPE
 
@@ -116,12 +118,17 @@ def write_tiff(
     return path
 
 
+#: Stands for a capture time that :class:`Shoot` gives a photo, an hour after the one before.
+OF_ITS_OWN = "of its own"
+
+
 class Shoot:
     """Folders as they are after a render and an export: RAW files, renders and exports."""
 
     def __init__(self, root: Path) -> None:
         self.raws, self.renders, self.exports = root / "raws", root / "renders", root / "exports"
         self.raws.mkdir(parents=True)
+        self._taken: dict[str, str | None] = {}
 
     def add_raw(
         self,
@@ -130,21 +137,26 @@ class Shoot:
         *,
         recipe: str = RECIPE.identity,
         model: str = "One",
-        taken: str | None = "2026:12:01 10:00:00",
+        taken: str | None = OF_ITS_OWN,
     ) -> str:
         """A RAW file and its render. Returns the file's SHA-256."""
         content = f"the RAW file {name}".encode()
         (self.raws / f"{name}.RAF").write_bytes(content)
         sha256 = hashlib.sha256(content).hexdigest()
+        if taken == OF_ITS_OWN:
+            taken = self._taken.get(name) or f"2026:12:01 {len(self._taken):02}:00:00"
+        self._taken[name] = taken
         write_tiff(self.renders / f"{sha256}.{recipe}.tif", pixels, model=model, taken=taken)
         return sha256
 
     def add_export(
-        self,
-        folder: str,
-        name: str,
-        pixels: Pixels,
-        *,
-        taken: str | None = "2026:12:01 10:00:00",
+        self, folder: str, name: str, pixels: Pixels, *, taken: str | None = OF_ITS_OWN
     ) -> Path:
+        """An export, with the capture time of the RAW file of its name."""
+        if taken == OF_ITS_OWN:
+            taken = self._taken.get(name)
         return write_tiff(self.exports / folder / f"{name}.tif", pixels, taken=taken)
+
+    def add_chart(self, folder: str, look: Look = same) -> Path:
+        pixels = np.rint(np.clip(look(chart_pixels() / 65535), 0, 1) * 65535).astype(np.uint16)
+        return write_tiff(self.exports / folder / CHART_NAME, pixels, taken=None)

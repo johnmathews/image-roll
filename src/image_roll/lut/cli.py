@@ -1,5 +1,5 @@
-"""``image-roll lut``: write the chart, turn what an editor exports into ``.cube`` files, fit the
-matching LUT and report how close it comes.
+"""``image-roll lut``: write the chart, and turn what an editor exports into ``.cube`` files that
+are judged on photos they have not seen.
 
 None of these needs the photos dataset, so they run on the computer the editor is on.
 """
@@ -8,35 +8,37 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from image_roll.lut.chart import Undo, change_from_chart, undo_change, write_chart
-from image_roll.lut.convert import convert_chart, read_exported_chart
+from image_roll.lut.chart import write_chart
+from image_roll.lut.charts import ChartChange, Charts
 from image_roll.lut.cube import Lut, write_cube
 from image_roll.lut.errors import CubeError, ExportError, LutError, MatchError
-from image_roll.lut.matching import CHART_NAME as CHART_NAME
+from image_roll.lut.exports import read_all_exports
+from image_roll.lut.folder import PresetReport, judge_folder, make_report, write_report
+from image_roll.lut.groups import groups_of
 from image_roll.lut.matching import (
+    CHART_NAME,
     UNTOUCHED,
     find_photos,
-    fit_matching,
-    is_untouched,
-    matching_name,
-    read_matching,
+    find_strays,
+    lut_name,
+    one_kind,
     record_path,
-    untouched_folder,
-    write_matching,
+    write_fitted,
 )
+from image_roll.lut.pairs import Pairs
 from image_roll.lut.profile import read_profile
-from image_roll.lut.validate import PASS_MARK, PresetReport, make_report, write_report
+from image_roll.lut.validate import BADLY, ONE_IN, PASS_MARK
 from image_roll.render.recipe import RECIPE
 
 if TYPE_CHECKING:
     from image_roll.cli import Subparsers
 
-#: The mean difference (CIEDE2000) under which a preset is taken to have done nothing.
-_NO_EFFECT = 0.05
+REPORT_NAME = "report.json"
 
 
 def register(subparsers: Subparsers) -> None:
@@ -51,63 +53,29 @@ def register(subparsers: Subparsers) -> None:
     chart.add_argument("folder", type=Path, help="the folder to write it in")
     chart.set_defaults(plain_handler=run_chart)
 
-    convert = actions.add_parser(
-        "convert",
-        help="Turn the exported charts into one .cube file per preset.",
-        description=f"Each folder in <exports> holds the chart as {CHART_NAME}, exported with the "
-        f"preset the folder is named for, or in {UNTOUCHED} with none.",
-    )
-    convert.add_argument("exports", type=Path, help="the folder that holds one folder per preset")
-    convert.add_argument("--out", type=Path, required=True, help="the folder for the .cube files")
-    altered = convert.add_mutually_exclusive_group()
-    altered.add_argument(
-        "--correct",
-        action="store_true",
-        help="when the editor changed the chart without a preset, take that change out of each LUT",
-    )
-    altered.add_argument(
-        "--as-is",
-        action="store_true",
-        help="when the editor changed the chart without a preset, leave that change in each LUT",
-    )
-    _add_replace(convert)
-    convert.set_defaults(plain_handler=run_convert)
-
     fit = actions.add_parser(
         "fit",
-        help="Fit the matching LUT of a camera, from renders and an editor's exports.",
-        description="Fit the LUT that turns image-roll's render of a RAW file into the editor's "
-        f"export of it with no preset, in <exports>/{UNTOUCHED}. A third of the photos is kept "
-        "out of the fit, for `image-roll lut report` to judge it on. Nothing in the three "
-        "folders is changed.",
+        help="Fit the LUT of every preset, and judge each on photos it has not seen.",
+        description="Fit one LUT per folder in <exports>, from image-roll's renders to what the "
+        f"editor exported. A folder is named for its preset, or {UNTOUCHED}. Each photo is "
+        "judged by a LUT that was fitted without it and without its scene. The LUT that is "
+        f"written is fitted to all photos. {REPORT_NAME} has the verdicts. Nothing in the three "
+        "folders is changed. Exits 1 when something could not be judged. A preset that fails "
+        "is a result, and exits 0.",
     )
-    _add_folders(fit)
-    fit.add_argument("--out", type=Path, required=True, help="the folder for the LUT")
+    fit.add_argument("raws", type=Path, help="the folder with the RAW files")
+    fit.add_argument("renders", type=Path, help="the folder with image-roll's renders of them")
     fit.add_argument(
-        "--replace", action="store_true", help="write over this camera's LUT for this recipe"
+        "exports", type=Path, help="the folder that holds one folder of exports per preset"
+    )
+    fit.add_argument(
+        "--out", type=Path, required=True, help="the folder for the LUTs and the report"
+    )
+    add_chart_change(fit)
+    fit.add_argument(
+        "--replace", action="store_true", help="write over LUTs and a report already there"
     )
     fit.set_defaults(plain_handler=run_fit)
-
-    report = actions.add_parser(
-        "report",
-        help="Measure how close the matching LUT and the presets come to the editor's exports.",
-        description="Compare whole photos that were kept out of the fit with the editor's "
-        "exports of them, with no preset and with each preset that was exported. Exits 1 when "
-        "something could not be judged. A preset that fails with every photo judged is a "
-        "result, and exits 0.",
-    )
-    _add_folders(report)
-    report.add_argument(
-        "--match", type=Path, required=True, help="the matching LUT, a .cube file from `lut fit`"
-    )
-    report.add_argument(
-        "--presets", type=Path, help="the folder with the presets' .cube files from `lut convert`"
-    )
-    report.add_argument("--out", type=Path, required=True, help="the .json file to write")
-    report.add_argument(
-        "--replace", action="store_true", help="write over a report that is already there"
-    )
-    report.set_defaults(plain_handler=run_report)
 
     profile = actions.add_parser(
         "profile",
@@ -119,12 +87,20 @@ def register(subparsers: Subparsers) -> None:
     profile.set_defaults(plain_handler=run_profile)
 
 
-def _add_folders(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("raws", type=Path, help="the folder with the RAW files")
-    parser.add_argument("renders", type=Path, help="the folder with image-roll's renders of them")
-    parser.add_argument(
-        "exports", type=Path, help="the folder that holds one folder of exports per preset"
-    )
+def add_chart_change(parser: argparse.ArgumentParser) -> None:
+    """``--correct`` and ``--as-is``, which also ``image-roll presets check`` takes."""
+    changed = parser.add_mutually_exclusive_group()
+    for choice, does in (
+        (ChartChange.CORRECT, "take that change out of each preset's chart"),
+        (ChartChange.AS_IS, "leave that change in each preset's chart"),
+    ):
+        changed.add_argument(
+            f"--{choice.value}",
+            dest="chart_change",
+            action="store_const",
+            const=choice,
+            help=f"when the editor changed the chart without a preset, {does}",
+        )
 
 
 def _add_replace(parser: argparse.ArgumentParser) -> None:
@@ -140,55 +116,6 @@ def run_chart(args: argparse.Namespace) -> int:
     return 0
 
 
-def run_convert(args: argparse.Namespace) -> int:
-    """Convert every preset's chart. One that is wrong is named, and the rest still convert."""
-    exports: Path = args.exports
-    if not exports.is_dir():
-        raise ExportError(f"{exports} is not a folder.", hint="Name the folder of exports.")
-    _check_outside(args.out, exports)
-    untouched_path = untouched_folder(exports) / CHART_NAME
-    if not untouched_path.is_file():
-        raise ExportError(
-            f"{untouched_path} is missing: the chart exported with no preset.",
-            hint="Every preset is compared with it. Export it as docs/presets.md §2 says.",
-        )
-    untouched = read_exported_chart(untouched_path.parent)
-    undo = _decide(untouched, args)
-
-    presets = []
-    for folder in sorted(path for path in exports.iterdir() if path.is_dir()):
-        if is_untouched(folder) or folder.name.startswith("."):
-            continue
-        if (folder / CHART_NAME).is_file():
-            presets.append(folder)
-        else:
-            print(f"{folder.name}: skipped, for it holds no {CHART_NAME}.")
-    if not presets:
-        raise ExportError(
-            f"{exports} holds no preset's chart.",
-            hint=f"Export the chart once per preset, to <preset's name>/{CHART_NAME}.",
-        )
-
-    _check_names([(folder.name, folder) for folder in presets])
-
-    failed = 0
-    for folder in presets:
-        try:
-            converted = convert_chart(folder, untouched, undo)
-            _write(args, folder.name, converted.lut)
-        except LutError as error:
-            print(f"error: {error}", file=sys.stderr)
-            failed += 1
-            continue
-        if converted.effect < _NO_EFFECT:
-            print(f"  {folder.name} changes no colour. Check that the preset was applied.")
-        else:
-            print(f"  It changes colours by {converted.effect:.1f} on average (dE00).")
-        if undo:
-            print(f"  With the correction checked, it is off by {converted.left:.2f} at most.")
-    return 1 if failed else 0
-
-
 def _check_names(sources: list[tuple[str, Path]]) -> None:
     """Refuse two sources that would write one file, also where letter case does not count."""
     seen: dict[str, Path] = {}
@@ -202,100 +129,80 @@ def _check_names(sources: list[tuple[str, Path]]) -> None:
         seen[key] = source
 
 
-def _decide(untouched: Lut, args: argparse.Namespace) -> Undo | None:
-    """Say what the editor did to the untouched chart, and stop until it is decided on.
-
-    The answer is how to take the change out, or ``None`` when nothing is to be taken out.
-    """
-    change = change_from_chart(untouched)
-    if not change.visible:
-        print("The chart exported with no preset came back unchanged.")
-        return None
-    measured = (
-        "The editor changed the chart exported with no preset, by "
-        f"{change.mean:.2f} on average and {change.largest:.2f} at most (dE00)"
-    )
-    if not args.correct and not args.as_is:
-        raise ExportError(
-            f"{measured}. It changes every export the same way, presets included.",
-            hint="Reset that chart's settings and export every chart again. Or run this again "
-            "with --correct to take the change out of each LUT, or --as-is to leave it in.",
-        )
-    if args.as_is:
-        print(f"{measured}. Left in each LUT.")
-        return None
-    undo = undo_change(untouched)
-    print(
-        f"{measured}. Taken out of each LUT: {undo.missed:.1%} of the colours were missed, and "
-        f"the worst is off by {undo.worst:.2f}."
-    )
-    return undo
-
-
 def run_fit(args: argparse.Namespace) -> int:
-    """Fit and write a matching LUT. A photo that cannot be used is named, and the rest are."""
-    _check_outside(args.out, args.raws, args.renders, args.exports)
+    """Fit and judge every folder. What cannot be judged is named, and the rest goes on."""
+    exports: Path = args.exports
+    if not exports.is_dir():
+        raise ExportError(f"{exports} is not a folder.", hint="Name the folder of exports.")
+    _check_outside(args.out, args.raws, args.renders, exports)
     photos = find_photos(args.raws, args.renders, RECIPE.identity)
+    one_kind(photos)
+    groups = groups_of(photos)
+    folders = read_all_exports(exports, [photo.name for photo in photos])
+    _check_names([(each.folder.name, each.folder) for each in folders])
     out = _folder(args.out)
-    _check_free(out / matching_name(photos[0].render), args)
-    fitted = fit_matching(photos, args.exports, say=print)
-    match = fitted.match
-    path = write_matching(out, match)
-    print(f"Wrote {path}, for the {match.camera} and this recipe, from {len(match.fitted)} photos.")
-    print(f"  They showed {match.coverage.share:.0%} of the colour space.")
-    for note in fitted.notes:
-        print(f"  {note}")
-    for error in fitted.refused:
-        print(f"error: left out of the fit: {error}", file=sys.stderr)
-    for problem in fitted.problems:
-        print(f"error: not used: {problem}", file=sys.stderr)
-    print("Next: image-roll lut report. Only that says how good the LUT is.")
-    return 1 if fitted.refused or fitted.problems else 0
+    paths = {each.id: out / lut_name(each.name, photos[0].render) for each in folders}
+    for path in (*paths.values(), out / REPORT_NAME):
+        _check_free(path, args)
 
+    print("Each group of photos is judged by LUTs fitted to the other groups:")
+    for group in groups:
+        print(f"  {', '.join(photo.name for photo in group.photos)}")
+    charts = Charts(folders[0].folder, args.chart_change)
+    reports = []
+    with tempfile.TemporaryDirectory(prefix=".image-roll-", dir=out) as scratch:
+        pairs = Pairs(Path(scratch))
+        for folder in folders:
+            print(f"\n{folder.label}")
+            report, fitted = judge_folder(
+                folder, groups, charts, pairs, say=lambda text: print(f"  {text}", flush=True)
+            )
+            pairs.forget()
+            reports.append(report)
+            path = paths[folder.id]
+            if fitted is None:
+                # One from an earlier run is of other files.
+                record_path(path).unlink(missing_ok=True)
+                path.unlink(missing_ok=True)
+            else:
+                write_fitted(path, fitted)
+                print(f"  Wrote {path}, from {sum(map(len, fitted.groups))} photos.")
+    strays = [f"{path}: it is in no preset's folder." for path in find_strays(exports, ())]
+    write_report(out / REPORT_NAME, make_report(photos, groups, reports, strays))
 
-def run_report(args: argparse.Namespace) -> int:
-    """Judge a matching LUT and the presets. A verdict is a result, whichever it is."""
-    out: Path = args.out
-    if out.suffix.lower() != ".json" or out.is_dir():
-        raise MatchError(f"{out} is not the name of a .json file.", hint="End it in .json.")
-    _check_outside(out.parent, args.raws, args.renders, args.exports)
-    record = record_path(args.match)
-    if out.name.lower().endswith(".cube.json") or _same(out, record):
-        raise MatchError(
-            f"{out} is the name of a matching LUT's record, and the LUT is of no use without it.",
-            hint="Give the report another name, such as report.json.",
-        )
-    _check_free(out, args)
-    match = read_matching(args.match)
-    photos = find_photos(args.raws, args.renders, match.recipe)
-    report = make_report(match, photos, args.exports, args.presets, say=print)
-    _folder(out.parent)
-    write_report(out, report)
     print(
-        f"\nThe difference from the editor (dE00): typical, then what 1 pixel in 20 exceeds. The "
-        f"pass mark is {PASS_MARK.median:g} and {PASS_MARK.p95:g}."
+        f"\nThe difference from the editor (dE00): typical, then what 1 pixel in 20 exceeds. A "
+        f"photo passes at {PASS_MARK.median:g} and {PASS_MARK.p95:g}, and fails badly over "
+        f"{BADLY.median:g} or {BADLY.p95:g}.\nA preset passes when at most one photo in {ONE_IN} "
+        "does not, and none fails badly."
     )
-    for preset in report.presets:
-        _print_preset(preset)
-    for problem in report.problems:
-        print(f"error: not judged: {problem}", file=sys.stderr)
-    print(f"Wrote {out}.")
-    unjudged = any(preset.unjudged for preset in report.presets)
-    return 1 if report.problems or unjudged else 0
+    for report in reports:
+        _print_preset(report)
+    for stray in strays:
+        print(f"error: not judged: {stray}", file=sys.stderr)
+    print(f"\nWrote {out / REPORT_NAME}.")
+    return 1 if strays or any(report.unjudged for report in reports) else 0
 
 
 def _print_preset(preset: PresetReport) -> None:
-    print(f"\n{preset.preset or 'No preset, the matching LUT alone'}: {preset.verdict}")
-    for reason in preset.reasons:
-        print(f"  {reason}")
+    verdict = "not judged" if preset.verdict is None else preset.verdict.value
+    print(
+        f"\n{preset.preset or 'No preset'}: {verdict}. {preset.not_passing} of {preset.count} "
+        f"photos do not pass, and {preset.may_fail} may."
+    )
+    for remark in preset.remarks:
+        print(f"  Remark: {remark}")
     for photo in preset.photos:
-        score, before = photo.score, photo.without_matching
+        score, before = photo.score, photo.chart_alone
+        does = "fails badly" if photo.badly else "passes" if photo.passes else "fails"
         print(
-            f"  {photo.name}: {score.median:.1f} and {score.p95:.1f}. Without the matching LUT "
+            f"  {photo.name}: {does}, {score.median:.1f} and {score.p95:.1f}. Before the fit "
             f"{before.median:.1f} and {before.p95:.1f}."
         )
         for reason in photo.reasons:
             print(f"    - {reason}")
+    for each in preset.unjudged:
+        print(f"  {each.name}: not judged. {each.reason}")
 
 
 def run_profile(args: argparse.Namespace) -> int:

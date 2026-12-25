@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-24. **Last verified:** 2026-12-19 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-19 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -94,7 +94,7 @@ Search lists passages of image-roll's own docs and asks the documentation server
 10. The command ends by naming the two ways to serve the roll: `image-roll serve`, and `image-roll serve --demo-login` for the demo login of §1.2.
 11. Every shot starts undecided and with no stars, and `undoable` is 0. A test that needs a keeper or stars sets them through the API.
 12. The analysis runs no model pass, so nothing measures a subject, an object or a depth band. `image_roll.demo.overlay` writes each photo's composition overlay from the shapes its picture was drawn with ([analysis.md](analysis.md) §2.6): a person, a boat, a car or a tree as the subject, the things round it with their roles, and the bands of its ground. The forest's trunk touches the top and bottom edges. The mountain, a HEIC, has none, so the roll also shows a photo analysed before the overlay was kept (§4.17). The overlays change no reading, score or reason.
-13. It writes a made-up preset check too (`image_roll.demo.presets`), so the Presets page can be seen without Lightroom: five drawn photos as RAW stand-ins and exports in `presets/`, and the real check of them with drawn renders in place of darktable's. "Warm evening" passes, "Faded green" fails on DSCF4103, "Clean sky" lacks an export and "Soft mono" has one that shows another photo. A dataset that has a `presets/` folder keeps it and gets none of this.
+13. It writes a made-up preset check too (`image_roll.demo.presets`), so the Presets page can be seen without Lightroom: six drawn photos as RAW stand-ins and exports in `presets/`, and the real check of them with drawn renders in place of darktable's. "Warm evening" passes with one photo that fails, "Faded green" fails because DSCF4103 fails badly, "Clean sky" passes with one export missing and "Soft mono" with one that shows another photo. A dataset that has a `presets/` folder keeps it and gets none of this.
 
 ### 2.1 A demo card copy
 
@@ -813,20 +813,21 @@ What the last `image-roll presets check` found ([presets.md](presets.md) §7), f
   "running": null,
   "finished_at": "2026-12-23T13:00:00+00:00",
   "stopped": null,
-  "limits": {"typical": 2.0, "worst": 5.0},
+  "limits": {"typical": 3.0, "worst": 8.0, "badly": {"typical": 6.0, "worst": 16.0}, "one_in": 5},
   "presets": [
     {
-      "id": "5f0c…", "name": "Faded green", "state": "fails", "unjudged": 0,
-      "reason": null, "hint": null,
+      "id": "5f0c…", "name": "Faded green", "state": "fails", "verdict": "fails",
+      "count": 6, "not_passing": 1, "may_fail": 1, "unjudged": 0,
+      "remarks": [], "reason": null, "hint": null,
       "photos": [
         {
-          "name": "DSCF4103", "state": "fails", "reason": null, "hint": null,
+          "name": "DSCF4103", "state": "fails", "badly": true, "reason": null, "hint": null,
           "result": {
-            "key": "9b1d…", "width": 1080, "height": 720,
-            "typical": 4.6, "worst": 6.0, "judged": 0.96,
-            "within": 0.1005, "seen": 0.6433, "over": 0.2563,
-            "kinds": [{"name": "yellows", "typical": 5.0, "direction": "redder and paler"}],
-            "spot": {"across": 0.31, "down": 0.62, "side": 0.063, "mean": 5.9}
+            "key": "9b1d…", "width": 900, "height": 600,
+            "typical": 7.8, "worst": 9.4, "judged": 0.945,
+            "within": 0.1002, "seen": 0.4851, "over": 0.4147,
+            "kinds": [{"name": "yellows", "typical": 8.2, "direction": "redder and paler"}],
+            "spot": {"across": 0.448, "down": 0.562, "side": 0.064, "mean": 11.4}
           }
         }
       ]
@@ -840,15 +841,22 @@ What the last `image-roll presets check` found ([presets.md](presets.md) §7), f
 | `running` | `rendering`, `fitting` or `judging` while a check runs, else `null` |
 | `finished_at` | when the check was done, or `null`: it runs, it stopped, or there was none |
 | `stopped` | why the check ended before it was done, as `message` and `hint`, else `null` |
+| `limits` | what a photo may have at most to pass, over what it fails `badly`, and that one photo in `one_in` may fail |
 | `presets` | in the order of their names, with no preset first. Empty before the first check |
 | `name` | the folder's name. `null` for the photos with no preset |
-| `state` | `passes`, `fails`, `waiting`, `photo_missing`, `chart_missing` or `not_judged` ([presets.md](presets.md) §7.3) |
-| `unjudged` | how many of its photos have no verdict, also when the preset fails already |
-| `reason`, `hint` | of a photo: why it was not judged and what to do. Of a preset: why it has no photos. Else `null` |
+| `state` | `passes`, `fails`, `waiting`, `photo_missing`, `chart_missing` or `not_judged` ([presets.md](presets.md) §7.3). `photo_missing` is a photo's alone: a preset without any export is `not_judged`. A preset may be `passes` or `fails` while photos of it still wait |
+| `photos` | in the order of their file names, which need not be the order they were taken in. An export without a RAW copy comes after the others |
+| `verdict` | of a preset: `passes`, `fails`, or `null` while there is none |
+| `count` | how many photos the preset is judged on: every RAW copy, and every photo in its folder without one, in any picture format. A chart is no photo |
+| `not_passing`, `may_fail` | how many of them do not pass so far, those that cannot be compared or have no export among them, and how many may |
+| `badly` | of a photo: whether it is over one of the limits under `badly`. One such photo fails the preset |
+| `remarks` | of a preset: what is worth knowing about its chart, in whole sentences. Often empty |
+| `unjudged` | how many of its photos have no figures, for whatever reason, also when the preset has its verdict already |
+| `reason`, `hint` | of a photo: why it was not judged and what to do. Of a preset: why none of its photos could be judged, with `chart_missing` too. It is there whenever `verdict` is `null` and no photo waits. Else `null` |
 | `result` | the figures of a photo that was judged, else `null` |
 | `typical`, `worst` | the two scores, on the one decimal they are judged on |
 | `judged` | the share of the photo that was compared. About 0.95 is normal |
-| `within`, `seen`, `over` | the shares of what was judged with a score of 2 or less, up to 5, and over 5 |
+| `within`, `seen`, `over` | the shares of what was judged with a score within `limits.typical`, up to `limits.worst`, and over that |
 | `kinds` | the kinds of colour in the photo, the furthest off first. `direction` is `null` when image-roll is off in no one direction |
 | `spot` | the place furthest off: its middle and its side, in shares of the photo |
 
@@ -857,10 +865,11 @@ A picture is asked for by a result's `key` and a `kind`:
 | `kind` | Is |
 | --- | --- |
 | `ours`, `lightroom` | a JPEG of each version, both of one size and laid on one another |
-| `seen`, `over` | a PNG that is opaque where the score is over 2 up to 5, and where it is over 5 |
+| `small` | a JPEG of the whole of `ours`, as large as fits 252 by 168 pixels: the page shows it at 84 by 56, and a phone has 3 pixels to a point |
+| `seen`, `over` | a PNG that is opaque where the score is over `limits.typical` and at most `limits.worst`, and where it is over that |
 
 1. **Names are data.** The name of a preset or a photo is what somebody called a folder or a file. It stands in the JSON and never in an address, and a character that no text can hold is replaced.
-2. **No path comes from the request.** `key` is 64 hexadecimal digits and `kind` one of the four. Anything else is `422 invalid_request`. The file must lie in the folder of the results with links followed.
+2. **No path comes from the request.** `key` is 64 hexadecimal digits and `kind` one of the five. Anything else is `422 invalid_request`. The file must lie in the folder of the results with links followed.
 3. A key names one picture for good, so the answer has an `ETag` and the cache rule of a preview (§4.5), and `If-None-Match` gives `304`.
 4. A picture that is gone is `404 no_picture`: a newer check took its place. Read `GET /api/presets` again.
 5. A record that cannot be read is `503 preset_check_unreadable`. Running the check again writes a new one.

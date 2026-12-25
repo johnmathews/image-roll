@@ -351,7 +351,7 @@ test('a login the server holds back has the shape the client counts down from', 
   expect(await worked.json()).toEqual({ username: 'demo', login_required: true })
 })
 
-test('the preset check has the fields the Presets page reads, and serves its four pictures', async ({
+test('the preset check has the fields the Presets page reads, and serves its five pictures', async ({
   demo,
 }) => {
   const check = await get(demo, '/api/presets')
@@ -363,30 +363,57 @@ test('the preset check has the fields the Presets page reads, and serves its fou
     'running',
     'stopped',
   ])
-  expect(check.limits).toEqual({ typical: 2, worst: 5 })
+  expect(check.limits).toEqual({
+    typical: 3,
+    worst: 8,
+    badly: { typical: 6, worst: 16 },
+    one_in: 5,
+  })
   expect(check.running).toBeNull()
   expect(check.stopped).toBeNull()
-  type Photo = { state: string; result: null | Record<string, unknown> }
-  const presets = check.presets as { state: string; photos: Photo[] }[]
+  type Photo = { state: string; badly: boolean; result: null | Record<string, unknown> }
+  type Counted = { state: string; count: number; not_passing: number; may_fail: number }
+  const presets = check.presets as (Counted & { verdict: string; photos: Photo[] })[]
+  const counts = presets.map((each) => [each.count, each.not_passing, each.may_fail])
   expect(presets.map((each) => each.state)).toEqual([
     'passes',
-    'photo_missing',
-    'fails',
-    'not_judged',
     'passes',
+    'fails',
+    'passes',
+    'passes',
+  ])
+  expect(presets.map((each) => each.verdict)).toEqual(presets.map((each) => each.state))
+  expect(counts).toEqual([
+    [6, 0, 1],
+    [6, 1, 1],
+    [6, 1, 1],
+    [6, 1, 1],
+    [6, 1, 1],
   ])
   for (const preset of presets) {
     expect(Object.keys(preset).sort()).toEqual([
+      'count',
       'hint',
       'id',
+      'may_fail',
       'name',
+      'not_passing',
       'photos',
       'reason',
+      'remarks',
       'state',
       'unjudged',
+      'verdict',
     ])
     for (const photo of preset.photos) {
-      expect(Object.keys(photo).sort()).toEqual(['hint', 'name', 'reason', 'result', 'state'])
+      expect(Object.keys(photo).sort()).toEqual([
+        'badly',
+        'hint',
+        'name',
+        'reason',
+        'result',
+        'state',
+      ])
       expect(PRESET_STATES as readonly string[]).toContain(photo.state)
       // Only a verdict has figures, and a photo with none is never a pass.
       expect(photo.result !== null).toBe(['passes', 'fails'].includes(photo.state))
@@ -415,10 +442,19 @@ test('the preset check has the fields the Presets page reads, and serves its fou
       }
     }
   }
+  expect(presets[2]!.photos.map((each) => each.badly)).toEqual([
+    true,
+    false,
+    false,
+    false,
+    false,
+    false,
+  ])
   const { key } = presets[2]!.photos[0]!.result as { key: string }
   for (const [picture, type] of [
     ['ours', 'image/jpeg'],
     ['lightroom', 'image/jpeg'],
+    ['small', 'image/jpeg'],
     ['seen', 'image/png'],
     ['over', 'image/png'],
   ]) {

@@ -15,6 +15,8 @@ from image_roll.presets.record import (
     Check,
     PhotoCheck,
     PresetCheck,
+    Result,
+    SpotOff,
     State,
     Step,
     left_unfinished,
@@ -33,27 +35,63 @@ def settings(settings: Settings) -> Settings:
     return settings
 
 
-def of(*states: State, still_open: bool = False) -> State:
+def of(*states: State) -> PresetCheck:
     photos = tuple(PhotoCheck(f"P{number}", state) for number, state in enumerate(states))
-    return PresetCheck("id", "Warm", photos, still_open).state
+    return PresetCheck("id", "Warm", photos)
 
 
-def test_one_failing_photo_fails_a_preset_and_only_all_passing_ones_pass_it() -> None:
-    passes, fails = State.PASSES, State.FAILS
-    assert of(passes, passes) is passes
-    assert of(passes, fails) is fails
-    for other in (State.WAITING, State.PHOTO_MISSING, State.CHART_MISSING, State.NOT_JUDGED):
-        assert of(passes, other) is other
-        assert of(other, fails) is fails
-    assert of() is State.PHOTO_MISSING
-    assert of(passes, still_open=True) is State.WAITING
+def test_a_presets_state_is_its_verdict_or_why_it_has_none() -> None:
+    passes, fails, waiting = State.PASSES, State.FAILS, State.WAITING
+    assert of(*[passes] * 4, fails).state is passes
+    assert of(*[passes] * 3, fails, fails).state is fails
+    missing = State.PHOTO_MISSING
+    assert of(missing, missing).state is State.NOT_JUDGED, "only a photo can be missing"
+    for other in (State.CHART_MISSING, State.NOT_JUDGED):
+        assert of(*[passes] * 4, other).state is passes
+        assert of(*[passes] * 3, other, other).state is fails
+        assert of(*[passes] * 3, other, fails).state is fails
+        assert of(other, other).state is other
+        assert of(other, other).verdict is None
+    assert of(*[passes] * 5, waiting).state is waiting
+    assert of(passes, fails, fails, waiting, waiting).state is fails, "nothing can change that"
+    assert of().state is State.NOT_JUDGED
+
+
+def result(typical: float, worst: float) -> Result:
+    return Result("a" * 64, 6, 4, typical, worst, 1, 1, 0, 0, (), SpotOff(0, 0, 0, 0))
+
+
+def test_one_bad_photo_fails_a_preset_whatever_the_others_do() -> None:
+    def preset_with(worst: Result) -> PresetCheck:
+        photos = [PhotoCheck(f"P{n}", State.PASSES, result=result(1, 2)) for n in range(14)]
+        return PresetCheck("id", "Warm", (*photos, PhotoCheck("X", worst.state, result=worst)))
+
+    assert preset_with(result(6.0, 16.0)).state is State.PASSES
+    assert preset_with(result(6.1, 8)).state is State.FAILS
+    assert preset_with(result(1, 16.1)).state is State.FAILS
 
 
 def test_a_check_reads_back_as_it_was_written(settings: Settings) -> None:
-    check = Check(NOW, presets=(PresetCheck("id", None, (PhotoCheck("P1", State.WAITING),)),))
+    photos = (
+        PhotoCheck("P1", State.WAITING),
+        PhotoCheck("P2", State.FAILS, inputs="x", result=result(4, 9)),
+    )
+    check = Check(NOW, presets=(PresetCheck("id", None, photos, ("A remark.",)),))
     write_check(settings, check)
     assert read_check(settings) == check
     assert [path.name for path in settings.preset_check.iterdir()] == ["check.json"]
+
+
+def test_a_check_judged_by_other_limits_is_not_read(settings: Settings) -> None:
+    write_check(settings, Check(NOW))
+    path = settings.preset_check / "check.json"
+    record = json.loads(path.read_text())
+    assert record["limits"]["badly"] == {"typical": 6.0, "worst": 16.0}
+    record["limits"]["badly"]["typical"] = 4.0
+    path.write_text(json.dumps(record))
+
+    with pytest.raises(PresetCheckError, match="by other limits than those of now"):
+        read_check(settings)
 
 
 def test_no_check_is_no_error(settings: Settings) -> None:
@@ -64,7 +102,7 @@ def test_no_check_is_no_error(settings: Settings) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["", "{", "[]", '{"format": 2}', '{"format": 1}', '{"format": 1, "started": "yesterday"}'],
+    ["", "{", "[]", '{"format": 1}', '{"format": 2}', '{"format": 2, "started": "yesterday"}'],
 )
 def test_a_file_that_is_no_good_is_said(settings: Settings, text: str) -> None:
     (settings.preset_check / "check.json").write_text(text)

@@ -11,7 +11,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 
-import type { PresetPicture, PresetResult } from '@/api/types'
+import type { PresetLimits, PresetPicture, PresetResult } from '@/api/types'
 import { useShortcuts } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
 import { CAPS } from '@/lib/keymap'
@@ -24,6 +24,8 @@ import PhotoTag from './PhotoTag.vue'
 const props = defineProps<{
   /** The photo's result, or null when there is no picture to show. */
   result: PresetResult | null
+  /** What the map's steps were drawn by. */
+  limits: PresetLimits
   /** The photo and its preset, for the pictures' descriptions. */
   name: string
   /** Why there is no picture, said in its place. */
@@ -84,7 +86,7 @@ const legend = computed(() => {
   const shares = wholeShares(props.result)
   return (['within', 'seen', 'over'] as const).map((step) => ({
     step,
-    says: V.legend[step](V.share(shares[step])),
+    says: V.legend[step](props.limits, V.share(shares[step])),
   }))
 })
 const CHIP = { within: 'bg-canvas', seen: 'bg-control-border', over: 'bg-ink' } as const
