@@ -195,7 +195,7 @@ class _Run:
         self.alive = Alive(settings)
         self.stop = _Stop(self)
         self._chart_change = chart_change
-        self._say = say
+        self._say_plain = say
         self._render = render
         self._turn = turn
         self._nodes = nodes
@@ -213,6 +213,10 @@ class _Run:
         self._before = self._last_check()
         self._entries = {each.id: self._first_entry(each) for each in self._folders}
         self.check = Check(datetime.now(UTC))
+
+    def _say(self, text: str) -> None:
+        """A name in it that is no text would stop the run when it is printed."""
+        self._say_plain(shown(text))
 
     def save(self) -> None:
         write_check(self.settings, self.check)
@@ -478,7 +482,13 @@ def _not_to_judge(exports: Exports, photo: str) -> PhotoCheck | None:
 
 
 def _unjudged(photo: str, why: Refusal) -> PhotoCheck:
+    why = _shown_refusal(why)
     return PhotoCheck(shown(photo), State.NOT_JUDGED, reason=why.message, hint=why.hint)
+
+
+def _shown_refusal(why: Refusal) -> Refusal:
+    """A refusal names files and folders, and those names are whatever someone typed."""
+    return Refusal(shown(why.message), None if why.hint is None else shown(why.hint))
 
 
 def _not_rendered(result: NotRendered) -> Refusal:
@@ -503,11 +513,12 @@ def _shown_entry(entry: _Entry) -> PresetCheck:
     photos = entry.photos.values()
     open_or_compared = any(each.state is State.WAITING or each.result for each in photos)
     fault = entry.fault or (None if open_or_compared else _EACH_HAS_ITS_REASON)
+    fault = None if fault is None else _shown_refusal(fault)
     return PresetCheck(
         exports.id,
         name,
         (*photos, *strangers),
-        entry.remarks,
+        tuple(map(shown, entry.remarks)),
         None if fault is None else fault.message,
         None if fault is None else fault.hint,
     )

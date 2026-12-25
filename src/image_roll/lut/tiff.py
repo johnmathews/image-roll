@@ -25,6 +25,8 @@ _EXPORT_AS = (
 #: The compressed bytes held while a picture is read. The library's own limit holds a whole
 #: 40-megapixel render, beside the picture itself.
 _READ_AT_ONCE = 16 * 2**20
+#: An editor writes some tens of kilobytes.
+_LARGEST_XMP = 16 * 2**20
 _READABLE = (
     tifffile.COMPRESSION.NONE,
     tifffile.COMPRESSION.ADOBE_DEFLATE,
@@ -115,10 +117,14 @@ def read_facts(path: Path) -> Facts:
 
 
 def read_xmp(path: Path) -> bytes:
-    """The XMP document in a TIFF, as it is in the file. Empty when it has none that is whole."""
+    """The XMP document in a TIFF, as it is in the file. Empty when it has none that is whole, or
+    one of an absurd size."""
     try:
         with tifffile.TiffFile(path) as tiff:
-            found = tiff.pages.first.tags.valueof("XMP")
+            tag = tiff.pages.first.tags.get("XMP")
+            if tag is None or tag.valuebytecount > _LARGEST_XMP:
+                return b""
+            found = tag.value
     except Exception:  # Whoever reads the pixels says what is wrong with the file.
         return b""
     return found if isinstance(found, bytes) else b""

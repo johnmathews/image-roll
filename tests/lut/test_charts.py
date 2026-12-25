@@ -12,6 +12,7 @@ import tifffile
 from numpy.typing import NDArray
 from PIL import Image
 
+from image_roll.lut import tiff as tiff_module
 from image_roll.lut.apply import sample
 from image_roll.lut.chart import chart_pixels
 from image_roll.lut.charts import DEPENDS_ON_PLACE, NO_EFFECT, ChartChange, Charts, PresetChart
@@ -445,6 +446,17 @@ def test_settings_that_cannot_be_read_are_as_good_as_none(tmp_path: Path, conten
     tifffile.imwrite(path, chart_pixels(), photometric="rgb", metadata=None, extratags=tags)
 
     assert settings_of(path) is None
+
+
+def test_settings_of_an_absurd_size_are_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tiff_module, "_LARGEST_XMP", 100)
+    path = tmp_path / CHART_NAME
+    for size, expected in ((100, 100), (101, 0)):
+        tags = [(700, "B", size, b"x" * size, True)]
+        tifffile.imwrite(path, chart_pixels(), photometric="rgb", metadata=None, extratags=tags)
+        assert len(tiff_module.read_xmp(path)) == expected
 
 
 @looks

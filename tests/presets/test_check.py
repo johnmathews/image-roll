@@ -10,6 +10,7 @@ import subprocess
 import sys
 import weakref
 from collections.abc import Callable
+from dataclasses import asdict
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -460,6 +461,30 @@ def test_an_empty_folder_says_what_is_missing(
     monkeypatch.setattr(cli_module, "check_presets", Mock(return_value=done))
     monkeypatch.setenv(ENV_PHOTOS_ROOT, str(shoot.settings.photos_root))
     assert main(["presets", "check"]) == 1
+
+
+@pytest.mark.parametrize("name", ["Evil\u202eneerg", "Bad\udcff"])
+def test_no_folder_name_can_break_the_page_or_the_run(shoot: Shoot, name: str) -> None:
+    """A name that turns text round, and one that is no text at all, which Linux allows."""
+    exports = shoot.settings.preset_exports
+    plain = name.replace("\u202e", "\ufffd").replace("\udcff", "\ufffd")
+    try:
+        (exports / f"{name} empty").mkdir()
+    except OSError:
+        pytest.skip("this file system takes no such name")
+    (exports / "Warm").rename(exports / name)
+    (exports / name / "P1.tif").write_bytes(b"no TIFF")
+    (exports / "Green" / CHART_NAME).rename(exports / "Green" / "image-roll-chart-2.tif")
+    said: list[str] = []
+
+    check = shoot.check(say=said.append).check
+
+    assert preset(check, plain).verdict is not None
+    empty = preset(check, f"{plain} empty")
+    assert empty.reason == f"There is no export in the folder {plain} empty."
+    shown_text = json.dumps(asdict(check), default=str, ensure_ascii=False) + "".join(said)
+    shown_text.encode()
+    assert name not in shown_text
 
 
 def test_a_missing_folder_with_no_preset_says_what_to_do(shoot: Shoot) -> None:
