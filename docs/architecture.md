@@ -35,6 +35,7 @@ Beside that line, `image-roll render` turns a roll's RAW files into 16-bit TIFFs
 | `image_roll.config` | `Settings` and every pipeline path | [development.md](development.md) |
 | `image_roll.errors` | `ImageRollError`, the error a person reads | [development.md](development.md) |
 | `image_roll.lut` | the colour chart, exported charts and creative profiles as `.cube` LUTs, applying a LUT to a 16-bit sRGB picture, fitting one LUT per preset and camera with a rule for each photo's own change before it, and judging both on photos they have not seen. Reads no catalogue and no dataset | [presets.md](presets.md), [matching.md](matching.md) |
+| `image_roll.edit` | from a render to a finished picture: the photo's own change with a person's own, the LUT, and the preset's look by the browser's formula. Reads no catalogue and no dataset, and nothing calls it yet | [presets.md](presets.md) §7.6 |
 | `image_roll.presets` | `image-roll presets check`: judging the presets exported from Lightroom with the render stage and the LUT tools, and what it writes for the app's Presets page | [presets.md](presets.md) §7 |
 | `image_roll.originals` | where a catalogued original is now: inbox, `library/`, set aside or gone | [analysis.md](analysis.md) |
 | `image_roll.preview_cache` | the names of the cached files under `10_cull/previews/`, renders included, and the only code that removes them | [analysis.md](analysis.md) |
@@ -83,6 +84,7 @@ The list covers every module, the `cli.py` files included. It leaves out two imp
 9. `lut` imports `errors`, the file formats and `FileKind` from `catalogue`, and the current recipe from `render`.
 10. `render` imports `catalogue`, `config`, `errors`, `heavy_work`, `originals`, `preview_cache`, `progress` and, from `lut`, the test of an sRGB profile. Only the command line, `lut`, `presets` and `demo` import it.
 11. `presets` imports `render`, `lut`, `heavy_work`, `progress`, the file formats from `catalogue`, `config` and `errors`. It opens no catalogue.
+12. `edit` imports `lut`, and the look's model from `catalogue.look`. It opens no catalogue. No module imports it yet.
 
 The front end reaches the pipeline only through the API under `/api`.
 

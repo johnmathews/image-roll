@@ -1,6 +1,6 @@
 # Presets as LUTs
 
-**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25. §2 by a first round of exports ([journal](../journal/261225-first-real-presets.md)). §3 item 4, §4 and §7 by [tests](../tests/presets/) and by measuring John's five presets. The rest on 2026-12-23 ([tests](../tests/lut/), and the figures in §3, §5 and §6 measured on a Mac). **Supersedes:** none. **Covers:** `src/image_roll/lut/`, but for the fit and the comparison ([matching.md](matching.md)), and `src/image_roll/presets/`.
+**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25. §2 by a first round of exports ([journal](../journal/261225-first-real-presets.md)). §3 item 4, §4 and §7 by [tests](../tests/presets/) and by measuring John's five presets. The rest on 2026-12-23 ([tests](../tests/lut/), and the figures in §3, §5 and §6 measured on a Mac). **Supersedes:** none. **Covers:** `src/image_roll/lut/`, but for the fit and the comparison ([matching.md](matching.md)), `src/image_roll/presets/`, and `src/image_roll/edit/`.
 
 > Purpose
 >
@@ -357,6 +357,14 @@ The curve is for the one tone that no slider reaches. It has up to 5 points, eac
 3. **They stay** through a new check, and through one without the preset ([catalogue.md](catalogue.md) §15). They belong to the folder's name: a renamed folder starts with none.
 4. **What they do** together is one table of tones on the finished picture, and with a black or a white point one table for each photo. ADR-0039 has the formula of the sliders, ADR-0041 that of the curve and ADR-0042 that of the points. Each colour channel has it alone, so a strong setting also changes how strong a colour is.
 5. **Where they show:** on every picture of image-roll's on the Presets page. No render uses them yet: that comes with the Edit view (#14).
+6. **The server has the same formula** (`image_roll.edit.tones`), for pictures of 16 bits. There a value between two tones lies on the straight line between them. The browser's one is `frontend/src/lib/tone.ts`. Both are held to [tests/fixtures/look-cases.json](../tests/fixtures/look-cases.json): looks, the ends of a photo, and what chosen tones become. pytest and Vitest read that file, so a change to one formula alone that moves a tone fails a test. A new edge or limit in the formula needs a look, or a picture, that reaches it. After a wanted change, change both, then write the file again with `npm run look-cases` in `frontend/`.
+7. **The whole way of a photo** is `finished()` in `image_roll.edit.finish`:
+   - the photo's own change by the rule ([matching.md](matching.md) §4.3), together with a person's own exposure and contrast
+   - the LUT
+   - the look
+
+   A person's stops are added to the rule's, and their contrast multiplies the rule's. Both are made in one step. Made one after the other, what the first puts over white is lost to the second: with +0.6 stops from the rule and -0.6 from a person, a sixth of all tones came out as one. The bounds of the rule hold for the rule alone.
+8. **Which ends the server takes.** `finished()` takes the photo's ends from its caller, and otherwise reads them from the full picture. The browser reads them from the reduced one, so with a black or a white point the two can differ by the tones in item 4 of the first list. To get what the screen showed, a caller gives the ends that the browser had.
 
 ## 8. Libraries and sources
 

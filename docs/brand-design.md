@@ -146,7 +146,7 @@ Each has a README (use, states, what the consumer provides) and a preview in rea
 
 ## 7. Non-goals
 
-1. The edit view that ⇧E opens (call 66). Its design is picked ([the mockup](../brand/design-system/mockups/261216-edit-view/README.md), [ADR-0023](adr/0023-an-edit-stacks-on-its-original.md), [ADR-0024](adr/0024-the-first-edit-view-edits-jpg-and-heic.md)); it is not built yet.
+1. The edit view that ⇧E opens (call 66). Its design is picked ([the mockup](../brand/design-system/mockups/261216-edit-view/README.md), [ADR-0023](adr/0023-an-edit-stacks-on-its-original.md), [ADR-0043](adr/0043-an-edit-reads-the-raw-for-tones-and-the-jpg-for-shape.md)); it is not built yet.
 2. Settings and multi-user screens. The app has one user, whose user name and password are set on the server. The login screen has no "forgot password" link and no "remember me" box.
 3. Withdrawn on 2026-12-13: an ingest or card-progress screen. The server reports each card copy and analysis (`GET /api/progress`), and the owner asked to see it in the app. It is a band at the top of every screen, CardProgress, not a screen of its own (section 10, calls 56 to 59).
 4. Email, a landing page, a logo and an app icon. The browser tab has a small icon (section 10, call 46), used nowhere else.

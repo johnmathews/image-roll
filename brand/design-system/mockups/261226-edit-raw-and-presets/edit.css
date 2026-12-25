@@ -1,0 +1,99 @@
+/* What 261226-edit-raw-and-presets adds to the Edit view of 261225-tone-curve (curve.css). Tokens
+   only. The crop's rules come from ../261216-edit-view/proto.css. */
+[data-theme], .pc-device {
+  --candidate-hist: var(--histogram);
+  --candidate-crop-line: var(--ink);
+  --candidate-crop-shade: color-mix(in srgb, var(--canvas) 72%, transparent);
+}
+.ed .ev-side { gap: var(--space-3); overflow: hidden; }
+.ed .ed-part { flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: thin; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-content: start; margin-inline: calc(-1 * var(--space-2)); padding: 0 var(--space-2); }
+.ed .ev-facts dd { text-align: right; }
+.ed .part-light, .ed .part-preset { display: grid; gap: var(--space-2); }
+.ed .cv-clipping { margin-top: var(--space-1); padding-top: var(--space-2); border-top: 1px solid var(--line); }
+.ed .adj .adj-hint { padding-bottom: var(--space-1); }
+.pc-device.ed .adj label kbd { margin-left: var(--space-1); height: 18px; min-width: 18px; }
+.ed-off { opacity: 0.4; display: grid; gap: var(--space-2); }
+.ed .wslider input:disabled { opacity: 0.4; cursor: not-allowed; }
+.ed .cv-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed-left:empty { display: none; }
+
+/* The foot of the panel: it stays while the part above it scrolls. */
+.ed-foot { display: grid; gap: var(--space-3); margin-top: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.ed .part-crop { grid-template-columns: auto minmax(0, 1fr) auto; }
+.pc-device.ed .part-crop .btn { padding: 0 var(--space-2); }
+.ed-shape { display: grid; font-size: 12px; line-height: 16px; }
+.ed .part-crop > .code { text-align: left; }
+.ed-foot .part-crop:has(.ed-shape > span) > .btn { grid-column: 3; }
+.ed-foot .ed-shape:has(> span) { grid-row: 2; grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 var(--space-2); }
+
+/* 1. What is said while the RAW is on its way: the pale amber of work under way (CardProgress). */
+.ed-notice, .ed-error, .ed-why { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3) var(--space-3); border-radius: var(--radius-md); }
+.ed-notice { background: var(--notice); color: var(--on-notice); }
+.ed-notice .m-items li::before { color: var(--on-notice); }
+.ed-error, .ed-why { border: 1px solid var(--line); }
+.ed-error { background: var(--panel); }
+.ed-error > p.label { display: flex; align-items: baseline; gap: var(--space-1-5); color: var(--error-ink); }
+.ed-glyph { flex: none; width: 12px; height: 12px; transform: translateY(1px); }
+.ed-error .btn { justify-self: start; margin-top: var(--space-1); }
+
+/* 2. The presets: small pictures (A), names (B), or large ones in the photo's place (C). */
+.ed-choices { display: grid; gap: var(--space-1); padding: 2px; }
+.ed-choices.is-pictures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ed-choices.is-names { gap: 0; }
+.ed-choices.is-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.ed-choice { font: inherit; color: var(--ink); background: transparent; text-align: left; cursor: pointer; border: 1px solid transparent; border-radius: var(--radius-sm); padding: var(--space-1); display: grid; gap: var(--space-0-5); min-width: 0; box-sizing: border-box; }
+.ed-choice:hover:not(:disabled), .ed-choice[aria-checked="true"] { background: var(--tile); }
+.ed-choice[aria-checked="true"] { border-color: var(--ink); }
+.ed-choice:disabled { cursor: not-allowed; }
+.ed-choice:disabled .ed-name { opacity: 0.4; }
+.ed-thumb { display: block; aspect-ratio: 3 / 2; border-radius: var(--radius-xs); overflow: hidden; }
+.ed-thumb:empty { box-shadow: inset 0 0 0 1px var(--line); }
+.ed-thumb canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ed-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.is-names .ed-choice { min-height: 28px; align-items: center; padding: 0 var(--space-3); }
+.is-names .ed-choice[aria-checked="true"] { border-color: transparent; box-shadow: inset 2px 0 0 var(--accent); }
+.ed-big { position: absolute; inset: 0; overflow: hidden auto; scrollbar-width: thin; padding: var(--space-4) var(--space-5); background: var(--canvas); display: grid; gap: var(--space-3); align-content: start; }
+.ed-big .ed-name { font-size: 13px; line-height: 18px; }
+
+/* 3. The photo in its place, and the crop on it. */
+.ed-hold { position: relative; overflow: hidden; border-radius: var(--radius-xs); grid-area: 1 / 1; }
+.ed-hold canvas { position: absolute; transform-origin: 0 0; max-width: none; }
+.ed-overlay { position: relative; grid-area: 1 / 1; touch-action: none; }
+.ed .ev-stage { overflow: hidden; }
+.ed-box { position: absolute; box-sizing: border-box; border: 1px solid var(--candidate-crop-line); box-shadow: 0 0 0 1px var(--canvas), inset 0 0 0 1px var(--canvas), 0 0 0 4000px var(--candidate-crop-shade); cursor: move; touch-action: none; }
+.pc-device .ed-box:focus-visible { outline-offset: -4px; }
+.ed-grid { position: absolute; inset: 0; opacity: 0.5; pointer-events: none; background: linear-gradient(to right, var(--candidate-crop-line) 1px, transparent 1px) 0 0 / calc(100% / var(--n)) 100%, linear-gradient(to bottom, var(--candidate-crop-line) 1px, transparent 1px) 0 0 / 100% calc(100% / var(--n)); }
+.ev-handle { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; padding: 0; box-sizing: border-box; border: 1px solid var(--canvas); border-radius: 0; background: var(--candidate-crop-line); touch-action: none; cursor: pointer; }
+.ev-handle::after { content: ""; position: absolute; inset: -8px; }
+.is-phone .ev-handle::after { inset: -17px; }
+.ed-drawn { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.ed-drawn .is-halo { stroke: var(--canvas); stroke-width: 5; }
+.ed-drawn .is-line { stroke: var(--ink); stroke-width: 2; }
+.ed-crop, .ed-lines { display: grid; gap: var(--space-2); grid-template-columns: minmax(0, 1fr); }
+.ed-ratios { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); }
+.ed-ratio { height: 28px; padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; position: relative; }
+.ed-ratio:hover, .ed-ratio[aria-checked="true"] { background: var(--tile); }
+.ed-ratio[aria-checked="true"] { border-color: var(--ink); }
+.ed-size { display: flex; justify-content: space-between; }
+.ed-acts { display: grid; gap: var(--space-2); }
+
+/* A phone. */
+.is-phone.ed .ev-side { gap: var(--space-2); overflow: visible; }
+.is-phone.ed .ed-part { overflow: visible; gap: var(--space-1); }
+.is-phone.ed .cv-tabs { grid-auto-columns: auto; }
+.is-phone.ed .part-light, .is-phone.ed .part-preset { gap: var(--space-1); }
+.is-phone.ed .cv-clipping { border-top: 0; margin: 0; padding: 0; }
+.is-phone .ed-choices.is-pictures { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 106px; overflow: auto hidden; scrollbar-width: none; margin-inline: calc(-1 * var(--space-2)); padding: 2px var(--space-2); }
+.is-phone .ed-choices.is-names { max-height: 220px; overflow: hidden auto; }
+.is-phone .is-names .ed-choice { min-height: 44px; }
+.is-phone .ed-ratios { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.is-phone .ed-ratio { height: 36px; }
+.is-phone .ed-ratio::after { content: ""; position: absolute; inset: -4px 0; }
+.is-phone .ed-crop { gap: var(--space-1); }
+.is-phone .ed-acts { grid-template-columns: 1fr 1fr; }
+.is-phone.ed .adj .wslider input { height: 40px; }
+.is-phone.ed .adj-zero { top: 26px; }
+
+/* A cut-out of a desktop window, for the states. */
+.is-cut [data-part="keys"] { display: none; }
+.pc-device.is-cut .toast { bottom: var(--space-3); }

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Edit view: try it</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="adjust.css">
+<link rel="stylesheet" href="curve.css">
+<link rel="stylesheet" href="edit.css">
+<style>
+  html, body { height: 100%; }
+  body { margin: 0; box-sizing: border-box; padding: var(--space-2) var(--space-3); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); display: flex; flex-direction: column; gap: var(--space-2); }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); align-items: center; }
+  .bar fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; min-width: 0; }
+  .bar legend { float: left; margin-right: var(--space-1); color: var(--ink-secondary); padding: 0; }
+  .bar button { font: inherit; height: 28px; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }
+  .bar button:hover, .bar button[aria-pressed="true"] { background: var(--tile); }
+  .bar button[aria-pressed="true"] { border-color: var(--control-border); }
+  .bar a { color: var(--ink); }
+  #stage { flex: 1; min-height: 420px; }
+  #stage .pc-device { border: 1px solid var(--line); border-radius: var(--radius-sm); margin: 0 auto; height: 100%; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .bar details { min-width: 0; } .bar summary { cursor: pointer; } .bar .sets { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); padding-top: var(--space-2); }
+  @media (max-width: 639px) { body { padding: 0; } .bar { padding: var(--space-2) var(--space-3) 0; } #stage .pc-device { border-width: 1px 0 0; border-radius: 0; } }
+</style>
+<div class="bar caption">
+  <details><summary>Options and photo</summary><div class="sets">
+    <fieldset data-key="first"><legend>1. Wait</legend><button type="button" data-v="open">A</button><button type="button" data-v="press">B</button><button type="button" data-v="stand">C</button></fieldset>
+    <fieldset data-key="choose"><legend>2. Preset</legend><button type="button" data-v="pictures">A</button><button type="button" data-v="names">B</button><button type="button" data-v="grid">C</button></fieldset>
+    <fieldset data-key="shape"><legend>3. Shape</legend><button type="button" data-v="sliders">A</button><button type="button" data-v="lines">B</button></fieldset>
+    <fieldset data-key="tones"><legend>4. Sliders</legend><button type="button" data-v="four">A</button><button type="button" data-v="two">B</button></fieldset>
+    <fieldset data-key="points"><legend>5. Points</legend><button type="button" data-v="own">A</button><button type="button" data-v="add">B</button></fieldset>
+    <fieldset data-key="start"><legend>6. Start</legend><button type="button" data-v="std">A</button><button type="button" data-v="plain">B</button><button type="button" data-v="cam">C</button></fieldset>
+    <fieldset data-key="photo"><legend>Photo</legend><button type="button" data-v="DSCF4116">Street</button><button type="button" data-v="DSCF4112">Lighthouse</button><button type="button" data-v="IMG_0127">No RAW</button><button type="button" data-v="DSC_0412">Other camera</button></fieldset>
+    <fieldset data-key="raw"><legend>RAW</legend><button type="button" data-v="none">In 8 seconds</button><button type="button" data-v="ready">Ready</button><button type="button" data-v="failed">Fails</button><button type="button" data-v="waits">Waits</button></fieldset>
+    <fieldset data-key="presets"><legend>Presets</legend><button type="button" data-v="5">5</button><button type="button" data-v="15">15</button></fieldset>
+    <fieldset data-key="theme"><legend>Theme</legend><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></fieldset>
+  </div></details>
+  <a href="index.html">All options</a>
+</div>
+<div id="stage"></div>
+<script src="photos.js"></script>
+<script src="pictures.js"></script>
+<script src="tone.js"></script>
+<script src="curve.js"></script>
+<script src="photo.js"></script>
+<script src="edit.js"></script>
+<script>
+  // Every setting comes from these buttons; the page reads nothing from its address.
+  const light = document.documentElement.dataset.theme === 'light' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: light)').matches)
+  const state = { first: 'open', choose: 'pictures', shape: 'sliders', tones: 'four', points: 'own', start: 'std', photo: 'DSCF4116', raw: 'none', presets: '5', theme: light ? 'light' : 'dark' }
+  const stage = document.getElementById('stage')
+  let width = 0
+  function draw() {
+    document.documentElement.dataset.theme = state.theme
+    for (const f of document.querySelectorAll('fieldset[data-key]'))
+      for (const b of f.querySelectorAll('button')) b.setAttribute('aria-pressed', String(state[f.dataset.key] === b.dataset.v))
+    stage.textContent = ''
+    width = stage.clientWidth
+    ED.mount(stage, { ...state, presets: Number(state.presets), raw: state.raw === 'none' && state.first === 'stand' ? 'preparing' : state.raw, wait: 8, w: width, global: true })
+  }
+  for (const f of document.querySelectorAll('fieldset[data-key]')) f.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-v]')
+    if (b) { state[f.dataset.key] = b.dataset.v; draw(); b.focus() }
+  })
+  document.querySelector('details').open = innerWidth >= 640
+  draw()
+  addEventListener('resize', () => { if (stage.clientWidth !== width) draw() })
+  document.documentElement.dataset.ready = 'yes'
+</script>

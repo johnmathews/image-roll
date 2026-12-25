@@ -68,6 +68,13 @@ def test_the_figures_say_how_light_a_photo_is_and_how_far_its_tones_spread() -> 
     assert tones_of(np.zeros((80, 120, 3), dtype=np.uint16)) == Tones(-8.0, 0.0)
 
 
+@pytest.mark.parametrize("size", [(1, 1), (1, 5000), (5000, 1)])
+def test_a_picture_too_thin_to_average_is_read_as_it_is(size: tuple[int, int]) -> None:
+    middle = np.full((*size, 3), round(0.5 * 65535), dtype=np.uint16)
+    wide = np.full((80, 120, 3), round(0.5 * 65535), dtype=np.uint16)
+    assert tones_of(middle).light == pytest.approx(tones_of(wide).light, abs=1e-6)
+
+
 # --- a change -----------------------------------------------------------------------------------
 
 

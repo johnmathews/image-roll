@@ -138,7 +138,7 @@ Rules that follow from this:
 
 - A culling decision (keep, or left undecided) applies to the whole shot.
 - Analysis uses the best available rendered image for the shot: the camera JPEG/HEIC if there is one, otherwise the preview embedded in the RAW, otherwise a quick `rawpy` render.
-- Editing uses the RAW if there is one, otherwise the rendered file. The first Edit view edits the rendered file only ([ADR-0024](docs/adr/0024-the-first-edit-view-edits-jpg-and-heic.md)).
+- An edit reads the RAW when it has a preset or changes the tones (exposure, contrast, a curve). An edit of the shape alone (crop, straightening, perspective) reads the JPG or HEIC. A shot with one of the two uses what it has, and one without a RAW takes no preset ([ADR-0043](docs/adr/0043-an-edit-reads-the-raw-for-tones-and-the-jpg-for-shape.md)).
 
 ### Videos
 
@@ -275,7 +275,7 @@ The order was set on 2026-12-17: finish the model signals, then RAW and presets,
 | 1 Culling, first version | Done: John approved it on 2026-12-18 | [#76](https://github.com/johnmathews/image-roll/issues/76) |
 | 2 Composition scoring | Done: John approved it on 2026-12-18 | [#81](https://github.com/johnmathews/image-roll/issues/81) |
 | 3 RAW and presets | In progress: started on 2026-12-23 with the tech-debt pass of Phases 1 and 2 | [#94](https://github.com/johnmathews/image-roll/issues/94) |
-| 4 Edits | Designed (mockup picked, ADR-0023, ADR-0024) | [#14](https://github.com/johnmathews/image-roll/issues/14) |
+| 4 Edits | Designed (mockup picked, ADR-0023, ADR-0043) | [#14](https://github.com/johnmathews/image-roll/issues/14) |
 | iPhone ingest | Deferred (decision 13) | none |
 
 1. **Phase 0: ingest.** Done: udev + systemd + copy and verify for SD cards, the catalogue and grouping into shots (videos included), and the dataset with its daily snapshots. Two real-hardware checks are still to run ([#2](https://github.com/johnmathews/image-roll/issues/2)): a video to the real Immich, and the sweep's first deletions on 2026-12-29.
@@ -289,7 +289,7 @@ The order was set on 2026-12-17: finish the model signals, then RAW and presets,
    Motion blur told apart from missed focus did not separate on a real roll and stays open ([#15](https://github.com/johnmathews/image-roll/issues/15)).
 3. **Phase 2: composition scoring.** Done: the subject's placement and size, supporting and competing subjects (D-FINE-S), depth bands (MiDaS small) and an aesthetic score (NIMA), each with its weight on the sliders, and an overlay on the shot view that shows objects, the subject mask and the depth bands ([ADR-0027](docs/adr/0027-d-fine-s-finds-the-supporting-subjects.md) to [ADR-0030](docs/adr/0030-reviewer-preferences-live-in-the-catalogue.md)). A better subject model is left for later ([#86](https://github.com/johnmathews/image-roll/issues/86)).
 4. **Phase 3: RAW and presets.** Started on 2026-12-23 ([#94](https://github.com/johnmathews/image-roll/issues/94)): darktable-cli as the RAW engine (decision 9), a LUT per Lightroom preset for the X100VI, and its validation with ΔE. Built: `image-roll render` ([docs/render.md](docs/render.md)), the tools that fit a preset's LUT and judge it ([docs/matching.md](docs/matching.md)), and the app's Presets page ([docs/presets.md](docs/presets.md)). John's first five presets are exported. The phase stops at rendering and comparing. Choosing a preset for a photo and sending a render to Immich come in Phase 4 ([#14](https://github.com/johnmathews/image-roll/issues/14)).
-5. **Phase 4: edits.** The Edit view: exposure, contrast and crop, then dodge and burn, the WebGL preview and the server-side render. [ADR-0024](docs/adr/0024-the-first-edit-view-edits-jpg-and-heic.md) limits the first version to JPG and HEIC because RAW development was to come later. RAW now comes first, so Phase 4 starts by asking John whether the first version edits RAW too.
+5. **Phase 4: edits.** The Edit view: exposure, contrast and crop, then dodge and burn, the WebGL preview and the server-side render. It edits the RAW for a preset or a change of tones, and the JPG or HEIC for a crop, straightening or perspective ([ADR-0043](docs/adr/0043-an-edit-reads-the-raw-for-tones-and-the-jpg-for-shape.md)).
 6. **iPhone ingest** stays deferred. Until a route is picked, `image-roll ingest <folder>` takes an exported folder.
 
 ## How to build it
