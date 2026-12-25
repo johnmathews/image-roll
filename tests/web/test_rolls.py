@@ -331,6 +331,7 @@ def test_a_shot_carries_what_the_contact_sheet_draws(detail: Json, shared: Setti
             "shape",
             "decision",
             "rating",
+            "edited",
             "outcome",
             "capture_time",
             "format_label",
@@ -346,6 +347,7 @@ def test_a_shot_carries_what_the_contact_sheet_draws(detail: Json, shared: Setti
         assert listed["shape"] == shot.shape.value
         assert listed["decision"] == shot.decision.value
         assert listed["rating"] == shot.rating
+        assert listed["edited"] is False
         assert listed["outcome"] is None  # the roll is under review
         assert listed["capture_time"] == (
             None if shot.capture_time is None else shot.capture_time.isoformat()

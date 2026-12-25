@@ -48,6 +48,7 @@ from image_roll.analysis.scoring import (
     load_tuning,
     save_tuning,
 )
+from image_roll.catalogue.edit import checked as checked_edit
 from image_roll.catalogue.models import (
     MAX_RATING,
     MIN_RATING,
@@ -77,7 +78,7 @@ from image_roll.search.docs import (
     search_passages,
     tab_of,
 )
-from image_roll.web import payloads, review
+from image_roll.web import edits, payloads, review
 from image_roll.web.account import install_account
 from image_roll.web.auth import login_from
 from image_roll.web.errors import (
@@ -161,6 +162,13 @@ class DecisionsBody(_Body):
         list[Annotated[int, Field(ge=1, le=_MAX_ID, strict=True)]],
         Field(min_length=1, max_length=MAX_BATCH),
     ]
+
+
+class EditBody(_Body):
+    #: What ``GET /api/shots/{id}`` gave as the edit's version, ``None`` for a photo without one.
+    version: str | None
+    #: Every field of the edit (``catalogue/edit.py``), or ``None`` to remove it.
+    document: dict[str, Any] | None
 
 
 class EmptyBody(_Body):
@@ -400,7 +408,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     @app.get("/api/shots/{shot_id}")
     def get_shot(shot_id: ShotId) -> Json:
         with open_catalogue() as catalogue:
-            return payloads.shot_detail(catalogue, catalogue.get_shot(shot_id))
+            return payloads.shot_detail(settings, catalogue, catalogue.get_shot(shot_id))
 
     @app.get("/api/shots/{shot_id}/preview", response_class=Response)
     def get_preview(
@@ -444,6 +452,13 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             rated = {shot.id: body.rating} if "rating" in body.model_fields_set else None
             return decided(catalogue, roll, [shot], body.decision, rated)
 
+    @app.put("/api/shots/{shot_id}/edit", dependencies=json_only)
+    def set_edit(shot_id: ShotId, body: EditBody) -> Json:
+        # Checked before anything is opened, as a preference is.
+        edit = None if body.document is None else checked_edit(body.document)
+        with writing, open_catalogue() as catalogue:
+            return edits.save(settings, catalogue, catalogue.get_shot(shot_id), edit, body.version)
+
     @app.put("/api/rolls/{name}/decisions", dependencies=json_only)
     def set_decisions(name: str, body: DecisionsBody) -> Json:
         with writing, open_catalogue() as catalogue:
@@ -467,11 +482,10 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     def undo(name: str, body: EmptyBody) -> Json:
         with writing, open_catalogue() as catalogue:
             roll = catalogue.get_roll(name)
-            action, restored = review.undo(catalogue, roll)
+            undone = review.undo(catalogue, roll)
             return {
                 "roll": roll.name,
-                "action": action,
-                "restored": [change.as_json() for change in restored],
+                **undone.as_json(),
                 "counts": payloads.counts(catalogue.list_shots(roll.id)),
                 "undoable": review.undoable(catalogue, roll),
             }

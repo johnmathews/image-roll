@@ -108,20 +108,64 @@ _QUOTED = 80
 
 def checked(values: Mapping[str, object]) -> Look:
     """The look in a request, all eight parts of it, or :class:`InvalidLookError`."""
-    for name in values:
-        if name not in NAMES:
-            raise _refused(f"{_quoted(name)} is no part of a preset's look")
-    for name in NAMES:
-        if name not in values:
-            raise _refused(f"{name} is missing")
-    sliders = {name: _slider(name, values[name]) for name in SLIDERS}
-    ends = {name: _end_point(name, values[name]) for name in END_POINTS}
-    darkest, lightest = (_level(name, values[name]) for name in LEVELS)
+    try:
+        for name in values:
+            if name not in NAMES:
+                raise ValueError(f"{quoted(name)} is no part of a preset's look")
+        for name in NAMES:
+            if name not in values:
+                raise ValueError(f"{name} is missing")
+        shadows, midtone_contrast, highlights = (
+            whole_number(name, values[name], -FURTHEST, FURTHEST) for name in SLIDERS
+        )
+        black_point, white_point = (
+            whole_number(name, values[name], 0, FURTHEST) for name in END_POINTS
+        )
+        darkest, lightest, points = curve_in(values)
+    except ValueError as fault:
+        raise _refused(str(fault)) from None
+    return Look(
+        shadows, midtone_contrast, highlights, darkest, lightest, points, black_point, white_point
+    )
+
+
+# What an edit of a photo shares with a look (``edit.py``). Each raises ``ValueError``, whose
+# text says what is wrong and fits after a colon.
+
+
+def whole_number(name: str, value: object, least: int, most: int) -> int:
+    """A whole number in this range."""
+    taken = _whole(value, least, most)
+    if taken is None:
+        raise ValueError(
+            f"{name} was given {quoted(value)}, and takes a whole number from {least} to {most}"
+        )
+    return taken
+
+
+def whole_number_or_null(name: str, value: object, least: int, most: int) -> int | None:
+    if value is None:
+        return None
+    try:
+        return whole_number(name, value, least, most)
+    except ValueError as fault:
+        raise ValueError(f"{fault}, or null") from None
+
+
+def curve_in(values: Mapping[str, object]) -> tuple[int | None, int | None, tuple[Point, ...]]:
+    """The curve in a request: ``darkest``, ``lightest`` and ``points``, by ADR-0041's rules."""
+    darkest, lightest = (whole_number_or_null(name, values[name], 0, WHITE) for name in LEVELS)
     points = _points(values[POINTS])
     fault = _points_fault(points) or _order_fault(darkest, lightest, points)
     if fault is not None:
-        raise _refused(fault)
-    return Look(**sliders, darkest=darkest, lightest=lightest, points=points, **ends)
+        raise ValueError(fault)
+    return darkest, lightest, points
+
+
+def quoted(value: object) -> str:
+    """A name or a value as a message repeats it, cut when it is long."""
+    text = repr(value)
+    return text if len(text) <= _QUOTED else text[:_QUOTED] + "…"
 
 
 def _whole(value: object, least: int, most: int) -> int | None:
@@ -129,46 +173,15 @@ def _whole(value: object, least: int, most: int) -> int | None:
     return value if type(value) is int and least <= value <= most else None
 
 
-def _slider(name: str, value: object) -> int:
-    taken = _whole(value, -FURTHEST, FURTHEST)
-    if taken is None:
-        raise _refused(
-            f"{name} was given {_quoted(value)}, and takes a whole number from "
-            f"-{FURTHEST} to {FURTHEST}"
-        )
-    return taken
-
-
-def _end_point(name: str, value: object) -> int:
-    taken = _whole(value, 0, FURTHEST)
-    if taken is None:
-        raise _refused(
-            f"{name} was given {_quoted(value)}, and takes a whole number from 0 to {FURTHEST}"
-        )
-    return taken
-
-
-def _level(name: str, value: object) -> int | None:
-    if value is None:
-        return None
-    taken = _whole(value, 0, WHITE)
-    if taken is None:
-        raise _refused(
-            f"{name} was given {_quoted(value)}, and takes a whole number from 0 to {WHITE}, "
-            "or null"
-        )
-    return taken
-
-
 def _points(value: object) -> tuple[Point, ...]:
     if not isinstance(value, list):
-        raise _refused(f"points was given {_quoted(value)}, and takes a list of points")
+        raise ValueError(f"points was given {quoted(value)}, and takes a list of points")
     taken: list[Point] = []
     for number, each in enumerate(value, start=1):
         pair = [_whole(tone, 0, WHITE) for tone in each] if isinstance(each, list) else []
         if len(pair) != 2 or pair[0] is None or pair[1] is None:
-            raise _refused(
-                f"point {number} is {_quoted(each)}, and takes a tone in and a tone out, "
+            raise ValueError(
+                f"point {number} is {quoted(each)}, and takes a tone in and a tone out, "
                 f"both whole numbers from 0 to {WHITE}"
             )
         taken.append((pair[0], pair[1]))
@@ -220,11 +233,6 @@ def _refused(what: str) -> InvalidLookError:
         f"Couldn't save the changes to the preset: {what}. Nothing was changed.",
         hint=f"Send a JSON object with all eight parts, for example {_EXAMPLE}.",
     )
-
-
-def _quoted(value: object) -> str:
-    text = repr(value)
-    return text if len(text) <= _QUOTED else text[:_QUOTED] + "…"
 
 
 def as_json(look: Look) -> dict[str, object]:

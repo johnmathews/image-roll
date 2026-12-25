@@ -1,6 +1,6 @@
 # Decisions in force
 
-**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
 
 > Purpose
 >
@@ -99,7 +99,9 @@
 
 ## 8. Rendering and edits
 
-- An edit list is identified by the SHA-256 of the original it was made on, and a render by that checksum and its recipe. Neither is tied to a shot, a file row or a roll, so retiring a roll deletes no edit list. Cached render files can be rebuilt and are never the only copy of anything. The render cache is built ([render.md](../render.md) §2). The edit list is not: the Edit view (#14) designs its table. (0031)
+- An edit list is identified by the SHA-256 of the original it was made on, and a render by that checksum and its recipe. Neither is tied to a shot, a file row or a roll, so retiring a roll deletes no edit list. Cached render files can be rebuilt and are never the only copy of anything. The render cache ([render.md](../render.md) §2) and the table of edits ([catalogue.md](../catalogue.md) §16) are built. The Edit view (#14) is not. (0031)
+
+- An edit is one JSON document in the catalogue, by the checksum it belongs to, and it stays when its original is deleted. It changes only under review, and the roll's undo takes a change back. A save names the version it was made on, a hash of the document, and is refused when another one is stored. A preset that is gone changes no edit. ([catalogue.md](../catalogue.md) §16, [api.md](../api.md) §4.20.) (0046, which adds to 0031)
 
 - An edit reads the RAW when it has a preset or changes the tones: exposure, contrast, a curve, black and white points. An edit of the shape alone (crop, straightening, perspective) reads the JPG or HEIC. A shot with one of the two uses what it has, and one without a RAW takes no preset. A shot has one edit list, which belongs to the checksum of its RAW, or of its JPG or HEIC when it has no RAW, and names the file it reads. The shape is one for both files, and marks the same part of the scene in each. A preset is offered only for its own camera and recipe. A RAW without a preset starts from Lightroom's default look, the LUT of `no-preset`, or from the plain render where that LUT does not fit. (0043)
 
@@ -125,6 +127,6 @@
 
 - image-roll does not copy Lightroom's local effects, and does not set a photo's black and white points or a tone curve by itself. Both were tried and gained too little or did harm. Black and white points and a curve that a person sets are on the preset (0041, 0042), and for one photo they belong to the Edit view (#14). ([matching.md](../matching.md) §4.4.) (0040)
 
-- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043
+- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043, 0046
 - **In force in part:** 0034
 - **Superseded:** 0024

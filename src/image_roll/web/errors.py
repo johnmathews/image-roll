@@ -23,9 +23,16 @@ from fastapi.responses import JSONResponse
 
 from image_roll.analysis.errors import RollNotAnalysableError, RollNotAnalysedError
 from image_roll.catalogue.db import CatalogueBusyError
+from image_roll.catalogue.edit import InvalidEditError
 from image_roll.catalogue.look import InvalidLookError
 from image_roll.catalogue.preferences import InvalidPreferenceError
-from image_roll.catalogue.store import RollNotReviewableError, UnknownRollError, UnknownShotError
+from image_roll.catalogue.store import (
+    EditConflictError,
+    NoEditPossibleError,
+    RollNotReviewableError,
+    UnknownRollError,
+    UnknownShotError,
+)
 from image_roll.errors import ImageRollError
 from image_roll.promote.promote import OutboxConflictError, PromoteRunningError
 
@@ -78,6 +85,9 @@ _MAPPED: tuple[tuple[type[ImageRollError], int, str], ...] = (
     (CatalogueBusyError, 503, "catalogue_busy"),
     (InvalidPreferenceError, 422, PREFERENCE_INVALID),
     (InvalidLookError, 422, PRESET_LOOK_INVALID),
+    (InvalidEditError, 422, "edit_invalid"),
+    (NoEditPossibleError, 422, "no_edit_possible"),
+    (EditConflictError, 409, "edit_conflict"),
 )
 
 

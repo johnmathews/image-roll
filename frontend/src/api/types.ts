@@ -111,7 +111,7 @@ export interface SetAside {
 
 /** The roll inside `GET /api/rolls/{name}` (§4.3). */
 export interface RollHead extends RollSummary {
-  /** The number of decision actions an undo can still reverse. */
+  /** The number of actions, decisions and edits together, that an undo can still reverse. */
   undoable: number
 }
 
@@ -147,6 +147,8 @@ export interface Shot {
    * (§4.3, mockup 261216-star-ratings). A roll past review keeps its keepers' stars.
    */
   rating: number | null
+  /** Whether it has a saved edit (§4.20). A server from before edits leaves it out. */
+  edited?: boolean
   /** Null while the roll is in review. */
   outcome: Outcome | null
   capture_time: string | null
@@ -225,7 +227,83 @@ export interface ShotFull extends Omit<Shot, 'analysis'> {
   make: string | null
   model: string | null
   files: ShotFile[]
+  /** Null for a shot that can't be edited, such as a video. Left out by a server from before edits. */
+  edit?: ShotEdit | null
   analysis: ShotAnalysisFull | null
+}
+
+/** What a crop keeps, in shares of the straightened frame: 0 to 1, with 6 decimals at most. */
+export interface EditCrop {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+export type EditRatio = 'free' | 'original' | '3:2' | '4:3' | '1:1' | '16:9'
+
+/** The edit of one photo, whole (docs/catalogue.md §16.2). Every number but the crop's is whole. */
+export interface EditDocument {
+  /** The name of a preset, as in `ShotEdit.presets`. */
+  preset: string | null
+  /** Tenths of a stop, -50 to 50. */
+  exposure: number
+  /** These three go from -100 to 100. */
+  contrast: number
+  shadows: number
+  highlights: number
+  /** Tones from 0 to 255, or null to leave them. */
+  darkest: number | null
+  lightest: number | null
+  /** At most 5, by the rules of a preset's curve. */
+  points: CurvePoint[]
+  /** 0 to 100, or null for the preset's own. */
+  black_point: number | null
+  white_point: number | null
+  /** Tenths of a degree, -150 to 150. Positive is clockwise. */
+  straighten: number
+  /** These two go from -100 to 100. */
+  vertical: number
+  horizontal: number
+  /** Null for the whole frame. */
+  crop: EditCrop | null
+  ratio: EditRatio
+  /** Whether the sides of the ratio are swapped. */
+  ratio_turned: boolean
+}
+
+/** The edit in `GET /api/shots/{id}` (§4.20). */
+export interface ShotEdit {
+  /** Stands for the stored edit, and goes back with a save. Null when there is none. */
+  version: string | null
+  /** With no edit stored, a document that changes nothing. */
+  document: EditDocument
+  /** The id of the file in `files` that the edit reads. */
+  reads: number
+  /** The presets that this photo can have, by name. */
+  presets: string[]
+  /** Why there are none: no RAW, or no preset was fitted to its camera. */
+  presets_off: 'no_raw' | 'no_preset_fits' | null
+  /** The edit has a preset that is not in `presets` any more. */
+  preset_missing: boolean
+}
+
+/** The body of `PUT /api/shots/{id}/edit` (§4.20). */
+export interface EditSave {
+  /** The version that the change was made on. */
+  version: string | null
+  /** Null removes the edit. */
+  document: EditDocument | null
+}
+
+/** The answer to `PUT /api/shots/{id}/edit` (§4.20). */
+export interface EditResult {
+  roll: string
+  shot_id: number
+  /** Identifies the save for undo. Null when nothing changed. */
+  action: string | null
+  edit: ShotEdit
+  undoable: number
 }
 
 /** A position on the photo: a fraction of its width (`x`) and of its height (`y`), 0 to 1. */
@@ -327,7 +405,10 @@ export interface DecisionResult {
 export interface UndoResult {
   roll: string
   action: string
+  /** Empty when the undo took back an edit. */
   restored: DecisionChange[]
+  /** The shot whose edit was put back, and whether it has one now. Null for a decision. */
+  edit?: { shot_id: number; edited: boolean } | null
   counts: Counts
   undoable: number
 }
