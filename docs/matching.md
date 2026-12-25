@@ -200,6 +200,40 @@ A LUT does the same to every photo. Lightroom's Highlights and Shadows do not: h
 
 **On other groups.** The method was chosen with the scenes dealt into five groups in three other ways. With the final code, 16 of those 225 pairs fail without a change, 11 with a rule on the first figure alone and 4 with a rule on both. The means are 0.67, 0.62 and 0.63, so the second figure helps the photos that are furthest off and costs the others a little. The strong preset fails 1 photo each time with the rule, and 4 without.
 
+### 4.4 What was tried and left out
+
+On 2026-12-25 two larger changes were tried in place of §4.3's, or beside it: a local step, and other forms of the change of the whole photo. Neither is built ([ADR-0040](adr/0040-no-local-step-and-no-automatic-black-and-white-points.md)).
+
+**How they were judged.** The same 15 photos and five presets, dealt into groups in three ways, so 225 pairs. Each pair was judged by a LUT and a rule that saw nothing of its group. "Known" is the mean on the photos that the fit did see. The trial had its own code, which gives 3 failures for the present method where the final code of §4.3 gives 4.
+
+| Change before the LUT | Fail | Mean | Known | Worst photo |
+| --- | --- | --- | --- | --- |
+| none | 15 | 0.670 | 0.616 | 1.72 |
+| **exposure and contrast, two figures (in use)** | **3** | 0.632 | 0.569 | 1.09 |
+| the same, told from five percentiles | 9 | 0.638 | 0.546 | 1.20 |
+| black and white points, two figures | 3 | 0.630 | 0.568 | 1.19 |
+| black and white points, told from the 2nd and 98th percentiles | 22 | 0.702 | 0.593 | 1.97 |
+| a curve of 3 points, two figures | 0 | 0.627 | 0.565 | 1.00 |
+| a curve of 5 points, told from five percentiles | 4 | 0.628 | 0.537 | 1.11 |
+| exposure and contrast, and a local step | 3 | 0.623 | 0.558 | 1.11 |
+
+**Black and white points set by the app.**
+
+1. **The ends of a photo do not tell where its points belong.** Told from the darkest and lightest 2%, they fail seven times as often as the present rule. For the strong preset that is worse than no change at all: 19 failures against 12.
+2. **Told from the two figures in use, they do as well as exposure and contrast**, and no better.
+3. **More figures of a photo learn the photos by heart.** Five percentiles bring the known photos closer (0.546 against 0.569) and fail three times as often on the others. With 9 scenes there is no room for more.
+4. **The 3-point curve looks best and is not proven.** On four more ways to deal the groups and with each scene by itself, its gain by scene is 0.003, with a standard error of 0.003. Almost all of it is one photo with the strong preset, which moves from about 8.5 to 8.1 at the 95th percentile.
+
+**A local step.** It makes dark areas lighter and light areas darker, by the brightness of the area around a pixel, taken with an edge-keeping filter. The preset's own Highlights and Shadows set how much.
+
+1. **Little of what is left follows the brightness of the area.** With the best table a photo could have by itself, the strong preset still has a 95th percentile of 3.21 on average. Knowing the area's brightness brings that to 2.82, and a mirrored picture of the areas, which should tell nothing, to 3.06. So about 0.25 is real. What causes the rest is not known.
+2. **It helps one preset, in part.** The strong preset's 95th percentile goes from 6.24 to 5.73 on average, but its median from 1.37 to 1.46, and the photo that fails still fails. Over all five presets, two gain on average (0.78 to 0.72 and 0.59 to 0.57) and three lose a little (0.01 to 0.02).
+3. **The strength matters.** At one and a half times the preset's own settings 10 pairs fail, and at twice 79.
+4. **No halos were seen** in three crops at full size: a sign, the edge of a shadow, and hair against dark trees. On a made-up edge the largest error was 0.13 stops. A wider filter setting gave up to 0.37.
+5. **It costs memory and simplicity.** One photo of 40 MP takes 2.2 s and 966 MB, against 392 MB before the step. A preset would no longer be a table and a rule: the fit, the check, the previews and the render would all need the picture's layout.
+
+**What could change this.** The groups were dealt anew, but always from the same 15 photos and 9 scenes, and only one form of local step was tried. Exports of more scenes would be a real test. The strong preset by itself is where a local step is most worth another look.
+
 ## 5. What is measured
 
 **What is compared:** the render with its own change and then the LUT on it, beside Lightroom's export. Both pictures are reduced to about 1,920 pixels on the long side when they are read, the change and the LUT are applied, and then both are laid on one another and averaged by 2 again, as in §3.
