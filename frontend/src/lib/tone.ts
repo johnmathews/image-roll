@@ -5,7 +5,8 @@
  * itself, so one table serves all three. The black and white points start from the photo's own
  * darkest and lightest tones, so with them each photo has a table of its own. The browser draws
  * it as an SVG filter (`ToneFilter.vue`): nothing renders a picture again while a slider or a
- * point moves.
+ * point moves. The server has the same formula (`src/image_roll/edit/tones.py`), and one file of
+ * cases holds the two together (`__tests__/lookCases.spec.ts`).
  */
 import type { PresetEndPoints, PresetLook, PresetSliders } from '@/api/types'
 

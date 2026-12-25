@@ -76,6 +76,8 @@ def tones_of(render: NDArray[np.uint16]) -> Tones:
     spread the tones of a full picture. So a picture and its own reduced form give one answer.
     """
     small = halve(reduce_picture(render).colours).reshape(-1, 3)
+    if small.size == 0:  # a strip too thin to average
+        small = np.asarray(render / _WHITE, dtype=np.float32).reshape(-1, 3)
     bright = np.log2(srgb_decode(small) @ _LIGHT + _BLACK)
     return Tones(float(np.percentile(bright, 75)), float(bright.std()))
 
@@ -93,10 +95,12 @@ class Change:
 
     def on_pixels(self, image: NDArray[np.uint16]) -> NDArray[np.uint16]:
         """A picture of 16 bits a channel after the change, of any size."""
-        # Every channel changes by itself, so all there is to know is what becomes of each value.
+        return self.table()[image]
+
+    def table(self) -> NDArray[np.uint16]:
+        """What becomes of each of the 65,536 values. Every channel changes by itself."""
         after = self.of(np.arange(_WHITE + 1) / _WHITE).astype(np.float64)
-        table: NDArray[np.uint16] = np.rint(after * _WHITE).astype(np.uint16)
-        return table[image]
+        return np.rint(after * _WHITE).astype(np.uint16)
 
     def on_evidence(self, evidence: Evidence) -> Evidence:
         """What a pair shows when its render is changed first."""
