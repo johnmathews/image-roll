@@ -55,7 +55,7 @@ Two programs do not put a photo's pixels in the same places: the crop and the le
 
 1. Both pictures are averaged to about 1,920 pixels on the long side (4 by 4 pixels of a 40-megapixel photo).
 2. The shift is measured in patches of 128 by 128, on contrast, so another look does not matter.
-3. One smooth movement is fitted to the patches: a shift, a stretch and the bend of a lens.
+3. One smooth movement is fitted to the patches: a shift, a stretch and the bend of a lens. The bend may have another centre than the middle of the picture (see below).
 4. The export is moved by it. Both are then averaged by 2 again. **Colours are compared at about 1,000 pixels on the long side**, where one pixel is the average of 8 by 8 pixels of a 40-megapixel photo.
 5. The outer 1% of the long side is left out along every border.
 6. Both pictures are averaged by the render's step, so a pixel more or less in the export changes nothing.
@@ -74,8 +74,22 @@ Measured, in pixels of the full-size photo, where the limit of 0.6 is 2.4 pixels
 | 16 real renders, each with its own camera JPG | 0.5 to 13.2 | 0.1 to 0.9 | 75 to 100% |
 | 4 renders with a neighbouring photo that shows the same thing | | 6.4 to 9.8 | |
 | 12 renders with another photo of the series | | | 0 to 7% |
+| 14 X100VI renders at 23 mm, each with 6 Lightroom exports | 0.7 to 2.8 | 0.1 to 0.3 | 95 to 100% |
+| 1 X100VI render at 19 mm (wide conversion lens), with 6 Lightroom exports | 16.0 | 0.6 | 100% |
+| 260 pairs of a render and the Lightroom export of another photo, 60 of them from one scene | | | 0%, or one is on its side |
 
-All 16 right pairs were accepted and all 16 wrong ones refused.
+The tool accepted every right pair and refused every wrong one. The first three rows were measured before the bend could have another centre, and not again since.
+
+**A bend about another centre.** With the wide conversion lens, Lightroom takes the bend out about a point 1.1% of the width and 0.7% of the height off the middle. The point is in the export's own lens data (`PerspectiveModelImageXCenter` and `YCenter`). darktable bends about the middle, and its render lies within 0.6 pixels of the camera's JPG.
+
+- Without this term, places in that photo were 2.7 pixels off and the tool refused it. The lens data alone, with no bend fitted, explains more than half of that.
+- The term adds two numbers to the movement, how far the centre lies across and down. A bend that grows faster toward the corners does not help: 2.5 pixels are left.
+- It is used only when it leaves less, so no pair lies worse than before.
+- It is pulled toward zero about as hard as one patch pulls the other way. Patches in one corner then make up no bend elsewhere.
+
+**It is looked for only when the photo as a whole lies within 2 averaged pixels**, 8 at 40 megapixels. Turning the camera a little between two photos bends the picture in nearly the same way, and moves all of it about ten times as far. No real wrong pair here tests this, because their patches do not look alike. Modelled ones do, with the camera turned by 16 to 25 averaged pixels: 3 to 5% are accepted without the term, 98% with it, and no more than without it once the limit of 2 applies. The 19 mm photo lies within 0.6 averaged pixels.
+
+**What it can miss:** a photo with the wide conversion lens whose export also lies more than 2 averaged pixels aside is refused, as before.
 
 ## 4. The fit
 

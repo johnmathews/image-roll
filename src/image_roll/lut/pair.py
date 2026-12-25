@@ -53,6 +53,10 @@ _MOST_ODD = 0.35
 _FEWEST_PATCHES = 8
 #: The median distance the patches may still be off after the movement, in fine pixels.
 _MOST_LEFT = 0.6
+#: How far the photo as a whole may have moved, in fine pixels, for a lens bent about another
+#: centre to be looked for. Turning the camera a little between two photos bends a picture in
+#: nearly the same way, and moves all of it ten times as far as it bends.
+_STILL = 2.0
 
 _SAME_SETTINGS = (
     "Undo any crop, rotation or flip, turn off Resize to Fit, and export the photo again."
@@ -137,7 +141,7 @@ def halve(image: NDArray[np.float32]) -> NDArray[np.float32]:
 class Alignment:
     """Where the pixels of the second picture are, seen from the first."""
 
-    #: For across and down, the weights of :func:`_terms`, in fine pixels.
+    #: For across and down, the weights of the eight :func:`_terms`, in fine pixels.
     movement: NDArray[np.float64]
     step: int
     #: The largest movement anywhere, and the median distance the patches are still off after
@@ -329,12 +333,38 @@ def _shift(
 def _terms(
     across: NDArray[np.floating], down: NDArray[np.floating], size: tuple[int, int]
 ) -> NDArray[np.float64]:
-    """What a movement is mixed from: a shift, a stretch, and a lens's bend."""
+    """What a movement is mixed from: a shift, a stretch, a lens's bend, and three squares.
+
+    The squares are mixed only as :data:`_MIXES` ties them.
+    """
     half = max(size) / 2
     x = (np.asarray(across, dtype=np.float64) - size[0] / 2) / half
     y = (np.asarray(down, dtype=np.float64) - size[1] / 2) / half
     out = x * x + y * y
-    return np.stack([np.ones_like(x), x, y, x * out, y * out])
+    return np.stack([np.ones_like(x), x, y, x * out, y * out, x * x, x * y, y * y])
+
+
+def _mixes() -> NDArray[np.float64]:
+    """The movements that are fitted, each as its weights of :func:`_terms` across and down.
+
+    The first ten are the shift, the stretch and the bend, each across and down on its own.
+    The last two are what is left of a bend when its centre lies aside of the middle or below
+    it: across by 3x² + y² and down by 2xy, and the same with the axes exchanged.
+    """
+    mixes = np.zeros((12, 2, 8))
+    for each in range(5):
+        mixes[each, 0, each] = mixes[5 + each, 1, each] = 1
+    mixes[10] = [[0, 0, 0, 0, 0, 3, 0, 1], [0, 0, 0, 0, 0, 0, 2, 0]]
+    mixes[11] = [[0, 0, 0, 0, 0, 0, 2, 0], [0, 0, 0, 0, 0, 1, 0, 3]]
+    return mixes
+
+
+_MIXES = _mixes()
+_ABOUT_THE_MIDDLE = 10
+#: With few places a bend would be made up between them. A pull toward a plain shift leaves it
+#: out unless the patches ask for it. Another centre is pulled hardest, about as hard as one
+#: patch pulls the other way, because most lenses have none.
+_PULL = np.array([0.0, 0.05, 0.05, 0.1, 0.1] * 2 + [1.0, 1.0])
 
 
 def _smooth_movement(
@@ -342,20 +372,34 @@ def _smooth_movement(
 ) -> tuple[NDArray[np.float64], float]:
     """The smooth movement nearest to what the patches measured, and what it leaves (median).
 
+    A bend about another centre is looked for only in a photo that lies nearly still as a
+    whole, and used only where it leaves less.
+    """
+    terms = _terms(places[:, 0], places[:, 1], size)
+    movement, left = _fitted(terms, moved, _ABOUT_THE_MIDDLE)
+    if np.linalg.norm(movement[:, 0]) > _STILL:
+        return movement, left
+    other_movement, other_left = _fitted(terms, moved, len(_MIXES))
+    return (other_movement, other_left) if other_left < left else (movement, left)
+
+
+def _fitted(
+    terms: NDArray[np.float64], moved: NDArray[np.float64], count: int
+) -> tuple[NDArray[np.float64], float]:
+    """The best movement mixed from the first ``count`` of :data:`_MIXES`, and what it leaves.
+
     Patches that measured something else, such as a branch in the wind, are set aside.
     """
-    terms = _terms(places[:, 0], places[:, 1], size).T
-    # With few places a bend would be made up between them. A pull toward a plain shift
-    # leaves it out unless the patches ask for it.
-    pull = np.diag([0.0, 0.05, 0.05, 0.1, 0.1])
-    used = np.ones(len(places), dtype=np.bool_)
+    mixes = _MIXES[:count]
+    each = np.einsum("mat,tp->pam", mixes, terms)
+    used = np.ones(len(moved), dtype=np.bool_)
     for _ in range(4):
-        rows = np.vstack([terms[used], pull])
-        wanted = np.vstack([moved[used], np.zeros((5, 2))])
-        movement = np.linalg.lstsq(rows, wanted, rcond=None)[0].T
-        left = np.linalg.norm(moved - terms @ movement.T, axis=1)
+        rows = np.vstack([each[used].reshape(-1, count), np.diag(_PULL[:count])])
+        wanted = np.concatenate([moved[used].ravel(), np.zeros(count)])
+        amounts = np.linalg.lstsq(rows, wanted, rcond=None)[0]
+        left = np.linalg.norm(moved - each @ amounts, axis=1)
         used = left <= max(0.25, 3 * float(np.median(left)))
-    return movement, float(np.median(left))
+    return np.tensordot(amounts, mixes, axes=1), float(np.median(left))
 
 
 def _largest(movement: NDArray[np.float64], shape: tuple[int, ...]) -> float:
