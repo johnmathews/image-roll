@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preset sliders: where they live</title>
+<meta name="claude:search" content="A design mockup of two places for three sliders that adjust a photo preset in a photo review app: a panel beside one photo, and a view with all photos of the preset at once. Live at desktop and phone width, in dark and light themes.">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="adjust.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). The question: where the sliders that
+  define a preset live. proto.js draws every screen live, adjust.css holds what is new, and
+  pictures.js and photos.js the drawn pictures. No colour is new.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page { padding: var(--space-8) 16px var(--space-12); max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-12); }
+  :where(.mockup-page) :is(h1, h2, h3, p) { margin: 0; text-wrap: pretty; }
+  .mockup-head, .option { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .dimmed { color: var(--ink-secondary); }
+  .facts-list { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); max-width: 82ch; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+  #today { grid-template-columns: minmax(0, 1fr) minmax(0, 418px); }
+  .phones { display: flex; gap: var(--space-3); overflow-x: auto; padding-bottom: var(--space-2); }
+  .phones .pane { flex: 0 0 338px; }
+  .pane { min-width: 0; box-sizing: border-box; background: var(--canvas); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-3); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-content: start; }
+  .pc-fit { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+  .pc-fit .pc-device { position: absolute; top: 0; left: 0; }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 2px var(--space-2); }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  .limits { width: auto; }
+  th, td { text-align: left; vertical-align: top; padding: var(--space-1-5) var(--space-5) var(--space-1-5) 0; border-bottom: 1px solid var(--line); }
+  th { color: var(--ink-secondary); font-weight: 400; }
+  a { color: var(--ink); text-underline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @media (max-width: 899px) { .grid2, #today { grid-template-columns: minmax(0, 1fr); } }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption dimmed">Mockup · 2026-12-25 · image-roll · issue #94 · B picked, round 2</p>
+    <h1 class="title-1">Preset sliders: where they live</h1>
+    <p class="body">Three sliders set how a preset looks: Shadows, Midtone contrast and Highlights. Where in the app do they stand?</p>
+    <ul class="facts-list body">
+      <li><strong>Decided:</strong> B, a view of its own with every photo.</li>
+      <li><strong>New in this round:</strong> an open photo shows Lightroom and image-roll side by side.</li>
+      <li><strong>Try it:</strong> every screen here is live. <a href="try.html">Open one at full size</a>, also on a phone.</li>
+      <li><strong>Made up:</strong> the presets’ names, the pictures, the results and the slider values. No photo of yours is here.</li>
+    </ul>
+    <h2 class="label">How the sliders work</h2>
+    <ul class="facts-list body">
+      <li><strong>One setting for the whole preset:</strong> every photo with it changes, and the pictures follow while a slider moves.</li>
+      <li><strong>Hold to see without:</strong> while the button is held, the picture shows the preset without the sliders.</li>
+      <li><strong>Saved with the preset:</strong> “Save sliders” keeps them, “Reset to 0” sets all three to 0. A preset with saved sliders reads “adjusted”.</li>
+      <li><strong>Leaving without saving:</strong> the sliders go back to what was saved. A message says so, and “Undo” returns to them.</li>
+      <li><strong>Passes and Fails stay as they are:</strong> the check compares the preset without the sliders, and the page says so.</li>
+    </ul>
+  </header>
+
+  <section class="option" id="b" aria-labelledby="b-h">
+    <div class="option-head"><h2 class="title-2" id="b-h">B. A view of its own, with every photo</h2></div>
+    <ul class="facts-list body">
+      <li><strong>All photos:</strong> “Define preset” opens a view with all 15, Lightroom above and image-roll below.</li>
+      <li><strong>One photo:</strong> a press opens it with Lightroom at the left and image-roll at the right. The sliders stand in a row under the two pictures. Zoom works on both at once.</li>
+      <li><strong>One large picture:</strong> “Side by side” (S) switches to one picture at a time, and F switches it between the two.</li>
+      <li><strong>On a phone:</strong> two pictures side by side would be 180px wide, so an open photo is one picture, and “Show Lightroom” switches it.</li>
+    </ul>
+    <div data-option="B"></div>
+  </section>
+
+  <section class="option" aria-labelledby="col-h">
+    <h2 class="title-2" id="col-h">Contrast</h2>
+    <ul class="measures caption">
+      <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="4.5">A slider’s name, value and thumb on the panel</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="4.5">Hints, and the fill of the track, on the panel</li>
+      <li data-fg="var(--control-border)" data-bg="var(--panel)" data-min="3">The rest of the track on the panel</li>
+      <li data-fg="var(--on-accent)" data-bg="var(--accent)" data-min="4.5">Save sliders</li>
+    </ul>
+  </section>
+</main>
+<script>
+  // The tokens are dark first: the page follows the viewer's theme, the panes keep their own.
+  document.documentElement.dataset.theme ||= matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+</script>
+<script src="photos.js"></script>
+<script src="pictures.js"></script>
+<script src="scores.js"></script>
+<script src="proto.js"></script>
+<script>
+  // Each option's states at both widths. Themes alternate; try.html has every pair.
+  const DRAFT = { s: 20, c: 35, h: -25 }
+  const FIRST = ['The sliders moved, not saved yet', { open: true, draft: DRAFT }]
+  const LEFT = ['Left without saving', { open: true, draft: DRAFT, then: ['close'] }]
+  const SAVED = ['A preset with saved sliders', { preset: 'mono', file: 'DSCF4142' }]
+  const STATES = { B: [FIRST, ['One photo open, side by side', { open: true, draft: DRAFT, big: true, file: 'DSCF4146' }], SAVED, LEFT] }
+  const pane = (theme, label, cfg) => {
+    const el = document.createElement('div')
+    el.className = 'pane'; el.dataset.theme = theme
+    el.innerHTML = `<p class="caption dimmed">${label} · ${theme}</p><div class="pc-fit"><div></div></div>`
+    el.querySelector('.pc-fit > div').dataset.screen = JSON.stringify(cfg)
+    return el
+  }
+  for (const host of document.querySelectorAll('[data-option]')) {
+    const opt = host.dataset.option
+    host.className = 'option'
+    const all = STATES[opt]
+    host.append(pane('dark', `Desktop, 1280px · ${all[0][0]}`, { opt, w: 1280, h: 900, ...all[0][1] }))
+    const two = document.createElement('div'); two.className = 'grid2'
+    host.append(pane('dark', `Desktop, 1280px · ${all[1][0]}`, { opt, w: 1280, h: 900, ...all[1][1] }))
+    all.slice(2).forEach(([label, cfg], i) => two.append(pane(i % 2 ? 'dark' : 'light', `Desktop, 1280px · ${label}`, { opt, w: 1280, h: 900, ...cfg })))
+    const phones = document.createElement('div'); phones.className = 'phones'; phones.tabIndex = 0
+    phones.setAttribute('role', 'group'); phones.setAttribute('aria-label', `Option ${opt} on four phones`)
+    all.forEach(([label, cfg], i) => phones.append(pane(i % 2 ? 'light' : 'dark', `Phone, 390px · ${label}`, { opt, w: 390, h: 844, ...cfg })))
+    host.append(two, phones)
+  }
+  PV.mountAll()
+</script>
+<script>
+  // Measures: the WCAG contrast of each <li>'s two colours in each theme, written after its label.
+  (() => {
+    const rgb = (value, theme) => {
+      const probe = document.createElement('span')
+      probe.dataset.theme = theme; probe.style.color = value
+      document.body.append(probe)
+      const parts = getComputedStyle(probe).color.match(/[\d.]+/g).slice(0, 3).map(Number)
+      probe.remove()
+      return parts
+    }
+    const lum = (c3) => c3.map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    for (const li of document.querySelectorAll('.measures li')) {
+      const min = Number(li.dataset.min)
+      const results = ['light', 'dark'].map((theme) => ({ theme, r: ratio(rgb(li.dataset.fg, theme), rgb(li.dataset.bg, theme)) }))
+      li.dataset.pass = results.every((x) => x.r >= min) ? 'yes' : 'no'
+      li.append(`: ${results.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.r >= min ? '' : ` (below ${min}:1)`}`).join(', ')}`)
+    }
+  })()
+</script>

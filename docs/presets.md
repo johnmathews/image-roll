@@ -272,7 +272,7 @@ image-roll presets check             # elsewhere
 5. When Lightroom changed the chart it exported with no preset, no preset is judged until the run gets `--correct` or `--as-is` (§4 item 3).
 6. It exits 1 when a photo could not be judged, or when a preset has none. A preset that fails is a result, and exits 0.
 
-**What it takes:** about 30 s a photo on the guest for the renders. The rest, before each photo had its own change, took 80 to 130 s a folder of 15 photos on a Mac held to the guest's 2 cores and 2200 MB ([matching.md](matching.md) §1). The guest needed 35 minutes for a first check of 15 photos with 5 presets and no preset: 9 for the renders, and then 4 to 5 a folder. That was before the change as well. On the Mac the change makes the fits and comparisons take about a fifth longer ([matching.md](matching.md) §1).
+**What it takes:** about 30 s a photo on the guest for the renders. The rest, before each photo had its own change, took 80 to 130 s a folder of 15 photos on a Mac held to the guest's 2 cores and 2200 MB ([matching.md](matching.md) §1). The guest needed 35 minutes for a first check of 15 photos with 5 presets and no preset: 9 for the renders, and then 4 to 5 a folder. That was before the change as well. With it, and with the renders there, a check took 23 minutes. On the Mac the change makes the fits and comparisons take about a fifth longer ([matching.md](matching.md) §1).
 
 ### 7.3 The verdicts
 
@@ -330,6 +330,22 @@ Everything is in `<root>/10_cull/preset-check/`, and all of it can be made again
 3. The renders are in `<root>/10_cull/previews/renders-v1/outside/`, about 205 MB each. Nothing cleans that folder.
 4. **A result counts only when it is whole,** with all five of its pictures. One from a version without the small picture lacks it, so the next run judges that photo once more: until then its preset has no verdict. The renders and the LUTs for use are kept. What it costs is the fits and the comparisons (§7.2). Results from before the limits of 2026-12-25, or from before each photo's own change ([matching.md](matching.md) §4.3), are not used either. An upgrade past all of these judges once more, and until then the page shows no verdict of the older kind.
 5. A folder `matching/` is from a version before 2026-12-25. Nothing reads it, and it may be deleted.
+
+### 7.6 The sliders
+
+A preset that passes can still look a little off to the eye, for example with shadows that are too dark. "Define preset" on the Presets page sets that ([ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md)).
+
+| Slider | To the right | To the left |
+| --- | --- | --- |
+| Shadows | the dark parts get lighter | darker |
+| Midtone contrast | the middle greys spread further apart | closer together |
+| Highlights | the bright parts get lighter | darker |
+
+1. **One setting for all photos of the preset,** those that get it later among them. Each slider goes from -100 to 100, and 0 is no change.
+2. **They come after the match.** The check compares the preset without them. No score, verdict or difference map changes, and saving calls for no new check.
+3. **They stay** through a new check, and through one without the preset ([catalogue.md](catalogue.md) §15). They belong to the folder's name: a renamed folder starts at 0.
+4. **What they do** is one tone curve on the finished picture. ADR-0039 has the formula. Each colour channel has it alone, so a strong setting also changes how strong a colour is.
+5. **Where they show:** on every picture of image-roll's on the Presets page. No render uses them yet: that comes with the Edit view (#14).
 
 ## 8. Libraries and sources
 

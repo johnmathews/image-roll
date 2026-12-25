@@ -5,17 +5,20 @@
  * line between the two, or a map of where they differ. The two pictures have one size and
  * share one box, so nothing moves when they change places.
  *
- * F, "Show Lightroom" and a press on the photo follow one rule: a short press switches, and
- * one held for more than 300 ms looks and lets go. A window that loses the keyboard, and a
- * touch that turns into a scroll, let go too.
+ * The switch is `usePhotoSwitch`'s and the zoom `usePhotoZoom`'s, as in the define view. An
+ * adjusted preset's sliders are on image-roll's version, and never in the map: the check
+ * compared the photo without them (ADR-0039).
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 
-import type { PresetLimits, PresetPicture, PresetResult } from '@/api/types'
+import type { PresetLimits, PresetPicture, PresetResult, PresetSliders } from '@/api/types'
+import { usePhotoSwitch } from '@/composables/photoSwitch'
+import { MAX_ZOOM, usePhotoZoom } from '@/composables/photoZoom'
 import { useShortcuts } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
 import { CAPS } from '@/lib/keymap'
 import { pictureUrl, wholeShares } from '@/lib/presets'
+import { isZero, toneStyle } from '@/lib/tone'
 
 import AppButton from './AppButton.vue'
 import KeyCap from './KeyCap.vue'
@@ -32,33 +35,31 @@ const props = defineProps<{
   none: string
   /** The photo's proportions when there is no picture of it here, if they are known. */
   ratio?: number | null
+  /** The preset's saved sliders. The page draws their ToneFilter. */
+  sliders?: PresetSliders | null
 }>()
 const emit = defineEmits<{ reload: [] }>()
 
-/** A press longer than this looks and lets go. */
-const HOLD_MS = 300
-const MAX_ZOOM = 8
 const SPOT_ZOOM = 4
-/** How far ⇧ and an arrow move a zoomed photo, in shares of what shows. */
-const PAN = 0.15
 /** The box: 900px wide at most, and an upright photo 800px tall at most. */
 const WIDEST = 900
 const TALLEST = 800
 
 const V = copy.presets.view
 
-const shown = ref<'ours' | 'lightroom'>('ours')
 const split = ref(false)
 const splitAt = ref(50)
 const map = ref(false)
-const zoom = ref(1)
-/** The point of the photo in the middle of the box, in shares of it. */
-const middle = ref({ x: 0.5, y: 0.5 })
 /** True once a picture of this photo did not arrive. `attempt` asks for them again. */
 const failed = ref(false)
 const attempt = ref(0)
 
 const ready = computed(() => props.result !== null && !failed.value)
+
+const flip = usePhotoSwitch(() => ready.value && !split.value)
+const { shown } = flip
+const view = usePhotoZoom(() => ready.value)
+const { zoom, moved, zoomTo } = view
 
 const box = computed(() => {
   const { result } = props
@@ -66,16 +67,18 @@ const box = computed(() => {
   return { aspectRatio: String(ratio), maxWidth: `${Math.min(WIDEST, TALLEST * ratio)}px` }
 })
 
-const moved = computed(() => ({
-  transform: `scale(${zoom.value}) translate(${(0.5 - middle.value.x) * 100}%, ${(0.5 - middle.value.y) * 100}%)`,
-}))
-
 const lightroomBox = computed(() => {
   if (split.value) return { clipPath: `inset(0 ${100 - splitAt.value}% 0 0)` }
   return { visibility: shown.value === 'lightroom' ? ('visible' as const) : ('hidden' as const) }
 })
 
-const tag = computed(() => (shown.value === 'lightroom' ? V.lightroom : map.value ? V.map : V.ours))
+const adjusted = computed(() => !isZero(props.sliders))
+const oursTag = computed(() => (adjusted.value ? V.adjusted : V.ours))
+const tag = computed(() => {
+  if (shown.value === 'lightroom') return V.lightroom
+  if (!map.value) return oursTag.value
+  return adjusted.value ? V.mapWithout : V.map
+})
 
 const url = (kind: PresetPicture): string =>
   props.result === null ? '' : pictureUrl(props.result.key, kind)
@@ -96,58 +99,25 @@ const CHIP = { within: 'bg-canvas', seen: 'bg-control-border', over: 'bg-ink' } 
 watch(
   () => props.result?.key ?? props.name,
   () => {
-    held = null
-    shown.value = 'ours'
-    zoom.value = 1
-    middle.value = { x: 0.5, y: 0.5 }
+    flip.reset()
+    view.reset()
     failed.value = false
     if (props.result === null) split.value = map.value = false
   },
 )
 
-// ---- The switch ----------------------------------------------------------------------------
-
-let held: { since: number; was: 'ours' | 'lightroom' } | null = null
-
-const flip = (): void => {
-  shown.value = shown.value === 'ours' ? 'lightroom' : 'ours'
-}
-
-function press(): void {
-  if (held !== null || !ready.value || split.value) return
-  held = { since: performance.now(), was: shown.value }
-  flip()
-}
-
-function letGo(always: boolean): void {
-  if (held === null) return
-  if (always || performance.now() - held.since > HOLD_MS) shown.value = held.was
-  held = null
-}
-
-/** The button by the keyboard or a screen reader. A pointer's press has `press` already. */
-function clickFlip(event: MouseEvent): void {
-  if (event.detail === 0) flip()
-}
-
-function pressButton(event: PointerEvent): void {
-  if (event.button === 0) press()
-}
-
 // ---- The split and the map -----------------------------------------------------------------
 
 function toggleSplit(): void {
   if (!ready.value) return
-  held = null
-  shown.value = 'ours'
+  flip.reset()
   map.value = false
   split.value = !split.value
 }
 
 function toggleMap(): void {
   if (!ready.value) return
-  held = null
-  shown.value = 'ours'
+  flip.reset()
   split.value = false
   map.value = !map.value
 }
@@ -156,35 +126,18 @@ const slide = (event: Event): void => {
   splitAt.value = Number((event.target as HTMLInputElement).value)
 }
 
-// ---- Zoom ----------------------------------------------------------------------------------
-
-function lookAt(x: number, y: number): void {
-  // The photo always fills the box.
-  const edge = 0.5 / zoom.value
-  const inside = (at: number): number => Math.min(1 - edge, Math.max(edge, at))
-  middle.value = { x: inside(x), y: inside(y) }
-}
-
-function zoomTo(times: number): void {
-  if (!ready.value) return
-  zoom.value = Math.min(MAX_ZOOM, Math.max(1, times))
-  lookAt(middle.value.x, middle.value.y)
-}
-
 function toSpot(): void {
   if (!ready.value || props.result === null) return
   zoom.value = SPOT_ZOOM
-  lookAt(props.result.spot.across, props.result.spot.down)
+  view.lookAt(props.result.spot.across, props.result.spot.down)
 }
-
-/** By shares of what shows, so a press moves as far on screen at every zoom. */
-const pan = (right: number, down: number): void =>
-  lookAt(middle.value.x + right / zoom.value, middle.value.y + down / zoom.value)
 
 // ---- The pointer on the photo --------------------------------------------------------------
 
 const photo = useTemplateRef<HTMLElement>('photo')
-let drag: { x: number; y: number } | null = null
+
+/** True while a pointer moves the split line. */
+let splitting = false
 
 function toSplit(event: PointerEvent): void {
   const at = photo.value?.getBoundingClientRect()
@@ -195,74 +148,28 @@ function toSplit(event: PointerEvent): void {
 
 function pointerDown(event: PointerEvent): void {
   if (event.button !== 0 || !ready.value) return
-  if (zoom.value === 1 && !split.value) return press()
-  drag = { x: event.clientX, y: event.clientY }
-  photo.value?.setPointerCapture?.(event.pointerId)
-  if (zoom.value === 1) toSplit(event)
+  if (zoom.value === 1 && !split.value) return flip.press()
+  view.startDrag(event)
+  splitting = zoom.value === 1
+  if (splitting) toSplit(event)
 }
 
 function pointerMove(event: PointerEvent): void {
-  if (drag === null) return
-  if (zoom.value === 1) {
-    if (split.value) toSplit(event)
-    return
-  }
-  const at = photo.value?.getBoundingClientRect()
-  if (!at || at.width === 0) return
-  pan(-(event.clientX - drag.x) / at.width, -(event.clientY - drag.y) / at.height)
-  drag = { x: event.clientX, y: event.clientY }
+  if (splitting && split.value) toSplit(event)
+  else view.drag(event)
 }
-
-const pointerUp = (): void => {
-  drag = null
-  letGo(false)
+const endSplitting = (): void => {
+  splitting = false
 }
-const pointerCancel = (): void => {
-  drag = null
-  letGo(true)
-}
-const keyUp = (event: KeyboardEvent): void => {
-  if (event.key.toLowerCase() === 'f') letGo(false)
-}
-const blur = (): void => letGo(true)
-
-onMounted(() => {
-  window.addEventListener('pointerup', pointerUp)
-  window.addEventListener('pointercancel', pointerCancel)
-  window.addEventListener('keyup', keyUp)
-  window.addEventListener('blur', blur)
-})
-onBeforeUnmount(() => {
-  window.removeEventListener('pointerup', pointerUp)
-  window.removeEventListener('pointercancel', pointerCancel)
-  window.removeEventListener('keyup', keyUp)
-  window.removeEventListener('blur', blur)
-})
 
 // ---- The keys and the buttons --------------------------------------------------------------
 
-/** ⇧ and an arrow. An arrow alone is the page's. */
-const panKey =
-  (right: number, down: number) =>
-  (event: KeyboardEvent): void => {
-    if (!event.shiftKey) return
-    event.preventDefault()
-    if (zoom.value > 1) pan(right * PAN, down * PAN)
-  }
-
 useShortcuts({
-  f: press,
+  f: flip.press,
   s: toggleSplit,
   d: toggleMap,
   w: toSpot,
-  '+': () => zoomTo(zoom.value * 2),
-  '=': () => zoomTo(zoom.value * 2),
-  '-': () => zoomTo(zoom.value / 2),
-  '0': () => zoomTo(1),
-  ArrowLeft: panKey(-1, 0),
-  ArrowRight: panKey(1, 0),
-  ArrowUp: panKey(0, -1),
-  ArrowDown: panKey(0, 1),
+  ...view.keys,
 })
 
 /**
@@ -316,6 +223,8 @@ function retry(): void {
         :data-shows="split ? 'split' : shown === 'lightroom' ? 'lightroom' : map ? 'map' : 'ours'"
         @pointerdown="pointerDown"
         @pointermove="pointerMove"
+        @pointerup="endSplitting"
+        @pointercancel="endSplitting"
         @contextmenu.prevent
       >
         <div
@@ -326,6 +235,7 @@ function retry(): void {
             <img
               class="block size-full"
               :class="{ 'opacity-40 grayscale': map }"
+              :style="map ? undefined : toneStyle(sliders)"
               :src="url('ours')"
               :alt="map ? V.mapAlt(name) : V.oursAlt(name)"
               decoding="sync"
@@ -369,7 +279,7 @@ function retry(): void {
             data-part="divider"
           ></span>
           <PhotoTag class="absolute bottom-2 left-2">{{ V.lightroom }}</PhotoTag>
-          <PhotoTag class="absolute right-2 bottom-2">{{ V.ours }}</PhotoTag>
+          <PhotoTag class="absolute right-2 bottom-2">{{ oursTag }}</PhotoTag>
         </template>
         <figcaption v-else class="absolute bottom-2 left-2 flex">
           <PhotoTag>{{ tag }}</PhotoTag>
@@ -437,8 +347,8 @@ function retry(): void {
         :disabled="!ready || split"
         :aria-pressed="shown === 'lightroom' ? 'true' : 'false'"
         data-act="flip"
-        @pointerdown="pressButton"
-        @click="clickFlip"
+        @pointerdown="flip.pressButton"
+        @click="flip.click"
       >
         {{ V.showLightroom }}<KeyCap class="max-sm:hidden" :k="CAPS.f.k" />
       </AppButton>

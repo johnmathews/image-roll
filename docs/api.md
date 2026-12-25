@@ -147,6 +147,7 @@ Every error has one shape, FastAPI's own validation errors included.
 | 401 | `current_password_wrong` | `POST /api/account/password` with a current password that is not right. It counts toward the login's failures and carries the wait (§4.12) |
 | 403 | `cross_site_request` | a request that is not a `GET` or `HEAD` came from another site (§1.1) |
 | 404 | `unknown_roll`, `unknown_shot` | no roll has that name, no shot has that id |
+| 404 | `unknown_preset` | `PUT /api/presets/{id}/sliders` for an id that is not in the last preset check (§4.19) |
 | 404 | `no_preview` | the shot has no cached preview. The message gives the reason |
 | 404 | `no_picture` | the picture of the preset check was replaced by a newer check's (§4.19) |
 | 404 | `not_found` | no such path |
@@ -168,6 +169,8 @@ Every error has one shape, FastAPI's own validation errors included.
 | 422 | `password_too_short`, `password_too_long` | a new password of fewer than 15 or more than 1024 characters. Nothing changed (§4.12) |
 | 422 | `passwords_differ` | the new password and the new password again are not the same. Nothing changed (§4.12) |
 | 422 | `preference_invalid` | `PUT /api/preferences` with no preference, a name that is not a preference, or a value the preference does not take. The message names the preference and the values it takes. Nothing changed (§4.18) |
+| 422 | `preset_sliders_invalid` | `PUT /api/presets/{id}/sliders` without all three sliders, with another name, or with a value that is no whole number from -100 to 100. The message names the slider. Nothing changed (§4.19) |
+| 422 | `preset_takes_no_sliders` | the same for the photos with no preset. Nothing changed (§4.19) |
 | 429 | `login_held` | `POST /api/session` or `POST /api/account/password` during a hold after failed passwords in a row. The password was not checked. The body and `Retry-After` carry the seconds left (§1.2, §4.10) |
 | 429 | `login_busy` | eight logins or password changes already wait for the one being checked (§1.2) |
 | 500 | `operation_failed` | an expected failure with its own message and hint, for example a file missing from the inbox |
@@ -205,6 +208,7 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `GET /api/preferences` | the reviewer's preferences, defaults filled in |
 | `PUT /api/preferences` | sets one or more of them, all or none |
 | `GET /api/presets` | what the last preset check found |
+| `PUT /api/presets/{id}/sliders` | saves the three sliders of one preset |
 | `GET /api/presets/pictures/{key}/{kind}` | one picture of it |
 | `GET /api/search/shots?q=&roll=` | finds shots by file name, date, camera, reason or state |
 | `GET /api/search/docs?q=` | finds passages of image-roll's docs on the documentation server |
@@ -803,9 +807,9 @@ The reviewer's preferences, which the Settings page reads and sets ([ADR-0030](a
 5. Both need a session (§1.2). `PUT` needs `Content-Type: application/json` and comes from the app's own pages only (§1.1), and its body is capped as every body is (§1.3).
 6. Both read the catalogue and never create one: with none they answer `503 dataset_not_ready`. A change is checked before the catalogue is opened, so a refused one answers its `422` even then. Another process holding the catalogue's lock gives `503 catalogue_busy`.
 
-### 4.19 `GET /api/presets` and `GET /api/presets/pictures/{key}/{kind}`
+### 4.19 `GET /api/presets`, its pictures and `PUT /api/presets/{id}/sliders`
 
-What the last `image-roll presets check` found ([presets.md](presets.md) §7), for the Presets page. Both only read. Nothing in the API starts a check.
+What the last `image-roll presets check` found ([presets.md](presets.md) §7), for the Presets page, and the sliders each preset was given ([ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md)). Nothing in the API starts a check.
 
 ```json
 {
@@ -819,6 +823,7 @@ What the last `image-roll presets check` found ([presets.md](presets.md) §7), f
       "id": "5f0c…", "name": "Faded green", "state": "fails", "verdict": "fails",
       "count": 6, "not_passing": 1, "may_fail": 1, "unjudged": 0,
       "remarks": [], "reason": null, "hint": null,
+      "sliders": {"shadows": 20, "midtone_contrast": 35, "highlights": -25},
       "photos": [
         {
           "name": "DSCF4103", "state": "fails", "badly": true, "reason": null, "hint": null,
@@ -843,7 +848,9 @@ What the last `image-roll presets check` found ([presets.md](presets.md) §7), f
 | `stopped` | why the check ended before it was done, as `message` and `hint`, else `null` |
 | `limits` | what a photo may have at most to pass, over what it fails `badly`, and that one photo in `one_in` may fail |
 | `presets` | in the order of their names, with no preset first. Empty before the first check |
+| `id` | stands for the preset in an address: 16 hexadecimal digits, from the folder's name. It stays through every check |
 | `name` | the folder's name. `null` for the photos with no preset |
+| `sliders` | of a preset: its saved sliders, all three at 0 when it has none. `null` for the photos with no preset. No score or verdict reads them |
 | `state` | `passes`, `fails`, `waiting`, `photo_missing`, `chart_missing` or `not_judged` ([presets.md](presets.md) §7.3). `photo_missing` is a photo's alone: a preset without any export is `not_judged`. A preset may be `passes` or `fails` while photos of it still wait |
 | `photos` | in the order of their file names, which need not be the order they were taken in. An export without a RAW copy comes after the others |
 | `verdict` | of a preset: `passes`, `fails`, or `null` while there is none |
@@ -867,14 +874,27 @@ A picture is asked for by a result's `key` and a `kind`:
 | --- | --- |
 | `ours`, `lightroom` | a JPEG of each version, both of one size and laid on one another |
 | `small` | a JPEG of the whole of `ours`, as large as fits 252 by 168 pixels: the page shows it at 84 by 56, and a phone has 3 pixels to a point |
+| `ours-reduced`, `lightroom-reduced` | a JPEG of the whole of `ours` or `lightroom`, 960 pixels on the long side at most, for the view of all photos. The server makes it from the stored picture when it is asked for, and stores nothing. About 0.15 MB in place of 1.5 MB, in about 30 ms on a laptop. Two are made at once and other requests wait, which keeps 30 of them to about 20 MB of memory |
 | `seen`, `over` | a PNG that is opaque where the score is over `limits.typical` and at most `limits.worst`, and where it is over that |
 
 1. **Names are data.** The name of a preset or a photo is what somebody called a folder or a file. It stands in the JSON and never in an address, and a character that no text can hold is replaced.
-2. **No path comes from the request.** `key` is 64 hexadecimal digits and `kind` one of the five. Anything else is `422 invalid_request`. The file must lie in the folder of the results with links followed.
+2. **No path comes from the request.** `key` is 64 hexadecimal digits and `kind` one of the seven. Anything else is `422 invalid_request`. The file must lie in the folder of the results with links followed.
 3. A key names one picture for good, so the answer has an `ETag` and the cache rule of a preview (§4.5), and `If-None-Match` gives `304`.
 4. A picture that is gone is `404 no_picture`: a newer check took its place. Read `GET /api/presets` again.
 5. A record that cannot be read is `503 preset_check_unreadable`. Running the check again writes a new one.
-6. Neither endpoint opens the catalogue, so both answer on a dataset without one.
+6. **The catalogue.** The pictures never open it. `GET /api/presets` reads the sliders in it. On a dataset without a catalogue it answers with every slider at 0 and creates none. When the catalogue is busy the answer is `503 catalogue_busy`, because sliders at 0 would be a wrong answer.
+
+`PUT /api/presets/{id}/sliders` takes all three, and answers `200` with them as they are saved:
+
+```json
+{"shadows": 20, "midtone_contrast": 35, "highlights": -25}
+```
+
+1. **All three or none.** Each is a whole number from -100 to 100. One too few, another name, `2.5`, `"20"`, `true` or `null` is `422 preset_sliders_invalid`, and nothing changes. All three at 0 takes the adjustment away.
+2. **Which preset.** `id` is one of `GET /api/presets`. An id that is not in the last check is `404 unknown_preset`. The photos with no preset take no sliders: `422 preset_takes_no_sliders`.
+3. **What stays.** The last check, its scores and its verdicts. Saving makes no result old. The sliders outlive a new check, and a check without the preset ([catalogue.md](catalogue.md) §15).
+4. **The log.** A change writes a `preset_sliders_changed` event with the actor `web`. The values it has already are no change.
+5. Without a catalogue the answer is `503 dataset_not_ready`, and none is made.
 
 ## 5. How undo works
 

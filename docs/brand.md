@@ -1,6 +1,6 @@
 # Brand and design system
 
-**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-23 (`python3 scripts/check_design_system.py brand/design-system --complete`). **Supersedes:** none. **Covers:** `brand/design-system/`.
+**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 (`python3 scripts/check_design_system.py brand/design-system --complete`). **Supersedes:** none. **Covers:** `brand/design-system/`.
 
 > Purpose
 >
@@ -13,7 +13,7 @@ The direction is Safelight with grease-pencil marks: warm near-black surfaces, o
 
 ## 2. The design system
 
-The design system is a private claude.ai artifact: <https://claude.ai/artifact/PXMu14tLrbx2CHuyHdmbGb>. `brand/design-system/SYSTEM.md` records the same URL. It holds the brand book, the tokens in 2 themes (dark first, then light), 36 components with live previews and guidelines, a cover, and the assets. Agents designing for image-roll read its README first.
+The design system is a private claude.ai artifact: <https://claude.ai/artifact/PXMu14tLrbx2CHuyHdmbGb>. `brand/design-system/SYSTEM.md` records the same URL. It holds the brand book, the tokens in 2 themes (dark first, then light), 38 components with live previews and guidelines, a cover, and the assets. Agents designing for image-roll read its README first.
 
 Its source lives in this repository, at the same paths the artifact uses.
 
@@ -76,3 +76,4 @@ A visual change starts as a mockup and waits for a pick before any code. Each qu
 | [261223-preset-comparison](../brand/design-system/mockups/261223-preset-comparison/README.md) | How the page that compares Lightroom's version with image-roll's is laid out (#94, W9) | C, "Same place": one photo, large, that F switches to Lightroom's version, with a split line, a difference map and the presets as a row (2026-12-23). The recommendation had been A, a list of presets; John picked C. Built as PresetsScreen, ComparisonView, ScoreMeter and VerdictTag, with a Presets row in the AppShell ([brand design](brand-design.md) §10, calls 98 to 101) |
 | [261223-overlay-row-phone](../brand/design-system/mockups/261223-overlay-row-phone/README.md) | Where the overlay's buttons sit on a phone, so that Next shot stays still | A: next and previous straight after the photo, the overlay row and its legend under them (2026-12-23). Built in the shot view |
 | [261225-preset-verdict](../brand/design-system/mockups/261225-preset-verdict/README.md) | How the Presets page says a preset's verdict, and which photos fail (#94, W13) | B: one row of small pictures in the order of the file names, the result under each, and the reasons as a list beside the photo (2026-12-25). Built as PhotoRow in the PresetsScreen ([brand design](brand-design.md) §10, calls 102 to 105) |
+| [261225-preset-sliders](../brand/design-system/mockups/261225-preset-sliders/README.md) | Where the three sliders that set how a preset looks stand (#94, W15) | B: a view of their own with every photo as a pair, and one open photo side by side (2026-12-25). Built as DefineScreen and PhotoPairs, with a WeightSlider that has 0 in the middle and a Button that acts while held ([brand design](brand-design.md) §10, calls 106 to 111) |

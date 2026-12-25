@@ -4,7 +4,8 @@
  * `demo` is one server per worker, for tests that only look. `freshDemo` is a new dataset and a
  * new server for one test, for tests that decide, undo or approve, so no test depends on what
  * another left behind. Each dataset is its own copy of the one the run built (demo.ts). A test
- * on `demo` that sends a decision, an undo or an approval fails: undoing it does not help,
+ * on `demo` that sends a decision, an undo, an approval or a preset's sliders fails: undoing it
+ * does not help,
  * because the test can end before the undo is sent, and the next test then finds a kept shot.
  *
  * Every server asks for the demo login. `startDemo` logs in once through the API, and both
@@ -72,7 +73,7 @@ export const test = base.extend<{ demo: Demo; freshDemo: Demo }, { workerDemo: D
     const changes = new Map<Request, string>()
     context.on('request', (request) => {
       const { pathname } = new URL(request.url())
-      if (request.method() !== 'GET' && /^\/api\/(shots|rolls)\//.test(pathname)) {
+      if (request.method() !== 'GET' && /^\/api\/(shots|rolls|presets)\//.test(pathname)) {
         changes.set(request, `${request.method()} ${pathname}`)
       }
     })

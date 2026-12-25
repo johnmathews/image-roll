@@ -1,6 +1,6 @@
 # Catalogue
 
-**Status:** active. **Last updated:** 2026-12-19. **Last verified:** 2026-12-19 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [preference tests](../tests/catalogue/test_preferences.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [preference tests](../tests/catalogue/test_preferences.py), [slider tests](../tests/catalogue/test_sliders.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
 
 > Purpose
 >
@@ -11,7 +11,8 @@
 > [ADR-0010](adr/0010-keep-only-the-keepers.md),
 > [ADR-0014](adr/0014-a-file-immich-go-leaves-out-is-not-in-immich.md),
 > [ADR-0016](adr/0016-the-password-lives-in-the-catalogue-once-changed.md) and
-> [ADR-0030](adr/0030-reviewer-preferences-live-in-the-catalogue.md).
+> [ADR-0030](adr/0030-reviewer-preferences-live-in-the-catalogue.md),
+> [ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md).
 
 ## 1. What it is
 
@@ -22,7 +23,7 @@
 
 ## 2. Tables
 
-Every table is `STRICT`: the four of migration 0001, the three analysis tables of 0002 (§10), the two retired tables of 0004 (§11.5), the `account` table of 0006 (§13) and the `preferences` table of 0008 (§14). Times are ISO 8601 text in UTC with microseconds, for example `2026-12-12T09:15:49.123456+00:00`, so text order is time order. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3), `0004_retention` made `rolls` and `files` again for the retention stages (§11), `0005_not_in_immich` added one column to `files` (§12), `0006_account` added the `account` table (§13), `0007_rating` added one column to `shots` (§4), and `0008_preferences` added the `preferences` table (§14).
+Every table is `STRICT`: the four of migration 0001, the three analysis tables of 0002 (§10), the two retired tables of 0004 (§11.5), the `account` table of 0006 (§13), the `preferences` table of 0008 (§14) and the `preset_sliders` table of 0009 (§15). Times are ISO 8601 text in UTC with microseconds, for example `2026-12-12T09:15:49.123456+00:00`, so text order is time order. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3), `0004_retention` made `rolls` and `files` again for the retention stages (§11), `0005_not_in_immich` added one column to `files` (§12), `0006_account` added the `account` table (§13), `0007_rating` added one column to `shots` (§4), `0008_preferences` added the `preferences` table (§14), and `0009_preset_sliders` added the `preset_sliders` table (§15).
 
 ### 2.1 `rolls`
 
@@ -169,9 +170,10 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 | `password_changed` | `store_password` | nothing | null. `detail` holds the user name. Never the hash (§13) |
 | `password_forgotten` | `forget_password` | nothing | null. `detail` holds the user name of the row it removed (§13) |
 | `preference_changed` | `set_preferences` | nothing | the preference's value before and after, its default where none was set. `detail` holds its `name` (§14) |
+| `preset_sliders_changed` | `set_preset_sliders` | nothing | the three values before and after, for example `shadows 20, midtone_contrast 35, highlights -25`. `detail` holds the `preset` (§15) |
 
-3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the ten action names above, so an event with one of those names always stands for a real change.
-4. `set_decisions` and `record_upload` also write one event under the name their caller gives, for example the review API's `decision_action` and upload's `upload_succeeded`. They refuse the ten action names above too.
+3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the eleven action names above, so an event with one of those names always stands for a real change.
+4. `set_decisions` and `record_upload` also write one event under the name their caller gives, for example the review API's `decision_action` and upload's `upload_succeeded`. They refuse the eleven action names above too.
 5. Events are append-only. Two triggers in the schema abort any `UPDATE` on the table and any `DELETE` but one: the events of a roll that `retire_roll` is retiring (§11.4) or `remove_roll` is removing (§11.6).
 6. `Catalogue.events(roll_id=..., shot_id=..., file_id=...)` returns matching events, oldest first. An undo is a new event, so the log shows the action and its reversal.
 7. `Catalogue.newest_recorded_time()` is the newest `at` in the log, or `None` for an empty log. The clock check of §11.3 reads it. Retiring a roll writes a `roll_retired` event and removing one a `roll_removed` event, so the log never loses its newest time. `check_clock(now, doing)` raises `ClockBehindError` when `now` is earlier than that time: the sweep calls it before it changes anything.
@@ -223,6 +225,7 @@ with Catalogue.open(settings.catalogue_db) as catalogue:
 | `0006_account` | adds the table `account`, empty, for the login's password once it is changed (§13). No other table changes, and until a password is changed the settings file's logs in as before. One-way: older code refuses a catalogue at version 6 |
 | `0007_rating` | adds the column `rating` to `shots` with its `CHECK`, null in every row it keeps: no shot has stars until someone gives them (§4, item 9). A stored `reject` stays as it is. One-way: older code refuses a catalogue at version 7 |
 | `0008_preferences` | adds the table `preferences`, empty, for the reviewer's preferences (§14). No other table changes, and every preference reads as its default until the reviewer sets it. One-way: older code refuses a catalogue at version 8 |
+| `0009_preset_sliders` | adds the table `preset_sliders`, empty, for the sliders that define a preset's look (§15). No other table changes, and no preset is adjusted until somebody saves its sliders. One-way: older code refuses a catalogue at version 9 |
 
 ## 9. Errors
 
@@ -251,6 +254,7 @@ Every error below is an `ImageRollError` with a message and a hint. `CatalogueEr
 | `RollNotRetirableError` | `retire_roll` meets a roll that is not `closed`, or one with a file that is neither `archived` nor `deleted` |
 | `RollNotRemovableError` | `remove_roll` or `check_removable` meets a roll that is past review, or one with a file past `inbox` |
 | `InvalidPreferenceError` | `set_preferences` gets no change, a name that is not a preference, or a value the preference does not take (§14) |
+| `InvalidSlidersError` | `set_preset_sliders` gets a slider too few, one that does not exist, or a value that is no whole number from -100 to 100 (§15) |
 
 ## 10. Analysis results
 
@@ -463,3 +467,27 @@ The schema checks no name and no value. `image_roll.catalogue.preferences` names
 3. One transaction writes each row and one `preference_changed` event per preference whose value changes. Whether it changes is decided on the stored row: the value its row holds, or its default when it has no row, is no change, with no row written and no event. A row holding a value this release does not take (one a later release wrote, read back as the default by item 1) is rewritten when the default is set, and the event's `old` is the text the row held, so a rollback and a later upgrade never bring the old choice back.
 4. An empty actor is a fault in the caller and raises `ValueError`.
 5. Retiring or removing a roll leaves the rows alone.
+
+## 15. The sliders of a preset
+
+[ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md): the reviewer sets how a preset looks with three sliders, the same for all of its photos. They stand on top of what the preset check matched ([presets.md](presets.md) §7.6), so nothing of the check is in the catalogue. The review API serves them ([api.md](api.md) §4.19).
+
+### 15.1 `preset_sliders`
+
+One row per adjusted preset. A preset with no row has all three at 0.
+
+| Column | Meaning |
+| --- | --- |
+| `preset` | the name of the preset's folder in `presets/lightroom-exports/`, as the check shows it: composed characters (NFC), and a mark in place of each character that no text can hold. The primary key. Never empty |
+| `shadows`, `midtone_contrast`, `highlights` | whole numbers from -100 to 100. The schema checks each, and refuses a row with all three at 0 |
+| `changed_at` | UTC time they were saved |
+| `changed_by` | what saved them: `web` for the app. Never empty |
+
+### 15.2 Methods
+
+1. `preset_sliders()` returns the sliders of every adjusted preset, by name.
+2. `set_preset_sliders(preset, sliders, actor=...)` sets the three of one preset and returns them. All three at 0 removes the row. `sliders.py` names the sliders and their range, and `checked()` makes `Sliders` of what a request holds, or raises `InvalidSlidersError`.
+3. One transaction writes the row and one `preset_sliders_changed` event. Values the preset has already are no change: no row and no event.
+4. An empty preset name or an empty actor is a fault in the caller and raises `ValueError`.
+5. **A row stays when its preset is in no check.** A folder that comes back under its name has its sliders again. A folder with a new name is a new preset, with none. Two folders whose names differ only in hidden characters have the same name here, so they share their sliders.
+6. Retiring or removing a roll leaves the rows alone.

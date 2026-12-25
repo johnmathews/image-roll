@@ -1,0 +1,66 @@
+/* What 261225-preset-sliders adds to the built Presets page (proto.css). Tokens only. */
+.pc-device .btn-primary { background: var(--accent); color: var(--on-accent); }
+.pc-device .btn-primary:hover:not(:disabled) { background: var(--accent); opacity: 0.88; }
+.view-title.is-two h2 { margin-right: auto; }
+.view-title > .btn { margin: -4px 0; }
+.pane-photo > figcaption.tag { position: absolute; left: var(--space-2); bottom: var(--space-2); }
+
+/* The panel: the scoring weights' (WeightsPanel), at the width of the facts. */
+.adjust { --surface: var(--panel); position: sticky; top: var(--space-3); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: start; box-sizing: border-box; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); }
+.adjust-h { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-right: calc(-1 * var(--space-2)); }
+.pc-device .adjust-h .btn { padding: 0 var(--space-2); }
+.pc-device .adjust-for { margin-top: calc(-1 * var(--space-2)); }
+.adj-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); white-space: nowrap; }
+.adjust-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.adjust-acts [data-act="bare"] { flex: 1 0 100%; touch-action: none; -webkit-user-select: none; user-select: none; }
+
+/* A WeightSlider whose 0 is in the middle: the fill runs from 0 to the thumb. */
+.adj .wslider { --thumb: 10px; --at-lo: calc(var(--lo, 0.5) * (100% - var(--thumb)) + var(--thumb) / 2); --at-hi: calc(var(--hi, 0.5) * (100% - var(--thumb)) + var(--thumb) / 2); }
+.adj .wslider input { --track: linear-gradient(to right, var(--control-border) var(--at-lo2), var(--ink-secondary) var(--at-lo2) var(--at-hi2), var(--control-border) var(--at-hi2)); --at-lo2: calc(var(--lo) * (100% - var(--thumb)) + var(--thumb) / 2); --at-hi2: calc(var(--hi) * (100% - var(--thumb)) + var(--thumb) / 2); }
+.adj .wslider input::-webkit-slider-runnable-track { background: var(--track); }
+.adj .wslider input::-moz-range-track { background: var(--track); }
+.adj .wslider input::-webkit-slider-thumb { border-color: var(--surface); }
+.adj .wslider input::-moz-range-thumb { border-color: var(--surface); }
+.adj-zero { position: absolute; top: 20px; left: calc(50% - 1px); width: 2px; height: 6px; background: var(--ink-secondary); pointer-events: none; }
+
+/* B: the view. The panel stays while the photos scroll. */
+.define { grid-template-columns: minmax(0, 1fr) 280px; gap: var(--space-6); align-items: start; }
+.define-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; }
+.define-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.define .shot-nav { display: flex; align-items: center; gap: var(--space-2); }
+.pairs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.pair { display: grid; gap: var(--space-0-5); box-sizing: border-box; min-width: 0; padding: var(--space-1); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); text-align: left; cursor: pointer; align-content: start; font: inherit; }
+.pair:hover { background: var(--tile); }
+.pair img { display: block; width: 100%; aspect-ratio: 3 / 2; border-radius: var(--radius-xs); }
+.pair-name { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-0-5) var(--space-1); min-height: 20px; }
+.pc-device h1.line { display: flex; }
+
+/* The Toast. */
+.main { position: relative; }
+.toast { position: absolute; right: var(--space-5); bottom: calc(var(--space-12) + var(--space-2)); display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); background: var(--panel); color: var(--ink); border: 1px solid var(--control-border); border-radius: var(--radius-md); box-shadow: var(--shadow-overlay); }
+.pc-device .toast .btn { height: 26px; padding: 0 var(--space-2); }
+
+.is-phone .toast { left: var(--space-3); right: var(--space-3); bottom: var(--space-3); justify-content: space-between; }
+.is-phone .head > .btn-quiet { padding: 0; }
+.is-phone .adj .wslider { --thumb: 14px; }
+.is-phone .adj .wslider input::-webkit-slider-thumb { width: 14px; height: 28px; margin-top: -12px; }
+.is-phone .adj .wslider input::-moz-range-thumb { width: 14px; height: 28px; }
+.is-phone .adj-zero { top: 28px; }
+.is-phone .adjust { position: static; gap: var(--space-2); }
+.is-phone .adjust-acts { gap: var(--space-2); }
+.is-phone .adjust-acts .btn { flex: 1; }
+/* B on a phone: the photos scroll behind a panel fixed to the foot, with no room for the hints. */
+.is-phone .define { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding-bottom: 0; }
+.is-phone .pairs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); }
+.is-phone .define .adjust { position: sticky; top: auto; bottom: 0; margin: 0 calc(-1 * var(--space-3)); padding: var(--space-2) var(--space-3) var(--space-3); border-width: 1px 0 0; border-radius: 0; gap: 0; }
+.is-phone .define :is(.adjust-h, .adjust-for, .adj-hint, .adjust-note) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.is-phone .define .adjust-acts { display: grid; grid-template-columns: 1fr 1fr; margin-top: var(--space-1); }
+.is-phone .define .adjust-acts [data-act="bare"] { grid-column: 1 / -1; }
+.is-phone .define .adjust-said { margin-top: var(--space-1); }
+
+/* B with one photo open: the two pictures share the full width, and the sliders stand in a row under them. */
+.pc-device:not(.is-phone) .define.is-big { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.pc-device:not(.is-phone) .is-big .adjust { position: static; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2) var(--space-6); }
+.pc-device:not(.is-phone) .is-big .adjust > :not(.adj) { grid-column: 1 / -1; }
+.pc-device:not(.is-phone) .is-big .adjust-acts [data-act="bare"] { flex: 0 0 auto; }

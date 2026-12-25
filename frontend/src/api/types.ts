@@ -663,6 +663,13 @@ export interface PresetPhoto {
   result: PresetResult | null
 }
 
+/** The three sliders that define a preset's look, each a whole number from -100 to 100. */
+export interface PresetSliders {
+  shadows: number
+  midtone_contrast: number
+  highlights: number
+}
+
 export interface Preset {
   id: string
   /** Null for the photos with no preset. */
@@ -680,14 +687,17 @@ export interface Preset {
   /** Why it has no verdict and gets none: there whenever no photo of it waits any more. */
   reason: string | null
   hint: string | null
+  /** As saved, all at 0 when none are. Null for the photos with no preset, which take none. */
+  sliders: PresetSliders | null
   photos: PresetPhoto[]
 }
 
 /**
  * The pictures of a result: both versions, image-roll's again as a small one, and the two masks
- * of the difference map.
+ * of the difference map. The reduced ones are for the view of all photos.
  */
-export type PresetPicture = 'ours' | 'lightroom' | 'small' | 'seen' | 'over'
+export type PresetPicture =
+  'ours' | 'lightroom' | 'ours-reduced' | 'lightroom-reduced' | 'small' | 'seen' | 'over'
 
 /** What the check judged by. The page has no limit of its own. */
 export interface PresetLimits {

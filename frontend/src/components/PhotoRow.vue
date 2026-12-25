@@ -9,6 +9,7 @@ import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import type { Preset, PresetState } from '@/api/types'
 import * as copy from '@/lib/copy'
 import { pictureUrl } from '@/lib/presets'
+import { toneStyle } from '@/lib/tone'
 
 import VerdictTag from './VerdictTag.vue'
 
@@ -111,6 +112,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', resized))
           v-if="photo.result && !lost.has(photo.result.key)"
           :key="photo.result.key"
           class="block size-full object-contain"
+          :style="toneStyle(preset.sliders)"
           :src="pictureUrl(photo.result.key, 'small')"
           alt=""
           draggable="false"

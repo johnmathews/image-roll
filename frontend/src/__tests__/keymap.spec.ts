@@ -75,6 +75,8 @@ describe('the keyboard map', () => {
       'Zoom in or out (+ or −)',
       'Fit the photo (0)',
       'Move the photo (⇧← or ⇧→ or ⇧↑ or ⇧↓)',
+      'Define preset (A)',
+      'Show two pictures or one (S)',
       'Keyboard shortcuts (?)',
       'Commands (⌘K)',
       'Switch to light theme (⇧T)',
@@ -104,6 +106,7 @@ describe('the keyboard map', () => {
     expect(note('Contact sheet')).toBe('The last roll open')
     expect(note('Next roll')).toBe('In the roll list’s order')
     expect(note('Search')).toBe('Shots and the docs')
+    expect(note('Show two pictures or one')).toBe('In Define preset, with a photo open')
     expect(note('Keyboard shortcuts')).toBe('This list')
     expect(note('Commands')).toBe('Every command, with a key or without')
     expect(rows.filter((row) => row.soon).map((row) => row.label)).toEqual(['Edit shot'])
@@ -268,7 +271,7 @@ describe('the sheet’s filter', () => {
     expect(found('x')).toEqual(['Clear keep (U or X)'])
     expect(found('?')).toEqual(['Keyboard shortcuts (?)'])
     expect(found('/')).toEqual(['Search (/)'])
-    expect(found('a')).toEqual(['Approve roll (⇧A)'])
+    expect(found('a')).toEqual(['Approve roll (⇧A)', 'Define preset (A)'])
     expect(found(' e ')).toEqual(['Edit shot (⇧E)', 'Full screen (E)'])
   })
 

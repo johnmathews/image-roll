@@ -80,6 +80,7 @@ const preset = (
   unjudged: photos.filter((each) => each.result === null).length,
   reason: null,
   hint: null,
+  sliders: name === null ? null : { shadows: 0, midtone_contrast: 0, highlights: 0 },
   photos,
   ...why,
 })
@@ -139,6 +140,7 @@ async function open(answer: PresetCheck | ApiError = check()) {
     routes: [
       { path: '/', name: 'home', component: { template: '<p />' } },
       { path: '/presets', name: 'presets', component: { template: '<p />' } },
+      { path: '/presets/:id/define', name: 'define', component: { template: '<p />' } },
     ],
   })
   await router.push('/presets')

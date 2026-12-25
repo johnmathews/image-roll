@@ -9,6 +9,7 @@ import { computed } from 'vue'
 import type { Preset } from '@/api/types'
 import * as copy from '@/lib/copy'
 import type { Place } from '@/lib/presets'
+import { isZero } from '@/lib/tone'
 
 import AppButton from './AppButton.vue'
 import PhotoRow from './PhotoRow.vue'
@@ -18,10 +19,12 @@ const emit = defineEmits<{ preset: [at: number]; photo: [at: number] }>()
 
 const shown = computed(() => props.presets[props.place.preset])
 
-const says = (preset: Preset): string =>
-  [copy.presets.presetWord(preset, props.running), copy.presets.countWord(preset)]
+function says(preset: Preset): string {
+  const word = [copy.presets.presetWord(preset, props.running), copy.presets.countWord(preset)]
     .filter(Boolean)
     .join(' ')
+  return isZero(preset.sliders) ? word : copy.presets.adjusted(word)
+}
 
 /**
  * A name as long as its folder's wraps inside its button, which then grows. On a phone the word

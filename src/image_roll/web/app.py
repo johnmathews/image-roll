@@ -310,7 +310,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     install_login(app, login)
     install_account(app, login=login, settings=settings, open_catalogue=open_catalogue)
     install_preferences(app, open_catalogue=open_catalogue)
-    install_presets(app, settings)
+    install_presets(app, settings, open_catalogue=open_catalogue)
     app.add_middleware(BodyLimit)
     app.add_middleware(RequestGuard, allowed_hosts=settings.allowed_hosts)
     json_only = [Depends(require_json)]

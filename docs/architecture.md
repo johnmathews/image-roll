@@ -74,7 +74,7 @@ The list covers every module, the `cli.py` files included. It leaves out two imp
 
 1. `errors`, `readback` and `catalogue.models` import nothing from the package.
 2. `config` and `progress` import `errors` only. `heavy_work` imports `config` and `errors`.
-3. `catalogue` imports `config` and `errors`. `catalogue.store` builds on the models, `catalogue.db` and `catalogue.preferences`.
+3. `catalogue` imports `config` and `errors`. `catalogue.store` builds on the models, `catalogue.db`, `catalogue.preferences` and `catalogue.sliders`.
 4. `ingest`, `analysis`, `promote` and `upload` import `catalogue`, `config` and `errors`, and they do not import each other. `ingest` and `analysis` also import `progress`. `ingest`, `promote`, `upload` and `retention` import `readback`. `analysis`, `upload` and `retention` import `preview_cache`, and `analysis` imports `originals` and `heavy_work`.
 5. `retention` runs after those four. Beside `catalogue`, `config` and `errors`, it imports the close and the library lock from `upload`, and the notification sender from `ingest`.
 6. `search` imports `config`, `errors`, `catalogue` and `analysis`. From `analysis` it takes the reasons a query can name, in `scoring`, `signals`, `composition`, `depth`, `detection` and `eyes`.

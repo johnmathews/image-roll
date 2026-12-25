@@ -59,6 +59,8 @@ export type ShortcutId =
   | 'presetZoom'
   | 'presetFit'
   | 'presetPan'
+  | 'presetDefine'
+  | 'defineSide'
   | 'shortcuts'
   | 'commands'
   | 'theme'
@@ -97,6 +99,7 @@ export interface KeymapContext {
 
 /** The keycaps, as every place that draws a key draws them. */
 export const CAPS = {
+  a: { k: 'A' },
   h: { k: 'H' },
   j: { k: 'J' },
   k: { k: 'K' },
@@ -338,6 +341,19 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
       label: copy.presets.actions.pan,
       note: notes.zoomed,
       ways: [[CAPS.shiftLeft], [CAPS.shiftRight], [CAPS.shiftUp], [CAPS.shiftDown]],
+    },
+    {
+      id: 'presetDefine',
+      group: 'presets',
+      label: copy.presets.actions.define,
+      ways: [[CAPS.a]],
+    },
+    {
+      id: 'defineSide',
+      group: 'presets',
+      label: copy.presets.actions.side,
+      note: notes.defineView,
+      ways: [[CAPS.s]],
     },
     {
       id: 'shortcuts',

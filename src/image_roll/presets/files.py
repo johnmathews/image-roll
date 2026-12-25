@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import threading
 from collections.abc import Collection, Iterable
 from contextlib import suppress
 from dataclasses import asdict
@@ -43,6 +44,12 @@ _JPEG = {"quality": 98, "subsampling": 0}
 #: pixels in each of them. Nobody judges a colour by it.
 _SMALL = (3 * 84, 3 * 56)
 _SMALL_JPEG = {"quality": 90, "subsampling": 0}
+#: The long side of a reduced picture. A place in the view of all photos is about 230 px wide on
+#: a laptop and 460 on a large screen, with two pixels in each.
+_REDUCED = 960
+#: So many are made at once, and the other requests wait: a page asks for up to 30, and the
+#: server it runs on is small.
+_REDUCING = threading.BoundedSemaphore(2)
 
 
 class PictureKind(StrEnum):
@@ -65,6 +72,21 @@ class PictureKind(StrEnum):
     @property
     def media_type(self) -> str:
         return "image/jpeg" if self.suffix == ".jpg" else "image/png"
+
+
+class ReducedKind(StrEnum):
+    """The same two versions, made smaller when they are asked for. None of them is a file."""
+
+    OURS = "ours-reduced"
+    LIGHTROOM = "lightroom-reduced"
+
+    @property
+    def whole(self) -> PictureKind:
+        return PictureKind.OURS if self is ReducedKind.OURS else PictureKind.LIGHTROOM
+
+    @property
+    def media_type(self) -> str:
+        return self.whole.media_type
 
 
 def key_of(parts: Iterable[object]) -> str:
@@ -156,6 +178,21 @@ def _small(pixels: NDArray[np.uint8]) -> bytes:
     picture = Image.fromarray(np.ascontiguousarray(pixels))
     picture.thumbnail(_SMALL, Image.Resampling.LANCZOS)
     return _saved(picture, _SMALL_JPEG)
+
+
+def reduced_picture(path: Path) -> bytes:
+    """A picture of a result, 960 pixels on the long side at most. ``OSError`` when it is none.
+
+    The view of all photos shows 30 at once. Whole they are about 1.5 MB each, and 0.15 MB so.
+    """
+    with _REDUCING, Image.open(path) as whole:
+        # The decoder halves the picture as long as no side gets smaller than asked for. So it is
+        # asked for this picture's own shape: a square would keep one of 2000 by 1333 whole.
+        share = min(1.0, _REDUCED / max(whole.size))
+        whole.draft("RGB", (int(whole.width * share), int(whole.height * share)))
+        picture = whole.convert("RGB")
+        picture.thumbnail((_REDUCED, _REDUCED), Image.Resampling.LANCZOS)
+        return _saved(picture, _SMALL_JPEG)
 
 
 def _saved(picture: Image.Image, how: dict[str, int]) -> bytes:

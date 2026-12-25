@@ -8,26 +8,33 @@
  * The page reads results and starts nothing: `image-roll presets check` runs on the server
  * (docs/presets.md §7).
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 
+import AdjustedFacts from '@/components/AdjustedFacts.vue'
 import AppButton from '@/components/AppButton.vue'
 import ComparisonView from '@/components/ComparisonView.vue'
 import FactList from '@/components/FactList.vue'
 import InlineError from '@/components/InlineError.vue'
+import KeyCap from '@/components/KeyCap.vue'
 import PresetFacts from '@/components/PresetFacts.vue'
 import PresetPicker from '@/components/PresetPicker.vue'
 import PresetReasons from '@/components/PresetReasons.vue'
 import PresetRule from '@/components/PresetRule.vue'
+import PresetVerdict from '@/components/PresetVerdict.vue'
 import ScoreNotes from '@/components/ScoreNotes.vue'
 import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
+import SlidersToast from '@/components/SlidersToast.vue'
+import ToneFilter from '@/components/ToneFilter.vue'
 import VerdictTag from '@/components/VerdictTag.vue'
+import { usePhone } from '@/composables/phone'
 import { paletteKeycap, useShortcuts } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
 import { serverSays } from '@/lib/failures'
 import { localClock, localDay } from '@/lib/format'
 import { CAPS } from '@/lib/keymap'
 import { presetCounts, proportions } from '@/lib/presets'
+import { isZero } from '@/lib/tone'
 import { backToWork } from '@/router'
 import { usePresetsStore } from '@/stores/presets'
 
@@ -70,25 +77,20 @@ const checked = computed(() => {
 })
 
 const presetName = computed(() => store.preset?.name ?? P.noPreset)
-const none = computed(() => {
-  const state = (store.photo ?? store.preset)?.state ?? 'waiting'
-  if (state === 'waiting') return running.value ? P.view.none.rendering : P.view.none.waiting
-  if (store.photo === null) return P.view.none.photos
-  return state === 'passes' || state === 'fails' ? '' : P.view.none[state]
-})
-/** The verdict on the preset in the title. "No preset" has a count and no verdict. */
-const verdict = computed(() => {
-  const { preset } = store
-  if (preset === null) return null
-  const word = P.presetWord(preset, running.value)
-  const count = P.countWord(preset)
-  return {
-    word,
-    // "No preset" says only that it is on its way, whatever its verdict will be.
-    state: preset.name === null && preset.verdict !== null ? ('waiting' as const) : preset.state,
-    count: word === '' && count !== '' ? `${count} ${P.pass}` : count,
-  }
-})
+const none = computed(() =>
+  P.noPicture(
+    (store.photo ?? store.preset)?.state ?? 'waiting',
+    store.photo !== null,
+    running.value,
+  ),
+)
+const adjusted = computed(() => !isZero(store.preset?.sliders))
+/** Where "Define preset" leads. "No preset" has nothing to define. */
+const define = computed(() =>
+  store.preset === null || store.preset.name === null
+    ? null
+    : { name: 'define', params: { id: store.preset.id } },
+)
 
 const ratio = computed(() =>
   store.check === null ? null : proportions(store.check, store.photo?.name),
@@ -98,12 +100,7 @@ const ratio = computed(() =>
  * On a phone the photo comes before the picker. The order on the page is the order of the
  * keyboard and of a screen reader, so the picker moves on the page, not in the styles alone.
  */
-const PHONE = '(max-width: 639px)'
-const phone = ref(false)
-let query: MediaQueryList | null = null
-const readWidth = (): void => {
-  phone.value = query?.matches ?? false
-}
+const phone = usePhone()
 
 const title = useTemplateRef<HTMLElement>('title')
 const head = useTemplateRef<HTMLElement>('head')
@@ -137,6 +134,9 @@ useShortcuts({
   ArrowDown: presetBy(1),
   k: presetBy(-1),
   ArrowUp: presetBy(-1),
+  a: () => {
+    if (define.value !== null) void router.push(define.value)
+  },
 })
 
 const photos = computed(() => store.preset?.photos.length ?? 0)
@@ -159,7 +159,8 @@ const hints = computed<KeyHint[]>(() => {
   ]
   if (store.preset === null) return app
   const presets = { keys: [CAPS.j, CAPS.k], does: P.keys.preset }
-  if (store.photo === null) return [presets, ...app]
+  const toDefine = define.value === null ? [] : [{ keys: [CAPS.a], does: P.keys.define }]
+  if (store.photo === null) return [presets, ...toDefine, ...app]
   return [
     { keys: [CAPS.l, CAPS.h], does: P.keys.photo },
     presets,
@@ -169,6 +170,7 @@ const hints = computed<KeyHint[]>(() => {
     { keys: [CAPS.w], does: P.view.spot },
     { keys: [CAPS.plus, CAPS.minus, CAPS.zero], does: P.keys.zoom },
     { keys: [CAPS.shiftLeft, CAPS.shiftRight], does: P.keys.pan },
+    ...toDefine,
     ...app,
   ]
 })
@@ -178,26 +180,28 @@ const onVisible = (): void => {
   if (document.visibilityState === 'visible') void store.load()
 }
 
+async function takeFocus(): Promise<void> {
+  const back = store.fromDefine
+  store.fromDefine = false
+  // A phone's order of the page, with another button, is there a moment after the page itself.
+  if (back) await nextTick()
+  const button = back ? document.querySelector<HTMLElement>('[data-part="define"]') : null
+  ;(button ?? head.value)?.focus()
+}
 onMounted(() => {
-  head.value?.focus()
+  void takeFocus()
   store.start()
   document.addEventListener('visibilitychange', onVisible)
-  // jsdom has no matchMedia.
-  if (typeof window.matchMedia === 'function') {
-    query = window.matchMedia(PHONE)
-    readWidth()
-    query.addEventListener('change', readWidth)
-  }
 })
 onBeforeUnmount(() => {
   store.stop()
   document.removeEventListener('visibilitychange', onVisible)
-  query?.removeEventListener('change', readWidth)
 })
 </script>
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col" data-part="presets">
+    <ToneFilter :sliders="store.preset?.sliders ?? null" />
     <div class="min-h-0 flex-1 overflow-y-auto">
       <header
         class="border-line flex flex-wrap items-center gap-x-3 gap-y-2 border-b p-3 sm:gap-x-5 sm:px-5"
@@ -283,37 +287,41 @@ onBeforeUnmount(() => {
              line of its own, and the words keep the room of the longest, so a long name wraps the
              same with every one and "Next photo" keeps its place. The spaces are for who hears
              the title: nothing draws them. -->
-        <h2
-          ref="title"
-          class="title-1 grid gap-1 outline-none sm:flex sm:flex-wrap sm:gap-x-5"
-          tabindex="-1"
-          data-part="photo-title"
-        >
-          <span
-            class="flex min-h-5 min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
-            data-part="of-preset"
+        <div class="flex min-w-0 flex-wrap items-center justify-between gap-x-5 gap-y-2">
+          <h2
+            ref="title"
+            class="title-1 grid min-w-0 gap-1 outline-none sm:flex sm:flex-wrap sm:gap-x-5"
+            tabindex="-1"
+            data-part="photo-title"
           >
-            <span class="min-w-0 wrap-anywhere">{{ presetName }}</span>{{ ' ' }}
-            <span v-if="verdict" class="flex items-center gap-2 max-sm:min-h-4.5 max-sm:min-w-32">
-              <VerdictTag v-if="verdict.word" :state="verdict.state" :word="verdict.word" />{{ ' '
-              }}<span v-if="verdict.count" class="caption text-ink-secondary" data-part="count">{{
-                verdict.count
-              }}</span>
-            </span> </span
-          >{{ ' ' }}
-          <span
-            v-if="store.photo"
-            class="flex min-h-5 min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
-            data-part="of-photo"
-          >
-            <span class="text-ink-secondary min-w-0 font-normal wrap-anywhere">{{
-              store.photo.name
-            }}</span>{{ ' ' }}
-            <span class="flex max-sm:min-h-4.5 max-sm:min-w-22 max-sm:items-center">
-              <VerdictTag :state="store.photo.state" :word="P.photoWord(store.photo, running)" />
+            <span
+              class="flex min-h-5 min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+              data-part="of-preset"
+            >
+              <span class="min-w-0 wrap-anywhere">{{ presetName }}</span>{{ ' ' }}
+              <PresetVerdict
+                class="max-sm:min-h-4.5 max-sm:min-w-32"
+                :preset="store.preset"
+                :running="running"
+              /> </span
+            >{{ ' ' }}
+            <span
+              v-if="store.photo"
+              class="flex min-h-5 min-w-0 flex-wrap items-center gap-x-2 gap-y-1"
+              data-part="of-photo"
+            >
+              <span class="text-ink-secondary min-w-0 font-normal wrap-anywhere">{{
+                store.photo.name
+              }}</span>{{ ' ' }}
+              <span class="flex max-sm:min-h-4.5 max-sm:min-w-22 max-sm:items-center">
+                <VerdictTag :state="store.photo.state" :word="P.photoWord(store.photo, running)" />
+              </span>
             </span>
-          </span>
-        </h2>
+          </h2>
+          <AppButton v-if="define && !phone" class="-my-1" :to="define" data-part="define">
+            {{ P.define.open }}<KeyCap :k="CAPS.a.k" />
+          </AppButton>
+        </div>
         <div
           class="grid items-start gap-3 min-[1200px]:grid-cols-[minmax(0,1fr)_280px] min-[1200px]:gap-6"
         >
@@ -323,6 +331,7 @@ onBeforeUnmount(() => {
             :name="store.photo ? `${store.photo.name}, ${presetName}` : presetName"
             :none="none"
             :ratio="ratio"
+            :sliders="store.preset.sliders"
             @reload="store.load()"
           >
             <div
@@ -351,6 +360,15 @@ onBeforeUnmount(() => {
                 {{ P.view.next }}
               </AppButton>
             </div>
+            <AppButton
+              v-if="define && phone"
+              class="mt-1 w-full"
+              size="tool"
+              :to="define"
+              data-part="define"
+            >
+              {{ P.define.open }}
+            </AppButton>
           </ComparisonView>
           <PresetPicker
             v-if="phone"
@@ -364,6 +382,11 @@ onBeforeUnmount(() => {
             class="border-line grid gap-x-6 gap-y-4 border-t pt-3 sm:grid-cols-2 lg:grid-cols-3 min-[1200px]:grid-cols-1 min-[1200px]:border-t-0 min-[1200px]:pt-0"
             data-part="preset-facts"
           >
+            <AdjustedFacts
+              v-if="adjusted && store.preset.name !== null && store.preset.sliders"
+              :preset="store.preset.name"
+              :sliders="store.preset.sliders"
+            />
             <PresetReasons :check="store.check" :preset="store.preset" />
             <PresetFacts
               v-if="store.photo"
@@ -378,6 +401,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+    <SlidersToast always />
     <ShortcutBar class="hidden sm:flex" :hints="hints" />
   </div>
 </template>

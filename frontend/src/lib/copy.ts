@@ -15,6 +15,7 @@ import type {
   GroupKind,
   Preset,
   PresetLimits,
+  PresetSliders,
   PresetState,
   RollState,
   RollSummary,
@@ -798,6 +799,8 @@ export const shortcuts = {
     overlay: 'Overlay. The same key again hides it',
     hold: 'Or hold to look',
     spot: 'At 4×',
+    /** S, F, L and H, and the zoom in the view that defines a preset. */
+    defineView: 'In Define preset, with a photo open',
     zoomed: 'When zoomed',
   },
   none: (query: string): string => `No shortcut matches “${query}”.`,
@@ -1470,6 +1473,16 @@ export const errors = {
     items: ['What it found so far is below.', 'The next run carries on where it stopped.'],
     reason: serverSays,
   }),
+  /** The sliders of a preset weren't saved. They stay as the reader set them. */
+  sliders: (serverSays: string | null): ErrorCopy => ({
+    failed: 'The sliders weren’t saved.',
+    ...(serverSays === null
+      ? {
+          items: [SERVER_SILENT, 'They are still here, as you set them.'],
+          closing: CHECK_RUNNING,
+        }
+      : { items: ['They are still here, as you set them.'], reason: serverSays }),
+  }),
   /** The Settings page could not read the server's settings. */
   settings: (serverSays: string | null): ErrorCopy =>
     serverSays === null
@@ -1634,6 +1647,9 @@ export const weights = {
   value: (value: number): string => value.toFixed(2),
   /** After the value of a moved slider: "· was 0.20". */
   was: (saved: number): string => `· was ${saved.toFixed(2)}`,
+  /** The same for a value that has its sign: "· was +20" and "was +20". */
+  wasText: (saved: string): string => `· was ${saved}`,
+  wasHeard: (saved: string): string => `was ${saved}`,
   /** What a screen reader hears for a slider's value: "0.45", or "0.45, was 0.20". */
   valueText: (value: number, saved: number | null): string =>
     saved === null ? value.toFixed(2) : `${value.toFixed(2)}, was ${saved.toFixed(2)}`,
@@ -1781,6 +1797,13 @@ export const presets = {
     }
     return preset.photos.some((photo) => photo.state === 'waiting') ? waitingWord(running) : ''
   },
+  /** What stands in a photo's place when there is no picture of it, or of a preset without photos. */
+  noPicture: (state: PresetState, hasPhoto: boolean, running: boolean): string => {
+    const { none } = presets.view
+    if (state === 'waiting') return running ? none.rendering : none.waiting
+    if (!hasPhoto) return none.photos
+    return state === 'passes' || state === 'fails' ? '' : none[state]
+  },
   /** What follows the word and counts it: "13 of 15" pass, "5 of 15" fail, "1 badly". */
   countWord: (preset: Preset): string => {
     const count = countOf(preset)
@@ -1795,6 +1818,8 @@ export const presets = {
     fail: (n: number): string => (n === 1 ? 'fails' : 'fail'),
     unfinished: 'not finished',
   },
+  /** The mark of a preset with saved sliders, after its count: "13 of 15 · adjusted". */
+  adjusted: (count: string): string => (count === '' ? 'adjusted' : `${count} · adjusted`),
   /** "Checked on 2026-12-24 at 14:02" */
   checked: (when: string): string => `Checked on ${when}`,
   look: 'Check for new results',
@@ -1822,8 +1847,12 @@ export const presets = {
   view: {
     group: 'View',
     ours: 'image-roll',
+    /** image-roll's version with the preset's sliders on it. */
+    adjusted: 'image-roll, adjusted',
     lightroom: 'Lightroom',
     map: 'Difference map',
+    /** The map's tag for an adjusted preset: the check compared the photo without its sliders. */
+    mapWithout: 'Difference map, without the sliders',
     showLightroom: 'Show Lightroom',
     split: 'Split',
     spot: 'Worst spot',
@@ -1958,6 +1987,65 @@ export const presets = {
     renderingDo: 'The scores and the pictures come by themselves.',
   },
 
+  /** The facts of a preset with saved sliders, which come first. */
+  adjustedFacts: {
+    heading: (preset: string): string => `${preset} is adjusted`,
+    /** "Shadows +20" */
+    item: (slider: string, value: string): string => `${slider} ${value}`,
+    closing: 'The check compared it without the sliders.',
+  },
+
+  /** The view that defines a preset (components/DefineScreen/README.md). */
+  define: {
+    open: 'Define preset',
+    title: (preset: string): string => `Define ${preset}`,
+    back: 'Back to presets',
+    which: 'Lightroom above, image-roll with the sliders below. Press a photo to see it large.',
+    /** A pair's name: "Open DSCF4103, Passes" */
+    pair: (photo: string, word: string): string => `Open ${photo}, ${word}`,
+    all: 'Show all photos',
+    side: 'Side by side',
+    /** Heard when a key brings another photo and the focus stays on the sliders. */
+    came: (photo: string, word: string, place: string): string => `${photo}, ${word}, ${place}`,
+    /** The toast after leaving. Undo goes back to the sliders. */
+    left: (preset: string): string => `Left ${preset}’s sliders unsaved.`,
+    /** There is no preset with the address's id, or it is the one with no preset. */
+    gone: {
+      heading: 'There is no preset to define here',
+      items: ['The last preset check has no preset with this address.'],
+      closing: 'Choose one on the Presets page.',
+    } satisfies ListCopy,
+  },
+  sliders: {
+    heading: 'Sliders',
+    whose: (n: number): string =>
+      n === 1
+        ? 'For its photo, and every photo that gets it later.'
+        : `For all of its ${n} photos, and every photo that gets it later.`,
+    names: {
+      shadows: 'Shadows',
+      midtone_contrast: 'Midtone contrast',
+      highlights: 'Highlights',
+    } satisfies Record<keyof PresetSliders, string>,
+    hints: {
+      shadows: 'Right makes the dark parts lighter.',
+      midtone_contrast: 'Right spreads the middle greys further apart.',
+      highlights: 'Left makes the bright parts darker.',
+    } satisfies Record<keyof PresetSliders, string>,
+    hold: 'Hold to see without',
+    zero: 'Reset to 0',
+    save: 'Save sliders',
+    saving: 'Saving…',
+    said: {
+      none: 'No change yet.',
+      changed: 'Not saved yet.',
+      saved: 'Saved.',
+      justSaved: (preset: string): string => `Saved for every photo with ${preset}.`,
+    },
+    note: (preset: string): string =>
+      `The check compares ${preset} without the sliders. They don’t change its scores, Passes or Fails.`,
+  },
+
   leftOut: {
     heading: 'What the scores leave out',
     items: [
@@ -1988,6 +2076,7 @@ export const presets = {
     flip: 'Switch, or hold to look',
     zoom: 'Zoom',
     pan: 'Move when zoomed',
+    define: 'Define',
   },
   /** The shortcut sheet's rows. */
   actions: {
@@ -2001,5 +2090,7 @@ export const presets = {
     zoom: 'Zoom in or out',
     fit: 'Fit the photo',
     pan: 'Move the photo',
+    define: 'Define preset',
+    side: 'Show two pictures or one',
   },
 } as const

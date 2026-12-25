@@ -292,6 +292,7 @@ def write_routes(client: TestClient) -> list[tuple[str, str]]:
     for route in client.app.routes:  # type: ignore[attr-defined]
         if isinstance(route, APIRoute) and route.path.startswith("/api/"):
             path = route.path.replace("{name}", "anything").replace("{shot_id}", "1")
+            path = path.replace("{preset_id}", "0123456789abcdef")
             found += [
                 (method, path) for method in sorted(set(route.methods or ()) - {"GET", "HEAD"})
             ]
@@ -300,7 +301,7 @@ def write_routes(client: TestClient) -> list[tuple[str, str]]:
 
 def test_the_api_has_the_writes_this_file_expects(reader: TestClient) -> None:
     """The six writes of the review, logging in and out, changing the password, setting a
-    preference, and a question to the docs.
+    preference, saving a preset's sliders, and a question to the docs.
 
     The question changes nothing here, and costs the documentation server tokens, so it
     is a POST that only JSON reaches, like a write.
@@ -314,6 +315,7 @@ def test_the_api_has_the_writes_this_file_expects(reader: TestClient) -> None:
         ("POST", "/api/session"),
         ("POST", "/api/tuning/preview"),
         ("PUT", "/api/preferences"),
+        ("PUT", "/api/presets/0123456789abcdef/sliders"),
         ("PUT", "/api/rolls/anything/decisions"),
         ("PUT", "/api/shots/1/decision"),
         ("PUT", "/api/tuning"),
@@ -330,7 +332,7 @@ def test_every_write_takes_json_only(reader: TestClient, content_type: str | Non
 
     # A DELETE takes no body, and no page on another site can send one without a preflight.
     writes = [(method, path) for method, path in write_routes(reader) if method != "DELETE"]
-    assert len(writes) == 10
+    assert len(writes) == 11
     for method, path in writes:
         response = reader.request(method, path, headers=headers, content=b'{"keep_all": true}')
 

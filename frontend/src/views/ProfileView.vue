@@ -29,6 +29,7 @@ import FactRow from '@/components/FactRow.vue'
 import InlineError from '@/components/InlineError.vue'
 import KeyCap from '@/components/KeyCap.vue'
 import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
+import SlidersToast from '@/components/SlidersToast.vue'
 import TextField from '@/components/TextField.vue'
 import { paletteKeycap, useShortcuts } from '@/composables/shortcuts'
 import {
@@ -288,6 +289,7 @@ onMounted(() => {
         </form>
       </section>
     </div>
+    <SlidersToast />
     <ShortcutBar class="hidden sm:flex" :hints="hints" />
   </div>
 </template>

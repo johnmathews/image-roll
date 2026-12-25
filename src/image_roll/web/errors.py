@@ -24,6 +24,7 @@ from fastapi.responses import JSONResponse
 from image_roll.analysis.errors import RollNotAnalysableError, RollNotAnalysedError
 from image_roll.catalogue.db import CatalogueBusyError
 from image_roll.catalogue.preferences import InvalidPreferenceError
+from image_roll.catalogue.sliders import InvalidSlidersError
 from image_roll.catalogue.store import RollNotReviewableError, UnknownRollError, UnknownShotError
 from image_roll.errors import ImageRollError
 from image_roll.promote.promote import OutboxConflictError, PromoteRunningError
@@ -36,6 +37,8 @@ OPERATION_FAILED = "operation_failed"
 INTERNAL_ERROR = "internal_error"
 #: A preference change the catalogue does not take (``InvalidPreferenceError``).
 PREFERENCE_INVALID = "preference_invalid"
+#: Sliders of a preset that the catalogue does not take (``InvalidSlidersError``).
+PRESET_SLIDERS_INVALID = "preset_sliders_invalid"
 
 #: The longest value quoted back from a request, in characters.
 _QUOTED = 80
@@ -74,6 +77,7 @@ _MAPPED: tuple[tuple[type[ImageRollError], int, str], ...] = (
     (PromoteRunningError, 409, "promote_running"),
     (CatalogueBusyError, 503, "catalogue_busy"),
     (InvalidPreferenceError, 422, PREFERENCE_INVALID),
+    (InvalidSlidersError, 422, PRESET_SLIDERS_INVALID),
 )
 
 

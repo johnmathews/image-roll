@@ -328,6 +328,7 @@ describe('the API client', () => {
       'PUT /api/preferences',
       'GET /api/presets',
       'GET /api/presets/pictures/{key}/{kind}',
+      'PUT /api/presets/{preset_id}/sliders',
       'GET /api/search/shots',
       'GET /api/search/docs',
       'POST /api/search/ask',
@@ -636,6 +637,19 @@ describe('the account and settings calls (docs/api.md §4.12, §4.13)', () => {
     expect(path).toBe('/api/preferences')
     expect(init?.method).toBe('PUT')
     expect(JSON.parse(String(init?.body))).toEqual({ depth_colours: 'ramp' })
+  })
+
+  it('keeps a preset’s sliders with a PUT of all three', async () => {
+    const sliders = { shadows: 20, midtone_contrast: 35, highlights: -25 }
+    const fetcher = vi.fn<Fetcher>(async () => answer(200, sliders))
+
+    expect(await createClient(fetcher).savePresetSliders('0123456789abcdef', sliders)).toEqual(
+      sliders,
+    )
+    const [path, init] = fetcher.mock.calls[0]!
+    expect(path).toBe('/api/presets/0123456789abcdef/sliders')
+    expect(init?.method).toBe('PUT')
+    expect(JSON.parse(String(init?.body))).toEqual(sliders)
   })
 
   it('fails with the server’s code when it turns a preference down', async () => {
