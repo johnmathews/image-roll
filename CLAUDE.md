@@ -57,7 +57,7 @@ CI runs the checks among these on every push and pull request (`.github/workflow
 | How a card becomes a roll, and what a rerun does after a crash | [docs/ingest.md](docs/ingest.md) |
 | How analysis previews, groups, scores and ranks a roll | [docs/analysis.md](docs/analysis.md) |
 | How a Lightroom preset becomes a LUT, what to export from Lightroom for it, and how the server checks the presets for the app's Presets page | [docs/presets.md](docs/presets.md) |
-| How the matching LUT is fitted, what the closeness report compares and what its pass mark can miss | [docs/matching.md](docs/matching.md) |
+| How a preset's LUT is fitted to photos, how the other photos judge it and what a pass can miss | [docs/matching.md](docs/matching.md) |
 | How a RAW file becomes a 16-bit TIFF, the recipe, and why a render never runs beside an analysis | [docs/render.md](docs/render.md) |
 | How a roll is promoted, uploaded, archived and closed, and the markers in the outbox | [docs/promote-upload.md](docs/promote-upload.md) |
 | How the daily sweep deletes the files not kept after 14 days, and how a roll is removed before approval | [docs/promote-upload.md](docs/promote-upload.md) §15 and §16 |

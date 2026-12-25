@@ -198,8 +198,7 @@ Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime fr
 ```
 RAW (RAF, DNG, …) → RAW development (darktable-cli) → 16-bit TIFF
    (shots with no RAW start from their JPEG/HEIC instead)
-    → matching LUT (darktable look → Lightroom look)
-    → preset LUT (optional)
+    → the preset's LUT (darktable look → Lightroom's look with that preset)
     → user edits (exposure, contrast, dodge and burn, crop)
     → JPEG
 ```
@@ -211,7 +210,7 @@ The alternatives for that step:
 - **rawpy (LibRaw):** lightweight and Python-native, but weaker highlight recovery, and lens correction needs lensfun added. Good for previews.
 - **RawTherapee-cli:** quality similar to darktable, with config files that are easier to generate from code.
 
-Use the same engine for final renders and for building the matching LUT.
+Use the same engine for final renders and for fitting the LUTs.
 
 ---
 
@@ -231,19 +230,19 @@ A HALD is a synthetic image containing every colour, so a single one records the
 3. Export as an uncompressed 16-bit PNG or TIFF.
 4. Convert to `.cube`, and apply it with darktable's LUT 3D module or in our own pipeline.
 
-### Matching LUT (one per camera model)
+### One LUT per preset and camera model
 
-A preset's LUT records what it does on top of *Lightroom's* rendering, but our pipeline starts from *darktable's* rendering. The gap depends on the camera, so there is one matching LUT per camera model, picked using the EXIF make and model. The X100VI's is built first. To build one:
+A chart records what a preset does on top of *Lightroom's* rendering, but our pipeline starts from *darktable's* rendering. So each preset gets a LUT of its own, fitted on photos and picked by the EXIF make and model ([ADR-0037](docs/adr/0037-one-lut-per-preset-judged-by-the-other-photos.md)). The X100VI's come first. To build them:
 
-1. Take **10–20 varied RAW files from that camera**: skin, sky, foliage, low light, tungsten light. Variety matters more than count.
-2. Export each with no preset from both Lightroom and darktable (base style).
-3. Fit a 3D LUT (least squares on matched pixels) that maps darktable → Lightroom.
+1. Take **15 varied RAW files from that camera**: skin, sky, foliage, low light, tungsten light. Variety matters more than count.
+2. Export each from Lightroom with every preset, and once with no preset.
+3. Render each with darktable. Apply the preset's chart to the render, and fit a correction that brings the result to Lightroom's export.
 
-How it is done, and how a third of the photos is kept out to judge it on: [docs/matching.md](docs/matching.md).
+How it is done: [docs/matching.md](docs/matching.md).
 
-### Validation set
+### Validation
 
-The same RAW files are used to check each converted preset. The web app shows Lightroom's export and our output in the same place, one switched for the other, with a colour-difference score (ΔE), to show which presets convert well.
+Each photo is judged by a LUT that was fitted without it and without the other photos of its scene. The web app shows Lightroom's export and our output in the same place, one switched for the other, with a colour-difference score (ΔE), to show which presets convert well.
 
 ### Known limits
 
@@ -288,7 +287,7 @@ The order was set on 2026-12-17: finish the model signals, then RAW and presets,
 
    Motion blur told apart from missed focus did not separate on a real roll and stays open ([#15](https://github.com/johnmathews/image-roll/issues/15)).
 3. **Phase 2: composition scoring.** Done: the subject's placement and size, supporting and competing subjects (D-FINE-S), depth bands (MiDaS small) and an aesthetic score (NIMA), each with its weight on the sliders, and an overlay on the shot view that shows objects, the subject mask and the depth bands ([ADR-0027](docs/adr/0027-d-fine-s-finds-the-supporting-subjects.md) to [ADR-0030](docs/adr/0030-reviewer-preferences-live-in-the-catalogue.md)). A better subject model is left for later ([#86](https://github.com/johnmathews/image-roll/issues/86)).
-4. **Phase 3: RAW and presets.** Started on 2026-12-23 ([#94](https://github.com/johnmathews/image-roll/issues/94)): darktable-cli as the RAW engine (decision 9), the X100VI's matching LUT, HALD → LUT conversion of Lightroom presets, and the validation set with ΔE. The render stage is built: `image-roll render` ([docs/render.md](docs/render.md)). So are the tools that fit the matching LUT and measure it ([docs/matching.md](docs/matching.md)). They wait for John's exports from Lightroom. The phase stops at rendering and comparing. Choosing a preset for a photo and sending a render to Immich come in Phase 4 ([#14](https://github.com/johnmathews/image-roll/issues/14)).
+4. **Phase 3: RAW and presets.** Started on 2026-12-23 ([#94](https://github.com/johnmathews/image-roll/issues/94)): darktable-cli as the RAW engine (decision 9), a LUT per Lightroom preset for the X100VI, and its validation with ΔE. Built: `image-roll render` ([docs/render.md](docs/render.md)), the tools that fit a preset's LUT and judge it ([docs/matching.md](docs/matching.md)), and the app's Presets page ([docs/presets.md](docs/presets.md)). John's first five presets are exported. The phase stops at rendering and comparing. Choosing a preset for a photo and sending a render to Immich come in Phase 4 ([#14](https://github.com/johnmathews/image-roll/issues/14)).
 5. **Phase 4: edits.** The Edit view: exposure, contrast and crop, then dodge and burn, the WebGL preview and the server-side render. [ADR-0024](docs/adr/0024-the-first-edit-view-edits-jpg-and-heic.md) limits the first version to JPG and HEIC because RAW development was to come later. RAW now comes first, so Phase 4 starts by asking John whether the first version edits RAW too.
 6. **iPhone ingest** stays deferred. Until a route is picked, `image-roll ingest <folder>` takes an exported folder.
 
