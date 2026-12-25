@@ -115,9 +115,9 @@ class Engine:
         with log.open("wb") as said, _StopsFirst() as stops:
             try:
                 child = stops.child = subprocess.Popen(
-                    [*_dies_with_us(), *command],
+                    [*dies_with_us(), *command],
                     cwd=work,
-                    env=_environment(home),
+                    env=own_environment(home),
                     stdin=subprocess.DEVNULL,
                     stdout=said,
                     stderr=subprocess.STDOUT,
@@ -193,11 +193,11 @@ class _StopsFirst:
             signal.signal(*self._before.popitem())
 
 
-def _dies_with_us() -> list[str]:
-    """Linux's ``setpriv`` has the kernel end darktable when this process is killed outright.
+def dies_with_us() -> list[str]:
+    """Linux's ``setpriv`` has the kernel end a program when this process is killed outright.
 
-    It becomes darktable, so there is no process in between. Where it is missing, such as on a
-    Mac, darktable then finishes its photo on its own.
+    It becomes that program, so there is no process in between. Where it is missing, such as on
+    a Mac, darktable then finishes its photo on its own.
     """
     setpriv = shutil.which("setpriv")
     return [] if setpriv is None else [setpriv, "--pdeathsig", "KILL"]
@@ -218,7 +218,7 @@ def find_engine(settings: Settings) -> Engine:
             [str(program), "--version"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
-            env=_environment(_NO_HOME),
+            env=own_environment(_NO_HOME),
             text=True,
             errors="replace",
             timeout=_VERSION_SECONDS,
@@ -248,7 +248,7 @@ def _does_not_start(program: Path, why: str) -> EngineError:
     return EngineError(f"Couldn't render: {program} does not run: {why}", hint=_INSTALL)
 
 
-def _environment(home: Path) -> dict[str, str]:
+def own_environment(home: Path) -> dict[str, str]:
     """Nothing of the caller's but its search path: no display, no settings of its own."""
     return {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(home), "LC_ALL": "C.UTF-8"}
 

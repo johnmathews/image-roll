@@ -10,7 +10,7 @@ from image_roll.lut.cube import Lut
 from image_roll.lut.errors import PairError
 from image_roll.lut.pair import FRAME, align, fine_step, halve, reduce_picture
 from tests.lut.colours import film_look, lut_of, random_image
-from tests.lut.scenes import HEIGHT, WIDTH, Pixels, develop, picture, scene
+from tests.lut.scenes import HEIGHT, WIDTH, Floats, Pixels, develop, picture, scene
 
 
 def test_a_picture_is_reduced_by_plain_averages() -> None:
@@ -87,6 +87,63 @@ def test_another_lens_correction_is_followed_into_the_corners() -> None:
     before = delta_e(second.colours[inside], first.colours[inside])
     after = delta_e(brought[inside], first.colours[inside])
     assert np.percentile(after, 95) < np.percentile(before, 95) / 4
+
+
+def seen_from(photo: Floats, across: Floats, down: Floats) -> Pixels:
+    """The scene's colours at these places, counted in pixels from its middle."""
+    x, y = across + photo.shape[1] / 2, down + photo.shape[0] / 2
+    left, top = x.astype(int), y.astype(int)
+    right, lower = (x - left)[..., None], (y - top)[..., None]
+    above = photo[top, left] * (1 - right) + photo[top, left + 1] * right
+    below = photo[top + 1, left] * (1 - right) + photo[top + 1, left + 1] * right
+    seen: Pixels = np.rint((above * (1 - lower) + below * lower) * 65535).astype(np.uint16)
+    return seen
+
+
+def from_the_middle() -> tuple[Floats, Floats]:
+    down, across = np.mgrid[0:HEIGHT, 0:WIDTH].astype(np.float64)
+    return across - WIDTH / 2, down - HEIGHT / 2
+
+
+def test_a_lens_corrected_about_another_centre_is_followed() -> None:
+    """The X100VI's wide conversion lens: Lightroom bends the photo back about a point that is
+    not the middle, so the leftover is no ring round the middle."""
+    photo, bend, centre = scene(10), 0.04, (-45, -30)
+    across, down = from_the_middle()
+    x, y = across - centre[0], down - centre[1]
+    further = bend * (x * x + y * y) / ((WIDTH / 2) ** 2 + (HEIGHT / 2) ** 2)
+    first = picture(develop(photo, bend=bend))
+    second = picture(seen_from(photo, across + x * further, down + y * further))
+
+    found = align(first, second, "photo")
+    brought, inside = found.bring(second.colours, first.colours.shape)
+
+    assert found.left < 0.2
+    assert np.percentile(delta_e(brought[inside], first.colours[inside]), 95) < 1
+
+
+def test_a_photo_taken_after_turning_the_camera_a_little_is_refused() -> None:
+    """Turning bends a picture much as a lens with another centre does, and moves all of it."""
+    photo, turn, focal = scene(11), 15, 0.81 * WIDTH
+    across, down = from_the_middle()
+    nearer = 1 - across * turn / focal**2
+    turned = seen_from(photo, (across + turn) / nearer, down / nearer)
+
+    with pytest.raises(PairError, match="do not line up"):
+        align(picture(develop(photo)), picture(turned), "photo")
+
+
+@pytest.mark.parametrize("seed", [15, 16])
+def test_no_bend_is_made_up_from_detail_in_one_corner(seed: int) -> None:
+    """Noise is all that differs, and three quarters of the photo show nothing to measure by."""
+    photo = scene(seed, texture=0.05)
+    photo[:, 500:] = photo[500:] = 0.5
+    first, second = (picture(develop(photo, noise=0.004, seed=each)) for each in (1, 2))
+
+    found = align(first, second, "photo")
+
+    assert found.patches < 20
+    assert found.largest < 0.6
 
 
 def test_the_frame_and_what_the_second_picture_lacks_are_not_used() -> None:

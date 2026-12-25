@@ -20,7 +20,13 @@ import pytest
 
 from image_roll.catalogue.models import Stage
 from image_roll.catalogue.store import Catalogue
-from image_roll.config import ENV_CATALOGUE_DB, ENV_DARKTABLE_CLI, ENV_PHOTOS_ROOT, Settings
+from image_roll.config import (
+    ENV_CATALOGUE_DB,
+    ENV_DARKTABLE_CLI,
+    ENV_EXIFTOOL,
+    ENV_PHOTOS_ROOT,
+    Settings,
+)
 from image_roll.heavy_work import BusyError, analysis_turn, render_turn
 from image_roll.preview_cache import drop_roll
 from image_roll.progress.record import Phase, RunKind
@@ -46,7 +52,7 @@ from tests.ingest.support import finish_roll
 from tests.progress.support import only_record
 from tests.promote.rolls import RAW_ONLY, ROLL, BuiltRoll, build_roll, snapshot
 from tests.render.conftest import originals
-from tests.render.stub import StubEngine, picture
+from tests.render.stub import StubEngine, StubExiftool, picture
 from tests.support.decisions import keep_all_but
 
 #: A name the render stage gives a work folder.
@@ -482,12 +488,22 @@ def test_the_progress_counts_the_files_still_to_render(
     assert (record["phase"], record["files_done"]) == ("finished", 2)
 
 
-def started(settings: Settings, stub: StubEngine, **environment: str) -> subprocess.Popen[str]:
+def started(
+    settings: Settings,
+    stub: StubEngine,
+    *,
+    arguments: tuple[str, ...] = (ROLL,),
+    **environment: str,
+) -> subprocess.Popen[str]:
     """``image-roll render`` of the roll, in a process of its own."""
     env = {name: value for name, value in os.environ.items() if name != ENV_CATALOGUE_DB}
-    env |= {ENV_PHOTOS_ROOT: str(settings.photos_root), ENV_DARKTABLE_CLI: str(stub.program)}
+    env |= {
+        ENV_PHOTOS_ROOT: str(settings.photos_root),
+        ENV_DARKTABLE_CLI: str(stub.program),
+        ENV_EXIFTOOL: settings.exiftool,
+    }
     return subprocess.Popen(
-        [sys.executable, "-m", "image_roll.cli", "render", ROLL],
+        [sys.executable, "-m", "image_roll.cli", "render", *arguments],
         env=env | environment,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -573,6 +589,197 @@ def test_a_killed_run_goes_on_where_it_was(
     assert (summary.made, summary.reused) == (1, 1)
     assert names_in_cache(settings) == rendered_names(settings, built, RAF, DNG)
     assert not settings.render_scratch.exists()
+
+
+# --- the camera's exposure compensation ----------------------------------------------------
+
+PHOTO, MAIN = "ExifIFD:ExposureCompensation", "IFD0:ExposureCompensation"
+
+
+@pytest.fixture
+def shots(tmp_path: Path) -> Path:
+    """Three RAW files. The one in the middle was taken with exposure compensation."""
+    path = tmp_path / "shots"
+    path.mkdir()
+    (path / "a.raf").write_bytes(b"one photo")
+    (path / "b.nef").write_bytes(f"another <{PHOTO}=0.33> photo".encode())
+    (path / "c.dng").write_bytes(b"a third photo")
+    return path
+
+
+def test_darktable_gets_a_copy_without_the_compensation_and_the_original_keeps_it(
+    settings: Settings, shots: Path, stub: StubEngine, exiftool: StubExiftool
+) -> None:
+    before = snapshot(shots)
+
+    summary = render_folder(settings, shots)
+
+    assert (summary.made, summary.failed) == (3, ())
+    assert stub.raws == [b"one photo", f"another <{PHOTO}=0> photo".encode(), b"a third photo"]
+    assert snapshot(shots) == before
+    # The render is filed under the original's checksum, not under the changed copy's.
+    sha256 = hashlib.sha256((shots / "b.nef").read_bytes()).hexdigest()
+    assert render_file(settings, OUTSIDE, sha256).is_file()
+    # Only the scratch copy was named to exiftool, and nothing is left beside it.
+    scratch = settings.render_scratch
+    assert all(Path(call["argv"][-1]).is_relative_to(scratch) for call in exiftool.calls)
+    assert [call["beside_raw"] for call in stub.calls][1] == ["darktable", "photo.nef"]
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (f"<{MAIN}=-1.3>", f"<{MAIN}=0>"),
+        (f"<{PHOTO}=1><{MAIN}=1>", f"<{PHOTO}=0><{MAIN}=0>"),
+        (f"<{PHOTO}=0><{MAIN}=1>", f"<{PHOTO}=0><{MAIN}=0>"),
+        # Not a number, as after a division by zero: nobody can say that it is 0.
+        (f"<{PHOTO}=undef>", f"<{PHOTO}=0>"),
+    ],
+)
+def test_each_place_darktable_reads_the_compensation_from_is_set_to_0(
+    settings: Settings, tmp_path: Path, stub: StubEngine, before: str, after: str
+) -> None:
+    folder = tmp_path / "one"
+    folder.mkdir()
+    (folder / "a.dng").write_text(before)
+    assert render_folder(settings, folder).made == 1
+    assert stub.raws == [after.encode()]
+
+
+@pytest.mark.parametrize(
+    "content", ["no tag", f"<{PHOTO}=0>", "<Canon:ExposureCompensation=1>", "<ExifIFD:ISO=200>"]
+)
+def test_a_copy_with_nothing_to_undo_is_not_written(
+    settings: Settings, tmp_path: Path, stub: StubEngine, exiftool: StubExiftool, content: str
+) -> None:
+    folder = tmp_path / "one"
+    folder.mkdir()
+    (folder / "a.dng").write_text(content)
+    assert render_folder(settings, folder).made == 1
+    assert exiftool.writes == []
+    assert stub.raws == [content.encode()]
+
+
+@pytest.mark.parametrize(
+    ("how", "why"),
+    [
+        ("refuses", "Error: Can't write this"),
+        ("changes nothing", "it still says 0.33"),
+    ],
+)
+def test_a_compensation_that_cannot_be_taken_out_costs_that_file(
+    settings: Settings,
+    shots: Path,
+    stub: StubEngine,
+    exiftool: StubExiftool,
+    how: str,
+    why: str,
+) -> None:
+    exiftool.goes(how)
+
+    summary = render_folder(settings, shots)
+
+    reason = reasons(summary)
+    assert list(reason) == ["b.nef"]
+    assert "exposure compensation" in reason["b.nef"] and why in reason["b.nef"]
+    assert f"The original at {shots / 'b.nef'} was not touched" in reason["b.nef"]
+    assert "pgrade exiftool" in reason["b.nef"]
+    assert summary.made == 2
+    assert stub.raws == [b"one photo", b"a third photo"]
+    assert not settings.render_scratch.exists()
+
+
+def test_a_copy_exiftool_cannot_read_is_not_rendered(
+    settings: Settings, shots: Path, stub: StubEngine, exiftool: StubExiftool
+) -> None:
+    """Its compensation is unknown, and darktable might undo it."""
+    exiftool.goes("cannot read")
+    summary = render_folder(settings, shots)
+    assert "Unknown file type" in reasons(summary)["a.raf"]
+    assert (summary.made, stub.calls) == (0, [])
+
+
+def test_a_copy_with_other_bytes_is_refused_before_exiftool_sees_it(
+    settings: Settings, catalogue: Catalogue, exiftool: StubExiftool
+) -> None:
+    build_roll(settings, catalogue, changed_on_disk=[RAF], shots=["DCIM/100TEST/IMG_0001"])
+    assert RAF in reasons(render_roll(settings, catalogue, ROLL))
+    assert exiftool.calls == []
+
+
+def test_a_recipe_that_zeroes_nothing_needs_no_exiftool(
+    settings: Settings, shots: Path, stub: StubEngine, tmp_path: Path
+) -> None:
+    without = replace(settings, exiftool=str(tmp_path / "nowhere"))
+    summary = render_folder(without, shots, recipe=replace(RECIPE, zeroed_tags=()))
+    assert summary.made == 3
+    assert stub.raws[1] == (shots / "b.nef").read_bytes()
+
+
+def test_a_missing_exiftool_stops_the_run_before_anything_is_rendered(
+    settings: Settings, shots: Path, stub: StubEngine, tmp_path: Path
+) -> None:
+    without = replace(settings, exiftool=str(tmp_path / "nowhere"))
+    with pytest.raises(RenderError, match="exiftool") as caught:
+        render_folder(without, shots)
+    assert "Nothing was rendered" in caught.value.message
+    assert "Install exiftool" in (caught.value.hint or "")
+    assert stub.calls == []
+
+
+def test_exiftool_gets_nothing_of_the_callers_environment(
+    settings: Settings,
+    shots: Path,
+    exiftool: StubExiftool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A settings file in the user's home can hold code, and exiftool would run it."""
+    monkeypatch.setenv("SECRET", "x")
+    render_folder(settings, shots)
+    for call in exiftool.calls:
+        assert "SECRET" not in call["env"]
+        assert Path(call["env"]["HOME"]).is_relative_to(settings.render_scratch)
+
+
+def test_exiftool_holds_the_lock_so_nothing_starts_beside_one_that_is_left(
+    settings: Settings, shots: Path, exiftool: StubExiftool
+) -> None:
+    render_folder(settings, shots)
+    lock = settings.heavy_work_lock.stat().st_ino
+    assert exiftool.calls
+    assert all(lock in call["open"] for call in exiftool.calls)
+
+
+def test_the_room_check_counts_exiftools_second_copy(
+    settings: Settings, shots: Path, stub: StubEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    needed = run_module.ROOM_BESIDE_THE_COPY + 2 * (shots / "a.raf").stat().st_size
+    scratch = settings.render_scratch
+    disk_with(monkeypatch, lambda folder: needed - 1 if folder == scratch else 10**12)
+    with pytest.raises(NoRoomError, match=str(scratch)):
+        render_folder(settings, shots, ["a"])
+    disk_with(monkeypatch, lambda folder: needed if folder == scratch else 10**12)
+    assert render_folder(settings, shots, ["a"]).made == 1
+
+
+def test_what_a_kill_during_the_write_leaves_is_removed_by_the_next_run(
+    settings: Settings, shots: Path, stub: StubEngine, exiftool: StubExiftool
+) -> None:
+    before = snapshot(shots)
+    exiftool.goes("killed")
+
+    child = started(settings, stub, arguments=("--from", str(shots), "b"))
+    child.communicate(timeout=60)
+
+    assert child.returncode == -signal.SIGKILL
+    [folder] = settings.render_scratch.iterdir()
+    assert "photo.nef_exiftool_tmp" in {path.name for path in folder.iterdir()}
+    with settings.heavy_work_lock.open() as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # exiftool holds it too: returns once it has ended.
+    exiftool.goes("well")
+    assert render_folder(settings, shots, ["b"]).made == 1
+    assert not settings.render_scratch.exists()
+    assert snapshot(shots) == before
 
 
 # --- files outside the pipeline ------------------------------------------------------------

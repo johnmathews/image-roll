@@ -3,7 +3,12 @@
 ``recipe.xmp`` lists every step darktable takes, and ``auto_presets_applied="1"`` keeps it
 from adding its own. A step whose right values depend on the file (black level, white
 balance, the sensor's pattern, the lens) has empty ``params``: darktable then works them out
-from that file. So nothing here belongs to one camera. ``docs/render.md`` §3.
+from that file. So nothing here belongs to one camera.
+
+One thing darktable works out is not wanted: it undoes the exposure compensation set on the
+camera, and Lightroom does not. The other exposure settings depend on the file too, so the
+step stays empty, and ``zeroed_tags`` are set to 0 on the copy darktable gets.
+``docs/render.md`` §3 and ADR-0036.
 """
 
 from __future__ import annotations
@@ -27,12 +32,14 @@ class Recipe:
     options: tuple[str, ...]
     #: darktable's settings, each given with ``--conf``.
     settings: tuple[str, ...]
+    #: The tags set to 0 on the copy that is rendered, by exiftool's name for each.
+    zeroed_tags: tuple[str, ...]
 
     @property
     def identity(self) -> str:
         """The recipe's name in the cache. Any change to the recipe gives another one."""
         digest = hashlib.sha256()
-        for part in (*self.options, "--conf", *self.settings):
+        for part in (*self.options, "--conf", *self.settings, "--zero", *self.zeroed_tags):
             digest.update(part.encode() + b"\0")
         digest.update(self.xmp)
         return f"darktable-{self.engine_version}-{digest.hexdigest()[:16]}"
@@ -61,4 +68,7 @@ RECIPE = Recipe(
         "plugins/imageio/format/tiff/compresslevel=6",
         "plugins/imageio/format/tiff/shortfile=false",
     ),
+    # Where darktable 5.8.0 reads the compensation from: Exif.Photo.ExposureBiasValue, else
+    # Exif.Image.ExposureBiasValue (src/common/exif.cc). An upgrade has to check that again.
+    zeroed_tags=("ExifIFD:ExposureCompensation", "IFD0:ExposureCompensation"),
 )

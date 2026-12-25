@@ -1,8 +1,13 @@
-"""A stand-in for darktable-cli: a small script that notes how it was called.
+"""Stand-ins for darktable-cli and exiftool: small scripts that note how they were called.
+
+The one for darktable:
 
 It writes the picture it was given beforehand and never looks at the RAW, so any bytes will
 do for one. ``how`` picks what goes wrong. The engine gets none of the caller's environment,
 so everything the script needs is written into it.
+
+The one for exiftool finds a tag where a file's bytes say ``<tag=value>``, so a test writes
+any photo it likes. It knows the two calls the render stage makes: read the tags, and set them.
 """
 
 from __future__ import annotations
@@ -33,7 +38,10 @@ if sys.argv[1:] == ["--version"]:
     sys.exit(0)
 raw, xmp, output = sys.argv[1:4]
 with open(raw, "rb") as file:
-    sha256 = hashlib.sha256(file.read()).hexdigest()
+    content = file.read()
+sha256 = hashlib.sha256(content).hexdigest()
+with open(here + "/raw-" + sha256, "wb") as file:
+    file.write(content)
 note = {{
     "argv": sys.argv[1:], "raw_sha256": sha256, "cwd": os.getcwd(), "env": dict(os.environ),
     "xmp": open(xmp).read(), "output_was_there": os.path.exists(output),
@@ -93,6 +101,11 @@ class StubEngine:
         return [json.loads(line) for line in path.read_text().splitlines()]
 
     @property
+    def raws(self) -> list[bytes]:
+        """The bytes of every RAW the script was given, in order."""
+        return [(self.folder / f"raw-{call['raw_sha256']}").read_bytes() for call in self.calls]
+
+    @property
     def version_environment(self) -> dict[str, str]:
         """What the script was given when it was asked for its version."""
         found: dict[str, str] = json.loads((self.folder / "version-env").read_text())
@@ -127,6 +140,95 @@ class StubEngine:
             with contextlib.suppress(ProcessLookupError):
                 os.kill(int(self.held.read_text()), signal.SIGKILL)
             self.held.unlink()
+
+
+_EXIFTOOL = """#!{python} -IS
+import json, os, re, signal, sys, time
+
+here = {here!r}
+args = sys.argv[1:]
+if args == ["-ver"]:
+    print("13.55")
+    sys.exit(0)
+path = args[-1]
+inherited = []
+for descriptor in range(3, 256):
+    try:
+        inherited.append(os.fstat(descriptor).st_ino)
+    except OSError:
+        pass
+with open(here + "/calls", "a") as calls:
+    calls.write(json.dumps({{"argv": args, "env": dict(os.environ), "open": inherited}}) + "\\n")
+how = open(here + "/how").read()
+with open(path, "rb") as file:
+    content = file.read()
+if "-json" in args:
+    found = {{"SourceFile": path}}
+    if how == "cannot read":
+        found["ExifTool:Error"] = "Unknown file type"
+    for tag, value in re.findall(rb"<([\\w:]+)=([-\\w.]+)>", content):
+        name = tag.decode()
+        if "-" + name in args:
+            try:
+                found[name] = float(value)
+            except ValueError:
+                found[name] = value.decode()
+    print(json.dumps([found]))
+    sys.exit(0)
+if how == "refuses":
+    print("Error: Can't write this", file=sys.stderr)
+    sys.exit(1)
+if how == "killed":
+    # As a kill in the middle of the write leaves it.
+    open(path + "_exiftool_tmp", "wb").close()
+    os.kill(os.getppid(), signal.SIGKILL)
+    time.sleep(0.2)
+    sys.exit(1)
+if how != "changes nothing":
+    for each in args:
+        if each.endswith("=0"):
+            tag = each[1:-2].encode()
+            content = re.sub(rb"<" + tag + rb"=[^>]*>", b"<" + tag + b"=0>", content)
+    with open(path + "_exiftool_tmp", "wb") as file:
+        file.write(content)
+    os.replace(path + "_exiftool_tmp", path)
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class StubExiftool:
+    """The exiftool script and the files that steer it."""
+
+    folder: Path
+
+    @property
+    def program(self) -> Path:
+        return self.folder / "exiftool"
+
+    @property
+    def calls(self) -> list[dict[str, Any]]:
+        """Every call but the question for the version, in order."""
+        path = self.folder / "calls"
+        if not path.exists():
+            return []
+        return [json.loads(line) for line in path.read_text().splitlines()]
+
+    @property
+    def writes(self) -> list[list[str]]:
+        """The arguments of each call that set a tag."""
+        return [call["argv"] for call in self.calls if "-json" not in call["argv"]]
+
+    def goes(self, how: str) -> None:
+        (self.folder / "how").write_text(how)
+
+
+def make_stub_exiftool(folder: Path) -> StubExiftool:
+    folder.mkdir()
+    stub = StubExiftool(folder)
+    stub.program.write_text(_EXIFTOOL.format(python=sys.executable, here=str(folder)))
+    stub.program.chmod(0o755)
+    stub.goes("well")
+    return stub
 
 
 def picture(height: int = 1000, width: int = 1500) -> NDArray[np.uint16]:

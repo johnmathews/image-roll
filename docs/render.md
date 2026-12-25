@@ -1,6 +1,6 @@
 # Rendering RAW files
 
-**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-23 ([tests](../tests/render/) on a stand-in for darktable, and real renders with darktable 5.8.0 on the guest and in a Linux container, §9). A real roll, with its cache on the dataset, has not been rendered yet. **Supersedes:** none. **Covers:** `src/image_roll/render/`, `src/image_roll/heavy_work.py`, `deploy/bin/image-roll-render`.
+**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 ([tests](../tests/render/) on a stand-in for darktable, and real renders with darktable 5.8.0 in a Linux container, §9), 2026-12-23 on the guest, with the recipe before §3.1. A real roll, with its cache on the dataset, has not been rendered yet. **Supersedes:** none. **Covers:** `src/image_roll/render/`, `src/image_roll/heavy_work.py`, `deploy/bin/image-roll-render`.
 
 > Purpose
 >
@@ -33,8 +33,8 @@ image-roll render --from <folder> [<name> ...] # RAW files outside the rolls
 1. **On the photos dataset,** in the cache the previews use ([analysis.md](analysis.md) §2.3). Not on the server's own disk.
 2. **Size.** A 40-megapixel photo gives about 205 MB, so 100 RAW files give about 20 GB, and a roll of 900 about 185 GB. Render the shots that are needed rather than a whole roll.
 3. **Time.** About 30 s on the guest for a 40-megapixel photo: about 50 minutes for 100.
-4. **Room.** Before each file the command needs 1 GB free where the renders go, and 1 GB plus the size of the RAW file where the scratch folder is (item 5). Without it the run stops, says which disk, and keeps what is done.
-5. **The scratch folder** is `render-scratch/` beside the catalogue (`Settings.render_scratch`), so on local disk on a server that moved the catalogue there. Each file gets a work folder of its own in it, `render-<8 characters>/`, with a copy of the RAW file and darktable's own files. The clean-up removes only folders with such a name, at the end of each file and at the start of the next run. It follows no link and leaves anything else that is there.
+4. **Room.** Before each file the command needs 1 GB free where the renders go, and 1 GB plus twice the size of the RAW file where the scratch folder is (item 5), because exiftool writes a second copy beside the first (§3.1). Without it the run stops, says which disk, and keeps what is done.
+5. **The scratch folder** is `render-scratch/` beside the catalogue (`Settings.render_scratch`), so on local disk on a server that moved the catalogue there. Each file gets a work folder of its own in it, `render-<8 characters>/`, with a copy of the RAW file and darktable's own files. exiftool's temporary file is in it too. The clean-up removes only folders with such a name, at the end of each file and at the start of the next run. It follows no link and leaves anything else that is there.
 6. **Clean-up.** The cache's clean-up covers renders ([analysis.md](analysis.md) §2.3 item 8):
    - the close removes the renders of shots that were not kept;
    - `remove-roll` removes all of the roll's;
@@ -54,7 +54,7 @@ image-roll render --from <folder> [<name> ...] # RAW files outside the rolls
 | `demosaic` | sensor pattern to pixels | from the file |
 | `flip` | orientation | from the file's EXIF |
 | `lens` | distortion, colour fringes and dark corners | from the correction data in the file, else from the Lensfun database by EXIF make, model and lens |
-| `exposure` | brightness | darktable's default for the workflow |
+| `exposure` | brightness | from the file, without the camera's exposure compensation (§3.1) |
 | `colorin` | camera colour to working colour | from the file |
 | `channelmixerrgb` | adapts the white balance to daylight | from the file |
 | `sigmoid` | the tone curve | fixed in the recipe |
@@ -64,8 +64,20 @@ image-roll render --from <folder> [<name> ...] # RAW files outside the rolls
 2. **The look is neutral.** It is the starting point for a LUT, not a finished picture: darker and flatter than the camera's own JPG.
 3. **The output** is a 16-bit TIFF, three channels, sRGB with its profile inside, packed without loss.
 4. **`resourcelevel=mini`** is pinned. darktable's other levels follow the machine's memory and cut the picture into other tiles, which moves about 0.002% of the pixels. With lens correction the default level also takes 200 MB more.
-5. **The identity** is `darktable-<version>-<16 hex characters>`: a hash of the XMP file, every option that decides a pixel, and darktable's version. Any change to one of them makes another render beside the old one ([ADR-0031](adr/0031-renders-and-edits-belong-to-the-original.md)).
+5. **The identity** is `darktable-<version>-<16 hex characters>`: a hash of the XMP file, every option that decides a pixel, the tags set to 0 (§3.1), and darktable's version. Any change to one of them makes another render beside the old one ([ADR-0031](adr/0031-renders-and-edits-belong-to-the-original.md)).
 6. **To compare two renders, compare pixels.** The same photo rendered twice has the same pixels, but the files differ in two bytes, the date in the colour profile.
+
+### 3.1 The camera's exposure compensation stays in the picture
+
+Lightroom keeps the exposure compensation set on the camera. darktable's exposure step undoes it ([matching.md](matching.md) §7). So exiftool sets the compensation to 0 in the scratch copy, and darktable has nothing to undo ([ADR-0036](adr/0036-the-recipe-keeps-the-cameras-exposure-compensation.md)).
+
+1. **The original is never written.** The tag changes in the copy, after the copy's checksum was right. The render is still named for the original's checksum.
+2. **Two tags** are set, `ExifIFD:ExposureCompensation` and `IFD0:ExposureCompensation`. darktable 5.8.0 reads the first and, where a file lacks it, the second. The recipe lists them (`zeroed_tags`), so they are part of the identity.
+3. **A copy that has neither tag, or has them at 0,** is not written.
+4. **After the write the tags are read back.** A copy that does not say 0 gets no render (§7).
+5. **The dynamic-range mode is untouched.** darktable still brightens a photo whose file says that the camera held exposure back for it.
+6. **Why the exposure step has no fixed settings:** darktable adds the `BaselineExposure` of a DNG to them, and uses others for a monochrome sensor.
+7. **The cost** is about a second and 70 MB of memory a file (§9). exiftool has ended when darktable starts.
 
 ## 4. One file, step by step
 
@@ -74,9 +86,10 @@ image-roll render --from <folder> [<name> ...] # RAW files outside the rolls
 | 1 | Look for a render under the file's checksum and the recipe. One whose header and length are right ends the work on this file (§5) | nothing new |
 | 2 | Find the original and check the room (§2 item 4) | nothing new |
 | 3 | Copy the original to the scratch folder and checksum the bytes on the way. Another checksum than expected stops this file | a copy in the scratch folder |
-| 4 | Run `darktable-cli` on the copy. It writes to a temporary name, `.<sha256>.….part.tif`, in the render's own folder | a temporary file |
-| 5 | Read the TIFF back (§5) and flush it to disk | a temporary file |
-| 6 | Rename it to its own name | the finished render |
+| 4 | Take the exposure compensation out of the copy (§3.1) | two copies in the scratch folder |
+| 5 | Run `darktable-cli` on the copy. It writes to a temporary name, `.<sha256>.….part.tif`, in the render's own folder | a temporary file |
+| 6 | Read the TIFF back (§5) and flush it to disk | a temporary file |
+| 7 | Rename it to its own name | the finished render |
 
 1. **darktable never sees an original.** It gets the copy, so whatever it might write beside a photo lands in the scratch folder.
 2. **A stopped run is resumed by running the same command again.** Finished files are skipped. The file that was being rendered starts again, and its temporary file is replaced.
@@ -107,7 +120,7 @@ The server has the memory for a render or an analysis, not for both.
    - **a render while an analysis or another render runs** renders nothing. Run it again later;
    - **an analysis while a render runs** changes nothing. After a card ingest the roll stays `ingested`, and the app's card band shows the message. Run `sudo image-roll-analyse --pending` when the render has ended.
 3. `image-roll analyse --rerank` takes no lock: it opens no photo and no model.
-4. darktable inherits the lock. If it outlives its command (§4 item 5), the lock lasts until darktable ends. Find it with `pgrep -l darktable-cli` and end it with `kill <its number>`.
+4. darktable and exiftool inherit the lock. If darktable outlives its command (§4 item 5), the lock lasts until darktable ends. Find it with `pgrep -l darktable-cli` and end it with `kill <its number>`.
 5. **The lock file never needs care.** It stays where it is. One that root made is given to the owner of the folder. When this user cannot open it, the message names its owner and the command that fixes it.
 6. **Decided for this phase:** a card that goes in during a render is copied, its analysis is refused, and a person runs it afterwards. Only people start renders now. This is to be looked at again before anything starts renders by itself.
 
@@ -116,11 +129,13 @@ The server has the memory for a render or an analysis, not for both.
 | Message | Meaning | Do |
 | --- | --- | --- |
 | darktable is not installed, does not run, or is another version | nothing was rendered | [runbook.md](runbook.md) §3.2 |
+| exiftool does not run | nothing was rendered | install or upgrade it ([runbook.md](runbook.md) §3) |
 | an analysis, or another render, is running | nothing was rendered | run it again later |
 | the disk has … free, and a render needs … | the run stopped, and finished files stay | free some room, run it again |
 | its content is no longer what its checksum says | the file on disk differs from the catalogue. It was not touched | look at the original: its disk or its copy is damaged |
 | nobody can read its output any more | the session or the program that read the output has ended | run it again: it goes on where it was |
 | the lock file could not be opened, or locked | nothing was started | the hint has the command. A lock needs a catalogue on local disk |
+| exiftool could not take the camera's exposure compensation out of the copy | exiftool cannot read or write this file, and darktable would undo the compensation without a word. The other files go on | upgrade exiftool and run it again for that file. When that does not help, the file cannot be rendered |
 | darktable wrote no picture | it cannot read this file. The end of its log follows | §8 |
 | darktable was ended by signal 9 | most likely it ran out of memory | run it again for that file, and check the limit in `image-roll-render` |
 | darktable was stopped after 600 seconds | it hung | run it again for that file |
@@ -132,7 +147,8 @@ Progress is recorded as for an ingest ([ingest.md](ingest.md) §9): kind `render
 1. **iPhone ProRAW from an iPhone 12 Pro does not render.** darktable 5.8.0 cannot read that file: it writes nothing and exits 1. The command reports it and goes on. An older iPhone's plain DNG rendered well.
 2. **A camera or lens darktable does not know** gets no lens correction. Nothing in the output says so.
 3. **`--from` reads each RAW file twice,** once for its checksum and once for the copy.
-4. **No LUT is applied.** That comes later in Phase 3 ([presets.md](presets.md) §6).
+4. **A RAW file exiftool cannot write** gets no render when it has exposure compensation (§3.1). None of the nine kinds in §9 is one.
+5. **No LUT is applied.** That comes later in Phase 3 ([presets.md](presets.md) §6).
 
 ## 9. What was checked with the real engine
 
@@ -170,6 +186,16 @@ Not measured on the guest: a render beside a card ingest with this recipe.
 | iPhone XS DNG | good | 6 s |
 | iPhone 12 Pro ProRAW | no picture (§8 item 1) | |
 
+**The exposure compensation step (§3.1), in the same kind of container,** on 2026-12-25. Each file was rendered three times: as before, with darktable's own switch turned off by hand, and with this step.
+
+| Files | Result |
+| --- | --- |
+| 16 public samples with a compensation from -1.3 to +1.3 EV: RAF (uncompressed, lossless and lossy), NEF, DNG, CR2, CR3, ARW, RW2, ORF, PEF | this step gives the same pixels as the switch, and others than before |
+| A synthetic DNG with a `BaselineExposure` of +1 | darktable adds it. Fixed settings came out 1.03 stops darker |
+| exiftool on RAW files of 88 and 98 MB | under a second, and at most 68 MB of memory |
+
+Not run on the guest yet.
+
 1. darktable's own peak was 1.86 GB with this recipe. The Python process beside it takes about 0.1 GB.
 2. The first test on the guest (22 s, [journal](../journal/261223-one-render-fits-on-the-guest.md)) used darktable's default steps, without lens correction. This recipe takes about 30 s there.
-3. One test runs the real engine on a small synthetic DNG and is marked `requires_darktable` ([development.md](development.md) §2). It skips where darktable is absent, in CI too.
+3. Two tests run the real engine on small synthetic DNGs and are marked `requires_darktable` ([development.md](development.md) §2). They skip where darktable is absent, in CI too.

@@ -1,6 +1,6 @@
 # The matching LUT and the closeness report
 
-**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 for §7, on 16 Lightroom exports; 2026-12-23 for the rest ([tests](../tests/lut/), and the figures below, measured on public sample photos with the camera's own JPG in Lightroom's place). The first real presets do not pass with this method, and it is about to change ([journal](../journal/261225-first-real-presets.md)). **Supersedes:** none. **Covers:** `fit.py`, `pair.py`, `matching.py`, `validate.py` and `words.py` in `src/image_roll/lut/`.
+**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 for §7, on 17 Lightroom exports; 2026-12-23 for the rest ([tests](../tests/lut/), and the figures below, measured on public sample photos with the camera's own JPG in Lightroom's place). The first real presets do not pass with this method, and it is about to change ([journal](../journal/261225-first-real-presets.md)). **Supersedes:** none. **Covers:** `fit.py`, `pair.py`, `matching.py`, `validate.py` and `words.py` in `src/image_roll/lut/`.
 
 > Purpose
 >
@@ -55,7 +55,7 @@ Two programs do not put a photo's pixels in the same places: the crop and the le
 
 1. Both pictures are averaged to about 1,920 pixels on the long side (4 by 4 pixels of a 40-megapixel photo).
 2. The shift is measured in patches of 128 by 128, on contrast, so another look does not matter.
-3. One smooth movement is fitted to the patches: a shift, a stretch and the bend of a lens.
+3. One smooth movement is fitted to the patches: a shift, a stretch and the bend of a lens. The bend may have another centre than the middle of the picture (see below).
 4. The export is moved by it. Both are then averaged by 2 again. **Colours are compared at about 1,000 pixels on the long side**, where one pixel is the average of 8 by 8 pixels of a 40-megapixel photo.
 5. The outer 1% of the long side is left out along every border.
 6. Both pictures are averaged by the render's step, so a pixel more or less in the export changes nothing.
@@ -74,8 +74,22 @@ Measured, in pixels of the full-size photo, where the limit of 0.6 is 2.4 pixels
 | 16 real renders, each with its own camera JPG | 0.5 to 13.2 | 0.1 to 0.9 | 75 to 100% |
 | 4 renders with a neighbouring photo that shows the same thing | | 6.4 to 9.8 | |
 | 12 renders with another photo of the series | | | 0 to 7% |
+| 14 X100VI renders at 23 mm, each with 6 Lightroom exports | 0.7 to 2.8 | 0.1 to 0.3 | 95 to 100% |
+| 1 X100VI render at 19 mm (wide conversion lens), with 6 Lightroom exports | 16.0 | 0.6 | 100% |
+| 260 pairs of a render and the Lightroom export of another photo, 60 of them from one scene | | | 0%, or one is on its side |
 
-All 16 right pairs were accepted and all 16 wrong ones refused.
+The tool accepted every right pair and refused every wrong one. The first three rows were measured before the bend could have another centre, and not again since.
+
+**A bend about another centre.** With the wide conversion lens, Lightroom takes the bend out about a point 1.1% of the width and 0.7% of the height off the middle. The point is in the export's own lens data (`PerspectiveModelImageXCenter` and `YCenter`). darktable bends about the middle, and its render lies within 0.6 pixels of the camera's JPG.
+
+- Without this term, places in that photo were 2.7 pixels off and the tool refused it. The lens data alone, with no bend fitted, explains more than half of that.
+- The term adds two numbers to the movement, how far the centre lies across and down. A bend that grows faster toward the corners does not help: 2.5 pixels are left.
+- It is used only when it leaves less, so no pair lies worse than before.
+- It is pulled toward zero about as hard as one patch pulls the other way. Patches in one corner then make up no bend elsewhere.
+
+**It is looked for only when the photo as a whole lies within 2 averaged pixels**, 8 at 40 megapixels. Turning the camera a little between two photos bends the picture in nearly the same way, and moves all of it about ten times as far. No real wrong pair here tests this, because their patches do not look alike. Modelled ones do, with the camera turned by 16 to 25 averaged pixels: 3 to 5% are accepted without the term, 98% with it, and no more than without it once the limit of 2 applies. The 19 mm photo lies within 0.6 averaged pixels.
+
+**What it can miss:** a photo with the wide conversion lens whose export also lies more than 2 averaged pixels aside is refused, as before.
 
 ## 4. The fit
 
@@ -195,19 +209,20 @@ The recipe has no noise reduction, and the exports have it off. Measured with si
 
 ## 7. Exposure compensation and dynamic range
 
-**Lightroom does not undo the exposure compensation set on the camera. The recipe does.** darktable's exposure step undoes it by default, and the recipe leaves that step to its defaults ([render.md](render.md) §3).
+**A render keeps the exposure compensation set on the camera, as Lightroom does.** darktable would undo it, so the render stage takes it out of the copy darktable gets ([render.md](render.md) §3.1, [ADR-0036](adr/0036-the-recipe-keeps-the-cameras-exposure-compensation.md)).
 
-How much brighter Lightroom's picture is than image-roll's render, in stops, measured on 2026-12-25 on X100VI photos exported with no preset:
+How much brighter Lightroom's picture is than image-roll's render, in stops, measured on 2026-12-25 on 17 X100VI photos exported with no preset:
 
-| Set on the camera | Photos | Lightroom is brighter by |
-| --- | --- | --- |
-| 0 EV | 3 | 0.23 to 0.39 |
-| +0.33 EV | 11 | 0.55 to 0.76 |
-| +1 EV | 2 | 1.21 and 1.56 |
+| Set on the camera | Photos | Recipe that undid it | Present recipe |
+| --- | --- | --- | --- |
+| 0 EV | 4 | 0.23 to 0.39 | the same |
+| +0.33 EV | 11 | 0.55 to 0.76 | 0.10 to 0.41 |
+| +1 EV, in colour | 1 | 1.56 | 0.17 |
+| +1 EV, black and white with a red filter | 1 | 1.21 | -0.18 |
 
-1. The difference grows with the setting, so one LUT cannot follow photos with different settings.
-2. The photo at 1.56 has a black and white film simulation with a red filter, which makes its brightness harder to compare.
-3. **Decided:** the recipe will follow Lightroom. It does not yet. The change means new renders and a new fit ([ADR-0033](adr/0033-one-recipe-that-reads-each-file.md)).
-4. Until then, fit and judge with photos at 0 EV only.
+1. **The difference no longer grows with the setting,** so photos with different settings can go into one fit.
+2. **What is left depends on the tones in the photo.** Lightroom is about 0.1 stops brighter in the shadows and 0.45 in the lighter middle tones. In each range of tones the colour photo at +1 EV lies within 0.06 stops of the middle photo at 0 EV. A LUT can hold such a difference.
+3. The black and white photo says little: the camera's red filter changes its brightness.
+4. **Not measured:** negative settings on this camera, and more than one colour photo at +1 EV.
 
-**The dynamic-range mode** (DR200, DR400) is a similar case. darktable brightens such a photo when the file names the mode. All 16 photos above are DR400, and at 0 EV the two programs differ by a third of a stop, which a LUT can hold. A set that mixes modes has not been measured, so use one mode: the one the photos to be rendered have. One file that did not name its mode came out 1.2 stops darker than its JPG.
+**The dynamic-range mode** (DR200, DR400) is a similar case, and the recipe leaves it to darktable. darktable brightens such a photo when the file names the mode. All 17 photos above are DR400, and at 0 EV the two programs differ by a third of a stop, which a LUT can hold. A set that mixes modes has not been measured, so use one mode: the one the photos to be rendered have. One file that did not name its mode came out 1.2 stops darker than its JPG.

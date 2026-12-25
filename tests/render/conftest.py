@@ -18,7 +18,7 @@ from image_roll.config import Settings
 from image_roll.render import run as run_module
 from image_roll.render.run import RenderSummary
 from tests.promote.rolls import BuiltRoll, build_roll, snapshot
-from tests.render.stub import StubEngine, make_stub
+from tests.render.stub import StubEngine, StubExiftool, make_stub, make_stub_exiftool
 
 
 @pytest.fixture
@@ -29,8 +29,13 @@ def stub(tmp_path: Path) -> Iterator[StubEngine]:
 
 
 @pytest.fixture
-def settings(settings: Settings, stub: StubEngine) -> Settings:
-    return replace(settings, darktable_cli=str(stub.program))
+def exiftool(tmp_path: Path) -> StubExiftool:
+    return make_stub_exiftool(tmp_path / "stub-exiftool")
+
+
+@pytest.fixture
+def settings(settings: Settings, stub: StubEngine, exiftool: StubExiftool) -> Settings:
+    return replace(settings, darktable_cli=str(stub.program), exiftool=str(exiftool.program))
 
 
 @pytest.fixture
