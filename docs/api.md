@@ -813,7 +813,7 @@ What the last `image-roll presets check` found ([presets.md](presets.md) §7), f
   "running": null,
   "finished_at": "2026-12-23T13:00:00+00:00",
   "stopped": null,
-  "limits": {"typical": 2.0, "worst": 5.0, "badly": {"typical": 4.0, "worst": 10.0}, "one_in": 5},
+  "limits": {"typical": 3.0, "worst": 8.0, "badly": {"typical": 6.0, "worst": 16.0}, "one_in": 5},
   "presets": [
     {
       "id": "5f0c…", "name": "Faded green", "state": "fails", "verdict": "fails",
@@ -823,11 +823,11 @@ What the last `image-roll presets check` found ([presets.md](presets.md) §7), f
         {
           "name": "DSCF4103", "state": "fails", "badly": true, "reason": null, "hint": null,
           "result": {
-            "key": "9b1d…", "width": 1080, "height": 720,
-            "typical": 4.7, "worst": 5.9, "judged": 0.96,
-            "within": 0.1005, "seen": 0.6433, "over": 0.2563,
-            "kinds": [{"name": "yellows", "typical": 5.0, "direction": "redder and paler"}],
-            "spot": {"across": 0.31, "down": 0.62, "side": 0.063, "mean": 5.9}
+            "key": "9b1d…", "width": 900, "height": 600,
+            "typical": 7.8, "worst": 9.4, "judged": 0.945,
+            "within": 0.1002, "seen": 0.4851, "over": 0.4147,
+            "kinds": [{"name": "yellows", "typical": 8.2, "direction": "redder and paler"}],
+            "spot": {"across": 0.448, "down": 0.562, "side": 0.064, "mean": 11.4}
           }
         }
       ]
@@ -855,7 +855,7 @@ What the last `image-roll presets check` found ([presets.md](presets.md) §7), f
 | `result` | the figures of a photo that was judged, else `null` |
 | `typical`, `worst` | the two scores, on the one decimal they are judged on |
 | `judged` | the share of the photo that was compared. About 0.95 is normal |
-| `within`, `seen`, `over` | the shares of what was judged with a score of 2 or less, up to 5, and over 5 |
+| `within`, `seen`, `over` | the shares of what was judged with a score of 3 or less, up to 8, and over 8 |
 | `kinds` | the kinds of colour in the photo, the furthest off first. `direction` is `null` when image-roll is off in no one direction |
 | `spot` | the place furthest off: its middle and its side, in shares of the photo |
 

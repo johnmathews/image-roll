@@ -47,7 +47,8 @@ class PictureKind(StrEnum):
     #: image-roll's version and the editor's, pixel on pixel.
     OURS = "ours"
     LIGHTROOM = "lightroom"
-    #: The two parts of the difference map: opaque where the score is over 2, and over 5.
+    #: The two parts of the difference map: opaque where a score is over the typical limit of a
+    #: pass, and where it is over the one for the worst spots.
     SEEN = "seen"
     OVER = "over"
 

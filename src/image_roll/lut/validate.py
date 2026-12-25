@@ -39,9 +39,9 @@ class Limit:
 # The limits, and the one place that sets them. Every stored result names the ones it was judged
 # by (:func:`limits`), so a change here is enough: no older result is taken for one of now.
 #: A photo passes within this.
-PASS_MARK = Limit(median=2.0, p95=5.0)
+PASS_MARK = Limit(median=3.0, p95=8.0)
 #: A photo fails badly beyond this, and no preset passes with one that does.
-BADLY = Limit(median=4.0, p95=10.0)
+BADLY = Limit(median=6.0, p95=16.0)
 #: A preset passes when at most one photo in this many does not.
 ONE_IN = 5
 

@@ -279,8 +279,8 @@ image-roll presets check             # elsewhere
 
 | State | Of a photo | Of a preset |
 | --- | --- | --- |
-| Passes | at most 2 for the typical score and 5 for the worst spots, on the one decimal shown | by the rule above, also with a photo or two that fail |
-| Fails | over one of them. It fails **badly** over 4 or 10 | more photos do not pass than may, or one fails badly |
+| Passes | at most 3 for the typical score and 8 for the worst spots, on the one decimal shown | by the rule above, also with a photo or two that fail |
+| Fails | over one of them. It fails **badly** over 6 or 16 | more photos do not pass than may, or one fails badly |
 | Rendering, Not finished | not reached yet: while the check runs, and after it stopped | the photos still to come can change the verdict |
 | Export missing | this folder has no export of the RAW copy | never: a folder without any export is "Not judged" |
 | Chart missing | | the folder has no chart, so no photo was judged |

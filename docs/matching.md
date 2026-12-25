@@ -131,7 +131,7 @@ The correction is a table of 33 by 33 by 33 colours. It follows the photos, and 
 
 ### 4.1 Why the chart comes first
 
-Three ways, on 15 photos with each of John's first five presets, in the five groups of §2. The renders are of the recipe before [ADR-0036](adr/0036-the-recipe-keeps-the-cameras-exposure-compensation.md), with their exposure corrected by calculation. The figure is how many times the pass mark a photo is at: the larger of median / 2 and 95th percentile / 5. The rule was written down before the first figure: the lower mean over all 75 pairs wins.
+Three ways, on 15 photos with each of John's first five presets, in the five groups of §2. The renders are of the recipe before [ADR-0036](adr/0036-the-recipe-keeps-the-cameras-exposure-compensation.md), with their exposure corrected by calculation. The figure is how many times the mark of then, 2 and 5, a photo is at: the larger of median / 2 and 95th percentile / 5. The rule was written down before the first figure: the lower mean over all 75 pairs wins.
 
 | Preset | The chart alone | The chart, then a correction | One change in the render's own colours, held to the chart |
 | --- | --- | --- | --- |
@@ -141,11 +141,27 @@ Three ways, on 15 photos with each of John's first five presets, in the five gro
 | colour, cool | 2.55 | **1.05** | 1.26 |
 | black and white, strong | 1.43 | **1.42** | 1.43 |
 | **all 75 pairs** | 2.00 | **1.06** | 1.10 |
-| photos that pass | 10 | 40 | 38 |
+| photos that pass at 2 and 5 | 10 | 40 | 38 |
 
 1. **The third way** keeps colours apart that the chart makes one grey. That helped one black and white preset much and the other hardly.
 2. **The three colour presets are relatives**, and they decide the mean.
-3. With either way, none of the five presets passes on these renders. The renders of the present recipe have not been compared yet.
+3. At 2 and 5, with 4 and 10 for a bad fail, none of the five presets passes on these renders.
+
+### 4.2 John's first five presets on the present recipe
+
+Measured on 2026-12-25 on John's Mac, on 15 photos each, after the limits of §5 were set. The figures are the middle one of the 15 photos.
+
+| Folder | Median | 95th percentile | Photos that fail, of 15 | Verdict |
+| --- | --- | --- | --- | --- |
+| `no-preset` | 1.1 | 3.2 | 0 | passes |
+| black and white, toned | 1.5 | 3.9 | 0 | passes |
+| colour, creamy | 1.5 | 4.1 | 0 | passes |
+| colour, squeaky | 1.6 | 4.3 | 1 | passes |
+| colour, cool | 1.8 | 5.0 | 0 | passes |
+| black and white, strong | 1.3 | 5.7 | 4 | fails, none badly |
+
+1. **The strong one** fails on its worst spots: 10.7 to 13.5 on those four photos, and 10.0 to 12.3 with its chart alone. The correction does not help there.
+2. **Every preset carries the remark** that its settings depend on what lies round a colour ([presets.md](presets.md) §3 item 5).
 
 ## 5. What is measured
 
@@ -162,8 +178,8 @@ Everything else counts: edges, clipped places and colours the fit never saw. `ju
 
 | Limit | Median | 95th percentile |
 | --- | --- | --- |
-| a photo **passes** at or under both | 2 | 5 |
-| a photo **fails badly** over either | 4 | 10 |
+| a photo **passes** at or under both | 3 | 8 |
+| a photo **fails badly** over either | 6 | 16 |
 
 Every stored result names the limits it was judged by. A change of one makes the older results unreadable, and the next check judges again.
 
@@ -189,22 +205,22 @@ Every stored result names the limits it was judged by. A change of one makes the
 
 - **The size that is compared flatters a little.** The same good pair at averages of 4, 8, 16 and 32 pixels a side: 1.96 and 5.06, **1.52 and 4.22**, 1.29 and 3.80, 1.17 and 3.60. Smaller averages would mostly measure noise and the two programs' sharpness.
 - **Applying the LUT after the first reduction** hardly matters. On 6 photos with 3 charts, beside applying it to all 40 megapixels, the median moved by 0.16 at most and the 95th percentile by 0.38. Near the pass mark it was 0.19, mostly to the strict side. It costs 0.2 to 1 second in place of 5 to 10.
-  - **With fitted LUTs** the same holds. Over 60 pairs, 15 photos with 4 presets, the median moved by -0.09 to +0.08 and the 95th percentile by -0.25 to +0.27. Two photos changed sides, both within 0.2 of the limit of 5.0 and one each way.
+  - **With fitted LUTs** the same holds. Over 60 pairs, 15 photos with 4 presets, the median moved by -0.09 to +0.08 and the 95th percentile by -0.25 to +0.27. Two photos changed sides at the limit of then, 5.0, both within 0.2 of it and one each way.
   - **Heavy noise can flatter the score**, because the reduction averages it away before the LUT sees it. With made-up noise and a hard curve the median came out too low by up to 0.19 at 2% noise a pixel, and by up to 0.38 at 5%. A score near the pass mark on a very noisy photo is worth a look by eye.
 
-### 5.1 What must fail, and does
+### 5.1 What damage gives
 
-Measured on two photos with a good match, at 1.1 and 2.9 and at 0.8 and 3.2:
+The figures are of 2026-12-23. The verdicts are those of the limits above. Measured on two photos with a good match, at 1.1 and 2.9 and at 0.8 and 3.2:
 
 | Damage | Figures | Verdict |
 | --- | --- | --- |
-| no LUT at all | 4.3 and 6.3, 4.6 and 6.3 | fails badly |
-| a LUT for another look | 2.9 and 10.1, 5.2 and 9.8 | fails badly |
-| 0.3 stops darker | 4.1 and 5.3, 4.4 and 5.3 | fails badly |
+| no LUT at all | 4.3 and 6.3, 4.6 and 6.3 | fails |
+| a LUT for another look | 2.9 and 10.1, 5.2 and 9.8 | fails |
+| 0.3 stops darker | 4.1 and 5.3, 4.4 and 5.3 | fails |
 | the reds, 13% of the photo, half as colourful | 95th percentile 8.5 | fails |
-| the blues, 9% of the photo, turned into another colour | 95th percentile 12.8 | fails badly |
-| a tenth of the photo 0.7 stops darker | 95th percentile 9.5 and 5.9 | fails |
-| corners 1 stop darker | | fails |
+| the blues, 9% of the photo, turned into another colour | 95th percentile 12.8 | fails |
+| a tenth of the photo 0.7 stops darker | 95th percentile 9.5 and 5.9 | fails on one photo, and passes with a warning on the other |
+| corners 1 stop darker | not written down | failed at the limits of then, 2 and 5. Not judged at those of now |
 
 ### 5.2 What passes and a person would see
 
@@ -212,12 +228,13 @@ A 95th percentile cannot see what covers less than 5% of a photo. A face can be 
 
 1. **"Look at it".** A photo that passes is still marked `look` when a place a sixteenth of the long side wide, or a kind of colour on 1% of the photo or more, is off by more than 5.
 2. **Passes, and is marked:** a square of 2% or 4.5% of the photo 0.7 stops darker, and oranges and skin on 1.3% of the photo in a wrong colour.
-3. **Passes, and is not marked:**
+3. **A mild look can be missing altogether.** On a drawn scene, a soft film look that was not applied at all gives 2.7 and 4.9. That passes, and is marked. The limits follow John's eye, which found such differences close enough.
+4. **Passes, and is not marked:**
    - oranges and skin on 1.3% of the photo half as colourful (off by 4.8)
    - blues on 9% of the photo half as colourful (off by 4.3)
    - greens on 0.7% of the photo turned into another colour
    - the whole photo 0.1 stops darker, or slightly bluer
-4. So a pass is a reason to look at the pictures beside each other, not a reason to skip that.
+5. So a pass is a reason to look at the pictures beside each other, not a reason to skip that.
 
 ### 5.3 Noise
 
@@ -231,7 +248,7 @@ The recipe has no noise reduction, and the exports have it off. Measured with si
 | 12800 | 3.1 and 6.9 | 2.2 |
 
 1. **The fit** is hardly bent up to ISO 6400, and visibly at 12800.
-2. **The figures** are: from about ISO 6400 a good match can fail on noise alone. The averages of 8 by 8 pixels do not remove enough of it.
+2. **The figures** are: from about ISO 12800 a good match can fail on noise alone, and at 6400 little room is left. The averages of 8 by 8 pixels do not remove enough of it.
 3. The verdict stays strict, and the reasons say "broad areas pass".
 4. So use photos at ISO 1600 or lower.
 

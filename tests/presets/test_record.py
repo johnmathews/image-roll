@@ -66,15 +66,15 @@ def test_one_bad_photo_fails_a_preset_whatever_the_others_do() -> None:
         photos = [PhotoCheck(f"P{n}", State.PASSES, result=result(1, 2)) for n in range(14)]
         return PresetCheck("id", "Warm", (*photos, PhotoCheck("X", worst.state, result=worst)))
 
-    assert preset_with(result(4.0, 10.0)).state is State.PASSES
-    assert preset_with(result(4.1, 5)).state is State.FAILS
-    assert preset_with(result(1, 10.1)).state is State.FAILS
+    assert preset_with(result(6.0, 16.0)).state is State.PASSES
+    assert preset_with(result(6.1, 8)).state is State.FAILS
+    assert preset_with(result(1, 16.1)).state is State.FAILS
 
 
 def test_a_check_reads_back_as_it_was_written(settings: Settings) -> None:
     photos = (
         PhotoCheck("P1", State.WAITING),
-        PhotoCheck("P2", State.FAILS, inputs="x", result=result(3, 6)),
+        PhotoCheck("P2", State.FAILS, inputs="x", result=result(4, 9)),
     )
     check = Check(NOW, presets=(PresetCheck("id", None, photos, ("A remark.",)),))
     write_check(settings, check)
@@ -86,8 +86,8 @@ def test_a_check_judged_by_other_limits_is_not_read(settings: Settings) -> None:
     write_check(settings, Check(NOW))
     path = settings.preset_check / "check.json"
     record = json.loads(path.read_text())
-    assert record["limits"]["badly"] == {"typical": 4.0, "worst": 10.0}
-    record["limits"]["badly"]["typical"] = 3.5
+    assert record["limits"]["badly"] == {"typical": 6.0, "worst": 16.0}
+    record["limits"]["badly"]["typical"] = 4.0
     path.write_text(json.dumps(record))
 
     with pytest.raises(PresetCheckError, match="by other limits than those of now"):

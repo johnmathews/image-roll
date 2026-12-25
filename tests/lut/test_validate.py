@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 from image_roll.lut import validate
 from image_roll.lut.colour import srgb_decode, srgb_encode, srgb_to_lab
@@ -27,6 +28,12 @@ from tests.lut.colours import film_look, lut_of
 from tests.lut.scenes import Floats, develop, scene
 
 EVERYTHING = Coverage(np.ones((NODES - 1,) * 3, dtype=np.bool_))
+
+
+def strong_look(colours: NDArray[np.floating]) -> Floats:
+    """A look that a person sees at a glance. The film look alone is mild: without it a photo
+    is off by 2.7 and 4.9, which passes with a warning."""
+    return film_look(film_look(colours))
 
 
 def seen(photo: Floats, look: object = None, **changes: float) -> Colours:
@@ -80,8 +87,8 @@ def test_a_good_match_passes_and_the_gain_shows(
     assert report.chart_alone.median > 2 * report.score.median
 
 
-def test_a_render_with_no_lut_fails(plain: Colours, theirs: Colours) -> None:
-    report = judge(plain, plain, theirs)
+def test_a_render_with_no_lut_fails(photo: Floats, plain: Colours) -> None:
+    report = judge(plain, plain, seen(photo, strong_look, noise=0.01, seed=1))
 
     assert not report.passes
     assert report.score == report.chart_alone
@@ -89,7 +96,16 @@ def test_a_render_with_no_lut_fails(plain: Colours, theirs: Colours) -> None:
 
 
 def test_a_lut_for_another_look_fails(ours: Colours, plain: Colours, theirs: Colours) -> None:
-    assert not judge(film_look(ours).astype(np.float32), plain, theirs).passes
+    assert not judge(strong_look(ours).astype(np.float32), plain, theirs).passes
+
+
+def test_a_mild_look_that_is_missing_passes_with_a_warning(plain: Colours, theirs: Colours) -> None:
+    """What the limits allow (docs/matching.md §5.2), so the report has to say it."""
+    report = judge(plain, plain, theirs)
+
+    assert report.passes
+    assert report.look
+    assert any("still see the difference" in reason for reason in report.reasons)
 
 
 def test_a_picture_that_is_darker_by_a_third_of_a_stop_fails_and_is_called_darker(
@@ -121,7 +137,7 @@ def test_one_kind_of_colour_wrong_on_a_tenth_of_the_photo_fails_and_is_named(
 def test_dark_corners_fail_and_no_lut_is_blamed_for_them(
     photo: Floats, plain: Colours, theirs: Colours
 ) -> None:
-    report = judge(seen(photo, falloff=2.5), plain, theirs)
+    report = judge(seen(photo, falloff=3.0), plain, theirs)
 
     assert not report.passes
     assert not report.best_lut.passes
@@ -161,8 +177,9 @@ def test_noise_alone_is_told_from_a_wrong_colour(
     assert any("noise or fine detail" in reason for reason in report.reasons)
 
 
-def test_colours_the_fit_had_not_seen_are_counted(plain: Colours, theirs: Colours) -> None:
+def test_colours_the_fit_had_not_seen_are_counted(photo: Floats, plain: Colours) -> None:
     cells = np.zeros((NODES - 1,) * 3, dtype=np.bool_)
+    theirs = seen(photo, strong_look, noise=0.01, seed=1)
 
     report = judge(plain, plain, theirs, Coverage(cells))
 
@@ -191,7 +208,7 @@ def score_of(median: float, p95: float) -> Score:
 
 @pytest.mark.parametrize(
     ("raw", "shown"),
-    [(2.0499, 2.0), (2.0549, 2.1), (4.0549, 4.1), (5.0499, 5.0), (5.0549, 5.1), (10.0549, 10.1)],
+    [(3.0499, 3.0), (3.0549, 3.1), (6.0549, 6.1), (8.0499, 8.0), (8.0549, 8.1), (16.0549, 16.1)],
 )
 def test_a_score_is_rounded_once_and_that_figure_is_judged(raw: float, shown: float) -> None:
     """Rounded to 5.05 first, 5.0549 became 5.0 and passed."""
@@ -204,7 +221,7 @@ def test_a_score_is_rounded_once_and_that_figure_is_judged(raw: float, shown: fl
 
 @pytest.mark.parametrize(
     ("median", "p95", "passes"),
-    [(2.0, 5.0, True), (2.04, 5.04, True), (2.06, 3, False), (1, 5.06, False)],
+    [(3.0, 8.0, True), (3.04, 8.04, True), (3.06, 5, False), (1, 8.06, False)],
 )
 def test_the_verdict_agrees_with_the_decimal_that_is_shown(
     median: float, p95: float, passes: bool
@@ -214,7 +231,7 @@ def test_the_verdict_agrees_with_the_decimal_that_is_shown(
 
 @pytest.mark.parametrize(
     ("median", "p95", "badly"),
-    [(4.0, 10.0, False), (4.04, 10.04, False), (4.06, 5, True), (1, 10.06, True), (3, 9, False)],
+    [(6.0, 16.0, False), (6.04, 16.04, False), (6.06, 8, True), (1, 16.06, True), (4, 12, False)],
 )
 def test_a_photo_fails_badly_beyond_a_second_limit(median: float, p95: float, badly: bool) -> None:
     assert score_of(median, p95).badly is badly
@@ -272,10 +289,10 @@ def test_the_limits_are_set_in_one_place(monkeypatch: pytest.MonkeyPatch) -> Non
     assert (before["typical"], before["worst"]) == (PASS_MARK.median, PASS_MARK.p95)
     assert before["badly"] == {"typical": BADLY.median, "worst": BADLY.p95}
 
-    monkeypatch.setattr(validate, "BADLY", validate.Limit(3, 8))
+    monkeypatch.setattr(validate, "BADLY", validate.Limit(4, 10))
 
     assert limits() != before
-    assert Score(3.5, 7).badly
+    assert Score(4.5, 9).badly
 
 
 # --- a pair ----------------------------------------------------------------------------------

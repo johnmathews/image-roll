@@ -65,9 +65,9 @@ def test_the_page_gets_every_verdict_with_its_figures(reader: TestClient) -> Non
     assert body["stopped"] is None
     assert datetime.fromisoformat(body["finished_at"]).tzinfo is not None
     assert body["limits"] == {
-        "typical": 2.0,
-        "worst": 5.0,
-        "badly": {"typical": 4.0, "worst": 10.0},
+        "typical": 3.0,
+        "worst": 8.0,
+        "badly": {"typical": 6.0, "worst": 16.0},
         "one_in": 5,
     }
     figures = ("name", "state", "verdict", "count", "not_passing", "may_fail", "unjudged")

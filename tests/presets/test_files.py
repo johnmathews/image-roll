@@ -103,8 +103,8 @@ def test_the_two_jpegs_lie_pixel_on_pixel(finished: Shoot, compared: Compared) -
 
 def test_the_map_is_where_the_difference_is(shoot: Shoot, compared: Compared) -> None:
     compared.off[:] = 0
-    compared.off[100:120, 50:100] = 3
-    compared.off[200:210, 50:100] = 5.04  # shown as 5.0, which is not over 5
+    compared.off[100:120, 50:100] = 5
+    compared.off[200:210, 50:100] = 8.04  # shown as 8.0, which is not over 8
     compared.off[300:320, 50:100] = 9
     compared.off[0, :] = 99  # the border was not judged
 

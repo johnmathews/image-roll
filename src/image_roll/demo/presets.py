@@ -89,7 +89,7 @@ def _faded_and_more(colours: Colours) -> Colours:
     """The same preset where it does more to a photo than the chart showed."""
     # The whole change in warm colours and none in blues: the map then shows all three steps.
     warm = np.clip(1 - 6 * (colours[..., 2] - colours[..., 0]), 0, 1)[..., None]
-    return np.clip(_faded(colours) * (1 - warm * [0.09, 0.0, 0.05]), 0, 1)
+    return np.clip(_faded(colours) * (1 - warm * [0.155, 0.0, 0.085]), 0, 1)
 
 
 def _clean(colours: Colours) -> Colours:

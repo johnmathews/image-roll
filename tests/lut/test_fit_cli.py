@@ -108,9 +108,9 @@ def test_every_folder_gets_a_lut_and_a_verdict_in_one_go(
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
     assert report["format"] == 2
     assert report["limits"] == {
-        "typical": 2.0,
-        "worst": 5.0,
-        "badly": {"typical": 4.0, "worst": 10.0},
+        "typical": 3.0,
+        "worst": 8.0,
+        "badly": {"typical": 6.0, "worst": 16.0},
         "one_in": 5,
     }
     assert report["camera"] == {"make": "ACME", "model": "One"}
