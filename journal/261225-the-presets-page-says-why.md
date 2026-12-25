@@ -13,9 +13,9 @@ At the new limits a mild look that is missing altogether can pass. The photo is 
 15 photos each, every one judged by a LUT that had not seen it or its scene:
 
 - Four presets pass, with no failing photo or one. So do the photos with no preset.
-- AJR-B8 fails with four photos, none badly. John looked at the four and agreed on three: too bright, too dark, and washed out.
+- The strong black and white preset fails with four photos, none badly. John looked at the four and agreed on three: too bright, too dark, and washed out.
 
-AJR-B8 leans on Highlights, Shadows and Blacks, which Lightroom adapts to each photo. One LUT makes the same change to every photo. With an exposure change of its own, about 0.4 stops, each of the four passes. John wants that built, so it is the next unit.
+That preset leans on Highlights, Shadows and Blacks, which Lightroom adapts to each photo. One LUT makes the same change to every photo. With an exposure change of its own, about 0.4 stops, each of the four passes. John wants that built, so it is the next unit.
 
 ## 3. The page
 

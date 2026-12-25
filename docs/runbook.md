@@ -1,6 +1,6 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-25. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. `image-roll-upload.timer` and the nudge after `READY` came later. The dot-file nudge passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) has not run on the guest. The analysis with no network (§5) ran on the guest on 2026-12-17 (§8); §3.1 item 11 was timed there on 2026-12-18. §3.1 items 12 and 13 have not run on the guest. §6.1 ran there on 2026-12-23 and §6.2 on 2026-12-24, from separate folders (§8). **Supersedes:** none. **Covers:** `deploy/`.
+**Status:** draft. **Last updated:** 2026-12-25. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. The dot-file nudge passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) has not run on the guest. The analysis with no network (§5) ran on the guest on 2026-12-17 (§8); §3.1 item 11 was timed there on 2026-12-18. §3.1 items 12 to 15 are installed there (2026-12-25). §6.1 ran there on 2026-12-23 and §6.2 on 2026-12-24, from separate folders (§8). **Supersedes:** none. **Covers:** `deploy/`.
 
 > Purpose
 >
@@ -119,6 +119,10 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
 15. **The release with the recipe that keeps exposure compensation** (#94, [ADR-0036](adr/0036-the-recipe-keeps-the-cameras-exposure-compensation.md)) renders every photo anew. No migration, no new package and no new unit.
     1. Renders of the earlier recipe stay and are no longer used. To make room, delete the files in `<root>/10_cull/previews/renders-v1/` whose names hold `darktable-5.8.0-` and another code than the new renders'.
     2. The next preset check renders its photos again, fits again and judges everything again.
+16. **The release with one LUT per preset** (#94, [ADR-0037](adr/0037-one-lut-per-preset-judged-by-the-other-photos.md)) changes how presets are fitted and judged, the limits, and the Presets page. No migration, no new package and no new unit.
+    1. Results of an earlier check are not read any more: the page says so until the next check (§6.2). That check judges every photo again and uses the renders that are there.
+    2. Every preset now needs all photos exported ([presets.md](presets.md) §2).
+    3. To back out, install the previous release and run its check again.
 
 ### 3.2 Install darktable
 
