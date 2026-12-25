@@ -122,7 +122,7 @@ The server has the memory for a render or an analysis, not for both.
 3. `image-roll analyse --rerank` takes no lock: it opens no photo and no model.
 4. darktable and exiftool inherit the lock. If darktable outlives its command (§4 item 5), the lock lasts until darktable ends. Find it with `pgrep -l darktable-cli` and end it with `kill <its number>`.
 5. **The lock file never needs care.** It stays where it is. One that root made is given to the owner of the folder. When this user cannot open it, the message names its owner and the command that fixes it.
-6. **Decided for this phase:** a card that goes in during a render is copied, its analysis is refused, and a person runs it afterwards. Only people start renders now. This is to be looked at again before anything starts renders by itself.
+6. **Decided for this phase:** a card that goes in during a render is copied, its analysis is refused, and a person runs it afterwards. Only people start renders now. This is to be looked at again before anything starts renders by itself, which the Edit view needs ([ADR-0043](adr/0043-an-edit-reads-the-raw-for-tones-and-the-jpg-for-shape.md) §4).
 
 ## 7. When something fails
 

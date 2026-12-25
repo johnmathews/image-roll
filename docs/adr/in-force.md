@@ -69,11 +69,11 @@
 
 - A kept shot can hold 1 to 5 stars (`shots.rating`), and no other shot holds any: clearing a keep clears them, they change only under review, and an undo restores the keep and the stars together. Promote writes `<file>.<ext>.xmp` with `xmp:Rating` beside each RAW, rendered and video file of a rated keeper in the staging copy, never beside an original; a Live Photo's video gets none. A shot with its own catalogued `.xmp` gets none and reaches Immich unrated. The generated sidecars are not catalogued, and the archive deletes them from `30_done/`. Schema 7 is one-way. (0022)
 
-- The first Edit view (not built yet, #14) edits a shot's JPG or HEIC; a RAW alone shows Edit switched off. An edited render goes to Immich as its own asset, stacked on the shot's originals with the render as cover, and carries the roll's tag; the originals go to Immich unchanged and stay in `library/`. (0023, 0024)
+- The Edit view is not built yet (#14). An edited render goes to Immich as its own asset, stacked on the shot's originals with the render as cover, and carries the roll's tag; the originals go to Immich unchanged and stay in `library/`. (0023)
 
 - The reviewer's preferences, such as the depth overlay's colours (`depth_colours`: `hues` by default, or `ramp`), belong to the account: the catalogue's `preferences` table holds one row per preference set, and every browser reads the same value through `GET` and `PUT /api/preferences`. The names, values and defaults are in `image_roll.catalogue.preferences`, never in the schema, so a new one needs no migration. A change is all or none, and a name or value not taken is `422 preference_invalid`. The theme stays per browser. Schema 8 is one-way. (0030)
 
-- **In force:** 0007, 0011, 0013, 0016, 0017, 0020, 0022, 0023, 0024, 0030
+- **In force:** 0007, 0011, 0013, 0016, 0017, 0020, 0022, 0023, 0030
 
 ## 6. Versions
 
@@ -101,6 +101,8 @@
 
 - An edit list is identified by the SHA-256 of the original it was made on, and a render by that checksum and its recipe. Neither is tied to a shot, a file row or a roll, so retiring a roll deletes no edit list. Cached render files can be rebuilt and are never the only copy of anything. The render cache is built ([render.md](../render.md) §2). The edit list is not: the Edit view (#14) designs its table. (0031)
 
+- An edit reads the RAW when it has a preset or changes the tones: exposure, contrast, a curve, black and white points. An edit of the shape alone (crop, straightening, perspective) reads the JPG or HEIC. A shot with one of the two uses what it has, and one without a RAW takes no preset. A shot has one edit list, which belongs to the checksum of its RAW, or of its JPG or HEIC when it has no RAW, and names the file it reads. A preset is offered only for its own camera and recipe. (0043)
+
 - darktable, pinned at 5.8.0 with one full, explicit recipe, renders RAW files to a 16-bit TIFF. image-roll's own code applies the LUTs to it, and rawpy stays for previews. An engine upgrade means a refit of the matching LUT. Renders run one at a time and never beside an analysis. On the guest this recipe took about 30 s a photo inside a limit of 2200 MB, and the review app stayed quick, so the memory is enough. Applying a LUT to a roll's photos is not built yet (#94). ([render.md](../render.md).) (0032)
 
 - One recipe renders every camera's RAW files: twelve modules, lens correction among them, with empty parameters where darktable works the settings out from the file. Its automatic presets are off and its resource level is pinned. A render's identity is a hash of the recipe, the options and the engine's version, so any change makes another render and needs a refit of the matching LUT. ([render.md](../render.md) §3.) (0033)
@@ -123,5 +125,6 @@
 
 - image-roll does not copy Lightroom's local effects, and does not set a photo's black and white points or a tone curve by itself. Both were tried and gained too little or did harm. Black and white points and a curve that a person sets are on the preset (0041, 0042), and for one photo they belong to the Edit view (#14). ([matching.md](../matching.md) §4.4.) (0040)
 
-- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042
+- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043
 - **In force in part:** 0034
+- **Superseded:** 0024

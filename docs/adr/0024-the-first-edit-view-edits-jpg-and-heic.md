@@ -1,6 +1,6 @@
 # The first Edit view edits JPG and HEIC only
 
-**Status:** accepted (2026-12-16). Nothing is built yet: the Edit view is #14.
+**Status:** superseded by [ADR-0043](0043-an-edit-reads-the-raw-for-tones-and-the-jpg-for-shape.md) (2026-12-25). It was accepted on 2026-12-16, and nothing was built on it.
 
 This is a point-in-time decision record. It is not kept in step with the code.
 
