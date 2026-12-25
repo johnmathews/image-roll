@@ -2,7 +2,7 @@
 
 **Question:** how does a person set a curve with up to 5 points, and the black and white points, with one control for a preset (the DefineScreen) and for one photo (the Edit view)? These stay as they are: both views' layouts ([261225-preset-sliders](../261225-preset-sliders/README.md) B, [261216-edit-view](../261216-edit-view/README.md) 1A), the three sliders' formula ([ADR-0039](../../../../docs/adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md)), and every colour role.
 
-**Status:** John picked 1B on 2026-12-25. Question 2 (2A or 2B) is open. Nothing is built.
+**Status:** John picked 1B and 2A on 2026-12-25. Nothing is built.
 
 **Link:** https://claude.ai/artifact/6UvaPYBTzXbGc6XCw2NL3b (private, created 2026-12-25; slug `2c63cad1-fdd8-43d2-89e6-0efdd643db1a`).
 
@@ -115,7 +115,7 @@ No photograph is loaded. The scenes, the presets and the settings are made up. A
 1. **1B, two tabs, Sliders and Curve,** picked by John on 2026-12-25: "from the mockup, 1B is better than 1A".
    - The text above recommended A, because B's curve shows its points alone. To answer that in the build: the Curve tab says so when the sliders are moved, so a straight curve is never the whole story.
    - Saved sliders stay as they are.
-2. **Pending:** 2A or 2B.
+2. **2A, a grey picture in the photo's place,** picked by John on 2026-12-25.
 
 ## Rounds
 
