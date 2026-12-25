@@ -121,16 +121,18 @@ def _read(path: Path, file: TextIO) -> Lut:
     return Lut(np.frombuffer(values, dtype=np.float32).reshape(size, size, size, 3), title)
 
 
-def write_cube(path: Path, lut: Lut) -> None:
+def write_cube(path: Path, lut: Lut, *, note: str = "") -> None:
     """Write a LUT as a ``.cube`` file in one step, replacing the file at ``path``.
 
-    It is written beside its place and renamed, so no reader finds half a table.
+    It is written beside its place and renamed, so no reader finds half a table. ``note`` is for
+    whoever opens the file: a program passes over it.
     """
+    remark = f"# {' '.join(note.split())}\n" if note else ""
     title = " ".join(lut.title.replace('"', "'").split())
     rows = lut.table.reshape(-1, 3).tolist()
     head = f'TITLE "{title}"\nLUT_3D_SIZE {lut.size}\n'
     nodes = (f"{red:.8f} {green:.8f} {blue:.8f}\n" for red, green, blue in rows)
-    write_whole(path, chain([head], nodes), failure=CubeError)
+    write_whole(path, chain([remark, head], nodes), failure=CubeError)
 
 
 def _malformed(path: Path, problem: str) -> CubeError:

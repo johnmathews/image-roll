@@ -3,6 +3,9 @@
 Every group of photos is judged by a LUT that was fitted to the other groups. The LUT that is
 kept is fitted to all of them. With a preset, its chart is applied first and the fit corrects
 what comes out. So a colour that no photo shows follows the chart. ``docs/matching.md`` §2.
+
+Before the LUT every photo gets a change of its own, by a rule that is learned with the LUT and
+from the same photos (:mod:`image_roll.lut.own_change`).
 """
 
 from __future__ import annotations
@@ -20,20 +23,33 @@ from image_roll.lut.files import write_whole
 from image_roll.lut.fit import NODES, Coverage, Evidence, fit_lut, followed_by, seen_through
 from image_roll.lut.groups import SAME_SCENE, Group, check_enough, scenes_among
 from image_roll.lut.matching import Camera, FittedLut, Photo, Seen, one_kind
+from image_roll.lut.own_change import (
+    FEWEST_SCENES,
+    NO_CHANGE,
+    Change,
+    Lesson,
+    Rule,
+    learn_rule,
+)
 from image_roll.lut.pair import FRAME
 from image_roll.lut.pairs import Pairs
 from image_roll.lut.validate import Compared, PhotoReport, Tally, Verdict, compare_pair, limits
 
 type Say = Callable[[str], None]
 
-_FORMAT = 2
+#: 2 had no change of a photo before the LUT.
+_FORMAT = 3
+#: The steps of the tables a rule is learned with. ``docs/matching.md`` §4.3 has what it costs.
+_LEARNING_NODES = 17
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class Fold:
-    """A LUT with the photos it was fitted to, so that it can only judge others."""
+    """A LUT and a rule with the photos both are from, so that they can only judge others."""
 
     lut: Lut
+    #: ``None`` when too few scenes were there to learn one.
+    rule: Rule | None
     fitted: tuple[Photo, ...]
     coverage: Coverage
 
@@ -68,6 +84,8 @@ class FolderFit:
         self._pairs = pairs
         self._nodes = nodes
         self._evidence: dict[str, Evidence] = {}
+        self._lessons: dict[str, Lesson] = {}
+        self._learns = False
         #: The photos with an export that cannot be used, and why.
         self.refused: dict[str, Refusal] = {}
 
@@ -77,17 +95,26 @@ class FolderFit:
             for photo in group.photos:
                 if photo.name not in self._exports.exports:
                     continue
+                export = self._exports.exports[photo.name]
                 try:
-                    found = self._pairs.evidence(photo, self._exports.exports[photo.name])
+                    found = self._pairs.evidence(photo, export)
+                    places = self._pairs.places(photo, export)
                 except LutError as error:
                     self.refused[photo.name] = Refusal.of(error)
                     continue
                 self._evidence[photo.name] = found
+                self._lessons[photo.name] = Lesson(self._pairs.tones(photo), places)
                 say(
                     f"{photo.name}: read. Left out of the fit: {found.left_out_edges:.0%} near "
                     f"edges and {found.left_out_clipped:.0%} clipped."
                 )
         check_enough(scenes_among(self._groups, self._evidence))
+        # The LUT for use sees more scenes than any that judges. With a rule in it alone, nobody
+        # would know what the rule is worth.
+        self._learns = all(
+            scenes_among(self._without(group), self._evidence) >= FEWEST_SCENES
+            for group in self._groups
+        )
 
     def judge(
         self, *, done: Collection[str] = (), on_fit: Callable[[], None] = lambda: None
@@ -105,14 +132,18 @@ class FolderFit:
             if not waiting:
                 continue
             on_fit()
-            fold = self._fitted([other for other in self._groups if other is not group])
+            fold = self._fitted(self._without(group))
             for photo in waiting:
                 yield photo, self.compare(photo, fold)
 
     def compare(self, photo: Photo, fold: Fold) -> Compared:
         fold.check_unseen(photo)
+        change = NO_CHANGE
+        if fold.rule is not None:
+            change = fold.rule.change_for(self._lessons[photo.name].tones)
         found = compare_pair(
             self._pairs.render(photo),
+            change,
             self._pairs.laid(photo, self._exports.exports[photo.name]),
             fold.lut,
             None if self._chart is None else self._chart.lut,
@@ -139,20 +170,39 @@ class FolderFit:
             tuple(sorted(self.refused)),
             whole.coverage,
             () if self._chart is None else self._chart.remarks,
+            whole.rule,
         )
+
+    def _without(self, group: Group) -> list[Group]:
+        return [other for other in self._groups if other is not group]
 
     def _fitted(self, groups: Sequence[Group]) -> Fold:
         photos = tuple(
             photo for group in groups for photo in group.photos if photo.name in self._evidence
         )
-        evidence = [self._evidence[photo.name] for photo in photos]
+        lessons = [self._lessons[photo.name] for photo in photos]
+        rule = None
+        if self._learns:
+            # Every round needs a LUT, and a small table teaches the rule as much as a large one.
+            nodes = min(_LEARNING_NODES, self._nodes)
+            rule = learn_rule(lessons, lambda changes: self._lut(photos, changes, nodes)[0])
+        changes = [rule.change_for(each.tones) if rule else NO_CHANGE for each in lessons]
+        lut, evidence = self._lut(photos, changes, self._nodes)
+        return Fold(lut, rule, photos, Coverage.of(evidence))
+
+    def _lut(
+        self, photos: Sequence[Photo], changes: Sequence[Change], nodes: int
+    ) -> tuple[Lut, list[Evidence]]:
+        """The LUT for when each photo is changed so first, and what it was fitted to."""
+        evidence = [
+            change.on_evidence(self._evidence[photo.name])
+            for photo, change in zip(photos, changes, strict=True)
+        ]
         if self._chart is None:
-            lut = fit_lut(evidence, title=self._exports.label, nodes=self._nodes)
-        else:
-            chart = self._chart.lut
-            correction = fit_lut([seen_through(e, chart) for e in evidence], nodes=self._nodes)
-            lut = followed_by(chart, correction, title=self._exports.label)
-        return Fold(lut, photos, Coverage.of(evidence))
+            return fit_lut(evidence, title=self._exports.label, nodes=nodes), evidence
+        chart = self._chart.lut
+        correction = fit_lut([seen_through(each, chart) for each in evidence], nodes=nodes)
+        return followed_by(chart, correction, title=self._exports.label), evidence
 
 
 # --- all folders in one go -------------------------------------------------------------------

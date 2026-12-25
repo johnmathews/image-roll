@@ -50,7 +50,7 @@ from image_roll.render import check as render_check
 from image_roll.render.recipe import RECIPE
 from image_roll.render.run import AREA, OUTSIDE
 from tests.lut.colours import film_look
-from tests.lut.scenes import develop, scene
+from tests.lut.scenes import RULE, develop, scene
 from tests.lut.test_charts import rolled_off
 from tests.presets.support import (
     NAMES,
@@ -383,10 +383,11 @@ def test_a_verdict_is_never_shown_under_other_limits(
     assert check.keys.isdisjoint(before.keys), "the maps show where a photo is over a mark"
 
 
-def test_results_of_the_first_attempt_are_not_read(shoot: Shoot) -> None:
+@pytest.mark.parametrize("form", [1, 2])
+def test_results_of_an_older_form_are_not_read(shoot: Shoot, form: int) -> None:
     path = shoot.settings.preset_check / "check.json"
     record = json.loads(path.read_text())
-    path.write_text(json.dumps({**record, "format": 1}))
+    path.write_text(json.dumps({**record, "format": form}))
 
     with pytest.raises(PresetCheckError, match="another version of image-roll wrote it"):
         read_check(shoot.settings)
@@ -394,6 +395,36 @@ def test_results_of_the_first_attempt_are_not_read(shoot: Shoot) -> None:
 
     assert any("Every photo is judged again" in note for note in done.notes)
     assert preset(done.check, "Warm").state is State.PASSES
+
+
+def test_results_of_a_lut_alone_are_judged_again(
+    shoot: Shoot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The check before this one put the same LUT on every photo as it was: number 3."""
+    with monkeypatch.context() as before:
+        before.setattr(check_module, "_JUDGED_BY", 3)
+        old = shoot.check().check
+
+    check = _stopped_at_the_renders(shoot)
+
+    assert old.keys
+    assert {photo.state for each in check.presets for photo in each.photos} == {State.WAITING}
+    assert not old.keys & shoot.check().check.keys
+
+
+def test_a_photos_own_change_is_stored_with_its_figures(
+    shoot: Shoot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(folder_module, "FEWEST_SCENES", 4)
+    monkeypatch.setattr(folder_module, "learn_rule", lambda lessons, fit: RULE)
+    _new_export(shoot, "Warm", "P2")
+
+    check = shoot.check().check
+
+    changes = {each.result.change for each in preset(check, "Warm").photos if each.result}
+    assert len(changes) > 1
+    kept = [read_fitted(path) for path in luts_folder(shoot.settings).glob("*/preset.cube")]
+    assert {each.preset: each.rule for each in kept if each.rule is not None} == {"Warm": RULE}
 
 
 def test_a_fit_that_fails_leaves_its_reason_and_no_verdict(

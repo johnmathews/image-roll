@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from image_roll.config import Settings
+from image_roll.lut.own_change import Change
 from image_roll.presets.errors import PresetCheckError
 from image_roll.presets.record import (
     GONE_AFTER,
@@ -27,6 +28,7 @@ from image_roll.presets.record import (
 )
 
 NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
+OWN = Change(0.21, 0.9)
 
 
 @pytest.fixture
@@ -58,7 +60,7 @@ def test_a_presets_state_is_its_verdict_or_why_it_has_none() -> None:
 
 
 def result(typical: float, worst: float) -> Result:
-    return Result("a" * 64, 6, 4, typical, worst, 1, 1, 0, 0, (), SpotOff(0, 0, 0, 0))
+    return Result("a" * 64, 6, 4, typical, worst, 1, 1, 0, 0, (), SpotOff(0, 0, 0, 0), OWN)
 
 
 def test_one_bad_photo_fails_a_preset_whatever_the_others_do() -> None:
@@ -102,7 +104,7 @@ def test_no_check_is_no_error(settings: Settings) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["", "{", "[]", '{"format": 1}', '{"format": 2}', '{"format": 2, "started": "yesterday"}'],
+    ["", "{", "[]", '{"format": 1}', '{"format": 3}', '{"format": 3, "started": "yesterday"}'],
 )
 def test_a_file_that_is_no_good_is_said(settings: Settings, text: str) -> None:
     (settings.preset_check / "check.json").write_text(text)

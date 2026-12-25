@@ -859,6 +859,7 @@ What the last `image-roll presets check` found ([presets.md](presets.md) §7), f
 | `within`, `seen`, `over` | the shares of what was judged with a score within `limits.typical`, up to `limits.worst`, and over that |
 | `kinds` | the kinds of colour in the photo, the furthest off first. `direction` is `null` when image-roll is off in no one direction |
 | `spot` | the place furthest off: its middle and its side, in shares of the photo |
+| `change` | the photo's own change before the LUT: `stops` of exposure, and `contrast` as a factor. 0 and 1 are no change ([matching.md](matching.md) §4.3). The app does not show it |
 
 A picture is asked for by a result's `key` and a `kind`:
 

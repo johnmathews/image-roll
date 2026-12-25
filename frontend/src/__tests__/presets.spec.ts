@@ -43,6 +43,7 @@ const result = (letter: string, overrides: Partial<PresetResult> = {}): PresetRe
   over: 0,
   kinds: [{ name: 'blues', typical: 0.6, direction: null }],
   spot: { across: 0.3, down: 0.6, side: 0.06, mean: 1.5 },
+  change: { stops: 0.1, contrast: 0.95 },
   ...overrides,
 })
 

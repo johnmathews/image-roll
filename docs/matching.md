@@ -1,6 +1,6 @@
 # Fitting a preset's LUT and judging it
 
-**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 ([tests](../tests/lut/)), with §2 and §4 measured on 75 pairs of John's photos and Lightroom exports, and §7 on 17. The figures in §5.1 to §5.4 are from 2026-12-23, from public sample photos with the camera's own JPG in Lightroom's place. **Supersedes:** none. **Covers:** `fit.py`, `pair.py`, `pairs.py`, `groups.py`, `folder.py`, `exports.py`, `matching.py`, `validate.py` and `words.py` in `src/image_roll/lut/`.
+**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 ([tests](../tests/lut/)), with §2 and §4 measured on 75 pairs of John's photos and Lightroom exports, and §7 on 17. The figures in §5.1 to §5.4 are from 2026-12-23, from public sample photos with the camera's own JPG in Lightroom's place. **Supersedes:** none. **Covers:** `fit.py`, `own_change.py`, `pair.py`, `pairs.py`, `groups.py`, `folder.py`, `exports.py`, `matching.py`, `validate.py` and `words.py` in `src/image_roll/lut/`.
 
 > Purpose
 >
@@ -35,13 +35,14 @@ image-roll lut fit <raws> <renders> <exports> --out <luts>
 
 | Where | Time | Peak memory of the process |
 | --- | --- | --- |
-| John's Mac | 475 s | 1072 MB |
-| Linux on it, with 2 cores, 2200 MB and no swap, as on the guest | 596 s | 619 MB, and nothing was killed |
+| John's Mac | 579 s | 1091 MB |
+| John's Mac, before each photo had its own change (§4.3), at the same time | 492 s | 1115 MB |
+| Linux on it, with 2 cores, 2200 MB and no swap, as on the guest, also before | 596 s | 619 MB, and nothing was killed |
 
-- **Time.** Most of it is reading and reducing: 5 s for a render with its export, and 3 s for each other export of that photo. A fit takes 1 to 3 s and a comparison 1.5 s.
+- **Time.** Most of it is reading and reducing: 5 s for a render with its export, and 3 s for each other export of that photo. A fit takes 1 to 3 s, learning its rule 2 to 3 s more, and a comparison 1.5 s.
 - **Disk.** The reduced pictures take 45 MB a photo while the command runs, so 680 MB for 15 photos. Those of the exports go after each preset.
-- **Same figures.** Both runs gave the same two figures for all 90 photos, and so did `presets check`.
-- **Not measured:** the guest, whose cores are slower, and reading real renders. The renders here were made up at full size from the reduced renders of the older recipe.
+- **Same figures.** Before each photo had its own change, the Mac, Linux and `presets check` gave the same two figures for all 90 photos.
+- **Not measured:** the guest, whose cores are slower, and Linux since each photo has its own change.
 
 ## 2. One LUT per preset, judged by the other photos
 
@@ -53,13 +54,15 @@ A LUT holds for one preset, one camera, by the make and model in the EXIF, and o
    - the SHA-256 of the `.cube` file
    - the photos of the fit by group, each by name, checksum and capture time, and the photos left out
    - which colours the photos showed, and the remarks on the chart
-3. **What is refused:** a render by another recipe, a photo from another camera, photos of two cameras in one fit, one RAW file under two names, and a LUT without its own record or with one of the first form.
+   - the rule for each photo's own change before the LUT (§4.3), or that there is none
+3. **What is refused:** a render by another recipe, a photo from another camera, photos of two cameras in one fit, one RAW file under two names, a LUT without its own record or with one of an earlier form, and a record that does not say whether there is a rule.
+4. **The `.cube` file alone is not the whole preset** when there is a rule. A program that loads only the file leaves out the first step. The file says so in a comment at its head, and `fit` says so when it is done.
 
 **Which photos judge.** A LUT says nothing about how good it is on a photo it was fitted to, or on another photo of the same scene. The rule looks at no picture and no result:
 
 1. Photos taken within five minutes of one another are one scene. It is a chain: three photos four minutes apart are one.
 2. The scenes are dealt into **five groups**, the one with the most photos first, and among equals the one with the lowest SHA-256. Each goes to the group with the fewest photos so far.
-3. A group is judged by a LUT that was fitted to the other four. The code that compares refuses a LUT that saw the photo, or one taken within five minutes of it.
+3. A group is judged by a LUT and a rule (§4.3) that were both learned from the other four. The code that compares refuses a LUT that saw the photo, or one taken within five minutes of it.
 4. The LUT that is written is fitted to **all** photos. No photo is left to judge that one. Its figures are those of the five.
 5. The groups are the same for every preset, also when an export is missing.
 
@@ -149,23 +152,57 @@ Three ways, on 15 photos with each of John's first five presets, in the five gro
 
 ### 4.2 John's first five presets on the present recipe
 
-Measured on 2026-12-25 on John's Mac, on 15 photos each, after the limits of §5 were set. The figures are the middle one of the 15 photos.
+Measured on 2026-12-25 on John's Mac, on 15 photos each, after the limits of §5 were set, and with each photo's own change (§4.3). The figures are the middle one of the 15 photos.
 
 | Folder | Median | 95th percentile | Photos that fail, of 15 | Verdict |
 | --- | --- | --- | --- | --- |
-| `no-preset` | 1.1 | 3.2 | 0 | passes |
-| black and white, toned | 1.5 | 3.9 | 0 | passes |
-| colour, creamy | 1.5 | 4.1 | 0 | passes |
-| colour, squeaky | 1.6 | 4.3 | 1 | passes |
-| colour, cool | 1.8 | 5.0 | 0 | passes |
-| black and white, strong | 1.3 | 5.7 | 4 | fails, none badly |
+| `no-preset` | 1.1 | 3.1 | 0 | passes |
+| black and white, toned | 1.4 | 3.7 | 0 | passes |
+| colour, creamy | 1.5 | 4.0 | 0 | passes |
+| colour, squeaky | 1.4 | 4.1 | 1 | passes |
+| colour, cool | 1.7 | 4.7 | 0 | passes |
+| black and white, strong | 1.1 | 6.1 | 2 | passes |
 
-1. **The strong one** fails on its worst spots: 10.7 to 13.5 on those four photos, and 10.0 to 12.3 with its chart alone. The correction does not help there.
+1. **The strong one passes with little to spare.** Its two photos that fail are at 8.5 and 8.8 in their worst spots, where 8 is allowed. Three others are between 7 and 8. One more photo may fail, and two more would fail the preset.
 2. **Every preset carries the remark** that its settings depend on what lies round a colour ([presets.md](presets.md) §3 item 5).
+
+### 4.3 Each photo's own change
+
+A LUT does the same to every photo. Lightroom's Highlights and Shadows do not: how much they do to a colour depends on the photo it is in. Most of what that leaves is a change of the whole photo's exposure and contrast. So each photo gets such a change before the LUT ([ADR-0038](adr/0038-each-photo-gets-its-own-change-before-the-lut.md)).
+
+1. **The change** is exposure in stops, in linear light, and then contrast, as a factor about an encoded value of 0.45. It does the same to each channel.
+2. **What tells how large it is:** two figures of the render, so a photo to come needs no export. The first is the brightness that a quarter of the photo is over, in stops. The second is the standard deviation of the brightness, in stops too.
+3. **A full picture and its reduced form give the same figures**, because both are averaged to about 1,000 pixels first. On 17 real renders the two lay within 0.00001 stops, and the tests allow 0.001.
+4. **How the rule is learned.** Four rounds, each with these steps:
+   - fit a LUT with the changes that the rule makes so far
+   - look up, for each photo, the change that brings that LUT's result closest to the export
+   - fit the rule to those changes, held back toward doing nothing
+
+   The LUT that is kept, or that judges, is then fitted once more with the rule's changes made. What all photos need alike is left to the LUT.
+5. **The bounds.** A change stays within 0.6 stops either way and a contrast of 0.7 to 1.4. The best changes for the 75 pairs of a photo and a preset went from -0.4 to +0.6 stops and from 0.85 to 1.37. The bounds are the widest of these, and as far the other way. A photo unlike all of the fit gets a change at a bound at most.
+6. **Six scenes.** A rule has three numbers for the exposure, a middle and one for each figure, and three for the contrast. Each fit needs twice as many scenes as that. When one of the five fits has fewer, the folder gets no rule at all, and its photos go to the LUT as they are. A rule in the kept LUT alone would be one that no photo judged.
+7. **Learning is done on less.** The rounds use tables of 17 steps in place of 33, and 1,000 places a photo in place of 4,000. A fold then learns in 2.3 s in place of 9.9 s. Over 90 comparisons that moved no median by more than 0.16, no 95th percentile by more than 0.19, and no photo to the other side of a limit. Tables of 9 steps moved a median by 0.35, so they are not used.
+
+**What it does to John's 15 photos**, each judged by the other groups. The mean says how many times the limits of §5 a photo is at: the larger of median / 3 and 95th percentile / 8.
+
+| Folder | Photos that fail, without and with | Highest median | Highest 95th percentile | Mean |
+| --- | --- | --- | --- | --- |
+| `no-preset` | 0, 0 | 2.1, 2.0 | 4.3, 4.3 | 0.43, 0.43 |
+| black and white, toned | 0, 0 | 2.6, 3.0 | 8.0, 7.5 | 0.57, **0.60** |
+| colour, creamy | 0, 0 | 2.6, 2.2 | 5.5, 4.3 | 0.56, 0.53 |
+| colour, squeaky | 1, 1 | 3.8, 3.3 | 7.1, 6.3 | 0.62, 0.60 |
+| colour, cool | 0, 0 | 2.9, 2.4 | 6.0, 5.7 | 0.65, 0.62 |
+| black and white, strong | **4, 2** | 4.3, 2.8 | 13.5, 8.8 | 0.88, 0.79 |
+
+- **How large the changes were:** from -0.33 to +0.38 stops and from 0.84 to 1.18 in contrast, so no photo reached a bound. With no preset they were 0.04 stops at most.
+- **Not every photo gains.** With the strong preset one photo went from 0.9 and 4.5 to 2.7 and 8.5, and so from a pass to a fail. The rule made it 0.33 stops darker, which is too much. The toned one is a little worse on average.
+- **What is left** is what a preset does to one place in a photo and not to another. No change of a whole photo can follow that.
+
+**On other groups.** The method was chosen with the scenes dealt into five groups in three other ways. Of those 225 pairs, 16 fail without a change, 12 with a rule on the first figure alone and 6 with a rule on both. The strong preset fails 1 photo each time with the rule.
 
 ## 5. What is measured
 
-**What is compared:** the render with the LUT on it, beside Lightroom's export. Both pictures are reduced to about 1,920 pixels on the long side when they are read, the LUT is applied, and then both are laid on one another and averaged by 2 again, as in §3.
+**What is compared:** the render with its own change and then the LUT on it, beside Lightroom's export. Both pictures are reduced to about 1,920 pixels on the long side when they are read, the change and the LUT are applied, and then both are laid on one another and averaged by 2 again, as in §3.
 
 **What is left out:**
 
@@ -190,7 +227,7 @@ Every stored result names the limits it was judged by. A change of one makes the
 3. While photos are still to be judged there is no verdict, unless they can no longer change it.
 4. When no photo at all was compared there is no verdict either, and the reason stands in its place.
 
-**Per photo** the report gives the two figures, the same before the fit (with the chart alone, or with no LUT for `no-preset`), the kinds of colour with the direction each is off, and the worst place.
+**Per photo** the report gives the two figures, the photo's own change (§4.3), the two figures before the fit (with the chart alone, or with no LUT for `no-preset`, and without the change), the kinds of colour with the direction each is off, and the worst place.
 
 **Why a photo fails** is told apart:
 
@@ -255,15 +292,16 @@ The recipe has no noise reduction, and the exports have it off. Measured with si
 ### 5.4 How little a few photos prove
 
 1. A figure holds for the scenes it was measured on. John's 15 photos show 9 scenes.
-2. A pass says that four in five photos like these come close. It allows a photo that is visibly off, and the page shows which.
-3. The three public X100VI samples show one scene. Fitted to two and judged on the third, they gave 1.1 and 2.5 against the camera's JPG. That is why no scene may be on both sides.
-4. Nine scenes from several Fujifilm cameras, each judged by a LUT fitted to the other eight, against the cameras' JPGs: medians from 1.1 to 5.2, 95th percentiles from 2.3 to 17. The camera's JPG is not Lightroom. Its processing also changes a photo locally, which a LUT cannot follow.
+2. **The rule for each photo's own change** (§4.3) stands on even less: four slopes from 9 scenes of one camera. That it was chosen on these photos makes its figures look better than they would on others. More scenes, above all dark and very contrasty ones, are what would show its worth.
+3. A pass says that four in five photos like these come close. It allows a photo that is visibly off, and the page shows which.
+4. The three public X100VI samples show one scene. Fitted to two and judged on the third, they gave 1.1 and 2.5 against the camera's JPG. That is why no scene may be on both sides.
+5. Nine scenes from several Fujifilm cameras, each judged by a LUT fitted to the other eight, against the cameras' JPGs: medians from 1.1 to 5.2, 95th percentiles from 2.3 to 17. The camera's JPG is not Lightroom. Its processing also changes a photo locally, which a LUT cannot follow.
 
 ## 6. The report file
 
 | Field | Holds |
 | --- | --- |
-| `format` | 2 |
+| `format` | 3 |
 | `limits` | `typical` and `worst` of a pass, the same under `badly`, and `one_in` |
 | `frame_left_out` | the border left out, as a share of the long side |
 | `camera`, `recipe`, `engine_version` | what the LUTs hold for |
@@ -271,10 +309,11 @@ The recipe has no noise reduction, and the exports have it off. Measured with si
 | `presets[]` | `preset` (`null` for `no-preset`), `verdict` (`passes`, `fails` or `null`), `count`, `not_passing`, `may_fail`, `remarks`, `photos`, and `unjudged`: each photo or file without figures by `name`, and the `reason` |
 | `presets[].photos[]` | `name`, `sha256`, `passes`, `badly`, `look`, `reasons`, and the fields below |
 | `score`, `chart_alone` | `median` and `p95` on one decimal, with the LUT, and before the fit |
-| `best_lut` | the same if every colour had the best answer one LUT can give in this photo |
+| `change` | the photo's own change before the LUT, on two decimals: `stops`, and `contrast` as a factor. 0 and 1 are no change |
+| `best_lut` | the same if every colour had the best answer one LUT can give in this photo, after its own change |
 | `broad` | the same for averages eight times as wide, where noise is gone |
 | `judged` | the share of the photo that was compared (§5) |
-| `covered` | the share of the photo whose colours the fit had seen |
+| `covered` | the share of the photo whose colours, after its own change, the fit had seen |
 | `kinds[]` | `name`, `share`, `median` and `direction`, such as "darker and bluer" |
 | `worst_spot` | its middle, `across` and `down`, and its `side`, as shares of the photo, and its `mean` difference |
 | `not_judged` | files that are in no preset's folder |

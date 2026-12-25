@@ -24,14 +24,15 @@ from numpy.typing import NDArray
 from image_roll.lut.errors import LutError, PairError, ScratchError
 from image_roll.lut.fit import Evidence, gather
 from image_roll.lut.matching import Photo, check_same_photo
-from image_roll.lut.pair import FRAME, Mask, Picture, align, reduce_picture
+from image_roll.lut.own_change import Places, Tones, tones_of
+from image_roll.lut.pair import FRAME, Mask, Picture, align, halve, reduce_picture
 from image_roll.lut.tiff import read_rgb16
 
 type Pixels = NDArray[np.uint16]
 
 #: Goes up when a picture is reduced or a pair is laid on one another in another way, so that no
 #: older file is taken for one of now.
-_FORM = 1
+_FORM = 2
 _OURS = re.compile(r"\.?(render|export)-[0-9a-f]{64}\.[a-z.0-9]+")
 #: The share of a photo inside the frame that the export may lack. Real pairs lack nothing: they
 #: move by less than the frame is wide.
@@ -56,11 +57,22 @@ class Pairs:
 
     def render(self, photo: Photo) -> Pixels:
         """A photo's render at the fine size."""
-        return self._reduced(photo).pixels
+        pixels: Pixels = self._reduced(photo, ("pixels",))["pixels"]
+        return pixels
+
+    def tones(self, photo: Photo) -> Tones:
+        """The two figures of a photo's render that its own change is told by."""
+        light, spread = self._reduced(photo, ("tones",))["tones"]
+        return Tones(float(light), float(spread))
+
+    def places(self, photo: Photo, export: Path) -> Places:
+        """The colours at some places of the photo, in its render and in its export."""
+        found = self._pair(photo, export, ("render_places", "export_places"))
+        return Places(found["render_places"], found["export_places"])
 
     def evidence(self, photo: Photo, export: Path) -> Evidence:
         """What the pair shows. ``LutError`` when the two cannot be compared."""
-        found = self._pair(photo, export)
+        found = self._pair(photo, export, ("colours", "wanted", "weight", "clipped", "left_out"))
         return Evidence(
             found["colours"],
             found["wanted"],
@@ -70,7 +82,7 @@ class Pairs:
         )
 
     def laid(self, photo: Photo, export: Path) -> Laid:
-        found = self._pair(photo, export)
+        found = self._pair(photo, export, Laid.__slots__)
         return Laid(found["export"], found["inside"])
 
     def forget(self, *, renders: bool = False) -> None:
@@ -82,17 +94,17 @@ class Pairs:
                 if named and named[1] in kinds and not path.is_dir():
                     path.unlink(missing_ok=True)
 
-    def _reduced(self, photo: Photo) -> _Reduced:
+    def _reduced(self, photo: Photo, fields: Collection[str]) -> Mapping[str, Any]:
         path = self._folder / f"render-{_key(photo.render.sha256, photo.render.recipe)}.npz"
-        found = _load(path, _Reduced.FIELDS)
+        found = _load(path, fields)
         if found is None:
-            found = _Reduced.of(reduce_picture(read_rgb16(photo.render.path), clipping=True)).data
+            found = _in_file(reduce_picture(read_rgb16(photo.render.path), clipping=True))
             _save(path, found)
-        return _Reduced(found)
+        return found
 
-    def _pair(self, photo: Photo, export: Path) -> Mapping[str, Any]:
+    def _pair(self, photo: Photo, export: Path, fields: Collection[str]) -> Mapping[str, Any]:
         path = self._folder / f"export-{_key(photo.render.sha256, photo.render.recipe, export)}.npz"
-        found = _load(path, ("colours", "wanted", "weight", "clipped", "left_out", *Laid.__slots__))
+        found = _load(path, fields)
         if found is None:
             found = self._read_pair(photo, export)
             _save(path, found)
@@ -100,52 +112,48 @@ class Pairs:
 
     def _read_pair(self, photo: Photo, export: Path) -> dict[str, Any]:
         check_same_photo(photo, export)
-        first = self._reduced(photo).picture
+        first = _from_file(self._reduced(photo, _PICTURE))
         second = reduce_picture(read_rgb16(export), clipping=True, step=first.step)
         alignment = align(first, second, photo.name)
         brought, inside = alignment.bring(second.colours, first.colours.shape)
         _check_whole(photo.name, inside)
         evidence = gather(first, second, alignment, photo.name, laid=(brought, inside))
+        judged = halve(inside[..., None].astype(np.float32))[..., 0] == 1
+        places = Places.among(halve(first.colours)[judged], halve(brought)[judged])
         return {
             "colours": evidence.colours,
             "wanted": evidence.wanted,
             "weight": evidence.weight,
             "clipped": evidence.clipped,
             "left_out": np.array([evidence.left_out_edges, evidence.left_out_clipped]),
+            "render_places": places.render,
+            "export_places": places.export,
             "export": _in_16_bits(brought),
             "inside": inside,
         }
 
 
-@dataclass(frozen=True, slots=True, eq=False)
-class _Reduced:
-    """A reduced picture as it is kept: its colours take half the room in 16 bits."""
+#: What the file of a reduced render holds of the picture itself.
+_PICTURE = ("pixels", "black", "white", "facts")
 
-    data: Mapping[str, Any]
 
-    FIELDS = ("pixels", "black", "white", "facts")
+def _in_file(picture: Picture) -> dict[str, Any]:
+    """A reduced render as it is kept: its colours take half the room in 16 bits."""
+    pixels = _in_16_bits(picture.colours)
+    tones = tones_of(pixels)
+    return {
+        "pixels": pixels,
+        "black": picture.black,
+        "white": picture.white,
+        "facts": np.array([picture.step, *picture.size]),
+        "tones": np.array([tones.light, tones.spread]),
+    }
 
-    @classmethod
-    def of(cls, picture: Picture) -> _Reduced:
-        return cls(
-            {
-                "pixels": _in_16_bits(picture.colours),
-                "black": picture.black,
-                "white": picture.white,
-                "facts": np.array([picture.step, *picture.size]),
-            }
-        )
 
-    @property
-    def pixels(self) -> Pixels:
-        pixels: Pixels = self.data["pixels"]
-        return pixels
-
-    @property
-    def picture(self) -> Picture:
-        step, width, height = (int(each) for each in self.data["facts"])
-        colours = (self.pixels / np.float32(_WHITE)).astype(np.float32)
-        return Picture(colours, step, (width, height), self.data["black"], self.data["white"])
+def _from_file(found: Mapping[str, Any]) -> Picture:
+    step, width, height = (int(each) for each in found["facts"])
+    colours = (found["pixels"] / np.float32(_WHITE)).astype(np.float32)
+    return Picture(colours, step, (width, height), found["black"], found["white"])
 
 
 def _check_whole(name: str, inside: Mask) -> None:

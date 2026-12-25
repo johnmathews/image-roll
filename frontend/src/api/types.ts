@@ -649,6 +649,8 @@ export interface PresetResult {
   kinds: PresetKind[]
   /** The place furthest off, in shares of the picture. */
   spot: { across: number; down: number; side: number; mean: number }
+  /** The photo's own change before the LUT: exposure in stops, and contrast as a factor. */
+  change: { stops: number; contrast: number }
 }
 
 export interface PresetPhoto {

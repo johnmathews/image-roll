@@ -3,7 +3,8 @@
 A LUT turns our rendering of a camera's RAW files into what the editor exports with one preset,
 or with none. It holds for one camera, by make and model, and for one recipe. Both are recorded
 in a file beside the ``.cube`` file, with the photos it was fitted to and the groups they were
-judged in.
+judged in. The rule for each photo's own change before the LUT is there too, so the ``.cube``
+file alone is not the whole preset.
 
 The render of a RAW file is found by the file's SHA-256 and the recipe, as the render stage
 names it. The editor's export has the RAW file's name. ``docs/matching.md`` §2.
@@ -29,6 +30,7 @@ from image_roll.lut.cube import Lut, read_cube, write_cube
 from image_roll.lut.errors import MatchError, PairError
 from image_roll.lut.files import write_whole
 from image_roll.lut.fit import Coverage
+from image_roll.lut.own_change import Rule
 from image_roll.lut.tiff import read_facts
 
 #: The folder of what was exported with no preset. Every other folder is named for its preset.
@@ -36,8 +38,9 @@ UNTOUCHED = "no-preset"
 #: The chart's file name. The editor keeps it, so it is the same in every folder of exports.
 CHART_NAME = "image-roll-chart.tif"
 
-#: 1 was one LUT for the camera, with every preset's LUT after it.
-_FORMAT = 2
+#: 1 was one LUT for the camera, with every preset's LUT after it. 2 had no change of a photo
+#: before the LUT.
+_FORMAT = 3
 _RENDER_NAME = re.compile(r"([0-9a-f]{64})\.([a-z]+-([^-]+)-[0-9a-f]{16})\.tif")
 _EXPORT_SUFFIXES = frozenset({".tif", ".tiff"})
 _NAMES_SHOWN = 5
@@ -321,8 +324,12 @@ class FittedLut:
     groups: tuple[tuple[Seen, ...], ...]
     #: Photos with an export that could not be used, by name.
     left_out: tuple[str, ...]
+    #: The colours the photos showed, after their own changes.
     coverage: Coverage
     remarks: tuple[str, ...]
+    #: Gives each photo its change before the LUT. ``None`` when the photos were too few for one,
+    #: and then a photo goes to the LUT as it is.
+    rule: Rule | None
 
     def check(self, render: Render) -> None:
         """Raise ``MatchError`` unless the LUT holds for this render."""
@@ -356,7 +363,12 @@ def write_fitted(path: Path, fitted: FittedLut) -> None:
     """Write the ``.cube`` file and its record. The record goes last and names the LUT's bytes,
     so a run that was cut short leaves nothing that is taken for a whole one."""
     record_path(path).unlink(missing_ok=True)
-    write_cube(path, fitted.lut)
+    # Another program reads only the table.
+    note = (
+        "This is not the whole preset. image-roll first changes the exposure and the contrast of "
+        f"each photo, by the rule in {record_path(path).name}."
+    )
+    write_cube(path, fitted.lut, note="" if fitted.rule is None else note)
     record = {
         "format": _FORMAT,
         "preset": fitted.preset,
@@ -367,6 +379,7 @@ def write_fitted(path: Path, fitted: FittedLut) -> None:
         "groups": [[_seen_out(each) for each in group] for group in fitted.groups],
         "left_out": list(fitted.left_out),
         "remarks": list(fitted.remarks),
+        "own_change": None if fitted.rule is None else fitted.rule.to_json(),
         "colours_covered": round(fitted.coverage.share, 4),
         "covered": base64.b64encode(np.packbits(fitted.coverage.cells).tobytes()).decode(),
     }
@@ -387,10 +400,20 @@ def read_fitted(path: Path) -> FittedLut:
         raise MatchError(f"{record_path(path)} is damaged: {error}.", hint=_FIT_AGAIN) from error
     lut = read_cube(path)
     try:
-        if record["format"] != _FORMAT or record["cube_sha256"] != _sha256(path):
+        if record["format"] != _FORMAT:
             raise MatchError(
-                f"{record_path(path)} was written for another file than {path.name}, or by "
-                "another version of image-roll.",
+                f"{record_path(path)} was written by another version of image-roll, which used "
+                "its LUTs in another way.",
+                hint=_FIT_AGAIN,
+            )
+        if record["cube_sha256"] != _sha256(path):
+            raise MatchError(
+                f"{record_path(path)} was written for another file than {path.name}.",
+                hint=_FIT_AGAIN,
+            )
+        if "own_change" not in record:
+            raise MatchError(
+                f"{record_path(path)} does not say how each photo is changed before the LUT.",
                 hint=_FIT_AGAIN,
             )
         return FittedLut(
@@ -403,8 +426,9 @@ def read_fitted(path: Path) -> FittedLut:
             tuple(record["left_out"]),
             Coverage.unpacked(base64.b64decode(record["covered"], validate=True)),
             tuple(record["remarks"]),
+            None if record["own_change"] is None else Rule.from_json(record["own_change"]),
         )
-    except (KeyError, TypeError, ValueError) as error:
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
         raise MatchError(
             f"{record_path(path)} is damaged: {type(error).__name__} {error}.", hint=_FIT_AGAIN
         ) from error

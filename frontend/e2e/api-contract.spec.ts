@@ -419,6 +419,7 @@ test('the preset check has the fields the Presets page reads, and serves its fiv
       expect(photo.result !== null).toBe(['passes', 'fails'].includes(photo.state))
       if (photo.result === null) continue
       expect(Object.keys(photo.result).sort()).toEqual([
+        'change',
         'height',
         'judged',
         'key',
@@ -437,6 +438,7 @@ test('the preset check has the fields the Presets page reads, and serves its fiv
         'mean',
         'side',
       ])
+      expect(Object.keys(photo.result.change as object).sort()).toEqual(['contrast', 'stops'])
       for (const kind of photo.result.kinds as object[]) {
         expect(Object.keys(kind).sort()).toEqual(['direction', 'name', 'typical'])
       }
