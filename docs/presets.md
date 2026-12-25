@@ -15,7 +15,8 @@ A LUT is a table that says which colour each colour becomes. The steps:
 1. `image-roll lut chart <folder>` writes a picture that holds 262,144 evenly spaced colours, `image-roll-chart.tif`.
 2. Lightroom exports that chart and 15 photos, once with no preset and once with each preset (§2).
 3. `image-roll lut fit` fits one LUT per preset, from image-roll's renders of the photos to the exports. It starts from the preset's chart, and judges each LUT on photos it has not seen ([matching.md](matching.md)).
-4. `image_roll.lut.apply.apply_lut` applies a LUT to a picture (§6).
+4. With the LUT it learns a rule that changes each photo's exposure and contrast first ([matching.md](matching.md) §4.3). The rule is in the record beside the `.cube` file. So for a preset that image-roll fitted, **the `.cube` file alone is not the whole preset**, and another program that loads it gives another picture.
+5. `image_roll.lut.apply.apply_lut` applies a LUT to a picture (§6), and `image_roll.lut.own_change` the change before it.
 
 `image-roll presets check` renders, fits and judges on the server, in one run (§7).
 
@@ -133,7 +134,7 @@ A file whose name ends in `-2.tif`, such as `image-roll-chart-2.tif`, means the 
 **What a preset loses on the way**
 
 - Not converted at all: **Clarity, Texture, Dehaze, Grain, vignetting, sharpening and noise reduction**.
-- Converted only roughly: **Highlights, Shadows, Whites, Blacks and Auto**, which depend on what is in the photo, and masks. The check then names them in a remark (§3 item 5), and the photos judge.
+- Converted only roughly: **Highlights, Shadows, Whites, Blacks and Auto**, which depend on what is in the photo, and masks. image-roll follows the part of it that changes a whole photo's exposure and contrast ([matching.md](matching.md) §4.3). It cannot follow what they do to one place in a photo. The check names them in a remark (§3 item 5), and the photos judge.
 - Not seen by the chart, but learnt from the photos: a preset's camera **Profile** and its white balance in Kelvin, which apply to RAW photos only.
 
 ## 3. The chart
@@ -186,7 +187,7 @@ A file whose name ends in `-2.tif`, such as `image-roll-chart-2.tif`, means the 
 | --- | --- |
 | a crop, Transform or a manual Distortion | refused by its name, with a preset and without |
 | Texture, Clarity, Dehaze, Sharpening, Noise Reduction, Vignetting or Grain | a remark with its name: `image-roll neutral` did not come after the preset |
-| Highlights, Shadows, Whites, Blacks or Remove Chromatic Aberration, and it bends at the seams | a remark with their names, and the photos judge |
+| Highlights, Shadows, Whites, Blacks or Remove Chromatic Aberration, and it bends at the seams | a remark with their names. Each photo's own change follows a part of what they do ([matching.md](matching.md) §4.3), and the photos judge |
 | none of these, and it bends at the seams | a remark that no setting explains it: look at Output Sharpening and Watermark in the export |
 | no settings that were applied, for instance because it was exported without all metadata | the general remark, when it bends at the seams |
 
@@ -271,7 +272,7 @@ image-roll presets check             # elsewhere
 5. When Lightroom changed the chart it exported with no preset, no preset is judged until the run gets `--correct` or `--as-is` (§4 item 3).
 6. It exits 1 when a photo could not be judged, or when a preset has none. A preset that fails is a result, and exits 0.
 
-**What it takes:** about 30 s a photo on the guest for the renders. The rest took 80 to 130 s a folder of 15 photos on a Mac held to the guest's 2 cores and 2200 MB ([matching.md](matching.md) §1). The guest itself has not been timed.
+**What it takes:** about 30 s a photo on the guest for the renders. The rest, before each photo had its own change, took 80 to 130 s a folder of 15 photos on a Mac held to the guest's 2 cores and 2200 MB ([matching.md](matching.md) §1). The guest needed 35 minutes for a first check of 15 photos with 5 presets and no preset: 9 for the renders, and then 4 to 5 a folder. That was before the change as well. On the Mac the change makes the fits and comparisons take about a fifth longer ([matching.md](matching.md) §1).
 
 ### 7.3 The verdicts
 
@@ -321,13 +322,13 @@ Everything is in `<root>/10_cull/preset-check/`, and all of it can be made again
 | `check.json` | the presets, their photos, and each photo's state |
 | `running.json` | what a running check does. It is written again every 10 seconds and goes when the check ends or is stopped. After a crash it counts as stopped after 60 seconds |
 | `results/<key>.*` | the figures, both pictures, the small one and the two masks of the map |
-| `luts/<key>/` | the LUT of one preset, fitted to all its photos, and its record |
+| `luts/<key>/` | the LUT of one preset, fitted to all its photos, and its record with the rule for each photo's own change. Copy both, or a photo's own change is lost |
 | `reduced/` | the pictures reduced to what is compared, while a run needs them: 45 MB a photo, for one preset at a time. A finished run leaves it empty |
 
 1. Every file is written beside its place and renamed, and a result's figures go last. A page that is open during a run sees the last whole result.
 2. A finished run removes results that neither it nor the run before it names, and LUTs that it does not name. It removes only files with a name of its own form, and never follows a link.
 3. The renders are in `<root>/10_cull/previews/renders-v1/outside/`, about 205 MB each. Nothing cleans that folder.
-4. **A result counts only when it is whole,** with all five of its pictures. One from a version without the small picture lacks it, so the next run judges that photo once more: until then its preset has no verdict. The renders and the LUTs for use are kept. What it costs is the fits and the comparisons, 80 to 130 s a folder of 15 photos on a Mac held to the guest's 2 cores (§7.2). Results from before the limits of 2026-12-25 are judged again anyway, so an upgrade past both does it once.
+4. **A result counts only when it is whole,** with all five of its pictures. One from a version without the small picture lacks it, so the next run judges that photo once more: until then its preset has no verdict. The renders and the LUTs for use are kept. What it costs is the fits and the comparisons (§7.2). Results from before the limits of 2026-12-25, or from before each photo's own change ([matching.md](matching.md) §4.3), are not used either. An upgrade past all of these judges once more, and until then the page shows no verdict of the older kind.
 5. A folder `matching/` is from a version before 2026-12-25. Nothing reads it, and it may be deleted.
 
 ## 8. Libraries and sources

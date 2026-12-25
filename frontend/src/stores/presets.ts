@@ -13,7 +13,7 @@ import { computed, ref, shallowRef } from 'vue'
 
 import { api, asApiError, type ApiError } from '@/api/client'
 import type { PresetCheck } from '@/api/types'
-import { firstPlace, photoIn, type Place, samePlace } from '@/lib/presets'
+import { firstPlace, hasResult, photoIn, type Place, samePlace } from '@/lib/presets'
 
 /** How long to wait between two questions while a check runs, in milliseconds. */
 export const CHECK_POLL_MS = 5_000
@@ -30,6 +30,8 @@ export const usePresetsStore = defineStore('presets', () => {
   const found = ref<'new' | 'none' | null>(null)
   const checking = ref(false)
 
+  /** Whether the reader went to a preset or a photo. From then on the page never moves by itself. */
+  let chosen = false
   let open = false
   let timer: ReturnType<typeof setTimeout> | undefined
   /** Bumped by every question and by stop, so only the newest answer counts. */
@@ -43,6 +45,20 @@ export const usePresetsStore = defineStore('presets', () => {
     if (open && check.value?.running != null) timer = setTimeout(() => void load(), CHECK_POLL_MS)
   }
 
+  /**
+   * The same photo as before. While a check runs and nobody chose it, a preset with nothing to
+   * see gives way to the first result, as soon as there is one.
+   */
+  function nextPlace(now: PresetCheck): Place {
+    if (check.value === null) return firstPlace(now)
+    const same = samePlace(check.value, place.value, now)
+    if (chosen || now.running === null) return same
+    const had = hasResult(check.value.presets[place.value.preset])
+    if (had && hasResult(now.presets[same.preset])) return same
+    const first = firstPlace(now)
+    return hasResult(now.presets[first.preset]) ? first : same
+  }
+
   /** Asks once. A failure keeps the results on screen and says that they may be old. */
   async function load(): Promise<void> {
     const mine = (asked += 1)
@@ -50,8 +66,7 @@ export const usePresetsStore = defineStore('presets', () => {
     try {
       const now = await api.getPresets()
       if (mine !== asked) return
-      place.value =
-        check.value === null ? firstPlace(now) : samePlace(check.value, place.value, now)
+      place.value = nextPlace(now)
       check.value = now
       error.value = null
       status.value = 'ready'
@@ -94,11 +109,13 @@ export const usePresetsStore = defineStore('presets', () => {
   function toPreset(at: number): void {
     const next = check.value?.presets[at]
     if (!next) return
+    chosen = true
     place.value = { preset: at, photo: photoIn(next, photo.value?.name) }
   }
 
   function toPhoto(at: number): void {
     if (!preset.value?.photos[at]) return
+    chosen = true
     place.value = { ...place.value, photo: at }
   }
 

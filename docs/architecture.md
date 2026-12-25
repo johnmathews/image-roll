@@ -34,7 +34,7 @@ Beside that line, `image-roll render` turns a roll's RAW files into 16-bit TIFFs
 | --- | --- | --- |
 | `image_roll.config` | `Settings` and every pipeline path | [development.md](development.md) |
 | `image_roll.errors` | `ImageRollError`, the error a person reads | [development.md](development.md) |
-| `image_roll.lut` | the colour chart, exported charts and creative profiles as `.cube` LUTs, applying a LUT to a 16-bit sRGB picture, fitting one LUT per preset and camera, and judging it on photos it has not seen. Reads no catalogue and no dataset | [presets.md](presets.md), [matching.md](matching.md) |
+| `image_roll.lut` | the colour chart, exported charts and creative profiles as `.cube` LUTs, applying a LUT to a 16-bit sRGB picture, fitting one LUT per preset and camera with a rule for each photo's own change before it, and judging both on photos they have not seen. Reads no catalogue and no dataset | [presets.md](presets.md), [matching.md](matching.md) |
 | `image_roll.presets` | `image-roll presets check`: judging the presets exported from Lightroom with the render stage and the LUT tools, and what it writes for the app's Presets page | [presets.md](presets.md) §7 |
 | `image_roll.originals` | where a catalogued original is now: inbox, `library/`, set aside or gone | [analysis.md](analysis.md) |
 | `image_roll.preview_cache` | the names of the cached files under `10_cull/previews/`, renders included, and the only code that removes them | [analysis.md](analysis.md) |

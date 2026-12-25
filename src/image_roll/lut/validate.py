@@ -20,6 +20,7 @@ from image_roll.lut.apply import apply_lut
 from image_roll.lut.colour import delta_e, srgb_to_lab
 from image_roll.lut.cube import Lut
 from image_roll.lut.fit import Coverage
+from image_roll.lut.own_change import NO_CHANGE, Change
 from image_roll.lut.pair import Colours, Mask, box, halve
 from image_roll.lut.pairs import Laid, Pixels
 from image_roll.lut.words import KINDS, direction, kinds
@@ -193,6 +194,8 @@ class PhotoReport:
     #: The share of the whole photo that was compared: all but the frame and what the export
     #: lacks beside it.
     judged: float
+    #: The photo's own change, which came before the LUT.
+    change: Change = NO_CHANGE
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -209,18 +212,20 @@ class Compared:
 
 
 def compare_pair(
-    render: Pixels, laid: Laid, lut: Lut, chart: Lut | None, cover: Coverage
+    render: Pixels, change: Change, laid: Laid, lut: Lut, chart: Lut | None, cover: Coverage
 ) -> Compared:
-    """Compare a reduced render with ``lut`` on it with the editor's export.
+    """Compare a reduced render, with ``change`` and then ``lut`` on it, with the editor's export.
 
-    ``chart`` is the preset's chart, for the figure of what it does alone. ``cover`` is what the
-    photos of the fit showed.
+    ``chart`` is the preset's chart, for the figure of what it does alone, to the render as it is.
+    ``cover`` is what the photos of the fit showed after their own changes.
     """
-    fine = apply_lut(render, lut)
-    plain, ours, theirs = (_halved(each) for each in (render, fine, laid.export))
+    changed = change.on_pixels(render)
+    fine = apply_lut(changed, lut)
+    given, ours, theirs = (_halved(each) for each in (changed, fine, laid.export))
     inside = halve(laid.inside[..., None].astype(np.float32))[..., 0] == 1
-    alone = plain if chart is None else _halved(apply_lut(render, chart))
-    report, off = compare(ours, alone, plain, theirs, inside, cover)
+    alone = _halved(render if chart is None else apply_lut(render, chart))
+    report, off = compare(ours, alone, given, theirs, inside, cover)
+    report = replace(report, change=change.shown)
     return Compared(report, _in_8_bits(fine), _in_8_bits(laid.export), off, inside)
 
 
@@ -235,15 +240,15 @@ def _in_8_bits(pixels: Pixels) -> NDArray[np.uint8]:
 def compare(
     ours: Colours,
     chart_alone: Colours,
-    plain: Colours,
+    given: Colours,
     theirs: Colours,
     inside: Mask,
     cover: Coverage,
 ) -> tuple[PhotoReport, NDArray[np.float64]]:
     """Compare a photo's pictures, all at the size of :func:`~image_roll.lut.pair.halve`.
 
-    ``ours`` is the judged result, ``chart_alone`` the same without what the fit added, ``plain``
-    the render with no LUT at all, and ``theirs`` the editor's, laid on them. Beside the report
+    ``ours`` is the judged result, ``chart_alone`` the same without what the fit added, ``given``
+    the picture the LUT was given, and ``theirs`` the editor's, laid on them. Beside the report
     is the difference of every pixel that was compared, and 0 for the others.
     """
     theirs_lab, ours_lab = srgb_to_lab(theirs[inside]), srgb_to_lab(ours[inside])
@@ -252,7 +257,7 @@ def compare(
     score = Score.of(off[inside])
     named = _by_kind(ours_lab, theirs_lab, off[inside])
     spot = _worst_spot(off, inside)
-    covered = float(cover.covers(plain[inside]).mean())
+    covered = float(cover.covers(given[inside]).mean())
     report = PhotoReport(
         name="",
         sha256="",
@@ -262,7 +267,7 @@ def compare(
         and (spot.mean > SEEN_AT_ONCE or any(kind.median > SEEN_AT_ONCE for kind in named)),
         score=score,
         chart_alone=Score.of(delta_e(chart_alone[inside], theirs[inside])),
-        best_lut=Score.of(delta_e(_best(ours, plain, theirs, inside), theirs[inside])),
+        best_lut=Score.of(delta_e(_best(ours, given, theirs, inside), theirs[inside])),
         broad=_broad(ours, theirs, inside),
         covered=round(covered, 3),
         kinds=named,
@@ -304,13 +309,13 @@ def _worst_spot(off: NDArray[np.float64], inside: Mask) -> Spot:
     )
 
 
-def _best(ours: Colours, plain: Colours, theirs: Colours, inside: Mask) -> Colours:
+def _best(ours: Colours, given: Colours, theirs: Colours, inside: Mask) -> Colours:
     """Ours, with the average difference of each colour taken out. A LUT can do no more.
 
     It gives one answer per colour, wherever the colour is. What is left differs from place to
     place in the photo.
     """
-    cell = np.minimum((plain[inside] * _CELLS).astype(np.int64), _CELLS - 1)
+    cell = np.minimum((given[inside] * _CELLS).astype(np.int64), _CELLS - 1)
     place = cell @ np.array([1, _CELLS, _CELLS**2])
     count = np.maximum(np.bincount(place, minlength=_CELLS**3), 1)
     result = ours[inside].copy()

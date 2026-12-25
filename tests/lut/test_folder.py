@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import weakref
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -19,16 +20,17 @@ from image_roll.lut.colour import delta_e
 from image_roll.lut.cube import Lut
 from image_roll.lut.errors import MatchError
 from image_roll.lut.exports import read_exports
-from image_roll.lut.fit import Evidence, fit_lut
+from image_roll.lut.fit import Coverage, Evidence, fit_lut
 from image_roll.lut.folder import FolderFit, judge_folder
-from image_roll.lut.groups import Group, groups_of
+from image_roll.lut.groups import Group, groups_of, scenes_among
 from image_roll.lut.matching import UNTOUCHED, Photo, find_photos
+from image_roll.lut.own_change import FEWEST_SCENES, MOST_STOPS, NO_CHANGE, Tones, tones_of
 from image_roll.lut.pair import Picture, reduce_picture
 from image_roll.lut.pairs import Pairs
 from image_roll.lut.tiff import read_rgb16
 from image_roll.render.recipe import RECIPE
 from tests.lut.colours import film_look
-from tests.lut.scenes import Floats, Shoot, develop, scene
+from tests.lut.scenes import Floats, Shoot, adapted, develop, scene
 
 #: A and B are one scene. Every other photo is one of its own.
 NAMES = ("A", "B", "C", "D", "E", "F")
@@ -245,3 +247,223 @@ def test_a_refused_photo_leaves_its_reason_and_none_of_its_pictures(
     assert len(read) == 4 * len(NAMES), "a render and an export of each, at full size and reduced"
     held = sum(each() is not None for each in read)
     assert held == 0, f"{held} pictures are still in memory"
+
+
+# --- each photo's own change --------------------------------------------------------------------
+
+#: Ten scenes, from dark to light and from flat to full of contrast: the least and the most of
+#: each, before its detail. So every fit has eight.
+TONES = {
+    "K0": (0.05, 0.45),
+    "K1": (0.30, 0.90),
+    "K2": (0.15, 0.55),
+    "K3": (0.08, 0.92),
+    "K4": (0.35, 0.65),
+    "K5": (0.10, 0.75),
+    "K6": (0.45, 0.85),
+    "K7": (0.05, 0.60),
+    "K8": (0.20, 0.80),
+    "K9": (0.12, 0.40),
+}
+
+
+def own(tones: Tones) -> tuple[float, float]:
+    """What the made-up editor does to one photo more than to another."""
+    return 0.3 * (tones.light + 2.0), 1 - 0.15 * (tones.spread - 0.9)
+
+
+def strong(colours: Any) -> Floats:
+    """A preset with a steep curve in black and white, as the real one that adapts the most."""
+    grey = np.clip(np.asarray(colours, dtype=np.float64), 0, 1) @ np.array([0.4, 0.5, 0.1])
+    curved = 1 / (1 + np.exp(-9 * (grey - 0.42)))
+    result: Floats = (0.04 + 0.92 * curved)[..., None] * np.array([1.0, 0.99, 0.96])
+    return result
+
+
+def by_the_editor(colours: Any) -> Floats:
+    """What the editor makes of a photo with no preset. The chart does not show this part."""
+    result: Floats = np.clip(np.asarray(colours, dtype=np.float64), 0, 1) ** 0.92
+    return result
+
+
+class Adapting:
+    """The ten photos, by an editor that adapts to each, by one that does not, and by one that
+    adapts the other way to the photos of one group. "Strong" is a preset with a chart."""
+
+    def __init__(self, root: Path) -> None:
+        shoot = Shoot(root)
+        self.own: dict[str, tuple[float, float]] = {}
+        drawn = {n: scene(30 + i, low=a, high=b) for i, (n, (a, b)) in enumerate(TONES.items())}
+        for name, photo in drawn.items():
+            render = develop(photo)
+            shoot.add_raw(name, render)
+            self.own[name] = own(tones_of(render))
+            shoot.add_export("Alike", name, develop(photo, film_look, shift=(1.5, -1)))
+        self.photos = find_photos(shoot.raws, shoot.renders, RECIPE.identity)
+        self.groups = groups_of(self.photos)
+        self.judged = tuple(photo.name for photo in self.groups[0].photos)
+        for name, photo in drawn.items():
+            stops, contrast = self.own[name]
+            self._export(shoot, "Adapts", name, photo, stops, contrast)
+            way = -1 if name in self.judged else 1
+            self._export(shoot, "Odd group", name, photo, way * stops, 1 + way * (contrast - 1))
+            if name not in self.judged:
+                self._export(shoot, "No group", name, photo, stops, contrast)
+            shoot.add_export("Strong", name, develop(photo, partial(self._strong, name)))
+        self.shoot = shoot
+        (root / "kept").mkdir()
+        self.pairs = Pairs(root / "kept")
+
+    def _strong(self, name: str, colours: Any) -> Floats:
+        return strong(adapted(by_the_editor(colours), *self.own[name]))
+
+    def _export(
+        self, shoot: Shoot, folder: str, name: str, photo: Floats, stops: float, contrast: float
+    ) -> None:
+        def look(colours: Any) -> Floats:
+            return np.asarray(film_look(adapted(colours, stops, contrast)), dtype=np.float64)
+
+        shoot.add_export(folder, name, develop(photo, look, shift=(1.5, -1)))
+
+    def fit(
+        self,
+        name: str,
+        *,
+        chart: PresetChart | None = None,
+        groups: Sequence[Group] | None = None,
+        lacking: Sequence[str] = (),
+        say: Callable[[str], None] = lambda text: None,
+    ) -> FolderFit:
+        exports = read_exports(self.shoot.exports / name, name, list(TONES))
+        exports.exports = {n: path for n, path in exports.exports.items() if n not in lacking}
+        fit = FolderFit(exports, groups or self.groups, chart, self.pairs, nodes=9)
+        fit.read(say)
+        return fit
+
+
+@pytest.fixture(scope="module")
+def adapting(tmp_path_factory: pytest.TempPathFactory) -> Adapting:
+    """Read it, never change it."""
+    return Adapting(tmp_path_factory.mktemp("adapting"))
+
+
+def test_an_editor_that_adapts_to_each_photo_is_followed_on_photos_not_seen(
+    adapting: Adapting,
+) -> None:
+    judged = {photo.name: found.report for photo, found in adapting.fit("Adapts").judge()}
+
+    assert sorted(judged) == sorted(TONES)
+    middle = float(np.mean([stops for stops, _ in adapting.own.values()]))
+    asked = [abs(stops - middle) for stops, _ in adapting.own.values()]
+    assert 0.3 < max(asked) < MOST_STOPS, "as far apart as real presets were"
+    scores = {name: report.score.median for name, report in judged.items()}
+    assert max(scores.values()) < 1.5, scores
+    for name, report in judged.items():
+        # The rule is held back a little, and the LUT itself makes dark colours darker where the
+        # dark photos were made so. The two share the work.
+        if abs(wanted := adapting.own[name][0] - middle) > 0.15:
+            assert 0.33 < report.change.stops / wanted < 1.1, name
+
+
+def test_with_a_preset_the_change_comes_before_its_chart(adapting: Adapting) -> None:
+    """A steep chart makes much of a small change before it, and little of one after it."""
+    chart = PresetChart(Lut(strong(Lut.identity(33).table).astype(np.float32)), ())
+
+    judged = [found.report for _, found in adapting.fit("Strong", chart=chart).judge()]
+
+    assert max(abs(report.change.stops) for report in judged) > 0.2
+    # Learned behind the chart, the changes would give a mean of 0.9 and 2.2 at most.
+    scores = {report.name: report.score.median for report in judged}
+    assert float(np.mean(list(scores.values()))) < 0.75, scores
+    assert max(scores.values()) < 1.7, scores
+
+
+def test_the_colours_a_fit_knows_are_those_after_the_changes(adapting: Adapting) -> None:
+    """The LUT is given changed photos. By the others, half-known colours would count as seen."""
+    kept = adapting.fit("Adapts").kept()
+
+    assert kept.rule is not None
+    changed = [
+        kept.rule.change_for(adapting.pairs.tones(photo)).on_evidence(
+            adapting.pairs.evidence(photo, adapting.shoot.exports / "Adapts" / f"{photo.name}.tif")
+        )
+        for photo in adapting.photos
+    ]
+    np.testing.assert_array_equal(kept.coverage.cells, Coverage.of(changed).cells)
+
+
+def test_an_editor_that_does_the_same_to_every_photo_leaves_hardly_a_change(
+    adapting: Adapting,
+) -> None:
+    judged = [found.report for _, found in adapting.fit("Alike").judge()]
+
+    assert all(abs(report.change.stops) <= 0.05 for report in judged)
+    assert all(abs(report.change.contrast - 1) <= 0.03 for report in judged)
+    assert all(report.score.median < 1 for report in judged)
+
+
+def test_nothing_of_the_judged_group_reaches_its_change(adapting: Adapting) -> None:
+    """Its exports ask for the opposite here, and it gets the change of a rule from the others."""
+    rule = adapting.fit("No group").kept().rule
+    assert rule is not None
+
+    judged = {photo.name: found.report for photo, found in adapting.fit("Odd group").judge()}
+
+    assert len(adapting.judged) >= 2
+    for name in adapting.judged:
+        photo = next(photo for photo in adapting.photos if photo.name == name)
+        assert judged[name].change == rule.change_for(adapting.pairs.tones(photo)).shown
+    # The other groups' fits do hold the odd exports, and so come to other changes.
+    plain = {photo.name: found.report for photo, found in adapting.fit("Adapts").judge()}
+    others = set(TONES) - set(adapting.judged)
+    assert any(judged[name].change != plain[name].change for name in others)
+    assert all(judged[name].change == plain[name].change for name in adapting.judged)
+
+
+def test_the_rule_for_use_is_learned_from_every_photo(adapting: Adapting) -> None:
+    kept = adapting.fit("Adapts").kept()
+
+    assert kept.rule is not None
+    tones = [adapting.pairs.tones(photo) for photo in adapting.photos]
+    assert kept.rule.light.middle == pytest.approx(np.mean([each.light for each in tones]))
+    assert kept.rule.spread.middle == pytest.approx(np.mean([each.spread for each in tones]))
+
+
+def test_too_few_scenes_give_no_rule(folders: Folders) -> None:
+    """Six photos of five scenes: a rule of six numbers would be guessed, so there is none."""
+    fit = folders.fit(None)
+
+    assert fit.kept().rule is None
+    assert {found.report.change for _, found in fit.judge()} == {NO_CHANGE}
+
+
+def test_a_rule_needs_enough_scenes_in_every_fit(adapting: Adapting) -> None:
+    """The LUT for use has the most scenes. A rule in it alone would be judged on no photo.
+
+    The first group is one scene of three photos, so without it six scenes are left. Without the
+    second or the third there are five.
+    """
+    k = {photo.name: photo for photo in adapting.photos}
+    groups = [
+        Group(((k["K0"], k["K1"], k["K2"]),)),
+        Group(((k["K3"],), (k["K4"],))),
+        Group(((k["K5"],), (k["K6"],))),
+        Group(((k["K7"],),)),
+        Group(((k["K8"],),)),
+    ]
+    assert scenes_among(groups, k) > scenes_among(groups[1:], k) == FEWEST_SCENES
+
+    assert adapting.fit("Adapts", groups=groups).kept().rule is None
+
+
+def test_a_folder_that_gets_no_rule_says_why_and_only_once(adapting: Adapting) -> None:
+    said: list[str] = []
+    adapting.fit("Adapts", say=said.append)
+    assert not [text for text in said if "its own exposure" in text]
+
+    adapting.fit("Adapts", lacking=("K1", "K4", "K6"), say=said.append)
+
+    assert [text for text in said if "its own exposure" in text] == [
+        "No photo gets its own exposure and contrast before the LUT. That takes 6 scenes in every "
+        "fit, and here one has 5: 3 of the 10 photos have no export that can be used."
+    ]

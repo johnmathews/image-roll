@@ -32,8 +32,9 @@ from image_roll.lut.matching import (
     untouched_folder,
     write_fitted,
 )
+from image_roll.lut.own_change import Rule
 from image_roll.render.recipe import RECIPE
-from tests.lut.scenes import Shoot, write_tiff
+from tests.lut.scenes import RULE, Shoot, write_tiff
 
 SMALL = np.zeros((4, 6, 3), dtype=np.uint16)
 OTHER_RECIPE = "darktable-5.8.0-0123456789abcdef"
@@ -46,7 +47,9 @@ def photo(name: str, sha256: str) -> Photo:
     return Photo(name, render)
 
 
-def fitted_for(model: str = "One", recipe: str = RECIPE.identity) -> FittedLut:
+def fitted_for(
+    model: str = "One", recipe: str = RECIPE.identity, rule: Rule | None = RULE
+) -> FittedLut:
     cells = np.zeros((NODES - 1,) * 3, dtype=np.bool_)
     cells[3, 4, 5] = True
     return FittedLut(
@@ -59,22 +62,37 @@ def fitted_for(model: str = "One", recipe: str = RECIPE.identity) -> FittedLut:
         ("D",),
         Coverage(cells),
         ("Something to know.",),
+        rule,
     )
 
 
 # --- what a LUT holds for ------------------------------------------------------------------
 
 
-def test_a_lut_is_read_back_with_all_it_holds_for(tmp_path: Path) -> None:
-    fitted = fitted_for()
+@pytest.mark.parametrize("rule", [RULE, None])
+def test_a_lut_is_read_back_with_all_it_holds_for(tmp_path: Path, rule: Rule | None) -> None:
+    fitted = fitted_for(rule=rule)
 
     write_fitted(tmp_path / "a.cube", fitted)
     again = read_fitted(tmp_path / "a.cube")
 
     for each in ("preset", "camera", "recipe", "engine_version", "groups", "left_out", "remarks"):
         assert getattr(again, each) == getattr(fitted, each), each
+    assert again.rule == rule
     np.testing.assert_array_equal(again.lut.table, fitted.lut.table)
     np.testing.assert_array_equal(again.coverage.cells, fitted.coverage.cells)
+
+
+def test_a_cube_file_says_when_it_is_not_the_whole_preset(tmp_path: Path) -> None:
+    """Another program reads the table alone, and whoever opens the file should know."""
+    for name, rule in (("with", RULE), ("without", None)):
+        write_fitted(tmp_path / f"{name}.cube", fitted_for(rule=rule))
+
+    said, plain = ((tmp_path / f"{name}.cube").read_text() for name in ("with", "without"))
+    remarks = [line for line in said.splitlines() if line.startswith("#")]
+    assert "not the whole preset" in " ".join(remarks)
+    assert "with.cube.json" in " ".join(remarks)
+    assert "#" not in plain
 
 
 def test_a_luts_name_tells_its_preset_camera_and_recipe() -> None:
@@ -108,6 +126,26 @@ def of_the_first_attempt(cube: Path) -> None:
     record_path(cube).write_text(json.dumps({**record, "format": 1}))
 
 
+def of_a_lut_alone(cube: Path) -> None:
+    """Format 2 knew of no change before the LUT."""
+    record = json.loads(record_path(cube).read_text())
+    del record["own_change"]
+    record_path(cube).write_text(json.dumps({**record, "format": 2}))
+
+
+def without_its_rule(cube: Path) -> None:
+    """No rule and a rule that was lost are two things."""
+    record = json.loads(record_path(cube).read_text())
+    del record["own_change"]
+    record_path(cube).write_text(json.dumps(record))
+
+
+def with_half_a_rule(cube: Path) -> None:
+    record = json.loads(record_path(cube).read_text())
+    del record["own_change"]["spread"]
+    record_path(cube).write_text(json.dumps(record))
+
+
 def cut_short(cube: Path) -> None:
     record_path(cube).write_text(record_path(cube).read_text()[:200])
 
@@ -124,6 +162,9 @@ def without_camera(cube: Path) -> None:
         (without_record, "cannot be read"),
         (another_cube, "written for another file"),
         (of_the_first_attempt, "by another version of image-roll"),
+        (of_a_lut_alone, "by another version of image-roll"),
+        (without_its_rule, "does not say how each photo is changed before the LUT"),
+        (with_half_a_rule, "is damaged"),
         (cut_short, "is damaged"),
         (without_camera, "is damaged"),
     ],

@@ -1,6 +1,6 @@
 # One LUT per preset, judged by the other photos
 
-**Status:** accepted (2026-12-25). Takes the place of [ADR-0034](0034-a-matching-lut-is-judged-on-photos-it-has-not-seen.md) items 2, 4 and 5.
+**Status:** accepted (2026-12-25). Takes the place of [ADR-0034](0034-a-matching-lut-is-judged-on-photos-it-has-not-seen.md) items 2, 4 and 5. Amended by [ADR-0038](0038-each-photo-gets-its-own-change-before-the-lut.md) (2026-12-25): each photo's own change comes first.
 
 This is a point-in-time decision record. It is not kept in step with the code.
 

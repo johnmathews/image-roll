@@ -228,7 +228,7 @@ A HALD is a synthetic image containing every colour, so a single one records the
 1. Import a neutral HALD (level 8 → 64³ LUT) into Lightroom.
 2. Apply the preset, with **sharpening, grain and vignetting off**.
 3. Export as an uncompressed 16-bit PNG or TIFF.
-4. Convert to `.cube`, and apply it with darktable's LUT 3D module or in our own pipeline.
+4. Convert to `.cube`. That file is the preset on top of Lightroom's rendering, and the start for the LUT below.
 
 ### One LUT per preset and camera model
 
@@ -237,6 +237,7 @@ A chart records what a preset does on top of *Lightroom's* rendering, but our pi
 1. Take **15 varied RAW files from that camera**: skin, sky, foliage, low light, tungsten light. Variety matters more than count.
 2. Export each from Lightroom with every preset, and once with no preset.
 3. Render each with darktable. Apply the preset's chart to the render, and fit a correction that brings the result to Lightroom's export.
+4. With the LUT, learn a rule that changes each photo's exposure and contrast first ([ADR-0038](docs/adr/0038-each-photo-gets-its-own-change-before-the-lut.md)). It stands in the record beside the `.cube` file, so another program that loads only the `.cube` does not give the whole preset.
 
 How it is done: [docs/matching.md](docs/matching.md).
 
@@ -246,7 +247,7 @@ Each photo is judged by a LUT that was fitted without it and without the other p
 
 ### Known limits
 
-- **Settings that depend on the photo's content** convert only roughly: highlights, shadows, clarity, texture, dehaze, auto settings.
+- **Settings that depend on the photo's content** convert only roughly: highlights, shadows, clarity, texture, dehaze, auto settings. The rule above follows the part that changes a whole photo.
 - **RAW-only settings** never reach a HALD, because Lightroom treats it as an ordinary image: white balance in Kelvin, camera profiles (including Adobe's Fuji film simulation profiles). Set white balance in the darktable base instead.
 - Grain, sharpening and vignetting can't be held in a LUT.
 

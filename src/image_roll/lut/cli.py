@@ -149,7 +149,7 @@ def run_fit(args: argparse.Namespace) -> int:
     for group in groups:
         print(f"  {', '.join(photo.name for photo in group.photos)}")
     charts = Charts(folders[0].folder, args.chart_change)
-    reports = []
+    reports, has_rule = [], []
     with tempfile.TemporaryDirectory(prefix=".image-roll-", dir=out) as scratch:
         pairs = Pairs(Path(scratch))
         for folder in folders:
@@ -166,6 +166,7 @@ def run_fit(args: argparse.Namespace) -> int:
                 path.unlink(missing_ok=True)
             else:
                 write_fitted(path, fitted)
+                has_rule.append(fitted.rule is not None)
                 print(f"  Wrote {path}, from {sum(map(len, fitted.groups))} photos.")
     strays = [f"{path}: it is in no preset's folder." for path in find_strays(exports, ())]
     write_report(out / REPORT_NAME, make_report(photos, groups, reports, strays))
@@ -180,6 +181,11 @@ def run_fit(args: argparse.Namespace) -> int:
         _print_preset(report)
     for stray in strays:
         print(f"error: not judged: {stray}", file=sys.stderr)
+    if any(has_rule):
+        print(
+            "\nA .cube file here holds only a part of the preset: image-roll first changes the "
+            "exposure and the contrast of each photo, by the rule in the record beside it."
+        )
     print(f"\nWrote {out / REPORT_NAME}.")
     return 1 if strays or any(report.unjudged for report in reports) else 0
 
@@ -197,7 +203,7 @@ def _print_preset(preset: PresetReport) -> None:
         does = "fails badly" if photo.badly else "passes" if photo.passes else "fails"
         print(
             f"  {photo.name}: {does}, {score.median:.1f} and {score.p95:.1f}. Before the fit "
-            f"{before.median:.1f} and {before.p95:.1f}."
+            f"{before.median:.1f} and {before.p95:.1f}. Its own change first: {photo.change}."
         )
         for reason in photo.reasons:
             print(f"    - {reason}")

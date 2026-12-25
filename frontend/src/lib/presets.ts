@@ -88,12 +88,27 @@ export interface Place {
   photo: number
 }
 
-/** Where the page opens: at the first failure, as that is what a check is read for. */
+export const hasResult = (preset: Preset | undefined): boolean =>
+  preset?.photos.some((photo) => photo.result !== null) ?? false
+
+/**
+ * Where the page opens: at the first failure, as that is what a check is read for. While a check
+ * runs and nothing fails yet, it opens where there is something to see: the check begins with
+ * "No preset", and a named one can stay empty for many minutes.
+ */
 export function firstPlace(check: PresetCheck): Place {
   const named = check.presets.findIndex((preset) => preset.name !== null)
   const failing = check.presets.findIndex(
     (preset) => preset.name !== null && preset.verdict === 'fails',
   )
+  if (failing === -1 && check.running !== null) {
+    const seen = check.presets.findIndex((preset) => preset.name !== null && hasResult(preset))
+    const preset = seen !== -1 ? seen : check.presets.findIndex(hasResult)
+    const photos = check.presets[preset]?.photos ?? []
+    if (preset !== -1) {
+      return { preset, photo: photos.findIndex((photo) => photo.result !== null) }
+    }
+  }
   const preset = failing !== -1 ? failing : Math.max(0, named)
   return { preset, photo: failingPhoto(check.presets[preset]) }
 }

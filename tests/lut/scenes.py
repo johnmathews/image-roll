@@ -14,6 +14,7 @@ from PIL import Image
 from image_roll.lut.chart import chart_pixels
 from image_roll.lut.colour import srgb_profile
 from image_roll.lut.matching import CHART_NAME
+from image_roll.lut.own_change import Part, Rule
 from image_roll.lut.pair import Picture, reduce_picture
 from image_roll.render.recipe import RECIPE
 
@@ -24,10 +25,26 @@ type Pixels = NDArray[np.uint16]
 HEIGHT, WIDTH = 800, 1200
 #: Room round a scene, so that a moved picture has something to show at its border.
 _ROOM = 40
+#: A rule for tests that only follow it to where it goes.
+RULE = Rule(Part(-1.5, 0.4, 0.2, -0.05), Part(1.4, 0.3, 0.1, -0.1))
 
 
 def same(colours: NDArray[np.floating]) -> Floats:
     return np.asarray(colours, dtype=np.float64)
+
+
+def adapted(colours: NDArray[np.floating], stops: float, contrast: float) -> Floats:
+    """What an editor does to one photo and not to the next: its exposure, then its contrast.
+
+    sRGB's curve is close to a power of 2.4 with a straight start, and is written out here so that
+    no test takes the word of the code it tests.
+    """
+    encoded = np.asarray(colours, dtype=np.float64)
+    light = np.where(encoded <= 0.04045, encoded / 12.92, ((encoded + 0.055) / 1.055) ** 2.4)
+    light = light * 2.0**stops
+    encoded = np.where(light <= 0.0031308, light * 12.92, 1.055 * light ** (1 / 2.4) - 0.055)
+    result: Floats = np.clip(0.45 + (encoded - 0.45) * contrast, 0, 1)
+    return result
 
 
 def _smooth(generator: np.random.Generator, cells: tuple[int, int], channels: int) -> Floats:

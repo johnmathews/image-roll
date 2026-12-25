@@ -12,6 +12,7 @@ from PIL import Image, ImageCms
 
 from image_roll.lut.colour import delta_e, is_srgb
 from image_roll.lut.matching import find_photos, read_fitted
+from image_roll.lut.own_change import Change
 from image_roll.lut.pairs import Pairs
 from image_roll.lut.validate import Compared, compare_pair
 from image_roll.presets.files import (
@@ -39,7 +40,7 @@ def compared(finished: Shoot, tmp_path_factory: pytest.TempPathFactory) -> Compa
     export = settings.preset_exports / "no-preset" / "P2.tif"
     pairs = Pairs(tmp_path_factory.mktemp("reduced"))
     render, laid = pairs.render(photo), pairs.laid(photo, export)
-    return compare_pair(render, laid, fitted.lut, None, fitted.coverage)
+    return compare_pair(render, Change(0.03, 0.99), laid, fitted.lut, None, fitted.coverage)
 
 
 def as_a_browser_shows(path: Path) -> Floats:
@@ -155,6 +156,7 @@ def test_a_result_that_is_not_whole_is_not_used(shoot: Shoot, compared: Compared
     settings, key = shoot.settings, key_of(["whole"])
     result = store_result(settings, key, compared)
     assert stored_result(settings, key) == result
+    assert result.change == Change(0.03, 0.99)
 
     figures = picture_path(settings, key, PictureKind.OURS).with_name(f"{key}.json")
     text = figures.read_text()

@@ -15,11 +15,13 @@ from numpy.typing import NDArray
 from image_roll.cli import main
 from image_roll.config import ENV_PHOTOS_ROOT
 from image_roll.lut import cli
+from image_roll.lut import folder as folder_module
 from image_roll.lut.folder import judge_folder
 from image_roll.lut.matching import CHART_NAME, UNTOUCHED, read_fitted, record_path
+from image_roll.lut.own_change import Change
 from image_roll.render.recipe import RECIPE
 from tests.lut.colours import film_look
-from tests.lut.scenes import Floats, Shoot, develop, scene, write_tiff
+from tests.lut.scenes import RULE, Floats, Shoot, develop, scene, write_tiff
 from tests.presets.support import tree
 
 NAMES = ("P1", "P2", "P3", "P4", "P5", "P6")
@@ -106,7 +108,7 @@ def test_every_folder_gets_a_lut_and_a_verdict_in_one_go(
     assert "No preset: passes. 0 of 6 photos do not pass, and 1 may." in said
     assert "Warm: passes. 0 of 6 photos do not pass, and 1 may." in said
     report = json.loads((out / "report.json").read_text(encoding="utf-8"))
-    assert report["format"] == 2
+    assert report["format"] == 3
     assert report["limits"] == {
         "typical": 3.0,
         "worst": 8.0,
@@ -131,6 +133,37 @@ def test_every_folder_gets_a_lut_and_a_verdict_in_one_go(
     assert photo["score"]["median"] < photo["chart_alone"]["median"]
     assert photo["badly"] is False
     assert set(photo["worst_spot"]) == {"across", "down", "side", "mean"}
+    assert photo["change"] == {"stops": 0.0, "contrast": 1.0}, "six photos are too few for a rule"
+
+
+def test_each_photos_own_change_is_in_the_record_the_report_and_the_output(
+    shoot: Shoot, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: Any
+) -> None:
+    monkeypatch.setattr(folder_module, "FEWEST_SCENES", 4)
+    monkeypatch.setattr(folder_module, "learn_rule", lambda lessons, fit: RULE)
+    out = tmp_path / "luts"
+
+    assert fit(shoot, out) == 0
+
+    assert read_fitted(out / cube_of("Warm")).rule == RULE
+    changes = {each["name"]: each["change"] for each in verdicts(out)["Warm"]["photos"]}
+    assert set(changes) == set(NAMES)
+    assert len({tuple(change.values()) for change in changes.values()}) > 1
+    said = capsys.readouterr().out
+    change = Change(**changes["P1"])
+    assert f"Its own change first: {change}." in said
+    assert "holds only a part of the preset" in said
+    assert "its own exposure" not in said, "that is said where there is no rule"
+
+
+def test_a_folder_without_a_rule_says_so_once(
+    shoot: Shoot, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert fit(shoot, tmp_path / "luts") == 0
+
+    said = capsys.readouterr().out
+    assert said.count("No photo gets its own exposure and contrast before the LUT.") == 2
+    assert "That takes 6 scenes in every fit, and here one has 4." in said
 
 
 def test_what_cannot_be_judged_is_named_and_counts_against_its_preset(

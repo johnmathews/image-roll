@@ -87,6 +87,7 @@ def test_the_page_gets_every_verdict_with_its_figures(reader: TestClient) -> Non
     result = bad["result"]
     assert result["typical"] == round(result["typical"], 1)
     assert set(result["spot"]) == {"across", "down", "side", "mean"}
+    assert result["change"] == {"stops": 0.0, "contrast": 1.0}
     assert set(result["kinds"][0]) == {"name", "typical", "direction"}
     # A sentence about no direction reads as one in the page's own words, so it is null instead.
     ways = {

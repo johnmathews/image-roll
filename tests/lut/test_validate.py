@@ -9,7 +9,8 @@ from numpy.typing import NDArray
 from image_roll.lut import validate
 from image_roll.lut.colour import srgb_decode, srgb_encode, srgb_to_lab
 from image_roll.lut.cube import Lut
-from image_roll.lut.fit import NODES, Coverage
+from image_roll.lut.fit import NODES, Coverage, Evidence
+from image_roll.lut.own_change import NO_CHANGE, Change
 from image_roll.lut.pair import Colours, halve, reduce_picture
 from image_roll.lut.pairs import Laid
 from image_roll.lut.validate import (
@@ -25,7 +26,7 @@ from image_roll.lut.validate import (
 )
 from image_roll.lut.words import KINDS, kinds
 from tests.lut.colours import film_look, lut_of
-from tests.lut.scenes import Floats, develop, scene
+from tests.lut.scenes import Floats, adapted, develop, scene
 
 EVERYTHING = Coverage(np.ones((NODES - 1,) * 3, dtype=np.bool_))
 
@@ -310,8 +311,8 @@ def test_a_render_goes_through_the_lut_before_it_is_compared() -> None:
     export = laid(film_look)
     half = Lut((Lut.identity(17).table * 0.5).astype(np.float32))
 
-    with_lut = compare_pair(render, export, lut_of(33), None, EVERYTHING)
-    with_chart = compare_pair(render, export, lut_of(33), half, EVERYTHING)
+    with_lut = compare_pair(render, NO_CHANGE, export, lut_of(33), None, EVERYTHING)
+    with_chart = compare_pair(render, NO_CHANGE, export, lut_of(33), half, EVERYTHING)
 
     assert with_lut.report.score.median < 0.5
     assert with_lut.report.chart_alone.median > 2, "with no preset, the render as it is"
@@ -321,10 +322,46 @@ def test_a_render_goes_through_the_lut_before_it_is_compared() -> None:
     assert with_lut.off[:5].max() == 0, "nothing was judged there"
 
 
+def test_a_photo_gets_its_own_change_before_the_lut() -> None:
+    render = develop(scene(30))
+    export = laid(lambda colours: film_look(adapted(colours, 0.4, 0.85)))
+
+    without = compare_pair(render, NO_CHANGE, export, lut_of(33), None, EVERYTHING).report
+    found = compare_pair(render, Change(0.4001, 0.85), export, lut_of(33), None, EVERYTHING).report
+
+    assert without.score.median > 3
+    assert found.score.median < 0.5
+    assert found.change == Change(0.4, 0.85), "on the two decimals that are shown"
+    assert without.change == NO_CHANGE
+    assert found.chart_alone == without.chart_alone, "what there was before the fit"
+
+
+def test_the_colours_a_fit_has_seen_are_those_after_the_change() -> None:
+    """The LUT is given the changed picture, and was fitted to changed pictures."""
+    render = np.full((800, 1200, 3), round(0.2 * 65535), dtype=np.uint16)
+    render += np.random.default_rng(1).integers(0, 300, render.shape, dtype=np.uint16)
+    brighter = Change(stops=1.0)
+    evidence = Evidence(
+        brighter.of(halve(reduce_picture(render).colours).reshape(-1, 3)),
+        np.zeros((240_000, 3), dtype=np.float32),
+        np.ones(240_000, dtype=np.float32),
+        np.zeros((240_000, 3), dtype=np.int8),
+        0,
+        0,
+    )
+    seen_by_the_fit = Coverage.of([evidence])
+    export = laid(lambda colours: colours)
+
+    with_it = compare_pair(render, brighter, export, lut_of(9), None, seen_by_the_fit).report
+    without = compare_pair(render, NO_CHANGE, export, lut_of(9), None, seen_by_the_fit).report
+
+    assert (with_it.covered, without.covered) == (1, 0)
+
+
 def test_the_pictures_to_show_are_the_two_that_were_compared() -> None:
     render = develop(scene(30))
 
-    found = compare_pair(render, laid(film_look), lut_of(33), None, EVERYTHING)
+    found = compare_pair(render, NO_CHANGE, laid(film_look), lut_of(33), None, EVERYTHING)
 
     assert found.ours.dtype == np.uint8
     assert found.ours.shape == render.shape

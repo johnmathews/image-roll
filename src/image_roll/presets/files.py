@@ -131,6 +131,7 @@ def store_result(settings: Settings, key: str, compared: Compared) -> Result:
         over=round(float(over.sum()) / judged, 4),
         kinds=tuple(KindOff(kind.name, kind.median, kind.direction) for kind in report.kinds),
         spot=SpotOff(**asdict(report.worst_spot)),
+        change=report.change,
     )
     for kind, content in (
         (PictureKind.OURS, _jpeg(compared.ours[:height, :width])),

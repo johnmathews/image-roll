@@ -22,11 +22,12 @@ from typing import Any
 
 from image_roll.config import Settings
 from image_roll.lut.files import write_whole
+from image_roll.lut.own_change import Change
 from image_roll.lut.validate import Score, Tally, Verdict, limits
 from image_roll.presets.errors import PresetCheckError
 
-#: 1 judged every preset by one LUT for the camera.
-_FORMAT = 2
+#: 1 judged every preset by one LUT for the camera, and 2 by a LUT alone.
+_FORMAT = 3
 _RECORD = "check.json"
 _ALIVE = "running.json"
 #: How often a running check says so, and how long after the last time it counts as gone.
@@ -94,6 +95,8 @@ class Result:
     over: float
     kinds: tuple[KindOff, ...]
     spot: SpotOff
+    #: The photo's own change before the LUT.
+    change: Change
 
     @property
     def state(self) -> State:
@@ -106,7 +109,8 @@ class Result:
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> Result:
         kinds = tuple(KindOff(**each) for each in data["kinds"])
-        return cls(**{**data, "kinds": kinds, "spot": SpotOff(**data["spot"])})
+        spot, change = SpotOff(**data["spot"]), Change(**data["change"])
+        return cls(**{**data, "kinds": kinds, "spot": spot, "change": change})
 
 
 @dataclass(frozen=True, slots=True)

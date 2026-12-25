@@ -13,7 +13,7 @@ from image_roll.lut import pairs as pairs_module
 from image_roll.lut.errors import PairError, ScratchError
 from image_roll.lut.fit import gather
 from image_roll.lut.matching import UNTOUCHED, Photo, find_photos
-from image_roll.lut.pair import align, reduce_picture
+from image_roll.lut.pair import FRAME, align, reduce_picture
 from image_roll.lut.pairs import Pairs
 from image_roll.lut.tiff import read_rgb16
 from image_roll.render.recipe import RECIPE
@@ -88,6 +88,20 @@ def test_what_is_kept_is_what_the_pair_shows(one: One) -> None:
     np.testing.assert_allclose(laid.export / 65535, brought, atol=1e-5)
     np.testing.assert_array_equal(laid.inside, inside)
     np.testing.assert_allclose(one.pairs.render(one.photo) / 65535, first.colours, atol=1e-5)
+
+
+def test_a_rule_learns_only_from_places_that_are_judged(tmp_path: Path) -> None:
+    """The outer 1% is judged nowhere, and an export may lack a part of it."""
+    render = SEEN.copy()
+    edge = round(max(render.shape) * FRAME) - 2
+    for border in (np.s_[:edge], np.s_[-edge:], np.s_[:, :edge], np.s_[:, -edge:]):
+        render[border] = (0, 65535, 0)
+    one = One(tmp_path, render)
+
+    places = one.pairs.places(one.photo, one.export)
+
+    assert len(places.render) == len(places.export) > 500
+    assert not (places.render[:, 1] - places.render[:, 0] > 0.7).any(), "none of the painted edge"
 
 
 def test_an_export_that_changed_is_read_again(one: One, read: list[str]) -> None:

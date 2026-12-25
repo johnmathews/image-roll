@@ -111,8 +111,8 @@
   },
   "lastChange": {
     "by": "John Mathews",
-    "at": "2026-12-24T01:11:12Z",
+    "at": "2026-12-25T09:55:19Z",
     "via": "Claude Code",
-    "note": "Catches up with the repository: the overlay, search, settings and presets components, the star glyphs, and the tokens and guidelines changed with them."
+    "note": "The Presets page as built: the new PhotoRow, and the verdict, score, comparison and screen guidelines changed with it."
   }
 }
