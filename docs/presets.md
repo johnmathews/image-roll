@@ -134,7 +134,7 @@ A file whose name ends in `-2.tif`, such as `image-roll-chart-2.tif`, means the 
 **What a preset loses on the way**
 
 - Not converted at all: **Clarity, Texture, Dehaze, Grain, vignetting, sharpening and noise reduction**.
-- Converted only roughly: **Highlights, Shadows, Whites, Blacks and Auto**, which depend on what is in the photo, and masks. image-roll follows the part of it that changes a whole photo's exposure and contrast ([matching.md](matching.md) §4.3). It cannot follow what they do to one place in a photo. The check names them in a remark (§3 item 5), and the photos judge.
+- Converted only roughly: **Highlights, Shadows, Whites, Blacks and Auto**, which depend on what is in the photo, and masks. image-roll follows the part of it that changes a whole photo's exposure and contrast ([matching.md](matching.md) §4.3). It does not follow what they do to one place in a photo: a trial of that gained too little (§4.4 there). The check names them in a remark (§3 item 5), and the photos judge.
 - Not seen by the chart, but learnt from the photos: a preset's camera **Profile** and its white balance in Kelvin, which apply to RAW photos only.
 
 ## 3. The chart

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>A tone curve: try it</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="adjust.css">
+<link rel="stylesheet" href="curve.css">
+<style>
+  html, body { height: 100%; }
+  body { margin: 0; box-sizing: border-box; padding: var(--space-2) var(--space-3); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); display: flex; flex-direction: column; gap: var(--space-2); }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); align-items: center; }
+  .bar fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; min-width: 0; }
+  .bar legend { float: left; margin-right: var(--space-1); color: var(--ink-secondary); padding: 0; }
+  .bar button { font: inherit; height: 28px; padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }
+  .bar button:hover, .bar button[aria-pressed="true"] { background: var(--tile); }
+  .bar button[aria-pressed="true"] { border-color: var(--control-border); }
+  .bar a { color: var(--ink); }
+  #stage { flex: 1; min-height: 420px; }
+  #stage .pc-device { border: 1px solid var(--line); border-radius: var(--radius-sm); margin: 0 auto; height: 100%; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @media (max-width: 639px) { body { padding: 0; } .bar { padding: var(--space-2) var(--space-3) 0; } #stage .pc-device { border-width: 1px 0 0; border-radius: 0; } }
+</style>
+<div class="bar caption">
+  <fieldset data-key="opt"><legend>Option</legend><button type="button" data-v="A">A</button><button type="button" data-v="B">B</button><button type="button" data-v="C">C</button></fieldset>
+  <fieldset data-key="state"><legend>For</legend><button type="button" data-v="preset">A preset</button><button type="button" data-v="big">One photo of it</button><button type="button" data-v="edit">Edit</button></fieldset>
+  <fieldset data-key="over"><legend>Clipping</legend><button type="button" data-v="no">Grey</button><button type="button" data-v="yes">Stripes</button></fieldset>
+  <fieldset data-key="theme"><legend>Theme</legend><button type="button" data-v="dark">Dark</button><button type="button" data-v="light">Light</button></fieldset>
+  <a href="index.html">All options</a>
+</div>
+<div id="stage"></div>
+<script src="photos.js"></script>
+<script src="pictures.js"></script>
+<script src="scores.js"></script>
+<script src="tone.js"></script>
+<script src="curve.js"></script>
+<script src="proto.js"></script>
+<script src="edit.js"></script>
+<script>
+  // Every setting comes from these buttons; the page reads nothing from its address.
+  const light = document.documentElement.dataset.theme === 'light' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: light)').matches)
+  const state = { opt: 'A', state: 'preset', over: 'no', theme: light ? 'light' : 'dark' }
+  const DRAFTS = { preset: { s: 20, c: 20, h: -15, pts: [[0.45, 0.47]], lo: 30 / 255, black: 0.5 }, edit: { pts: [[0.35, 0.29], [0.6, 0.66]], white: 0.5 }, editC: { pts: [[0.275, 0.2], [0.51, 0.52], [0.727, 0.8]], white: 0.5 } }
+  const stage = document.getElementById('stage')
+  let width = 0
+  function draw() {
+    document.documentElement.dataset.theme = state.theme
+    for (const fs of document.querySelectorAll('fieldset[data-key]'))
+      for (const b of fs.querySelectorAll('button')) b.setAttribute('aria-pressed', String(state[fs.dataset.key] === b.dataset.v))
+    stage.textContent = ''
+    width = stage.clientWidth
+    const cfg = { how: state.opt, w: width, global: true, over: state.over === 'yes', tab: 'curve', chosen: 1 }
+    if (state.state === 'edit') EV.mount(stage, { ...cfg, draft: state.opt === 'C' ? DRAFTS.editC : DRAFTS.edit })
+    else PV.mount(stage, { ...cfg, big: state.state === 'big', file: 'DSCF4116', draft: DRAFTS.preset })
+  }
+  for (const fs of document.querySelectorAll('fieldset[data-key]')) fs.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-v]')
+    if (b) { state[fs.dataset.key] = b.dataset.v; draw(); b.focus() }
+  })
+  draw()
+  addEventListener('resize', () => { if (stage.clientWidth !== width) draw() })
+  document.documentElement.dataset.ready = 'yes'
+</script>

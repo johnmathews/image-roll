@@ -26,7 +26,8 @@ export function keep(id: string, { sliders, from }: Kept): void {
   try {
     sessionStorage.setItem(KEY + id, JSON.stringify({ sliders, from }))
   } catch {
-    // Full, or turned off.
+    // Full, or turned off. An older draft must not come back in place of this one.
+    drop(id)
   }
 }
 
