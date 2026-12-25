@@ -227,7 +227,10 @@ export const useSlidersStore = defineStore('sliders', () => {
     if (gone !== undefined) {
       // Left before the answer, so they start from what the server has now.
       const now = savedOf(sent.id) ?? sent.from
-      if (!sameLook(gone.look, now)) sayLeft({ ...gone, from: now })
+      // After a failure a part nobody touched takes what another tab saved. After a save, one that
+      // stands as it did before it was put back on purpose.
+      const lost = failure === null ? { ...gone, from: now } : settle(gone, now)
+      if (!sameLook(lost.look, now)) sayLeft(lost)
     } else if (draft.value?.id === sent.id) {
       if (failure === null) justSaved.value = !changed.value
       else saveError.value = failure

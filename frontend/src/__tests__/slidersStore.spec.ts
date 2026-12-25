@@ -460,6 +460,22 @@ describe('another tab saved', () => {
     expect(fake.savePresetLook.mock.calls).toEqual([['warm', both]])
   })
 
+  it('takes them too when a save fails after the reader left, and Undo keeps them', async () => {
+    const { sliders } = await opened()
+    sliders.set('shadows', 40)
+    const sent = later<PresetLook>()
+    fake.savePresetLook.mockReturnValueOnce(sent.promise)
+    const saving = sliders.save()
+    sliders.leave('page', 'warm', null)
+    const curve = { darkest: 5, points: [[128, 90]] as PresetLook['points'] }
+    await comes({ ...NO_LOOK, ...curve })
+    sent.fail(REFUSED)
+    await saving
+    expect(sliders.toast?.undo).toBe(true)
+    sliders.undo()
+    expect(sliders.values).toEqual({ ...NO_LOOK, ...curve, shadows: 40 })
+  })
+
   it('keeps a curve that was moved here whole, and takes the sliders', async () => {
     const { sliders } = await opened({ ...NO_LOOK, darkest: 20, points: [[100, 100]] })
     sliders.change({ ...sliders.values, points: [[100, 30]] }, 'press')
