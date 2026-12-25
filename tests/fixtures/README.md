@@ -1,6 +1,6 @@
 # Test fixtures
 
-Committed files that tests read. Each stays under 20 KB, except the face photos in [`faces/`](faces/README.md), which stay under 200 KB and carry their source and licence there.
+Committed files that tests read. Each stays under 20 KB, except `look-cases.json`, which is text, and the face photos in [`faces/`](faces/README.md), which stay under 200 KB and carry their source and licence there.
 
 | File | What it is | How it was made |
 | --- | --- | --- |
