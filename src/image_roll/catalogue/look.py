@@ -4,7 +4,8 @@ takes and a check of them (ADR-0039, ADR-0041, ADR-0042).
 A preset has one look, the same for all of its photos. The catalogue's ``preset_sliders``,
 ``preset_curves`` and ``preset_points`` tables hold it (``docs/catalogue.md`` §15). What it does to
 a picture is one table of tones, whose formula is in the three ADRs. With a black or a white point
-each photo has its own table. The browser draws it, and nothing here does.
+each photo has its own table. The browser draws it, ``image_roll.edit`` has it for the server, and
+nothing here does.
 """
 
 from __future__ import annotations

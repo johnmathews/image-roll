@@ -50,6 +50,7 @@ Run these from `frontend/`. CI runs the checks among them (`.github/workflows/ci
 | `npm run lint` | ESLint, with the Vue accessibility rules |
 | `npm run format:check` | Prettier. `npm run format` rewrites the files |
 | `npm test` | the unit tests (Vitest) |
+| `npm run look-cases` | writes `tests/fixtures/look-cases.json` again from `lib/tone.ts`, after a wanted change of a look's formula ([presets.md](presets.md) §7.6) |
 | `npm run test:e2e` | the build, then the end-to-end tests (Playwright, Chromium) |
 | `npm run test:e2e -- --shard=1/3` | the build, then the first third of them, as one CI shard runs it |
 | `npm run tokens:check` | fails when `tokens.css` or a font differs from the design system |
@@ -443,7 +444,7 @@ The Presets page (`views/PresetsView.vue`, mockups `261223-preset-comparison`, o
 | + or =, −, 0, and ⇧ with an arrow | zoom and move, both pictures together |
 
 3. **The parts:** `PhotoPairs` (every photo), `OpenPhoto` (one photo), `SlidersPanel` with `PanelTabs`, `WeightSlider`, `ToneCurve`, `ClippingControls` and `HoldButton`, `ToneFilter` and `SlidersToast`. `PresetVerdict` is the title's word and count, on both pages.
-4. **How a picture changes.** `lib/tone.ts` makes one table of 257 tones from the sliders and the curve. `ToneFilter` draws it once per page as an SVG filter, or once per photo with a black or a white point (§16.3), and each picture of image-roll's points at it by a name with the values in it. Nothing is rendered again on the server. The filter must work in sRGB (`color-interpolation-filters`), or the browser bends the curve.
+4. **How a picture changes.** `lib/tone.ts` makes one table of 257 tones from the sliders and the curve. `ToneFilter` draws it once per page as an SVG filter, or once per photo with a black or a white point (§16.3), and each picture of image-roll's points at it by a name with the values in it. Nothing is rendered again on the server. The filter must work in sRGB (`color-interpolation-filters`), or the browser bends the curve. The server has the same formula, and [presets.md](presets.md) §7.6 says how the two are held together.
 5. **"Hold to see without"** takes the filter off while a pointer, a finger or the space bar holds the button. It lets go when the window loses focus or a touch is cancelled too.
 6. **Saving** sends one `PUT /api/presets/{id}/look` ([api.md](api.md) §4.19), with the sliders, the curve and the points. A failure keeps the changes on screen with the server's reason. A save with no answer is followed by a read, which says whether it worked. Each preset has a save of its own, so a slow one keeps no other from saving. The title takes the focus after a save only when the focus is still on the button or on nothing.
 7. **Leaving with unsaved changes** puts them back. A toast says so, and Undo or Z returns to them, to their tab and to the photo that was open. The toast stands on the pages of the rolls too. A session that ends keeps the changes for the login that follows, and Log out forgets them.
