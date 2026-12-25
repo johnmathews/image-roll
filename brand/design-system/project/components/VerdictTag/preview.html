@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shot" height=120 subtitle="Passes or Fails, and the plain words for a check with no verdict" -->
+<!-- @dsCard group="Shot" height=190 subtitle="Passes, Fails or Fails badly, a preset’s count, and the plain words for no verdict" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -20,25 +20,36 @@
   .verdict { display: inline-flex; align-items: center; height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); white-space: nowrap; }
   .verdict[data-verdict="passes"] { background: var(--ink); color: var(--on-ink); }
   .verdict[data-verdict="fails"] { background: var(--canvas); border: 1px solid var(--control-border); color: var(--ink); }
+  .line { display: inline-flex; align-items: center; gap: var(--space-2); }
   .verdict-none { color: var(--ink-secondary); white-space: nowrap; }
 </style>
 </head>
 <body>
-<div class="row"><div class="eg-block"><p class="eg caption">Every photo passed</p>
-<span class="verdict label-small" data-verdict="passes">Passes</span>
-</div><div class="eg-block"><p class="eg caption">One photo failed</p>
-<span class="verdict label-small" data-verdict="fails">Fails</span>
-</div><div class="eg-block"><p class="eg caption">The check runs</p>
-<span class="verdict-none caption">Rendering</span>
+<div class="stack"><div class="row"><div class="eg-block"><p class="eg caption">A photo within both limits</p>
+<span class="line"><span class="verdict label-small" data-verdict="passes">Passes</span></span>
+</div><div class="eg-block"><p class="eg caption">A score over its limit</p>
+<span class="line"><span class="verdict label-small" data-verdict="fails">Fails</span></span>
+</div><div class="eg-block"><p class="eg caption">Over the higher limit</p>
+<span class="line"><span class="verdict label-small" data-verdict="fails">Fails badly</span></span>
+</div><div class="eg-block"><p class="eg caption">The two versions can’t be compared</p>
+<span class="verdict-none caption">Not compared</span>
 </div><div class="eg-block"><p class="eg caption">Lightroom’s file is not there</p>
 <span class="verdict-none caption">Export missing</span>
+</div></div><div class="row"><div class="eg-block"><p class="eg caption">A preset that passes</p>
+<span class="line"><span class="verdict label-small" data-verdict="passes">Passes</span><span class="caption dim">13 of 15</span></span>
+</div><div class="eg-block"><p class="eg caption">Too many photos fail</p>
+<span class="line"><span class="verdict label-small" data-verdict="fails">Fails</span><span class="caption dim">5 of 15</span></span>
+</div><div class="eg-block"><p class="eg caption">One photo fails badly</p>
+<span class="line"><span class="verdict label-small" data-verdict="fails">Fails</span><span class="caption dim">1 badly</span></span>
+</div><div class="eg-block"><p class="eg caption">The check runs</p>
+<span class="line"><span class="verdict-none caption">Rendering</span><span class="caption dim">9 of 15</span></span>
+</div><div class="eg-block"><p class="eg caption">The check stopped</p>
+<span class="line"><span class="verdict-none caption">Not finished</span><span class="caption dim">9 of 15</span></span>
 </div><div class="eg-block"><p class="eg caption">The chart is not there</p>
 <span class="verdict-none caption">Chart missing</span>
-</div><div class="eg-block"><p class="eg caption">Judging it failed</p>
+</div><div class="eg-block"><p class="eg caption">No photo could be compared</p>
 <span class="verdict-none caption">Not judged</span>
-</div><div class="eg-block"><p class="eg caption">The check stopped</p>
-<span class="verdict-none caption">Not finished</span>
-</div></div>
+</div></div></div>
 <script></script>
 </body>
 </html>

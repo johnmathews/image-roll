@@ -1,6 +1,6 @@
 # Brand design
 
-**Status:** draft for the owner's review. **Last updated:** 2026-12-23. **Last verified:** 2026-12-15 ([the design-system gate](../scripts/check_design_system.py), and the built app's screenshots compared with the system's previews). **Supersedes:** none. **Covers:** `brand/design-system/`.
+**Status:** draft for the owner's review. **Last updated:** 2026-12-25. **Last verified:** 2026-12-15 ([the design-system gate](../scripts/check_design_system.py), and the built app's screenshots compared with the system's previews). **Supersedes:** none. **Covers:** `brand/design-system/`.
 
 > Purpose
 >
@@ -132,13 +132,13 @@ image-roll writes in plain words: short, exact and calm. The full rules, the "In
 
 ## 6. Components
 
-The system holds 35 components and a cover, for the seven screens that exist (the login screen, the roll list, the contact sheet, the shot detail view, Presets, Profile and Settings), the large view of one photo, the sheet of keyboard shortcuts, the band of a card copy above them, and the note that names the files not in Immich.
+The system holds 36 components and a cover, for the seven screens that exist (the login screen, the roll list, the contact sheet, the shot detail view, Presets, Profile and Settings), the large view of one photo, the sheet of keyboard shortcuts, the band of a card copy above them, and the note that names the files not in Immich.
 
 | Group | Components |
 | --- | --- |
 | Shell | AppShell, RollList, CommandPalette, SearchPanel, ShortcutSheet, LoginScreen, ProfileScreen, SettingsScreen, PresetsScreen, CardProgress |
 | Sheet | SheetHeader, ContactSheet, ShotGroup, ApproveRoll |
-| Shot | ShotTile, VideoTile, PhotoTag, PencilMark, ShotDetail, LargeView, CompositionOverlay, ComparisonView, ScoreMeter, VerdictTag |
+| Shot | ShotTile, VideoTile, PhotoTag, PencilMark, ShotDetail, LargeView, CompositionOverlay, ComparisonView, PhotoRow, ScoreMeter, VerdictTag |
 | Controls | Button, TextField, WeightSlider, Keycap, ShortcutBar, PhoneActionBar |
 | Messages | Toast, EmptyState, InlineError, NotInImmich, ProgressBar |
 
@@ -277,6 +277,10 @@ Each row is a call for the owner to confirm or correct.
 | 99 | **The difference map has three grey steps**, in roles that exist: a grey copy of the photo at 40%, `control-border`, `ink`. The masks are pictures and the theme gives the fill | No new colour, a map that reads with any colour vision, and the legend gives each step's share of the photo as a figure |
 | 100 | **S, D and 0 mean other things on the PresetsScreen** than on the shot view: Split, Difference map and Fit, where they are Subject mask, Depth and Clear stars. J and K move by preset | The two screens never show together, each key is the first letter of its word, and each button carries its Keycap |
 | 101 | **The PresetsScreen starts nothing.** Its button reads "Check for new results" and reads the results again. The mockup drew "Check for new exports" | The check takes the server's memory for minutes, so a person starts it there. A button that promised to look at the exports would promise what the app never does |
+| 102 | **The photos of a preset are one row of small pictures**, the new PhotoRow, in the order they were taken, 84 by 56px each, with the word under each. It scrolls sideways at every width, and the photo on screen is always in view | John's pick, B, in [261225-preset-verdict](../brand/design-system/mockups/261225-preset-verdict/README.md), 2026-12-25. The recommendation was A, groups by result. 15 names with a word each took 8 rows on a phone |
+| 103 | **A count follows a preset's verdict and counts that word:** "Passes 13 of 15", "Fails 5 of 15", "Fails 1 badly". The title of the PresetsScreen has two verdicts, the preset's and the photo's | A preset may pass with photos that fail, so "Warm evening DSCF4142 Fails" read as a preset that fails. "Fails 10 of 15" for 10 that pass would read as 10 that fail |
+| 104 | **A photo has two words more:** "Fails badly", in the look of Fails, and "Not compared", which takes the place of "Not judged". "Not judged" stays the word of a preset none of whose photos could be compared. "Export missing" and "Not compared" are in `ink` in the row | The rule of 2026-12-25 ([presets.md](presets.md) §7.3): one bad photo fails its preset, and a photo without a comparison or an export counts as failing |
+| 105 | **The limits stand in words and never in the design.** The page says the rule at every width, a ScoreMeter past the end of its track says "more than twice the limit of 8", and every number comes with the check | The limits changed on 2026-12-25, and the page's own words went on naming the old ones |
 
 ## 11. Mockup values changed
 

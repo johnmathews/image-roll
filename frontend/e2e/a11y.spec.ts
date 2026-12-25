@@ -9,9 +9,9 @@
 // DARK matches the selector tokens.css was generated with: [data-theme="dark"]. If the two
 // disagreed, the flip would change nothing and every "dark" audit would quietly re-run light.
 // The first test below exists to fail in exactly that case.
-import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 
+import { violations } from './support/axe.ts'
 import { type Demo, imageRoll, startDemo } from './support/demo.ts'
 import {
   apiRoll,
@@ -22,6 +22,7 @@ import {
   readingOrder,
   settled,
   sheetUrl,
+  showing,
   signIn,
   signOut,
   test,
@@ -39,23 +40,16 @@ async function setTheme(page: Page, theme: 'light' | 'dark'): Promise<void> {
   await settled(page)
 }
 
-/** What axe finds, as one line per rule: empty when the screen is clean. */
-async function violations(page: Page): Promise<string[]> {
-  const found = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-    .analyze()
-  return found.violations.map(
-    (violation) =>
-      `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
-  )
-}
-
-/** True when neither the page nor any box that scrolls inside it scrolls sideways. */
+/**
+ * True when neither the page nor any box that scrolls inside it scrolls sideways. The Presets
+ * page's row of photos is the one box that is made to (components/PhotoRow/README.md).
+ */
 const fitsItsWidth = (page: Page): Promise<boolean> =>
   page.evaluate(
     () =>
       document.documentElement.scrollWidth <= window.innerWidth &&
       [...document.querySelectorAll('body *')].every((element) => {
+        if (element.matches('[data-part="photo-row"]')) return true
         const scrolls = ['auto', 'scroll'].includes(getComputedStyle(element).overflowX)
         return !scrolls || element.scrollWidth <= element.clientWidth + 1
       }),
@@ -80,7 +74,9 @@ async function openWeights(page: Page, demo: Demo): Promise<void> {
 
 const openPresets = async (page: Page, demo: Demo): Promise<void> => {
   await page.goto(`${demo.url}/presets`)
-  await expect(page.locator('[data-part="photo-title"]')).toHaveText('Faded green DSCF4103')
+  await expect(page.locator('[data-part="photo-title"]')).toHaveText(
+    showing('Faded green', 'DSCF4103'),
+  )
   await picturesArrived(page)
 }
 
@@ -293,7 +289,7 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     },
   },
   {
-    name: 'the Presets page on a photo that was not judged',
+    name: 'the Presets page on a photo that can’t be compared',
     open: async (page, demo) => {
       await openPresets(page, demo)
       await page.keyboard.press('j')

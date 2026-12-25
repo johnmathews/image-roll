@@ -227,3 +227,10 @@ export const picturesArrived = (page: Page): Promise<unknown> =>
     const versions = [...document.querySelectorAll<HTMLImageElement>('[data-version]')]
     return versions.length === 2 && versions.every((each) => each.complete && each.naturalWidth > 0)
   })
+
+/**
+ * The title of the Presets page on a photo with a preset, whatever the two verdicts are:
+ * "Faded green Fails 1 badly DSCF4103 Fails badly".
+ */
+export const showing = (preset: string, photo: string): RegExp =>
+  new RegExp(`^${preset}\\s.*\\s${photo}\\s`)

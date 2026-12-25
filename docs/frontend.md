@@ -1,6 +1,6 @@
 # Front end
 
-**Status:** active. **Last updated:** 2026-12-24. **Last verified:** 2026-12-24 ([end-to-end tests](../frontend/e2e/), against a demo roll). **Supersedes:** none. **Covers:** `frontend/`.
+**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 ([end-to-end tests](../frontend/e2e/), against a demo roll). **Supersedes:** none. **Covers:** `frontend/`.
 
 > Purpose
 >
@@ -382,10 +382,10 @@ The account has four rows: Presets (§16), Profile, Settings and Log out. Profil
 
 ## 16. Presets
 
-The Presets page (`views/PresetsView.vue`, mockup `261223-preset-comparison`, option C; [brand-design.md](brand-design.md) §10, calls 98 to 101) shows how well image-roll copies each Lightroom preset. It draws what `image-roll presets check` found on the server ([presets.md](presets.md) §7) and starts nothing. Its words are in `copy.presets`.
+The Presets page (`views/PresetsView.vue`, mockups `261223-preset-comparison`, option C, and `261225-preset-verdict`, option B; [brand-design.md](brand-design.md) §10, calls 98 to 105) shows how well image-roll copies each Lightroom preset. It draws what `image-roll presets check` found on the server ([presets.md](presets.md) §7) and starts nothing. Its words are in `copy.presets`.
 
 1. **Getting there.** The row "Presets" above Profile, and the palette's "Open presets". It has no G key.
-2. **Where it opens:** at the first photo that fails, else at the first photo of the first preset. J, K, L, H and the picker's buttons keep the split line and the map on, so one thing can be checked through a preset. Every photo starts whole and with image-roll's version.
+2. **Where it opens:** at the first preset that fails, else at the first preset. There it opens a photo that fails badly, else one that fails, else one that was not compared or has no export, else the first. J, K, L, H and the picker's buttons keep the split line and the map on, so one thing can be checked through a preset. Every photo starts whole and with image-roll's version.
 3. **The keys**, which are the group "Presets" in `lib/keymap.ts`:
 
 | Key | Does |
@@ -401,12 +401,23 @@ The Presets page (`views/PresetsView.vue`, mockup `261223-preset-comparison`, op
 | Esc | back to the contact sheet of the last roll open |
 
 4. **By pointer.** Every key has a button. A press on the photo follows F's rule, a drag moves the split line or a zoomed photo, and a touch that turns into a scroll lets go.
-5. **The parts:** `PresetPicker` (the row of presets and the photos), `VerdictTag`, `ComparisonView` (the photo, its keys and buttons), `PresetFacts` with `ScoreMeter`, and `ScoreNotes` (what the scores mean, and what a LUT leaves out). `lib/presets.ts` holds the logic and `stores/presets.ts` the check and the place in it.
-6. **No verdict is never a pass.** A photo without a result has no picture and no score, its word and its reason in their place, and the view's buttons are off. The word is written out, never a colour alone.
+5. **The parts:**
+   - `PresetPicker`: the presets with their verdicts and counts, and `PhotoRow`, the photos as small pictures
+   - `VerdictTag`: the word of a preset or a photo
+   - `ComparisonView`: the photo, its keys and buttons
+   - `PresetReasons`: why the preset passes, fails or has no verdict, and the check's remarks
+   - `PresetFacts` with `ScoreMeter`: the scores of the photo, or why it has none
+   - `PresetRule`: when a preset passes and when a photo does
+   - `ScoreNotes`: what the scores mean, and what a LUT leaves out
+
+   `lib/presets.ts` holds the logic and `stores/presets.ts` the check and the place in it.
+6. **A photo without a result is never a pass.** It has no picture and no score, its word and its reason in their place, and the view's buttons are off. One that can't be compared and one with no export count as failing, which the server does and the reasons say. The word is written out, never a colour alone.
 7. **The map has no colour of its own.** Two masks (`seen` and `over`) are painted in `control-border` and `ink` over image-roll's version in grey. When a mask does not arrive the page says so, because a map without it would show no difference.
 8. **Asking the server.** The page reads `GET /api/presets` when it opens, when its tab comes back to the front, and at "Check for new results". It asks every 5 seconds only while a check runs, so an open page keeps no disk awake. A newer check keeps the preset and photo on screen, found by their names.
 9. **When something fails.** With no answer the results stay and an `InlineError` says they are from before. A check that stopped shows its reason above the results. A picture that did not load gives "Load the pictures again", which reads the check again too, since a newer one may have replaced it.
-10. **On a phone** the photo comes first and the picker under it, on the page and not only in the styles, so the keyboard and a screen reader follow the same order. Previous and Next photo sit straight under the photo, and nothing that comes and goes may move them: the slider, the legend and "Load the pictures again" stand under them, a photo with no picture keeps its proportions from another preset, "New results." stays through the photos, and the verdict has a fixed width. An end-to-end test measures it.
+10. **On a phone** the photo comes first and the picker under it, on the page and not only in the styles, so the keyboard and a screen reader follow the same order. Previous and Next photo sit straight under the photo, and nothing that comes and goes may move them: the slider, the legend and "Load the pictures again" stand under them, a photo with no picture keeps its proportions from another preset, "New results." stays through the photos, and the title is two lines, whose words keep the room of the longest one. An end-to-end test measures it over 15 photos of 6 presets.
 11. **The head** says when the check was done, from `finished_at`, in the reader's own time. A check that runs or stopped has no such time.
-12. **A preset without photos** keeps the picker, and shows the server's reason in the facts. While the first check runs, "No preset" is the only one there and has none yet.
+12. **A preset without photos** keeps the picker, and shows the server's reason in the facts. So does one none of whose photos could be judged. A photo repeats that reason only when it has one of its own. While the first check runs, "No preset" is the only one there and has none yet.
 13. **Names are text.** A preset or a photo is called what its folder or file is called. Vue draws it as text, and a picture is asked for by its result's key.
+14. **No limit is written into the front end.** What a photo and a preset may have, the steps of the map and the words of a meter all come from `limits`, `count` and `may_fail` in the answer. A unit test gives other limits and finds none of the usual ones on the page. The scale of what the eye sees (under 1, 1 to 2, 2 to 5, over 5) is no limit and is in `copy.presets.means`.
+15. **The row of photos** (`PhotoRow`) scrolls sideways, and the photo on screen is always in view. The row moves when the preset, the photo or the width changes, and not when a running check brings new results: that would move it under a hand. A photo that Tab reaches is brought into view too, whole. A small picture that doesn't load leaves its place empty.

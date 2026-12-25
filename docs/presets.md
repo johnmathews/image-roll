@@ -309,7 +309,8 @@ A web page holds 8 bits a colour, and a JPEG loses a little more. The difference
 
 1. A difference shows from about 1, so the pictures are safe to judge by eye. Zoomed in to single pixels the loss is larger: 0.43 to 1.17 for the median.
 2. **The scores and the map come from the 16-bit pictures**, never from the JPEGs.
-3. The map marks where a score is over 2 and over 5. The outer 1% of a photo is not judged ([matching.md](matching.md) §5), and has no mark.
+3. The map marks where a score is over 3 and where it is over 8, the limits of a pass (§7.3). The outer 1% of a photo is not judged ([matching.md](matching.md) §5), and has no mark.
+4. **Each photo has a small picture too,** image-roll's version at 252 by 168 pixels at most, for the page's row of photos. It is a JPEG at quality 90, of 10 to 14 kB for the demo's photos. Judge no colour by it.
 
 ### 7.5 What it writes
 
@@ -319,14 +320,15 @@ Everything is in `<root>/10_cull/preset-check/`, and all of it can be made again
 | --- | --- |
 | `check.json` | the presets, their photos, and each photo's state |
 | `running.json` | what a running check does. It is written again every 10 seconds and goes when the check ends or is stopped. After a crash it counts as stopped after 60 seconds |
-| `results/<key>.*` | the figures, both pictures and the two masks of the map |
+| `results/<key>.*` | the figures, both pictures, the small one and the two masks of the map |
 | `luts/<key>/` | the LUT of one preset, fitted to all its photos, and its record |
 | `reduced/` | the pictures reduced to what is compared, while a run needs them: 45 MB a photo, for one preset at a time. A finished run leaves it empty |
 
 1. Every file is written beside its place and renamed, and a result's figures go last. A page that is open during a run sees the last whole result.
 2. A finished run removes results that neither it nor the run before it names, and LUTs that it does not name. It removes only files with a name of its own form, and never follows a link.
 3. The renders are in `<root>/10_cull/previews/renders-v1/outside/`, about 205 MB each. Nothing cleans that folder.
-4. A folder `matching/` is from a version before 2026-12-25. Nothing reads it, and it may be deleted.
+4. **A result counts only when it is whole,** with all five of its pictures. One from a version without the small picture lacks it, so the next run judges that photo once more: until then its preset has no verdict. The renders and the LUTs for use are kept. What it costs is the fits and the comparisons, 80 to 130 s a folder of 15 photos on a Mac held to the guest's 2 cores (§7.2). Results from before the limits of 2026-12-25 are judged again anyway, so an upgrade past both does it once.
+5. A folder `matching/` is from a version before 2026-12-25. Nothing reads it, and it may be deleted.
 
 ## 8. Libraries and sources
 

@@ -118,7 +118,7 @@ def test_asking_changes_nothing_on_the_disk(shoot: Shoot) -> None:
     assert tree(shoot.settings.photos_root) == before
 
 
-@pytest.mark.parametrize("kind", ["ours", "lightroom", "seen", "over"])
+@pytest.mark.parametrize("kind", ["ours", "lightroom", "small", "seen", "over"])
 def test_a_picture_is_served_as_it_was_written(
     reader: TestClient, finished: Shoot, kind: str
 ) -> None:
@@ -129,11 +129,10 @@ def test_a_picture_is_served_as_it_was_written(
     assert answer.status_code == 200
     (path,) = results_folder(finished.settings).glob(f"{key}.{kind}.*")
     assert answer.content == path.read_bytes()
-    assert answer.headers["content-type"] == (
-        "image/jpeg" if kind in ("ours", "lightroom") else "image/png"
-    )
+    is_photo = kind in ("ours", "lightroom", "small")
+    assert answer.headers["content-type"] == ("image/jpeg" if is_photo else "image/png")
     assert answer.headers["cache-control"] == "private, no-cache"
-    if kind in ("ours", "lightroom"):
+    if is_photo:
         with Image.open(io.BytesIO(answer.content)) as picture:
             assert is_srgb(picture.info["icc_profile"])
     again = reader.get(
@@ -149,6 +148,8 @@ def test_a_picture_is_served_as_it_was_written(
         f"{'A' * 64}/ours",
         f"{'a' * 64}/json",
         f"{'a' * 64}/ours.jpg",
+        f"{'A' * 64}/small",
+        f"{'a' * 64}/small.jpg",
         f"{'a' * 64}/..%2f..%2fcheck",
         "..%2f..%2fcheck.json/ours",
         f"{'a' * 63}%0a/ours",
@@ -161,8 +162,9 @@ def test_no_other_file_can_be_asked_for(reader: TestClient, path: str) -> None:
     assert set(answer.json()) == {"error"}
 
 
-def test_a_picture_that_is_gone_is_said(reader: TestClient) -> None:
-    error_of(reader.get(f"/api/presets/pictures/{'a' * 64}/ours"), 404, "no_picture")
+@pytest.mark.parametrize("kind", ["ours", "small"])
+def test_a_picture_that_is_gone_is_said(reader: TestClient, kind: str) -> None:
+    error_of(reader.get(f"/api/presets/pictures/{'a' * 64}/{kind}"), 404, "no_picture")
 
 
 @pytest.mark.parametrize("what", ["the picture", "the folder"])
@@ -182,7 +184,8 @@ def test_a_link_out_of_the_results_is_not_followed(shoot: Shoot, what: str, tmp_
 
 def test_both_need_a_session_and_a_known_host(finished: Shoot) -> None:
     app = create_app(with_login(finished.settings), static_dir=None)
-    paths = ("/api/presets", f"/api/presets/pictures/{key_in(finished)}/ours")
+    pictures = f"/api/presets/pictures/{key_in(finished)}"
+    paths = ("/api/presets", f"{pictures}/ours", f"{pictures}/small")
     with TestClient(app, base_url=BASE_URL) as client:
         for path in paths:
             error_of(client.get(path), 401, "login_required")

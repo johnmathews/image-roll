@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * What the scores leave out, or what they mean (components/PresetsScreen/README.md). Both are
- * the same for every preset.
+ * What the scores leave out, or the scale they are on (components/PresetsScreen/README.md). Both
+ * are the same for every preset and every check. The limits are in PresetRule.
  */
 import FactList from '@/components/FactList.vue'
 import * as copy from '@/lib/copy'
@@ -30,8 +30,6 @@ const { leftOut, means } = copy.presets
           <dd>{{ words }}</dd>
         </div>
       </dl>
-      <p class="mt-0.5">{{ means.when }}</p>
-      <FactList :items="means.items" />
       <p class="caption text-ink-secondary">{{ means.measure }}</p>
     </template>
   </section>

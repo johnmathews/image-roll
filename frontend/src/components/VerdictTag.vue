@@ -1,25 +1,21 @@
 <script setup lang="ts">
 /**
- * The word a photo ends its check with (components/VerdictTag/README.md): Passes and Fails as
- * a solid tag, anything else as plain words. No state colour: `keep` is a kept shot's, and red
- * means that something broke.
+ * The word a preset or a photo ends its check with (components/VerdictTag/README.md): a verdict
+ * as a solid tag, anything else as plain words. No state colour: `keep` is a kept shot's, and
+ * red means that something broke.
  */
-import { computed } from 'vue'
-
 import type { PresetState } from '@/api/types'
-import * as copy from '@/lib/copy'
 
-const props = defineProps<{
+defineProps<{
   state: PresetState
-  /** True while a check runs: what it has not come to is on its way. */
-  running: boolean
+  /** `copy.presets.photoWord` or `presetWord`. */
+  word: string
 }>()
 
 const LOOK: Partial<Record<PresetState, string>> = {
   passes: 'label-small bg-ink text-on-ink',
   fails: 'label-small bg-canvas text-ink border-control-border border',
 }
-const word = computed(() => copy.presets.state(props.state, props.running))
 </script>
 
 <template>

@@ -157,6 +157,27 @@ def test_a_second_run_does_nothing_again(shoot: Shoot, monkeypatch: pytest.Monke
     assert tree(results_folder(shoot.settings)) | tree(luts_folder(shoot.settings)) == before
 
 
+def test_results_from_before_the_small_pictures_get_them_without_a_render(shoot: Shoot) -> None:
+    """An older version stored none, so the next run judges those photos once more."""
+    results = results_folder(shoot.settings)
+    small = {path.name for path in results.glob("*.small.jpg")}
+    last = read_check(shoot.settings)
+    assert last is not None
+    assert {name[:64] for name in small} == last.keys
+    luts = tree(luts_folder(shoot.settings))
+    for name in small:
+        (results / name).unlink()
+
+    done = shoot.check()
+
+    assert {path.name for path in results.glob("*.small.jpg")} == small
+    # The same files and rules, so the same keys. A fit may differ in its last digits.
+    assert done.check.keys == last.keys
+    assert [each.state for each in done.check.presets] == [each.state for each in last.presets]
+    assert shoot.rendered == []
+    assert tree(luts_folder(shoot.settings)) == luts, "the LUTs for use are kept"
+
+
 def _never(*args: Any, **options: Any) -> Any:
     raise AssertionError("this was done already")
 

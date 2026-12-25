@@ -39,6 +39,10 @@ _OURS = re.compile(r"\.?([0-9a-f]{64})\.[a-z.0-9]+")
 #: The typical loss at the size that is judged is 0.3 to 0.5 (CIEDE2000), against 0.8 at quality
 #: 92 for a noisy photo. No channel is averaged. ``docs/presets.md`` §7.4 has the measurements.
 _JPEG = {"quality": 98, "subsampling": 0}
+#: The small picture goes in a place of 84 by 56 px on the page, and a phone's screen has three
+#: pixels in each of them. Nobody judges a colour by it.
+_SMALL = (3 * 84, 3 * 56)
+_SMALL_JPEG = {"quality": 90, "subsampling": 0}
 
 
 class PictureKind(StrEnum):
@@ -47,6 +51,8 @@ class PictureKind(StrEnum):
     #: image-roll's version and the editor's, pixel on pixel.
     OURS = "ours"
     LIGHTROOM = "lightroom"
+    #: image-roll's version again, for the page's row of small pictures.
+    SMALL = "small"
     #: The two parts of the difference map: opaque where a score is over the typical limit of a
     #: pass, and where it is over the one for the worst spots.
     SEEN = "seen"
@@ -54,7 +60,7 @@ class PictureKind(StrEnum):
 
     @property
     def suffix(self) -> str:
-        return ".jpg" if self in (PictureKind.OURS, PictureKind.LIGHTROOM) else ".png"
+        return ".png" if self in (PictureKind.SEEN, PictureKind.OVER) else ".jpg"
 
     @property
     def media_type(self) -> str:
@@ -128,6 +134,7 @@ def store_result(settings: Settings, key: str, compared: Compared) -> Result:
     )
     for kind, content in (
         (PictureKind.OURS, _jpeg(compared.ours[:height, :width])),
+        (PictureKind.SMALL, _small(compared.ours[:height, :width])),
         (PictureKind.LIGHTROOM, _jpeg(compared.theirs[:height, :width])),
         (PictureKind.SEEN, _mask(seen)),
         (PictureKind.OVER, _mask(over)),
@@ -140,10 +147,19 @@ def store_result(settings: Settings, key: str, compared: Compared) -> Result:
 
 def _jpeg(pixels: NDArray[np.uint8]) -> bytes:
     """A JPEG that says it is sRGB, so every browser shows the colours that were judged."""
+    return _saved(Image.fromarray(np.ascontiguousarray(pixels)), _JPEG)
+
+
+def _small(pixels: NDArray[np.uint8]) -> bytes:
+    """The whole photo, as large as fits the row, whatever its shape."""
+    picture = Image.fromarray(np.ascontiguousarray(pixels))
+    picture.thumbnail(_SMALL, Image.Resampling.LANCZOS)
+    return _saved(picture, _SMALL_JPEG)
+
+
+def _saved(picture: Image.Image, how: dict[str, int]) -> bytes:
     buffer = io.BytesIO()
-    Image.fromarray(np.ascontiguousarray(pixels)).save(
-        buffer, "JPEG", icc_profile=srgb_profile(), **_JPEG
-    )
+    picture.save(buffer, "JPEG", icc_profile=srgb_profile(), **how)
     return buffer.getvalue()
 
 

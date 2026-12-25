@@ -1,7 +1,14 @@
 /** What the Presets page works out from a preset check (docs/api.md §4.19), with no words in it. */
-import type { Preset, PresetCheck, PresetPhoto, PresetPicture, PresetResult } from '@/api/types'
+import type {
+  Preset,
+  PresetCheck,
+  PresetLimits,
+  PresetPhoto,
+  PresetPicture,
+  PresetResult,
+} from '@/api/types'
 
-/** The step of the scale a score is on: under 1, up to 2, up to 5, over 5. */
+/** The step of the scale a score is on: under 1, up to 2, up to 5, over 5. It is no limit. */
 export type Step = 'none' | 'just' | 'glance' | 'another'
 
 /** The scores come with one decimal, so 2 is "just visible" and 2.1 is not. */
@@ -26,13 +33,54 @@ export interface PresetCounts {
 /** The counts in the page's head. The photos with no preset are no preset. */
 export function presetCounts(check: PresetCheck): PresetCounts {
   const named = check.presets.filter((preset) => preset.name !== null)
-  const pass = named.filter((preset) => preset.state === 'passes').length
-  const fail = named.filter((preset) => preset.state === 'fails').length
+  const pass = named.filter((preset) => preset.verdict === 'passes').length
+  const fail = named.filter((preset) => preset.verdict === 'fails').length
   return { presets: named.length, pass, fail, unfinished: named.length - pass - fail }
 }
 
-export const passing = (preset: Preset): number =>
-  preset.photos.filter((photo) => photo.state === 'passes').length
+/** A preset's photos by how they did. Every photo is in one of the first five. */
+export interface Tally {
+  passing: number
+  /** Over a limit, the bad ones among them. */
+  failing: number
+  /** Its two versions could not be compared, or nothing says why it has no figures. */
+  uncompared: number
+  /** Without an export from the editor. */
+  missing: number
+  waiting: number
+  badly: PresetPhoto[]
+}
+
+export function tallyOf(preset: Preset): Tally {
+  const { photos } = preset
+  const n = (state: PresetPhoto['state']): number =>
+    photos.filter((photo) => photo.state === state).length
+  return {
+    passing: n('passes'),
+    failing: n('fails'),
+    uncompared: n('not_judged') + n('chart_missing'),
+    missing: n('photo_missing'),
+    waiting: n('waiting'),
+    badly: photos.filter((photo) => photo.badly),
+  }
+}
+
+/**
+ * The count beside a preset's word, which counts that word: how many pass, how many fail, or how
+ * many are done. A preset that only its bad photos fail counts those. Null when there is nothing
+ * to count.
+ */
+export function countOf(preset: Preset): { n: number; of: number } | { badly: number } | null {
+  const { passing, waiting, badly } = tallyOf(preset)
+  const of = preset.count
+  if (preset.verdict === null || (preset.name === null && waiting > 0)) {
+    return waiting > 0 ? { n: of - waiting, of } : null
+  }
+  if (preset.name === null || preset.verdict === 'passes') return { n: passing, of }
+  return preset.not_passing > preset.may_fail
+    ? { n: preset.not_passing, of }
+    : { badly: badly.length }
+}
 
 /** The preset and the photo on screen. */
 export interface Place {
@@ -44,14 +92,25 @@ export interface Place {
 export function firstPlace(check: PresetCheck): Place {
   const named = check.presets.findIndex((preset) => preset.name !== null)
   const failing = check.presets.findIndex(
-    (preset) => preset.name !== null && preset.state === 'fails',
+    (preset) => preset.name !== null && preset.verdict === 'fails',
   )
   const preset = failing !== -1 ? failing : Math.max(0, named)
   return { preset, photo: failingPhoto(check.presets[preset]) }
 }
 
-const failingPhoto = (preset: Preset | undefined): number =>
-  Math.max(0, preset?.photos.findIndex((photo) => photo.state === 'fails') ?? 0)
+/** A bad one before the rest, then one over a limit, then one that only counts as failing. */
+function failingPhoto(preset: Preset | undefined): number {
+  const photos = preset?.photos ?? []
+  for (const fails of [
+    (photo: PresetPhoto) => photo.badly,
+    (photo: PresetPhoto) => photo.state === 'fails',
+    (photo: PresetPhoto) => photo.state === 'photo_missing' || photo.state === 'not_judged',
+  ]) {
+    const at = photos.findIndex(fails)
+    if (at !== -1) return at
+  }
+  return 0
+}
 
 /** The same photo in another preset, or that preset's first. */
 export function photoIn(preset: Preset | undefined, name: string | undefined): number {
@@ -88,7 +147,7 @@ export function proportions(check: PresetCheck, name: string | undefined): numbe
   return null
 }
 
-export const passes = (result: PresetResult, limits: PresetCheck['limits']): boolean =>
+export const passes = (result: PresetResult, limits: PresetLimits): boolean =>
   result.typical <= limits.typical && result.worst <= limits.worst
 
 /**

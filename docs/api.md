@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-24. **Last verified:** 2026-12-19 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-19 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -855,7 +855,7 @@ What the last `image-roll presets check` found ([presets.md](presets.md) §7), f
 | `result` | the figures of a photo that was judged, else `null` |
 | `typical`, `worst` | the two scores, on the one decimal they are judged on |
 | `judged` | the share of the photo that was compared. About 0.95 is normal |
-| `within`, `seen`, `over` | the shares of what was judged with a score of 3 or less, up to 8, and over 8 |
+| `within`, `seen`, `over` | the shares of what was judged with a score within `limits.typical`, up to `limits.worst`, and over that |
 | `kinds` | the kinds of colour in the photo, the furthest off first. `direction` is `null` when image-roll is off in no one direction |
 | `spot` | the place furthest off: its middle and its side, in shares of the photo |
 
@@ -864,10 +864,11 @@ A picture is asked for by a result's `key` and a `kind`:
 | `kind` | Is |
 | --- | --- |
 | `ours`, `lightroom` | a JPEG of each version, both of one size and laid on one another |
-| `seen`, `over` | a PNG that is opaque where the score is over 2 up to 5, and where it is over 5 |
+| `small` | a JPEG of the whole of `ours`, as large as fits 252 by 168 pixels: the page shows it at 84 by 56, and a phone has 3 pixels to a point |
+| `seen`, `over` | a PNG that is opaque where the score is over `limits.typical` and at most `limits.worst`, and where it is over that |
 
 1. **Names are data.** The name of a preset or a photo is what somebody called a folder or a file. It stands in the JSON and never in an address, and a character that no text can hold is replaced.
-2. **No path comes from the request.** `key` is 64 hexadecimal digits and `kind` one of the four. Anything else is `422 invalid_request`. The file must lie in the folder of the results with links followed.
+2. **No path comes from the request.** `key` is 64 hexadecimal digits and `kind` one of the five. Anything else is `422 invalid_request`. The file must lie in the folder of the results with links followed.
 3. A key names one picture for good, so the answer has an `ETag` and the cache rule of a preview (§4.5), and `If-None-Match` gives `304`.
 4. A picture that is gone is `404 no_picture`: a newer check took its place. Read `GET /api/presets` again.
 5. A record that cannot be read is `503 preset_check_unreadable`. Running the check again writes a new one.

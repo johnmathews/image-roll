@@ -9,10 +9,19 @@
  * foundations.md "Lists", brand-design.md §10, call 62). A shot that is not marked keep is
  * "discarded" while its roll is in review and "rejected" once the roll is approved (call 63).
  */
-import type { Counts, Decision, GroupKind, PresetState, RollState, RollSummary } from '@/api/types'
+import type {
+  Counts,
+  Decision,
+  GroupKind,
+  Preset,
+  PresetLimits,
+  PresetState,
+  RollState,
+  RollSummary,
+} from '@/api/types'
 
 import { count, localDay } from './format'
-import type { Step } from './presets'
+import { countOf, type Step } from './presets'
 
 const shots = (n: number): string => count(n, 'shot')
 
@@ -1740,25 +1749,46 @@ export const weights = {
   },
 } as const
 
-const PRESET_WORDS: Record<PresetState, string> = {
+const PRESET_WORDS = {
   passes: 'Passes',
   fails: 'Fails',
-  waiting: 'Not finished',
   photo_missing: 'Export missing',
   chart_missing: 'Chart missing',
   not_judged: 'Not judged',
-}
+} as const
+/** What a running check has not come to is on its way. After one that stopped it is not. */
+const waitingWord = (running: boolean): string => (running ? 'Rendering' : 'Not finished')
+const photos = (n: number): string => `${n} ${n === 1 ? 'photo' : 'photos'}`
 
-/** The Presets page (components/PresetsScreen/README.md, mockup 261223-preset-comparison, C). */
+/**
+ * The Presets page (components/PresetsScreen/README.md, mockups 261223-preset-comparison, C, and
+ * 261225-preset-verdict, B). Every limit in these words is the check's own (docs/api.md §4.19).
+ */
 export const presets = {
   title: 'Presets',
   photos: 'Photos',
   noPreset: 'No preset',
-  /** A verdict, or why there is none. What a running check has not come to is on its way. */
-  state: (state: PresetState, running: boolean): string =>
-    state === 'waiting' && running ? 'Rendering' : PRESET_WORDS[state],
-  /** The word of "No preset", which is not judged as one: "13 of 15" */
-  passing: (n: number, of: number): string => `${n} of ${of}`,
+  /** A photo's result, or why it has none. */
+  photoWord: (photo: { state: PresetState; badly: boolean }, running: boolean): string => {
+    if (photo.state === 'waiting') return waitingWord(running)
+    if (photo.state === 'not_judged') return 'Not compared'
+    return photo.badly ? 'Fails badly' : PRESET_WORDS[photo.state]
+  },
+  /** A preset's verdict, or why it has none. "No preset" is not judged as one, so it has none. */
+  presetWord: (preset: Preset, running: boolean): string => {
+    if (preset.name !== null || preset.verdict === null) {
+      return preset.state === 'waiting' ? waitingWord(running) : PRESET_WORDS[preset.state]
+    }
+    return preset.photos.some((photo) => photo.state === 'waiting') ? waitingWord(running) : ''
+  },
+  /** What follows the word and counts it: "13 of 15" pass, "5 of 15" fail, "1 badly". */
+  countWord: (preset: Preset): string => {
+    const count = countOf(preset)
+    if (count === null) return ''
+    return 'badly' in count ? `${count.badly} badly` : `${count.n} of ${count.of}`
+  },
+  /** After the count of "No preset" in the title, where no word stands before it. */
+  pass: 'pass',
   counts: {
     presets: (n: number): string => (n === 1 ? 'preset' : 'presets'),
     pass: (n: number): string => (n === 1 ? 'passes' : 'pass'),
@@ -1778,7 +1808,7 @@ export const presets = {
     heading: 'No results yet',
     items: [
       'Export the chart and your 15 RAW photos from Lightroom with no preset.',
-      'Export the chart and the same 2 photos with each preset.',
+      'Export the chart and the same 15 photos with each preset.',
       {
         before: 'Copy ',
         code: 'lightroom-exports',
@@ -1807,9 +1837,10 @@ export const presets = {
     lightroomAlt: (photo: string): string => `${photo}, exported from Lightroom`,
     mapAlt: (photo: string): string => `The difference map of ${photo}`,
     legend: {
-      within: (share: string): string => `2 or less, ${share} of the photo`,
-      seen: (share: string): string => `2 to 5, ${share}`,
-      over: (share: string): string => `Over 5, ${share}`,
+      within: (to: PresetLimits, share: string): string =>
+        `${to.typical} or less, ${share} of the photo`,
+      seen: (to: PresetLimits, share: string): string => `${to.typical} to ${to.worst}, ${share}`,
+      over: (to: PresetLimits, share: string): string => `Over ${to.worst}, ${share}`,
     },
     /** "66%", or "under 1%" for a share that rounds to nothing. */
     share: (percent: number | 'less'): string => (percent === 'less' ? 'under 1%' : `${percent}%`),
@@ -1817,9 +1848,10 @@ export const presets = {
     none: {
       photo_missing: 'No export',
       chart_missing: 'No chart',
-      not_judged: 'Not judged',
+      not_judged: 'Not compared',
       waiting: 'Not finished',
       rendering: 'Rendering…',
+      photos: 'No photos',
     },
     /** One of a photo's pictures did not arrive: said in their place. */
     failed: 'The pictures didn’t load.',
@@ -1842,8 +1874,13 @@ export const presets = {
       glance: 'Visible at a glance',
       another: 'Another colour',
     } satisfies Record<Step, string>,
-    limit: (limit: number, over: boolean): string =>
-      over ? `over the limit of ${limit}` : `limit ${limit}`,
+    limit: (score: number, limit: number, badly: number): string => {
+      if (score <= limit) return `limit ${limit}`
+      if (score <= badly) return `over the limit of ${limit}`
+      return badly === 2 * limit
+        ? `more than twice the limit of ${limit}`
+        : `over ${badly}, where a photo fails badly`
+    },
     /** The same photo without the preset, which tells the preset's fault from the rendering's. */
     plain: (typical: string, worst: string, passes: boolean): string =>
       `With no preset this photo has ${typical} and ${worst}: it ${passes ? 'passes' : 'fails'}.`,
@@ -1857,6 +1894,47 @@ export const presets = {
     note: 'The typical score of each kind of colour, the furthest off first.',
   },
 
+  /** Why a preset passes or fails: what decides it first. */
+  reasons: {
+    passes: (preset: string): string => `Why ${preset} passes`,
+    fails: (preset: string): string => `Why ${preset} fails`,
+    notYet: (preset: string): string => `${preset} has no verdict yet`,
+    none: (preset: string): string => `${preset} has no verdict`,
+    done: (n: number, of: number): string =>
+      `${n} of ${photos(of)} ${n === 1 ? 'is' : 'are'} done.`,
+    /** "DSCF4121 fails badly: Typical is 7.0, over 6." */
+    badly: (photo: string, name: string, score: string, limit: number): string =>
+      `${photo} fails badly: ${name} is ${score}, over ${limit}.`,
+    moreBadly: (n: number): string => `${photos(n)} more ${n === 1 ? 'fails' : 'fail'} badly.`,
+    noneMay: 'No photo may fail badly.',
+    noneBadly: (soFar: boolean): string => `None fails badly${soFar ? ' so far' : ''}.`,
+    failing: (n: number, soFar: boolean): string =>
+      `${n === 0 ? 'No photo' : photos(n)} ${n > 1 ? 'fail' : 'fails'}${soFar ? ' so far' : ''}.`,
+    uncompared: (n: number): string =>
+      `${photos(n)} can’t be compared, and ${n === 1 ? 'counts' : 'count'} as failing.`,
+    missing: (n: number): string =>
+      `${photos(n)} ${n === 1 ? 'has no export, and counts' : 'have no export, and count'} as failing.`,
+    makes: (n: number): string => `That makes ${n}.`,
+    may: (n: number, of: number): string =>
+      n === 0 ? `None of ${of} may.` : `Up to ${n} of ${of} may.`,
+  },
+
+  /** The rule, in the numbers of the check. */
+  rule: {
+    preset: 'When a preset passes',
+    presetItems: (oneIn: number, share: { n: number; of: number } | null): string[] => [
+      `At most 1 in ${oneIn} photos fail${share === null ? '' : `: ${share.n} of ${share.of}`}.`,
+      'No photo fails badly.',
+      'A photo that can’t be compared, or has no export, counts as failing.',
+    ],
+    photo: 'When a photo passes',
+    photoItems: ({ typical, worst, badly }: PresetLimits): string[] => [
+      `Typical is ${typical} or less.`,
+      `Worst spots is ${worst} or less.`,
+      `It fails badly when Typical is over ${badly.typical}, or Worst spots over ${badly.worst}.`,
+    ],
+  },
+
   /** What the facts say of a photo with no scores. The server's reason follows. */
   why: {
     photoMissing: (photo: string, preset: string | null): string =>
@@ -1865,7 +1943,7 @@ export const presets = {
     chartMissing: (preset: string | null): string =>
       preset === null ? 'The chart has no export' : `The chart has no export with ${preset}`,
     chartMissingDo: 'Export the chart with this preset, then run the preset check again.',
-    notJudged: (photo: string): string => `${photo} was not judged`,
+    notCompared: (photo: string): string => `${photo} can’t be compared`,
     noPhotos: (preset: string): string => `${preset} has no photos`,
     nothingYet: 'No photo is judged yet',
     waiting: (photo: string): string => `${photo} is not finished`,
@@ -1898,11 +1976,6 @@ export const presets = {
       ['1 to 2', 'Just visible, side by side'],
       ['2 to 5', 'Visible at a glance'],
       ['over 5', 'Another colour'],
-    ],
-    when: 'A photo passes when both hold:',
-    items: [
-      'Typical is 2 or less. Half of the photo differs by no more than Typical.',
-      'Worst spots is 5 or less. 95% of the photo differs by no more than Worst spots.',
     ],
     measure: 'The measure is CIEDE2000.',
   },

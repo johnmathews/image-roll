@@ -2,7 +2,7 @@
 
 Both only read what ``image-roll presets check`` wrote. Nothing here starts a check, opens an
 export or takes a path from the request: a picture is asked for by the key of a result and one
-of four names, and its file, with every link followed, must lie in the folder of the results.
+of five names, and its file, with every link followed, must lie in the folder of the results.
 
 The names of presets and photos are what somebody called a folder or a file. They are data in
 the JSON and never part of an address.

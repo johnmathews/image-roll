@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -89,6 +90,36 @@ def test_the_jpegs_have_the_colours_that_were_judged(shoot: Shoot, compared: Com
     assert np.percentile(off, 95) == pytest.approx(result.worst, abs=0.6)
 
 
+@pytest.mark.parametrize(
+    ("shape", "size"),
+    [((600, 900), (252, 168)), ((900, 600), (112, 168)), ((300, 900), (252, 84))],
+)
+def test_the_small_picture_is_the_whole_photo_as_image_roll_made_it(
+    shoot: Shoot, compared: Compared, shape: tuple[int, int], size: tuple[int, int]
+) -> None:
+    """Whatever its shape, it fits the 84 by 56 px of the page's row at three times that size."""
+    height, width = shape
+    left, right = (200, 40, 30), (30, 60, 200)
+    ours = np.zeros((height, width, 3), dtype=np.uint8)
+    ours[:, : width // 2], ours[:, width // 2 :] = left, right
+    other = replace(
+        compared,
+        ours=ours,
+        theirs=np.zeros_like(ours),
+        off=np.zeros((height // 2, width // 2), dtype=compared.off.dtype),
+        inside=np.ones((height // 2, width // 2), dtype=np.bool_),
+    )
+
+    result = store_result(shoot.settings, key_of(["small", shape]), other)
+
+    path = picture_path(shoot.settings, result.key, PictureKind.SMALL)
+    with Image.open(path) as picture:
+        assert picture.size == size
+    shown = as_a_browser_shows(path) * 255
+    assert np.abs(shown[:, : size[0] // 4].mean(axis=(0, 1)) - left).max() < 2
+    assert np.abs(shown[:, -size[0] // 4 :].mean(axis=(0, 1)) - right).max() < 2
+
+
 def test_the_two_jpegs_lie_pixel_on_pixel(finished: Shoot, compared: Compared) -> None:
     """The export was shifted by 1.5 pixels. Moved by one pixel, the two agree less."""
     ours, theirs = compared.ours.astype(int), compared.theirs.astype(int)
@@ -132,7 +163,20 @@ def test_a_result_that_is_not_whole_is_not_used(shoot: Shoot, compared: Compared
     figures.write_text(text.replace(key, key_of(["other"])))
     assert stored_result(settings, key) is None
     figures.write_text(text)
-    picture_path(settings, key, PictureKind.SEEN).unlink()
+    assert stored_result(settings, key) == result
+
+
+@pytest.mark.parametrize("kind", ["ours", "lightroom", "small", "seen", "over"])
+def test_a_result_without_one_of_its_pictures_is_not_used(
+    shoot: Shoot, compared: Compared, kind: str
+) -> None:
+    """Results from before the small picture lack that one, and the next check makes them again."""
+    settings, key = shoot.settings, key_of(["without", kind])
+    store_result(settings, key, compared)
+    assert stored_result(settings, key) is not None
+
+    picture_path(settings, key, PictureKind(kind)).unlink()
+
     assert stored_result(settings, key) is None
 
 
