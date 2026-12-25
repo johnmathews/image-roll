@@ -1,20 +1,20 @@
 <script setup lang="ts">
 /**
- * One photo of a preset, large, while its sliders move (components/DefineScreen/README.md, "One
+ * One photo of a preset, large, while its look changes (components/DefineScreen/README.md, "One
  * photo open"): Lightroom's version at the left and image-roll's at the right, or one picture that
  * F, its button or a press switches. On a phone there is one picture, for two would be no larger
  * than the pairs.
  */
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 
-import type { Preset, PresetSliders } from '@/api/types'
+import type { Preset, PresetLook } from '@/api/types'
 import { usePhotoSwitch } from '@/composables/photoSwitch'
 import { MAX_ZOOM, usePhotoZoom } from '@/composables/photoZoom'
 import { useShortcuts } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
 import { CAPS } from '@/lib/keymap'
 import { pictureUrl } from '@/lib/presets'
-import { isZero, toneStyle } from '@/lib/tone'
+import { isPlain, toneStyle } from '@/lib/tone'
 
 import AppButton from './AppButton.vue'
 import KeyCap from './KeyCap.vue'
@@ -26,8 +26,8 @@ const props = defineProps<{
   /** Which of its photos is open. */
   at: number
   running: boolean
-  /** The sliders as the picture shows them. The view draws their ToneFilter. */
-  sliders: PresetSliders
+  /** The look as the picture shows it. The view draws its ToneFilter. */
+  look: PresetLook
   phone: boolean
   /** The photo's proportions when there is no picture of it here, if they are known. */
   ratio: number | null
@@ -83,9 +83,9 @@ const PANES = computed(() => [
   },
   {
     kind: 'ours' as const,
-    tag: isZero(props.sliders) ? V.ours : V.adjusted,
+    tag: isPlain(props.look) ? V.ours : V.adjusted,
     alt: V.oursAlt(name.value),
-    tone: toneStyle(props.sliders),
+    tone: toneStyle(props.look),
     off: false,
   },
 ])

@@ -12,7 +12,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 
 import { api, asApiError, type ApiError } from '@/api/client'
-import type { PresetCheck, PresetSliders } from '@/api/types'
+import type { PresetCheck, PresetLook } from '@/api/types'
 import { firstPlace, hasResult, photoIn, type Place, samePlace } from '@/lib/presets'
 
 /** How long to wait between two questions while a check runs, in milliseconds. */
@@ -81,22 +81,20 @@ export const usePresetsStore = defineStore('presets', () => {
   }
 
   /**
-   * The sliders a preset was saved with. An answer on its way may have left before that, so it
+   * The look a preset was saved with. An answer on its way may have left before that, so it
    * is dropped, and a running check is asked about again.
    */
-  function setSliders(id: string, sliders: PresetSliders): void {
+  function setLook(id: string, look: PresetLook): void {
     if (check.value === null) return
     asked += 1
-    const presets = check.value.presets.map((each) =>
-      each.id === id ? { ...each, sliders } : each,
-    )
+    const presets = check.value.presets.map((each) => (each.id === id ? { ...each, look } : each))
     check.value = { ...check.value, presets }
     schedule()
   }
 
-  /** What the check found. The sliders are the reader's own, and saving them is no result. */
+  /** What the check found. The look is the reader's own, and saving it is no result. */
   const results = (): string =>
-    JSON.stringify(check.value, (name, value: unknown) => (name === 'sliders' ? undefined : value))
+    JSON.stringify(check.value, (name, value: unknown) => (name === 'look' ? undefined : value))
 
   /** The button's question, which says whether anything changed. */
   async function look(): Promise<void> {
@@ -151,7 +149,7 @@ export const usePresetsStore = defineStore('presets', () => {
     photo,
     load,
     look,
-    setSliders,
+    setLook,
     start,
     stop,
     toPreset,

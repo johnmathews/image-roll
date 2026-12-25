@@ -82,7 +82,7 @@ def test_the_page_gets_every_verdict_with_its_figures(reader: TestClient) -> Non
         ("Warm", "passes", "passes", 6, 0, 1, 0),
     ]
     green = named(body, "Green")
-    assert set(green) == {*figures, "id", "remarks", "reason", "hint", "sliders", "photos"}
+    assert set(green) == {*figures, "id", "remarks", "reason", "hint", "look", "photos"}
     assert green["remarks"] == []
     assert [(each["name"], each["state"]) for each in green["photos"] if each["badly"]] == [
         ("P2", "fails")
@@ -347,7 +347,14 @@ def test_a_preset_without_photos_carries_its_reason(settings: Settings, empty: T
             "remarks": ["A remark."],
             "reason": "No photo.",
             "hint": "Export 2.",
-            "sliders": {"shadows": 0, "midtone_contrast": 0, "highlights": 0},
+            "look": {
+                "shadows": 0,
+                "midtone_contrast": 0,
+                "highlights": 0,
+                "darkest": None,
+                "lightest": None,
+                "points": [],
+            },
             "photos": [],
         }
     ]

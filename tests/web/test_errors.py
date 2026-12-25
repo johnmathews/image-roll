@@ -178,7 +178,7 @@ def test_with_debug_on_the_api_documents_itself_under_api(shared: Settings) -> N
         "/api/preferences",
         "/api/presets",
         "/api/presets/pictures/{key}/{kind}",
-        "/api/presets/{preset_id}/sliders",
+        "/api/presets/{preset_id}/look",
         "/api/search/shots",
         "/api/search/docs",
         "/api/search/ask",

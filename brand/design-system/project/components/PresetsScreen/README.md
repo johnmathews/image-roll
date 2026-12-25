@@ -5,12 +5,12 @@ Which presets image-roll copies well enough to use, and where one goes wrong: ea
 - Opened by the "Presets" row of the AppShell or by "Open presets" in the CommandPalette. Its address is `/presets`. The side column stays, with the Presets row marked (mockup `261223-preset-comparison`, option C, with the photos and the verdict of `261225-preset-verdict`, option B).
 - **The head**, as a SheetHeader: "Presets" in `caption`, the folder of the exports in `title-1`, when the check was done in `caption` and `ink-secondary` ("Checked on 2026-12-24 at 14:02", absent while it runs or when it stopped), the counts, then "Check for new results", a secondary Button. The counts are presets, how many pass, how many fail and how many are not finished. A preset with no verdict counts as not finished, whatever the reason.
 - **The picker:** a row of quiet Buttons, "Presets", each with its word and count after its name ("Passes 13 of 15"), then a PhotoRow with the photos of the one on screen. "No preset" comes first and has the count alone, of what passes: "13 of 15". It is image-roll's own rendering with no preset. The one shown has `aria-pressed`.
-- **The title,** in `title-1`, says both verdicts, because a preset that passes can have a photo that fails: the preset's name, its VerdictTag and its count, then `space-5` on the photo's name in `ink-secondary` and its VerdictTag. "No preset" has no tag and reads "13 of 15 pass". A preset with saved sliders has the word "adjusted" after its count, here and in the picker: "Passes 13 of 15 · adjusted". It is a word in `caption` and `ink-secondary`, with no colour and no tag of its own, because it is no verdict. The title takes focus when a key brings another photo, so a screen reader says which.
+- **The title,** in `title-1`, says both verdicts, because a preset that passes can have a photo that fails: the preset's name, its VerdictTag and its count, then `space-5` on the photo's name in `ink-secondary` and its VerdictTag. "No preset" has no tag and reads "13 of 15 pass". A preset with a saved slider or curve has the word "adjusted" after its count, here and in the picker: "Passes 13 of 15 · adjusted". It is a word in `caption` and `ink-secondary`, with no colour and no tag of its own, because it is no verdict. The title takes focus when a key brings another photo, so a screen reader says which.
 - **"Define preset"**, a secondary Button with the A Keycap, at the right end of the title's row. It opens the DefineScreen (mockup `261225-preset-sliders`, option B). "No preset" has none.
 - **The photo:** a ComparisonView.
-- **The sliders** of an adjusted preset are on every picture of image-roll's: in the PhotoRow, on the photo and in the split. The scores, the verdicts and the difference map are of the check, which has no sliders.
+- **The sliders and the curve** of an adjusted preset are on every picture of image-roll's: in the PhotoRow, on the photo and in the split. The scores, the verdicts and the difference map are of the check, which has neither.
 - **The facts**, beside the photo from 1200px, under it below that:
-  - "Soft mono is adjusted", first, for a preset with saved sliders: the three values as a list, "Shadows +15", then "The check compared it without the sliders."
+  - "Soft mono is adjusted", first, for a preset with a saved slider or curve: the values as a list, "Shadows +15", then the ends that were moved and the points, "Darkest tone 10", "Point 1 of 2, 72 to 74". Under it "The check compared it without the changes."
   - "Why Warm evening passes", or "fails": the reasons as a list, what decides it first. "2 photos fail. Up to 3 of 15 may.", then "None fails badly." A bad photo is named with its score and the limit. What the check remarks on the preset's chart follows, as items of the same list. While the check runs the heading is "Warm evening has no verdict yet", and the counts end in "so far". A preset with no verdict to come has "Warm evening has no verdict", the reason and what to do. "No preset" has this section only then.
   - "Score": two ScoreMeters, then the same photo's scores with no preset. When it passes there and fails here: "The preset is the cause."
   - "Where it differs": up to four kinds of colour with their typical score, the furthest off first, and from a score of 1 how: "image-roll is redder".
@@ -31,7 +31,7 @@ Which presets image-roll copies well enough to use, and where one goes wrong: ea
 | A preset none of whose photos could be compared | "Not judged" or "Chart missing", and the reason once: a photo repeats it only when it has one of its own |
 | A preset with no photos | The presets as always, the preset's name with its word, "No photos" in the photo's place, and the reason and what to do in the facts |
 | Checked again | "No new results." or "New results." under the head, in a live region. The line stays through the photos, so it moves nothing |
-| Back from the DefineScreen with sliders that were not saved | A Toast above the ShortcutBar, "Left Warm evening’s sliders unsaved.", with Undo |
+| Back from the DefineScreen with changes that were not saved | A Toast above the ShortcutBar, "Left Warm evening’s changes unsaved.", with Undo |
 | The page can't load | An InlineError with "Load presets again" |
 
 ## On a phone
@@ -44,7 +44,7 @@ A button that starts the check: it is heavy work for the server, and a person st
 
 ## You provide
 
-The check: its limits and its presets, each with its verdict, counts, remarks and saved sliders, and its photos with their states, scores and pictures.
+The check: its limits and its presets, each with its verdict, counts, remarks and saved sliders and curve, and its photos with their states, scores and pictures.
 
 ## In the app
 

@@ -65,12 +65,16 @@ const SLIDER_KEYS: ReadonlySet<string> = new Set([
 /**
  * True when the key was pressed in a field that takes it. A slider with `data-keys="screen"`
  * takes only the keys that move it and leaves the rest to the screen: the split line's, where
- * S must still put the line away.
+ * S must still put the line away. A number field with it takes all but the letters and Esc, for
+ * no number has a letter: Z must still undo a point's move from there. An "e" can be a number's.
  */
 export function isTyping(event: KeyboardEvent): boolean {
   const field = event.target instanceof Element ? event.target.closest(FIELDS) : null
   if (field === null) return false
   if (field.matches('input[type="range"][data-keys="screen"]')) return SLIDER_KEYS.has(event.key)
+  if (field.matches('input[type="number"][data-keys="screen"]')) {
+    return !/^([a-df-z]|Escape)$/i.test(event.key)
+  }
   return true
 }
 

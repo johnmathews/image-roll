@@ -12,6 +12,7 @@ import {
   isUnreachable,
   onLoginRequired,
 } from '@/api/client'
+import type { PresetLook } from '@/api/types'
 
 function answer(status: number, body: unknown, contentType = 'application/json'): Response {
   const text = typeof body === 'string' ? body : JSON.stringify(body)
@@ -328,7 +329,7 @@ describe('the API client', () => {
       'PUT /api/preferences',
       'GET /api/presets',
       'GET /api/presets/pictures/{key}/{kind}',
-      'PUT /api/presets/{preset_id}/sliders',
+      'PUT /api/presets/{preset_id}/look',
       'GET /api/search/shots',
       'GET /api/search/docs',
       'POST /api/search/ask',
@@ -639,17 +640,22 @@ describe('the account and settings calls (docs/api.md §4.12, §4.13)', () => {
     expect(JSON.parse(String(init?.body))).toEqual({ depth_colours: 'ramp' })
   })
 
-  it('keeps a preset’s sliders with a PUT of all three', async () => {
-    const sliders = { shadows: 20, midtone_contrast: 35, highlights: -25 }
-    const fetcher = vi.fn<Fetcher>(async () => answer(200, sliders))
+  it('keeps a preset’s look with a PUT of all six parts', async () => {
+    const look: PresetLook = {
+      shadows: 20,
+      midtone_contrast: 35,
+      highlights: -25,
+      darkest: 10,
+      lightest: null,
+      points: [[72, 74]],
+    }
+    const fetcher = vi.fn<Fetcher>(async () => answer(200, look))
 
-    expect(await createClient(fetcher).savePresetSliders('0123456789abcdef', sliders)).toEqual(
-      sliders,
-    )
+    expect(await createClient(fetcher).savePresetLook('0123456789abcdef', look)).toEqual(look)
     const [path, init] = fetcher.mock.calls[0]!
-    expect(path).toBe('/api/presets/0123456789abcdef/sliders')
+    expect(path).toBe('/api/presets/0123456789abcdef/look')
     expect(init?.method).toBe('PUT')
-    expect(JSON.parse(String(init?.body))).toEqual(sliders)
+    expect(JSON.parse(String(init?.body))).toEqual(look)
   })
 
   it('fails with the server’s code when it turns a preference down', async () => {

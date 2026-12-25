@@ -132,14 +132,14 @@ image-roll writes in plain words: short, exact and calm. The full rules, the "In
 
 ## 6. Components
 
-The system holds 38 components and a cover, for the eight screens that exist (the login screen, the roll list, the contact sheet, the shot detail view, Presets, the view that defines a preset, Profile and Settings), the large view of one photo, the sheet of keyboard shortcuts, the band of a card copy above them, and the note that names the files not in Immich.
+The system holds 41 components and a cover, for the eight screens that exist (the login screen, the roll list, the contact sheet, the shot detail view, Presets, the view that defines a preset, Profile and Settings), the large view of one photo, the sheet of keyboard shortcuts, the band of a card copy above them, and the note that names the files not in Immich.
 
 | Group | Components |
 | --- | --- |
 | Shell | AppShell, RollList, CommandPalette, SearchPanel, ShortcutSheet, LoginScreen, ProfileScreen, SettingsScreen, PresetsScreen, DefineScreen, CardProgress |
 | Sheet | SheetHeader, ContactSheet, ShotGroup, ApproveRoll |
 | Shot | ShotTile, VideoTile, PhotoTag, PencilMark, ShotDetail, LargeView, CompositionOverlay, ComparisonView, PhotoRow, PhotoPairs, ScoreMeter, VerdictTag |
-| Controls | Button, TextField, WeightSlider, Keycap, ShortcutBar, PhoneActionBar |
+| Controls | Button, TextField, NumberField, WeightSlider, ToneCurve, PanelTabs, Keycap, ShortcutBar, PhoneActionBar |
 | Messages | Toast, EmptyState, InlineError, NotInImmich, ProgressBar |
 
 Each has a README (use, states, what the consumer provides) and a preview in real copy, in both themes. The assets hold one pencil loop per theme and six glyphs, the star (filled, and its outline for a rating control) among them.
@@ -287,6 +287,13 @@ Each row is a call for the owner to confirm or correct.
 | 109 | **"adjusted" is a word after the count, never a verdict or a colour.** The panel and the facts say that the check compared the preset without the sliders | The sliders are a choice of look and the verdict is about the match ([ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md)) |
 | 110 | **Leaving puts unsaved sliders back, with a toast and Undo** and no question | The voice asks for Undo in place of a question. Undo also returns to the photo that was open |
 | 111 | **On a phone an open photo is one picture**, and the panel stands at the foot without its hints | Two pictures at 390px would be no larger than the pairs. The sliders and the photo have to be in sight together |
+| 112 | **Two tabs, Sliders and Curve, in the panel of the DefineScreen,** and one foot for both with "Reset all" and "Save changes" | The owner's pick, 1B of [261225-tone-curve](../brand/design-system/mockups/261225-tone-curve/README.md). One save holds both, so no tab has a save of its own |
+| 113 | **The Curve tab says which sliders are moved:** "The line leaves out the sliders: Shadows +20, Highlights −15." | The line is the points alone, so a straight one could pass for an unchanged look. The mockup has no words for it |
+| 114 | **One role is new, `histogram`:** `control-border` at 45% on `panel`, for the area behind the curve | The curve and the thin line hold 3:1 on it, and no hue is added |
+| 115 | **The chosen tab is `tile` with an `ink` border,** and never `accent` | Amber is for the main action. "Save changes" is in the same panel |
+| 116 | **Z takes back one change at a time on the DefineScreen,** and a press that adds a point is one change with its drag. In the mockup it is two | One press of the hand is one step back. The step between would show a point that changes nothing |
+| 117 | **A toast stands clear of a panel:** at its left, or above one at the foot | Its own place covers "Save changes" |
+| 118 | **The clipped share stays in the graph:** one line and a bar at each edge. The mockup's "Clipping" part, with its points and its grey picture, is left out | The line tells what a point did to black and white. The rest needs the picture from before the LUT |
 
 ## 11. Mockup values changed
 
@@ -305,6 +312,8 @@ None. Every colour pair the system uses passes in both themes with the mockup's 
 | `on-notice` on the bar's track: `canvas` in dark, `control-border` in light | 3.0 | 16.96 | 3.75 |
 | `focus` on `notice` | 3.0 | 4.28 | 5.11 |
 | `control-border` on `canvas`, `panel`, `tile` | 3.0 | 4.10, 3.90, 3.58 | 3.62, 3.95, 3.20 |
+| `ink` on `histogram` | 3.0 | 8.6 | 9.7 |
+| `ink-secondary` on `histogram` | 3.0 | 4.2 | 4.2 |
 
 ## 12. Questions for the owner
 

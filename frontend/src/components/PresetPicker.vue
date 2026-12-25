@@ -9,7 +9,7 @@ import { computed } from 'vue'
 import type { Preset } from '@/api/types'
 import * as copy from '@/lib/copy'
 import type { Place } from '@/lib/presets'
-import { isZero } from '@/lib/tone'
+import { isPlain } from '@/lib/tone'
 
 import AppButton from './AppButton.vue'
 import PhotoRow from './PhotoRow.vue'
@@ -23,7 +23,7 @@ function says(preset: Preset): string {
   const word = [copy.presets.presetWord(preset, props.running), copy.presets.countWord(preset)]
     .filter(Boolean)
     .join(' ')
-  return isZero(preset.sliders) ? word : copy.presets.adjusted(word)
+  return isPlain(preset.look) ? word : copy.presets.adjusted(word)
 }
 
 /**

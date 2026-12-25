@@ -1,5 +1,5 @@
-// The view that defines a preset (mockup 261225-preset-sliders, option B; ADR-0039): the pairs,
-// one photo open, the panel, leaving, and what an adjusted preset looks like on the Presets page.
+// The view that defines a preset (mockups 261225-preset-sliders, B, and 261225-tone-curve, 1B;
+// ADR-0039, ADR-0041): the pairs, one photo open, the panel with its two tabs, leaving, and what an adjusted preset looks like on the Presets page.
 // These tests mount the real views on the app's own routes.
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -11,26 +11,35 @@ import { ApiError } from '@/api/client'
 import type {
   Preset,
   PresetCheck,
+  PresetLook,
   PresetPhoto,
   PresetResult,
-  PresetSliders,
   PresetState,
 } from '@/api/types'
 import SlidersToast from '@/components/SlidersToast.vue'
+import { NO_LOOK } from '@/lib/tone'
 import { usePresetsStore } from '@/stores/presets'
 import { useSheetStore } from '@/stores/sheet'
 import { useSlidersStore } from '@/stores/sliders'
 import DefineView from '@/views/DefineView.vue'
 import PresetsView from '@/views/PresetsView.vue'
 
-const fake = vi.hoisted(() => ({ getPresets: vi.fn(), savePresetSliders: vi.fn() }))
+const fake = vi.hoisted(() => ({ getPresets: vi.fn(), savePresetLook: vi.fn() }))
 vi.mock('@/api/client', async (original) => ({
   ...(await original<typeof import('@/api/client')>()),
   api: fake,
 }))
 
-const LOOK: PresetSliders = { shadows: 20, midtone_contrast: 35, highlights: -25 }
-const ZERO: PresetSliders = { shadows: 0, midtone_contrast: 0, highlights: 0 }
+const SLIDERS = { shadows: 20, midtone_contrast: 35, highlights: -25 }
+const LOOK: PresetLook = { ...NO_LOOK, ...SLIDERS }
+const CURVED: PresetLook = {
+  ...NO_LOOK,
+  darkest: 10,
+  points: [
+    [72, 74],
+    [180, 190],
+  ],
+}
 const FILTER = 'url("#tone-20-35-m25")'
 
 const key = (letter: string): string => letter.repeat(64)
@@ -59,7 +68,7 @@ const photo = (name: string, state: PresetState, letter?: string): PresetPhoto =
 const preset = (
   id: string,
   name: string | null,
-  sliders: PresetSliders | null,
+  look: PresetLook | null,
   letters: string,
 ): Preset => ({
   id,
@@ -73,14 +82,14 @@ const preset = (
   remarks: [],
   reason: null,
   hint: null,
-  sliders,
+  look,
   photos: [
     photo('DSCF4103', 'passes', letters[0]),
     photo('DSCF4108', 'passes', letters[1]),
     photo('DSCF4112', 'not_judged'),
   ],
 })
-const check = (warm: PresetSliders = ZERO, more: Partial<PresetCheck> = {}): PresetCheck => ({
+const check = (warm: PresetLook = NO_LOOK, more: Partial<PresetCheck> = {}): PresetCheck => ({
   folder: 'lightroom-exports',
   running: null,
   finished_at: '2026-12-25T10:00:00+00:00',
@@ -89,7 +98,7 @@ const check = (warm: PresetSliders = ZERO, more: Partial<PresetCheck> = {}): Pre
   presets: [
     preset('none', null, null, '01'),
     preset('warm', 'Warm evening', warm, 'ab'),
-    preset('mono', 'Soft mono', ZERO, 'cd'),
+    preset('mono', 'Soft mono', NO_LOOK, 'cd'),
   ],
   ...more,
 })
@@ -151,6 +160,16 @@ const press = async (name: string, more: KeyboardEventInit = {}): Promise<void> 
   )
   await flushPromises()
 }
+const tab = (label: string): HTMLElement =>
+  [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((each) => said(each) === label)!
+/** Reka UI takes the press as it goes down. */
+const toTab = async (label: string): Promise<void> => {
+  tab(label).dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }))
+  await flushPromises()
+}
+const heardPoint = (at: number): string => point(at).getAttribute('aria-valuetext') ?? ''
+const point = (at: number): HTMLElement =>
+  document.querySelector<HTMLElement>(`[data-point="${at}"]`)!
 const slider = (name: string): HTMLInputElement =>
   document.querySelector<HTMLInputElement>(`input[type="range"][id="slider-${name}"]`)!
 const move = async (name: string, to: number): Promise<void> => {
@@ -159,7 +178,7 @@ const move = async (name: string, to: number): Promise<void> => {
   input.dispatchEvent(new Event('input', { bubbles: true }))
   await flushPromises()
 }
-const moveAll = async (to: PresetSliders = LOOK): Promise<void> => {
+const moveAll = async (to = SLIDERS): Promise<void> => {
   for (const [name, value] of Object.entries(to)) await move(name, value)
 }
 const pictures = (kind: string): HTMLImageElement[] => [
@@ -171,8 +190,8 @@ beforeEach(() => {
   sessionStorage.clear()
   setActivePinia(createPinia())
   fake.getPresets.mockReset()
-  fake.savePresetSliders.mockReset()
-  fake.savePresetSliders.mockImplementation(async (_id: string, sent: PresetSliders) => sent)
+  fake.savePresetLook.mockReset()
+  fake.savePresetLook.mockImplementation(async (_id: string, sent: PresetLook) => sent)
 })
 afterEach(() => {
   app?.unmount()
@@ -234,12 +253,13 @@ describe('the panel', () => {
   it('starts with nothing to do, and says so', async () => {
     await open('/presets/warm/define')
     expect(said(one('sliders-said'))).toBe('No change yet.')
-    for (const label of ['Hold to see without', 'Reset to 0', 'Save sliders']) {
+    for (const label of ['Hold to see without', 'Reset all', 'Save changes']) {
       expect(button(label).disabled).toBe(true)
     }
     const panel = said(one('sliders'))
-    expect(panel).toContain('For all of its 3 photos, and every photo that gets it later.')
-    expect(panel).toContain('The check compares Warm evening without the sliders.')
+    expect(panel).toContain(
+      'For every photo with Warm evening. Its scores, Passes and Fails stay as they are.',
+    )
   })
 
   it('writes a value with its sign and what it was, on the screen and by ear', async () => {
@@ -259,22 +279,22 @@ describe('the panel', () => {
   it('saves them for the preset, says so, and hands the focus to the title', async () => {
     await open('/presets/warm/define')
     await moveAll()
-    const save = button('Save sliders')
+    const save = button('Save changes')
     save.focus()
     await click(save)
-    expect(fake.savePresetSliders.mock.calls).toEqual([['warm', LOOK]])
+    expect(fake.savePresetLook.mock.calls).toEqual([['warm', LOOK]])
     expect(said(one('sliders-said'))).toBe('Saved for every photo with Warm evening.')
     expect(said(one('define-title'))).toBe('Define Warm evening Passes 2 of 3 · adjusted')
     expect(document.activeElement).toBe(one('define-title'))
-    expect(button('Save sliders').disabled).toBe(true)
+    expect(button('Save changes').disabled).toBe(true)
   })
 
   it('leaves the focus on a slider when a slow save ends', async () => {
-    let answer!: (saved: PresetSliders) => void
-    fake.savePresetSliders.mockReturnValueOnce(new Promise((done) => (answer = done)))
+    let answer!: (saved: PresetLook) => void
+    fake.savePresetLook.mockReturnValueOnce(new Promise((done) => (answer = done)))
     await open('/presets/warm/define')
     await moveAll()
-    const save = button('Save sliders')
+    const save = button('Save changes')
     save.focus()
     await click(save)
     slider('highlights').focus()
@@ -284,34 +304,151 @@ describe('the panel', () => {
     expect(document.activeElement).toBe(slider('highlights'))
   })
 
-  it('sets all three to 0 and saves nothing, and the focus goes to a slider', async () => {
+  it('sets it all back and saves nothing, with a toast, and the focus goes to the tab', async () => {
     await open('/presets/warm/define', check(LOOK))
-    const zero = button('Reset to 0')
+    const zero = button('Reset all')
     zero.focus()
     await click(zero)
     expect(['shadows', 'midtone_contrast', 'highlights'].map((name) => slider(name).value)).toEqual(
       ['0', '0', '0'],
     )
-    expect(document.activeElement).toBe(slider('shadows'))
-    expect(fake.savePresetSliders).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(tab('Sliders'))
+    expect(said(one('toast'))).toContain('Reset Warm evening.')
+    expect(fake.savePresetLook).not.toHaveBeenCalled()
     expect(said(one('sliders-said'))).toBe('Not saved yet.')
     // What is saved still marks the preset.
     expect(said(one('define-title'))).toContain('adjusted')
+    await click(button('Undo'))
+    expect(slider('shadows').value).toBe('20')
+    expect(said(one('sliders-said'))).toBe('Saved.')
   })
 
   it('keeps the sliders and Save when saving fails, with the server’s reason', async () => {
-    fake.savePresetSliders.mockRejectedValue(
+    fake.savePresetLook.mockRejectedValue(
       new ApiError(503, 'catalogue_busy', 'The catalogue is busy.', 'Try again.'),
     )
     await open('/presets/warm/define')
     await moveAll()
-    await click(button('Save sliders'))
+    await click(button('Save changes'))
     const error = said(one('sliders').querySelector('[data-part="error"]')!)
-    expect(error).toContain('The sliders weren’t saved.')
+    expect(error).toContain('The changes weren’t saved.')
     expect(error).toContain('They are still here, as you set them.')
     expect(error).toContain('The catalogue is busy. Try again.')
     expect(slider('shadows').value).toBe('20')
-    expect(button('Save sliders').disabled).toBe(false)
+    expect(button('Save changes').disabled).toBe(false)
+  })
+})
+
+describe('the Curve tab', () => {
+  it('is the second of two, and the arrows go between them', async () => {
+    await open('/presets/warm/define')
+    expect([...document.querySelectorAll('[role="tab"]')].map(said)).toEqual(['Sliders', 'Curve'])
+    expect(document.querySelector('[role="tablist"]')!.getAttribute('aria-label')).toBe('Look')
+    expect(tab('Sliders').getAttribute('aria-selected')).toBe('true')
+    expect(all('curve')).toHaveLength(0)
+    tab('Sliders').focus()
+    await press('ArrowRight')
+    expect(document.activeElement).toBe(tab('Curve'))
+    expect(tab('Curve').getAttribute('aria-selected')).toBe('true')
+    expect(all('curve')).toHaveLength(1)
+    expect(slider('shadows')).toBeNull()
+  })
+
+  it('moves image-roll’s pictures, and one save keeps the sliders and the curve', async () => {
+    await open('/presets/warm/define')
+    await move('shadows', 20)
+    await toTab('Curve')
+    await click(button('Add point'))
+    await press('ArrowUp', { shiftKey: true })
+    expect(filters('ours-reduced')).toEqual(Array(2).fill('url("#tone-20-0-0-128_138")'))
+    expect(filters('lightroom-reduced')).toEqual(['', ''])
+    await click(button('Save changes'))
+    const saved = { ...NO_LOOK, shadows: 20, points: [[128, 138]] }
+    expect(fake.savePresetLook.mock.calls).toEqual([['warm', saved]])
+    expect(said(one('define-title'))).toContain('adjusted')
+  })
+
+  it('says which sliders are moved, for its line leaves them out', async () => {
+    await open('/presets/warm/define')
+    await toTab('Curve')
+    expect(all('leaves-out')).toHaveLength(0)
+    await toTab('Sliders')
+    await move('shadows', 20)
+    await move('highlights', -15)
+    await toTab('Curve')
+    expect(said(one('leaves-out'))).toBe(
+      'The line leaves out the sliders: Shadows +20, Highlights −15.',
+    )
+    expect(one('curve-graph').getAttribute('aria-describedby')).toBe(one('leaves-out').id)
+    expect(one('curve-line').getAttribute('d')).toMatch(/^M0 256.0L2 254.0L.*L256 0.0$/)
+  })
+
+  it('undoes one move after the other with Z, also from a number field', async () => {
+    await open('/presets/warm/define', check(CURVED))
+    await toTab('Curve')
+    point(1).focus()
+    await press('Delete')
+    expect(said(one('toast'))).toContain('Removed point 1 of 2.')
+    expect(document.activeElement).toBe(point(1))
+    await press('Delete')
+    // No point is left: the focus goes to the darkest tone.
+    expect(document.activeElement).toBe(point(0))
+    await press('z')
+    expect(useSlidersStore().values.points).toEqual([[180, 190]])
+    // The point that came back is the chosen one again.
+    expect(document.activeElement).toBe(point(1))
+    expect(said(one('curve-name'))).toBe('Point 1 of 1')
+    expect(all('toast')).toHaveLength(0)
+    document.querySelector<HTMLInputElement>('input[type="number"]:not(:disabled)')!.focus()
+    await press('z')
+    expect(useSlidersStore().values).toEqual(CURVED)
+    await press('z')
+    expect(useSlidersStore().values).toEqual(CURVED)
+  })
+
+  it('keeps the focus on a point when Undo takes away the one that had it', async () => {
+    await open('/presets/warm/define', check(CURVED))
+    await toTab('Curve')
+    await click(button('Add point'))
+    expect(heardPoint(2)).toMatch(/^in 126/)
+    point(4).focus()
+    await press('z')
+    expect(document.activeElement).toBe(point(3))
+  })
+
+  it('takes the curve away with Reset curve and leaves the sliders', async () => {
+    await open('/presets/warm/define', check({ ...CURVED, ...SLIDERS }))
+    await toTab('Curve')
+    await click(button('Reset curve'))
+    expect(useSlidersStore().values).toEqual(LOOK)
+    expect(said(one('toast'))).toContain('Reset the curve.')
+    expect(button('Reset curve').disabled).toBe(true)
+    await click(button('Undo'))
+    expect(useSlidersStore().values).toEqual({ ...CURVED, ...SLIDERS })
+  })
+
+  it('leaves the arrows to a point, and says which photo L brought', async () => {
+    await open('/presets/warm/define?photo=1', check(CURVED))
+    await toTab('Curve')
+    point(1).focus()
+    await press('ArrowRight')
+    expect(said(one('open-title'))).toBe('DSCF4103 Passes')
+    expect(heardPoint(1)).toBe('in 73, out 74')
+    await press('l')
+    expect(said(one('open-title'))).toBe('DSCF4108 Passes')
+    expect(document.activeElement).toBe(point(1))
+  })
+
+  it('comes back after an Undo in the toast, with the focus on the curve', async () => {
+    await open('/presets/warm/define')
+    await toTab('Curve')
+    await click(button('Add point'))
+    await press('Escape')
+    expect(said(one('toast'))).toContain('Left Warm evening’s changes unsaved.')
+    await click(button('Undo'))
+    expect(tab('Curve').getAttribute('aria-selected')).toBe('true')
+    expect(useSlidersStore().values.points).toEqual([[128, 128]])
+    expect(document.activeElement).toBe(point(1))
   })
 })
 
@@ -477,7 +614,7 @@ describe('leaving', () => {
     await moveAll()
     await press('Escape')
     expect(router.currentRoute.value.name).toBe('presets')
-    expect(said(one('toast'))).toContain('Left Warm evening’s sliders unsaved.')
+    expect(said(one('toast'))).toContain('Left Warm evening’s changes unsaved.')
     expect(filters('ours')).toEqual([''])
     await click(button('Undo'))
     expect(router.currentRoute.value.fullPath).toBe('/presets/warm/define?photo=2')
@@ -521,7 +658,7 @@ describe('leaving', () => {
     await open('/presets/warm/define')
     await moveAll()
     await go('/')
-    expect(said(one('toast'))).toContain('Left Warm evening’s sliders unsaved.')
+    expect(said(one('toast'))).toContain('Left Warm evening’s changes unsaved.')
     const store = useSlidersStore()
     const event = new KeyboardEvent('keydown', { key: 'z', bubbles: true, cancelable: true })
     const toast = store.toast!.id
@@ -547,7 +684,7 @@ describe('leaving', () => {
     await go('/presets/mono/define')
     expect(said(one('define-title'))).toContain('Define Soft mono')
     expect(slider('shadows').value).toBe('0')
-    expect(said(one('toast'))).toContain('Left Warm evening’s sliders unsaved.')
+    expect(said(one('toast'))).toContain('Left Warm evening’s changes unsaved.')
   })
 
   it('keeps them for the login that follows a session’s end', async () => {
@@ -611,7 +748,7 @@ describe('an adjusted preset on the Presets page', () => {
       'Midtone contrast +35',
       'Highlights −25',
     ])
-    expect(said(first)).toContain('The check compared it without the sliders.')
+    expect(said(first)).toContain('The check compared it without the changes.')
   })
 
   it('has the sliders on image-roll’s pictures and in the split, and not in the map', async () => {
@@ -626,8 +763,23 @@ describe('an adjusted preset on the Presets page', () => {
     expect(tags()).toEqual(['Lightroom', 'image-roll, adjusted'])
     expect(filters('ours')).toEqual([FILTER])
     await press('d')
-    expect(tags()).toEqual(['Difference map, without the sliders'])
+    expect(tags()).toEqual(['Difference map, without the changes'])
     expect(filters('ours')).toEqual([''])
+  })
+
+  it('is adjusted by a curve alone, and the facts have its levels and points', async () => {
+    await open('/presets', check({ ...CURVED, lightest: 240 }))
+    usePresetsStore().toPreset(1)
+    usePresetsStore().toPhoto(0)
+    await flushPromises()
+    expect(said(one('of-preset'))).toBe('Warm evening Passes 2 of 3 · adjusted')
+    expect(filters('ours')).toEqual(['url("#tone-0-0-0-d10-l240-72_74-180_190")'])
+    expect([...one('adjusted').querySelectorAll('li')].map(said).slice(3)).toEqual([
+      'Darkest tone 10',
+      'Point 1 of 2, 72 to 74',
+      'Point 2 of 2, 180 to 190',
+      'Lightest tone 240',
+    ])
   })
 
   it('leaves a preset with no sliders and "No preset" as they were', async () => {

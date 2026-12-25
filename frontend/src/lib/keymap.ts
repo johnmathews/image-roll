@@ -23,7 +23,7 @@ export interface Keycap {
 /** One way to press a shortcut: one keycap, or a sequence read with "then" between its steps. */
 export type KeyWay = readonly Keycap[]
 
-export type GroupId = 'moving' | 'deciding' | 'viewing' | 'going' | 'presets' | 'app'
+export type GroupId = 'moving' | 'deciding' | 'viewing' | 'going' | 'presets' | 'define' | 'app'
 
 export type ShortcutId =
   | 'nextShot'
@@ -61,6 +61,9 @@ export type ShortcutId =
   | 'presetPan'
   | 'presetDefine'
   | 'defineSide'
+  | 'defineUndo'
+  | 'curveMove'
+  | 'curveRemove'
   | 'shortcuts'
   | 'commands'
   | 'theme'
@@ -132,6 +135,7 @@ export const CAPS = {
   shiftDown: { k: '⇧↓', name: 'Shift Down arrow' },
   enter: { k: '⏎', name: 'Enter', words: 'return' },
   esc: { k: 'Esc', words: 'escape' },
+  backspace: { k: '⌫', name: 'Backspace', words: 'delete' },
   question: { k: '?', name: 'Question mark' },
   slash: { k: '/', name: 'Slash', words: 'slash' },
   shiftA: { k: '⇧A', name: 'Shift A' },
@@ -147,7 +151,15 @@ export function paletteCap(): Keycap {
   return mac ? { k: '⌘K', name: 'Command K' } : { k: 'Ctrl K', name: 'Control K' }
 }
 
-const GROUPS: readonly GroupId[] = ['moving', 'deciding', 'viewing', 'going', 'presets', 'app']
+const GROUPS: readonly GroupId[] = [
+  'moving',
+  'deciding',
+  'viewing',
+  'going',
+  'presets',
+  'define',
+  'app',
+]
 
 /** Every row of the map, in the sheet's order. */
 export function shortcutList(context: KeymapContext): Shortcut[] {
@@ -350,10 +362,30 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
     },
     {
       id: 'defineSide',
-      group: 'presets',
+      group: 'define',
       label: copy.presets.actions.side,
       note: notes.defineView,
       ways: [[CAPS.s]],
+    },
+    {
+      id: 'defineUndo',
+      group: 'define',
+      label: copy.presets.actions.undo,
+      ways: [[CAPS.z]],
+    },
+    {
+      id: 'curveMove',
+      group: 'define',
+      label: copy.presets.actions.movePoint,
+      note: notes.onCurve,
+      ways: [[CAPS.left], [CAPS.right], [CAPS.up], [CAPS.down]],
+    },
+    {
+      id: 'curveRemove',
+      group: 'define',
+      label: copy.presets.actions.removePoint,
+      note: notes.onCurvePoint,
+      ways: [[CAPS.backspace]],
     },
     {
       id: 'shortcuts',
@@ -387,7 +419,7 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
   return rows
 }
 
-/** The map in its five groups, for the sheet. */
+/** The map in its groups, for the sheet. */
 export function shortcutGroups(context: KeymapContext): ShortcutGroup[] {
   const rows = shortcutList(context)
   return GROUPS.map((id) => ({

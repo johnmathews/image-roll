@@ -1,6 +1,7 @@
 /**
- * The sliders of the preset in the define view, while they move (docs/frontend.md §16.1). What is
- * saved lives with its preset in the presets store, so every page shows one truth.
+ * The sliders and the curve of the preset in the define view, while they move (docs/frontend.md
+ * §16.1): together they are its look. What is saved lives with its preset in the presets store,
+ * so every page shows one truth.
  *
  * They stand here and not in the view for two reasons: Undo in the toast returns to sliders that
  * were left unsaved, and a session that ends keeps them for the login that follows.
@@ -10,16 +11,16 @@ import { computed, ref, shallowReactive, shallowRef, watch } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 
 import { api, asApiError, type ApiError, isUnreachable } from '@/api/client'
-import type { Preset, PresetSliders } from '@/api/types'
+import type { Preset, PresetLook } from '@/api/types'
 import * as copy from '@/lib/copy'
 import { drop, dropAll, keep, kept, type Kept } from '@/lib/keptSliders'
 import { type PhotoPlace, photoPlace } from '@/lib/presets'
-import { ZERO, sameSliders, type SliderName } from '@/lib/tone'
+import { NO_LOOK, type SliderName, sameLook } from '@/lib/tone'
 import { type Toast, useSheetStore } from '@/stores/sheet'
 
 import { usePresetsStore } from './presets'
 
-/** Sliders as they stand, whose they are, and the saved ones they started from. */
+/** A look as it stands, whose it is, and the saved one it started from. */
 interface Draft extends Kept {
   id: string
   name: string
@@ -29,13 +30,27 @@ interface Left extends Draft {
   photo: PhotoPlace | null
 }
 
+/**
+ * What a change came from. A drag is one step back, and so is a run of `slide-…`, `key-…` or
+ * `type-…` with the same rest, whose moves come within a second of each other.
+ */
+export type ChangeKind = 'press' | 'drag' | `slide-${string}` | `key-${string}` | `type-${string}`
+
+/** How long a run of the same small moves waits for its next one, in milliseconds. */
+const RUN_MS = 1000
+/** More steps back than this are forgotten, the oldest first. */
+const MOST_STEPS = 200
+
+/** The parts of the panel. */
+export type PanelTab = 'sliders' | 'curve'
+
 /** How a reader left the view. A login keeps the sliders for the way back, a logout does not. */
 export type Leaving = 'page' | 'login' | 'logout'
 
 /** A draft against newly saved values: moved sliders stay, and untouched ones take the new. */
-function settle<D extends Draft>(draft: D, now: PresetSliders): D {
-  const moved = !sameSliders(draft.sliders, draft.from)
-  return { ...draft, sliders: moved ? draft.sliders : now, from: now }
+function settle<D extends Draft>(draft: D, now: PresetLook): D {
+  const moved = !sameLook(draft.look, draft.from)
+  return { ...draft, look: moved ? draft.look : now, from: now }
 }
 
 export const useSlidersStore = defineStore('sliders', () => {
@@ -43,41 +58,54 @@ export const useSlidersStore = defineStore('sliders', () => {
 
   const draft = shallowRef<Draft | null>(null)
   /** What is on its way to the server, by preset: a slow save keeps no other preset waiting. */
-  const sending = shallowReactive(new Map<string, PresetSliders>())
+  const sending = shallowReactive(new Map<string, PresetLook>())
   const saveError = shallowRef<ApiError | null>(null)
-  /** True from a save until a slider moves. */
+  /** True from a save until something moves. */
   const justSaved = ref(false)
+  /** The looks before each change since the view opened, for Z, and what the last one was. */
+  const past = shallowRef<readonly PresetLook[]>([])
+  let last: { kind: ChangeKind; at: number } | null = null
   /** What was left unsaved, for Undo, and what was left before it while its toast still stood. */
   const left = shallowRef<Left | null>(null)
   let older: Left[] = []
   /** What was left while its save was on its way: the end of the save says if anything is lost. */
   const waiting = new Map<string, Left>()
-  const toast = shallowRef<Toast | null>(null)
+  const leftToast = shallowRef<Toast | null>(null)
+  /** What a press took away here: a point, the curve or all of it. It stands before the other. */
+  const stepToast = shallowRef<Toast | null>(null)
+  const toast = computed(() => stepToast.value ?? leftToast.value)
   /** True when Undo opened the view, until the view has seen it. */
   const undone = ref(false)
+  /** Which part of the panel is on screen. It stays for the next preset, and through an Undo. */
+  const tab = ref<PanelTab>('sliders')
   let toasts = 0
 
-  const values = computed(() => draft.value?.sliders ?? ZERO)
+  const values = computed(() => draft.value?.look ?? NO_LOOK)
   /** What a preset has saved. Null when the check on screen does not have it. */
-  const savedOf = (id: string | undefined): PresetSliders | null =>
-    presets.check?.presets.find((preset) => preset.id === id)?.sliders ?? null
-  const saved = computed(() => savedOf(draft.value?.id) ?? ZERO)
-  const changed = computed(() => !sameSliders(values.value, saved.value))
+  const savedOf = (id: string | undefined): PresetLook | null =>
+    presets.check?.presets.find((preset) => preset.id === id)?.look ?? null
+  const saved = computed(() => savedOf(draft.value?.id) ?? NO_LOOK)
+  const changed = computed(() => !sameLook(values.value, saved.value))
   const saving = computed(() => draft.value !== null && sending.has(draft.value.id))
   const canUndo = computed(() => left.value !== null)
+  const canStepBack = computed(() => past.value.length > 0)
 
   // Another tab may have saved: the answer of a read says so.
   watch(
     () => savedOf(draft.value?.id),
     (now) => {
       const was = draft.value
-      if (was === null || now === null || sameSliders(now, was.from)) return
+      if (was === null || now === null || sameLook(now, was.from)) return
       const own = sending.get(was.id)
       // This tab's own save. A slider put back since then has moved.
-      if (own !== undefined && sameSliders(own, now)) draft.value = { ...was, from: now }
+      if (own !== undefined && sameLook(own, now)) draft.value = { ...was, from: now }
       else {
         draft.value = settle(was, now)
-        if (draft.value.sliders !== was.sliders) justSaved.value = false
+        if (draft.value.look !== was.look) {
+          justSaved.value = false
+          // Steps back would lead to values that nobody chose here.
+          forgetSteps()
+        }
       }
     },
     { flush: 'sync' },
@@ -88,11 +116,17 @@ export const useSlidersStore = defineStore('sliders', () => {
     (now, was) => {
       if (was !== null && was.id !== now?.id) drop(was.id)
       if (now === null) return
-      if (sameSliders(now.sliders, now.from)) drop(now.id)
+      if (sameLook(now.look, now.from)) drop(now.id)
       else keep(now.id, now)
     },
     { flush: 'sync' },
   )
+
+  function forgetSteps(): void {
+    past.value = []
+    last = null
+    stepToast.value = null
+  }
 
   /** The view shows this preset. Undo, a login and a reload come back to them as they stood. */
   function open(preset: Preset): void {
@@ -101,40 +135,75 @@ export const useSlidersStore = defineStore('sliders', () => {
     if (left.value?.id === preset.id) showOlder()
     saveError.value = null
     justSaved.value = false
+    forgetSteps()
     if (draft.value?.id === preset.id) return
     // A login kept them, and the reader came back to another preset.
     if (draft.value !== null) setAside({ ...draft.value, photo: null })
-    const now = preset.sliders ?? ZERO
-    const { sliders, from } = waiting.get(preset.id) ??
-      kept(preset.id) ?? { sliders: now, from: now }
+    const now = preset.look ?? NO_LOOK
+    const { look, from } = waiting.get(preset.id) ?? kept(preset.id) ?? { look: now, from: now }
     waiting.delete(preset.id)
-    draft.value = settle({ id: preset.id, name: preset.name ?? '', sliders, from }, now)
+    draft.value = settle({ id: preset.id, name: preset.name ?? '', look, from }, now)
   }
 
-  function put(sliders: PresetSliders): void {
+  function put(look: PresetLook): void {
     if (draft.value === null) return
-    draft.value = { ...draft.value, sliders }
+    draft.value = { ...draft.value, look }
     justSaved.value = false
+    stepToast.value = null
   }
-  const set = (name: SliderName, value: number): void => put({ ...values.value, [name]: value })
-  const zero = (): void => put({ ...ZERO })
+  /** Something moved: the look as it is now. Z goes back to the one before. */
+  function change(look: PresetLook, kind: ChangeKind): void {
+    if (draft.value === null || sameLook(look, values.value)) return
+    const now = Date.now()
+    const goesOn =
+      last !== null &&
+      last.kind === kind &&
+      kind !== 'press' &&
+      (kind === 'drag' || now - last.at < RUN_MS)
+    if (!goesOn) past.value = [...past.value, values.value].slice(-MOST_STEPS)
+    last = { kind, at: now }
+    put(look)
+  }
+  const set = (name: SliderName, value: number): void =>
+    change({ ...values.value, [name]: value }, `slide-${name}`)
+  /** The hand let go: the next move is a step of its own. */
+  function rest(): void {
+    last = null
+  }
+  /** A press that takes something away says so, and its toast offers it back. */
+  function take(look: PresetLook, text: string): void {
+    if (draft.value === null || sameLook(look, values.value)) return
+    change(look, 'press')
+    toasts += 1
+    stepToast.value = { id: toasts, text, undo: true }
+  }
+  const zero = (): void => take(NO_LOOK, copy.presets.define.reset(draft.value?.name ?? ''))
+  /** One step back, as Z does it. */
+  function stepBack(): void {
+    const before = past.value.at(-1)
+    if (before === undefined) return
+    past.value = past.value.slice(0, -1)
+    last = null
+    put(before)
+  }
 
   /** Keeps them with the preset. A failure leaves them as they stand and says why. */
   async function save(): Promise<void> {
     const sent = draft.value
     if (sent === null || sending.has(sent.id)) return
-    sending.set(sent.id, sent.sliders)
+    sending.set(sent.id, sent.look)
     saveError.value = null
+    stepToast.value = null
     let failure: ApiError | null = null
     try {
-      presets.setSliders(sent.id, await api.savePresetSliders(sent.id, sent.sliders))
+      presets.setLook(sent.id, await api.savePresetLook(sent.id, sent.look))
     } catch (failed) {
       failure = asApiError(failed)
       // With no answer the server may have kept them all the same: a read says which.
       if (isUnreachable(failed)) {
         await presets.load()
         const now = savedOf(sent.id)
-        if (presets.error === null && now !== null && sameSliders(now, sent.sliders)) failure = null
+        if (presets.error === null && now !== null && sameLook(now, sent.look)) failure = null
       }
     } finally {
       sending.delete(sent.id)
@@ -144,7 +213,7 @@ export const useSlidersStore = defineStore('sliders', () => {
     if (gone !== undefined) {
       // Left before the answer, so they start from what the server has now.
       const now = savedOf(sent.id) ?? sent.from
-      if (!sameSliders(gone.sliders, now)) sayLeft({ ...gone, from: now })
+      if (!sameLook(gone.look, now)) sayLeft({ ...gone, from: now })
     } else if (draft.value?.id === sent.id) {
       if (failure === null) justSaved.value = !changed.value
       else saveError.value = failure
@@ -154,18 +223,18 @@ export const useSlidersStore = defineStore('sliders', () => {
   function show(what: Left): void {
     left.value = what
     toasts += 1
-    toast.value = { id: toasts, text: copy.presets.define.left(what.name), undo: true }
+    leftToast.value = { id: toasts, text: copy.presets.define.left(what.name), undo: true }
   }
   /** One toast at a time. One that still stands comes back after this, so nothing is lost. */
   function sayLeft(what: Left): void {
-    if (toast.value !== null && left.value !== null) older.push(left.value)
+    if (leftToast.value !== null && left.value !== null) older.push(left.value)
     older = older.filter((each) => each.id !== what.id)
     useSheetStore().dismissToast()
     show(what)
   }
   function showOlder(): void {
     left.value = null
-    toast.value = null
+    leftToast.value = null
     const next = older.pop()
     if (next !== undefined) show(next)
   }
@@ -176,11 +245,12 @@ export const useSlidersStore = defineStore('sliders', () => {
    */
   function setAside(what: Left): void {
     if (sending.has(what.id)) waiting.set(what.id, what)
-    else if (!sameSliders(what.sliders, savedOf(what.id) ?? ZERO)) sayLeft(what)
+    else if (!sameLook(what.look, savedOf(what.id) ?? NO_LOOK)) sayLeft(what)
   }
 
   /** The reader left the view. Sliders that are not saved go back, and a toast says so. */
   function leave(how: Leaving, id: string, photo: PhotoPlace | null): void {
+    if (draft.value?.id === id) forgetSteps()
     // Undo has another preset's sliders here already when it leads away from this one.
     if (how === 'login' || draft.value?.id !== id) return
     const was = { ...draft.value, photo }
@@ -193,6 +263,7 @@ export const useSlidersStore = defineStore('sliders', () => {
     if (left.value === null) return null
     const { photo, ...was } = left.value
     const here = draft.value
+    forgetSteps()
     draft.value = settle(was, savedOf(was.id) ?? was.from)
     showOlder()
     undone.value = true
@@ -216,20 +287,24 @@ export const useSlidersStore = defineStore('sliders', () => {
     left.value = null
     older = []
     waiting.clear()
-    toast.value = null
+    leftToast.value = null
+    forgetSteps()
     draft.value = null
+    tab.value = 'sliders'
     dropAll()
   }
 
   /** The toast has had its time. One that waited for it comes next. */
   function dismiss(id: number): void {
-    if (toast.value?.id !== id) return
-    toast.value = null
+    if (stepToast.value?.id === id) stepToast.value = null
+    if (leftToast.value?.id !== id) return
+    leftToast.value = null
     if (older.length > 0) showOlder()
   }
   /** Another toast is the newer one, and only one stands at a time. */
   function giveWay(): void {
-    toast.value = null
+    stepToast.value = null
+    leftToast.value = null
     older = []
   }
 
@@ -241,11 +316,18 @@ export const useSlidersStore = defineStore('sliders', () => {
     saveError,
     justSaved,
     toast,
+    stepToast,
     canUndo,
+    canStepBack,
     undone,
+    tab,
     open,
+    change,
     set,
+    rest,
+    take,
     zero,
+    stepBack,
     save,
     leave,
     undo,

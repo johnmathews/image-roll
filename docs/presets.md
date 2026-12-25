@@ -331,9 +331,9 @@ Everything is in `<root>/10_cull/preset-check/`, and all of it can be made again
 4. **A result counts only when it is whole,** with all five of its pictures. One from a version without the small picture lacks it, so the next run judges that photo once more: until then its preset has no verdict. The renders and the LUTs for use are kept. What it costs is the fits and the comparisons (§7.2). Results from before the limits of 2026-12-25, or from before each photo's own change ([matching.md](matching.md) §4.3), are not used either. An upgrade past all of these judges once more, and until then the page shows no verdict of the older kind.
 5. A folder `matching/` is from a version before 2026-12-25. Nothing reads it, and it may be deleted.
 
-### 7.6 The sliders
+### 7.6 The sliders and the curve
 
-A preset that passes can still look a little off to the eye, for example with shadows that are too dark. "Define preset" on the Presets page sets that ([ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md)).
+A preset that passes can still look a little off to the eye, for example with shadows that are too dark. "Define preset" on the Presets page sets that, with three sliders ([ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md)) and a tone curve ([ADR-0041](adr/0041-a-preset-has-a-tone-curve-after-its-sliders.md)).
 
 | Slider | To the right | To the left |
 | --- | --- | --- |
@@ -341,10 +341,12 @@ A preset that passes can still look a little off to the eye, for example with sh
 | Midtone contrast | the middle greys spread further apart | closer together |
 | Highlights | the bright parts get lighter | darker |
 
-1. **One setting for all photos of the preset,** those that get it later among them. Each slider goes from -100 to 100, and 0 is no change.
+The curve is for the one tone that no slider reaches. It has up to 5 points, each a tone in and a tone out from 0 to 255, and the levels of the darkest and the lightest tone. It acts after the sliders and never makes a brighter tone darker than a dark one.
+
+1. **One setting for all photos of the preset,** those that get it later among them. Each slider goes from -100 to 100, and 0 is no change. A curve with no level and no point is no change either.
 2. **They come after the match.** The check compares the preset without them. No score, verdict or difference map changes, and saving calls for no new check.
-3. **They stay** through a new check, and through one without the preset ([catalogue.md](catalogue.md) §15). They belong to the folder's name: a renamed folder starts at 0.
-4. **What they do** is one tone curve on the finished picture. ADR-0039 has the formula. Each colour channel has it alone, so a strong setting also changes how strong a colour is.
+3. **They stay** through a new check, and through one without the preset ([catalogue.md](catalogue.md) §15). They belong to the folder's name: a renamed folder starts with none.
+4. **What they do** together is one table of tones on the finished picture. ADR-0039 has the formula of the sliders and ADR-0041 that of the curve. Each colour channel has it alone, so a strong setting also changes how strong a colour is.
 5. **Where they show:** on every picture of image-roll's on the Presets page. No render uses them yet: that comes with the Edit view (#14).
 
 ## 8. Libraries and sources

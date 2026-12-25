@@ -25,8 +25,8 @@ The reviewer's preferences are rows of their own too: :meth:`Catalogue.preferenc
 :meth:`Catalogue.set_preferences` (ADR-0030). Which preferences exist and the values each
 takes are named in ``preferences.py``, never here.
 
-The sliders that define a preset's look are rows by the preset's name:
-:meth:`Catalogue.preset_sliders` and :meth:`Catalogue.set_preset_sliders` (ADR-0039).
+How a preset looks, its sliders and its curve, is kept by the preset's name:
+:meth:`Catalogue.preset_looks` and :meth:`Catalogue.set_preset_look` (ADR-0039, ADR-0041).
 
 ``docs/catalogue.md`` describes the tables and the event log.
 """
@@ -56,6 +56,7 @@ from image_roll.catalogue.analysis_models import (
     Suggestion,
 )
 from image_roll.catalogue.db import CatalogueError
+from image_roll.catalogue.look import NO_LOOK, Look
 from image_roll.catalogue.models import (
     CLOSABLE_ROLL_STATES,
     LEGAL_ROLL_MOVES,
@@ -86,7 +87,6 @@ from image_roll.catalogue.models import (
 )
 from image_roll.catalogue.preferences import checked as checked_preferences
 from image_roll.catalogue.preferences import filled as filled_preferences
-from image_roll.catalogue.sliders import NO_SLIDERS, Sliders
 
 ROLL_CREATED = "roll_created"
 DECISION_CHANGED = "decision_changed"
@@ -98,7 +98,9 @@ ROLL_REMOVED = "roll_removed"
 PASSWORD_CHANGED = "password_changed"
 PASSWORD_FORGOTTEN = "password_forgotten"
 PREFERENCE_CHANGED = "preference_changed"
-PRESET_SLIDERS_CHANGED = "preset_sliders_changed"
+#: A change of a preset's look, its curve too. The name is from before the curve, and the log
+#: keeps one name for one thing.
+PRESET_LOOK_CHANGED = "preset_sliders_changed"
 
 #: Actions only the store's own methods write. ``record_event`` refuses them, so an
 #: event with one of these names always stands for a change that really happened.
@@ -114,7 +116,7 @@ STATE_CHANGE_ACTIONS: frozenset[str] = frozenset(
         PASSWORD_CHANGED,
         PASSWORD_FORGOTTEN,
         PREFERENCE_CHANGED,
-        PRESET_SLIDERS_CHANGED,
+        PRESET_LOOK_CHANGED,
     }
 )
 
@@ -1765,64 +1767,70 @@ class Catalogue:
                 stored[name] = value
         return filled_preferences(stored)
 
-    # --- the sliders of a preset --------------------------------------------------------------
+    # --- how a preset looks --------------------------------------------------------------------
     #
-    # How a preset looks, on top of what the preset check matched (ADR-0039,
-    # ``docs/catalogue.md`` §15). The check itself keeps files and has nothing here.
+    # On top of what the preset check matched (ADR-0039, ADR-0041, ``docs/catalogue.md`` §15).
+    # The check itself keeps files and has nothing here.
 
-    def preset_sliders(self) -> dict[str, Sliders]:
-        """The sliders of every adjusted preset, by the name of its folder."""
+    def preset_looks(self) -> dict[str, Look]:
+        """The look of every adjusted preset, by the name of its folder."""
+        # One statement, so a save in between can't give the sliders of one look and the curve
+        # of another.
         rows = self._select(
-            "SELECT preset, shadows, midtone_contrast, highlights FROM preset_sliders"
+            "SELECT preset, shadows, midtone_contrast, highlights, darkest, lightest, points "
+            "FROM (SELECT preset FROM preset_sliders UNION SELECT preset FROM preset_curves) "
+            "LEFT JOIN preset_sliders USING (preset) LEFT JOIN preset_curves USING (preset)"
         )
-        return {row["preset"]: _sliders(row) for row in rows}
+        return {row["preset"]: _look(row) for row in rows}
 
-    def set_preset_sliders(self, preset: str, sliders: Sliders, *, actor: str) -> Sliders:
-        """Set the three sliders of one preset. All at 0 takes its row away. Returns them.
+    def set_preset_look(self, preset: str, look: Look, *, actor: str) -> Look:
+        """Set the sliders and the curve of one preset, all of them. Returns them.
 
-        One transaction writes the row and one ``preset_sliders_changed`` event. Values the
-        preset has already are no change and write nothing. Whether a check knows the preset
-        is the caller's to ask: a row outlives every check.
+        One transaction writes both and one ``preset_sliders_changed`` event. A part that
+        changes nothing has no row: three sliders at 0, or a curve with no level and no point.
+        A look the preset has already is no change and writes nothing. Whether a check knows the
+        preset is the caller's to ask: a row outlives every check.
         """
         _require_actor(actor)
         if not preset.strip():
-            raise ValueError("a preset needs a name to have sliders")
+            raise ValueError("a preset needs a name to have a look")
         now = _now()
         with self._transaction():
-            rows = self._connection.execute(
-                "SELECT * FROM preset_sliders WHERE preset = ?", (preset,)
-            ).fetchall()
-            before = _sliders(rows[0]) if rows else NO_SLIDERS
-            if sliders == before:
-                return sliders
-            if sliders == NO_SLIDERS:
+            before = self.preset_looks().get(preset, NO_LOOK)
+            if look == before:
+                return look
+            if look.sliders != before.sliders:
                 self._connection.execute("DELETE FROM preset_sliders WHERE preset = ?", (preset,))
-            else:
-                self._connection.execute(
-                    "INSERT INTO preset_sliders (preset, shadows, midtone_contrast, highlights, "
-                    "changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (preset) DO "
-                    "UPDATE SET shadows = excluded.shadows, "
-                    "midtone_contrast = excluded.midtone_contrast, "
-                    "highlights = excluded.highlights, changed_at = excluded.changed_at, "
-                    "changed_by = excluded.changed_by",
-                    (
-                        preset,
-                        sliders.shadows,
-                        sliders.midtone_contrast,
-                        sliders.highlights,
-                        _timestamp(now),
-                        actor,
-                    ),
-                )
+                if look.sliders != NO_LOOK.sliders:
+                    self._connection.execute(
+                        "INSERT INTO preset_sliders (preset, shadows, midtone_contrast, "
+                        "highlights, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?)",
+                        (preset, *look.sliders, _timestamp(now), actor),
+                    )
+            if look.curve != before.curve:
+                self._connection.execute("DELETE FROM preset_curves WHERE preset = ?", (preset,))
+                if look.curve != NO_LOOK.curve:
+                    self._connection.execute(
+                        "INSERT INTO preset_curves (preset, darkest, lightest, points, "
+                        "changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?)",
+                        (
+                            preset,
+                            look.darkest,
+                            look.lightest,
+                            json.dumps(look.points),
+                            _timestamp(now),
+                            actor,
+                        ),
+                    )
             self._log(
-                PRESET_SLIDERS_CHANGED,
+                PRESET_LOOK_CHANGED,
                 actor,
                 old=str(before),
-                new=str(sliders),
+                new=str(look),
                 detail={"preset": preset},
                 at=now,
             )
-        return sliders
+        return look
 
     # --- analysis --------------------------------------------------------------------------
     #
@@ -2461,8 +2469,17 @@ def _retired_file(row: sqlite3.Row) -> RetiredFile:
     )
 
 
-def _sliders(row: sqlite3.Row) -> Sliders:
-    return Sliders(row["shadows"], row["midtone_contrast"], row["highlights"])
+def _look(row: sqlite3.Row) -> Look:
+    """A preset's row of either table alone leaves the other's columns null."""
+    points = json.loads(row["points"] or "[]")
+    return Look(
+        shadows=row["shadows"] or 0,
+        midtone_contrast=row["midtone_contrast"] or 0,
+        highlights=row["highlights"] or 0,
+        darkest=row["darkest"],
+        lightest=row["lightest"],
+        points=tuple((tone_in, tone_out) for tone_in, tone_out in points),
+    )
 
 
 def _stored_password(row: sqlite3.Row) -> StoredPassword:

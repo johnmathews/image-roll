@@ -34,7 +34,7 @@ import { serverSays } from '@/lib/failures'
 import { localClock, localDay } from '@/lib/format'
 import { CAPS } from '@/lib/keymap'
 import { presetCounts, proportions } from '@/lib/presets'
-import { isZero } from '@/lib/tone'
+import { isPlain } from '@/lib/tone'
 import { backToWork } from '@/router'
 import { usePresetsStore } from '@/stores/presets'
 
@@ -84,7 +84,7 @@ const none = computed(() =>
     running.value,
   ),
 )
-const adjusted = computed(() => !isZero(store.preset?.sliders))
+const adjusted = computed(() => !isPlain(store.preset?.look))
 /** Where "Define preset" leads. "No preset" has nothing to define. */
 const define = computed(() =>
   store.preset === null || store.preset.name === null
@@ -201,7 +201,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col" data-part="presets">
-    <ToneFilter :sliders="store.preset?.sliders ?? null" />
+    <ToneFilter :look="store.preset?.look ?? null" />
     <div class="min-h-0 flex-1 overflow-y-auto">
       <header
         class="border-line flex flex-wrap items-center gap-x-3 gap-y-2 border-b p-3 sm:gap-x-5 sm:px-5"
@@ -331,7 +331,7 @@ onBeforeUnmount(() => {
             :name="store.photo ? `${store.photo.name}, ${presetName}` : presetName"
             :none="none"
             :ratio="ratio"
-            :sliders="store.preset.sliders"
+            :look="store.preset.look"
             @reload="store.load()"
           >
             <div
@@ -383,9 +383,9 @@ onBeforeUnmount(() => {
             data-part="preset-facts"
           >
             <AdjustedFacts
-              v-if="adjusted && store.preset.name !== null && store.preset.sliders"
+              v-if="adjusted && store.preset.name !== null && store.preset.look"
               :preset="store.preset.name"
-              :sliders="store.preset.sliders"
+              :look="store.preset.look"
             />
             <PresetReasons :check="store.check" :preset="store.preset" />
             <PresetFacts

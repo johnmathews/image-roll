@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /**
  * What a preset's title says after its name (components/PresetsScreen/README.md): its verdict,
- * the count behind it, and "adjusted" once sliders are saved. "No preset" has a count alone.
+ * the count behind it, and "adjusted" once a look is saved. "No preset" has a count alone.
  */
 import { computed } from 'vue'
 
 import type { Preset } from '@/api/types'
 import * as copy from '@/lib/copy'
-import { isZero } from '@/lib/tone'
+import { isPlain } from '@/lib/tone'
 
 import VerdictTag from './VerdictTag.vue'
 
@@ -21,7 +21,7 @@ const state = computed(() =>
 )
 const count = computed(() => {
   const counted = P.countWord(props.preset)
-  if (!isZero(props.preset.sliders)) return P.adjusted(counted)
+  if (!isPlain(props.preset.look)) return P.adjusted(counted)
   return word.value === '' && counted !== '' ? `${counted} ${P.pass}` : counted
 })
 </script>

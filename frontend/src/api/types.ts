@@ -670,6 +670,20 @@ export interface PresetSliders {
   highlights: number
 }
 
+/** One point of a preset's curve: the tone in and the tone out, whole numbers from 0 to 255. */
+export type CurvePoint = [toneIn: number, toneOut: number]
+
+/**
+ * How a preset looks: its three sliders and its curve, saved together (ADR-0041). Null leaves
+ * the darkest or the lightest tone as it comes.
+ */
+export interface PresetLook extends PresetSliders {
+  darkest: number | null
+  lightest: number | null
+  /** At most 5. Tones in rise from one to the next, and tones out never fall. */
+  points: CurvePoint[]
+}
+
 export interface Preset {
   id: string
   /** Null for the photos with no preset. */
@@ -687,8 +701,8 @@ export interface Preset {
   /** Why it has no verdict and gets none: there whenever no photo of it waits any more. */
   reason: string | null
   hint: string | null
-  /** As saved, all at 0 when none are. Null for the photos with no preset, which take none. */
-  sliders: PresetSliders | null
+  /** As saved, or one that changes nothing. Null for the photos with no preset, which have none. */
+  look: PresetLook | null
   photos: PresetPhoto[]
 }
 

@@ -1,12 +1,13 @@
-"""The Presets page's data: ``GET /api/presets``, its pictures and the sliders of a preset
+"""The Presets page's data: ``GET /api/presets``, its pictures and the look of a preset
 (``docs/api.md`` §4.19).
 
 What ``image-roll presets check`` wrote is only read. Nothing here starts a check, opens an
 export or takes a path from the request: a picture is asked for by the key of a result and one
 of seven names, and its file, with every link followed, must lie in the folder of the results.
 
-The sliders are the reviewer's choice on top of the check (ADR-0039). The catalogue holds them,
-by the preset's name, and the check never reads them. A request names the preset by its id.
+A look, the sliders and the curve of a preset, is the reviewer's choice on top of the check
+(ADR-0039, ADR-0041). The catalogue holds it, by the preset's name, and the check never reads
+it. A request names the preset by its id.
 
 The names of presets and photos are what somebody called a folder or a file. They are data in
 the JSON and never part of an address.
@@ -22,7 +23,7 @@ from fastapi import Body, Depends, FastAPI, Request, Response
 from fastapi import Path as PathParameter
 from fastapi.responses import FileResponse
 
-from image_roll.catalogue.sliders import NO_SLIDERS, Sliders, checked
+from image_roll.catalogue.look import NO_LOOK, Look, as_json, checked
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.lut.validate import limits
@@ -57,7 +58,7 @@ PRESETS_PATH = "/api/presets"
 UNREADABLE = "preset_check_unreadable"
 NO_PICTURE = "no_picture"
 UNKNOWN_PRESET = "unknown_preset"
-TAKES_NO_SLIDERS = "preset_takes_no_sliders"
+TAKES_NO_LOOK = "preset_takes_no_look"
 
 
 def install_presets(
@@ -71,27 +72,27 @@ def install_presets(
         except PresetCheckError as error:
             raise ApiError(503, UNREADABLE, error.message, hint=error.hint) from error
 
-    def saved_sliders() -> dict[str, Sliders]:
+    def saved_looks() -> dict[str, Look]:
         # The check needs no catalogue, so a dataset without one has its results all the same.
         if not settings.catalogue_db.is_file():
             return {}
         with open_catalogue() as catalogue:
-            return catalogue.preset_sliders()
+            return catalogue.preset_looks()
 
     @app.get(PRESETS_PATH)
     def get_presets() -> Json:
         # First whether one runs: one that ends in between has written its last results by then.
         step = running_step(settings)
         check = last_check()
-        return _payload(settings, check, None if step is None else step.value, saved_sliders())
+        return _payload(settings, check, None if step is None else step.value, saved_looks())
 
-    @app.put(PRESETS_PATH + "/{preset_id}/sliders", dependencies=[Depends(require_json)])
-    def put_sliders(preset_id: PresetId, body: Annotated[dict[str, Any], Body()]) -> Json:
+    @app.put(PRESETS_PATH + "/{preset_id}/look", dependencies=[Depends(require_json)])
+    def put_look(preset_id: PresetId, body: Annotated[dict[str, Any], Body()]) -> Json:
         # Checked before anything is opened, as a preference is.
-        sliders = checked(body)
+        look = checked(body)
         preset = _preset_to_adjust(last_check(), preset_id)
         with open_catalogue() as catalogue:
-            return asdict(catalogue.set_preset_sliders(preset, sliders, actor=WEB_ACTOR))
+            return as_json(catalogue.set_preset_look(preset, look, actor=WEB_ACTOR))
 
     @app.get(PRESETS_PATH + "/pictures/{key}/{kind}")
     def get_picture(key: ResultKey, kind: PictureKind | ReducedKind, request: Request) -> Response:
@@ -106,16 +107,16 @@ def _preset_to_adjust(check: Check | None, preset_id: str) -> str:
         if preset.name is None:
             raise ApiError(
                 422,
-                TAKES_NO_SLIDERS,
-                "Couldn't save the sliders: these are the photos with no preset, and only a "
-                "preset has sliders. Nothing was changed.",
-                hint="Choose a preset, then set its sliders.",
+                TAKES_NO_LOOK,
+                "Couldn't save the changes: these are the photos with no preset, and only a "
+                "preset has sliders and a curve. Nothing was changed.",
+                hint="Choose a preset, then define its look.",
             )
         return preset.name
     raise ApiError(
         404,
         UNKNOWN_PRESET,
-        "Couldn't save the sliders: the last preset check has no preset with this address. "
+        "Couldn't save the changes: the last preset check has no preset with this address. "
         "Nothing was changed.",
         hint="Load the presets again and choose one. Run the preset check again if the preset's "
         "folder is there.",
@@ -123,7 +124,7 @@ def _preset_to_adjust(check: Check | None, preset_id: str) -> str:
 
 
 def _payload(
-    settings: Settings, check: Check | None, step: str | None, sliders: Mapping[str, Sliders]
+    settings: Settings, check: Check | None, step: str | None, looks: Mapping[str, Look]
 ) -> Json:
     stopped = None if check is None or step is not None else left_unfinished(check)
     finished = None if check is None else check.finished
@@ -133,11 +134,11 @@ def _payload(
         "finished_at": None if finished is None else finished.isoformat(),
         "stopped": None if stopped is None else asdict(stopped),
         "limits": limits(),
-        "presets": [] if check is None else [_preset(each, sliders) for each in check.presets],
+        "presets": [] if check is None else [_preset(each, looks) for each in check.presets],
     }
 
 
-def _preset(preset: PresetCheck, saved: Mapping[str, Sliders]) -> Json:
+def _preset(preset: PresetCheck, saved: Mapping[str, Look]) -> Json:
     tally = preset.tally
     name = preset.name
     return {
@@ -152,7 +153,7 @@ def _preset(preset: PresetCheck, saved: Mapping[str, Sliders]) -> Json:
         "remarks": list(preset.remarks),
         "reason": preset.reason,
         "hint": preset.hint,
-        "sliders": None if name is None else asdict(saved.get(name, NO_SLIDERS)),
+        "look": None if name is None else as_json(saved.get(name, NO_LOOK)),
         "photos": [_photo(photo) for photo in preset.photos],
     }
 

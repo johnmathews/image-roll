@@ -31,7 +31,7 @@ const said = (groups: readonly ShortcutGroup[]): string[] =>
   )
 
 describe('the keyboard map', () => {
-  it('holds the mockup’s five groups and the Presets page’s, with every key built so far', () => {
+  it('holds the mockup’s five groups and those of the two preset screens, with every key built so far', () => {
     const groups = shortcutGroups(context())
     expect(groups.map((group) => group.title)).toEqual([
       'Moving',
@@ -39,6 +39,7 @@ describe('the keyboard map', () => {
       'Viewing',
       'Going to',
       'Presets',
+      'Define preset',
       'App',
     ])
     expect(said(groups)).toEqual([
@@ -77,6 +78,9 @@ describe('the keyboard map', () => {
       'Move the photo (⇧← or ⇧→ or ⇧↑ or ⇧↓)',
       'Define preset (A)',
       'Show two pictures or one (S)',
+      'Undo last change (Z)',
+      'Move the chosen point (← or → or ↑ or ↓)',
+      'Remove the chosen point (⌫)',
       'Keyboard shortcuts (?)',
       'Commands (⌘K)',
       'Switch to light theme (⇧T)',
@@ -106,7 +110,7 @@ describe('the keyboard map', () => {
     expect(note('Contact sheet')).toBe('The last roll open')
     expect(note('Next roll')).toBe('In the roll list’s order')
     expect(note('Search')).toBe('Shots and the docs')
-    expect(note('Show two pictures or one')).toBe('In Define preset, with a photo open')
+    expect(note('Show two pictures or one')).toBe('With a photo open')
     expect(note('Keyboard shortcuts')).toBe('This list')
     expect(note('Commands')).toBe('Every command, with a key or without')
     expect(rows.filter((row) => row.soon).map((row) => row.label)).toEqual(['Edit shot'])

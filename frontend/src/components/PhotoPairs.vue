@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
- * All photos of a preset, each as a pair: Lightroom's version above image-roll's with the sliders
+ * All photos of a preset, each as a pair: Lightroom's version above image-roll's with the changes
  * (components/PhotoPairs/README.md, mockup 261225-preset-sliders, B). The server makes these
  * pictures smaller: 15 whole ones of each version would be some 45 MB.
  */
 import { ref, useTemplateRef, watch } from 'vue'
 
-import type { PresetPhoto, PresetSliders } from '@/api/types'
+import type { PresetLook, PresetPhoto } from '@/api/types'
 import * as copy from '@/lib/copy'
 import { pictureUrl } from '@/lib/presets'
 import { toneStyle } from '@/lib/tone'
@@ -16,8 +16,8 @@ import VerdictTag from './VerdictTag.vue'
 const props = defineProps<{
   photos: PresetPhoto[]
   running: boolean
-  /** The sliders as the pictures show them. The view draws their ToneFilter. */
-  sliders: PresetSliders
+  /** The look as the pictures show it. The view draws its ToneFilter. */
+  look: PresetLook
 }>()
 const emit = defineEmits<{ open: [at: number] }>()
 
@@ -70,7 +70,7 @@ defineExpose({
           v-if="photo.result && !lost.has(photo.result.key)"
           :key="photo.result.key"
           class="block size-full object-contain"
-          :style="kind === 'ours-reduced' ? toneStyle(sliders) : undefined"
+          :style="kind === 'ours-reduced' ? toneStyle(look) : undefined"
           :src="pictureUrl(photo.result.key, kind)"
           alt=""
           loading="lazy"
