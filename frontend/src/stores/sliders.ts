@@ -1,7 +1,7 @@
 /**
- * The sliders and the curve of the preset in the define view, while they move (docs/frontend.md
- * §16.1): together they are its look. What is saved lives with its preset in the presets store,
- * so every page shows one truth.
+ * The sliders, the curve and the black and white points of the preset in the define view, while
+ * they move (docs/frontend.md §16.1): together they are its look. What is saved lives with its
+ * preset in the presets store, so every page shows one truth.
  *
  * They stand here and not in the view for two reasons: Undo in the toast returns to sliders that
  * were left unsaved, and a session that ends keeps them for the login that follows.
@@ -15,7 +15,7 @@ import type { Preset, PresetLook } from '@/api/types'
 import * as copy from '@/lib/copy'
 import { drop, dropAll, keep, kept, type Kept } from '@/lib/keptSliders'
 import { type PhotoPlace, photoPlace } from '@/lib/presets'
-import { NO_LOOK, type SliderName, sameCurve, sameLook } from '@/lib/tone'
+import { type EndPointName, NO_LOOK, type SliderName, sameCurve, sameLook } from '@/lib/tone'
 import { type Toast, useSheetStore } from '@/stores/sheet'
 
 import { usePresetsStore } from './presets'
@@ -42,20 +42,21 @@ const RUN_MS = 1000
 const MOST_STEPS = 200
 
 /** The parts of the panel. */
-export type PanelTab = 'sliders' | 'curve'
+export type PanelTab = 'sliders' | 'curve' | 'clipping'
 
 /** How a reader left the view. A login keeps the sliders for the way back, a logout does not. */
 export type Leaving = 'page' | 'login' | 'logout'
 
 /**
- * A draft against newly saved values, part by part: each slider is one, and the curve is one, for
- * its levels and points keep an order together. A part that was moved stays, and an untouched one
- * takes the new.
+ * A draft against newly saved values, part by part: each slider is one, the black and white points
+ * with them, and the curve is one, for its levels and points keep an order together. A part that
+ * was moved stays, and an untouched one takes the new.
  */
 function settle<D extends Draft>(draft: D, now: PresetLook): D {
   const { look, from } = draft
   const { darkest, lightest, points } = sameCurve(look, from) ? now : look
-  const slider = (name: SliderName): number => (look[name] === from[name] ? now : look)[name]
+  const slider = (name: SliderName | EndPointName): number =>
+    (look[name] === from[name] ? now : look)[name]
   const settled: PresetLook = {
     shadows: slider('shadows'),
     midtone_contrast: slider('midtone_contrast'),
@@ -63,6 +64,8 @@ function settle<D extends Draft>(draft: D, now: PresetLook): D {
     darkest,
     lightest,
     points,
+    black_point: slider('black_point'),
+    white_point: slider('white_point'),
   }
   return { ...draft, look: settled, from: now }
 }
@@ -178,7 +181,7 @@ export const useSlidersStore = defineStore('sliders', () => {
     last = { kind, at: now }
     put(look)
   }
-  const set = (name: SliderName, value: number): void =>
+  const set = (name: SliderName | EndPointName, value: number): void =>
     change({ ...values.value, [name]: value }, `slide-${name}`)
   /** The hand let go: the next move is a step of its own. */
   function rest(): void {

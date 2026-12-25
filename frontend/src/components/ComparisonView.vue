@@ -19,6 +19,7 @@ import * as copy from '@/lib/copy'
 import { CAPS } from '@/lib/keymap'
 import { pictureUrl, wholeShares } from '@/lib/presets'
 import { isPlain, toneStyle } from '@/lib/tone'
+import { usePictureTonesStore } from '@/stores/pictureTones'
 
 import AppButton from './AppButton.vue'
 import KeyCap from './KeyCap.vue'
@@ -46,6 +47,7 @@ const WIDEST = 900
 const TALLEST = 800
 
 const V = copy.presets.view
+const tones = usePictureTonesStore()
 
 const split = ref(false)
 const splitAt = ref(50)
@@ -221,6 +223,7 @@ function retry(): void {
         :style="{ aspectRatio: box.aspectRatio }"
         data-part="photo-box"
         :data-shows="split ? 'split' : shown === 'lightroom' ? 'lightroom' : map ? 'map' : 'ours'"
+        @touchstart="view.touch"
         @pointerdown="pointerDown"
         @pointermove="pointerMove"
         @pointerup="endSplitting"
@@ -235,7 +238,7 @@ function retry(): void {
             <img
               class="block size-full"
               :class="{ 'opacity-40 grayscale': map }"
-              :style="map ? undefined : toneStyle(look)"
+              :style="map ? undefined : toneStyle(look, tones.endsOf(result.key))"
               :src="url('ours')"
               :alt="map ? V.mapAlt(name) : V.oursAlt(name)"
               decoding="sync"

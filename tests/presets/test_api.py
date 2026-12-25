@@ -354,6 +354,8 @@ def test_a_preset_without_photos_carries_its_reason(settings: Settings, empty: T
                 "darkest": None,
                 "lightest": None,
                 "points": [],
+                "black_point": 0,
+                "white_point": 0,
             },
             "photos": [],
         }

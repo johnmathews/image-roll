@@ -10,6 +10,7 @@ import type { Preset, PresetState } from '@/api/types'
 import * as copy from '@/lib/copy'
 import { pictureUrl } from '@/lib/presets'
 import { toneStyle } from '@/lib/tone'
+import { usePictureTonesStore } from '@/stores/pictureTones'
 
 import VerdictTag from './VerdictTag.vue'
 
@@ -20,6 +21,8 @@ const props = defineProps<{
   running: boolean
 }>()
 const emit = defineEmits<{ photo: [at: number] }>()
+
+const tones = usePictureTonesStore()
 
 /**
  * The results whose small picture didn't load, by key: they get the empty place. A new result has
@@ -112,7 +115,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', resized))
           v-if="photo.result && !lost.has(photo.result.key)"
           :key="photo.result.key"
           class="block size-full object-contain"
-          :style="toneStyle(preset.look)"
+          :style="toneStyle(preset.look, tones.endsOf(photo.result.key))"
           :src="pictureUrl(photo.result.key, 'small')"
           alt=""
           draggable="false"

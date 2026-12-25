@@ -5,9 +5,9 @@ What ``image-roll presets check`` wrote is only read. Nothing here starts a chec
 export or takes a path from the request: a picture is asked for by the key of a result and one
 of seven names, and its file, with every link followed, must lie in the folder of the results.
 
-A look, the sliders and the curve of a preset, is the reviewer's choice on top of the check
-(ADR-0039, ADR-0041). The catalogue holds it, by the preset's name, and the check never reads
-it. A request names the preset by its id.
+A look, the sliders, the curve and the black and white points of a preset, is the reviewer's
+choice on top of the check (ADR-0039, ADR-0041, ADR-0042). The catalogue holds it, by the
+preset's name, and the check never reads it. A request names the preset by its id.
 
 The names of presets and photos are what somebody called a folder or a file. They are data in
 the JSON and never part of an address.
@@ -109,7 +109,7 @@ def _preset_to_adjust(check: Check | None, preset_id: str) -> str:
                 422,
                 TAKES_NO_LOOK,
                 "Couldn't save the changes: these are the photos with no preset, and only a "
-                "preset has sliders and a curve. Nothing was changed.",
+                "preset has a look. Nothing was changed.",
                 hint="Choose a preset, then define its look.",
             )
         return preset.name

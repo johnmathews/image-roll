@@ -1,6 +1,7 @@
 // The view that defines a preset (mockups 261225-preset-sliders, B, and 261225-tone-curve, 1B;
-// ADR-0039, ADR-0041), on the demo's made-up preset check and its real catalogue: the sliders and
-// the curve move the pictures, stay when they are saved, and come back by Undo when they were not. What saves uses a server of its own.
+// ADR-0039, ADR-0041, ADR-0042), on the demo's made-up preset check and its real catalogue: the
+// sliders, the curve and the black and white points move the pictures, stay when they are saved,
+// and come back by Undo when they were not. What saves uses a server of its own.
 import type { Locator, Page } from '@playwright/test'
 
 import { violations } from './support/axe.ts'
@@ -555,6 +556,159 @@ test.describe('at 1280px', () => {
     expect(now).toEqual(old)
   })
 
+  test('the black point moves each photo from its own tones, and stays after a save and a reload', async ({
+    page,
+    freshDemo,
+  }) => {
+    await openDefine(page, freshDemo)
+    const ours = pairs(page).nth(4).locator('[data-part="pair-picture"]').nth(1)
+    const before = await lightness(page, ours)
+    await tab(page, 'Curve').click()
+    await slider(page, 'Black point').fill('70')
+    await expect(slider(page, 'Black point')).toHaveAttribute('aria-valuetext', '70, was off')
+    // Each picture has the ends that a count of its own pixels gives.
+    const wants = await page.evaluate(async () => {
+      const found: string[] = []
+      for (const each of document.querySelectorAll<HTMLImageElement>('img[src$="/ours-reduced"]')) {
+        const bitmap = await createImageBitmap(await (await fetch(each.src)).blob())
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!
+        context.drawImage(bitmap, 0, 0)
+        const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height)
+        const light: number[] = []
+        for (let i = 0; i < data.length; i += 4) {
+          light.push(Math.round(0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!))
+        }
+        light.sort((a, b) => a - b)
+        const at = Math.ceil(light.length / 1000) - 1
+        found.push(`e${light[at]}_${light[light.length - 1 - at]}`)
+      }
+      return found
+    })
+    expect(new Set(wants).size).toBeGreaterThan(1)
+    const pictures = page.locator('img[src$="/ours-reduced"]')
+    for (const [at, ends] of wants.entries()) {
+      await expect(pictures.nth(at)).toHaveCSS('filter', new RegExp(`#tone-0-0-0-b70-w0-${ends}"`))
+    }
+    const deeper = await lightness(page, ours)
+    expect(deeper).toBeLessThan(before - 5)
+
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(said(page)).toHaveText('Saved for every photo with Warm evening.')
+    await page.reload()
+    await tab(page, 'Curve').click()
+    await expect(slider(page, 'Black point')).toHaveValue('70')
+    await drawn(page)
+    await expect(pictures.nth(4)).toHaveCSS('filter', /b70/)
+    expect(Math.abs((await lightness(page, ours)) - deeper)).toBeLessThan(0.5)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('[data-part="adjusted"] li')).toHaveText([
+      'Shadows 0',
+      'Midtone contrast 0',
+      'Highlights 0',
+      'Black point 70',
+    ])
+    await expect(page.locator('[data-version="ours"]')).toHaveCSS('filter', /#tone-0-0-0-b70-w0-e/)
+  })
+
+  test('unsaved points go back with a toast, Undo returns to them, and Z steps back', async ({
+    page,
+    demo,
+  }) => {
+    await openDefine(page, demo)
+    await tab(page, 'Curve').click()
+    await moveBy(page, 'Black point', 3)
+    await moveBy(page, 'White point', 1)
+    await page.keyboard.press('Escape')
+    await expect(toast(page)).toContainText('Left Warm evening’s changes unsaved.')
+    await expect(page.locator('[data-version="ours"]')).toHaveCSS('filter', 'none')
+    await toast(page).getByRole('button', { name: 'Undo' }).click()
+    await expect(slider(page, 'Black point')).toHaveValue('30')
+    await expect(slider(page, 'White point')).toHaveValue('10')
+    await slider(page, 'White point').fill('25')
+    await slider(page, 'Black point').fill('55')
+    await page.keyboard.press('z')
+    await expect(slider(page, 'Black point')).toHaveValue('30')
+    await page.keyboard.press('z')
+    await expect(slider(page, 'White point')).toHaveValue('10')
+  })
+
+  test('the filters paint a faded black, and pure black and white alone where clipped', async ({
+    page,
+    demo,
+  }) => {
+    await openDefine(page, demo)
+    await tab(page, 'Curve').click()
+    await page.getByRole('spinbutton', { name: 'Darkest tone, out' }).fill('30')
+    await slider(page, 'Black point').fill('100')
+    await expect(page.locator('filter[id^="tone-0-0-0-d30-b100"]').first()).toBeAttached()
+    /** What the page's filter for the first photo makes of all 256 greys, and of three colours. */
+    const painted = async (): Promise<{ ends: number[]; greys: number[]; colours: number[] }> => {
+      const id = await page
+        .locator('img[src$="/ours-reduced"]')
+        .first()
+        .evaluate((each) => /#([^"]+)"/.exec(getComputedStyle(each).filter)![1]!)
+      const ends = /e(\d+)_(\d+)$/.exec(id)!.slice(1).map(Number)
+      await page.evaluate(
+        ([filter, dark]) => {
+          document.getElementById('greys')?.remove()
+          const canvas = document.createElement('canvas')
+          canvas.id = 'greys'
+          canvas.width = 259
+          canvas.height = 4
+          canvas.style.cssText = `position:fixed;left:0;top:0;z-index:99;filter:url(#${filter})`
+          const context = canvas.getContext('2d')!
+          for (let tone = 0; tone < 256; tone += 1) {
+            context.fillStyle = `rgb(${tone},${tone},${tone})`
+            context.fillRect(tone, 0, 1, 4)
+          }
+          // One colour past the darkest tone, all three at it, and a full colour.
+          const past = Number(dark) + 1
+          for (const [at, of] of [
+            [0, 0, past],
+            [dark, 0, dark],
+            [255, 255, 0],
+          ].entries()) {
+            context.fillStyle = `rgb(${of.join(',')})`
+            context.fillRect(256 + at, 0, 1, 4)
+          }
+          document.body.append(canvas)
+        },
+        [id, ends[0]!] as const,
+      )
+      const shot = await page.screenshot({ clip: { x: 0, y: 1, width: 259, height: 1 } })
+      const row = await page.evaluate(
+        async (data) => {
+          const bitmap = await createImageBitmap(await (await fetch(data)).blob())
+          const context = new OffscreenCanvas(259, 1).getContext('2d')!
+          context.drawImage(bitmap, 0, 0)
+          return [...context.getImageData(0, 0, 259, 1).data].filter((_, i) => i % 4 === 0)
+        },
+        `data:image/png;base64,${shot.toString('base64')}`,
+      )
+      return { ends, greys: row.slice(0, 256), colours: row.slice(256) }
+    }
+    const photo = await painted()
+    const dark = photo.ends[0]!
+    expect(dark).toBeGreaterThan(5)
+    // The darkest tones of the photo stand at the curve's darkest tone, and nothing is under it.
+    expect(photo.greys.slice(0, dark + 1)).toEqual(Array(dark + 1).fill(30))
+    expect(photo.greys[dark + 2]).toBeGreaterThan(30)
+    expect(photo.greys[255]).toBe(255)
+
+    await page.keyboard.press('c')
+    await expect(page.getByRole('button', { name: 'Show clipping' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    const { greys, colours } = await painted()
+    expect(greys.slice(0, dark + 1)).toEqual(Array(dark + 1).fill(0))
+    expect(greys[255]).toBe(255)
+    const between = [...greys.slice(dark + 1, 255), colours[0]!, colours[2]!]
+    expect(Math.min(...between)).toBeGreaterThanOrEqual(100)
+    expect(Math.max(...between)).toBeLessThanOrEqual(140)
+    expect(colours[1]).toBe(0)
+  })
+
   test('an address with no preset says so', async ({ page, demo }) => {
     await page.goto(`${demo.url}/presets/${'0'.repeat(16)}/define`)
     await expect(page.locator('[data-part="nothing"]')).toContainText(
@@ -663,6 +817,64 @@ test.describe('on a phone', () => {
       expect(button.height).toBeGreaterThanOrEqual(36)
     }
     expect((await page.getByRole('spinbutton').first().boundingBox())!.height).toBe(44)
+  })
+
+  test('the points have a tab, and two photos stay in sight above it', async ({ page, demo }) => {
+    await page.goto(`${demo.url}/presets`)
+    await page.getByRole('button', { name: /^Warm evening/ }).tap()
+    await page.getByRole('link', { name: 'Define preset' }).tap()
+    await drawn(page)
+    await tab(page, 'Clipping').tap()
+    await slider(page, 'Black point').fill('40')
+    await expect(
+      page.getByText('Each photo’s darkest tones go 40% of the way to black.'),
+    ).toBeVisible()
+    await page.getByRole('button', { name: 'Show clipping' }).tap()
+    const ours = page.locator('img[src$="/ours-reduced"]')
+    await expect(ours.first()).toHaveCSS('filter', /#clipping-tone-0-0-0-b40/)
+    const panel = (await page.locator('[data-part="sliders"]').boundingBox())!
+    await pairs(page).nth(5).focus()
+    const [one, two] = [
+      (await pairs(page).nth(4).boundingBox())!,
+      (await pairs(page).nth(5).boundingBox())!,
+    ]
+    const head = (await page.locator('header').first().boundingBox())!
+    expect(one.y).toBe(two.y)
+    expect(one.y).toBeGreaterThanOrEqual(head.y + head.height)
+    expect(one.y + one.height).toBeLessThanOrEqual(panel.y)
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true)
+  })
+
+  test('a flick on a zoomed photo leaves the next tap alone', async ({ page, demo }) => {
+    await page.goto(`${demo.url}/presets`)
+    await page.getByRole('button', { name: /^Warm evening/ }).tap()
+    await page.getByRole('link', { name: 'Define preset' }).tap()
+    await drawn(page)
+    await pairs(page).first().tap()
+    await drawn(page)
+    await page.getByRole('button', { name: 'Zoom in' }).tap()
+    const box = (await pane(page, 'ours').boundingBox())!
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: type === 'touchEnd' ? [] : [{ x: box.x + x, y: box.y + y }],
+      })
+    const moved = () =>
+      page
+        .locator('[data-version="ours"]')
+        .evaluate((each) => getComputedStyle(each.parentElement!).transform)
+    const was = await moved()
+    // The finger lifts while it moves. The photo follows it all the same.
+    await touch('touchStart', 200, 120)
+    for (const by of [15, 30, 45, 60]) await touch('touchMove', 200 - by, 120 - by / 2)
+    await touch('touchEnd')
+    expect(await moved()).not.toBe(was)
+    // The very next tap counts.
+    await page.getByRole('button', { name: 'Zoom out' }).tap()
+    await expect(page.locator('[data-part="zoom"]')).toHaveText('1×')
   })
 
   test('on its side the panel gives the photos their room', async ({ page, demo }) => {

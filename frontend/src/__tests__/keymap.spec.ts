@@ -78,6 +78,7 @@ describe('the keyboard map', () => {
       'Move the photo (⇧← or ⇧→ or ⇧↑ or ⇧↓)',
       'Define preset (A)',
       'Show two pictures or one (S)',
+      'Show or hide the clipped tones (C)',
       'Undo last change (Z)',
       'Move the chosen point (← or → or ↑ or ↓)',
       'Remove the chosen point (⌫)',

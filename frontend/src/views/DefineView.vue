@@ -2,9 +2,9 @@
 /**
  * The view that defines a preset (components/DefineScreen/README.md, mockup
  * 261225-preset-sliders, B, and 261225-tone-curve, 1B): all of its photos as pairs with a panel
- * beside them, or one photo large with the panel under it. The panel has three sliders and a
- * curve. They are a choice of look on top of the preset check, which never reads them (ADR-0039,
- * ADR-0041).
+ * beside them, or one photo large with the panel under it. The panel has three sliders, a curve
+ * and a black and a white point. They are a choice of look on top of the preset check, which never
+ * reads them (ADR-0039, ADR-0041, ADR-0042).
  *
  * The address holds the preset's id and the number of the open photo, never a name. Opening a
  * photo adds a step to the browser's history and going to the next one does not, so Back closes
@@ -34,13 +34,15 @@ import SlidersPanel from '@/components/SlidersPanel.vue'
 import SlidersToast from '@/components/SlidersToast.vue'
 import ToneFilter from '@/components/ToneFilter.vue'
 import { usePhone } from '@/composables/phone'
+import { keysOf, usePictureTones } from '@/composables/pictureTones'
 import { paletteKeycap, useShortcuts } from '@/composables/shortcuts'
 import type { Preset } from '@/api/types'
 import * as copy from '@/lib/copy'
 import { serverSays } from '@/lib/failures'
 import { CAPS } from '@/lib/keymap'
 import { type PhotoPlace, photoPlace, proportions } from '@/lib/presets'
-import { NO_LOOK } from '@/lib/tone'
+import { NO_LOOK, hasEndPoints } from '@/lib/tone'
+import { usePictureTonesStore } from '@/stores/pictureTones'
 import { usePresetsStore } from '@/stores/presets'
 import { useSlidersStore } from '@/stores/sliders'
 
@@ -48,6 +50,7 @@ const props = defineProps<{ id: string }>()
 
 const store = usePresetsStore()
 const sliders = useSlidersStore()
+const tones = usePictureTonesStore()
 const route = useRoute()
 const router = useRouter()
 const phone = usePhone()
@@ -94,6 +97,23 @@ const TOAST = 80
 const held = ref(false)
 /** What the pictures show: the look, or the preset without it while the button is held. */
 const shown = computed(() => (held.value ? NO_LOOK : sliders.values))
+/** True while image-roll's pictures show their clipped tones. It stays through the photos. */
+const clipping = ref(false)
+/**
+ * Where the tones of the photos on screen end. A black or white point starts from there, so they
+ * are read before the first move of one: with the tab that has them.
+ */
+const ends = computed(() => {
+  const photos = preset.value?.photos ?? []
+  const seen = photoAt.value === null ? photos : photos.slice(photoAt.value, photoAt.value + 1)
+  // The look alone, for a photo with no picture: the filters are never without one.
+  return seen.length === 0 ? [null] : seen.map((photo) => tones.endsOf(photo.result?.key))
+})
+usePictureTones(() =>
+  sliders.tab !== 'sliders' || hasEndPoints(sliders.values)
+    ? keysOf(preset.value?.photos ?? [])
+    : [],
+)
 /** Two pictures of an open photo, or one. It stays through the photos. */
 const side = ref(true)
 
@@ -122,6 +142,7 @@ watch(
       sliders.leave('page', opened.id, opened.photo)
       opened = null
       held.value = false
+      clipping.value = false
     }
     if (preset.value === null) return
     if (opened === null) {
@@ -204,6 +225,9 @@ useShortcuts({
     event.preventDefault()
     toPresets()
   },
+  c: () => {
+    if (preset.value !== null) clipping.value = !clipping.value
+  },
 })
 
 const hints = computed<KeyHint[]>(() => {
@@ -211,14 +235,17 @@ const hints = computed<KeyHint[]>(() => {
     { keys: [CAPS.esc], does: copy.keys.back },
     { keys: [paletteKeycap()], does: copy.keys.commands },
   ]
-  const undo = { keys: [CAPS.z], does: copy.keys.undo }
-  if (photoAt.value === null) return [undo, ...app]
+  const own = [
+    { keys: [CAPS.c], does: P.keys.clipping },
+    { keys: [CAPS.z], does: copy.keys.undo },
+  ]
+  if (photoAt.value === null) return [...own, ...app]
   return [
     { keys: [CAPS.s], does: D.side },
     { keys: [CAPS.f], does: P.keys.flip },
     { keys: [CAPS.l, CAPS.h], does: P.keys.photo },
     { keys: [CAPS.plus, CAPS.minus, CAPS.zero], does: P.keys.zoom },
-    undo,
+    ...own,
     ...app,
   ]
 })
@@ -270,7 +297,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col" data-part="define-view">
-    <ToneFilter :look="preset === null ? null : shown" />
+    <ToneFilter :look="preset === null ? null : shown" :ends="ends" :clipping="clipping" />
     <!-- On a phone the panel covers the foot, so a pair that takes the focus stays above it. -->
     <div
       ref="scroller"
@@ -332,6 +359,7 @@ onBeforeUnmount(() => {
           :at="photoAt"
           :running="running"
           :look="shown"
+          :clipping="clipping"
           :phone="phone"
           :ratio="ratio"
           @step="step"
@@ -340,19 +368,23 @@ onBeforeUnmount(() => {
         />
         <div v-else class="grid min-w-0 gap-3">
           <p class="caption text-ink-secondary">
-            {{ preset.photos.length > 0 ? D.which : P.view.none.photos }}
+            {{
+              preset.photos.length === 0 ? P.view.none.photos : clipping ? D.whichClipped : D.which
+            }}
           </p>
           <PhotoPairs
             ref="pairs"
             :photos="preset.photos"
             :running="running"
             :look="shown"
+            :clipping="clipping"
             @open="openPhoto"
           />
         </div>
         <SlidersPanel
           ref="panel"
           v-model:held="held"
+          v-model:clipping="clipping"
           :preset="preset"
           :shown="shown"
           :photo="photoAt"

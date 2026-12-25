@@ -25,8 +25,10 @@ The reviewer's preferences are rows of their own too: :meth:`Catalogue.preferenc
 :meth:`Catalogue.set_preferences` (ADR-0030). Which preferences exist and the values each
 takes are named in ``preferences.py``, never here.
 
-How a preset looks, its sliders and its curve, is kept by the preset's name:
-:meth:`Catalogue.preset_looks` and :meth:`Catalogue.set_preset_look` (ADR-0039, ADR-0041).
+How a preset looks, its sliders, its curve and its black and white points, is kept by the
+preset's name:
+:meth:`Catalogue.preset_looks` and :meth:`Catalogue.set_preset_look` (ADR-0039, ADR-0041,
+ADR-0042).
 
 ``docs/catalogue.md`` describes the tables and the event log.
 """
@@ -57,7 +59,13 @@ from image_roll.catalogue.analysis_models import (
     Suggestion,
 )
 from image_roll.catalogue.db import CatalogueError
-from image_roll.catalogue.look import LEVELS, NO_LOOK, POINTS, InvalidLookError, Look
+from image_roll.catalogue.look import (
+    LEVELS,
+    NO_LOOK,
+    POINTS,
+    InvalidLookError,
+    Look,
+)
 from image_roll.catalogue.look import as_json as look_as_json
 from image_roll.catalogue.look import checked as checked_look
 from image_roll.catalogue.models import (
@@ -1774,7 +1782,8 @@ class Catalogue:
 
     # --- how a preset looks --------------------------------------------------------------------
     #
-    # On top of what the preset check matched (ADR-0039, ADR-0041, ``docs/catalogue.md`` §15).
+    # On top of what the preset check matched (ADR-0039, ADR-0041, ADR-0042,
+    # ``docs/catalogue.md`` §15).
     # The check itself keeps files and has nothing here.
 
     def preset_looks(self) -> dict[str, Look]:
@@ -1795,11 +1804,14 @@ class Catalogue:
     def _read_looks(self) -> tuple[dict[str, Look], dict[str, str]]:
         """The looks, and by preset the text of each curve that cannot be read."""
         # One statement, so a save in between can't give the sliders of one look and the curve
-        # of another.
+        # or the points of another.
         rows = self._select(
-            "SELECT preset, shadows, midtone_contrast, highlights, darkest, lightest, points "
-            "FROM (SELECT preset FROM preset_sliders UNION SELECT preset FROM preset_curves) "
-            "LEFT JOIN preset_sliders USING (preset) LEFT JOIN preset_curves USING (preset)"
+            "SELECT preset, shadows, midtone_contrast, highlights, darkest, lightest, points, "
+            "black_point, white_point "
+            "FROM (SELECT preset FROM preset_sliders UNION SELECT preset FROM preset_curves "
+            "UNION SELECT preset FROM preset_points) "
+            "LEFT JOIN preset_sliders USING (preset) LEFT JOIN preset_curves USING (preset) "
+            "LEFT JOIN preset_points USING (preset)"
         )
         looks: dict[str, Look] = {}
         unreadable: dict[str, str] = {}
@@ -1810,10 +1822,12 @@ class Catalogue:
         return looks, unreadable
 
     def set_preset_look(self, preset: str, look: Look, *, actor: str) -> Look:
-        """Set the sliders and the curve of one preset, all of them. Returns them.
+        """Set the sliders, the curve and the black and white points of one preset, all of them.
+        Returns them.
 
-        One transaction writes both and one ``preset_sliders_changed`` event. A part that
-        changes nothing has no row: three sliders at 0, or a curve with no level and no point.
+        One transaction writes them and one ``preset_sliders_changed`` event. A part that changes
+        nothing has no row: three sliders at 0, a curve with no level and no point, or a black and
+        a white point at 0.
         A look the preset has already is no change and writes nothing, unless its stored curve
         cannot be read: any save replaces that one, and the event keeps its text.
         Whether a check knows the preset is the caller's to ask: a row outlives every check.
@@ -1850,6 +1864,14 @@ class Catalogue:
                             _timestamp(now),
                             actor,
                         ),
+                    )
+            if look.end_points != before.end_points:
+                self._connection.execute("DELETE FROM preset_points WHERE preset = ?", (preset,))
+                if look.end_points != NO_LOOK.end_points:
+                    self._connection.execute(
+                        "INSERT INTO preset_points (preset, black_point, white_point, "
+                        "changed_at, changed_by) VALUES (?, ?, ?, ?, ?)",
+                        (preset, *look.end_points, _timestamp(now), actor),
                     )
             self._log(
                 PRESET_LOOK_CHANGED,
@@ -2502,21 +2524,23 @@ def _look(row: sqlite3.Row) -> tuple[Look, str | None]:
     """A preset's look, and its curve as text when that is one no request could have saved.
 
     Such a curve counts as none, so it takes no other preset's look away. A preset's row of
-    either table alone leaves the other's columns null.
+    one table alone leaves the others' columns null.
     """
-    sliders = Look(
+    straight = Look(
         shadows=row["shadows"] or 0,
         midtone_contrast=row["midtone_contrast"] or 0,
         highlights=row["highlights"] or 0,
+        black_point=row["black_point"] or 0,
+        white_point=row["white_point"] or 0,
     )
     if row["points"] is None:
-        return sliders, None
+        return straight, None
     try:
         curve = {name: row[name] for name in LEVELS} | {POINTS: json.loads(row["points"])}
-        return checked_look(look_as_json(sliders) | curve), None
+        return checked_look(look_as_json(straight) | curve), None
     except (InvalidLookError, ValueError):
         said = [f"{name} {row[name]}" for name in (*LEVELS, POINTS)]
-        return sliders, ", ".join(said)
+        return straight, ", ".join(said)
 
 
 def _stored_password(row: sqlite3.Row) -> StoredPassword:

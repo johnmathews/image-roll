@@ -1,5 +1,5 @@
-"""How a preset looks, in the API: its sliders and its curve (ADR-0039, ADR-0041,
-``docs/api.md`` §4.19).
+"""How a preset looks, in the API: its sliders, its curve and its black and white points
+(ADR-0039, ADR-0041, ADR-0042, ``docs/api.md`` §4.19).
 
 They stand on top of the last check: its figures, its files and its verdicts never change.
 """
@@ -27,8 +27,10 @@ from tests.web.support import BASE_URL, Json, error_of, logged_in, with_login
 SLIDERS: Json = {"shadows": 20, "midtone_contrast": 35, "highlights": -25}
 CURVE: Json = {"darkest": 10, "lightest": 240, "points": [[72, 74], [180, 190]]}
 STRAIGHT: Json = {"darkest": None, "lightest": None, "points": []}
-LOOK: Json = {**SLIDERS, **CURVE}
-ZERO: Json = {"shadows": 0, "midtone_contrast": 0, "highlights": 0, **STRAIGHT}
+ENDS: Json = {"black_point": 40, "white_point": 5}
+OFF: Json = {"black_point": 0, "white_point": 0}
+LOOK: Json = {**SLIDERS, **CURVE, **ENDS}
+ZERO: Json = {"shadows": 0, "midtone_contrast": 0, "highlights": 0, **STRAIGHT, **OFF}
 
 
 @pytest.fixture
@@ -76,7 +78,9 @@ def test_the_look_is_saved_for_one_preset_and_logged(client: TestClient, checked
     found = presets(client)
     assert found["Warm"]["look"] == LOOK
     assert found["Green"]["look"] == ZERO
-    assert stored(checked.settings) == {"Warm": Look(20, 35, -25, 10, 240, ((72, 74), (180, 190)))}
+    assert stored(checked.settings) == {
+        "Warm": Look(20, 35, -25, 10, 240, ((72, 74), (180, 190)), 40, 5)
+    }
     with Catalogue.open(checked.settings.catalogue_db) as catalogue:
         (event,) = [each for each in catalogue.events() if each.action == PRESET_LOOK_CHANGED]
     assert (event.actor, event.detail) == ("web", {"preset": "Warm"})
@@ -130,6 +134,10 @@ def test_nothing_changed_takes_the_adjustment_away(client: TestClient, checked: 
         ({**LOOK, "blacks": 1}, "'blacks' is no part"),
         # What the app sent before there was a curve.
         (SLIDERS, "darkest is missing"),
+        # And before there were two points.
+        ({**SLIDERS, **CURVE}, "black_point is missing"),
+        ({**LOOK, "black_point": 101}, "black_point was given 101"),
+        ({**LOOK, "white_point": -1}, "white_point was given -1"),
         ({**LOOK, "darkest": 256}, "darkest was given 256"),
         ({**LOOK, "lightest": 189}, "lightest is 189, under the 190"),
         ({**LOOK, "points": [[180, 74], [72, 190]]}, "point 2 has 72 in"),
@@ -154,8 +162,8 @@ def test_a_body_that_is_no_object_is_an_invalid_request(client: TestClient, body
     error_of(sent, 422, "invalid_request")
 
 
-@pytest.mark.parametrize("part", [{**SLIDERS, **STRAIGHT}, {**ZERO, **CURVE}])
-def test_the_sliders_or_the_curve_alone_are_a_look(client: TestClient, part: Json) -> None:
+@pytest.mark.parametrize("part", [{**ZERO, **SLIDERS}, {**ZERO, **CURVE}, {**ZERO, **ENDS}])
+def test_one_part_alone_is_a_look(client: TestClient, part: Json) -> None:
     assert client.put(path_of(client, "Warm"), json=part).json() == part
     assert presets(client)["Warm"]["look"] == part
 

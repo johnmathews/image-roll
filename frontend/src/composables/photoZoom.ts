@@ -22,6 +22,12 @@ export interface PhotoZoom {
   /** The pointer goes down on a zoomed photo, and moves. The box is the one it is on. */
   startDrag: (event: PointerEvent) => void
   drag: (event: PointerEvent) => void
+  /**
+   * A finger comes down on the photo. On a zoomed one it is ours alone. A finger that lifts while
+   * it moves is a fling to the browser, although nothing scrolls there, and Chromium takes the
+   * next tap to end it. A photo that is not zoomed still scrolls the page.
+   */
+  touch: (event: TouchEvent) => void
   /** +, −, 0, and ⇧ with an arrow. An arrow alone is the page's. */
   keys: KeyMap
 }
@@ -90,6 +96,9 @@ export function usePhotoZoom(can: () => boolean): PhotoZoom {
       if (at.width === 0) return
       pan(-(event.clientX - from.x) / at.width, -(event.clientY - from.y) / at.height)
       from = { x: event.clientX, y: event.clientY }
+    },
+    touch: (event) => {
+      if (zoom.value > 1) event.preventDefault()
     },
     keys: {
       '+': () => zoomTo(zoom.value * 2),

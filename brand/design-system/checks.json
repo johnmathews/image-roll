@@ -5,7 +5,7 @@
     "SheetHeader", "ContactSheet", "ShotGroup", "ApproveRoll",
     "ShotTile", "VideoTile", "PhotoTag", "PencilMark", "ShotDetail", "LargeView", "CompositionOverlay",
     "ComparisonView", "PhotoRow", "PhotoPairs", "ScoreMeter", "VerdictTag",
-    "Button", "TextField", "NumberField", "WeightSlider", "ToneCurve", "PanelTabs", "Keycap", "ShortcutBar", "PhoneActionBar",
+    "Button", "TextField", "NumberField", "WeightSlider", "ToneCurve", "ClippingControls", "PanelTabs", "Keycap", "ShortcutBar", "PhoneActionBar",
     "Toast", "EmptyState", "InlineError", "NotInImmich", "ProgressBar",
     "Cover"
   ],

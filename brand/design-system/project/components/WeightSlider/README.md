@@ -1,4 +1,4 @@
-One value on a slider: a name, a value, a track and a hint, for the scoring weights, the blur floor and the sliders that define a preset.
+One value on a slider: a name, a value, a track and a hint, for the scoring weights, the blur floor and what defines a preset.
 
 ## Use
 
@@ -18,8 +18,9 @@ One value on a slider: a name, a value, a track and a hint, for the scoring weig
 | A signal's weight | 0 to 3 | 0.05 | 2 |
 | The blur floor | 0 to 0.5 | 0.01 | 2 |
 | A preset's Shadows, Midtone contrast and Highlights | −100 to 100, 0 in the middle | 1 | 0 |
+| A preset's Black point and White point | 0 to 100 | 1 | 0, and "Off" at 0 |
 
-- A weight counts against the others: a shot's score is a weighted average, so only the ratios between the weights matter. No copy calls a weight a percentage or a share, and no slider shows a % sign.
+- A weight counts against the others: a shot's score is a weighted average, so only the ratios between the weights matter. No copy calls a weight a percentage or a share, and no slider shows a % sign as its value. The hint of a black or white point has one, for there it is a part of the way.
 - A stored value past the end of its range (the API takes any weight of 0 or more, and a floor up to 1) shows as it is in the value, with the thumb at the end, until the slider moves.
 
 ## With 0 in the middle
@@ -31,6 +32,14 @@ For a value that goes both ways from 0, on the DefineScreen (mockup `261225-pres
 - **The value** has a sign: "+20", "−25" with a true minus, and "0" with none. When it differs from the saved value, "· was 0" follows it.
 - **The hint** says what a move to one side does: "Right makes the dark parts lighter."
 - The name, the thumb, the focus ring and the 44px on a phone are the same.
+
+## With words of its own
+
+For a value where 0 means that nothing happens, on the ClippingControls.
+
+- **The value** reads "Off" at 0 and a whole number after that. The saved value follows in lower case: "40 · was off".
+- **There is no tick:** the default is the left end of the track.
+- **The hint** says what the value does now, so it changes while the slider moves.
 
 ## States
 

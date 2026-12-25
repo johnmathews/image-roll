@@ -2,7 +2,7 @@ The parts of a panel, one at a time.
 
 ## Use
 
-- For two or three ways to set one thing, when a panel has no room for all of them: Sliders and Curve on the DefineScreen (mockup `261225-tone-curve`, option 1B). Each part has a name of one word.
+- For two or three ways to set one thing, when a panel has no room for all of them: Sliders and Curve on the DefineScreen (mockup `261225-tone-curve`, option 1B). On a phone "Clipping" is a third. Each part has a name of one word.
 - **The tabs** are one row of buttons of one width, `space-1` apart, at the top of the panel. Each is 28px tall with `radius-sm` corners, a 1px `control-border` and its name in `label`.
 - **The chosen one** has a `tile` fill and an `ink` border. It is no main action, so it never takes `accent`.
 - What all parts share, such as "Save changes", stands under them and stays when the part changes.

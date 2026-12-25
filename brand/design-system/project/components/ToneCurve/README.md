@@ -2,19 +2,20 @@ A curve over the tones of the photos, for the one tone that no slider reaches.
 
 ## Use
 
-- On the DefineScreen, on the tab "Curve" (mockup `261225-tone-curve`, option 1B). It acts after the sliders, on red, green and blue alike.
+- On the DefineScreen, on the tab "Curve" (mockup `261225-tone-curve`, option 1B). It acts after the black and white points and the sliders, on red, green and blue alike.
 - **The graph** is 144px tall and as wide as the panel, on `panel` with a 1px `control-border`. Dark is at the left and at the foot. Three lines each way and the diagonal are `line`.
 - **The curve** is 2px in `ink`. It goes through every point, and between two points it never rises above the one or falls below the other. So tones never change places.
 - **The points** are 12px squares, `radius-sm`, with a 2px `ink` border and a 1px `panel` halo. The chosen one is filled `ink`, the others `panel`. Five at most.
 - **The two ends** are the darkest and the lightest tone. They look like points, and they go up and down only.
 - **The histogram** stands behind the curve. The area is before, in `histogram` with a `control-border` edge. The thin line is after, in `ink-secondary`. A legend names both, and at its right it says whose tones they are: "all 15 photos", or the name of the open one.
-- **What is clipped:** one line gives the share of pure black and pure white after the change, "Clipped 0.4% to black, 1.2% to white". A 4px `ink` bar at either edge of the graph grows with it.
+- **What is clipped:** one line gives the share of the pixels that end at the darkest tone the look can give, and at the lightest, by the rule of the ClippingControls: "Clipped 0.4% to black, 1.2% to white". A 4px `ink` bar at either edge of the graph grows with it.
 - **The numbers** of the chosen point stand under that: its name, and two NumberFields: "In", from 2 to 253, and "Out", from 0 to 255.
+- **The ClippingControls** stand under the buttons, after a `line` rule. On a phone they have a tab of their own.
 - **The buttons:** "Add point" and "Remove point", secondary. "Reset curve", quiet, at the right end of the heading, and beside the other two on a phone.
 
 ## What the line leaves out
 
-The line is the points alone. While a slider is off 0, a sentence under the graph says so: "The line leaves out the sliders: Shadows +20, Highlights −15." A straight line then never passes for an unchanged look.
+The line is the points alone. While a slider or a black or white point is off 0, a sentence under the graph says so: "The line leaves out the sliders: Shadows +20, Black point 40." A straight line then never passes for an unchanged look.
 
 ## Where a point can stand
 

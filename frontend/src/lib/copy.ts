@@ -15,6 +15,7 @@ import type {
   GroupKind,
   Preset,
   PresetLimits,
+  PresetEndPoints,
   PresetSliders,
   PresetState,
   RollState,
@@ -1780,6 +1781,13 @@ const PRESET_WORDS = {
 const waitingWord = (running: boolean): string => (running ? 'Rendering' : 'Not finished')
 const photos = (n: number): string => `${n} ${n === 1 ? 'photo' : 'photos'}`
 
+/** "Each photo’s darkest tones go 40% of the way to black." */
+const clippingSays = (which: 'darkest' | 'lightest', point: number, end: string): string => {
+  if (point === 0) return `Off. Each photo keeps its own ${which} tones.`
+  if (point === 100) return `Each photo’s ${which} tones become ${end}.`
+  return `Each photo’s ${which} tones go ${point}% of the way to ${end}.`
+}
+
 /**
  * The Presets page (components/PresetsScreen/README.md, mockups 261223-preset-comparison, C, and
  * 261225-preset-verdict, B). Every limit in these words is the check's own (docs/api.md §4.19).
@@ -1869,6 +1877,9 @@ export const presets = {
     oursAlt: (photo: string): string => `${photo}, rendered by image-roll`,
     lightroomAlt: (photo: string): string => `${photo}, exported from Lightroom`,
     mapAlt: (photo: string): string => `The difference map of ${photo}`,
+    /** The tag and the description of the grey picture that shows what is clipped. */
+    clipping: 'Clipping',
+    clippingAlt: (photo: string): string => `The clipped tones of ${photo}`,
     legend: {
       within: (to: PresetLimits, share: string): string =>
         `${to.typical} or less, ${share} of the photo`,
@@ -2008,6 +2019,8 @@ export const presets = {
     title: (preset: string): string => `Define ${preset}`,
     back: 'Back to presets',
     which: 'Lightroom above, image-roll with your changes below. Press a photo to see it large.',
+    whichClipped:
+      'Lightroom above, what image-roll clips below: black, white, and grey for the rest.',
     /** A pair's name: "Open DSCF4103, Passes" */
     pair: (photo: string, word: string): string => `Open ${photo}, ${word}`,
     all: 'Show all photos',
@@ -2025,10 +2038,12 @@ export const presets = {
       closing: 'Choose one on the Presets page.',
     } satisfies ListCopy,
   },
-  /** The panel that defines a preset: its two tabs, its buttons and what it says. */
+  /** The panel that defines a preset: its tabs, its buttons and what it says. */
   panel: {
     label: 'Look',
     tabs: { sliders: 'Sliders', curve: 'Curve' },
+    /** A phone shows one part at a time, so the one under the curve has a tab too. */
+    phoneTabs: { sliders: 'Sliders', curve: 'Curve', clipping: 'Clipping' },
     names: {
       shadows: 'Shadows',
       midtone_contrast: 'Midtone contrast',
@@ -2090,6 +2105,29 @@ export const presets = {
     },
   },
 
+  /** The black and white points (components/ClippingControls/README.md). */
+  clipping: {
+    heading: 'Clipping',
+    names: { black_point: 'Black point', white_point: 'White point' } satisfies Record<
+      keyof PresetEndPoints,
+      string
+    >,
+    value: (point: number): string => (point === 0 ? 'Off' : String(point)),
+    /** What a point does now. `end` is the tone the curve gives its darkest or lightest tones. */
+    says: {
+      black_point: (point: number, end: number): string =>
+        clippingSays('darkest', point, end <= 5 ? 'black' : `tone ${end}`),
+      white_point: (point: number, end: number): string =>
+        clippingSays('lightest', point, end >= 250 ? 'white' : `tone ${end}`),
+    },
+    /** Pictures that did not load: a point does nothing to those photos. */
+    unread: (n: number): string =>
+      n === 1
+        ? '1 photo can’t be read, and gets no black or white point.'
+        : `${n} photos can’t be read, and get no black or white point.`,
+    show: 'Show clipping',
+  },
+
   leftOut: {
     heading: 'What the scores leave out',
     items: [
@@ -2120,6 +2158,7 @@ export const presets = {
     flip: 'Switch, or hold to look',
     zoom: 'Zoom',
     pan: 'Move when zoomed',
+    clipping: 'Clipping',
     define: 'Define',
   },
   /** The shortcut sheet's rows. */
@@ -2136,6 +2175,7 @@ export const presets = {
     pan: 'Move the photo',
     define: 'Define preset',
     side: 'Show two pictures or one',
+    clipping: 'Show or hide the clipped tones',
     undo: 'Undo last change',
     movePoint: 'Move the chosen point',
     removePoint: 'Remove the chosen point',

@@ -10,6 +10,7 @@ import type { PresetLook, PresetPhoto } from '@/api/types'
 import * as copy from '@/lib/copy'
 import { pictureUrl } from '@/lib/presets'
 import { toneStyle } from '@/lib/tone'
+import { usePictureTonesStore } from '@/stores/pictureTones'
 
 import VerdictTag from './VerdictTag.vue'
 
@@ -18,10 +19,13 @@ const props = defineProps<{
   running: boolean
   /** The look as the pictures show it. The view draws its ToneFilter. */
   look: PresetLook
+  /** True while image-roll's pictures show their clipped tones. */
+  clipping: boolean
 }>()
 const emit = defineEmits<{ open: [at: number] }>()
 
 const P = copy.presets
+const tones = usePictureTonesStore()
 const KINDS = ['lightroom-reduced', 'ours-reduced'] as const
 
 /** The results with a picture that didn't load, by key. They are asked for again as a check ends. */
@@ -70,7 +74,11 @@ defineExpose({
           v-if="photo.result && !lost.has(photo.result.key)"
           :key="photo.result.key"
           class="block size-full object-contain"
-          :style="kind === 'ours-reduced' ? toneStyle(look) : undefined"
+          :style="
+            kind === 'ours-reduced'
+              ? toneStyle(look, tones.endsOf(photo.result.key), clipping)
+              : undefined
+          "
           :src="pictureUrl(photo.result.key, kind)"
           alt=""
           loading="lazy"

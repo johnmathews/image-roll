@@ -1,5 +1,6 @@
 // The view that defines a preset (mockups 261225-preset-sliders, B, and 261225-tone-curve, 1B;
-// ADR-0039, ADR-0041): the pairs, one photo open, the panel with its two tabs, leaving, and what an adjusted preset looks like on the Presets page.
+// ADR-0039, ADR-0041, ADR-0042): the pairs, one photo open, the panel with its tabs, leaving, and
+// what an adjusted preset looks like on the Presets page.
 // These tests mount the real views on the app's own routes.
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -17,7 +18,9 @@ import type {
   PresetState,
 } from '@/api/types'
 import SlidersToast from '@/components/SlidersToast.vue'
+import { type PictureTones, read } from '@/lib/pictureTones'
 import { NO_LOOK } from '@/lib/tone'
+import { usePictureTonesStore } from '@/stores/pictureTones'
 import { usePresetsStore } from '@/stores/presets'
 import { useSheetStore } from '@/stores/sheet'
 import { useSlidersStore } from '@/stores/sliders'
@@ -469,6 +472,182 @@ describe('the Curve tab', () => {
     expect(tab('Curve').getAttribute('aria-selected')).toBe('true')
     expect(useSlidersStore().values.points).toEqual([[128, 128]])
     expect(document.activeElement).toBe(point(1))
+  })
+})
+
+describe('the black and the white point', () => {
+  /** A photo with these ends. jsdom draws no picture, so what is read of one is given here. */
+  const tones = (dark: number, light: number): PictureTones =>
+    read(Uint8ClampedArray.from([dark, 120, light].flatMap((tone) => [tone, tone, tone, 255])), 3)
+  const reads = (letter: string, found: PictureTones | null): void => {
+    const store = usePictureTonesStore()
+    vi.spyOn(store, 'of').mockImplementation((asked) => known.get(asked))
+    vi.spyOn(store, 'endsOf').mockImplementation((asked) => known.get(asked ?? '')?.ends ?? null)
+    known.set(key(letter), found)
+  }
+  const known = new Map<string, PictureTones | null>()
+  beforeEach(() => {
+    known.clear()
+    reads('a', tones(87, 200))
+    reads('b', tones(3, 250))
+  })
+  const hint = (name: string): string =>
+    said(document.getElementById(slider(name).getAttribute('aria-describedby')!)!)
+
+  it('moves each photo from its own darkest tones, and one save keeps it with the rest', async () => {
+    await open('/presets/warm/define')
+    await move('shadows', 20)
+    await toTab('Curve')
+    await move('black_point', 40)
+    expect(filters('ours-reduced')).toEqual([
+      'url("#tone-20-0-0-b40-w0-e87_200")',
+      'url("#tone-20-0-0-b40-w0-e3_250")',
+    ])
+    expect(filters('lightroom-reduced')).toEqual(['', ''])
+    expect(document.querySelectorAll('filter')).toHaveLength(3)
+    await click(button('Save changes'))
+    const saved = { ...NO_LOOK, shadows: 20, black_point: 40 }
+    expect(fake.savePresetLook.mock.calls).toEqual([['warm', saved]])
+    expect(said(one('define-title'))).toContain('adjusted')
+  })
+
+  it('says in words what each does now, and that the line leaves it out', async () => {
+    await open('/presets/warm/define')
+    await toTab('Curve')
+    expect(slider('black_point').getAttribute('aria-valuetext')).toBe('Off')
+    expect(hint('black_point')).toBe('Off. Each photo keeps its own darkest tones.')
+    await move('black_point', 40)
+    await move('white_point', 100)
+    expect(slider('black_point').getAttribute('aria-valuetext')).toBe('40, was off')
+    expect(hint('black_point')).toBe('Each photo’s darkest tones go 40% of the way to black.')
+    expect(hint('white_point')).toBe('Each photo’s lightest tones become white.')
+    expect(said(one('leaves-out'))).toBe(
+      'The line leaves out the sliders: Black point 40, White point 100.',
+    )
+    useSlidersStore().change({ ...useSlidersStore().values, darkest: 30, lightest: 240 }, 'press')
+    await flushPromises()
+    expect(hint('black_point')).toBe('Each photo’s darkest tones go 40% of the way to tone 30.')
+    expect(hint('white_point')).toBe('Each photo’s lightest tones become tone 240.')
+  })
+
+  it('goes back with Z, a run of one slider at a time, and with Reset all', async () => {
+    await open('/presets/warm/define')
+    await toTab('Curve')
+    for (const to of [10, 20, 30]) await move('black_point', to)
+    slider('black_point').dispatchEvent(new Event('change', { bubbles: true }))
+    await move('white_point', 5)
+    await press('z')
+    expect(useSlidersStore().values).toEqual({ ...NO_LOOK, black_point: 30 })
+    slider('black_point').focus()
+    await press('z')
+    expect(useSlidersStore().values).toEqual(NO_LOOK)
+    await move('black_point', 60)
+    await click(button('Reset all'))
+    expect(slider('black_point').value).toBe('0')
+    await click(button('Undo'))
+    expect(slider('black_point').value).toBe('60')
+  })
+
+  it('leaves a photo that can’t be read alone, and says so', async () => {
+    known.set(key('b'), null)
+    await open('/presets/warm/define')
+    await toTab('Curve')
+    await move('black_point', 40)
+    expect(filters('ours-reduced')).toEqual(['url("#tone-0-0-0-b40-w0-e87_200")', ''])
+    expect(said(one('unread'))).toBe('1 photo can’t be read, and gets no black or white point.')
+  })
+
+  it('has every picture read when a saved look has a point, and none without', async () => {
+    const ask = vi.spyOn(usePictureTonesStore(), 'ask')
+    const asked = (): string[] => ask.mock.calls.flatMap(([keys]) => [...keys])
+    await open('/presets/warm/define')
+    expect(asked()).toEqual([])
+    app!.unmount()
+    await open('/presets/warm/define', check({ ...NO_LOOK, white_point: 5 }))
+    expect(asked()).toEqual([key('a'), key('b')])
+  })
+
+  it('shows the clipped tones in the photo’s place, with C and with its button', async () => {
+    await open('/presets/warm/define')
+    await press('c')
+    expect(filters('ours-reduced')).toEqual(Array(2).fill('url("#clipping-tone-0-0-0")'))
+    expect(filters('lightroom-reduced')).toEqual(['', ''])
+    expect(said(one('define-view'))).toContain('Lightroom above, what image-roll clips below')
+    await toTab('Curve')
+    expect(button('Show clipping').getAttribute('aria-pressed')).toBe('true')
+    await move('black_point', 40)
+    expect(filters('ours-reduced')[0]).toBe('url("#clipping-tone-0-0-0-b40-w0-e87_200")')
+    await click(all('pair')[0]!)
+    expect(all('pane').map(said)).toEqual(['Lightroom', 'Clipping'])
+    expect(pictures('ours')[0]!.alt).toBe('The clipped tones of DSCF4103, Warm evening')
+    // Held, it shows what was clipped before the changes.
+    const hold = button('Hold to see without')
+    hold.dispatchEvent(new MouseEvent('pointerdown', { button: 0, bubbles: true }))
+    await flushPromises()
+    expect(filters('ours')).toEqual(['url("#clipping-tone-0-0-0")'])
+    window.dispatchEvent(new Event('pointerup'))
+    await click(button('Show clipping'))
+    expect(all('pane').map(said)).toEqual(['Lightroom', 'image-roll, adjusted'])
+    // Another preset starts with the photos.
+    await press('c')
+    await go('/presets/mono/define')
+    expect(filters('ours-reduced')).toEqual(['', ''])
+  })
+
+  it('shows image-roll’s version when C is pressed while Lightroom’s is up', async () => {
+    await open('/presets/warm/define?photo=1')
+    await press('s')
+    await press('f')
+    window.dispatchEvent(new KeyboardEvent('keyup', { key: 'f' }))
+    await flushPromises()
+    expect(all('pane')[0]!.style.visibility).not.toBe('hidden')
+    await press('c')
+    expect(all('pane')[0]!.style.visibility).toBe('hidden')
+  })
+
+  it('marks the preset adjusted on the Presets page, on every picture and in the facts', async () => {
+    await open('/presets', check({ ...NO_LOOK, black_point: 40 }))
+    usePresetsStore().toPreset(1)
+    usePresetsStore().toPhoto(0)
+    await flushPromises()
+    expect(said(one('of-preset'))).toBe('Warm evening Passes 2 of 3 · adjusted')
+    const FOGGY = 'url("#tone-0-0-0-b40-w0-e87_200")'
+    expect(filters('ours')).toEqual([FOGGY])
+    expect(filters('small')).toEqual([FOGGY, 'url("#tone-0-0-0-b40-w0-e3_250")'])
+    expect(document.querySelectorAll('filter')).toHaveLength(2)
+    expect([...one('adjusted').querySelectorAll('li')].map(said).slice(3)).toEqual([
+      'Black point 40',
+    ])
+    await press('d')
+    expect(filters('ours')).toEqual([''])
+  })
+})
+
+describe('a finger on an open photo', () => {
+  /** True when the page kept the touch from the browser, which makes no fling of it then. */
+  const kept = (): boolean => {
+    const touch = new Event('touchstart', { bubbles: true, cancelable: true })
+    pictures('ours')[0]!.dispatchEvent(touch)
+    return touch.defaultPrevented
+  }
+
+  it('is ours alone while the photo is zoomed, and scrolls the page when it is not', async () => {
+    await open('/presets/warm/define?photo=1')
+    expect(kept()).toBe(false)
+    await press('+')
+    expect(kept()).toBe(true)
+    await press('0')
+    expect(kept()).toBe(false)
+  })
+
+  it('does the same on the Presets page', async () => {
+    await open('/presets')
+    usePresetsStore().toPreset(1)
+    usePresetsStore().toPhoto(0)
+    await flushPromises()
+    expect(kept()).toBe(false)
+    await press('+')
+    expect(kept()).toBe(true)
   })
 })
 

@@ -1,18 +1,26 @@
 /**
- * What a preset's look does to the tones of a picture: its three sliders (ADR-0039) and after
- * them its curve (ADR-0041). The two records hold the formula. It works on the finished picture's
- * values as the file holds them, each colour by itself, so one table serves all three. The
- * browser draws it as an SVG filter (`ToneFilter.vue`): nothing renders a picture again while a
- * slider or a point moves.
+ * What a preset's look does to the tones of a picture: its black and white points (ADR-0042),
+ * then its three sliders (ADR-0039), then its curve (ADR-0041). The three records hold the
+ * formula. It works on the finished picture's values as the file holds them, each colour by
+ * itself, so one table serves all three. The black and white points start from the photo's own
+ * darkest and lightest tones, so with them each photo has a table of its own. The browser draws
+ * it as an SVG filter (`ToneFilter.vue`): nothing renders a picture again while a slider or a
+ * point moves.
  */
-import type { PresetLook, PresetSliders } from '@/api/types'
+import type { PresetEndPoints, PresetLook, PresetSliders } from '@/api/types'
 
 export type SliderName = keyof PresetSliders
+export type EndPointName = keyof PresetEndPoints
 
 export const SLIDER_NAMES: readonly SliderName[] = ['shadows', 'midtone_contrast', 'highlights']
 
 /** Each slider goes this far to either side of 0. The server refuses more. */
 export const SLIDER_RANGE = { min: -100, max: 100, step: 1 } as const
+
+export const END_POINTS: readonly EndPointName[] = ['black_point', 'white_point']
+
+/** A black or white point goes from 0, where it is off, to all of the way. */
+export const END_POINT_RANGE = { min: 0, max: 100, step: 1 } as const
 
 /** The lightest tone. The darkest is 0. */
 export const WHITE = 255
@@ -25,10 +33,15 @@ export const NO_LOOK: PresetLook = Object.freeze({
   darkest: null,
   lightest: null,
   points: [],
+  black_point: 0,
+  white_point: 0,
 })
 
 export const hasCurve = ({ darkest, lightest, points }: PresetLook): boolean =>
   darkest !== null || lightest !== null || points.length > 0
+
+export const hasEndPoints = ({ black_point, white_point }: PresetLook): boolean =>
+  black_point > 0 || white_point > 0
 
 /** Whether two looks have the same points and levels, whatever their sliders. */
 export const sameCurve = (one: PresetLook, other: PresetLook): boolean =>
@@ -38,7 +51,9 @@ export const sameCurve = (one: PresetLook, other: PresetLook): boolean =>
   one.points.every(([x, y], at) => x === other.points[at]![0] && y === other.points[at]![1])
 
 export const sameLook = (one: PresetLook, other: PresetLook): boolean =>
-  SLIDER_NAMES.every((name) => one[name] === other[name]) && sameCurve(one, other)
+  SLIDER_NAMES.every((name) => one[name] === other[name]) &&
+  END_POINTS.every((name) => one[name] === other[name]) &&
+  sameCurve(one, other)
 
 /** True for a look that changes nothing. "No preset" has none at all. */
 export const isPlain = (look: PresetLook | null | undefined): boolean =>
@@ -155,7 +170,7 @@ const evenly = (value: (x: number) => number): number[] =>
   Array.from({ length: STEPS + 1 }, (_, at) => value(at / STEPS))
 
 /**
- * What the whole look does: the sliders first and the curve on top, at 257 evenly spaced tones.
+ * What the sliders and the curve on top of them do, at 257 evenly spaced tones.
  * The sliders' values have four places, so a look without a curve gives the same picture as the
  * table of 65 values that ADR-0039 has.
  */
@@ -174,26 +189,94 @@ export const curveAlone = (look: PresetLook): number[] =>
     look,
   )
 
-/** The table as the filter takes it. Six places hold a quarter of the sliders' four exactly. */
-export const tableOf = (look: PresetLook): string =>
-  table(look)
-    .map((y) => y.toFixed(6))
-    .join(' ')
+/** Where a photo's own tones end: the levels of its darkest and its lightest 0.1%, 0 to 255. */
+export interface Ends {
+  dark: number
+  light: number
+}
+
+/** What the black and white points do to a photo with these ends. */
+export function stretch(look: PresetEndPoints, { dark, light }: Ends): (x: number) => number {
+  // In whole numbers, hundredths of a tone, so that "nothing between them" is exact.
+  const from = dark * look.black_point
+  const to = WHITE * 100 - (WHITE - light) * look.white_point
+  // A photo of one single tone, with both points at 100, has nothing to spread.
+  return to > from ? (x) => clip((x * WHITE * 100 - from) / (to - from)) : (x) => x
+}
+
+/**
+ * The whole look on one photo. Without a black or a white point it is `table`, the same for every
+ * photo. With one it has a value for each of the 256 tones a picture can hold: the points bend
+ * the line anywhere, and 257 even steps would cut that corner. `ends` is null for a photo whose
+ * picture is not read: it gets no point.
+ */
+export function photoTable(look: PresetLook, ends: Ends | null): number[] {
+  const under = table(look)
+  if (ends === null || !hasEndPoints(look)) return under
+  const first = stretch(look, ends)
+  return Array.from({ length: WHITE + 1 }, (_, tone) => readAt(under, first(tone / WHITE)))
+}
+
+/** What each of the 256 tones becomes, in whole tones. */
+export function painted(look: PresetLook, ends: Ends | null): number[] {
+  const values = photoTable(look, ends)
+  return Array.from({ length: WHITE + 1 }, (_, tone) =>
+    Math.round(readAt(values, tone / WHITE) * WHITE),
+  )
+}
+
+/**
+ * The table as the filter takes it. Six places hold a quarter of the sliders' four exactly.
+ *
+ * A browser cuts a painted tone down to a whole one: 30 of 255 is 0.117647 here, and 29 on
+ * screen. A photo's own table has a value for each tone, so it says whole tones, a hair over, and
+ * the picture has the tones that are counted. The shared table stays as it was before the points.
+ */
+export function tableOf(look: PresetLook, ends: Ends | null = null): string {
+  const own = ends !== null && hasEndPoints(look)
+  const values = own
+    ? painted(look, ends).map((tone) => Math.min(1, tone / WHITE + 1e-6))
+    : table(look)
+  return values.map((y) => y.toFixed(6)).join(' ')
+}
 
 /**
  * The filter's name has the values in it, so a move changes the picture's own style and never only
  * the inside of a filter it points at. A test can read from the style which look a picture has:
- * `tone-20-35-m25`, and with a curve `tone-20-35-m25-d30-l240-72_74`.
+ * `tone-20-35-m25`, and with a curve `tone-20-35-m25-d30-l240-72_74`. With a black or a white
+ * point it has them and the photo's own ends too: `tone-0-0-0-b40-w5-e87_240`. Photos with the
+ * same ends share a filter.
  */
-export const filterId = (look: PresetLook): string =>
+export const filterId = (look: PresetLook, ends: Ends | null = null): string =>
   [
     'tone',
     ...SLIDER_NAMES.map((name) => String(look[name]).replace('-', 'm')),
     ...(look.darkest === null ? [] : [`d${look.darkest}`]),
     ...(look.lightest === null ? [] : [`l${look.lightest}`]),
     ...look.points.map((point) => point.join('_')),
+    ...(ends === null || !hasEndPoints(look)
+      ? []
+      : [`b${look.black_point}`, `w${look.white_point}`, `e${ends.dark}_${ends.light}`]),
   ].join('-')
 
-/** The style of a picture with this look. Its page has one ToneFilter with the same values. */
-export const toneStyle = (look: PresetLook | null | undefined): { filter: string } | undefined =>
-  look == null || isPlain(look) ? undefined : { filter: `url(#${filterId(look)})` }
+/** Whether the look changes a photo with these ends. */
+export const changes = (look: PresetLook, ends: Ends | null): boolean =>
+  !isPlain(ends === null ? { ...look, black_point: 0, white_point: 0 } : look)
+
+/** The filter that shows a photo's clipped tones in its place (`lib/clipping.ts`). */
+export const clippingId = (look: PresetLook, ends: Ends | null = null): string =>
+  `clipping-${filterId(look, ends)}`
+
+/**
+ * The style of a picture with this look, of a photo with these ends. Its page has a ToneFilter
+ * with the same values. `clipping` shows the clipped tones in place of the photo.
+ */
+export function toneStyle(
+  look: PresetLook | null | undefined,
+  ends: Ends | null = null,
+  clipping = false,
+): { filter: string } | undefined {
+  if (look == null) return undefined
+  if (clipping) return { filter: `url(#${clippingId(look, ends)})` }
+  return changes(look, ends) ? { filter: `url(#${filterId(look, ends)})` } : undefined
+}

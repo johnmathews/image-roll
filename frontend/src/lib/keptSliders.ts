@@ -1,11 +1,12 @@
 /**
- * Sliders and a curve that are not saved yet, kept for a reload of the page (docs/frontend.md
- * §16.1). They are in the tab's own storage, one entry per preset, and never in another tab. A
- * browser that keeps nothing loses them in a reload, and nothing else changes.
+ * Sliders, a curve and black and white points that are not saved yet, kept for a reload of the
+ * page (docs/frontend.md §16.1). They are in the tab's own storage, one entry per preset, and
+ * never in another tab. A browser that keeps nothing loses them in a reload, and nothing else
+ * changes.
  */
 import type { PresetLook } from '@/api/types'
 import { LEAST_IN, MOST_IN, MOST_POINTS } from '@/lib/curve'
-import { SLIDER_NAMES, SLIDER_RANGE, WHITE } from '@/lib/tone'
+import { END_POINTS, END_POINT_RANGE, SLIDER_NAMES, SLIDER_RANGE, WHITE } from '@/lib/tone'
 
 /** A look as it stands, and the saved one it started from. */
 export interface Kept {
@@ -41,9 +42,14 @@ function isLook(value: unknown): value is PresetLook {
     SLIDER_NAMES.every((name) => isWhole(found[name], SLIDER_RANGE.min, SLIDER_RANGE.max)) &&
     isLevel(found.darkest) &&
     isLevel(found.lightest) &&
-    isPoints(found.points)
+    isPoints(found.points) &&
+    END_POINTS.every((name) => isWhole(found[name], END_POINT_RANGE.min, END_POINT_RANGE.max))
   )
 }
+
+/** A draft of the release before the black and white points has neither: they were off. */
+const whole = (value: unknown): unknown =>
+  typeof value === 'object' && value !== null ? { black_point: 0, white_point: 0, ...value } : value
 
 export function keep(id: string, { look, from }: Kept): void {
   try {
@@ -58,7 +64,8 @@ export function keep(id: string, { look, from }: Kept): void {
 export function kept(id: string): Kept | null {
   try {
     const found = JSON.parse(sessionStorage.getItem(KEY + id) ?? 'null') as Partial<Kept> | null
-    return isLook(found?.look) && isLook(found.from) ? { look: found.look, from: found.from } : null
+    const [look, from] = [whole(found?.look), whole(found?.from)]
+    return isLook(look) && isLook(from) ? { look, from } : null
   } catch {
     return null
   }

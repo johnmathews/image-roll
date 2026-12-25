@@ -44,6 +44,8 @@ const PLAIN: PresetLook = {
   darkest: null,
   lightest: null,
   points: [],
+  black_point: 0,
+  white_point: 0,
 }
 
 /** `looks` are saved ones, by the made-up preset's id. */

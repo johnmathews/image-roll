@@ -61,6 +61,7 @@ export type ShortcutId =
   | 'presetPan'
   | 'presetDefine'
   | 'defineSide'
+  | 'defineClipping'
   | 'defineUndo'
   | 'curveMove'
   | 'curveRemove'
@@ -366,6 +367,12 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
       label: copy.presets.actions.side,
       note: notes.defineView,
       ways: [[CAPS.s]],
+    },
+    {
+      id: 'defineClipping',
+      group: 'define',
+      label: copy.presets.actions.clipping,
+      ways: [[CAPS.c]],
     },
     {
       id: 'defineUndo',

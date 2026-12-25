@@ -1,5 +1,6 @@
 // What a preset's look does to the tones: its sliders (ADR-0039) and its curve (ADR-0041), against
-// fixed values, that it never falls, and the filter the browser draws it with.
+// fixed values, that it never falls, and the filter the browser draws it with. The black and white
+// points have clipping.spec.ts.
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 
@@ -251,6 +252,8 @@ describe('the curve', () => {
         darkest: upTo(1) ? outs[0]! : null,
         lightest: upTo(1) ? outs[n + 1]! : null,
         points: ins.map((x, at): CurvePoint => [x, outs[at + 1]!]),
+        black_point: 0,
+        white_point: 0,
       }
       let top = 0
       for (const y of table(look)) {

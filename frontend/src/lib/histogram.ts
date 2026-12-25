@@ -1,46 +1,43 @@
 /**
  * How many pixels of a picture have each tone, for the graph of a preset's curve
- * (docs/frontend.md §16.2). It is counted here from pictures that the page shows anyway, made
- * very small: a graph 256px wide shows no more.
+ * (docs/frontend.md §16.2). The bars are counted from a sample of each picture, for a graph 256px
+ * wide shows no more, and what is clipped from all of its pixels (`lib/pictureTones.ts`).
  */
 import type { PresetLook } from '@/api/types'
 
-import { WHITE, isPlain, readAt, table } from './tone'
+import { clippedTones } from './clipping'
+import type { PictureTones } from './pictureTones'
+import { NO_LOOK, WHITE, painted } from './tone'
 
 /** The bars of the histogram, from dark to light. */
 export const BINS = 64
 
-/** The red, green, blue and alpha of each pixel, as a canvas gives them. */
-export type Pixels = Uint8ClampedArray
-
 export interface Histogram {
   bins: number[]
-  /** All pixels, and those that are pure black and pure white. */
+  /** All pixels, and those that are clipped to black and to white (`lib/clipping.ts`). */
   all: number
   black: number
   white: number
 }
 
-/** Counts the tones of these pictures, with a look on them. */
-export function count(pictures: readonly Pixels[], look: PresetLook | null): Histogram {
-  const plain = look === null || isPlain(look)
-  const values = plain ? null : table(look)
-  const to = Uint8Array.from({ length: WHITE + 1 }, (_, tone) =>
-    values === null ? tone : Math.round(readAt(values, tone / WHITE) * WHITE),
-  )
+const sum = (counts: Uint32Array, wanted: readonly boolean[]): number =>
+  counts.reduce((total, pixels, tone) => (wanted[tone] ? total + pixels : total), 0)
+
+/** Counts the tones of these pictures, with a look on them. Each has its own black and white. */
+export function count(pictures: readonly PictureTones[], look: PresetLook = NO_LOOK): Histogram {
   const found: Histogram = { bins: new Array<number>(BINS).fill(0), all: 0, black: 0, white: 0 }
-  for (const pixels of pictures) {
-    for (let i = 0; i < pixels.length; i += 4) {
-      const r = to[pixels[i]!]!
-      const g = to[pixels[i + 1]!]!
-      const b = to[pixels[i + 2]!]!
-      const light = 0.3 * r + 0.59 * g + 0.11 * b
+  for (const { ends, sample, all, highest, lowest } of pictures) {
+    const to = painted(look, ends)
+    for (let i = 0; i < sample.length; i += 3) {
+      const light = 0.3 * to[sample[i]!]! + 0.59 * to[sample[i + 1]!]! + 0.11 * to[sample[i + 2]!]!
       const bin = Math.floor((light * BINS) / (WHITE + 1))
       found.bins[bin] = found.bins[bin]! + 1
-      found.all += 1
-      if (r + g + b === 0) found.black += 1
-      else if (r + g + b === 3 * WHITE) found.white += 1
     }
+    // A table never falls: all three of a pixel's tones are at its foot when the highest is.
+    const clipped = clippedTones(look, ends)
+    found.all += all
+    found.black += sum(highest, clipped.black)
+    found.white += sum(lowest, clipped.white)
   }
   return found
 }
