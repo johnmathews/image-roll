@@ -11,7 +11,13 @@ from pathlib import Path
 import pytest
 
 import image_roll.cli
-from image_roll.config import ENV_CATALOGUE_DB, ENV_DARKTABLE_CLI, ENV_PHOTOS_ROOT, Settings
+from image_roll.config import (
+    ENV_CATALOGUE_DB,
+    ENV_DARKTABLE_CLI,
+    ENV_EXIFTOOL,
+    ENV_PHOTOS_ROOT,
+    Settings,
+)
 from image_roll.heavy_work import analysis_turn
 from image_roll.preview_cache import drop_roll
 from image_roll.progress import writer as writer_module
@@ -26,6 +32,7 @@ def environment(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(ENV_CATALOGUE_DB, raising=False)
     monkeypatch.setenv(ENV_PHOTOS_ROOT, str(settings.photos_root))
     monkeypatch.setenv(ENV_DARKTABLE_CLI, settings.darktable_cli)
+    monkeypatch.setenv(ENV_EXIFTOOL, settings.exiftool)
 
 
 def test_a_roll_is_rendered_and_each_file_named_as_it_is_done(

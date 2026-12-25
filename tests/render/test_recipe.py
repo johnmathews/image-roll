@@ -52,12 +52,23 @@ def test_the_output_is_pinned() -> None:
     assert "resourcelevel=mini" in RECIPE.settings
 
 
+def test_the_exposure_step_is_left_to_darktable_and_the_compensation_taken_out_of_the_copy() -> (
+    None
+):
+    """Fixed settings would be wrong for a DNG with a base exposure of its own (ADR-0036)."""
+    assert STEPS["exposure"] is False
+    # The two places darktable 5.8.0 reads it from: Exif.Photo and Exif.Image.
+    assert RECIPE.zeroed_tags == ("ExifIFD:ExposureCompensation", "IFD0:ExposureCompensation")
+
+
 def test_any_change_to_the_recipe_or_the_engine_gives_another_identity() -> None:
     others = [
         replace(RECIPE, engine_version="5.8.1"),
         replace(RECIPE, xmp=RECIPE.xmp + b" "),
         replace(RECIPE, options=(*RECIPE.options, "--verbose")),
         replace(RECIPE, settings=RECIPE.settings[1:]),
+        replace(RECIPE, zeroed_tags=()),
+        replace(RECIPE, zeroed_tags=RECIPE.zeroed_tags[:1]),
         # The same words, the last option now a setting.
         replace(
             RECIPE, options=RECIPE.options[:-1], settings=(RECIPE.options[-1], *RECIPE.settings)

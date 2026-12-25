@@ -116,6 +116,9 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
     3. The sweep now also removes a roll's cached previews and renders when it retires the roll. The caches of rolls retired before this release stay: remove their folders under `<root>/10_cull/previews/v1/` by hand if the room is wanted.
     4. To back out, install the previous release and delete `<root>/10_cull/previews/renders-v1/`.
 14. **The release with the Presets page** (#94) adds `image-roll presets check` and its wrapper `deploy/bin/image-roll-check-presets` (§5). The app gets a Presets page, which says "No results yet" until the first check (§6.2). No migration, and no new unit or timer.
+15. **The release with the recipe that keeps exposure compensation** (#94, [ADR-0036](adr/0036-the-recipe-keeps-the-cameras-exposure-compensation.md)) renders every photo anew. No migration, no new package and no new unit.
+    1. Renders of the earlier recipe stay and are no longer used. To make room, delete the files in `<root>/10_cull/previews/renders-v1/` whose names hold `darktable-5.8.0-` and another code than the new renders'.
+    2. The next preset check renders its photos again, fits again and judges everything again.
 
 ### 3.2 Install darktable
 

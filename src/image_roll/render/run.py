@@ -6,7 +6,8 @@ once it has been read back, so a file with that name is always whole.
 
 darktable never sees an original. The bytes are copied to a scratch folder and checksummed on
 the way, and only a copy with the expected checksum is rendered. So darktable can write
-nothing beside an original, and no render is filed under the checksum of other bytes.
+nothing beside an original, and no render is filed under the checksum of other bytes. After
+the checksum the camera's exposure compensation is taken out of that copy (ADR-0036).
 ``docs/render.md``.
 """
 
@@ -34,6 +35,7 @@ from image_roll.preview_cache import cache_file
 from image_roll.progress.record import Phase
 from image_roll.progress.writer import Progress
 from image_roll.render.check import header_fault, raw_pixels, tiff_fault
+from image_roll.render.copy_tags import check_exiftool, set_to_zero
 from image_roll.render.engine import Engine, find_engine
 from image_roll.render.errors import FileNotRenderedError, NoRoomError, RenderError
 from image_roll.render.recipe import RECIPE, Recipe
@@ -272,6 +274,8 @@ def _render(
     try:
         with render_turn(settings) if turn is None else contextlib.nullcontext(turn) as lock:
             engine = find_engine(settings)
+            if recipe.zeroed_tags:
+                check_exiftool(settings.exiftool)
             if not settings.previews.is_dir():
                 # Made here, it could end up under a mount that is down.
                 raise RenderError(
@@ -344,6 +348,8 @@ def _render_one(work: _Work, item: _Item) -> Path:
                 "its content is no longer what its checksum says. The original at "
                 f"{original} was not touched"
             )
+        if work.recipe.zeroed_tags:
+            _set_to_zero(work, copy, original)
         engine_folder = folder / "darktable"
         engine_folder.mkdir()
         work.engine.develop(
@@ -374,6 +380,15 @@ def _render_one(work: _Work, item: _Item) -> Path:
         if folder is not None:
             shutil.rmtree(folder, ignore_errors=True)
     return path
+
+
+def _set_to_zero(work: _Work, copy: Path, original: Path) -> None:
+    try:
+        set_to_zero(work.settings.exiftool, copy, work.recipe.zeroed_tags, keep_open=(work.lock,))
+    except FileNotRenderedError as error:
+        raise FileNotRenderedError(
+            f"{error.message}. The original at {original} was not touched"
+        ) from error
 
 
 def _find(settings: Settings, catalogue: Catalogue, roll_name: str, record: FileRecord) -> Path:
@@ -445,9 +460,11 @@ def is_within(folder: Path, root: Path) -> bool:
 
 
 def _check_room(work: _Work, original: Path, cache: Path, scratch: Path) -> None:
+    # exiftool writes a second copy beside the first before it puts it in its place.
+    copies = 2 if work.recipe.zeroed_tags else 1
     for folder, needed in (
         (cache, ROOM_FOR_A_RENDER),
-        (scratch, ROOM_BESIDE_THE_COPY + original.stat().st_size),
+        (scratch, ROOM_BESIDE_THE_COPY + copies * original.stat().st_size),
     ):
         free = shutil.disk_usage(folder).free
         if free < needed:

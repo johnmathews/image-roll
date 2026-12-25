@@ -47,7 +47,7 @@ lightroom-exports/   empty
 
 - As different as possible: skin, sky, leaves, low light, lamp light, strong colours. Fifteen scenes are better than three scenes five times.
 - At least three with skin and three with sky. The two photos you export with presets only judge the result, so other photos have to teach image-roll those colours.
-- Taken at **0 EV**, with no exposure compensation, where you have such photos ([matching.md](matching.md) §7 says why).
+- With whatever exposure compensation they were taken with ([matching.md](matching.md) §7).
 - In the **dynamic range mode you shoot in**, the same for all 15. If nearly all your photos are DR400, use DR400.
 - At **ISO 1600 or lower**. Noise makes the comparison worse from about ISO 6400.
 
