@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A tone curve, with black and white points</title>
+<meta name="claude:search" content="A design mockup of a tone curve with black and white points in a photo review app, for a preset and for one photo: three ways to combine the curve with three sliders, and two ways to show clipped tones. Live at desktop and phone width, in dark and light themes.">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="adjust.css">
+<link rel="stylesheet" href="curve.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). The question: how a person sets a curve
+  and the black and white points, in one control for a preset and for one photo. tone.js holds the
+  maths, curve.js the control, proto.js and edit.js the two views, curve.css what is new.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page { padding: var(--space-8) 16px var(--space-12); max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-12); }
+  :where(.mockup-page) :is(h1, h2, h3, p) { margin: 0; text-wrap: pretty; }
+  .mockup-head, .option { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: start; }
+  .dimmed { color: var(--ink-secondary); }
+  .facts-list { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); max-width: 82ch; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+  .phones { display: flex; gap: var(--space-3); overflow-x: auto; padding-bottom: var(--space-2); }
+  .phones .pane { flex: 0 0 338px; }
+  .pane { min-width: 0; box-sizing: border-box; background: var(--canvas); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-3); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-content: start; }
+  .pc-fit { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+  .pc-fit .pc-device { position: absolute; top: 0; left: 0; }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 2px var(--space-2); }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; }
+  th, td { text-align: left; vertical-align: top; padding: var(--space-1-5) var(--space-5) var(--space-1-5) 0; border-bottom: 1px solid var(--line); }
+  th { color: var(--ink-secondary); font-weight: 400; }
+  a { color: var(--ink); text-underline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @media (max-width: 899px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption dimmed">Mockup · 2026-12-25 · image-roll · issue #14 · round 1</p>
+    <h1 class="title-1">A tone curve, with black and white points</h1>
+    <p class="body">How do you set a curve and the black and white points, with one control for a preset and for one photo?</p>
+    <ul class="facts-list body">
+      <li><strong>To pick, 1:</strong> how the curve and the three sliders go together. A, B or C.</li>
+      <li><strong>To pick, 2:</strong> how clipped tones show on the photo. A grey picture or stripes.</li>
+      <li><strong>Try it:</strong> every screen here is live. <a href="try.html">Open one at full size</a>, also on a phone.</li>
+      <li><strong>Made up:</strong> the pictures, the presets and their settings. No photo of yours is here. Crop is drawn and does nothing.</li>
+    </ul>
+    <h2 class="label">The same in every option</h2>
+    <div class="table-wrap" tabindex="0" role="group" aria-label="The controls"><table class="caption"><thead><tr><th>Control</th><th>What it sets</th><th>In numbers</th></tr></thead><tbody>
+      <tr><td><strong>Black point, White point</strong></td><td>How much of the photo is clipped: “Each photo’s darkest 0.5% becomes black.” It is relative, so every photo finds its own level.</td><td>A share of the pixels, off to 5%</td></tr>
+      <tr><td><strong>Darkest tone, Lightest tone</strong></td><td>How dark black is, and how light white is. The two ends of the curve. A raised dark end gives the faded look.</td><td>A tone, 0 to 255</td></tr>
+      <tr><td><strong>Points between them</strong></td><td>One tone lighter or darker, and its neighbours with it. Up to 5.</td><td>In and Out, 0 to 255</td></tr>
+    </tbody></table></div>
+    <ul class="facts-list body">
+      <li><strong>By pointer or finger:</strong> press the curve to add a point, then drag. A press close to a point takes that point.</li>
+      <li><strong>By keyboard:</strong> Tab reaches each point, the arrows move it by 1, ⇧ and an arrow by 10, ⌫ removes it. Z undoes the last move.</li>
+      <li><strong>For one photo:</strong> the dashed line is the preset’s curve. The solid line is this photo’s, on top of it. The photo’s own black point takes the place of the preset’s.</li>
+    </ul>
+  </header>
+
+  <section class="option" aria-labelledby="a-h">
+    <div class="option-head"><h2 class="title-2" id="a-h">1A. One panel, one curve</h2><span class="caption dimmed">Recommended</span></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> the sliders bend the curve you see, and points go on the same line. The curve is the sum.</li>
+      <li><strong>Best at:</strong> seeing what a slider does, then correcting one tone with a point.</li>
+      <li><strong>Cost:</strong> the longest panel, <span data-fill="A"></span>px. In a window lower than 900px it scrolls, and its buttons stay in sight.</li>
+      <li><strong>On a phone:</strong> one part at a time, with a tab for each. A and B then differ in one thing: in A the curve shows the sliders too.</li>
+    </ul>
+    <div data-option="A"></div>
+  </section>
+
+  <section class="option" aria-labelledby="b-h">
+    <div class="option-head"><h2 class="title-2" id="b-h">1B. Two tabs, Sliders and Curve</h2></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> the sliders stay as they are, and the curve has a tab of its own that shows its points alone.</li>
+      <li><strong>Best at:</strong> a shorter panel, <span data-fill="B"></span>px, and nothing new for whoever uses only the sliders.</li>
+      <li><strong>Cost:</strong> no place shows what the two do together, apart from the photo. A straight curve can hide sliders that are moved.</li>
+    </ul>
+    <div data-option="B"></div>
+  </section>
+
+  <section class="option" aria-labelledby="c-h">
+    <div class="option-head"><h2 class="title-2" id="c-h">1C. The curve alone, with three regions</h2></div>
+    <ul class="facts-list body">
+      <li><strong>What it is:</strong> drag Shadows, Midtones or Highlights up and down on the curve. The sliders go.</li>
+      <li><strong>Best at:</strong> the shortest panel on a desktop, <span data-fill="C"></span>px, and nothing to add or remove.</li>
+      <li><strong>Cost:</strong> contrast takes two drags, and a point can’t move sideways. Saved sliders must be turned into points, up to 3 tones of 255 off for this mockup’s settings.</li>
+    </ul>
+    <div data-option="C"></div>
+  </section>
+
+  <section class="option" aria-labelledby="g-h">
+    <h2 class="title-2" id="g-h">2. Clipped tones on the photo</h2>
+    <p class="body">“Show clipping” (C) shows which parts are clipped. Today’s rule: nothing is drawn over a photo.</p>
+    <div class="grid2">
+      <div class="option"><div class="option-head"><h3 class="label">2A. A grey picture</h3><span class="caption dimmed">Recommended</span></div>
+        <ul class="facts-list body"><li>Clipped parts are pure black and pure white, and all else is a middle grey.</li><li>It takes the photo’s place, as the difference map does, so the rule holds.</li><li><strong>Cost:</strong> the photo’s colours are away while it shows.</li></ul><div data-clip="grey"></div></div>
+      <div class="option"><div class="option-head"><h3 class="label">2B. Stripes over the photo</h3></div>
+        <ul class="facts-list body"><li>Clipped parts get stripes, one way for black and the other for white, as a camera’s zebra does.</li><li>The photo keeps its colours.</li><li><strong>Cost:</strong> a new exception to the rule. In a small spot a stripe can’t say which end it is.</li></ul><div data-clip="over"></div></div>
+    </div>
+  </section>
+
+  <section class="option" aria-labelledby="col-h">
+    <h2 class="title-2" id="col-h">Contrast</h2>
+    <ul class="measures caption">
+      <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="3">The curve and its points on the panel</li>
+      <li data-fg="var(--ink)" data-bg="var(--candidate-hist)" data-min="3">The curve over the histogram</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--candidate-hist)" data-min="3">The line After over the area Before</li>
+      <li data-fg="var(--control-border)" data-bg="var(--panel)" data-min="3">The edge of the area Before, and the graph’s border</li>
+      <li data-fg="var(--ink)" data-bg="var(--tile)" data-min="3">The curve over a chosen region (1C)</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="4.5">Hints and legends</li>
+      <li data-fg="var(--ink)" data-bg="var(--tile)" data-min="4.5">The chosen tab</li>
+      <li data-fg="#fff" data-bg="rgb(140 140 140)" data-min="3">2A: white against the lightest grey</li>
+      <li data-fg="rgb(100 100 100)" data-bg="#000" data-min="3">2A: the darkest grey against black</li>
+    </ul>
+  </section>
+</main>
+<script>
+  // The tokens are dark first: the page follows the viewer's theme, the panes keep their own.
+  document.documentElement.dataset.theme ||= matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+</script>
+<script src="photos.js"></script>
+<script src="pictures.js"></script>
+<script src="scores.js"></script>
+<script src="tone.js"></script>
+<script src="curve.js"></script>
+<script src="proto.js"></script>
+<script src="edit.js"></script>
+<script>
+  // Each option's states at both widths. Themes alternate; try.html has every pair.
+  const DRAFT = { s: 20, c: 20, h: -15, pts: [[0.45, 0.47]], lo: 30 / 255, black: 0.5 }
+  const OWN = { A: { pts: [[0.35, 0.29], [0.6, 0.66]], white: 0.5 }, C: { pts: [[0.275, 0.2], [0.51, 0.52], [0.727, 0.8]], white: 0.5 } }
+  OWN.B = OWN.A
+  const pane = (theme, label, cfg) => {
+    const el = document.createElement('div')
+    el.className = 'pane'; el.dataset.theme = theme
+    el.innerHTML = `<p class="caption dimmed">${label} · ${theme}</p><div class="pc-fit"><div></div></div>`
+    el.querySelector('.pc-fit > div').dataset.screen = JSON.stringify(cfg)
+    return el
+  }
+  const D = { w: 1280, h: 900 }; const P = { w: 390, h: 844 }
+  const row = (cls, ...panes) => { const el = document.createElement('div'); el.className = cls; el.append(...panes); if (cls === 'phones') { el.tabIndex = 0; el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Phones') } return el }
+  for (const host of document.querySelectorAll('[data-option]')) {
+    const how = host.dataset.option
+    host.className = 'option'
+    const preset = { how, draft: DRAFT }; const big = { ...preset, big: true, file: 'DSCF4116' }; const edit = { how, view: 'edit', draft: OWN[how] }
+    host.append(pane('dark', 'Desktop, 1280px · A preset, all of its photos', { ...preset, ...D }))
+    if (how === 'A') host.append(pane('light', 'Desktop, 1280px · One photo, its own curve on the preset’s', { ...edit, ...D }), row('grid2', pane('dark', 'Desktop, 1280px · A preset, one photo open', { ...big, ...D }), pane('light', 'Desktop, 1280px · Nothing changed yet', { how, ...D })))
+    else host.append(row('grid2', pane('light', 'Desktop, 1280px · One photo', { ...edit, ...D }), pane('dark', 'Desktop, 1280px · A preset, one photo open', { ...big, ...D })))
+    const phones = [pane('dark', 'Phone, 390px · A preset', { ...preset, ...P }), pane('light', 'Phone, 390px · One photo', { ...edit, ...P })]
+    if (how === 'A') phones.push(pane('dark', 'Phone, 390px · Clipping', { ...preset, ...P, big: true, file: 'DSCF4116', tab: 'clipping' }), pane('light', 'Phone, 390px · Sliders', { ...preset, ...P, tab: 'sliders' }))
+    host.append(row('phones', ...phones))
+  }
+  for (const host of document.querySelectorAll('[data-clip]')) {
+    const cfg = { how: 'A', clip: true, over: host.dataset.clip === 'over' }
+    host.className = 'option'
+    host.append(pane('dark', 'Desktop, 1280px · One photo', { ...cfg, view: 'edit', file: 'DSCF4121', draft: { black: 3, white: 2 }, ...D }), pane('light', 'Desktop, 1280px · A preset', { ...cfg, draft: { black: 2, white: 1 }, ...D }))
+  }
+  PV.mountAll()
+  document.fonts.ready.then(() => { for (const el of document.querySelectorAll('[data-fill]')) el.textContent = document.querySelector(`[data-option="${el.dataset.fill}"] .adjust`).scrollHeight + 2 })
+</script>
+<script>
+  // Measures: the WCAG contrast of each <li>'s two colours in each theme, written after its label.
+  (() => {
+    const pixel = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+    const rgb = (value, theme) => {
+      const probe = document.createElement('span')
+      probe.dataset.theme = theme; probe.style.color = value
+      document.body.append(probe)
+      pixel.fillStyle = getComputedStyle(probe).color; pixel.fillRect(0, 0, 1, 1)
+      probe.remove()
+      return [...pixel.getImageData(0, 0, 1, 1).data].slice(0, 3)
+    }
+    const lum = (c3) => c3.map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    for (const li of document.querySelectorAll('.measures li')) {
+      const min = Number(li.dataset.min)
+      const results = ['light', 'dark'].map((theme) => ({ theme, r: ratio(rgb(li.dataset.fg, theme), rgb(li.dataset.bg, theme)) }))
+      li.dataset.pass = results.every((x) => x.r >= min) ? 'yes' : 'no'
+      li.append(`: ${results.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.r >= min ? '' : ` (below ${min}:1)`}`).join(', ')}`)
+    }
+  })()
+</script>

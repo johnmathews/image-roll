@@ -1,0 +1,133 @@
+/* What 261225-tone-curve adds to the Presets page (proto.css) and its sliders (adjust.css): the
+   curve, its points, the clipping and, copied from ../261216-edit-view/proto.css, the Edit view.
+   Tokens only. The one proposed colour is a mix of two of them. */
+[data-theme], .pc-device {
+  --candidate-hist: color-mix(in srgb, var(--control-border) 45%, var(--panel)); /* the area of the histogram before */
+  --candidate-graph: 144px;
+  --candidate-point: 12px;
+}
+.pc-device [hidden] { display: none !important; }
+.view > canvas { display: block; width: 100%; height: 100%; transform: scale(var(--z, 1)) translate(var(--x, 0), var(--y, 0)); pointer-events: none; }
+.pair canvas { display: block; width: 100%; aspect-ratio: 3 / 2; border-radius: var(--radius-xs); }
+
+/* The curve. */
+.cv, .cv-clipping, .part-sliders { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); align-content: start; }
+.cv-h { display: flex; align-items: center; justify-content: space-between; min-height: 20px; }
+.pc-device .cv-h .btn { height: 20px; padding: 0 var(--space-1); margin-right: calc(-1 * var(--space-1)); }
+.cv-graph { position: relative; height: var(--candidate-graph); margin: 6px; box-shadow: 0 0 0 1px var(--control-border); background: var(--panel); cursor: crosshair; touch-action: none; -webkit-user-select: none; user-select: none; }
+.cv-graph svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cv-graph path { fill: none; vector-effect: non-scaling-stroke; stroke-width: 1px; }
+.cv-grid, .cv-plain { stroke: var(--line); }
+.cv-graph .cv-before { fill: var(--candidate-hist); stroke: var(--control-border); }
+.cv-region { fill: var(--tile); }
+.cv-regions { display: grid; grid-template-columns: 37fr 26fr 37fr; margin: 0 6px; text-align: center; }
+.cv-after { stroke: var(--ink-secondary); }
+.cv-graph .cv-dash { stroke: var(--ink); stroke-dasharray: 4 4; }
+.cv-graph .cv-line { stroke: var(--ink); stroke-width: 2px; }
+.cv-clip { position: absolute; bottom: 0; width: 4px; background: var(--ink); pointer-events: none; }
+.cv-clip.is-black { left: 0; }
+.cv-clip.is-white { right: 0; }
+.cv-pt { position: absolute; width: var(--candidate-point); height: var(--candidate-point); margin: calc(var(--candidate-point) / -2) 0 0 calc(var(--candidate-point) / -2); box-sizing: border-box; border: 2px solid var(--ink); border-radius: var(--radius-sm); background: var(--panel); box-shadow: 0 0 0 1px var(--panel); cursor: grab; }
+.cv-pt.is-chosen { background: var(--ink); }
+.cv-legend { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); color: var(--ink-secondary); }
+.cv-legend span { display: inline-flex; align-items: center; gap: var(--space-1); }
+.cv-of { margin-left: auto; }
+.cv-key { width: 14px; height: 0; border-top: 1px solid var(--ink-secondary); }
+.cv-key.is-line { border-top: 2px solid var(--ink); }
+.cv-key.is-dash { border-top: 1px dashed var(--ink); }
+.cv-key.is-before { height: 9px; box-sizing: border-box; border: 0; border-top: 1px solid var(--control-border); background: var(--candidate-hist); }
+.cv-cut .code { font-size: 12px; }
+.cv-point { display: flex; align-items: center; gap: var(--space-2); }
+.cv-name { margin-right: auto; white-space: nowrap; }
+.cv-point label { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--ink-secondary); }
+.cv-num { box-sizing: border-box; width: 40px; height: 28px; padding: 0 var(--space-1); border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: transparent; color: var(--ink); text-align: right; appearance: textfield; -moz-appearance: textfield; }
+.cv-num::-webkit-inner-spin-button { display: none; }
+.cv-num:disabled { opacity: 0.4; }
+.cv-acts { display: flex; gap: var(--space-2); }
+.pc-device .cv-acts .btn { flex: 1; padding: 0 var(--space-2); }
+.cv-clipping > .btn { justify-self: stretch; margin-top: var(--space-1); }
+
+/* The tabs: the Edit view's choice group. */
+.cv-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-1); }
+.cv-tab { position: relative; height: 28px; padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }
+.cv-tab[aria-selected="true"] { background: var(--tile); border-color: var(--ink); }
+.cv-tab:hover { background: var(--tile); }
+
+/* The panel beside the photos. Its rows are closer than the three sliders' alone were. */
+.adjust { gap: var(--space-2); padding: var(--space-3) var(--space-4); }
+.adj .wslider input { height: 24px; }
+.adj-zero { top: 18px; }
+.adjust-foot { display: grid; gap: var(--space-2); align-content: start; }
+/* A window lower than the panel: the panel scrolls by itself, and its buttons stay in sight. */
+.scroll { container-type: size; }
+.pc-device:not(.is-phone) .define:not(.is-big) .adjust { max-height: calc(100cqh - 78px); overflow: hidden auto; scrollbar-width: thin; }
+.pc-device:not(.is-phone) .define:not(.is-big) .adjust-foot { position: sticky; bottom: calc(-1 * var(--space-3)); z-index: 1; margin: 0 0 calc(-1 * var(--space-3)); padding: var(--space-2) 0 var(--space-3); border-top: 1px solid var(--line); background: var(--panel); }
+
+/* Under an open photo: the curve, the sliders, then the clipping with the buttons. */
+.pc-device:not(.is-phone) .is-big .adjust { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2) var(--space-6); }
+.pc-device:not(.is-phone) .is-big .adjust > :not(.adj) { grid-column: auto; }
+.pc-device:not(.is-phone) .is-big .adjust > .cv-tabs { grid-column: 1; }
+.pc-device:not(.is-phone) .is-big .adjust > .cv-clipping { grid-column: 2; }
+.pc-device:not(.is-phone) .is-big .how-A > .cv-clipping { grid-column: 3; }
+.pc-device:not(.is-phone) .is-big .adjust > .adjust-foot { grid-column: 3; }
+.pc-device:not(.is-phone) .is-big .how-A > .cv { grid-row: 1 / span 2; }
+.pc-device:not(.is-phone) .is-big .how-A > .part-sliders { grid-row: 1 / span 2; }
+.pc-device:not(.is-phone) .is-big .how-B > :is(.cv, .part-sliders) { grid-column: 1; grid-row: 2; }
+.pc-device:not(.is-phone) .is-big .how-B > :is(.cv-clipping, .adjust-foot) { grid-row: 1 / span 2; }
+
+/* A phone: one part at a time over the buttons, fixed to the foot. */
+.is-phone { --candidate-graph: 132px; --candidate-point: 16px; }
+.is-phone .define .adjust { gap: var(--space-2); }
+.is-phone .cv-tab { height: 36px; }
+.is-phone .cv-tab::after { content: ""; position: absolute; inset: -5px 0; }
+.pc-device.is-phone .btn::after { inset: -5px 0; }
+.is-phone .cv { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-3); }
+.is-phone .cv > * { grid-column: 1 / -1; }
+.is-phone .cv > .is-hist { grid-column: 1; }
+.is-phone .cv > .cv-cut { grid-column: 2; text-align: right; }
+.is-phone .cv-of { display: none; }
+.is-phone .cv-num { height: 44px; width: 52px; font-size: 16px; }
+.is-phone .adj .wslider input { height: 44px; }
+.is-phone .adj-zero { top: 28px; }
+.is-phone .cv-h, .is-phone .define .adjust :is(.cv-clipping, .part-sliders) > h3, .is-phone .ev-side :is(.cv-clipping, .part-light, .part-crop) > h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.is-phone .define .cv-clipping .adj-hint { position: static; width: auto; height: auto; clip-path: none; white-space: normal; }
+.is-phone .define .adjust-acts { margin-top: 0; grid-template-columns: auto auto 1fr; gap: var(--space-1); }
+.is-phone .define .adjust-acts [data-act="bare"] { grid-column: auto; }
+.pc-device.is-phone .define .adjust-acts .btn { padding: 0 var(--space-2); }
+.is-phone .define .adjust-said { margin-top: 0; }
+
+/* The Edit view, over the whole window. */
+.pc-device.ev { display: block; }
+.ev-main { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.ev-head { display: flex; align-items: center; gap: var(--space-3); min-height: 45px; box-sizing: border-box; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
+.ev-head-end { display: flex; align-items: center; gap: var(--space-3); margin-left: auto; }
+.ev-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 280px; }
+.ev-stage { position: relative; min-width: 0; min-height: 0; container-type: size; display: grid; place-items: center; }
+.ev-photo { width: min(100cqw - 64px, (100cqh - 64px) * 1.5); aspect-ratio: 3 / 2; border-radius: var(--radius-xs); overflow: hidden; }
+.ev-photo canvas { display: block; width: 100%; height: 100%; }
+.pc-device .ev-note { position: absolute; top: var(--space-1-5); left: 0; right: 0; text-align: center; line-height: 20px; }
+.ev-side { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); background: var(--panel); border-left: 1px solid var(--line); overflow: hidden auto; min-height: 0; scrollbar-width: thin; }
+.ev-side > * { flex: none; }
+.ev-shot, .ev-facts, .part-light, .part-crop { display: grid; gap: var(--space-1); }
+.ev-shot h1:focus { outline: none; }
+.ev-facts > div { display: flex; justify-content: space-between; }
+.part-crop { grid-template-columns: auto 1fr auto; align-items: center; gap: var(--space-2); }
+.ev-last { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin-top: auto; }
+.pc-device .ev-last .btn { padding: 0 var(--space-1); gap: var(--space-1); }
+.ev .adj { --surface: var(--panel); margin-inline: calc(-1 * var(--space-2)); padding: var(--space-0-5) var(--space-2) 0; border-radius: var(--radius-sm); }
+.ev .adj.is-row { --surface: var(--tile); background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
+.is-phone .ev-head .btn { height: 36px; }
+.ev-sub { display: flex; gap: var(--space-3); padding: var(--space-1-5) var(--space-3); border-bottom: 1px solid var(--line); }
+.ev-sub > :last-child { margin-left: auto; }
+.ev-sub b { font-weight: 500; }
+.is-phone .ev-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+.is-phone .ev-photo { width: min(100cqw - 24px, (100cqh - 24px) * 1.5); }
+.is-phone .ev-side { padding: var(--space-2) var(--space-3); border-left: 0; border-top: 1px solid var(--line); overflow: visible; }
+.pc-device.is-phone.ev .adj { margin: 0; padding: 0; }
+.ev-touch { display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); }
+.ev-touch .btn { flex: 1; }
+/* A message never stands over the panel. */
+.pc-device:not(.is-phone) .main:has(.define:not(.is-big)) .toast { right: calc(280px + var(--space-6) + var(--space-5)); }
+.pc-device.ev:not(.is-phone) .toast { right: calc(280px + var(--space-5)); }
+
+/* Option 2B, stripes over the photo, needs no rule here: tone.js draws them into the picture. */
