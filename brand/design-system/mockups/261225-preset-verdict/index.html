@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preset verdict: which photos fail</title>
+<meta name="claude:search" content="A design mockup of three ways to show why a photo preset passes or fails a check of 15 photos in a photo review app: photos grouped by result, a row of small pictures, and a list of scores. Live at desktop and phone width, in dark and light themes.">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). The question: how the built Presets page
+  shows a verdict of 15 photos. proto.js draws every screen live, scores.js holds the measured
+  scores, pictures.js and photos.js the drawn pictures. No colour is new.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page { padding: var(--space-8) 16px var(--space-12); max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-12); }
+  :where(.mockup-page) :is(h1, h2, h3, p) { margin: 0; text-wrap: pretty; }
+  .mockup-head, .option { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .dimmed { color: var(--ink-secondary); }
+  .facts-list { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); max-width: 82ch; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+  #today { grid-template-columns: minmax(0, 1fr) minmax(0, 418px); }
+  .phones { display: flex; gap: var(--space-3); overflow-x: auto; padding-bottom: var(--space-2); }
+  .phones .pane { flex: 0 0 338px; }
+  .pane { min-width: 0; box-sizing: border-box; background: var(--canvas); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-3); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-content: start; }
+  .pc-fit { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+  .pc-fit .pc-device { position: absolute; top: 0; left: 0; }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 2px var(--space-2); }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  .limits { width: auto; }
+  th, td { text-align: left; vertical-align: top; padding: var(--space-1-5) var(--space-5) var(--space-1-5) 0; border-bottom: 1px solid var(--line); }
+  th { color: var(--ink-secondary); font-weight: 400; }
+  a { color: var(--ink); text-underline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @media (max-width: 899px) { .grid2, #today { grid-template-columns: minmax(0, 1fr); } }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption dimmed">Mockup · 2026-12-25 · image-roll · issue #94 · waiting for a pick</p>
+    <h1 class="title-1">Preset verdict: which photos fail</h1>
+    <p class="body">A preset has about 15 photos, and up to 1 in 5 may fail. How does the page show the verdict, and which photos fail?</p>
+    <ul class="facts-list body">
+      <li><strong>Pick:</strong> A, B or C. They differ in how the 15 photos are listed. <strong>A is recommended.</strong></li>
+      <li><strong>Try it:</strong> every screen here is live. <a href="try.html">Open one at full size</a>, also on a phone.</li>
+      <li><strong>Made up:</strong> the presets’ names, the pictures and the results. No photo of yours is here.</li>
+    </ul>
+    <h2 class="label">The limits, proposed and not final</h2>
+    <div class="table-wrap"><table class="limits caption">
+      <thead><tr><th scope="col">A photo</th><th scope="col">Typical</th><th scope="col">Worst spots</th></tr></thead>
+      <tbody><tr><th scope="row">Passes</th><td>3 or less</td><td>8 or less</td></tr><tr><th scope="row">Fails</th><td>over 3</td><td>over 8</td></tr><tr><th scope="row">Fails badly</th><td>over 6</td><td>over 16</td></tr></tbody>
+    </table></div>
+    <h2 class="label">The same in A, B and C</h2>
+    <ul class="facts-list body">
+      <li><strong>The number counts the word before it:</strong> “Passes 13 of 15”, “Fails 5 of 15”, “Fails 1 badly”.</li>
+      <li><strong>Two verdicts in the title:</strong> the preset’s, then the photo’s. A photo can now fail in a preset that passes.</li>
+      <li><strong>The reasons are a list:</strong> “Why Warm evening passes”.</li>
+      <li><strong>Four words for a photo:</strong> Passes, Fails, Fails badly, Not compared. No colour carries a result.</li>
+      <li><strong>The rule is on the page:</strong> “When a preset passes” and “When a photo passes”.</li>
+    </ul>
+  </header>
+
+  <section class="option" aria-labelledby="t-h">
+    <h2 class="title-2" id="t-h">Today’s page, with 15 photos</h2>
+    <p class="body">For comparison. “Passes” is said 13 times, and nothing says why the preset passes. On a phone the list is 8 rows.</p>
+    <div class="grid2" id="today" style="align-items: start"></div>
+  </section>
+
+  <section class="option" id="a" aria-labelledby="a-h">
+    <div class="option-head"><h2 class="title-2" id="a-h">A. Groups, what fails first</h2><span class="label">Recommended</span></div>
+    <ul class="facts-list body">
+      <li><strong>The list:</strong> each result is said once, with its count, in front of its photos.</li>
+      <li><strong>Next photo:</strong> goes through what fails first, then the rest.</li>
+      <li><strong>Cost:</strong> the photos are not in the order they were taken, and a photo’s scores show only when it is open.</li>
+    </ul>
+    <div data-option="A"></div>
+  </section>
+  <section class="option" id="b" aria-labelledby="b-h">
+    <h2 class="title-2" id="b-h">B. A row of small pictures</h2>
+    <ul class="facts-list body">
+      <li><strong>The list:</strong> one row, in the order the photos were taken, with the result under each. It scrolls sideways.</li>
+      <li><strong>Best at:</strong> knowing a photo by its picture and not by its number.</li>
+      <li><strong>Cost:</strong> what fails can be out of sight: a phone shows 4 of 15. The server has to make small pictures, which it doesn’t today.</li>
+    </ul>
+    <div data-option="B"></div>
+  </section>
+  <section class="option" id="c" aria-labelledby="c-h">
+    <h2 class="title-2" id="c-h">C. A list with the scores</h2>
+    <ul class="facts-list body">
+      <li><strong>The list:</strong> every photo with its two scores, the furthest off first, beside the photo. On a phone the photos that pass are closed until you ask.</li>
+      <li><strong>Best at:</strong> seeing by how much each photo fails, all at once.</li>
+      <li><strong>Cost:</strong> on a desktop, the open photo’s own scores and “Where it differs” move down, below the first screen.</li>
+    </ul>
+    <div data-option="C"></div>
+  </section>
+
+  <section class="option" aria-labelledby="all-h">
+    <h2 class="title-2" id="all-h">Compared</h2>
+    <div class="table-wrap"><table class="caption">
+      <thead><tr><th scope="col"></th><th scope="col">A. Groups</th><th scope="col">B. Small pictures</th><th scope="col">C. Scores</th></tr></thead>
+      <tbody><tr><th scope="row">Which photos fail?</th><td>First, under their word</td><td>Only by scrolling along the row</td><td>First, with their figures</td></tr><tr><th scope="row">By how much?</th><td>One photo at a time</td><td>One photo at a time</td><td>All at once</td></tr><tr><th scope="row">The photos on a phone (today 8 rows, 368px)</th><td>6 or 7 rows, 332 to 404px</td><td>1 row, 112px</td><td>1 to 7 rows with the rest closed, 130 to 394px. All 15: 746px</td></tr><tr><th scope="row">Previous and Next photo</th><td>Never move</td><td>Never move</td><td>Never move</td></tr><tr><th scope="row">To build</th><td>The picker, the title and the reasons</td><td>The same, and small pictures from the server</td><td>The same, and a new list part</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <section class="option" aria-labelledby="col-h">
+    <h2 class="title-2" id="col-h">Contrast</h2>
+    <ul class="measures caption">
+      <li data-fg="var(--on-ink)" data-bg="var(--ink)" data-min="4.5">Passes, on-ink on ink</li>
+      <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="4.5">Fails and Fails badly, ink on canvas</li>
+      <li data-fg="var(--control-border)" data-bg="var(--canvas)" data-min="3">The border of Fails, and of a photo with no picture, on canvas</li>
+      <li data-fg="var(--control-border)" data-bg="var(--tile)" data-min="3">The same on the open photo’s tile</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--canvas)" data-min="4.5">Supporting words</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--tile)" data-min="4.5">A verdict on a pressed button</li>
+    </ul>
+  </section>
+</main>
+<script>
+  // The tokens are dark first: the page follows the viewer's theme, the panes keep their own.
+  document.documentElement.dataset.theme ||= matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+</script>
+<script src="photos.js"></script>
+<script src="pictures.js"></script>
+<script src="scores.js"></script>
+<script src="proto.js"></script>
+<script>
+  // The five states, in each option, at both widths. Themes alternate; try.html has every pair.
+  const STATES = [
+    ['Passes, 2 photos fail', { preset: 'warm' }], ['Fails, 5 photos fail', { preset: 'green' }],
+    ['Fails on 1 bad photo', { preset: 'mono' }], ['1 photo can’t be compared', { preset: 'sky', file: 'DSCF4146' }],
+    ['The check still runs', { preset: 'lamp', running: true }],
+  ]
+  const pane = (theme, label, cfg) => {
+    const el = document.createElement('div')
+    el.className = 'pane'; el.dataset.theme = theme
+    el.innerHTML = `<p class="caption dimmed">${label} · ${theme}</p><div class="pc-fit"><div></div></div>`
+    el.querySelector('.pc-fit > div').dataset.screen = JSON.stringify(cfg)
+    return el
+  }
+  const today = document.getElementById('today')
+  today.append(pane('dark', 'Desktop, 1280px', { opt: 'T', w: 1280, h: 860 }), pane('light', 'Phone, 390px, further down', { opt: 'T', w: 390, h: 620, scrollTo: '.picker' }))
+  for (const host of document.querySelectorAll('[data-option]')) {
+    const opt = host.dataset.option
+    host.className = 'option'
+    host.append(pane('dark', `Desktop, 1280px · ${STATES[0][0]}`, { opt, w: 1280, h: 900, ...STATES[0][1] }))
+    const four = document.createElement('div'); four.className = 'grid2'
+    STATES.slice(1).forEach(([label, cfg], i) => four.append(pane(i % 3 ? 'dark' : 'light', `Desktop, 1280px · ${label}`, { opt, w: 1280, h: 900, ...cfg })))
+    const phones = document.createElement('div'); phones.className = 'phones'; phones.tabIndex = 0
+    phones.setAttribute('role', 'group'); phones.setAttribute('aria-label', `Option ${opt} on five phones`)
+    STATES.forEach(([label, cfg], i) => phones.append(pane(i % 2 ? 'light' : 'dark', `Phone, 390px · ${label}`, { opt, w: 390, h: 1340, ...cfg })))
+    host.append(four, phones)
+  }
+  PV.mountAll()
+</script>
+<script>
+  // Measures: the WCAG contrast of each <li>'s two colours in each theme, written after its label.
+  (() => {
+    const rgb = (value, theme) => {
+      const probe = document.createElement('span')
+      probe.dataset.theme = theme; probe.style.color = value
+      document.body.append(probe)
+      const parts = getComputedStyle(probe).color.match(/[\d.]+/g).slice(0, 3).map(Number)
+      probe.remove()
+      return parts
+    }
+    const lum = (c3) => c3.map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    for (const li of document.querySelectorAll('.measures li')) {
+      const min = Number(li.dataset.min)
+      const results = ['light', 'dark'].map((theme) => ({ theme, r: ratio(rgb(li.dataset.fg, theme), rgb(li.dataset.bg, theme)) }))
+      li.dataset.pass = results.every((x) => x.r >= min) ? 'yes' : 'no'
+      li.append(`: ${results.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.r >= min ? '' : ` (below ${min}:1)`}`).join(', ')}`)
+    }
+  })()
+</script>
