@@ -6,7 +6,7 @@ This is a point-in-time decision record. It is not kept in step with the code.
 
 ## 1. Context
 
-[The mockup](../../brand/design-system/mockups/261225-tone-curve/README.md) set how large a share of the pixels is clipped. Its first step moved the darkest tone by 7 to 58 of 255. On 2026-12-25 John agreed to 0 to 100 instead.
+[The mockup](../../brand/design-system/mockups/261225-tone-curve/README.md) set how large a share of the pixels is clipped. Its first step moved the darkest tone by 7 to 58 of 255. John agreed to 0 to 100 instead.
 
 ## 2. Decision
 
@@ -24,18 +24,18 @@ result = (x - from) / (to - from), clipped to 0 to 1
 
 4. **The curve's darkest tone stays the way to a faded black.** Point 100 with darkest tone 30 puts each photo's darkest tones at 30.
 5. The browser reads `a` and `z` from the reduced picture (960px). An unread photo gets no point.
-6. **Clipped to black** means that all three channels end at the lowest tone the look can give, to white at the highest. What was clipped before the look counts too. "Show clipping" and the line "Clipped" share this rule.
+6. **Clipped to white** means that any channel ends at the highest tone the look can give, so its detail is lost. **To black** means all three at the lowest: a red jacket has blue at 0 and is not black. What was clipped before the look counts too. "Show clipping" and the line "Clipped" share this rule.
 7. The preset check reads neither point.
 
 ## 3. Alternatives
 
 1. **A share of the pixels.** See §1.
-2. **One tone for all photos.** Fog needs far more than a dark photo.
-3. **The ends from the server.** More to store, for a few tones of precision.
+2. **One tone for all photos.** Fog needs far more.
+3. **The ends from the server.** More to store, for little precision.
 
 ## 4. Consequences
 
-1. At 100 a foggy photo gains much contrast.
-2. On 75 exports the reduced picture's dark end was up to 9 tones from the full one's, 1.6 on average. A renderer that reads full pictures differs by that.
+1. At 100, fog gains much contrast.
+2. On 75 exports the reduced picture's dark end was up to 9 tones off the full one's, on average 1.6.
 3. [ADR-0040](0040-no-local-step-and-no-automatic-black-and-white-points.md) stands: a person sets these.
 4. The migration is one-way.

@@ -343,12 +343,14 @@ A preset that passes can still look a little off to the eye, for example with sh
 
 The curve is for the one tone that no slider reaches. It has up to 5 points, each a tone in and a tone out from 0 to 255, and the levels of the darkest and the lightest tone. It acts after the sliders and never makes a brighter tone darker than a dark one.
 
-**The black point and the white point** go from 0, which is off, to 100. At 40 each photo's darkest tones go 40% of the way to black. They act before the sliders.
+**The black point and the white point** go from 0, which is off, to 100. The higher the black point, the nearer each photo's darkest tones come to black, and at 100 they reach it. The white point does the same for the lightest tones and white. They act before the sliders.
 
 1. **They start from each photo's own tones:** its darkest and its lightest 0.1% of pixels. So a foggy photo changes more than a clear one, and at 100 it gains much contrast. Look at every photo before saving a high value.
 2. **For a faded black,** set the black point to 100 and the curve's darkest tone to, say, 30. Each photo's darkest tones then land on 30.
-3. **"Show clipping"** shows in a grey picture what ends at the darkest and at the lightest tone, and so has no detail.
+3. **"Show clipping"** shows in a grey picture what has lost detail. A pixel is white there when any of its red, green and blue ends at the highest tone the look can give, because that colour has no detail left. It is black only when all three end at the lowest: a red jacket has no blue, and it is not black. The line "Clipped" under the curve counts the same pixels.
 4. **The browser reads a photo's tones** from its reduced picture (960px). On 75 pictures exported from Lightroom the darkest 0.1% of that picture was 1.6 tones of 255 from the full picture's on average and 9 at most. For the lightest it was 0.6 and 6. The largest differences were in a preset with a faded black. The figures for image-roll's own renders are not measured.
+5. **A photo that can't be read** gets no black or white point. The Define view and the Presets page say how many there are, and the photo is not marked "adjusted" when a point is its only change.
+6. **A photo of one single tone,** such as a grey card with no noise, jumps at the last step. With one point at 100 and the other at 99 its tones spread as far as they go. With both at 100 nothing lies between its two ends, and it stays as it was.
 
 1. **One setting for all photos of the preset,** those that get it later among them. Each slider goes from -100 to 100, and 0 is no change. A curve with no level and no point is no change either, and neither is a black or white point at 0.
 2. **They come after the match.** The check compares the preset without them. No score, verdict or difference map changes, and saving calls for no new check.

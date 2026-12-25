@@ -95,6 +95,8 @@ const pointed = computed(() => {
 })
 usePictureTones(() => pointed.value)
 const ends = computed(() => [null, ...pointed.value.map((key) => tones.endsOf(key))])
+/** Its photos that can't be read, so that no point acts on them. One still being read is not. */
+const unread = computed(() => pointed.value.filter((key) => tones.of(key) === null).length)
 /** Where "Define preset" leads. "No preset" has nothing to define. */
 const define = computed(() =>
   store.preset === null || store.preset.name === null
@@ -396,6 +398,7 @@ onBeforeUnmount(() => {
               v-if="adjusted && store.preset.name !== null && store.preset.look"
               :preset="store.preset.name"
               :look="store.preset.look"
+              :unread="unread"
             />
             <PresetReasons :check="store.check" :preset="store.preset" />
             <PresetFacts

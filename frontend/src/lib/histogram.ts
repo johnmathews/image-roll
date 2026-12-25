@@ -26,18 +26,19 @@ const sum = (counts: Uint32Array, wanted: readonly boolean[]): number =>
 /** Counts the tones of these pictures, with a look on them. Each has its own black and white. */
 export function count(pictures: readonly PictureTones[], look: PresetLook = NO_LOOK): Histogram {
   const found: Histogram = { bins: new Array<number>(BINS).fill(0), all: 0, black: 0, white: 0 }
-  for (const { ends, sample, all, highest, lowest } of pictures) {
+  for (const { ends, sample, all, highest } of pictures) {
     const to = painted(look, ends)
     for (let i = 0; i < sample.length; i += 3) {
       const light = 0.3 * to[sample[i]!]! + 0.59 * to[sample[i + 1]!]! + 0.11 * to[sample[i + 2]!]!
       const bin = Math.floor((light * BINS) / (WHITE + 1))
       found.bins[bin] = found.bins[bin]! + 1
     }
-    // A table never falls: all three of a pixel's tones are at its foot when the highest is.
+    // A table never falls. So the highest of a pixel's three tones says both: at the foot all three
+    // are there, and at the top one is at least.
     const clipped = clippedTones(look, ends)
     found.all += all
     found.black += sum(highest, clipped.black)
-    found.white += sum(lowest, clipped.white)
+    found.white += sum(highest, clipped.white)
   }
   return found
 }

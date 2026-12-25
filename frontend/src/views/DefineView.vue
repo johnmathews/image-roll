@@ -143,6 +143,7 @@ watch(
       opened = null
       held.value = false
       clipping.value = false
+      came.value = ''
     }
     if (preset.value === null) return
     if (opened === null) {
@@ -198,7 +199,7 @@ watch(photoAt, async (now, was) => {
   else if (document.activeElement === document.body) toHead()
 })
 
-/** Which photo a key brought while the focus stayed on a slider, for who can't see it. */
+/** What a key did away from the focus, for who can't see it: which photo came, or the clipping. */
 const came = ref('')
 async function step(by: 1 | -1): Promise<void> {
   if (photoAt.value === null || preset.value === null) return
@@ -226,7 +227,9 @@ useShortcuts({
     toPresets()
   },
   c: () => {
-    if (preset.value !== null) clipping.value = !clipping.value
+    if (preset.value === null) return
+    clipping.value = !clipping.value
+    came.value = P.clipping.heard(clipping.value)
   },
 })
 

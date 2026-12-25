@@ -469,10 +469,10 @@ describe('the histogram', () => {
     expect(found.bins).toHaveLength(BINS)
     expect([found.bins[0], found.bins[25], found.bins[63]]).toEqual([3, 1, 1])
     expect(found).toMatchObject({ all: 5, black: 2, white: 1 })
-    // A strong colour at its limit is not white.
+    // One colour at its limit has no detail left, so the pixel counts as clipped to white.
     expect(count([read(Uint8ClampedArray.from([255, 0, 0, 255]), 1)])).toMatchObject({
       black: 0,
-      white: 0,
+      white: 1,
     })
   })
 

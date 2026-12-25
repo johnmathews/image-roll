@@ -8,8 +8,8 @@
  *
  * With `clipping` a filter shows the clipped tones in the photo's place: pure black, pure white,
  * and between two greys all that is not clipped (components/ClippingControls/README.md). A pixel
- * that keeps any of its three colours is not black, and only one with all three at the top is
- * white, so each is a sum of the three with 0 and 1 as its ends.
+ * that keeps any of its three colours is not black, and one with any of them at the top is white, so
+ * each is a sum of the three with 0 and 1 as its ends.
  */
 import { computed } from 'vue'
 
@@ -86,7 +86,7 @@ const COLOURS = ['feFuncR', 'feFuncG', 'feFuncB'] as const
               :tableValues="each.white"
             />
           </feComponentTransfer>
-          <feColorMatrix :values="MATRICES.all" result="white" />
+          <feColorMatrix :values="MATRICES.any" result="white" />
           <feComposite in="grey" in2="kept" operator="arithmetic" k1="1" result="cut" />
           <feComposite in="cut" in2="white" operator="arithmetic" k2="1" k3="1" />
         </template>

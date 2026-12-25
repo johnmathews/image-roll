@@ -632,6 +632,24 @@ test.describe('at 1280px', () => {
     await expect(slider(page, 'White point')).toHaveValue('10')
   })
 
+  test('the Presets page says when the photos can’t be read, and calls no picture adjusted', async ({
+    page,
+    freshDemo,
+  }) => {
+    await openDefine(page, freshDemo)
+    await tab(page, 'Curve').click()
+    await slider(page, 'Black point').fill('100')
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(said(page)).toHaveText('Saved for every photo with Warm evening.')
+    await page.route('**/ours-reduced', (route) => route.abort())
+    await page.goto(`${freshDemo.url}/presets`)
+    await page.getByRole('button', { name: /^Warm evening/ }).click()
+    const facts = page.locator('[data-part="adjusted"]')
+    await expect(facts).toContainText('Black point 100')
+    await expect(facts).toContainText(/\d photos can’t be read, and get no black or white point\./)
+    await expect(page.locator('[data-part="photo-box"]')).not.toContainText('adjusted')
+  })
+
   test('the filters paint a faded black, and pure black and white alone where clipped', async ({
     page,
     demo,
@@ -666,7 +684,7 @@ test.describe('at 1280px', () => {
           for (const [at, of] of [
             [0, 0, past],
             [dark, 0, dark],
-            [255, 255, 0],
+            [255, 40, 0],
           ].entries()) {
             context.fillStyle = `rgb(${of.join(',')})`
             context.fillRect(256 + at, 0, 1, 4)
@@ -703,10 +721,11 @@ test.describe('at 1280px', () => {
     const { greys, colours } = await painted()
     expect(greys.slice(0, dark + 1)).toEqual(Array(dark + 1).fill(0))
     expect(greys[255]).toBe(255)
-    const between = [...greys.slice(dark + 1, 255), colours[0]!, colours[2]!]
+    const between = [...greys.slice(dark + 1, 255), colours[0]!]
     expect(Math.min(...between)).toBeGreaterThanOrEqual(100)
     expect(Math.max(...between)).toBeLessThanOrEqual(140)
-    expect(colours[1]).toBe(0)
+    // All three colours at the foot are black, and one at the top is white.
+    expect(colours.slice(1)).toEqual([0, 255])
   })
 
   test('an address with no preset says so', async ({ page, demo }) => {
@@ -827,7 +846,7 @@ test.describe('on a phone', () => {
     await tab(page, 'Clipping').tap()
     await slider(page, 'Black point').fill('40')
     await expect(
-      page.getByText('Each photo’s darkest tones go 40% of the way to black.'),
+      page.getByText('Each photo’s darkest tones move towards black, and reach it at 100.'),
     ).toBeVisible()
     await page.getByRole('button', { name: 'Show clipping' }).tap()
     const ours = page.locator('img[src$="/ours-reduced"]')

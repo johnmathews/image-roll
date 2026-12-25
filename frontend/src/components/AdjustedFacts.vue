@@ -2,7 +2,8 @@
 /**
  * The saved look of an adjusted preset, first in its facts (components/PresetsScreen/README.md):
  * the three sliders, what the curve has, a black or white point that is not off, and that the
- * check compared the preset without them (ADR-0039, ADR-0041, ADR-0042).
+ * check compared the preset without them (ADR-0039, ADR-0041, ADR-0042). Photos that a point can't
+ * act on are counted here too.
  */
 import { computed } from 'vue'
 
@@ -12,7 +13,12 @@ import { END_POINTS, SLIDER_NAMES, signed } from '@/lib/tone'
 
 import FactList from './FactList.vue'
 
-const props = defineProps<{ preset: string; look: PresetLook }>()
+const props = defineProps<{
+  preset: string
+  look: PresetLook
+  /** How many of its photos could not be read: a black or white point does nothing to them. */
+  unread: number
+}>()
 const { adjustedFacts, panel: S, curve: C, clipping } = copy.presets
 
 const items = computed(() => {
@@ -33,5 +39,6 @@ const items = computed(() => {
   <section class="grid max-w-[60ch] content-start gap-1" data-part="adjusted">
     <h3 class="label">{{ adjustedFacts.heading(preset) }}</h3>
     <FactList :items="items" :closing="adjustedFacts.closing" />
+    <p v-if="unread > 0" class="caption" data-part="unread">{{ clipping.unread(unread) }}</p>
   </section>
 </template>

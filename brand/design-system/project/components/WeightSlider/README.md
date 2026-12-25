@@ -20,7 +20,7 @@ One value on a slider: a name, a value, a track and a hint, for the scoring weig
 | A preset's Shadows, Midtone contrast and Highlights | −100 to 100, 0 in the middle | 1 | 0 |
 | A preset's Black point and White point | 0 to 100 | 1 | 0, and "Off" at 0 |
 
-- A weight counts against the others: a shot's score is a weighted average, so only the ratios between the weights matter. No copy calls a weight a percentage or a share, and no slider shows a % sign as its value. The hint of a black or white point has one, for there it is a part of the way.
+- A weight counts against the others: a shot's score is a weighted average, so only the ratios between the weights matter. No copy calls a weight a percentage or a share, and no slider shows a % sign as its value.
 - A stored value past the end of its range (the API takes any weight of 0 or more, and a floor up to 1) shows as it is in the value, with the thumb at the end, until the slider moves.
 
 ## With 0 in the middle

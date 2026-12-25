@@ -1,8 +1,9 @@
 /**
  * Which tones a look clips, for the line under the curve and for the grey picture that shows them
- * (docs/frontend.md §16.3, ADR-0042). A pixel is clipped to black when its red, green and blue all
- * stand at the lowest tone the look can give, and to white when all stand at the highest. What the
- * finished picture had clipped already counts too: nobody can tell the two apart.
+ * (docs/frontend.md §16.3, ADR-0042). A pixel is clipped to white when any of its red, green and
+ * blue stands at the highest tone the look can give: that colour has no detail left. It is clipped
+ * to black only when all three stand at the lowest, for a strong colour often has one at 0. What
+ * the finished picture had clipped already counts too: nobody can tell the two apart.
  */
 import type { PresetLook } from '@/api/types'
 
@@ -34,14 +35,13 @@ const matrix = (weights: readonly number[], plus: number): string => {
 }
 const share = (GREYS.light - GREYS.dark) / WHITE
 
-/** The filter's colour matrices: the grey, "one colour at least" and "all three colours". */
+/** The filter's colour matrices: the grey, and "one colour at least". */
 export const MATRICES = {
   grey: matrix(
     BRIGHTNESS.map((weight) => weight * share),
     GREYS.dark / WHITE,
   ),
   any: matrix([1, 1, 1], 0),
-  all: matrix([1, 1, 1], -2),
 } as const
 
 /** The two tables of the filter: 1 where a tone is not clipped to black, and 1 where it is white. */

@@ -519,14 +519,18 @@ describe('the black and the white point', () => {
     await move('black_point', 40)
     await move('white_point', 100)
     expect(slider('black_point').getAttribute('aria-valuetext')).toBe('40, was off')
-    expect(hint('black_point')).toBe('Each photo’s darkest tones go 40% of the way to black.')
+    expect(hint('black_point')).toBe(
+      'Each photo’s darkest tones move towards black, and reach it at 100.',
+    )
     expect(hint('white_point')).toBe('Each photo’s lightest tones become white.')
     expect(said(one('leaves-out'))).toBe(
       'The line leaves out the sliders: Black point 40, White point 100.',
     )
     useSlidersStore().change({ ...useSlidersStore().values, darkest: 30, lightest: 240 }, 'press')
     await flushPromises()
-    expect(hint('black_point')).toBe('Each photo’s darkest tones go 40% of the way to tone 30.')
+    expect(hint('black_point')).toBe(
+      'Each photo’s darkest tones move towards tone 30, and reach it at 100.',
+    )
     expect(hint('white_point')).toBe('Each photo’s lightest tones become tone 240.')
   })
 
@@ -603,6 +607,54 @@ describe('the black and the white point', () => {
     expect(all('pane')[0]!.style.visibility).not.toBe('hidden')
     await press('c')
     expect(all('pane')[0]!.style.visibility).toBe('hidden')
+  })
+
+  it('says on the Presets page when a photo can’t be read, and never calls it adjusted', async () => {
+    known.set(key('a'), null)
+    await open('/presets', check({ ...NO_LOOK, black_point: 100 }))
+    usePresetsStore().toPreset(1)
+    usePresetsStore().toPhoto(0)
+    await flushPromises()
+    const tag = (): string => said(one('photo-box').querySelector('[data-part="tag"]')!)
+    expect(filters('ours')).toEqual([''])
+    expect(tag()).toBe('image-roll')
+    expect(said(one('adjusted'))).toContain('Black point 100')
+    expect(said(one('unread'))).toBe('1 photo can’t be read, and gets no black or white point.')
+    await press('l')
+    expect(filters('ours')).toEqual(['url("#tone-0-0-0-b100-w0-e3_250")'])
+    expect(tag()).toBe('image-roll, adjusted')
+    // A slider needs nothing of the photo, so it is on that picture all the same.
+    app!.unmount()
+    await open('/presets', check({ ...LOOK, black_point: 100 }))
+    usePresetsStore().toPreset(1)
+    usePresetsStore().toPhoto(0)
+    await flushPromises()
+    expect(filters('ours')).toEqual([FILTER])
+    expect(tag()).toBe('image-roll, adjusted')
+  })
+
+  it('does not call an open photo adjusted in the define view either', async () => {
+    known.set(key('a'), null)
+    await open('/presets/warm/define?photo=1', check({ ...NO_LOOK, black_point: 100 }))
+    expect(all('pane').map(said)).toEqual(['Lightroom', 'image-roll'])
+    await press('l')
+    expect(all('pane').map(said)).toEqual(['Lightroom', 'image-roll, adjusted'])
+  })
+
+  it('is heard when C shows and hides the clipped tones, on either tab', async () => {
+    await open('/presets/warm/define')
+    expect(said(one('open-said'))).toBe('')
+    slider('shadows').focus()
+    await press('c')
+    expect(one('open-said').getAttribute('role')).toBe('status')
+    expect(said(one('open-said'))).toBe('Clipping shown')
+    await press('c')
+    expect(said(one('open-said'))).toBe('Clipping hidden')
+    await toTab('Curve')
+    await press('c')
+    expect(said(one('open-said'))).toBe('Clipping shown')
+    await go('/presets/mono/define')
+    expect(said(one('open-said'))).toBe('')
   })
 
   it('marks the preset adjusted on the Presets page, on every picture and in the facts', async () => {

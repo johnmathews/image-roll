@@ -13,10 +13,9 @@ export interface PictureTones {
   ends: Ends
   /** Some of the pixels, spread evenly, as red, green and blue. */
   sample: Uint8Array
-  /** All pixels, and how many have each tone as the highest and as the lowest of their three. */
+  /** All pixels, and how many have each tone as the highest of their three. */
   all: number
   highest: Uint32Array
-  lowest: Uint32Array
 }
 
 /** A photo's darkest and lightest tones are this share of its pixels (ADR-0042). */
@@ -41,7 +40,6 @@ export function read(pixels: Pixels, width: number): PictureTones {
   const all = pixels.length / 4
   const brightness = new Uint32Array(WHITE + 1)
   const highest = new Uint32Array(WHITE + 1)
-  const lowest = new Uint32Array(WHITE + 1)
   const [ofRed, ofGreen, ofBlue] = BRIGHTNESS
   for (let i = 0; i < pixels.length; i += 4) {
     const r = pixels[i]!
@@ -50,9 +48,7 @@ export function read(pixels: Pixels, width: number): PictureTones {
     const light = Math.floor(ofRed * r + ofGreen * g + ofBlue * b + 0.5)
     brightness[light] = brightness[light]! + 1
     const high = r > g ? (r > b ? r : b) : g > b ? g : b
-    const low = r < g ? (r < b ? r : b) : g < b ? g : b
     highest[high] = highest[high]! + 1
-    lowest[low] = lowest[low]! + 1
   }
   // Every pixel of the sample is one of the picture's own. A mean of several would hide a tone.
   const step = Math.max(1, Math.round(width / WIDE))
@@ -63,5 +59,5 @@ export function read(pixels: Pixels, width: number): PictureTones {
       sample.push(pixels[i]!, pixels[i + 1]!, pixels[i + 2]!)
     }
   }
-  return { ends: endsOf(brightness, all), sample: Uint8Array.from(sample), all, highest, lowest }
+  return { ends: endsOf(brightness, all), sample: Uint8Array.from(sample), all, highest }
 }

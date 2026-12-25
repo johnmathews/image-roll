@@ -14,7 +14,7 @@ import { useShortcuts } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
 import { CAPS } from '@/lib/keymap'
 import { pictureUrl } from '@/lib/presets'
-import { isPlain, toneStyle } from '@/lib/tone'
+import { changes, toneStyle } from '@/lib/tone'
 import { usePictureTonesStore } from '@/stores/pictureTones'
 
 import AppButton from './AppButton.vue'
@@ -76,6 +76,8 @@ const box = computed(() => {
   return { maxWidth: `${both ? 2 * tall + GAP : Math.min(WIDEST, tall)}px` }
 })
 
+/** Null while the photo's own tones are not read: a black or white point does nothing then. */
+const ends = computed(() => tones.endsOf(result.value?.key))
 const PANES = computed(() => [
   {
     kind: 'lightroom' as const,
@@ -87,9 +89,9 @@ const PANES = computed(() => [
   },
   {
     kind: 'ours' as const,
-    tag: props.clipping ? V.clipping : isPlain(props.look) ? V.ours : V.adjusted,
+    tag: props.clipping ? V.clipping : changes(props.look, ends.value) ? V.adjusted : V.ours,
     alt: props.clipping ? V.clippingAlt(name.value) : V.oursAlt(name.value),
-    tone: toneStyle(props.look, tones.endsOf(result.value?.key), props.clipping),
+    tone: toneStyle(props.look, ends.value, props.clipping),
     off: false,
   },
 ])

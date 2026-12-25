@@ -5,7 +5,7 @@ How far each photo's darkest tones go to black and its lightest to white, and a 
 - On the DefineScreen, under the ToneCurve on the tab "Curve" (mockup `261225-tone-curve`, option 1B). On a phone it has a tab of its own, "Clipping".
 - **The heading** is "Clipping" in `title-3`. "Black and white" would read as a photo without colour.
 - **Two WeightSliders**, "Black point" and "White point", from 0 to 100 in steps of 1. The value is a whole number, and "Off" at 0. When it differs from the saved value, "· was off" follows it.
-- **The hint under each** says what the slider does now, in `caption` and `ink-secondary`: "Each photo’s darkest tones go 40% of the way to black." It stays on a phone.
+- **The hint under each** says what the slider does now, in `caption` and `ink-secondary`: "Each photo’s darkest tones move towards black, and reach it at 100." It gives no share of the way, for each photo comes a different part of it. It stays on a phone.
 - **"Show clipping"**, a secondary Button with the C Keycap, as wide as the panel and pressed while it is on.
 
 ## What a point does
@@ -15,14 +15,17 @@ A point starts from each photo's own tones: its darkest 0.1% of pixels, or its l
 | Value | The hint |
 | --- | --- |
 | 0 | "Off. Each photo keeps its own darkest tones." |
-| 40 | "Each photo’s darkest tones go 40% of the way to black." |
+| 40 | "Each photo’s darkest tones move towards black, and reach it at 100." |
+| 40, with the curve's darkest tone at 30 | "Each photo’s darkest tones move towards tone 30, and reach it at 100." |
 | 100 | "Each photo’s darkest tones become black." |
 | 100, with the curve's darkest tone at 30 | "Each photo’s darkest tones become tone 30." |
 
 ## What "Show clipping" shows
 
 - A grey picture takes the place of image-roll's version (mockup `261225-tone-curve`, option 2A). What is clipped is pure black or pure white. All else lies between two middle greys, 100 and 140 of 255, each at least 3:1 from black and from white.
-- **Clipped** means that red, green and blue all end at the darkest or at the lightest tone the look can give. It counts what the changes clip and what was clipped before them. The line "Clipped 0.4% to black" under the curve counts the same.
+- **Clipped to white** means that any of red, green and blue ends at the lightest tone the look can give, because that colour has no detail left. **Clipped to black** means that all three end at the darkest: a red jacket has no blue, and it is not black.
+- It counts what the changes clip and what was clipped before them. The line "Clipped 0.4% to black" under the curve counts the same.
+- C works on both tabs of the DefineScreen, so a screen reader hears "Clipping shown" or "Clipping hidden".
 - Its PhotoTag reads "Clipping". Lightroom's version stays a photo.
 - "Hold to see without" shows the clipped tones without the changes.
 - It stays on while the reader goes from photo to photo, and it is off again after leaving the DefineScreen.
@@ -31,7 +34,7 @@ A point starts from each photo's own tones: its darkest 0.1% of pixels, or its l
 
 | State | Shows |
 | --- | --- |
-| A photo's picture can't be read | That photo gets no point, and a line says so: "1 photo can’t be read, and gets no black or white point." |
+| A photo's picture can't be read | That photo gets no point, and a line says so: "1 photo can’t be read, and gets no black or white point." The PresetsScreen has the same line in its facts |
 | The pictures are still being read | The photos as they are without the points |
 
 ## Never

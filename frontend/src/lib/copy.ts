@@ -1781,11 +1781,11 @@ const PRESET_WORDS = {
 const waitingWord = (running: boolean): string => (running ? 'Rendering' : 'Not finished')
 const photos = (n: number): string => `${n} ${n === 1 ? 'photo' : 'photos'}`
 
-/** "Each photo’s darkest tones go 40% of the way to black." */
+/** "Each photo’s darkest tones move towards black, and reach it at 100." */
 const clippingSays = (which: 'darkest' | 'lightest', point: number, end: string): string => {
   if (point === 0) return `Off. Each photo keeps its own ${which} tones.`
   if (point === 100) return `Each photo’s ${which} tones become ${end}.`
-  return `Each photo’s ${which} tones go ${point}% of the way to ${end}.`
+  return `Each photo’s ${which} tones move towards ${end}, and reach it at 100.`
 }
 
 /**
@@ -2126,6 +2126,8 @@ export const presets = {
         ? '1 photo can’t be read, and gets no black or white point.'
         : `${n} photos can’t be read, and get no black or white point.`,
     show: 'Show clipping',
+    /** Heard when C is pressed: its button can be on a tab that is not shown. */
+    heard: (shows: boolean): string => (shows ? 'Clipping shown' : 'Clipping hidden'),
   },
 
   leftOut: {
