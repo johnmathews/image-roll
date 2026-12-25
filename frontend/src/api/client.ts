@@ -32,7 +32,7 @@ import type {
   PasswordChange,
   Preferences,
   PresetCheck,
-  PresetSliders,
+  PresetLook,
   ProgressRun,
   RollDetail,
   RollSummary,
@@ -68,7 +68,7 @@ export const ENDPOINTS = [
   { method: 'PUT', path: '/api/preferences' },
   { method: 'GET', path: '/api/presets' },
   { method: 'GET', path: '/api/presets/pictures/{key}/{kind}' },
-  { method: 'PUT', path: '/api/presets/{preset_id}/sliders' },
+  { method: 'PUT', path: '/api/presets/{preset_id}/look' },
   { method: 'GET', path: '/api/search/shots' },
   { method: 'GET', path: '/api/search/docs' },
   { method: 'POST', path: '/api/search/ask' },
@@ -258,9 +258,9 @@ export interface Client {
   /** The last preset check: each preset's verdict and what it found per photo (§4.19). */
   getPresets(): Promise<PresetCheck>
   /**
-   * Keeps the three sliders with a preset, by its id, and answers them (§4.19). No check changes.
+   * Keeps a preset's sliders and its curve, by its id, and answers them (§4.19). No check changes.
    */
-  savePresetSliders(id: string, sliders: PresetSliders): Promise<PresetSliders>
+  savePresetLook(id: string, look: PresetLook): Promise<PresetLook>
   /** Shots by file name, date, camera, reason or state, in one roll or, with `roll` null, all (§4.14). */
   searchShots(query: string, roll: string | null, signal?: AbortSignal): Promise<ShotSearch>
   /** Passages of image-roll's docs on the documentation server (§4.15). */
@@ -684,10 +684,8 @@ export function createClient(
     getPreferences: () => request<Preferences>('GET', '/api/preferences'),
     savePreferences: (change) => request<Preferences>('PUT', '/api/preferences', { ...change }),
     getPresets: () => request<PresetCheck>('GET', '/api/presets'),
-    savePresetSliders: (id, sliders) =>
-      request<PresetSliders>('PUT', `/api/presets/${encodeURIComponent(id)}/sliders`, {
-        ...sliders,
-      }),
+    savePresetLook: (id, look) =>
+      request<PresetLook>('PUT', `/api/presets/${encodeURIComponent(id)}/look`, { ...look }),
     searchShots: (query, roll, signal) =>
       request<ShotSearch>(
         'GET',

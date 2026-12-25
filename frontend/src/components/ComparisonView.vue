@@ -6,19 +6,19 @@
  * share one box, so nothing moves when they change places.
  *
  * The switch is `usePhotoSwitch`'s and the zoom `usePhotoZoom`'s, as in the define view. An
- * adjusted preset's sliders are on image-roll's version, and never in the map: the check
+ * adjusted preset's look is on image-roll's version, and never in the map: the check
  * compared the photo without them (ADR-0039).
  */
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 
-import type { PresetLimits, PresetPicture, PresetResult, PresetSliders } from '@/api/types'
+import type { PresetLimits, PresetLook, PresetPicture, PresetResult } from '@/api/types'
 import { usePhotoSwitch } from '@/composables/photoSwitch'
 import { MAX_ZOOM, usePhotoZoom } from '@/composables/photoZoom'
 import { useShortcuts } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
 import { CAPS } from '@/lib/keymap'
 import { pictureUrl, wholeShares } from '@/lib/presets'
-import { isZero, toneStyle } from '@/lib/tone'
+import { isPlain, toneStyle } from '@/lib/tone'
 
 import AppButton from './AppButton.vue'
 import KeyCap from './KeyCap.vue'
@@ -35,8 +35,8 @@ const props = defineProps<{
   none: string
   /** The photo's proportions when there is no picture of it here, if they are known. */
   ratio?: number | null
-  /** The preset's saved sliders. The page draws their ToneFilter. */
-  sliders?: PresetSliders | null
+  /** The preset's saved look. The page draws its ToneFilter. */
+  look?: PresetLook | null
 }>()
 const emit = defineEmits<{ reload: [] }>()
 
@@ -72,7 +72,7 @@ const lightroomBox = computed(() => {
   return { visibility: shown.value === 'lightroom' ? ('visible' as const) : ('hidden' as const) }
 })
 
-const adjusted = computed(() => !isZero(props.sliders))
+const adjusted = computed(() => !isPlain(props.look))
 const oursTag = computed(() => (adjusted.value ? V.adjusted : V.ours))
 const tag = computed(() => {
   if (shown.value === 'lightroom') return V.lightroom
@@ -235,7 +235,7 @@ function retry(): void {
             <img
               class="block size-full"
               :class="{ 'opacity-40 grayscale': map }"
-              :style="map ? undefined : toneStyle(sliders)"
+              :style="map ? undefined : toneStyle(look)"
               :src="url('ours')"
               :alt="map ? V.mapAlt(name) : V.oursAlt(name)"
               decoding="sync"

@@ -70,8 +70,8 @@ describe('the shortcut sheet', () => {
       sections.map(
         (section) => document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent,
       ),
-    ).toEqual(['Moving', 'Deciding', 'Viewing', 'Going to', 'Presets', 'App'])
-    expect(rows()).toHaveLength(38)
+    ).toEqual(['Moving', 'Deciding', 'Viewing', 'Going to', 'Presets', 'Define preset', 'App'])
+    expect(rows()).toHaveLength(41)
   })
 
   it('is a list, not a menu: rows are list items, and no row is a button', async () => {

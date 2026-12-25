@@ -6,7 +6,7 @@ A preset's photos as one row of small pictures, each with its name and its resul
 - **One row at every width,** in the order of the file names. It never wraps and never sorts by result. What doesn't fit scrolls sideways.
 - **The photo on screen is always in view.** When it changes, by key, by "Next photo" or by a press, the row moves it to the middle if it was out of sight. The row moves at once, without an animation. Scrolling it by hand changes nothing else.
 - **One photo** is a button: a picture of 84 by 56px, the file's name in `code-small`, and its word in 18px. `space-1` of padding, `radius-sm` corners, `space-1` between two.
-- **The picture** is image-roll's version, `radius-xs`. An upright photo is shown whole, in the middle of the same 84 by 56px. An adjusted preset's pictures have its sliders.
+- **The picture** is image-roll's version, `radius-xs`. An upright photo is shown whole, in the middle of the same 84 by 56px. An adjusted preset's pictures have its sliders and curve.
 - **The word:** a VerdictTag for "Fails" and "Fails badly". "Passes", "Rendering" and "Not finished" in `caption` and `ink-secondary`. "Not compared", "Export missing" and "Chart missing" in `caption` and `ink`, because the first two count as failing.
 - A name longer than the picture ends in "…". The title of the screen has it whole.
 
@@ -30,7 +30,7 @@ A picture alone with no word. A mark or a colour on the picture for the result: 
 
 ## You provide
 
-The photos, each with its name, its state and its small picture, the preset's sliders, and which one is on screen.
+The photos, each with its name, its state and its small picture, the preset's sliders and curve, and which one is on screen.
 
 ## In the app
 

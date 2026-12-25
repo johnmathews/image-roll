@@ -9,7 +9,7 @@ A label over one line of typed text: the user name and the password on the Login
 - **Under 640px** the field is 44px tall and its text is 16px. A phone zooms the page when a field with smaller text takes focus.
 - No placeholder. The label says what the field is for, and a placeholder goes away at the first letter.
 - A message about what was typed goes in an InlineError beside the form. The field's border stays `control-border`.
-- The field is the CommandPalette's search field, on its own.
+- The field is the CommandPalette's search field, on its own. A whole number beside a control that sets it takes a NumberField.
 
 ## States
 

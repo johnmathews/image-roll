@@ -1,6 +1,6 @@
-// The view that defines a preset (mockup 261225-preset-sliders, option B; ADR-0039), on the demo's
-// made-up preset check and its real catalogue: the sliders move the pictures, stay when they are
-// saved, and come back by Undo when they were not. What saves uses a server of its own.
+// The view that defines a preset (mockups 261225-preset-sliders, B, and 261225-tone-curve, 1B;
+// ADR-0039, ADR-0041), on the demo's made-up preset check and its real catalogue: the sliders and
+// the curve move the pictures, stay when they are saved, and come back by Undo when they were not. What saves uses a server of its own.
 import type { Locator, Page } from '@playwright/test'
 
 import { violations } from './support/axe.ts'
@@ -15,6 +15,9 @@ const slider = (page: Page, name: string) => page.getByRole('slider', { name })
 const said = (page: Page) => page.locator('[data-part="sliders-said"]')
 const title = (page: Page) => page.locator('[data-part="define-title"]')
 const toast = (page: Page) => page.locator('[data-part="toast"]')
+const tab = (page: Page, name: string) => page.getByRole('tab', { name })
+const point = (page: Page, at: number) => page.locator(`[data-point="${at}"]`)
+const graph = (page: Page) => page.locator('[data-part="curve-graph"]')
 const hold = (page: Page) => page.getByRole('button', { name: 'Hold to see without' })
 
 /** Every picture in view is drawn. One far below comes only when somebody scrolls to it. */
@@ -106,7 +109,7 @@ test.describe('at 1280px', () => {
     await page.mouse.up()
     await expect(hold(page)).toHaveAttribute('aria-pressed', 'false')
 
-    await page.getByRole('button', { name: 'Save sliders' }).click()
+    await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(said(page)).toHaveText('Saved for every photo with Warm evening.')
     await expect(title(page)).toBeFocused()
     await expect(title(page)).toContainText('adjusted')
@@ -136,7 +139,7 @@ test.describe('at 1280px', () => {
     await pairs(page).nth(2).click()
     await expect(page).toHaveURL(/\?photo=3$/)
     await page.keyboard.press('Escape')
-    await expect(toast(page)).toContainText('Left Warm evening’s sliders unsaved.')
+    await expect(toast(page)).toContainText('Left Warm evening’s changes unsaved.')
     await expect(page.locator('[data-part="photo-title"]')).toHaveText(
       showing('Warm evening', 'DSCF4120'),
     )
@@ -183,19 +186,19 @@ test.describe('at 1280px', () => {
     // The tab's own storage: the other one starts at what is saved.
     await expect(slider(other, 'Shadows')).toHaveValue('0')
     await slider(page, 'Shadows').fill('30')
-    await page.getByRole('button', { name: 'Save sliders' }).click()
+    await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(said(page)).toHaveText('Saved for every photo with Warm evening.')
     await other.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await expect(slider(other, 'Shadows')).toHaveValue('30')
     await expect(said(other)).toHaveText('Saved.')
-    await expect(other.getByRole('button', { name: 'Save sliders' })).toBeDisabled()
+    await expect(other.getByRole('button', { name: 'Save changes' })).toBeDisabled()
     await other.close()
 
     await moveBy(page, 'Highlights', 1)
     await page.getByRole('button', { name: 'Log out' }).click()
     await expect(page).toHaveURL(/\/login$/)
     const kept = await page.evaluate(() => Object.keys(sessionStorage))
-    expect(kept.filter((key) => key.startsWith('image-roll-sliders'))).toEqual([])
+    expect(kept.filter((key) => key.startsWith('image-roll-look'))).toEqual([])
   })
 
   test('one photo opens as two pictures, and Back closes it', async ({ page, demo }) => {
@@ -251,7 +254,7 @@ test.describe('at 1280px', () => {
     await expect(pairs(page)).toHaveCount(15)
     await pairs(page).nth(14).focus()
     await expect(pairs(page).nth(14)).toBeInViewport({ ratio: 1 })
-    await expect(page.getByRole('button', { name: 'Save sliders' })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeInViewport({ ratio: 1 })
     expect(new URL(page.url()).pathname).toBe('/presets/made-up-5/define')
   })
 
@@ -262,14 +265,14 @@ test.describe('at 1280px', () => {
     await openDefine(page, freshDemo)
     await moveBy(page, 'Shadows', 2)
     await signOut(page.context())
-    await page.getByRole('button', { name: 'Save sliders' }).click()
+    await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(page).toHaveURL(/\/login\?next=/)
     await page.getByLabel('User name').fill('demo')
     await page.getByLabel('Password').fill('demo-password')
     await page.getByRole('button', { name: 'Log in' }).click()
     await expect(slider(page, 'Shadows')).toHaveValue('40')
     await expect(said(page)).toHaveText('Not saved yet.')
-    await page.getByRole('button', { name: 'Save sliders' }).click()
+    await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(said(page)).toHaveText('Saved for every photo with Warm evening.')
   })
 
@@ -280,7 +283,7 @@ test.describe('at 1280px', () => {
     await openDefine(page, freshDemo)
     let answer!: () => void
     const answered = new Promise<void>((done) => (answer = done))
-    await page.route('**/api/presets/*/sliders', async (route) => {
+    await page.route('**/api/presets/*/look', async (route) => {
       await answered
       await route.fulfill({
         status: 401,
@@ -288,7 +291,7 @@ test.describe('at 1280px', () => {
       })
     })
     await moveBy(page, 'Shadows', 2)
-    await page.getByRole('button', { name: 'Save sliders' }).click()
+    await page.getByRole('button', { name: 'Save changes' }).click()
     await page.keyboard.press('Escape')
     await expect(page).toHaveURL(`${freshDemo.url}/presets`)
     await expect(toast(page)).toHaveCount(0)
@@ -298,7 +301,7 @@ test.describe('at 1280px', () => {
     await page.getByLabel('User name').fill('demo')
     await page.getByLabel('Password').fill('demo-password')
     await page.getByRole('button', { name: 'Log in' }).click()
-    await expect(toast(page)).toContainText('Left Warm evening’s sliders unsaved.')
+    await expect(toast(page)).toContainText('Left Warm evening’s changes unsaved.')
     await toast(page).getByRole('button', { name: 'Undo' }).click()
     await expect(slider(page, 'Shadows')).toHaveValue('40')
   })
@@ -309,19 +312,247 @@ test.describe('at 1280px', () => {
   }) => {
     // A real server refuses only what the app never sends: the refusal is made here.
     await openDefine(page, freshDemo)
-    await page.route('**/api/presets/*/sliders', (route) =>
+    await page.route('**/api/presets/*/look', (route) =>
       route.fulfill({
         status: 503,
         json: { error: { code: 'catalogue_busy', message: 'It is busy.', hint: 'Try again.' } },
       }),
     )
     await moveBy(page, 'Shadows', 2)
-    await page.getByRole('button', { name: 'Save sliders' }).click()
+    await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(page.locator('[data-part="sliders"] [data-part="error"]')).toContainText(
-      'The sliders weren’t saved.',
+      'The changes weren’t saved.',
     )
     await expect(slider(page, 'Shadows')).toHaveValue('40')
-    await expect(page.getByRole('button', { name: 'Save sliders' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+  })
+
+  test('a point pressed onto the curve moves the pictures, and stays after a save and a reload', async ({
+    page,
+    freshDemo,
+  }) => {
+    await openDefine(page, freshDemo)
+    const [lightroom, ours] = await pairs(page).nth(3).locator('[data-part="pair-picture"]').all()
+    const before = [await lightness(page, lightroom!), await lightness(page, ours!)]
+    await slider(page, 'Highlights').fill('-10')
+    await tab(page, 'Curve').click()
+    await expect(page.locator('[data-part="leaves-out"]')).toHaveText(
+      'The line leaves out the sliders: Highlights −10.',
+    )
+    // The histogram is read from the pictures of all six photos.
+    await expect(page.locator('[data-part="tones-before"]')).toHaveAttribute('d', /L/)
+    await expect(page.locator('[data-part="tones-of"]')).toHaveText('all 6 photos')
+
+    // The same press adds the point and drags it, up by a quarter of the graph.
+    const box = (await graph(page).boundingBox())!
+    const at = { x: box.x + box.width / 4, y: box.y + box.height * 0.6 }
+    await page.mouse.move(at.x, at.y)
+    await page.mouse.down()
+    await expect(point(page, 1)).toBeFocused()
+    await page.mouse.move(at.x, at.y - box.height / 4, { steps: 5 })
+    await page.mouse.up()
+    await expect(point(page, 1)).toHaveAttribute('aria-valuetext', /^in 6[345], out 12[6-9]$/)
+    const set = (await point(page, 1).getAttribute('aria-valuetext'))!
+    const lifted = await lightness(page, ours!)
+    expect(lifted).toBeGreaterThan(before[1]! + 20)
+    expect(Math.abs((await lightness(page, lightroom!)) - before[0]!)).toBeLessThan(0.5)
+
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(said(page)).toHaveText('Saved for every photo with Warm evening.')
+    await page.reload()
+    await tab(page, 'Curve').click()
+    await expect(point(page, 1)).toHaveAttribute('aria-valuetext', set)
+    await expect(said(page)).toHaveText('Saved.')
+    await drawn(page)
+    expect(Math.abs((await lightness(page, ours!)) - lifted)).toBeLessThan(0.5)
+
+    await page.keyboard.press('Escape')
+    const [toneIn, toneOut] = set.match(/\d+/g)!
+    await expect(page.locator('[data-part="adjusted"] li')).toHaveText([
+      'Shadows 0',
+      'Midtone contrast 0',
+      'Highlights −10',
+      `Point 1 of 1, ${toneIn} to ${toneOut}`,
+    ])
+  })
+
+  test('an unsaved curve goes back with a toast, and Undo returns to its tab', async ({
+    page,
+    demo,
+  }) => {
+    await openDefine(page, demo)
+    await tab(page, 'Curve').click()
+    await page.getByRole('button', { name: 'Add point' }).click()
+    await expect(point(page, 1)).toBeFocused()
+    await page.keyboard.press('Shift+ArrowUp')
+    await page.keyboard.press('Escape')
+    await expect(toast(page)).toContainText('Left Warm evening’s changes unsaved.')
+    await expect(page.locator('[data-version="ours"]')).toHaveCSS('filter', 'none')
+    await toast(page).getByRole('button', { name: 'Undo' }).click()
+    await expect(tab(page, 'Curve')).toHaveAttribute('aria-selected', 'true')
+    await expect(point(page, 1)).toHaveAttribute('aria-valuetext', 'in 128, out 138')
+    await expect(point(page, 1)).toBeFocused()
+  })
+
+  test('Z takes back one change at a time, on both tabs', async ({ page, demo }) => {
+    await openDefine(page, demo)
+    await slider(page, 'Shadows').fill('20')
+    await tab(page, 'Curve').click()
+    await page.getByRole('button', { name: 'Add point' }).click()
+    // A run of one key is one change, and a drag is one.
+    for (let i = 0; i < 4; i += 1) await page.keyboard.press('ArrowUp')
+    const at = (await point(page, 1).boundingBox())!
+    await page.mouse.move(at.x + 6, at.y + 6)
+    await page.mouse.down()
+    await page.mouse.move(at.x + 30, at.y - 20, { steps: 6 })
+    await page.mouse.up()
+    await expect(point(page, 1)).not.toHaveAttribute('aria-valuetext', 'in 128, out 132')
+    await page.keyboard.press('Backspace')
+    await expect(point(page, 2)).toHaveCount(0)
+    await expect(toast(page)).toContainText('Removed point 1 of 1.')
+    // Clear of the panel, so it covers no button.
+    const hangs = (await toast(page).boundingBox())!
+    const panel = (await page.locator('[data-part="sliders"]').boundingBox())!
+    expect(hangs.x + hangs.width).toBeLessThanOrEqual(panel.x)
+
+    // The button of the toast goes with it, and the point that came back has the focus.
+    await toast(page).getByRole('button', { name: 'Undo' }).click()
+    await expect(point(page, 2)).toHaveCount(1)
+    await expect(toast(page)).toHaveCount(0)
+    await expect(point(page, 1)).toBeFocused()
+    await page.keyboard.press('z')
+    await expect(point(page, 1)).toHaveAttribute('aria-valuetext', 'in 128, out 132')
+    // Also from a number field, for no number has a z.
+    await page.getByRole('spinbutton', { name: 'Point 1 of 1, out' }).focus()
+    await page.keyboard.press('z')
+    await expect(point(page, 1)).toHaveAttribute('aria-valuetext', 'in 128, out 128')
+    await page.keyboard.press('z')
+    await expect(point(page, 2)).toHaveCount(0)
+    await page.keyboard.press('z')
+    await expect(said(page)).toHaveText('No change yet.')
+    await tab(page, 'Sliders').click()
+    await expect(slider(page, 'Shadows')).toHaveValue('0')
+  })
+
+  test('Z in the middle of a drag ends it, and no other point moves', async ({ page, demo }) => {
+    await openDefine(page, demo)
+    await tab(page, 'Curve').click()
+    const box = (await graph(page).boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.6)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.4, { steps: 3 })
+    await expect(point(page, 2)).toHaveCount(1)
+    await page.keyboard.press('z')
+    await expect(point(page, 2)).toHaveCount(0)
+    await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.8, { steps: 3 })
+    await page.mouse.up()
+    await expect(point(page, 1)).toHaveAttribute('aria-valuetext', '255')
+    await expect(said(page)).toHaveText('No change yet.')
+  })
+
+  test('a curve saved in a second tab stays when the first saves its slider', async ({
+    page,
+    context,
+    freshDemo,
+  }) => {
+    await openDefine(page, freshDemo)
+    const other = await context.newPage()
+    await other.goto(page.url())
+    await slider(page, 'Shadows').fill('30')
+    await tab(other, 'Curve').click()
+    await other.getByRole('button', { name: 'Add point' }).click()
+    await other.keyboard.press('Shift+ArrowUp')
+    await other.getByRole('button', { name: 'Save changes' }).click()
+    await expect(said(other)).toHaveText('Saved for every photo with Warm evening.')
+
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(page.locator('#tone-30-0-0-128_138')).toHaveCount(1)
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(said(page)).toHaveText('Saved for every photo with Warm evening.')
+    await page.reload()
+    await expect(slider(page, 'Shadows')).toHaveValue('30')
+    await tab(page, 'Curve').click()
+    await expect(point(page, 1)).toHaveAttribute('aria-valuetext', 'in 128, out 138')
+    await other.close()
+  })
+
+  test('in a low window the panel scrolls by itself and its buttons stay', async ({
+    page,
+    demo,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 600 })
+    await openDefine(page, demo)
+    await tab(page, 'Curve').click()
+    const panel = page.locator('[data-part="sliders"]')
+    const save = page.getByRole('button', { name: 'Save changes' })
+    expect(await panel.evaluate((each) => each.scrollHeight > each.clientHeight)).toBe(true)
+    const footer = (await page.locator('footer').boundingBox())!
+    for (const down of [0, 1000]) {
+      await panel.evaluate((each, top) => each.scrollTo(0, top), down)
+      await expect(save).toBeInViewport({ ratio: 1 })
+      const box = (await save.boundingBox())!
+      expect(box.y + box.height).toBeLessThan(footer.y)
+    }
+    // A control that takes the focus comes out from under the buttons.
+    await page.getByRole('button', { name: 'Add point' }).focus()
+    const add = (await page.getByRole('button', { name: 'Add point' }).boundingBox())!
+    expect(add.y + add.height).toBeLessThanOrEqual((await hold(page).boundingBox())!.y)
+  })
+
+  test('the finer table paints each of the 256 tones as the one of 65 values did', async ({
+    page,
+    demo,
+  }) => {
+    await openDefine(page, demo)
+    for (const [name, to] of [
+      ['Shadows', 45],
+      ['Midtone contrast', -60],
+      ['Highlights', 80],
+    ] as const) {
+      await slider(page, name).fill(String(to))
+    }
+    await expect(page.locator('#tone-45-m60-80')).toHaveCount(1)
+    // One picture with a tone in each column, under the app's filter and under the old table.
+    await page.evaluate(() => {
+      const now = document.getElementById('tone-45-m60-80')!
+      const old = now.cloneNode(true) as Element
+      old.id = 'old-table'
+      for (const each of old.querySelectorAll('[tableValues]')) {
+        const values = each.getAttribute('tableValues')!.split(' ')
+        const few = values.filter((_, at) => at % 4 === 0).map((y) => Number(y).toFixed(4))
+        each.setAttribute('tableValues', few.join(' '))
+      }
+      now.after(old)
+      for (const [row, filter] of [now.id, old.id].entries()) {
+        const canvas = document.createElement('canvas')
+        canvas.id = `tones-${row}`
+        canvas.width = 256
+        canvas.height = 4
+        canvas.style.cssText = `position:fixed;left:0;top:${row * 8}px;z-index:99;filter:url(#${filter})`
+        const context = canvas.getContext('2d')!
+        for (let tone = 0; tone < 256; tone += 1) {
+          context.fillStyle = `rgb(${tone},${tone},${tone})`
+          context.fillRect(tone, 0, 1, 4)
+        }
+        document.body.append(canvas)
+      }
+    })
+    const row = async (at: number): Promise<number[]> => {
+      const shot = await page.screenshot({ clip: { x: 0, y: at * 8 + 1, width: 256, height: 1 } })
+      return page.evaluate(
+        async (data) => {
+          const bitmap = await createImageBitmap(await (await fetch(data)).blob())
+          const context = new OffscreenCanvas(256, 1).getContext('2d')!
+          context.drawImage(bitmap, 0, 0)
+          return [...context.getImageData(0, 0, 256, 1).data].filter((_, i) => i % 4 === 0)
+        },
+        `data:image/png;base64,${shot.toString('base64')}`,
+      )
+    }
+    const [now, old] = [await row(0), await row(1)]
+    expect(new Set(now).size).toBeGreaterThan(150)
+    expect(now).not.toEqual(Array.from({ length: 256 }, (_, tone) => tone))
+    expect(now).toEqual(old)
   })
 
   test('an address with no preset says so', async ({ page, demo }) => {
@@ -379,8 +610,59 @@ test.describe('on a phone', () => {
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true)
     await page.getByRole('button', { name: 'Back to presets' }).tap()
-    await expect(toast(page)).toContainText('Left Warm evening’s sliders unsaved.')
+    await expect(toast(page)).toContainText('Left Warm evening’s changes unsaved.')
     await expect(page.getByRole('link', { name: 'Define preset' })).toBeFocused()
+  })
+
+  test('a finger adds a point and drags it, and the page stays where it is', async ({
+    page,
+    demo,
+  }) => {
+    await page.goto(`${demo.url}/presets`)
+    await page.getByRole('button', { name: /^Warm evening/ }).tap()
+    await page.getByRole('link', { name: 'Define preset' }).tap()
+    await drawn(page)
+    await tab(page, 'Curve').tap()
+    const panel = page.locator('[data-part="sliders"]')
+    const foot = (await panel.boundingBox())!
+    expect(foot.y + foot.height).toBeCloseTo(844, 0)
+    const box = (await graph(page).boundingBox())!
+    const cdp = await page.context().newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: type === 'touchEnd' ? [] : [{ x: box.x + x, y: box.y + box.height - y }],
+      })
+    const scrolled = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('*')].map((each) => each.scrollTop).filter((top) => top > 0),
+      )
+    const was = await scrolled()
+    await touch('touchStart', box.width / 2, box.height / 2)
+    for (const up of [10, 20, 30]) await touch('touchMove', box.width / 2, box.height / 2 + up)
+    await touch('touchEnd')
+    await expect(point(page, 1)).toHaveAttribute('aria-valuetext', /^in 12[78], out 18[4-7]$/)
+    expect(await scrolled()).toEqual(was)
+
+    // 18px beside the point still takes it.
+    const at = (await point(page, 1).boundingBox())!
+    const x = at.x - box.x + at.width / 2 + 18
+    const y = box.y + box.height - at.y - at.height / 2
+    await touch('touchStart', x, y)
+    await touch('touchMove', x, y - 30)
+    await touch('touchEnd')
+    await expect(point(page, 2)).toHaveAttribute('aria-label', 'Lightest tone')
+    await expect(point(page, 1)).toHaveAttribute('aria-valuetext', /^in 12[78], out 12[6-9]$/)
+
+    await page.getByRole('button', { name: 'Remove point' }).tap()
+    await expect(toast(page)).toContainText('Removed point 1 of 1.')
+    const hangs = (await toast(page).boundingBox())!
+    expect(hangs.y + hangs.height).toBeLessThanOrEqual((await panel.boundingBox())!.y)
+    for (const name of ['Add point', 'Reset all', 'Save changes']) {
+      const button = (await page.getByRole('button', { name }).boundingBox())!
+      expect(button.height).toBeGreaterThanOrEqual(36)
+    }
+    expect((await page.getByRole('spinbutton').first().boundingBox())!.height).toBe(44)
   })
 
   test('on its side the panel gives the photos their room', async ({ page, demo }) => {

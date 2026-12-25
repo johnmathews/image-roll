@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
  * The view that defines a preset (components/DefineScreen/README.md, mockup
- * 261225-preset-sliders, B): all of its photos as pairs with three sliders beside them, or one
- * photo large with the sliders under it. The sliders are a choice of look on top of the preset
- * check, which never reads them (ADR-0039).
+ * 261225-preset-sliders, B, and 261225-tone-curve, 1B): all of its photos as pairs with a panel
+ * beside them, or one photo large with the panel under it. The panel has three sliders and a
+ * curve. They are a choice of look on top of the preset check, which never reads them (ADR-0039,
+ * ADR-0041).
  *
  * The address holds the preset's id and the number of the open photo, never a name. Opening a
  * photo adds a step to the browser's history and going to the next one does not, so Back closes
@@ -39,7 +40,7 @@ import * as copy from '@/lib/copy'
 import { serverSays } from '@/lib/failures'
 import { CAPS } from '@/lib/keymap'
 import { type PhotoPlace, photoPlace, proportions } from '@/lib/presets'
-import { ZERO } from '@/lib/tone'
+import { NO_LOOK } from '@/lib/tone'
 import { usePresetsStore } from '@/stores/presets'
 import { useSlidersStore } from '@/stores/sliders'
 
@@ -86,9 +87,13 @@ const ratio = computed(() =>
     : proportions(store.check, preset.value?.photos[photoAt.value]?.name),
 )
 
+/** The room between the photos and the panel, and the least a toast needs above the panel. */
+const BESIDE = 24
+const TOAST = 80
+
 const held = ref(false)
-/** What the pictures show: the sliders, or the preset without them while the button is held. */
-const shown = computed(() => (held.value ? ZERO : sliders.values))
+/** What the pictures show: the look, or the preset without it while the button is held. */
+const shown = computed(() => (held.value ? NO_LOOK : sliders.values))
 /** Two pictures of an open photo, or one. It stays through the photos. */
 const side = ref(true)
 
@@ -206,15 +211,39 @@ const hints = computed<KeyHint[]>(() => {
     { keys: [CAPS.esc], does: copy.keys.back },
     { keys: [paletteKeycap()], does: copy.keys.commands },
   ]
-  if (photoAt.value === null) return app
+  const undo = { keys: [CAPS.z], does: copy.keys.undo }
+  if (photoAt.value === null) return [undo, ...app]
   return [
     { keys: [CAPS.s], does: D.side },
     { keys: [CAPS.f], does: P.keys.flip },
     { keys: [CAPS.l, CAPS.h], does: P.keys.photo },
     { keys: [CAPS.plus, CAPS.minus, CAPS.zero], does: P.keys.zoom },
+    undo,
     ...app,
   ]
 })
+
+/**
+ * How far the toast moves to stand clear of the panel: beside the photos to its left, and above
+ * it where it stands at the foot. Not above a panel that fills the view: there it has no room.
+ */
+const toastClear = ref<{ '--toast-in'?: string; '--toast-up'?: string }>({})
+function clearToast(): void {
+  const box = panel.value?.element?.getBoundingClientRect()
+  const view = scroller.value?.getBoundingClientRect()
+  toastClear.value = {}
+  if (sliders.toast === null || !box || !view) return
+  if (photoAt.value === null && !phone.value) {
+    toastClear.value = { '--toast-in': `${box.width + BESIDE}px` }
+    return
+  }
+  const up = view.bottom - box.top
+  if (up > 0 && up < view.height - TOAST) toastClear.value = { '--toast-up': `${up}px` }
+}
+watch([() => sliders.toast, photoAt, phone, () => sliders.tab], clearToast, { flush: 'post' })
+
+/** The toast is gone, and what its Undo brought back is there after the next render. */
+const focusPanel = (): Promise<void> => nextTick(() => panel.value?.focusFirst())
 
 /** Back on the page: a check may have run since. */
 const onVisible = (): void => {
@@ -223,10 +252,12 @@ const onVisible = (): void => {
 onMounted(() => {
   if (!byUndo && !sliders.undone) toHead()
   store.start()
+  window.addEventListener('resize', clearToast)
   document.addEventListener('visibilitychange', onVisible)
 })
 onBeforeUnmount(() => {
   store.stop()
+  window.removeEventListener('resize', clearToast)
   document.removeEventListener('visibilitychange', onVisible)
   const to = router.currentRoute.value
   if (to.name === 'presets') store.fromDefine = true
@@ -239,11 +270,12 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col" data-part="define-view">
-    <ToneFilter :sliders="preset === null ? null : shown" />
+    <ToneFilter :look="preset === null ? null : shown" />
     <!-- On a phone the panel covers the foot, so a pair that takes the focus stays above it. -->
     <div
       ref="scroller"
-      class="min-h-0 flex-1 overflow-y-auto max-sm:flex max-sm:scroll-pb-84 max-sm:flex-col"
+      class="min-h-0 flex-1 overflow-y-auto max-sm:flex max-sm:scroll-pb-100 max-sm:flex-col sm:[container-type:size]"
+      @scroll.passive="clearToast"
     >
       <header
         class="border-line flex flex-none flex-wrap items-center gap-x-3 gap-y-2 border-b p-3 sm:gap-x-5 sm:px-5"
@@ -299,7 +331,7 @@ onBeforeUnmount(() => {
           :preset="preset"
           :at="photoAt"
           :running="running"
-          :sliders="shown"
+          :look="shown"
           :phone="phone"
           :ratio="ratio"
           @step="step"
@@ -314,7 +346,7 @@ onBeforeUnmount(() => {
             ref="pairs"
             :photos="preset.photos"
             :running="running"
-            :sliders="shown"
+            :look="shown"
             @open="openPhoto"
           />
         </div>
@@ -322,12 +354,14 @@ onBeforeUnmount(() => {
           ref="panel"
           v-model:held="held"
           :preset="preset"
-          :under="photoAt !== null"
+          :shown="shown"
+          :photo="photoAt"
+          :phone="phone"
           @saved="toHead"
         />
       </div>
     </div>
-    <SlidersToast />
+    <div class="contents" :style="toastClear"><SlidersToast @stepped="focusPanel" /></div>
     <ShortcutBar class="hidden sm:flex" :hints="hints" />
   </div>
 </template>

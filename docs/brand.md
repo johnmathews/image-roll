@@ -13,7 +13,7 @@ The direction is Safelight with grease-pencil marks: warm near-black surfaces, o
 
 ## 2. The design system
 
-The design system is a private claude.ai artifact: <https://claude.ai/artifact/PXMu14tLrbx2CHuyHdmbGb>. `brand/design-system/SYSTEM.md` records the same URL. It holds the brand book, the tokens in 2 themes (dark first, then light), 38 components with live previews and guidelines, a cover, and the assets. Agents designing for image-roll read its README first.
+The design system is a private claude.ai artifact: <https://claude.ai/artifact/PXMu14tLrbx2CHuyHdmbGb>. `brand/design-system/SYSTEM.md` records the same URL. It holds the brand book, the tokens in 2 themes (dark first, then light), 41 components with live previews and guidelines, a cover, and the assets. Agents designing for image-roll read its README first.
 
 Its source lives in this repository, at the same paths the artifact uses.
 
@@ -77,3 +77,4 @@ A visual change starts as a mockup and waits for a pick before any code. Each qu
 | [261223-overlay-row-phone](../brand/design-system/mockups/261223-overlay-row-phone/README.md) | Where the overlay's buttons sit on a phone, so that Next shot stays still | A: next and previous straight after the photo, the overlay row and its legend under them (2026-12-23). Built in the shot view |
 | [261225-preset-verdict](../brand/design-system/mockups/261225-preset-verdict/README.md) | How the Presets page says a preset's verdict, and which photos fail (#94, W13) | B: one row of small pictures in the order of the file names, the result under each, and the reasons as a list beside the photo (2026-12-25). Built as PhotoRow in the PresetsScreen ([brand design](brand-design.md) §10, calls 102 to 105) |
 | [261225-preset-sliders](../brand/design-system/mockups/261225-preset-sliders/README.md) | Where the three sliders that set how a preset looks stand (#94, W15) | B: a view of their own with every photo as a pair, and one open photo side by side (2026-12-25). Built as DefineScreen and PhotoPairs, with a WeightSlider that has 0 in the middle and a Button that acts while held ([brand design](brand-design.md) §10, calls 106 to 111) |
+| [261225-tone-curve](../brand/design-system/mockups/261225-tone-curve/README.md) | How a person sets a tone curve with up to 5 points, for a preset and for one photo, and how clipped tones show (#14, W16) | 1B, two tabs, Sliders and Curve, and 2A, a grey picture in the photo's place (2026-12-25). 1B is built on the DefineScreen as ToneCurve, PanelTabs and NumberField ([brand design](brand-design.md) §10, calls 112 to 118). 2A, the black and white points and the Edit view are not built |

@@ -777,6 +777,7 @@ export const shortcuts = {
     viewing: 'Viewing',
     going: 'Going to',
     presets: 'Presets',
+    define: 'Define preset',
     app: 'App',
   },
   /** The notes under a row's name, where a key works on one screen only or does more. */
@@ -800,7 +801,10 @@ export const shortcuts = {
     hold: 'Or hold to look',
     spot: 'At 4×',
     /** S, F, L and H, and the zoom in the view that defines a preset. */
-    defineView: 'In Define preset, with a photo open',
+    defineView: 'With a photo open',
+    /** The arrows on a point of the curve. */
+    onCurve: 'On the curve. With ⇧ by 10',
+    onCurvePoint: 'On the curve',
     zoomed: 'When zoomed',
   },
   none: (query: string): string => `No shortcut matches “${query}”.`,
@@ -1473,9 +1477,9 @@ export const errors = {
     items: ['What it found so far is below.', 'The next run carries on where it stopped.'],
     reason: serverSays,
   }),
-  /** The sliders of a preset weren't saved. They stay as the reader set them. */
+  /** The sliders and the curve of a preset weren't saved. They stay as the reader set them. */
   sliders: (serverSays: string | null): ErrorCopy => ({
-    failed: 'The sliders weren’t saved.',
+    failed: 'The changes weren’t saved.',
     ...(serverSays === null
       ? {
           items: [SERVER_SILENT, 'They are still here, as you set them.'],
@@ -1818,7 +1822,7 @@ export const presets = {
     fail: (n: number): string => (n === 1 ? 'fails' : 'fail'),
     unfinished: 'not finished',
   },
-  /** The mark of a preset with saved sliders, after its count: "13 of 15 · adjusted". */
+  /** The mark of a preset with a saved look, after its count: "13 of 15 · adjusted". */
   adjusted: (count: string): string => (count === '' ? 'adjusted' : `${count} · adjusted`),
   /** "Checked on 2026-12-24 at 14:02" */
   checked: (when: string): string => `Checked on ${when}`,
@@ -1847,12 +1851,12 @@ export const presets = {
   view: {
     group: 'View',
     ours: 'image-roll',
-    /** image-roll's version with the preset's sliders on it. */
+    /** image-roll's version with the preset's sliders and curve on it. */
     adjusted: 'image-roll, adjusted',
     lightroom: 'Lightroom',
     map: 'Difference map',
-    /** The map's tag for an adjusted preset: the check compared the photo without its sliders. */
-    mapWithout: 'Difference map, without the sliders',
+    /** The map's tag for an adjusted preset: the check compared the photo without its look. */
+    mapWithout: 'Difference map, without the changes',
     showLightroom: 'Show Lightroom',
     split: 'Split',
     spot: 'Worst spot',
@@ -1987,12 +1991,15 @@ export const presets = {
     renderingDo: 'The scores and the pictures come by themselves.',
   },
 
-  /** The facts of a preset with saved sliders, which come first. */
+  /** The facts of a preset with a saved look, which come first. */
   adjustedFacts: {
     heading: (preset: string): string => `${preset} is adjusted`,
-    /** "Shadows +20" */
-    item: (slider: string, value: string): string => `${slider} ${value}`,
-    closing: 'The check compared it without the sliders.',
+    /** "Shadows +20", "Darkest tone 30" */
+    item: (part: string, value: string | number): string => `${part} ${value}`,
+    /** A point of the curve: "Point 1 of 2, 72 to 74" */
+    point: (name: string, toneIn: number, toneOut: number): string =>
+      `${name}, ${toneIn} to ${toneOut}`,
+    closing: 'The check compared it without the changes.',
   },
 
   /** The view that defines a preset (components/DefineScreen/README.md). */
@@ -2000,15 +2007,17 @@ export const presets = {
     open: 'Define preset',
     title: (preset: string): string => `Define ${preset}`,
     back: 'Back to presets',
-    which: 'Lightroom above, image-roll with the sliders below. Press a photo to see it large.',
+    which: 'Lightroom above, image-roll with your changes below. Press a photo to see it large.',
     /** A pair's name: "Open DSCF4103, Passes" */
     pair: (photo: string, word: string): string => `Open ${photo}, ${word}`,
     all: 'Show all photos',
     side: 'Side by side',
-    /** Heard when a key brings another photo and the focus stays on the sliders. */
+    /** Heard when a key brings another photo and the focus stays in the panel. */
     came: (photo: string, word: string, place: string): string => `${photo}, ${word}, ${place}`,
-    /** The toast after leaving. Undo goes back to the sliders. */
-    left: (preset: string): string => `Left ${preset}’s sliders unsaved.`,
+    /** The toast after leaving. Undo goes back to the changes. */
+    left: (preset: string): string => `Left ${preset}’s changes unsaved.`,
+    /** The toast after "Reset all". */
+    reset: (preset: string): string => `Reset ${preset}.`,
     /** There is no preset with the address's id, or it is the one with no preset. */
     gone: {
       heading: 'There is no preset to define here',
@@ -2016,12 +2025,10 @@ export const presets = {
       closing: 'Choose one on the Presets page.',
     } satisfies ListCopy,
   },
-  sliders: {
-    heading: 'Sliders',
-    whose: (n: number): string =>
-      n === 1
-        ? 'For its photo, and every photo that gets it later.'
-        : `For all of its ${n} photos, and every photo that gets it later.`,
+  /** The panel that defines a preset: its two tabs, its buttons and what it says. */
+  panel: {
+    label: 'Look',
+    tabs: { sliders: 'Sliders', curve: 'Curve' },
     names: {
       shadows: 'Shadows',
       midtone_contrast: 'Midtone contrast',
@@ -2033,8 +2040,8 @@ export const presets = {
       highlights: 'Left makes the bright parts darker.',
     } satisfies Record<keyof PresetSliders, string>,
     hold: 'Hold to see without',
-    zero: 'Reset to 0',
-    save: 'Save sliders',
+    zero: 'Reset all',
+    save: 'Save changes',
     saving: 'Saving…',
     said: {
       none: 'No change yet.',
@@ -2043,7 +2050,44 @@ export const presets = {
       justSaved: (preset: string): string => `Saved for every photo with ${preset}.`,
     },
     note: (preset: string): string =>
-      `The check compares ${preset} without the sliders. They don’t change its scores, Passes or Fails.`,
+      `For every photo with ${preset}. Its scores, Passes and Fails stay as they are.`,
+  },
+
+  /** The curve (components/ToneCurve/README.md). */
+  curve: {
+    heading: 'Curve',
+    graph: 'Curve, dark tones at the left, light tones at the right',
+    ends: { darkest: 'Darkest tone', lightest: 'Lightest tone' },
+    /** "Point 1 of 3" */
+    point: (at: number, of: number): string => `Point ${at} of ${of}`,
+    /** What a screen reader hears for a point's value. */
+    value: (toneIn: number, toneOut: number): string => `in ${toneIn}, out ${toneOut}`,
+    /** The two number fields, and each one's whole name: "Point 1 of 3, in" */
+    in: 'In',
+    out: 'Out',
+    field: (point: string, side: 'in' | 'out'): string => `${point}, ${side}`,
+    add: 'Add point',
+    remove: 'Remove point',
+    reset: 'Reset curve',
+    /** The toasts of a press that takes something away. */
+    removed: (point: string): string => `Removed ${point.toLowerCase()}.`,
+    didReset: 'Reset the curve.',
+    /** While a slider is not at 0: the line shows the points alone, so a straight one is said. */
+    slidersToo: (moved: readonly string[]): string =>
+      `The line leaves out the sliders: ${moved.join(', ')}.`,
+    before: 'Before',
+    after: 'After',
+    /** Whose tones the histogram counts, when it is not one photo by its name. */
+    all: (n: number, of: number): string =>
+      n === of ? (of === 1 ? 'its photo' : `all ${of} photos`) : `${n} of ${of} photos`,
+    /** Between the two shares: "Clipped 0.4% to black, 0% to white" */
+    clipped: { before: 'Clipped', black: 'to black,', white: 'to white' },
+    /** "0%", "<0.1%", "3.2%", "14%" */
+    share: (percent: number): string => {
+      if (percent === 0) return '0%'
+      if (percent < 0.05) return '<0.1%'
+      return `${percent < 10 ? percent.toFixed(1) : Math.round(percent)}%`
+    },
   },
 
   leftOut: {
@@ -2092,5 +2136,8 @@ export const presets = {
     pan: 'Move the photo',
     define: 'Define preset',
     side: 'Show two pictures or one',
+    undo: 'Undo last change',
+    movePoint: 'Move the chosen point',
+    removePoint: 'Remove the chosen point',
   },
 } as const

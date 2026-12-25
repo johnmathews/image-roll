@@ -13,7 +13,8 @@ export const toastHome = shallowRef<HTMLElement | null>(null)
 /**
  * One sentence about what just changed, with Undo beside it (components/Toast/README.md).
  * One toast at a time, for 8 seconds. It sits at the bottom right of the sheet, above the bar
- * at its foot, and spans the width below 640px. An error is never a toast.
+ * at its foot, and spans the width below 640px. A screen with a panel there moves it clear of the
+ * panel with `--toast-up` and `--toast-in`. An error is never a toast.
  *
  * Reka UI's toast gives the sentence `role="status"`, pauses the 8 seconds while the pointer or
  * focus is on it, and reads it to a screen reader. `type="background"` makes that reading
@@ -59,7 +60,7 @@ const SECONDS = 8
       <!-- A box of no height just above the bar: the toast hangs from its bottom edge. -->
       <div class="relative h-0 flex-none">
         <ToastViewport
-          class="absolute right-3 bottom-3 left-3 m-0 flex list-none flex-col p-0 sm:right-5 sm:left-auto"
+          class="absolute right-3 bottom-[calc(var(--spacing)*3+var(--toast-up,0px))] left-3 m-0 flex list-none flex-col p-0 sm:right-[calc(var(--spacing)*5+var(--toast-in,0px))] sm:left-auto"
         />
       </div>
     </ToastProvider>

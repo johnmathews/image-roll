@@ -47,6 +47,8 @@
   /* The card copy's band (components/CardProgress/README.md): the one exception to one accent. */
   --color-notice: var(--notice);
   --color-on-notice: var(--on-notice);
+  /* The area behind a tone curve (components/ToneCurve/README.md), and nothing else. */
+  --color-histogram: var(--histogram);
   --color-transparent: transparent;
   --color-current: currentColor;
 

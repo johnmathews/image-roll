@@ -1,6 +1,6 @@
 # Catalogue
 
-**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [preference tests](../tests/catalogue/test_preferences.py), [slider tests](../tests/catalogue/test_sliders.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [preference tests](../tests/catalogue/test_preferences.py), [look tests](../tests/catalogue/test_look.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
 
 > Purpose
 >
@@ -23,7 +23,7 @@
 
 ## 2. Tables
 
-Every table is `STRICT`: the four of migration 0001, the three analysis tables of 0002 (§10), the two retired tables of 0004 (§11.5), the `account` table of 0006 (§13), the `preferences` table of 0008 (§14) and the `preset_sliders` table of 0009 (§15). Times are ISO 8601 text in UTC with microseconds, for example `2026-12-12T09:15:49.123456+00:00`, so text order is time order. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3), `0004_retention` made `rolls` and `files` again for the retention stages (§11), `0005_not_in_immich` added one column to `files` (§12), `0006_account` added the `account` table (§13), `0007_rating` added one column to `shots` (§4), `0008_preferences` added the `preferences` table (§14), and `0009_preset_sliders` added the `preset_sliders` table (§15).
+Every table is `STRICT`: the four of migration 0001, the three analysis tables of 0002 (§10), the two retired tables of 0004 (§11.5), the `account` table of 0006 (§13), the `preferences` table of 0008 (§14), the `preset_sliders` table of 0009 and the `preset_curves` table of 0010 (§15). Times are ISO 8601 text in UTC with microseconds, for example `2026-12-12T09:15:49.123456+00:00`, so text order is time order. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3), `0004_retention` made `rolls` and `files` again for the retention stages (§11), `0005_not_in_immich` added one column to `files` (§12), `0006_account` added the `account` table (§13), `0007_rating` added one column to `shots` (§4), `0008_preferences` added the `preferences` table (§14), `0009_preset_sliders` added the `preset_sliders` table and `0010_preset_curves` the `preset_curves` table (§15).
 
 ### 2.1 `rolls`
 
@@ -170,7 +170,7 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 | `password_changed` | `store_password` | nothing | null. `detail` holds the user name. Never the hash (§13) |
 | `password_forgotten` | `forget_password` | nothing | null. `detail` holds the user name of the row it removed (§13) |
 | `preference_changed` | `set_preferences` | nothing | the preference's value before and after, its default where none was set. `detail` holds its `name` (§14) |
-| `preset_sliders_changed` | `set_preset_sliders` | nothing | the three values before and after, for example `shadows 20, midtone_contrast 35, highlights -25`. `detail` holds the `preset` (§15) |
+| `preset_sliders_changed` | `set_preset_look` | nothing | the look before and after: the three sliders, then what its curve has, for example `shadows 20, midtone_contrast 35, highlights -25, darkest 10, point 72 to 74`. The name is from before there was a curve. `detail` holds the `preset` (§15) |
 
 3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the eleven action names above, so an event with one of those names always stands for a real change.
 4. `set_decisions` and `record_upload` also write one event under the name their caller gives, for example the review API's `decision_action` and upload's `upload_succeeded`. They refuse the eleven action names above too.
@@ -226,6 +226,7 @@ with Catalogue.open(settings.catalogue_db) as catalogue:
 | `0007_rating` | adds the column `rating` to `shots` with its `CHECK`, null in every row it keeps: no shot has stars until someone gives them (§4, item 9). A stored `reject` stays as it is. One-way: older code refuses a catalogue at version 7 |
 | `0008_preferences` | adds the table `preferences`, empty, for the reviewer's preferences (§14). No other table changes, and every preference reads as its default until the reviewer sets it. One-way: older code refuses a catalogue at version 8 |
 | `0009_preset_sliders` | adds the table `preset_sliders`, empty, for the sliders that define a preset's look (§15). No other table changes, and no preset is adjusted until somebody saves its sliders. One-way: older code refuses a catalogue at version 9 |
+| `0010_preset_curves` | adds the table `preset_curves`, empty, for the curve of a preset (§15.2). No other table changes, and saved sliders stay as they are. One-way: older code refuses a catalogue at version 10 |
 
 ## 9. Errors
 
@@ -254,7 +255,7 @@ Every error below is an `ImageRollError` with a message and a hint. `CatalogueEr
 | `RollNotRetirableError` | `retire_roll` meets a roll that is not `closed`, or one with a file that is neither `archived` nor `deleted` |
 | `RollNotRemovableError` | `remove_roll` or `check_removable` meets a roll that is past review, or one with a file past `inbox` |
 | `InvalidPreferenceError` | `set_preferences` gets no change, a name that is not a preference, or a value the preference does not take (§14) |
-| `InvalidSlidersError` | `set_preset_sliders` gets a slider too few, one that does not exist, or a value that is no whole number from -100 to 100 (§15) |
+| `InvalidLookError` | `look.checked` gets a look with a part too few, one that does not exist, or a value out of its range or its order (§15.3) |
 
 ## 10. Analysis results
 
@@ -468,13 +469,13 @@ The schema checks no name and no value. `image_roll.catalogue.preferences` names
 4. An empty actor is a fault in the caller and raises `ValueError`.
 5. Retiring or removing a roll leaves the rows alone.
 
-## 15. The sliders of a preset
+## 15. The look of a preset
 
-[ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md): the reviewer sets how a preset looks with three sliders, the same for all of its photos. They stand on top of what the preset check matched ([presets.md](presets.md) §7.6), so nothing of the check is in the catalogue. The review API serves them ([api.md](api.md) §4.19).
+[ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md) and [ADR-0041](adr/0041-a-preset-has-a-tone-curve-after-its-sliders.md): the reviewer sets how a preset looks with three sliders and a tone curve, the same for all of its photos. They stand on top of what the preset check matched ([presets.md](presets.md) §7.6), so nothing of the check is in the catalogue. The review API serves them ([api.md](api.md) §4.19).
 
 ### 15.1 `preset_sliders`
 
-One row per adjusted preset. A preset with no row has all three at 0.
+One row per preset with a slider off 0. A preset with no row has all three at 0.
 
 | Column | Meaning |
 | --- | --- |
@@ -483,11 +484,24 @@ One row per adjusted preset. A preset with no row has all three at 0.
 | `changed_at` | UTC time they were saved |
 | `changed_by` | what saved them: `web` for the app. Never empty |
 
-### 15.2 Methods
+### 15.2 `preset_curves`
 
-1. `preset_sliders()` returns the sliders of every adjusted preset, by name.
-2. `set_preset_sliders(preset, sliders, actor=...)` sets the three of one preset and returns them. All three at 0 removes the row. `sliders.py` names the sliders and their range, and `checked()` makes `Sliders` of what a request holds, or raises `InvalidSlidersError`.
-3. One transaction writes the row and one `preset_sliders_changed` event. Values the preset has already are no change: no row and no event.
+One row per preset with a curve. A preset with no row has a straight line.
+
+| Column | Meaning |
+| --- | --- |
+| `preset` | as in `preset_sliders`. The primary key |
+| `darkest`, `lightest` | what black and white become, a tone from 0 to 255, or null where they stay. The schema refuses `darkest` over `lightest` |
+| `points` | a JSON list of up to 5 pairs, a tone in and a tone out: `[[72, 74], [180, 190]]`. The schema checks that it is a list of 5 at most. `look.py` checks the tones and their order, which no `CHECK` can compare |
+| `changed_at`, `changed_by` | as in `preset_sliders` |
+
+The schema refuses a row with no level and no point.
+
+### 15.3 Methods
+
+1. `preset_looks()` returns the `Look` of every adjusted preset, by name: its sliders and its curve. A stored curve that no request could have saved, which only another tool can write, counts as none and leaves a warning in the log. The other presets and the sliders are read as ever.
+2. `set_preset_look(preset, look, actor=...)` sets both for one preset and returns them. A part that changes nothing has no row, and a part that did not change keeps its row as it was. `look.py` names the parts, their ranges and their order. `checked()` makes a `Look` of what a request holds, or raises `InvalidLookError`.
+3. One transaction writes both rows and one `preset_sliders_changed` event. The look the preset has already is no change: no row and no event. A curve that cannot be read is replaced by any save, and `detail` of the event keeps its text as `unreadable_curve`.
 4. An empty preset name or an empty actor is a fault in the caller and raises `ValueError`.
-5. **A row stays when its preset is in no check.** A folder that comes back under its name has its sliders again. A folder with a new name is a new preset, with none. Two folders whose names differ only in hidden characters have the same name here, so they share their sliders.
+5. **A row stays when its preset is in no check.** A folder that comes back under its name has its look again. A folder with a new name is a new preset, with none. Two folders whose names differ only in hidden characters have the same name here, so they share their look.
 6. Retiring or removing a roll leaves the rows alone.

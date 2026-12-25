@@ -59,6 +59,7 @@ test('? opens the sheet; words and one character narrow it; Esc gives focus back
     'Viewing',
     'Going to',
     'Presets',
+    'Define preset',
     'App',
   ])
 

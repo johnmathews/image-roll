@@ -301,7 +301,7 @@ def write_routes(client: TestClient) -> list[tuple[str, str]]:
 
 def test_the_api_has_the_writes_this_file_expects(reader: TestClient) -> None:
     """The six writes of the review, logging in and out, changing the password, setting a
-    preference, saving a preset's sliders, and a question to the docs.
+    preference, saving a preset's look, and a question to the docs.
 
     The question changes nothing here, and costs the documentation server tokens, so it
     is a POST that only JSON reaches, like a write.
@@ -315,7 +315,7 @@ def test_the_api_has_the_writes_this_file_expects(reader: TestClient) -> None:
         ("POST", "/api/session"),
         ("POST", "/api/tuning/preview"),
         ("PUT", "/api/preferences"),
-        ("PUT", "/api/presets/0123456789abcdef/sliders"),
+        ("PUT", "/api/presets/0123456789abcdef/look"),
         ("PUT", "/api/rolls/anything/decisions"),
         ("PUT", "/api/shots/1/decision"),
         ("PUT", "/api/tuning"),

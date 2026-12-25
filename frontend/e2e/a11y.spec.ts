@@ -307,6 +307,20 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     },
   },
   {
+    name: 'the view that defines a preset, on its Curve tab with a point and a toast',
+    open: async (page, demo) => {
+      await openPresets(page, demo)
+      await page.keyboard.press('a')
+      await page.getByRole('slider', { name: 'Shadows' }).fill('30')
+      await page.getByRole('tab', { name: 'Curve' }).click()
+      await page.getByRole('button', { name: 'Add point' }).click()
+      await page.getByRole('button', { name: 'Add point' }).click()
+      await page.getByRole('button', { name: 'Remove point' }).click()
+      await expect(page.locator('[data-part="tones-before"]')).toHaveAttribute('d', /L/)
+      await expect(page.locator('[data-part="toast"]')).toBeVisible()
+    },
+  },
+  {
     name: 'the view that defines a preset, with a photo open',
     open: async (page, demo) => {
       await openPresets(page, demo)
@@ -1037,6 +1051,11 @@ test.describe('the view that defines a preset', () => {
         expect(await violations(page)).toEqual([])
         expect(await fitsItsWidth(page)).toBe(true)
 
+        await page.getByRole('tab', { name: 'Curve' }).click()
+        await page.getByRole('button', { name: 'Add point' }).click()
+        expect(await violations(page)).toEqual([])
+        expect(await fitsItsWidth(page)).toBe(true)
+
         await page.locator('[data-part="pair"]').first().click()
         await picturesArrived(page)
         expect(await violations(page)).toEqual([])
@@ -1049,7 +1068,7 @@ test.describe('the view that defines a preset', () => {
       }) => {
         await moved(page, demo)
         await setTheme(page, theme)
-        const save = page.getByRole('button', { name: 'Save sliders' })
+        const save = page.getByRole('button', { name: 'Save changes' })
         await save.hover()
         await expect(save).toHaveCSS('opacity', '0.88')
         // A block of the label's colour stands for the inside of a letter, which is smoothed.

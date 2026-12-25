@@ -1,0 +1,33 @@
+<!-- @dsCard group="Controls" height=120 subtitle="The parts of a panel, one at a time" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PanelTabs — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-4) var(--space-6); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; width: 246px; max-width: 100%; }
+  .on-panel { padding: var(--space-3); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-md); }
+  /* PanelTabs: the parts of a panel, one at a time. */
+  .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--space-1); }
+  .tab { position: relative; height: 28px; padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }
+  .tab:hover, .tab[aria-selected="true"] { background: var(--tile); }
+  .tab[aria-selected="true"] { border-color: var(--ink); }
+  @media (max-width: 639px) { .tab { height: 36px; } .tab::after { content: ""; position: absolute; inset: -5px 0; } }
+</style>
+</head>
+<body>
+<div class="row">
+<div class="eg-block"><p class="eg caption">The first part chosen</p><div class="on-panel"><div class="tabs" role="tablist" aria-label="Look"><button class="tab label" type="button" role="tab" aria-selected="true" tabindex="0">Sliders</button><button class="tab label" type="button" role="tab" aria-selected="false" tabindex="-1">Curve</button></div></div></div>
+<div class="eg-block"><p class="eg caption">The second, with focus</p><div class="on-panel"><div class="tabs" role="tablist" aria-label="Look"><button class="tab label" type="button" role="tab" aria-selected="false" tabindex="-1">Sliders</button><button class="tab label is-focus" type="button" role="tab" aria-selected="true" tabindex="0">Curve</button></div></div></div>
+</div>
+<script></script>
+</body>
+</html>

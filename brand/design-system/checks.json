@@ -5,7 +5,7 @@
     "SheetHeader", "ContactSheet", "ShotGroup", "ApproveRoll",
     "ShotTile", "VideoTile", "PhotoTag", "PencilMark", "ShotDetail", "LargeView", "CompositionOverlay",
     "ComparisonView", "PhotoRow", "PhotoPairs", "ScoreMeter", "VerdictTag",
-    "Button", "TextField", "WeightSlider", "Keycap", "ShortcutBar", "PhoneActionBar",
+    "Button", "TextField", "NumberField", "WeightSlider", "ToneCurve", "PanelTabs", "Keycap", "ShortcutBar", "PhoneActionBar",
     "Toast", "EmptyState", "InlineError", "NotInImmich", "ProgressBar",
     "Cover"
   ],
@@ -18,7 +18,8 @@
     ["keep", "canvas", 4.5], ["keep", "panel", 4.5], ["keep", "tile", 4.5],
     ["on-notice", "notice", 4.5], ["notice", "on-notice", 4.5],
     ["on-notice", "control-border", 3.0], ["on-notice", "canvas", 3.0],
-    ["focus", "notice", 3.0]
+    ["focus", "notice", 3.0],
+    ["ink", "histogram", 3.0], ["ink-secondary", "histogram", 3.0]
   ],
   "forbidden_words": [
     "strip", "frame", "develop", "darkroom",

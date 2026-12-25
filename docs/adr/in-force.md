@@ -117,7 +117,9 @@
 
 - A preset has three sliders for its look, Shadows, Midtone contrast and Highlights, from -100 to 100 and the same for all of its photos. The catalogue holds them by the name of the preset's folder. They are a tone curve on the finished picture, after the match: the check never reads them, and saving changes no score or verdict. The browser draws the curve. Rendered photos get it with the Edit view (#14). ([presets.md](../presets.md) §7.6.) (0039)
 
+- After its sliders a preset can have a curve: the level of its darkest and lightest tone, and up to 5 points between them, in whole tones from 0 to 255. Tones never change places. The sliders and the curve are saved together or not at all. The check reads neither. ([presets.md](../presets.md) §7.6.) (0041, which adds to 0039)
+
 - image-roll does not copy Lightroom's local effects, and does not set a photo's black and white points or a tone curve by itself. Both were tried and gained too little or did harm. Black and white points and a curve that a person sets belong to the Edit view (#14). ([matching.md](../matching.md) §4.4.) (0040)
 
-- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039, 0040
+- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039, 0040, 0041
 - **In force in part:** 0034

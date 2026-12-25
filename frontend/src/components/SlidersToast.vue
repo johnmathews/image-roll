@@ -1,10 +1,14 @@
 <script setup lang="ts">
 /**
- * The toast about sliders left unsaved (components/Toast/README.md), on whichever screen the
- * reader went to: each places this above its ShortcutBar. Undo and Z go back to the sliders. On
- * the Presets page Z does so after the toast has gone too, for nothing else there takes Z.
+ * The toast about a preset's look that was left unsaved (components/Toast/README.md), on
+ * whichever screen the reader went to: each places this above its ShortcutBar. Undo and Z go back
+ * to the look. On the Presets page Z does so after the toast has gone too, for nothing else there
+ * takes Z.
+ *
+ * In the view that defines a preset the toast also says what a press took away. Z does what the
+ * toast on screen offers, and with none it takes back the last change, one at a time.
  */
-import { onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { goPending, resolve } from '@/composables/shortcuts'
@@ -14,14 +18,29 @@ import { useSlidersStore } from '@/stores/sliders'
 import UndoToast from './UndoToast.vue'
 
 const props = withDefaults(defineProps<{ always?: boolean }>(), { always: false })
+/** A step back took the toast away that had the focus. The screen knows where it goes. */
+const emit = defineEmits<{ stepped: [] }>()
 
 const sliders = useSlidersStore()
 const sheet = useSheetStore()
 const router = useRouter()
 
-function undo(): void {
+function goBack(): void {
   const back = sliders.undo()
   if (back !== null) void router.push(back)
+}
+/** What Undo and Z do now, or null when there is nothing to take back. */
+const undo = computed(() => {
+  if (sliders.stepToast !== null) return sliders.stepBack
+  if (sliders.toast !== null || (props.always && sliders.canUndo)) return goBack
+  return sliders.canStepBack ? sliders.stepBack : null
+})
+
+function run(pressed: boolean): void {
+  const steps = undo.value === sliders.stepBack
+  const focused = document.activeElement?.closest('[data-part="toast"]') != null
+  undo.value?.()
+  if (steps && (pressed || focused)) emit('stepped')
 }
 
 // One toast at a time: a decision on the sheet is the newer one, and Z is its again.
@@ -34,10 +53,10 @@ watch(
 
 /** Heard before the screen's own keys: on the sheet Z undoes a decision. */
 function onKeydown(event: KeyboardEvent): void {
-  if (goPending.value || !(sliders.toast !== null || (props.always && sliders.canUndo))) return
-  if (resolve({ z: undo }, event) === null) return
+  if (goPending.value || undo.value === null) return
+  if (resolve({ z: undo.value }, event) === null) return
   event.preventDefault()
-  undo()
+  run(false)
 }
 onMounted(() => window.addEventListener('keydown', onKeydown, true))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
@@ -47,7 +66,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
   <UndoToast
     v-if="sliders.toast"
     :toast="sliders.toast"
-    @undo="undo"
+    @undo="run(true)"
     @dismiss="sliders.dismiss($event)"
   />
 </template>

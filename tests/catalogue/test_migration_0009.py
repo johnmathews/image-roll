@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from image_roll.catalogue import db
-from image_roll.catalogue.sliders import Sliders
+from image_roll.catalogue.look import Look
 from image_roll.catalogue.store import Catalogue
 from tests.catalogue.test_db import assert_rows_carried, rows, schema
 from tests.catalogue.test_migration_0004 import (
@@ -126,9 +126,9 @@ def test_a_migrated_catalogue_has_no_sliders_and_takes_some(
 ) -> None:
     with Catalogue.open(db_path) as catalogue:
         assert 9 in catalogue.migrations_applied
-        assert catalogue.preset_sliders() == {}
-        catalogue.set_preset_sliders("Warm", Sliders(20, 35, -25), actor="web")
-        assert catalogue.preset_sliders() == {"Warm": Sliders(20, 35, -25)}
+        assert catalogue.preset_looks() == {}
+        catalogue.set_preset_look("Warm", Look(20, 35, -25), actor="web")
+        assert catalogue.preset_looks() == {"Warm": Look(20, 35, -25)}
         assert catalogue.preferences() == {"depth_colours": "ramp"}
 
 

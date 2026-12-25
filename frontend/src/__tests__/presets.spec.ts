@@ -19,6 +19,7 @@ import {
   stepOf,
   wholeShares,
 } from '@/lib/presets'
+import { NO_LOOK } from '@/lib/tone'
 import { CHECK_POLL_MS, usePresetsStore } from '@/stores/presets'
 import PresetsView from '@/views/PresetsView.vue'
 
@@ -80,7 +81,7 @@ const preset = (
   unjudged: photos.filter((each) => each.result === null).length,
   reason: null,
   hint: null,
-  sliders: name === null ? null : { shadows: 0, midtone_contrast: 0, highlights: 0 },
+  look: name === null ? null : NO_LOOK,
   photos,
   ...why,
 })

@@ -4,7 +4,7 @@
  * `demo` is one server per worker, for tests that only look. `freshDemo` is a new dataset and a
  * new server for one test, for tests that decide, undo or approve, so no test depends on what
  * another left behind. Each dataset is its own copy of the one the run built (demo.ts). A test
- * on `demo` that sends a decision, an undo, an approval or a preset's sliders fails: undoing it
+ * on `demo` that sends a decision, an undo, an approval or a preset's look fails: undoing it
  * does not help,
  * because the test can end before the undo is sent, and the next test then finds a kept shot.
  *

@@ -375,7 +375,7 @@ test('the preset check has the fields the Presets page reads, and serves its fiv
   type Counted = { state: string; count: number; not_passing: number; may_fail: number }
   const presets = check.presets as (Counted & {
     name: string | null
-    sliders: unknown
+    look: unknown
     verdict: string
     photos: Photo[]
   })[]
@@ -400,19 +400,28 @@ test('the preset check has the fields the Presets page reads, and serves its fiv
       'count',
       'hint',
       'id',
+      'look',
       'may_fail',
       'name',
       'not_passing',
       'photos',
       'reason',
       'remarks',
-      'sliders',
       'state',
       'unjudged',
       'verdict',
     ])
-    expect(preset.sliders).toEqual(
-      preset.name === null ? null : { shadows: 0, midtone_contrast: 0, highlights: 0 },
+    expect(preset.look).toEqual(
+      preset.name === null
+        ? null
+        : {
+            shadows: 0,
+            midtone_contrast: 0,
+            highlights: 0,
+            darkest: null,
+            lightest: null,
+            points: [],
+          },
     )
     for (const photo of preset.photos) {
       expect(Object.keys(photo).sort()).toEqual([
