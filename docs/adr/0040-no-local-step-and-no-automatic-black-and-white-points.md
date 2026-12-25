@@ -8,7 +8,7 @@ This is a point-in-time decision record. It is not kept in step with the code.
 
 Lightroom's Highlights and Shadows change a pixel by the brightness of the area around it. image-roll changes the whole photo alike. John asked whether to copy the local effect, and whether black and white points could be set relative to the photo.
 
-Both were tried on John's 15 photos with five presets, each photo judged by the others.
+Both were tried on 15 photos with five presets.
 
 ## 2. Decision
 
@@ -29,9 +29,9 @@ Failures are of 225 pairs. The mean says how many times the limits a photo is at
 | black and white points, told from the two figures of now | 3 | 0.630 |
 | a curve of 3 points, told from the same two figures | 0 | 0.627 |
 
-1. **The local step** helps one preset's worst spots, but not its typical difference. Two of five presets gain on average and three lose. It takes 966 MB for one photo in place of 392 MB, and the preset would need more than a table and a rule.
+1. **The local step** makes two presets better on average and three worse. Of the strong preset's two photos over the limits, one gains and one mostly loses. It takes 966 MB a photo in place of 392 MB, and a preset would need more than a table and a rule.
 2. **Black and white points** do worse or no better.
-3. **The curve's gain** is almost all one photo with one preset, so it is not taken as proven.
+3. **The curve's** fewer failures are one photo at the limit. Its mean gain is within chance.
 
 ## 4. Consequences
 

@@ -9,10 +9,10 @@
 
 ## 2. What was learned
 
-1. **The gap to Lightroom looked more local than it is.** An earlier measurement put up to half of the worst spots down to local effects. Of what a photo's best possible table leaves over, only about 0.25 of 3.2 follows the brightness of the area.
+1. **The gap to Lightroom looked more local than it is.** A first measurement on the same day left up to half of the strong preset's worst spots for local effects: that half no table can reach. Of it, only 0.25 to 0.55 of 3.2 follows the brightness of the area.
 2. **A photo's darkest and lightest parts do not tell where its black and white points belong.** Points told from them failed 22 of 225 pairs, against 3 for the present rule.
 3. **More knowledge of a photo made the app worse on new photos.** It fitted the known ones better. Nine scenes carry two figures and no more.
-4. **The best row of a table can be one photo.** A 3-point curve failed none of 225 pairs, and almost all of its gain was one photo with one preset.
+4. **The best row of a table can be one photo.** A 3-point curve failed none of 225 pairs, where the present rule failed three. Those three were one photo, just over the limit, in three groupings.
 5. **A control helps to read a small gain.** A mirrored picture of the areas, which should tell nothing, gave more than a third of the gain that the real areas did.
 
 The measurements are in [matching.md](../docs/matching.md) §4.4.

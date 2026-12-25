@@ -222,14 +222,17 @@ On 2026-12-25 two larger changes were tried in place of §4.3's, or beside it: a
 1. **The ends of a photo do not tell where its points belong.** Told from the darkest and lightest 2%, they fail seven times as often as the present rule. For the strong preset that is worse than no change at all: 19 failures against 12.
 2. **Told from the two figures in use, they do as well as exposure and contrast**, and no better.
 3. **More figures of a photo learn the photos by heart.** Five percentiles bring the known photos closer (0.546 against 0.569) and fail three times as often on the others. With 9 scenes there is no room for more.
-4. **The 3-point curve looks best and is not proven.** On four more ways to deal the groups and with each scene by itself, its gain by scene is 0.003, with a standard error of 0.003. Almost all of it is one photo with the strong preset, which moves from about 8.5 to 8.1 at the 95th percentile.
+4. **The 3-point curve fails least and is not proven.** Its fewer failures are one photo with the strong preset, which stood just over the limit: its 95th percentile goes from between 8.3 and 8.7 to between 7.4 and 8.1. The mean gets better for all five presets, but by 0.003 only, with a standard error of 0.003 between scenes. That was measured on five other ways to deal the groups.
 
-**A local step.** It makes dark areas lighter and light areas darker, by the brightness of the area around a pixel, taken with an edge-keeping filter. The preset's own Highlights and Shadows set how much.
+**A local step.** It makes dark areas and light areas lighter or darker, by the brightness of the area around a pixel, taken with an edge-keeping filter. The preset's own Shadows and Highlights set which way and how much.
 
-1. **Little of what is left follows the brightness of the area.** With the best table a photo could have by itself, the strong preset still has a 95th percentile of 3.21 on average. Knowing the area's brightness brings that to 2.82, and a mirrored picture of the areas, which should tell nothing, to 3.06. So about 0.25 is real. What causes the rest is not known.
-2. **It helps one preset, in part.** The strong preset's 95th percentile goes from 6.24 to 5.73 on average, but its median from 1.37 to 1.46, and the photo that fails still fails. Over all five presets, two gain on average (0.78 to 0.72 and 0.59 to 0.57) and three lose a little (0.01 to 0.02).
+1. **Little of what is left follows the brightness of the area.** With the best table a photo could have by itself, the strong preset still has a 95th percentile of 3.21 on average. Knowing the area's brightness brings that to 2.82, and a mirrored picture of the areas, which should tell nothing, to 3.06. So about 0.25 is real there. A looser filter, or several sizes of area together, bring it to 0.55 at most. What causes the rest is not known.
+2. **It moves differences more than it removes them.** Over all five presets, two gain on average (0.78 to 0.72 and 0.59 to 0.57) and three lose a little (0.01 to 0.02). For the strong preset the 95th percentile goes from 6.22 to 5.70 on average, and the median from 1.37 to 1.45.
+   - Of its two photos over the limits, one gets clearly better in every way to deal the groups (7.8 to 6.4 in most).
+   - The other gets worse in most of them (8.5 to 8.9).
+   - With the groups in use both pass, with 7.2 and 7.9. The other groupings do not bear that out: 3 pairs fail with the step and 3 without.
 3. **The strength matters.** At one and a half times the preset's own settings 10 pairs fail, and at twice 79.
-4. **No halos were seen** in three crops at full size: a sign, the edge of a shadow, and hair against dark trees. On a made-up edge the largest error was 0.13 stops. A wider filter setting gave up to 0.37.
+4. **No halos were seen** in three crops at full size: a sign, the edge of a shadow, and hair against dark trees. On a made-up edge the largest error was 0.13 stops with the setting used. A looser one, which keeps edges less, gave up to 0.37.
 5. **It costs memory and simplicity.** One photo of 40 MP takes 2.2 s and 966 MB, against 392 MB before the step. A preset would no longer be a table and a rule: the fit, the check, the previews and the render would all need the picture's layout.
 
 **What could change this.** The groups were dealt anew, but always from the same 15 photos and 9 scenes, and only one form of local step was tried. Exports of more scenes would be a real test. The strong preset by itself is where a local step is most worth another look.
