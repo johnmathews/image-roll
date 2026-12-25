@@ -4,7 +4,7 @@
 
 **Status:** open. Round 1 waits for John's picks.
 
-**Link:** none yet.
+**Link:** https://claude.ai/artifact/Hap9wiPeXsZM3E7AA5sGFq (private, created 2026-12-25; slug `864ad2a1-6708-4565-8c7c-2f262e52a368`).
 
 ## Why
 
@@ -52,6 +52,8 @@ The page has one line about this and no drawing.
 - **1C. The JPG stands in.** Tones act on the JPG until the RAW comes. Cost: the change is judged on the wrong picture, and the photo jumps. Presets wait all the same.
 
 **Why A:** the wait starts at the earliest moment, and often passes while the photo is looked at or cropped. A person sees what their own change did. B is the choice if most edits are crops.
+
+**It could join A later:** the server prepares the RAW of every photo marked keep, before Edit opens. Then most photos have no wait. 100 photos take about 50 minutes of its work and 20 GB.
 
 ## 2. Choosing a preset
 
