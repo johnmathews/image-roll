@@ -11,7 +11,7 @@ John asked for a tone curve, and picked option 1B of [the mockup](../../brand/de
 ## 2. Decision
 
 1. A preset's look has six parts: the three sliders, the levels of the darkest and the lightest tone (0 to 255, or none), and up to 5 points (tone in, tone out).
-2. Tones are whole numbers from 0 to 255, and a point's tone in is from 1 to 254. Tones in rise. Tones out never fall, the darkest level first and the lightest last. The server refuses anything else.
+2. Tones are whole numbers from 0 to 255, and a point's tone in is from 2 to 253. Tones in rise. Tones out never fall, the darkest level first and the lightest last. The server refuses anything else.
 3. One request saves all six, in one transaction. A look that changes nothing has no row.
 4. **The sliders act first,** as in ADR-0039. Their 65 values are rounded to 4 places and read at 257 even steps: table `u`, from `a` to `b`.
 5. **Then the curve,** if there is a level or a point. With tones divided by 255:

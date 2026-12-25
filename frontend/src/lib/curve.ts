@@ -9,6 +9,9 @@ import { WHITE, curveAlone, readAt } from './tone'
 
 /** Points between the two ends. The server refuses more. */
 export const MOST_POINTS = 5
+/** The tones in that a point can have. Nearer an end the curve has no room for it. */
+export const LEAST_IN = 2
+export const MOST_IN = WHITE - 2
 /** The least distance between two points from left to right, so that both can be taken. */
 export const GAP = 10
 
@@ -44,8 +47,9 @@ export function moved(look: PresetLook, at: number, x: number, y: number): Prese
 }
 
 /**
- * A new point on the curve, so the picture stays as it is until the point moves: at the tone
- * asked for, or in the middle of the widest gap. Null when there is no room for it.
+ * A new point on the curve: at the tone asked for, or in the middle of the widest gap. Null when
+ * there is no room for it. Its own tone stays as it is. The curve bends anew through all points,
+ * so beside others it can move the tones between them, by up to 23 of 255.
  */
 export function added(look: PresetLook, x?: number): { look: PresetLook; at: number } | null {
   if (look.points.length >= MOST_POINTS) return null

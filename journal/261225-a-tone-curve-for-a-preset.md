@@ -16,6 +16,16 @@
 3. **After an Undo that brings a point back,** the darkest tone was the chosen one. The point that comes back is chosen now. An end-to-end test found it.
 4. **Z and the number fields.** A number field keeps every key for itself in the app's shortcuts. It now leaves the letters to the screen, so Z works there too.
 5. **The toast covered "Save changes".** It stands clear of the panel now.
+6. **What the review found.**
+   1. Z in the middle of a drag made the drag move another point. The drag now ends there.
+   2. A second tab's curve was lost when this tab had moved a slider only. A draft now merges part by part: each slider, and the curve as one.
+   3. One damaged curve in the catalogue stopped the page for all presets. It now counts as none, with a warning in the log.
+   4. A point at tone 1 or 254 was saved and did nothing. The range is now 2 to 253.
+   5. A new point beside others bends the curve a little, by up to 23 of 255 in a search over 2-point curves. The words said it changed nothing.
+7. **What CI found.** On Linux the tap on "Remove point" did nothing after a finger's drag.
+   1. The button got the touch, and Chromium made no click of it. A finger that lifts while it moves is a fling to the browser, also where `touch-action` is none, and the next tap only ends it.
+   2. A finger that rested 50 ms before it lifted had no such trouble, and Chromium on a Mac never had it.
+   3. The graph now prevents `touchstart`, so the browser makes no gesture of a touch there.
 
 ## 3. Open
 

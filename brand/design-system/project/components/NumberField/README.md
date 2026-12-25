@@ -12,6 +12,7 @@ One whole number in a small field, with its name before it.
 
 - A number counts at once, so the photos follow while it is typed.
 - A number with no room, such as one past the next point, counts as the nearest one that has. The field keeps what was typed until the reader leaves it or presses Enter. Then it shows the number that counts.
+- When the number changes in another way, such as by Z, the field shows the new one at once.
 - An empty field changes nothing.
 
 ## States

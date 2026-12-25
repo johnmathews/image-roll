@@ -9,7 +9,7 @@ A curve over the tones of the photos, for the one tone that no slider reaches.
 - **The two ends** are the darkest and the lightest tone. They look like points, and they go up and down only.
 - **The histogram** stands behind the curve. The area is before, in `histogram` with a `control-border` edge. The thin line is after, in `ink-secondary`. A legend names both, and at its right it says whose tones they are: "all 15 photos", or the name of the open one.
 - **What is clipped:** one line gives the share of pure black and pure white after the change, "Clipped 0.4% to black, 1.2% to white". A 4px `ink` bar at either edge of the graph grows with it.
-- **The numbers** of the chosen point stand under that: its name, and two NumberFields, "In" and "Out", from 0 to 255.
+- **The numbers** of the chosen point stand under that: its name, and two NumberFields: "In", from 2 to 253, and "Out", from 0 to 255.
 - **The buttons:** "Add point" and "Remove point", secondary. "Reset curve", quiet, at the right end of the heading, and beside the other two on a phone.
 
 ## What the line leaves out
@@ -24,7 +24,8 @@ The line is the points alone. While a slider is off 0, a sentence under the grap
 ## With a pointer or a finger
 
 - A press takes the nearest point within 14px, or 22px with a finger or on a phone, so a target is 44px wide.
-- A press anywhere else adds a point on the curve at that tone, and the same press drags it. The curve doesn't change until the drag does.
+- A press anywhere else adds a point on the curve at that tone, and the same press drags it. Its own tone stays as it is. Beside other points the curve bends anew through all of them, which can move tones between them by up to 23 of 255.
+- A drag ends when the curve changes in another way, such as Z. The next press starts a new one.
 - With five points, a press takes the nearest one from anywhere.
 
 ## By keyboard and by ear
@@ -41,8 +42,8 @@ The line is the points alone. While a slider is off 0, a sentence under the grap
 | No point and both ends at their own tone | A straight line. "Reset curve" is off |
 | An end is chosen | "In" and "Remove point" are off |
 | Five points | "Add point" is off |
-| A point was removed, or the curve reset | It happens at once. A Toast says so, with Undo |
-| No picture could be read | The graph without a histogram. The curve works |
+| A point was removed, or the curve reset | It happens at once. A Toast says so, with Undo, which puts the focus on the point that came back |
+| No picture is read yet, or none could be | The graph without a histogram, and no line about clipping. The curve works |
 
 ## Never
 

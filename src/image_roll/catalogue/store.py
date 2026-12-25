@@ -34,6 +34,7 @@ How a preset looks, its sliders and its curve, is kept by the preset's name:
 from __future__ import annotations
 
 import json
+import logging
 import math
 import sqlite3
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -56,7 +57,9 @@ from image_roll.catalogue.analysis_models import (
     Suggestion,
 )
 from image_roll.catalogue.db import CatalogueError
-from image_roll.catalogue.look import NO_LOOK, Look
+from image_roll.catalogue.look import LEVELS, NO_LOOK, POINTS, InvalidLookError, Look
+from image_roll.catalogue.look import as_json as look_as_json
+from image_roll.catalogue.look import checked as checked_look
 from image_roll.catalogue.models import (
     CLOSABLE_ROLL_STATES,
     LEGAL_ROLL_MOVES,
@@ -87,6 +90,8 @@ from image_roll.catalogue.models import (
 )
 from image_roll.catalogue.preferences import checked as checked_preferences
 from image_roll.catalogue.preferences import filled as filled_preferences
+
+_logger = logging.getLogger("image_roll.catalogue")
 
 ROLL_CREATED = "roll_created"
 DECISION_CHANGED = "decision_changed"
@@ -1773,7 +1778,22 @@ class Catalogue:
     # The check itself keeps files and has nothing here.
 
     def preset_looks(self) -> dict[str, Look]:
-        """The look of every adjusted preset, by the name of its folder."""
+        """The look of every adjusted preset, by the name of its folder.
+
+        A stored curve that cannot be read counts as none, with a warning in the log, until the
+        next save of its preset replaces it.
+        """
+        looks, unreadable = self._read_looks()
+        for preset, curve in unreadable.items():
+            _logger.warning(
+                "the stored curve of preset %r can't be read and counts as none: %.200s",
+                preset,
+                curve,
+            )
+        return looks
+
+    def _read_looks(self) -> tuple[dict[str, Look], dict[str, str]]:
+        """The looks, and by preset the text of each curve that cannot be read."""
         # One statement, so a save in between can't give the sliders of one look and the curve
         # of another.
         rows = self._select(
@@ -1781,23 +1801,32 @@ class Catalogue:
             "FROM (SELECT preset FROM preset_sliders UNION SELECT preset FROM preset_curves) "
             "LEFT JOIN preset_sliders USING (preset) LEFT JOIN preset_curves USING (preset)"
         )
-        return {row["preset"]: _look(row) for row in rows}
+        looks: dict[str, Look] = {}
+        unreadable: dict[str, str] = {}
+        for row in rows:
+            looks[row["preset"]], curve = _look(row)
+            if curve is not None:
+                unreadable[row["preset"]] = curve
+        return looks, unreadable
 
     def set_preset_look(self, preset: str, look: Look, *, actor: str) -> Look:
         """Set the sliders and the curve of one preset, all of them. Returns them.
 
         One transaction writes both and one ``preset_sliders_changed`` event. A part that
         changes nothing has no row: three sliders at 0, or a curve with no level and no point.
-        A look the preset has already is no change and writes nothing. Whether a check knows the
-        preset is the caller's to ask: a row outlives every check.
+        A look the preset has already is no change and writes nothing, unless its stored curve
+        cannot be read: any save replaces that one, and the event keeps its text.
+        Whether a check knows the preset is the caller's to ask: a row outlives every check.
         """
         _require_actor(actor)
         if not preset.strip():
             raise ValueError("a preset needs a name to have a look")
         now = _now()
         with self._transaction():
-            before = self.preset_looks().get(preset, NO_LOOK)
-            if look == before:
+            looks, unreadable = self._read_looks()
+            before = looks.get(preset, NO_LOOK)
+            lost = unreadable.get(preset)
+            if look == before and lost is None:
                 return look
             if look.sliders != before.sliders:
                 self._connection.execute("DELETE FROM preset_sliders WHERE preset = ?", (preset,))
@@ -1807,7 +1836,7 @@ class Catalogue:
                         "highlights, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?)",
                         (preset, *look.sliders, _timestamp(now), actor),
                     )
-            if look.curve != before.curve:
+            if look.curve != before.curve or lost is not None:
                 self._connection.execute("DELETE FROM preset_curves WHERE preset = ?", (preset,))
                 if look.curve != NO_LOOK.curve:
                     self._connection.execute(
@@ -1827,7 +1856,7 @@ class Catalogue:
                 actor,
                 old=str(before),
                 new=str(look),
-                detail={"preset": preset},
+                detail={"preset": preset} | ({} if lost is None else {"unreadable_curve": lost}),
                 at=now,
             )
         return look
@@ -2469,17 +2498,25 @@ def _retired_file(row: sqlite3.Row) -> RetiredFile:
     )
 
 
-def _look(row: sqlite3.Row) -> Look:
-    """A preset's row of either table alone leaves the other's columns null."""
-    points = json.loads(row["points"] or "[]")
-    return Look(
+def _look(row: sqlite3.Row) -> tuple[Look, str | None]:
+    """A preset's look, and its curve as text when that is one no request could have saved.
+
+    Such a curve counts as none, so it takes no other preset's look away. A preset's row of
+    either table alone leaves the other's columns null.
+    """
+    sliders = Look(
         shadows=row["shadows"] or 0,
         midtone_contrast=row["midtone_contrast"] or 0,
         highlights=row["highlights"] or 0,
-        darkest=row["darkest"],
-        lightest=row["lightest"],
-        points=tuple((tone_in, tone_out) for tone_in, tone_out in points),
     )
+    if row["points"] is None:
+        return sliders, None
+    try:
+        curve = {name: row[name] for name in LEVELS} | {POINTS: json.loads(row["points"])}
+        return checked_look(look_as_json(sliders) | curve), None
+    except (InvalidLookError, ValueError):
+        said = [f"{name} {row[name]}" for name in (*LEVELS, POINTS)]
+        return sliders, ", ".join(said)
 
 
 def _stored_password(row: sqlite3.Row) -> StoredPassword:

@@ -18,6 +18,8 @@ import { useSlidersStore } from '@/stores/sliders'
 import UndoToast from './UndoToast.vue'
 
 const props = withDefaults(defineProps<{ always?: boolean }>(), { always: false })
+/** A step back took the toast away that had the focus. The screen knows where it goes. */
+const emit = defineEmits<{ stepped: [] }>()
 
 const sliders = useSlidersStore()
 const sheet = useSheetStore()
@@ -34,6 +36,13 @@ const undo = computed(() => {
   return sliders.canStepBack ? sliders.stepBack : null
 })
 
+function run(pressed: boolean): void {
+  const steps = undo.value === sliders.stepBack
+  const focused = document.activeElement?.closest('[data-part="toast"]') != null
+  undo.value?.()
+  if (steps && (pressed || focused)) emit('stepped')
+}
+
 // One toast at a time: a decision on the sheet is the newer one, and Z is its again.
 watch(
   () => sheet.toast,
@@ -44,10 +53,10 @@ watch(
 
 /** Heard before the screen's own keys: on the sheet Z undoes a decision. */
 function onKeydown(event: KeyboardEvent): void {
-  const run = undo.value
-  if (goPending.value || run === null || resolve({ z: run }, event) === null) return
+  if (goPending.value || undo.value === null) return
+  if (resolve({ z: undo.value }, event) === null) return
   event.preventDefault()
-  run()
+  run(false)
 }
 onMounted(() => window.addEventListener('keydown', onKeydown, true))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
@@ -57,7 +66,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
   <UndoToast
     v-if="sliders.toast"
     :toast="sliders.toast"
-    @undo="undo?.()"
+    @undo="run(true)"
     @dismiss="sliders.dismiss($event)"
   />
 </template>

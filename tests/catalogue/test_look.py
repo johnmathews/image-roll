@@ -74,9 +74,9 @@ def test_six_parts_are_a_look() -> None:
         ({"darkest": 0, "lightest": 255}, Look(darkest=0, lightest=255)),
         ({"darkest": 255, "lightest": 255}, Look(darkest=255, lightest=255)),
         # A flat part is no fall: every tone out may be the same.
-        ({"darkest": 9, "points": [[1, 9], [254, 9]], "lightest": 9}, None),
+        ({"darkest": 9, "points": [[2, 9], [253, 9]], "lightest": 9}, None),
         ({"points": [[10, 0], [20, 0], [30, 255], [40, 255], [50, 255]]}, None),
-        ({"points": [[1, 0], [2, 1], [254, 255]]}, None),
+        ({"points": [[2, 0], [3, 1], [253, 255]]}, None),
     ],
 )
 def test_a_curve_goes_to_its_ends(curve: dict[str, object], look: Look | None) -> None:
@@ -144,6 +144,9 @@ BAD_CURVES: list[tuple[dict[str, object], str]] = [
     # The two ends stand there.
     ({"points": [[0, 74]]}, "point 1 has 0 in"),
     ({"points": [[255, 255]], "lightest": None}, "point 1 has 255 in"),
+    # So near an end that the curve has no room for it.
+    ({"points": [[1, 74]]}, "point 1 has 1 in"),
+    ({"points": [[254, 255]], "lightest": None}, "from 2 to 253"),
     ({"points": [[10 * n, 10 * n] for n in range(1, 7)]}, "there are 6 points"),
     ({"points": [[72, 74], [72, 90]]}, "point 2 has 72 in, and the one before it 72"),
     ({"points": [[72, 74], [60, 90]]}, "point 2 has 60 in, and the one before it 72"),
@@ -285,6 +288,71 @@ def test_a_failure_part_way_changes_nothing(
     monkeypatch.undo()
 
     assert catalogue.preset_looks() == {"Soft mono": SLIDERS}
+
+
+# --- a curve that nobody could have saved -------------------------------------------------------
+
+
+def corrupt(db_path: Path, points: str, darkest: int | None = None) -> None:
+    """What only another tool can write: the table's own checks let it through."""
+    with closing(sqlite3.connect(db_path, autocommit=True)) as connection:
+        connection.execute(
+            "UPDATE preset_curves SET points = ?, darkest = ? WHERE preset = 'Warm evening'",
+            (points, darkest),
+        )
+
+
+@pytest.mark.parametrize(
+    ("points", "darkest"),
+    [
+        ('["a"]', None),
+        ("[72, 74]", None),
+        ("[[10, null]]", None),
+        ("[[10.5, 20]]", None),
+        ("[[180, 190], [72, 74]]", None),
+        ("[[1, 20]]", None),
+        ("[[72, 74]]", 200),
+    ],
+)
+def test_a_curve_that_cannot_be_read_counts_as_none(
+    catalogue: Catalogue,
+    db_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    points: str,
+    darkest: int | None,
+) -> None:
+    catalogue.set_preset_look("Warm evening", LOOK, actor="web")
+    catalogue.set_preset_look("Soft mono", LOOK, actor="web")
+    corrupt(db_path, points, darkest)
+
+    assert catalogue.preset_looks() == {"Warm evening": SLIDERS, "Soft mono": LOOK}
+
+    (warning,) = caplog.records
+    assert warning.levelname == "WARNING"
+    assert "'Warm evening'" in warning.getMessage()
+    assert "point" in warning.getMessage()
+    # Another preset can still be saved.
+    catalogue.set_preset_look("Soft mono", CURVE, actor="web")
+
+
+@pytest.mark.parametrize("look", [LOOK, SLIDERS])
+def test_a_save_replaces_a_curve_that_cannot_be_read(
+    catalogue: Catalogue, db_path: Path, caplog: pytest.LogCaptureFixture, look: Look
+) -> None:
+    catalogue.set_preset_look("Warm evening", LOOK, actor="web")
+    corrupt(db_path, '["a"]')
+
+    # Also with no curve, which is what the page showed.
+    catalogue.set_preset_look("Warm evening", look, actor="web")
+
+    caplog.clear()
+    assert catalogue.preset_looks() == {"Warm evening": look}
+    assert caplog.records == []
+    assert len(stored_curves(db_path)) == (1 if look.points else 0)
+    assert catalogue.events()[-1].detail == {
+        "preset": "Warm evening",
+        "unreadable_curve": 'darkest None, lightest 240, points ["a"]',
+    }
 
 
 @pytest.mark.parametrize(("preset", "actor"), [(" ", "web"), ("Warm evening", " ")])

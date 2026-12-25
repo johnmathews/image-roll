@@ -15,7 +15,7 @@ import type { Preset, PresetLook } from '@/api/types'
 import * as copy from '@/lib/copy'
 import { drop, dropAll, keep, kept, type Kept } from '@/lib/keptSliders'
 import { type PhotoPlace, photoPlace } from '@/lib/presets'
-import { NO_LOOK, type SliderName, sameLook } from '@/lib/tone'
+import { NO_LOOK, type SliderName, sameCurve, sameLook } from '@/lib/tone'
 import { type Toast, useSheetStore } from '@/stores/sheet'
 
 import { usePresetsStore } from './presets'
@@ -47,10 +47,24 @@ export type PanelTab = 'sliders' | 'curve'
 /** How a reader left the view. A login keeps the sliders for the way back, a logout does not. */
 export type Leaving = 'page' | 'login' | 'logout'
 
-/** A draft against newly saved values: moved sliders stay, and untouched ones take the new. */
+/**
+ * A draft against newly saved values, part by part: each slider is one, and the curve is one, for
+ * its levels and points keep an order together. A part that was moved stays, and an untouched one
+ * takes the new.
+ */
 function settle<D extends Draft>(draft: D, now: PresetLook): D {
-  const moved = !sameLook(draft.look, draft.from)
-  return { ...draft, look: moved ? draft.look : now, from: now }
+  const { look, from } = draft
+  const { darkest, lightest, points } = sameCurve(look, from) ? now : look
+  const slider = (name: SliderName): number => (look[name] === from[name] ? now : look)[name]
+  const settled: PresetLook = {
+    shadows: slider('shadows'),
+    midtone_contrast: slider('midtone_contrast'),
+    highlights: slider('highlights'),
+    darkest,
+    lightest,
+    points,
+  }
+  return { ...draft, look: settled, from: now }
 }
 
 export const useSlidersStore = defineStore('sliders', () => {
@@ -101,7 +115,7 @@ export const useSlidersStore = defineStore('sliders', () => {
       if (own !== undefined && sameLook(own, now)) draft.value = { ...was, from: now }
       else {
         draft.value = settle(was, now)
-        if (draft.value.look !== was.look) {
+        if (!sameLook(draft.value.look, was.look)) {
           justSaved.value = false
           // Steps back would lead to values that nobody chose here.
           forgetSteps()

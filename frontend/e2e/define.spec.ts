@@ -415,9 +415,11 @@ test.describe('at 1280px', () => {
     const panel = (await page.locator('[data-part="sliders"]').boundingBox())!
     expect(hangs.x + hangs.width).toBeLessThanOrEqual(panel.x)
 
-    await page.keyboard.press('z')
+    // The button of the toast goes with it, and the point that came back has the focus.
+    await toast(page).getByRole('button', { name: 'Undo' }).click()
     await expect(point(page, 2)).toHaveCount(1)
     await expect(toast(page)).toHaveCount(0)
+    await expect(point(page, 1)).toBeFocused()
     await page.keyboard.press('z')
     await expect(point(page, 1)).toHaveAttribute('aria-valuetext', 'in 128, out 132')
     // Also from a number field, for no number has a z.
@@ -430,6 +432,48 @@ test.describe('at 1280px', () => {
     await expect(said(page)).toHaveText('No change yet.')
     await tab(page, 'Sliders').click()
     await expect(slider(page, 'Shadows')).toHaveValue('0')
+  })
+
+  test('Z in the middle of a drag ends it, and no other point moves', async ({ page, demo }) => {
+    await openDefine(page, demo)
+    await tab(page, 'Curve').click()
+    const box = (await graph(page).boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.6)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.4, { steps: 3 })
+    await expect(point(page, 2)).toHaveCount(1)
+    await page.keyboard.press('z')
+    await expect(point(page, 2)).toHaveCount(0)
+    await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.8, { steps: 3 })
+    await page.mouse.up()
+    await expect(point(page, 1)).toHaveAttribute('aria-valuetext', '255')
+    await expect(said(page)).toHaveText('No change yet.')
+  })
+
+  test('a curve saved in a second tab stays when the first saves its slider', async ({
+    page,
+    context,
+    freshDemo,
+  }) => {
+    await openDefine(page, freshDemo)
+    const other = await context.newPage()
+    await other.goto(page.url())
+    await slider(page, 'Shadows').fill('30')
+    await tab(other, 'Curve').click()
+    await other.getByRole('button', { name: 'Add point' }).click()
+    await other.keyboard.press('Shift+ArrowUp')
+    await other.getByRole('button', { name: 'Save changes' }).click()
+    await expect(said(other)).toHaveText('Saved for every photo with Warm evening.')
+
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(page.locator('#tone-30-0-0-128_138')).toHaveCount(1)
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(said(page)).toHaveText('Saved for every photo with Warm evening.')
+    await page.reload()
+    await expect(slider(page, 'Shadows')).toHaveValue('30')
+    await tab(page, 'Curve').click()
+    await expect(point(page, 1)).toHaveAttribute('aria-valuetext', 'in 128, out 138')
+    await other.close()
   })
 
   test('in a low window the panel scrolls by itself and its buttons stay', async ({

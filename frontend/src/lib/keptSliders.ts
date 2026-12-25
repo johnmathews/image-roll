@@ -4,7 +4,7 @@
  * browser that keeps nothing loses them in a reload, and nothing else changes.
  */
 import type { PresetLook } from '@/api/types'
-import { MOST_POINTS } from '@/lib/curve'
+import { LEAST_IN, MOST_IN, MOST_POINTS } from '@/lib/curve'
 import { SLIDER_NAMES, SLIDER_RANGE, WHITE } from '@/lib/tone'
 
 /** A look as it stands, and the saved one it started from. */
@@ -14,6 +14,8 @@ export interface Kept {
 }
 
 const KEY = 'image-roll-look:'
+/** Where the release before the curve kept its sliders. Nothing reads them. */
+const OLD_KEY = 'image-roll-sliders:'
 
 const isWhole = (value: unknown, least: number, most: number): value is number =>
   Number.isInteger(value) && (value as number) >= least && (value as number) <= most
@@ -27,7 +29,7 @@ const isPoints = (value: unknown): boolean =>
   value.every((point: unknown, at) => {
     if (!Array.isArray(point) || point.length !== 2) return false
     const [x, y] = point as unknown[]
-    if (!isWhole(x, 1, WHITE - 1) || !isWhole(y, 0, WHITE)) return false
+    if (!isWhole(x, LEAST_IN, MOST_IN) || !isWhole(y, 0, WHITE)) return false
     const before = value[at - 1] as [number, number] | undefined
     return before === undefined || (x > before[0] && y >= before[1])
   })
@@ -73,7 +75,7 @@ export function drop(id: string): void {
 export function dropAll(): void {
   try {
     for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith(KEY)) sessionStorage.removeItem(key)
+      if (key.startsWith(KEY) || key.startsWith(OLD_KEY)) sessionStorage.removeItem(key)
     }
   } catch {
     // Nothing was kept either.

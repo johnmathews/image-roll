@@ -291,7 +291,7 @@ Each row is a call for the owner to confirm or correct.
 | 113 | **The Curve tab says which sliders are moved:** "The line leaves out the sliders: Shadows +20, Highlights −15." | The line is the points alone, so a straight one could pass for an unchanged look. The mockup has no words for it |
 | 114 | **One role is new, `histogram`:** `control-border` at 45% on `panel`, for the area behind the curve | The curve and the thin line hold 3:1 on it, and no hue is added |
 | 115 | **The chosen tab is `tile` with an `ink` border,** and never `accent` | Amber is for the main action. "Save changes" is in the same panel |
-| 116 | **Z takes back one change at a time on the DefineScreen,** and a press that adds a point is one change with its drag. In the mockup it is two | One press of the hand is one step back. The step between would show a point that changes nothing |
+| 116 | **Z takes back one change at a time on the DefineScreen,** and a press that adds a point is one change with its drag. In the mockup it is two | One press of the hand is one step back. The step between would show a point that nobody has moved yet |
 | 117 | **A toast stands clear of a panel:** at its left, or above one at the foot | Its own place covers "Save changes" |
 | 118 | **The clipped share stays in the graph:** one line and a bar at each edge. The mockup's "Clipping" part, with its points and its grey picture, is left out | The line tells what a point did to black and white. The rest needs the picture from before the LUT |
 

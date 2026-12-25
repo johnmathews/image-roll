@@ -273,6 +273,15 @@ describe('leaving', () => {
     expect(sliders.values).toEqual(NO_LOOK)
   })
 
+  it('leaves no draft in the tab at a logout, also none of the release before the curve', async () => {
+    const { sliders } = await opened()
+    move(sliders)
+    sessionStorage.setItem('image-roll-sliders:warm', '{}')
+    sessionStorage.setItem('another', '1')
+    sliders.forgetAll()
+    expect(Object.keys(sessionStorage)).toEqual(['another'])
+  })
+
   it('waits for a save on its way, and says it only when that fails', async () => {
     const { sliders } = await opened()
     for (const kept of [true, false]) {
@@ -436,6 +445,53 @@ describe('another tab saved', () => {
     expect(sliders.values).toEqual(NO_LOOK)
   })
 
+  it('takes each part that nobody moved here, and a save keeps it', async () => {
+    const { sliders } = await opened()
+    sliders.set('shadows', 40)
+    const curve = { darkest: 5, points: [[128, 90]] as PresetLook['points'] }
+    await comes({ ...NO_LOOK, ...curve, shadows: 70, highlights: 10 })
+    const both = { ...NO_LOOK, ...curve, shadows: 40, highlights: 10 }
+    expect(sliders.values).toEqual(both)
+    expect(sliders.saved.shadows).toBe(70)
+    // Z would lead to a look without the other tab's curve.
+    expect(sliders.canStepBack).toBe(false)
+    fake.savePresetLook.mockImplementation(async (_: string, look: PresetLook) => look)
+    await sliders.save()
+    expect(fake.savePresetLook.mock.calls).toEqual([['warm', both]])
+  })
+
+  it('keeps a curve that was moved here whole, and takes the sliders', async () => {
+    const { sliders } = await opened({ ...NO_LOOK, darkest: 20, points: [[100, 100]] })
+    sliders.change({ ...sliders.values, points: [[100, 30]] }, 'press')
+    await comes({ ...NO_LOOK, shadows: 15, darkest: 60, lightest: 200, points: [[90, 95]] })
+    // One part: a level of the other curve could lie past a point of this one.
+    expect(sliders.values).toEqual({
+      ...NO_LOOK,
+      shadows: 15,
+      darkest: 20,
+      points: [[100, 30]],
+    })
+  })
+
+  it('does the same for what was left or kept in the tab, when it comes back', async () => {
+    const { presets, sliders, warm } = await opened()
+    sliders.set('shadows', 40)
+    sliders.leave('page', 'warm', null)
+    await comes({ ...NO_LOOK, points: [[128, 90]] })
+    sliders.undo()
+    sliders.open(warm())
+    expect(sliders.values).toEqual({ ...NO_LOOK, shadows: 40, points: [[128, 90]] })
+
+    // A reload of the page: a new store, and the same tab.
+    setActivePinia(createPinia())
+    fake.getPresets.mockResolvedValue(check({ ...NO_LOOK, highlights: 9, points: [[128, 60]] }))
+    await usePresetsStore().load()
+    const again = useSlidersStore()
+    again.open(usePresetsStore().check!.presets[1]!)
+    expect(again.values).toEqual({ ...NO_LOOK, shadows: 40, highlights: 9, points: [[128, 60]] })
+    expect(presets).not.toBe(usePresetsStore())
+  })
+
   it('leaves them alone while a check does not have their preset', async () => {
     const { sliders } = await opened(LOOK)
     fake.getPresets.mockResolvedValue(check(NO_LOOK, { presets: [preset('none', null)] }))
@@ -463,6 +519,8 @@ const BENT = [
   { points: [[72]] },
   { points: 'none' },
   { points: [10, 20, 30, 40, 50, 60].map((tone) => [tone, tone]) },
+  { points: [[1, 20]] },
+  { points: [[254, 200]] },
   { darkest: 300 },
   { lightest: '9' },
   { darkest: undefined },

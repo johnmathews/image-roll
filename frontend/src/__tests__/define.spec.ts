@@ -416,6 +416,26 @@ describe('the Curve tab', () => {
     expect(document.activeElement).toBe(point(3))
   })
 
+  it('puts the focus on the point that Undo in the toast brings back', async () => {
+    await open('/presets/warm/define', check(CURVED))
+    await toTab('Curve')
+    point(2).focus()
+    await press('Delete')
+    button('Undo').focus()
+    await click(button('Undo'))
+    expect(document.activeElement).toBe(point(2))
+    // By Z too, when the focus is on the toast that goes.
+    await press('Delete')
+    button('Undo').focus()
+    await press('z')
+    expect(document.activeElement).toBe(point(2))
+    // On the Sliders tab there is no point: the first slider has it.
+    await toTab('Sliders')
+    await click(button('Reset all'))
+    await click(button('Undo'))
+    expect(document.activeElement).toBe(slider('shadows'))
+  })
+
   it('takes the curve away with Reset curve and leaves the sliders', async () => {
     await open('/presets/warm/define', check({ ...CURVED, ...SLIDERS }))
     await toTab('Curve')

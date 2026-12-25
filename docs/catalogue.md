@@ -499,9 +499,9 @@ The schema refuses a row with no level and no point.
 
 ### 15.3 Methods
 
-1. `preset_looks()` returns the `Look` of every adjusted preset, by name: its sliders and its curve.
+1. `preset_looks()` returns the `Look` of every adjusted preset, by name: its sliders and its curve. A stored curve that no request could have saved, which only another tool can write, counts as none and leaves a warning in the log. The other presets and the sliders are read as ever.
 2. `set_preset_look(preset, look, actor=...)` sets both for one preset and returns them. A part that changes nothing has no row, and a part that did not change keeps its row as it was. `look.py` names the parts, their ranges and their order. `checked()` makes a `Look` of what a request holds, or raises `InvalidLookError`.
-3. One transaction writes both rows and one `preset_sliders_changed` event. The look the preset has already is no change: no row and no event.
+3. One transaction writes both rows and one `preset_sliders_changed` event. The look the preset has already is no change: no row and no event. A curve that cannot be read is replaced by any save, and `detail` of the event keeps its text as `unreadable_curve`.
 4. An empty preset name or an empty actor is a fault in the caller and raises `ValueError`.
 5. **A row stays when its preset is in no check.** A folder that comes back under its name has its look again. A folder with a new name is a new preset, with none. Two folders whose names differ only in hidden characters have the same name here, so they share their look.
 6. Retiring or removing a roll leaves the rows alone.

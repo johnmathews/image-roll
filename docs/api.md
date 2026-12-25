@@ -900,7 +900,7 @@ A picture is asked for by a result's `key` and a `kind`:
 | --- | --- |
 | `shadows`, `midtone_contrast`, `highlights` | a whole number from -100 to 100 |
 | `darkest`, `lightest` | the tone that black and white become, a whole number from 0 to 255, or `null` to leave it |
-| `points` | a list of up to 5 pairs, a tone in from 1 to 254 and a tone out from 0 to 255, both whole numbers |
+| `points` | a list of up to 5 pairs, a tone in from 2 to 253 and a tone out from 0 to 255, both whole numbers |
 
 1. **All six or none.** A part too few, another name, `2.5`, `"20"` or `true` is `422 preset_look_invalid`, and nothing changes.
    1. **Order.** Each point has a higher tone in than the one before it, and a tone out that is no lower. `darkest` is not over the first point's tone out, `lightest` not under the last one's, and `darkest` not over `lightest`. Else the same `422`.

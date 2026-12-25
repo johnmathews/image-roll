@@ -2,9 +2,10 @@
 /**
  * One whole number in a small field, its name before it (components/NumberField/README.md). What
  * is typed counts at once. When the reader is done, the field shows the number that was taken,
- * which is another one where the typed number has no room.
+ * which is another one where the typed number has no room. It does so at once when the number
+ * changes by anything else, such as Z.
  */
-import { ref } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 
 const props = defineProps<{
   label: string
@@ -19,12 +20,20 @@ const emit = defineEmits<{ change: [value: number] }>()
 
 /** What stands in the field while it is typed in, or null. */
 const typed = ref<string | null>(null)
+/** True until the number that was just typed has come back as the value. */
+let own = false
+watch([() => props.value, () => props.name], () => {
+  if (!own) done()
+})
 
-function input(event: Event): void {
+async function input(event: Event): Promise<void> {
   typed.value = (event.target as HTMLInputElement).value
   const number = Number(typed.value)
   if (typed.value === '' || !Number.isFinite(number)) return
+  own = true
   emit('change', Math.min(props.max, Math.max(props.min, Math.round(number))))
+  await nextTick()
+  own = false
 }
 function done(): void {
   typed.value = null

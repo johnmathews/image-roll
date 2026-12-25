@@ -11,9 +11,9 @@ import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 
 import type { PresetLook } from '@/api/types'
 import * as copy from '@/lib/copy'
-import { added, isEnd, moved, removed, spots, straight } from '@/lib/curve'
+import { LEAST_IN, MOST_IN, added, isEnd, moved, removed, spots, straight } from '@/lib/curve'
 import { type Histogram, outline, topOf } from '@/lib/histogram'
-import { WHITE, curveAlone, hasCurve } from '@/lib/tone'
+import { WHITE, curveAlone, hasCurve, sameCurve } from '@/lib/tone'
 import type { ChangeKind } from '@/stores/sliders'
 
 import AppButton from './AppButton.vue'
@@ -106,7 +106,21 @@ watch(
 )
 
 // ---- By hand --------------------------------------------------------------------------------
-let drag: { id: number; at: number; dx: number; dy: number } | null = null
+/** `look` is the last one that the drag itself asked for. */
+let drag: { id: number; at: number; dx: number; dy: number; look: PresetLook } | null = null
+
+// Z, a reset or another tab's save: the hand holds a point that may be gone or stand elsewhere,
+// so it holds nothing from here until its next press.
+watch(
+  () => props.look,
+  (now) => {
+    if (drag === null || sameCurve(now, drag.look)) return
+    const { id } = drag
+    drag = null
+    if (graph.value?.hasPointerCapture?.(id)) graph.value.releasePointerCapture(id)
+    emit('rest')
+  },
+)
 
 /** Where the pointer is, in tones. It may be outside the graph. */
 function toneAt(event: PointerEvent, box: DOMRect): [x: number, y: number] {
@@ -135,16 +149,16 @@ function pointerDown(event: PointerEvent): void {
     from = made.look.points[at - 1]!
     emit('change', made.look, 'drag')
   }
-  drag = { id: event.pointerId, at, dx: from[0] - x, dy: from[1] - y }
+  const look = made?.look ?? props.look
+  drag = { id: event.pointerId, at, dx: from[0] - x, dy: from[1] - y, look }
   graph.value.setPointerCapture?.(event.pointerId)
   void choose(at)
 }
 function pointerMove(event: PointerEvent): void {
   if (drag === null || event.pointerId !== drag.id || graph.value === null) return
-  // Z in the middle of a drag can take the point away.
-  if (all.value[drag.at] === undefined) return
   const [x, y] = toneAt(event, graph.value.getBoundingClientRect())
-  emit('change', moved(props.look, drag.at, x + drag.dx, y + drag.dy), 'drag')
+  drag.look = moved(props.look, drag.at, x + drag.dx, y + drag.dy)
+  emit('change', drag.look, 'drag')
 }
 function letGo(event: PointerEvent): void {
   if (drag === null || event.pointerId !== drag.id) return
@@ -224,6 +238,8 @@ const KEY = 'inline-flex items-center gap-1'
         </AppButton>
       </div>
       <!-- The room round the graph is for the half of a point that stands on its edge. -->
+      <!-- A finger that lifts while it moves is a fling to the browser, although nothing scrolls
+           here, and Chromium takes the next tap to end it. So no touch here becomes a gesture. -->
       <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -->
       <div
         ref="graph"
@@ -232,6 +248,7 @@ const KEY = 'inline-flex items-center gap-1'
         :aria-label="C.graph"
         :aria-describedby="leavesOut ? 'curve-leaves-out' : undefined"
         data-part="curve-graph"
+        @touchstart.prevent
         @pointerdown="pointerDown"
         @pointermove="pointerMove"
         @pointerup="letGo"
@@ -300,10 +317,14 @@ const KEY = 'inline-flex items-center gap-1'
           >
           <span class="ml-auto max-sm:sr-only" data-part="tones-of">{{ of }}</span>
         </p>
-        <p class="caption" data-part="clipped">
-          {{ C.clipped.before }} <span class="code">{{ clipped.black }}</span> {{ C.clipped.black }}
-          <span class="code">{{ clipped.white }}</span>
-          {{ C.clipped.white }}
+        <!-- Its line stays free while the pictures are read, so nothing under it moves. -->
+        <p class="caption min-h-4" data-part="clipped">
+          <template v-if="after !== null">
+            {{ C.clipped.before }} <span class="code">{{ clipped.black }}</span>
+            {{ C.clipped.black }}
+            <span class="code">{{ clipped.white }}</span>
+            {{ C.clipped.white }}
+          </template>
         </p>
       </div>
     </div>
@@ -315,8 +336,8 @@ const KEY = 'inline-flex items-center gap-1'
           :label="C.in"
           :name="C.field(name, 'in')"
           :value="here[0]"
-          :min="0"
-          :max="WHITE"
+          :min="atEnd ? 0 : LEAST_IN"
+          :max="atEnd ? WHITE : MOST_IN"
           :disabled="atEnd"
           @change="type('in', $event)"
         />

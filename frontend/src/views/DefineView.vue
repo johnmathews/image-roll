@@ -242,6 +242,9 @@ function clearToast(): void {
 }
 watch([() => sliders.toast, photoAt, phone, () => sliders.tab], clearToast, { flush: 'post' })
 
+/** The toast is gone, and what its Undo brought back is there after the next render. */
+const focusPanel = (): Promise<void> => nextTick(() => panel.value?.focusFirst())
+
 /** Back on the page: a check may have run since. */
 const onVisible = (): void => {
   if (document.visibilityState === 'visible') void store.load()
@@ -358,7 +361,7 @@ onBeforeUnmount(() => {
         />
       </div>
     </div>
-    <div class="contents" :style="toastClear"><SlidersToast /></div>
+    <div class="contents" :style="toastClear"><SlidersToast @stepped="focusPanel" /></div>
     <ShortcutBar class="hidden sm:flex" :hints="hints" />
   </div>
 </template>

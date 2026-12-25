@@ -20,6 +20,11 @@ WHITE = 255
 #: How many points a curve has at most, its two ends not counted.
 MOST_POINTS = 5
 
+#: The tones in that a point can have. The two ends stand at 0 and 255, and nearer to them the
+#: curve has no room for a point (ADR-0041 §2 item 5).
+LEAST_IN = 2
+MOST_IN = WHITE - 2
+
 #: One point of a curve: the tone in, the tone out.
 type Point = tuple[int, int]
 
@@ -148,11 +153,10 @@ def _points_fault(points: tuple[Point, ...]) -> str | None:
         return f"there are {len(points)} points, and a curve has {MOST_POINTS} at most"
     before: Point | None = None
     for number, (tone_in, tone_out) in enumerate(points, start=1):
-        # The two ends stand at 0 and 255, and no point stands on them.
-        if not 0 < tone_in < WHITE:
+        if not LEAST_IN <= tone_in <= MOST_IN:
             return (
                 f"point {number} has {tone_in} in, and a point lies between the ends, "
-                f"from 1 to {WHITE - 1}"
+                f"from {LEAST_IN} to {MOST_IN}"
             )
         if not 0 <= tone_out <= WHITE:
             return f"point {number} has {tone_out} out, and no tone from 0 to {WHITE}"

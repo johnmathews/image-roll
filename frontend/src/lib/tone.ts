@@ -30,12 +30,15 @@ export const NO_LOOK: PresetLook = Object.freeze({
 export const hasCurve = ({ darkest, lightest, points }: PresetLook): boolean =>
   darkest !== null || lightest !== null || points.length > 0
 
-export const sameLook = (one: PresetLook, other: PresetLook): boolean =>
-  SLIDER_NAMES.every((name) => one[name] === other[name]) &&
+/** Whether two looks have the same points and levels, whatever their sliders. */
+export const sameCurve = (one: PresetLook, other: PresetLook): boolean =>
   one.darkest === other.darkest &&
   one.lightest === other.lightest &&
   one.points.length === other.points.length &&
   one.points.every(([x, y], at) => x === other.points[at]![0] && y === other.points[at]![1])
+
+export const sameLook = (one: PresetLook, other: PresetLook): boolean =>
+  SLIDER_NAMES.every((name) => one[name] === other[name]) && sameCurve(one, other)
 
 /** True for a look that changes nothing. "No preset" has none at all. */
 export const isPlain = (look: PresetLook | null | undefined): boolean =>

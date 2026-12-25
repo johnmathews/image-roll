@@ -269,6 +269,51 @@ describe('with a pointer', () => {
   })
 })
 
+describe('a finger on the graph', () => {
+  it('is ours alone: the browser makes no fling of it, which would take the next tap', () => {
+    draw(look([[128, 128]]))
+    const touch = new Event('touchstart', { bubbles: true, cancelable: true })
+    points()[1]!.dispatchEvent(touch)
+    expect(touch.defaultPrevented).toBe(true)
+  })
+})
+
+describe('a curve that changes under a drag', () => {
+  const NONE = look([])
+  it.each([
+    ['Z takes the new point away', NONE, NONE, 100],
+    ['Z does so beside another point', look([[179, 179]]), look([[179, 179]]), 100],
+    ['Z goes back to where the point was', look([[128, 128]]), look([[128, 100]]), 128],
+    ['the curve is reset', TWO, NONE, 72],
+  ])('ends the drag: %s', async (_, start, then, x) => {
+    draw(start)
+    await pointer('down', x, 60)
+    await pointer('move', x + 5, 65)
+    state.look = then
+    await nextTick()
+    kinds = []
+    await pointer('move', 150, 102)
+    await pointer('move', 250, 20)
+    expect(state.look).toEqual(then)
+    expect(kinds).toEqual([])
+    // The next press is a drag of its own.
+    await pointer('up', 250, 20)
+    await pointer('down', 0, 0)
+    await pointer('move', 0, 30)
+    expect(state.look.darkest).toBe(30)
+  })
+
+  it('goes on when a slider changes, for the points are the same', async () => {
+    draw(look([[128, 128]]))
+    await pointer('down', 128, 128)
+    await pointer('move', 128, 140)
+    state.look = { ...state.look, shadows: 20 }
+    await nextTick()
+    await pointer('move', 128, 150)
+    expect(state.look).toEqual(look([[128, 150]], { shadows: 20 }))
+  })
+})
+
 describe('with the keyboard', () => {
   it('moves the point that has the focus by 1, and by 10 with ⇧', async () => {
     draw(TWO)
@@ -361,6 +406,56 @@ describe('with the buttons and the numbers', () => {
     points()[0]!.focus()
     await nextTick()
     expect(fields().map((each) => each.disabled)).toEqual([true, false])
+  })
+})
+
+describe('a number that changes while its field has the focus', () => {
+  it('shows the new one, and what is typed only until then', async () => {
+    draw(look([[128, 128]]))
+    const [, toneOut] = fields() as [HTMLInputElement, HTMLInputElement]
+    await type(toneOut, '150')
+    expect(toneOut.value).toBe('150')
+    // Z, from the field.
+    state.look = look([[128, 128]])
+    await nextTick()
+    expect(toneOut.value).toBe('128')
+    // Another part of the look says nothing about this field.
+    await type(toneOut, '')
+    state.look = { ...state.look, shadows: 20 }
+    await nextTick()
+    expect(toneOut.value).toBe('')
+    // Past the end: the field keeps it, though another number was taken.
+    await type(toneOut, '2')
+    await type(toneOut, '29')
+    await type(toneOut, '299')
+    expect(toneOut.value).toBe('299')
+    expect(state.look.points).toEqual([[128, 255]])
+  })
+})
+
+describe('the line about what is clipped', () => {
+  const said = async (after: ReturnType<typeof count> | null): Promise<string> => {
+    app = mount(ToneCurve, {
+      props: {
+        look: NO_LOOK,
+        phone: false,
+        before: after,
+        after,
+        of: '0 of 15 photos',
+        leavesOut: '',
+        wide: false,
+      },
+      attachTo: document.body,
+    })
+    await nextTick()
+    return part('clipped').textContent!.trim().replace(/\s+/g, ' ')
+  }
+  it('says nothing while no picture is read', async () => {
+    expect(await said(null)).toBe('')
+  })
+  it('says the shares of the pictures that are', async () => {
+    const found = count([Uint8ClampedArray.from([0, 0, 0, 255, 9, 9, 9, 255])], null)
+    expect(await said(found)).toBe('Clipped 50% to black, 0% to white')
   })
 })
 
