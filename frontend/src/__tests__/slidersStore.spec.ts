@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/client'
-import type { Preset, PresetCheck, PresetSliders } from '@/api/types'
+import type { Preset, PresetCheck, PresetPhoto, PresetSliders } from '@/api/types'
 import { ZERO } from '@/lib/tone'
 import { usePresetsStore } from '@/stores/presets'
 import { useSlidersStore } from '@/stores/sliders'
@@ -17,6 +17,14 @@ vi.mock('@/api/client', async (original) => ({
 
 const LOOK: PresetSliders = { shadows: 20, midtone_contrast: 35, highlights: -25 }
 
+const photo = (name: string): PresetPhoto => ({
+  name,
+  state: 'waiting',
+  badly: false,
+  reason: null,
+  hint: null,
+  result: null,
+})
 const preset = (id: string, sliders: PresetSliders | null = ZERO): Preset => ({
   id,
   name: sliders === null ? null : `Preset ${id}`,
@@ -30,7 +38,7 @@ const preset = (id: string, sliders: PresetSliders | null = ZERO): Preset => ({
   reason: null,
   hint: null,
   sliders,
-  photos: [],
+  photos: ['P1', 'P2', 'P3'].map(photo),
 })
 const check = (warm: PresetSliders = ZERO, more: Partial<PresetCheck> = {}): PresetCheck => ({
   folder: 'lightroom-exports',
@@ -71,6 +79,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
   fake.getPresets.mockReset()
   fake.savePresetSliders.mockReset()
+  sessionStorage.clear()
 })
 
 describe('the sliders of a preset', () => {
@@ -171,7 +180,7 @@ describe('leaving', () => {
   it('puts unsaved sliders back and says so, and Undo returns to them and their photo', async () => {
     const { sliders, warm } = await opened()
     move(sliders)
-    sliders.leave('page', 'warm', 3)
+    sliders.leave('page', 'warm', { at: 2, name: 'P3' })
     expect(sliders.toast).toMatchObject({ text: 'Left Preset warm’s sliders unsaved.', undo: true })
     expect(warm().sliders).toEqual(ZERO)
 
@@ -230,6 +239,17 @@ describe('leaving', () => {
     expect(sliders.values).toEqual(LOOK)
   })
 
+  it('says so when a login leads to another preset', async () => {
+    const { presets, sliders } = await opened()
+    move(sliders)
+    sliders.leave('login', 'warm', null)
+    sliders.open(presets.check!.presets[2]!)
+    expect(sliders.values).toEqual(ZERO)
+    expect(sliders.toast?.text).toBe('Left Preset warm’s sliders unsaved.')
+    sliders.undo()
+    expect(sliders.values).toEqual(LOOK)
+  })
+
   it('forgets them when the reader logs out', async () => {
     const { sliders, warm } = await opened()
     move(sliders)
@@ -257,6 +277,215 @@ describe('leaving', () => {
         sliders.open(usePresetsStore().check!.presets[1]!)
       } else expect(sliders.toast?.undo).toBe(true)
     }
+  })
+})
+
+describe('leaving while a save is on its way', () => {
+  const LATER: PresetSliders = { ...LOOK, shadows: 60 }
+  const sending = async () => {
+    const all = await opened()
+    move(all.sliders)
+    const sent = later<PresetSliders>()
+    fake.savePresetSliders.mockReturnValueOnce(sent.promise)
+    const saving = all.sliders.save()
+    return { ...all, sent, saving }
+  }
+
+  it.each([
+    ['moved on', LATER],
+    // Back at what was saved before: the save on its way makes it a change.
+    ['put back to 0', ZERO],
+  ])('offers Undo for a slider that was %s after the save', async (_, to) => {
+    const { sliders, sent, saving, warm } = await sending()
+    move(sliders, to)
+    sliders.leave('page', 'warm', null)
+    expect(sliders.toast).toBeNull()
+    sent.answer(LOOK)
+    await saving
+    expect(warm().sliders).toEqual(LOOK)
+    expect(sliders.toast?.text).toBe('Left Preset warm’s sliders unsaved.')
+    sliders.undo()
+    sliders.open(warm())
+    expect(sliders.values).toEqual(to)
+    expect(sliders.changed).toBe(true)
+  })
+
+  it.each([true, false])('loses neither of two presets when the save works: %s', async (kept) => {
+    const { presets, sliders, sent, saving } = await sending()
+    sliders.leave('page', 'warm', null)
+    sliders.open(presets.check!.presets[2]!)
+    // Another preset's save does not keep this one waiting.
+    expect(sliders.saving).toBe(false)
+    sliders.set('shadows', 5)
+    sliders.leave('page', 'mono', null)
+    expect(sliders.toast?.text).toBe('Left Preset mono’s sliders unsaved.')
+    if (kept) sent.answer(LOOK)
+    else sent.fail(REFUSED)
+    await saving
+    if (!kept) {
+      expect(sliders.toast?.text).toBe('Left Preset warm’s sliders unsaved.')
+      expect(sliders.undo()).toMatchObject({ params: { id: 'warm' } })
+      expect(sliders.values).toEqual(LOOK)
+      sliders.leave('page', 'warm', null)
+      sliders.dismiss(sliders.toast!.id)
+    }
+    expect(sliders.toast?.text).toBe('Left Preset mono’s sliders unsaved.')
+    expect(sliders.undo()).toMatchObject({ params: { id: 'mono' } })
+    expect(sliders.values).toEqual({ ...ZERO, shadows: 5 })
+  })
+
+  it('saves a second preset while the first is on its way', async () => {
+    const { presets, sliders, sent, saving } = await sending()
+    sliders.leave('page', 'warm', null)
+    sliders.open(presets.check!.presets[2]!)
+    sliders.set('shadows', 5)
+    fake.savePresetSliders.mockResolvedValueOnce({ ...ZERO, shadows: 5 })
+    await sliders.save()
+    expect(sliders.justSaved).toBe(true)
+    sent.answer(LOOK)
+    await saving
+    expect(presets.check!.presets.map((each) => each.sliders?.shadows)).toEqual([undefined, 20, 5])
+    expect(sliders.toast).toBeNull()
+  })
+
+  it.each([true, false])('has them as they stood on the way back: %s', async (kept) => {
+    const { sliders, sent, saving, warm } = await sending()
+    sliders.leave('page', 'warm', null)
+    sliders.open(warm())
+    expect(sliders.values).toEqual(LOOK)
+    expect(sliders.saving).toBe(true)
+    if (kept) sent.answer(LOOK)
+    else sent.fail(REFUSED)
+    await saving
+    expect(sliders.values).toEqual(LOOK)
+    expect(sliders.changed).toBe(!kept)
+    expect(sliders.saveError).toBe(kept ? null : REFUSED)
+    expect(sliders.toast).toBeNull()
+  })
+
+  it('keeps a slider put back to 0 on the page while the save was on its way', async () => {
+    const { sliders, sent, saving } = await sending()
+    sliders.zero()
+    sent.answer(LOOK)
+    await saving
+    expect(sliders.values).toEqual(ZERO)
+    expect(sliders.saved).toEqual(LOOK)
+    expect(sliders.changed).toBe(true)
+  })
+})
+
+describe('another tab saved', () => {
+  const NEW: PresetSliders = { shadows: 70, midtone_contrast: 0, highlights: 0 }
+  const comes = async (saved: PresetSliders) => {
+    fake.getPresets.mockResolvedValue(check(saved))
+    await usePresetsStore().load()
+  }
+
+  it('gives untouched sliders the new values, with nothing to save', async () => {
+    const { sliders } = await opened(LOOK)
+    await comes(NEW)
+    expect(sliders.values).toEqual(NEW)
+    expect(sliders.changed).toBe(false)
+  })
+
+  it('leaves moved ones as they stand, against the new values', async () => {
+    const { sliders } = await opened()
+    move(sliders)
+    await comes(NEW)
+    expect(sliders.values).toEqual(LOOK)
+    expect(sliders.saved).toEqual(NEW)
+    expect(sliders.changed).toBe(true)
+    // Put back to the first values they are still moved: what is saved is another.
+    move(sliders, ZERO)
+    await comes(NEW)
+    expect(sliders.values).toEqual(ZERO)
+  })
+
+  it('leaves them alone while a check does not have their preset', async () => {
+    const { sliders } = await opened(LOOK)
+    fake.getPresets.mockResolvedValue(check(ZERO, { presets: [preset('none', null)] }))
+    await usePresetsStore().load()
+    expect(sliders.values).toEqual(LOOK)
+  })
+})
+
+describe('a reload', () => {
+  /** The page loads again: new stores, and the tab's own storage. */
+  const reload = async (saved: PresetSliders = ZERO) => {
+    setActivePinia(createPinia())
+    return opened(saved)
+  }
+
+  it('has unsaved sliders as they stood', async () => {
+    move((await opened()).sliders)
+    const { sliders } = await reload()
+    expect(sliders.values).toEqual(LOOK)
+    expect(sliders.changed).toBe(true)
+  })
+
+  it.each<[string, (store: ReturnType<typeof useSlidersStore>) => unknown]>([
+    ['were saved', (store) => store.save()],
+    ['were left', (store) => store.leave('page', 'warm', null)],
+    ['were there at a logout', (store) => store.leave('logout', 'warm', null)],
+    ['waited for a login that a logout followed', (store) => store.forgetAll()],
+    ['were put back', (store) => move(store, ZERO)],
+  ])('has the saved values when they %s', async (_, end) => {
+    fake.savePresetSliders.mockResolvedValue(LOOK)
+    const { sliders } = await opened()
+    move(sliders)
+    await end(sliders)
+    expect(sessionStorage).toHaveLength(0)
+    expect((await reload()).sliders.changed).toBe(false)
+  })
+
+  it('has them after a session ended and the page loaded again', async () => {
+    const { sliders } = await opened()
+    move(sliders)
+    sliders.leave('login', 'warm', null)
+    sliders.forgetLeft()
+    expect((await reload()).sliders.values).toEqual(LOOK)
+  })
+
+  it('compares them with what is saved now', async () => {
+    move((await opened()).sliders)
+    const now = { ...ZERO, shadows: 9 }
+    const { sliders } = await reload(now)
+    expect(sliders.values).toEqual(LOOK)
+    expect(sliders.saved).toEqual(now)
+  })
+
+  it.each(['no JSON', '{}', '{"sliders":{"shadows":900},"from":{}}', 'null'])(
+    'takes nothing from a kept %s',
+    async (odd) => {
+      move((await opened()).sliders)
+      const [at] = Object.keys(sessionStorage)
+      sessionStorage.setItem(at!, odd)
+      expect((await reload(LOOK)).sliders.values).toEqual(LOOK)
+      expect((await reload(ZERO)).sliders.values).toEqual(ZERO)
+    },
+  )
+
+  it('works in a browser that keeps nothing', async () => {
+    const no = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full')
+    })
+    const { sliders } = await opened()
+    move(sliders)
+    expect(sliders.values).toEqual(LOOK)
+    no.mockRestore()
+  })
+})
+
+describe('Undo after a newer check', () => {
+  it('returns to the photo by its name', async () => {
+    const { presets, sliders } = await opened()
+    move(sliders)
+    sliders.leave('page', 'warm', { at: 2, name: 'P3' })
+    const now = check()
+    now.presets[1]!.photos.unshift(photo('P0'))
+    fake.getPresets.mockResolvedValue(now)
+    await presets.load()
+    expect(sliders.undo()).toMatchObject({ query: { photo: '4' } })
   })
 })
 

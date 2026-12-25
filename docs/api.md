@@ -874,7 +874,7 @@ A picture is asked for by a result's `key` and a `kind`:
 | --- | --- |
 | `ours`, `lightroom` | a JPEG of each version, both of one size and laid on one another |
 | `small` | a JPEG of the whole of `ours`, as large as fits 252 by 168 pixels: the page shows it at 84 by 56, and a phone has 3 pixels to a point |
-| `ours-reduced`, `lightroom-reduced` | a JPEG of the whole of `ours` or `lightroom`, 960 pixels on the long side at most, for the view of all photos. The server makes it from the stored picture when it is asked for, and stores nothing. About 0.15 MB in place of 1.5 MB, in about 40 ms |
+| `ours-reduced`, `lightroom-reduced` | a JPEG of the whole of `ours` or `lightroom`, 960 pixels on the long side at most, for the view of all photos. The server makes it from the stored picture when it is asked for, and stores nothing. About 0.15 MB in place of 1.5 MB, in about 30 ms on a laptop. Two are made at once and other requests wait, which keeps 30 of them to about 20 MB of memory |
 | `seen`, `over` | a PNG that is opaque where the score is over `limits.typical` and at most `limits.worst`, and where it is over that |
 
 1. **Names are data.** The name of a preset or a photo is what somebody called a folder or a file. It stands in the JSON and never in an address, and a character that no text can hold is replaced.

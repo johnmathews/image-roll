@@ -19,6 +19,7 @@ import {
 import { onLoginRequired } from '@/api/client'
 import * as copy from '@/lib/copy'
 import { useSessionStore } from '@/stores/session'
+import { useSlidersStore } from '@/stores/sliders'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -120,7 +121,9 @@ export const typingKept = ref(false)
  * did not confirm leaves the reader where they are, and the session store says why.
  */
 export async function logOut(on: Router = router): Promise<void> {
-  if (await useSessionStore().logOut()) await on.push({ name: 'login' })
+  if (!(await useSessionStore().logOut())) return
+  useSlidersStore().forgetAll()
+  await on.push({ name: 'login' })
 }
 
 const PAGE_TITLES: Partial<Record<string, string>> = {

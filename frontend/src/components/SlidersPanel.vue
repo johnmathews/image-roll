@@ -57,7 +57,11 @@ async function zero(): Promise<void> {
 
 async function save(): Promise<void> {
   await store.save()
-  if (store.justSaved) emit('saved')
+  if (!store.justSaved) return
+  // A slow answer finds the reader on another slider, and leaves them there.
+  const active = document.activeElement
+  const onSave = active instanceof HTMLElement && active.dataset.act === 'save'
+  if (onSave || active === null || active === document.body) emit('saved')
 }
 
 const PLACE = {
@@ -122,6 +126,7 @@ const HEARD = 'max-sm:sr-only'
         size="tool"
         :busy="store.saving"
         :disabled="!store.changed && !store.saving"
+        data-act="save"
         @click="save"
       >
         {{ S.save }}

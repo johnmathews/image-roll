@@ -28,7 +28,7 @@ function undo(): void {
 watch(
   () => sheet.toast,
   (newer) => {
-    if (newer !== null && sliders.toast !== null) sliders.dismiss(sliders.toast.id)
+    if (newer !== null && sliders.toast !== null) sliders.giveWay()
   },
 )
 

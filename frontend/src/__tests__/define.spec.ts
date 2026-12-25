@@ -168,6 +168,7 @@ const pictures = (kind: string): HTMLImageElement[] => [
 const filters = (kind: string): string[] => pictures(kind).map((each) => each.style.filter)
 
 beforeEach(() => {
+  sessionStorage.clear()
   setActivePinia(createPinia())
   fake.getPresets.mockReset()
   fake.savePresetSliders.mockReset()
@@ -266,6 +267,21 @@ describe('the panel', () => {
     expect(said(one('define-title'))).toBe('Define Warm evening Passes 2 of 3 · adjusted')
     expect(document.activeElement).toBe(one('define-title'))
     expect(button('Save sliders').disabled).toBe(true)
+  })
+
+  it('leaves the focus on a slider when a slow save ends', async () => {
+    let answer!: (saved: PresetSliders) => void
+    fake.savePresetSliders.mockReturnValueOnce(new Promise((done) => (answer = done)))
+    await open('/presets/warm/define')
+    await moveAll()
+    const save = button('Save sliders')
+    save.focus()
+    await click(save)
+    slider('highlights').focus()
+    answer(LOOK)
+    await flushPromises()
+    expect(said(one('sliders-said'))).toBe('Saved for every photo with Warm evening.')
+    expect(document.activeElement).toBe(slider('highlights'))
   })
 
   it('sets all three to 0 and saves nothing, and the focus goes to a slider', async () => {
@@ -418,6 +434,37 @@ describe('one photo open', () => {
     expect(pictures('ours')).toHaveLength(1)
   })
 
+  describe('when a newer check comes', () => {
+    /** The photos of Warm evening in the newer check. */
+    const comes = async (change: (photos: PresetPhoto[]) => PresetPhoto[]): Promise<void> => {
+      const now = check()
+      now.presets[1]!.photos = change(now.presets[1]!.photos)
+      fake.getPresets.mockResolvedValue(now)
+      await usePresetsStore().load()
+      await flushPromises()
+    }
+
+    it('stays open by its name, and the address follows', async () => {
+      await open('/presets/warm/define?photo=2')
+      await press('+')
+      await comes((photos) => [photo('DSCF4099', 'passes', 'e'), ...photos])
+      expect(said(one('open-title'))).toBe('DSCF4108 Passes')
+      expect(router.currentRoute.value.fullPath).toBe('/presets/warm/define?photo=3')
+      expect(said(one('zoom'))).toBe('2×')
+      ;(document.activeElement as HTMLElement).blur()
+      await press('h')
+      expect(said(one('open-title'))).toBe('DSCF4103 Passes')
+    })
+
+    it('gives way to the pairs when it is gone', async () => {
+      await open('/presets/warm/define?photo=2')
+      await comes((photos) => [photos[0]!, photos[2]!])
+      expect(all('pair')).toHaveLength(2)
+      expect(router.currentRoute.value.fullPath).toBe('/presets/warm/define')
+      expect(document.activeElement).toBe(one('define-title'))
+    })
+  })
+
   it.each(['0', '4', '1.5', 'x', ''])('shows all photos for the photo %s', async (odd) => {
     await open(`/presets/warm/define?photo=${odd}`)
     expect(all('pair')).toHaveLength(3)
@@ -445,6 +492,17 @@ describe('leaving', () => {
     expect(usePresetsStore().preset?.id).toBe('mono')
     expect(document.activeElement).toBe(button('Define preset'))
     expect(all('toast')).toHaveLength(0)
+  })
+
+  it('starts at the title again after an Undo inside the view', async () => {
+    await open('/presets/warm/define')
+    await moveAll()
+    await go('/presets/mono/define')
+    await click(button('Undo'))
+    expect(document.activeElement).toBe(slider('shadows'))
+    await go('/')
+    await go('/presets/mono/define')
+    expect(document.activeElement).toBe(one('define-title'))
   })
 
   it('undoes with Z on the Presets page, also after the toast has gone', async () => {

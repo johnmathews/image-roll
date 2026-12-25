@@ -167,6 +167,37 @@ test.describe('at 1280px', () => {
     await expect(slider(page, 'Shadows')).toHaveValue('20')
   })
 
+  test('a reload keeps unsaved sliders, and a second tab’s save reaches the first', async ({
+    page,
+    context,
+    freshDemo,
+  }) => {
+    await openDefine(page, freshDemo)
+    await moveBy(page, 'Shadows', 2)
+    await page.reload()
+    await expect(slider(page, 'Shadows')).toHaveValue('40')
+    await expect(said(page)).toHaveText('Not saved yet.')
+
+    const other = await context.newPage()
+    await other.goto(page.url())
+    // The tab's own storage: the other one starts at what is saved.
+    await expect(slider(other, 'Shadows')).toHaveValue('0')
+    await slider(page, 'Shadows').fill('30')
+    await page.getByRole('button', { name: 'Save sliders' }).click()
+    await expect(said(page)).toHaveText('Saved for every photo with Warm evening.')
+    await other.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(slider(other, 'Shadows')).toHaveValue('30')
+    await expect(said(other)).toHaveText('Saved.')
+    await expect(other.getByRole('button', { name: 'Save sliders' })).toBeDisabled()
+    await other.close()
+
+    await moveBy(page, 'Highlights', 1)
+    await page.getByRole('button', { name: 'Log out' }).click()
+    await expect(page).toHaveURL(/\/login$/)
+    const kept = await page.evaluate(() => Object.keys(sessionStorage))
+    expect(kept.filter((key) => key.startsWith('image-roll-sliders'))).toEqual([])
+  })
+
   test('one photo opens as two pictures, and Back closes it', async ({ page, demo }) => {
     await openDefine(page, demo)
     await moveBy(page, 'Midtone contrast', 2)
@@ -319,6 +350,7 @@ test.describe('on a phone', () => {
     ).toBe(true)
     await page.getByRole('button', { name: 'Back to presets' }).tap()
     await expect(toast(page)).toContainText('Left Warm evening’s sliders unsaved.')
+    await expect(page.getByRole('link', { name: 'Define preset' })).toBeFocused()
   })
 
   test('on its side the panel gives the photos their room', async ({ page, demo }) => {

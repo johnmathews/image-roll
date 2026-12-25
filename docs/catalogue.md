@@ -489,5 +489,5 @@ One row per adjusted preset. A preset with no row has all three at 0.
 2. `set_preset_sliders(preset, sliders, actor=...)` sets the three of one preset and returns them. All three at 0 removes the row. `sliders.py` names the sliders and their range, and `checked()` makes `Sliders` of what a request holds, or raises `InvalidSlidersError`.
 3. One transaction writes the row and one `preset_sliders_changed` event. Values the preset has already are no change: no row and no event.
 4. An empty preset name or an empty actor is a fault in the caller and raises `ValueError`.
-5. **A row stays when its preset is in no check.** A folder that comes back under its name has its sliders again. A folder with a new name is a new preset, with none.
+5. **A row stays when its preset is in no check.** A folder that comes back under its name has its sliders again. A folder with a new name is a new preset, with none. Two folders whose names differ only in hidden characters have the same name here, so they share their sliders.
 6. Retiring or removing a roll leaves the rows alone.

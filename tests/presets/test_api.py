@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import io
 import json
+import threading
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -16,7 +20,7 @@ from PIL import Image
 from image_roll.config import Settings
 from image_roll.lut.colour import is_srgb, srgb_profile
 from image_roll.lut.words import NO_DIRECTION
-from image_roll.presets.files import results_folder
+from image_roll.presets.files import reduced_picture, results_folder
 from image_roll.presets.record import (
     Alive,
     Check,
@@ -169,6 +173,66 @@ def test_a_reduced_picture_is_the_same_one_smaller_and_leaves_no_file(
     assert len(answer.content) < len(plain.content) / 2
     assert again.status_code == 304
     assert tree(shoot.settings.photos_root) == before
+
+
+@pytest.mark.parametrize(
+    ("size", "decoded", "reduced"),
+    [((2000, 1333), (1000, 667), (960, 640)), ((1333, 2000), (667, 1000), (640, 960))],
+)
+def test_a_picture_twice_as_large_is_never_decoded_whole(
+    size: tuple[int, int],
+    decoded: tuple[int, int],
+    reduced: tuple[int, int],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Whole it takes four times the memory, and the page asks for 30 of them."""
+    path = tmp_path / "whole.jpg"
+    sizes: list[tuple[int, int]] = []
+    Image.new("RGB", size, (90, 120, 60)).save(path, "JPEG", quality=98, subsampling=0)
+    smaller = Image.Image.thumbnail
+
+    def seen(picture: Image.Image, *args: Any, **kwargs: Any) -> None:
+        sizes.append(picture.size)
+        smaller(picture, *args, **kwargs)
+
+    monkeypatch.setattr(Image.Image, "thumbnail", seen)
+    content = reduced_picture(path)
+
+    assert sizes == [decoded]
+    with Image.open(io.BytesIO(content)) as picture:
+        assert picture.size == reduced
+
+
+def test_two_pictures_are_reduced_at_once_and_the_others_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "whole.jpg"
+    Image.new("RGB", (400, 300)).save(path, "JPEG")
+    smaller, lock = Image.Image.thumbnail, threading.Lock()
+    now = most = 0
+
+    def counted(picture: Image.Image, *args: Any, **kwargs: Any) -> None:
+        nonlocal now, most
+        with lock:
+            now += 1
+            most = max(most, now)
+        time.sleep(0.05)
+        smaller(picture, *args, **kwargs)
+        with lock:
+            now -= 1
+
+    monkeypatch.setattr(Image.Image, "thumbnail", counted)
+    # One that cannot be read gives its turn back.
+    (tmp_path / "none.jpg").write_bytes(b"no picture")
+    for _ in range(3):
+        with pytest.raises(OSError, match="cannot identify"):
+            reduced_picture(tmp_path / "none.jpg")
+    with ThreadPoolExecutor(8) as threads:
+        made = list(threads.map(reduced_picture, [path] * 8, timeout=20))
+
+    assert len(made) == 8
+    assert most == 2
 
 
 def test_a_small_picture_is_not_made_larger(shoot: Shoot) -> None:

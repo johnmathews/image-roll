@@ -428,12 +428,12 @@ The Presets page (`views/PresetsView.vue`, mockups `261223-preset-comparison`, o
 
 `views/DefineView.vue` (mockup `261225-preset-sliders`, option B; [brand-design.md](brand-design.md) §10, calls 106 to 111) has three sliders that set how a preset looks, the same for all of its photos. They are a choice of look on top of the match, and the check never reads them ([ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md)).
 
-1. **Addresses.** `/presets/<id>/define` shows every photo as a pair, Lightroom above and image-roll below. `?photo=3` opens the third photo, so a reload keeps it and Back closes it. An id that the check doesn't have, and "No preset", get a page that says so.
+1. **Addresses.** `/presets/<id>/define` shows every photo as a pair, Lightroom above and image-roll below. `?photo=3` opens the third photo, so a reload keeps it and Back closes it. The view then follows that photo by its name: when a newer check has it in another place, the number in the address changes, and when it is gone the pairs show. An id that the check doesn't have, and "No preset", get a page that says so.
 2. **The keys:**
 
 | Key | Does |
 | --- | --- |
-| Esc | closes the open photo or, with none open, goes back to the Presets page |
+| Esc | goes back to the Presets page, also from an open photo |
 | L or →, H or ← | the next or previous photo, while one is open. An arrow moves a slider that has focus |
 | S | two pictures side by side, or one |
 | F | with one picture: switches between the two versions, as on the Presets page |
@@ -442,8 +442,12 @@ The Presets page (`views/PresetsView.vue`, mockups `261223-preset-comparison`, o
 3. **The parts:** `PhotoPairs` (every photo), `OpenPhoto` (one photo), `SlidersPanel` with `WeightSlider` and `HoldButton`, `ToneFilter` and `SlidersToast`. `PresetVerdict` is the title's word and count, on both pages.
 4. **How a picture changes.** `lib/tone.ts` holds the curve. `ToneFilter` draws it once per page as an SVG filter, and each picture of image-roll's points at it by a name with the values in it. Nothing is rendered again on the server. The filter must work in sRGB (`color-interpolation-filters`), or the browser bends the curve.
 5. **"Hold to see without"** takes the filter off while a pointer, a finger or the space bar holds the button. It lets go when the window loses focus or a touch is cancelled too.
-6. **Saving** sends one `PUT /api/presets/{id}/sliders` ([api.md](api.md) §4.19). A failure keeps the sliders on screen with the server's reason. A save with no answer is followed by a read, which says whether it worked.
+6. **Saving** sends one `PUT /api/presets/{id}/sliders` ([api.md](api.md) §4.19). A failure keeps the sliders on screen with the server's reason. A save with no answer is followed by a read, which says whether it worked. Each preset has a save of its own, so a slow one keeps no other from saving. The title takes the focus after a save only when the focus is still on the button or on nothing.
 7. **Leaving with unsaved sliders** puts them back. A toast says so, and Undo or Z returns to them and to the photo that was open. The toast stands on the pages of the rolls too. A session that ends keeps the sliders for the login that follows, and Log out forgets them.
+   1. **While a save is on its way** nothing is said. When it ends, the toast comes only if what was left differs from what that preset now has saved. Opening the preset before that brings the sliders back as they stood.
+   2. **Two toasts at once** stand one after the other: the newer first, and the older when that one goes or is undone.
+   3. **After a reload** the sliders stand as they were, "Not saved yet.". `lib/keptSliders.ts` keeps a draft in the tab's `sessionStorage`, one per preset, and drops it on a save, on leaving and on Log out.
+   4. **When another tab saves,** this one reads it as it comes back to the front. Sliders that nobody moved here take the new values. Moved ones stay, and "was" shows what is now saved. A draft knows this by the values it started from.
 8. **The pairs load smaller pictures**, 960px on the longer side, because fifteen photos in full size are about 45 MB. An open photo has the full size.
 9. **On a phone** the panel stands at the foot of the window and an open photo is one picture. Where the window is lower than 560px, the panel scrolls with the page.
 10. **Tests.** `define.spec.ts` in `e2e/` measures the painted pictures, saves and reloads on a server of its own, and covers the toast, the phone and the finger. The unit tests are `tone`, `holdButton`, `slidersStore` and `define`.

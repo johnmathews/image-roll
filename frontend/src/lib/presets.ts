@@ -132,6 +132,16 @@ export function photoIn(preset: Preset | undefined, name: string | undefined): n
   return Math.max(0, preset?.photos.findIndex((photo) => photo.name === name) ?? 0)
 }
 
+/** A photo by its name, with the place it had. */
+export interface PhotoPlace {
+  at: number
+  name: string
+}
+
+/** Where a photo is now, or -1. Two can carry one name, so its old place goes first. */
+export const photoPlace = (photos: readonly PresetPhoto[], { at, name }: PhotoPlace): number =>
+  photos[at]?.name === name ? at : photos.findIndex((photo) => photo.name === name)
+
 /** The same place in a newer check, where presets and photos may have come or gone. */
 export function samePlace(before: PresetCheck | null, place: Place, now: PresetCheck): Place {
   const preset = before?.presets[place.preset]

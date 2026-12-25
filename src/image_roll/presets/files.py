@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shutil
+import threading
 from collections.abc import Collection, Iterable
 from contextlib import suppress
 from dataclasses import asdict
@@ -46,6 +47,9 @@ _SMALL_JPEG = {"quality": 90, "subsampling": 0}
 #: The long side of a reduced picture. A place in the view of all photos is about 230 px wide on
 #: a laptop and 460 on a large screen, with two pixels in each.
 _REDUCED = 960
+#: So many are made at once, and the other requests wait: a page asks for up to 30, and the
+#: server it runs on is small.
+_REDUCING = threading.BoundedSemaphore(2)
 
 
 class PictureKind(StrEnum):
@@ -181,12 +185,14 @@ def reduced_picture(path: Path) -> bytes:
 
     The view of all photos shows 30 at once. Whole they are about 1.5 MB each, and 0.15 MB so.
     """
-    with Image.open(path) as whole:
-        # The decoder leaves out what the smaller one cannot show, which saves most of the time.
-        whole.draft("RGB", (_REDUCED, _REDUCED))
+    with _REDUCING, Image.open(path) as whole:
+        # The decoder halves the picture as long as no side gets smaller than asked for. So it is
+        # asked for this picture's own shape: a square would keep one of 2000 by 1333 whole.
+        share = min(1.0, _REDUCED / max(whole.size))
+        whole.draft("RGB", (int(whole.width * share), int(whole.height * share)))
         picture = whole.convert("RGB")
-    picture.thumbnail((_REDUCED, _REDUCED), Image.Resampling.LANCZOS)
-    return _saved(picture, _SMALL_JPEG)
+        picture.thumbnail((_REDUCED, _REDUCED), Image.Resampling.LANCZOS)
+        return _saved(picture, _SMALL_JPEG)
 
 
 def _saved(picture: Image.Image, how: dict[str, int]) -> bytes:

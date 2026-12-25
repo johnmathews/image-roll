@@ -990,3 +990,80 @@ test.describe('the depth colours on the Settings page', () => {
     expect(reach).toBeGreaterThanOrEqual(44)
   })
 })
+
+// The view that defines a preset, where the panel lies over the photos on a phone, and its primary
+// button under the pointer. That one is measured as the browser paints it. At 88% the label and
+// the fill each take in some of what is behind, once. axe takes the 88% off the label twice there
+// and reports 4.19 for the 4.80 on screen.
+const contrast = (one: number[], other: number[]): number => {
+  const light = (colour: number[]): number => {
+    const [r, g, b] = colour.map((value) => {
+      const part = value / 255
+      return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+  }
+  const [dark, bright] = [light(one), light(other)].sort((a, b) => a - b)
+  return (bright! + 0.05) / (dark! + 0.05)
+}
+/** The colour of one point of the screen, from 0 to 255. */
+async function painted(page: Page, x: number, y: number): Promise<number[]> {
+  const shot = await page.screenshot({ clip: { x, y, width: 1, height: 1 } })
+  return page.evaluate(
+    async (data) => {
+      const picture = await createImageBitmap(await (await fetch(data)).blob())
+      const context = new OffscreenCanvas(1, 1).getContext('2d')!
+      context.drawImage(picture, 0, 0)
+      return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3)
+    },
+    `data:image/png;base64,${shot.toString('base64')}`,
+  )
+}
+
+test.describe('the view that defines a preset', () => {
+  const moved = async (page: Page, demo: Demo): Promise<void> => {
+    await openPresets(page, demo)
+    await page.getByRole('link', { name: 'Define preset' }).click()
+    await page.getByRole('slider', { name: 'Shadows' }).fill('30')
+    await expect(page.locator('[data-part="sliders-said"]')).toHaveText('Not saved yet.')
+  }
+
+  for (const theme of THEMES) {
+    test.describe(`in ${theme}`, () => {
+      test('at 390px: no WCAG A or AA violation', async ({ page, demo }) => {
+        await page.setViewportSize({ width: 390, height: 844 })
+        await moved(page, demo)
+        await setTheme(page, theme)
+        expect(await violations(page)).toEqual([])
+        expect(await fitsItsWidth(page)).toBe(true)
+
+        await page.locator('[data-part="pair"]').first().click()
+        await picturesArrived(page)
+        expect(await violations(page)).toEqual([])
+        expect(await fitsItsWidth(page)).toBe(true)
+      })
+
+      test('with the pointer on Save: its label is painted at 4.5:1 or more', async ({
+        page,
+        demo,
+      }) => {
+        await moved(page, demo)
+        await setTheme(page, theme)
+        const save = page.getByRole('button', { name: 'Save sliders' })
+        await save.hover()
+        await expect(save).toHaveCSS('opacity', '0.88')
+        // A block of the label's colour stands for the inside of a letter, which is smoothed.
+        await save.evaluate((button) => {
+          const block = document.createElement('span')
+          block.style.cssText = 'width: 12px; height: 12px; background: currentColor'
+          button.append(block)
+        })
+        const block = (await save.locator('span').last().boundingBox())!
+        const button = (await save.boundingBox())!
+        const label = await painted(page, block.x + 5, block.y + 5)
+        const fill = await painted(page, button.x + 4, button.y + 4)
+        expect(contrast(label, fill)).toBeGreaterThanOrEqual(4.5)
+      })
+    })
+  }
+})

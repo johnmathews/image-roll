@@ -180,10 +180,16 @@ const onVisible = (): void => {
   if (document.visibilityState === 'visible') void store.load()
 }
 
-onMounted(() => {
-  const back = store.fromDefine ? document.querySelector<HTMLElement>('[data-part="define"]') : null
+async function takeFocus(): Promise<void> {
+  const back = store.fromDefine
   store.fromDefine = false
-  ;(back ?? head.value)?.focus()
+  // A phone's order of the page, with another button, is there a moment after the page itself.
+  if (back) await nextTick()
+  const button = back ? document.querySelector<HTMLElement>('[data-part="define"]') : null
+  ;(button ?? head.value)?.focus()
+}
+onMounted(() => {
+  void takeFocus()
   store.start()
   document.addEventListener('visibilitychange', onVisible)
 })

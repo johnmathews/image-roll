@@ -7,9 +7,18 @@
  *
  * The address holds the preset's id and the number of the open photo, never a name. Opening a
  * photo adds a step to the browser's history and going to the next one does not, so Back closes
- * the photo. The Presets page shows the same preset and photo afterwards.
+ * the photo. A newer check can have it at another number: the view follows its name. The Presets page shows the same preset and photo afterwards.
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import AppButton from '@/components/AppButton.vue'
@@ -25,10 +34,11 @@ import SlidersToast from '@/components/SlidersToast.vue'
 import ToneFilter from '@/components/ToneFilter.vue'
 import { usePhone } from '@/composables/phone'
 import { paletteKeycap, useShortcuts } from '@/composables/shortcuts'
+import type { Preset } from '@/api/types'
 import * as copy from '@/lib/copy'
 import { serverSays } from '@/lib/failures'
 import { CAPS } from '@/lib/keymap'
-import { proportions } from '@/lib/presets'
+import { type PhotoPlace, photoPlace, proportions } from '@/lib/presets'
 import { ZERO } from '@/lib/tone'
 import { usePresetsStore } from '@/stores/presets'
 import { useSlidersStore } from '@/stores/sliders'
@@ -49,11 +59,19 @@ const at = computed(
   () => store.check?.presets.findIndex((each) => each.id === props.id && each.name !== null) ?? -1,
 )
 const preset = computed(() => store.check?.presets[at.value] ?? null)
+/** The open photo and the number in the address that stands for it, since the address came. */
+const following = shallowRef<{ id: string; asked: string; photo: PhotoPlace } | null>(null)
 /** The open photo, or null when all are shown: also for a number that no photo has. */
 const photoAt = computed(() => {
   const asked = route.query.photo
+  const photos = preset.value?.photos ?? []
+  const known = following.value
+  if (known !== null && known.id === props.id && known.asked === asked) {
+    const now = photoPlace(photos, known.photo)
+    return now === -1 ? null : now
+  }
   const number = typeof asked === 'string' && /^[1-9]\d*$/.test(asked) ? Number(asked) : 0
-  return preset.value?.photos[number - 1] === undefined ? null : number - 1
+  return photos[number - 1] === undefined ? null : number - 1
 })
 
 const failure = computed(() =>
@@ -82,10 +100,18 @@ const panel = useTemplateRef<InstanceType<typeof SlidersPanel>>('panel')
 
 const toHead = (): void => head.value?.focus({ preventScroll: true })
 
+const address = (photo: number | null) => ({
+  name: 'define',
+  params: { id: props.id },
+  ...(photo === null ? {} : { query: { photo: String(photo + 1) } }),
+})
+
 /** The preset whose sliders the store holds for this view, and its open photo, for Undo. */
-let opened: { id: string; photo: number | null } | null = null
+let opened: { id: string; photo: PhotoPlace | null } | null = null
+/** True when an Undo opened it: a slider has the focus then, and not the title. */
+let byUndo = false
 watch(
-  [() => props.id, preset, photoAt],
+  [() => props.id, preset, photoAt, () => route.query.photo],
   () => {
     if (opened !== null && opened.id !== props.id) {
       sliders.leave('page', opened.id, opened.photo)
@@ -94,22 +120,34 @@ watch(
     }
     if (preset.value === null) return
     if (opened === null) {
-      const undone = sliders.undone
+      byUndo = sliders.undone
+      sliders.undone = false
       sliders.open(preset.value)
       store.toPreset(at.value)
-      if (undone) void nextTick(() => panel.value?.focusFirst())
+      if (byUndo) void nextTick(() => panel.value?.focusFirst())
     }
-    if (photoAt.value !== null) store.toPhoto(photoAt.value)
-    opened = { id: props.id, photo: photoAt.value === null ? null : photoAt.value + 1 }
+    opened = { id: props.id, photo: follow(preset.value.photos) }
   },
   { immediate: true },
 )
 
-const address = (photo: number | null) => ({
-  name: 'define',
-  params: { id: props.id },
-  ...(photo === null ? {} : { query: { photo: String(photo + 1) } }),
-})
+/** Keeps the address on the open photo, by its name. */
+function follow(photos: Preset['photos']): PhotoPlace | null {
+  const asked = route.query.photo
+  const now = photoAt.value
+  if (now === null || typeof asked !== 'string') {
+    // The photo is gone: its name still stands for the number until the address has changed.
+    if (following.value?.id === props.id && following.value.asked === asked)
+      void router.replace(address(null))
+    else following.value = null
+    return null
+  }
+  const photo = { at: now, name: photos[now]!.name }
+  following.value = { id: props.id, asked, photo }
+  store.toPhoto(now)
+  if (asked !== String(now + 1)) void router.replace(address(now))
+  return photo
+}
 
 async function openPhoto(photo: number): Promise<void> {
   await router.push(address(photo))
@@ -127,8 +165,11 @@ function closePhoto(): void {
 // However it closes, also by the browser's Back.
 watch(photoAt, async (now, was) => {
   if (now !== null || was === null || preset.value === null) return
+  // The address still has it when a newer check took it away: no pair is its own then.
+  const gone = route.query.photo !== undefined
   await nextTick()
-  pairs.value?.focus(was)
+  if (!gone) pairs.value?.focus(was)
+  else if (document.activeElement === document.body) toHead()
 })
 
 /** Which photo a key brought while the focus stayed on a slider, for who can't see it. */
@@ -180,8 +221,7 @@ const onVisible = (): void => {
   if (document.visibilityState === 'visible') void store.load()
 }
 onMounted(() => {
-  if (sliders.undone) sliders.undone = false
-  else toHead()
+  if (!byUndo && !sliders.undone) toHead()
   store.start()
   document.addEventListener('visibilitychange', onVisible)
 })
