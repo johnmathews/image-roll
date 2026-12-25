@@ -1,63 +1,63 @@
 """Judge every preset on the photos exported with it, and write what the app's page shows.
 
-One run does all the work: it renders the RAW copies, fits the matching LUT or takes the one
-an earlier run fitted to the same files, turns every preset's chart into a LUT, compares the
-photos and writes the pictures. The heavy parts are the render stage's and the LUT tools' own.
+One run does all the work: it renders the RAW copies, fits the LUTs of every folder of exports,
+judges each photo by a LUT that has not seen it, and writes the pictures. The heavy parts are
+the render stage's and the LUT tools' own.
 
 The exports and the RAW copies are the person's own data. They are only read, and a run stops
 before it starts when a folder it writes to lies in one of theirs, or one of theirs in its own.
 
 A photo that cannot be judged keeps its reason and never counts as a pass. A run that was
-stopped goes on where it was: renders, the LUT and results are found by what they were made
-from (:mod:`image_roll.presets.files`). ``docs/presets.md`` §7.
+stopped goes on where it was: renders, LUTs and results are found by what they were made from
+(:mod:`image_roll.presets.files`). ``docs/presets.md`` §7.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from enum import StrEnum
 from pathlib import Path
 
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.heavy_work import render_turn
-from image_roll.lut.chart import Undo, change_from_chart, undo_change
-from image_roll.lut.convert import convert_chart, read_exported_chart
-from image_roll.lut.cube import Lut
-from image_roll.lut.errors import LutError
-from image_roll.lut.files import write_whole
+from image_roll.lut.charts import ChartChange, Charts, PresetChart
+from image_roll.lut.errors import LutError, MatchError
+from image_roll.lut.exports import (
+    EVERY_STEP,
+    Exports,
+    MissingChart,
+    MissingExport,
+    read_all_exports,
+)
+from image_roll.lut.fit import NODES
+from image_roll.lut.folder import FolderFit
+from image_roll.lut.groups import Group, groups_of
 from image_roll.lut.matching import (
     CHART_NAME,
-    MatchingLut,
+    FittedLut,
     Photo,
     find_photos,
     find_strays,
-    fit_matching,
-    read_matching,
-    write_matching,
+    one_kind,
+    read_fitted,
+    untouched_folder,
+    write_fitted,
 )
-from image_roll.lut.validate import PASS_MARK, Compared, compare_exports
+from image_roll.lut.pairs import Pairs
+from image_roll.lut.validate import limits
 from image_roll.presets.errors import PresetCheckError
 from image_roll.presets.files import (
     drop_unused,
     key_of,
-    matching_folder,
+    lut_path,
+    reduced_folder,
     store_result,
     stored_result,
 )
-from image_roll.presets.folders import (
-    EVERY_STEP,
-    Exports,
-    check_apart,
-    check_there,
-    mark,
-    raw_copies,
-    read_all_exports,
-)
+from image_roll.presets.folders import check_apart, check_there, mark, raw_copies
 from image_roll.presets.record import (
     Alive,
     Check,
@@ -82,15 +82,8 @@ from image_roll.render.run import (
 )
 
 #: Goes up when the fit or the comparison comes to other figures for the same files, so that
-#: no older result is taken for one of now.
-_JUDGED_BY = 1
-
-
-class ChartChange(StrEnum):
-    """What to do when the editor changed the chart it exported with no preset."""
-
-    CORRECT = "correct"
-    AS_IS = "as-is"
+#: no older result is taken for one of now. 1 was one LUT for the camera.
+_JUDGED_BY = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,12 +109,16 @@ def check_presets(
     chart_change: ChartChange | None = None,
     say: Callable[[str], None] = lambda text: None,
     render: Render = _with_darktable,
+    nodes: int = NODES,
 ) -> Done:
-    """Run the check. ``render`` makes the renders of a folder: the demo draws its own."""
+    """Run the check. ``render`` makes the renders of a folder: the demo draws its own.
+
+    ``nodes`` is the size of the fitted tables. The demo's are small, which is quicker.
+    """
     check_apart(settings)
     with render_turn(settings) as turn:
         check_there(settings)
-        run = _Run(settings, chart_change, say, render, turn)
+        run = _Run(settings, chart_change, say, render, turn, nodes)
         # A signal ends the process where it is, so the reason is written first.
         with run.alive.running(), recorded_stop(run.stop):
             try:
@@ -165,6 +162,17 @@ class _Stop(Progress):
         run.save()
 
 
+@dataclass(slots=True)
+class _Entry:
+    """One folder of exports as the page shows it, by photo."""
+
+    exports: Exports
+    photos: dict[str, PhotoCheck]
+    remarks: tuple[str, ...] = ()
+    #: Why none of its photos can be judged.
+    fault: LutError | None = None
+
+
 class _Run:
     """One run, and the results as they stand."""
 
@@ -175,6 +183,7 @@ class _Run:
         say: Callable[[str], None],
         render: Render,
         turn: int,
+        nodes: int,
     ) -> None:
         self.settings = settings
         self.notes: list[str] = []
@@ -184,19 +193,20 @@ class _Run:
         self._say = say
         self._render = render
         self._turn = turn
+        self._nodes = nodes
         self._raws = raw_copies(settings.preset_raws)
         exports = settings.preset_exports
-        self._untouched, self._presets = read_all_exports(exports, list(self._raws))
+        self._folders = read_all_exports(exports, list(self._raws))
         self.notes += [
             f"{shown(path.name)} is in no preset's folder, so it is not judged."
             for path in find_strays(exports, ())
         ]
-        #: The photos every preset is to be judged on: each that was exported with one of them.
-        self._wanted = sorted(
-            {name for each in self._presets for name in (*each.exports, *each.other_kinds)}
-        )
-        self._shared = self._shared_inputs()
+        self._inputs = {each.id: self._inputs_of(each) for each in self._folders}
+        self._pairs = Pairs(reduced_folder(settings))
+        self._charts = Charts(self._folders[0].folder, chart_change)
+        self._luts: set[str] = set()
         self._before = self._last_check()
+        self._entries = {each.id: self._first_entry(each) for each in self._folders}
         self.check = Check(datetime.now(UTC))
 
     def save(self) -> None:
@@ -211,147 +221,91 @@ class _Run:
         return last or Check(datetime.now(UTC))
 
     def all(self) -> None:
-        self._show_what_is_to_do()
+        self._put()
         # Said now, and not after the minutes a render takes.
-        if self._untouched.folder.is_dir() and self._untouched.fault is not None:
-            raise self._untouched.fault
-        if not self._untouched.exports:
+        untouched_folder(self.settings.preset_exports)
+        if not any(each.exports for each in self._folders):
             raise PresetCheckError(
-                f"Couldn't check the presets: {self._untouched.folder} holds no export of the "
-                "RAW copies.",
-                hint=f"Export the photos with no preset. {EVERY_STEP}",
+                f"Couldn't check the presets: {self.settings.preset_exports} holds no export of "
+                "the RAW copies.",
+                hint=f"Export the photos with no preset and with each preset. {EVERY_STEP}",
             )
         self.alive.step(Step.RENDERING)
-        photos, faults = self._rendered()
-        self.alive.step(Step.FITTING)
-        match, cube = self._matched(photos)
-        self.alive.step(Step.JUDGING)
-        self._judge(photos, faults, match, cube)
+        photos = self._rendered()
+        one_kind(photos)
+        groups = groups_of(photos)
+        for folder in self._folders:
+            self._judge(self._entries[folder.id], photos, groups)
+            # The next folder has exports of its own, and the disk is not for all of them at once.
+            self._pairs.forget()
         self.check = replace(self.check, finished=datetime.now(UTC))
         self.save()
+        self._pairs.forget(renders=True)
         # A page may still show the results of the check before this one.
-        drop_unused(self.settings, self.check.keys | self._before.keys, {cube.parent.name})
+        drop_unused(self.settings, self.check.keys | self._before.keys, self._luts)
 
     # --- before the photos are opened ---
 
-    def _shared_inputs(self) -> str:
-        """Stands for what every verdict hangs on: the files the matching LUT is fitted to.
+    def _inputs_of(self, exports: Exports) -> str:
+        """Stands for every file that the verdicts on a folder hang on, and for the rules.
 
-        The photos exported with a preset are held out of the fit, so which they are counts too.
+        A photo is judged by a LUT that was fitted to the others, so each verdict hangs on all
+        exports of the folder. All of this is known before the first render.
         """
-        untouched = self._untouched.exports
-        return key_of(
-            [
-                *(part for name, raw in sorted(self._raws.items()) for part in (name, mark(raw))),
-                "exported with no preset",
-                *(part for name in sorted(untouched) for part in (name, mark(untouched[name]))),
-                "exported with a preset",
-                *self._wanted,
-            ]
-        )
-
-    def _inputs(self, preset: Exports, photo: str) -> str:
-        """Stands for the files that only this photo with this preset is judged from."""
-        charts = [] if preset.name is None else [preset.folder, self._untouched.folder]
-        export = preset.exports.get(photo)
+        charts = [] if exports.name is None else [exports.folder, self._folders[0].folder]
         return key_of(
             [
                 _JUDGED_BY,
-                PASS_MARK,
+                json.dumps(limits()),
                 RECIPE.identity,
-                "none" if export is None else mark(export),
+                self._nodes,
+                *_marks(self._raws),
+                "exports",
+                *_marks(exports.exports),
+                "charts",
                 *(mark(folder / CHART_NAME) for folder in charts),
                 (self._chart_change or "undecided") if charts else "",
             ]
         )
 
-    def _show_what_is_to_do(self) -> None:
-        """Show every preset at once. What was judged from the same files keeps its result."""
-        last = {preset.id: preset for preset in self._before.presets}
-        shown_now = []
-        for preset in (self._untouched, *self._presets):
-            known = {photo.name: photo for photo in _photos_of(last.get(preset.id))}
-            if preset.name is None:
-                # Which photos it is judged on is only known once it is fitted.
-                names = [name for name in self._raws if shown(name) in known]
-            else:
-                names = self._wanted
-            photos = []
-            for name in names:
-                photo = self._not_to_judge(preset, name)
-                before = known.get(shown(name))
-                if photo is None and before and self._still_holds(before, preset, name):
-                    photo = before
-                photos.append(photo or PhotoCheck(shown(name), State.WAITING))
-            shown_now.append(self._entry(preset, photos, still_open=preset.name is None))
-        self.check = replace(self.check, presets=tuple(shown_now))
-        self.save()
+    def _first_entry(self, exports: Exports) -> _Entry:
+        """What was judged from the same files keeps its result, and the rest waits."""
+        last = next((each for each in self._before.presets if each.id == exports.id), None)
+        known = {photo.name: photo for photo in last.photos} if last else {}
+        entry = _Entry(exports, {}, fault=exports.fault)
+        for name in self._raws:
+            photo = _not_to_judge(exports, name)
+            before = known.get(shown(name))
+            if photo is None and before and self._still_holds(before, exports):
+                photo = before
+                entry.remarks = last.remarks if last else ()
+            entry.photos[name] = photo or PhotoCheck(shown(name), State.WAITING)
+        return entry
 
-    def _all_inputs(self, preset: Exports, photo: str) -> str:
-        """Stands for every file a verdict is from. All are known before the first render."""
-        return key_of([self._shared, self._inputs(preset, photo)])
-
-    def _still_holds(self, before: PhotoCheck, preset: Exports, name: str) -> bool:
+    def _still_holds(self, before: PhotoCheck, exports: Exports) -> bool:
         return (
             before.result is not None
-            and before.inputs == self._all_inputs(preset, name)
+            and before.inputs == self._inputs[exports.id]
             and stored_result(self.settings, before.result.key) is not None
         )
 
-    def _not_to_judge(self, preset: Exports, photo: str) -> PhotoCheck | None:
-        """What the folders alone say against judging a photo."""
-        if preset.fault is not None:
-            return _unjudged(photo, preset.fault)
-        if (other := preset.other_kinds.get(photo)) is not None:
-            return PhotoCheck(
-                shown(photo),
-                State.NOT_JUDGED,
-                reason=f"The export {shown(other.name)} is no TIFF.",
-                hint=f"Export the photo as a 16-bit TIFF. {EVERY_STEP}",
-            )
-        if photo not in preset.exports:
-            return PhotoCheck(shown(photo), State.PHOTO_MISSING)
-        if preset.name is not None and not preset.has_chart:
-            return PhotoCheck(shown(photo), State.CHART_MISSING)
-        return None
-
-    def _entry(
-        self, preset: Exports, photos: Sequence[PhotoCheck], *, still_open: bool = False
-    ) -> PresetCheck:
-        extra = [
-            PhotoCheck(
-                shown(name),
-                State.NOT_JUDGED,
-                reason=f"There is no RAW copy named {shown(name)}.",
-                hint="Put the RAW file beside the others, or take the export out of the folder.",
-            )
-            for name in preset.strangers
-        ]
-        name = None if preset.name is None else shown(preset.name)
-        found = PresetCheck(preset.id, name, (*photos, *extra), still_open)
-        if found.photos or preset.name is None:
-            return found
-        why = preset.fault or LutError(
-            "The preset's folder holds no export of a photo.",
-            hint=f"Export 2 of the photos with this preset. {EVERY_STEP}",
+    def _put(self) -> None:
+        """Write how things stand, for the page."""
+        self.check = replace(
+            self.check, presets=tuple(_shown_entry(each) for each in self._entries.values())
         )
-        return replace(found, reason=why.message, hint=why.hint)
+        self.save()
 
-    # --- the renders and the matching LUT ---
+    # --- the renders ---
 
-    def _rendered(self) -> tuple[list[Photo], dict[str, LutError]]:
-        """The photos with a render, and why the others have none."""
-        faults: dict[str, LutError] = {}
+    def _rendered(self) -> list[Photo]:
+        """The photos with a render. The others get their reason with every preset."""
         left_out = []
 
         def on_file(result: FileResult) -> None:
             if isinstance(result, NotRendered):
                 self._say(f"{shown(result.name)}: not rendered: {result.reason}.")
-                left_out.append(result.name)
-                faults[Path(result.name).stem] = LutError(
-                    f"image-roll couldn't render the RAW copy: {result.reason}.",
-                    hint="docs/render.md §7 lists the messages of a render.",
-                )
+                left_out.append(result)
             elif result.seconds is not None:
                 self._say(f"{shown(result.name)}: rendered in {result.seconds:.0f} s.")
 
@@ -359,235 +313,188 @@ class _Run:
         if left_out and len(left_out) == len(summary.files):
             raise PresetCheckError(
                 "Couldn't check the presets: none of the RAW copies could be rendered. "
-                f"{shown(left_out[0])}: {next(iter(faults.values())).message}",
+                f"{shown(left_out[0].name)}: {_not_rendered(left_out[0]).message}",
                 hint="Check that the files are RAW files and that they are whole.",
             )
-        photos = find_photos(
-            self.settings.preset_raws, summary.folder, RECIPE.identity, leave_out=left_out
+        for result in left_out:
+            name = Path(result.name).stem
+            for entry in self._entries.values():
+                if _not_to_judge(entry.exports, name) is None:
+                    entry.photos[name] = _unjudged(name, _not_rendered(result))
+        self._put()
+        return find_photos(
+            self.settings.preset_raws,
+            summary.folder,
+            RECIPE.identity,
+            leave_out=[result.name for result in left_out],
         )
-        return photos, faults
 
-    def _matched(self, photos: Sequence[Photo]) -> tuple[MatchingLut, Path]:
-        """The matching LUT for these photos: an earlier run's, or a new one."""
-        used = [photo for photo in photos if photo.name in self._untouched.exports]
-        key = key_of(
-            [
-                _JUDGED_BY,
-                RECIPE.identity,
-                *(
-                    part
-                    for photo in used
-                    for part in (
-                        photo.name,
-                        photo.render.sha256,
-                        mark(self._untouched.exports[photo.name]),
-                        photo.name in self._wanted,
-                    )
-                ),
-            ]
+    # --- one folder ---
+
+    def _judge(self, entry: _Entry, photos: Sequence[Photo], groups: Sequence[Group]) -> None:
+        """Judge the photos of one folder, and keep its LUT. Every fault becomes a reason."""
+        exports = entry.exports
+        to_judge = [photo for photo in photos if _not_to_judge(exports, photo.name) is None]
+        if not to_judge:
+            return
+        # Two presets may hold files of one name, size and time.
+        fit = key_of(
+            [exports.id, self._inputs[exports.id], *(photo.render.sha256 for photo in photos)]
         )
-        folder = matching_folder(self.settings) / key
-        notes = folder / "notes.json"
-        for cube in sorted(folder.glob("*.cube")):
-            try:
-                match = read_matching(cube)
-                self.notes += [str(note) for note in json.loads(notes.read_text(encoding="utf-8"))]
-            except (LutError, OSError, ValueError):
+        self._luts.add(fit)
+        self._say(f"{shown(exports.label)}: {len(to_judge)} photos.")
+        try:
+            chart = None if exports.name is None else self._charts.of(exports.folder)
+            entry.remarks = () if chart is None else chart.remarks
+            self._fit_and_judge(entry, to_judge, groups, chart, fit)
+        except LutError as error:
+            entry.fault = error
+            for photo in to_judge:
+                if entry.photos[photo.name].state is State.WAITING:
+                    entry.photos[photo.name] = _unjudged(photo.name, error)
+            self._say(f"  not judged: {error.message}")
+        self._put()
+
+    def _fit_and_judge(
+        self,
+        entry: _Entry,
+        to_judge: Sequence[Photo],
+        groups: Sequence[Group],
+        chart: PresetChart | None,
+        fit: str,
+    ) -> None:
+        kept = self._kept(fit, to_judge)
+        if kept is not None and self._all_there(entry, to_judge, fit, kept):
+            self._say("  judged by an earlier check.")
+            return
+        self.alive.step(Step.FITTING)
+        folder = FolderFit(entry.exports, groups, chart, self._pairs, nodes=self._nodes)
+        try:
+            folder.read(lambda text: self._say(f"  {text}"))
+        finally:
+            for name, error in folder.refused.items():
+                entry.photos[name] = _unjudged(name, error)
+                self._say(f"  {shown(name)}: not judged: {error.message}")
+        self._put()
+
+        done = []
+        for photo in to_judge:
+            if photo.name in folder.refused:
                 continue
-            self._say(f"The matching LUT is the last check's, from {len(match.fitted)} photos.")
-            return match, cube
-        self._say(f"Fitting the matching LUT to {len(used)} photos. This takes minutes.")
-        fitted = fit_matching(
-            used, self.settings.preset_exports, with_preset=self._wanted, say=self._say
-        )
-        said = [
-            *(f"Left out of the fit: {error.message}" for error in fitted.refused),
-            *fitted.notes,
-        ]
-        folder.mkdir(exist_ok=True)
-        # The notes go first: a LUT that is there has them.
-        write_whole(notes, [json.dumps(said)], failure=PresetCheckError)
-        cube = write_matching(folder, fitted.match)
-        self.notes += said
-        return fitted.match, cube
-
-    # --- the photos ---
-
-    def _judge(
-        self,
-        photos: Sequence[Photo],
-        faults: dict[str, LutError],
-        match: MatchingLut,
-        cube: Path,
-    ) -> None:
-        by_name = {photo.name: photo for photo in photos}
-        held = {each.sha256 for each in match.held_out}
-        fit = _sha256(cube)
-        tables = _Tables(self._untouched.folder, self._chart_change, self._say)
-        #: For each photo: the preset it still has to be judged with, and the result's key.
-        to_do: dict[str, list[tuple[Exports, str]]] = {}
-        entries: dict[str, dict[str, PhotoCheck]] = {}
-
-        for preset in (self._untouched, *self._presets):
-            checks = entries.setdefault(preset.id, {})
-            for name in self._raws if preset.name is None else self._wanted:
-                photo = by_name.get(name)
-                fitted = photo is not None and photo.render.sha256 not in held
-                if preset.name is None and fitted and name in preset.exports:
-                    continue  # It was in the fit, so it says nothing of the fit.
-                checks[name] = self._outcome(preset, name, photo, faults, held)
-                if checks[name].state is not State.WAITING or photo is None:
-                    continue
-                # Two presets may hold files of one name, size and time.
-                own = self._inputs(preset, name)
-                key = key_of([preset.id, own, photo.render.sha256, fit])
-                if (result := stored_result(self.settings, key)) is not None:
-                    checks[name] = self._judged(preset, name, result)
-                else:
-                    to_do.setdefault(name, []).append((preset, key))
-        self._put(entries)
-
-        for name, waiting in to_do.items():
-            ready = []
-            for preset, key in waiting:
-                try:
-                    ready.append((preset, key, tables.of(preset)))
-                except LutError as error:
-                    entries[preset.id][name] = _unjudged(name, error)
-                    self._say(f"{shown(name)}, {_label(preset)}: not judged: {error.message}")
-            exports = [(preset.exports[name], lut) for preset, _, lut in ready]
-            compared = _each(compare_exports(by_name[name], exports, match), len(ready))
-            for (preset, key, _), found in zip(ready, compared, strict=True):
-                if isinstance(found, LutError):
-                    entry = _unjudged(name, found)
-                    said = f"not judged: {found.message}"
-                else:
-                    result = store_result(self.settings, key, found)
-                    entry = self._judged(preset, name, result)
-                    said = f"{entry.state.value}, {result.typical:.1f} and {result.worst:.1f}."
-                entries[preset.id][name] = entry
-                self._say(f"{shown(name)}, {_label(preset)}: {said}")
-                self._put(entries)
-            self._put(entries)
-
-    def _outcome(
-        self,
-        preset: Exports,
-        name: str,
-        photo: Photo | None,
-        faults: dict[str, LutError],
-        held: set[str],
-    ) -> PhotoCheck:
-        """What is known before a photo is compared: ``WAITING`` when nothing is against it."""
-        if (against := self._not_to_judge(preset, name)) is not None:
-            return against
-        if photo is None:
-            return _unjudged(name, faults[name])
-        if photo.render.sha256 not in held:
-            return _unjudged(
-                name,
-                LutError(
-                    f"{shown(name)} has no export with no preset, so what the preset does to it "
-                    "cannot be told from what the matching LUT does.",
-                    hint=f"Export it with no preset too. {EVERY_STEP}",
-                ),
+            result = stored_result(self.settings, _result_key(fit, folder.refused, photo))
+            entry.photos[photo.name] = self._outcome(entry, photo, result)
+            if result is not None:
+                done.append(photo.name)
+        self._put()
+        for photo, compared in folder.judge(
+            done=done, on_fit=lambda: self.alive.step(Step.FITTING)
+        ):
+            self.alive.step(Step.JUDGING)
+            key = _result_key(fit, folder.refused, photo)
+            result = store_result(self.settings, key, compared)
+            entry.photos[photo.name] = self._outcome(entry, photo, result)
+            self._put()
+            does = "fails badly" if result.badly else result.state.value
+            self._say(
+                f"  {shown(photo.name)}: {does}, {result.typical:.1f} and {result.worst:.1f}."
             )
-        return PhotoCheck(shown(name), State.WAITING)
+        if kept is None or set(kept.left_out) != folder.refused.keys():
+            self.alive.step(Step.FITTING)
+            path = lut_path(self.settings, fit)
+            path.parent.mkdir(exist_ok=True)
+            write_fitted(path, folder.kept())
 
-    def _judged(self, preset: Exports, name: str, result: Result) -> PhotoCheck:
-        return PhotoCheck(
-            shown(name), result.state, inputs=self._all_inputs(preset, name), result=result
-        )
-
-    def _put(self, entries: dict[str, dict[str, PhotoCheck]]) -> None:
-        self.check = replace(
-            self.check,
-            presets=tuple(
-                self._entry(preset, list(entries[preset.id].values()))
-                for preset in (self._untouched, *self._presets)
-            ),
-        )
-        self.save()
-
-
-class _Tables:
-    """The presets' LUTs, each read when it is first needed, and kept for the next photo."""
-
-    def __init__(
-        self, untouched: Path, chart_change: ChartChange | None, say: Callable[[str], None]
-    ) -> None:
-        self._folder = untouched
-        self._chart_change = chart_change
-        self._say = say
-        self._untouched: tuple[Lut, Undo | None] | LutError | None = None
-        self._luts: dict[str, Lut | LutError] = {}
-
-    def of(self, preset: Exports) -> Lut | None:
-        """The preset's LUT, or ``None`` for no preset. Raises why there is none each time."""
-        if preset.name is None:
+    def _kept(self, fit: str, photos: Sequence[Photo]) -> FittedLut | None:
+        """The LUT an earlier run fitted to the same files, when it is whole."""
+        try:
+            kept = read_fitted(lut_path(self.settings, fit))
+            for photo in photos:
+                kept.check(photo.render)
+        except LutError:
             return None
-        if preset.id not in self._luts:
-            self._luts[preset.id] = self._converted(preset)
-        return _raised(self._luts[preset.id])
+        return kept
 
-    def _converted(self, preset: Exports) -> Lut | LutError:
-        try:
-            if self._untouched is None:
-                self._untouched = self._read_untouched()
-            untouched, undo = _raised(self._untouched)
-            return convert_chart(preset.folder, untouched, undo).lut
-        except LutError as error:
-            return error
+    def _all_there(
+        self, entry: _Entry, to_judge: Sequence[Photo], fit: str, kept: FittedLut
+    ) -> bool:
+        """Take every result from an earlier run. ``False`` when there is anything left to do."""
+        results = {}
+        for photo in to_judge:
+            if photo.name in kept.left_out:
+                # It may have been the disk, and not the photo.
+                try:
+                    self._pairs.evidence(photo, entry.exports.exports[photo.name])
+                except LutError as error:
+                    entry.photos[photo.name] = _unjudged(photo.name, error)
+                    continue
+                return False
+            result = stored_result(self.settings, _result_key(fit, kept.left_out, photo))
+            if result is None:
+                return False
+            results[photo] = result
+        for photo, result in results.items():
+            entry.photos[photo.name] = self._outcome(entry, photo, result)
+        return True
 
-    def _read_untouched(self) -> tuple[Lut, Undo | None] | LutError:
-        try:
-            untouched = read_exported_chart(self._folder)
-            change = change_from_chart(untouched)
-            if not change.visible or self._chart_change is ChartChange.AS_IS:
-                return untouched, None
-            if self._chart_change is ChartChange.CORRECT:
-                return untouched, undo_change(untouched)
-            return LutError(
-                f"The editor changed the chart exported with no preset, by {change.mean:.2f} on "
-                f"average and {change.largest:.2f} at most, so no preset can be read from it.",
-                hint="Reset the chart in the editor and export every chart again. Or run the "
-                "check with --correct or --as-is (docs/presets.md §4).",
-            )
-        except LutError as error:
-            return error
+    def _outcome(self, entry: _Entry, photo: Photo, result: Result | None) -> PhotoCheck:
+        if result is None:
+            return PhotoCheck(shown(photo.name), State.WAITING)
+        inputs = self._inputs[entry.exports.id]
+        return PhotoCheck(shown(photo.name), result.state, inputs=inputs, result=result)
 
 
 # --- small things -----------------------------------------------------------------------------
 
 
-def _raised[T](found: T | LutError) -> T:
-    if isinstance(found, LutError):
-        raise found
-    return found
+def _marks(files: dict[str, Path]) -> list[str]:
+    return [part for name in sorted(files) for part in (name, mark(files[name]))]
 
 
-def _each(compared: Iterator[Compared | LutError], count: int) -> Iterator[Compared | LutError]:
-    """All ``count`` of them. When the render itself is no good, that is the reason for each."""
-    done = 0
-    try:
-        for found in compared:
-            yield found
-            done += 1
-    except LutError as error:
-        yield from (error for _ in range(count - done))
+def _result_key(fit: str, left_out: Iterable[str], photo: Photo) -> str:
+    """A photo that could not be used changes the LUTs that judge the others."""
+    return key_of([fit, *sorted(left_out), photo.render.sha256])
 
 
-def _photos_of(preset: PresetCheck | None) -> Iterator[PhotoCheck]:
-    yield from () if preset is None else preset.photos
+def _not_to_judge(exports: Exports, photo: str) -> PhotoCheck | None:
+    """What the folder alone says against judging a photo."""
+    against = exports.against(photo)
+    if isinstance(against, MissingExport):
+        return PhotoCheck(shown(photo), State.PHOTO_MISSING)
+    if isinstance(against, MissingChart):
+        return PhotoCheck(shown(photo), State.CHART_MISSING)
+    return None if against is None else _unjudged(photo, against)
 
 
 def _unjudged(photo: str, error: LutError) -> PhotoCheck:
     return PhotoCheck(shown(photo), State.NOT_JUDGED, reason=error.message, hint=error.hint)
 
 
-def _label(preset: Exports) -> str:
-    return "no preset" if preset.name is None else shown(preset.name)
+def _not_rendered(result: NotRendered) -> LutError:
+    return MatchError(
+        f"image-roll couldn't render the RAW copy: {result.reason}.",
+        hint="docs/render.md §7 lists the messages of a render.",
+    )
 
 
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def _shown_entry(entry: _Entry) -> PresetCheck:
+    exports = entry.exports
+    strangers = [
+        PhotoCheck(
+            shown(path.stem),
+            State.NOT_JUDGED,
+            reason=f"There is no RAW copy named {shown(path.stem)}.",
+            hint="Put the RAW file beside the others, or take the export out of the folder.",
+        )
+        for path in exports.strangers
+    ]
+    name = None if exports.name is None else shown(exports.name)
+    judged = any(photo.result is not None for photo in entry.photos.values())
+    fault = None if judged else entry.fault
+    return PresetCheck(
+        exports.id,
+        name,
+        (*entry.photos.values(), *strangers),
+        entry.remarks,
+        None if fault is None else fault.message,
+        None if fault is None else fault.hint,
+    )

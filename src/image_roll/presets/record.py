@@ -22,10 +22,11 @@ from typing import Any
 
 from image_roll.config import Settings
 from image_roll.lut.files import write_whole
-from image_roll.lut.validate import PASS_MARK
+from image_roll.lut.validate import Score, Tally, Verdict, limits
 from image_roll.presets.errors import PresetCheckError
 
-_FORMAT = 1
+#: 1 judged every preset by one LUT for the camera.
+_FORMAT = 2
 _RECORD = "check.json"
 _ALIVE = "running.json"
 #: How often a running check says so, and how long after the last time it counts as gone.
@@ -96,8 +97,11 @@ class Result:
 
     @property
     def state(self) -> State:
-        passes = self.typical <= PASS_MARK.median and self.worst <= PASS_MARK.p95
-        return State.PASSES if passes else State.FAILS
+        return State.PASSES if Score(self.typical, self.worst).passes else State.FAILS
+
+    @property
+    def badly(self) -> bool:
+        return Score(self.typical, self.worst).badly
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> Result:
@@ -116,17 +120,22 @@ class PhotoCheck:
     hint: str | None = None
     result: Result | None = None
 
+    @property
+    def badly(self) -> bool:
+        """Whether it fails by so much that its preset cannot pass."""
+        return self.result is not None and self.result.badly
+
 
 @dataclass(frozen=True, slots=True)
 class PresetCheck:
-    """One preset, or the matching LUT alone when ``name`` is ``None``."""
+    """One preset, or what was exported with none when ``name`` is ``None``."""
 
     id: str
     name: str | None
     photos: tuple[PhotoCheck, ...]
-    #: Whether photos may still be added, before it is known which.
-    open: bool = False
-    #: Why it has no photos. With photos, each has its own reason.
+    #: What is worth knowing about its LUT, whatever the verdict.
+    remarks: tuple[str, ...] = ()
+    #: Why no photo of it could be judged, when one reason holds for all.
     reason: str | None = None
     hint: str | None = None
 
@@ -136,22 +145,33 @@ class PresetCheck:
         return sum(photo.result is None for photo in self.photos)
 
     @property
+    def tally(self) -> Tally:
+        states = [photo.state for photo in self.photos]
+        passing, failing, waiting = (
+            states.count(each) for each in (State.PASSES, State.FAILS, State.WAITING)
+        )
+        return Tally(
+            passing,
+            failing,
+            len(states) - passing - failing - waiting,
+            waiting,
+            badly=any(photo.badly for photo in self.photos),
+        )
+
+    @property
+    def verdict(self) -> Verdict | None:
+        return self.tally.verdict
+
+    @property
     def state(self) -> State:
-        """One photo that fails fails the preset. It passes only when every photo does."""
+        """The verdict, or why there is none."""
+        if (verdict := self.verdict) is not None:
+            return State(verdict.value)
         states = {photo.state for photo in self.photos}
-        if State.FAILS in states:
-            return State.FAILS
-        if self.open:
-            return State.WAITING
-        for state in (
-            State.WAITING,
-            State.CHART_MISSING,
-            State.PHOTO_MISSING,
-            State.NOT_JUDGED,
-        ):
+        for state in (State.WAITING, State.CHART_MISSING, State.PHOTO_MISSING):
             if state in states:
                 return state
-        return State.PASSES if states else State.PHOTO_MISSING
+        return State.NOT_JUDGED
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,7 +214,7 @@ def shown(name: str) -> str:
 
 
 def write_check(settings: Settings, check: Check) -> None:
-    content = {"format": _FORMAT, **asdict(check)}
+    content = {"format": _FORMAT, "limits": limits(), **asdict(check)}
     for name in ("started", "finished"):
         moment = getattr(check, name)
         content[name] = None if moment is None else moment.isoformat()
@@ -209,6 +229,8 @@ def read_check(settings: Settings) -> Check | None:
         data: Any = json.loads(path.read_text(encoding="utf-8"))
         if data["format"] != _FORMAT:
             raise ValueError("another version of image-roll wrote it")
+        if data["limits"] != limits():
+            raise ValueError("its verdicts are by other limits than those of now")
         return Check(
             _moment(data["started"]),
             None if data["finished"] is None else _moment(data["finished"]),
@@ -225,7 +247,8 @@ def read_check(settings: Settings) -> Check | None:
 
 
 def _preset_in(data: dict[str, Any]) -> PresetCheck:
-    return PresetCheck(**{**data, "photos": tuple(_photo_in(each) for each in data["photos"])})
+    photos = tuple(_photo_in(each) for each in data["photos"])
+    return PresetCheck(**{**data, "photos": photos, "remarks": tuple(data["remarks"])})
 
 
 def _photo_in(data: dict[str, Any]) -> PhotoCheck:

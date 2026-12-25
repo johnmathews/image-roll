@@ -1,11 +1,10 @@
-"""What a matching LUT holds for, which photos it may see, and how pairs are found."""
+"""What a fitted LUT holds for, and how the photos, renders and exports are found."""
 
 from __future__ import annotations
 
 import json
-import math
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -15,29 +14,26 @@ from image_roll.lut.cube import Lut, write_cube
 from image_roll.lut.errors import MatchError, PairError
 from image_roll.lut.fit import NODES, Coverage
 from image_roll.lut.matching import (
-    UNTOUCHED,
     Camera,
-    MatchingLut,
+    FittedLut,
     Photo,
     Render,
     Seen,
     check_same_photo,
-    choose_held_out,
     find_exports,
     find_photos,
     find_strays,
-    fit_matching,
-    near_in_time,
+    lut_name,
+    one_kind,
     preset_folders,
-    read_matching,
+    read_fitted,
     read_render,
     record_path,
     untouched_folder,
-    write_matching,
+    write_fitted,
 )
 from image_roll.render.recipe import RECIPE
-from tests.lut.colours import film_look
-from tests.lut.scenes import Shoot, develop, scene, write_tiff
+from tests.lut.scenes import Shoot, write_tiff
 
 SMALL = np.zeros((4, 6, 3), dtype=np.uint16)
 OTHER_RECIPE = "darktable-5.8.0-0123456789abcdef"
@@ -50,93 +46,52 @@ def photo(name: str, sha256: str) -> Photo:
     return Photo(name, render)
 
 
-def match_for(model: str = "One", recipe: str = RECIPE.identity) -> MatchingLut:
+def fitted_for(model: str = "One", recipe: str = RECIPE.identity) -> FittedLut:
     cells = np.zeros((NODES - 1,) * 3, dtype=np.bool_)
     cells[3, 4, 5] = True
-    return MatchingLut(
+    return FittedLut(
+        "Wärm",
         Lut.identity(5),
         Camera("ACME", model),
         recipe,
         "5.8.0",
-        (Seen("A", "a" * 64, NOON, 1.25),),
-        (Seen("B", "b" * 64, None, with_preset=True),),
+        ((Seen("A", "a" * 64, NOON), Seen("C", "c" * 64, NOON)), (Seen("B", "b" * 64, None),)),
+        ("D",),
         Coverage(cells),
+        ("Something to know.",),
     )
-
-
-# --- which photos the fit may see ----------------------------------------------------------
-
-
-def test_a_third_is_held_out_by_checksum_whatever_the_names_and_the_order() -> None:
-    photos = [photo(f"P{number}", f"{(number * 7) % 15:064x}") for number in range(15)]
-
-    held = choose_held_out(photos, [])
-
-    assert sorted(int(each.render.sha256, 16) for each in held) == [0, 1, 2, 3, 4]
-    assert choose_held_out(photos[::-1], []) == held
-
-
-def test_photos_exported_with_a_preset_are_held_out_first() -> None:
-    photos = [photo(f"P{number}", f"{number:064x}") for number in range(9)]
-
-    assert [each.name for each in choose_held_out(photos, ["P7", "P8"])] == ["P7", "P8", "P0"]
-    many = choose_held_out(photos, [f"P{number}" for number in range(3, 9)])
-    assert [each.name for each in many] == [f"P{number}" for number in range(3, 9)]
-
-
-@pytest.mark.parametrize("count", [3, 4, 10, 15, 20])
-def test_at_least_a_third_is_held_out(count: int) -> None:
-    photos = [photo(f"P{number}", f"{number:064x}") for number in range(count)]
-
-    assert len(choose_held_out(photos, [])) == math.ceil(count / 3)
-
-
-def test_the_fit_does_not_even_open_a_photo_it_holds_out(tmp_path: Path) -> None:
-    """The exports of the photos held out are ruined, and the fit does not notice."""
-    shoot = Shoot(tmp_path)
-    shas = {}
-    for number in range(3):
-        name, colours = f"P{number}", scene(number)
-        shas[name] = shoot.add_raw(name, develop(colours))
-        shoot.add_export(UNTOUCHED, name, develop(colours, film_look))
-    first = min(shas, key=lambda name: shas[name])
-    (shoot.exports / UNTOUCHED / f"{first}.tif").write_bytes(b"ruined")
-
-    fitted = fit_matching(find_photos(shoot.raws, shoot.renders, RECIPE.identity), shoot.exports)
-
-    assert [each.name for each in fitted.match.held_out] == [first]
-    assert sorted(each.name for each in fitted.match.fitted) == sorted(set(shas) - {first})
-    assert not fitted.refused
 
 
 # --- what a LUT holds for ------------------------------------------------------------------
 
 
-def test_a_matching_lut_is_read_back_with_all_it_holds_for(tmp_path: Path) -> None:
-    match = match_for()
+def test_a_lut_is_read_back_with_all_it_holds_for(tmp_path: Path) -> None:
+    fitted = fitted_for()
 
-    path = write_matching(tmp_path, match)
-    again = read_matching(path)
+    write_fitted(tmp_path / "a.cube", fitted)
+    again = read_fitted(tmp_path / "a.cube")
 
-    assert path.name == f"ACME-One.{RECIPE.identity}.cube"
-    assert (again.camera, again.recipe, again.engine_version) == (
-        match.camera,
-        match.recipe,
-        match.engine_version,
-    )
-    assert (again.fitted, again.held_out) == (match.fitted, match.held_out)
-    np.testing.assert_array_equal(again.lut.table, match.lut.table)
-    np.testing.assert_array_equal(again.coverage.cells, match.coverage.cells)
+    for each in ("preset", "camera", "recipe", "engine_version", "groups", "left_out", "remarks"):
+        assert getattr(again, each) == getattr(fitted, each), each
+    np.testing.assert_array_equal(again.lut.table, fitted.lut.table)
+    np.testing.assert_array_equal(again.coverage.cells, fitted.coverage.cells)
+
+
+def test_a_luts_name_tells_its_preset_camera_and_recipe() -> None:
+    render = photo("P1", "a" * 64).render
+
+    assert lut_name("Warm film", render) == f"Warm film.ACME-One.{RECIPE.identity}.cube"
+    assert lut_name(None, render) == f"no-preset.ACME-One.{RECIPE.identity}.cube"
 
 
 def test_another_camera_or_recipe_is_refused(tmp_path: Path) -> None:
     render = read_render(write_tiff(tmp_path / f"{'a' * 64}.{RECIPE.identity}.tif", SMALL))
 
-    match_for().check(render)
-    with pytest.raises(MatchError, match="is from a ACME One, and this matching LUT is for a"):
-        match_for(model="Two").check(render)
+    fitted_for().check(render)
+    with pytest.raises(MatchError, match="is from a ACME One, and this LUT is for a"):
+        fitted_for(model="Two").check(render)
     with pytest.raises(MatchError, match="rendered by the recipe"):
-        match_for(recipe=OTHER_RECIPE).check(render)
+        fitted_for(recipe=OTHER_RECIPE).check(render)
 
 
 def without_record(cube: Path) -> None:
@@ -145,6 +100,12 @@ def without_record(cube: Path) -> None:
 
 def another_cube(cube: Path) -> None:
     write_cube(cube, Lut.identity(4))
+
+
+def of_the_first_attempt(cube: Path) -> None:
+    """Format 1 held one LUT for the camera, which a preset's own came after."""
+    record = json.loads(record_path(cube).read_text())
+    record_path(cube).write_text(json.dumps({**record, "format": 1}))
 
 
 def cut_short(cube: Path) -> None:
@@ -162,6 +123,7 @@ def without_camera(cube: Path) -> None:
     [
         (without_record, "cannot be read"),
         (another_cube, "written for another file"),
+        (of_the_first_attempt, "by another version of image-roll"),
         (cut_short, "is damaged"),
         (without_camera, "is damaged"),
     ],
@@ -169,11 +131,12 @@ def without_camera(cube: Path) -> None:
 def test_a_lut_without_its_own_record_is_refused(
     tmp_path: Path, damage: Callable[[Path], None], words: str
 ) -> None:
-    path = write_matching(tmp_path, match_for())
+    path = tmp_path / "a.cube"
+    write_fitted(path, fitted_for())
     damage(path)
 
     with pytest.raises(MatchError, match=words):
-        read_matching(path)
+        read_fitted(path)
 
 
 # --- finding the pairs ---------------------------------------------------------------------
@@ -189,7 +152,7 @@ def test_a_render_is_found_by_the_checksum_of_its_raw_file(tmp_path: Path) -> No
     assert (found.name, found.render.sha256) == ("P1", sha256)
     assert found.render.camera == Camera("ACME", "One")
     assert found.render.engine_version == RECIPE.engine_version
-    assert found.render.taken == datetime(2026, 12, 1, 10)
+    assert found.render.taken == datetime(2026, 12, 1)
 
 
 def test_renders_that_are_missing_or_of_another_recipe_are_named(tmp_path: Path) -> None:
@@ -263,60 +226,6 @@ def test_the_folder_with_no_preset_is_known_in_any_letter_case(tmp_path: Path) -
     assert preset_folders(tmp_path) == [tmp_path / "Warm"]
 
 
-def test_a_fit_names_the_files_it_could_not_place(tmp_path: Path) -> None:
-    """A preset's export that was renamed leaves its photo in the fit, so it has to be said."""
-    shoot = Shoot(tmp_path)
-    for number in range(3):
-        name, colours = f"P{number}", scene(number)
-        shoot.add_raw(name, develop(colours))
-        shoot.add_export(UNTOUCHED, name, develop(colours, film_look))
-    shoot.add_export(UNTOUCHED, "P7", SMALL)
-    shoot.add_export("Warm", "P0", SMALL)
-    shoot.add_export("Warm", "P1-Edit", SMALL)
-    write_tiff(shoot.exports / "P2.tif", SMALL)
-
-    fitted = fit_matching(find_photos(shoot.raws, shoot.renders, RECIPE.identity), shoot.exports)
-
-    assert [each.name for each in fitted.match.held_out if each.with_preset] == ["P0"]
-    assert any("P7.tif" in note for note in fitted.notes)
-    assert ["P2.tif" in each for each in fitted.problems] == [True, False]
-    assert ["P1-Edit.tif" in each for each in fitted.problems] == [False, True]
-
-
-def test_a_photo_that_does_not_agree_with_the_others_is_named(tmp_path: Path) -> None:
-    shoot = Shoot(tmp_path)
-    shas = {}
-    for number in range(6):
-        name, colours = f"P{number}", scene(number)
-        shas[name] = shoot.add_raw(name, develop(colours))
-        shoot.add_export(UNTOUCHED, name, develop(colours, film_look))
-    odd = max(shas, key=lambda name: shas[name])
-    dark = develop(scene(int(odd[1:])), lambda colours: film_look(np.asarray(colours) * 0.6))
-    shoot.add_export(UNTOUCHED, odd, dark)
-
-    fitted = fit_matching(find_photos(shoot.raws, shoot.renders, RECIPE.identity), shoot.exports)
-
-    assert [note.split()[0] for note in fitted.notes] == [odd]
-    assert "does not agree with the other photos" in fitted.notes[0]
-
-
-def test_a_fit_leaves_out_an_export_of_another_photo_by_its_exif(tmp_path: Path) -> None:
-    shoot = Shoot(tmp_path)
-    shas = {}
-    for number in range(3):
-        name, colours = f"P{number}", scene(number)
-        shas[name] = shoot.add_raw(name, develop(colours))
-        shoot.add_export(UNTOUCHED, name, develop(colours, film_look))
-    wrong = max(shas, key=lambda name: shas[name])
-    pixels = develop(scene(int(wrong[1:])), film_look)
-    shoot.add_export(UNTOUCHED, wrong, pixels, taken="2026:12:01 10:00:01")
-
-    fitted = fit_matching(find_photos(shoot.raws, shoot.renders, RECIPE.identity), shoot.exports)
-
-    assert ["two photos" in str(error) for error in fitted.refused] == [True]
-    assert wrong not in {each.name for each in fitted.match.fitted}
-
-
 def test_a_render_must_say_its_recipe_and_its_camera(tmp_path: Path) -> None:
     with pytest.raises(MatchError, match="not named as a render"):
         read_render(write_tiff(tmp_path / "P1.tif", SMALL))
@@ -358,51 +267,11 @@ def test_an_export_of_another_photo_is_refused_by_its_exif(tmp_path: Path) -> No
 def test_photos_of_two_cameras_are_not_fitted_together(tmp_path: Path) -> None:
     shoot = Shoot(tmp_path)
     shoot.add_raw("P1", SMALL)
+    assert one_kind(find_photos(shoot.raws, shoot.renders, RECIPE.identity)) == (
+        Camera("ACME", "One"),
+        RECIPE.identity,
+    )
     shoot.add_raw("P2", SMALL, model="Two")
 
     with pytest.raises(MatchError, match="holds for one camera"):
-        fit_matching(find_photos(shoot.raws, shoot.renders, RECIPE.identity), shoot.exports)
-
-
-def test_missing_exports_and_too_few_photos_stop_the_fit(tmp_path: Path) -> None:
-    shoot = Shoot(tmp_path)
-    for name in ("P1", "P2"):
-        shoot.add_raw(name, SMALL)
-    shoot.add_export(UNTOUCHED, "P1", SMALL)
-    photos = find_photos(shoot.raws, shoot.renders, RECIPE.identity)
-
-    with pytest.raises(MatchError, match="holds no export of P2"):
-        fit_matching(photos, shoot.exports)
-    shoot.add_export(UNTOUCHED, "P2", SMALL)
-    with pytest.raises(MatchError, match="too few"):
-        fit_matching(photos, shoot.exports)
-
-
-def test_a_fit_needs_a_photo_without_a_preset(tmp_path: Path) -> None:
-    shoot = Shoot(tmp_path)
-    for name in ("P1", "P2", "P3"):
-        shoot.add_raw(name, SMALL)
-        shoot.add_export(UNTOUCHED, name, SMALL)
-        shoot.add_export("Warm", name, SMALL)
-
-    with pytest.raises(MatchError, match="none is left"):
-        fit_matching(find_photos(shoot.raws, shoot.renders, RECIPE.identity), shoot.exports)
-
-
-def test_a_fit_with_no_usable_pair_says_why(tmp_path: Path) -> None:
-    shoot = Shoot(tmp_path)
-    plain = np.full((800, 1200, 3), 30000, dtype=np.uint16)
-    for name in ("P1", "P2", "P3"):
-        shoot.add_raw(name, plain)
-        shoot.add_export(UNTOUCHED, name, plain)
-
-    with pytest.raises(MatchError, match="too little detail"):
-        fit_matching(find_photos(shoot.raws, shoot.renders, RECIPE.identity), shoot.exports)
-
-
-def test_photos_of_one_scene_are_told_by_their_time() -> None:
-    first = Seen("A", "a", NOON)
-    others = [Seen("B", "b", None), Seen("C", "c", NOON + timedelta(minutes=4))]
-
-    assert near_in_time(first, others, timedelta(minutes=5)) == others[1]
-    assert near_in_time(first, others, timedelta(minutes=3)) is None
+        one_kind(find_photos(shoot.raws, shoot.renders, RECIPE.identity))

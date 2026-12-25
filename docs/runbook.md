@@ -322,7 +322,7 @@ sudo image-roll-render --from /full/path/to/folder     # RAW files outside the r
 
 This compares Lightroom's version of a few photos with image-roll's, for the app's Presets page ([presets.md](presets.md) §7). darktable must be installed (§3.2).
 
-1. Export from Lightroom as [presets.md](presets.md) §2 says. That gives three folders.
+1. Export from Lightroom as [presets.md](presets.md) §2 says. That gives two folders, with 3.6 GB of exports per preset.
 2. Copy them to the dataset, as a user who may write there. The service user needs to read them only:
 
    ```bash
@@ -331,7 +331,7 @@ This compares Lightroom's version of a few photos with image-roll's, for the app
    sudo chmod -R a+rX <root>/presets
    ```
 
-3. Run the check, in `tmux` because it takes a while: about 30 s a photo for the renders, and then some minutes.
+3. Run the check, in `tmux` because it takes a while: about 30 s a photo for the renders, and then some minutes a preset ([presets.md](presets.md) §7.2).
 
    ```bash
    sudo image-roll-check-presets
@@ -344,9 +344,11 @@ What to know:
 1. **Only a person starts a check.** The page has no button for it. Start it early enough to end before midnight, when the dataset's disks go to sleep.
 2. **The limits** are those of §6.1 item 2. Ctrl-C or the end of the SSH session stops it. The same command goes on where it was.
 3. **It never runs beside an analysis or a render** (§6.1 item 5).
-4. **"could not be judged"** at the end: the lines above it name each photo, or preset without photos, and why. Put it right, copy the file again and run the command again: only what changed is judged. A new RAW copy or export with no preset fits the matching LUT again, and then everything is judged again.
+4. **"could not be judged"** at the end: the lines above it name each photo, or preset without photos, and why. Put it right, copy the file again and run the command again: a new export judges its own preset again, and a new RAW copy judges every preset again.
 5. **"The editor changed the chart exported with no preset":** [presets.md](presets.md) §4 item 3 has the three ways on. `sudo image-roll-check-presets --correct` is one of them.
-6. **To make room** after the last check, delete `<root>/10_cull/preset-check/` and the renders in `<root>/10_cull/previews/renders-v1/outside/`. image-roll never deletes `<root>/presets/`.
+6. **"The photos show 3 scenes, and at least 5 are needed":** the photos of a scene are judged by a LUT that saw none of them, so at least five scenes are needed, more than five minutes apart ([matching.md](matching.md) §2). Add photos, and export them with every preset.
+7. **An older check left files.** `<root>/10_cull/preset-check/matching/` and `<root>/presets/exposure-test/` are not used any more and may be deleted.
+8. **To make room** after the last check, delete `<root>/10_cull/preset-check/` and the renders in `<root>/10_cull/previews/renders-v1/outside/`. image-roll never deletes `<root>/presets/`.
 
 ## 7. When something fails
 

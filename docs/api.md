@@ -94,7 +94,7 @@ Search lists passages of image-roll's own docs and asks the documentation server
 10. The command ends by naming the two ways to serve the roll: `image-roll serve`, and `image-roll serve --demo-login` for the demo login of §1.2.
 11. Every shot starts undecided and with no stars, and `undoable` is 0. A test that needs a keeper or stars sets them through the API.
 12. The analysis runs no model pass, so nothing measures a subject, an object or a depth band. `image_roll.demo.overlay` writes each photo's composition overlay from the shapes its picture was drawn with ([analysis.md](analysis.md) §2.6): a person, a boat, a car or a tree as the subject, the things round it with their roles, and the bands of its ground. The forest's trunk touches the top and bottom edges. The mountain, a HEIC, has none, so the roll also shows a photo analysed before the overlay was kept (§4.17). The overlays change no reading, score or reason.
-13. It writes a made-up preset check too (`image_roll.demo.presets`), so the Presets page can be seen without Lightroom: five drawn photos as RAW stand-ins and exports in `presets/`, and the real check of them with drawn renders in place of darktable's. "Warm evening" passes, "Faded green" fails on DSCF4103, "Clean sky" lacks an export and "Soft mono" has one that shows another photo. A dataset that has a `presets/` folder keeps it and gets none of this.
+13. It writes a made-up preset check too (`image_roll.demo.presets`), so the Presets page can be seen without Lightroom: six drawn photos as RAW stand-ins and exports in `presets/`, and the real check of them with drawn renders in place of darktable's. "Warm evening" passes with one photo that fails, "Faded green" fails because DSCF4103 fails badly, "Clean sky" passes with one export missing and "Soft mono" with one that shows another photo. A dataset that has a `presets/` folder keeps it and gets none of this.
 
 ### 2.1 A demo card copy
 
@@ -813,17 +813,18 @@ What the last `image-roll presets check` found ([presets.md](presets.md) §7), f
   "running": null,
   "finished_at": "2026-12-23T13:00:00+00:00",
   "stopped": null,
-  "limits": {"typical": 2.0, "worst": 5.0},
+  "limits": {"typical": 2.0, "worst": 5.0, "badly": {"typical": 4.0, "worst": 10.0}, "one_in": 5},
   "presets": [
     {
-      "id": "5f0c…", "name": "Faded green", "state": "fails", "unjudged": 0,
-      "reason": null, "hint": null,
+      "id": "5f0c…", "name": "Faded green", "state": "fails", "verdict": "fails",
+      "count": 6, "not_passing": 1, "may_fail": 1, "unjudged": 0,
+      "remarks": [], "reason": null, "hint": null,
       "photos": [
         {
-          "name": "DSCF4103", "state": "fails", "reason": null, "hint": null,
+          "name": "DSCF4103", "state": "fails", "badly": true, "reason": null, "hint": null,
           "result": {
             "key": "9b1d…", "width": 1080, "height": 720,
-            "typical": 4.6, "worst": 6.0, "judged": 0.96,
+            "typical": 4.7, "worst": 5.9, "judged": 0.96,
             "within": 0.1005, "seen": 0.6433, "over": 0.2563,
             "kinds": [{"name": "yellows", "typical": 5.0, "direction": "redder and paler"}],
             "spot": {"across": 0.31, "down": 0.62, "side": 0.063, "mean": 5.9}
@@ -840,11 +841,17 @@ What the last `image-roll presets check` found ([presets.md](presets.md) §7), f
 | `running` | `rendering`, `fitting` or `judging` while a check runs, else `null` |
 | `finished_at` | when the check was done, or `null`: it runs, it stopped, or there was none |
 | `stopped` | why the check ended before it was done, as `message` and `hint`, else `null` |
+| `limits` | what a photo may have at most to pass, over what it fails `badly`, and that one photo in `one_in` may fail |
 | `presets` | in the order of their names, with no preset first. Empty before the first check |
 | `name` | the folder's name. `null` for the photos with no preset |
-| `state` | `passes`, `fails`, `waiting`, `photo_missing`, `chart_missing` or `not_judged` ([presets.md](presets.md) §7.3) |
-| `unjudged` | how many of its photos have no verdict, also when the preset fails already |
-| `reason`, `hint` | of a photo: why it was not judged and what to do. Of a preset: why it has no photos. Else `null` |
+| `state` | `passes`, `fails`, `waiting`, `photo_missing`, `chart_missing` or `not_judged` ([presets.md](presets.md) §7.3). A preset is never `photo_missing`, and may be `passes` or `fails` while photos of it still wait |
+| `verdict` | of a preset: `passes`, `fails`, or `null` while there is none |
+| `count` | how many photos the preset is judged on: every RAW copy, and every export without one |
+| `not_passing`, `may_fail` | how many of them do not pass so far, those that cannot be compared or have no export among them, and how many may |
+| `badly` | of a photo: whether it is over one of the limits under `badly`. One such photo fails the preset |
+| `remarks` | of a preset: what is worth knowing about its chart, in whole sentences. Often empty |
+| `unjudged` | how many of its photos have no figures, for whatever reason, also when the preset has its verdict already |
+| `reason`, `hint` | of a photo: why it was not judged and what to do. Of a preset: why none of its photos could be judged. Else `null` |
 | `result` | the figures of a photo that was judged, else `null` |
 | `typical`, `worst` | the two scores, on the one decimal they are judged on |
 | `judged` | the share of the photo that was compared. About 0.95 is normal |

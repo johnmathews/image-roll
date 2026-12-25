@@ -64,15 +64,27 @@ def test_the_page_gets_every_verdict_with_its_figures(reader: TestClient) -> Non
     assert body["running"] is None
     assert body["stopped"] is None
     assert datetime.fromisoformat(body["finished_at"]).tzinfo is not None
-    assert body["limits"] == {"typical": 2.0, "worst": 5.0}
-    assert [(each["name"], each["state"], each["unjudged"]) for each in body["presets"]] == [
-        (None, "passes", 0),
-        ("Green", "fails", 0),
-        ("Warm", "passes", 0),
+    assert body["limits"] == {
+        "typical": 2.0,
+        "worst": 5.0,
+        "badly": {"typical": 4.0, "worst": 10.0},
+        "one_in": 5,
+    }
+    figures = ("name", "state", "verdict", "count", "not_passing", "may_fail", "unjudged")
+    assert [tuple(each[key] for key in figures) for each in body["presets"]] == [
+        (None, "passes", "passes", 6, 0, 1, 0),
+        ("Green", "fails", "fails", 6, 1, 1, 0),
+        ("Warm", "passes", "passes", 6, 0, 1, 0),
     ]
-    (first, _) = named(body, "Green")["photos"]
-    assert set(first) == {"name", "state", "reason", "hint", "result"}
-    result = first["result"]
+    green = named(body, "Green")
+    assert set(green) == {*figures, "id", "remarks", "reason", "hint", "photos"}
+    assert green["remarks"] == []
+    assert [(each["name"], each["state"]) for each in green["photos"] if each["badly"]] == [
+        ("P2", "fails")
+    ]
+    bad = green["photos"][1]
+    assert set(bad) == {"name", "state", "badly", "reason", "hint", "result"}
+    result = bad["result"]
     assert result["typical"] == round(result["typical"], 1)
     assert set(result["spot"]) == {"across", "down", "side", "mean"}
     assert set(result["kinds"][0]) == {"name", "typical", "direction"}
@@ -200,20 +212,41 @@ def test_a_running_check_says_what_it_does_and_a_killed_one_that_it_is_not_done(
 
 def test_a_preset_without_photos_carries_its_reason(settings: Settings, empty: TestClient) -> None:
     settings.preset_check.mkdir()
-    bare = PresetCheck("id", "Warm", (), reason="No photo.", hint="Export 2.")
+    bare = PresetCheck("id", "Warm", (), ("A remark.",), reason="No photo.", hint="Export 2.")
     write_check(settings, Check(datetime.now(UTC), datetime.now(UTC), presets=(bare,)))
 
     assert empty.get("/api/presets").json()["presets"] == [
         {
             "id": "id",
             "name": "Warm",
-            "state": "photo_missing",
+            "state": "not_judged",
+            "verdict": None,
+            "count": 0,
+            "not_passing": 0,
+            "may_fail": 0,
             "unjudged": 0,
+            "remarks": ["A remark."],
             "reason": "No photo.",
             "hint": "Export 2.",
             "photos": [],
         }
     ]
+
+
+def test_a_photo_that_is_missing_or_waits_leaves_the_counts_true(
+    settings: Settings, empty: TestClient
+) -> None:
+    """A page can say "3 of 6 do not pass" while the check still runs."""
+    settings.preset_check.mkdir()
+    states = [State.PHOTO_MISSING, State.NOT_JUDGED, State.CHART_MISSING, State.WAITING]
+    photos = tuple(PhotoCheck(f"P{n}", state) for n, state in enumerate(states))
+    write_check(settings, Check(datetime.now(UTC), presets=(PresetCheck("id", "Warm", photos),)))
+
+    (found,) = empty.get("/api/presets").json()["presets"]
+
+    assert (found["count"], found["not_passing"], found["may_fail"]) == (4, 3, 0)
+    assert (found["verdict"], found["state"], found["unjudged"]) == (None, "waiting", 4)
+    assert not any(photo["badly"] for photo in found["photos"])
 
 
 def test_results_that_cannot_be_read_are_an_error_with_a_way_on(

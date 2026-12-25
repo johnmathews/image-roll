@@ -2,14 +2,15 @@
 
 The photos are the demo's drawn scenes, "exported" by a made-up editor with a look of its own,
 and run through the real check. Only darktable is stood in for: this module writes what it
-would have rendered. The check then holds one of each: a preset that passes, one that fails on
-one photo, one with a photo that cannot be judged, and one with an export that is missing.
+would have rendered. The check then holds one of each: a preset that passes with one photo that
+fails, one that fails on a bad photo, one with a photo that cannot be judged, and one with an
+export that is missing.
 """
 
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -35,12 +36,24 @@ from image_roll.render.run import (
 type Colours = NDArray[np.float64]
 type Look = Callable[[Colours], Colours]
 
-#: The two photos every preset is exported with, and the three the matching LUT is fitted to.
-JUDGED = {"DSCF4103": "portrait", "DSCF4112": "beach"}
-_FITTED = {"DSCF4120": "street", "DSCF4131": "forest", "DSCF4140": "cafe"}
-_PHOTOS = {**JUDGED, **_FITTED}
+#: Each photo with the scene it is drawn from and the hour it was taken. The check needs five
+#: scenes for its groups, and one photo may then lack an export or be no good.
+PHOTOS = {
+    "DSCF4103": ("portrait", 9),
+    "DSCF4112": ("beach", 10),
+    "DSCF4120": ("street", 12),
+    "DSCF4131": ("forest", 14),
+    "DSCF4140": ("cafe", 16),
+    "DSCF4155": ("mountain", 18),
+}
+#: The photo that Warm evening does a little more to, and the one that Faded green does much
+#: more to. One that Soft mono has under another photo's name, and one Clean sky has not.
+FAILS, FAILS_BADLY = "DSCF4120", "DSCF4103"
+NOT_JUDGED, MISSING = "DSCF4112", "DSCF4131"
 
-_SIZE = (1080, 720)
+#: Small tables and pictures, so that the demo is built in seconds. Its looks are smooth.
+_NODES = 9
+_SIZE = (900, 600)
 _MAKE, _MODEL = "Demo", "Demo Camera"
 _LIGHT = np.array([0.3, 0.6, 0.1])
 _WHITE = 65535
@@ -56,6 +69,11 @@ def _editor(colours: Colours) -> Colours:
 
 def _warm(colours: Colours) -> Colours:
     return np.clip(colours * [1.06, 1.0, 0.86] + [0.01, 0.005, 0.0], 0, 1)
+
+
+def _warm_and_more(colours: Colours) -> Colours:
+    """The same preset where it makes a photo a little lighter than the others."""
+    return np.clip(_warm(colours) ** 0.84, 0, 1)
 
 
 def _mono(colours: Colours) -> Colours:
@@ -83,54 +101,48 @@ def build_demo_presets(settings: Settings, seed: int = 1) -> Done | None:
     if settings.presets.exists() or settings.presets.is_symlink():
         return None
     settings.preset_raws.mkdir(parents=True)
-    photos = {name: _photo(scene, seed + place) for place, (name, scene) in _enumerated()}
+    photos = {name: _photo(scene, seed + n) for n, (name, (scene, _)) in enumerate(PHOTOS.items())}
     for name in photos:
         (settings.preset_raws / f"{name}.RAF").write_bytes(_raw(name))
 
-    def export(folder: str, name: str, look: Look) -> None:
-        # The editor crops a little differently, so its picture lies a few pixels off.
-        moved = np.roll(photos[name], (-1, 2), axis=(0, 1))
-        _write(settings.preset_exports / folder / f"{name}.tif", look(_editor(moved)))
+    def export(folder: str, look: Look, but: dict[str, Look] | None = None) -> None:
+        """The chart and all photos with one preset, some of them with another look."""
+        to = settings.preset_exports / folder
+        _write(to / CHART_NAME, look(np.asarray(chart_pixels() / _WHITE, dtype=np.float64)))
+        for name, photo in photos.items():
+            # The editor crops a little differently, so its picture lies a few pixels off.
+            moved = np.roll(photo, (-1, 2), axis=(0, 1))
+            does = (but or {}).get(name, look)
+            _write(to / f"{name}.tif", does(_editor(moved)), taken=_taken(name))
 
-    def chart(folder: str, look: Look) -> None:
-        colours = np.asarray(chart_pixels() / _WHITE, dtype=np.float64)
-        _write(settings.preset_exports / folder / CHART_NAME, look(colours))
-
-    chart(UNTOUCHED, lambda colours: colours)
-    for name in photos:
-        export(UNTOUCHED, name, lambda colours: colours)
-    first, second = JUDGED
-    chart("Warm evening", _warm)
-    export("Warm evening", first, _warm)
-    export("Warm evening", second, _warm)
-    chart("Faded green", _faded)
-    export("Faded green", first, _faded_and_more)
-    export("Faded green", second, _faded)
-    chart("Soft mono", _mono)
-    export("Soft mono", first, _mono)
-    # Another photo under this one's name.
-    photos["other"] = photos["DSCF4131"]
-    export("Soft mono", "other", _mono)
-    folder = settings.preset_exports / "Soft mono"
-    (folder / "other.tif").replace(folder / f"{second}.tif")
-    chart("Clean sky", _clean)
-    export("Clean sky", first, _clean)
+    export(UNTOUCHED, lambda colours: colours)
+    export("Warm evening", _warm, {FAILS: _warm_and_more})
+    export("Faded green", _faded, {FAILS_BADLY: _faded_and_more})
+    export("Soft mono", _mono)
+    # Another photo under this one's name, as a slip in a folder makes it.
+    _write(
+        settings.preset_exports / "Soft mono" / f"{NOT_JUDGED}.tif",
+        _mono(_editor(photos["DSCF4131"])),
+        taken=_taken(NOT_JUDGED),
+    )
+    export("Clean sky", _clean)
+    (settings.preset_exports / "Clean sky" / f"{MISSING}.tif").unlink()
 
     def render(
         settings: Settings, raws: Path, turn: int, on_file: Callable[[FileResult], None]
     ) -> RenderSummary:
         results: list[FileResult] = []
-        for name in _PHOTOS:
+        for name, photo in photos.items():
             path = render_file(settings, OUTSIDE, hashlib.sha256(_raw(name)).hexdigest())
-            _write(path, photos[name])
+            _write(path, photo, taken=_taken(name))
             results.append(Rendered(f"{name}.RAF", path, None))
         return RenderSummary(settings.previews / AREA / OUTSIDE, tuple(results))
 
-    return check_presets(settings, render=render)
+    return check_presets(settings, render=render, nodes=_NODES)
 
 
-def _enumerated() -> Sequence[tuple[int, tuple[str, str]]]:
-    return list(enumerate(_PHOTOS.items()))
+def _taken(name: str) -> str:
+    return f"2026:12:11 {PHOTOS[name][1]:02}:00:00"
 
 
 def _raw(name: str) -> bytes:
@@ -148,15 +160,21 @@ def _photo(scene: str, seed: int) -> Colours:
     return np.clip(0.04 + 0.9 * colours + 0.02 * detail[..., None], 0, 1)
 
 
-def _write(path: Path, colours: Colours) -> None:
+def _write(path: Path, colours: Colours, *, taken: str | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    tags: list[tuple[int, str, int, str, bool]] = [
+        (271, "s", 0, _MAKE, True),
+        (272, "s", 0, _MODEL, True),
+    ]
+    if taken is not None:
+        tags.append((36867, "s", 0, taken, True))
     tifffile.imwrite(
         path,
         np.rint(np.clip(colours, 0, 1) * _WHITE).astype(np.uint16),
         photometric="rgb",
         iccprofile=srgb_profile(),
         metadata=None,
-        extratags=[(271, "s", 0, _MAKE, True), (272, "s", 0, _MODEL, True)],
+        extratags=tags,
         # As a render is.
         compression="adobe_deflate",
         predictor=True,

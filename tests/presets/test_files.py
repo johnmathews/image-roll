@@ -10,12 +10,13 @@ import pytest
 from PIL import Image, ImageCms
 
 from image_roll.lut.colour import delta_e, is_srgb
-from image_roll.lut.matching import find_photos, read_matching
-from image_roll.lut.validate import Compared, compare_exports
+from image_roll.lut.matching import find_photos, read_fitted
+from image_roll.lut.pairs import Pairs
+from image_roll.lut.validate import Compared, compare_pair
 from image_roll.presets.files import (
     PictureKind,
     key_of,
-    matching_folder,
+    luts_folder,
     picture_path,
     store_result,
     stored_result,
@@ -27,16 +28,17 @@ from tests.presets.support import Shoot
 
 
 @pytest.fixture(scope="module")
-def compared(finished: Shoot) -> Compared:
-    """P2 with no preset, compared once more."""
+def compared(finished: Shoot, tmp_path_factory: pytest.TempPathFactory) -> Compared:
+    """P2 with no preset, compared once more, by the LUT that is for use."""
     settings = finished.settings
-    (cube,) = matching_folder(settings).glob("*/*.cube")
+    kept = [read_fitted(path) for path in luts_folder(settings).glob("*/preset.cube")]
+    (fitted,) = (each for each in kept if each.preset is None)
     photos = find_photos(settings.preset_raws, settings.previews / AREA / OUTSIDE, RECIPE.identity)
     photo = next(each for each in photos if each.name == "P2")
     export = settings.preset_exports / "no-preset" / "P2.tif"
-    (found,) = compare_exports(photo, [(export, None)], read_matching(cube))
-    assert isinstance(found, Compared)
-    return found
+    pairs = Pairs(tmp_path_factory.mktemp("reduced"))
+    render, laid = pairs.render(photo), pairs.laid(photo, export)
+    return compare_pair(render, laid, fitted.lut, None, fitted.coverage)
 
 
 def as_a_browser_shows(path: Path) -> Floats:

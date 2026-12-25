@@ -1,9 +1,10 @@
 """The files of the preset check: the pictures the page shows, and a folder to keep them in.
 
-Every result has a key made from all it depends on: the photo's bytes, the recipe, the matching
-LUT and the exports. Its files are named for the key, so a changed export gives new files, and
-one that is there can be used again. The figures are written after the pictures, so figures
-that are there have their pictures.
+Every result has a key made from all it depends on: the photos' bytes, the recipe, the limits
+and every export with that preset, for the LUT that judges a photo is fitted to the others. Its
+files are named for the key, so a changed export gives new files, and one that is there can be
+used again. The figures are written after the pictures, so figures that are there have their
+pictures.
 
 What a page shows are JPEGs of 8 bits a channel. ``docs/presets.md`` §7.4 has what that costs.
 """
@@ -68,8 +69,18 @@ def results_folder(settings: Settings) -> Path:
     return settings.preset_check / "results"
 
 
-def matching_folder(settings: Settings) -> Path:
-    return settings.preset_check / "matching"
+def luts_folder(settings: Settings) -> Path:
+    return settings.preset_check / "luts"
+
+
+def reduced_folder(settings: Settings) -> Path:
+    """The reduced pictures a run works with. A finished run leaves it empty."""
+    return settings.preset_check / "reduced"
+
+
+def lut_path(settings: Settings, key: str) -> Path:
+    """The LUT that was fitted to the files a key stands for. Its record lies beside it."""
+    return luts_folder(settings) / key / "preset.cube"
 
 
 def picture_path(settings: Settings, key: str, kind: PictureKind) -> Path:
@@ -163,13 +174,13 @@ def _write(path: Path, content: bytes) -> None:
         ) from error
 
 
-def drop_unused(settings: Settings, results: Collection[str], matching: Collection[str]) -> None:
-    """Remove the results and matching LUTs with other keys. Anything else in there stays."""
+def drop_unused(settings: Settings, results: Collection[str], luts: Collection[str]) -> None:
+    """Remove the results and LUTs with other keys. Anything else in there stays."""
     with suppress(OSError):
         for path in list(results_folder(settings).iterdir()):
             named = _OURS.fullmatch(path.name)
             if named and named[1] not in results and not path.is_dir():
                 path.unlink(missing_ok=True)
-        for path in list(matching_folder(settings).iterdir()):
-            if _KEY.fullmatch(path.name) and path.name not in matching and not path.is_symlink():
+        for path in list(luts_folder(settings).iterdir()):
+            if _KEY.fullmatch(path.name) and path.name not in luts and not path.is_symlink():
                 shutil.rmtree(path, ignore_errors=True)

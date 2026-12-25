@@ -26,4 +26,8 @@ class PairError(LutError):
 
 
 class MatchError(LutError):
-    """A matching LUT cannot be fitted, or belongs to another camera or recipe."""
+    """A LUT cannot be fitted, or belongs to another camera or recipe."""
+
+
+class ScratchError(ImageRollError):
+    """The tools cannot keep their own files. No photo is at fault, so the work stops."""

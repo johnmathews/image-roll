@@ -107,8 +107,11 @@
 
 - A render keeps the exposure compensation set on the camera, as Lightroom does. darktable would undo it, so exiftool sets it to 0 in the scratch copy darktable gets. The original is never written, and a copy whose tag cannot be set gets no render. The tags are part of the recipe's identity. ([render.md](../render.md) §3.1.) (0036)
 
-- A matching LUT holds for one camera make and model and one recipe, and a record beside it says which. A third of the photos is kept out of the fit by a rule that looks at no result: first those exported with a preset, then the lowest checksums. Only those are judged, whole but for the outer 1% and what the export lacks beside it, at about 1,000 pixels on the long side. The mark is a median CIEDE2000 of 2 and a 95th percentile of 5, for every photo. The first five real presets, measured on 2026-12-25, do not pass. ([matching.md](../matching.md).) (0034)
+- A LUT holds for one preset, one camera make and model and one recipe, and a record beside it says which. A photo is judged whole but for the outer 1% and what the export lacks beside it, at about 1,000 pixels on the long side. The mark for a photo is a median CIEDE2000 of 2 and a 95th percentile of 5. ([matching.md](../matching.md).) (0034 items 1, 3 and 6)
 
-- `image-roll presets check` judges the presets exported from Lightroom and keeps its results as files in `10_cull/preset-check/`, each named by a hash of what it was made from. The app's Presets page only reads them. The catalogue holds nothing of this. The exports and RAW copies in `presets/` are a person's own, and no command writes there. ([presets.md](../presets.md) §7.) (0035)
+- Each folder of exports gives one LUT, fitted from the render, with the preset's chart as its start. The photos are dealt into five groups by capture time, and a LUT fitted without a group judges it, so fewer than five scenes are refused. A preset passes when at most one photo in five does not, and none is over 4 or 10. A photo that cannot be compared counts as not passing. The first five real presets do not pass on renders of the recipe before 0036. They have not been judged on the present one. ([matching.md](../matching.md) §2 and §5.) (0037, in place of 0034 items 2, 4 and 5)
 
-- **In force:** 0031, 0032, 0033, 0034, 0035, 0036
+- `image-roll presets check` judges the presets exported from Lightroom and keeps its results as files in `10_cull/preset-check/`, each named by a hash of what it was made from. One changed export takes the verdicts of its whole preset, since each photo is judged by a LUT fitted to the others. The app's Presets page only reads them. The catalogue holds nothing of this. The exports and RAW copies in `presets/` are a person's own, and no command writes there. ([presets.md](../presets.md) §7.) (0035)
+
+- **In force:** 0031, 0032, 0033, 0035, 0036, 0037
+- **In force in part:** 0034
