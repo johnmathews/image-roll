@@ -15,7 +15,7 @@ vi.mock('@/api/client', async (original) => ({
   api: fake,
 }))
 
-/** Sliders and a curve: what holds for the one holds for the other. */
+/** Sliders, a curve and a black point: what holds for the one holds for the others. */
 const LOOK: PresetLook = {
   shadows: 20,
   midtone_contrast: 35,
@@ -26,6 +26,8 @@ const LOOK: PresetLook = {
     [72, 74],
     [180, 190],
   ],
+  black_point: 40,
+  white_point: 0,
 }
 
 const photo = (name: string): PresetPhoto => ({
@@ -84,6 +86,8 @@ const move = (store: ReturnType<typeof useSlidersStore>, to: PresetLook = LOOK):
   store.set('shadows', to.shadows)
   store.set('midtone_contrast', to.midtone_contrast)
   store.set('highlights', to.highlights)
+  store.set('black_point', to.black_point)
+  store.set('white_point', to.white_point)
   const { darkest, lightest, points } = to
   store.change({ ...store.values, darkest, lightest, points }, 'press')
 }
@@ -476,6 +480,18 @@ describe('another tab saved', () => {
     expect(sliders.values).toEqual({ ...NO_LOOK, ...curve, shadows: 40 })
   })
 
+  it('takes the black and the white point each by itself', async () => {
+    const { sliders } = await opened({ ...NO_LOOK, black_point: 10, white_point: 10 })
+    sliders.set('black_point', 60)
+    await comes({ ...NO_LOOK, black_point: 20, white_point: 30, points: [[128, 90]] })
+    expect(sliders.values).toEqual({
+      ...NO_LOOK,
+      black_point: 60,
+      white_point: 30,
+      points: [[128, 90]],
+    })
+  })
+
   it('keeps a curve that was moved here whole, and takes the sliders', async () => {
     const { sliders } = await opened({ ...NO_LOOK, darkest: 20, points: [[100, 100]] })
     sliders.change({ ...sliders.values, points: [[100, 30]] }, 'press')
@@ -540,6 +556,10 @@ const BENT = [
   { darkest: 300 },
   { lightest: '9' },
   { darkest: undefined },
+  { black_point: 101 },
+  { white_point: -1 },
+  { black_point: 0.5 },
+  { white_point: null },
 ].map((odd) => JSON.stringify({ look: { ...LOOK, ...odd }, from: NO_LOOK }))
 
 describe('a reload', () => {
@@ -596,6 +616,18 @@ describe('a reload', () => {
       expect((await reload(NO_LOOK)).sliders.values).toEqual(NO_LOOK)
     },
   )
+
+  it('has a draft of the release before the black and white points, with both off', async () => {
+    move((await opened()).sliders)
+    const [at] = Object.keys(sessionStorage)
+    const { look, from } = JSON.parse(sessionStorage.getItem(at!)!)
+    for (const each of [look, from]) {
+      delete each.black_point
+      delete each.white_point
+    }
+    sessionStorage.setItem(at!, JSON.stringify({ look, from }))
+    expect((await reload()).sliders.values).toEqual({ ...LOOK, black_point: 0 })
+  })
 
   it('never brings back an older draft when the newer one had no room', async () => {
     const { sliders } = await opened()

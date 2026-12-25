@@ -169,7 +169,7 @@ Every error has one shape, FastAPI's own validation errors included.
 | 422 | `password_too_short`, `password_too_long` | a new password of fewer than 15 or more than 1024 characters. Nothing changed (§4.12) |
 | 422 | `passwords_differ` | the new password and the new password again are not the same. Nothing changed (§4.12) |
 | 422 | `preference_invalid` | `PUT /api/preferences` with no preference, a name that is not a preference, or a value the preference does not take. The message names the preference and the values it takes. Nothing changed (§4.18) |
-| 422 | `preset_look_invalid` | `PUT /api/presets/{id}/look` without all six parts, with another name, or with a slider, level or point that is out of range or out of order. The message names the part. Nothing changed (§4.19) |
+| 422 | `preset_look_invalid` | `PUT /api/presets/{id}/look` without all eight parts, with another name, or with a slider, level or point that is out of range or out of order. The message names the part. Nothing changed (§4.19) |
 | 422 | `preset_takes_no_look` | the same for the photos with no preset. Nothing changed (§4.19) |
 | 429 | `login_held` | `POST /api/session` or `POST /api/account/password` during a hold after failed passwords in a row. The password was not checked. The body and `Retry-After` carry the seconds left (§1.2, §4.10) |
 | 429 | `login_busy` | eight logins or password changes already wait for the one being checked (§1.2) |
@@ -208,7 +208,7 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `GET /api/preferences` | the reviewer's preferences, defaults filled in |
 | `PUT /api/preferences` | sets one or more of them, all or none |
 | `GET /api/presets` | what the last preset check found |
-| `PUT /api/presets/{id}/look` | saves the sliders and the curve of one preset |
+| `PUT /api/presets/{id}/look` | saves the look of one preset: its sliders, its curve and its black and white points |
 | `GET /api/presets/pictures/{key}/{kind}` | one picture of it |
 | `GET /api/search/shots?q=&roll=` | finds shots by file name, date, camera, reason or state |
 | `GET /api/search/docs?q=` | finds passages of image-roll's docs on the documentation server |
@@ -809,7 +809,7 @@ The reviewer's preferences, which the Settings page reads and sets ([ADR-0030](a
 
 ### 4.19 `GET /api/presets`, its pictures and `PUT /api/presets/{id}/look`
 
-What the last `image-roll presets check` found ([presets.md](presets.md) §7), for the Presets page, and the look each preset was given: its sliders ([ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md)) and its curve ([ADR-0041](adr/0041-a-preset-has-a-tone-curve-after-its-sliders.md)). Nothing in the API starts a check.
+What the last `image-roll presets check` found ([presets.md](presets.md) §7), for the Presets page, and the look each preset was given: its sliders ([ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md)), its curve ([ADR-0041](adr/0041-a-preset-has-a-tone-curve-after-its-sliders.md)) and its black and white points ([ADR-0042](adr/0042-a-preset-has-a-black-and-a-white-point.md)). Nothing in the API starts a check.
 
 ```json
 {
@@ -825,7 +825,8 @@ What the last `image-roll presets check` found ([presets.md](presets.md) §7), f
       "remarks": [], "reason": null, "hint": null,
       "look": {
         "shadows": 20, "midtone_contrast": 35, "highlights": -25,
-        "darkest": 10, "lightest": null, "points": [[72, 74], [180, 190]]
+        "darkest": 10, "lightest": null, "points": [[72, 74], [180, 190]],
+        "black_point": 40, "white_point": 0
       },
       "photos": [
         {
@@ -853,7 +854,7 @@ What the last `image-roll presets check` found ([presets.md](presets.md) §7), f
 | `presets` | in the order of their names, with no preset first. Empty before the first check |
 | `id` | stands for the preset in an address: 16 hexadecimal digits, from the folder's name. It stays through every check |
 | `name` | the folder's name. `null` for the photos with no preset |
-| `look` | of a preset: its saved sliders and curve. With nothing saved the sliders are 0, `darkest` and `lightest` are `null` and `points` is empty. `null` for the photos with no preset. No score or verdict reads it |
+| `look` | of a preset: its saved sliders, curve and points. With nothing saved the sliders, `black_point` and `white_point` are 0, `darkest` and `lightest` are `null` and `points` is empty. `null` for the photos with no preset. No score or verdict reads it |
 | `state` | `passes`, `fails`, `waiting`, `photo_missing`, `chart_missing` or `not_judged` ([presets.md](presets.md) §7.3). `photo_missing` is a photo's alone: a preset without any export is `not_judged`. A preset may be `passes` or `fails` while photos of it still wait |
 | `photos` | in the order of their file names, which need not be the order they were taken in. An export without a RAW copy comes after the others |
 | `verdict` | of a preset: `passes`, `fails`, or `null` while there is none |
@@ -887,12 +888,13 @@ A picture is asked for by a result's `key` and a `kind`:
 5. A record that cannot be read is `503 preset_check_unreadable`. Running the check again writes a new one.
 6. **The catalogue.** The pictures never open it. `GET /api/presets` reads the looks in it. On a dataset without a catalogue it answers with looks that change nothing and creates none. When the catalogue is busy the answer is `503 catalogue_busy`, because a look that changes nothing would be a wrong answer.
 
-`PUT /api/presets/{id}/look` takes all six parts, and answers `200` with them as they are saved:
+`PUT /api/presets/{id}/look` takes all eight parts, and answers `200` with them as they are saved:
 
 ```json
 {
   "shadows": 20, "midtone_contrast": 35, "highlights": -25,
-  "darkest": 10, "lightest": null, "points": [[72, 74], [180, 190]]
+  "darkest": 10, "lightest": null, "points": [[72, 74], [180, 190]],
+  "black_point": 40, "white_point": 0
 }
 ```
 
@@ -901,13 +903,14 @@ A picture is asked for by a result's `key` and a `kind`:
 | `shadows`, `midtone_contrast`, `highlights` | a whole number from -100 to 100 |
 | `darkest`, `lightest` | the tone that black and white become, a whole number from 0 to 255, or `null` to leave it |
 | `points` | a list of up to 5 pairs, a tone in from 2 to 253 and a tone out from 0 to 255, both whole numbers |
+| `black_point`, `white_point` | how far each photo's own darkest tones go to black and its lightest to white, a whole number from 0, which is off, to 100 |
 
-1. **All six or none.** A part too few, another name, `2.5`, `"20"` or `true` is `422 preset_look_invalid`, and nothing changes.
+1. **All eight or none.** A part too few, another name, `2.5`, `"20"` or `true` is `422 preset_look_invalid`, and nothing changes.
    1. **Order.** Each point has a higher tone in than the one before it, and a tone out that is no lower. `darkest` is not over the first point's tone out, `lightest` not under the last one's, and `darkest` not over `lightest`. Else the same `422`.
    2. A look that changes nothing takes the adjustment away.
 2. **Which preset.** `id` is one of `GET /api/presets`. An id that is not in the last check is `404 unknown_preset`. The photos with no preset take no look: `422 preset_takes_no_sliders`.
 3. **What stays.** The last check, its scores and its verdicts. Saving makes no result old. The look outlives a new check, and a check without the preset ([catalogue.md](catalogue.md) §15).
-4. **The log.** A change writes a `preset_sliders_changed` event with the actor `web`, one for the sliders and the curve together. The look it has already is no change.
+4. **The log.** A change writes a `preset_sliders_changed` event with the actor `web`, one for all eight parts together. The look it has already is no change.
 5. Without a catalogue the answer is `503 dataset_not_ready`, and none is made.
 
 ## 5. How undo works

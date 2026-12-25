@@ -18,7 +18,8 @@ import { useShortcuts } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
 import { CAPS } from '@/lib/keymap'
 import { pictureUrl, wholeShares } from '@/lib/presets'
-import { isPlain, toneStyle } from '@/lib/tone'
+import { changes, isPlain, toneStyle } from '@/lib/tone'
+import { usePictureTonesStore } from '@/stores/pictureTones'
 
 import AppButton from './AppButton.vue'
 import KeyCap from './KeyCap.vue'
@@ -46,6 +47,7 @@ const WIDEST = 900
 const TALLEST = 800
 
 const V = copy.presets.view
+const tones = usePictureTonesStore()
 
 const split = ref(false)
 const splitAt = ref(50)
@@ -73,7 +75,12 @@ const lightroomBox = computed(() => {
 })
 
 const adjusted = computed(() => !isPlain(props.look))
-const oursTag = computed(() => (adjusted.value ? V.adjusted : V.ours))
+/** Where the photo's own tones end. Null while they are not read, and then it gets no point. */
+const ends = computed(() => tones.endsOf(props.result?.key))
+/** By what is on the picture: a point alone changes nothing on a photo that can't be read. */
+const oursTag = computed(() =>
+  props.look && changes(props.look, ends.value) ? V.adjusted : V.ours,
+)
 const tag = computed(() => {
   if (shown.value === 'lightroom') return V.lightroom
   if (!map.value) return oursTag.value
@@ -221,6 +228,7 @@ function retry(): void {
         :style="{ aspectRatio: box.aspectRatio }"
         data-part="photo-box"
         :data-shows="split ? 'split' : shown === 'lightroom' ? 'lightroom' : map ? 'map' : 'ours'"
+        @touchstart="view.touch"
         @pointerdown="pointerDown"
         @pointermove="pointerMove"
         @pointerup="endSplitting"
@@ -235,7 +243,7 @@ function retry(): void {
             <img
               class="block size-full"
               :class="{ 'opacity-40 grayscale': map }"
-              :style="map ? undefined : toneStyle(look)"
+              :style="map ? undefined : toneStyle(look, ends)"
               :src="url('ours')"
               :alt="map ? V.mapAlt(name) : V.oursAlt(name)"
               decoding="sync"

@@ -331,9 +331,9 @@ Everything is in `<root>/10_cull/preset-check/`, and all of it can be made again
 4. **A result counts only when it is whole,** with all five of its pictures. One from a version without the small picture lacks it, so the next run judges that photo once more: until then its preset has no verdict. The renders and the LUTs for use are kept. What it costs is the fits and the comparisons (§7.2). Results from before the limits of 2026-12-25, or from before each photo's own change ([matching.md](matching.md) §4.3), are not used either. An upgrade past all of these judges once more, and until then the page shows no verdict of the older kind.
 5. A folder `matching/` is from a version before 2026-12-25. Nothing reads it, and it may be deleted.
 
-### 7.6 The sliders and the curve
+### 7.6 The sliders, the curve and the black and white points
 
-A preset that passes can still look a little off to the eye, for example with shadows that are too dark. "Define preset" on the Presets page sets that, with three sliders ([ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md)) and a tone curve ([ADR-0041](adr/0041-a-preset-has-a-tone-curve-after-its-sliders.md)).
+A preset that passes can still look a little off to the eye, for example with shadows that are too dark. "Define preset" on the Presets page sets that, with three sliders ([ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md)), a tone curve ([ADR-0041](adr/0041-a-preset-has-a-tone-curve-after-its-sliders.md)) and a black and a white point ([ADR-0042](adr/0042-a-preset-has-a-black-and-a-white-point.md)).
 
 | Slider | To the right | To the left |
 | --- | --- | --- |
@@ -343,10 +343,19 @@ A preset that passes can still look a little off to the eye, for example with sh
 
 The curve is for the one tone that no slider reaches. It has up to 5 points, each a tone in and a tone out from 0 to 255, and the levels of the darkest and the lightest tone. It acts after the sliders and never makes a brighter tone darker than a dark one.
 
-1. **One setting for all photos of the preset,** those that get it later among them. Each slider goes from -100 to 100, and 0 is no change. A curve with no level and no point is no change either.
+**The black point and the white point** go from 0, which is off, to 100. The higher the black point, the nearer each photo's darkest tones come to black, and at 100 they reach it. The white point does the same for the lightest tones and white. They act before the sliders.
+
+1. **They start from each photo's own tones:** its darkest and its lightest 0.1% of pixels. So a foggy photo changes more than a clear one, and at 100 it gains much contrast. Look at every photo before saving a high value.
+2. **For a faded black,** set the black point to 100 and the curve's darkest tone to, say, 30. Each photo's darkest tones then land on 30.
+3. **"Show clipping"** shows in a grey picture what has lost detail. A pixel is white there when any of its red, green and blue ends at the highest tone the look can give, because that colour has no detail left. It is black only when all three end at the lowest: a red jacket has no blue, and it is not black. The line "Clipped" under the curve counts the same pixels.
+4. **The browser reads a photo's tones** from its reduced picture (960px). On 75 pictures exported from Lightroom the darkest 0.1% of that picture was 1.6 tones of 255 from the full picture's on average and 9 at most. For the lightest it was 0.6 and 6. The largest differences were in a preset with a faded black. The figures for image-roll's own renders are not measured.
+5. **A photo that can't be read** gets no black or white point. The Define view and the Presets page say how many there are, and the photo is not marked "adjusted" when a point is its only change.
+6. **A photo of one single tone,** such as a grey card with no noise, jumps at the last step. With one point at 100 and the other at 99 its tones spread as far as they go. With both at 100 nothing lies between its two ends, and it stays as it was.
+
+1. **One setting for all photos of the preset,** those that get it later among them. Each slider goes from -100 to 100, and 0 is no change. A curve with no level and no point is no change either, and neither is a black or white point at 0.
 2. **They come after the match.** The check compares the preset without them. No score, verdict or difference map changes, and saving calls for no new check.
 3. **They stay** through a new check, and through one without the preset ([catalogue.md](catalogue.md) §15). They belong to the folder's name: a renamed folder starts with none.
-4. **What they do** together is one table of tones on the finished picture. ADR-0039 has the formula of the sliders and ADR-0041 that of the curve. Each colour channel has it alone, so a strong setting also changes how strong a colour is.
+4. **What they do** together is one table of tones on the finished picture, and with a black or a white point one table for each photo. ADR-0039 has the formula of the sliders, ADR-0041 that of the curve and ADR-0042 that of the points. Each colour channel has it alone, so a strong setting also changes how strong a colour is.
 5. **Where they show:** on every picture of image-roll's on the Presets page. No render uses them yet: that comes with the Edit view (#14).
 
 ## 8. Libraries and sources

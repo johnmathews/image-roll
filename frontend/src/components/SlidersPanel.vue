@@ -1,20 +1,23 @@
 <script setup lang="ts">
 /**
  * The panel that defines how a preset looks (components/DefineScreen/README.md, mockup
- * 261225-tone-curve, B): its sliders and its curve, each on a tab, and under them the buttons and
- * whether it is saved. Beside the photos it stays in sight and scrolls by itself in a low window.
- * Under an open photo the parts stand beside each other, and on a phone it stays at the foot.
+ * 261225-tone-curve, B): its sliders, and its curve with the black and white points, each on a
+ * tab, and under them the buttons and whether it is saved. Beside the photos it stays in sight and
+ * scrolls by itself in a low window. Under an open photo the parts stand beside each other, and on
+ * a phone it stays at the foot.
  */
 import { computed, nextTick, useTemplateRef } from 'vue'
 
 import type { Preset, PresetLook } from '@/api/types'
 import { useHistogram } from '@/composables/histogram'
+import { keysOf } from '@/composables/pictureTones'
 import * as copy from '@/lib/copy'
 import { serverSays } from '@/lib/failures'
-import { SLIDER_NAMES, SLIDER_RANGE, isPlain, signed } from '@/lib/tone'
-import { useSlidersStore } from '@/stores/sliders'
+import { END_POINTS, SLIDER_NAMES, SLIDER_RANGE, isPlain, signed } from '@/lib/tone'
+import { type PanelTab, useSlidersStore } from '@/stores/sliders'
 
 import AppButton from './AppButton.vue'
+import ClippingControls from './ClippingControls.vue'
 import HoldButton from './HoldButton.vue'
 import InlineError from './InlineError.vue'
 import PanelTabs from './PanelTabs.vue'
@@ -30,6 +33,8 @@ const props = defineProps<{
   phone: boolean
 }>()
 const held = defineModel<boolean>('held', { required: true })
+/** Whether the photos show their clipped tones. */
+const clipping = defineModel<boolean>('clipping', { required: true })
 const emit = defineEmits<{ saved: [] }>()
 
 const S = copy.presets.panel
@@ -49,16 +54,22 @@ const failure = computed(() =>
   store.saveError === null ? null : copy.errors.sliders(serverSays(store.saveError)),
 )
 
+/** A phone has the points on a tab of their own, and any other window under the curve. */
+const tabs = computed<Partial<Record<PanelTab, string>>>(() => (props.phone ? S.phoneTabs : S.tabs))
+const tab = computed<PanelTab>({
+  get: () => (store.tab === 'clipping' && !props.phone ? 'curve' : store.tab),
+  set: (now) => {
+    store.tab = now
+  },
+})
+
 // ---- The curve's histogram and words --------------------------------------------------------
 const counted = computed(() =>
   props.photo === null
     ? props.preset.photos
     : props.preset.photos.slice(props.photo, props.photo + 1),
 )
-const keys = computed(() => {
-  if (store.tab !== 'curve') return []
-  return counted.value.flatMap((photo) => (photo.result === null ? [] : [photo.result.key]))
-})
+const keys = computed(() => (tab.value === 'sliders' ? [] : keysOf(counted.value)))
 const tones = useHistogram(
   () => keys.value,
   () => props.shown,
@@ -70,15 +81,18 @@ const of = computed(() => {
 /** A straight line never hides a changed look: the tab says which sliders are moved. */
 const leavesOut = computed(() => {
   const moved = SLIDER_NAMES.filter((each) => store.values[each] !== 0)
-  return moved.length === 0
-    ? ''
-    : C.slidersToo(moved.map((each) => `${S.names[each]} ${signed(store.values[each])}`))
+  const points = END_POINTS.filter((each) => store.values[each] > 0)
+  const said = [
+    ...moved.map((each) => `${S.names[each]} ${signed(store.values[each])}`),
+    ...points.map((each) => `${copy.presets.clipping.names[each]} ${store.values[each]}`),
+  ]
+  return said.length === 0 ? '' : C.slidersToo(said)
 })
 
 const panel = useTemplateRef<HTMLElement>('panel')
 const curve = useTemplateRef<InstanceType<typeof ToneCurve>>('curve')
 function focusFirst(): void {
-  if (store.tab === 'curve') curve.value?.focus()
+  if (tab.value === 'curve') curve.value?.focus()
   else
     panel.value?.querySelector<HTMLElement>('input[type="range"]')?.focus({ preventScroll: true })
 }
@@ -131,7 +145,7 @@ const HEARD = 'max-sm:sr-only'
     :aria-label="S.label"
     data-part="sliders"
   >
-    <PanelTabs v-model="store.tab" :label="S.label" :tabs="S.tabs">
+    <PanelTabs v-model="tab" :label="S.label" :tabs="tabs">
       <template #sliders>
         <section
           class="grid content-start gap-2 max-sm:gap-0 max-sm:[&_.wslider-hint]:sr-only"
@@ -171,6 +185,27 @@ const HEARD = 'max-sm:sr-only'
           @change="store.change"
           @take="store.take"
           @rest="store.rest"
+        >
+          <ClippingControls
+            v-if="!phone"
+            v-model:shows="clipping"
+            :class="under ? '' : 'border-line mt-1 border-t pt-2'"
+            :look="store.values"
+            :saved="store.saved"
+            :missing="tones.missing.value"
+            :phone="false"
+            @change="store.set"
+          />
+        </ToneCurve>
+      </template>
+      <template #clipping>
+        <ClippingControls
+          v-model:shows="clipping"
+          :look="store.values"
+          :saved="store.saved"
+          :missing="tones.missing.value"
+          phone
+          @change="store.set"
         />
       </template>
     </PanelTabs>

@@ -2,7 +2,7 @@
 
 **Question:** how does a person set a curve with up to 5 points, and the black and white points, with one control for a preset (the DefineScreen) and for one photo (the Edit view)? These stay as they are: both views' layouts ([261225-preset-sliders](../261225-preset-sliders/README.md) B, [261216-edit-view](../261216-edit-view/README.md) 1A), the three sliders' formula ([ADR-0039](../../../../docs/adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md)), and every colour role.
 
-**Status:** John picked 1B and 2A on 2026-12-25. 1B is built for a preset, on the DefineScreen (W16). The black and white points, 2A and the Edit view are not built.
+**Status:** John picked 1B and 2A on 2026-12-25. 1B is built for a preset, on the DefineScreen (W16), and so are the black and white points and 2A (W17), with a slider from 0 to 100 in place of a share of the pixels (round 2). The Edit view is not built.
 
 **Link:** https://claude.ai/artifact/6UvaPYBTzXbGc6XCw2NL3b (private, created 2026-12-25; slug `2c63cad1-fdd8-43d2-89e6-0efdd643db1a`).
 
@@ -120,6 +120,13 @@ No photograph is loaded. The scenes, the presets and the settings are made up. A
 ## Rounds
 
 - **1, 2026-12-25:** A, B and C for a preset and for one photo, and 2A and 2B, live at 1280px and 390px in both themes.
+- **2, 2026-12-25:** the black and white points change from a share of the pixels, off to 5%, to a slider from 0 to 100. The page above still draws the share.
+  - **Why:** "Not solved" item 1. The first step of a share moved the darkest tone by 7 to 58 of 255, so fog would turn contrasty at once.
+  - **What a number means now:** how near each photo's own darkest tones come to black. "Each photo’s darkest tones move towards black, and reach it at 100." The darkest tones are the darkest 0.1% of the photo's pixels.
+  - **What it changes above:** the table of words and its first three notes, and "What the real preview needs". The points act on the finished picture, so the browser can draw them, and no render from before the LUT is needed.
+  - **What is clipped:** to white when any of red, green and blue is at the lightest tone, because that colour has no detail left. To black when all three are at the darkest: a red jacket has no blue, and it is not black.
+  - **What stays:** the place, the words Black point, White point, Clipping and Show clipping, the C key, and 2A as drawn.
+  - John agreed on 2026-12-25: "yes, thats ok."
 
 ## How this mockup is built
 

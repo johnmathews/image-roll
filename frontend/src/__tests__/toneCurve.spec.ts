@@ -9,6 +9,7 @@ import type { CurvePoint, PresetLook } from '@/api/types'
 import ToneCurve from '@/components/ToneCurve.vue'
 import { MOST_POINTS, added, moved } from '@/lib/curve'
 import { BINS, count, outline, topOf } from '@/lib/histogram'
+import { type PictureTones, read } from '@/lib/pictureTones'
 import { NO_LOOK } from '@/lib/tone'
 
 const look = (points: CurvePoint[], more: Partial<PresetLook> = {}): PresetLook => ({
@@ -454,38 +455,40 @@ describe('the line about what is clipped', () => {
     expect(await said(null)).toBe('')
   })
   it('says the shares of the pictures that are', async () => {
-    const found = count([Uint8ClampedArray.from([0, 0, 0, 255, 9, 9, 9, 255])], null)
+    const found = count([read(Uint8ClampedArray.from([0, 0, 0, 255, 9, 9, 9, 255]), 2)])
     expect(await said(found)).toBe('Clipped 50% to black, 0% to white')
   })
 })
 
 describe('the histogram', () => {
-  const pixels = (...tones: number[]): Uint8ClampedArray =>
-    Uint8ClampedArray.from(tones.flatMap((tone) => [tone, tone, tone, 255]))
+  const pixels = (...tones: number[]): PictureTones =>
+    read(Uint8ClampedArray.from(tones.flatMap((tone) => [tone, tone, tone, 255])), tones.length)
 
   it('counts the tones of all pictures, and what is pure black and pure white', () => {
-    const found = count([pixels(0, 0, 100), pixels(255, 3)], null)
+    const found = count([pixels(0, 0, 100), pixels(255, 3)])
     expect(found.bins).toHaveLength(BINS)
     expect([found.bins[0], found.bins[25], found.bins[63]]).toEqual([3, 1, 1])
     expect(found).toMatchObject({ all: 5, black: 2, white: 1 })
-    // A strong colour at its limit is not white.
-    expect(count([Uint8ClampedArray.from([255, 0, 0, 255])], null)).toMatchObject({
+    // One colour at its limit has no detail left, so the pixel counts as clipped to white.
+    expect(count([read(Uint8ClampedArray.from([255, 0, 0, 255]), 1)])).toMatchObject({
       black: 0,
-      white: 0,
+      white: 1,
     })
   })
 
   it('has the look on it when it is asked for, sliders and curve', () => {
     const grey = [pixels(0, 128, 255)]
     const lifted = count(grey, { ...NO_LOOK, darkest: 30, lightest: 240 })
-    expect(lifted).toMatchObject({ all: 3, black: 0, white: 0 })
+    // They were clipped before the look, and no tone tells them apart now either.
+    expect(lifted).toMatchObject({ all: 3, black: 1, white: 1 })
     expect([lifted.bins[7], lifted.bins[60]]).toEqual([1, 1])
-    expect(count(grey, NO_LOOK)).toEqual(count(grey, null))
-    expect(count(grey, { ...NO_LOOK, shadows: 100 })).not.toEqual(count(grey, null))
+    expect(count(grey, NO_LOOK)).toEqual(count(grey))
+    expect(count(grey, { ...NO_LOOK, shadows: 100 })).not.toEqual(count(grey))
   })
 
   it('is drawn from edge to edge, and one flat wall does not press the rest flat', () => {
-    const found = count([pixels(...Array(1000).fill(0), 50, 50, 50, 50, 100, 200)], null)
+    const wall = Array<PictureTones>(1000).fill(pixels(0))
+    const found = count([...wall, pixels(50, 50, 50, 50, 100, 200)])
     expect(topOf(found)).toBe(1)
     expect(outline(found, topOf(found), true)).toMatch(/^M0 256L0.0 20.0L.*L256.0 256.0L256 256Z$/)
     expect(outline(found, topOf(found), false)).toMatch(/^M0.0 20.0L/)

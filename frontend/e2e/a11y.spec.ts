@@ -321,6 +321,19 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
     },
   },
   {
+    name: 'the view that defines a preset, with a black point and the clipped tones',
+    open: async (page, demo) => {
+      await openPresets(page, demo)
+      await page.keyboard.press('a')
+      // On a phone the points have a tab of their own.
+      const phone = page.viewportSize()!.width < 640
+      await page.getByRole('tab', { name: phone ? 'Clipping' : 'Curve' }).click()
+      await page.getByRole('slider', { name: 'Black point' }).fill('40')
+      await page.getByRole('button', { name: 'Show clipping' }).click()
+      await expect(page.locator('[data-part="define-view"] filter[id*="-b40-"]')).not.toHaveCount(0)
+    },
+  },
+  {
     name: 'the view that defines a preset, with a photo open',
     open: async (page, demo) => {
       await openPresets(page, demo)
@@ -1053,6 +1066,12 @@ test.describe('the view that defines a preset', () => {
 
         await page.getByRole('tab', { name: 'Curve' }).click()
         await page.getByRole('button', { name: 'Add point' }).click()
+        expect(await violations(page)).toEqual([])
+        expect(await fitsItsWidth(page)).toBe(true)
+
+        await page.getByRole('tab', { name: 'Clipping' }).click()
+        await page.getByRole('slider', { name: 'White point' }).fill('20')
+        await page.getByRole('button', { name: 'Show clipping' }).click()
         expect(await violations(page)).toEqual([])
         expect(await fitsItsWidth(page)).toBe(true)
 

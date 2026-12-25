@@ -28,14 +28,16 @@ import SlidersToast from '@/components/SlidersToast.vue'
 import ToneFilter from '@/components/ToneFilter.vue'
 import VerdictTag from '@/components/VerdictTag.vue'
 import { usePhone } from '@/composables/phone'
+import { keysOf, usePictureTones } from '@/composables/pictureTones'
 import { paletteKeycap, useShortcuts } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
 import { serverSays } from '@/lib/failures'
 import { localClock, localDay } from '@/lib/format'
 import { CAPS } from '@/lib/keymap'
 import { presetCounts, proportions } from '@/lib/presets'
-import { isPlain } from '@/lib/tone'
+import { hasEndPoints, isPlain } from '@/lib/tone'
 import { backToWork } from '@/router'
+import { usePictureTonesStore } from '@/stores/pictureTones'
 import { usePresetsStore } from '@/stores/presets'
 
 const store = usePresetsStore()
@@ -85,6 +87,16 @@ const none = computed(() =>
   ),
 )
 const adjusted = computed(() => !isPlain(store.preset?.look))
+/** A black or white point starts from each photo's own tones. Without one nothing is read. */
+const tones = usePictureTonesStore()
+const pointed = computed(() => {
+  const look = store.preset?.look
+  return look && hasEndPoints(look) ? keysOf(store.preset?.photos ?? []) : []
+})
+usePictureTones(() => pointed.value)
+const ends = computed(() => [null, ...pointed.value.map((key) => tones.endsOf(key))])
+/** Its photos that can't be read, so that no point acts on them. One still being read is not. */
+const unread = computed(() => pointed.value.filter((key) => tones.of(key) === null).length)
 /** Where "Define preset" leads. "No preset" has nothing to define. */
 const define = computed(() =>
   store.preset === null || store.preset.name === null
@@ -201,7 +213,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col" data-part="presets">
-    <ToneFilter :look="store.preset?.look ?? null" />
+    <ToneFilter :look="store.preset?.look ?? null" :ends="ends" />
     <div class="min-h-0 flex-1 overflow-y-auto">
       <header
         class="border-line flex flex-wrap items-center gap-x-3 gap-y-2 border-b p-3 sm:gap-x-5 sm:px-5"
@@ -386,6 +398,7 @@ onBeforeUnmount(() => {
               v-if="adjusted && store.preset.name !== null && store.preset.look"
               :preset="store.preset.name"
               :look="store.preset.look"
+              :unread="unread"
             />
             <PresetReasons :check="store.check" :preset="store.preset" />
             <PresetFacts

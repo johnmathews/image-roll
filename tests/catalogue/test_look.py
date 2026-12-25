@@ -1,11 +1,12 @@
-"""How a preset looks, in the catalogue: its sliders and its curve (ADR-0039, ADR-0041,
-``docs/catalogue.md`` §15)."""
+"""How a preset looks, in the catalogue: its sliders, its curve and its black and white points
+(ADR-0039, ADR-0041, ADR-0042, ``docs/catalogue.md`` §15)."""
 
 from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -18,7 +19,8 @@ from image_roll.config import Settings
 #: The sliders alone, as they were saved before there was a curve.
 SLIDERS = Look(shadows=20, midtone_contrast=35, highlights=-25)
 CURVE = Look(darkest=10, points=((72, 74), (180, 190)))
-LOOK = Look(20, 35, -25, darkest=10, lightest=240, points=((72, 74), (180, 190)))
+ENDS = Look(black_point=40, white_point=5)
+LOOK = Look(20, 35, -25, 10, 240, ((72, 74), (180, 190)), black_point=40, white_point=5)
 
 
 @pytest.fixture
@@ -48,9 +50,17 @@ def stored_curves(db_path: Path) -> list[tuple[object, ...]]:
         ).fetchall()
 
 
+def stored_points(db_path: Path) -> list[tuple[object, ...]]:
+    with closing(sqlite3.connect(db_path, autocommit=True)) as connection:
+        return connection.execute(
+            "SELECT preset, black_point, white_point, changed_by FROM preset_points ORDER BY preset"
+        ).fetchall()
+
+
 # --- what a request holds ---------------------------------------------------------------------
 
-STRAIGHT: dict[str, object] = {"darkest": None, "lightest": None, "points": []}
+OFF: dict[str, object] = {"black_point": 0, "white_point": 0}
+STRAIGHT: dict[str, object] = {"darkest": None, "lightest": None, "points": [], **OFF}
 GOOD: dict[str, object] = {
     "shadows": 20,
     "midtone_contrast": 35,
@@ -58,14 +68,18 @@ GOOD: dict[str, object] = {
     "darkest": 10,
     "lightest": 240,
     "points": [[72, 74], [180, 190]],
+    "black_point": 40,
+    "white_point": 5,
 }
 
 
-def test_six_parts_are_a_look() -> None:
+def test_eight_parts_are_a_look() -> None:
     assert checked(GOOD) == LOOK
     assert checked({**GOOD, **STRAIGHT}) == SLIDERS
     ends = {"shadows": -100, "midtone_contrast": 0, "highlights": 100}
     assert checked({**ends, **STRAIGHT}) == Look(-100, 0, 100)
+    whole = {"black_point": 100, "white_point": 100}
+    assert checked({**GOOD, **whole}).end_points == (100, 100)
 
 
 @pytest.mark.parametrize(
@@ -94,6 +108,15 @@ def test_a_curve_goes_to_its_ends(curve: dict[str, object], look: Look | None) -
         ({}, "shadows is missing"),
         ({"shadows": 1, "highlights": 2}, "midtone_contrast is missing"),
         ({**GOOD, "blacks": 3}, "'blacks' is no part"),
+        (
+            {**GOOD, "black_point": 101},
+            "black_point was given 101, and takes a whole",
+        ),
+        ({**GOOD, "white_point": -1}, "white_point was given -1"),
+        ({**GOOD, "black_point": 0.5}, "black_point was given 0.5"),
+        ({**GOOD, "black_point": True}, "black_point was given True"),
+        ({**GOOD, "white_point": None}, "white_point was given None"),
+        ({k: v for k, v in GOOD.items() if k != "white_point"}, "white_point is missing"),
         ({**GOOD, "shadows": 101}, "shadows was given 101"),
         ({**GOOD, "highlights": -101}, "highlights was given -101"),
         ({**GOOD, "shadows": 2.5}, "shadows was given 2.5"),
@@ -110,9 +133,11 @@ def test_anything_else_says_which_part_and_what_it_takes(
 ) -> None:
     message, hint = refusal(body)
     assert words in message
-    if "was given" in words:
+    if "was given" in words and "_point" not in words:
         assert "from -100 to 100" in message
     assert '"midtone_contrast": ' in hint
+    assert "all eight parts" in hint
+    assert '"black_point": ' in hint
 
 
 def refusal(body: dict[str, object]) -> tuple[str, str]:
@@ -170,6 +195,11 @@ def test_a_look_out_of_range_cannot_be_made() -> None:
         Look(highlights=200)
     with pytest.raises(ValueError, match="lightest"):
         Look(lightest=256)
+    for out in (-1, 101):
+        with pytest.raises(ValueError, match="black_point"):
+            Look(black_point=out)
+        with pytest.raises(ValueError, match="white_point"):
+            Look(white_point=out)
     with pytest.raises(ValueError, match="point 2"):
         Look(points=((72, 74), (180, 73)))
     with pytest.raises(ValueError, match="darkest"):
@@ -191,34 +221,40 @@ def test_setting_it_writes_one_row_of_each_and_one_event(
     assert catalogue.preset_looks() == {"Warm evening": LOOK}
     assert stored(db_path) == [("Warm evening", 20, 35, -25, "web")]
     assert stored_curves(db_path) == [("Warm evening", 10, 240, "[[72, 74], [180, 190]]", "web")]
+    assert stored_points(db_path) == [("Warm evening", 40, 5, "web")]
     (event,) = catalogue.events()
     assert (event.action, event.actor) == (PRESET_LOOK_CHANGED, "web")
     assert event.old == "shadows 0, midtone_contrast 0, highlights 0"
     assert event.new == (
         "shadows 20, midtone_contrast 35, highlights -25, darkest 10, lightest 240, "
-        "point 72 to 74, point 180 to 190"
+        "point 72 to 74, point 180 to 190, black_point 40, white_point 5"
     )
     assert event.detail == {"preset": "Warm evening"}
     assert event.roll_id is None
 
 
 @pytest.mark.parametrize(
-    ("look", "sliders", "curves"),
+    ("look", "rows"),
     [
-        (SLIDERS, 1, 0),
-        (CURVE, 0, 1),
-        (Look(lightest=200), 0, 1),
-        (Look(darkest=0), 0, 1),
-        (Look(points=((128, 128),)), 0, 1),
+        (SLIDERS, (1, 0, 0)),
+        (CURVE, (0, 1, 0)),
+        (Look(lightest=200), (0, 1, 0)),
+        (Look(darkest=0), (0, 1, 0)),
+        (Look(points=((128, 128),)), (0, 1, 0)),
+        (ENDS, (0, 0, 1)),
+        (Look(black_point=1), (0, 0, 1)),
+        (Look(white_point=100), (0, 0, 1)),
+        (Look(shadows=1, white_point=100), (1, 0, 1)),
     ],
 )
 def test_a_part_that_changes_nothing_has_no_row(
-    catalogue: Catalogue, db_path: Path, look: Look, sliders: int, curves: int
+    catalogue: Catalogue, db_path: Path, look: Look, rows: tuple[int, int, int]
 ) -> None:
     catalogue.set_preset_look("Warm evening", look, actor="web")
 
     assert catalogue.preset_looks() == {"Warm evening": look}
-    assert (len(stored(db_path)), len(stored_curves(db_path))) == (sliders, curves)
+    found = (stored(db_path), stored_curves(db_path), stored_points(db_path))
+    assert tuple(len(each) for each in found) == rows
 
 
 def test_one_part_changes_and_the_other_stays(catalogue: Catalogue, db_path: Path) -> None:
@@ -229,6 +265,8 @@ def test_one_part_changes_and_the_other_stays(catalogue: Catalogue, db_path: Pat
     # The sliders are as they were saved the first time.
     assert stored(db_path) == [("Warm evening", 20, 35, -25, "web")]
 
+    assert stored_points(db_path) == []
+
     catalogue.set_preset_look("Warm evening", CURVE, actor="other")
     assert catalogue.preset_looks() == {"Warm evening": CURVE}
     assert stored(db_path) == []
@@ -236,6 +274,19 @@ def test_one_part_changes_and_the_other_stays(catalogue: Catalogue, db_path: Pat
         "shadows 20, midtone_contrast 35, highlights -25",
         "shadows 0, midtone_contrast 0, highlights 0, darkest 10, point 72 to 74, point 180 to 190",
     ]
+
+
+def test_the_points_change_alone_and_nothing_else_is_written_again(
+    catalogue: Catalogue, db_path: Path
+) -> None:
+    catalogue.set_preset_look("Warm evening", LOOK, actor="web")
+    now = replace(LOOK, black_point=0)
+
+    catalogue.set_preset_look("Warm evening", now, actor="other")
+
+    assert catalogue.preset_looks() == {"Warm evening": now}
+    assert stored_points(db_path) == [("Warm evening", 0, 5, "other")]
+    assert [each[-1] for each in stored(db_path) + stored_curves(db_path)] == ["web", "web"]
 
 
 def test_each_preset_has_its_own(catalogue: Catalogue) -> None:
@@ -260,6 +311,7 @@ def test_a_look_with_nothing_in_it_takes_the_rows_away_and_is_logged(
     assert catalogue.preset_looks() == {}
     assert stored(db_path) == []
     assert stored_curves(db_path) == []
+    assert stored_points(db_path) == []
     assert len(catalogue.events()) == 2
 
 
@@ -325,7 +377,9 @@ def test_a_curve_that_cannot_be_read_counts_as_none(
     catalogue.set_preset_look("Soft mono", LOOK, actor="web")
     corrupt(db_path, points, darkest)
 
-    assert catalogue.preset_looks() == {"Warm evening": SLIDERS, "Soft mono": LOOK}
+    # The sliders and the points are read all the same.
+    left = replace(SLIDERS, black_point=40, white_point=5)
+    assert catalogue.preset_looks() == {"Warm evening": left, "Soft mono": LOOK}
 
     (warning,) = caplog.records
     assert warning.levelname == "WARNING"

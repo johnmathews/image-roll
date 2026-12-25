@@ -89,14 +89,15 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Set aside | What happens to the files of a rejected shot once the roll's upload has finished: they move to `_rejected/<roll>/` on the server and are deleted a set number of days later. The app never says a file "stays" anywhere. |
 | Closed | A roll whose kept files are in the library and whose other files are set aside. |
 | Outbox | Where approved shots wait for upload. |
-| Define preset | Set how a preset looks, for all of its photos, with sliders and a curve. |
+| Define preset | Set how a preset looks, for all of its photos, with sliders, a curve and a black and a white point. |
 | Sliders | Shadows, Midtone contrast and Highlights: a quick change to a part of the tones. |
 | Curve | What each tone becomes, drawn as a line. It acts after the sliders. |
+| Black point, White point | How near each photo's own darkest tones come to black, and its lightest to white: "Off", or 1 to 100, where they reach it. "Each photo’s darkest tones move towards black, and reach it at 100." Never a percentage or a share of the way. It acts before the sliders. |
 | Point | One tone that the reader fixes on the curve: "Point 1 of 2, in 72, out 74". "In" is the tone before, "Out" the tone after, from 0 for black to 255 for white. |
-| Darkest tone, Lightest tone | The tone that black and white become: the curve's two ends. Never "black point" or "white point": those say how much is clipped. |
-| Clipped | A pixel that is pure black or pure white, so its detail is gone. |
-| Changes | The sliders and the curve together, while they are not saved: "Save changes". |
-| Adjusted | A preset with a saved slider or curve. It follows the count: "13 of 15 · adjusted". It says nothing about a verdict. |
+| Darkest tone, Lightest tone | The tone that black and white become: the curve's two ends. Never "black point" or "white point": those move each photo's own tones to the ends of the curve. |
+| Clipped, Clipping | A pixel that has lost detail. To white: any of its red, green and blue is at the lightest tone the look can give. To black: all three are at the darkest. "Show clipping" shows those pixels in a grey picture. |
+| Changes | The sliders, the curve and the points together, while they are not saved: "Save changes". |
+| Adjusted | A preset with a saved slider, curve or black or white point. It follows the count: "13 of 15 · adjusted". It says nothing about a verdict. |
 | Log in, log out | Start and end a session with the one user name and password set on the server. "Login" is the noun: "The login didn't work." |
 
 ## Banned words

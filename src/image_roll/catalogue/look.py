@@ -1,9 +1,10 @@
-"""How a preset looks: its three sliders and its curve, what each takes and a check of them
-(ADR-0039, ADR-0041).
+"""How a preset looks: its three sliders, its curve and its black and white points, what each
+takes and a check of them (ADR-0039, ADR-0041, ADR-0042).
 
-A preset has one look, the same for all of its photos. The catalogue's ``preset_sliders`` and
-``preset_curves`` tables hold it (``docs/catalogue.md`` §15). What it does to a picture is one
-table of tones, whose formula is in the two ADRs: the browser draws it, and nothing here does.
+A preset has one look, the same for all of its photos. The catalogue's ``preset_sliders``,
+``preset_curves`` and ``preset_points`` tables hold it (``docs/catalogue.md`` §15). What it does to
+a picture is one table of tones, whose formula is in the three ADRs. With a black or a white point
+each photo has its own table. The browser draws it, and nothing here does.
 """
 
 from __future__ import annotations
@@ -13,7 +14,8 @@ from dataclasses import asdict, dataclass
 
 from image_roll.catalogue.db import CatalogueError
 
-#: Each slider goes this far to either side of 0, in whole numbers.
+#: Each slider goes this far to either side of 0, in whole numbers. A black or white point goes
+#: from 0, where it is off, to this.
 FURTHEST = 100
 #: The lightest tone. The darkest is 0.
 WHITE = 255
@@ -31,7 +33,10 @@ type Point = tuple[int, int]
 SLIDERS = ("shadows", "midtone_contrast", "highlights")
 LEVELS = ("darkest", "lightest")
 POINTS = "points"
-NAMES: tuple[str, ...] = (*SLIDERS, *LEVELS, POINTS)
+#: How far the darkest tones of each photo go to black, and its lightest to white. A curve's points
+#: are another thing.
+END_POINTS = ("black_point", "white_point")
+NAMES: tuple[str, ...] = (*SLIDERS, *LEVELS, POINTS, *END_POINTS)
 
 
 class InvalidLookError(CatalogueError):
@@ -49,11 +54,17 @@ class Look:
     darkest: int | None = None
     lightest: int | None = None
     points: tuple[Point, ...] = ()
+    #: In hundredths of the way. 0 is off.
+    black_point: int = 0
+    white_point: int = 0
 
     def __post_init__(self) -> None:
         for name in SLIDERS:
             if not -FURTHEST <= getattr(self, name) <= FURTHEST:
                 raise ValueError(f"{name} is {getattr(self, name)}, over {FURTHEST} from 0")
+        for name in END_POINTS:
+            if not 0 <= getattr(self, name) <= FURTHEST:
+                raise ValueError(f"{name} is {getattr(self, name)}, not from 0 to {FURTHEST}")
         for name in LEVELS:
             level = getattr(self, name)
             if level is not None and not 0 <= level <= WHITE:
@@ -70,26 +81,32 @@ class Look:
     def curve(self) -> tuple[int | None, int | None, tuple[Point, ...]]:
         return (self.darkest, self.lightest, self.points)
 
+    @property
+    def end_points(self) -> tuple[int, int]:
+        return (self.black_point, self.white_point)
+
     def __str__(self) -> str:
-        """For the event log: the sliders always, and what the curve has."""
+        """For the event log: the sliders always, and what the curve and the points have."""
         said = [f"{name} {getattr(self, name)}" for name in SLIDERS]
         said += [
             f"{name} {getattr(self, name)}" for name in LEVELS if getattr(self, name) is not None
         ]
         said += [f"point {tone_in} to {tone_out}" for tone_in, tone_out in self.points]
+        said += [f"{name} {getattr(self, name)}" for name in END_POINTS if getattr(self, name)]
         return ", ".join(said)
 
 
 _EXAMPLE = (
     '{"shadows": 20, "midtone_contrast": 35, "highlights": -25, '
-    '"darkest": 10, "lightest": null, "points": [[72, 74], [180, 190]]}'
+    '"darkest": 10, "lightest": null, "points": [[72, 74], [180, 190]], '
+    '"black_point": 40, "white_point": 0}'
 )
 #: The longest name or value quoted back in a message, in characters.
 _QUOTED = 80
 
 
 def checked(values: Mapping[str, object]) -> Look:
-    """The look in a request, all six parts of it, or :class:`InvalidLookError`."""
+    """The look in a request, all eight parts of it, or :class:`InvalidLookError`."""
     for name in values:
         if name not in NAMES:
             raise _refused(f"{_quoted(name)} is no part of a preset's look")
@@ -97,12 +114,13 @@ def checked(values: Mapping[str, object]) -> Look:
         if name not in values:
             raise _refused(f"{name} is missing")
     sliders = {name: _slider(name, values[name]) for name in SLIDERS}
+    ends = {name: _end_point(name, values[name]) for name in END_POINTS}
     darkest, lightest = (_level(name, values[name]) for name in LEVELS)
     points = _points(values[POINTS])
     fault = _points_fault(points) or _order_fault(darkest, lightest, points)
     if fault is not None:
         raise _refused(fault)
-    return Look(**sliders, darkest=darkest, lightest=lightest, points=points)
+    return Look(**sliders, darkest=darkest, lightest=lightest, points=points, **ends)
 
 
 def _whole(value: object, least: int, most: int) -> int | None:
@@ -116,6 +134,15 @@ def _slider(name: str, value: object) -> int:
         raise _refused(
             f"{name} was given {_quoted(value)}, and takes a whole number from "
             f"-{FURTHEST} to {FURTHEST}"
+        )
+    return taken
+
+
+def _end_point(name: str, value: object) -> int:
+    taken = _whole(value, 0, FURTHEST)
+    if taken is None:
+        raise _refused(
+            f"{name} was given {_quoted(value)}, and takes a whole number from 0 to {FURTHEST}"
         )
     return taken
 
@@ -190,7 +217,7 @@ def _order_fault(
 def _refused(what: str) -> InvalidLookError:
     return InvalidLookError(
         f"Couldn't save the changes to the preset: {what}. Nothing was changed.",
-        hint=f"Send a JSON object with all six parts, for example {_EXAMPLE}.",
+        hint=f"Send a JSON object with all eight parts, for example {_EXAMPLE}.",
     )
 
 

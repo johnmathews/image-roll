@@ -8,9 +8,9 @@ Which presets image-roll copies well enough to use, and where one goes wrong: ea
 - **The title,** in `title-1`, says both verdicts, because a preset that passes can have a photo that fails: the preset's name, its VerdictTag and its count, then `space-5` on the photo's name in `ink-secondary` and its VerdictTag. "No preset" has no tag and reads "13 of 15 pass". A preset with a saved slider or curve has the word "adjusted" after its count, here and in the picker: "Passes 13 of 15 · adjusted". It is a word in `caption` and `ink-secondary`, with no colour and no tag of its own, because it is no verdict. The title takes focus when a key brings another photo, so a screen reader says which.
 - **"Define preset"**, a secondary Button with the A Keycap, at the right end of the title's row. It opens the DefineScreen (mockup `261225-preset-sliders`, option B). "No preset" has none.
 - **The photo:** a ComparisonView.
-- **The sliders and the curve** of an adjusted preset are on every picture of image-roll's: in the PhotoRow, on the photo and in the split. The scores, the verdicts and the difference map are of the check, which has neither.
+- **The sliders, the curve and the black and white points** of an adjusted preset are on every picture of image-roll's: in the PhotoRow, on the photo and in the split. The scores, the verdicts and the difference map are of the check, which has none of them.
 - **The facts**, beside the photo from 1200px, under it below that:
-  - "Soft mono is adjusted", first, for a preset with a saved slider or curve: the values as a list, "Shadows +15", then the ends that were moved and the points, "Darkest tone 10", "Point 1 of 2, 72 to 74". Under it "The check compared it without the changes."
+  - "Soft mono is adjusted", first, for a preset with a saved slider, curve or point: the values as a list, "Shadows +15", then the ends that were moved and the points, "Darkest tone 10", "Point 1 of 2, 72 to 74", then a black or white point that is on, "Black point 40". Under it "The check compared it without the changes." When a black or white point is on and a photo can’t be read, a line in `caption` follows: "1 photo can’t be read, and gets no black or white point." That photo's tag does not say "adjusted" when a point is its only change.
   - "Why Warm evening passes", or "fails": the reasons as a list, what decides it first. "2 photos fail. Up to 3 of 15 may.", then "None fails badly." A bad photo is named with its score and the limit. What the check remarks on the preset's chart follows, as items of the same list. While the check runs the heading is "Warm evening has no verdict yet", and the counts end in "so far". A preset with no verdict to come has "Warm evening has no verdict", the reason and what to do. "No preset" has this section only then.
   - "Score": two ScoreMeters, then the same photo's scores with no preset. When it passes there and fails here: "The preset is the cause."
   - "Where it differs": up to four kinds of colour with their typical score, the furthest off first, and from a score of 1 how: "image-roll is redder".
@@ -44,7 +44,7 @@ A button that starts the check: it is heavy work for the server, and a person st
 
 ## You provide
 
-The check: its limits and its presets, each with its verdict, counts, remarks and saved sliders and curve, and its photos with their states, scores and pictures.
+The check: its limits and its presets, each with its verdict, counts, remarks and saved look, and its photos with their states, scores and pictures.
 
 ## In the app
 

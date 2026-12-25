@@ -6,7 +6,7 @@
  */
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 
-defineProps<{ label: string; tabs: Record<T, string> }>()
+defineProps<{ label: string; tabs: Partial<Record<T, string>> }>()
 const chosen = defineModel<T>({ required: true })
 </script>
 

@@ -421,6 +421,8 @@ test('the preset check has the fields the Presets page reads, and serves its fiv
             darkest: null,
             lightest: null,
             points: [],
+            black_point: 0,
+            white_point: 0,
           },
     )
     for (const photo of preset.photos) {

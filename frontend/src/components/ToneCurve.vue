@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
  * A preset's curve over the histogram of its photos (components/ToneCurve/README.md, mockup
- * 261225-tone-curve, B): the line, its two ends and up to 5 points, the numbers of the chosen
- * one and the buttons. A press on the graph takes the nearest point or adds one, and the same
- * press drags it. Each point is a slider for the keyboard and a screen reader.
+ * 261225-tone-curve, B): the line, its two ends and up to 5 points, the numbers of the chosen one
+ * and the buttons. What the panel has under them comes in the slot. A press on the graph takes the
+ * nearest point or adds one, and the same press drags it. Each point is a slider for the keyboard
+ * and a screen reader.
  *
  * It keeps nothing: every move is the look as it would be, for the store to take.
  */
@@ -368,6 +369,7 @@ const KEY = 'inline-flex items-center gap-1'
           {{ C.reset }}
         </AppButton>
       </div>
+      <slot />
     </div>
   </section>
 </template>

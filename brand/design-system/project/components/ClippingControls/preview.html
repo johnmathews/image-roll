@@ -1,0 +1,59 @@
+<!-- @dsCard group="Controls" height=420 subtitle="The black and the white point of each photo, and a button that shows what is clipped" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClippingControls — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-4) var(--space-6); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; width: 246px; max-width: 100%; }
+  .on-panel { --surface: var(--panel); padding: var(--space-3); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-md); }
+  .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-secondary { border-color: var(--control-border); }
+  .btn:hover:not(:disabled), .btn[aria-pressed="true"] { background: var(--tile); }
+  .btn[aria-pressed="true"] { border-color: var(--control-border); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
+  .wslider input[type="range"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 28px; margin: 0; background: transparent; cursor: pointer; }
+  .wslider input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: var(--radius-sm); background: linear-gradient(to right, var(--ink-secondary) calc(var(--f) * (100% - 10px) + 5px), var(--control-border) calc(var(--f) * (100% - 10px) + 5px)); }
+  .wslider input[type="range"]::-moz-range-track { height: 4px; border-radius: var(--radius-sm); background: var(--control-border); }
+  .wslider input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 10px; height: 20px; margin-top: -8px; box-sizing: border-box; border: 2px solid var(--canvas); border-radius: var(--radius-sm); background: var(--ink); }
+  .wslider input[type="range"]::-moz-range-thumb { width: 10px; height: 20px; box-sizing: border-box; border: 2px solid var(--canvas); border-radius: var(--radius-sm); background: var(--ink); }
+  .wslider input[type="range"]:focus-visible { outline: none; }
+  .wslider input[type="range"]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* WeightSlider with 0 in the middle: the fill runs from 0 to the thumb. */
+  .wslider { display: grid; gap: var(--space-1); min-width: 0; }
+  .wslider-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+  .wslider-value { font-family: var(--font-mono), ui-monospace, monospace; font-size: 12px; line-height: 16px; white-space: nowrap; }
+  .wslider-was, .wslider-hint { color: var(--ink-secondary); }
+  .wslider-track { position: relative; display: block; --thumb: 10px; }
+  /* ClippingControls: the black and the white point, and the button that shows what is clipped. */
+  .clipping { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); align-content: start; min-width: 0; }
+  .clipping > .btn { margin-top: var(--space-1); }
+  .clipping .wslider input[type="range"]::-webkit-slider-thumb { border-color: var(--surface, var(--canvas)); }
+  .clipping .wslider input[type="range"]::-moz-range-thumb { border-color: var(--surface, var(--canvas)); }
+  .wslider input.is-focus { outline: none; }
+  .wslider input[type="range"].is-focus::-webkit-slider-thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @media (max-width: 639px) { .btn { height: 36px; } .btn kbd { display: none; } .wslider input[type="range"] { height: 44px; } }
+  @media (max-width: 639px) {
+    .clipping .wslider input[type="range"]::-webkit-slider-thumb { width: 14px; height: 28px; margin-top: -12px; }
+    .clipping .wslider input[type="range"]::-moz-range-thumb { width: 14px; height: 28px; }
+  }
+</style>
+</head>
+<body>
+<div class="row">
+<div class="eg-block"><p class="eg caption">Both off</p><div class="on-panel"><section class="clipping" aria-labelledby="p1"><h2 class="title-3" id="p1">Clipping</h2><div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="p1b">Black point</label><span class="wslider-value">Off</span></div><span class="wslider-track"><input id="p1b" type="range" min="0" max="100" step="1" value="0" style="--f:0.0" aria-describedby="p1b-h" aria-valuetext="Off"></span><p class="caption wslider-hint" id="p1b-h">Off. Each photo keeps its own darkest tones.</p></div><div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="p1w">White point</label><span class="wslider-value">Off</span></div><span class="wslider-track"><input id="p1w" type="range" min="0" max="100" step="1" value="0" style="--f:0.0" aria-describedby="p1w-h" aria-valuetext="Off"></span><p class="caption wslider-hint" id="p1w-h">Off. Each photo keeps its own lightest tones.</p></div><button class="btn btn-secondary label" type="button" aria-pressed="false">Show clipping<kbd>C</kbd></button></section></div></div>
+<div class="eg-block"><p class="eg caption">Moved, with focus, and the clipped tones on show</p><div class="on-panel"><section class="clipping" aria-labelledby="p2"><h2 class="title-3" id="p2">Clipping</h2><div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="p2b">Black point</label><span class="wslider-value">40 <span class="wslider-was">· was off</span></span></div><span class="wslider-track"><input id="p2b" class=is-focus type="range" min="0" max="100" step="1" value="40" style="--f:0.4" aria-describedby="p2b-h" aria-valuetext="40, was off"></span><p class="caption wslider-hint" id="p2b-h">Each photo’s darkest tones move towards black, and reach it at 100.</p></div><div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="p2w">White point</label><span class="wslider-value">10 <span class="wslider-was">· was off</span></span></div><span class="wslider-track"><input id="p2w" type="range" min="0" max="100" step="1" value="10" style="--f:0.1" aria-describedby="p2w-h" aria-valuetext="10, was off"></span><p class="caption wslider-hint" id="p2w-h">Each photo’s lightest tones move towards white, and reach it at 100.</p></div><button class="btn btn-secondary label" type="button" aria-pressed="true">Show clipping<kbd>C</kbd></button></section></div></div>
+<div class="eg-block"><p class="eg caption">All the way, with the curve’s darkest tone at 30</p><div class="on-panel"><section class="clipping" aria-labelledby="p3"><h2 class="title-3" id="p3">Clipping</h2><div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="p3b">Black point</label><span class="wslider-value">100</span></div><span class="wslider-track"><input id="p3b" type="range" min="0" max="100" step="1" value="100" style="--f:1.0" aria-describedby="p3b-h" aria-valuetext="100"></span><p class="caption wslider-hint" id="p3b-h">Each photo’s darkest tones become tone 30.</p></div><div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="p3w">White point</label><span class="wslider-value">Off</span></div><span class="wslider-track"><input id="p3w" type="range" min="0" max="100" step="1" value="0" style="--f:0.0" aria-describedby="p3w-h" aria-valuetext="Off"></span><p class="caption wslider-hint" id="p3w-h">Off. Each photo keeps its own lightest tones.</p></div><button class="btn btn-secondary label" type="button" aria-pressed="false">Show clipping<kbd>C</kbd></button></section></div></div>
+<div class="eg-block"><p class="eg caption">One photo can’t be read</p><div class="on-panel"><section class="clipping" aria-labelledby="p4"><h2 class="title-3" id="p4">Clipping</h2><div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="p4b">Black point</label><span class="wslider-value">40</span></div><span class="wslider-track"><input id="p4b" type="range" min="0" max="100" step="1" value="40" style="--f:0.4" aria-describedby="p4b-h" aria-valuetext="40"></span><p class="caption wslider-hint" id="p4b-h">Each photo’s darkest tones move towards black, and reach it at 100.</p></div><div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="p4w">White point</label><span class="wslider-value">Off</span></div><span class="wslider-track"><input id="p4w" type="range" min="0" max="100" step="1" value="0" style="--f:0.0" aria-describedby="p4w-h" aria-valuetext="Off"></span><p class="caption wslider-hint" id="p4w-h">Off. Each photo keeps its own lightest tones.</p></div><p class="caption">1 photo can’t be read, and gets no black or white point.</p><button class="btn btn-secondary label" type="button" aria-pressed="false">Show clipping<kbd>C</kbd></button></section></div></div>
+</div>
+<script></script>
+</body>
+</html>

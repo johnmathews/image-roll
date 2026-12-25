@@ -670,14 +670,23 @@ export interface PresetSliders {
   highlights: number
 }
 
+/**
+ * How far of the way each photo's darkest tones go to black and its lightest to white, each a whole
+ * number from 0, which is off, to 100 (ADR-0042).
+ */
+export interface PresetEndPoints {
+  black_point: number
+  white_point: number
+}
+
 /** One point of a preset's curve: the tone in and the tone out, whole numbers from 0 to 255. */
 export type CurvePoint = [toneIn: number, toneOut: number]
 
 /**
- * How a preset looks: its three sliders and its curve, saved together (ADR-0041). Null leaves
- * the darkest or the lightest tone as it comes.
+ * How a preset looks: its three sliders, its curve and its black and white points, saved together
+ * (ADR-0041, ADR-0042). Null leaves the darkest or the lightest tone as it comes.
  */
-export interface PresetLook extends PresetSliders {
+export interface PresetLook extends PresetSliders, PresetEndPoints {
   darkest: number | null
   lightest: number | null
   /** At most 5. Tones in rise from one to the next, and tones out never fall. */

@@ -135,6 +135,11 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
     2. Saved sliders stay as they are, and so do the results of the last check. There is no new package or unit.
     3. Save or leave open changes in "Define preset" before the upgrade: the new page does not read a draft that the old one kept in its tab.
     4. To back out, stop the units, copy the backup over the catalogue and install the previous release. Sliders and curves saved since the upgrade go with it.
+20. **The release with the black and white points of a preset** ([ADR-0042](adr/0042-a-preset-has-a-black-and-a-white-point.md)) brings catalogue schema 11. Back up the catalogue with the `.backup` command in §2 item 6 before its first start, with the web app and the ingest and upload units stopped. The migration adds an empty `preset_points` table, changes no row, and is one-way: the previous release refuses schema 11.
+    1. Run `image-roll init` (safe to run again) as the service user after the install to migrate at once, as in item 8.1, and read `PRAGMA user_version` back as 11.
+    2. Saved sliders and curves stay as they are, and so do the results of the last check. There is no new package or unit.
+    3. Reload a Presets page that was open during the upgrade. The old page sends a look without the new parts, and the server refuses it.
+    4. To back out, stop the units, copy the backup over the catalogue and install the previous release. Looks saved since the upgrade go with it.
 
 ### 3.2 Install darktable
 

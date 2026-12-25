@@ -119,7 +119,9 @@
 
 - After its sliders a preset can have a curve: the level of its darkest and lightest tone, and up to 5 points between them, in whole tones from 0 to 255. Tones never change places. The sliders and the curve are saved together or not at all. The check reads neither. ([presets.md](../presets.md) §7.6.) (0041, which adds to 0039)
 
-- image-roll does not copy Lightroom's local effects, and does not set a photo's black and white points or a tone curve by itself. Both were tried and gained too little or did harm. Black and white points and a curve that a person sets belong to the Edit view (#14). ([matching.md](../matching.md) §4.4.) (0040)
+- A preset can have a black and a white point, from 0 to 100: how far each photo's own darkest 0.1% goes to black and its lightest 0.1% to white. They act before the sliders, and they are saved with the sliders and the curve. The browser reads each photo's tones from its reduced picture. The check reads neither point. ([presets.md](../presets.md) §7.6.) (0042, which adds to 0041)
 
-- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039, 0040, 0041
+- image-roll does not copy Lightroom's local effects, and does not set a photo's black and white points or a tone curve by itself. Both were tried and gained too little or did harm. Black and white points and a curve that a person sets are on the preset (0041, 0042), and for one photo they belong to the Edit view (#14). ([matching.md](../matching.md) §4.4.) (0040)
+
+- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042
 - **In force in part:** 0034

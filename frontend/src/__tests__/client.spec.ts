@@ -640,7 +640,7 @@ describe('the account and settings calls (docs/api.md §4.12, §4.13)', () => {
     expect(JSON.parse(String(init?.body))).toEqual({ depth_colours: 'ramp' })
   })
 
-  it('keeps a preset’s look with a PUT of all six parts', async () => {
+  it('keeps a preset’s look with a PUT of all eight parts', async () => {
     const look: PresetLook = {
       shadows: 20,
       midtone_contrast: 35,
@@ -648,6 +648,8 @@ describe('the account and settings calls (docs/api.md §4.12, §4.13)', () => {
       darkest: 10,
       lightest: null,
       points: [[72, 74]],
+      black_point: 40,
+      white_point: 5,
     }
     const fetcher = vi.fn<Fetcher>(async () => answer(200, look))
 

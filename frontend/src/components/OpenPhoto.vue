@@ -14,7 +14,8 @@ import { useShortcuts } from '@/composables/shortcuts'
 import * as copy from '@/lib/copy'
 import { CAPS } from '@/lib/keymap'
 import { pictureUrl } from '@/lib/presets'
-import { isPlain, toneStyle } from '@/lib/tone'
+import { changes, toneStyle } from '@/lib/tone'
+import { usePictureTonesStore } from '@/stores/pictureTones'
 
 import AppButton from './AppButton.vue'
 import KeyCap from './KeyCap.vue'
@@ -28,6 +29,8 @@ const props = defineProps<{
   running: boolean
   /** The look as the picture shows it. The view draws its ToneFilter. */
   look: PresetLook
+  /** True while image-roll's picture shows its clipped tones. */
+  clipping: boolean
   phone: boolean
   /** The photo's proportions when there is no picture of it here, if they are known. */
   ratio: number | null
@@ -39,6 +42,7 @@ const emit = defineEmits<{ step: [by: 1 | -1]; close: []; reload: [] }>()
 const P = copy.presets
 const V = P.view
 const D = P.define
+const tones = usePictureTonesStore()
 
 /** One picture is this wide at most, and an upright photo this tall. */
 const WIDEST = 900
@@ -72,6 +76,8 @@ const box = computed(() => {
   return { maxWidth: `${both ? 2 * tall + GAP : Math.min(WIDEST, tall)}px` }
 })
 
+/** Null while the photo's own tones are not read: a black or white point does nothing then. */
+const ends = computed(() => tones.endsOf(result.value?.key))
 const PANES = computed(() => [
   {
     kind: 'lightroom' as const,
@@ -83,9 +89,9 @@ const PANES = computed(() => [
   },
   {
     kind: 'ours' as const,
-    tag: isPlain(props.look) ? V.ours : V.adjusted,
-    alt: V.oursAlt(name.value),
-    tone: toneStyle(props.look),
+    tag: props.clipping ? V.clipping : changes(props.look, ends.value) ? V.adjusted : V.ours,
+    alt: props.clipping ? V.clippingAlt(name.value) : V.oursAlt(name.value),
+    tone: toneStyle(props.look, ends.value, props.clipping),
     off: false,
   },
 ])
@@ -96,6 +102,14 @@ watch(
     flip.reset()
     view.reset()
     failed.value = false
+  },
+)
+
+// The clipped tones are image-roll's: whoever asks for them wants to see that version.
+watch(
+  () => props.clipping,
+  (shows) => {
+    if (shows) flip.reset()
   },
 )
 
@@ -197,6 +211,7 @@ defineExpose({ focus: (): void => title.value?.focus({ preventScroll: true }) })
           :style="{ aspectRatio: String(ratio), visibility: pane.off ? 'hidden' : undefined }"
           :aria-hidden="pane.kind === 'ours' && !two && shown === 'lightroom' ? 'true' : undefined"
           data-part="pane"
+          @touchstart="view.touch"
           @pointerdown="pointerDown"
           @pointermove="view.drag"
           @contextmenu.prevent

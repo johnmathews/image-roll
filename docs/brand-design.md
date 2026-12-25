@@ -139,7 +139,7 @@ The system holds 41 components and a cover, for the eight screens that exist (th
 | Shell | AppShell, RollList, CommandPalette, SearchPanel, ShortcutSheet, LoginScreen, ProfileScreen, SettingsScreen, PresetsScreen, DefineScreen, CardProgress |
 | Sheet | SheetHeader, ContactSheet, ShotGroup, ApproveRoll |
 | Shot | ShotTile, VideoTile, PhotoTag, PencilMark, ShotDetail, LargeView, CompositionOverlay, ComparisonView, PhotoRow, PhotoPairs, ScoreMeter, VerdictTag |
-| Controls | Button, TextField, NumberField, WeightSlider, ToneCurve, PanelTabs, Keycap, ShortcutBar, PhoneActionBar |
+| Controls | Button, TextField, NumberField, WeightSlider, ToneCurve, ClippingControls, PanelTabs, Keycap, ShortcutBar, PhoneActionBar |
 | Messages | Toast, EmptyState, InlineError, NotInImmich, ProgressBar |
 
 Each has a README (use, states, what the consumer provides) and a preview in real copy, in both themes. The assets hold one pencil loop per theme and six glyphs, the star (filled, and its outline for a rating control) among them.
@@ -294,6 +294,10 @@ Each row is a call for the owner to confirm or correct.
 | 116 | **Z takes back one change at a time on the DefineScreen,** and a press that adds a point is one change with its drag. In the mockup it is two | One press of the hand is one step back. The step between would show a point that nobody has moved yet |
 | 117 | **A toast stands clear of a panel:** at its left, or above one at the foot | Its own place covers "Save changes" |
 | 118 | **The clipped share stays in the graph:** one line and a bar at each edge. The mockup's "Clipping" part, with its points and its grey picture, is left out | The line tells what a point did to black and white. The rest needs the picture from before the LUT |
+| 119 | **The black and white points are sliders from 0 to 100** in a new ClippingControls: how far each photo's own darkest tones go to black, "Off" at 0. In place of call 118's "left out" | The owner agreed on 2026-12-25. The mockup's share of pixels moved a foggy photo by 58 tones at its first step, and this works on the finished picture, so the browser can draw it |
+| 120 | **The hint says what the number does now,** and on a phone it stays in sight | A number from 0 to 100 has no unit. The sentence has one |
+| 121 | **"Show clipping" is the owner's pick, 2A:** a grey picture in the photo's place, and never a mark over the photo | §9.6 holds, and black and white are 3:1 from the greys in both themes |
+| 122 | **On a phone "Clipping" is a third tab,** as the mockup draws it | Under the curve it would leave no photo in sight |
 
 ## 11. Mockup values changed
 
