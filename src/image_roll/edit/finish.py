@@ -40,7 +40,9 @@ def finished(
        as it is after the LUT. To get what a browser showed, give the ends that it had: it reads
        them from a reduced picture, and they can differ by some tones.
 
-    Beside the result, the memory used does not grow with the picture.
+    The working memory does not grow with the picture, but for the two figures that a rule goes
+    by. They are read from the reduced picture, at 28 bytes for each of its pixels. That is most,
+    410 MB, for a square picture just under 3,840 pixels a side, which is not reduced yet.
     """
     check_picture(render)
     if not abs(stops) <= FURTHEST_STOPS:

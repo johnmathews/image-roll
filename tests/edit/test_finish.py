@@ -15,6 +15,7 @@ from image_roll.edit.tones import Ends, ends_of, look_table
 from image_roll.lut.apply import apply_lut
 from image_roll.lut.cube import Lut
 from image_roll.lut.own_change import MOST_STOPS, Change, Part, Rule, tones_of
+from image_roll.lut.pair import fine_step
 from tests.lut.colours import lut_of
 from tests.lut.scenes import develop, scene
 
@@ -171,19 +172,37 @@ def test_an_exposure_or_contrast_that_makes_no_picture_is_refused(
         finished(ramp(257), **asked)  # type: ignore[arg-type]
 
 
-def test_the_working_memory_does_not_grow_with_the_picture() -> None:
-    lut = lut_of(17)
-
+@pytest.mark.parametrize("rule", [None, always(0.2, 1.1)], ids=["no rule", "a rule"])
+def test_the_working_memory_does_not_grow_with_the_picture(rule: Rule | None) -> None:
     def extra(height: int) -> int:
         render = np.zeros((height, 1000, 3), dtype=np.uint16)
-        tracemalloc.start()
-        try:
-            result = finished(render, stops=0.1, lut=lut, look=LOOK)
-            return tracemalloc.get_traced_memory()[1] - result.nbytes
-        finally:
-            tracemalloc.stop()
+        return peak_of(render, rule) - render.nbytes
 
     small, large = extra(1000), extra(6000)
 
     assert large < 100 * 2**20
     assert large < small * 1.2
+
+
+def test_the_figures_of_a_rule_take_so_much_for_each_pixel_they_are_read_from() -> None:
+    """A long side under 3,840 is not reduced, so this picture takes more than one of 40 MP.
+
+    The figures are read from its half, a quarter of the pixels. Each of those is held once in
+    single precision and four times in double: 12 + 4 x 24 = 108 bytes, so 27 for each pixel here.
+    The limit leaves 3 for what does not grow.
+    """
+    render = np.zeros((2000, 3837, 3), dtype=np.uint16)
+    assert fine_step((3837, 2000)) == 1
+
+    assert peak_of(render, always(0.2, 1.1)) < 30 * 2000 * 3837
+
+
+def peak_of(render: Pixels, rule: Rule | None) -> int:
+    """The most memory held at once on the way, the result included and the render not."""
+    lut = lut_of(17)
+    tracemalloc.start()
+    try:
+        finished(render, rule=rule, stops=0.1, lut=lut, look=LOOK)
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()

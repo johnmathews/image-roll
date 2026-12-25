@@ -65,9 +65,18 @@ const LOOKS: [name: string, look: Partial<PresetLook>, ends: Ends | null][] = [
   ['the curve', CURVED, null],
   ['a curve of one tone', { darkest: 90, lightest: 90 }, null],
   ['the sliders and the curve', { ...SLID, ...CURVED }, null],
-  // The sliders lift black to 0.0079 and 0.0073, and a point has no room within 0.004 of that.
-  ['a point just too near the dark end', { shadows: 65, points: [[3, 40]] }, null],
-  ['a point just clear of the dark end', { shadows: 60, points: [[3, 40]] }, null],
+  // A point has no room within 0.004 of what the sliders leave. These lie 0.00396 and 0.00406
+  // from the dark end, and 0.00399 and 0.00409 from the light one.
+  ['a point just too near the dark end', { shadows: 64, points: [[3, 40]] }, null],
+  ['a point just clear of the dark end', { shadows: 63, points: [[3, 40]] }, null],
+  ['a point just too near the light end', { highlights: -70, points: [[251, 200]] }, null],
+  ['a point just clear of the light end', { highlights: -69, points: [[251, 200]] }, null],
+  ['a point between the light end and white', { highlights: -100, points: [[250, 200]] }, null],
+  // It has no room, and its tone out still moves the end.
+  ['a point with no room, out at black', { shadows: 100, points: [[3, 0]] }, null],
+  ['a point with no room, out at white', { highlights: -100, points: [[253, 255]] }, null],
+  ['the lightest tone under the dark end', { shadows: 100, lightest: 0 }, null],
+  ['the darkest tone over the light end', { highlights: -100, darkest: WHITE }, null],
   ['a point out under what the sliders leave', { shadows: 100, points: [[60, 0]] }, null],
   ['a point out over what the sliders leave', { highlights: -100, points: [[200, 255]] }, null],
   ['the black point', { black_point: 40 }, FOG],
@@ -104,6 +113,20 @@ const PICTURES: [name: string, runs: Run[]][] = [
       [1, 250, 250, 250],
     ],
   ],
+  // 9 of 10,000 are too few, and 10 are enough.
+  [
+    'one pixel more makes 0.1%',
+    [
+      [9, 3, 3, 3],
+      [1, 20, 20, 20],
+      [9980, 100, 100, 100],
+      [1, 230, 230, 230],
+      [9, 250, 250, 250],
+    ],
+  ],
+  // Brightness 16.504 goes up to 17, and 25.495 down to 25.
+  ['a brightness just over a half', [[1, 0, 15, 80]]],
+  ['a brightness just under a half', [[1, 0, 20, 155]]],
   [
     'exactly 0.1% at each end',
     [
