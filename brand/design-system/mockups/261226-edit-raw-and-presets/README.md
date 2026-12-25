@@ -2,7 +2,7 @@
 
 **Question:** how does the Edit view handle the RAW, a preset, straightening and perspective, and the tones of one photo? These stay as they are: the side panel, crop mode and the original in place ([261216-edit-view](../261216-edit-view/README.md) 1A, 2A and 3A), the tabs and the grey clipping picture ([261225-tone-curve](../261225-tone-curve/README.md) 1B and 2A), and every colour role.
 
-**Status:** open. Round 1 waits for John's picks.
+**Status:** John picked A for all six on 2026-12-26. Not built yet.
 
 **Link:** https://claude.ai/artifact/Hap9wiPeXsZM3E7AA5sGFq (private, created 2026-12-25; slug `864ad2a1-6708-4565-8c7c-2f262e52a368`).
 
@@ -167,7 +167,15 @@ No photograph is loaded. The scenes, the presets, their names and their settings
 
 ## Decision
 
-Open.
+John, 2026-12-26: "A for all."
+
+1. **1A:** Edit asks for the RAW as it opens.
+2. **2A:** small pictures of this photo under every preset, in a tab.
+3. **3A:** Straighten, Vertical and Horizontal as sliders in crop mode.
+4. **4A:** Exposure, Contrast, Shadows and Highlights for one photo.
+5. **5A:** a photo's black or white point replaces the preset's.
+6. **6A:** a RAW without a preset starts from Lightroom's default look, and from the plain render where no LUT fits its camera.
+7. **The server also prepares the RAW of kept photos ahead of time.** John said yes to it as a second step, once the Edit view works.
 
 ## Rounds
 

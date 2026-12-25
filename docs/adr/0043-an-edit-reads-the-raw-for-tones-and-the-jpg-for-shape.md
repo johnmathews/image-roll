@@ -24,6 +24,7 @@ John, 2026-12-25: "the RAW when a preset is used or the file has adjustments lik
 2. A shot has one edit list. It belongs to the checksum of the shot's RAW, or of its rendered file when it has no RAW. It also names the file it reads.
 3. **A shot has one shape, and both files share it** (John, 2026-12-25). It marks the same part of the scene in each, also where the camera cropped the JPG and the RAW holds more. The originals stay whole.
 4. A preset is offered only for the camera and the recipe its LUT was fitted to.
+5. A RAW without a preset starts from the LUT fitted to the exports with no preset, which is Lightroom's default look. Where none fits, it starts from the plain render (John, 2026-12-26).
 
 ## 3. Alternatives
 
@@ -32,6 +33,6 @@ John, 2026-12-25: "the RAW when a preset is used or the file has adjustments lik
 
 ## 4. Consequences
 
-1. The first change of a tone also changes the look, from the camera's to the RAW's, which is darker and flatter ([render.md](../render.md) §3). What a RAW without a preset starts from waits for John's pick from a mockup.
+1. The first change of a tone also changes the look, from the camera's to the RAW's ([mockup](../../brand/design-system/mockups/261226-edit-raw-and-presets/README.md)).
 2. Equal fractions of the two files are not always the same part of the scene. How they lie on one another is to be measured.
 3. Something other than a person has to start renders, which [render.md](../render.md) §6 left open. That needs its own decision.

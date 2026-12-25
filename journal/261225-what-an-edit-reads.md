@@ -10,3 +10,4 @@ The Edit view (#14) comes next, and it needed one answer first: presets are fitt
    - the first such change waits about 30 s for a render, unless it was made ahead;
    - an analysis is refused while a render runs, so renders that start by themselves need a rule for that.
 5. **Next:** a mockup of what the first one did not have, for John's pick, and the presets' tone formula in Python.
+6. **2026-12-26: John picked A for all six questions** of [the mockup](../brand/design-system/mockups/261226-edit-raw-and-presets/README.md), and agreed that the server prepares the RAW of kept photos ahead of time, as a second step.
