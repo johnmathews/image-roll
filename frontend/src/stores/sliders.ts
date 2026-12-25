@@ -103,7 +103,7 @@ export const useSlidersStore = defineStore('sliders', () => {
     justSaved.value = false
     if (draft.value?.id === preset.id) return
     // A login kept them, and the reader came back to another preset.
-    if (draft.value !== null && changed.value) sayLeft({ ...draft.value, photo: null })
+    if (draft.value !== null) setAside({ ...draft.value, photo: null })
     const now = preset.sliders ?? ZERO
     const { sliders, from } = waiting.get(preset.id) ??
       kept(preset.id) ?? { sliders: now, from: now }
@@ -170,29 +170,34 @@ export const useSlidersStore = defineStore('sliders', () => {
     if (next !== undefined) show(next)
   }
 
+  /**
+   * Sliders that go off the screen. While their save is on its way its end says if anything is
+   * lost, also when nothing seems to be: it may be of other values.
+   */
+  function setAside(what: Left): void {
+    if (sending.has(what.id)) waiting.set(what.id, what)
+    else if (!sameSliders(what.sliders, savedOf(what.id) ?? ZERO)) sayLeft(what)
+  }
+
   /** The reader left the view. Sliders that are not saved go back, and a toast says so. */
   function leave(how: Leaving, id: string, photo: PhotoPlace | null): void {
     // Undo has another preset's sliders here already when it leads away from this one.
     if (how === 'login' || draft.value?.id !== id) return
     const was = { ...draft.value, photo }
-    const lost = changed.value
     draft.value = null
-    if (how === 'logout') return
-    // Also when nothing seems lost: the save on its way may be of other values.
-    if (sending.has(id)) waiting.set(id, was)
-    else if (lost) sayLeft(was)
+    if (how === 'page') setAside(was)
   }
 
   /** The way back to the sliders as they stood, or null when there is nothing to undo. */
   function undo(): RouteLocationRaw | null {
     if (left.value === null) return null
     const { photo, ...was } = left.value
-    const here = changed.value ? draft.value : null
+    const here = draft.value
     draft.value = settle(was, savedOf(was.id) ?? was.from)
     showOlder()
     undone.value = true
     // Undo leads away from sliders that aren't saved either: they get a toast of their own.
-    if (here !== null) sayLeft({ ...here, photo: null })
+    if (here !== null) setAside({ ...here, photo: null })
     // A newer check may have the photo in another place.
     const photos = presets.check?.presets.find((each) => each.id === was.id)?.photos ?? []
     const at = photo === null ? -1 : photoPlace(photos, photo)
@@ -203,17 +208,15 @@ export const useSlidersStore = defineStore('sliders', () => {
     }
   }
 
-  /** The app is off the screen: no toast and no Undo on the way back in. */
-  function forgetLeft(): void {
+  /**
+   * The reader logged out: nothing stays, in the page or in the tab. A session that ends by
+   * itself takes nothing away, and the toast stands after the login.
+   */
+  function forgetAll(): void {
     left.value = null
     older = []
     waiting.clear()
     toast.value = null
-  }
-
-  /** The reader logged out: nothing stays, in the page or in the tab. */
-  function forgetAll(): void {
-    forgetLeft()
     draft.value = null
     dropAll()
   }
@@ -246,7 +249,6 @@ export const useSlidersStore = defineStore('sliders', () => {
     save,
     leave,
     undo,
-    forgetLeft,
     forgetAll,
     dismiss,
     giveWay,

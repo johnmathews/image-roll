@@ -43,7 +43,6 @@ import { useProgressStore } from '@/stores/progress'
 import { useRollsStore } from '@/stores/rolls'
 import { useSessionStore } from '@/stores/session'
 import { useSheetStore } from '@/stores/sheet'
-import { useSlidersStore } from '@/stores/sliders'
 
 const route = useRoute()
 const router = useRouter()
@@ -52,7 +51,6 @@ const session = useSessionStore()
 const sheet = useSheetStore()
 const progress = useProgressStore()
 const preferences = usePreferencesStore()
-const sliders = useSlidersStore()
 const { other, toggle } = useTheme()
 
 /**
@@ -379,7 +377,6 @@ watch(
     } else {
       progress.stop()
       preferences.reset()
-      sliders.forgetLeft()
     }
   },
   { immediate: true },

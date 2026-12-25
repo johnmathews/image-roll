@@ -334,6 +334,28 @@ describe('leaving while a save is on its way', () => {
     expect(sliders.values).toEqual({ ...ZERO, shadows: 5 })
   })
 
+  it.each([true, false])('says nothing at an Undo until the save ends: %s', async (kept) => {
+    const { presets, sliders, warm } = await opened()
+    // What Undo returns to was left before.
+    sliders.leave('page', 'warm', null)
+    sliders.open(presets.check!.presets[2]!)
+    sliders.set('shadows', 5)
+    sliders.leave('page', 'mono', null)
+    sliders.open(warm())
+    move(sliders)
+    const sent = later<PresetSliders>()
+    fake.savePresetSliders.mockReturnValueOnce(sent.promise)
+    const saving = sliders.save()
+    expect(sliders.undo()).toMatchObject({ params: { id: 'mono' } })
+    expect(sliders.toast).toBeNull()
+    if (kept) sent.answer(LOOK)
+    else sent.fail(REFUSED)
+    await saving
+    expect(sliders.toast?.text).toBe(kept ? undefined : 'Left Preset warm’s sliders unsaved.')
+    expect(sliders.canUndo).toBe(!kept)
+    expect(sliders.values).toEqual({ ...ZERO, shadows: 5 })
+  })
+
   it('saves a second preset while the first is on its way', async () => {
     const { presets, sliders, sent, saving } = await sending()
     sliders.leave('page', 'warm', null)
@@ -442,7 +464,6 @@ describe('a reload', () => {
     const { sliders } = await opened()
     move(sliders)
     sliders.leave('login', 'warm', null)
-    sliders.forgetLeft()
     expect((await reload()).sliders.values).toEqual(LOOK)
   })
 
@@ -464,6 +485,17 @@ describe('a reload', () => {
       expect((await reload(ZERO)).sliders.values).toEqual(ZERO)
     },
   )
+
+  it('never brings back an older draft when the newer one had no room', async () => {
+    const { sliders } = await opened()
+    move(sliders)
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full')
+    })
+    sliders.set('shadows', 60)
+    full.mockRestore()
+    expect((await reload()).sliders.values).toEqual(ZERO)
+  })
 
   it('works in a browser that keeps nothing', async () => {
     const no = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {

@@ -273,6 +273,36 @@ test.describe('at 1280px', () => {
     await expect(said(page)).toHaveText('Saved for every photo with Warm evening.')
   })
 
+  test('a save refused by a session’s end, after leaving, is offered after the login', async ({
+    page,
+    freshDemo,
+  }) => {
+    await openDefine(page, freshDemo)
+    let answer!: () => void
+    const answered = new Promise<void>((done) => (answer = done))
+    await page.route('**/api/presets/*/sliders', async (route) => {
+      await answered
+      await route.fulfill({
+        status: 401,
+        json: { error: { code: 'login_required', message: 'Log in first.', hint: 'Log in.' } },
+      })
+    })
+    await moveBy(page, 'Shadows', 2)
+    await page.getByRole('button', { name: 'Save sliders' }).click()
+    await page.keyboard.press('Escape')
+    await expect(page).toHaveURL(`${freshDemo.url}/presets`)
+    await expect(toast(page)).toHaveCount(0)
+    await signOut(page.context())
+    answer()
+    await expect(page).toHaveURL(/\/login\?next=/)
+    await page.getByLabel('User name').fill('demo')
+    await page.getByLabel('Password').fill('demo-password')
+    await page.getByRole('button', { name: 'Log in' }).click()
+    await expect(toast(page)).toContainText('Left Warm evening’s sliders unsaved.')
+    await toast(page).getByRole('button', { name: 'Undo' }).click()
+    await expect(slider(page, 'Shadows')).toHaveValue('40')
+  })
+
   test('a save that the server turns down keeps the sliders and says why', async ({
     page,
     freshDemo,
