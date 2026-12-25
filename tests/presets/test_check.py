@@ -412,6 +412,18 @@ def test_results_of_a_lut_alone_are_judged_again(
     assert not old.keys & shoot.check().check.keys
 
 
+def test_a_folder_without_a_rule_for_the_photos_own_changes_says_so_once(shoot: Shoot) -> None:
+    (shoot.settings.preset_exports / "Warm" / "P2.tif").unlink()
+    said: list[str] = []
+
+    shoot.check(say=said.append)
+
+    assert [text for text in said if "its own exposure" in text] == [
+        "  No photo gets its own exposure and contrast before the LUT. That takes 6 scenes in "
+        "every fit, and here one has 3: 1 of the 6 photos has no export that can be used."
+    ]
+
+
 def test_a_photos_own_change_is_stored_with_its_figures(
     shoot: Shoot, monkeypatch: pytest.MonkeyPatch
 ) -> None:

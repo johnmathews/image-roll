@@ -17,6 +17,8 @@ The strong preset went from 4 failing photos to 2, and passes. No verdict got wo
 1. The bounds (0.6 stops, contrast 0.7 to 1.4) and the six scenes were set before the first figure of the finished code.
 2. Learning uses small tables. That costs 0.19 at most in a figure and a quarter of the time. The whole check takes 1.18 times as long as before.
 3. `no-preset` was not in the experiment. It gets the same method: its changes come out at almost nothing, and its figures did not get worse.
+4. The review found that the search for a photo's best contrast ended at 1.37, so "the widest was 1.37" said nothing. On a wide grid the widest is 1.38, within the bounds. The search now goes to 1.67. Three of 90 pairs moved, by 0.3 at most, and no verdict changed.
+5. A folder that gets no rule says so, with the counts. Before, only the figures would have shown it.
 
 ## 4. Open
 

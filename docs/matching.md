@@ -35,8 +35,8 @@ image-roll lut fit <raws> <renders> <exports> --out <luts>
 
 | Where | Time | Peak memory of the process |
 | --- | --- | --- |
-| John's Mac | 579 s | 1091 MB |
-| John's Mac, before each photo had its own change (§4.3), at the same time | 492 s | 1115 MB |
+| John's Mac, with other work on it | 591 s | 1089 MB |
+| John's Mac, also with other work, before each photo had its own change (§4.3) | 492 s | 1115 MB |
 | Linux on it, with 2 cores, 2200 MB and no swap, as on the guest, also before | 596 s | 619 MB, and nothing was killed |
 
 - **Time.** Most of it is reading and reducing: 5 s for a render with its export, and 3 s for each other export of that photo. A fit takes 1 to 3 s, learning its rule 2 to 3 s more, and a comparison 1.5 s.
@@ -163,7 +163,7 @@ Measured on 2026-12-25 on John's Mac, on 15 photos each, after the limits of §5
 | colour, cool | 1.7 | 4.7 | 0 | passes |
 | black and white, strong | 1.1 | 6.1 | 2 | passes |
 
-1. **The strong one passes with little to spare.** Its two photos that fail are at 8.5 and 8.8 in their worst spots, where 8 is allowed. Three others are between 7 and 8. One more photo may fail, and two more would fail the preset.
+1. **The strong one passes with little to spare.** Its two photos that fail are at 8.5 and 8.8 in their worst spots, where 8 is allowed. Three others are at 7.0 to 7.6. One more photo may fail, and two more would fail the preset.
 2. **Every preset carries the remark** that its settings depend on what lies round a colour ([presets.md](presets.md) §3 item 5).
 
 ### 4.3 Each photo's own change
@@ -179,9 +179,9 @@ A LUT does the same to every photo. Lightroom's Highlights and Shadows do not: h
    - fit the rule to those changes, held back toward doing nothing
 
    The LUT that is kept, or that judges, is then fitted once more with the rule's changes made. What all photos need alike is left to the LUT.
-5. **The bounds.** A change stays within 0.6 stops either way and a contrast of 0.7 to 1.4. The best changes for the 75 pairs of a photo and a preset went from -0.4 to +0.6 stops and from 0.85 to 1.37. The bounds are the widest of these, and as far the other way. A photo unlike all of the fit gets a change at a bound at most.
-6. **Six scenes.** A rule has three numbers for the exposure, a middle and one for each figure, and three for the contrast. Each fit needs twice as many scenes as that. When one of the five fits has fewer, the folder gets no rule at all, and its photos go to the LUT as they are. A rule in the kept LUT alone would be one that no photo judged.
-7. **Learning is done on less.** The rounds use tables of 17 steps in place of 33, and 1,000 places a photo in place of 4,000. A fold then learns in 2.3 s in place of 9.9 s. Over 90 comparisons that moved no median by more than 0.16, no 95th percentile by more than 0.19, and no photo to the other side of a limit. Tables of 9 steps moved a median by 0.35, so they are not used.
+5. **The bounds.** A change stays within 0.6 stops either way and a contrast of 0.7 to 1.4. The best changes for the 75 pairs of a photo and a preset went from -0.40 to +0.56 stops and from 0.83 to 1.38. The bounds hold these, and are as wide both ways. The search itself goes further, to 0.9 stops and from 0.48 to 1.67, so that it never takes its own edge for what a photo needs. A photo unlike all of the fit gets a change at a bound at most.
+6. **Six scenes.** Three numbers stand behind the exposure: what each figure adds, and what all photos need alike, which goes into the LUT. The same holds for the contrast. Each fit needs twice as many scenes as that. When one of the five fits has fewer, the folder gets no rule at all, and its photos go to the LUT as they are. `fit` and `presets check` say so, with the number of scenes and of photos without an export that can be used. A rule in the kept LUT alone would be one that no photo judged.
+7. **Learning is done on less.** The rounds use tables of 17 steps in place of 33, and 1,000 places a photo in place of 4,000. A fold then learns in 2.9 s in place of 12.4 s. Over 90 comparisons that moved no median by more than 0.16, no 95th percentile by more than 0.19, and no photo to the other side of a limit. Tables of 9 steps moved a median by 0.35, so they are not used.
 
 **What it does to John's 15 photos**, each judged by the other groups. The mean says how many times the limits of §5 a photo is at: the larger of median / 3 and 95th percentile / 8.
 
@@ -194,11 +194,11 @@ A LUT does the same to every photo. Lightroom's Highlights and Shadows do not: h
 | colour, cool | 0, 0 | 2.9, 2.4 | 6.0, 5.7 | 0.65, 0.62 |
 | black and white, strong | **4, 2** | 4.3, 2.8 | 13.5, 8.8 | 0.88, 0.79 |
 
-- **How large the changes were:** from -0.33 to +0.38 stops and from 0.84 to 1.18 in contrast, so no photo reached a bound. With no preset they were 0.04 stops at most.
+- **How large the changes were:** from -0.33 to +0.38 stops and from 0.84 to 1.19 in contrast, so no photo reached a bound. With no preset they were 0.04 stops at most.
 - **Not every photo gains.** With the strong preset one photo went from 0.9 and 4.5 to 2.7 and 8.5, and so from a pass to a fail. The rule made it 0.33 stops darker, which is too much. The toned one is a little worse on average.
 - **What is left** is what a preset does to one place in a photo and not to another. No change of a whole photo can follow that.
 
-**On other groups.** The method was chosen with the scenes dealt into five groups in three other ways. Of those 225 pairs, 16 fail without a change, 12 with a rule on the first figure alone and 6 with a rule on both. The strong preset fails 1 photo each time with the rule.
+**On other groups.** The method was chosen with the scenes dealt into five groups in three other ways. With the final code, 16 of those 225 pairs fail without a change, 11 with a rule on the first figure alone and 4 with a rule on both. The means are 0.67, 0.62 and 0.63, so the second figure helps the photos that are furthest off and costs the others a little. The strong preset fails 1 photo each time with the rule, and 4 without.
 
 ## 5. What is measured
 
@@ -241,8 +241,12 @@ Every stored result names the limits it was judged by. A change of one makes the
 **What the reductions do to the figures:**
 
 - **The size that is compared flatters a little.** The same good pair at averages of 4, 8, 16 and 32 pixels a side: 1.96 and 5.06, **1.52 and 4.22**, 1.29 and 3.80, 1.17 and 3.60. Smaller averages would mostly measure noise and the two programs' sharpness.
-- **Applying the LUT after the first reduction** hardly matters. On 6 photos with 3 charts, beside applying it to all 40 megapixels, the median moved by 0.16 at most and the 95th percentile by 0.38. Near the pass mark it was 0.19, mostly to the strict side. It costs 0.2 to 1 second in place of 5 to 10.
-  - **With fitted LUTs** the same holds. Over 60 pairs, 15 photos with 4 presets, the median moved by -0.09 to +0.08 and the 95th percentile by -0.25 to +0.27. Two photos changed sides at the limit of then, 5.0, both within 0.2 of it and one each way.
+- **Applying the change and the LUT after the first reduction** matters little for most photos and more for a few. Measured on 2026-12-25 on all 90 pairs, with the kept LUTs and rules, beside applying both to all 40 megapixels:
+  - **The median** moved by 0.06 or less for most, and came out too low by 0.30 at most.
+  - **The 95th percentile** moved by 0.06 in the middle case. It came out too low by more than 0.3 on 14 of the 90 pairs, by more than 1 on 4, and by 2.6 at most: 3.7 in place of 6.3.
+  - **No photo changed sides** at the limits above. All of the largest gaps are with the colour presets, on the same few photos. Why those is not known.
+  - **Each photo's own change is not the cause.** With the LUTs from before it, the largest gap was 2.8. An earlier measurement, on renders of the older recipe, found 0.38 at most.
+  - **It costs** 0.2 to 1 second a photo in place of 5 to 10.
   - **Heavy noise can flatter the score**, because the reduction averages it away before the LUT sees it. With made-up noise and a hard curve the median came out too low by up to 0.19 at 2% noise a pixel, and by up to 0.38 at 5%. A score near the pass mark on a very noisy photo is worth a look by eye.
 
 ### 5.1 What damage gives

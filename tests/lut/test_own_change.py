@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -21,6 +22,7 @@ from image_roll.lut.own_change import (
     Places,
     Rule,
     Tones,
+    _best_change,
     learn_rule,
     tones_of,
 )
@@ -81,6 +83,16 @@ def test_a_change_of_contrast_turns_about_a_middle_grey_and_stays_in_range() -> 
     more = Change(contrast=1.2).of(np.array([0.0, 0.35, 0.45, 0.55, 1.0]))
 
     assert more == pytest.approx([0.0, 0.33, 0.45, 0.57, 1.0], abs=1e-6)
+
+
+def test_what_the_exposure_puts_over_white_the_contrast_brings_back() -> None:
+    """Clipped between the two steps, the lightest clouds would become one flat patch."""
+    light = np.linspace(0.8, 1, 9)
+
+    after = Change(stops=0.6, contrast=0.7).of(light)
+
+    assert after == pytest.approx(adapted(light, 0.6, 0.7), abs=1e-6)
+    assert np.diff(after).min() > 0.005
 
 
 def test_no_change_leaves_every_value_of_a_picture() -> None:
@@ -203,6 +215,52 @@ def test_a_look_that_does_not_adapt_gives_hardly_a_change() -> None:
         change = rule.change_for(tones)
         assert abs(change.stops) < 0.02
         assert abs(change.contrast - 1) < 0.01
+
+
+@pytest.mark.parametrize("wanted", [(0.75, 1.0), (-0.75, 1.0), (0.0, 1.55), (0.0, 0.6)])
+def test_the_search_goes_past_the_bounds_of_a_rule(wanted: tuple[float, float]) -> None:
+    """One that ended at its own edge would take that edge for what the photo needs."""
+    render = np.random.default_rng(2).uniform(0.25, 0.65, (400, 3)).astype(np.float32)
+    export = adapted(render, *wanted).astype(np.float32)
+
+    found = _best_change(Lut.identity(33), Places(render, export))
+
+    assert found == pytest.approx(wanted, abs=0.06)
+
+
+def test_a_photo_that_cannot_tell_does_not_steer_the_rule() -> None:
+    """Fog has one grey, and no contrast changes that. Such photos count as asking for none."""
+    learned = lessons(lambda tones: NO_CHANGE)
+    fog = np.full((400, 3), 0.45, dtype=np.float32)
+    mixed = [
+        replace(each, places=Places(fog, film_look(fog).astype(np.float32)))
+        if each.tones.light < -1.65
+        else each
+        for each in learned
+    ]
+    assert 3 < sum(each.places.render is fog for each in mixed) < len(mixed) - 3
+
+    rule = learn_rule(mixed, the_look)
+
+    for tones in (Tones(-2.5, 0.5), Tones(-0.8, 1.8)):
+        assert rule.change_for(tones).contrast == pytest.approx(1, abs=0.02)
+
+
+def test_figures_that_go_together_give_no_large_change_to_a_photo_where_they_do_not() -> None:
+    """When all light photos are the contrasty ones, nobody can tell which figure it was."""
+    generator = np.random.default_rng(8)
+    spread = {each.tones.light: generator.normal(0, 0.01) for each in lessons(lambda _: NO_CHANGE)}
+    chance = {light: generator.uniform(-0.15, 0.15) for light in spread}
+    alike = [
+        replace(each, tones=Tones(each.tones.light, 1.2 + 0.4 * each.tones.light + spread[light]))
+        for each in lessons(lambda tones: Change(chance[tones.light], 1.0))
+        for light in [each.tones.light]
+    ]
+
+    rule = learn_rule(alike, the_look)
+
+    unlike = Tones(rule.light.middle, rule.spread.middle + 2 * rule.spread.scale)
+    assert abs(rule.change_for(unlike).stops) < 0.2
 
 
 def test_what_all_photos_need_alike_is_left_to_the_lut() -> None:

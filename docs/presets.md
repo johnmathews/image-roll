@@ -272,7 +272,7 @@ image-roll presets check             # elsewhere
 5. When Lightroom changed the chart it exported with no preset, no preset is judged until the run gets `--correct` or `--as-is` (§4 item 3).
 6. It exits 1 when a photo could not be judged, or when a preset has none. A preset that fails is a result, and exits 0.
 
-**What it takes:** about 30 s a photo on the guest for the renders. The rest took 80 to 130 s a folder of 15 photos on a Mac held to the guest's 2 cores and 2200 MB ([matching.md](matching.md) §1). The guest needed 35 minutes for a first check of 15 photos with 5 presets and no preset: 9 for the renders, and then 4 to 5 a folder. That was before each photo had its own change, which adds about a fifth to the fits ([matching.md](matching.md) §1).
+**What it takes:** about 30 s a photo on the guest for the renders. The rest, before each photo had its own change, took 80 to 130 s a folder of 15 photos on a Mac held to the guest's 2 cores and 2200 MB ([matching.md](matching.md) §1). The guest needed 35 minutes for a first check of 15 photos with 5 presets and no preset: 9 for the renders, and then 4 to 5 a folder. That was before the change as well. On the Mac the change makes the fits and comparisons take about a fifth longer ([matching.md](matching.md) §1).
 
 ### 7.3 The verdicts
 
@@ -328,7 +328,7 @@ Everything is in `<root>/10_cull/preset-check/`, and all of it can be made again
 1. Every file is written beside its place and renamed, and a result's figures go last. A page that is open during a run sees the last whole result.
 2. A finished run removes results that neither it nor the run before it names, and LUTs that it does not name. It removes only files with a name of its own form, and never follows a link.
 3. The renders are in `<root>/10_cull/previews/renders-v1/outside/`, about 205 MB each. Nothing cleans that folder.
-4. **A result counts only when it is whole,** with all five of its pictures. One from a version without the small picture lacks it, so the next run judges that photo once more: until then its preset has no verdict. The renders and the LUTs for use are kept. What it costs is the fits and the comparisons, 80 to 130 s a folder of 15 photos on a Mac held to the guest's 2 cores (§7.2). Results from before the limits of 2026-12-25, or from before each photo's own change ([matching.md](matching.md) §4.3), are not used either. An upgrade past all of these judges once more, and until then the page shows no verdict of the older kind.
+4. **A result counts only when it is whole,** with all five of its pictures. One from a version without the small picture lacks it, so the next run judges that photo once more: until then its preset has no verdict. The renders and the LUTs for use are kept. What it costs is the fits and the comparisons (§7.2). Results from before the limits of 2026-12-25, or from before each photo's own change ([matching.md](matching.md) §4.3), are not used either. An upgrade past all of these judges once more, and until then the page shows no verdict of the older kind.
 5. A folder `matching/` is from a version before 2026-12-25. Nothing reads it, and it may be deleted.
 
 ## 8. Libraries and sources

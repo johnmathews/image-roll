@@ -26,12 +26,13 @@ from image_roll.lut.cube import Lut
 from image_roll.lut.fit import Evidence
 from image_roll.lut.pair import Colours, halve, reduce_picture
 
-#: The change a rule may make: no more than the widest of 75 best changes for real photos, which
-#: were 0.6 stops and a contrast of 1.37, and as far the other way.
+#: The change a rule may make. The best changes for 75 real pairs went from -0.40 to +0.56 stops
+#: and from 0.83 to 1.38 in contrast. The bounds hold these, and are as wide both ways.
 MOST_STOPS = 0.6
 LEAST_CONTRAST, MOST_CONTRAST = 0.7, 1.4
-#: A rule has three numbers for the exposure and three for the contrast: a middle, and what each
-#: of the two figures adds. Every fit needs twice as many scenes, or there is no rule.
+#: Three numbers stand behind the exposure: what each of the two figures adds, and what all photos
+#: need alike, which goes into the LUT. The same holds for the contrast. Every fit needs twice as
+#: many scenes, or there is no rule.
 FEWEST_SCENES = 6
 
 #: The encoded value that contrast turns about. It stays where it is.
@@ -48,9 +49,10 @@ _ROUNDS = 4
 _HOLD = 2.0
 #: What a change of one stop, or of 1 in contrast, must gain at least (CIEDE2000), as a square.
 _COST = 0.3
-#: The changes that are tried, and then those round the best of them.
+#: The changes that are tried, and then those round the best of them. They go well past the bounds
+#: of a rule: a search that ends at its own edge would take that edge for what a photo needs.
 _STOPS = np.linspace(-0.8, 0.8, 9)
-_CONTRASTS = np.linspace(0.7, 1.3, 5)
+_CONTRASTS = np.linspace(0.55, 1.6, 8)
 _STOPS_NEAR = np.array([-0.1, 0.0, 0.1])
 _CONTRASTS_NEAR = np.array([-0.07, 0.0, 0.07])
 #: The places in a photo that a change is tried on.
@@ -197,8 +199,6 @@ def learn_rule(lessons: Sequence[Lesson], fit: Callable[[Sequence[Change]], Lut]
     for _ in range(_ROUNDS):
         lut = fit([learned.change_for(each.tones) for each in lessons])
         best = np.array([_best_change(lut, each.places) for each in lessons])
-        # What all photos need alike is for the LUT to do.
-        best -= best.mean(axis=0)
         learned = rule(np.linalg.solve(steps.T @ steps + _HOLD * np.eye(2), steps.T @ best))
     return learned
 

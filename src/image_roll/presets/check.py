@@ -84,8 +84,8 @@ from image_roll.render.run import (
 
 #: Goes up when the fit or the comparison comes to other figures for the same files, so that
 #: no older result is taken for one of now. 1 was one LUT for the camera, 2 rounded a score twice,
-#: and 3 had no change of a photo before the LUT.
-_JUDGED_BY = 4
+#: 3 had no change of a photo before the LUT, and 4 looked for no contrast over 1.37.
+_JUDGED_BY = 5
 
 
 _EACH_HAS_ITS_REASON = Refusal("None of its photos could be judged. Each has its reason.")

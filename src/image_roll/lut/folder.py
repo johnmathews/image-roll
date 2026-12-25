@@ -111,10 +111,10 @@ class FolderFit:
         check_enough(scenes_among(self._groups, self._evidence))
         # The LUT for use sees more scenes than any that judges. With a rule in it alone, nobody
         # would know what the rule is worth.
-        self._learns = all(
-            scenes_among(self._without(group), self._evidence) >= FEWEST_SCENES
-            for group in self._groups
-        )
+        fewest = min(scenes_among(self._without(group), self._evidence) for group in self._groups)
+        self._learns = fewest >= FEWEST_SCENES
+        if not self._learns:
+            say(self._no_rule(fewest))
 
     def judge(
         self, *, done: Collection[str] = (), on_fit: Callable[[], None] = lambda: None
@@ -172,6 +172,17 @@ class FolderFit:
             () if self._chart is None else self._chart.remarks,
             whole.rule,
         )
+
+    def _no_rule(self, fewest: int) -> str:
+        count = sum(len(group.photos) for group in self._groups)
+        text = (
+            "No photo gets its own exposure and contrast before the LUT. That takes "
+            f"{FEWEST_SCENES} scenes in every fit, and here one has {fewest}"
+        )
+        if lacking := count - len(self._evidence):
+            have = "has" if lacking == 1 else "have"
+            text += f": {lacking} of the {count} photos {have} no export that can be used"
+        return f"{text}."
 
     def _without(self, group: Group) -> list[Group]:
         return [other for other in self._groups if other is not group]

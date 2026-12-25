@@ -153,6 +153,17 @@ def test_each_photos_own_change_is_in_the_record_the_report_and_the_output(
     change = Change(**changes["P1"])
     assert f"Its own change first: {change}." in said
     assert "holds only a part of the preset" in said
+    assert "its own exposure" not in said, "that is said where there is no rule"
+
+
+def test_a_folder_without_a_rule_says_so_once(
+    shoot: Shoot, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert fit(shoot, tmp_path / "luts") == 0
+
+    said = capsys.readouterr().out
+    assert said.count("No photo gets its own exposure and contrast before the LUT.") == 2
+    assert "That takes 6 scenes in every fit, and here one has 4." in said
 
 
 def test_what_cannot_be_judged_is_named_and_counts_against_its_preset(
