@@ -157,6 +157,7 @@ Every error has one shape, FastAPI's own validation errors included.
 | 409 | `no_shot_kept` | approve on a roll with no shot marked keep, without `keep_nothing`. Nothing changed. Send it again with `{"keep_nothing": true}` to confirm (§4.9) |
 | 409 | `shots_kept` | approve with `keep_nothing` on a roll under review that has a shot marked keep. Nothing changed. Read the roll again (§4.9) |
 | 409 | `edit_conflict` | `PUT /api/shots/{id}/edit` with another `version` than the stored edit's. Nothing changed. Read the shot again (§4.20) |
+| 409 | `edit_unreadable` | an undo of a change to an edit that can't be read. The edit was left as it is, and the next undo takes back the action before (§5) |
 | 409 | `nothing_to_undo` | the roll has no action left to undo |
 | 409 | `roll_not_analysed` | a ranking was asked for a roll that is still `ingested` |
 | 409 | `outbox_conflict` | the outbox and the catalogue disagree about the roll |
@@ -917,7 +918,7 @@ A picture is asked for by a result's `key` and a `kind`:
 1. **All eight or none.** A part too few, another name, `2.5`, `"20"` or `true` is `422 preset_look_invalid`, and nothing changes.
    1. **Order.** Each point has a higher tone in than the one before it, and a tone out that is no lower. `darkest` is not over the first point's tone out, `lightest` not under the last one's, and `darkest` not over `lightest`. Else the same `422`.
    2. A look that changes nothing takes the adjustment away.
-2. **Which preset.** `id` is one of `GET /api/presets`. An id that is not in the last check is `404 unknown_preset`. The photos with no preset take no look: `422 preset_takes_no_sliders`.
+2. **Which preset.** `id` is one of `GET /api/presets`. An id that is not in the last check is `404 unknown_preset`. The photos with no preset take no look: `422 preset_takes_no_look`.
 3. **What stays.** The last check, its scores and its verdicts. Saving makes no result old. The look outlives a new check, and a check without the preset ([catalogue.md](catalogue.md) §15).
 4. **The log.** A change writes a `preset_sliders_changed` event with the actor `web`, one for all eight parts together. The look it has already is no change.
 5. Without a catalogue the answer is `503 dataset_not_ready`, and none is made.
@@ -969,10 +970,10 @@ A shot has at most one edit ([catalogue.md](catalogue.md) §16, [ADR-0046](adr/0
 1. **All or none.** A field too few, another name, `2.5`, `"20"` or `true` for a number, or a value out of its range is `422 edit_invalid`. The message names the field.
 2. **Two tabs.** When the stored edit has another version than the one sent, the answer is `409 edit_conflict`. `version` is `null` for a photo that had no edit. Saving what is stored already answers `200` whatever the version, so a request can be sent again after a lost answer.
 3. **When.** Only while the roll is under review, else `409 roll_not_reviewable`. A video is `422 no_edit_possible`. Saving does not keep the shot.
-4. **Presets.** A preset is one of `presets`, else `422 edit_invalid`. The preset that the edit has already is taken too when it is gone, so the rest of the edit can still change. Nothing changes the preset of an edit by itself.
-5. **Which presets fit.** Those with a LUT from the last preset check that was fitted to this make and model and by the present recipe ([presets.md](presets.md) §7.5). The verdict does not count. After a change of the recipe there are none until the check has run again.
+4. **Presets.** A preset is one of `presets`, else `422 edit_invalid`. The preset that the edit has already is taken too when it is gone, so the rest of the edit can still change. The roll's state and the version are checked first. Nothing changes the preset of an edit by itself.
+5. **Which presets fit.** Those with a LUT from the last preset check that was fitted to this make and model and by the present recipe ([presets.md](presets.md) §7.5). The verdict does not count. A LUT without its record, or with one of another version or another LUT, gives no preset. After a change of the recipe there are none until the check has run again.
 6. **Undo.** `action` identifies the save for the roll's undo (§4.7), and is `null` when nothing changed.
-7. A stored edit that cannot be read is `500 operation_failed`, on the shot and on a save. Nothing overwrites it.
+7. A stored edit that cannot be read is `500 operation_failed`, on the shot and on a save. Nothing overwrites it. The contact sheet still opens and marks the shot.
 
 ## 5. How undo works
 
@@ -982,7 +983,7 @@ A shot has at most one edit ([catalogue.md](catalogue.md) §16, [ADR-0046](adr/0
 2. The same call records one `decision_action` event for the roll with the actor `web`. Its detail holds an action id, the decision, and each change as `shot_id`, `old`, `new`, `old_rating` and `new_rating`. These are the stored values, so `old` is `reject` where the shot held an earlier release's reject. A change of stars writes the store's `rating_changed` event too.
 3. An undo reads the roll's events, takes the newest `decision_action` whose id no `decision_undone` event names, and makes a second call to `set_decisions`: it sets each shot back to its `old` value (`undecided` where an earlier release recorded `reject`) and its `old_rating` (none where the entry has no rating, which an action before stars never has), and records a `decision_undone` event whose detail names the action in `undoes`.
 4. The log therefore shows the action and its reversal: two `decision_changed` events per shot, one `decision_action` and one `decision_undone`.
-5. An edit has the same record: one call to `Catalogue.set_edit` ([catalogue.md](catalogue.md) §16.3) writes the store's `edit_changed` event and one `edit_action` event, whose detail holds an action id, the `shot_id`, and the documents `old` and `new`. Its undo puts `old` back and records `edit_undone`. Decisions and edits are one series, newest first.
+5. An edit has the same record: one call to `Catalogue.set_edit` ([catalogue.md](catalogue.md) §16.3) writes the store's `edit_changed` event and one `edit_action` event, whose detail holds an action id, the `shot_id`, and the documents `old` and `new`. Its undo puts `old` back and records `edit_undone`. When the edit now or `old` can't be read, the undo changes no edit, records `edit_undone` with `unreadable`, and answers `409 edit_unreadable`. So one damaged edit does not end the undo of the roll. Decisions and edits are one series, newest first.
 6. An undone action stays undone. There is no redo.
 7. One lock inside the server process runs decision requests, saves of an edit, undo, approve and tuning writes one at a time, so two requests never undo the same action. The lock covers one process, which is how `serve` runs.
 8. The changes of a request and their `decision_action` or `edit_action` event are one transaction, and so are the changes of an undo and its event. A request that fails part-way, or a server killed during it, saves nothing and logs nothing. While a roll is under review, undo reaches each decision and each change of an edit made in it.

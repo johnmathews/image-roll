@@ -1,6 +1,6 @@
 # Architecture
 
-**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-23 for §4 only, by listing every import and outbound call in `src/image_roll/`; the rest on 2026-12-14 ([test suite](../.github/workflows/ci.yml)). **Supersedes:** none. **Covers:** `src/image_roll/`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-23 for §4 only, by listing every import and outbound call in `src/image_roll/`; the rest on 2026-12-14 ([test suite](../.github/workflows/ci.yml)). **Supersedes:** none. **Covers:** `src/image_roll/`.
 
 > Purpose
 >
@@ -75,14 +75,14 @@ The list covers every module, the `cli.py` files included. It leaves out two imp
 
 1. `errors`, `readback` and `catalogue.models` import nothing from the package.
 2. `config` and `progress` import `errors` only. `heavy_work` imports `config` and `errors`.
-3. `catalogue` imports `config` and `errors`. `catalogue.store` builds on the models, `catalogue.db`, `catalogue.preferences` and `catalogue.look`.
+3. `catalogue` imports `config` and `errors`. `catalogue.store` builds on the models, `catalogue.db`, `catalogue.preferences`, `catalogue.look` and `catalogue.edit`.
 4. `ingest`, `analysis`, `promote` and `upload` import `catalogue`, `config` and `errors`, and they do not import each other. `ingest` and `analysis` also import `progress`. `ingest`, `promote`, `upload` and `retention` import `readback`. `analysis`, `upload` and `retention` import `preview_cache`, and `analysis` imports `originals` and `heavy_work`.
 5. `retention` runs after those four. Beside `catalogue`, `config` and `errors`, it imports the close and the library lock from `upload`, and the notification sender from `ingest`.
 6. `search` imports `config`, `errors`, `catalogue` and `analysis`. From `analysis` it takes the reasons a query can name, in `scoring`, `signals`, `composition`, `depth`, `detection` and `eyes`.
-7. `web` imports `analysis`, `promote`, `upload`, `search`, `progress`, `catalogue`, `config` and `errors`, and the demo login from `demo.login`. It reads the preset check's results through `presets.record` and `presets.files`, and takes the pass mark and one word from `lut`. It does not import `ingest`, `retention`, `render` or `presets.check`.
+7. `web` imports `analysis`, `promote`, `upload`, `search`, `progress`, `catalogue`, `config` and `errors`, and the demo login from `demo.login`. It reads the preset check's results through `presets.record` and `presets.files`, and takes the pass mark, one word and a LUT's record from `lut`, and the current recipe from `render`. It does not import `ingest`, `retention` or `presets.check`.
 8. `demo` imports `ingest`, `analysis`, `promote`, `upload`, `progress`, `presets`, `render`, `lut`, `catalogue`, `config` and `errors`.
 9. `lut` imports `errors`, the file formats and `FileKind` from `catalogue`, and the current recipe from `render`.
-10. `render` imports `catalogue`, `config`, `errors`, `heavy_work`, `originals`, `preview_cache`, `progress` and, from `lut`, the test of an sRGB profile. Only the command line, `lut`, `presets` and `demo` import it.
+10. `render` imports `catalogue`, `config`, `errors`, `heavy_work`, `originals`, `preview_cache`, `progress` and, from `lut`, the test of an sRGB profile. Only the command line, `lut`, `presets`, `demo` and, for the recipe, `web` import it.
 11. `presets` imports `render`, `lut`, `heavy_work`, `progress`, the file formats from `catalogue`, `config` and `errors`. It opens no catalogue.
 12. `edit` imports `lut`, and the look's model from `catalogue.look`. It opens no catalogue. No module imports it yet.
 

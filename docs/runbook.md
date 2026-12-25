@@ -1,6 +1,6 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-25. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. The dot-file nudge passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) has not run on the guest. The analysis with no network (§5) ran on the guest on 2026-12-17 (§8); §3.1 item 11 was timed there on 2026-12-18. §3.1 items 12 to 17 are installed there (2026-12-25). §6.1 ran there on 2026-12-23 and §6.2 on 2026-12-24, from separate folders (§8). **Supersedes:** none. **Covers:** `deploy/`.
+**Status:** draft. **Last updated:** 2026-12-26. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. The dot-file nudge passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) has not run on the guest. The analysis with no network (§5) ran on the guest on 2026-12-17 (§8); §3.1 item 11 was timed there on 2026-12-18. §3.1 items 12 to 17 are installed there (2026-12-25). §6.1 ran there on 2026-12-23 and §6.2 on 2026-12-24, from separate folders (§8). **Supersedes:** none. **Covers:** `deploy/`.
 
 > Purpose
 >
@@ -140,6 +140,10 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
     2. Saved sliders and curves stay as they are, and so do the results of the last check. There is no new package or unit.
     3. Reload a Presets page that was open during the upgrade. The old page sends a look without the new parts, and the server refuses it.
     4. To back out, stop the units, copy the backup over the catalogue and install the previous release. Looks saved since the upgrade go with it.
+21. **The release that keeps the edit of a photo** ([ADR-0046](adr/0046-an-edit-is-one-document-in-the-catalogue.md)) brings catalogue schema 12. Back up the catalogue with the `.backup` command in §2 item 6 before its first start, with the web app and the ingest and upload units stopped. The migration adds an empty `edits` table, changes no row, and is one-way: the previous release refuses schema 12.
+    1. Run `image-roll init` (safe to run again) as the service user after the install to migrate at once, as in item 8.1, and read `PRAGMA user_version` back as 12.
+    2. Decisions, stars and saved looks stay as they are, and so do the results of the last check.
+    3. To back out, stop the units, copy the backup over the catalogue and install the previous release. Edits saved since the upgrade go with it.
 
 ### 3.2 Install darktable
 

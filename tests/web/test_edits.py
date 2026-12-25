@@ -3,7 +3,9 @@ on the sheet and the undo (ADR-0043, ADR-0046, ``docs/api.md`` §4.20)."""
 
 from __future__ import annotations
 
+import hashlib
 import json
+import shutil
 import sqlite3
 from contextlib import closing
 from typing import Any
@@ -63,18 +65,21 @@ def both(dataset: Settings) -> int:
 def fitted(
     settings: Settings, name: str | None, model: str = "Demo Camera", **changes: Any
 ) -> None:
-    """The record of a LUT, as the preset check leaves it. Nothing here reads the LUT itself."""
+    """A LUT with its record, as the preset check leaves them. Nothing here reads its table."""
     key = f"{len(list(luts_folder(settings).glob('*'))):064x}"
     record = {
+        "format": 3,
+        "cube_sha256": hashlib.sha256(b"a LUT").hexdigest(),
         "preset": name,
         "camera": {"make": "Demo", "model": model},
         "recipe": RECIPE.identity,
         "own_change": None,
         **changes,
     }
-    path = record_path(lut_path(settings, key))
-    path.parent.mkdir(parents=True)
-    path.write_text(json.dumps(record), encoding="utf-8")
+    cube = lut_path(settings, key)
+    cube.parent.mkdir(parents=True)
+    cube.write_bytes(b"a LUT")
+    record_path(cube).write_text(json.dumps(record), encoding="utf-8")
 
 
 def shot_json(client: TestClient, shot_id: int) -> Json:
@@ -317,6 +322,41 @@ def test_an_undo_reaches_an_edit_from_before_a_field_was_added(
     assert edit_in(client, both)["document"] == {**NOTHING, "exposure": 7}
 
 
+def test_undo_says_so_and_passes_over_a_stored_edit_it_cannot_read(
+    client: TestClient, dataset: Settings, both: int
+) -> None:
+    """One damaged edit does not end the undo of the whole roll."""
+    client.put(f"/api/shots/{both}/decision", json={"decision": "keep"})
+    saved(client, both, TONES)
+    with closing(sqlite3.connect(dataset.catalogue_db, autocommit=True)) as plain:
+        plain.execute("""UPDATE edits SET document = '{"blur": 1}'""")
+        rows = plain.execute("SELECT * FROM edits").fetchall()
+        error = error_of(undo(client, dataset), 409, "edit_unreadable")
+        assert "left as it is" in error["message"]
+        assert plain.execute("SELECT * FROM edits").fetchall() == rows
+
+    last = undo(client, dataset).json()
+    assert [change["to"] for change in last["restored"]] == ["undecided"]
+    assert last["undoable"] == 0
+
+
+def test_undo_passes_over_a_logged_edit_it_cannot_read(
+    client: TestClient, dataset: Settings, both: int
+) -> None:
+    saved(client, both, TONES)
+    kept = saved(client, both, SHAPE)["edit"]
+    detail = {"id": "damaged", "shot_id": both, "old": {"blur": 1}, "new": SHAPE}
+    with Catalogue.open(dataset.catalogue_db) as catalogue:
+        catalogue.record_event(
+            review.EDIT_ACTION, actor="web", roll_id=roll_of(dataset).id, detail=detail
+        )
+
+    error_of(undo(client, dataset), 409, "edit_unreadable")
+    assert edit_in(client, both) == kept
+    assert undo(client, dataset).json()["undoable"] == 1
+    assert edit_in(client, both)["document"] == TONES
+
+
 def test_the_edit_of_a_jpg_does_not_mark_a_shot_that_has_a_raw(
     client: TestClient, dataset: Settings, both: int
 ) -> None:
@@ -450,10 +490,6 @@ def test_the_presets_of_a_photo_are_those_fitted_to_its_camera(
     fitted(dataset, "Old recipe", recipe="darktable-5.6.0-0000000000000000")
     fitted(dataset, "Damaged", camera=None)
     (luts_folder(dataset) / "half-written").mkdir()
-    old = {"preset": "Old", "camera": {"make": "Demo", "model": "Demo Camera"}}
-    record = record_path(lut_path(dataset, "f" * 64))
-    record.parent.mkdir()
-    record.write_text(json.dumps({**old, "recipe": RECIPE.identity}), encoding="utf-8")
 
     edit = edit_in(client, both)
     assert (edit["presets"], edit["presets_off"]) == (["Caf\u00e9", "Warm"], None)
@@ -463,7 +499,7 @@ def test_the_presets_of_a_photo_are_those_fitted_to_its_camera(
     assert warm["preset_missing"] is False
     assert file_named(client, both, warm["reads"]) == "raw"
     before = events(dataset)
-    for name in ("Other camera", "Old recipe", "Damaged", "Old", "warm", "Nowhere"):
+    for name in ("Other camera", "Old recipe", "Damaged", "warm", "Nowhere"):
         document = {**NOTHING, "preset": name}
         error = error_of(put(client, both, warm["version"], document), 422, "edit_invalid")
         assert repr(name) in error["message"]
@@ -485,8 +521,7 @@ def test_a_preset_that_is_gone_stays_with_its_edit(
     fitted(dataset, "Warm")
     fitted(dataset, "Mono")
     kept = saved(client, both, WARM)["edit"]
-    record_path(lut_path(dataset, f"{0:064x}")).unlink()
-    lut_path(dataset, f"{0:064x}").parent.rmdir()
+    shutil.rmtree(lut_path(dataset, f"{0:064x}").parent)
     before = events(dataset)
 
     edit = edit_in(client, both)
@@ -504,6 +539,35 @@ def test_a_preset_that_is_gone_stays_with_its_edit(
     error_of(put(client, both, mono["version"], WARM), 422, "edit_invalid")
     assert undo(client, dataset).status_code == 200
     assert edit_in(client, both) == crop
+
+
+@pytest.mark.parametrize("document", [WARM, {**WARM, "preset": "Gone"}])
+def test_a_preset_does_not_hide_why_a_save_is_refused(
+    client: TestClient, dataset: Settings, both: int, document: Json
+) -> None:
+    """Whether or not the preset is there, the tab hears that its edit is old, or its roll."""
+    fitted(dataset, "Warm")
+    stale = edit_in(client, both)["version"]
+    kept = saved(client, both, TONES)["edit"]
+    error_of(put(client, both, stale, document), 409, "edit_conflict")
+
+    with closing(sqlite3.connect(dataset.catalogue_db, autocommit=True)) as plain:
+        plain.execute("UPDATE rolls SET state = 'approved'")
+    error_of(put(client, both, kept["version"], document), 409, "roll_not_reviewable")
+    assert edit_in(client, both) == kept
+
+
+def test_the_names_of_a_camera_are_compared_clean(
+    client: TestClient, dataset: Settings, both: int
+) -> None:
+    """The catalogue only strips a name. The one in a render has single spaces and no NUL."""
+    fitted(dataset, "Warm", camera={"make": "Demo", "model": "Demo  Camera\0"})
+    with closing(sqlite3.connect(dataset.catalogue_db, autocommit=True)) as plain:
+        plain.execute(
+            "UPDATE files SET make = 'Demo' || char(9), model = 'Demo   Camera' WHERE kind = ?",
+            (FileKind.RAW,),
+        )
+    assert edit_in(client, both)["presets"] == ["Warm"]
 
 
 def test_the_camera_is_that_of_the_raw(client: TestClient, dataset: Settings, both: int) -> None:

@@ -265,7 +265,7 @@ export interface EditDocument {
   /** These two go from -100 to 100. */
   vertical: number
   horizontal: number
-  /** Null for the whole frame. */
+  /** Null for the camera's own edge. A crop of the whole frame can be larger. */
   crop: EditCrop | null
   ratio: EditRatio
   /** Whether the sides of the ratio are swapped. */

@@ -153,10 +153,13 @@ def test_every_crop_to_the_edge_is_taken() -> None:
     assert all(left / whole + (whole - left) / whole <= 1 for left in range(1, whole))
 
 
-def test_a_crop_of_the_whole_frame_is_no_crop() -> None:
+def test_a_crop_of_the_whole_frame_stays_what_it_is() -> None:
+    """No crop is the camera's edge, which can lie inside the frame (ADR-0045)."""
     whole = {"left": 0, "top": 0.0, "width": 1, "height": 1.0}
-    assert checked({**NOTHING, "crop": whole}) == NO_EDIT
-    assert checked({**NOTHING, "straighten": 5, "crop": whole}).crop is None
+    edit = checked({**NOTHING, "crop": whole})
+    assert edit == Edit(crop=Crop(0.0, 0.0, 1.0, 1.0))
+    assert edit != NO_EDIT
+    assert as_json(edit)["crop"] == whole
 
 
 @pytest.mark.parametrize(
@@ -430,7 +433,7 @@ def test_a_save_whose_event_fails_saves_nothing(
     assert catalogue.events() == before
 
 
-@pytest.mark.parametrize("nothing", [None, NO_EDIT, Edit(crop=Crop(0, 0, 1, 1))])
+@pytest.mark.parametrize("nothing", [None, NO_EDIT])
 def test_an_edit_that_changes_nothing_has_no_row(
     catalogue: Catalogue, shots: dict[str, Shot], db_path: Path, nothing: Edit | None
 ) -> None:

@@ -8,6 +8,7 @@ record of the camera and the recipe it holds for. They are only read here.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Sequence
 from functools import lru_cache
@@ -17,17 +18,15 @@ from typing import Any
 from image_roll.catalogue.edit import (
     NO_EDIT,
     Edit,
-    InvalidEditError,
     Originals,
     as_json,
     originals,
     version_of,
 )
-from image_roll.catalogue.look import quoted
 from image_roll.catalogue.models import FileRecord, Shot
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
-from image_roll.lut.matching import Camera, record_path
+from image_roll.lut.matching import _FORMAT, Camera, record_path
 from image_roll.presets.files import lut_path, luts_folder
 from image_roll.presets.record import shown
 from image_roll.render.recipe import RECIPE
@@ -69,19 +68,8 @@ def save(
     """Save the shot's edit, or remove it. The caller holds the review lock."""
     files = catalogue.list_files(shot_id=shot.id)
     found = originals(shot.shape, files)
-    # Without a RAW the catalogue refuses any preset, and says why.
-    if edit is not None and edit.preset is not None and found is not None and found.raw is not None:
-        before = catalogue.edit_of(shot.id)
-        # A preset that is gone since stays with the edit that has it (ADR-0046).
-        kept = before is not None and before.preset == edit.preset
-        if not kept and edit.preset not in _presets_for(settings, shot, found):
-            raise InvalidEditError(
-                f"Couldn't save the edit of shot {shot.id} ({shot.key}): there is no preset "
-                f"{quoted(edit.preset)} for the camera of this photo. Nothing was changed.",
-                hint="Load the photo again to see which presets it can have. A preset that was "
-                "added, renamed or fitted anew is there once the preset check has run.",
-            )
-    action = review.set_edit(catalogue, shot, edit, made_on=made_on)
+    presets = None if found is None else _presets_for(settings, shot, found)
+    action = review.set_edit(catalogue, shot, edit, made_on=made_on, presets=presets)
     roll = catalogue.get_roll_by_id(shot.roll_id)
     return {
         "roll": roll.name,
@@ -97,7 +85,7 @@ def _presets_for(settings: Settings, shot: Shot, found: Originals) -> list[str]:
     if found.raw is None:
         return []
     metadata = found.raw.metadata
-    camera = Camera(metadata.make or shot.make or "", metadata.model or shot.model or "")
+    camera = _camera(metadata.make or shot.make or "", metadata.model or shot.model or "")
     try:
         keys = [path.name for path in luts_folder(settings).iterdir()]
     except OSError:
@@ -105,8 +93,10 @@ def _presets_for(settings: Settings, shot: Shot, found: Originals) -> list[str]:
         return []
     names = set()
     for key in keys:
+        cube = lut_path(settings, key)
         try:
-            preset, fitted_to, recipe = _fitted(record_path(lut_path(settings, key)))
+            written = (cube.stat().st_mtime_ns, record_path(cube).stat().st_mtime_ns)
+            preset, fitted_to, recipe = _fitted(cube, written)
         except (OSError, ValueError, KeyError, TypeError):
             continue  # a LUT that is being written, or a damaged one, which is no use
         if preset is not None and (fitted_to, recipe) == (camera, RECIPE.identity):
@@ -115,17 +105,26 @@ def _presets_for(settings: Settings, shot: Shot, found: Originals) -> list[str]:
 
 
 @lru_cache(maxsize=512)
-def _fitted(record: Path) -> tuple[str | None, Camera, str]:
+def _fitted(cube: Path, _written: tuple[int, int]) -> tuple[str | None, Camera, str]:
     """The preset, the camera and the recipe of a LUT, from the record beside it.
 
-    Kept in memory, because every photo opened asks for all of them. The folder's name stands for
-    the files the LUT was fitted to, so these three never change in it. The LUT itself is not
-    read: a table of 64 steps takes too long for a request.
+    It refuses what ``read_fitted`` refuses, but for a table that was damaged before its record
+    was written. That one also reads the table, which takes 0.24 s for each LUT, and the hash
+    4 ms. Kept in memory until a file is written again, because every photo opened asks for all.
     """
-    data: Any = json.loads(record.read_text(encoding="utf-8"))
-    if "own_change" not in data:
-        raise ValueError("a record from before each photo had its own change")
+    data: Any = json.loads(record_path(cube).read_text(encoding="utf-8"))
+    if data["format"] != _FORMAT or "own_change" not in data:
+        raise ValueError("a record of another version of image-roll")
+    with cube.open("rb") as file:
+        if data["cube_sha256"] != hashlib.file_digest(file, "sha256").hexdigest():
+            raise ValueError("a record of another LUT")
     preset, camera = data["preset"], data["camera"]
     # The name as the check and the catalogue's preset tables have it.
     name = None if preset is None else shown(preset)
-    return name, Camera(camera["make"], camera["model"]), data["recipe"]
+    return name, _camera(camera["make"], camera["model"]), data["recipe"]
+
+
+def _camera(make: str, model: str) -> Camera:
+    """A camera by its names as ``lut.tiff`` cleans those in a render. The catalogue has them
+    from the original, where it only strips them."""
+    return Camera(*(" ".join(name.replace("\0", " ").split()) for name in (make, model)))

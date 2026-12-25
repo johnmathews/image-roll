@@ -42,7 +42,7 @@ import json
 import logging
 import math
 import sqlite3
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -81,6 +81,7 @@ from image_roll.catalogue.look import (
     POINTS,
     InvalidLookError,
     Look,
+    quoted,
 )
 from image_roll.catalogue.look import as_json as look_as_json
 from image_roll.catalogue.look import checked as checked_look
@@ -1941,6 +1942,7 @@ class Catalogue:
         actor: str,
         action: str,
         detail: Mapping[str, Any] | None = None,
+        presets: Collection[str] | None = None,
         always_record: bool = False,
     ) -> bool:
         """Save the shot's edit, or remove it with ``None``. Returns whether anything changed.
@@ -1958,7 +1960,9 @@ class Catalogue:
         Raises :class:`RollNotReviewableError` when the roll is past review,
         :class:`NoEditPossibleError` for a video, and
         :class:`~image_roll.catalogue.edit.InvalidEditError` for a preset without a RAW or a value
-        out of its range. Whether the preset exists is the caller's to ask.
+        out of its range. ``presets`` names those the photo can have: another one is refused in
+        the same way, unless the stored edit has it already. Only the caller knows them, and
+        ``None`` asks nothing.
         """
         _require_actor(actor)
         _require_recordable(action)
@@ -1999,6 +2003,18 @@ class Catalogue:
                         "was changed.",
                         hint="Load the photo again to see its edit as it is now, then make the "
                         "change again.",
+                    )
+                # A preset that is gone since stays with the edit that has it (ADR-0046).
+                kept = None if before is None else before.preset
+                chosen = None if wanted is None else wanted.preset
+                if presets is not None and chosen not in (None, kept, *presets):
+                    raise InvalidEditError(
+                        f"Couldn't save the edit of shot {shot.id} ({shot.key}): there is no "
+                        f"preset {quoted(chosen)} for the camera of this photo. Nothing was "
+                        "changed.",
+                        hint="Load the photo again to see which presets it can have. A preset "
+                        "that was added, renamed or fitted anew is there once the preset check "
+                        "has run.",
                     )
                 self._write_edit(shot, found.owner, before, wanted, actor)
             if changed or always_record:

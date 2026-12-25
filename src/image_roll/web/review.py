@@ -26,11 +26,17 @@ so two requests in one server process never interleave.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from image_roll.catalogue.edit import Edit, stored, version_of
+from image_roll.catalogue.edit import (
+    Edit,
+    InvalidEditError,
+    UnreadableEditError,
+    stored,
+    version_of,
+)
 from image_roll.catalogue.models import REVIEWABLE_ROLL_STATES, Decision, Roll, RollState, Shot
 from image_roll.catalogue.store import Catalogue, DecisionChange, Event
 from image_roll.web.errors import ApiError
@@ -110,16 +116,28 @@ def set_decisions(
 
 
 def set_edit(
-    catalogue: Catalogue, shot: Shot, edit: Edit | None, *, made_on: str | None
+    catalogue: Catalogue,
+    shot: Shot,
+    edit: Edit | None,
+    *,
+    made_on: str | None,
+    presets: Collection[str] | None = None,
 ) -> str | None:
     """Save or remove the shot's edit as one action that one undo takes back.
 
     Returns the action's id, or ``None`` when nothing changed. ``made_on`` is the version
-    of the edit it was made on (``Catalogue.set_edit``).
+    of the edit it was made on, and ``presets`` names those the photo can have
+    (``Catalogue.set_edit``).
     """
     action = _new_id()
     changed = catalogue.set_edit(
-        shot.id, edit, made_on=made_on, actor=ACTOR, action=EDIT_ACTION, detail={"id": action}
+        shot.id,
+        edit,
+        made_on=made_on,
+        actor=ACTOR,
+        action=EDIT_ACTION,
+        detail={"id": action},
+        presets=presets,
     )
     return action if changed else None
 
@@ -182,7 +200,7 @@ def undo(catalogue: Catalogue, roll: Roll) -> Undone:
     event = pending[-1]
     action = str(event.detail["id"])
     if event.action == EDIT_ACTION:
-        return _undo_edit(catalogue, action, event.detail)
+        return _undo_edit(catalogue, roll, action, event.detail)
     changes = list(reversed(event.detail["changes"]))
     made = catalogue.set_decisions(
         roll.id,
@@ -200,22 +218,36 @@ def undo(catalogue: Catalogue, roll: Roll) -> Undone:
     return Undone(action, tuple(Change.made(change) for change in made))
 
 
-def _undo_edit(catalogue: Catalogue, action: str, detail: Mapping[str, Any]) -> Undone:
+def _undo_edit(catalogue: Catalogue, roll: Roll, action: str, detail: Mapping[str, Any]) -> Undone:
     """Put a shot's edit back as it was before the action, or take it away when there was none.
 
-    Its preset may be gone since: the edit comes back all the same (ADR-0046).
+    Its preset may be gone since: the edit comes back all the same (ADR-0046). When the edit
+    now or the one before can't be read, nothing is replaced. The action is then passed over,
+    so that undo still reaches the ones before it.
     """
     shot_id, old = detail["shot_id"], detail["old"]
-    edit = None if old is None else stored(old)
-    catalogue.set_edit(
-        shot_id,
-        edit,
-        made_on=version_of(catalogue.edit_of(shot_id)),
-        actor=ACTOR,
-        action=EDIT_UNDONE,
-        detail={"undoes": action},
-        always_record=True,
-    )
+    try:
+        edit = None if old is None else stored(old)
+        catalogue.set_edit(
+            shot_id,
+            edit,
+            made_on=version_of(catalogue.edit_of(shot_id)),
+            actor=ACTOR,
+            action=EDIT_UNDONE,
+            detail={"undoes": action},
+            always_record=True,
+        )
+    except (InvalidEditError, UnreadableEditError) as error:
+        passed = {"undoes": action, "shot_id": shot_id, "unreadable": True}
+        catalogue.record_event(EDIT_UNDONE, actor=ACTOR, roll_id=roll.id, detail=passed)
+        raise ApiError(
+            409,
+            "edit_unreadable",
+            f"Couldn't undo the last change to the edit of shot {shot_id} "
+            f"({catalogue.get_shot(shot_id).key}): the edit now, or the one before it, can't be "
+            "read. It was left as it is.",
+            hint="Undo again to take back the action before this one.",
+        ) from error
     return Undone(action, edit_of=shot_id, edited=edit is not None)
 
 

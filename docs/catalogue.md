@@ -560,7 +560,7 @@ One row per edited original. A photo with no row has no edit.
 | `ratio_turned` | true when the sides of the ratio are swapped, as for a portrait crop of a landscape photo | false |
 
 1. `straighten`, `vertical`, `horizontal`, `crop`, `ratio` and `ratio_turned` are the **shape**. The others but `preset` are the **tones**.
-2. A crop of the whole frame is no crop, and is stored as null.
+2. **No crop is not a crop of the whole frame.** Null is the camera's own edge. Where the camera cropped its JPG, a crop of 0, 0, 1, 1 is the whole RAW, which is larger. It is stored as it is, and it is an edit.
 3. The check does not compare the crop with the ratio, because that takes the size of the frame.
 4. **Which file an edit reads:** the RAW when it has a preset or changes a tone, otherwise the JPG or HEIC. A shot with one of the two uses what it has. When a shot has two files of a kind, the first catalogued counts. `Originals.read_by()` in `edit.py` says which.
 5. A stored document that lacks a field changes nothing in it. So a later field needs no change of the rows, but it does need a migration, so that an older release refuses the catalogue.
@@ -569,7 +569,7 @@ One row per edited original. A photo with no row has no edit.
 
 1. `edit_of(shot_id)` returns the shot's `Edit`, or `None`. It answers in every state of the roll. `edited_originals(roll_id)` returns the checksums of the roll's files that have an edit, for the marks on the contact sheet.
 2. `set_edit(shot_id, edit, made_on=..., actor=..., action=..., detail=...)` saves the edit, or removes it when `edit` is `None` or changes nothing. It returns whether anything changed. The shot's decision and stars stay as they are.
-3. **When.** Only while the roll is `ingested` or `analysed`, else `RollNotReviewableError`. A video, and a shot with no RAW, JPG or HEIC, raises `NoEditPossibleError`. A preset for a shot with no RAW raises `InvalidEditError`. Whether the preset exists is the caller's to ask.
+3. **When.** Only while the roll is `ingested` or `analysed`, else `RollNotReviewableError`. A video, and a shot with no RAW, JPG or HEIC, raises `NoEditPossibleError`. A preset for a shot with no RAW raises `InvalidEditError`. `presets` names the presets that the photo can have, which only the caller knows. Another one raises `InvalidEditError` too, unless the stored edit has it already. That is asked last, after the roll's state and the version.
 4. **`made_on`** is the version of the edit that the change was made on, or `None` for no edit. `version_of(edit)` gives it: the first 16 digits of a SHA-256 of the document. When another version is stored, `EditConflictError` is raised and nothing changes. An edit that is stored already is no change, whatever `made_on` says, so a save that is sent twice succeeds twice.
 5. **The log.** One transaction writes the row, one `edit_changed` event, and one event named `action` whose detail is `detail` plus `shot_id`, `old` and `new`. The last two are documents, or null for no edit. With no change nothing is logged, unless `always_record=True` asks for the `action` event, as in `set_decisions` (§4).
 6. **What keeps an edit.** Closing, retiring and removing a roll leave the row alone, and so does the deletion of its original. The same photo in a new roll has its edit again. The event log of a retired or removed roll goes, so an undo does not reach back past it.

@@ -157,7 +157,8 @@ def _edit(values: Mapping[str, object]) -> Edit:
 
 
 def _crop(value: object) -> Crop | None:
-    """The crop. One of the whole frame is none."""
+    """The crop. One of the whole frame stays one: no crop is the camera's own edge, which can
+    lie inside the frame (ADR-0045)."""
     if value is None:
         return None
     if not isinstance(value, dict) or set(value) != set(_SIDES):
@@ -174,7 +175,7 @@ def _crop(value: object) -> Crop | None:
             raise ValueError(
                 f"the crop goes past the {edge} edge: its {start} and {size} are over 1 together"
             )
-    return None if crop == Crop(0, 0, 1, 1) else crop
+    return crop
 
 
 def _share(name: str, value: object) -> float:
