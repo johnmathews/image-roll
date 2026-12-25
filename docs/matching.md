@@ -42,7 +42,7 @@ image-roll lut fit <raws> <renders> <exports> --out <luts>
 - **Time.** Most of it is reading and reducing: 5 s for a render with its export, and 3 s for each other export of that photo. A fit takes 1 to 3 s, learning its rule 2 to 3 s more, and a comparison 1.5 s.
 - **Disk.** The reduced pictures take 45 MB a photo while the command runs, so 680 MB for 15 photos. Those of the exports go after each preset.
 - **Same figures.** Before each photo had its own change, the Mac, Linux and `presets check` gave the same two figures for all 90 photos.
-- **Not measured:** the guest, whose cores are slower, and Linux since each photo has its own change.
+- **On the guest,** whose cores are slower, a preset check took 4 to 5 minutes a folder of 15 photos, before each photo had its own change ([runbook.md](runbook.md) §8). Not measured: Linux since then.
 
 ## 2. One LUT per preset, judged by the other photos
 

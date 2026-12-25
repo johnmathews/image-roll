@@ -272,7 +272,7 @@ image-roll presets check             # elsewhere
 5. When Lightroom changed the chart it exported with no preset, no preset is judged until the run gets `--correct` or `--as-is` (§4 item 3).
 6. It exits 1 when a photo could not be judged, or when a preset has none. A preset that fails is a result, and exits 0.
 
-**What it takes:** about 30 s a photo on the guest for the renders. The rest took 80 to 130 s a folder of 15 photos on a Mac held to the guest's 2 cores and 2200 MB ([matching.md](matching.md) §1). The guest itself has not been timed.
+**What it takes:** about 30 s a photo on the guest for the renders. The rest took 80 to 130 s a folder of 15 photos on a Mac held to the guest's 2 cores and 2200 MB ([matching.md](matching.md) §1). The guest needed 35 minutes for a first check of 15 photos with 5 presets and no preset: 9 for the renders, and then 4 to 5 a folder. That was before each photo had its own change, which adds about a fifth to the fits ([matching.md](matching.md) §1).
 
 ### 7.3 The verdicts
 
