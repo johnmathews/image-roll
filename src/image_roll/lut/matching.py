@@ -186,16 +186,14 @@ def find_exports(folder: Path, names: Collection[str]) -> dict[str, Path]:
 def find_strays(folder: Path, names: Collection[str]) -> list[Path]:
     """The files in a folder of exports that look like a photo's and match no photo.
 
-    That is every TIFF but the chart that has no photo's name, and a file of another kind that
-    has the name of a photo without a TIFF. An export that was renamed, or exported in another
-    format, is among them.
+    That is every picture that has no photo's name, and a file of another kind that has the
+    name of a photo without a TIFF. An export that was renamed, or exported in another format,
+    is among them. A chart is no photo, whatever number or format it has.
     """
     files = [
         path
         for path in sorted(_entries(folder))
-        if not path.name.startswith(".")
-        and path.name.casefold() != CHART_NAME
-        and not path.is_dir()
+        if not path.name.startswith(".") and not _is_chart(path) and not path.is_dir()
     ]
     tiffs = {path.stem.casefold() for path in files if path.suffix.lower() in _EXPORT_SUFFIXES}
     known = {name.casefold() for name in names}
@@ -203,11 +201,39 @@ def find_strays(folder: Path, names: Collection[str]) -> list[Path]:
         path
         for path in files
         if (
-            path.stem.casefold() not in known
-            if path.suffix.lower() in _EXPORT_SUFFIXES
-            else path.stem.casefold() in known - tiffs
+            path.stem.casefold() in known - tiffs
+            if path.stem.casefold() in known
+            else _is_picture(path)
         )
     ]
+
+
+def other_charts(folder: Path) -> list[Path]:
+    """The charts beside the chart in a folder of exports. The editor numbers a second one.
+
+    A folder that cannot be read has none. Whoever needs what is in it says so.
+    """
+    try:
+        entries = _entries(folder)
+    except MatchError:
+        return []
+    return sorted(
+        path
+        for path in entries
+        if _is_chart(path)
+        and path.name.casefold() != CHART_NAME
+        and path.suffix.lower() in _EXPORT_SUFFIXES
+    )
+
+
+def _is_chart(path: Path) -> bool:
+    name, chart = path.stem.casefold(), Path(CHART_NAME).stem
+    return name == chart or name.startswith(f"{chart}-")
+
+
+def _is_picture(path: Path) -> bool:
+    kind, name = classify(path)
+    return kind in (FileKind.RENDERED, FileKind.RAW) or name == "psd"
 
 
 def is_untouched(folder: Path) -> bool:

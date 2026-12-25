@@ -16,17 +16,19 @@ from image_roll.lut.chart import (
 )
 from image_roll.lut.colour import delta_e
 from image_roll.lut.cube import Lut
-from image_roll.lut.errors import ExportError, LutError
-from image_roll.lut.matching import CHART_NAME
+from image_roll.lut.errors import ExportError, LutError, Refusal
+from image_roll.lut.matching import CHART_NAME, other_charts
+from image_roll.lut.settings import ChartSettings, listed, settings_of
 
 #: The mean difference (CIEDE2000) under which a preset is taken to have done nothing.
 _NO_EFFECT = 0.05
 
+#: For a chart whose file does not name its settings.
 DEPENDS_ON_PLACE = (
     "The preset gives one colour different results in different places of the chart, as "
     "Highlights, Shadows, Whites, Blacks and Remove Chromatic Aberration do. No LUT copies that "
     "whole, and colours that no photo shows are less certain. A slight crop, sharpening or "
-    "vignette of the chart looks the same: check that it has none."
+    "vignette of the chart looks the same. An export with all metadata would say which it is."
 )
 NO_EFFECT = "The preset changes no colour of the chart. Check that it was applied to it."
 
@@ -60,7 +62,7 @@ class Charts:
         """``untouched`` is the folder of what was exported with no preset."""
         self._folder = untouched
         self._chart_change = chart_change
-        self._untouched: _Untouched | LutError | None = None
+        self._untouched: _Untouched | Refusal | None = None
 
     def of(self, folder: Path) -> PresetChart:
         """The chart in a preset's folder. ``LutError`` says why it cannot be used."""
@@ -68,9 +70,9 @@ class Charts:
             try:
                 self._untouched = self._read_untouched()
             except LutError as error:
-                self._untouched = error
-        if isinstance(self._untouched, LutError):
-            raise self._untouched
+                self._untouched = Refusal.of(error)
+        if isinstance(self._untouched, Refusal):
+            raise ExportError(self._untouched.message, hint=self._untouched.hint)
         return self._corrected(folder, self._untouched)
 
     def _read_untouched(self) -> _Untouched:
@@ -99,8 +101,8 @@ class Charts:
         remarks = []
         if float(delta_e(untouched.lut.table, lut.table).mean()) < _NO_EFFECT:
             remarks.append(NO_EFFECT)
-        if depends_on_place(lut):
-            remarks.append(DEPENDS_ON_PLACE)
+        if place := _about_place(lut, settings_of(folder / CHART_NAME)):
+            remarks.append(place)
         if untouched.undo is not None:
             lut, left = untouched.undo.correct(lut)
             remarks.append(
@@ -113,6 +115,30 @@ class Charts:
         return PresetChart(lut, tuple(remarks))
 
 
+def _about_place(lut: Lut, settings: ChartSettings | None) -> str | None:
+    """What to say of a chart in which the place of a colour matters."""
+    if settings is not None and settings.mixed:
+        return (
+            f"The chart was exported with {listed(settings.mixed)}, which no LUT can hold. Turn "
+            "it off after the preset, as docs/presets.md §2 says, and export the preset again."
+        )
+    if not depends_on_place(lut):
+        return None
+    if settings is None:
+        return DEPENDS_ON_PLACE
+    if not settings.tones:
+        return (
+            "The chart gives one colour different results in different places, and its file names "
+            "no setting that does so. Check that Output Sharpening and Watermark are off in the "
+            "export, and export the chart again."
+        )
+    return (
+        f"The preset uses {listed(settings.tones)}, and gives one colour different results in "
+        "different places of the chart. No LUT copies that whole, and colours that no photo "
+        "shows are less certain."
+    )
+
+
 def _changed(change: Change) -> str:
     return (
         "The editor changed the chart exported with no preset, by "
@@ -123,9 +149,7 @@ def _changed(change: Change) -> str:
 def read_exported_chart(folder: Path, *, title: str = "", with_preset: bool = False) -> Lut:
     """The chart in a folder of exports. ``ExportError`` when there is a second one beside it."""
     chart = folder / CHART_NAME
-    # The editor numbers a second export.
-    others = sorted(chart.parent.glob(f"{chart.stem}-*{chart.suffix}"))
-    if others:
+    if others := other_charts(folder):
         raise ExportError(
             f"{chart} has another chart beside it, {others[-1]}, which is probably newer.",
             hint="Empty the folder and export into it again, or keep only the right chart, "

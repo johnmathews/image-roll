@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
+import weakref
 from collections.abc import Callable
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -27,7 +30,7 @@ from image_roll.lut.charts import DEPENDS_ON_PLACE, ChartChange, Charts
 from image_roll.lut.errors import LutError, MatchError
 from image_roll.lut.exports import read_all_exports
 from image_roll.lut.fit import fit_lut
-from image_roll.lut.folder import judge_folder
+from image_roll.lut.folder import FolderFit, judge_folder
 from image_roll.lut.groups import groups_of
 from image_roll.lut.matching import (
     CHART_NAME,
@@ -41,7 +44,7 @@ from image_roll.presets import cli as cli_module
 from image_roll.presets.check import check_presets
 from image_roll.presets.errors import PresetCheckError
 from image_roll.presets.files import luts_folder, reduced_folder, results_folder, store_result
-from image_roll.presets.record import State, read_check, running_step
+from image_roll.presets.record import Check, State, read_check, running_step
 from image_roll.render import check as render_check
 from image_roll.render.recipe import RECIPE
 from image_roll.render.run import AREA, OUTSIDE
@@ -298,6 +301,46 @@ def test_a_new_chart_takes_the_verdicts_that_started_from_it(
     assert {each.name for each in check.presets if each.verdict is None} == waits
 
 
+@pytest.mark.parametrize(
+    ("folder", "refused"), [("Warm", {"Warm"}), (UNTOUCHED, {"Warm", "Green"})]
+)
+def test_a_second_chart_refuses_the_presets_that_had_a_verdict(
+    shoot: Shoot, folder: str, refused: set[str]
+) -> None:
+    """The first chart is as it was. But which of the two is right is not known any more."""
+    chart = shoot.settings.preset_exports / folder / CHART_NAME
+    shutil.copy2(chart, chart.with_name("image-roll-chart-2.tif"))
+
+    waiting = _stopped_at_the_renders(shoot)
+    check = shoot.check().check
+
+    assert {each.name for each in waiting.presets if each.verdict is None} == refused
+    for name in refused:
+        found = preset(check, name)
+        assert (found.verdict, found.state) == (None, State.NOT_JUDGED)
+        assert "has another chart beside it" in (found.reason or "")
+        assert {each.state for each in found.photos} == {State.NOT_JUDGED}
+    assert {each.tally.photos for each in check.presets} == {6}, "a chart is no photo"
+    assert preset(check, None).state is State.PASSES
+
+
+def test_work_that_breaks_off_leaves_no_verdict_from_the_photos_before_it(
+    shoot: Shoot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Five of six results are there from the last run, which would be enough for a pass."""
+    before = photo(read_check(shoot.settings) or Check(datetime.now(UTC)), "Warm", "P1").result
+    assert before is not None
+    (results_folder(shoot.settings) / f"{before.key}.json").unlink()
+    monkeypatch.setattr(
+        folder_module, "fit_lut", Mock(side_effect=MatchError("No fit.", hint="Look."))
+    )
+
+    found = preset(shoot.check().check, "Warm")
+
+    assert (found.verdict, found.reason, found.hint) == (None, "No fit.", "Look.")
+    assert {each.state for each in found.photos} == {State.NOT_JUDGED}
+
+
 def test_a_verdict_is_never_shown_under_other_limits(
     shoot: Shoot, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -347,6 +390,29 @@ def test_a_fit_that_fails_leaves_its_reason_and_no_verdict(
     assert preset(check, None).state is State.PASSES
 
 
+def test_a_folder_that_was_refused_is_let_go_before_the_next(
+    shoot: Shoot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each holds the reduced pictures' evidence, and the server has little memory."""
+    for folder in (UNTOUCHED, "Warm", "Green"):
+        for name in NAMES:
+            shoot.export(folder, name, shoot.renders[name][:, ::-1])
+    made: list[weakref.ref[FolderFit]] = []
+
+    def watched(*parts: Any, **options: Any) -> FolderFit:
+        assert [each() for each in made] == [None] * len(made), "one before it is still held"
+        fit = FolderFit(*parts, **options)
+        made.append(weakref.ref(fit))
+        return fit
+
+    monkeypatch.setattr(check_module, "FolderFit", watched)
+
+    check = shoot.check().check
+
+    assert len(made) == 3
+    assert {each.state for each in check.presets} == {State.NOT_JUDGED}
+
+
 def test_the_lut_for_use_holds_for_the_photos_and_is_kept_with_what_it_is_of(
     finished: Shoot,
 ) -> None:
@@ -384,14 +450,49 @@ def test_an_empty_folder_says_what_is_missing(
 
     found = preset(done.check, "Warm")
     assert {each.state for each in found.photos} == {State.PHOTO_MISSING}
-    assert found.state is State.PHOTO_MISSING
+    assert found.state is State.NOT_JUDGED
     assert found.verdict is None, "a preset nobody exported has not failed"
+    assert found.reason == "There is no export in the folder Warm."
+    assert "Export every photo to it with this preset" in (found.hint or "")
     assert (found.tally.photos, found.tally.not_passing) == (6, 6)
     assert read_check(shoot.settings) == done.check
 
     monkeypatch.setattr(cli_module, "check_presets", Mock(return_value=done))
     monkeypatch.setenv(ENV_PHOTOS_ROOT, str(shoot.settings.photos_root))
     assert main(["presets", "check"]) == 1
+
+
+def test_a_missing_folder_with_no_preset_says_what_to_do(shoot: Shoot) -> None:
+    shutil.rmtree(shoot.settings.preset_exports / UNTOUCHED)
+
+    found = preset(shoot.check().check, None)
+
+    assert (found.verdict, found.state) == (None, State.NOT_JUDGED)
+    assert found.reason == "There is no export in the folder no-preset."
+    assert "Export every photo to it with no preset" in (found.hint or "")
+
+
+def test_a_preset_without_its_chart_says_what_to_do(shoot: Shoot) -> None:
+    (shoot.settings.preset_exports / "Warm" / CHART_NAME).unlink()
+
+    found = preset(shoot.check().check, "Warm")
+
+    assert (found.verdict, found.state) == (None, State.CHART_MISSING)
+    assert found.reason == "The chart was not exported with this preset."
+    assert "to the folder Warm" in (found.hint or "")
+
+
+def test_a_preset_whose_photos_all_fail_to_render_points_to_their_reasons(shoot: Shoot) -> None:
+    for name in NAMES[1:]:
+        (shoot.settings.preset_exports / "Warm" / f"{name}.tif").unlink()
+    shutil.rmtree(shoot.settings.previews / AREA)
+    shoot.fails = {"P1.RAF": "broken"}
+
+    # Five photos are left, and they show five scenes, so the others are judged.
+    found = preset(shoot.check().check, "Warm")
+
+    assert (found.verdict, found.state) == (None, State.NOT_JUDGED)
+    assert found.reason == "None of its photos could be judged. Each has its reason."
 
 
 def test_a_missing_and_a_wrong_photo_are_named_and_count_as_not_passing(shoot: Shoot) -> None:
@@ -447,6 +548,26 @@ def test_an_export_without_a_raw_copy_is_named_and_counts(shoot: Shoot) -> None:
     assert stranger.state is State.NOT_JUDGED
     assert stranger.reason == "There is no RAW copy named X9."
     assert preset(check, "Warm").tally.not_passing == 1
+
+
+def test_a_photo_with_no_raw_copy_and_no_tiff_still_counts(shoot: Shoot) -> None:
+    """Without this, a photo that nothing can be said of would leave the count in silence."""
+    (shoot.settings.preset_raws / "P1.RAF").unlink()
+    for folder in shoot.settings.preset_exports.iterdir():
+        (folder / "P1.tif").rename(folder / "P1.jpg")
+
+    check = shoot.check().check
+
+    for each in check.presets:
+        assert (each.tally.photos, each.tally.uncompared) == (6, 1)
+        assert photo(check, each.name, "P1").reason == "There is no RAW copy named P1."
+
+
+def test_a_photo_exported_twice_without_a_raw_copy_counts_once(shoot: Shoot) -> None:
+    export = shoot.export("Warm", "X9", develop(scene(61), warm))
+    shutil.copy(export, export.with_suffix(".jpg"))
+
+    assert preset(shoot.check().check, "Warm").tally.photos == 7
 
 
 def test_a_second_export_beside_the_first_keeps_only_its_preset_from_a_verdict(

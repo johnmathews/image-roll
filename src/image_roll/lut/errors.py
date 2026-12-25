@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from image_roll.errors import ImageRollError
 
 
@@ -31,3 +33,22 @@ class MatchError(LutError):
 
 class ScratchError(ImageRollError):
     """The tools cannot keep their own files. No photo is at fault, so the work stops."""
+
+
+@dataclass(frozen=True, slots=True)
+class Refusal:
+    """What an error said, for as long as it is needed.
+
+    An exception that is kept keeps its traceback, and so everything the failed call held. For
+    one photo that is about 150 MB of pictures.
+    """
+
+    message: str
+    hint: str | None = None
+
+    @classmethod
+    def of(cls, error: ImageRollError) -> Refusal:
+        return cls(error.message, error.hint)
+
+    def __str__(self) -> str:
+        return " ".join(part for part in (self.message, self.hint) if part)

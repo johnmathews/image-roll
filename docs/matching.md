@@ -69,8 +69,8 @@ A LUT holds for one preset, one camera, by the make and model in the EXIF, and o
 
 1. The render by the SHA-256 of the RAW file and the recipe. The export by the RAW file's name, without its extension. The preset by the name of the export's folder. Hidden files, whose names start with a dot, are skipped.
 2. **Refused among the exports:** a second export of one photo, such as `DSCF0074-2.tif`, and an export whose EXIF names another camera or capture time.
-3. **Named, and counted as not passing:** a TIFF in a preset's folder that matches no RAW file, such as `DSCF0074-Edit.tif`, and a photo exported in another format.
-4. **Named only:** a TIFF outside the presets' folders.
+3. **Named, and counted as not passing:** a picture in a preset's folder that matches no RAW file, such as `DSCF0074-Edit.tif` or a JPG, and a photo exported in another format. A chart is no photo, whatever its number.
+4. **Named only:** a picture outside the presets' folders.
 
 ## 3. How two pictures are laid on one another
 
@@ -158,7 +158,7 @@ Three ways, on 15 photos with each of John's first five presets, in the five gro
 
 Everything else counts: edges, clipped places and colours the fit never saw. `judged` in the report file says which share of the photo that was.
 
-**The limits** are in one place, `PASS_MARK`, `BADLY` and `ONE_IN` in `validate.py`. They are in CIEDE2000, on the one decimal that is shown. A difference shows from about 1.
+**The limits** are in one place, `PASS_MARK`, `BADLY` and `ONE_IN` in `validate.py`. They are in CIEDE2000. A figure is rounded once, to the one decimal that is shown, and that decimal is judged. A difference shows from about 1.
 
 | Limit | Median | 95th percentile |
 | --- | --- | --- |
@@ -189,6 +189,8 @@ Every stored result names the limits it was judged by. A change of one makes the
 
 - **The size that is compared flatters a little.** The same good pair at averages of 4, 8, 16 and 32 pixels a side: 1.96 and 5.06, **1.52 and 4.22**, 1.29 and 3.80, 1.17 and 3.60. Smaller averages would mostly measure noise and the two programs' sharpness.
 - **Applying the LUT after the first reduction** hardly matters. On 6 photos with 3 charts, beside applying it to all 40 megapixels, the median moved by 0.16 at most and the 95th percentile by 0.38. Near the pass mark it was 0.19, mostly to the strict side. It costs 0.2 to 1 second in place of 5 to 10.
+  - **With fitted LUTs** the same holds. Over 60 pairs, 15 photos with 4 presets, the median moved by -0.09 to +0.08 and the 95th percentile by -0.25 to +0.27. Two photos changed sides, both within 0.2 of the limit of 5.0 and one each way.
+  - **Heavy noise can flatter the score**, because the reduction averages it away before the LUT sees it. With made-up noise and a hard curve the median came out too low by up to 0.19 at 2% noise a pixel, and by up to 0.38 at 5%. A score near the pass mark on a very noisy photo is worth a look by eye.
 
 ### 5.1 What must fail, and does
 
@@ -251,7 +253,7 @@ The recipe has no noise reduction, and the exports have it off. Measured with si
 | `groups` | the photos' names, by group |
 | `presets[]` | `preset` (`null` for `no-preset`), `verdict` (`passes`, `fails` or `null`), `count`, `not_passing`, `may_fail`, `remarks`, `photos`, and `unjudged`: each photo or file without figures by `name`, and the `reason` |
 | `presets[].photos[]` | `name`, `sha256`, `passes`, `badly`, `look`, `reasons`, and the fields below |
-| `score`, `chart_alone` | `median` and `p95`, with the LUT, and before the fit |
+| `score`, `chart_alone` | `median` and `p95` on one decimal, with the LUT, and before the fit |
 | `best_lut` | the same if every colour had the best answer one LUT can give in this photo |
 | `broad` | the same for averages eight times as wide, where noise is gone |
 | `judged` | the share of the photo that was compared (§5) |

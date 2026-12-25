@@ -135,7 +135,7 @@ class PresetCheck:
     photos: tuple[PhotoCheck, ...]
     #: What is worth knowing about its LUT, whatever the verdict.
     remarks: tuple[str, ...] = ()
-    #: Why no photo of it could be judged, when one reason holds for all.
+    #: Why no photo of it could be judged. There is always one when nothing waits any more.
     reason: str | None = None
     hint: str | None = None
 
@@ -164,11 +164,11 @@ class PresetCheck:
 
     @property
     def state(self) -> State:
-        """The verdict, or why there is none."""
+        """The verdict, or why there is none. ``PHOTO_MISSING`` is a photo's alone."""
         if (verdict := self.verdict) is not None:
             return State(verdict.value)
         states = {photo.state for photo in self.photos}
-        for state in (State.WAITING, State.CHART_MISSING, State.PHOTO_MISSING):
+        for state in (State.WAITING, State.CHART_MISSING):
             if state in states:
                 return state
         return State.NOT_JUDGED

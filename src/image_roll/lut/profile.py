@@ -19,7 +19,6 @@ import struct
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
-from xml.parsers import expat
 
 import numpy as np
 from numpy.typing import NDArray
@@ -29,8 +28,7 @@ from image_roll.lut.chart import CHART_NODES
 from image_roll.lut.colour import srgb_decode, srgb_encode
 from image_roll.lut.cube import Lut
 from image_roll.lut.errors import ProfileError
-
-_SETTINGS = "http://ns.adobe.com/camera-raw-settings/1.0/"
+from image_roll.lut.settings import parse_settings
 
 _LARGEST_FILE = 16 * 2**20
 _LARGEST_SIDE = 32
@@ -181,46 +179,13 @@ def _read_settings(path: Path) -> dict[str, str]:
             f"{path} is too large to be a preset or profile.", hint="Check that it is the file."
         )
 
-    settings: dict[str, str] = {}
-    texts: list[tuple[str, list[str]]] = []
-
-    def refuse_document_type(*_: object) -> None:
-        raise ValueError("it declares a document type")
-
-    def start(element: str, attributes: dict[str, str]) -> None:
-        for key, value in attributes.items():
-            namespace, _, setting = key.rpartition(" ")
-            if namespace == _SETTINGS:
-                settings.setdefault(setting, value)
-        namespace, _, setting = element.rpartition(" ")
-        if namespace == _SETTINGS:
-            texts.append((setting, []))
-
-    def text(data: str) -> None:
-        if texts:
-            texts[-1][1].append(data)
-
-    def end(element: str) -> None:
-        if element.startswith(_SETTINGS + " "):
-            setting, parts = texts.pop()
-            settings.setdefault(setting, " ".join("".join(parts).split()))
-        elif texts:
-            texts[-1][1].append(" ")  # keeps two items of a list apart
-
-    parser = expat.ParserCreate(namespace_separator=" ")
-    parser.StartDoctypeDeclHandler = refuse_document_type
-    parser.StartElementHandler = start
-    parser.CharacterDataHandler = text
-    parser.EndElementHandler = end
     try:
-        parser.Parse(content, True)
-    except (expat.ExpatError, ValueError, LookupError) as error:
-        # LookupError and ValueError are for an encoding Python does not know or expat cannot use.
+        return parse_settings(content)
+    except ValueError as error:
         raise ProfileError(
             f"{path} is not an .xmp file that can be read: {error}.",
             hint="Export the preset or profile from the editor again.",
         ) from error
-    return settings
 
 
 def _is_one(value: str) -> bool:

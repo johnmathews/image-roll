@@ -184,22 +184,40 @@ def test_nothing_inside_the_frame_is_left_out(
     assert report.score.p95 > 15
 
 
+def score_of(median: float, p95: float) -> Score:
+    """The score of a photo whose differences have these two figures, before any rounding."""
+    return Score.of(np.repeat([median, p95], [90, 10]))
+
+
+@pytest.mark.parametrize(
+    ("raw", "shown"),
+    [(2.0499, 2.0), (2.0549, 2.1), (4.0549, 4.1), (5.0499, 5.0), (5.0549, 5.1), (10.0549, 10.1)],
+)
+def test_a_score_is_rounded_once_and_that_figure_is_judged(raw: float, shown: float) -> None:
+    """Rounded to 5.05 first, 5.0549 became 5.0 and passed."""
+    score = score_of(raw, raw)
+
+    assert (score.median, score.p95) == (shown, shown)
+    assert Score(score.median, 0).passes is (shown <= PASS_MARK.median)
+    assert Score(0, score.p95).passes is (shown <= PASS_MARK.p95)
+
+
 @pytest.mark.parametrize(
     ("median", "p95", "passes"),
-    [(2.0, 5.0, True), (2.04, 5.04, True), (2.06, 1, False), (1, 5.06, False)],
+    [(2.0, 5.0, True), (2.04, 5.04, True), (2.06, 3, False), (1, 5.06, False)],
 )
 def test_the_verdict_agrees_with_the_decimal_that_is_shown(
     median: float, p95: float, passes: bool
 ) -> None:
-    assert Score(median, p95).passes is passes
+    assert score_of(median, p95).passes is passes
 
 
 @pytest.mark.parametrize(
     ("median", "p95", "badly"),
-    [(4.0, 10.0, False), (4.04, 10.04, False), (4.06, 1, True), (1, 10.06, True), (3, 9, False)],
+    [(4.0, 10.0, False), (4.04, 10.04, False), (4.06, 5, True), (1, 10.06, True), (3, 9, False)],
 )
 def test_a_photo_fails_badly_beyond_a_second_limit(median: float, p95: float, badly: bool) -> None:
-    assert Score(median, p95).badly is badly
+    assert score_of(median, p95).badly is badly
 
 
 def test_a_photo_that_fails_badly_says_so(plain: Colours, theirs: Colours, ours: Colours) -> None:

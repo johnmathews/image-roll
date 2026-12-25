@@ -116,15 +116,13 @@ def store_result(settings: Settings, key: str, compared: Compared) -> Result:
         key=key,
         width=width,
         height=height,
-        typical=round(report.score.median, 1),
-        worst=round(report.score.p95, 1),
+        typical=report.score.median,
+        worst=report.score.p95,
         judged=round(float(inside.mean()), 3),
         within=round(1 - float((seen | over).sum()) / judged, 4),
         seen=round(float(seen.sum()) / judged, 4),
         over=round(float(over.sum()) / judged, 4),
-        kinds=tuple(
-            KindOff(kind.name, round(kind.median, 1), kind.direction) for kind in report.kinds
-        ),
+        kinds=tuple(KindOff(kind.name, kind.median, kind.direction) for kind in report.kinds),
         spot=SpotOff(**asdict(report.worst_spot)),
     )
     for kind, content in (

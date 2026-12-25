@@ -8,16 +8,18 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import tifffile
 from numpy.typing import NDArray
 from PIL import Image
 
 from image_roll.lut.apply import sample
 from image_roll.lut.chart import chart_pixels
 from image_roll.lut.charts import DEPENDS_ON_PLACE, NO_EFFECT, ChartChange, Charts, PresetChart
-from image_roll.lut.colour import delta_e, srgb_decode, srgb_encode
+from image_roll.lut.colour import delta_e, srgb_decode, srgb_encode, srgb_profile
 from image_roll.lut.cube import Lut
 from image_roll.lut.errors import ExportError, LutError
 from image_roll.lut.matching import CHART_NAME, UNTOUCHED
+from image_roll.lut.settings import settings_of
 from tests.lut.colours import film_look, lut_of
 from tests.lut.test_chart import developed, export, slight_change
 
@@ -327,6 +329,122 @@ def test_a_distorted_chart_with_no_preset_is_always_refused(
     """No setting can explain it there, and every preset is compared with it."""
     with pytest.raises(ExportError, match="is not the chart with only its colours changed"):
         distorted(tmp_path, UNTOUCHED, distort(chart_pixels() / 65535))
+
+
+# --- what the export says of its own settings ---------------------------------------------------
+
+#: As five real presets were exported.
+CLEAN = {
+    "AlreadyApplied": "True",
+    "HasCrop": "False",
+    "CropBottom": "1",
+    "CropAngle": "0",
+    "Sharpness": "0",
+    "Dehaze": "0",
+}
+TONES = {**CLEAN, "Highlights2012": "-68", "Shadows2012": "+77", "AutoLateralCA": "1"}
+
+
+def exported_with(
+    tmp_path: Path, settings: dict[str, str], picture: NDArray[np.floating], folder: str = "Look"
+) -> PresetChart:
+    """A chart whose file names the settings it was exported with, as the editor writes them."""
+    xmp = "".join(f' crs:{name}="{value}"' for name, value in settings.items())
+    content = (
+        '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF '
+        'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" '
+        f'xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"{xmp}/></rdf:RDF></x:xmpmeta>'
+    ).encode()
+    pixels = np.rint(np.clip(picture, 0, 1) * 65535).astype(np.uint16)
+    for name in (UNTOUCHED, "Look"):
+        (tmp_path / name).mkdir()
+        tifffile.imwrite(
+            tmp_path / name / CHART_NAME,
+            pixels if name == folder else chart_pixels(),
+            photometric="rgb",
+            iccprofile=srgb_profile(),
+            metadata=None,
+            extratags=[(700, "B", len(content), content, True)] if name == folder else [],
+        )
+    return Charts(tmp_path / UNTOUCHED, None).of(tmp_path / "Look")
+
+
+@pytest.mark.parametrize("folder", [UNTOUCHED, "Look"])
+@pytest.mark.parametrize(
+    ("setting", "name"),
+    [
+        ({"HasCrop": "True", "CropBottom": "0.998"}, "a crop"),
+        ({"CropAngle": "-0.1"}, "a crop"),
+        ({"PerspectiveScale": "101"}, "Transform"),
+        ({"LensManualDistortionAmount": "+5"}, "Distortion"),
+    ],
+)
+def test_a_chart_that_says_its_pixels_were_moved_is_refused_with_the_setting(
+    tmp_path: Path, setting: dict[str, str], name: str, folder: str
+) -> None:
+    """By a pixel at the bottom, some looks showed nothing but what every real preset shows."""
+    with pytest.raises(ExportError, match=f"was exported with {name}") as refusal:
+        exported_with(tmp_path, CLEAN | setting, chart_pixels() / 65535, folder)
+
+    assert "export the chart again" in (refusal.value.hint or "")
+
+
+def test_a_preset_with_tone_settings_is_told_by_their_names(tmp_path: Path) -> None:
+    (remark,) = exported_with(tmp_path, TONES, rolled_off(chart_pixels() / 65535)).remarks
+
+    assert "Highlights, Shadows and Remove Chromatic Aberration" in remark
+    assert "crop" not in remark
+
+
+def test_a_chart_that_depends_on_place_for_no_named_reason_stands_out(tmp_path: Path) -> None:
+    """Sharpening for the screen belongs to the export, and the file does not name it."""
+    (remark,) = exported_with(tmp_path, CLEAN, sharpened(0.4)(chart_pixels() / 65535)).remarks
+
+    assert "names no setting that does so" in remark
+    assert "Output Sharpening" in remark
+
+
+def test_a_chart_without_the_helper_preset_says_which_setting_was_left(tmp_path: Path) -> None:
+    """A slight one leaves too little in the pixels to be seen there."""
+    remarks = exported_with(
+        tmp_path, TONES | {"PostCropVignetteAmount": "-3"}, vignetted(0.03)(chart_pixels() / 65535)
+    ).remarks
+
+    assert len(remarks) == 1
+    assert "was exported with Vignetting" in remarks[0]
+
+
+def test_a_refusal_says_that_strong_tones_may_be_the_cause(tmp_path: Path) -> None:
+    """The limit on the rows is not far above the strongest real preset."""
+    with pytest.raises(ExportError, match="moved or mixed") as refusal:
+        exported_with(tmp_path, TONES, blurred(chart_pixels() / 65535))
+
+    assert "but Highlights, Shadows and Remove Chromatic Aberration" in (refusal.value.hint or "")
+
+
+def test_settings_that_were_never_applied_say_nothing_about_the_pixels(tmp_path: Path) -> None:
+    """The editor can also save its settings beside the pixels of the file it was given."""
+    unapplied = TONES | {"AlreadyApplied": "False", "HasCrop": "True", "GrainAmount": "20"}
+
+    assert exported_with(tmp_path, unapplied, rolled_off(chart_pixels() / 65535)).remarks == (
+        DEPENDS_ON_PLACE,
+    )
+
+
+def test_a_refused_chart_with_no_preset_is_not_put_down_to_a_preset(tmp_path: Path) -> None:
+    with pytest.raises(ExportError, match="moved or mixed") as refusal:
+        exported_with(tmp_path, TONES, blurred(chart_pixels() / 65535), UNTOUCHED)
+
+    assert "this preset" not in (refusal.value.hint or "")
+
+
+@pytest.mark.parametrize("content", [b"<x", b"", b"<!DOCTYPE x><x/>", b"<x/>"])
+def test_settings_that_cannot_be_read_are_as_good_as_none(tmp_path: Path, content: bytes) -> None:
+    path = tmp_path / CHART_NAME
+    tags = [(700, "B", len(content), content, True)] if content else []
+    tifffile.imwrite(path, chart_pixels(), photometric="rgb", metadata=None, extratags=tags)
+
+    assert settings_of(path) is None
 
 
 @looks

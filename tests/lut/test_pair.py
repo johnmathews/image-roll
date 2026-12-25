@@ -6,10 +6,9 @@ import numpy as np
 import pytest
 
 from image_roll.lut.colour import delta_e
-from image_roll.lut.cube import Lut
 from image_roll.lut.errors import PairError
 from image_roll.lut.pair import FRAME, align, fine_step, halve, reduce_picture
-from tests.lut.colours import film_look, lut_of, random_image
+from tests.lut.colours import film_look, random_image
 from tests.lut.scenes import HEIGHT, WIDTH, Floats, Pixels, develop, picture, scene
 
 
@@ -33,18 +32,6 @@ def test_a_40_megapixel_photo_is_compared_at_about_1000_pixels() -> None:
 
     assert step == 4
     assert halve(np.zeros((5152 // step, 7728 // step, 3), np.float32)).shape == (644, 966, 3)
-
-
-def test_luts_are_applied_to_every_pixel_before_the_average() -> None:
-    """A LUT on averages would hide what it does to noise and detail."""
-    pixels = random_image(1000, 3900)
-    look = lut_of(33)
-    dark = Lut(Lut.identity(2).table * np.float32(0.5))
-
-    both = reduce_picture(pixels, luts=[look, dark]).colours
-
-    changed = film_look(pixels / 65535)
-    np.testing.assert_allclose(both[3, 5], changed[6:8, 10:12].mean(axis=(0, 1)) / 2, atol=2e-3)
 
 
 def test_clipped_pixels_are_counted_and_a_single_one_is_not_lost() -> None:

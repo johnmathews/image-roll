@@ -22,6 +22,7 @@ from image_roll.lut.apply import sample
 from image_roll.lut.colour import delta_e
 from image_roll.lut.cube import Lut
 from image_roll.lut.errors import ExportError
+from image_roll.lut.settings import ChartSettings, listed, settings_of
 from image_roll.lut.tiff import read_rgb16, write_rgb16
 
 CHART_NODES = 64
@@ -98,13 +99,20 @@ def read_chart(path: Path, *, title: str = "", with_preset: bool = False) -> Lut
     place in the picture, which :func:`depends_on_place` then tells. With no preset nothing may.
     """
     pixels = read_rgb16(path, size=(CHART_SIDE, CHART_SIDE))
+    settings = settings_of(path)
+    if settings is not None and settings.moved:
+        raise ExportError(
+            f"{path} was exported with {listed(settings.moved)}, so its colours are not where "
+            "they were.",
+            hint="Reset that and export the chart again.",
+        )
     # A node lies between two 16-bit values, so the chart holds it rounded. A value that came
     # back unchanged stands for the node itself, which makes an untouched chart the identity.
     exact = Lut.identity(CHART_NODES).table
     values = (pixels / _WHITE).astype(np.float32).reshape(exact.shape)
     table = np.where((pixels == chart_pixels()).reshape(exact.shape), exact, values)
     lut = Lut(table, title)
-    _check_places(path, table)
+    _check_places(path, table, settings if with_preset else None)
     if not with_preset and depends_on_place(lut):
         raise _moved(path)
     return lut
@@ -115,22 +123,33 @@ def depends_on_place(chart: Lut) -> bool:
 
     Settings such as highlights and shadows do that, and so does the removal of colour fringes.
     So do a crop from the left or right alone, a shift of less than a pixel, slight sharpening
-    and a vignette. Nothing in the chart tells those apart. A picture that gets darker from top to
+    and a vignette. The pixels do not tell those apart, and the file's own settings may
+    (:mod:`image_roll.lut.settings`). A picture that gets darker from top to
     bottom alone shows nothing here: blue grows that way, so it looks like a change of blue.
     """
     return _seam(chart.table) > _MOST_SEAM
 
 
-def _moved(path: Path) -> ExportError:
+def _moved(path: Path, settings: ChartSettings | None = None) -> ExportError:
+    hint = (
+        "Undo any crop, rotation or flip, set sharpening, noise reduction, vignetting and grain "
+        "to 0, and export the chart again."
+    )
+    if settings is not None and settings.tones and not settings.mixed:
+        hint += (
+            f" The file names none of these, but {listed(settings.tones)}. Set very strong, "
+            "those can leave the same trace, and then the chart of this preset cannot be used."
+        )
     return ExportError(
         f"{path} is not the chart with only its colours changed: neighbouring pixels have "
         "moved or mixed.",
-        hint="Undo any crop, rotation or flip, set sharpening, noise reduction, vignetting "
-        "and grain to 0, and export the chart again.",
+        hint=hint,
     )
 
 
-def _check_places(path: Path, table: NDArray[np.float32]) -> None:
+def _check_places(
+    path: Path, table: NDArray[np.float32], settings: ChartSettings | None = None
+) -> None:
     """Refuse a chart whose pixels moved or mixed, which its form does not show."""
     bend = max(
         float(np.abs(np.diff(table, n=2, axis=axis)).mean()) * (CHART_NODES - 1)
@@ -138,7 +157,7 @@ def _check_places(path: Path, table: NDArray[np.float32]) -> None:
     )
     light = table.sum(axis=-1)
     if bend > _MOST_BEND or _turned_over(light) or _rows_off(light) > _MOST_ROWS_OFF:
-        raise _moved(path)
+        raise _moved(path, settings)
     if all(float((light.take(-1, axis) - light.take(0, axis)).mean()) < 0 for axis in range(3)):
         raise ExportError(
             f"{path} gets darker where the chart gets lighter: it was turned by half a turn, or "

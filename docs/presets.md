@@ -92,6 +92,7 @@ It turns off what a LUT cannot hold: texture, clarity, dehaze, sharpening, noise
 | File Settings | **HDR Output** and **Save Transparency** not ticked |
 | Image Sizing | **Resize to Fit** not ticked |
 | Output Sharpening | **Sharpen For** not ticked |
+| Metadata | **Include: All Metadata** **(?)**. The files then say which camera, time and settings they are from (§3 item 5) |
 | Watermarking | **Watermark** not ticked |
 
 6. Click **Export**.
@@ -132,7 +133,7 @@ A file whose name ends in `-2.tif`, such as `image-roll-chart-2.tif`, means the 
 **What a preset loses on the way**
 
 - Not converted at all: **Clarity, Texture, Dehaze, Grain, vignetting, sharpening and noise reduction**.
-- Converted only roughly: **Highlights, Shadows, Whites, Blacks and Auto**, which depend on what is in the photo, and masks. The check then says that the preset gives one colour different results in different places (§3 item 4), and the photos judge.
+- Converted only roughly: **Highlights, Shadows, Whites, Blacks and Auto**, which depend on what is in the photo, and masks. The check then names them in a remark (§3 item 5), and the photos judge.
 - Not seen by the chart, but learnt from the photos: a preset's camera **Profile** and its white balance in Kelvin, which apply to RAW photos only.
 
 ## 3. The chart
@@ -179,11 +180,25 @@ A file whose name ends in `-2.tif`, such as `image-roll-chart-2.tif`, means the 
 | grain of 1%, of 0.5% | 10, 2 | 0, 3 | 0, 5 |
 
    One honest look is refused: a cut to pure black or pure white with nothing between (2.0 anywhere). A very hard black and white curve passes.
-5. **What nothing is said about:** a very slight vignette or grain, as in the table, and a picture that gets darker from top to bottom alone. In the chart that is a change of blue, and a preset may make one. In the chart without a preset such faults show as a change (§4) when they are large enough to see. In the chart with one, the photos have to show them.
+5. **What its file says.** Lightroom writes the develop settings into an export, and the tools read those of the chart:
+
+| The chart's file names | What becomes of it |
+| --- | --- |
+| a crop, Transform or a manual Distortion | refused by its name, with a preset and without |
+| Texture, Clarity, Dehaze, Sharpening, Noise Reduction, Vignetting or Grain | a remark with its name: `image-roll neutral` did not come after the preset |
+| Highlights, Shadows, Whites, Blacks or Remove Chromatic Aberration, and it bends at the seams | a remark with their names, and the photos judge |
+| none of these, and it bends at the seams | a remark that no setting explains it: look at Output Sharpening and Watermark in the export |
+| no settings that were applied, for instance because it was exported without all metadata | the general remark, when it bends at the seams |
+
+   John's five charts name settings of the third row only. No chart that was cropped in Lightroom has been tried yet. So the checks of item 4 are as strict for a file that names no crop as for one that says nothing.
+6. **Two limits of the checks in item 4**, which its scores cannot remove:
+   - **A bad chart can get by with a remark.** The chart of John's preset "cool", cropped by 1 pixel at the bottom and enlarged back, does when its file names no crop. The LUT for use was then off by 0.3 (CIEDE2000, median) on the photos' colours and by 2.5 at the 95th percentile, though it was fitted to all photos.
+   - **An honest preset can be refused.** The same chart without any fault scores 0.179 on the rows, and the limit is 0.2. A preset with stronger Highlights and Shadows may go over it. The message then names those settings as a possible cause. The limit is not moved to suit five presets.
+7. **What nothing is said about:** a very slight vignette or grain that the file does not name, and a picture that gets darker from top to bottom alone. In the chart that is a change of blue, and a preset may make one. In the chart without a preset such faults show as a change (§4) when they are large enough to see. In the chart with one, the photos have to show them.
 
 ## 4. The chart exported with no preset
 
-`lut fit` and `presets check` read the chart in each folder of exports. A folder without one is not judged, and named. A folder with a numbered chart beside the chart, such as `image-roll-chart-2.tif`, is refused, because the numbered one is probably newer.
+`lut fit` and `presets check` read the chart in each folder of exports. A folder without one is not judged, and named. A folder with a numbered chart beside the chart, such as `image-roll-chart-2.tif`, is refused, because the numbered one is probably newer. In `no-preset` that refuses every preset, since each is compared with that chart. A refused preset loses the verdict it had.
 
 1. `no-preset` is compared with the original. Its own LUT does not use the chart, so it is judged in any case.
 2. When the chart came back unchanged, nothing is said.
@@ -251,7 +266,7 @@ image-roll presets check             # elsewhere
 
 1. The run renders the RAW copies ([render.md](render.md)). Then, one folder of exports at a time, it fits the LUTs and judges the photos ([matching.md](matching.md) §2). It reads the render engine from the same setting as `image-roll render`.
 2. **It uses again what is done.** Renders, LUTs and results are found by what they were made from: the RAW files' checksums, the recipe, the exports' and the charts' size and time, and the limits. A run after a stop goes on where it was, and a run with nothing new ends within seconds.
-3. **One changed export takes the verdicts of its whole preset**, because each photo is judged by a LUT that was fitted to the others. The other presets keep theirs. A changed set of RAW copies takes every verdict, and a changed chart in `no-preset` that of every preset. They go at the start of the run, so the page never shows a verdict from other files.
+3. **One changed export takes the verdicts of its whole preset**, because each photo is judged by a LUT that was fitted to the others. The other presets keep theirs. A changed set of RAW copies takes every verdict, and a changed or a second chart in `no-preset` that of every preset. They go at the start of the run, so the page never shows a verdict from other files.
 4. It never runs beside an analysis or a render ([render.md](render.md) §6).
 5. When Lightroom changed the chart it exported with no preset, no preset is judged until the run gets `--correct` or `--as-is` (§4 item 3).
 6. It exits 1 when a photo could not be judged, or when a preset has none. A preset that fails is a result, and exits 0.
@@ -267,14 +282,16 @@ image-roll presets check             # elsewhere
 | Passes | at most 2 for the typical score and 5 for the worst spots, on the one decimal shown | by the rule above, also with a photo or two that fail |
 | Fails | over one of them. It fails **badly** over 4 or 10 | more photos do not pass than may, or one fails badly |
 | Rendering, Not finished | not reached yet: while the check runs, and after it stopped | the photos still to come can change the verdict |
-| Export missing | this folder has no export of the RAW copy | |
+| Export missing | this folder has no export of the RAW copy | never: a folder without any export is "Not judged" |
 | Chart missing | | the folder has no chart, so no photo was judged |
-| Not judged | something stood in the way, with the reason: the RAW copy did not render, the export shows another photo, lacks part of it or is no TIFF, or no RAW copy has its name | no photo could be judged, or fewer than five scenes are left |
+| Not judged | something stood in the way, with the reason: the RAW copy did not render, the export shows another photo, lacks part of it or is no TIFF, or no RAW copy has its name | its chart was refused, its folder is empty or missing, no photo could be judged, or fewer than five scenes are left |
 
 1. **A preset can fail before the check has finished:** as soon as one photo fails badly, or more do not pass than may.
 2. **"No preset"** is judged like the others, on all photos. Its LUT starts from no change in place of a chart.
-3. **A remark** stands with a preset when its chart shows that it gives one colour different results in different places (§3 item 4), or when the chart needed `--correct` or `--as-is`. It does not change the verdict.
-4. `image-roll lut fit` ([matching.md](matching.md) §1) judges by the same code. Its report file has more, such as what would help.
+3. **A preset without a verdict says why** as soon as none of its photos waits any more, "Chart missing" included.
+4. **What counts:** every RAW copy, and every photo in the folder that has no RAW copy, a JPG or a PNG too. It cannot be compared, so it counts as one that does not pass. A chart never counts.
+5. **A remark** stands with a preset when its chart was exported with a setting that no LUT can hold (§3 item 5), or when the chart needed `--correct` or `--as-is`. It does not change the verdict.
+6. `image-roll lut fit` ([matching.md](matching.md) §1) judges by the same code. Its report file has more, such as what would help.
 
 ### 7.4 What the pictures can show
 

@@ -205,8 +205,13 @@ def test_files_among_the_exports_that_match_no_photo_are_found(tmp_path: Path) -
         "P1.xmp",
         "P2-Edit.tif",
         "P2.jpg",
+        "P8.jpg",
+        "P8.dng",
         "P9.TIFF",
         "image-roll-chart.tif",
+        "image-roll-chart-2.tif",
+        "image-roll-chart.jpg",
+        "notes.txt",
         "Thumbs.db",
         "._P1.tif",
     ):
@@ -215,7 +220,7 @@ def test_files_among_the_exports_that_match_no_photo_are_found(tmp_path: Path) -
 
     found = find_strays(tmp_path, ["P1", "P2"])
 
-    assert [path.name for path in found] == ["P2-Edit.tif", "P2.jpg", "P9.TIFF"]
+    assert [path.name for path in found] == ["P2-Edit.tif", "P2.jpg", "P8.dng", "P8.jpg", "P9.TIFF"]
 
 
 def test_the_folder_with_no_preset_is_known_in_any_letter_case(tmp_path: Path) -> None:

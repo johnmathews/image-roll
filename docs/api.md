@@ -844,14 +844,14 @@ What the last `image-roll presets check` found ([presets.md](presets.md) §7), f
 | `limits` | what a photo may have at most to pass, over what it fails `badly`, and that one photo in `one_in` may fail |
 | `presets` | in the order of their names, with no preset first. Empty before the first check |
 | `name` | the folder's name. `null` for the photos with no preset |
-| `state` | `passes`, `fails`, `waiting`, `photo_missing`, `chart_missing` or `not_judged` ([presets.md](presets.md) §7.3). A preset is never `photo_missing`, and may be `passes` or `fails` while photos of it still wait |
+| `state` | `passes`, `fails`, `waiting`, `photo_missing`, `chart_missing` or `not_judged` ([presets.md](presets.md) §7.3). `photo_missing` is a photo's alone: a preset without any export is `not_judged`. A preset may be `passes` or `fails` while photos of it still wait |
 | `verdict` | of a preset: `passes`, `fails`, or `null` while there is none |
-| `count` | how many photos the preset is judged on: every RAW copy, and every export without one |
+| `count` | how many photos the preset is judged on: every RAW copy, and every photo in its folder without one, in any picture format. A chart is no photo |
 | `not_passing`, `may_fail` | how many of them do not pass so far, those that cannot be compared or have no export among them, and how many may |
 | `badly` | of a photo: whether it is over one of the limits under `badly`. One such photo fails the preset |
 | `remarks` | of a preset: what is worth knowing about its chart, in whole sentences. Often empty |
 | `unjudged` | how many of its photos have no figures, for whatever reason, also when the preset has its verdict already |
-| `reason`, `hint` | of a photo: why it was not judged and what to do. Of a preset: why none of its photos could be judged. Else `null` |
+| `reason`, `hint` | of a photo: why it was not judged and what to do. Of a preset: why none of its photos could be judged, with `chart_missing` too. It is there whenever `verdict` is `null` and no photo waits. Else `null` |
 | `result` | the figures of a photo that was judged, else `null` |
 | `typical`, `worst` | the two scores, on the one decimal they are judged on |
 | `judged` | the share of the photo that was compared. About 0.95 is normal |

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from image_roll.lut.charts import Charts, PresetChart
 from image_roll.lut.cube import Lut
-from image_roll.lut.errors import LutError, MatchError
+from image_roll.lut.errors import LutError, MatchError, Refusal
 from image_roll.lut.exports import Exports
 from image_roll.lut.files import write_whole
 from image_roll.lut.fit import NODES, Coverage, Evidence, fit_lut, followed_by, seen_through
@@ -69,7 +69,7 @@ class FolderFit:
         self._nodes = nodes
         self._evidence: dict[str, Evidence] = {}
         #: The photos with an export that cannot be used, and why.
-        self.refused: dict[str, LutError] = {}
+        self.refused: dict[str, Refusal] = {}
 
     def read(self, say: Say = lambda text: None) -> None:
         """Read every pair. ``MatchError`` when those that can be used show too few scenes."""
@@ -80,7 +80,7 @@ class FolderFit:
                 try:
                     found = self._pairs.evidence(photo, self._exports.exports[photo.name])
                 except LutError as error:
-                    self.refused[photo.name] = error
+                    self.refused[photo.name] = Refusal.of(error)
                     continue
                 self._evidence[photo.name] = found
                 say(
@@ -209,7 +209,7 @@ def judge_folder(
     unjudged = {path.name: "No RAW file has its name." for path in exports.strangers}
     for name in names:
         if (against := exports.against(name)) is not None:
-            unjudged[name] = _why(against)
+            unjudged[name] = str(against)
     photos: list[PhotoReport] = []
     remarks: tuple[str, ...] = ()
     kept = None
@@ -221,15 +221,16 @@ def judge_folder(
             try:
                 fit.read(say)
             finally:
-                unjudged |= {name: _why(error) for name, error in fit.refused.items()}
+                unjudged |= {name: str(why) for name, why in fit.refused.items()}
             for photo, compared in fit.judge():
                 photos.append(compared.report)
                 score = compared.report.score
                 say(f"{photo.name}: compared, {score.median:.1f} and {score.p95:.1f}.")
             kept = fit.kept()
         except LutError as error:
-            judged = {photo.name for photo in photos}
-            unjudged |= {n: _why(error) for n in to_judge if n not in unjudged and n not in judged}
+            # Without the rest of its photos and a LUT for use, those that were judged say little.
+            photos.clear()
+            unjudged |= {n: str(Refusal.of(error)) for n in to_judge if n not in unjudged}
     passing = sum(photo.passes for photo in photos)
     tally = Tally(
         passing,
@@ -248,10 +249,6 @@ def judge_folder(
         tuple(Unjudged(name, unjudged[name]) for name in sorted(unjudged)),
     )
     return report, kept
-
-
-def _why(error: LutError) -> str:
-    return " ".join(part for part in (error.message, error.hint) if part)
 
 
 def make_report(

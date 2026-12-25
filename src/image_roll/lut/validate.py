@@ -33,8 +33,7 @@ class Limit:
     p95: float
 
     def holds(self, median: float, p95: float) -> bool:
-        """Whether both are within it, on the one decimal that is shown."""
-        return round(median, 1) <= self.median and round(p95, 1) <= self.p95
+        return median <= self.median and p95 <= self.p95
 
 
 # The limits, and the one place that sets them. Every stored result names the ones it was judged
@@ -122,7 +121,10 @@ class Tally:
 @dataclass(frozen=True, slots=True)
 class Score:
     """The difference between two pictures: half of the pixels are off by no more than
-    ``median``, and 95 in 100 by no more than ``p95``."""
+    ``median``, and 95 in 100 by no more than ``p95``.
+
+    Both have one decimal. So the figure that is judged is the one that is shown.
+    """
 
     median: float
     p95: float
@@ -130,7 +132,8 @@ class Score:
     @classmethod
     def of(cls, off: NDArray[np.floating]) -> Score:
         median, p95 = np.percentile(off, [50, 95])
-        return cls(round(float(median), 2), round(float(p95), 2))
+        # Once, from the raw figure: 5.0549 is 5.1, and by way of 5.05 it would be 5.0.
+        return cls(round(float(median), 1), round(float(p95), 1))
 
     @property
     def passes(self) -> bool:
@@ -282,7 +285,7 @@ def _by_kind(
         if share < _NAMED:
             continue
         way = direction((ours[here] - theirs[here]).mean(axis=0), theirs[here].mean(axis=0))
-        median = round(float(np.median(off[here])), 2)
+        median = round(float(np.median(off[here])), 1)
         found.append(Kind(name, round(share, 3), median, way))
     return tuple(sorted(found, key=lambda each: -each.median))
 
@@ -334,12 +337,12 @@ def _reasons(report: PhotoReport) -> tuple[str, ...]:
     if report.passes and not report.look:
         return ()
     score, spot, reasons = report.score, report.worst_spot, []
-    if round(score.median, 1) > PASS_MARK.median:
+    if score.median > PASS_MARK.median:
         reasons.append(
             f"The typical difference is {score.median:.1f}, and at most {PASS_MARK.median:g} "
             "passes."
         )
-    if round(score.p95, 1) > PASS_MARK.p95:
+    if score.p95 > PASS_MARK.p95:
         reasons.append(
             f"One pixel in 20 is off by more than {score.p95:.1f}, and at most {PASS_MARK.p95:g} "
             "passes."

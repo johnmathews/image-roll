@@ -24,7 +24,7 @@ from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.heavy_work import render_turn
 from image_roll.lut.charts import ChartChange, Charts, PresetChart
-from image_roll.lut.errors import LutError, MatchError
+from image_roll.lut.errors import LutError, Refusal
 from image_roll.lut.exports import (
     EVERY_STEP,
     Exports,
@@ -42,6 +42,7 @@ from image_roll.lut.matching import (
     find_photos,
     find_strays,
     one_kind,
+    other_charts,
     read_fitted,
     untouched_folder,
     write_fitted,
@@ -82,8 +83,12 @@ from image_roll.render.run import (
 )
 
 #: Goes up when the fit or the comparison comes to other figures for the same files, so that
-#: no older result is taken for one of now. 1 was one LUT for the camera.
-_JUDGED_BY = 2
+#: no older result is taken for one of now. 1 was one LUT for the camera, and 2 rounded a score
+#: twice.
+_JUDGED_BY = 3
+
+
+_EACH_HAS_ITS_REASON = Refusal("None of its photos could be judged. Each has its reason.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,7 +175,7 @@ class _Entry:
     photos: dict[str, PhotoCheck]
     remarks: tuple[str, ...] = ()
     #: Why none of its photos can be judged.
-    fault: LutError | None = None
+    fault: Refusal | None = None
 
 
 class _Run:
@@ -263,7 +268,11 @@ class _Run:
                 "exports",
                 *_marks(exports.exports),
                 "charts",
-                *(mark(folder / CHART_NAME) for folder in charts),
+                *(
+                    mark(chart)
+                    for folder in charts
+                    for chart in (folder / CHART_NAME, *other_charts(folder))
+                ),
                 (self._chart_change or "undecided") if charts else "",
             ]
         )
@@ -272,7 +281,7 @@ class _Run:
         """What was judged from the same files keeps its result, and the rest waits."""
         last = next((each for each in self._before.presets if each.id == exports.id), None)
         known = {photo.name: photo for photo in last.photos} if last else {}
-        entry = _Entry(exports, {}, fault=exports.fault)
+        entry = _Entry(exports, {}, fault=exports.against_all)
         for name in self._raws:
             photo = _not_to_judge(exports, name)
             before = known.get(shown(name))
@@ -343,15 +352,18 @@ class _Run:
         )
         self._luts.add(fit)
         self._say(f"{shown(exports.label)}: {len(to_judge)} photos.")
+        entry.remarks = ()
         try:
             chart = None if exports.name is None else self._charts.of(exports.folder)
             entry.remarks = () if chart is None else chart.remarks
             self._fit_and_judge(entry, to_judge, groups, chart, fit)
         except LutError as error:
-            entry.fault = error
+            # Results of an earlier run, or from before the work broke off, would be a verdict on
+            # a preset that this run refuses. A photo with a reason of its own keeps that.
+            entry.fault = Refusal.of(error)
             for photo in to_judge:
-                if entry.photos[photo.name].state is State.WAITING:
-                    entry.photos[photo.name] = _unjudged(photo.name, error)
+                if entry.photos[photo.name].state is not State.NOT_JUDGED:
+                    entry.photos[photo.name] = _unjudged(photo.name, entry.fault)
             self._say(f"  not judged: {error.message}")
         self._put()
 
@@ -372,9 +384,9 @@ class _Run:
         try:
             folder.read(lambda text: self._say(f"  {text}"))
         finally:
-            for name, error in folder.refused.items():
-                entry.photos[name] = _unjudged(name, error)
-                self._say(f"  {shown(name)}: not judged: {error.message}")
+            for name, why in folder.refused.items():
+                entry.photos[name] = _unjudged(name, why)
+                self._say(f"  {shown(name)}: not judged: {why.message}")
         self._put()
 
         done = []
@@ -425,7 +437,7 @@ class _Run:
                 try:
                     self._pairs.evidence(photo, entry.exports.exports[photo.name])
                 except LutError as error:
-                    entry.photos[photo.name] = _unjudged(photo.name, error)
+                    entry.photos[photo.name] = _unjudged(photo.name, Refusal.of(error))
                     continue
                 return False
             result = stored_result(self.settings, _result_key(fit, kept.left_out, photo))
@@ -465,12 +477,12 @@ def _not_to_judge(exports: Exports, photo: str) -> PhotoCheck | None:
     return None if against is None else _unjudged(photo, against)
 
 
-def _unjudged(photo: str, error: LutError) -> PhotoCheck:
-    return PhotoCheck(shown(photo), State.NOT_JUDGED, reason=error.message, hint=error.hint)
+def _unjudged(photo: str, why: Refusal) -> PhotoCheck:
+    return PhotoCheck(shown(photo), State.NOT_JUDGED, reason=why.message, hint=why.hint)
 
 
-def _not_rendered(result: NotRendered) -> LutError:
-    return MatchError(
+def _not_rendered(result: NotRendered) -> Refusal:
+    return Refusal(
         f"image-roll couldn't render the RAW copy: {result.reason}.",
         hint="docs/render.md §7 lists the messages of a render.",
     )
@@ -488,12 +500,13 @@ def _shown_entry(entry: _Entry) -> PresetCheck:
         for path in exports.strangers
     ]
     name = None if exports.name is None else shown(exports.name)
-    judged = any(photo.result is not None for photo in entry.photos.values())
-    fault = None if judged else entry.fault
+    photos = entry.photos.values()
+    open_or_compared = any(each.state is State.WAITING or each.result for each in photos)
+    fault = entry.fault or (None if open_or_compared else _EACH_HAS_ITS_REASON)
     return PresetCheck(
         exports.id,
         name,
-        (*entry.photos.values(), *strangers),
+        (*photos, *strangers),
         entry.remarks,
         None if fault is None else fault.message,
         None if fault is None else fault.hint,

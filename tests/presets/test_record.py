@@ -44,7 +44,9 @@ def test_a_presets_state_is_its_verdict_or_why_it_has_none() -> None:
     passes, fails, waiting = State.PASSES, State.FAILS, State.WAITING
     assert of(*[passes] * 4, fails).state is passes
     assert of(*[passes] * 3, fails, fails).state is fails
-    for other in (State.PHOTO_MISSING, State.CHART_MISSING, State.NOT_JUDGED):
+    missing = State.PHOTO_MISSING
+    assert of(missing, missing).state is State.NOT_JUDGED, "only a photo can be missing"
+    for other in (State.CHART_MISSING, State.NOT_JUDGED):
         assert of(*[passes] * 4, other).state is passes
         assert of(*[passes] * 3, other, other).state is fails
         assert of(*[passes] * 3, other, fails).state is fails

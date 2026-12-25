@@ -114,6 +114,16 @@ def read_facts(path: Path) -> Facts:
         ) from error
 
 
+def read_xmp(path: Path) -> bytes:
+    """The XMP document in a TIFF, as it is in the file. Empty when it has none that is whole."""
+    try:
+        with tifffile.TiffFile(path) as tiff:
+            found = tiff.pages.first.tags.valueof("XMP")
+    except Exception:  # Whoever reads the pixels says what is wrong with the file.
+        return b""
+    return found if isinstance(found, bytes) else b""
+
+
 def _text(value: object) -> str:
     return " ".join(value.replace("\0", " ").split()) if isinstance(value, str) else ""
 
