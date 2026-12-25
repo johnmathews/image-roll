@@ -14,6 +14,7 @@ dependencies = [
     "pillow>=13.0",
     "pillow-heif>=1.9",
     "rawpy>=0.28",
+    "tifffile>=2026.12.12",
     "uvicorn>=0.56",
 ]
 
@@ -22,6 +23,7 @@ image-roll = "image_roll.cli:main"
 
 [dependency-groups]
 dev = [
+    "colour-science>=0.4.7",
     "coverage>=7.6",
     "mypy>=1.13",
     "pytest>=8.3",
@@ -52,6 +54,7 @@ addopts = "-ra --strict-markers"
 markers = [
     "requires_exiftool: needs the exiftool binary; skipped when it is absent unless IMAGE_ROLL_REQUIRE_TOOLS=1",
     "requires_models: needs every file the default model passes and look-alikes need in IMAGE_ROLL_MODELS_DIR; skipped unless they are there (opt-in, never in CI)",
+    "requires_darktable: needs darktable-cli 5.8.0, on PATH or in IMAGE_ROLL_DARKTABLE_CLI; skipped when it is absent, in CI too",
 ]
 
 [tool.coverage.run]

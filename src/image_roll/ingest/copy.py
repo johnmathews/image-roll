@@ -18,7 +18,6 @@ after a run that was killed in the middle of a file.
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import os
 from collections.abc import Callable
@@ -28,6 +27,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from image_roll.ingest.errors import DestinationError, SourceReadError, VerificationError
+from image_roll.readback import drop_cache
 
 #: Bytes read at a time.
 CHUNK = 1024 * 1024
@@ -229,34 +229,12 @@ def _read_back(path: Path, on_chunk: OnChunk | None = None) -> str:
 
     The page cache still holds the bytes the copy just wrote, so a plain read
     would only read this machine's memory. The cache is dropped for the file
-    first (:func:`_drop_cache`).
+    first (:func:`image_roll.readback.drop_cache`).
     """
     with _open_source(path) as handle:
-        _drop_cache(handle.fileno())
+        drop_cache(handle.fileno())
         digest, _ = _hash(handle, on_chunk)
     return digest
-
-
-def _drop_cache(descriptor: int) -> None:
-    """Ask the kernel to read a file from its disk or its server, not from the page cache.
-
-    Linux: ``posix_fadvise(POSIX_FADV_DONTNEED)`` drops the file's clean cached
-    pages, which every page is after the copy's ``fsync``; the NFS client then
-    reads the file from the server. macOS has no ``posix_fadvise``:
-    ``F_NOCACHE`` turns caching off for this descriptor, which may still serve
-    pages that are already cached. A system with neither, or a refusal, leaves
-    the read-back to the cache: it still proves the bytes were written whole.
-    """
-    advise = getattr(os, "posix_fadvise", None)
-    dont_need = getattr(os, "POSIX_FADV_DONTNEED", None)
-    if advise is not None and dont_need is not None:
-        with suppress(OSError):
-            advise(descriptor, 0, 0, dont_need)
-        return
-    no_cache = getattr(fcntl, "F_NOCACHE", None)
-    if no_cache is not None:
-        with suppress(OSError):
-            fcntl.fcntl(descriptor, no_cache, 1)
 
 
 def _reserve(destination: Path, unfinished: Path) -> None:

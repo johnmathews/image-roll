@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shell" height=1700 subtitle="The roll list and the account’s rows beside the sheet, or a top bar below 1000px" -->
+<!-- @dsCard group="Shell" height=1800 subtitle="The roll list and the account’s rows beside the sheet, or a top bar below 1000px" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -84,7 +84,7 @@
   .fills { flex: 1; min-height: 120px; display: grid; place-content: center; padding: var(--space-4); text-align: center; }
   .app.is-narrow { max-width: 480px; }
   .first { padding: var(--space-3); }
-  /* The account's three rows (mockup 261213-account-settings-profile, 1A): drawn as the roll
+  /* The account's rows (mockup 261213-account-settings-profile, 1A): drawn as the roll
      list's rows, above the hint, under a line rule. */
   .side-acct { margin-top: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); }
   .side-acct ul { display: grid; gap: var(--space-0-5); }
@@ -117,6 +117,7 @@
 </nav>
 <div class="side-narrow"><button class="btn btn-quiet label" type="button">Rolls</button><button class="btn btn-quiet label" type="button">Search</button><button class="btn btn-quiet label" type="button">Commands</button></div>
 <nav class="side-acct" aria-label="Account"><ul>
+<li><a class="acct-row body" href="#">Presets</a></li>
 <li><a class="acct-row body" href="#">Profile</a></li>
 <li><a class="acct-row body" href="#">Settings</a></li>
 <li><button class="acct-row body" type="button">Log out</button></li>
@@ -177,6 +178,7 @@
 </ul>
 </nav>
 <nav class="side-acct" aria-label="Account"><ul>
+<li><a class="acct-row body" href="#">Presets</a></li>
 <li><a class="acct-row body" href="#" aria-current="page">Profile</a></li>
 <li><a class="acct-row body" href="#">Settings</a></li>
 <li><button class="acct-row body is-hover" type="button">Log out</button></li>
@@ -205,6 +207,7 @@
 </ul>
 </nav>
 <nav class="side-acct" aria-label="Account"><ul>
+<li><a class="acct-row body" href="#">Presets</a></li>
 <li><a class="acct-row body" href="#">Profile</a></li>
 <li><a class="acct-row body" href="#">Settings</a></li>
 <li><button class="acct-row body" type="button">Log out</button></li>

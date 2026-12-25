@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-19. **Last verified:** 2026-12-19 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-24. **Last verified:** 2026-12-19 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -82,7 +82,7 @@ Search lists passages of image-roll's own docs and asks the documentation server
 
 `image-roll demo-roll [--seed N] [--force]` draws a synthetic card in a temporary folder, runs the real ingest on it and then the real analysis, without the model signals. It needs no camera file, no exiftool and no model file: a metadata reader inside the package supplies the metadata for the files it writes.
 
-1. The roll is named `2026-12-11_demo_01` and has the source `demo`. It holds 43 shots: 25 RAW with a rendered file, 2 RAW alone, 12 rendered, 1 Live Photo, 2 videos and 1 file of an unknown type. Building it takes about three seconds.
+1. The roll is named `2026-12-11_demo_01` and has the source `demo`. It holds 43 shots: 25 RAW with a rendered file, 2 RAW alone, 12 rendered, 1 Live Photo, 2 videos and 1 file of an unknown type. Building the roll takes about three seconds, and the preset check of item 13 about 16 more.
 2. It covers every shot shape: RAW with a rendered file, RAW alone, a rendered JPEG, a rendered HEIC, a Live Photo, a video and a file of an unknown type. One shot carries an XMP sidecar.
 3. The pictures are drawn with Pillow: twelve scenes, bursts of one scene where one frame is sharp and the others are blurred by different amounts, two near-identical frames far apart in time, an over-exposed frame, a portrait-orientation frame and an exact duplicate.
 4. The RAW files are stand-ins that no decoder reads. A RAW with a rendered file is seen through the rendered file. A RAW alone has no preview, which is the state the contact sheet has to show.
@@ -94,6 +94,7 @@ Search lists passages of image-roll's own docs and asks the documentation server
 10. The command ends by naming the two ways to serve the roll: `image-roll serve`, and `image-roll serve --demo-login` for the demo login of §1.2.
 11. Every shot starts undecided and with no stars, and `undoable` is 0. A test that needs a keeper or stars sets them through the API.
 12. The analysis runs no model pass, so nothing measures a subject, an object or a depth band. `image_roll.demo.overlay` writes each photo's composition overlay from the shapes its picture was drawn with ([analysis.md](analysis.md) §2.6): a person, a boat, a car or a tree as the subject, the things round it with their roles, and the bands of its ground. The forest's trunk touches the top and bottom edges. The mountain, a HEIC, has none, so the roll also shows a photo analysed before the overlay was kept (§4.17). The overlays change no reading, score or reason.
+13. It writes a made-up preset check too (`image_roll.demo.presets`), so the Presets page can be seen without Lightroom: five drawn photos as RAW stand-ins and exports in `presets/`, and the real check of them with drawn renders in place of darktable's. "Warm evening" passes, "Faded green" fails on DSCF4103, "Clean sky" lacks an export and "Soft mono" has one that shows another photo. A dataset that has a `presets/` folder keeps it and gets none of this.
 
 ### 2.1 A demo card copy
 
@@ -147,6 +148,7 @@ Every error has one shape, FastAPI's own validation errors included.
 | 403 | `cross_site_request` | a request that is not a `GET` or `HEAD` came from another site (§1.1) |
 | 404 | `unknown_roll`, `unknown_shot` | no roll has that name, no shot has that id |
 | 404 | `no_preview` | the shot has no cached preview. The message gives the reason |
+| 404 | `no_picture` | the picture of the preset check was replaced by a newer check's (§4.19) |
 | 404 | `not_found` | no such path |
 | 405 | `method_not_allowed` | the path exists and does not take that method |
 | 409 | `roll_not_reviewable` | a decision, an undo or a re-rank on a roll that is no longer under review: `approved`, `uploaded`, `nothing_kept` or `closed` |
@@ -171,6 +173,7 @@ Every error has one shape, FastAPI's own validation errors included.
 | 500 | `operation_failed` | an expected failure with its own message and hint, for example a file missing from the inbox |
 | 500 | `internal_error` | anything unexpected. The body carries a reference and no detail. The server log holds the traceback under the same reference |
 | 503 | `dataset_not_ready` | the dataset has no catalogue yet. Run `image-roll init` |
+| 503 | `preset_check_unreadable` | the record of the last preset check is damaged. Run the check again (§4.19) |
 | 503 | `catalogue_busy` | another process held the catalogue's lock for five seconds. Try again |
 
 ## 4. Endpoints
@@ -201,6 +204,8 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `GET /api/settings` | the server's settings, each with the setting that changes it |
 | `GET /api/preferences` | the reviewer's preferences, defaults filled in |
 | `PUT /api/preferences` | sets one or more of them, all or none |
+| `GET /api/presets` | what the last preset check found |
+| `GET /api/presets/pictures/{key}/{kind}` | one picture of it |
 | `GET /api/search/shots?q=&roll=` | finds shots by file name, date, camera, reason or state |
 | `GET /api/search/docs?q=` | finds passages of image-roll's docs on the documentation server |
 | `POST /api/search/ask` | streams the documentation server's answer to a question |
@@ -449,7 +454,7 @@ With nothing left the answer is `409` with code `nothing_to_undo`. On a roll pas
 1. A key left out of `tuning` keeps its stored value. A signal left out of `weights` keeps its stored weight.
 2. A weight is a number of 0 or more for a known signal. `blur_floor` runs from 0 to 1. `burst_gap_seconds` is 0 or more. `similar_distance` is a whole number from 0 to 64. `look_alike_similarity` runs from 0 to 1. Anything else, a number sent as a string and an unknown key included, is a `422` that names the field and the value, and nothing is written.
 3. `PUT` writes the tuning file, then re-ranks the roll named in `roll` with `rerank_roll`, which rebuilds the roll's sharpness scales ([analysis.md](analysis.md) §5.2). `roll` may be left out, and then only the file changes. The server checks the roll before it writes, so an unknown roll (`404`), a roll still `ingested` (`409 roll_not_analysed`) or a roll past review (`409 roll_not_reviewable`) leaves the file alone.
-4. The preview needs `roll`. It ranks the roll's stored readings with the values given through `rank_group`, on the roll's sharpness scales built from all its groups ([analysis.md](analysis.md) §5.2), and writes nothing, for a slider that moves. It works on a roll past review too.
+4. The preview needs `roll`. It ranks the roll's stored readings with the values given through `rank_stored_roll`, the function the re-rank stores the result of ([analysis.md](analysis.md) §7), and writes nothing, for a slider that moves. It works on a roll past review too.
 5. Both answer with `tuning`, `saved` (true for `PUT`) and, when a roll was named, `roll`, `groups` and `not_scored` exactly as in 4.3, in the new order.
 6. The tuning file belongs to the whole dataset. Other analysed rolls keep their stored ranking until they are re-ranked. `burst_gap_seconds`, `similar_distance` and `look_alike_similarity` change the groups, so they take effect at the next `image-roll analyse` ([analysis.md](analysis.md) §3): a re-rank does not regroup.
 
@@ -529,7 +534,7 @@ Both are strict booleans: `"yes"` or `1` is a `422`. Both `true` in one request 
 
 ### 4.11 `GET /api/progress`
 
-The runs of `image-roll ingest` and `image-roll analyse` that are running, or that ended in the last 10 minutes, oldest first. Each run writes its own record ([ingest.md](ingest.md) §9), and this endpoint reads them. It opens no catalogue. The review app asks for it every few seconds and shows the newest card copy in a band on every screen ([frontend.md](frontend.md) §11). `image-roll demo-card` writes demo records (§2.1).
+The runs of `image-roll ingest`, `image-roll analyse` and `image-roll render` that are running, or that ended in the last 10 minutes, oldest first. Each run writes its own record ([ingest.md](ingest.md) §9), and this endpoint reads them. It opens no catalogue. The review app asks for it every few seconds and shows the newest card copy in a band on every screen ([frontend.md](frontend.md) §11). `image-roll demo-card` writes demo records (§2.1).
 
 ```json
 {"runs": [{
@@ -549,14 +554,16 @@ The runs of `image-roll ingest` and `image-roll analyse` that are running, or th
 }]}
 ```
 
-1. `kind` is `ingest` or `analysis`. `phase` is one of `scanning`, `checking`, `copying`, `reading_metadata`, `saving` (ingest), `analysing` (analysis), then `finished` or `failed`. A record written by an ingest from before [ADR-0015](adr/0015-a-card-file-is-read-once.md) can carry `checksumming` in place of `checking`. [ingest.md](ingest.md) §9 says what each phase counts.
-2. `files_done`, `files_total`, `bytes_done` and `bytes_total` count the current phase, and are null where it counts nothing. An analysis counts shots in `files_*`. A finished ingest counts the files and bytes it copied. `later_files` and `later_bytes` are the work of the ingest phases still to come.
+1. `kind` is `ingest`, `analysis` or `render`. No screen shows a render yet. `phase` is one of `scanning`, `checking`, `copying`, `reading_metadata`, `saving` (ingest), `analysing` (analysis), `rendering` (render), then `finished` or `failed`. A record written by an ingest from before [ADR-0015](adr/0015-a-card-file-is-read-once.md) can carry `checksumming` in place of `checking`. [ingest.md](ingest.md) §9 says what each phase counts.
+2. `files_done`, `files_total`, `bytes_done` and `bytes_total` count the current phase, and are null where it counts nothing. An analysis counts shots in `files_*`, and a render the RAW files still to render. A finished ingest counts the files and bytes it copied. `later_files` and `later_bytes` are the work of the ingest phases still to come.
 3. `roll` is the roll's name once it is known: an ingest names it in `saving`, an analysis from the start. An analysis record with `roll` null and `phase` `finished` is an `analyse --pending` that found no roll waiting.
-4. `error` is null, or for a `failed` run `{"message": "…", "hint": "…", "phase": "copying"}`: the message and hint the command printed, and the phase it stopped in.
+4. `error` is null, or for a `failed` run `{"message": "…", "hint": "…", "phase": "copying"}`: the message and hint the command printed, and the phase it stopped in. A run that SIGTERM or SIGHUP stopped is `failed` too, with the message "The run was stopped before it finished." ([ingest.md](ingest.md) §9 item 6).
 5. `bytes_per_second` and `files_per_second` are measured by the run over its last 30 seconds. They are null for its first 3 seconds and once it has ended.
-6. `eta_seconds` is the whole seconds left, rounded up, counted from the moment of the answer. For an ingest it covers the bytes still to check, every byte still to copy and an allowance for metadata, so it does not jump when the copy starts. It is null until there is a rate, for a stalled run and for an ended one. A client counts it down between two requests.
-7. `stalled` is true for a run that has not ended and whose record has not changed for 60 seconds: it was killed, or a read is hanging.
-8. `card_removable` is null for an analysis. For an ingest it is true once the ingest has finished and an analysis record exists for its roll, or an analysis started after the ingest ended. The card script unmounts the card between the two (`deploy/bin/image-roll-ingest-card`), so either means the card is out of use. It stays false for an ingest that failed: the script unmounts after a failure too, and nothing reports it.
+6. `eta_seconds` is the whole seconds left, rounded up, counted from the moment of the answer. For an ingest it covers the bytes still to check, every byte still to copy and an allowance for metadata, so it does not jump when the copy starts. For a render it is the files left at the average time of the files done, null until the first is done. It is null until there is a rate, for a stalled run and for an ended one. A client counts it down between two requests.
+7. `stalled` is true for a run that has not ended and whose record has not changed for 60 seconds: it was killed outright, or a read is hanging.
+8. `card_removable` is null for a run that reads no card, such as an analysis, and false until an ingest has ended. **It is always false for an ingest of any path but the card script's own mount folder,** exactly `/run/image-roll/card-<device>`: the script unmounts only what it mounted, so nothing proves that a card at `/mnt/card`, or a folder inside a mounted card, can come out. For the script's own card:
+   1. **The mount folder answers first.** The card script makes `/run/image-roll/card-<device>` for the mount. After the ingest, whatever its result, it unmounts the card and removes the folder, which the system refuses while anything is mounted there (`deploy/bin/image-roll-ingest-card`). So a folder that is gone means true, for a failed or stopped ingest too, and a folder that is still there means false: the unmount has not happened yet, or it failed.
+   2. **Where the app cannot see that folder,** as in a container, it is true once the ingest has finished and an analysis record exists for its roll, or an analysis started after the ingest ended: the script unmounts between the two. A failed ingest then stays false, because nothing proves the unmount.
 9. Paths follow §1.3's rule: a path under the photos root or the catalogue's folder is made relative. A card's mount point is outside both and is shown as it is.
 10. The reader removes an ended record older than 10 minutes. A record that cannot be read is left out.
 
@@ -795,6 +802,69 @@ The reviewer's preferences, which the Settings page reads and sets ([ADR-0030](a
 4. **New preferences.** A preference a later release adds appears in `GET` with its default. A client sends only the preferences it knows.
 5. Both need a session (§1.2). `PUT` needs `Content-Type: application/json` and comes from the app's own pages only (§1.1), and its body is capped as every body is (§1.3).
 6. Both read the catalogue and never create one: with none they answer `503 dataset_not_ready`. A change is checked before the catalogue is opened, so a refused one answers its `422` even then. Another process holding the catalogue's lock gives `503 catalogue_busy`.
+
+### 4.19 `GET /api/presets` and `GET /api/presets/pictures/{key}/{kind}`
+
+What the last `image-roll presets check` found ([presets.md](presets.md) §7), for the Presets page. Both only read. Nothing in the API starts a check.
+
+```json
+{
+  "folder": "lightroom-exports",
+  "running": null,
+  "finished_at": "2026-12-23T13:00:00+00:00",
+  "stopped": null,
+  "limits": {"typical": 2.0, "worst": 5.0},
+  "presets": [
+    {
+      "id": "5f0c…", "name": "Faded green", "state": "fails", "unjudged": 0,
+      "reason": null, "hint": null,
+      "photos": [
+        {
+          "name": "DSCF4103", "state": "fails", "reason": null, "hint": null,
+          "result": {
+            "key": "9b1d…", "width": 1080, "height": 720,
+            "typical": 4.6, "worst": 6.0, "judged": 0.96,
+            "within": 0.1005, "seen": 0.6433, "over": 0.2563,
+            "kinds": [{"name": "yellows", "typical": 5.0, "direction": "redder and paler"}],
+            "spot": {"across": 0.31, "down": 0.62, "side": 0.063, "mean": 5.9}
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Holds |
+| --- | --- |
+| `running` | `rendering`, `fitting` or `judging` while a check runs, else `null` |
+| `finished_at` | when the check was done, or `null`: it runs, it stopped, or there was none |
+| `stopped` | why the check ended before it was done, as `message` and `hint`, else `null` |
+| `presets` | in the order of their names, with no preset first. Empty before the first check |
+| `name` | the folder's name. `null` for the photos with no preset |
+| `state` | `passes`, `fails`, `waiting`, `photo_missing`, `chart_missing` or `not_judged` ([presets.md](presets.md) §7.3) |
+| `unjudged` | how many of its photos have no verdict, also when the preset fails already |
+| `reason`, `hint` | of a photo: why it was not judged and what to do. Of a preset: why it has no photos. Else `null` |
+| `result` | the figures of a photo that was judged, else `null` |
+| `typical`, `worst` | the two scores, on the one decimal they are judged on |
+| `judged` | the share of the photo that was compared. About 0.95 is normal |
+| `within`, `seen`, `over` | the shares of what was judged with a score of 2 or less, up to 5, and over 5 |
+| `kinds` | the kinds of colour in the photo, the furthest off first. `direction` is `null` when image-roll is off in no one direction |
+| `spot` | the place furthest off: its middle and its side, in shares of the photo |
+
+A picture is asked for by a result's `key` and a `kind`:
+
+| `kind` | Is |
+| --- | --- |
+| `ours`, `lightroom` | a JPEG of each version, both of one size and laid on one another |
+| `seen`, `over` | a PNG that is opaque where the score is over 2 up to 5, and where it is over 5 |
+
+1. **Names are data.** The name of a preset or a photo is what somebody called a folder or a file. It stands in the JSON and never in an address, and a character that no text can hold is replaced.
+2. **No path comes from the request.** `key` is 64 hexadecimal digits and `kind` one of the four. Anything else is `422 invalid_request`. The file must lie in the folder of the results with links followed.
+3. A key names one picture for good, so the answer has an `ETag` and the cache rule of a preview (§4.5), and `If-None-Match` gives `304`.
+4. A picture that is gone is `404 no_picture`: a newer check took its place. Read `GET /api/presets` again.
+5. A record that cannot be read is `503 preset_check_unreadable`. Running the check again writes a new one.
+6. Neither endpoint opens the catalogue, so both answer on a dataset without one.
 
 ## 5. How undo works
 

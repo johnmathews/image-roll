@@ -33,7 +33,7 @@ This README records the design discussion and the decisions made so far (Decembe
 | 6 | The web UI is where I review groups and scores and **approve** moving files to the next stage. | Decided |
 | 7 | Lightroom presets on RAW via **preset → 3D LUT conversion** (approach 2). Close is good enough. | Decided |
 | 8 | immich-go does the upload (RAW+JPEG stacking). It has no watch mode, so a systemd `.path` unit starts it. | Decided |
-| 9 | Main RAW engine: darktable-cli for final renders, rawpy for fast previews. | Proposed |
+| 9 | Main RAW engine: darktable-cli for final renders, pinned at 5.8.0 with one full recipe, and rawpy for fast previews. image-roll's own code applies the LUTs ([ADR-0032](docs/adr/0032-darktable-renders-raw-files.md)). A render takes about 30 s on the guest, inside 2200 MB. The render stage is built ([docs/render.md](docs/render.md)). | Decided |
 | 10 | **Camera-agnostic.** Fujifilm first, iPhone second. Camera-specific behaviour (e.g. matching LUTs) is keyed by camera make and model from EXIF, never hard-coded. | Decided |
 | 11 | **The unit of work is a shot, not a file.** A shot is a group of files from one capture: RAW+JPEG, RAW only, JPEG only, HEIC, or a Live Photo (HEIC + MOV). Culling decisions apply to the whole shot. | Decided |
 | 12 | **Videos are stored and tracked, but not analysed or edited** for now. They're catalogued at ingest and passed through to Immich. | Decided |
@@ -68,12 +68,13 @@ This README records the design discussion and the decisions made so far (Decembe
 ```
 photos/
   00_inbox/2026-12-11_x100vi_01/ ← one roll per import, named by date and source; read-only until the roll is closed
-  10_cull/                      ← culling app state (SQLite, thumbnails, embeddings, masks); the SQLite file moves to local disk if this is a network share
+  10_cull/                      ← culling app state (SQLite, thumbnails, embeddings, masks, and the preset check's results in `preset-check/`); the SQLite file moves to local disk if this is a network share
   20_outbox/.staging/           ← promote step writes here first
   20_outbox/2026-12-11_x100vi_01/ ← approved roll + READY file
   30_done/                      ← batches already uploaded to Immich, on their way to library/
   library/2026/12/11/           ← the kept originals, by capture date in local time: year, month, day
   _rejected/2026-12-11_x100vi_01/ ← a closed roll's files not kept, deleted 14 days after they are set aside
+  presets/                      ← exports and RAW copies for the preset check, put there by hand; only ever read, and perhaps the only copies
 ```
 
 `library/` and `_rejected/<roll>/` were decided on 2026-12-12 ([ADR-0010](docs/adr/0010-keep-only-the-keepers.md)). A finished roll leaves its kept originals in `library/` and nothing else: its inbox folder and its `30_done/` folder are gone, and the files it did not keep are deleted after 14 days ([docs/promote-upload.md](docs/promote-upload.md) §13 to §15).
@@ -238,9 +239,11 @@ A preset's LUT records what it does on top of *Lightroom's* rendering, but our p
 2. Export each with no preset from both Lightroom and darktable (base style).
 3. Fit a 3D LUT (least squares on matched pixels) that maps darktable → Lightroom.
 
+How it is done, and how a third of the photos is kept out to judge it on: [docs/matching.md](docs/matching.md).
+
 ### Validation set
 
-The same RAW files are used to check each converted preset. The web app shows Lightroom's export and our output side by side, with a colour-difference score (ΔE), to show which presets convert well.
+The same RAW files are used to check each converted preset. The web app shows Lightroom's export and our output in the same place, one switched for the other, with a colour-difference score (ΔE), to show which presets convert well.
 
 ### Known limits
 
@@ -271,7 +274,7 @@ The order was set on 2026-12-17: finish the model signals, then RAW and presets,
 | 0 Ingest | Done | none |
 | 1 Culling, first version | Done: John approved it on 2026-12-18 | [#76](https://github.com/johnmathews/image-roll/issues/76) |
 | 2 Composition scoring | Done: John approved it on 2026-12-18 | [#81](https://github.com/johnmathews/image-roll/issues/81) |
-| 3 RAW and presets | Next: starts with the tech-debt pass of Phases 1 and 2 | filed when it starts |
+| 3 RAW and presets | In progress: started on 2026-12-23 with the tech-debt pass of Phases 1 and 2 | [#94](https://github.com/johnmathews/image-roll/issues/94) |
 | 4 Edits | Designed (mockup picked, ADR-0023, ADR-0024) | [#14](https://github.com/johnmathews/image-roll/issues/14) |
 | iPhone ingest | Deferred (decision 13) | none |
 
@@ -285,7 +288,7 @@ The order was set on 2026-12-17: finish the model signals, then RAW and presets,
 
    Motion blur told apart from missed focus did not separate on a real roll and stays open ([#15](https://github.com/johnmathews/image-roll/issues/15)).
 3. **Phase 2: composition scoring.** Done: the subject's placement and size, supporting and competing subjects (D-FINE-S), depth bands (MiDaS small) and an aesthetic score (NIMA), each with its weight on the sliders, and an overlay on the shot view that shows objects, the subject mask and the depth bands ([ADR-0027](docs/adr/0027-d-fine-s-finds-the-supporting-subjects.md) to [ADR-0030](docs/adr/0030-reviewer-preferences-live-in-the-catalogue.md)). A better subject model is left for later ([#86](https://github.com/johnmathews/image-roll/issues/86)).
-4. **Phase 3: RAW and presets.** darktable-cli as the RAW engine (decision 9), the X100VI's matching LUT, HALD → LUT conversion of Lightroom presets, and the validation set with ΔE.
+4. **Phase 3: RAW and presets.** Started on 2026-12-23 ([#94](https://github.com/johnmathews/image-roll/issues/94)): darktable-cli as the RAW engine (decision 9), the X100VI's matching LUT, HALD → LUT conversion of Lightroom presets, and the validation set with ΔE. The render stage is built: `image-roll render` ([docs/render.md](docs/render.md)). So are the tools that fit the matching LUT and measure it ([docs/matching.md](docs/matching.md)). They wait for John's exports from Lightroom. The phase stops at rendering and comparing. Choosing a preset for a photo and sending a render to Immich come in Phase 4 ([#14](https://github.com/johnmathews/image-roll/issues/14)).
 5. **Phase 4: edits.** The Edit view: exposure, contrast and crop, then dodge and burn, the WebGL preview and the server-side render. [ADR-0024](docs/adr/0024-the-first-edit-view-edits-jpg-and-heic.md) limits the first version to JPG and HEIC because RAW development was to come later. RAW now comes first, so Phase 4 starts by asking John whether the first version edits RAW too.
 6. **iPhone ingest** stays deferred. Until a route is picked, `image-roll ingest <folder>` takes an exported folder.
 
@@ -356,6 +359,9 @@ image-roll/
     analysis/             ← previews, grouping, signals, scoring (CPU)
     promote/              ← copy kept shots to the outbox
     upload/               ← run immich-go
+    lut/                  ← Lightroom presets as LUTs
+    presets/              ← the preset check behind the app's Presets page
+    render/               ← RAW files to 16-bit TIFFs with darktable
     web/                  ← FastAPI review API, and serving the built review app
     demo/                 ← a drawn demo roll with every shot shape
   tests/                  ← mirrors the package; builders for synthetic rolls of every shot shape

@@ -338,3 +338,62 @@ def test_a_roll_that_moved_on_after_the_question_is_refused_by_the_store(
     assert catalogue.get_roll(ROLL) == approved and catalogue.events() == events
     assert snapshot(settings.inbox) == inbox
     assert not settings.promote_lock(ROLL).exists()
+
+
+def test_remove_roll_takes_cached_files_in_subfolders_and_leaves_the_files_a_link_leads_to(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll
+) -> None:
+    # A file directly in the roll's folder, which a dataset that ignores modes leaves writable.
+    original = settings.inbox / ROLL / f"{'a' * 64}.jpg"
+    original.parent.chmod(0o755)
+    original.write_bytes(b"an original")
+    folder = settings.previews / "renders-v1" / ROLL
+    for name in (f"{'a' * 64}-9f8e7d.tif", f"9f8e7d/{'a' * 64}.tif", f"{'a' * 64}/9f8e7d.tif"):
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(b"a render")
+    # The clean-up by glob followed the first link and deleted what it led to.
+    (settings.previews / "v1").symlink_to(settings.inbox)
+    (settings.previews / "v2").mkdir()
+    (settings.previews / "v2" / ROLL).symlink_to(settings.inbox / ROLL)
+    inbox = snapshot(settings.inbox)
+
+    removal = remove_roll(catalogue, settings, ROLL)
+
+    assert snapshot(settings.inbox) == inbox
+    assert removal.previews_removed == 3
+    assert not folder.exists()
+
+
+@pytest.mark.parametrize("what", ["a linked cache", "a linked area", "a closed folder"])
+def test_the_command_says_which_part_of_the_cache_it_left_and_still_succeeds(
+    settings: Settings,
+    catalogue: Catalogue,
+    built: BuiltRoll,
+    capsys: pytest.CaptureFixture[str],
+    what: str,
+) -> None:
+    elsewhere = settings.photos_root / "elsewhere"
+    elsewhere.mkdir()
+    if what == "a linked cache":
+        left = settings.previews
+        left.rmdir()
+        left.symlink_to(elsewhere)
+    elif what == "a linked area":
+        left = settings.previews / "v1"
+        left.symlink_to(elsewhere)
+    else:
+        left = settings.previews / "v1" / ROLL
+        left.mkdir(parents=True)
+        left.chmod(0)
+    try:
+        assert run(["remove-roll", ROLL, "--yes"], settings) == 0
+    finally:
+        if not left.is_symlink():
+            left.chmod(0o700)
+
+    output = capsys.readouterr()
+    assert f"Removed roll {ROLL!r}" in output.out
+    assert str(left) in output.err
+    assert ("Permission denied" if what == "a closed folder" else "it is a link") in output.err
+    with pytest.raises(UnknownRollError):
+        catalogue.get_roll(ROLL)

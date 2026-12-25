@@ -9,10 +9,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from image_roll.analysis.run import ROLL_RERANKED
-from image_roll.analysis.scoring import default_tuning
+from image_roll.analysis.scoring import Candidate, default_tuning, rank_group, roll_scales
 from image_roll.catalogue.models import RollState
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
+from image_roll.web.app import TuningBody
 from tests.web.support import Json, add_plain_roll, error_of, events, roll_of
 
 DEFAULTS = default_tuning().as_json()
@@ -211,6 +212,55 @@ def test_a_preview_with_the_stored_values_is_the_stored_order(
     body = client.post("/api/tuning/preview", json={"tuning": {}, "roll": roll.name}).json()
 
     assert ranking(body) == ranking(stored(client, dataset))
+
+
+@pytest.mark.parametrize(
+    "tuning",
+    [
+        {},
+        EXPOSURE_ONLY,
+        {"weights": {"sharpness": 3.0, "exposure": 0.1}},
+        {"blur_floor": 0.6},
+        {"blur_floor": 0.0, "weights": {"sharpness": 0.0}},
+    ],
+)
+def test_the_preview_and_the_saved_ranking_are_the_groups_ranked_on_the_rolls_scale(
+    client: TestClient, dataset: Settings, tuning: Json
+) -> None:
+    roll = roll_of(dataset)
+    with Catalogue.open(dataset.catalogue_db) as catalogue:
+        groups = [
+            [Candidate(shot.shot_id, shot.signals, shot.proxy_digest) for shot in group.shots]
+            for group in catalogue.list_analysis_groups(roll.id)
+        ]
+    # Assembled here by hand: every group on one pair of scales, built from the whole roll.
+    scales = roll_scales(candidate for members in groups for candidate in members)
+    values = TuningBody(**tuning).onto(default_tuning())
+    expected = {
+        ranking.shot_id: (
+            ranking.rank,
+            ranking.score,
+            {"reject": "skip"}.get(ranking.suggestion.value, ranking.suggestion.value),
+            ranking.suggestion_reason,
+        )
+        for members in groups
+        for ranking in rank_group(members, values, scales)
+    }
+    keys = ("rank", "score", "suggestion", "suggestion_reason")
+
+    def shown(detail: Json) -> dict[int, tuple[Any, ...]]:
+        shots = [shot for group in detail["groups"] for shot in group["shots"]]
+        shots += [shot for shot in detail["not_scored"] if shot["analysis"] is not None]
+        return {shot["id"]: tuple(shot["analysis"][key] for key in keys) for shot in shots}
+
+    request = {"tuning": tuning, "roll": roll.name}
+    preview = client.post("/api/tuning/preview", json=request).json()
+    saved = client.put("/api/tuning", json=request).json()
+
+    assert len({len(members) for members in groups}) > 1  # singles and a burst
+    assert shown(preview) == expected
+    assert {**preview, "saved": True} == saved
+    assert shown(stored(client, dataset)) == expected
 
 
 def test_a_preview_works_on_an_approved_roll(client: TestClient, dataset: Settings) -> None:

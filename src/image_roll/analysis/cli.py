@@ -17,6 +17,7 @@ from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.progress.record import Phase, RunKind
+from image_roll.progress.stop import recorded_stop
 from image_roll.progress.writer import ProgressWriter
 
 if TYPE_CHECKING:
@@ -164,7 +165,8 @@ def _analyse(settings: Settings, catalogue: Catalogue, roll: str) -> RollSummary
     """Analyse one roll, writing its progress, and warn once when that could not be written."""
     progress = _progress(settings, roll)
     try:
-        return analyse_roll(settings, catalogue, roll, progress=progress)
+        with recorded_stop(progress):
+            return analyse_roll(settings, catalogue, roll, progress=progress)
     finally:
         _warn(progress)
 

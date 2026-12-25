@@ -33,6 +33,8 @@ One weight on a slider: a name, a value, a track and a hint, for the scoring wei
 
 A value in `accent`, `keep` or `error-ink`. A slider with no label. A hint that says what a number should be: the hint says what the signal measures. A fill that shades from one colour to another. A slider whose only mark of its value is colour.
 
+The ComparisonView's split line uses the track and the thumb alone, from 0 to 100, with its name for screen readers only.
+
 ## You provide
 
 The label and the hint, the range and the step, the value, the default, and the saved value when it differs.

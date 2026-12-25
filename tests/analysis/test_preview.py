@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import io
 import stat
-from pathlib import Path
+from dataclasses import replace
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 from typing import Any
 
@@ -26,7 +27,7 @@ from image_roll.analysis.preview import (
     cache_path,
     ensure_proxies,
 )
-from image_roll.catalogue.models import FileKind, FileRecord, Roll, ShotShape
+from image_roll.catalogue.models import FileKind, FileRecord, Roll, ShotShape, Stage
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
@@ -718,3 +719,60 @@ def test_rawpy_reports_an_unsupported_thumbnail_as_none(
     monkeypatch.setattr(rawpy, "imread", lambda path: Opened())
 
     assert RawpyDecoder().embedded_preview(tmp_path / "any.RAW") is None
+
+
+# --- where the original is -----------------------------------------------------------------
+
+
+def test_a_photo_that_is_not_there_is_named_and_the_next_file_of_the_shot_is_tried(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
+) -> None:
+    roll, files = one_shot(make_roll, catalogue, jpeg_shot("gone", scene(1), at(0)))
+    folder = settings.inbox / ROLL
+    folder.chmod(0o755)
+    (folder / files[0].rel_path).unlink()
+
+    reason = none(ensure(settings, roll, files)).reason
+
+    name = files[0].rel_path.name
+    assert reason == f"{name} could not be read: the file is missing from the roll folder."
+
+
+def test_a_dataset_that_does_not_answer_is_named_in_the_reason_and_not_called_missing(
+    settings: Settings,
+    catalogue: Catalogue,
+    make_roll: MakeRoll,
+) -> None:
+    roll, files = one_shot(make_roll, catalogue, jpeg_shot("locked", scene(1), at(0)))
+    folder = (settings.inbox / ROLL / files[0].rel_path).parent
+    mode = stat.S_IMODE(folder.stat().st_mode)
+    folder.chmod(0)
+    try:
+        reason = none(ensure(settings, roll, files)).reason
+    finally:
+        folder.chmod(mode)
+
+    assert "Permission denied" in reason
+    assert "missing" not in reason
+
+
+def test_a_keeper_that_has_moved_to_the_library_is_seen_through_its_library_file(
+    settings: Settings, catalogue: Catalogue, make_roll: MakeRoll
+) -> None:
+    # As the close leaves it: the inbox copy gone, the row at 'archived'.
+    roll, files = one_shot(make_roll, catalogue, jpeg_shot("kept", scene(1), at(0)))
+    inbox = settings.inbox / ROLL / files[0].rel_path
+    kept = settings.library / "2026" / "12" / "01" / inbox.name
+    kept.parent.mkdir(parents=True)
+    (settings.inbox / ROLL).chmod(0o755)
+    inbox.parent.chmod(0o755)
+    inbox.rename(kept)
+    record = replace(
+        files[0], stage=Stage.ARCHIVED, library_path=PurePosixPath("2026/12/01", inbox.name)
+    )
+    before = tree(settings.library)
+
+    proxies = made(ensure(settings, roll, [record]))
+
+    assert proxies.source == record and proxies.preview.is_file()
+    assert tree(settings.library) == before

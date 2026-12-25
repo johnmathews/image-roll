@@ -1,0 +1,175 @@
+"""The files of the preset check: the pictures the page shows, and a folder to keep them in.
+
+Every result has a key made from all it depends on: the photo's bytes, the recipe, the matching
+LUT and the exports. Its files are named for the key, so a changed export gives new files, and
+one that is there can be used again. The figures are written after the pictures, so figures
+that are there have their pictures.
+
+What a page shows are JPEGs of 8 bits a channel. ``docs/presets.md`` §7.4 has what that costs.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+from collections.abc import Collection, Iterable
+from contextlib import suppress
+from dataclasses import asdict
+from enum import StrEnum
+from pathlib import Path
+
+import numpy as np
+from numpy.typing import NDArray
+from PIL import Image
+
+from image_roll.config import Settings
+from image_roll.lut.colour import srgb_profile
+from image_roll.lut.files import write_whole
+from image_roll.lut.validate import PASS_MARK, Compared
+from image_roll.presets.errors import PresetCheckError
+from image_roll.presets.record import KindOff, Result, SpotOff
+
+_KEY = re.compile(r"[0-9a-f]{64}")
+_OURS = re.compile(r"\.?([0-9a-f]{64})\.[a-z.0-9]+")
+#: The typical loss at the size that is judged is 0.3 to 0.5 (CIEDE2000), against 0.8 at quality
+#: 92 for a noisy photo. No channel is averaged. ``docs/presets.md`` §7.4 has the measurements.
+_JPEG = {"quality": 98, "subsampling": 0}
+
+
+class PictureKind(StrEnum):
+    """The pictures of one result, each a file."""
+
+    #: image-roll's version and the editor's, pixel on pixel.
+    OURS = "ours"
+    LIGHTROOM = "lightroom"
+    #: The two parts of the difference map: opaque where the score is over 2, and over 5.
+    SEEN = "seen"
+    OVER = "over"
+
+    @property
+    def suffix(self) -> str:
+        return ".jpg" if self in (PictureKind.OURS, PictureKind.LIGHTROOM) else ".png"
+
+    @property
+    def media_type(self) -> str:
+        return "image/jpeg" if self.suffix == ".jpg" else "image/png"
+
+
+def key_of(parts: Iterable[object]) -> str:
+    """One key for everything a result depends on."""
+    return hashlib.sha256(json.dumps([str(part) for part in parts]).encode()).hexdigest()
+
+
+def results_folder(settings: Settings) -> Path:
+    return settings.preset_check / "results"
+
+
+def matching_folder(settings: Settings) -> Path:
+    return settings.preset_check / "matching"
+
+
+def picture_path(settings: Settings, key: str, kind: PictureKind) -> Path:
+    """Where a picture of a result is. ``ValueError`` for a key that is none."""
+    if _KEY.fullmatch(key) is None:
+        raise ValueError(f"{key!r} is no key of a result")
+    return results_folder(settings) / f"{key}.{kind.value}{kind.suffix}"
+
+
+def stored_result(settings: Settings, key: str) -> Result | None:
+    """The result with this key when an earlier check has it whole."""
+    if not all(picture_path(settings, key, kind).is_file() for kind in PictureKind):
+        return None
+    try:
+        text = (results_folder(settings) / f"{key}.json").read_text(encoding="utf-8")
+        result = Result.from_json(json.loads(text))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return result if result.key == key else None
+
+
+def store_result(settings: Settings, key: str, compared: Compared) -> Result:
+    """Write the pictures and then the figures of one comparison."""
+    report, inside = compared.report, compared.inside
+    # Two pixels of the pictures are one that was judged. Odd ones at the edge were not.
+    height, width = 2 * inside.shape[0], 2 * inside.shape[1]
+    # By the one decimal shown, as the verdict is.
+    off = np.round(compared.off, 1)
+    seen = inside & (off > PASS_MARK.median) & (off <= PASS_MARK.p95)
+    over = inside & (off > PASS_MARK.p95)
+    judged = max(1, int(inside.sum()))
+    result = Result(
+        key=key,
+        width=width,
+        height=height,
+        typical=round(report.score.median, 1),
+        worst=round(report.score.p95, 1),
+        judged=round(float(inside.mean()), 3),
+        within=round(1 - float((seen | over).sum()) / judged, 4),
+        seen=round(float(seen.sum()) / judged, 4),
+        over=round(float(over.sum()) / judged, 4),
+        kinds=tuple(
+            KindOff(kind.name, round(kind.median, 1), kind.direction) for kind in report.kinds
+        ),
+        spot=SpotOff(**asdict(report.worst_spot)),
+    )
+    for kind, content in (
+        (PictureKind.OURS, _jpeg(compared.ours[:height, :width])),
+        (PictureKind.LIGHTROOM, _jpeg(compared.theirs[:height, :width])),
+        (PictureKind.SEEN, _mask(seen)),
+        (PictureKind.OVER, _mask(over)),
+    ):
+        _write(picture_path(settings, key, kind), content)
+    figures = results_folder(settings) / f"{key}.json"
+    write_whole(figures, [json.dumps(asdict(result)), "\n"], failure=PresetCheckError)
+    return result
+
+
+def _jpeg(pixels: NDArray[np.uint8]) -> bytes:
+    """A JPEG that says it is sRGB, so every browser shows the colours that were judged."""
+    buffer = io.BytesIO()
+    Image.fromarray(np.ascontiguousarray(pixels)).save(
+        buffer, "JPEG", icc_profile=srgb_profile(), **_JPEG
+    )
+    return buffer.getvalue()
+
+
+def _mask(where: NDArray[np.bool_]) -> bytes:
+    """A picture that is opaque there and clear elsewhere. The page gives it its colour."""
+    pixels = np.zeros((*where.shape, 2), dtype=np.uint8)
+    pixels[where, 1] = 255
+    buffer = io.BytesIO()
+    Image.fromarray(pixels).save(buffer, "PNG", optimize=True)
+    return buffer.getvalue()
+
+
+def _write(path: Path, content: bytes) -> None:
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        with temporary.open("wb") as file:
+            file.write(content)
+            file.flush()
+            os.fsync(file.fileno())
+        temporary.replace(path)
+    except OSError as error:
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
+        raise PresetCheckError(
+            f"{path} cannot be written: {error.strerror}.",
+            hint="Check that the disk has space and that this user can write to the folder.",
+        ) from error
+
+
+def drop_unused(settings: Settings, results: Collection[str], matching: Collection[str]) -> None:
+    """Remove the results and matching LUTs with other keys. Anything else in there stays."""
+    with suppress(OSError):
+        for path in list(results_folder(settings).iterdir()):
+            named = _OURS.fullmatch(path.name)
+            if named and named[1] not in results and not path.is_dir():
+                path.unlink(missing_ok=True)
+        for path in list(matching_folder(settings).iterdir()):
+            if _KEY.fullmatch(path.name) and path.name not in matching and not path.is_symlink():
+                shutil.rmtree(path, ignore_errors=True)

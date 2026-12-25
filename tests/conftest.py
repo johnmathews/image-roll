@@ -14,7 +14,7 @@ from image_roll.analysis.model_passes import (
     required_files,
 )
 from image_roll.analysis.models import not_ready
-from image_roll.config import ENV_MODELS_DIR, Settings
+from image_roll.config import ENV_DARKTABLE_CLI, ENV_MODELS_DIR, Settings
 
 REQUIRE_TOOLS = os.environ.get("IMAGE_ROLL_REQUIRE_TOOLS") == "1"
 
@@ -45,12 +45,17 @@ def settings(tmp_path: Path) -> Settings:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Skip tests that need exiftool when it is absent, and those that need the real models.
+    """Skip the tests that need exiftool, darktable or the real models when those are absent.
 
     With ``IMAGE_ROLL_REQUIRE_TOOLS=1`` (set in CI) the exiftool tests run anyway and fail,
     so a missing tool can never turn into a silently skipped check. The model tests are
-    opt-in: they skip unless the models are fetched (:func:`models_skip_reason`).
+    opt-in: they skip unless the models are fetched (:func:`models_skip_reason`). So is the
+    test on the real darktable, a program of 640 MB that CI does not install.
     """
+    if shutil.which(os.environ.get(ENV_DARKTABLE_CLI, "").strip() or "darktable-cli") is None:
+        for item in items:
+            if "requires_darktable" in item.keywords:
+                item.add_marker(pytest.mark.skip(reason="darktable is not installed"))
     models = models_skip_reason()
     if models is not None:
         for item in items:

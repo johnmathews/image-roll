@@ -23,7 +23,6 @@ from __future__ import annotations
 import contextlib
 import errno
 import fcntl
-import hashlib
 import os
 import re
 import shutil
@@ -46,6 +45,7 @@ from image_roll.catalogue.store import Catalogue
 from image_roll.catalogue.xmp import generated_sidecars
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
+from image_roll.readback import sha256_from_storage
 
 #: Who the event log names for every change the archive makes.
 ACTOR = "archive"
@@ -239,12 +239,12 @@ def verify_library_copy(settings: Settings, record: FileRecord) -> Path:
 
 
 def sha256_of(path: Path) -> str:
-    """The SHA-256 of a file's bytes, as the catalogue writes it."""
-    digest = hashlib.sha256()
-    with path.open("rb") as reader:
-        while chunk := reader.read(_CHUNK):
-            digest.update(chunk)
-    return digest.hexdigest()
+    """The SHA-256 of a file's bytes, as the catalogue writes it.
+
+    Read from the dataset, not from this machine's memory (#73): the archive removes a
+    file from ``30_done`` and the close removes an inbox original on this answer.
+    """
+    return sha256_from_storage(path)
 
 
 # --- one roll ------------------------------------------------------------------------------

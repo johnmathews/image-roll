@@ -20,6 +20,7 @@ ENV_MODELS_DIR = "IMAGE_ROLL_MODELS_DIR"
 ENV_ANALYSIS_THREADS = "IMAGE_ROLL_ANALYSIS_THREADS"
 ENV_EXIFTOOL = "IMAGE_ROLL_EXIFTOOL"
 ENV_IMMICH_GO = "IMAGE_ROLL_IMMICH_GO"
+ENV_DARKTABLE_CLI = "IMAGE_ROLL_DARKTABLE_CLI"
 ENV_IMMICH_SERVER = "IMAGE_ROLL_IMMICH_SERVER"
 ENV_IMMICH_API_KEY = "IMAGE_ROLL_IMMICH_API_KEY"
 ENV_NTFY_URL = "IMAGE_ROLL_NTFY_URL"
@@ -101,6 +102,8 @@ class Settings:
     analysis_threads: int = DEFAULT_ANALYSIS_THREADS
     exiftool: str = "exiftool"
     immich_go: str = "immich-go"
+    #: The RAW engine. ``image_roll.render.engine`` takes one version of it only (ADR-0032).
+    darktable_cli: str = "darktable-cli"
     immich_server: str | None = None
     # Never shown in a repr, a log line or an error message.
     immich_api_key: str | None = field(default=None, repr=False)
@@ -152,6 +155,7 @@ class Settings:
             analysis_threads=_analysis_threads(source),
             exiftool=source.get(ENV_EXIFTOOL, "").strip() or "exiftool",
             immich_go=source.get(ENV_IMMICH_GO, "").strip() or "immich-go",
+            darktable_cli=source.get(ENV_DARKTABLE_CLI, "").strip() or "darktable-cli",
             immich_server=source.get(ENV_IMMICH_SERVER, "").strip() or None,
             immich_api_key=source.get(ENV_IMMICH_API_KEY, "").strip() or None,
             ntfy_url=source.get(ENV_NTFY_URL, "").strip() or None,
@@ -195,7 +199,7 @@ class Settings:
 
     @property
     def progress_dir(self) -> Path:
-        """One JSON file per running ingest or analysis, for the app (``docs/ingest.md`` §9).
+        """One JSON file per running ingest, analysis or render (``docs/ingest.md`` §9).
 
         Beside the catalogue, so on local disk when the catalogue is moved there. It is
         no pipeline folder: the first run that writes progress makes it.
@@ -214,11 +218,53 @@ class Settings:
 
     @property
     def previews(self) -> Path:
+        """Every derived image, renders included (``image_roll.preview_cache``)."""
         return self.cull / "previews"
+
+    @property
+    def render_scratch(self) -> Path:
+        """The RAW engine's work folder: a copy of one RAW file, its settings and its log.
+
+        Beside the catalogue, so on local disk when the catalogue is moved there. It holds
+        nothing a render needs again, and every run starts by emptying it.
+        """
+        return self.catalogue_db.parent / "render-scratch"
+
+    @property
+    def heavy_work_lock(self) -> Path:
+        """The file that keeps a render and an analysis apart (``image_roll.heavy_work``).
+
+        It sits beside the catalogue for the reason :meth:`promote_lock` gives.
+        """
+        return self.catalogue_db.parent / ".heavy-work.lock"
 
     @property
     def weights_file(self) -> Path:
         return self.cull / "weights.json"
+
+    @property
+    def presets(self) -> Path:
+        """What the preset check reads, put there by hand (``docs/presets.md`` §7).
+
+        The person's own data, and read-only for every command. It is no pipeline folder:
+        nothing makes it.
+        """
+        return self.photos_root / "presets"
+
+    @property
+    def preset_raws(self) -> Path:
+        """Copies of the RAW files that were exported."""
+        return self.presets / "lightroom"
+
+    @property
+    def preset_exports(self) -> Path:
+        """The editor's exports, one folder per preset."""
+        return self.presets / "lightroom-exports"
+
+    @property
+    def preset_check(self) -> Path:
+        """What the preset check found, for the app's Presets page. All of it can be made again."""
+        return self.cull / "preset-check"
 
     @property
     def outbox(self) -> Path:

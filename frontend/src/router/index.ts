@@ -38,6 +38,8 @@ export const router = createRouter({
       component: () => import('@/views/ShotView.vue'),
       props: true,
     },
+    // No preset or photo is named in the address: a name may hold a dot or a slash.
+    { path: '/presets', name: 'presets', component: () => import('@/views/PresetsView.vue') },
     { path: '/profile', name: 'profile', component: () => import('@/views/ProfileView.vue') },
     { path: '/settings', name: 'settings', component: () => import('@/views/SettingsView.vue') },
     { path: '/:path(.*)*', name: 'missing', component: () => import('@/views/NotFoundView.vue') },
@@ -115,6 +117,7 @@ export async function logOut(on: Router = router): Promise<void> {
 }
 
 const PAGE_TITLES: Partial<Record<string, string>> = {
+  presets: copy.presets.title,
   profile: copy.account.profile,
   settings: copy.account.settings,
 }

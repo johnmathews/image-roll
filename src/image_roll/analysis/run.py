@@ -89,6 +89,7 @@ from image_roll.catalogue.models import (
 )
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
+from image_roll.heavy_work import analysis_turn
 from image_roll.progress.record import Phase
 from image_roll.progress.writer import Progress
 
@@ -173,7 +174,9 @@ def analyse_roll(
     a model pass needs and is missing or the wrong size, an unusable tuning file
     or a preview cache that cannot be written. All but the last are raised before
     any image is opened. So is the ``ValueError`` for passes whose names clash, or
-    a pass that reads a shared result no pass before it gives.
+    a pass that reads a shared result no pass before it gives. While a render runs, a
+    :class:`~image_roll.heavy_work.BusyError` is raised before anything is read: the server
+    has the memory for one of the two.
 
     The cheap ``signals`` are measured in one pass over the roll. Each of
     ``model_signals``, model signals and signal passes, then takes a pass of its
@@ -191,17 +194,18 @@ def analyse_roll(
     report = Progress() if progress is None else progress
     report.start(Phase.ANALYSING)
     try:
-        summary = _analyse(
-            settings,
-            catalogue,
-            roll_name,
-            signals,
-            model_signals,
-            look_alikes,
-            open_model,
-            raw_decoder,
-            report,
-        )
+        with analysis_turn(settings):
+            summary = _analyse(
+                settings,
+                catalogue,
+                roll_name,
+                signals,
+                model_signals,
+                look_alikes,
+                open_model,
+                raw_decoder,
+                report,
+            )
     except BaseException as error:
         report.fail(error)
         raise
@@ -338,22 +342,17 @@ def _analyse(
         max_distance=tuning.similar_distance,
         min_similarity=tuning.look_alike_similarity,
     )
-    # Sharpness ranks on the scale of the whole roll, not of one group (ADR-0025), and the
-    # subject's on a scale of the roll's subjects.
-    scales = roll_scales(_candidate(draft) for draft in by_shot.values())
-    groups: list[AnalysisGroupDraft] = []
-    for group in grouped:
-        members = [by_shot[shot_id] for shot_id in group.shot_ids]
-        rankings = rank_group([_candidate(member) for member in members], tuning, scales)
-        groups.append(
-            AnalysisGroupDraft(
-                kind=group.kind,
-                shots=tuple(
-                    _ranked(member, ranking)
-                    for member, ranking in zip(members, rankings, strict=True)
-                ),
-            )
+    drafts = [[by_shot[shot_id] for shot_id in group.shot_ids] for group in grouped]
+    ranked = rank_roll([[_candidate(draft) for draft in members] for members in drafts], tuning)
+    groups = [
+        AnalysisGroupDraft(
+            kind=group.kind,
+            shots=tuple(
+                _ranked(draft, ranking) for draft, ranking in zip(members, rankings, strict=True)
+            ),
         )
+        for group, members, rankings in zip(grouped, drafts, ranked, strict=True)
+    ]
 
     photo_groups = len(groups)
     # A video sits alone in a group after the photos' groups: the table gives every row a
@@ -378,6 +377,55 @@ def _analyse(
     )
     catalogue.record_event(ROLL_ANALYSED, actor=ACTOR, roll_id=roll.id, detail=summary.detail())
     return summary
+
+
+def rank_roll(groups: Sequence[Sequence[Candidate]], tuning: Tuning) -> list[list[ShotRanking]]:
+    """Rank every group of a roll's photos, in the order given. The one place a roll is ranked.
+
+    ``groups`` is the whole roll, never a part: sharpness ranks on the scale of the
+    roll, not of one group (ADR-0025), and the subject's on a scale of the roll's
+    subjects.
+    """
+    scales = roll_scales(candidate for members in groups for candidate in members)
+    return [rank_group(members, tuning, scales) for members in groups]
+
+
+@dataclass(frozen=True, slots=True)
+class StoredRanking:
+    """An analysed roll ranked from its stored readings. Nothing of it is stored yet."""
+
+    #: The groups of photos, and each video's group of its own, which is never ranked.
+    groups: tuple[AnalysisGroup, ...]
+    videos: tuple[AnalysisGroup, ...]
+    #: One per photo shot, group by group.
+    rankings: tuple[ShotRanking, ...]
+
+
+def rank_stored_roll(catalogue: Catalogue, roll: Roll, tuning: Tuning) -> StoredRanking:
+    """Rank an analysed roll with ``tuning`` from its stored readings, and store nothing.
+
+    The re-rank stores these rankings and the tuning preview shows them, so a slider's
+    preview is what saving it gives.
+    """
+    video_ids = {shot.id for shot in catalogue.list_shots(roll.id) if shot.shape is ShotShape.VIDEO}
+    groups: list[AnalysisGroup] = []
+    videos: list[AnalysisGroup] = []
+    for group in catalogue.list_analysis_groups(roll.id):
+        is_video = any(result.shot_id in video_ids for result in group.shots)
+        (videos if is_video else groups).append(group)
+    # The roll's scales are rebuilt from the stored raw values, so no image is opened.
+    ranked = rank_roll(
+        [
+            [Candidate(shot.shot_id, shot.signals, shot.proxy_digest) for shot in group.shots]
+            for group in groups
+        ],
+        tuning,
+    )
+    return StoredRanking(
+        groups=tuple(groups),
+        videos=tuple(videos),
+        rankings=tuple(ranking for rankings in ranked for ranking in rankings),
+    )
 
 
 def rerank_roll(
@@ -405,30 +453,17 @@ def rerank_roll(
             hint=f"Analyse it first: image-roll analyse {roll.name}",
         )
     tuning: Tuning = load_tuning(settings.weights_file, _tuned(signals))
-    shots = catalogue.list_shots(roll.id)
-    video_ids = {shot.id for shot in shots if shot.shape is ShotShape.VIDEO}
-    groups: list[AnalysisGroup] = []
-    posters: list[AnalysisGroup] = []
-    for group in catalogue.list_analysis_groups(roll.id):
-        is_video = any(result.shot_id in video_ids for result in group.shots)
-        (posters if is_video else groups).append(group)
-    candidates = [
-        [Candidate(shot.shot_id, shot.signals, shot.proxy_digest) for shot in group.shots]
-        for group in groups
-    ]
-    # The roll's scales are rebuilt from the stored raw values, so no image is opened.
-    scales = roll_scales(candidate for members in candidates for candidate in members)
-    rankings: list[ShotRanking] = []
-    for members in candidates:
-        rankings += rank_group(members, tuning, scales)
-    catalogue.update_rankings(roll.id, rankings)
-    no_preview = sum(1 for group in groups for shot in group.shots if not shot.has_preview)
-    videos_no_poster = sum(1 for group in posters for shot in group.shots if not shot.has_preview)
+    ranked = rank_stored_roll(catalogue, roll, tuning)
+    catalogue.update_rankings(roll.id, ranked.rankings)
+    no_preview, videos_no_poster = (
+        sum(1 for group in groups for shot in group.shots if not shot.has_preview)
+        for groups in (ranked.groups, ranked.videos)
+    )
     summary = _summary(
         roll,
-        shots,
-        rankings,
-        groups=len(groups),
+        catalogue.list_shots(roll.id),
+        ranked.rankings,
+        groups=len(ranked.groups),
         no_preview=no_preview,
         videos_no_poster=videos_no_poster,
     )

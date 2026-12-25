@@ -774,6 +774,7 @@ def test_analysis_writes_only_to_the_cache_the_tuning_file_and_the_catalogue(
     analyse_roll(settings, catalogue, ROLL, model_signals=(), look_alikes=None)
 
     assert {entry.name for entry in settings.cull.iterdir()} == {
+        settings.heavy_work_lock.name,
         "catalogue.db",
         "previews",
         "weights.json",

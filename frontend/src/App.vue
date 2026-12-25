@@ -68,9 +68,11 @@ const screen = computed(() =>
 const currentRoll = computed(() =>
   typeof route.params.name === 'string' ? route.params.name : null,
 )
-/** The account page on screen, if any (mockup 261213-account-settings-profile). */
+/** The page on screen that is no roll, if any: the shell marks its row. */
 const page = computed(() =>
-  route.name === 'profile' ? 'profile' : route.name === 'settings' ? 'settings' : null,
+  route.name === 'presets' || route.name === 'profile' || route.name === 'settings'
+    ? route.name
+    : null,
 )
 /** True when the roll in the store is the one on screen, loaded. */
 const onRoll = computed(
@@ -132,6 +134,7 @@ function stepRoll(by: 1 | -1): void {
 }
 
 const toRollList = (): void => void router.push({ name: 'rolls' })
+const toPresets = (): void => void router.push({ name: 'presets' })
 const toProfile = (): void => void router.push({ name: 'profile' })
 const toSettings = (): void => void router.push({ name: 'settings' })
 
@@ -272,6 +275,7 @@ const sections = computed(() =>
       leaveLarge: () => sheet.closeLarge(),
       rollList: toRollList,
       shortcuts: () => (sheetOpen.value = true),
+      openPresets: toPresets,
       openProfile: toProfile,
       openSettings: toSettings,
     },

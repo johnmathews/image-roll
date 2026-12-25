@@ -17,7 +17,6 @@ from __future__ import annotations
 import io
 import logging
 import os
-import re
 import zipfile
 from collections.abc import Mapping, Sequence
 from contextlib import suppress
@@ -40,6 +39,8 @@ from image_roll.analysis.subject import MASK_EDGE, SUBJECT_MASK
 from image_roll.catalogue.models import FileKind, FileRecord, Roll
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
+from image_roll.originals import locate_original
+from image_roll.preview_cache import cache_file
 
 # Teach Pillow to open HEIC and HEIF. Pillow picks a decoder from a file's content.
 pillow_heif.register_heif_opener()
@@ -56,15 +57,14 @@ class ProxySize(StrEnum):
 EDGES: dict[ProxySize, int] = {ProxySize.THUMBNAIL: 640, ProxySize.PREVIEW: 2048}
 _QUALITY: dict[ProxySize, int] = {ProxySize.THUMBNAIL: 80, ProxySize.PREVIEW: 85}
 
-#: Part of every cache path. Raise it when the way proxies are made changes.
+#: The previews' area of the cache (``preview_cache``). Raise it when the way proxies are made
+#: changes.
 CACHE_VERSION = "v1"
 
 NO_PHOTO_FILE = "This shot has no photo file to preview."
 
 #: A video's poster is its first frame at or after this many seconds (ADR-0021).
 POSTER_SECONDS = 1.0
-
-_SHA256 = re.compile(r"[0-9a-f]{64}")
 
 logger = logging.getLogger("image_roll.analysis")
 
@@ -75,15 +75,7 @@ def cache_path(settings: Settings, roll_name: str, source_sha256: str, size: Pro
     The key is the source file's content, which never changes once the file is
     in the inbox, so an entry never goes stale.
     """
-    return _cache_file(settings, roll_name, source_sha256, f"{size.value}.jpg")
-
-
-def _cache_file(settings: Settings, roll_name: str, source_sha256: str, suffix: str) -> Path:
-    if _SHA256.fullmatch(source_sha256) is None:
-        raise ValueError(
-            f"cache key {source_sha256!r} is not a sha256 checksum (64 lower-case hex digits)"
-        )
-    return settings.previews / CACHE_VERSION / roll_name / f"{source_sha256}.{suffix}"
+    return cache_file(settings, CACHE_VERSION, roll_name, source_sha256, f"{size.value}.jpg")
 
 
 def proxy_path(
@@ -259,8 +251,8 @@ def ensure_proxies(
         thumbnail = cache_path(settings, roll.name, record.sha256, ProxySize.THUMBNAIL)
         if not rebuild and preview.is_file() and thumbnail.is_file():
             return Proxies(record, preview, thumbnail, reused=True)
-        original = settings.inbox / roll.name / record.rel_path
         try:
+            original = _original(settings, roll, record)
             large, profile = _decode(original, record.kind, raw_decoder)
         except Exception as error:
             # Any failure to decode one file is that file's problem, whatever the decoder
@@ -276,6 +268,22 @@ def ensure_proxies(
             _write_jpeg(image, path, _QUALITY[size], profile, f"{roll.name}/{record.rel_path}")
         return Proxies(record, preview, thumbnail, reused=False)
     return NoPreview(" ".join(failures))
+
+
+def _original(settings: Settings, roll: Roll, record: FileRecord) -> Path:
+    """The file to look at: the one in the roll's inbox folder, or where it has moved to.
+
+    The inbox comes first whatever the row's stage, and a link there is followed:
+    ``scripts/measure_models.py`` links a closed roll's files into a scratch inbox.
+    Raises ``FileNotFoundError`` when the file is gone.
+    """
+    in_roll = settings.inbox / roll.name / record.rel_path
+    if in_roll.exists():
+        return in_roll
+    path = locate_original(settings, roll.name, record).path
+    if path is None:
+        raise FileNotFoundError(record.rel_path)
+    return path
 
 
 def _decode(
@@ -377,10 +385,10 @@ type OverlayParts = Mapping[str, NDArray[Any]]
 def overlay_cache_path(settings: Settings, roll_name: str, source_sha256: str) -> Path:
     """Where the overlay of the shot seen through the file with this checksum lives.
 
-    The proxies' key (:func:`cache_path`): the file sits beside the shot's previews, so whatever
-    removes them by checksum (the close, a roll's removal) removes it too.
+    The proxies' key (:func:`cache_path`): the file sits beside the shot's previews, and the
+    close and a roll's removal remove both by ``preview_cache``'s rule.
     """
-    return _cache_file(settings, roll_name, source_sha256, OVERLAY_SUFFIX)
+    return cache_file(settings, CACHE_VERSION, roll_name, source_sha256, OVERLAY_SUFFIX)
 
 
 def overlay_path(settings: Settings, catalogue: Catalogue, shot_id: int) -> Path | None:

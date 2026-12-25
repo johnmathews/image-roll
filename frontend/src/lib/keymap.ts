@@ -23,7 +23,7 @@ export interface Keycap {
 /** One way to press a shortcut: one keycap, or a sequence read with "then" between its steps. */
 export type KeyWay = readonly Keycap[]
 
-export type GroupId = 'moving' | 'deciding' | 'viewing' | 'going' | 'app'
+export type GroupId = 'moving' | 'deciding' | 'viewing' | 'going' | 'presets' | 'app'
 
 export type ShortcutId =
   | 'nextShot'
@@ -49,6 +49,16 @@ export type ShortcutId =
   | 'nextRoll'
   | 'previousRoll'
   | 'search'
+  | 'presetPhotoNext'
+  | 'presetPhotoPrevious'
+  | 'presetMove'
+  | 'presetFlip'
+  | 'presetSplit'
+  | 'presetMap'
+  | 'presetSpot'
+  | 'presetZoom'
+  | 'presetFit'
+  | 'presetPan'
   | 'shortcuts'
   | 'commands'
   | 'theme'
@@ -109,6 +119,14 @@ export const CAPS = {
   r: { k: 'R' },
   c: { k: 'C' },
   s: { k: 'S' },
+  f: { k: 'F' },
+  w: { k: 'W' },
+  plus: { k: '+', name: 'Plus' },
+  minus: { k: '−', name: 'Minus' },
+  shiftLeft: { k: '⇧←', name: 'Shift Left arrow' },
+  shiftRight: { k: '⇧→', name: 'Shift Right arrow' },
+  shiftUp: { k: '⇧↑', name: 'Shift Up arrow' },
+  shiftDown: { k: '⇧↓', name: 'Shift Down arrow' },
   enter: { k: '⏎', name: 'Enter', words: 'return' },
   esc: { k: 'Esc', words: 'escape' },
   question: { k: '?', name: 'Question mark' },
@@ -126,7 +144,7 @@ export function paletteCap(): Keycap {
   return mac ? { k: '⌘K', name: 'Command K' } : { k: 'Ctrl K', name: 'Control K' }
 }
 
-const GROUPS: readonly GroupId[] = ['moving', 'deciding', 'viewing', 'going', 'app']
+const GROUPS: readonly GroupId[] = ['moving', 'deciding', 'viewing', 'going', 'presets', 'app']
 
 /** Every row of the map, in the sheet's order. */
 export function shortcutList(context: KeymapContext): Shortcut[] {
@@ -265,6 +283,61 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
       label: copy.search.title,
       note: copy.search.note,
       ways: [[CAPS.slash]],
+    },
+    // The Presets page (mockup 261223-preset-comparison, C). Some of these keys do other things
+    // on a roll: the two never show together (brand-design.md §10, call 100).
+    {
+      id: 'presetPhotoNext',
+      group: 'presets',
+      label: copy.presets.actions.next,
+      ways: [[CAPS.l], [CAPS.right]],
+    },
+    {
+      id: 'presetPhotoPrevious',
+      group: 'presets',
+      label: copy.presets.actions.previous,
+      ways: [[CAPS.h], [CAPS.left]],
+    },
+    {
+      id: 'presetMove',
+      group: 'presets',
+      label: copy.presets.actions.preset,
+      ways: [[CAPS.j], [CAPS.k], [CAPS.down], [CAPS.up]],
+    },
+    {
+      id: 'presetFlip',
+      group: 'presets',
+      label: copy.presets.actions.flip,
+      note: notes.hold,
+      ways: [[CAPS.f]],
+    },
+    {
+      id: 'presetSplit',
+      group: 'presets',
+      label: copy.presets.actions.split,
+      ways: [[CAPS.s]],
+    },
+    { id: 'presetMap', group: 'presets', label: copy.presets.actions.map, ways: [[CAPS.d]] },
+    {
+      id: 'presetSpot',
+      group: 'presets',
+      label: copy.presets.actions.spot,
+      note: notes.spot,
+      ways: [[CAPS.w]],
+    },
+    {
+      id: 'presetZoom',
+      group: 'presets',
+      label: copy.presets.actions.zoom,
+      ways: [[CAPS.plus], [CAPS.minus]],
+    },
+    { id: 'presetFit', group: 'presets', label: copy.presets.actions.fit, ways: [[CAPS.zero]] },
+    {
+      id: 'presetPan',
+      group: 'presets',
+      label: copy.presets.actions.pan,
+      note: notes.zoomed,
+      ways: [[CAPS.shiftLeft], [CAPS.shiftRight], [CAPS.shiftUp], [CAPS.shiftDown]],
     },
     {
       id: 'shortcuts',

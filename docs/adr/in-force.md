@@ -1,6 +1,6 @@
 # Decisions in force
 
-**Status:** active. **Last updated:** 2026-12-19. **Last verified:** 2026-12-19 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
+**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-23 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
 
 > Purpose
 >
@@ -96,3 +96,17 @@
 - The aesthetic score comes from NIMA (Inception-ResNet-v2, AVA), which agreed with John on 8 of 10 pairs, at a modest weight. No public ONNX file exists, so image-roll hosts its own export in the release `models-2026-12-18`, 0.16 s a photo on the guest. CC-BY-NC-SA-4.0 weights, PolyForm-Noncommercial-1.0.0 code: non-commercial only. (0029)
 
 - **In force:** 0021, 0025, 0026, 0027, 0028, 0029
+
+## 8. Rendering and edits
+
+- An edit list is identified by the SHA-256 of the original it was made on, and a render by that checksum and its recipe. Neither is tied to a shot, a file row or a roll, so retiring a roll deletes no edit list. Cached render files can be rebuilt and are never the only copy of anything. The render cache is built ([render.md](../render.md) §2). The edit list is not: the Edit view (#14) designs its table. (0031)
+
+- darktable, pinned at 5.8.0 with one full, explicit recipe, renders RAW files to a 16-bit TIFF. image-roll's own code applies the LUTs to it, and rawpy stays for previews. An engine upgrade means a refit of the matching LUT. Renders run one at a time and never beside an analysis. On the guest this recipe took about 30 s a photo inside a limit of 2200 MB, and the review app stayed quick, so the memory is enough. Applying a LUT to a roll's photos is not built yet (#94). ([render.md](../render.md).) (0032)
+
+- One recipe renders every camera's RAW files: twelve modules, lens correction among them, with empty parameters where darktable works the settings out from the file. Its automatic presets are off and its resource level is pinned. A render's identity is a hash of the recipe, the options and the engine's version, so any change makes another render and needs a refit of the matching LUT. ([render.md](../render.md) §3.) (0033)
+
+- A matching LUT holds for one camera make and model and one recipe, and a record beside it says which. A third of the photos is kept out of the fit by a rule that looks at no result: first those exported with a preset, then the lowest checksums. Only those are judged, whole but for the outer 1% and what the export lacks beside it, at about 1,000 pixels on the long side. The mark is a median CIEDE2000 of 2 and a 95th percentile of 5, for every photo. The first five real presets, measured on 2026-12-25, do not pass. ([matching.md](../matching.md).) (0034)
+
+- `image-roll presets check` judges the presets exported from Lightroom and keeps its results as files in `10_cull/preset-check/`, each named by a hash of what it was made from. The app's Presets page only reads them. The catalogue holds nothing of this. The exports and RAW copies in `presets/` are a person's own, and no command writes there. ([presets.md](../presets.md) §7.) (0035)
+
+- **In force:** 0031, 0032, 0033, 0034, 0035

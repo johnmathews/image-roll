@@ -1,0 +1,143 @@
+<!-- @dsCard group="Shell" height=2940 subtitle="Each preset’s verdict, and one photo of it compared in one place" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PresetsScreen — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .stack { display: grid; gap: var(--space-5); }
+  .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3) var(--space-6); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  .dim { color: var(--ink-secondary); }
+  .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-secondary { border-color: var(--control-border); }
+  .btn:hover:not(:disabled), .btn[aria-pressed="true"] { background: var(--tile); }
+  .btn[aria-pressed="true"] { border-color: var(--control-border); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
+  /* VerdictTag. */
+  .verdict { display: inline-flex; align-items: center; height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); white-space: nowrap; }
+  .verdict[data-verdict="passes"] { background: var(--ink); color: var(--on-ink); }
+  .verdict[data-verdict="fails"] { background: var(--canvas); border: 1px solid var(--control-border); color: var(--ink); }
+  .verdict-none { color: var(--ink-secondary); white-space: nowrap; }
+  /* ScoreMeter. */
+  .meter { display: grid; gap: var(--space-1); }
+  .meter-top { display: flex; justify-content: space-between; }
+  .meter-track { position: relative; height: 4px; border-radius: var(--radius-sm); background: var(--control-border); }
+  .meter-fill { position: absolute; inset: 0 auto 0 0; border-radius: var(--radius-sm); background: var(--ink); }
+  .meter-limit { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); box-shadow: 0 0 0 2px var(--canvas); }
+  /* ComparisonView: both pictures in one box, one on top of the other. */
+  .cmp { display: grid; gap: var(--space-3); min-width: 0; }
+  .cmp-single { display: grid; gap: var(--space-1); width: 100%; max-width: 900px; }
+  .cmp-photo { position: relative; aspect-ratio: 3 / 2; overflow: hidden; border-radius: var(--radius-xs); cursor: pointer; }
+  .cmp-photo > svg, .cmp-map > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .cmp-photo.is-split { cursor: ew-resize; }
+  .is-split .cmp-lightroom { clip-path: inset(0 calc(100% - var(--split)) 0 0); }
+  .cmp-divider { position: absolute; inset: 0 auto; left: calc(var(--split) - 1px); width: 2px; background: var(--ink); box-shadow: 0 0 0 1px var(--canvas); }
+  .cmp-tag { position: absolute; bottom: var(--space-2); left: var(--space-2); display: inline-flex; align-items: center; height: 18px; padding: 0 var(--space-1-5); border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); }
+  .cmp-tag.at-right { left: auto; right: var(--space-2); }
+  .cmp-none { position: absolute; inset: 0; display: grid; place-content: center; box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--radius-xs); color: var(--ink-secondary); }
+  .cmp-map { position: absolute; inset: 0; background: var(--canvas); }
+  .cmp-map > .grey { filter: grayscale(1); opacity: 0.4; }
+  .cmp-map .seen { fill: var(--control-border); }
+  .cmp-map .over { fill: var(--ink); }
+  .cmp-legend, .cmp-legend ul { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); }
+  .cmp-legend li { display: flex; align-items: center; gap: var(--space-1-5); }
+  .cmp-chip { width: 16px; height: 12px; box-sizing: border-box; border: 1px solid var(--ink); border-radius: var(--radius-xs); background: var(--canvas); }
+  .cmp-chip[data-step="seen"] { background: var(--control-border); }
+  .cmp-chip[data-step="over"] { background: var(--ink); }
+  .cmp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-2); }
+  .cmp-tools .btn { padding: 0 var(--space-2); }
+  .cmp-zoom { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+  .wslider input[type="range"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 28px; margin: 0; background: transparent; cursor: pointer; }
+  .wslider input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: var(--radius-sm); background: linear-gradient(to right, var(--ink-secondary) calc(var(--f) * (100% - 10px) + 5px), var(--control-border) calc(var(--f) * (100% - 10px) + 5px)); }
+  .wslider input[type="range"]::-moz-range-track { height: 4px; border-radius: var(--radius-sm); background: var(--control-border); }
+  .wslider input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 10px; height: 20px; margin-top: -8px; box-sizing: border-box; border: 2px solid var(--canvas); border-radius: var(--radius-sm); background: var(--ink); }
+  .wslider input[type="range"]::-moz-range-thumb { width: 10px; height: 20px; box-sizing: border-box; border: 2px solid var(--canvas); border-radius: var(--radius-sm); background: var(--ink); }
+  .wslider input[type="range"]:focus-visible { outline: none; }
+  .wslider input[type="range"]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  @media (max-width: 639px) {
+    .btn kbd { display: none; }
+    .btn { height: 36px; }
+    .cmp-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+    .cmp-tools .btn { padding: 0 var(--space-1); }
+    .cmp-zoom { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, auto) 28px; }
+    .wslider input[type="range"] { height: 44px; }
+    .cmp-nav { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+    .cmp-nav .btn { flex: 1; min-width: 0; padding: 0 var(--space-1-5); }
+  }
+  @media (min-width: 640px) { .cmp-nav { display: none; } }
+  /* PresetsScreen. */
+  .screen { background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--line); }
+  .head-title { margin-right: auto; }
+  .counts { display: flex; flex-wrap: wrap; gap: var(--space-0-5) var(--space-4); color: var(--ink-secondary); }
+  .counts b { color: var(--ink); }
+  .viewer { display: grid; gap: var(--space-3); padding: var(--space-4) var(--space-5) var(--space-6); }
+  .picker { display: grid; gap: var(--space-1-5); }
+  .pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+  .pick-h { width: 52px; color: var(--ink-secondary); }
+  .pick .btn { gap: var(--space-1-5); padding: 0 var(--space-2); }
+  .view-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+  .view-file { margin-left: var(--space-3); font-weight: 400; color: var(--ink-secondary); }
+  .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4) var(--space-6); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+  .facts section, .note { display: grid; gap: var(--space-2); align-content: start; max-width: 60ch; }
+  .note { gap: var(--space-1); }
+  .fact-h { color: var(--ink-secondary); }
+  .kinds { display: grid; gap: var(--space-1); }
+  .kinds dd { display: flex; justify-content: space-between; gap: var(--space-2); }
+  .items { display: grid; gap: var(--space-0-5); }
+  .items li { padding-left: var(--space-4); }
+  .items li::before { content: "•"; display: inline-block; width: 12px; margin-left: -12px; color: var(--ink-secondary); }
+  .scale { display: grid; gap: var(--space-0-5); }
+  .scale > div { display: grid; grid-template-columns: 56px 1fr; gap: var(--space-2); }
+  .keys { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); }
+  .key { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; color: var(--ink-secondary); }
+  .key kbd + kbd { margin-left: calc(-1 * var(--space-0-5)); }
+  .msg { display: grid; gap: var(--space-1); max-width: 60ch; padding: var(--space-3) var(--space-4) var(--space-4); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+  .msg code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+  .notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-8); padding: var(--space-4) var(--space-5); border-top: 1px solid var(--line); }
+  .pad { padding: var(--space-5); }
+  @media (max-width: 999px) { .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  /* On a phone the photo comes first and the picker after its tools. */
+  @media (max-width: 639px) {
+    .head { padding: var(--space-3); gap: var(--space-2) var(--space-3); }
+    .counts { order: 3; width: 100%; gap: var(--space-0-5) var(--space-3); }
+    .viewer { padding: var(--space-3); }
+    .picker { order: 2; }
+    .facts { order: 3; }
+    .facts, .notes { grid-template-columns: minmax(0, 1fr); }
+    .pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2) var(--space-1); }
+    .pick-h { grid-column: 1 / -1; }
+    .pick .btn { justify-content: space-between; }
+    .keys { display: none; }
+    .pad, .notes { padding: var(--space-3); }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<defs><radialGradient id="ph-vignette" cx=".5" cy=".5" r=".72"><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".42"/></radialGradient></defs>
+<symbol id="ph-c1" viewBox="0 0 300 200"><defs><linearGradient id="c6a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2846"/><stop offset=".45" stop-color="#75587a"/><stop offset=".74" stop-color="#e08e60"/><stop offset="1" stop-color="#f7d096"/></linearGradient><linearGradient id="c6b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a7391"/><stop offset=".25" stop-color="#3d4864"/><stop offset="1" stop-color="#111827"/></linearGradient><radialGradient id="c6c"><stop offset="0" stop-color="#fff1cf" stop-opacity=".95"/><stop offset=".35" stop-color="#ffc98a" stop-opacity=".55"/><stop offset="1" stop-color="#ffb070" stop-opacity="0"/></radialGradient><filter id="c6d" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="3"/></filter></defs><rect width="300" height="119" fill="url(#c6a)"/><circle cx="214" cy="112" r="52" fill="url(#c6c)"/><circle cx="214" cy="113" r="6.5" fill="#fff5dc"/><g filter="url(#c6d)" opacity=".6"><ellipse cx="78" cy="38" rx="74" ry="6" fill="#39345a"/><ellipse cx="226" cy="60" rx="62" ry="4.5" fill="#b3627c"/><ellipse cx="140" cy="78" rx="46" ry="3.5" fill="#d98a72"/></g><path d="M300 118 L300 109 C272 103 250 110 236 118 Z" fill="#6d6583"/><rect y="118" width="300" height="82" fill="url(#c6b)"/><g fill="#ffd8a4" opacity=".75"><ellipse cx="214" cy="123" rx="27" ry="1.5"/><ellipse cx="212" cy="131" rx="19" ry="1.6"/><ellipse cx="216" cy="141" rx="13" ry="1.7"/><ellipse cx="211" cy="154" rx="8" ry="1.9"/></g><path d="M-2 126 C28 109 82 105 122 115 C150 123 172 132 192 142 L-2 152 Z" fill="#222a3d"/><g transform="translate(96 110) scale(1)"><path d="M-7 1 L-4.6 -44 L4.6 -44 L7 1 Z" fill="#f0e9dd"/><rect x="-5.7" y="-27" width="11.4" height="8.5" fill="#b33a2e"/><path d="M0 1 L0 -44 L4.6 -44 L7 1 Z" fill="#000" opacity=".24"/><rect x="-6.2" y="-50.5" width="12.4" height="6.5" fill="#1d1f29"/><path d="M-5.4 -50.5 L0 -58.5 L5.4 -50.5 Z" fill="#1d1f29"/><circle cx="0" cy="-47.2" r="2.3" fill="#fff0b8"/><path d="M8 -4 h14 v5 h-14 Z" fill="#d9d0c2"/><path d="M7 -4 l8 -5 l8 5 Z" fill="#7a3a31"/></g><path d="M0 201 L0 166 C38 149 92 160 142 172 C192 184 252 177 300 158 L300 201 Z" fill="#0c0f17"/><g stroke="#0c0f17" stroke-width="1.6" stroke-linecap="round" fill="none"><path d="M22 160 q-3 -11 2 -17 M30 158 q1 -9 6 -13 M61 157 q-4 -9 -1 -16 M250 172 q-2 -10 4 -17 M262 169 q2 -9 7 -12 M281 163 q-3 -8 1 -14"/></g><rect width="300" height="200" fill="url(#ph-vignette)"/></symbol>
+<symbol id="ph-ours" viewBox="0 0 300 200"><use href="#ph-c1" width="300" height="200"/><rect width="300" height="200" fill="#7a5a2c" opacity=".16"/></symbol>
+<symbol id="ph-seen" viewBox="0 0 300 200"><path d="M0 0h300v70c-60 18-120-8-180 6S30 92 0 84z"/><path d="M0 150c70-14 150 10 300-6v56H0z"/></symbol>
+<symbol id="ph-over" viewBox="0 0 300 200"><path d="M60 0h120c10 24-22 44-58 40S52 22 60 0z"/><path d="M196 168c34-10 70-4 104 0v32h-96c-14-10-18-26-8-32z"/></symbol>
+</svg>
+<div class="stack"><div class="eg-block"><p class="eg caption">A preset that fails</p>
+<div class="screen"><header class="head"><div class="head-title"><p class="dim caption">Presets</p><h1 class="title-1">lightroom-exports</h1><p class="dim caption">Checked on 2026-12-24 at 14:02</p></div><ul class="counts caption"><li><b class="title-3">3</b> presets</li><li><b class="title-3">1</b> passes</li><li><b class="title-3">1</b> fails</li><li><b class="title-3">1</b> not finished</li></ul><button class="btn btn-secondary label" type="button">Check for new results</button></header><div class="viewer"><div class="picker"><div class="pick" role="group" aria-label="Presets"><span class="pick-h caption">Presets</span><button class="btn label" type="button" aria-pressed="false">No preset<span class="caption dim">13 of 15</span></button><button class="btn label" type="button" aria-pressed="false">Warm evening<span class="caption dim">Passes</span></button><button class="btn label" type="button" aria-pressed="true">Faded green<span class="caption dim">Fails</span></button><button class="btn label" type="button" aria-pressed="false">Clean sky<span class="caption dim">Export missing</span></button></div><div class="pick" role="group" aria-label="Photos"><span class="pick-h caption">Photos</span><button class="btn code" type="button" aria-pressed="true">DSCF4103<span class="caption dim">Fails</span></button><button class="btn code" type="button" aria-pressed="false">DSCF4112<span class="caption dim">Passes</span></button></div></div><div class="view-title"><h2 class="title-1">Faded green<span class="view-file">DSCF4103</span></h2><span class="verdict label-small" data-verdict="fails">Fails</span></div><div class="cmp"><div class="cmp-single"><figure class="cmp-photo"><svg class="" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-ours"/></svg><figcaption class="cmp-tag code-small">image-roll</figcaption></figure><div class="cmp-nav"><button class="btn btn-secondary label" type="button" disabled>Previous photo</button><span class="caption dim">1 of 2</span><button class="btn btn-secondary label" type="button">Next photo</button></div></div><div class="cmp-tools" role="group" aria-label="View"><button class="btn btn-secondary label" type="button" aria-pressed="false">Show Lightroom<kbd>F</kbd></button><button class="btn btn-quiet label" type="button" aria-pressed="false">Split<kbd>S</kbd></button><button class="btn btn-quiet label" type="button" aria-pressed="false">Difference map<kbd>D</kbd></button><span class="cmp-zoom"><button class="btn btn-quiet label" type="button">Worst spot<kbd>W</kbd></button><button class="btn btn-quiet label" type="button">Zoom in<kbd>+</kbd></button><button class="btn btn-quiet label" type="button" disabled>Zoom out<kbd>−</kbd></button><button class="btn btn-quiet label" type="button" disabled>Fit<kbd>0</kbd></button><span class="caption dim">1×</span></span></div></div><div class="facts"><section><h3 class="fact-h caption">Score</h3><div class="meter"><p class="meter-top"><span>Typical</span><span class="code">2.6</span></p><div class="meter-track" aria-hidden="true"><span class="meter-fill" style="width:26%"></span><i class="meter-limit" style="left:20%"></i></div><p class="caption dim">Visible at a glance · over the limit of 2. Half of the photo differs by no more than this.</p></div><div class="meter"><p class="meter-top"><span>Worst spots</span><span class="code">6.5</span></p><div class="meter-track" aria-hidden="true"><span class="meter-fill" style="width:65%"></span><i class="meter-limit" style="left:50%"></i></div><p class="caption dim">Another colour · over the limit of 5. 95% of the photo differs by no more than this.</p></div><p class="caption dim">With no preset this photo has 0.7 and 1.8: it passes. The preset is the cause.</p></section><section><h3 class="fact-h caption">Where it differs</h3><dl class="kinds"><div><dt>Greens</dt><dd><span class="caption dim">image-roll is redder</span><span class="code">4.2</span></dd></div><div><dt>Yellows</dt><dd><span class="caption dim">image-roll is redder and paler</span><span class="code">3.1</span></dd></div><div><dt>Greys</dt><dd><span class="caption dim"></span><span class="code">0.6</span></dd></div></dl><p class="caption dim">The typical score of each kind of colour, the furthest off first.</p></section><section class="note"><h3 class="label">What the scores leave out</h3><ul class="items"><li>Off in both pictures, because a LUT can’t hold them: Clarity, Texture, Dehaze, Grain, vignetting, sharpening and noise reduction.</li><li>Copied only roughly, because they depend on the photo: Highlights, Shadows, Whites, Blacks, Auto and masks.</li><li>Not copied: a preset’s camera profile and its white balance in Kelvin.</li></ul><p>A preset that uses the first group looks different in Lightroom, also when it passes here.</p></section></div></div><footer class="keys"><span class="key caption"><kbd>L</kbd><kbd>H</kbd>Photo</span><span class="key caption"><kbd>J</kbd><kbd>K</kbd>Preset</span><span class="key caption"><kbd>F</kbd>Switch, or hold to look</span><span class="key caption"><kbd>S</kbd>Split</span><span class="key caption"><kbd>D</kbd>Difference map</span><span class="key caption"><kbd>W</kbd>Worst spot</span><span class="key caption"><kbd>+</kbd><kbd>−</kbd><kbd>0</kbd>Zoom</span><span class="key caption"><kbd>⇧←</kbd><kbd>⇧→</kbd>Move when zoomed</span><span class="key caption"><kbd>/</kbd>Search</span><span class="key caption"><kbd>⌘K</kbd>Commands</span></footer></div>
+</div><div class="eg-block"><p class="eg caption">A photo with no export</p>
+<div class="screen"><header class="head"><div class="head-title"><p class="dim caption">Presets</p><h1 class="title-1">lightroom-exports</h1><p class="dim caption">Checked on 2026-12-24 at 14:02</p></div><ul class="counts caption"><li><b class="title-3">3</b> presets</li><li><b class="title-3">1</b> passes</li><li><b class="title-3">1</b> fails</li><li><b class="title-3">1</b> not finished</li></ul><button class="btn btn-secondary label" type="button">Check for new results</button></header><div class="viewer"><div class="picker"><div class="pick" role="group" aria-label="Presets"><span class="pick-h caption">Presets</span><button class="btn label" type="button" aria-pressed="false">No preset<span class="caption dim">13 of 15</span></button><button class="btn label" type="button" aria-pressed="false">Warm evening<span class="caption dim">Passes</span></button><button class="btn label" type="button" aria-pressed="false">Faded green<span class="caption dim">Fails</span></button><button class="btn label" type="button" aria-pressed="true">Clean sky<span class="caption dim">Export missing</span></button></div><div class="pick" role="group" aria-label="Photos"><span class="pick-h caption">Photos</span><button class="btn code" type="button" aria-pressed="false">DSCF4103<span class="caption dim">Passes</span></button><button class="btn code" type="button" aria-pressed="true">DSCF4112<span class="caption dim">Export missing</span></button></div></div><div class="view-title"><h2 class="title-1">Clean sky<span class="view-file">DSCF4112</span></h2><span class="verdict-none caption">Export missing</span></div><div class="cmp"><div class="cmp-single"><div class="cmp-photo"><p class="cmp-none">No export</p></div><div class="cmp-nav"><button class="btn btn-secondary label" type="button" disabled>Previous photo</button><span class="caption dim">1 of 2</span><button class="btn btn-secondary label" type="button">Next photo</button></div></div><div class="cmp-tools" role="group" aria-label="View"><button class="btn btn-secondary label" type="button" aria-pressed="false" disabled>Show Lightroom<kbd>F</kbd></button><button class="btn btn-quiet label" type="button" aria-pressed="false" disabled>Split<kbd>S</kbd></button><button class="btn btn-quiet label" type="button" aria-pressed="false" disabled>Difference map<kbd>D</kbd></button><span class="cmp-zoom"><button class="btn btn-quiet label" type="button" disabled>Worst spot<kbd>W</kbd></button><button class="btn btn-quiet label" type="button" disabled>Zoom in<kbd>+</kbd></button><button class="btn btn-quiet label" type="button" disabled>Zoom out<kbd>−</kbd></button><button class="btn btn-quiet label" type="button" disabled>Fit<kbd>0</kbd></button><span class="caption dim">1×</span></span></div></div><div class="facts"><section><h3 class="label">DSCF4112 has no export with Clean sky</h3><p>Export DSCF4112 with this preset, or take its RAW copy out.</p></section><section class="note"><h3 class="label">What the scores leave out</h3><ul class="items"><li>Off in both pictures, because a LUT can’t hold them: Clarity, Texture, Dehaze, Grain, vignetting, sharpening and noise reduction.</li><li>Copied only roughly, because they depend on the photo: Highlights, Shadows, Whites, Blacks, Auto and masks.</li><li>Not copied: a preset’s camera profile and its white balance in Kelvin.</li></ul><p>A preset that uses the first group looks different in Lightroom, also when it passes here.</p></section></div></div></div>
+</div><div class="eg-block"><p class="eg caption">Before the first check</p>
+<div class="screen"><header class="head"><div class="head-title"><p class="dim caption">Presets</p><h1 class="title-1">lightroom-exports</h1></div><button class="btn btn-secondary label" type="button">Check for new results</button></header><div class="pad"><section class="msg"><p class="label">No results yet</p><ul class="items"><li>Export the chart and your 15 RAW photos from Lightroom with no preset.</li><li>Export the chart and the same 2 photos with each preset.</li><li>Copy <code>lightroom-exports</code> to the server, and the folder with the RAW files beside it.</li></ul><p>Then run the preset check on the server. Every step is in docs/presets.md, §2 and §7.</p></section></div><div class="notes"><section class="note"><h3 class="label">What the scores mean</h3><p>A score says how far apart two colours look.</p><dl class="scale"><div><dt class="code">under 1</dt><dd>No difference to the eye</dd></div><div><dt class="code">1 to 2</dt><dd>Just visible, side by side</dd></div><div><dt class="code">2 to 5</dt><dd>Visible at a glance</dd></div><div><dt class="code">over 5</dt><dd>Another colour</dd></div></dl><p>A photo passes when both hold:</p><ul class="items"><li>Typical is 2 or less. Half of the photo differs by no more than Typical.</li><li>Worst spots is 5 or less. 95% of the photo differs by no more than Worst spots.</li></ul><p class="caption dim">The measure is CIEDE2000.</p></section><section class="note"><h3 class="label">What the scores leave out</h3><ul class="items"><li>Off in both pictures, because a LUT can’t hold them: Clarity, Texture, Dehaze, Grain, vignetting, sharpening and noise reduction.</li><li>Copied only roughly, because they depend on the photo: Highlights, Shadows, Whites, Blacks, Auto and masks.</li><li>Not copied: a preset’s camera profile and its white balance in Kelvin.</li></ul><p>A preset that uses the first group looks different in Lightroom, also when it passes here.</p></section></div></div>
+</div></div>
+<script></script>
+</body>
+</html>

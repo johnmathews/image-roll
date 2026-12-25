@@ -81,6 +81,7 @@ function makeRouter(): Router {
       { path: '/', name: 'home', component: Blank },
       { path: '/login', name: 'login', component: Blank },
       { path: '/rolls/:name', name: 'sheet', component: Blank },
+      { path: '/presets', name: 'presets', component: Blank },
       { path: '/profile', name: 'profile', component: Blank },
       { path: '/settings', name: 'settings', component: Blank },
     ],
@@ -154,7 +155,10 @@ afterEach(() => {
 })
 
 describe('the account’s rows', () => {
-  async function rows(props: { page: 'profile' | 'settings' | null; canLogOut: boolean }) {
+  async function rows(props: {
+    page: 'presets' | 'profile' | 'settings' | null
+    canLogOut: boolean
+  }) {
     const router = makeRouter()
     await router.push(`/rolls/${ROLL}`)
     const wrapper = mount(AccountRows, { props, global: { plugins: [router] } })
@@ -163,14 +167,16 @@ describe('the account’s rows', () => {
     return { wrapper, router }
   }
 
-  it('lists Profile, Settings and Log out in a navigation named Account', async () => {
+  it('lists Presets, Profile, Settings and Log out in a navigation named Account', async () => {
     const { wrapper } = await rows({ page: null, canLogOut: true })
     expect(wrapper.find('nav').attributes('aria-label')).toBe('Account')
     expect(wrapper.findAll('li').map((item) => item.text())).toEqual([
+      'Presets',
       'Profile',
       'Settings',
       'Log out',
     ])
+    expect(wrapper.find('a[href="/presets"]').exists()).toBe(true)
     expect(wrapper.find('a[href="/profile"]').exists()).toBe(true)
     expect(wrapper.find('a[href="/settings"]').exists()).toBe(true)
     expect(wrapper.find('[aria-current]').exists()).toBe(false)
@@ -179,11 +185,18 @@ describe('the account’s rows', () => {
   it('marks the page that is open as the current page', async () => {
     const { wrapper } = await rows({ page: 'settings', canLogOut: true })
     expect(wrapper.find('[aria-current="page"]').text()).toBe('Settings')
+    // The fill of the row on screen: nothing else on the row may take it away.
+    expect(wrapper.find('[aria-current="page"]').classes()).toContain('bg-tile')
+    expect(wrapper.find('[aria-current="page"]').classes()).not.toContain('bg-transparent')
   })
 
   it('has no Log out on a server with no login', async () => {
     const { wrapper } = await rows({ page: null, canLogOut: false })
-    expect(wrapper.findAll('li').map((item) => item.text())).toEqual(['Profile', 'Settings'])
+    expect(wrapper.findAll('li').map((item) => item.text())).toEqual([
+      'Presets',
+      'Profile',
+      'Settings',
+    ])
   })
 
   it('logs out at once, with no question, and shows the login screen', async () => {

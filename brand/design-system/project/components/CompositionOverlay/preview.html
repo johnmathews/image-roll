@@ -77,6 +77,9 @@
   .is-phone .ov-bar .btn { height: 36px; }
   .is-phone .ov-bar .btn::after { content: ""; position: absolute; inset: -8px 0; }
   .is-phone kbd { display: none; }
+  .is-phone .shot-nav { display: flex; gap: var(--space-2); align-items: center; margin-top: var(--space-3); padding: 0 var(--space-3); }
+  .is-phone .shot-nav .btn { flex: 1; height: 36px; border-color: var(--control-border); }
+  .is-phone .shot-nav span { flex: none; color: var(--ink-secondary); }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 </style>
 </head>
@@ -173,7 +176,7 @@
 <div class="panel"><h2 class="detail-h caption">Reasons</h2><ul class="reasons-list"><li><button class="btn reason-btn is-focus" type="button" aria-pressed="false" aria-label="Subject cut off, show the subject mask">Subject cut off<span class="then caption">Show</span><kbd>S</kbd></button></li><li><button class="btn reason-btn" type="button" aria-pressed="true" aria-label="Flat depth, hide the depth">Flat depth<span class="then caption">Hide</span><kbd>D</kbd></button></li><li class="reason-plain">Soft</li></ul></div>
 </div>
 
-<div class="eg-block is-phone"><p class="eg caption">On a phone, 390px: three buttons under the photo</p>
+<div class="eg-block is-phone"><p class="eg caption">On a phone, 390px: three buttons under next and previous</p>
 <figure class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" preserveAspectRatio="none" role="img" aria-label="Shot 31, DSCF4136"><use href="#night-street"/></svg></div>
 <svg class="ov" viewBox="0 0 300 200" preserveAspectRatio="none" aria-hidden="true" focusable="false">
 <path class="halo" d="M180 72 L188 73 L192 78 L190 84 L186 85 L198 89 L205 94 L207 113 L202 115 L199 100 L198 120 L194 159 L186 160 L183 125 L177 125 L174 160 L166 159 L162 120 L161 100 L158 115 L153 113 L155 94 L162 89 L174 85 L170 84 L168 78 L172 73 Z"/><path class="ink" d="M180 72 L188 73 L192 78 L190 84 L186 85 L198 89 L205 94 L207 113 L202 115 L199 100 L198 120 L194 159 L186 160 L183 125 L177 125 L174 160 L166 159 L162 120 L161 100 L158 115 L153 113 L155 94 L162 89 L174 85 L170 84 L168 78 L172 73 Z"/>
@@ -181,6 +184,7 @@
 <div class="ov-tags" aria-hidden="true"><span class="tag code-small" style="left:51%;top:calc(36% - 22px)">Subject</span></div>
 <ul class="sr-only"><li>The subject mask. It meets no edge.</li></ul>
 <span class="tag code-small tag-formats">RAW+JPG</span></figure>
+<div class="shot-nav"><button class="btn label" type="button">Previous shot</button><span class="caption">1 of 4</span><button class="btn label" type="button">Next shot</button></div>
 <div class="ov-bar" role="group" aria-label="Overlay"><span class="ov-bar-h caption">Overlay</span><button class="btn label" type="button" aria-pressed="false">Objects<kbd>O</kbd></button><button class="btn label" type="button" aria-pressed="true">Subject mask<kbd>S</kbd></button><button class="btn label" type="button" aria-pressed="false">Depth<kbd>D</kbd></button></div>
 <div class="ov-legend"><div class="legend caption"><p class="legend-h caption-strong">Subject mask</p><ul><li><svg class="sample" viewBox="0 0 28 10" aria-hidden="true"><path class="halo" d="M2 5 H26"/><path class="ink" d="M2 5 H26"/></svg><span>The subject, as the analysis sees it</span></li></ul><p class="note">The subject meets no edge.</p></div><p class="caption ov-why">The overlay explains the score. It keeps and skips nothing.</p></div>
 </div>

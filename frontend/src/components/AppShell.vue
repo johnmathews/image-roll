@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * What every screen sits in (components/AppShell/README.md): the roll list and the account's
- * three rows beside the sheet at 1000px and wider, and a top bar below that, with the roll list,
+ * rows beside the sheet at 1000px and wider, and a top bar below that, with the roll list,
  * search and the commands one press away; the rows then sit at the foot of the Rolls screen. The
  * shell fills the window. Below 640px each control of the top bar takes presses over the bar's
  * 44px. The side column's foot lists "/ Search" and "⌘K Commands", each a button drawn as a
@@ -26,8 +26,8 @@ defineProps<{
   status: 'loading' | 'ready' | 'failed'
   /** The figures of each roll whose analysis runs. */
   analysing?: Record<string, Figures>
-  /** The account page on screen, if any: its row is marked. */
-  page?: 'profile' | 'settings' | null
+  /** The page that is no roll on screen, if any: its row is marked. */
+  page?: 'presets' | 'profile' | 'settings' | null
   /** True on a server that asks for a login: only then is Log out a row. */
   canLogOut?: boolean
 }>()

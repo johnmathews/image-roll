@@ -13,6 +13,7 @@ A small solid tag over a photo: the analysis's suggestion, the shot's file forma
 | Suggested skip | `canvas`, `ink`, `code-small` | Top left | The analysis found a clear failure: closed eyes, a blurred subject, an exact duplicate |
 | Formats | `canvas`, `ink`, `code-small` | Bottom left | The shot's files, joined by a plus sign: "RAW+JPG", "RAW", "JPG", "HEIC", "HEIC+MOV" |
 | Length | `canvas`, `ink`, `code-small` | Bottom right | A video's length: "0:42" |
+| Version | `canvas`, `ink`, `code-small` | Bottom left, or both corners with the split | Whose version the ComparisonView shows: "image-roll", "Lightroom", "Difference map" |
 | Play disc | 30px, `canvas`, `radius-full`, the triangle glyph | Centre | This shot is a video |
 
 - A RAW file from any camera reads "RAW". A rendered file reads its own format. A video reads its container and resolution: "MOV 4K".

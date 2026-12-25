@@ -1,6 +1,6 @@
 # Development
 
-**Status:** active. **Last updated:** 2026-12-18. **Last verified:** 2026-12-18 ([CI workflow](../.github/workflows/ci.yml) runs the same commands; the settings table read against `src/`). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`, `scripts/check_docs.py`, `scripts/measure_models.py`, `scripts/convert_candidates.py`.
+**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-18 ([CI workflow](../.github/workflows/ci.yml) runs the same commands; the settings table read against `src/`). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`, `scripts/check_docs.py`, `scripts/measure_models.py`, `scripts/convert_candidates.py`.
 
 > Purpose
 >
@@ -53,9 +53,10 @@ CI runs them in these jobs:
 | `image.yml` | `publish` | on a push to `main`: builds the image, asks its health endpoint, and only then pushes it to `ghcr.io/johnmathews/image-roll` |
 
 1. Coverage must stay at or above the floor in `pyproject.toml` (`fail_under`). `pytest --cov` and `coverage report` both fail under it.
-2. Tests marked `requires_exiftool` skip when exiftool is absent. Set `IMAGE_ROLL_REQUIRE_TOOLS=1` to make them fail instead, as CI does.
+2. Tests marked `requires_exiftool` skip when exiftool is absent. Set `IMAGE_ROLL_REQUIRE_TOOLS=1` to make them fail instead, as CI does. The one test marked `requires_darktable` skips when darktable is absent, whatever that variable says: CI does not install it. To run it, set `IMAGE_ROLL_DARKTABLE_CLI` to the `darktable-cli` of darktable 5.8.0 ([runbook.md](runbook.md) §3.2).
 3. A merge to `main` needs the checks named `checks`, `Front end` and `End-to-end`. A check's name is its job's `name`, so those three names stay as they are. `ci.yml` takes no `paths` filter: a filtered workflow does not start on a pull request that misses the filter, its checks never report, and the merge waits for ever. `image.yml` has one because `Build` is not required.
 4. Tests run in parallel, in any order. A test keeps its files under `tmp_path`, binds port 0 when it needs a port, and shares nothing with another test.
+5. A test never sets a limit on the clock's time, which a busy machine stretches. It compares processor time, as `test_the_card_is_the_same_for_the_same_seed_and_small` does, or how the time grows with the input, as the markdown parser's test in `search.spec.ts` does.
 
 ## 3. Settings
 
@@ -67,6 +68,7 @@ CI runs them in these jobs:
 | `IMAGE_ROLL_ANALYSIS_THREADS` | the intra-op threads of each model session analysis opens, a whole number of 1 or more. Analysis runs one model at a time ([analysis.md](analysis.md) §4.1) | `2` |
 | `IMAGE_ROLL_EXIFTOOL` | exiftool binary | `exiftool` |
 | `IMAGE_ROLL_IMMICH_GO` | immich-go binary | `immich-go` |
+| `IMAGE_ROLL_DARKTABLE_CLI` | the `darktable-cli` of darktable 5.8.0, for `image-roll render`. Any other version is refused ([render.md](render.md)) | `darktable-cli` |
 | `IMAGE_ROLL_IMMICH_SERVER` | Immich server URL | none |
 | `IMAGE_ROLL_IMMICH_API_KEY` | Immich API key | none |
 | `IMAGE_ROLL_NTFY_URL` | ntfy topic URL. Ingest posts a summary there, and the daily sweep posts one when it deleted files or something failed | none |
@@ -112,7 +114,8 @@ The rule is [ADR-0012](adr/0012-follow-the-latest-stable.md)'s: image-roll runs 
 1. **Dependabot** ([dependabot.yml](../.github/dependabot.yml)) checks the `uv`, `npm` (`frontend/`), `github-actions` and `docker` ecosystems every week. It opens one grouped pull request per ecosystem, at most two open at a time per ecosystem.
 2. **The weekly tool check** ([tool-versions.yml](../.github/workflows/tool-versions.yml)) covers what Dependabot cannot read: the immich-go version and its checksums, the exiftool tag and commit, and the Playwright image tag. It runs `python3 scripts/check_tool_versions.py`, which compares each pin with the latest stable release and prints one line per pin. When any pin is behind, the workflow opens one issue titled `Pinned tools are behind their latest stable release`, or rewrites that issue's body if it is still open. Run the script by hand for the same answer. `--selftest` proves the comparison offline.
 3. **Where each pin lives.** immich-go, the uv image, the Node image and exiftool are in the `Dockerfile`. exiftool is also in `ci.yml` (`EXIFTOOL_TAG` and `EXIFTOOL_SHA`). Node is also in `frontend/.node-version`. A bump of exiftool changes the tag and the commit SHA together, in both files, and the build checks the SHA against the tag (`git ls-remote https://github.com/exiftool/exiftool refs/tags/<tag>`).
-4. **Playwright moves with its image.** The `e2e-shard` job runs in `mcr.microsoft.com/playwright:v<version>-noble@sha256:...`, and `<version>` must equal `@playwright/test` in `frontend/package-lock.json`. Dependabot bumps the package and not the image, so its pull request fails the job's first step until the image tag and digest change in the same commit. Take the digest from `docker buildx imagetools inspect mcr.microsoft.com/playwright:v<version>-noble`.
+4. **darktable does not follow the latest.** Its version is in `src/image_roll/render/recipe.py` and moves only with a refit of the matching LUT ([ADR-0032](adr/0032-darktable-renders-raw-files.md)), so the weekly check leaves it out.
+5. **Playwright moves with its image.** The `e2e-shard` job runs in `mcr.microsoft.com/playwright:v<version>-noble@sha256:...`, and `<version>` must equal `@playwright/test` in `frontend/package-lock.json`. Dependabot bumps the package and not the image, so its pull request fails the job's first step until the image tag and digest change in the same commit. Take the digest from `docker buildx imagetools inspect mcr.microsoft.com/playwright:v<version>-noble`.
 
 ## 8. Keep the docs true
 

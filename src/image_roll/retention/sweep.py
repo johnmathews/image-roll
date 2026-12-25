@@ -15,7 +15,8 @@ The rules above every other:
 
 One run does three things in order: it closes every roll that is ready to be
 closed, it deletes what is due, and it retires every roll that has nothing left
-to do. A failure on one roll or one file is reported and the run goes on.
+to do, with its cached previews and renders. A failure on one roll or one file is
+reported and the run goes on.
 ``docs/promote-upload.md`` section 15 has the steps and what a crash after each leaves.
 """
 
@@ -43,6 +44,8 @@ from image_roll.catalogue.models import (
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
+from image_roll.preview_cache import drop_roll, what_was_left
+from image_roll.readback import drop_cache
 from image_roll.upload.archive import library_lock
 from image_roll.upload.close import CloseResult, close_roll, set_aside_file, set_aside_folder
 
@@ -290,6 +293,11 @@ def sweep(
                     retire_failed.append(Failure(roll.name, str(error)))
                 else:
                     retired.append(roll.name)
+                    # Nothing reads a retired roll's previews and renders again, and nothing
+                    # later would remove them: a render is about 200 MB.
+                    left = what_was_left(drop_roll(settings, roll.name), roll.name)
+                    if left is not None:
+                        problems.append(left)
 
     return SweepResult(
         dry_run=dry_run,
@@ -478,6 +486,7 @@ def _remove(settings: Settings, due: DeletableFile, *, dry_run: bool) -> Outcome
             read = os.fstat(handle.fileno())
             if not stat.S_ISREG(read.st_mode) or not _same(status, read):
                 raise _Refused(f"{path} changed while it was being checked. It was left.")
+            drop_cache(handle.fileno())
             digest = hashlib.sha256()
             while chunk := handle.read(_CHUNK):
                 digest.update(chunk)
@@ -721,7 +730,9 @@ def report(result: SweepResult) -> list[str]:
     ]
     if dry:
         lines.extend(f"Would close roll {name}." for name in result.closable)
-    lines.extend(each.message for each in result.closed)
+    for closed in result.closed:
+        lines.append(closed.message)
+        lines.extend(f"Warning: {warning}" for warning in closed.warnings)
     lines.extend(f"Could not close roll {each.roll}: {each.error}" for each in result.close_failed)
 
     gone = [each for each in result.files if each.outcome is not Outcome.LEFT]

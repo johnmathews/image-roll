@@ -1,0 +1,140 @@
+"""The pictures a page shows hold the colours that were judged."""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image, ImageCms
+
+from image_roll.lut.colour import delta_e, is_srgb
+from image_roll.lut.matching import find_photos, read_matching
+from image_roll.lut.validate import Compared, compare_exports
+from image_roll.presets.files import (
+    PictureKind,
+    key_of,
+    matching_folder,
+    picture_path,
+    store_result,
+    stored_result,
+)
+from image_roll.render.recipe import RECIPE
+from image_roll.render.run import AREA, OUTSIDE
+from tests.lut.scenes import Floats
+from tests.presets.support import Shoot
+
+
+@pytest.fixture(scope="module")
+def compared(finished: Shoot) -> Compared:
+    """P2 with no preset, compared once more."""
+    settings = finished.settings
+    (cube,) = matching_folder(settings).glob("*/*.cube")
+    photos = find_photos(settings.preset_raws, settings.previews / AREA / OUTSIDE, RECIPE.identity)
+    photo = next(each for each in photos if each.name == "P2")
+    export = settings.preset_exports / "no-preset" / "P2.tif"
+    (found,) = compare_exports(photo, [(export, None)], read_matching(cube))
+    assert isinstance(found, Compared)
+    return found
+
+
+def as_a_browser_shows(path: Path) -> Floats:
+    """The pixels after the picture's own profile, on a screen that is sRGB."""
+    with Image.open(path) as picture:
+        profile = picture.info["icc_profile"]
+        assert is_srgb(profile)
+        shown = ImageCms.profileToProfile(
+            picture.convert("RGB"),
+            ImageCms.ImageCmsProfile(io.BytesIO(profile)),
+            ImageCms.createProfile("sRGB"),
+        )
+        assert shown is not None
+        return np.asarray(shown, dtype=np.float64) / 255
+
+
+def averaged(picture: Floats) -> Floats:
+    """As the judge averages before it compares."""
+    return (picture[::2, ::2] + picture[1::2, ::2] + picture[::2, 1::2] + picture[1::2, 1::2]) / 4
+
+
+def test_the_jpegs_have_the_colours_that_were_judged(shoot: Shoot, compared: Compared) -> None:
+    key = key_of(["a test"])
+    result = store_result(shoot.settings, key, compared)
+
+    pictures = {}
+    for kind, judged in (
+        (PictureKind.OURS, compared.ours),
+        (PictureKind.LIGHTROOM, compared.theirs),
+    ):
+        path = picture_path(shoot.settings, key, kind)
+        with Image.open(path) as picture:
+            assert picture.size == (result.width, result.height)
+            assert picture.mode == "RGB"
+        shown = as_a_browser_shows(path)
+        judged_pixels = judged[: result.height, : result.width] / 255
+        off = delta_e(averaged(shown), averaged(judged_pixels))
+        assert np.median(off) < 0.6
+        assert np.percentile(off, 99) < 2
+        # Another curve or colour space would move every colour one way.
+        cast = np.abs((shown - judged_pixels).mean(axis=(0, 1)))
+        assert cast.max() < 0.001
+        pictures[kind] = shown
+
+    halves = [averaged(each) for each in pictures.values()]
+    off = delta_e(halves[0], halves[1])[compared.inside]
+    assert np.median(off) == pytest.approx(result.typical, abs=0.3)
+    assert np.percentile(off, 95) == pytest.approx(result.worst, abs=0.6)
+
+
+def test_the_two_jpegs_lie_pixel_on_pixel(finished: Shoot, compared: Compared) -> None:
+    """The export was shifted by 1.5 pixels. Moved by one pixel, the two agree less."""
+    ours, theirs = compared.ours.astype(int), compared.theirs.astype(int)
+
+    def gap(across: int, down: int) -> float:
+        moved = np.roll(theirs, (down, across), axis=(0, 1))
+        return float(np.abs(ours - moved)[40:-40, 40:-40].mean())
+
+    here = gap(0, 0)
+    assert all(here < gap(*by) for by in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+
+
+def test_the_map_is_where_the_difference_is(shoot: Shoot, compared: Compared) -> None:
+    compared.off[:] = 0
+    compared.off[100:120, 50:100] = 3
+    compared.off[200:210, 50:100] = 5.04  # shown as 5.0, which is not over 5
+    compared.off[300:320, 50:100] = 9
+    compared.off[0, :] = 99  # the border was not judged
+
+    result = store_result(shoot.settings, key_of(["map"]), compared)
+
+    judged = compared.inside.sum()
+    assert result.seen == pytest.approx(1500 / judged, abs=1e-4)
+    assert result.over == pytest.approx(1000 / judged, abs=1e-4)
+    for kind, rows in ((PictureKind.SEEN, (100, 200)), (PictureKind.OVER, (300,))):
+        with Image.open(picture_path(shoot.settings, result.key, kind)) as picture:
+            clear = np.asarray(picture)[..., 1]
+            assert picture.size == (result.width // 2, result.height // 2)
+        assert sorted({row // 100 * 100 for row in np.nonzero(clear)[0]}) == list(rows)
+
+
+def test_a_result_that_is_not_whole_is_not_used(shoot: Shoot, compared: Compared) -> None:
+    settings, key = shoot.settings, key_of(["whole"])
+    result = store_result(settings, key, compared)
+    assert stored_result(settings, key) == result
+
+    figures = picture_path(settings, key, PictureKind.OURS).with_name(f"{key}.json")
+    text = figures.read_text()
+    figures.write_text(text[:40])
+    assert stored_result(settings, key) is None
+    figures.write_text(text.replace(key, key_of(["other"])))
+    assert stored_result(settings, key) is None
+    figures.write_text(text)
+    picture_path(settings, key, PictureKind.SEEN).unlink()
+    assert stored_result(settings, key) is None
+
+
+@pytest.mark.parametrize("key", ["", "../../secret", "A" * 64, "a" * 63, "a" * 64 + "\n"])
+def test_only_a_key_names_a_picture(finished: Shoot, key: str) -> None:
+    with pytest.raises(ValueError, match="no key"):
+        picture_path(finished.settings, key, PictureKind.OURS)

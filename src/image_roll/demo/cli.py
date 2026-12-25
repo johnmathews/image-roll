@@ -13,6 +13,7 @@ from image_roll.config import Settings
 from image_roll.demo import card
 from image_roll.demo.build import DEFAULT_SEED, build_demo_roll
 from image_roll.demo.login import DEMO_PASSWORD, DEMO_USER
+from image_roll.demo.presets import build_demo_presets
 from image_roll.demo.upload import LEFT_OUT, upload_demo_roll
 from image_roll.progress.writer import utc_now
 
@@ -24,7 +25,7 @@ def register(subparsers: Subparsers) -> None:
     parser = subparsers.add_parser(
         "demo-roll",
         help="Build a synthetic roll for development: drawn pictures through the real ingest "
-        "and analysis. Needs no camera file and no exiftool.",
+        "and analysis, and a made-up preset check. Needs no camera file, exiftool or darktable.",
     )
     parser.add_argument(
         "--seed",
@@ -104,6 +105,13 @@ def run_demo_roll(args: argparse.Namespace, settings: Settings) -> int:
             f"Analysed {summary.shots} shots into {summary.groups} groups. "
             f"{summary.no_preview} have no preview. {summary.videos} videos are not scored "
             f"({summary.videos_no_poster} with no poster)."
+        )
+    # --force is for a dataset with real rolls. Its presets are a person's own.
+    checked = None if args.force else build_demo_presets(settings)
+    if checked is not None:
+        print(
+            f"Checked {len(checked.check.presets) - 1} made-up presets for the Presets page, from "
+            f"the photos drawn in {settings.presets}."
         )
     print("Start the API with: image-roll serve")
     print(

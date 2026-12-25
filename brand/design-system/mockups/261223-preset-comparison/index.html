@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preset check: Lightroom beside image-roll</title>
+<meta name="claude:search" content="A design mockup of three layouts for checking how well Lightroom presets convert in a photo review app: an overview of presets with verdicts, two pictures side by side with linked zoom, and one photo switched in place with a split line and a difference map. Live at desktop and phone width, in dark and light themes.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). One question: what the page of the
+  README's "Validation set" is built round. Three options drawn by proto.js, every screen live.
+  pictures.js draws the photos and measures every score. Proposed sizes are --candidate-*
+  properties in proto.css. No colour is new.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-16, 64px);
+    max-width: 1240px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 80ch; }
+  .mockup-head h1, .option h2, .option h3 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .rules { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); max-width: 82ch; }
+  .option { display: grid; gap: var(--space-4, 16px); }
+  .option > p, .option > ul { max-width: 86ch; }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  .stage-h { color: var(--ink-secondary); margin: var(--space-2) 0 0; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+  .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+  .flow { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-3); }
+  .pane { min-width: 0; background: var(--canvas); color: var(--ink); border: 1px solid var(--line);
+          border-radius: var(--radius-lg, 8px); padding: var(--space-3); display: grid; gap: var(--space-2); align-content: start; }
+  .pane-label { color: var(--ink-secondary); margin: 0; }
+  .pane .step { color: var(--ink); margin: 0; }
+  .pc-fit { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+  .pc-fit .pc-device { position: absolute; top: 0; left: 0; }
+  .facts-list { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  table.costs { border-collapse: collapse; width: 100%; }
+  table.costs th, table.costs td { text-align: left; vertical-align: top; padding: var(--space-1-5) var(--space-3) var(--space-1-5) 0; border-bottom: 1px solid var(--line); }
+  table.costs th { color: var(--ink-secondary); font-weight: 400; }
+  .table-wrap { overflow-x: auto; }
+  a { color: var(--ink); text-underline-offset: 3px; }
+  code { font-family: var(--font-mono); font-size: 12px; }
+  kbd.k { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, sans-serif; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @media (max-width: 899px) {
+    .grid2, .flow { grid-template-columns: minmax(0, 1fr); }
+    .grid3 { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+  }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-23 · image-roll · open · issue #94</p>
+    <h1 class="title-1">Preset check: Lightroom beside image-roll</h1>
+    <p class="body">What should the page be built round: the presets, two pictures side by side, or one photo switched in place?</p>
+    <ul class="rules body">
+      <li>The page answers two questions: is this preset good enough to use, and where does it go wrong?</li>
+      <li>Every screen is live. Click one, then use its keys. <a href="try.html">Try one at full size</a>, also on a phone.</li>
+      <li>The pictures are drawn in code. Every score is measured between the two pictures shown.</li>
+      <li>The presets’ names and results are made up. No chart has been through Lightroom yet.</li>
+    </ul>
+  </header>
+
+  <section class="option" id="a" data-recommended aria-labelledby="a-h">
+    <div class="option-head"><h2 class="title-2" id="a-h">A. Presets first</h2><span class="label option-tag">Option A</span></div>
+    <p class="body">Every preset is a row: its verdict, why, and its photos, each half Lightroom and half image-roll. A photo opens large in option C’s view, and Esc comes back.</p>
+    <ul class="facts-list body">
+      <li><strong>Answers best:</strong> is this preset good enough to use?</li>
+      <li><strong>Where it goes wrong:</strong> said in words on the row, and one press away as a picture.</li>
+      <li><strong>Keys:</strong> L and H photo, J and K preset, ⏎ open, Esc back.</li>
+      <li><strong>Cost:</strong> the most to build: a list and a photo view. The pictures in the list are too small to judge by eye. That takes one more press.</li>
+    </ul>
+    <div class="grid2">
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Desktop, 1280px · dark</p><div class="pc-fit"><div data-screen='{"opt": "A", "w": 1280, "h": 860}'>Drawing the pictures…</div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Desktop, 1280px · light</p><div class="pc-fit"><div data-screen='{"opt": "A", "w": 1280, "h": 860}'>Drawing the pictures…</div></div></div>
+    </div>
+    <div class="grid3">
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Phone, 390px · dark</p><div class="pc-fit"><div data-screen='{"opt": "A", "w": 390, "h": 780}'>Drawing the pictures…</div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Phone, 390px · light</p><div class="pc-fit"><div data-screen='{"opt": "A", "w": 390, "h": 780}'>Drawing the pictures…</div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Phone · a photo opened from A</p><div class="pc-fit"><div data-screen='{"opt": "A", "w": 390, "h": 780, "page": "photo", "preset": "green", "file": "DSCF4103"}'>Drawing the pictures…</div></div></div>
+    </div>
+  </section>
+
+  <section class="option" id="b" aria-labelledby="b-h">
+    <div class="option-head"><h2 class="title-2" id="b-h">B. Side by side</h2><span class="label option-tag">Option B</span></div>
+    <p class="body">One photo at a time, Lightroom at the left and image-roll at the right. Zooming or dragging one moves the other.</p>
+    <ul class="facts-list body">
+      <li><strong>Answers best:</strong> what does each version look like?</li>
+      <li><strong>Where it goes wrong:</strong> D draws the difference map in place of image-roll’s picture. W zooms both to the worst spot.</li>
+      <li><strong>Keys:</strong> L and H photo, J and K preset, D map, W worst spot, + − 0 zoom, ⇧ with an arrow moves.</li>
+      <li><strong>Cost:</strong> each picture is half the width. On a phone they stack, so the eye travels, and a small shift in colour is easy to miss. Verdicts are one word each, in the row of presets.</li>
+    </ul>
+    <div class="grid2">
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Desktop, 1280px · dark</p><div class="pc-fit"><div data-screen='{"opt": "B", "w": 1280, "h": 860}'>Drawing the pictures…</div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Desktop, 1280px · light</p><div class="pc-fit"><div data-screen='{"opt": "B", "w": 1280, "h": 860}'>Drawing the pictures…</div></div></div>
+    </div>
+    <div class="grid3">
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Phone, 390px · dark</p><div class="pc-fit"><div data-screen='{"opt": "B", "w": 390, "h": 780}'>Drawing the pictures…</div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Phone, 390px · light</p><div class="pc-fit"><div data-screen='{"opt": "B", "w": 390, "h": 780}'>Drawing the pictures…</div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Phone · the difference map</p><div class="pc-fit"><div data-screen='{"opt": "B", "w": 390, "h": 780, "map": true}'>Drawing the pictures…</div></div></div>
+    </div>
+  </section>
+
+  <section class="option" id="c" aria-labelledby="c-h">
+    <div class="option-head"><h2 class="title-2" id="c-h">C. Same place</h2><span class="label option-tag">Option C</span></div>
+    <p class="body">One photo, large. Press F to switch it to Lightroom’s version, or hold F, or the photo, to look and let go. A split line and the difference map are one key away.</p>
+    <ul class="facts-list body">
+      <li><strong>Answers best:</strong> can I see the difference, and where?</li>
+      <li><strong>Where it goes wrong:</strong> what changes when the picture switches is the difference. D and W as in B.</li>
+      <li><strong>Keys:</strong> as in B, with F switch and S split.</li>
+      <li><strong>Cost:</strong> the two are never whole on screen together. Verdicts are one word each, in the row of presets.</li>
+    </ul>
+    <div class="grid2">
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Desktop, 1280px · dark</p><div class="pc-fit"><div data-screen='{"opt": "C", "w": 1280, "h": 860}'>Drawing the pictures…</div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Desktop, 1280px · light · the split on</p><div class="pc-fit"><div data-screen='{"opt": "C", "w": 1280, "h": 860, "split": true}'>Drawing the pictures…</div></div></div>
+    </div>
+    <div class="grid3">
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Phone, 390px · dark</p><div class="pc-fit"><div data-screen='{"opt": "C", "w": 390, "h": 780}'>Drawing the pictures…</div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">Phone, 390px · light</p><div class="pc-fit"><div data-screen='{"opt": "C", "w": 390, "h": 780}'>Drawing the pictures…</div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Phone · the difference map</p><div class="pc-fit"><div data-screen='{"opt": "C", "w": 390, "h": 780, "map": true}'>Drawing the pictures…</div></div></div>
+    </div>
+  </section>
+
+  <section class="option" aria-labelledby="states-h">
+    <h2 class="title-2" id="states-h">The other states</h2>
+    <div class="grid2">
+      <div class="pane" data-theme="dark"><p class="caption pane-label">Nothing exported yet</p><div class="pc-fit"><div data-screen='{"opt": "A", "w": 1000, "h": 900, "empty": true}'>Drawing the pictures…</div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">A render still running, and a photo with no matching export</p><div class="pc-fit"><div data-screen='{"opt": "A", "w": 1000, "h": 900, "scrollTo": "[data-preset=lamp]"}'>Drawing the pictures…</div></div></div>
+      <div class="pane" data-theme="dark"><p class="caption pane-label">B: the picture still rendering</p><div class="pc-fit"><div data-screen='{"opt": "B", "w": 1000, "h": 760, "preset": "lamp", "file": "DSCF4121"}'>Drawing the pictures…</div></div></div>
+      <div class="pane" data-theme="light"><p class="caption pane-label">B: no matching export</p><div class="pc-fit"><div data-screen='{"opt": "B", "w": 1000, "h": 760, "preset": "sky", "file": "DSCF4112"}'>Drawing the pictures…</div></div></div>
+    </div>
+  </section>
+
+  <section class="option" aria-labelledby="all-h">
+    <h2 class="title-2" id="all-h">Compared</h2>
+    <div class="table-wrap"><table class="costs caption">
+      <thead><tr><th scope="col"></th><th scope="col">A. Presets first</th><th scope="col">B. Side by side</th><th scope="col">C. Same place</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Which presets can I use?</th><td>At a glance, with the reason</td><td>One word per preset</td><td>One word per preset</td></tr>
+        <tr><th scope="row">Can I see the difference?</th><td>In C’s view, one press away</td><td>A large one</td><td>A small one too</td></tr>
+        <tr><th scope="row">Where is it?</th><td>In words, then C’s view</td><td>Map, worst spot, zoom</td><td>Map, worst spot, zoom, switch, split</td></tr>
+        <tr><th scope="row">On a phone</th><td>2 presets on a screen</td><td>Two pictures stacked</td><td>One picture at full width</td></tr>
+        <tr><th scope="row">To build</th><td>The list and C’s view</td><td>One view</td><td>One view</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="option" aria-labelledby="col-h">
+    <h2 class="title-2" id="col-h">Contrast</h2>
+    <ul class="measures caption">
+      <li data-fg="var(--on-ink)" data-bg="var(--ink)" data-min="4.5">Passes, on-ink on ink</li>
+      <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="4.5">Fails, ink on canvas</li>
+      <li data-fg="var(--control-border)" data-bg="var(--canvas)" data-min="3">Fails’ border, and the map’s 2 to 5, on canvas</li>
+      <li data-fg="var(--ink)" data-bg="var(--control-border)" data-min="3">The map’s over 5 beside 2 to 5, and the score on its track</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--canvas)" data-min="4.5">Supporting words</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--tile)" data-min="4.5">A verdict on a pressed preset</li>
+    </ul>
+  </section>
+</main>
+<script>
+  // The tokens are dark first: the page follows the viewer's theme, the panes keep their own.
+  document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+</script>
+<script src="photos.js"></script>
+<script src="pictures.js"></script>
+<script src="proto.js"></script>
+<script>PC.mountAll()</script>
+<script>
+  // Measures: for each <li data-fg data-bg data-min>, the WCAG contrast of the two colours in each
+  // theme, written after the label.
+  (() => {
+    const rgb = (value, scope, theme) => {
+      const probe = document.createElement('span')
+      probe.dataset.theme = theme
+      probe.style.color = value
+      scope.append(probe)
+      const computed = getComputedStyle(probe).color
+      probe.remove()
+      const parts = computed.match(/-?[\d.]+(e-?\d+)?/g).map(Number)
+      return computed.startsWith('color(') ? parts.slice(0, 3).map((c) => c * 255) : parts.slice(0, 3)
+    }
+    const lum = (c3) => c3
+      .map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    for (const li of document.querySelectorAll('.measures li[data-fg]')) {
+      const scope = li.closest('.option') || document.body
+      const min = Number(li.dataset.min || 0)
+      const results = ['light', 'dark'].map((theme) => {
+        const r = ratio(rgb(li.dataset.fg, scope, theme), rgb(li.dataset.bg, scope, theme))
+        return { theme, r, ok: !min || r >= min }
+      })
+      li.dataset.pass = results.every((x) => x.ok) ? 'yes' : 'no'
+      li.append(`: ${results.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.ok ? '' : ' (below ' + min + ':1)'}`).join(', ')}`)
+    }
+  })()
+</script>

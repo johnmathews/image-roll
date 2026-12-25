@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import contextlib
 import errno
-import glob
 import os
 import stat
 from collections.abc import Sequence
@@ -44,6 +43,7 @@ from image_roll.catalogue.models import (
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
+from image_roll.preview_cache import drop_files, what_was_left
 from image_roll.upload.archive import (
     ArchiveError,
     library_file,
@@ -224,7 +224,7 @@ def _close(
     elif renamed:
         missing = _rejects_missing(aside, rejects)
         unlisted = _unlisted(aside, rejects)
-    previews = _drop_previews(settings, roll, rejects)
+    previews = _drop_previews(settings, roll, rejects, warnings)
 
     catalogue.close_roll(roll.id, actor=ACTOR)
     catalogue.record_event(
@@ -446,25 +446,19 @@ def _move_aside(inbox: Path, aside: Path) -> None:
     _flush(inbox.parent)
 
 
-def _drop_previews(settings: Settings, roll: Roll, rejects: Sequence[FileRecord]) -> int:
-    """Remove the cached previews made from the rejected files. Returns how many went.
+def _drop_previews(
+    settings: Settings, roll: Roll, rejects: Sequence[FileRecord], warnings: list[str]
+) -> int:
+    """Remove what was cached for the files not kept, and warn about what had to be left.
 
-    A preview is ``previews/<cache version>/<roll>/<sha256 of its source file>.<size>.jpg``
-    (``image_roll.analysis.preview.cache_path``). The pipeline's parts do not import each
-    other, so the files are found by pattern under ``Settings.previews``: every version and
-    every size of a rejected file's preview goes. Previews of kept files stay.
+    The originals are done by now, so nothing about the cache may stop the close: the roll
+    would stay ``uploaded`` and the 14 days of its files not kept would never start.
     """
-    removed = 0
-    folders: set[Path] = set()
-    for sha256 in sorted({record.sha256 for record in rejects}):
-        for path in sorted(settings.previews.glob(f"*/{glob.escape(roll.name)}/{sha256}.*")):
-            path.unlink(missing_ok=True)
-            folders.add(path.parent)
-            removed += 1
-    for folder in folders:
-        with contextlib.suppress(OSError):
-            folder.rmdir()  # only when its last preview went
-    return removed
+    dropped = drop_files(settings, roll.name, {record.sha256 for record in rejects})
+    left = what_was_left(dropped, roll.name)
+    if left is not None:
+        warnings.append(left)
+    return dropped.removed
 
 
 # --- what is in a folder -------------------------------------------------------------------
