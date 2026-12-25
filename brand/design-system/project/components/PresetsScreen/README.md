@@ -22,7 +22,7 @@ Which presets image-roll copies well enough to use, and where one goes wrong: ea
 | --- | --- |
 | Loading | "Loading…" in `caption` and `ink-secondary` |
 | Before the first check | The panel "No results yet" with the three steps, then the rule, "What the scores mean" and "What the scores leave out" |
-| The check runs | "Rendering" for what it has not come to, and what it found so far. The page updates by itself |
+| The check runs | "Rendering" for what it has not come to, and what it found so far. The page updates by itself. It opens on a preset that has a result, and when none has one yet it goes to the first that gets one, unless the person has chosen a preset or a photo |
 | The check stopped | An InlineError under the head: what stopped it, and that it carries on where it stopped. "Not finished" for what is left |
 | A photo with no export, or one that can't be compared | "Export missing" or "Not compared", the reason and what to do in the facts, and no picture. It counts as failing |
 | A preset none of whose photos could be compared | "Not judged" or "Chart missing", and the reason once: a photo repeats it only when it has one of its own |

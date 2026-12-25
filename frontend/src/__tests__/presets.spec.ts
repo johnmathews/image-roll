@@ -237,6 +237,29 @@ describe('what the page works out', () => {
     expect(firstPlace(check({ presets: [] }))).toEqual({ preset: 0, photo: 0 })
   })
 
+  it('opens where there is something to see while a check runs', () => {
+    const at = (running: PresetCheck['running'], ...presets: Preset[]) =>
+      firstPlace(check({ running, presets }))
+    const waits = [photo('a', 'waiting'), photo('b', 'waiting')]
+    const some = [photo('a', 'waiting'), photo('b', 'passes', result('1'))]
+    const empty = preset('A', 'waiting', waits)
+    expect(at('judging', preset(null, 'waiting', some), empty)).toEqual({ preset: 0, photo: 1 })
+    expect(
+      at('judging', preset(null, 'waiting', some), empty, preset('B', 'waiting', some)),
+    ).toEqual({ preset: 2, photo: 1 })
+    expect(at('rendering', preset(null, 'waiting', waits), empty)).toEqual({ preset: 1, photo: 0 })
+    const fails = preset('B', 'fails', [
+      photo('a', 'passes', result('2')),
+      photo('b', 'fails', FAILING),
+    ])
+    expect(at('judging', preset(null, 'waiting', some), empty, fails)).toEqual({
+      preset: 2,
+      photo: 1,
+    })
+    // A check that ended or stopped opens as it always did.
+    expect(at(null, preset(null, 'waiting', some), empty)).toEqual({ preset: 1, photo: 0 })
+  })
+
   it('opens at a bad photo before one that fails, and at that before one not compared', () => {
     const photos = [
       photo('a', 'passes'),
@@ -834,6 +857,48 @@ describe('the questions to the server', () => {
     expect(fake.getPresets).toHaveBeenCalledTimes(4)
     await vi.advanceTimersByTimeAsync(CHECK_POLL_MS * 100)
     expect(fake.getPresets).toHaveBeenCalledTimes(4)
+  })
+
+  describe('the place on screen while the first results come', () => {
+    const waits = (): PresetPhoto[] => [photo('a', 'waiting'), photo('b', 'waiting')]
+    const seen = (): PresetPhoto[] => [photo('a', 'waiting'), photo('b', 'passes', result('1'))]
+    const stands = (plain: PresetPhoto[], named: PresetPhoto[]): PresetCheck =>
+      check({
+        running: 'judging',
+        finished_at: null,
+        presets: [preset(null, 'waiting', plain), preset('Warm', 'waiting', named)],
+      })
+    async function next(answer: PresetCheck): Promise<void> {
+      fake.getPresets.mockResolvedValue(answer)
+      await vi.advanceTimersByTimeAsync(CHECK_POLL_MS)
+    }
+
+    it('goes to the first result as it comes, and then stays', async () => {
+      vi.useFakeTimers()
+      fake.getPresets.mockResolvedValue(stands(waits(), waits()))
+      const store = usePresetsStore()
+      store.start()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(store.place).toEqual({ preset: 1, photo: 0 })
+      await next(stands(seen(), waits()))
+      expect(store.place).toEqual({ preset: 0, photo: 1 })
+      await next(stands(seen(), seen()))
+      expect(store.place).toEqual({ preset: 0, photo: 1 })
+    })
+
+    it.each([
+      ['preset', (store: ReturnType<typeof usePresetsStore>) => store.toPreset(1)],
+      ['photo', (store: ReturnType<typeof usePresetsStore>) => store.toPhoto(0)],
+    ])('stays where the reader went by a %s', async (_, go) => {
+      vi.useFakeTimers()
+      fake.getPresets.mockResolvedValue(stands(waits(), waits()))
+      const store = usePresetsStore()
+      store.start()
+      await vi.advanceTimersByTimeAsync(10)
+      go(store)
+      await next(stands(seen(), waits()))
+      expect(store.place).toEqual({ preset: 1, photo: 0 })
+    })
   })
 
   it('stops asking when the page is left', async () => {
