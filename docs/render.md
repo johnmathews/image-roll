@@ -314,7 +314,9 @@ Once a shot is marked keep, the server prepares its RAW file without being asked
 | the command is killed, or the server restarts | the wake is still there, so the command starts again. The photo that was under way goes last, three times in all |
 | the photos dataset is away | the run fails and starts again every 30 seconds, as for a request (§10.2 item 6) |
 
-**The app shows nothing of this.** The state of a photo that nobody asked for is `not_asked` until it is `ready`.
+**What the app can say of this.** `GET /api/rolls/{name}/ready-to-edit` ([api.md](api.md) §4.23) counts a roll's kept photos that are ready and those that are given up, and says what holds up the rest: the quiet hours, too little room, a missing program, or a service that does not start. It goes by the same code as the command (`Ahead.count` and `Ahead.next`), and changes no note. The state of one photo that nobody asked for (§10.4) is `not_asked` until it is `ready`.
+
+The reduced pictures are on the photos dataset, and each count looks at them. So a page must not ask again and again in the quiet hours: that can keep the disks awake.
 
 **Measured** on 2026-12-26 on a Mac, with a stand-in for darktable that uses next to no processor. The real darktable uses all of it, so on the server the figures can differ.
 
@@ -324,4 +326,4 @@ Once a shot is marked keep, the server prepares its RAW file without being asked
 | a photo opened 1 second into another's render of 8 seconds: until its own render starts, without and with the stop | 7.4 s | 1.1 s |
 | `image-roll render` typed 1 second into a kept photo of 8 seconds: until its own render starts | refused | 1.6 s |
 
-The stop is worth it: with 40 to 50 s a photo, waiting would cost up to that. A run over 100 keeps made all 100 in the order of the sheet, served a request in the middle next, and ended with no request, note or wake. One look at 900 keeps that are all ready takes 0.1 s.
+The stop is worth it: with 40 to 50 s a photo, waiting would cost up to that. A run over 100 keeps made all 100 in the order of the sheet, served a request in the middle next, and ended with no request, note or wake. One look at 900 keeps that are all ready takes 0.15 s, 0.05 s of it to see that no link leads out of the cache. One request for the count of 900 took 0.13 s with none ready, and 0.22 s with all ready or all given up. Neither was measured on the server, where the dataset is a network share.

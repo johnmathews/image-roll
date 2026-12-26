@@ -102,6 +102,7 @@ from image_roll.web.preferences import install_preferences
 from image_roll.web.presets import install_presets
 from image_roll.web.previews import preview_response
 from image_roll.web.raws import install_raws
+from image_roll.web.ready import install_ready
 from image_roll.web.session import install_login
 from image_roll.web.static import page_response
 
@@ -331,6 +332,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     install_presets(app, settings, open_catalogue=open_catalogue)
     install_raws(app, settings, open_catalogue=open_catalogue)
     install_finished(app, settings, open_catalogue=open_catalogue)
+    install_ready(app, settings, open_catalogue=open_catalogue)
     app.add_middleware(BodyLimit)
     app.add_middleware(RequestGuard, allowed_hosts=settings.allowed_hosts)
     json_only = [Depends(require_json)]

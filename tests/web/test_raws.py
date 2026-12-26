@@ -6,7 +6,7 @@ import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from time import time
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 import pytest
@@ -21,7 +21,7 @@ from image_roll.promote.promote import promote_roll
 from image_roll.render.errors import Why
 from image_roll.render.queue import Queue
 from image_roll.render.reasons import reason
-from image_roll.render.reduced import reduced_file, size_of, write_reduced
+from image_roll.render.reduced import Ready, ready_picture, reduced_file, write_reduced
 from image_roll.retention.remove import remove_roll
 from tests.progress.support import a_record
 from tests.render.stub import picture, write_tiff
@@ -268,12 +268,12 @@ def test_a_roll_cleaned_up_while_its_picture_is_asked_for_is_not_ready(
 ) -> None:
     path = make_ready(dataset, raw, tmp_path)
 
-    def size_then_gone(path: Path) -> tuple[int, int] | None:
-        size = size_of(path)
+    def ready_then_gone(*args: Any) -> Ready | None:
+        ready = ready_picture(*args)
         path.unlink()
-        return size
+        return ready
 
-    monkeypatch.setattr("image_roll.web.raws.size_of", size_then_gone)
+    monkeypatch.setattr("image_roll.web.raws.ready_picture", ready_then_gone)
     error_of(client.get(f"{raw.url}/picture"), 404, "raw_not_ready")
     assert not path.exists()
 
