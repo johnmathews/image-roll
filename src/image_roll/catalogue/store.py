@@ -30,6 +30,9 @@ preset's name:
 :meth:`Catalogue.preset_looks` and :meth:`Catalogue.set_preset_look` (ADR-0039, ADR-0041,
 ADR-0042).
 
+The edit of a photo is a row by the checksum of the original it belongs to, so it outlives the
+roll: :meth:`Catalogue.edit_of` and :meth:`Catalogue.set_edit` (ADR-0046).
+
 ``docs/catalogue.md`` describes the tables and the event log.
 """
 
@@ -39,7 +42,7 @@ import json
 import logging
 import math
 import sqlite3
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -59,12 +62,26 @@ from image_roll.catalogue.analysis_models import (
     Suggestion,
 )
 from image_roll.catalogue.db import CatalogueError
+from image_roll.catalogue.edit import (
+    NO_EDIT,
+    Edit,
+    InvalidEditError,
+    Originals,
+    UnreadableEditError,
+    originals,
+    version_of,
+)
+from image_roll.catalogue.edit import as_json as edit_as_json
+from image_roll.catalogue.edit import as_text as edit_as_text
+from image_roll.catalogue.edit import checked as checked_edit
+from image_roll.catalogue.edit import stored as stored_edit
 from image_roll.catalogue.look import (
     LEVELS,
     NO_LOOK,
     POINTS,
     InvalidLookError,
     Look,
+    quoted,
 )
 from image_roll.catalogue.look import as_json as look_as_json
 from image_roll.catalogue.look import checked as checked_look
@@ -114,6 +131,7 @@ PREFERENCE_CHANGED = "preference_changed"
 #: A change of a preset's look, its curve too. The name is from before the curve, and the log
 #: keeps one name for one thing.
 PRESET_LOOK_CHANGED = "preset_sliders_changed"
+EDIT_CHANGED = "edit_changed"
 
 #: Actions only the store's own methods write. ``record_event`` refuses them, so an
 #: event with one of these names always stands for a change that really happened.
@@ -130,6 +148,7 @@ STATE_CHANGE_ACTIONS: frozenset[str] = frozenset(
         PASSWORD_FORGOTTEN,
         PREFERENCE_CHANGED,
         PRESET_LOOK_CHANGED,
+        EDIT_CHANGED,
     }
 )
 
@@ -213,6 +232,14 @@ class RollNotRetirableError(CatalogueError):
 
 class RollNotRemovableError(CatalogueError):
     """A roll that is past review, or that has a file at any stage but ``inbox``."""
+
+
+class NoEditPossibleError(CatalogueError):
+    """A shot that is a video, or has no RAW, JPG or HEIC."""
+
+
+class EditConflictError(CatalogueError):
+    """The stored edit is another one than the one a save was made on."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1882,6 +1909,167 @@ class Catalogue:
                 at=now,
             )
         return look
+
+    # --- the edit of a photo --------------------------------------------------------------------
+    #
+    # One document by the checksum of the original it belongs to, never by its shot or its roll
+    # (ADR-0031, ADR-0046, ``docs/catalogue.md`` §16). ``edit.py`` names the fields.
+
+    def edit_of(self, shot_id: int) -> Edit | None:
+        """The shot's edit, or ``None``. It is there in every state of the roll.
+
+        Raises :class:`~image_roll.catalogue.edit.UnreadableEditError` for a stored document that
+        this release does not take.
+        """
+        shot = self.get_shot(shot_id)
+        found = self._originals(shot)
+        return None if found is None else self._stored_edit(shot, found)
+
+    def edited_originals(self, roll_id: int) -> set[str]:
+        """The checksums of the roll's files that have an edit. No document is read."""
+        rows = self._select(
+            "SELECT edits.sha256 FROM edits JOIN files USING (sha256) WHERE files.roll_id = ?",
+            (roll_id,),
+        )
+        return {row["sha256"] for row in rows}
+
+    def set_edit(
+        self,
+        shot_id: int,
+        edit: Edit | None,
+        *,
+        made_on: str | None,
+        actor: str,
+        action: str,
+        detail: Mapping[str, Any] | None = None,
+        presets: Collection[str] | None = None,
+        always_record: bool = False,
+    ) -> bool:
+        """Save the shot's edit, or remove it with ``None``. Returns whether anything changed.
+
+        ``made_on`` is the version (:func:`~image_roll.catalogue.edit.version_of`) of the edit
+        that this one was made on, ``None`` when there was none. When another one is stored it
+        raises :class:`EditConflictError`. An edit that is stored already is no change, whatever
+        ``made_on`` says, so the same save sent twice succeeds twice. An edit that changes nothing
+        is no edit, and has no row.
+
+        One transaction writes the row, one ``edit_changed`` event, and one event named ``action``
+        with ``detail`` and ``shot_id``, ``old`` and ``new``, the two documents. With no change
+        nothing is logged, unless ``always_record`` asks for the ``action`` event.
+
+        Raises :class:`RollNotReviewableError` when the roll is past review,
+        :class:`NoEditPossibleError` for a video, and
+        :class:`~image_roll.catalogue.edit.InvalidEditError` for a preset without a RAW or a value
+        out of its range. ``presets`` names those the photo can have: another one is refused in
+        the same way, unless the stored edit has it already. Only the caller knows them, and
+        ``None`` asks nothing.
+        """
+        _require_actor(actor)
+        _require_recordable(action)
+        if edit is not None:
+            edit = checked_edit(edit_as_json(edit))
+        wanted = None if edit == NO_EDIT else edit
+        with self._transaction():
+            shot = self.get_shot(shot_id)
+            roll = self.get_roll_by_id(shot.roll_id)
+            if roll.state not in REVIEWABLE_ROLL_STATES:
+                raise RollNotReviewableError(
+                    f"Couldn't change the edit of shot {shot.id} ({shot.key}): its roll "
+                    f"{roll.name!r} is {roll.state}, and an edit changes only while a roll is "
+                    f"{_reviewable_states()}. Nothing was changed.",
+                    hint="An edit is fixed once its roll is approved, as a decision is. Load the "
+                    "roll again to see where it stands.",
+                )
+            found = self._originals(shot)
+            if found is None:
+                raise NoEditPossibleError(
+                    f"Couldn't change the edit of shot {shot.id} ({shot.key}): it has no photo "
+                    "to edit. Nothing was changed.",
+                    hint="Only a shot with a RAW, JPG or HEIC file has an edit. A video has none.",
+                )
+            if wanted is not None and wanted.preset is not None and found.raw is None:
+                raise InvalidEditError(
+                    f"Couldn't save the edit of shot {shot.id} ({shot.key}): it has a preset, and "
+                    "the shot has no RAW file. Nothing was changed.",
+                    hint="Presets need a RAW file. Save the edit with preset null.",
+                )
+            before = self._stored_edit(shot, found)
+            changed = wanted != before
+            if changed:
+                if made_on != version_of(before):
+                    raise EditConflictError(
+                        f"Couldn't save the edit of shot {shot.id} ({shot.key}): the edit was "
+                        "changed since it was opened here, for example in another tab. Nothing "
+                        "was changed.",
+                        hint="Load the photo again to see its edit as it is now, then make the "
+                        "change again.",
+                    )
+                # A preset that is gone since stays with the edit that has it (ADR-0046).
+                kept = None if before is None else before.preset
+                chosen = None if wanted is None else wanted.preset
+                if presets is not None and chosen not in (None, kept, *presets):
+                    raise InvalidEditError(
+                        f"Couldn't save the edit of shot {shot.id} ({shot.key}): there is no "
+                        f"preset {quoted(chosen)} for the camera of this photo. Nothing was "
+                        "changed.",
+                        hint="Load the photo again to see which presets it can have. A preset "
+                        "that was added, renamed or fitted anew is there once the preset check "
+                        "has run.",
+                    )
+                self._write_edit(shot, found.owner, before, wanted, actor)
+            if changed or always_record:
+                self._log(
+                    action,
+                    actor,
+                    roll_id=roll.id,
+                    detail={
+                        **(detail or {}),
+                        "shot_id": shot.id,
+                        "old": None if before is None else edit_as_json(before),
+                        "new": None if wanted is None else edit_as_json(wanted),
+                    },
+                )
+        return changed
+
+    def _write_edit(
+        self, shot: Shot, owner: FileRecord, before: Edit | None, wanted: Edit | None, actor: str
+    ) -> None:
+        """Write the row and its event. The caller holds the transaction."""
+        now = _now()
+        self._connection.execute("DELETE FROM edits WHERE sha256 = ?", (owner.sha256,))
+        if wanted is not None:
+            self._connection.execute(
+                "INSERT INTO edits (sha256, document, changed_at, changed_by) VALUES (?, ?, ?, ?)",
+                (owner.sha256, edit_as_text(wanted), _timestamp(now), actor),
+            )
+        self._log(
+            EDIT_CHANGED,
+            actor,
+            roll_id=shot.roll_id,
+            shot_id=shot.id,
+            file_id=owner.id,
+            old=None if before is None else edit_as_text(before),
+            new=None if wanted is None else edit_as_text(wanted),
+            at=now,
+        )
+
+    def _originals(self, shot: Shot) -> Originals | None:
+        return originals(shot.shape, self.list_files(shot_id=shot.id))
+
+    def _stored_edit(self, shot: Shot, found: Originals) -> Edit | None:
+        rows = self._select("SELECT document FROM edits WHERE sha256 = ?", (found.owner.sha256,))
+        if not rows:
+            return None
+        try:
+            return stored_edit(json.loads(rows[0]["document"]))
+        except InvalidEditError as error:
+            raise UnreadableEditError(
+                f"Couldn't read the edit of shot {shot.id} ({shot.key}): what the catalogue holds "
+                "is not an edit that this version of image-roll knows. It was left as it is.",
+                hint="Another program changed the catalogue, or another version of image-roll "
+                f"wrote the edit. It is the row {found.owner.sha256} of the table edits. "
+                "Restore the catalogue from its backup, or remove that row to start the edit anew.",
+            ) from error
 
     # --- analysis --------------------------------------------------------------------------
     #

@@ -1,0 +1,38 @@
+# image-roll: prepare the RAW files the app asked for, the last one first, until there are none.
+# Started by image-roll-render-queue.path. No timer starts it, so nothing runs unless a person
+# opened a photo in the app (docs/render.md, section 10).
+#
+# The limits are those of deploy/bin/image-roll-render, which says why. Change them in both.
+#
+# Edit WantsMountsFor to match IMAGE_ROLL_PHOTOS_ROOT. A unit cannot read that path from the
+# environment file. Not RequiresMountsFor, as in the other units: a mount that fails would then
+# end the start before the command runs, the path unit would start it again at once, and after
+# 200 starts in 2 seconds systemd gives the path unit up. This way the command runs, sees that
+# the dataset is missing and fails, and each try after RestartSec asks for the mount again.
+[Unit]
+Description=image-roll: prepare the RAW files the app asked for
+Documentation=https://github.com/johnmathews/image-roll/blob/main/docs/runbook.md
+WantsMountsFor=/mnt/photos
+# Each photo a person opens may be a start of its own, so starts are not counted.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User=image-roll
+Group=image-roll
+EnvironmentFile=/etc/image-roll/image-roll.env
+ExecStart=/opt/image-roll/bin/image-roll render-queue
+# It waits for as long as an analysis runs. darktable has a time limit of its own.
+TimeoutStartSec=infinity
+# A run that dies starts again by itself. The pause keeps a broken install from spinning.
+Restart=on-failure
+RestartSec=30
+MemoryMax=2200M
+MemorySwapMax=0
+OOMPolicy=continue
+CPUWeight=20
+IOWeight=20
+Nice=10
+PrivateNetwork=yes
+IPAddressDeny=any
+InaccessiblePaths=-/run/systemd/resolve -/run/dbus/system_bus_socket

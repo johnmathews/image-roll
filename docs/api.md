@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-19 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-19 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -150,13 +150,17 @@ Every error has one shape, FastAPI's own validation errors included.
 | 404 | `unknown_preset` | `PUT /api/presets/{id}/look` for an id that is not in the last preset check (§4.19) |
 | 404 | `no_preview` | the shot has no cached preview. The message gives the reason |
 | 404 | `no_picture` | the picture of the preset check was replaced by a newer check's (§4.19) |
+| 404 | `raw_not_ready` | the picture of a shot's RAW file was asked for before it was ready (§4.21) |
 | 404 | `not_found` | no such path |
 | 405 | `method_not_allowed` | the path exists and does not take that method |
-| 409 | `roll_not_reviewable` | a decision, an undo or a re-rank on a roll that is no longer under review: `approved`, `uploaded`, `nothing_kept` or `closed` |
+| 409 | `no_raw_file` | a shot's RAW file was asked for, and the shot has none (§4.21) |
+| 409 | `roll_not_reviewable` | a decision, an edit, an undo, a re-rank or a request for a RAW file (§4.21) on a roll that is no longer under review: `approved`, `uploaded`, `nothing_kept` or `closed` |
 | 409 | `already_approved` | approve on a roll that is `approved`, `uploaded`, `nothing_kept` or `closed` |
 | 409 | `no_shot_kept` | approve on a roll with no shot marked keep, without `keep_nothing`. Nothing changed. Send it again with `{"keep_nothing": true}` to confirm (§4.9) |
 | 409 | `shots_kept` | approve with `keep_nothing` on a roll under review that has a shot marked keep. Nothing changed. Read the roll again (§4.9) |
-| 409 | `nothing_to_undo` | the roll has no decision action left to undo |
+| 409 | `edit_conflict` | `PUT /api/shots/{id}/edit` with another `version` than the stored edit's. Nothing changed. Read the shot again (§4.20) |
+| 409 | `edit_unreadable` | an undo of a change to an edit that can't be read. The edit was left as it is, and the next undo takes back the action before (§5) |
+| 409 | `nothing_to_undo` | the roll has no action left to undo |
 | 409 | `roll_not_analysed` | a ranking was asked for a roll that is still `ingested` |
 | 409 | `outbox_conflict` | the outbox and the catalogue disagree about the roll |
 | 409 | `login_not_set_up` | `POST /api/session` or `POST /api/account/password` on a server that has no login |
@@ -171,6 +175,8 @@ Every error has one shape, FastAPI's own validation errors included.
 | 422 | `preference_invalid` | `PUT /api/preferences` with no preference, a name that is not a preference, or a value the preference does not take. The message names the preference and the values it takes. Nothing changed (§4.18) |
 | 422 | `preset_look_invalid` | `PUT /api/presets/{id}/look` without all eight parts, with another name, or with a slider, level or point that is out of range or out of order. The message names the part. Nothing changed (§4.19) |
 | 422 | `preset_takes_no_look` | the same for the photos with no preset. Nothing changed (§4.19) |
+| 422 | `edit_invalid` | `PUT /api/shots/{id}/edit` with a field too few, one that does not exist, a value the field does not take, or a preset that the photo can't have. The message names the field. Nothing changed (§4.20) |
+| 422 | `no_edit_possible` | the same for a video, or a shot with no RAW, JPG or HEIC. Nothing changed (§4.20) |
 | 429 | `login_held` | `POST /api/session` or `POST /api/account/password` during a hold after failed passwords in a row. The password was not checked. The body and `Retry-After` carry the seconds left (§1.2, §4.10) |
 | 429 | `login_busy` | eight logins or password changes already wait for the one being checked (§1.2) |
 | 500 | `operation_failed` | an expected failure with its own message and hint, for example a file missing from the inbox |
@@ -194,9 +200,13 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `GET /api/shots/{id}` | one shot in full |
 | `GET /api/shots/{id}/preview?size=thumb\|preview` | the shot's cached JPEG |
 | `GET /api/shots/{id}/overlay` | what the shot's composition overlay draws, or `null` |
+| `GET /api/shots/{id}/raw` | how the shot's RAW file stands: not asked for, waiting, ready or failed |
+| `POST /api/shots/{id}/raw` | asks the server to prepare it |
+| `GET /api/shots/{id}/raw/picture` | the reduced picture of it, for the Edit view |
 | `PUT /api/shots/{id}/decision` | sets one shot's decision |
+| `PUT /api/shots/{id}/edit` | saves or removes one shot's edit |
 | `PUT /api/rolls/{name}/decisions` | sets the decision of several shots in one action |
-| `POST /api/rolls/{name}/undo` | undoes the last decision action |
+| `POST /api/rolls/{name}/undo` | undoes the last action: a decision or an edit |
 | `GET /api/tuning` | reads the scoring weights and thresholds |
 | `PUT /api/tuning` | writes them and re-ranks one roll |
 | `POST /api/tuning/preview` | ranks one roll with unsaved values and writes nothing |
@@ -307,7 +317,8 @@ It is `null` until the roll's upload is recorded: under review, `approved` and `
     "pick_shot_id": 3,
     "shots": [{
       "id": 3, "key": "DCIM/100DEMO/DEMO0003", "name": "DEMO0003", "frame": 3,
-      "shape": "raw+rendered", "decision": "undecided", "rating": null, "outcome": null,
+      "shape": "raw+rendered", "decision": "undecided", "rating": null, "edited": false,
+      "outcome": null,
       "capture_time": "2026-12-11T13:35:00.600000",
       "format_label": "RAW+JPG",
       "formats": [{"kind": "rendered", "format": "jpeg"}, {"kind": "raw", "format": "dng"}],
@@ -333,10 +344,11 @@ It is `null` until the roll's upload is recorded: under review, `approved` and `
 6. `capture_time` is the camera's local time with no zone. `duration_seconds` is the length of the shot's video file, or `null`. `resolution` is a video's size as it is shown, `{"width": 1920, "height": 1080}`: exiftool's width and height from ingest, swapped when the file's `Rotation` is a quarter turn, so a phone's portrait clip reads `{"width": 1080, "height": 1920}`. It is `null` for every other shape and for a video whose metadata has no size.
 7. `score` runs from 0 to 100. `reasons` are the signals' reasons. `suggestion` is `pick`, `skip` or `none`, and `suggestion_reason` says why a frame is a suggested skip. The catalogue stores `skip` under an older name ([analysis.md](analysis.md) §6). A suggestion is a hint and never changes `decision`.
 8. `thumb_url` and `preview_url` are `null` when `has_preview` is false or the shot was not analysed. `no_preview_reason` says why in plain words. Both are also `null` for a shot whose files are all set aside or deleted: the close removes those previews from the cache ([promote-upload.md](promote-upload.md) §14.2). `has_preview` still says whether analysis made one.
-9. `roll.undoable` is the number of decision actions an undo can still reverse.
+9. `roll.undoable` is the number of actions an undo can still reverse, decisions and edits together.
 10. `decision` is `keep` or `undecided`. Every shot starts `undecided`. A `reject` that an earlier release stored reads as `undecided`, and no read rewrites the row.
 11. `rating` is the shot's stars, 1 to 5, or `null` for none. Only a kept shot has stars, so it is `null` for every other shot. A roll past review shows its keepers' stars as they were when it was approved ([ADR-0022](adr/0022-star-ratings-ride-on-keep.md)).
-12. `outcome` says what became of the shot once its roll is past review. It is `null` while the roll is under review.
+12. `edited` is true for a shot with a saved edit, in every state of the roll (§4.20).
+13. `outcome` says what became of the shot once its roll is past review. It is `null` while the roll is under review.
 
 | `outcome` | Meaning |
 | --- | --- |
@@ -347,7 +359,7 @@ It is `null` until the roll's upload is recorded: under review, `approved` and `
 
 ### 4.4 `GET /api/shots/{id}`
 
-The fields of 4.3, plus `roll`, `make`, `model`, `files` and, inside `analysis`, `signals` and `analysed_at`.
+The fields of 4.3, plus `roll`, `make`, `model`, `files`, `edit` (§4.20) and, inside `analysis`, `signals` and `analysed_at`.
 
 ```json
 {"shot": {
@@ -419,16 +431,19 @@ The fields of 4.3, plus `roll`, `make`, `model`, `files` and, inside `analysis`,
 
 ### 4.7 `POST /api/rolls/{name}/undo`
 
-The body is `{}`, sent as JSON. Any key in it is a `422`. It reverses the most recent decision action of the roll that has not been undone. A batch is one action. A second call goes one action further back.
+The body is `{}`, sent as JSON. Any key in it is a `422`. It reverses the most recent action of the roll that has not been undone: a decision request, or a save or removal of an edit. A batch is one action. A second call goes one action further back.
 
 ```json
 {
   "roll": "2026-12-11_demo_01", "action": "3f9c1a2b4d5e",
   "restored": [{"shot_id": 4, "from": "keep", "to": "undecided", "from_rating": 3, "to_rating": null}],
   "counts": {"shots": 43, "kept": 1, "not_kept": 42, "deleted": 0, "videos": 2},
-  "undoable": 0
+  "undoable": 0,
+  "edit": null
 }
 ```
+
+`edit` is `null` for a decision. For an edit it is `{"shot_id": 4, "edited": true}`, with `edited` false when the shot has no edit now, and `restored` is empty. Read the shot again for the edit itself.
 
 An undo restores the decision and the stars together: each `restored` entry carries `from_rating` and `to_rating` as in §4.6. An action recorded before stars existed restores no stars. An action that an earlier release recorded can have `reject` as its old value. Undoing it sets the shot to `undecided`. Where the row itself still held an old `reject`, `restored` shows that change as `undecided` to `undecided`.
 
@@ -908,10 +923,92 @@ A picture is asked for by a result's `key` and a `kind`:
 1. **All eight or none.** A part too few, another name, `2.5`, `"20"` or `true` is `422 preset_look_invalid`, and nothing changes.
    1. **Order.** Each point has a higher tone in than the one before it, and a tone out that is no lower. `darkest` is not over the first point's tone out, `lightest` not under the last one's, and `darkest` not over `lightest`. Else the same `422`.
    2. A look that changes nothing takes the adjustment away.
-2. **Which preset.** `id` is one of `GET /api/presets`. An id that is not in the last check is `404 unknown_preset`. The photos with no preset take no look: `422 preset_takes_no_sliders`.
+2. **Which preset.** `id` is one of `GET /api/presets`. An id that is not in the last check is `404 unknown_preset`. The photos with no preset take no look: `422 preset_takes_no_look`.
 3. **What stays.** The last check, its scores and its verdicts. Saving makes no result old. The look outlives a new check, and a check without the preset ([catalogue.md](catalogue.md) §15).
 4. **The log.** A change writes a `preset_sliders_changed` event with the actor `web`, one for all eight parts together. The look it has already is no change.
 5. Without a catalogue the answer is `503 dataset_not_ready`, and none is made.
+
+### 4.20 `PUT /api/shots/{id}/edit`, and the edit in a shot
+
+A shot has at most one edit ([catalogue.md](catalogue.md) §16, [ADR-0046](adr/0046-an-edit-is-one-document-in-the-catalogue.md)). `GET /api/shots/{id}` has it as `edit`:
+
+```json
+{
+  "version": "5d1f0c9a7be24386",
+  "document": {
+    "preset": "Faded green",
+    "exposure": 3, "contrast": 0, "shadows": 20, "highlights": 0,
+    "darkest": null, "lightest": null, "points": [[72, 74], [180, 190]],
+    "black_point": 45, "white_point": null,
+    "straighten": -12, "vertical": 0, "horizontal": 0,
+    "crop": {"left": 0.1, "top": 0.05, "width": 0.8, "height": 0.8},
+    "ratio": "original", "ratio_turned": false, "beyond_camera": false
+  },
+  "reads": 7,
+  "presets": ["Faded green", "Warm evening"],
+  "presets_off": null,
+  "preset_missing": false
+}
+```
+
+`edit` is `null` for a shot that can't be edited: a video, or one with no RAW, JPG or HEIC.
+
+| Field | Holds |
+| --- | --- |
+| `version` | stands for the stored edit. `null` when there is none |
+| `document` | every field, with what it takes in [catalogue.md](catalogue.md) §16.2. With no edit stored, a document that changes nothing |
+| `reads` | the `id` of the file in `files` that the edit reads: the RAW with a preset or a change of a tone, otherwise the JPG or HEIC. A shot with one of the two uses what it has |
+| `presets` | the presets that can be chosen for this photo, by name |
+| `presets_off` | why there are none: `no_raw`, or `no_preset_fits` when no preset was fitted to the photo's camera. Else `null` |
+| `preset_missing` | true when the edit has a preset that is not in `presets` any more |
+
+`PUT /api/shots/{id}/edit` takes the version that the change was made on, and the whole document. `"document": null` removes the edit, and so does a document that changes nothing.
+
+```json
+{"version": "5d1f0c9a7be24386", "document": null}
+```
+
+```json
+{"roll": "2026-12-11_demo_01", "shot_id": 4, "action": "3f9c1a2b4d5e", "edit": {"…": "as above"}, "undoable": 2}
+```
+
+1. **All or none.** A field too few, another name, `2.5`, `"20"` or `true` for a number, or a value out of its range is `422 edit_invalid`. The message names the field.
+2. **Two tabs.** When the stored edit has another version than the one sent, the answer is `409 edit_conflict`. `version` is `null` for a photo that had no edit. Saving what is stored already answers `200` whatever the version, so a request can be sent again after a lost answer.
+3. **When.** Only while the roll is under review, else `409 roll_not_reviewable`. A video is `422 no_edit_possible`. Saving does not keep the shot.
+4. **Presets.** A preset is one of `presets`, else `422 edit_invalid`. The preset that the edit has already is taken too when it is gone, so the rest of the edit can still change. The roll's state and the version are checked first. Nothing changes the preset of an edit by itself.
+5. **Which presets fit.** Those with a LUT from the last preset check that was fitted to this make and model and by the present recipe ([presets.md](presets.md) §7.5). The verdict does not count. A LUT without its record, or with one of another version or another LUT, gives no preset. After a change of the recipe there are none until the check has run again.
+6. **Undo.** `action` identifies the save for the roll's undo (§4.7), and is `null` when nothing changed.
+7. A stored edit that cannot be read is `500 operation_failed`, on the shot and on a save. Nothing overwrites it. The contact sheet still opens and marks the shot.
+
+### 4.21 `GET` and `POST /api/shots/{id}/raw`, and its picture
+
+The Edit view works on the shot's RAW file. The server prepares it on request, which takes about half a minute ([render.md](render.md) §10).
+
+`POST` takes `{}`, asks for the file and answers as `GET` does. Asking twice does nothing twice: a file that waits moves to the front, and one that is ready stays as it is. `POST` on a failed one tries again.
+
+```json
+{
+  "state": "waiting_for_analysis",
+  "file": "DSCF0074.RAF",
+  "analysis": {"roll": "2026-12-26_x_01", "done": 120, "total": 900, "eta_seconds": 840},
+  "reason": null,
+  "picture": null
+}
+```
+
+| Field | Holds |
+| --- | --- |
+| `state` | `not_asked`, `waiting`, `waiting_for_analysis`, `preparing`, `ready` or `failed` ([render.md](render.md) §10.4) |
+| `file` | the name of the RAW file |
+| `analysis` | in `waiting_for_analysis`: the roll it analyses, how many of how many files are done, and the seconds left, or `null` while they are unknown. Else `null` |
+| `reason` | in `failed`: `code`, `message` and `hint`, for a person to read. The codes are in [render.md](render.md) §10.5. Else `null` |
+| `picture` | in `ready`: `url`, `width` and `height`. Else `null` |
+
+1. **Only a shot with a RAW file, of a roll under review.** Else all three answer `409 no_raw_file` or `409 roll_not_reviewable`.
+2. **Nothing tells the page of a change.** Ask again every second or two while the state is `waiting`, `waiting_for_analysis` or `preparing`.
+3. **A state is read from the disk each time.** Restarting the web app or the server loses no request.
+4. **The picture** is `application/octet-stream`: a header of 16 bytes, then plain 16-bit numbers ([render.md](render.md) §10.3). Its cache rules are those of §4.5 items 1 and 4: an `ETag`, `private, no-cache`, `304` while it is unchanged, and only from inside the cache. Before it is ready the answer is `404 raw_not_ready`.
+5. When the request cannot be written, for example on a full disk, `POST` answers `500 operation_failed` and nothing changed.
 
 ## 5. How undo works
 
@@ -921,9 +1018,10 @@ A picture is asked for by a result's `key` and a `kind`:
 2. The same call records one `decision_action` event for the roll with the actor `web`. Its detail holds an action id, the decision, and each change as `shot_id`, `old`, `new`, `old_rating` and `new_rating`. These are the stored values, so `old` is `reject` where the shot held an earlier release's reject. A change of stars writes the store's `rating_changed` event too.
 3. An undo reads the roll's events, takes the newest `decision_action` whose id no `decision_undone` event names, and makes a second call to `set_decisions`: it sets each shot back to its `old` value (`undecided` where an earlier release recorded `reject`) and its `old_rating` (none where the entry has no rating, which an action before stars never has), and records a `decision_undone` event whose detail names the action in `undoes`.
 4. The log therefore shows the action and its reversal: two `decision_changed` events per shot, one `decision_action` and one `decision_undone`.
-5. An undone action stays undone. There is no redo.
-6. One lock inside the server process runs decision requests, undo, approve and tuning writes one at a time, so two requests never undo the same action. The lock covers one process, which is how `serve` runs.
-7. The changes of a request and their `decision_action` event are one transaction, and so are the changes of an undo and its `decision_undone` event. A request that fails part-way, or a server killed during it, saves no decision and no event. No decision exists that undo cannot reach.
+5. An edit has the same record: one call to `Catalogue.set_edit` ([catalogue.md](catalogue.md) §16.3) writes the store's `edit_changed` event and one `edit_action` event, whose detail holds an action id, the `shot_id`, and the documents `old` and `new`. Its undo puts `old` back and records `edit_undone`. When the edit now or `old` can't be read, the undo changes no edit, records `edit_undone` with `unreadable`, and answers `409 edit_unreadable`. So one damaged edit does not end the undo of the roll. Decisions and edits are one series, newest first.
+6. An undone action stays undone. There is no redo.
+7. One lock inside the server process runs decision requests, saves of an edit, undo, approve and tuning writes one at a time, so two requests never undo the same action. The lock covers one process, which is how `serve` runs.
+8. The changes of a request and their `decision_action` or `edit_action` event are one transaction, and so are the changes of an undo and its event. A request that fails part-way, or a server killed during it, saves nothing and logs nothing. While a roll is under review, undo reaches each decision and each change of an edit made in it.
 
 ## 6. Requests and the catalogue
 

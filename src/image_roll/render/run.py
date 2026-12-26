@@ -37,7 +37,13 @@ from image_roll.progress.writer import Progress
 from image_roll.render.check import header_fault, raw_pixels, tiff_fault
 from image_roll.render.copy_tags import check_exiftool, set_to_zero
 from image_roll.render.engine import Engine, find_engine
-from image_roll.render.errors import FileNotRenderedError, NoRoomError, RenderError
+from image_roll.render.errors import (
+    FileNotRenderedError,
+    NoRoomError,
+    RenderError,
+    Why,
+    why_the_disk,
+)
 from image_roll.render.recipe import RECIPE, Recipe
 
 #: The cache area of the renders. The number goes up when their files are named or laid out
@@ -77,6 +83,7 @@ class NotRendered:
 
     name: str
     reason: str
+    why: Why = Why.UNKNOWN
 
 
 type FileResult = Rendered | NotRendered
@@ -196,6 +203,37 @@ def render_roll(
     return _render(settings, roll_name, items, recipe, progress, on_file)
 
 
+def render_one(
+    settings: Settings,
+    catalogue: Catalogue,
+    roll_name: str,
+    record: FileRecord,
+    *,
+    turn: int,
+    recipe: Recipe = RECIPE,
+) -> Path:
+    """The render of one RAW file of a roll, made unless it is there. For the app's queue.
+
+    ``turn`` is the lock of the caller, which holds the turn for heavy work. A render that is
+    there needs no darktable. Raises :class:`FileNotRenderedError` when this file gives no
+    render, and :class:`RenderError` for what would stop any other too.
+    """
+    finished = render_file(settings, roll_name, record.sha256, recipe)
+    if _is_finished(finished):
+        return finished
+    item = _Item(
+        str(record.rel_path),
+        record.sha256,
+        lambda: _find(settings, catalogue, roll_name, record),
+    )
+    summary = _render(
+        settings, roll_name, lambda work: ([item], 0), recipe, None, lambda result: None, turn
+    )
+    for failed in summary.failed:
+        raise FileNotRenderedError(failed.reason, why=failed.why)
+    return finished
+
+
 def render_folder(
     settings: Settings,
     folder: Path,
@@ -249,7 +287,7 @@ def render_folder(
             try:
                 sha256 = _copied(path, None, work.report.tick)
             except OSError as error:
-                work.add(NotRendered(path.name, _unread(error)))
+                work.add(NotRendered(path.name, _unread(error), why_the_disk(error)))
                 continue
             found.append(_Item(path.name, sha256, lambda path=path: path))  # type: ignore[misc]
         return found, 0
@@ -283,6 +321,7 @@ def _render(
                     "was rendered.",
                     hint="Check that the photos dataset is mounted. If the dataset is new, run "
                     "`image-roll init` once.",
+                    why=Why.DISK,
                 )
             work = _Work(settings, engine, recipe, cache_folder, lock, report, on_file)
             found, not_kept = items(work)
@@ -313,7 +352,7 @@ def _render_all(work: _Work, items: Sequence[_Item]) -> None:
                 try:
                     path = _render_one(work, item)
                 except FileNotRenderedError as error:
-                    work.add(NotRendered(item.name, error.message))
+                    work.add(NotRendered(item.name, error.message, error.why))
                 else:
                     work.add(Rendered(item.name, path, perf_counter() - began))
             work.report.advance(files=1)
@@ -322,10 +361,14 @@ def _render_all(work: _Work, items: Sequence[_Item]) -> None:
 def _reused(work: _Work, item: _Item) -> bool:
     """Whether the file has its render already. One that is cut short does not count."""
     path = render_file(work.settings, work.cache_folder, item.sha256, work.recipe)
-    if not path.is_file() or header_fault(path) is not None:
+    if not _is_finished(path):
         return False
     work.add(Rendered(item.name, path, None))
     return True
+
+
+def _is_finished(path: Path) -> bool:
+    return path.is_file() and header_fault(path) is None
 
 
 def _render_one(work: _Work, item: _Item) -> Path:
@@ -346,7 +389,8 @@ def _render_one(work: _Work, item: _Item) -> Path:
         if _copied(original, copy, work.report.tick) != item.sha256:
             raise FileNotRenderedError(
                 "its content is no longer what its checksum says. The original at "
-                f"{original} was not touched"
+                f"{original} was not touched",
+                why=Why.CHANGED,
             )
         if work.recipe.zeroed_tags:
             _set_to_zero(work, copy, original)
@@ -362,7 +406,9 @@ def _render_one(work: _Work, item: _Item) -> Path:
         )
         fault = tiff_fault(unfinished, expected_pixels=raw_pixels(copy))
         if fault is not None:
-            raise FileNotRenderedError(f"darktable wrote a file that is no good: {fault}")
+            raise FileNotRenderedError(
+                f"darktable wrote a file that is no good: {fault}", why=Why.NO_PICTURE
+            )
         _flush(unfinished)
         unfinished.replace(path)
         _flush(path.parent)
@@ -373,7 +419,7 @@ def _render_one(work: _Work, item: _Item) -> Path:
             path.unlink(missing_ok=True)
             raise
     except OSError as error:
-        raise FileNotRenderedError(_unread(error)) from error
+        raise FileNotRenderedError(_unread(error), why=why_the_disk(error)) from error
     finally:
         with contextlib.suppress(OSError):
             unfinished.unlink(missing_ok=True)
@@ -387,7 +433,7 @@ def _set_to_zero(work: _Work, copy: Path, original: Path) -> None:
         set_to_zero(work.settings.exiftool, copy, work.recipe.zeroed_tags, keep_open=(work.lock,))
     except FileNotRenderedError as error:
         raise FileNotRenderedError(
-            f"{error.message}. The original at {original} was not touched"
+            f"{error.message}. The original at {original} was not touched", why=error.why
         ) from error
 
 
@@ -401,7 +447,7 @@ def _find(settings: Settings, catalogue: Catalogue, roll_name: str, record: File
         raise FileNotRenderedError("its shot was not kept")
     path = locate_original(settings, roll_name, record).path
     if path is None:
-        raise FileNotRenderedError("the original is not where the catalogue says")
+        raise FileNotRenderedError("the original is not where the catalogue says", why=Why.DISK)
     return path
 
 
@@ -438,6 +484,7 @@ def _scratch(settings: Settings) -> Iterator[None]:
             f"Couldn't render: the work folder {path} could not be made or emptied "
             f"({error.strerror or error}).",
             hint=f"Check that this user can write to {path.parent}.",
+            why=why_the_disk(error),
         ) from error
     try:
         yield

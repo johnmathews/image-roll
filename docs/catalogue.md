@@ -1,6 +1,6 @@
 # Catalogue
 
-**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [preference tests](../tests/catalogue/test_preferences.py), [look tests](../tests/catalogue/test_look.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [preference tests](../tests/catalogue/test_preferences.py), [look tests](../tests/catalogue/test_look.py), [edit tests](../tests/catalogue/test_edit.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
 
 > Purpose
 >
@@ -10,9 +10,10 @@
 > [ADR-0003](adr/0003-stage-changes-go-through-the-catalogue.md),
 > [ADR-0010](adr/0010-keep-only-the-keepers.md),
 > [ADR-0014](adr/0014-a-file-immich-go-leaves-out-is-not-in-immich.md),
-> [ADR-0016](adr/0016-the-password-lives-in-the-catalogue-once-changed.md) and
+> [ADR-0016](adr/0016-the-password-lives-in-the-catalogue-once-changed.md),
 > [ADR-0030](adr/0030-reviewer-preferences-live-in-the-catalogue.md),
-> [ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md).
+> [ADR-0039](adr/0039-a-presets-sliders-are-a-choice-on-top-of-the-match.md) and
+> [ADR-0046](adr/0046-an-edit-is-one-document-in-the-catalogue.md).
 
 ## 1. What it is
 
@@ -23,7 +24,7 @@
 
 ## 2. Tables
 
-Every table is `STRICT`: the four of migration 0001, the three analysis tables of 0002 (§10), the two retired tables of 0004 (§11.5), the `account` table of 0006 (§13), the `preferences` table of 0008 (§14), the `preset_sliders` table of 0009, the `preset_curves` table of 0010 and the `preset_points` table of 0011 (§15). Times are ISO 8601 text in UTC with microseconds, for example `2026-12-12T09:15:49.123456+00:00`, so text order is time order. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3), `0004_retention` made `rolls` and `files` again for the retention stages (§11), `0005_not_in_immich` added one column to `files` (§12), `0006_account` added the `account` table (§13), `0007_rating` added one column to `shots` (§4), `0008_preferences` added the `preferences` table (§14), `0009_preset_sliders` added the `preset_sliders` table, `0010_preset_curves` the `preset_curves` table and `0011_preset_points` the `preset_points` table (§15).
+Every table is `STRICT`: the four of migration 0001, the three analysis tables of 0002 (§10), the two retired tables of 0004 (§11.5), the `account` table of 0006 (§13), the `preferences` table of 0008 (§14), the `preset_sliders` table of 0009, the `preset_curves` table of 0010 and the `preset_points` table of 0011 (§15), and the `edits` table of 0012 (§16). Times are ISO 8601 text in UTC with microseconds, for example `2026-12-12T09:15:49.123456+00:00`, so text order is time order. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3), `0004_retention` made `rolls` and `files` again for the retention stages (§11), `0005_not_in_immich` added one column to `files` (§12), `0006_account` added the `account` table (§13), `0007_rating` added one column to `shots` (§4), `0008_preferences` added the `preferences` table (§14), `0009_preset_sliders` added the `preset_sliders` table, `0010_preset_curves` the `preset_curves` table and `0011_preset_points` the `preset_points` table (§15), and `0012_edits` the `edits` table (§16).
 
 ### 2.1 `rolls`
 
@@ -171,9 +172,10 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 | `password_forgotten` | `forget_password` | nothing | null. `detail` holds the user name of the row it removed (§13) |
 | `preference_changed` | `set_preferences` | nothing | the preference's value before and after, its default where none was set. `detail` holds its `name` (§14) |
 | `preset_sliders_changed` | `set_preset_look` | nothing | the look before and after: the three sliders, then what its curve has and the points that are on, for example `shadows 20, midtone_contrast 35, highlights -25, darkest 10, point 72 to 74, black_point 40`. The name is from before there was a curve. `detail` holds the `preset` (§15) |
+| `edit_changed` | `set_edit` | the roll, the shot and the file the edit belongs to | the edit's document before and after, as JSON, or null for none (§16) |
 
-3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the eleven action names above, so an event with one of those names always stands for a real change.
-4. `set_decisions` and `record_upload` also write one event under the name their caller gives, for example the review API's `decision_action` and upload's `upload_succeeded`. They refuse the eleven action names above too.
+3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the twelve action names above, so an event with one of those names always stands for a real change.
+4. `set_decisions`, `set_edit` and `record_upload` also write one event under the name their caller gives, for example the review API's `decision_action` and upload's `upload_succeeded`. They refuse the twelve action names above too.
 5. Events are append-only. Two triggers in the schema abort any `UPDATE` on the table and any `DELETE` but one: the events of a roll that `retire_roll` is retiring (§11.4) or `remove_roll` is removing (§11.6).
 6. `Catalogue.events(roll_id=..., shot_id=..., file_id=...)` returns matching events, oldest first. An undo is a new event, so the log shows the action and its reversal.
 7. `Catalogue.newest_recorded_time()` is the newest `at` in the log, or `None` for an empty log. The clock check of §11.3 reads it. Retiring a roll writes a `roll_retired` event and removing one a `roll_removed` event, so the log never loses its newest time. `check_clock(now, doing)` raises `ClockBehindError` when `now` is earlier than that time: the sweep calls it before it changes anything.
@@ -228,6 +230,7 @@ with Catalogue.open(settings.catalogue_db) as catalogue:
 | `0009_preset_sliders` | adds the table `preset_sliders`, empty, for the sliders that define a preset's look (§15). No other table changes, and no preset is adjusted until somebody saves its sliders. One-way: older code refuses a catalogue at version 9 |
 | `0010_preset_curves` | adds the table `preset_curves`, empty, for the curve of a preset (§15.2). No other table changes, and saved sliders stay as they are. One-way: older code refuses a catalogue at version 10 |
 | `0011_preset_points` | adds the table `preset_points`, empty, for the black and the white point of a preset (§15.3). No other table changes, and saved sliders and curves stay as they are. One-way: older code refuses a catalogue at version 11 |
+| `0012_edits` | adds the table `edits`, empty, for the edit of a photo (§16). No other table changes. One-way: older code refuses a catalogue at version 12 |
 
 ## 9. Errors
 
@@ -247,7 +250,7 @@ Every error below is an `ImageRollError` with a message and a hint. `CatalogueEr
 | `DuplicateChecksumError` | the catalogue already holds a file with that content, and neither file is a sidecar |
 | `IllegalStageMoveError` | the stage move is outside the legal set, or the roll's state does not allow it (§3) |
 | `IllegalRollMoveError` | the roll state move is outside the legal set, `set_roll_state` is asked to close a roll, or `record_upload` meets a roll that is not `approved` |
-| `RollNotReviewableError` | a caller sets a decision on a roll past review |
+| `RollNotReviewableError` | a caller sets a decision or an edit on a roll past review |
 | `UnknownFileError` | no file has that id |
 | `InvalidLibraryPathError` | a path given to `mark_archived` is absolute, empty or climbs out with `..`, or the file is already archived somewhere else |
 | `RollNotClosableError` | `close_roll` meets a roll whose upload is not recorded, or one with a file that is neither `archived` nor `rejected` |
@@ -257,6 +260,10 @@ Every error below is an `ImageRollError` with a message and a hint. `CatalogueEr
 | `RollNotRemovableError` | `remove_roll` or `check_removable` meets a roll that is past review, or one with a file past `inbox` |
 | `InvalidPreferenceError` | `set_preferences` gets no change, a name that is not a preference, or a value the preference does not take (§14) |
 | `InvalidLookError` | `look.checked` gets a look with a part too few, one that does not exist, or a value out of its range or its order (§15.3) |
+| `InvalidEditError` | `edit.checked` gets a document with a field too few, one that does not exist, or a value the field does not take, or `set_edit` gets a preset for a shot with no RAW (§16) |
+| `NoEditPossibleError` | `set_edit` meets a video, or a shot with no RAW, JPG or HEIC (§16) |
+| `EditConflictError` | `set_edit` is given another version than the stored edit's (§16) |
+| `UnreadableEditError` | a stored edit is not one that this release takes (§16) |
 
 ## 10. Analysis results
 
@@ -518,3 +525,53 @@ Where a photo's tones end is in no table: the browser reads it from the picture.
 4. An empty preset name or an empty actor is a fault in the caller and raises `ValueError`.
 5. **A row stays when its preset is in no check.** A folder that comes back under its name has its look again. A folder with a new name is a new preset, with none. Two folders whose names differ only in hidden characters have the same name here, so they share their look.
 6. Retiring or removing a roll leaves the rows alone.
+
+## 16. The edit of a photo
+
+[ADR-0046](adr/0046-an-edit-is-one-document-in-the-catalogue.md): a shot has at most one edit, and the catalogue holds it as one document. It belongs to the SHA-256 of the shot's RAW, or of its JPG or HEIC when it has no RAW ([ADR-0043](adr/0043-an-edit-reads-the-raw-for-tones-and-the-jpg-for-shape.md)). No render uses it yet: that comes with the Edit view (#14). The review API serves it ([api.md](api.md) §4.20).
+
+### 16.1 `edits`
+
+One row per edited original. A photo with no row has no edit.
+
+| Column | Meaning |
+| --- | --- |
+| `sha256` | the checksum of the original the edit belongs to: 64 characters. The primary key. No foreign key: the row outlives the file, the shot and the roll |
+| `document` | the edit, a JSON object with every field of §16.2. The schema checks that it is an object |
+| `changed_at` | UTC time it was saved |
+| `changed_by` | what saved it: `web` for the app. Never empty |
+
+### 16.2 The document
+
+`edit.py` names the fields and checks them. Numbers are whole except in `crop`.
+
+| Field | Takes | Nothing changed |
+| --- | --- | --- |
+| `preset` | the name of a preset's folder, as in `preset_sliders` (§15.1), or null. Only for a shot with a RAW | null |
+| `exposure` | tenths of a stop, -50 to 50 | 0 |
+| `contrast`, `shadows`, `highlights` | -100 to 100 | 0 |
+| `darkest`, `lightest` | a tone from 0 to 255, or null | null |
+| `points` | up to 5 pairs, by the rules of a preset's curve (§15.2), which the same code checks | `[]` |
+| `black_point`, `white_point` | 0 to 100, or null for the preset's own | null |
+| `straighten` | tenths of a degree, -150 to 150. Positive is clockwise | 0 |
+| `vertical`, `horizontal` | -100 to 100 | 0 |
+| `crop` | null, or `left`, `top`, `width` and `height` as shares of the straightened frame. Each goes from 0 to 1 with 6 decimals at most. The width and the height are over 0, and the crop ends inside the frame | null |
+| `ratio` | `free`, `original`, `3:2`, `4:3`, `1:1` or `16:9` | `original` |
+| `ratio_turned` | true when the sides of the ratio are swapped, as for a portrait crop of a landscape photo. With `free`, when the crop's own sides are swapped | false |
+| `beyond_camera` | true when a hand drew the crop past the edge of the camera's own picture, which only the RAW has room for. Never true without a crop | false |
+
+1. `straighten`, `vertical`, `horizontal`, `crop`, `ratio`, `ratio_turned` and `beyond_camera` are the **shape**. The others but `preset` are the **tones**.
+2. **No crop is not a crop of the whole frame.** Null is the camera's own edge. Where the camera cropped its JPG, a crop of 0, 0, 1, 1 is the whole RAW, which is larger. It is stored as it is, and it is an edit.
+3. The check does not compare the crop with the ratio, because that takes the size of the frame.
+4. **Which file an edit reads:** the RAW when it has a preset or changes a tone, otherwise the JPG or HEIC. A shot with one of the two uses what it has. When a shot has two files of a kind, the first catalogued counts. `Originals.read_by()` in `edit.py` says which.
+5. A stored document that lacks a field changes nothing in it. So a later field needs no change of the rows, but it does need a migration, so that an older release refuses the catalogue.
+
+### 16.3 Methods
+
+1. `edit_of(shot_id)` returns the shot's `Edit`, or `None`. It answers in every state of the roll. `edited_originals(roll_id)` returns the checksums of the roll's files that have an edit, for the marks on the contact sheet.
+2. `set_edit(shot_id, edit, made_on=..., actor=..., action=..., detail=...)` saves the edit, or removes it when `edit` is `None` or changes nothing. It returns whether anything changed. The shot's decision and stars stay as they are.
+3. **When.** Only while the roll is `ingested` or `analysed`, else `RollNotReviewableError`. A video, and a shot with no RAW, JPG or HEIC, raises `NoEditPossibleError`. A preset for a shot with no RAW raises `InvalidEditError`. `presets` names the presets that the photo can have, which only the caller knows. Another one raises `InvalidEditError` too, unless the stored edit has it already. That is asked last, after the roll's state and the version.
+4. **`made_on`** is the version of the edit that the change was made on, or `None` for no edit. `version_of(edit)` gives it: the first 16 digits of a SHA-256 of the document. When another version is stored, `EditConflictError` is raised and nothing changes. An edit that is stored already is no change, whatever `made_on` says, so a save that is sent twice succeeds twice.
+5. **The log.** One transaction writes the row, one `edit_changed` event, and one event named `action` whose detail is `detail` plus `shot_id`, `old` and `new`. The last two are documents, or null for no edit. With no change nothing is logged, unless `always_record=True` asks for the `action` event, as in `set_decisions` (§4).
+6. **What keeps an edit.** Closing, retiring and removing a roll leave the row alone, and so does the deletion of its original. The same photo in a new roll has its edit again. The event log of a retired or removed roll goes, so an undo does not reach back past it.
+7. A document that this release does not take, which only another tool can write, raises `UnreadableEditError` on a read and on a save. Nothing replaces it. `edited_originals` still counts it.

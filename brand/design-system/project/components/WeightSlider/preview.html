@@ -1,4 +1,4 @@
-<!-- @dsCard group="Controls" height=520 subtitle="One value on a slider, with its saved value and a hint, filled from its start or from 0 in the middle" -->
+<!-- @dsCard group="Controls" height=1000 subtitle="One value on a slider, with its saved value and a hint, filled from its start or from 0 in the middle" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -54,6 +54,42 @@
     .wslider.is-centred input[type="range"]::-moz-range-thumb { width: 14px; height: 28px; }
     .wslider.is-centred .wslider-default { top: 28px; }
   }
+  kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
+  .on-panel { --surface: var(--panel); padding: var(--space-3); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-md); }
+  .on-panel.is-set { display: grid; gap: var(--space-2); }
+  /* One photo’s sliders: the fill runs from --lo to --hi, and the tick stands at --d. */
+  .is-set .wslider { display: grid; gap: var(--space-1); min-width: 0; }
+  .is-set .wslider-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+  .is-set .wslider-name { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+  .is-set .wslider-value { font-family: var(--font-mono), ui-monospace, monospace; font-size: 12px; line-height: 16px; white-space: nowrap; }
+  .is-set .wslider-was, .is-set .wslider-hint { color: var(--ink-secondary); }
+  .is-set .wslider-track { position: relative; display: block; --thumb: 10px; }
+  .is-set .wslider input[type="range"] { --from: calc(var(--lo) * (100% - var(--thumb)) + var(--thumb) / 2); --to: calc(var(--hi) * (100% - var(--thumb)) + var(--thumb) / 2); -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 28px; margin: 0; background: transparent; cursor: pointer; }
+  .is-set .wslider input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: var(--radius-sm); background: linear-gradient(to right, var(--control-border) var(--from), var(--ink-secondary) var(--from) var(--to), var(--control-border) var(--to)); }
+  .is-set .wslider input[type="range"]::-moz-range-track { height: 4px; border-radius: var(--radius-sm); background: linear-gradient(to right, var(--control-border) var(--from), var(--ink-secondary) var(--from) var(--to), var(--control-border) var(--to)); }
+  .is-set .wslider input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; margin-top: -8px; width: 10px; height: 20px; box-sizing: border-box; border: 2px solid var(--surface, var(--canvas)); border-radius: var(--radius-sm); background: var(--ink); }
+  .is-set .wslider input[type="range"]::-moz-range-thumb { width: 10px; height: 20px; box-sizing: border-box; border: 2px solid var(--surface, var(--canvas)); border-radius: var(--radius-sm); background: var(--ink); }
+  .is-set .wslider input[type="range"]:focus-visible, .is-set .wslider input.is-focus { outline: none; }
+  .is-set .wslider input[type="range"]:focus-visible::-webkit-slider-thumb, .is-set .wslider input[type="range"].is-focus::-webkit-slider-thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .is-set .wslider input[type="range"]:focus-visible::-moz-range-thumb, .is-set .wslider input[type="range"].is-focus::-moz-range-thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .is-set .wslider input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
+  .is-set .wslider-default { position: absolute; top: 20px; left: calc(var(--d) * (100% - var(--thumb)) + var(--thumb) / 2 - 1px); width: 2px; height: 6px; background: var(--ink-secondary); pointer-events: none; }
+  /* A set of sliders with a chosen one: the one that the arrows move. */
+  .is-set .wslider-name { flex: none; }
+  .is-set .wslider-value, .is-set .wslider-was { display: flex; gap: 1ch; min-width: 0; }
+  .is-set .wslider-of { overflow: hidden; text-overflow: ellipsis; }
+  .is-set .wslider { margin-inline: calc(-1 * var(--space-2)); padding: var(--space-0-5) var(--space-2) 0; }
+  .is-set .wslider:has(.wslider-hint:not(.sr-only)) { padding-bottom: var(--space-1); }
+  .is-set .wslider.is-chosen { --surface: var(--tile); background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
+  @media (max-width: 639px) {
+    .is-set .wslider-track { --thumb: 14px; }
+    .is-set .wslider input[type="range"] { height: 44px; }
+    .is-set .wslider input[type="range"]::-webkit-slider-thumb { width: 14px; height: 28px; margin-top: -12px; }
+    .is-set .wslider input[type="range"]::-moz-range-thumb { width: 14px; height: 28px; }
+    .is-set .wslider-default { top: 28px; }
+    .is-set .wslider kbd { display: none; }
+    .is-set .wslider.is-chosen { --surface: var(--panel); background: none; box-shadow: none; }
+  }
 </style>
 </head>
 <body>
@@ -89,6 +125,12 @@
 <div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w10">White point</label><span class="wslider-value">Off</span></div><span class="wslider-track"><input id="w10" type="range" min="0" max="100" step="1" value="0" style="--f:0.0" aria-describedby="w10-h" aria-valuetext="Off"></span><p class="caption wslider-hint" id="w10-h">Off. Each photo keeps its own lightest tones.</p></div></div>
 <div class="eg-block"><p class="eg caption">Moved from off</p>
 <div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w11">Black point</label><span class="wslider-value">40 <span class="wslider-was">· was off</span></span></div><span class="wslider-track"><input id="w11" type="range" min="0" max="100" step="1" value="40" style="--f:0.4" aria-describedby="w11-h" aria-valuetext="40, was off"></span><p class="caption wslider-hint" id="w11-h">Each photo’s darkest tones move towards black, and reach it at 100.</p></div></div>
+</div>
+<div class="row">
+<div class="eg-block"><p class="eg caption">A set with a chosen one, a unit and a decimal</p><div class="on-panel is-set"><div class="wslider is-chosen"><div class="wslider-top"><label class="body wslider-name" for="e1">Exposure</label><span class="wslider-value">+0.7 EV</span></div><span class="wslider-track" style="--d:0.5"><input id="e1" type="range" min="-5" max="5" step="0.1" value="0.7" style="--lo:0.5000;--hi:0.5700" aria-describedby="e1-h" aria-valuetext="+0.7 EV"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="e1-h">Right makes the whole photo lighter.</p></div><div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="e2">Contrast</label><span class="wslider-value">−12</span></div><span class="wslider-track" style="--d:0.5"><input id="e2" type="range" min="-100" max="100" step="1" value="-12" style="--lo:0.4400;--hi:0.5000" aria-describedby="e2-h" aria-valuetext="−12"><i class="wslider-default"></i></span><p class="caption wslider-hint sr-only" id="e2-h">Right spreads all tones further apart.</p></div><div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="e3">Shadows</label><span class="wslider-value">0</span></div><span class="wslider-track" style="--d:0.5"><input id="e3" type="range" min="-100" max="100" step="1" value="0" style="--lo:0.5000;--hi:0.5000" aria-describedby="e3-h" aria-valuetext="0"><i class="wslider-default"></i></span><p class="caption wslider-hint sr-only" id="e3-h">Right makes the dark parts lighter.</p></div></div></div>
+<div class="eg-block"><p class="eg caption">Tenths of a degree, with its key and focus</p><div class="on-panel is-set"><div class="wslider is-chosen"><div class="wslider-top"><label class="body wslider-name" for="e4">Straighten<kbd>S</kbd></label><span class="wslider-value">+2.6°</span></div><span class="wslider-track" style="--d:0.5"><input id="e4" class="is-focus" type="range" min="-15" max="15" step="0.1" value="2.6" style="--lo:0.5000;--hi:0.5867" aria-describedby="e4-h" aria-valuetext="+2.6°"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="e4-h">Right turns the photo clockwise.</p></div><div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="e5">Vertical<kbd>V</kbd></label><span class="wslider-value">+46</span></div><span class="wslider-track" style="--d:0.5"><input id="e5" type="range" min="-100" max="100" step="1" value="46" style="--lo:0.5000;--hi:0.7300" aria-describedby="e5-h" aria-valuetext="+46"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="e5-h">Right makes the top wider: for a building that leans back.</p></div></div></div>
+<div class="eg-block"><p class="eg caption">A start that is not 0: the preset’s 20</p><div class="on-panel is-set"><div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="e6">Black point</label><span class="wslider-value">20 <span class="wslider-was">· from <span class="wslider-of">Warm evening</span></span></span></div><span class="wslider-track" style="--d:0.2"><input id="e6" type="range" min="0" max="100" step="1" value="20" style="--lo:0;--hi:0.2" aria-describedby="e6-h" aria-valuetext="20, from Warm evening"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="e6-h">This photo’s darkest tones move towards black, and reach it at 100.</p></div><div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="e7">Black point</label><span class="wslider-value">45 <span class="wslider-was">· <span class="wslider-of">Warm evening</span> 20</span></span></div><span class="wslider-track" style="--d:0.2"><input id="e7" type="range" min="0" max="100" step="1" value="45" style="--lo:0;--hi:0.45" aria-describedby="e7-h" aria-valuetext="45, Warm evening 20"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="e7-h">This photo’s darkest tones move towards black, and reach it at 100.</p></div><div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="e8">Black point</label><span class="wslider-value">Off <span class="wslider-was">· <span class="wslider-of">Warm evening</span> 20</span></span></div><span class="wslider-track" style="--d:0.2"><input id="e8" type="range" min="0" max="100" step="1" value="0" style="--lo:0;--hi:0.0" aria-describedby="e8-h" aria-valuetext="Off, Warm evening 20"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="e8-h">Off. This photo keeps its own darkest tones.</p></div></div></div>
+<div class="eg-block"><p class="eg caption">Switched off, while the RAW file is prepared</p><div class="on-panel is-set"><div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="e9">Exposure</label><span class="wslider-value">0.0 EV</span></div><span class="wslider-track" style="--d:0.5"><input id="e9" type="range" min="-5" max="5" step="0.1" value="0" style="--lo:0.5000;--hi:0.5000" aria-describedby="e9-h" aria-valuetext="0.0 EV" disabled><i class="wslider-default"></i></span><p class="caption wslider-hint sr-only" id="e9-h">Right makes the whole photo lighter.</p></div><div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="e10">Contrast</label><span class="wslider-value">0</span></div><span class="wslider-track" style="--d:0.5"><input id="e10" type="range" min="-100" max="100" step="1" value="0" style="--lo:0.5000;--hi:0.5000" aria-describedby="e10-h" aria-valuetext="0" disabled><i class="wslider-default"></i></span><p class="caption wslider-hint sr-only" id="e10-h">Right spreads all tones further apart.</p></div></div></div>
 </div>
 </div>
 <script></script>

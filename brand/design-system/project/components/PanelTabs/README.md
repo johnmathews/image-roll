@@ -2,11 +2,11 @@ The parts of a panel, one at a time.
 
 ## Use
 
-- For two or three ways to set one thing, when a panel has no room for all of them: Sliders and Curve on the DefineScreen (mockup `261225-tone-curve`, option 1B). On a phone "Clipping" is a third. Each part has a name of one word.
+- For two to five parts of one thing, when a panel has no room for all of them: Sliders and Curve on the DefineScreen (mockup `261225-tone-curve`, option 1B). On a phone "Clipping" is a third. The EditView has "Preset", "Light" and "Curve", and "Clipping" and "Crop" too on a phone (mockup `261226-edit-raw-and-presets`). Each part has a name of one word.
 - **The tabs** are one row of buttons of one width, `space-1` apart, at the top of the panel. Each is 28px tall with `radius-sm` corners, a 1px `control-border` and its name in `label`.
 - **The chosen one** has a `tile` fill and an `ink` border. It is no main action, so it never takes `accent`.
-- What all parts share, such as "Save changes", stands under them and stays when the part changes.
-- **Under 640px** a tab is 36px tall and takes a press 5px above and under it, so its target is 46px.
+- What all parts share, such as "Save changes", stands under them and stays when the part changes. When a part is too tall for the window, it scrolls between the tabs and that foot, which both stay.
+- **Under 640px** a tab is 36px tall and takes a press over 44px of height. Five tabs share the row by the length of their names, so "Clipping" is wider than "Light" and none is cut at 375px.
 
 ## What a hidden part must say
 
@@ -19,7 +19,7 @@ A part that is out of sight still counts. When it changes what the shown part me
 
 ## By keyboard and by ear
 
-Tab reaches the chosen tab, and Tab again goes into its part. The left and right arrows go to the next tab and show its part at once. A screen reader hears a list of tabs with a name, "Look", and which one is chosen.
+Tab reaches the chosen tab, and Tab again goes into its part. The left and right arrows go to the next tab and show its part at once. In the EditView P goes to "Preset" and T to the next one, from anywhere in the view, and a click or a tap on a tab gives the focus back to the view (EditView, Where the keys go). A screen reader hears a list of tabs with a name, "Look" or "Edits", and which one is chosen.
 
 ## Never
 

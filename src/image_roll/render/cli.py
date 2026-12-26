@@ -1,4 +1,7 @@
-"""``image-roll render``: the RAW files of a roll, or of a folder outside the pipeline."""
+"""``image-roll render``: the RAW files of a roll, or of a folder outside the pipeline.
+
+``image-roll render-queue``: those the app asked for. systemd starts it (``deploy/systemd``).
+"""
 
 from __future__ import annotations
 
@@ -21,12 +24,31 @@ from image_roll.render.run import (
     render_folder,
     render_roll,
 )
+from image_roll.render.worker import work_off
 
 if TYPE_CHECKING:
     from image_roll.cli import Subparsers
 
 
 def register(subparsers: Subparsers) -> None:
+    _register_render(subparsers)
+    queue = subparsers.add_parser(
+        "render-queue",
+        help="Prepare the RAW files the app asked for, the last one first. systemd starts it.",
+        description="Render each RAW file the app asked for and make the reduced picture its "
+        "Edit view works on, until the queue is empty. Gives way to an analysis between two "
+        "photos. A file that could not be prepared is told in the app and is no error here.",
+    )
+    queue.set_defaults(handler=run_queue)
+
+
+def run_queue(args: argparse.Namespace, settings: Settings) -> int:
+    """Run the command. Always 0: what went wrong with a file is told to whoever asked for it."""
+    work_off(settings, lambda line: print(line, flush=True))
+    return 0
+
+
+def _register_render(subparsers: Subparsers) -> None:
     parser = subparsers.add_parser(
         "render",
         help="Turn a roll's RAW files into 16-bit TIFFs with darktable, one at a time.",

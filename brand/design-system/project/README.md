@@ -4,7 +4,7 @@ This document shows each part of the image-roll web app in dark and light. New s
 
 ## What image-roll is
 
-image-roll moves photos and video from a camera card into Immich. Each import is a roll. One person reviews the roll on a contact sheet in the browser, keeps the shots worth keeping, and approves it. Only kept shots go on. The app has three screens: the roll list, the contact sheet and the shot detail view. A server that asks for a login shows a login screen before them. Beside them, the Presets screen compares image-roll's colours with Lightroom's, preset by preset. From there, a screen of its own defines how one preset looks, with three sliders, a curve and a black and a white point. While a card is copied, a band at the top of every screen shows its progress.
+image-roll moves photos and video from a camera card into Immich. Each import is a roll. One person reviews the roll on a contact sheet in the browser, keeps the shots worth keeping, and approves it. Only kept shots go on. The app has three screens: the roll list, the contact sheet and the shot detail view. A server that asks for a login shows a login screen before them. Beside them, the Presets screen compares image-roll's colours with Lightroom's, preset by preset. From there, a screen of its own defines how one preset looks, with three sliders, a curve and a black and a white point. The Edit view changes one photo: its preset, its tones and its crop. While a card is copied, a band at the top of every screen shows its progress.
 
 ## The feeling
 
@@ -18,8 +18,8 @@ The direction is called Safelight: a darkroom under its amber lamp, with a conta
 ## The look
 
 - **Warm near-black and paper.** `canvas`, `panel` and `tile` are browns close to black in dark, and warm paper in light. Dark is the first theme. Light is the second.
-- **One accent: safelight amber.** `accent` does three jobs: the primary button, the marker on the current roll, and the focus ring. It never marks a state and never decorates.
-- **One band for work under way.** While a card is copied, a pale amber `notice` band sits at the top of every screen with the step, one bar and the time left. It is the one exception to one accent, and it never fills a button.
+- **One accent: safelight amber.** `accent` does three jobs: the primary button, the marker on what the keys act on (the current roll, the highlighted command, the chosen slider of the Edit view), and the focus ring. It never marks a state and never decorates.
+- **One band for work under way.** While a card is copied, a pale amber `notice` band sits at the top of every screen with the step, one bar and the time left. The Edit view uses the same amber in its panel while a RAW file is prepared. It is the one exception to one accent, and it never fills a button.
 - **One state colour.** `keep` means kept. It appears only in the pencil mark, the state word and the count. A shot that is not kept takes no colour. Red is for an error alone, `error-ink`.
 - **Groups are bands of film.** Each group of shots sits on a `tile` band with a row of sprocket holes along both edges. Each shot carries the number of its place on the roll.
 - **Two typefaces.** IBM Plex Mono for what the camera or the pipeline named or counted. IBM Plex Sans for everything else.
@@ -44,9 +44,10 @@ Every screen uses the same tokens and components. Density is what changes.
 ## Never
 
 - Gradients, glows, textures, film grain on the interface, paper or leather effects, skeuomorphic controls.
-- A second accent, or amber on anything but the primary button, the current-roll marker and the focus ring. The pale `notice` band of a card copy is the one exception.
+- A second accent, or amber on anything but the primary button, the marker and the focus ring. The pale `notice` of work under way is the one exception.
 - `keep` on anything but a kept shot. A green success message is wrong, and so is a red delete button.
-- A faded caption or a dimmed photo. A shot that is not kept looks as it did before the review.
+- A faded caption or a dimmed photo. A shot that is not kept looks as it did before the review. Crop mode alone shades a part of a photo: the part that goes.
+- A photo that looks other than it is without a word beside it: "Edited", "Showing the original", "Showing what is clipped".
 - A state shown by a mark or a colour alone. The caption always says it in words.
 - The words strip, frame (for a shot), develop or darkroom in anything the screen says. They are drawn. They are never written.
 - A confirm dialog for something Undo can reverse.

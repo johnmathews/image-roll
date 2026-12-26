@@ -1,11 +1,11 @@
 # Rendering RAW files
 
-**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 ([tests](../tests/render/) on a stand-in for darktable, and real renders with darktable 5.8.0 in a Linux container, §9), 2026-12-23 on the guest, with the recipe before §3.1. A real roll, with its cache on the dataset, has not been rendered yet. **Supersedes:** none. **Covers:** `src/image_roll/render/`, `src/image_roll/heavy_work.py`, `deploy/bin/image-roll-render`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-25 ([tests](../tests/render/) on a stand-in for darktable, and real renders with darktable 5.8.0 in a Linux container, §9), 2026-12-23 on the guest, with the recipe before §3.1. The queue (§10) has run only on the stand-in, and its units under no systemd yet. **Supersedes:** none. **Covers:** `src/image_roll/render/`, `src/image_roll/heavy_work.py`, `deploy/bin/image-roll-render`, `deploy/systemd/image-roll-render-queue.*`.
 
 > Purpose
 >
 > How a RAW file becomes a 16-bit TIFF: the command, the recipe, where the renders go and what
-> each failure leaves. For the operator (§1, §2, §7) and for an engineer about to change it.
+> each failure leaves, and how the app asks for one (§10). For the operator (§1, §2, §7) and for an engineer about to change it.
 > [runbook.md](runbook.md) §3.2 installs the engine, and §6.1 runs a render on the server.
 
 ## 1. The command
@@ -21,13 +21,14 @@ image-roll render --from <folder> [<name> ...] # RAW files outside the rolls
 3. **A folder** is only read. The command takes the RAW files directly in it, not those in its subfolders and not hidden files. Give a full path. A folder in `00_inbox/` or `_rejected/` is refused: name the roll instead. So is the scratch folder (§2 item 5), under any name or link: nothing is safe there. The keepers of a retired roll are in `library/`, which `--from` accepts.
 4. **The output** is one line per file as it is done, with the path of its TIFF, then a summary.
 5. **The exit code** is 1 when any file got no render. The other files are rendered all the same.
-6. **On the server,** use `sudo image-roll-render` with the same arguments ([runbook.md](runbook.md) §6.1). It sets the memory limit and takes the network away. Nothing starts a render by itself: no timer, no unit and no button in the app.
+6. **On the server,** use `sudo image-roll-render` with the same arguments ([runbook.md](runbook.md) §6.1). It sets the memory limit and takes the network away. Nothing starts this command by itself. What the app asks for goes through the queue (§10).
 
 ## 2. Where the renders go
 
 ```
 10_cull/previews/renders-v1/<roll>/<sha256 of the original>.<recipe identity>.tif
 10_cull/previews/renders-v1/outside/<sha256 of the original>.<recipe identity>.tif     (--from)
+10_cull/previews/reduced-raws-v1/<roll>/<sha256 of the original>.<recipe identity>.rgb16     (§10.3)
 ```
 
 1. **On the photos dataset,** in the cache the previews use ([analysis.md](analysis.md) §2.3). Not on the server's own disk.
@@ -36,7 +37,7 @@ image-roll render --from <folder> [<name> ...] # RAW files outside the rolls
 4. **Room.** Before each file the command needs 1 GB free where the renders go, and 1 GB plus twice the size of the RAW file where the scratch folder is (item 5), because exiftool writes a second copy beside the first (§3.1). Without it the run stops, says which disk, and keeps what is done.
 5. **The scratch folder** is `render-scratch/` beside the catalogue (`Settings.render_scratch`), so on local disk on a server that moved the catalogue there. Each file gets a work folder of its own in it, `render-<8 characters>/`, with a copy of the RAW file and darktable's own files. exiftool's temporary file is in it too. The clean-up removes only folders with such a name, at the end of each file and at the start of the next run. It follows no link and leaves anything else that is there.
 6. **Clean-up.** The cache's clean-up covers renders ([analysis.md](analysis.md) §2.3 item 8):
-   - the close removes the renders of shots that were not kept;
+   - the close removes the renders of shots that were not kept, and every reduced picture and request (§10) of the roll;
    - `remove-roll` removes all of the roll's;
    - the sweep removes all of the roll's when it retires the roll ([promote-upload.md](promote-upload.md) §15.1).
 7. **Nothing cleans `outside/`.** Those files belong to no roll. Delete the folder by hand when it is done with.
@@ -116,13 +117,17 @@ The log line `corrupt: rawspeed` is no failure. Lossy Fujifilm files give it, an
 The server has the memory for a render or an analysis, not for both.
 
 1. One lock file, `.heavy-work.lock` beside the catalogue, keeps them apart (`image_roll.heavy_work`). An analysis holds it shared, so two analyses can still run together. A render holds it alone.
-2. Nobody waits. The one that comes second stops with a message that says what is running:
-   - **a render while an analysis or another render runs** renders nothing. Run it again later;
+2. A render that a person started neither waits nor is waited for. The one that comes second stops with a message that says what is running:
+   - **a render while an analysis or another render runs,** or while an analysis waits, renders nothing. Run it again later. Beside the app's queue the message says so, and how to stop the queue;
    - **an analysis while a render runs** changes nothing. After a card ingest the roll stays `ingested`, and the app's card band shows the message. Run `sudo image-roll-analyse --pending` when the render has ended.
 3. `image-roll analyse --rerank` takes no lock: it opens no photo and no model.
 4. darktable and exiftool inherit the lock. If darktable outlives its command (§4 item 5), the lock lasts until darktable ends. Find it with `pgrep -l darktable-cli` and end it with `kill <its number>`.
 5. **The lock file never needs care.** It stays where it is. One that root made is given to the owner of the folder. When this user cannot open it, the message names its owner and the command that fixes it.
-6. **Decided for this phase:** a card that goes in during a render is copied, its analysis is refused, and a person runs it afterwards. Only people start renders now. This is to be looked at again before anything starts renders by itself, which the Edit view needs ([ADR-0043](adr/0043-an-edit-reads-the-raw-for-tones-and-the-jpg-for-shape.md) §4).
+6. **The app's queue gives way** ([ADR-0044](adr/0044-the-app-asks-for-renders-through-a-queue-of-files.md)):
+   - an analysis that comes while the queue is on a photo waits for that photo, and then runs. The queue starts no other photo while an analysis waits or runs, and goes on by itself afterwards;
+   - the wait ends after 15 minutes. darktable is stopped after 10, so a longer wait means that something hangs. The analysis then stops with a message, and the roll stays `ingested` as in item 2;
+   - the queue waits for as long as it takes, for an analysis and for a render that a person started.
+7. Two more lock files beside the catalogue make that work: `.analysis-waiting.lock`, which an analysis holds from the moment it asks, and `.queue-turn.lock`, which says that the render under way is the queue's.
 
 ## 7. When something fails
 
@@ -140,7 +145,7 @@ The server has the memory for a render or an analysis, not for both.
 | darktable was ended by signal 9 | most likely it ran out of memory | run it again for that file, and check the limit in `image-roll-render` |
 | darktable was stopped after 600 seconds | it hung | run it again for that file |
 
-Progress is recorded as for an ingest ([ingest.md](ingest.md) §9): kind `render`, phase `rendering`, and the files still to render. The app has no view of it yet.
+Progress is recorded as for an ingest ([ingest.md](ingest.md) §9): kind `render`, phase `rendering`, and the files still to render. The app has no view of it. The queue records none: the app asks for the state of a photo (§10.4).
 
 ## 8. Limits
 
@@ -201,3 +206,82 @@ Not run on the guest yet.
 1. darktable's own peak was 1.86 GB with this recipe. The Python process beside it takes about 0.1 GB.
 2. The first test on the guest (22 s, [journal](../journal/261223-one-render-fits-on-the-guest.md)) used darktable's default steps, without lens correction. This recipe takes about 30 s there.
 3. Two tests run the real engine on small synthetic DNGs and are marked `requires_darktable` ([development.md](development.md) §2). They skip where darktable is absent, in CI too.
+
+## 10. The queue behind the app's Edit view
+
+Opening Edit asks the server for the shot's RAW ([api.md](api.md) §4.21). The web app cannot render: it has no memory for it and may start no unit. It writes a request, and a unit of its own prepares the photo.
+
+```
+the app ──request──▶ render-queue/ ──path unit──▶ image-roll render-queue ──▶ the render (§2) ──▶ the reduced picture (§10.3)
+```
+
+### 10.1 The requests
+
+1. **One file each,** in `render-queue/` beside the catalogue, so on the server's own disk: `<sha256 of the RAW>.<roll>.request`. An empty folder is an empty queue. Nothing else records it, the catalogue included.
+2. **The photo asked for last comes first.** Asking again for one that waits moves it to the front and leaves one request. Asking for one that is ready does nothing.
+3. **A request stays until it is answered.** A restart or a kill at any step loses none: the next run starts on it again, and what was finished before is not made twice. A photo whose run was killed three times is given up, also when someone asked again meanwhile, so that it cannot keep the others out.
+4. **A failed one** becomes `….failed`, with the kind of failure in it. It stays until someone asks again or the roll goes.
+5. **Damage.** What a request is for is in its name, so one with damaged content still counts. For a file or folder that ends in `.request` and is none, the command fails with its path once the other photos are done: delete it.
+6. **Room for more.** Renders made ahead of time are to come after the ones a person waits for, and outside the hours from midnight to 09:00. A request would then hold a rank too. That is not built.
+
+### 10.2 The command
+
+`image-roll render-queue` prepares every photo in the queue, those asked for meanwhile included, and ends.
+
+1. **`image-roll-render-queue.path`** starts it as soon as a request appears, and again when one is left after a crash or a restart of the server. No timer does. It runs at any hour, because a person waits for it.
+2. **The limits** are those of `image-roll-render` ([runbook.md](runbook.md) §6.1), written in `image-roll-render-queue.service`.
+3. **Each photo has a turn of its own,** so an analysis gets in between two photos (§6 item 6).
+4. **Only what is still wanted.** Before each photo the command looks whether the shot is there and its roll under review. A request for a removed or an approved roll is dropped without a word in the app. It looks again when the photo is ready, and removes the reduced picture of a roll that went meanwhile.
+5. **The exit code** is 0 when photos failed too: the app says why. A run that dies or fails as a whole starts again after 30 seconds.
+6. **Without the photos dataset** the run fails, keeps every request and counts no try. Each start asks systemd for the mount again, and the first one that finds the dataset goes on with the queue. Meanwhile the app shows the reason `disk`.
+
+### 10.3 The reduced picture
+
+A browser cannot work on 200 MB. Right after the render the command makes a picture of 2048 px on the long side, as the app's JPG previews are, with 16 bits a channel, sRGB, before any LUT.
+
+| Bytes | Hold |
+| --- | --- |
+| 0 to 7 | `imgroll1` |
+| 8 to 11, 12 to 15 | the width and the height, each a whole number of 32 bits, low byte first |
+| from 16 | red, green and blue of each pixel, 16 bits each, low byte first, row by row from the top left. No padding |
+
+1. **Why plain numbers.** A browser gives a page 8 bits of a 16-bit PNG, and a half-float format holds 11. WebGL2 takes these numbers as they are, as a texture of whole numbers:
+
+   ```js
+   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2)
+   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB16UI, width, height, 0, gl.RGB_INTEGER, gl.UNSIGNED_SHORT, new Uint16Array(buffer, 16))
+   ```
+
+   The shader reads it with a `usampler2D` and `texelFetch` and divides by 65535. WebGL2 does not blend between the pixels of such a texture, so a page that shows it at another size does that itself, after the look.
+2. **Checked** on 2026-12-26 in headless Chromium and WebKit on a Mac: all 65,536 values came back from the graphics card unchanged. Not checked on a phone or in Firefox.
+3. **Size.** 16.8 MB for a 3:2 photo. Packing it with gzip saved 1 to 12% on three photos, so it is sent as it is.
+4. **Time and memory,** on a Mac: 0.8 s and 0.46 GB for 40 megapixels, 1.9 s and 0.90 GB for 102. Most of it is the render itself, read whole. It is reduced strip by strip, with the same numbers as in one go. It runs in a process of its own, which gives the memory back before darktable starts on the next photo.
+5. **A render without one,** made by hand or before this existed, gets its reduced picture without a new render and without darktable. A render that turns out to be damaged is made again, once.
+
+### 10.4 What the app can say
+
+| State | Means |
+| --- | --- |
+| `not_asked` | nobody asked, or the answer was cleaned up |
+| `waiting` | in the queue, behind another photo or a render that a person started |
+| `waiting_for_analysis` | an analysis runs. Its progress comes along |
+| `preparing` | the command is on it |
+| `ready` | the reduced picture is there |
+| `failed` | with the reason (§10.5) |
+
+A request that waits for 2 minutes while no command runs counts as failed too, with the reason `not_started`. So does one that waits while the photos dataset is missing, with the reason `disk`. Both stay in the queue, and are prepared when the command runs again.
+
+### 10.5 Why one failed
+
+The app shows a sentence for each kind, from `image_roll.render.reasons`. The journal has the details: `journalctl -u image-roll-render-queue`.
+
+| Kind | Is |
+| --- | --- |
+| `program` | darktable or exiftool is missing, does not run, or is another version |
+| `no_room` | a disk is too full |
+| `disk` | a file or folder is missing or cannot be used: most often the dataset is not mounted |
+| `changed` | the original's content is not what its checksum says |
+| `memory` | darktable, or the process that reduces the picture, was ended for lack of memory |
+| `no_picture` | darktable made no whole picture (§8) |
+| `not_started` | no command started on it (§10.4) |
+| `unknown` | anything else: darktable stopped after 10 minutes, exiftool could not write the copy (§3.1), or the command was killed three times on this photo |

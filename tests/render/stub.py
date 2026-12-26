@@ -39,13 +39,19 @@ if sys.argv[1:] == ["--version"]:
 raw, xmp, output = sys.argv[1:4]
 with open(raw, "rb") as file:
     content = file.read()
+inherited = []
+for descriptor in range(3, 256):
+    try:
+        inherited.append(os.fstat(descriptor).st_ino)
+    except OSError:
+        pass
 sha256 = hashlib.sha256(content).hexdigest()
 with open(here + "/raw-" + sha256, "wb") as file:
     file.write(content)
 note = {{
     "argv": sys.argv[1:], "raw_sha256": sha256, "cwd": os.getcwd(), "env": dict(os.environ),
     "xmp": open(xmp).read(), "output_was_there": os.path.exists(output),
-    "beside_raw": sorted(os.listdir(os.path.dirname(raw))),
+    "beside_raw": sorted(os.listdir(os.path.dirname(raw))), "open": inherited,
 }}
 with open(here + "/calls", "a") as calls:
     calls.write(json.dumps(note) + "\\n")
@@ -67,7 +73,7 @@ if how == "killed":
     with open(output, "wb") as file:
         file.write(picture[:100])
     os.kill(os.getpid(), signal.SIGKILL)
-if how == "held":
+if how in ("held", "waits"):
     with open(output, "wb") as file:
         file.write(picture[:100])
     with open(here + "/pid", "w") as file:
@@ -75,7 +81,11 @@ if how == "held":
     os.rename(here + "/pid", here + "/held")
     with open(here + "/pipe", "w") as pipe:
         pipe.write("held\\n")
-    signal.pause()
+    if how == "held":
+        signal.pause()
+    with open(here + "/go") as go:
+        go.read()
+    os.unlink(here + "/held")
 with open(output, "wb") as file:
     file.write(picture)
 sys.exit(1 if how == "exit 1" else 0)
@@ -133,6 +143,11 @@ class StubEngine:
         with (self.folder / "pipe").open() as pipe:
             assert pipe.readline() == "held\n"
         return int(self.held.read_text())
+
+    def let_go(self) -> None:
+        """Let a script that ``waits`` make its picture."""
+        with (self.folder / "go").open("w"):
+            pass
 
     def end(self) -> None:
         """Kill a script that hangs, if there is one."""
@@ -256,6 +271,7 @@ def make_stub(folder: Path) -> StubEngine:
     stub.program.write_text(_SCRIPT.format(python=sys.executable, here=str(folder)))
     stub.program.chmod(0o755)
     os.mkfifo(folder / "pipe")
+    os.mkfifo(folder / "go")
     stub.says_version("darktable 5.8.0\ncopyright")
     stub.goes("well")
     stub.makes(picture())

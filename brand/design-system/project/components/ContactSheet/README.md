@@ -17,7 +17,9 @@ The review screen: every group of a roll on one grid, with the toast and the sho
 | J, K or ↓, ↑ | Move to the shot below or above, by where the tiles sit |
 | P | Keep the focused shot |
 | U, X | Clear the keep: the focused shot is undecided again |
-| E | Edit the focused shot |
+| 1 to 5, 0 | Rate the focused shot, clear its stars |
+| E | Fill the window with the focused shot, in the LargeView |
+| ⇧E | Edit the focused shot, in the EditView |
 | ⏎ | Open the focused shot in the ShotDetail |
 | Z | Undo the last decision |
 | ⌘K | Open the CommandPalette |
@@ -28,7 +30,7 @@ Exactly one shot has focus. A click or a tap on a shot moves focus to it. A clic
 
 - **In review:** as above.
 - **Being analysed:** shots appear as they are copied. A shot the analysis has not reached says "Not scored yet".
-- **Approved, uploaded or closed:** read-only. P, U and E do nothing, and the ShortcutBar and the PhoneActionBar drop them. On a closed roll the ShotTile of a rejected shot says "Set aside", and "Deleted" once its files are gone.
+- **Approved, uploaded or closed:** read-only. P, U, the stars' keys and ⇧E do nothing, and the ShortcutBar and the PhoneActionBar drop them. On a closed roll the ShotTile of a rejected shot says "Set aside", and "Deleted" once its files are gone.
 - **Between the two presses of ApproveRoll:** P, U, X and Z do nothing and a Toast says why. The ShortcutBar drops Keep and Clear, and the PhoneActionBar keeps "Open shot" alone. H, J, K, L, the arrows and ⏎ work as usual.
 - **Showing the discarded shots:** ApproveRoll's "Show discarded" leaves only the undecided shots on the grid, in their groups. One line above the grid, in `caption` and `ink-secondary` with `role="status"`, says "Showing the 31 discarded shots. To change a decision, cancel first." A group's line says how many of its shots show: "Burst · 2 of 5 shots · 14:02". A group with none is absent. H and L walk the shots that show. "Show all shots", Cancel or the approval brings every shot back. It is the sheet's only filter.
 - **A decision that wasn't saved:** its InlineError is pinned above the grid, and stays in view while the sheet scrolls.

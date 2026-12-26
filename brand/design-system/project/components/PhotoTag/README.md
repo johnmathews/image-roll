@@ -1,4 +1,4 @@
-A small solid tag over a photo: the analysis's suggestion, the shot's file formats, or a video's length.
+A small solid tag over a photo: the analysis's suggestion, the shot's file formats, whether it has edits, or a video's length.
 
 ## Use
 
@@ -12,6 +12,7 @@ A small solid tag over a photo: the analysis's suggestion, the shot's file forma
 | Pick | `ink` fill, `on-ink` text, `label-small` | Top left | The analysis ranks this shot best in its group. One or two per group |
 | Suggested skip | `canvas`, `ink`, `code-small` | Top left | The analysis found a clear failure: closed eyes, a blurred subject, an exact duplicate |
 | Formats | `canvas`, `ink`, `code-small` | Bottom left | The shot's files, joined by a plus sign: "RAW+JPG", "RAW", "JPG", "HEIC", "HEIC+MOV" |
+| Edited | `canvas`, `ink`, `code-small` | Bottom left, `space-1` after the formats | The photo is drawn with the edits saved for it |
 | Length | `canvas`, `ink`, `code-small` | Bottom right | A video's length: "0:42" |
 | Version | `canvas`, `ink`, `code-small` | Bottom left, or both corners with the split | Whose version the ComparisonView shows: "image-roll", "Lightroom", "Difference map" |
 | Play disc | 30px, `canvas`, `radius-full`, the triangle glyph | Centre | This shot is a video |
@@ -25,7 +26,7 @@ A tag has none. It does not change when the shot is kept or focused.
 
 ## Never
 
-`keep` or `accent` on a tag. A suggestion is a hint and never a state. A see-through tag. Two tags in one corner.
+`keep` or `accent` on a tag. A suggestion is a hint and never a state. A see-through tag. Two tags in one corner: "Edited" beside the formats is the one exception, for both say which picture this is, and Pick may hold the corner above.
 
 ## You provide
 

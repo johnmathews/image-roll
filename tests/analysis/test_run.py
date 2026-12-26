@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import weakref
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -71,6 +73,8 @@ from image_roll.catalogue.models import Decision, FileKind, RollState, Shot, Sho
 from image_roll.catalogue.store import Catalogue, UnknownRollError
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
+from image_roll.heavy_work import queue_turn
+from image_roll.progress.writer import Progress
 from tests.analysis.conftest import (
     FakeRawDecoder,
     ImageOpens,
@@ -775,6 +779,7 @@ def test_analysis_writes_only_to_the_cache_the_tuning_file_and_the_catalogue(
 
     assert {entry.name for entry in settings.cull.iterdir()} == {
         settings.heavy_work_lock.name,
+        settings.analysis_waiting_lock.name,
         "catalogue.db",
         "previews",
         "weights.json",
@@ -1980,3 +1985,31 @@ def test_analysis_runs_in_one_process() -> None:
         text = path.read_text(encoding="utf-8")
         for banned in ("multiprocessing", "concurrent.futures", "os.fork", "subprocess"):
             assert banned not in text, f"{path.name} uses {banned}"
+
+
+def test_an_analysis_that_waits_for_the_apps_photo_shows_that_it_is_alive(
+    settings: Settings, catalogue: Catalogue
+) -> None:
+    """Else the app calls it stalled while it waits, and the queue as waiting for nothing."""
+
+    class Signs(Progress):
+        def __init__(self) -> None:
+            self.seen = threading.Event()
+
+        def tick(self) -> None:
+            self.seen.set()
+
+    signs = Signs()
+
+    def analyse() -> None:
+        # Refused once it has its turn: no such roll. Only the wait matters here.
+        with Catalogue.open(settings.catalogue_db) as own, suppress(UnknownRollError):
+            analyse_roll(settings, own, "2026-12-01_none_01", progress=signs)
+
+    with queue_turn(settings) as turn:
+        assert turn is not None
+        analysis = threading.Thread(target=analyse, daemon=True)
+        analysis.start()
+        assert signs.seen.wait(30)
+    analysis.join(30)
+    assert not analysis.is_alive()

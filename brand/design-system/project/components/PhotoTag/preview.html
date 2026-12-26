@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shot" height=250 subtitle="The small solid tags over a photo: Pick, the formats, a video’s length" -->
+<!-- @dsCard group="Shot" height=260 subtitle="The small solid tags over a photo: Pick, the formats, a video’s length" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -45,6 +45,9 @@
   .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
   body { background: var(--tile); }
   .places { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 200px)); gap: var(--space-4); }
+  .tags-bottom { position: absolute; left: var(--space-2); bottom: var(--space-2); display: flex; gap: var(--space-1); }
+  .shot-photo .tags-bottom .tag { position: static; }
+  .look-warm { filter: sepia(0.28) saturate(0.95) contrast(0.86) brightness(1.04); }
 </style>
 </head>
 <body>
@@ -76,6 +79,9 @@
 </div>
 <div class="eg-block"><p class="eg caption">The analysis suggests a skip</p>
 <div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-p5"/></svg></div><span class="tag at-top code-small">Suggested skip</span><span class="tag at-bottom code-small">HEIC+MOV</span></div>
+</div>
+<div class="eg-block"><p class="eg caption">A shot with edits: “Edited” after the formats</p>
+<div class="shot-photo"><div class="photo"><svg class="look-warm" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-s1"/></svg></div><span class="tag tag-pick at-top label-small">Pick</span><span class="tags-bottom"><span class="tag code-small">RAW+JPG</span><span class="tag code-small">Edited</span></span></div>
 </div>
 <div class="eg-block"><p class="eg caption">A video: the play disc and its length</p>
 <div class="shot-photo"><div class="photo"><svg viewBox="0 0 320 180" aria-hidden="true" focusable="false"><use href="#ph-v1"/></svg></div><span class="tag at-bottom code-small">MOV 4K</span><span class="tag tag-play"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.4v7.2L9.6 6z" fill="currentColor"/></svg></span><span class="tag at-end code-small">0:42</span></div>

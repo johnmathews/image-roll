@@ -18,6 +18,7 @@ from image_roll.catalogue.analysis_models import (
     ShotRanking,
     Suggestion,
 )
+from image_roll.catalogue.edit import originals
 from image_roll.catalogue.models import (
     REJECT_RETENTION,
     REVIEWABLE_ROLL_STATES,
@@ -43,7 +44,7 @@ from image_roll.upload.immich_go import (
     OutboxScan,
     scan_outbox,
 )
-from image_roll.web import review
+from image_roll.web import edits, review
 
 type Json = dict[str, Any]
 
@@ -285,8 +286,10 @@ def roll_detail(
         files[record.shot_id].append(record)
     overrides = rankings or {}
     became = outcomes(catalogue, roll, shots, records)
+    edited = catalogue.edited_originals(roll.id)
 
     def shot_json(shot: Shot, analysis: ShotAnalysis | None) -> Json:
+        found = originals(shot.shape, files[shot.id])
         return shot_summary(
             shot,
             files[shot.id],
@@ -294,6 +297,7 @@ def roll_detail(
             analysis,
             overrides.get(shot.id),
             outcome=became[shot.id],
+            edited=found is not None and found.owner.sha256 in edited,
         )
 
     groups = catalogue.list_analysis_groups(roll.id)
@@ -354,6 +358,7 @@ def shot_summary(
     ranking: ShotRanking | None = None,
     *,
     outcome: str | None = None,
+    edited: bool = False,
 ) -> Json:
     """A shot as the contact sheet draws it.
 
@@ -376,6 +381,8 @@ def shot_summary(
         "decision": shot.decision.shown.value,
         # A kept shot's stars, 1 to 5, or None. Only a kept shot holds any (ADR-0022).
         "rating": shot.rating,
+        # Whether it has a saved edit (ADR-0046).
+        "edited": edited,
         "outcome": outcome,
         "capture_time": None if shot.capture_time is None else shot.capture_time.isoformat(),
         "format_label": format_label(files),
@@ -455,18 +462,20 @@ def _short(record: FileRecord) -> str:
     return _SHORT_NAMES.get(record.format, record.format.upper())
 
 
-def shot_detail(catalogue: Catalogue, shot: Shot) -> Json:
-    """One shot in full: the contact sheet's fields, its files and every signal."""
+def shot_detail(settings: Settings, catalogue: Catalogue, shot: Shot) -> Json:
+    """One shot in full: the contact sheet's fields, its files, its edit and every signal."""
     roll = catalogue.get_roll_by_id(shot.roll_id)
     files = catalogue.list_files(shot_id=shot.id)
     frame = 1 + [other.id for other in catalogue.list_shots(roll.id)].index(shot.id)
     analysis = catalogue.get_shot_analysis(shot.id)
     outcome = outcomes(catalogue, roll, [shot], files)[shot.id]
-    body = shot_summary(shot, files, frame, analysis, outcome=outcome)
+    edit = catalogue.edit_of(shot.id)
+    body = shot_summary(shot, files, frame, analysis, outcome=outcome, edited=edit is not None)
     body["roll"] = roll.name
     body["make"] = shot.make
     body["model"] = shot.model
     body["files"] = [_file_json(record) for record in files]
+    body["edit"] = edits.edit_json(settings, shot, files, edit)
     if analysis is not None:
         body["analysis"]["analysed_at"] = analysis.analysed_at.isoformat()
         body["analysis"]["signals"] = [

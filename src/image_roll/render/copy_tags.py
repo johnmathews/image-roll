@@ -17,7 +17,7 @@ from typing import Any
 from image_roll.catalogue.metadata import ExiftoolReader
 from image_roll.errors import ImageRollError
 from image_roll.render.engine import dies_with_us, own_environment
-from image_roll.render.errors import FileNotRenderedError, RenderError
+from image_roll.render.errors import FileNotRenderedError, RenderError, Why
 
 #: exiftool takes a second or so. One that takes this long hangs.
 _TIME_LIMIT_SECONDS = 120.0
@@ -33,6 +33,7 @@ def check_exiftool(exiftool: str) -> None:
             "Couldn't render: exiftool does not run, and a render needs it to take the camera's "
             f"exposure compensation out of its copy. Nothing was rendered. {error.message}",
             hint=error.hint,
+            why=Why.PROGRAM,
         ) from error
 
 

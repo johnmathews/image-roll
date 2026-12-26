@@ -139,11 +139,21 @@ def test_stopping_the_wrapper_stops_the_unit(
     assert (wrapper.folder / "stopped").read_text() == f"stop {unit}.service\n"
 
 
-def test_nothing_starts_a_render_or_a_check_by_itself() -> None:
+def test_only_the_queues_path_unit_starts_a_render_by_itself() -> None:
+    """The commands a person runs stay theirs. The queue holds only what a person asked for in
+    the app, and no timer starts it: it may run at night, so nothing else may fill it."""
+    queue = "image-roll-render-queue"
     for path in DEPLOY.rglob("*"):
         if path.is_file() and not path.name.endswith(".example"):
             text = path.read_text(encoding="utf-8")
-            if path != SCRIPT:
-                assert "image-roll-render" not in text and "image-roll render" not in text, path
+            if not path.name.startswith(queue):
+                assert queue not in text and "image-roll render-queue" not in text, path
+                if path != SCRIPT:
+                    assert "image-roll-render" not in text and "image-roll render" not in text, path
+            else:
+                assert path.suffix in (".path", ".service")
+                runs = [line for line in text.splitlines() if line.startswith("Exec")]
+                expected = ["ExecStart=/opt/image-roll/bin/image-roll render-queue"]
+                assert runs == (expected if path.suffix == ".service" else []), path
             if path != CHECK_SCRIPT:
                 assert "check-presets" not in text and "presets check" not in text, path

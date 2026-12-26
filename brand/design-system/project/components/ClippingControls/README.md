@@ -6,7 +6,18 @@ How far each photo's darkest tones go to black and its lightest to white, and a 
 - **The heading** is "Clipping" in `title-3`. "Black and white" would read as a photo without colour.
 - **Two WeightSliders**, "Black point" and "White point", from 0 to 100 in steps of 1. The value is a whole number, and "Off" at 0. When it differs from the saved value, "· was off" follows it.
 - **The hint under each** says what the slider does now, in `caption` and `ink-secondary`: "Each photo’s darkest tones move towards black, and reach it at 100." It gives no share of the way, for each photo comes a different part of it. It stays on a phone.
-- **"Show clipping"**, a secondary Button with the C Keycap, as wide as the panel and pressed while it is on.
+- **"Show clipping"**, a secondary Button with the C Keycap, as wide as the panel and pressed while it is on: a `tile` fill and an `ink` border (Button, a toggle on its own).
+
+## For one photo
+
+On the EditView, under the ToneCurve on the tab "Curve", and on a phone on a tab of its own (mockup `261226-edit-raw-and-presets`, option 5A).
+
+- The photo's point takes the place of the preset's. It starts there and does not add to it, so one number says what the photo gets.
+- The value names the preset's point after its own, and the tick stands there: "20 · from Warm evening", "45 · Warm evening 20", "Off · Warm evening 20" (WeightSlider).
+- The photo keeps a point of its own when the preset's changes later. ⌫ gives it the preset's again.
+- The hints say "This photo’s" for "Each photo’s": "This photo’s darkest tones move towards black, and reach it at 100."
+- "Show clipping" puts the grey picture in the photo's place, with "Showing what is clipped" above it. It counts the crop alone, and it is off again on leaving the view.
+- Without a RAW file the points act on the JPG in the same way.
 
 ## What a point does
 
@@ -43,7 +54,7 @@ A share of pixels as the value: a small step of it moves a foggy photo by 58 ton
 
 ## You provide
 
-The two values, the saved ones, the tones that the curve gives its two ends, how many photos can't be read, and whether the clipped tones show.
+The two values, the saved ones or the preset's, the tones that the curve gives its two ends, how many photos can't be read, and whether the clipped tones show.
 
 ## In the app
 

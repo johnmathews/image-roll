@@ -1,4 +1,4 @@
-<!-- @dsCard group="Controls" height=120 subtitle="The parts of a panel, one at a time" -->
+<!-- @dsCard group="Controls" height=220 subtitle="The parts of a panel, one at a time" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -21,6 +21,8 @@
   .tab:hover, .tab[aria-selected="true"] { background: var(--tile); }
   .tab[aria-selected="true"] { border-color: var(--ink); }
   @media (max-width: 639px) { .tab { height: 36px; } .tab::after { content: ""; position: absolute; inset: -5px 0; } }
+  .tabs.is-many { grid-auto-columns: auto; }
+  .eg-block.is-wide { width: 343px; }
 </style>
 </head>
 <body>
@@ -28,6 +30,8 @@
 <div class="eg-block"><p class="eg caption">The first part chosen</p><div class="on-panel"><div class="tabs" role="tablist" aria-label="Look"><button class="tab label" type="button" role="tab" aria-selected="true" tabindex="0">Sliders</button><button class="tab label" type="button" role="tab" aria-selected="false" tabindex="-1">Curve</button></div></div></div>
 <div class="eg-block"><p class="eg caption">The second, with focus</p><div class="on-panel"><div class="tabs" role="tablist" aria-label="Look"><button class="tab label" type="button" role="tab" aria-selected="false" tabindex="-1">Sliders</button><button class="tab label is-focus" type="button" role="tab" aria-selected="true" tabindex="0">Curve</button></div></div></div>
 <div class="eg-block"><p class="eg caption">Three parts, on a phone</p><div class="on-panel"><div class="tabs" role="tablist" aria-label="Look"><button class="tab label" type="button" role="tab" aria-selected="false" tabindex="-1">Sliders</button><button class="tab label" type="button" role="tab" aria-selected="false" tabindex="-1">Curve</button><button class="tab label" type="button" role="tab" aria-selected="true" tabindex="0">Clipping</button></div></div></div>
+<div class="eg-block"><p class="eg caption">The EditView’s three</p><div class="on-panel"><div class="tabs" role="tablist" aria-label="Edits"><button class="tab label" type="button" role="tab" aria-selected="false" tabindex="-1">Preset</button><button class="tab label" type="button" role="tab" aria-selected="true" tabindex="0">Light</button><button class="tab label" type="button" role="tab" aria-selected="false" tabindex="-1">Curve</button></div></div></div>
+<div class="eg-block is-wide"><p class="eg caption">The EditView’s five, on a phone, with focus</p><div class="on-panel"><div class="tabs is-many" role="tablist" aria-label="Edits"><button class="tab label" type="button" role="tab" aria-selected="false" tabindex="-1">Preset</button><button class="tab label" type="button" role="tab" aria-selected="false" tabindex="-1">Light</button><button class="tab label" type="button" role="tab" aria-selected="false" tabindex="-1">Curve</button><button class="tab label is-focus" type="button" role="tab" aria-selected="true" tabindex="0">Clipping</button><button class="tab label" type="button" role="tab" aria-selected="false" tabindex="-1">Crop</button></div></div></div>
 </div>
 <script></script>
 </body>

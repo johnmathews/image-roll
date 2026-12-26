@@ -1,4 +1,4 @@
-"""Decisions and undo, kept on the catalogue's public methods.
+"""Decisions, edits and undo, kept on the catalogue's public methods.
 
 The review screen needs a batch ("keep these three") and an undo that takes
 back a whole action. This module provides them without any SQL of its own:
@@ -11,7 +11,11 @@ back a whole action. This module provides them without any SQL of its own:
   event names and, again in one transaction, sets each shot back to ``old``
   with its ``old_rating`` and records ``decision_undone``.
 
-A decision is therefore never saved without the record that undo reads. The
+A save or a removal of a photo's edit is an action too, recorded as ``edit_action`` with
+the shot and the two documents, ``old`` and ``new``, and taken back as ``edit_undone``.
+Decisions and edits are one series, so an undo takes back the newest of either.
+
+A decision or an edit is therefore never saved without the record that undo reads. The
 store logs its own ``decision_changed`` event for every real change, so the
 log shows an action and its reversal shot by shot. ``docs/api.md`` §5.
 
@@ -22,10 +26,17 @@ so two requests in one server process never interleave.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from image_roll.catalogue.edit import (
+    Edit,
+    InvalidEditError,
+    UnreadableEditError,
+    stored,
+    version_of,
+)
 from image_roll.catalogue.models import REVIEWABLE_ROLL_STATES, Decision, Roll, RollState, Shot
 from image_roll.catalogue.store import Catalogue, DecisionChange, Event
 from image_roll.web.errors import ApiError
@@ -34,6 +45,8 @@ from image_roll.web.errors import ApiError
 ACTOR = "web"
 DECISION_ACTION = "decision_action"
 DECISION_UNDONE = "decision_undone"
+EDIT_ACTION = "edit_action"
+EDIT_UNDONE = "edit_undone"
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +100,7 @@ def set_decisions(
     nothing: the store makes the changes and records the action in one transaction,
     so a failure leaves no decision changed and nothing to undo.
     """
-    action = uuid.uuid4().hex[:12]
+    action = _new_id()
     made = catalogue.set_decisions(
         roll.id,
         [(shot.id, decision) for shot in shots],
@@ -102,11 +115,62 @@ def set_decisions(
     return ActionResult(action if changed else None, changed, unchanged)
 
 
-def undo(catalogue: Catalogue, roll: Roll) -> tuple[str, tuple[Change, ...]]:
-    """Take back the roll's newest decision action that has not been undone.
+def set_edit(
+    catalogue: Catalogue,
+    shot: Shot,
+    edit: Edit | None,
+    *,
+    made_on: str | None,
+    presets: Collection[str] | None = None,
+) -> str | None:
+    """Save or remove the shot's edit as one action that one undo takes back.
 
-    Returns the action's id and the changes made, each from the shot's decision
-    and stars now to the ones it had before the action. An action recorded by a
+    Returns the action's id, or ``None`` when nothing changed. ``made_on`` is the version
+    of the edit it was made on, and ``presets`` names those the photo can have
+    (``Catalogue.set_edit``).
+    """
+    action = _new_id()
+    changed = catalogue.set_edit(
+        shot.id,
+        edit,
+        made_on=made_on,
+        actor=ACTOR,
+        action=EDIT_ACTION,
+        detail={"id": action},
+        presets=presets,
+    )
+    return action if changed else None
+
+
+def _new_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+@dataclass(frozen=True, slots=True)
+class Undone:
+    """What an undo took back: the changes of a decision action, or one shot's edit."""
+
+    action: str
+    restored: tuple[Change, ...] = ()
+    #: The shot whose edit was put back. ``None`` for a decision action.
+    edit_of: int | None = None
+    #: Whether that shot has an edit now.
+    edited: bool = False
+
+    def as_json(self) -> dict[str, Any]:
+        edit = None if self.edit_of is None else {"shot_id": self.edit_of, "edited": self.edited}
+        return {
+            "action": self.action,
+            "restored": [change.as_json() for change in self.restored],
+            "edit": edit,
+        }
+
+
+def undo(catalogue: Catalogue, roll: Roll) -> Undone:
+    """Take back the roll's newest action that has not been undone, a decision or an edit.
+
+    A decision action goes back from each shot's decision and stars now to the
+    ones it had before the action. An action recorded by a
     release before ADR-0013 can name ``reject`` as the decision to go back to: the
     shot goes back to undecided, which is what that value now reads as. An action
     recorded before stars (ADR-0022) has no ``old_rating``: a shot it sets back to
@@ -118,9 +182,9 @@ def undo(catalogue: Catalogue, roll: Roll) -> tuple[str, tuple[Change, ...]]:
         raise ApiError(
             409,
             "roll_not_reviewable",
-            f"Couldn't undo in roll {roll.name!r}: the roll is {roll.state}, and decisions "
-            f"change only while a roll is {open_states}.",
-            hint="Decisions are fixed once a roll is approved. To drop a photo after upload, "
+            f"Couldn't undo in roll {roll.name!r}: the roll is {roll.state}, and decisions and "
+            f"edits change only while a roll is {open_states}.",
+            hint="Both are fixed once a roll is approved. To drop a photo after upload, "
             "remove it in Immich.",
         )
     pending = _pending(catalogue.events(roll_id=roll.id))
@@ -128,13 +192,15 @@ def undo(catalogue: Catalogue, roll: Roll) -> tuple[str, tuple[Change, ...]]:
         raise ApiError(
             409,
             "nothing_to_undo",
-            f"Nothing to undo in roll {roll.name!r}: every decision made in the review app has "
-            "been undone already, or none was made.",
-            hint="Undo takes back decisions set in the review app, newest first. Set a "
-            "shot's decision directly to change it.",
+            f"Nothing to undo in roll {roll.name!r}: every decision and edit made in the "
+            "review app has been undone already, or none was made.",
+            hint="Undo takes back what was done in the review app, newest first. Set a "
+            "shot's decision or edit directly to change it.",
         )
     event = pending[-1]
     action = str(event.detail["id"])
+    if event.action == EDIT_ACTION:
+        return _undo_edit(catalogue, roll, action, event.detail)
     changes = list(reversed(event.detail["changes"]))
     made = catalogue.set_decisions(
         roll.id,
@@ -149,21 +215,58 @@ def undo(catalogue: Catalogue, roll: Roll) -> tuple[str, tuple[Change, ...]]:
             if Decision(change["old"]).shown is Decision.KEEP
         },
     )
-    return action, tuple(Change.made(change) for change in made)
+    return Undone(action, tuple(Change.made(change) for change in made))
+
+
+def _undo_edit(catalogue: Catalogue, roll: Roll, action: str, detail: Mapping[str, Any]) -> Undone:
+    """Put a shot's edit back as it was before the action, or take it away when there was none.
+
+    Its preset may be gone since: the edit comes back all the same (ADR-0046). When the edit
+    now or the one before can't be read, nothing is replaced. The action is then passed over,
+    so that undo still reaches the ones before it.
+    """
+    shot_id, old = detail["shot_id"], detail["old"]
+    try:
+        edit = None if old is None else stored(old)
+        catalogue.set_edit(
+            shot_id,
+            edit,
+            made_on=version_of(catalogue.edit_of(shot_id)),
+            actor=ACTOR,
+            action=EDIT_UNDONE,
+            detail={"undoes": action},
+            always_record=True,
+        )
+    except (InvalidEditError, UnreadableEditError) as error:
+        passed = {"undoes": action, "shot_id": shot_id, "unreadable": True}
+        catalogue.record_event(EDIT_UNDONE, actor=ACTOR, roll_id=roll.id, detail=passed)
+        raise ApiError(
+            409,
+            "edit_unreadable",
+            f"Couldn't undo the last change to the edit of shot {shot_id} "
+            f"({catalogue.get_shot(shot_id).key}): the edit now, or the one before it, can't be "
+            "read. It was left as it is.",
+            hint="Undo again to take back the action before this one.",
+        ) from error
+    return Undone(action, edit_of=shot_id, edited=edit is not None)
 
 
 def undoable(catalogue: Catalogue, roll: Roll) -> int:
-    """How many decision actions of the roll an undo can still take back."""
+    """How many actions of the roll, decisions and edits, an undo can still take back."""
     if roll.state not in REVIEWABLE_ROLL_STATES:
         return 0
     return len(_pending(catalogue.events(roll_id=roll.id)))
 
 
 def _pending(events: Sequence[Event]) -> list[Event]:
-    """The decision actions no undo has named, oldest first."""
-    undone = {event.detail.get("undoes") for event in events if event.action == DECISION_UNDONE}
+    """The actions no undo has named, oldest first."""
+    undone = {
+        event.detail.get("undoes")
+        for event in events
+        if event.action in (DECISION_UNDONE, EDIT_UNDONE)
+    }
     return [
         event
         for event in events
-        if event.action == DECISION_ACTION and event.detail.get("id") not in undone
+        if event.action in (DECISION_ACTION, EDIT_ACTION) and event.detail.get("id") not in undone
     ]

@@ -1,6 +1,6 @@
 # Architecture
 
-**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-23 for §4 only, by listing every import and outbound call in `src/image_roll/`; the rest on 2026-12-14 ([test suite](../.github/workflows/ci.yml)). **Supersedes:** none. **Covers:** `src/image_roll/`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-23 for §4 only, by listing every import and outbound call in `src/image_roll/`; the rest on 2026-12-14 ([test suite](../.github/workflows/ci.yml)). **Supersedes:** none. **Covers:** `src/image_roll/`.
 
 > Purpose
 >
@@ -22,7 +22,7 @@ card or folder ──ingest──▶ 00_inbox/<roll>/   read-only once complete
                ──sweep───▶ (deleted)          and the roll leaves the catalogue's live tables
 ```
 
-Beside that line, `image-roll render` turns a roll's RAW files into 16-bit TIFFs in the cache under `10_cull/previews/`. It runs by command only and moves no file of a roll ([render.md](render.md)).
+Beside that line, `image-roll render` turns a roll's RAW files into 16-bit TIFFs in the cache under `10_cull/previews/`. It moves no file of a roll. A person starts it, or the app asks for one photo: it writes a request into `render-queue/` beside the catalogue, and a systemd unit runs `image-roll render-queue`, which also makes the reduced picture the browser edits ([render.md](render.md) §10).
 
 `image-roll presets check` stands apart from the rolls: it reads RAW copies and exports that a person put in `presets/`, and writes verdicts and pictures to `10_cull/preset-check/` for the app's Presets page ([presets.md](presets.md) §7).
 
@@ -35,10 +35,10 @@ Beside that line, `image-roll render` turns a roll's RAW files into 16-bit TIFFs
 | `image_roll.config` | `Settings` and every pipeline path | [development.md](development.md) |
 | `image_roll.errors` | `ImageRollError`, the error a person reads | [development.md](development.md) |
 | `image_roll.lut` | the colour chart, exported charts and creative profiles as `.cube` LUTs, applying a LUT to a 16-bit sRGB picture, fitting one LUT per preset and camera with a rule for each photo's own change before it, and judging both on photos they have not seen. Reads no catalogue and no dataset | [presets.md](presets.md), [matching.md](matching.md) |
-| `image_roll.edit` | from a render to a finished picture: the photo's own change with a person's own, the LUT, and the preset's look by the browser's formula. Reads no catalogue and no dataset, and nothing calls it yet | [presets.md](presets.md) §7.6 |
+| `image_roll.edit` | from a render to a finished picture: the photo's own change with a person's own, the LUT, the preset's look by the browser's formula, and the shape by the browser's maths: crop, straightening and perspective. Also where a RAW lies beside its JPG. Reads no catalogue and no dataset, and nothing calls it yet | [presets.md](presets.md) §7.6, [edit.md](edit.md) |
 | `image_roll.presets` | `image-roll presets check`: judging the presets exported from Lightroom with the render stage and the LUT tools, and what it writes for the app's Presets page | [presets.md](presets.md) §7 |
 | `image_roll.originals` | where a catalogued original is now: inbox, `library/`, set aside or gone | [analysis.md](analysis.md) |
-| `image_roll.preview_cache` | the names of the cached files under `10_cull/previews/`, renders included, and the only code that removes them | [analysis.md](analysis.md) |
+| `image_roll.preview_cache` | the names of the cached files under `10_cull/previews/`, renders included, and the only code that removes them. Its clean-up takes a roll's requests out of the render queue too | [analysis.md](analysis.md) |
 | `image_roll.readback` | reading a stored file's checksum from the disk or the NAS, not from memory | [ingest.md](ingest.md) §5 |
 | `image_roll.cli` | the `image-roll` command and command registration | [development.md](development.md) |
 | `image_roll.catalogue` | models, the SQLite store, file formats, metadata, shot grouping | [catalogue.md](catalogue.md), [shots.md](shots.md) |
@@ -48,8 +48,8 @@ Beside that line, `image-roll render` turns a roll's RAW files into 16-bit TIFFs
 | `image_roll.upload` | run immich-go, record the upload, archive the kept files into `library/`, and close the roll | [promote-upload.md](promote-upload.md) |
 | `image_roll.retention` | the daily sweep, which deletes set-aside files after 14 days and retires finished rolls, and `remove-roll` | [promote-upload.md](promote-upload.md) §15 and §16 |
 | `image_roll.progress` | the progress files of running ingests, analyses and renders, and reading them for the app | [ingest.md](ingest.md) §9 |
-| `image_roll.render` | the recipe, running darktable on one RAW file, checking its TIFF, and `image-roll render` | [render.md](render.md) |
-| `image_roll.heavy_work` | the lock that keeps a render or a preset check, and an analysis apart | [render.md](render.md) §6 |
+| `image_roll.render` | the recipe, running darktable on one RAW file, checking its TIFF, `image-roll render`, and the app's queue: the requests, the reduced picture and `image-roll render-queue` | [render.md](render.md) |
+| `image_roll.heavy_work` | the locks that keep a render or a preset check, and an analysis apart, and let the app's queue give way | [render.md](render.md) §6 |
 | `image_roll.search` | reading a search query for shots, and the calls to the documentation server: its settings, passages and the relayed answer | [api.md](api.md) §1.4, §4.14 to §4.16 |
 | `image_roll.web` | the review API, and serving the built front end | [api.md](api.md) |
 | `image_roll.demo` | a drawn demo roll with every shot shape, and a made-up preset check | [api.md](api.md) |
@@ -60,7 +60,7 @@ Outside the package:
 | --- | --- | --- |
 | `frontend/` | the review app (Vue 3, Vite, Tailwind v4). Its build lands in `src/image_roll/web/static/` | [frontend.md](frontend.md) |
 | `brand/design-system/` | the brand, its tokens and components | [brand.md](brand.md) |
-| `deploy/` | the udev rule, the card-ingest script, the wrappers that analyse, render and check presets with no network, and the systemd units: the upload's path unit with its fallback timer ([promote-upload.md](promote-upload.md) §3.1), and the sweep's timer | [runbook.md](runbook.md) |
+| `deploy/` | the udev rule, the card-ingest script, the wrappers that analyse, render and check presets with no network, and the systemd units: the upload's path unit with its fallback timer ([promote-upload.md](promote-upload.md) §3.1), the sweep's timer, and the render queue's path unit ([render.md](render.md) §10.2) | [runbook.md](runbook.md) |
 
 ## 3. The catalogue is the record
 
@@ -75,16 +75,16 @@ The list covers every module, the `cli.py` files included. It leaves out two imp
 
 1. `errors`, `readback` and `catalogue.models` import nothing from the package.
 2. `config` and `progress` import `errors` only. `heavy_work` imports `config` and `errors`.
-3. `catalogue` imports `config` and `errors`. `catalogue.store` builds on the models, `catalogue.db`, `catalogue.preferences` and `catalogue.look`.
+3. `catalogue` imports `config` and `errors`. `catalogue.store` builds on the models, `catalogue.db`, `catalogue.preferences`, `catalogue.look` and `catalogue.edit`.
 4. `ingest`, `analysis`, `promote` and `upload` import `catalogue`, `config` and `errors`, and they do not import each other. `ingest` and `analysis` also import `progress`. `ingest`, `promote`, `upload` and `retention` import `readback`. `analysis`, `upload` and `retention` import `preview_cache`, and `analysis` imports `originals` and `heavy_work`.
 5. `retention` runs after those four. Beside `catalogue`, `config` and `errors`, it imports the close and the library lock from `upload`, and the notification sender from `ingest`.
 6. `search` imports `config`, `errors`, `catalogue` and `analysis`. From `analysis` it takes the reasons a query can name, in `scoring`, `signals`, `composition`, `depth`, `detection` and `eyes`.
-7. `web` imports `analysis`, `promote`, `upload`, `search`, `progress`, `catalogue`, `config` and `errors`, and the demo login from `demo.login`. It reads the preset check's results through `presets.record` and `presets.files`, and takes the pass mark and one word from `lut`. It does not import `ingest`, `retention`, `render` or `presets.check`.
+7. `web` imports `analysis`, `promote`, `upload`, `search`, `progress`, `catalogue`, `config` and `errors`, and the demo login from `demo.login`. It reads the preset check's results through `presets.record` and `presets.files`, and takes the pass mark, one word and a LUT's record from `lut`. From `render` it takes the current recipe, the queue, the reduced picture's place and size, and the reasons, and never what runs darktable. It imports `preview_cache`. It does not import `ingest`, `retention` or `presets.check`.
 8. `demo` imports `ingest`, `analysis`, `promote`, `upload`, `progress`, `presets`, `render`, `lut`, `catalogue`, `config` and `errors`.
 9. `lut` imports `errors`, the file formats and `FileKind` from `catalogue`, and the current recipe from `render`.
-10. `render` imports `catalogue`, `config`, `errors`, `heavy_work`, `originals`, `preview_cache`, `progress` and, from `lut`, the test of an sRGB profile. Only the command line, `lut`, `presets` and `demo` import it.
+10. `render` imports `catalogue`, `config`, `errors`, `heavy_work`, `originals`, `preview_cache`, `progress` and, from `lut`, the test of an sRGB profile and the TIFF reader. The command line, `lut`, `presets`, `demo`, `web` and `preview_cache` import it. `preview_cache` takes only `render.queue`, which imports nothing but `config`, `errors` and `heavy_work`.
 11. `presets` imports `render`, `lut`, `heavy_work`, `progress`, the file formats from `catalogue`, `config` and `errors`. It opens no catalogue.
-12. `edit` imports `lut`, and the look's model from `catalogue.look`. It opens no catalogue. No module imports it yet.
+12. `edit` imports `lut`, `errors`, and the look's model from `catalogue.look`. It opens no catalogue. No module imports it yet.
 
 The front end reaches the pipeline only through the API under `/api`.
 
