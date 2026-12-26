@@ -224,6 +224,11 @@ it.each<[string, Partial<RollHead>]>([
 })
 
 describe('the message for failed photos', () => {
+  /** A time of the reader's own clock in December 2026. The words are in it, whatever the zone. */
+  const here = (day: number, hour: number, minute = 0): string =>
+    new Date(2026, 11, day, hour, minute).toISOString()
+  beforeEach(() => void vi.setSystemTime(new Date(here(26, 13))))
+
   const says = (its: Partial<FinishedPhotos>, roll = closed(null)) =>
     F.failed(photos(its), { state: roll.state, originalsInImmich: true })
 
@@ -262,31 +267,31 @@ describe('the message for failed photos', () => {
   })
 
   it.each([
-    ['later today', '2026-12-26T13:15:00Z', 'after 14:15'],
-    ['on another day', '2026-12-27T13:15:00Z', 'after 27 December 2026, 14:15'],
-    ['at a time that has passed', '2026-12-26T11:00:00Z', 'with its next run'],
-  ])('says that the server tries again by itself, %s', (_, at, when) => {
+    ['later today', here(26, 14, 15), 'after 14:15'],
+    ['on another day', here(27, 14, 15), 'after 27 December 2026, 14:15'],
+    ['at a time that has passed', here(26, 12), 'with its next run'],
+  ])('says that the server tries again by itself, %s', (day, at, when) => {
     const items = says({ failures: [failure({ next_try_at: at })] }).items
     expect(items.at(-1)?.replace('again by itself, ', '')).toMatch(/^The server tries it /)
     expect(items.at(-1)).toContain('by itself')
-    if (!at.startsWith('2026-12-27')) expect(items.at(-1)).toContain(when)
+    if (day !== 'on another day') expect(items.at(-1)).toContain(when)
     else expect(items.at(-1)).toMatch(/after .*27.*14:15\.$/)
   })
 
   it('names the end of the quiet hours, before which nothing is tried', () => {
-    const past = failure({ next_try_at: '2026-12-26T11:00:00Z' })
+    const past = failure({ next_try_at: here(26, 12) })
     expect(says({ failures: [past], waits_until: QUIET }).items.at(-1)).toBe(
       'The server tries it again by itself, after 09:00.',
     )
     // One whose time comes later waits for that.
-    const later = failure({ next_try_at: '2026-12-27T11:00:00Z' })
+    const later = failure({ next_try_at: here(28, 12) })
     expect(says({ failures: [later], waits_until: QUIET }).items.at(-1)).toMatch(/12:00\.$/)
   })
 
   it('says of two of three when the first is tried again', () => {
     const failures = [
-      failure({ id: 1, next_try_at: '2026-12-26T16:15:00Z' }),
-      failure({ id: 2, next_try_at: '2026-12-26T13:15:00Z' }),
+      failure({ id: 1, next_try_at: here(26, 17, 15) }),
+      failure({ id: 2, next_try_at: here(26, 14, 15) }),
       failure({ id: 3 }),
     ]
     expect(says({ failures }).items.at(-1)).toBe(
