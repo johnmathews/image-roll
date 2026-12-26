@@ -430,10 +430,11 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
         request: Request,
         size: ProxySize = ProxySize.THUMBNAIL,
         edit: _EditKey | None = None,
+        behind: bool = False,
     ) -> Response:
         # Not on a worker thread, because an edited picture may have to be waited for.
         if edit is not None:
-            return await pictures.answer(shot_id, size, request)
+            return await pictures.answer(shot_id, size, request, behind=behind)
         return await run_in_threadpool(plain_preview, shot_id, size, request)
 
     def plain_preview(shot_id: int, size: ProxySize, request: Request) -> Response:

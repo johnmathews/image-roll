@@ -29,7 +29,10 @@ const shown = computed(() => {
     edited_pictures: own(edited?.thumb_url) ? edited : null,
   }
 })
-const { src, missed } = useShotPicture(() => shown.value, 'thumb_url', { among: () => box.value })
+const { src, missed } = useShotPicture(() => shown.value, 'thumb_url', {
+  among: () => box.value,
+  behind: true,
+})
 </script>
 
 <template>

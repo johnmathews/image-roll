@@ -173,7 +173,8 @@ describe('the photo of a search row', () => {
 
     const other = edited('search')
     const wrapper = row(other)
-    expect(asked.at(-1)!.src).toBe(other.thumb_url)
+    // Behind the sheet's own on the server. What is shown then is the sheet's address.
+    expect(asked.at(-1)!.src).toBe(`${other.thumb_url}&behind=true`)
     expect(shown(wrapper)).toBeUndefined()
     asked.at(-1)!.onload()
     await wrapper.vm.$nextTick()
@@ -204,6 +205,29 @@ describe('the photo of a search row', () => {
     expect(going()).toEqual([edited('a').thumb_url])
     tile({ edited: true, edited_pictures: edited('e') })
     expect(going()).toEqual([edited('a').thumb_url, edited('e').thumb_url])
+  })
+
+  it('is the new shot’s when its row is used for another one', async () => {
+    const [first, second] = [edited('one'), edited('two')]
+    const wrapper = row(first)
+    asked[0]!.onload()
+    await wrapper.vm.$nextTick()
+    await wrapper.setProps({ shot: { thumb_url: PLAIN, edited_pictures: second } })
+    expect(shown(wrapper)).toBeUndefined()
+    asked[1]!.onload()
+    await wrapper.vm.$nextTick()
+    expect(shown(wrapper)).toBe(second.thumb_url)
+    await wrapper.setProps({ shot: { thumb_url: `${PLAIN}&x`, edited_pictures: null } })
+    expect(shown(wrapper)).toBe(`${PLAIN}&x`)
+  })
+
+  it('is the plain one when the edited one does not load after all', async () => {
+    const wrapper = row(edited('lost'))
+    asked[0]!.onload()
+    await wrapper.vm.$nextTick()
+    await wrapper.get('img').trigger('error')
+    expect(shown(wrapper)).toBe(PLAIN)
+    expect(asked).toHaveLength(2)
   })
 
   it('is the plain one without an edit, and never from another address', () => {

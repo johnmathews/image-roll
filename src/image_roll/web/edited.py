@@ -220,23 +220,27 @@ class EditedPictures:
 
     # --- the picture -------------------------------------------------------------------------
 
-    async def answer(self, shot_id: int, size: ProxySize, request: Request) -> Response:
+    async def answer(
+        self, shot_id: int, size: ProxySize, request: Request, *, behind: bool = False
+    ) -> Response:
         """The photo as it is now: with its edit, or plain with the reason.
 
-        Which edit the address was made for does not count. It may be an old one.
+        Which edit the address was made for does not count. It may be an old one. ``behind``
+        has a thumbnail made after those of the contact sheet.
         """
         ends = monotonic() + LONGEST_WAIT
         while True:
             found = await run_in_threadpool(self._look, shot_id, size, request)
             if isinstance(found, Response):
                 return found
-            hurry = Hurry.OPENED if size is ProxySize.PREVIEW else Hurry.ON_THE_SHEET
+            if size is ProxySize.PREVIEW:
+                hurry = Hurry.OPENED
+            else:
+                hurry = Hurry.IN_A_SEARCH if behind else Hurry.ON_THE_SHEET
             work, left = self._ask(shot_id, found, hurry), ends - monotonic()
-            # A tile that will not be there in time gives its connection back at once, so that the
-            # page comes round sooner to one that is.
-            in_vain = (
-                hurry is Hurry.ON_THE_SHEET and self._maker.seconds_until(_photo(found)) > left
-            )
+            # A small one that will not be there in time gives its connection back at once, so
+            # that the page comes round sooner to one that is.
+            in_vain = hurry is not Hurry.OPENED and self._maker.seconds_until(_photo(found)) > left
             if in_vain or not await _ended(work, left):
                 raise ApiError(
                     503,
