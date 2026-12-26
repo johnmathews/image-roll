@@ -1314,7 +1314,7 @@ def test_a_render_that_is_half_made_goes_with_the_next_run(
         "IMAGE_ROLL_QUIET_HOURS": "none",
     }
     child = subprocess.Popen([sys.executable, "-c", program], env={**os.environ, **environment})
-    stub.wait_until_held()
+    stub.wait_until_held(child)
     child.send_signal(signal.SIGTERM)
     assert child.wait(30) == -signal.SIGTERM
     # The keep is taken back meanwhile, so no render of the same photo clears it.

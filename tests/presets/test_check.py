@@ -1105,7 +1105,7 @@ def test_a_signal_leaves_the_reason(shoot: Shoot, tmp_path: Path, sent: signal.S
         stderr=subprocess.DEVNULL,
     )
     try:
-        stub.wait_until_held()
+        stub.wait_until_held(process)
         assert running_step(settings) is not None
         process.send_signal(sent)
         assert process.wait(timeout=60) == -sent

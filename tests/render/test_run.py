@@ -13,6 +13,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from time import monotonic
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -511,6 +512,15 @@ def started(
     )
 
 
+def test_a_command_that_ends_too_early_is_not_waited_for(stub: StubEngine) -> None:
+    ends = [sys.executable, "-c", "import sys; sys.exit('there is no such roll')"]
+    child = subprocess.Popen(ends, stderr=subprocess.PIPE, text=True)
+    start = monotonic()
+    with pytest.raises(AssertionError, match=r"ended with 1 .*there is no such roll"):
+        stub.wait_until_held(child)
+    assert monotonic() - start < 30
+
+
 @pytest.mark.parametrize("sent", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
 def test_a_stopped_run_ends_darktable_first_and_records_the_stop(
     settings: Settings,
@@ -524,7 +534,7 @@ def test_a_stopped_run_ends_darktable_first_and_records_the_stop(
     stub.goes("held", sha256_of(built, DNG))
     child = started(settings, stub)
     try:
-        stub.wait_until_held()
+        stub.wait_until_held(child)
         child.send_signal(sent)
         child.communicate(timeout=60)
         assert child.returncode == -sent
@@ -547,7 +557,7 @@ def test_darktable_ends_with_a_command_that_is_killed_outright(
     stub.goes("held", sha256_of(built, DNG))
     child = started(settings, stub)
     try:
-        stub.wait_until_held()
+        stub.wait_until_held(child)
     finally:
         child.kill()
         child.communicate()
@@ -564,7 +574,7 @@ def test_a_killed_run_goes_on_where_it_was(
     (tmp_path / "empty").mkdir()
     child = started(settings, stub, PATH=str(tmp_path / "empty"))
     try:
-        stub.wait_until_held()
+        stub.wait_until_held(child)
     finally:
         child.kill()
         said, _ = child.communicate()
