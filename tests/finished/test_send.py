@@ -208,6 +208,21 @@ def test_bytes_that_immich_has_are_not_sent_again(ready: Ready) -> None:
     ready.check_done("DSCF0074.JPG", "DSCF0074.RAF")
 
 
+def test_a_photo_that_gets_there_between_the_question_and_the_sending_is_no_second_one(
+    ready: Ready,
+) -> None:
+    sha1 = ready.now().sha1
+    assert sha1 is not None
+
+    def meanwhile(call: str) -> None:
+        if call == UPLOAD:
+            ready.immich.has(sha1, "edited-DSCF0074.jpg")
+
+    ready.immich.meanwhile = meanwhile
+    ready.send()
+    ready.check_done("DSCF0074.JPG", "DSCF0074.RAF")
+
+
 def test_the_originals_are_read_for_their_checksum_once(
     ready: Ready, monkeypatch: pytest.MonkeyPatch
 ) -> None:

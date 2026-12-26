@@ -249,6 +249,20 @@ def test_a_whole_run_leaves_a_photo_with_its_tags(
         assert (image.size, tags["Orientation"]) == ((30, 45), 1)
 
 
+@pytest.mark.requires_exiftool
+def test_exiftools_own_leftover_does_not_stop_the_next_run(
+    settings: Settings, catalogue: Catalogue, real: str
+) -> None:
+    """exiftool refuses to write a file beside which a killed exiftool left its copy."""
+    _, photos = closed(settings, catalogue, {JPG_ONLY: CROPPED})
+    path = photo_file(settings, photos[JPG_ONLY].id)
+    path.parent.mkdir()
+    path.with_name(f".{path.stem}.part.jpg_exiftool_tmp").touch()
+    make_all(replace(settings, exiftool=real))
+    assert catalogue.finished_photo(photos[JPG_ONLY].id).state is PhotoState.MADE
+    assert [each.name for each in path.parent.iterdir()] == [path.name]
+
+
 # --- when it fails -----------------------------------------------------------------------------
 
 

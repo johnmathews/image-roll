@@ -289,17 +289,6 @@ def test_a_kill_at_any_step_is_mended_by_the_next_run(
     assert snapshot(settings.library) == before
 
 
-def test_exiftools_own_leftover_does_not_stop_the_next_run(
-    settings: Settings, catalogue: Catalogue, exiftool: StubExiftool
-) -> None:
-    _, photos = closed(settings, catalogue, {PAIR: BRIGHTER})
-    folder = settings.previews / PHOTOS
-    folder.mkdir()
-    (folder / f".{photos[PAIR].id}.part.jpg_exiftool_tmp").touch()
-    make_all(settings)
-    assert left_in_cache(settings) == {f"{photos[PAIR].id}.jpg"}
-
-
 def test_a_photo_that_takes_the_run_down_each_time_gets_a_pause(
     settings: Settings, catalogue: Catalogue, stub: StubEngine
 ) -> None:

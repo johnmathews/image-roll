@@ -12,7 +12,7 @@ Approving a roll now gives every edited keeper one more photo in Immich, on top 
 ## 2. What was found out
 
 1. **exiftool refuses to start on its own leftover.** A kill during the tags left `…_exiftool_tmp`, and every later run failed on it. The next run now clears the folder's half-made files first.
-2. **The ends of the tones come from the reduced picture.** Read from the full one, a single black pixel that nobody saw in the Edit view would move the whole photo.
+2. **The ends of the tones come from the reduced picture.** Fine grain is averaged away in it. Read from the full picture, the black point would move the photo another way than the Edit view showed.
 3. **Immich's timeline shows only the cover of a stack.** A finished photo in the trash hides its originals. The runbook says what to do (§7.10).
 4. **Immich reads the time from eleven tags, in its own order.** The test reads the original and the photo in that order.
 

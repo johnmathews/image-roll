@@ -15,13 +15,14 @@ from PIL import Image, ImageCms
 
 from image_roll.catalogue.edit import Crop, Edit, checked
 from image_roll.catalogue.finished import Frozen, FrozenOriginal, Lies
-from image_roll.catalogue.look import Look
+from image_roll.catalogue.look import NO_LOOK, Look
 from image_roll.catalogue.look import checked as checked_look
 from image_roll.catalogue.models import FileKind
 from image_roll.config import Settings
-from image_roll.edit.finish import shape_of
+from image_roll.edit.finish import edited, finished, shape_of
 from image_roll.edit.reshape import reshaped
 from image_roll.edit.shape import Rect, cut
+from image_roll.edit.tones import ends_of
 from image_roll.finished import picture as picture_module
 from image_roll.finished.picture import NoPictureError, Source, in_eight_bits, write_picture
 from image_roll.lut.colour import is_srgb
@@ -157,20 +158,17 @@ def test_a_crop_of_the_jpg_lies_in_the_frame_of_the_raw(settings: Settings, tmp_
     assert np.abs(ours.astype(int) - shown).max() <= 1
 
 
-def test_the_ends_are_those_of_the_picture_that_the_edit_view_had(
-    tmp_path: Path, warm: Path
-) -> None:
-    """A single black pixel of a large photo is not in its reduced picture. Were the ends read
-    from the full one, the whole photo would come out another way than it was shown."""
+def test_the_ends_are_those_of_the_picture_that_the_edit_view_had(tmp_path: Path) -> None:
+    """Fine dark grain is averaged away in the reduced picture. Were the darkest tone read from
+    the full one, the photo would come out another way than it was shown."""
     pixels = (waves(1300, 4200) // 2 + 15_000).astype(np.uint16)
-    pixels[700, 700:703] = 0
+    pixels[::16, ::16] = 0
     edit = Edit(black_point=100)
     ours = in_eight_bits(Source(rendered(tmp_path, pixels), True), frozen(edit))
-    small = tmp_path / "small"
-    small.mkdir()
-    shown = in_eight_bits(Source(rendered(small, reduced(pixels)), True), frozen(edit))
-    ours_small = np.asarray(Image.fromarray(ours).resize(shown.shape[1::-1], Image.Resampling.BOX))
-    assert np.abs(ours_small.astype(int) - shown)[:300].mean() < 1.5
+    of_the_small, of_the_full = (ends_of(finished(each)) for each in (reduced(pixels), pixels))
+    assert of_the_small != of_the_full
+    expected = in_bytes(edited(pixels, edit, look=NO_LOOK, ends=of_the_small))
+    assert np.array_equal(ours, expected)
 
 
 def test_two_files_nobody_compared_are_compared_when_the_photo_is_made(tmp_path: Path) -> None:
