@@ -35,6 +35,10 @@ COPIED = (
     *("IFD0:Artist", "IFD0:Copyright"),
 )
 
+#: What a program that starts another exits with when it can't: ``setpriv`` (``dies_with_us``) and
+#: ``env``, for a program that may not run and for one that is not there. exiftool's own are 0 to 2.
+_NOT_STARTED = (126, 127)
+
 
 def write_tags(
     exiftool: str,
@@ -67,7 +71,10 @@ def write_tags(
         ) from error
     if said.returncode != 0:
         words = " ".join(said.stderr.decode("utf-8", "replace").split())[:_WORDS_CHARACTERS]
-        raise _failed((words or f"exit code {said.returncode}").rstrip("."))
+        words = (words or f"exit code {said.returncode}").rstrip(".")
+        if said.returncode in _NOT_STARTED:
+            raise FileNotRenderedError(f"exiftool does not start: {words}", why=Why.PROGRAM)
+        raise _failed(words)
 
 
 def _arguments(original: Path, frozen: Frozen, size: tuple[int, int]) -> list[str]:

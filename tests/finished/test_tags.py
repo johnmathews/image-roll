@@ -290,3 +290,17 @@ def test_one_that_never_answers_or_never_starts_is_told(
     with pytest.raises(FileNotRenderedError, match="does not start") as raised:
         write_tags("/nowhere/exiftool", photo, photo, FROZEN, (1, 1))
     assert raised.value.why is Why.PROGRAM
+
+
+@pytest.mark.parametrize("code", [126, 127])
+def test_a_helper_that_can_not_start_exiftool_is_told_as_such(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    """On Linux ``setpriv`` starts exiftool, so a missing one is an exit code and no OSError."""
+    helper, photo = tmp_path / "helper", tmp_path / "photo.jpg"
+    helper.write_text(f"#!/bin/sh\necho 'helper: failed to execute' >&2\nexit {code}\n")
+    helper.chmod(0o755)
+    monkeypatch.setattr(tags_module, "dies_with_us", lambda: [str(helper)])
+    with pytest.raises(FileNotRenderedError, match="does not start: helper: failed") as raised:
+        write_tags("/nowhere/exiftool", photo, photo, FROZEN, (1, 1))
+    assert raised.value.why is Why.PROGRAM
