@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -23,13 +24,17 @@ from image_roll.catalogue.analysis_models import (
     SignalValue,
     Suggestion,
 )
+from image_roll.catalogue.models import ShotShape
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ConfigError
 from image_roll.search import shots as shot_search
+from image_roll.web import edits
 from image_roll.web.app import create_app
 from tests.demo import support as demo_support
 from tests.ingest.support import closed_port_url, finish_roll
+from tests.lut.colours import lut_of
+from tests.presets.luts import leave_lut
 from tests.search.fake_docs import LINK_BASE, TOKEN, FakeDocs, event, fake_docs_server, row
 from tests.web.support import (
     BASE_URL,
@@ -42,6 +47,8 @@ from tests.web.support import (
     roll_of,
     shots_of,
 )
+from tests.web.test_edited import pictures_in, raw_ready, until
+from tests.web.test_edits import NOTHING, SHAPE, saved, shot_with
 
 #: What joins the headings of a section path.
 ARROW = " \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} "
@@ -126,6 +133,7 @@ def test_a_shot_row_says_where_it_is_and_what_it_shows(
                 "outcome": None,
                 "state": "undecided",
                 "thumb_url": f"/api/shots/{shot.id}/preview?size=thumb",
+                "edited_pictures": None,
             }
         ],
     }
@@ -282,6 +290,86 @@ def test_a_shot_set_aside_by_the_close_is_rejected_and_has_no_thumbnail(
 
     assert (shot["name"], shot["outcome"], shot["state"]) == ("DEMO0005", "set_aside", "rejected")
     assert shot["thumb_url"] is None
+    assert shot["edited_pictures"] is None
+
+
+def test_a_shot_with_an_edit_has_the_pictures_it_has_on_the_sheet(
+    client: TestClient, dataset: Settings
+) -> None:
+    """The same addresses, so a picture that the sheet has shown is there at once."""
+    other = add_plain_roll(dataset)
+    sheet = client.get(f"/api/rolls/{roll_of(dataset).name}").json()
+    ready, waits = [shot["id"] for shot in all_shots(sheet) if shot["shape"] == "raw+rendered"][:2]
+    saved(client, ready, SHAPE)
+    saved(client, waits, {**NOTHING, "exposure": 10})  # reads a RAW that nobody prepared
+    on_the_sheet = {
+        shot["id"]: shot["edited_pictures"]
+        for shot in all_shots(client.get(f"/api/rolls/{roll_of(dataset).name}").json())
+    }
+    assert on_the_sheet[ready]["problem"] is None
+    assert on_the_sheet[waits]["problem"]["code"] == "raw_not_ready"
+
+    rows = {shot["id"]: shot for shot in found(client, "undecided")["shots"]}
+
+    assert {shot["roll"] for shot in rows.values()} == {other.name, roll_of(dataset).name}
+    assert {id: row["edited_pictures"] for id, row in rows.items() if row["edited_pictures"]} == {
+        ready: on_the_sheet[ready],
+        waits: on_the_sheet[waits],
+    }
+    # The photo without its edit stays where it was.
+    assert rows[ready]["thumb_url"] == f"/api/shots/{ready}/preview?size=thumb"
+
+
+def test_a_shot_set_aside_or_without_a_picture_has_no_edited_one(
+    client: TestClient, dataset: Settings
+) -> None:
+    raw_alone = shot_with(dataset, ShotShape.RAW, "dng")
+    (dropped,) = [each.id for each in shots_of(dataset) if each.key.endswith("DEMO0005")]
+    for shot in (raw_alone, dropped):
+        saved(client, shot, SHAPE)
+    finish_roll(dataset, roll_of(dataset).name, not_kept=["DCIM/100DEMO/DEMO0005"])
+
+    rows = {shot["id"]: shot for shot in found(client, roll_of(dataset).name[:10])["shots"]}
+
+    for shot in (raw_alone, dropped):
+        assert (rows[shot]["thumb_url"], rows[shot]["edited_pictures"]) == (None, None)
+
+
+def test_a_search_reads_the_edits_of_its_rows_alone_and_the_looks_and_luts_once(
+    client: TestClient, dataset: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A search runs while the reader types, and the LUTs are on the dataset's disks."""
+    leave_lut(dataset, "Warm", lut_of(3))
+    roll = roll_of(dataset).name
+    listed = [shot for shot in found(client, "demo00", roll)["shots"] if shot["thumb_url"]]
+    with_raw = [shot["id"] for shot in listed if shot["shape"] == "raw+rendered"][:3]
+    for shot in with_raw:
+        raw_ready(dataset, shot, tmp_path)
+        saved(client, shot, {**NOTHING, "preset": "Warm"})
+    until("the pictures", lambda: len(pictures_in(dataset)) == 6)
+    time.sleep(0.2)  # whoever made the last one looks once more
+    asked = list[str]()
+
+    def counted(owner: Any, name: str) -> None:
+        real = getattr(owner, name)
+
+        def count(*args: Any, **named: Any) -> Any:
+            asked.append(name)
+            return real(*args, **named)
+
+        monkeypatch.setattr(owner, name, count)
+
+    counted(edits, "look_up")
+    counted(Catalogue, "preset_looks")
+    counted(Catalogue, "list_files")
+    rows = {shot["id"]: shot for shot in found(client, "demo00", roll)["shots"]}
+    assert [rows[shot]["edited_pictures"]["problem"] for shot in with_raw] == [None] * 3
+    assert sorted(asked) == ["list_files"] * 3 + ["look_up", "preset_looks"]
+
+    asked.clear()
+    monkeypatch.setattr(shot_search, "SHOWN", 0)
+    assert found(client, "demo00", roll)["count"] == 40
+    assert asked == []
 
 
 def test_the_rows_come_in_the_contact_sheets_order(reader: TestClient, shared: Settings) -> None:

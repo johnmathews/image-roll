@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { EditedPictures } from '@/api/types'
+import SearchThumb from '@/components/SearchThumb.vue'
 import ShotTile from '@/components/ShotTile.vue'
 import { PATIENCE_MS, WAITS_MS } from '@/composables/shotPicture'
 import { editFiles } from '@/lib/edit'
@@ -154,6 +155,113 @@ describe('a tile of a photo with an edit', () => {
     see(true)
     expect(asked).toHaveLength(2)
     wrapper.unmount()
+  })
+})
+
+describe('the photo of a search row', () => {
+  const row = (edited_pictures: EditedPictures | null, thumb_url: string | null = PLAIN) =>
+    mount(SearchThumb, { props: { shot: { thumb_url, edited_pictures }, none: 'No preview' } })
+  const shown = (wrapper: ReturnType<typeof row>) => wrapper.get('img').attributes('src')
+  const edited = (name: string) => ({ ...EDITED, thumb_url: `${EDITED.thumb_url}-${name}` })
+
+  it('has its edit, and one that the sheet has shown is there at once', async () => {
+    const pictures = edited('sheet')
+    tile({ edited: true, edited_pictures: pictures })
+    asked[0]!.onload()
+    expect(shown(row(pictures))).toBe(pictures.thumb_url)
+    expect(asked).toHaveLength(1)
+
+    const other = edited('search')
+    const wrapper = row(other)
+    // Behind the sheet's own on the server. What is shown then is the sheet's address.
+    expect(asked.at(-1)!.src).toBe(`${other.thumb_url}&behind=true`)
+    expect(shown(wrapper)).toBeUndefined()
+    asked.at(-1)!.onload()
+    await wrapper.vm.$nextTick()
+    expect(shown(wrapper)).toBe(other.thumb_url)
+    // The next search finds it again, and the sheet has it too. Neither asks for it.
+    const now = asked.length
+    expect(shown(row(other))).toBe(other.thumb_url)
+    expect(src(tile({ edited: true, edited_pictures: other }))).toBe(other.thumb_url)
+    expect(asked).toHaveLength(now)
+  })
+
+  it('is asked for shortly before it scrolls into view, in the panel’s own list too', () => {
+    const watched = vi.fn<(options?: IntersectionObserverInit) => void>()
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(_seen: unknown, options?: IntersectionObserverInit) {
+          watched(options)
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
+    )
+    row(edited('below'))
+    // `rootMargin` alone stops at the edge of a list that scrolls by itself.
+    expect(watched).toHaveBeenCalledWith({ rootMargin: '200px', scrollMargin: '200px' })
+    expect(asked).toHaveLength(0)
+  })
+
+  it('is the plain one while the server makes it, and is asked for again', async () => {
+    const pictures = edited('later')
+    const wrapper = row(pictures)
+    vi.advanceTimersByTime(PATIENCE_MS)
+    await wrapper.vm.$nextTick()
+    expect(shown(wrapper)).toBe(PLAIN)
+    asked[0]!.onerror()
+    vi.advanceTimersByTime(WAITS_MS[0]!)
+    expect(asked).toHaveLength(2)
+    asked[1]!.onload()
+    await wrapper.vm.$nextTick()
+    expect(shown(wrapper)).toBe(pictures.thumb_url)
+  })
+
+  it('takes its turn with the tiles, and gives it up when other words are searched', () => {
+    tile({ edited: true, edited_pictures: edited('a') })
+    const rows = ['b', 'c', 'd'].map((name) => row(edited(name)))
+    expect(asked).toHaveLength(2)
+    for (const each of rows) each.unmount()
+    // What is still on its way: the rows' are ended, and their turns are over.
+    const going = () => asked.map((each) => each.src).filter((src) => src !== '')
+    expect(going()).toEqual([edited('a').thumb_url])
+    tile({ edited: true, edited_pictures: edited('e') })
+    expect(going()).toEqual([edited('a').thumb_url, edited('e').thumb_url])
+  })
+
+  it('is the new shot’s when its row is used for another one', async () => {
+    const [first, second] = [edited('one'), edited('two')]
+    const wrapper = row(first)
+    asked[0]!.onload()
+    await wrapper.vm.$nextTick()
+    await wrapper.setProps({ shot: { thumb_url: PLAIN, edited_pictures: second } })
+    expect(shown(wrapper)).toBeUndefined()
+    asked[1]!.onload()
+    await wrapper.vm.$nextTick()
+    expect(shown(wrapper)).toBe(second.thumb_url)
+    await wrapper.setProps({ shot: { thumb_url: `${PLAIN}&x`, edited_pictures: null } })
+    expect(shown(wrapper)).toBe(`${PLAIN}&x`)
+  })
+
+  it('is the plain one when the edited one does not load after all', async () => {
+    const wrapper = row(edited('lost'))
+    asked[0]!.onload()
+    await wrapper.vm.$nextTick()
+    await wrapper.get('img').trigger('error')
+    expect(shown(wrapper)).toBe(PLAIN)
+    expect(asked).toHaveLength(2)
+  })
+
+  it('is the plain one without an edit, and never from another address', () => {
+    expect(shown(row(null))).toBe(PLAIN)
+    const elsewhere = { ...EDITED, thumb_url: 'https://example.com/a.jpg' }
+    expect(shown(row(elsewhere))).toBe(PLAIN)
+    const none = row(elsewhere, 'https://example.com/b.jpg')
+    expect(none.find('img').exists()).toBe(false)
+    expect(none.text()).toBe('No preview')
+    expect(row(edited('gone'), null).text()).toBe('No preview')
+    expect(asked).toHaveLength(0)
   })
 })
 

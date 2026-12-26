@@ -552,18 +552,27 @@ def _file_json(record: FileRecord) -> Json:
     }
 
 
-def shot_search(catalogue: Catalogue, raw: str, roll: Roll | None) -> Json:
+def shot_search(
+    catalogue: Catalogue, raw: str, roll: Roll | None, pictures: EditedPictures
+) -> Json:
     """The shots a search finds, in ``roll`` or in every roll (``docs/api.md`` §4.14)."""
     query = shot_query.read_query(raw)
     found = [] if query is None else _shown_shots(catalogue, query)
     inside = found if roll is None else [each for each in found if each[0].roll.id == roll.id]
+    listed = inside[: shot_query.SHOWN]
+    edited = pictures.of_found(
+        catalogue, [(each.roll, each.shot) for each, *_ in listed if _has_picture(each)]
+    )
     return {
         "query": " ".join(raw.split()),
         "matched": None if query is None or query.word is None else query.word.label,
         "roll": None if roll is None else roll.name,
         "count": len(inside),
         "other_rolls": None if roll is None else len(found) - len(inside),
-        "shots": [_found_json(*each) for each in inside[: shot_query.SHOWN]],
+        "shots": [
+            {**_found_json(*each), "edited_pictures": edited.get(each[0].shot.id)}
+            for each in listed
+        ],
     }
 
 
@@ -609,9 +618,13 @@ def _tile_reasons(found: FoundShot) -> list[str]:
     return reasons
 
 
+def _has_picture(found: FoundShot) -> bool:
+    discarded = bool(found.stages) and found.stages <= _DISCARDED_STAGES
+    return found.has_preview and not discarded
+
+
 def _found_json(found: FoundShot, outcome: str | None, state: str, reasons: list[str]) -> Json:
     shot = found.shot
-    discarded = bool(found.stages) and found.stages <= _DISCARDED_STAGES
     # A video's result holds its poster only: it is in no group of the sheet and never suggested.
     video = shot.shape is ShotShape.VIDEO
     group = None
@@ -633,7 +646,5 @@ def _found_json(found: FoundShot, outcome: str | None, state: str, reasons: list
         "decision": shot.decision.shown.value,
         "outcome": outcome,
         "state": state,
-        "thumb_url": (
-            _preview_url(shot, ProxySize.THUMBNAIL) if found.has_preview and not discarded else None
-        ),
+        "thumb_url": _preview_url(shot, ProxySize.THUMBNAIL) if _has_picture(found) else None,
     }

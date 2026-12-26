@@ -2011,12 +2011,25 @@ class Catalogue:
             "WHERE files.roll_id = ?",
             (roll_id,),
         )
-        found: dict[str, Edit | None] = {}
-        for row in rows:
-            try:
-                found[row["sha256"]] = stored_edit(json.loads(row["document"]))
-            except InvalidEditError:
-                found[row["sha256"]] = None
+        return {row["sha256"]: _edit_of_row(row) for row in rows}
+
+    def edits_of_shots(self, shot_ids: Iterable[int]) -> dict[int, dict[str, Edit | None]]:
+        """The edits of these shots' photos: by shot, and then as :meth:`edits_of_roll` has them.
+
+        A shot none of whose files has an edit gets no entry. The shots can be of any rolls.
+        """
+        wanted = sorted(set(shot_ids))
+        found: dict[int, dict[str, Edit | None]] = {}
+        for start in range(0, len(wanted), _CHUNK):
+            chunk = wanted[start : start + _CHUNK]
+            rows = self._select(
+                "SELECT files.shot_id, edits.sha256, edits.document FROM files "
+                "JOIN edits USING (sha256) "
+                f"WHERE files.shot_id IN ({', '.join('?' * len(chunk))})",
+                chunk,
+            )
+            for row in rows:
+                found.setdefault(row["shot_id"], {})[row["sha256"]] = _edit_of_row(row)
         return found
 
     def set_edit(
@@ -3059,6 +3072,14 @@ def _deletable_file(row: sqlite3.Row) -> DeletableFile:
         kind=FileKind(row["kind"]),
         set_aside_at=datetime.fromisoformat(row["set_aside_at"]),
     )
+
+
+def _edit_of_row(row: sqlite3.Row) -> Edit | None:
+    """``None`` for a document that this release does not take."""
+    try:
+        return stored_edit(json.loads(row["document"]))
+    except InvalidEditError:
+        return None
 
 
 def _retired_roll(row: sqlite3.Row) -> RetiredRoll:

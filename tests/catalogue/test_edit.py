@@ -392,6 +392,9 @@ def test_an_edit_is_kept_by_the_checksum_it_belongs_to(
     sha256 = checksum(catalogue, shot, owner)
     assert stored(db_path) == [(sha256, as_json(edit), "web")]
     assert catalogue.edits_of_roll(shot.roll_id) == {sha256: edit}
+    assert catalogue.edits_of_shots(each.id for each in shots.values()) == {shot.id: {sha256: edit}}
+    others = [each.id for each in shots.values() if each.id != shot.id]
+    assert catalogue.edits_of_shots(others) == catalogue.edits_of_shots([]) == {}
     assert catalogue.get_shot(shot.id) == shot
     assert shot.decision is Decision.UNDECIDED
 
@@ -551,7 +554,9 @@ def test_a_document_that_cannot_be_read_is_said_and_never_replaced(
         with pytest.raises(UnreadableEditError):
             save(catalogue, shot, edit, made_on=version_of(Edit(exposure=5)))
     assert [document for _, document, _ in stored(db_path)] == [json.loads(wrong)]
-    assert catalogue.edits_of_roll(shot.roll_id) == {checksum(catalogue, shot, "both.RAF"): None}
+    unread = {checksum(catalogue, shot, "both.RAF"): None}
+    assert catalogue.edits_of_roll(shot.roll_id) == unread
+    assert catalogue.edits_of_shots([shot.id]) == {shot.id: unread}
 
 
 def test_a_document_from_before_a_field_was_added_changes_nothing_in_it(

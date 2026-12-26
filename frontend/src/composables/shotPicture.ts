@@ -48,7 +48,6 @@ function fetchPicture(address: string, hurry: boolean, ended: (came: boolean) =>
     on = true
     picture.onload = () => {
       over()
-      there.add(address)
       ended(true)
     }
     picture.onerror = () => {
@@ -79,6 +78,8 @@ export function useShotPicture(
     plain?: () => boolean
     /** One of many: its picture waits its turn, and is asked for only while this is in view. */
     among?: () => HTMLElement | null
+    /** The server makes its picture after those of the contact sheet: a search row's. */
+    behind?: boolean
   } = {},
 ): {
   /** Null for a moment, while an edited picture that is mostly there is fetched. */
@@ -110,9 +111,11 @@ export function useShotPicture(
     giveUp = () => {}
   }
   function ask(address: string, tries: number): void {
-    giveUp = fetchPicture(address, shows.among === undefined, (itCame) => {
+    const asked = shows.behind ? `${address}&behind=true` : address
+    giveUp = fetchPicture(asked, shows.among === undefined, (itCame) => {
       clearTimeout(patience)
       if (itCame) {
+        there.add(address)
         came.value = address
         return
       }
@@ -156,7 +159,8 @@ export function useShotPicture(
     }
     watching = new IntersectionObserver(
       (seen) => (inView.value = seen.at(-1)?.isIntersecting ?? false),
-      { rootMargin: '200px' },
+      // The second is for a list that scrolls by itself: the first is the page's alone.
+      { rootMargin: '200px', scrollMargin: '200px' },
     )
     watching.observe(element)
   })

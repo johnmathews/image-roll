@@ -724,7 +724,10 @@ export interface FoundShot {
   decision: Decision
   outcome: Outcome | null
   state: FoundState
+  /** The photo without its edit. */
   thumb_url: string | null
+  /** As on the sheet's shot. A server from before them leaves it out. */
+  edited_pictures?: EditedPictures | null
 }
 
 /** What `GET /api/search/shots` answers (§4.14). */

@@ -35,12 +35,14 @@ class Hurry(IntEnum):
     OPENED = 0
     #: One of many on the contact sheet.
     ON_THE_SHEET = 1
+    #: One of a search, which finds other photos with each letter that is typed.
+    IN_A_SEARCH = 2
     #: Nobody yet: the edit was just saved.
-    AHEAD = 2
+    AHEAD = 3
 
 
 #: Behind them all: someone asked, and has stopped asking.
-_LEFT = 3
+_LEFT = 4
 
 
 @dataclass(slots=True)
@@ -56,7 +58,7 @@ class _Job:
     def place(self) -> tuple[int, int]:
         """What it is sorted by: the hurry, and then what was asked for last comes first."""
         now = monotonic()
-        for hurry in (Hurry.OPENED, Hurry.ON_THE_SHEET):
+        for hurry in (Hurry.OPENED, Hurry.ON_THE_SHEET, Hurry.IN_A_SEARCH):
             if hurry in self.asked and now - self.asked[hurry] < WANTED_FOR:
                 return hurry, -self.turn
         return (Hurry.AHEAD if set(self.asked) == {Hurry.AHEAD} else _LEFT), -self.turn
