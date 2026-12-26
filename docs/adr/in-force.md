@@ -105,6 +105,8 @@
 
 - An edit reads the RAW when it has a preset or changes the tones: exposure, contrast, a curve, black and white points. An edit of the shape alone (crop, straightening, perspective) reads the JPG or HEIC. A shot with one of the two uses what it has, and one without a RAW takes no preset. A shot has one edit list, which belongs to the checksum of its RAW, or of its JPG or HEIC when it has no RAW, and names the file it reads. The shape is one for both files, and marks the same part of the scene in each. A preset is offered only for its own camera and recipe. A RAW without a preset starts from Lightroom's default look, the LUT of `no-preset`, or from the plain render where that LUT does not fit. (0043)
 
+- A shape is measured in the RAW's frame, or in that of the shot's only file. The camera's JPG or HEIC lies in the middle of it by definition, and what is measured is how the RAW lies beside it. A wrong place is never used. What the app does where none is found is decided with the Edit view (#14). The document keeps the crop as a hand drew it, and the browser and the server both work out its ratio and the nearest crop with no empty corner. No crop means the camera's edge, on both files. A crop shows the same part on both, unless `beyond_camera` says that a hand drew it beyond the JPG on the RAW. Then it has the RAW's room, and the JPG cuts it. Perspective is what aiming a camera of 35 mm elsewhere would have done. ([edit.md](../edit.md) §1.) (0045, which carries out 0043)
+
 - darktable, pinned at 5.8.0 with one full, explicit recipe, renders RAW files to a 16-bit TIFF. image-roll's own code applies the LUTs to it, and rawpy stays for previews. An engine upgrade means a refit of the matching LUT. Renders run one at a time and never beside an analysis. On the guest this recipe took about 30 s a photo inside a limit of 2200 MB, and the review app stayed quick, so the memory is enough. Applying a LUT to a roll's photos is not built yet (#94). ([render.md](../render.md).) (0032)
 - The app asks for a render with a small file in `render-queue/` beside the catalogue, and a systemd path unit starts `image-roll render-queue`, which prepares the photo asked for last first. The queue gives way to an analysis after the photo it is on, and the analysis waits for that photo, 15 minutes at most. A render started by hand neither waits nor is waited for. After the render the queue makes the picture the browser edits: 2048 px, 16 bits, before any LUT, as plain numbers. It goes when its roll is closed. ([render.md](../render.md) §10.) (0044)
 
@@ -128,6 +130,6 @@
 
 - image-roll does not copy Lightroom's local effects, and does not set a photo's black and white points or a tone curve by itself. Both were tried and gained too little or did harm. Black and white points and a curve that a person sets are on the preset (0041, 0042), and for one photo they belong to the Edit view (#14). ([matching.md](../matching.md) §4.4.) (0040)
 
-- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043, 0044, 0046
+- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043, 0044, 0045, 0046
 - **In force in part:** 0034
 - **Superseded:** 0024
