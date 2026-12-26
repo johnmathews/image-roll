@@ -39,6 +39,7 @@ import {
 import AppButton from './AppButton.vue'
 import KeyCap from './KeyCap.vue'
 import SearchAnswer from './SearchAnswer.vue'
+import SearchThumb from './SearchThumb.vue'
 import StateGlyph from './StateGlyph.vue'
 
 const props = defineProps<{
@@ -432,10 +433,6 @@ function stateOf(shot: FoundShot): { word: string; glyph: 'kept' | 'undecided' |
   return { word: copy.STATE_WORDS.undecided, glyph: 'undecided' }
 }
 
-/** The photo, from the API's own preview address only. */
-const thumbOf = (shot: FoundShot): string | null =>
-  shot.thumb_url?.startsWith('/api/shots/') ? shot.thumb_url : null
-
 function noPhoto(shot: FoundShot): string {
   if (shot.outcome === 'set_aside') return copy.tile.setAside
   if (shot.outcome === 'deleted') return copy.tile.deleted
@@ -692,20 +689,7 @@ const DOWN = 'body text-error-ink flex items-start gap-1.5 px-2 pt-1 pb-1.5'
               @keydown.enter.prevent="choose(entry.choice)"
             >
               <template v-if="entry.row.kind === 'shot'">
-                <span class="bg-canvas relative h-8 w-12 flex-none overflow-hidden rounded-xs">
-                  <img
-                    v-if="thumbOf(entry.row.shot)"
-                    :src="thumbOf(entry.row.shot)!"
-                    alt=""
-                    class="block h-full w-full object-cover"
-                    loading="lazy"
-                  />
-                  <span
-                    v-else
-                    class="text-ink-secondary absolute inset-0 grid place-items-center text-center text-[10px] leading-3"
-                    >{{ noPhoto(entry.row.shot) }}</span
-                  >
-                </span>
+                <SearchThumb :shot="entry.row.shot" :none="noPhoto(entry.row.shot)" />
                 <span class="grid min-w-0 flex-1">
                   <span class="code truncate">
                     <span class="mr-1.5">{{ entry.row.shot.frame }}</span>{{ entry.row.shot.name }}

@@ -162,15 +162,38 @@ class EditedPictures:
         ``edits`` are the roll's, as the store has them.
         """
         reads = _Reads(self._settings, catalogue)
+        return lambda shot, files: self._listed(reads, roll, shot, files, edits)
 
-        def of_shot(shot: Shot, files: Sequence[FileRecord]) -> Json | None:
-            found = originals(shot.shape, files)
-            if found is None or not is_edited(found, edits):
-                return None
-            edit = edits[found.owner.sha256]
-            return _json(shot, _told(shot, lambda: self._find(reads, roll, shot, found, edit)))
+    def of_found(self, catalogue: Catalogue, shots: Sequence[tuple[Roll, Shot]]) -> dict[int, Json]:
+        """``edited_pictures`` of shots of any rolls, by shot. One without them gets no entry.
 
-        return of_shot
+        Each shot has a picture to show. Only the files of those with an edit are read: a search
+        runs while its words are typed.
+        """
+        edits = catalogue.edits_of_shots(shot.id for _, shot in shots)
+        reads = _Reads(self._settings, catalogue)
+        found: dict[int, Json] = {}
+        for roll, shot in shots:
+            if shot.id in edits:
+                files = catalogue.list_files(shot_id=shot.id)
+                pictures = self._listed(reads, roll, shot, files, edits[shot.id])
+                if pictures is not None:
+                    found[shot.id] = pictures
+        return found
+
+    def _listed(
+        self,
+        reads: _Reads,
+        roll: Roll,
+        shot: Shot,
+        files: Sequence[FileRecord],
+        edits: Mapping[str, Edit | None],
+    ) -> Json | None:
+        found = originals(shot.shape, files)
+        if found is None or not is_edited(found, edits):
+            return None
+        edit = edits[found.owner.sha256]
+        return _json(shot, _told(shot, lambda: self._find(reads, roll, shot, found, edit)))
 
     def of_shot(self, catalogue: Catalogue, shot: Shot) -> Json | None:
         """The shot's ``edited_pictures``, or ``None`` without an edit or without a picture."""

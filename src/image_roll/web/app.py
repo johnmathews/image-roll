@@ -371,7 +371,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     def search_shots(q: _SearchQuery, roll: str | None = None) -> Json:
         with open_catalogue() as catalogue:
             scope = None if roll is None else catalogue.get_roll(roll)
-            return payloads.shot_search(catalogue, q, scope)
+            return payloads.shot_search(catalogue, q, scope, pictures)
 
     # One docs search at a time to the documentation server, the newest next. One object in
     # this process sees every search, since serve runs one uvicorn worker (search/docs.py).
