@@ -12,7 +12,7 @@ ADR-0014 records a kept file that Immich did not take, with the reason, in the f
 
 1. A retired file keeps the reason its live row had, in `retired_files.not_in_immich`.
 2. A second column, `immich_recorded`, says that the row was written with that knowledge. It is null in every row retired before the migration, which reads as "not known", never as "in Immich".
-3. The schema holds it: the trigger that compares a retired file with its live row compares the reason too, and refuses a new row without `immich_recorded`.
+3. The trigger that compares a retired file with its live row, when it is written, compares the reason too. It refuses a new row without `immich_recorded`.
 4. Old rows are not filled in. No event of their roll is left to read it from.
 
 ## 3. Alternatives

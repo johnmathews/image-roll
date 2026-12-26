@@ -1419,8 +1419,9 @@ class Catalogue:
         deleted (migration 0004).
 
         Kept: the roll's name, source, dates and counts, and for each file its
-        checksum, size, kind, format, path, fate and times. Lost: decisions, the
-        undo history, analysis results, file metadata and every other event.
+        checksum, size, kind, format, path, fate and times, and why Immich does
+        not hold it (ADR-0049). Lost: decisions, the undo history, analysis
+        results, file metadata and every other event.
         """
         _require_actor(actor)
         with self._transaction():
