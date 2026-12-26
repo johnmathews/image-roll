@@ -103,6 +103,8 @@
 
 - An edit is one JSON document in the catalogue, by the checksum it belongs to, and it stays when its original is deleted. It changes only under review, and the roll's undo takes a change back. A save names the version it was made on, a hash of the document, and is refused when another one is stored. A preset that is gone changes no edit. ([catalogue.md](../catalogue.md) §16, [api.md](../api.md) §4.20.) (0046, which adds to 0031)
 
+- Proposed, not built: the transaction that approves a roll freezes what each edited keeper's finished photo is made from, the LUT's bytes included, in the catalogue. The render queue's unit makes the photo from `library/` with no network, and the upload's service sends it after the close and puts it on top of one stack with the originals. ([promote-upload.md](../promote-upload.md) §17.) (0048, which carries out 0023)
+
 - An edit reads the RAW when it has a preset or changes the tones: exposure, contrast, a curve, black and white points. An edit of the shape alone (crop, straightening, perspective) reads the JPG or HEIC. A shot with one of the two uses what it has, and one without a RAW takes no preset. A shot has one edit list, which belongs to the checksum of its RAW, or of its JPG or HEIC when it has no RAW, and names the file it reads. The shape is one for both files, and marks the same part of the scene in each. A preset is offered only for its own camera and recipe. A RAW without a preset starts from Lightroom's default look, the LUT of `no-preset`, or from the plain render where that LUT does not fit. (0043)
 
 - A shape is measured in the RAW's frame, or in that of the shot's only file. The camera's JPG or HEIC lies in the middle of it by definition, and what is measured is how the RAW lies beside it. A wrong place is never used. What the app does where none is found is decided with the Edit view (#14). The document keeps the crop as a hand drew it, and the browser and the server both work out its ratio and the nearest crop with no empty corner. No crop means the camera's edge, on both files. A crop shows the same part on both, unless `beyond_camera` says that a hand drew it beyond the JPG on the RAW. Then it has the RAW's room, and the JPG cuts it. Perspective is what aiming a camera of 35 mm elsewhere would have done. ([edit.md](../edit.md) §1.) (0045, which carries out 0043)
@@ -132,4 +134,5 @@
 
 - **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043, 0044, 0045, 0046
 - **In force in part:** 0034
+- **Proposed, not in force:** 0048
 - **Superseded:** 0024
