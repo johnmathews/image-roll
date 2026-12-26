@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from image_roll.catalogue.edit import originals
+from image_roll.catalogue.models import Decision
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.demo import cli as demo_cli
@@ -15,6 +16,7 @@ from image_roll.demo import raws
 from image_roll.demo.build import DemoError
 from image_roll.edit.shape import WHOLE
 from image_roll.preview_cache import cache_file
+from image_roll.render.ahead import Ahead, Count
 from image_roll.render.errors import Why
 from image_roll.render.queue import Queue, Standing
 from image_roll.render.reduced import Unplaced, measured_with, reduced_file, size_of
@@ -141,3 +143,70 @@ def test_it_refuses_a_dataset_that_holds_another_roll_too(copy: Settings) -> Non
 def test_the_seconds_have_to_make_sense(seconds: str, copy: Settings) -> None:
     with pytest.raises(SystemExit):
         run(["demo-raws", "ready", "--seconds", seconds], copy)
+
+
+def keep_raws(settings: Settings, how_many: int) -> None:
+    """Keep the first shots of the roll that have a RAW file and are not kept yet."""
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        roll = catalogue.list_rolls()[0]
+        kept = {each.shot_id for each in catalogue.kept_raws()}
+        found = [
+            shot.id
+            for shot in catalogue.list_shots(roll.id)
+            if shot.id not in kept
+            and (files := originals(shot.shape, catalogue.list_files(shot_id=shot.id)))
+            and files.raw is not None
+        ]
+        decisions = [(shot_id, Decision.KEEP) for shot_id in found[:how_many]]
+        catalogue.set_decisions(roll.id, decisions, actor="test", action="test")
+
+
+def count(settings: Settings) -> tuple[int, int, int, Why | None]:
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        found = Ahead(settings, Queue(settings)).count(catalogue, catalogue.list_rolls()[0].name)
+    assert isinstance(found, Count)
+    return found.ready, found.of, found.given_up, found.held_up_by
+
+
+def test_the_kept_photos_get_ready_and_one_that_fails_is_given_up(copy: Settings) -> None:
+    keep_raws(copy, 2)
+    assert count(copy) == (0, 2, 0, None)
+
+    assert run(["demo-raws", "ready"], copy) == 0
+    assert count(copy) == (0, 2, 0, None), "only --kept prepares what nobody opened"
+
+    assert run(["demo-raws", "ready", "--kept"], copy) == 0
+    assert count(copy) == (2, 2, 0, None)
+
+    keep_raws(copy, 1)
+    assert run(["demo-raws", "failed", "--kept"], copy) == 0
+    assert count(copy) == (2, 3, 1, None)
+
+
+def test_a_missing_program_holds_up_the_kept_photos_until_it_is_there(copy: Settings) -> None:
+    keep_raws(copy, 2)
+    assert run(["demo-raws", "program", "--kept"], copy) == 0
+    ready, of, given_up, held_up_by = count(copy)
+    assert (ready, of, given_up) == (0, 2, 0)
+    # Before that comes a disk with too little room, as this machine's may have.
+    assert held_up_by in {Why.PROGRAM, Why.NO_ROOM}
+
+    assert run(["demo-raws", "ready", "--kept"], copy) == 0
+    assert count(copy) == (2, 2, 0, None)
+
+
+def test_a_watch_prepares_the_kept_photos_one_after_another(
+    copy: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keep_raws(copy, 2)
+    seen: list[int] = []
+
+    def sleep(seconds: float) -> None:
+        if seconds:
+            seen.append(count(copy)[0])
+        if len(seen) == 3:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(raws, "sleep", sleep)
+    assert run(["demo-raws", "ready", "--kept", "--watch", "--seconds", "0"], copy) == 0
+    assert seen == [1, 2, 2]

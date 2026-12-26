@@ -17,7 +17,7 @@ from image_roll.demo.finished import HOW as FINISHED
 from image_roll.demo.finished import show_demo_finished
 from image_roll.demo.login import DEMO_PASSWORD, DEMO_USER
 from image_roll.demo.presets import build_demo_presets
-from image_roll.demo.raws import HOW, prepare_demo_raws, watch_demo_raws
+from image_roll.demo.raws import HOW, prepare_demo_kept, prepare_demo_raws, watch_demo_raws
 from image_roll.demo.upload import LEFT_OUT, upload_demo_roll
 from image_roll.progress.writer import utc_now
 
@@ -78,7 +78,13 @@ def register(subparsers: Subparsers) -> None:
         "how",
         choices=HOW,
         help="ready prepares each. unplaced does too, and nobody can tell where it lies beside "
-        "its JPG. failed says that no picture could be made.",
+        "its JPG. failed says that no picture could be made. program says that darktable is "
+        "missing.",
+    )
+    raws_parser.add_argument(
+        "--kept",
+        action="store_true",
+        help="Prepare the kept photos too, one after another, before anyone opens them.",
     )
     raws_parser.add_argument(
         "--watch", action="store_true", help="Go on with each new request until Ctrl+C."
@@ -208,9 +214,13 @@ def run_demo_raws(args: argparse.Namespace, settings: Settings) -> int:
     if not args.watch:
         answered = prepare_demo_raws(settings, args.how, seconds=args.seconds, say=print)
         print(f"Answered {answered} request{'' if answered == 1 else 's'} for a RAW file.")
+        if args.kept:
+            while prepare_demo_kept(settings, args.how, seconds=args.seconds, say=print) > 1:
+                if args.how == "program":  # It stops all of them.
+                    break
         return 0
     try:
-        watch_demo_raws(settings, args.how, seconds=args.seconds, say=print)
+        watch_demo_raws(settings, args.how, seconds=args.seconds, say=print, kept=args.kept)
     except KeyboardInterrupt:
         print("Stopped.")
     return 0

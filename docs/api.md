@@ -131,17 +131,33 @@ Search lists passages of image-roll's own docs and asks the documentation server
 
 ### 2.3 The demo's RAW files
 
-`image-roll demo-raws HOW [--watch] [--seconds N]` answers the requests for a RAW file that the Edit view made (§4.21), without darktable. The demo's RAW files are stand-ins, so `image-roll render-queue` prepares none of them.
+`image-roll demo-raws HOW [--kept] [--watch] [--seconds N]` answers the requests for a RAW file that the Edit view made (§4.21), without darktable. The demo's RAW files are stand-ins, so `image-roll render-queue` prepares none of them.
 
 | `HOW` | What each request ends as |
 | --- | --- |
 | `ready` | `ready`, with a flatter and paler picture than the JPG. The place is really measured |
 | `unplaced` | `ready` with no `place`: `no_match` |
 | `failed` | `failed`: `no_picture` |
+| `program` | `failed`: `program`, as when darktable is missing |
 
 1. It answers what is in the queue and exits. With `--watch` it goes on until Ctrl+C. `--seconds` is how long each takes, so the wait can be seen.
 2. A request that nobody answers stays `waiting`. While `image-roll demo-card removable` holds its analysis, the state is `waiting_for_analysis`.
 3. It runs only on a dataset that holds the demo roll alone, so no stand-in ever passes for a real photo.
+4. `--kept` also prepares the kept shots' RAW files that nobody opened, one after another, so the count of §4.23 moves. With `failed` each is given up, and with `program` none is prepared and `held_up_by` is `program`. It needs no free space and works in the quiet hours, unlike the render queue.
+
+### 2.4 The demo's finished photos
+
+`image-roll demo-finished STATE [--seconds N]` edits four photos of the demo roll and brings their finished photos to a state (§4.22), without darktable and without an Immich.
+
+| `STATE` | What becomes of them |
+| --- | --- |
+| `preset-gone`, `preset-damaged` | The roll stays in review, and the last photo's preset can't be used |
+| `making` | Three are in Immich and the last is being made, for `--seconds` or until Ctrl+C. Then it is in Immich too |
+| `failed` | Three are in Immich and the last failed. Another try can help |
+| `stuck` | The same, but its preset is gone, so another try can't help |
+| `done` | All four are in Immich |
+
+The approval, the upload and the close are the real ones. The command writes only what the render queue and Immich would. It runs only on a dataset that holds the demo roll alone.
 
 ## 3. Errors
 
@@ -1138,7 +1154,7 @@ An edited keeper gets one more photo in Immich after its roll is closed ([promot
 ```
 
 1. **Each photo is counted once** in the four numbers. `waiting` holds those to be made and those that are made and to be sent, also before the roll is closed.
-2. **`waits_until`** is set while the quiet hours keep a photo waiting: when they end, with the owner's offset, for example `2026-12-27T09:00:00+01:00`.
+2. **`waits_until`** is set while the quiet hours keep a photo waiting, or keep a failed one from being tried again by itself: when they end, with the owner's offset, for example `2026-12-27T09:00:00+01:00`. A `next_try_at` before that time means not before it.
 3. **`failures`** has every failed one. `kind` is one of [promote-upload.md](promote-upload.md) §17.2, and `reason` is whole sentences: what happened and what to do. `next_try_at` is when the server tries again by itself, or `null` when it does not. A time that is past means with the next run: Immich was away, say.
 4. **`can_retry`** is false when another try cannot help: the preset's LUT was gone or damaged at the approval, the recipe has changed, or what the catalogue holds for the photo is damaged. The command in `reason`, or `image-roll finish <roll> --retry --with-new-recipe`, is for the first three.
 5. **`not_started`** is `null`, or `message` and `hint` for a person: a photo waits to be made, and for two minutes nobody has worked off the queue it was put in. Its service is not installed, or does not start. As long as it holds, `waiting` does not go down by itself.

@@ -32,7 +32,7 @@ class Standing:
     #: To be made, or made and to be sent.
     waiting: int = 0
     failed: list[FinishedPhoto] = field(default_factory=list)
-    #: When the quiet hours end, while they keep a photo waiting.
+    #: When the quiet hours end, while they keep a photo waiting, or a failed one from its next try.
     waits_until: datetime | None = None
     #: A photo is to be made, and the service that makes them has not come for a while.
     not_started: bool = False
@@ -56,7 +56,8 @@ def standing(settings: Settings, photos: Sequence[FinishedPhoto]) -> Standing:
         else:
             counts["waiting"] += 1
             to_make = to_make or photo.state is PhotoState.WAITING
-    waits_until = settings.quiet_hours.until() if counts["waiting"] else None
+    held = counts["waiting"] > 0 or any(photo.next_try_at is not None for photo in failed)
+    waits_until = settings.quiet_hours.until() if held else None
     not_started = to_make and waits_until is None and queue.nobody_comes()
     return Standing(**counts, failed=failed, waits_until=waits_until, not_started=not_started)
 
