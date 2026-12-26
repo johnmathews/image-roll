@@ -378,6 +378,12 @@ class RetiredFile:
     library_path: PurePosixPath | None = None
     #: When the file was set aside. Set when the fate is ``DELETED``.
     set_aside_at: datetime | None = None
+    #: False for a file retired before catalogue schema 14: whether Immich held it was not
+    #: kept, and ``not_in_immich`` says nothing (ADR-0049).
+    immich_recorded: bool = False
+    #: Why Immich does not hold the file, as ``FileRecord.not_in_immich`` had it. Only a
+    #: file whose fate is ``ARCHIVED`` has one.
+    not_in_immich: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

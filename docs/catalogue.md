@@ -24,7 +24,7 @@
 
 ## 2. Tables
 
-Every table is `STRICT`: the four of migration 0001, the three analysis tables of 0002 (§10), the two retired tables of 0004 (§11.5), the `account` table of 0006 (§13), the `preferences` table of 0008 (§14), the `preset_sliders` table of 0009, the `preset_curves` table of 0010 and the `preset_points` table of 0011 (§15), the `edits` table of 0012 (§16), and the two tables of 0013 (§17). Times are ISO 8601 text in UTC with microseconds, for example `2026-12-12T09:15:49.123456+00:00`, so text order is time order. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3), `0004_retention` made `rolls` and `files` again for the retention stages (§11), `0005_not_in_immich` added one column to `files` (§12), `0006_account` added the `account` table (§13), `0007_rating` added one column to `shots` (§4), `0008_preferences` added the `preferences` table (§14), `0009_preset_sliders` added the `preset_sliders` table, `0010_preset_curves` the `preset_curves` table and `0011_preset_points` the `preset_points` table (§15), `0012_edits` the `edits` table (§16), and `0013_finished_photos` the tables `finished_photos` and `finished_luts` (§17).
+Every table is `STRICT`: the four of migration 0001, the three analysis tables of 0002 (§10), the two retired tables of 0004 (§11.5), the `account` table of 0006 (§13), the `preferences` table of 0008 (§14), the `preset_sliders` table of 0009, the `preset_curves` table of 0010 and the `preset_points` table of 0011 (§15), the `edits` table of 0012 (§16), and the two tables of 0013 (§17). Times are ISO 8601 text in UTC with microseconds, for example `2026-12-12T09:15:49.123456+00:00`, so text order is time order. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3), `0004_retention` made `rolls` and `files` again for the retention stages (§11), `0005_not_in_immich` added one column to `files` (§12), `0006_account` added the `account` table (§13), `0007_rating` added one column to `shots` (§4), `0008_preferences` added the `preferences` table (§14), `0009_preset_sliders` added the `preset_sliders` table, `0010_preset_curves` the `preset_curves` table and `0011_preset_points` the `preset_points` table (§15), `0012_edits` the `edits` table (§16), `0013_finished_photos` the tables `finished_photos` and `finished_luts` (§17), and `0014_retired_not_in_immich` added two columns to `retired_files` (§11.5).
 
 ### 2.1 `rolls`
 
@@ -232,6 +232,7 @@ with Catalogue.open(settings.catalogue_db) as catalogue:
 | `0011_preset_points` | adds the table `preset_points`, empty, for the black and the white point of a preset (§15.3). No other table changes, and saved sliders and curves stay as they are. One-way: older code refuses a catalogue at version 11 |
 | `0012_edits` | adds the table `edits`, empty, for the edit of a photo (§16). No other table changes. One-way: older code refuses a catalogue at version 12 |
 | `0013_finished_photos` | adds the tables `finished_luts` and `finished_photos`, empty, for the photos made of edits (§17). No other table changes, and a roll approved before it gets none. One-way: older code refuses a catalogue at version 13 |
+| `0014_retired_not_in_immich` | adds the columns `immich_recorded` and `not_in_immich` to `retired_files`, null in every row it keeps, and creates the trigger `retired_files_match` again so that it compares them (§11.5). A file retired before it reads as not known. One-way: older code refuses a catalogue at version 14 |
 
 ## 9. Errors
 
@@ -364,7 +365,7 @@ One row per signal per analysed shot, so a re-rank needs no image.
 3. It is the only code that deletes an event, a file row or a roll row. The schema holds that, with no switch to turn on or leave on:
    1. `events_no_delete` aborts the delete of an event unless the event's roll has a row in `retired_rolls`.
    2. `retired_rolls_only_finished` aborts the insert of that row, when its `outcome` is `finished`, unless a roll with that id and name is `closed` and every file of it is `archived` or `deleted`. `retired_rolls_only_under_review` does the same for the outcome `removed` (§11.6).
-   3. `retired_files_match` aborts the insert of a retired file that is not the copy of a finished file's row, or of an inbox file's row when its roll is being removed.
+   3. `retired_files_match` aborts the insert of a retired file that is not the copy of a finished file's row, or of an inbox file's row when its roll is being removed. The reason in `not_in_immich` is part of the copy.
    4. `files_no_delete` aborts the delete of a file row that has no row in `retired_files`. `rolls_no_delete` does the same for a roll and `retired_rolls`.
    5. Four more triggers abort every `UPDATE` and `DELETE` on the two retired tables.
 4. So `DELETE FROM events` fails on every connection and inside any transaction, as before. After a retirement commits, no event of the retired roll is left and a roll id is never given out again (`rolls_not_retired` refuses a retired id or name), so no event can match the exception.
@@ -398,10 +399,17 @@ One row per signal per analysed shot, so a re-rank needs no image.
 | `library_path` | where the keeper is under `library/`. Set exactly when the fate is `archived` |
 | `set_aside_at` | when the file was set aside. Set exactly when the fate is `deleted` |
 | `fate_at` | when the file was recorded as archived or as deleted. For `removed`, the time of the removal |
+| `immich_recorded` | 1 in every row written since migration 0014. Null in an older row, which was written without the next column: whether Immich held that file is not known. The 1 says that the live row was copied, not how its upload was checked: a roll uploaded before [ADR-0019](adr/0019-in-immich-needs-a-checksum-match.md) was judged by the log alone, and one uploaded before migration 0005 not at all |
+| `not_in_immich` | why Immich does not hold the file, as its live row had it (§12). Null for a file Immich holds and for one that was never uploaded. Only a file whose fate is `archived` has one |
 
 1. `retired_files_sha256` indexes `sha256`.
 2. `retired_copies(checksums)` returns, for each checksum a retired file has, a tuple of `RetiredFile` with the roll's name and the columns above. Together with `catalogued_copies` it answers "is this checksum known, and what became of it" for a card inserted again. Ingest treats only the fates `archived` and `deleted` as known, so a removed roll's files are imported again.
 3. `list_retired_rolls()` returns every `RetiredRoll`, newest first. Ingest reads the names when it picks the next roll name of a day.
+4. No screen or command lists the retired files that Immich lacks. This reads them from the catalogue and changes nothing. Its last row counts the kept files of which it is not known:
+
+   ```bash
+   sqlite3 -readonly <catalogue.db> "SELECT r.name, f.library_path, f.not_in_immich FROM retired_files f JOIN retired_rolls r ON r.id = f.retired_roll_id WHERE f.not_in_immich IS NOT NULL UNION ALL SELECT 'not known', count(*), '' FROM retired_files WHERE fate = 'archived' AND immich_recorded IS NULL"
+   ```
 
 ### 11.6 Removing a roll under review
 
@@ -423,7 +431,7 @@ One row per signal per analysed shot, so a re-rank needs no image.
 5. Nothing else writes the column. The trigger `files_not_in_immich_kept` aborts any update that changes or clears a value once it is set, so a file stays not in Immich through `archived`. The archive and the close leave the column alone.
 6. A row written before migration 0005 has null there and reads as in Immich. So does every file that was never uploaded.
 7. `FileRecord.not_in_immich` carries the value, `None` for a file Immich holds. The review API lists the files of a roll that have one ([api.md](api.md) §4.2.2).
-8. Retiring a roll keeps no trace of the column: `retired_files` has no such field (§11.5).
+8. The value outlives the roll: retiring it copies the value to `retired_files.not_in_immich` ([ADR-0049](adr/0049-a-retired-file-keeps-whether-immich-took-it.md), §11.5). A file retired before migration 0014 has none, and its `RetiredFile.immich_recorded` is false.
 
 ## 13. The login's password
 
