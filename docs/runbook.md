@@ -1,6 +1,6 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-26. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. The password in the catalogue (§3.1 item 6, §7.7) has not run on the guest. The analysis with no network (§5) ran on the guest on 2026-12-17 (§8); §3.1 item 11 was timed there on 2026-12-18. §3.1 items 12 to 17 are installed there (2026-12-25). §6.1 ran there on 2026-12-23 and §6.2 on 2026-12-24, from separate folders (§8). The render queue (§3.1 item 22, §7.9) and the finished photos (item 24, §7.10) have not run there. **Supersedes:** none. **Covers:** `deploy/`.
+**Status:** draft. **Last updated:** 2026-12-26. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. The dot-file nudge passed on the guest (§8). The analysis with no network (§5) ran on the guest on 2026-12-17 (§8); §3.1 item 11 was timed there on 2026-12-18. §3.1 items 12 to 17 are installed there (2026-12-25). §6.1 ran there on 2026-12-23 and §6.2 on 2026-12-24, from separate folders (§8). Not run there: the password in the catalogue (§3.1 item 6, §7.7), the render queue (item 22, §7.9), the finished photos (item 24, §7.10). **Supersedes:** none. **Covers:** `deploy/`.
 
 > Purpose
 >
@@ -224,7 +224,7 @@ sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-r
    | `IMAGE_ROLL_LOGIN_PASSWORD_HASH` | the line `hash-password` printed. It holds no `$`, space or quote, so it needs no quoting |
    | `IMAGE_ROLL_SESSION_SECRET` | the 64 characters `openssl` printed. 32 or more are required |
 
- The password itself is never stored and never given as an argument, so it stays out of the shell's history. A script pipes it in instead: `printf '%s\n' "$PASSWORD" | image-roll hash-password`.
+   The password itself is never stored and never given as an argument, so it stays out of the shell's history. A script pipes it in instead: `printf '%s\n' "$PASSWORD" | image-roll hash-password`.
 7. **The web unit refuses to start without the login** once `IMAGE_ROLL_ALLOWED_HOSTS` holds a name that is not this machine's own, or `*`. `journalctl -u image-roll-web` shows the reason and the settings to add. It refuses too when only one or two of the three are set, when the hash is not one `hash-password` made, when the secret is shorter than 32 characters, and when the password is the demo password (`demo-password`), which is public.
 8. **Put HTTPS in front of the app when it is not on loopback.** With such a name in the list the session cookie is marked `Secure`, and a browser sends it over HTTPS only: over plain HTTP the login appears to work and the next request answers `401 login_required`. Let the reverse proxy end TLS and pass the browser's `Host` header on. Plain HTTP on the LAN would also show the password and the cookie to anyone on the path.
 9. **To change the password,** use the app's Profile page, or `image-roll reset-password` on the server (§7.7). The catalogue then holds the new hash, the setting's no longer logs in, and every session ends at once, with no restart. A new hash in `IMAGE_ROLL_LOGIN_PASSWORD_HASH` logs in only while the catalogue holds no password: run `image-roll reset-password --forget` first, then replace the setting and restart the web unit. To end every session without changing the password, replace `IMAGE_ROLL_SESSION_SECRET` and restart. Log out clears the cookie in one browser only. The catalogue's password belongs to the user it was set for: a new `IMAGE_ROLL_LOGIN_USER` logs in with the setting's hash again.
@@ -566,8 +566,11 @@ journalctl -u image-roll-render-queue -u image-roll-upload -e
 
 1. **It waits.** Nothing is made or sent before the roll is closed, nor from midnight to 09:00. An analysis and the photos opened in Edit go first.
 2. **It failed.** The command gives the reason and what to do. Then run `image-roll finish <roll> --retry`, or press "Try again" in the app. Most kinds are tried again by themselves.
-3. **It waits, outside those hours, and no service runs.** Look for `finished.wake` in `render-queue/`. When it is there, the path unit lacks its second line (§5). When it is not, the next run of `image-roll-upload.timer` writes it.
-4. **The originals are not in Immich's timeline either.** The finished photo is in Immich's trash, and the timeline shows only the cover of a stack. Restore it there. To be rid of it, take the stack apart first, then delete it.
+3. **It waits, outside those hours, and no service runs.** The command and the app say "The server has not started on the finished photos" after two minutes. Look for `finished.wake` in `render-queue/`. When it is there, the path unit is not installed or lacks its second line (§5). When it is not, the next run of `image-roll-upload.timer` writes it.
+4. **A preset's LUT is damaged or gone.** Run the preset check ([presets.md](presets.md) §7): `sudo image-roll-check-presets`. Then `image-roll finish <roll> --retry --with-new-recipe`.
+5. **The approval stops with "the server's disk did not give …".** Nothing was approved. Look at the disk or the mount of the dataset, then approve the roll again.
+6. **Immich was away, or refused the key.** The first run of the upload that finds it again sends every photo, within 15 minutes. Nothing has to be done.
+7. **The originals are not in Immich's timeline either.** The finished photo is in Immich's trash, and the timeline shows only the cover of a stack. Restore it there. To be rid of it, take the stack apart first, then delete it.
 
 ## 8. Checks on real hardware
 

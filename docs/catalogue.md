@@ -600,6 +600,8 @@ One row for each kept shot whose edit changes it, written in the transaction tha
 
 A `CHECK` keeps each state with the columns that belong to it. Two triggers refuse the removal of a row, and any change to one that is `in_immich`.
 
+**A damaged row** is read on its own: where `frozen` can't be read, the photo has `damaged` set and no originals, and fails as `no_picture` when its turn comes. A damaged time or `sha1s` is left out. The other photos and the roll's page go on.
+
 ### 17.2 `finished_luts`
 
 `sha256` and `packed`, the `.cube` file's bytes behind zlib: about 0.5 MB each. A LUT that many photos use is there once. No code removes one.
@@ -607,6 +609,6 @@ A `CHECK` keeps each state with the columns that belong to it. Two triggers refu
 ### 17.3 Methods
 
 1. `approve_roll(roll_id, photos, actor=)` approves a roll and writes the photos that `photos` returns inside the same transaction. Promote uses it, by way of `image_roll.finished.freeze.approve`.
-2. `finished_photos(roll, states=)`, `finished_photo(id)` and `finished_lut(sha256)` read. `due_photos(now, made=)` gives those to make, or to send, now. A photo of a roll that is not closed is never due.
-3. `photo_made`, `photo_in_immich`, `photo_failed`, `photo_file_gone`, `retry_photos` and `refreeze_photo` change the state. Each writes the event `finished_photo_changed` with it. The event names the roll in its detail, for the roll can retire. A photo that is not where the change starts from raises `PhotoMovedOnError`.
+2. `finished_photos(roll, states=)`, `finished_photo(id)` and `finished_lut(sha256)` read. `due_photos(now, made=)` gives those to make, or to send, now. A photo of a roll that is not closed is never due. Those that never failed come first, then the one that is due the longest.
+3. `photo_made`, `photo_in_immich`, `photo_failed`, `photo_file_gone`, `retry_photos` and `refreeze_photo` change the state. Each writes the event `finished_photo_changed` with it. The event names the roll in its detail, for the roll can retire. A photo that is not where the change starts from raises `PhotoMovedOnError`. `photo_failed(…, its_own=False)` is for a failure that any other photo would have met: `tries` stays, `next_try_at` is now, and the same failure again writes no event.
 4. `photo_started` and `note_sha1s` change no state and write no event.

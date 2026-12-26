@@ -235,7 +235,7 @@ the app ──request──▶ render-queue/ ──path unit──▶ image-roll
 5. **The exit code** is 0 when photos failed too: the app says why. A run that dies or fails as a whole starts again after 30 seconds.
 6. **Without the photos dataset** the run fails, keeps every request and counts no try. Each start asks systemd for the mount again, and the first one that finds the dataset goes on with the queue. Meanwhile the app shows the reason `disk`.
 
-7. **The finished photos** have no file each here. Which are due is in the catalogue, and `finished.wake` in the same folder only says that there are some. The upload's service writes it, and so do `image-roll finish --retry` and "Try again" in the app. A photo that someone asks for goes before the next finished one. The command removes the wake when nothing is due, so a kill leaves it and systemd starts the command again. Their renders are in `renders-v1/finished/`, each until its photo is made.
+7. **The finished photos** have no file each here. Which are due is in the catalogue, and `finished.wake` in the same folder only says that there are some. The upload's service writes it, and so do `image-roll finish --retry` and "Try again" in the app. A photo that someone asks for goes before the next finished one. The command removes the wake when nothing is due, so a kill leaves it and systemd starts the command again. The wake holds the time of the first one, and after two minutes with nobody at work the app says that the server has not started. Their renders are in `renders-v1/finished/`, each until its photo is made.
 
 ### 10.3 The reduced picture
 

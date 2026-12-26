@@ -16,6 +16,14 @@ Approving a roll now gives every edited keeper one more photo in Immich, on top 
 3. **Immich's timeline shows only the cover of a stack.** A finished photo in the trash hides its originals. The runbook says what to do (§7.10).
 4. **Immich reads the time from eleven tags, in its own order.** The test reads the original and the photo in that order.
 
-## 3. What nobody has checked
+## 3. What the review found
+
+1. **Another look than was approved, without a word.** A LUT that the disk did not give counted as no LUT. For a photo without a preset that is a valid state, so it was frozen that way. The one look-up now tells three things apart: absent, damaged, and not read. Only the first is "no LUT", and the last stops the approval with nothing changed.
+2. **One damaged row stopped everything:** the page of the roll, the list of rolls, the making and the sending.
+3. **An outage made the pauses longer.** After 12 hours without Immich four photos took 18 hours more. What is wrong with Immich as a whole is now no failure of a photo.
+4. **The sending ran on** into the quiet hours, and in front of a roll that had just been approved. It now looks at both before each photo.
+5. **Five breaks went unnoticed by the tests,** among them an approval that freezes its photos in a second transaction. Each has a test now.
+
+## 4. What nobody has checked
 
 A real Immich, the real darktable in the queue, the guest's memory and time, and both units under systemd.

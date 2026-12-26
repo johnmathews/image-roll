@@ -97,6 +97,8 @@ export interface FinishedPhotos {
   failed: number
   /** When the quiet hours end, ISO 8601 with the owner's offset, while they keep photos waiting. */
   waits_until: string | null
+  /** A photo waits to be made and its service has not come for two minutes. Sentences to show. */
+  not_started: { message: string; hint: string } | null
   failures: FinishedPhotoFailure[]
 }
 
@@ -109,6 +111,7 @@ export type FinishedPhotoFault =
   | 'refused'
   | 'unknown'
   | 'preset_gone'
+  | 'preset_damaged'
   | 'original'
   | 'no_picture'
   | 'recipe'
@@ -122,7 +125,8 @@ export interface FinishedPhotoFailure {
   kind: FinishedPhotoFault
   /** What happened and what to do, in whole sentences. */
   reason: string
-  /** When the server tries it again by itself, or null when it does not. */
+  /** When the server tries it again by itself: with its next run once that is past. Null when it
+   *  does not. */
   next_try_at: string | null
   /** Whether `POST …/finished-photos/retry` puts this one back. */
   can_retry: boolean
@@ -136,7 +140,8 @@ export interface FinishedPhotosRetried {
   finished_photos: FinishedPhotos | null
 }
 
-/** A keeper whose finished photo would fail, were the roll approved now (§4.22). */
+/** A keeper whose finished photo would fail, were the roll approved now (§4.22). With the kind
+ *  `disk` the approval itself is refused, `luts_not_read`, until the server's disk works. */
 export interface CannotBeFinished {
   shot_id: number
   name: string

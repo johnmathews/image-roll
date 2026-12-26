@@ -258,6 +258,15 @@ def test_an_answer_longer_than_the_limit_is_a_check_that_failed(
     assert "longer than 10 bytes" in reason(tmp_path, fake_immich.url())
 
 
+@pytest.mark.parametrize("key", [KEY + "\nx", KEY + "\u2019"])
+def test_a_key_that_can_be_no_header_is_told_and_never_shown(
+    tmp_path: Path, immich: Path, key: str
+) -> None:
+    with pytest.raises(ImmichCheckError, match="line break or another character") as caught:
+        check_in_immich(fake_immich.url(), key, files(tmp_path, 1))
+    assert KEY not in str(caught.value) + caught.value.reason
+
+
 def test_a_key_immich_echoes_is_never_shown(tmp_path: Path, immich: Path) -> None:
     body = {"results": [{"id": "1", "action": KEY}]}
     (immich / fake_immich.BEHAVIOUR).write_text(json.dumps({"answer": "given", "body": body}))

@@ -187,11 +187,12 @@ class Queue:
     def _woken_since(self) -> float | None:
         try:
             since = self._read(self.folder / WAKE).get("since")
-            # A wake that a hand made, or an earlier release, has the time of its file.
-            written = (self.folder / WAKE).stat().st_mtime
+            if isinstance(since, (int, float)):
+                return since
+            # A hand made it. It has the time of its file.
+            return (self.folder / WAKE).stat().st_mtime
         except OSError:
             return None
-        return min(since, written) if isinstance(since, (int, float)) else written
 
     def working_on(self) -> str | None:
         """What the run that works off the queue is on now, or ``None`` when there is no run."""

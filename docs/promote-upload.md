@@ -676,6 +676,8 @@ report(result), summary(result)  # the lines the command prints, and its last li
 
 Each photo is one row in the catalogue, written in the transaction that approves its roll. Each change of state is an event in the same transaction.
 
+**When the approval stops.** The approval reads the LUTs of the edits' presets from the disk. When the disk does not give them, nobody knows what the photos look like: nothing is approved, and the error says which file or folder failed. Approve the roll again once the disk works. A LUT that is absent or damaged stops nothing: its photos are frozen as `failed` (§17.2), and the originals go to Immich.
+
 | State | Means | On disk | What comes next |
 | --- | --- | --- | --- |
 | `waiting` | frozen, and not made. Until the roll is closed nothing starts on it | nothing that counts. A file without a recorded SHA-1 is made again | the render queue's unit makes it: `made` or `failed` |
@@ -687,7 +689,9 @@ A retry goes back to `made` when a SHA-1 is recorded, and to `waiting` otherwise
 
 ### 17.2 Why one failed
 
-The pauses are 15 minutes, 1 hour, 4 hours, and then a day each time. Nothing is made or sent in the quiet hours, from midnight to 09:00 by the clock of `IMAGE_ROLL_TIME_ZONE` ([development.md](development.md) §3).
+The pauses are 15 minutes, 1 hour, 4 hours, and then a day each time. **Immich as a whole** is another matter: it is away, or refuses the key or lacks a permission (HTTP 401 and 403). That counts as no try of the photo and starts no pause. The first run that finds Immich again sends every photo, however long it was away. Only the first failure of the same kind and words is an event.
+
+Nothing is made or sent in the quiet hours, from midnight to 09:00 by the clock of `IMAGE_ROLL_TIME_ZONE` ([development.md](development.md) §3). The clock is looked at before each photo, so one that has started is the last.
 
 | Kind | Is | Tried again by itself |
 | --- | --- | --- |
@@ -695,12 +699,13 @@ The pauses are 15 minutes, 1 hour, 4 hours, and then a day each time. Nothing is
 | `no_room` | the disk is too full | yes |
 | `disk` | a file or folder cannot be used: most often the dataset is not mounted | yes |
 | `memory` | the process was ended for lack of memory | yes |
-| `no_answer` | Immich did not answer | yes |
-| `refused` | Immich refused: the key lacks a permission, or the quota is full | yes |
+| `no_answer` | Immich did not answer | yes, with the next run |
+| `refused` | Immich refused: the key lacks a permission, or the quota is full | yes. For the key, with the next run |
 | `unknown` | anything else, a photo whose run was killed three times included | yes |
 | `preset_gone` | the preset's LUT was not there at approval | no, and `--retry` does not help: nothing was frozen to make it from. `--with-new-recipe` does, once the preset has a LUT |
+| `preset_damaged` | the LUT or its record was there at approval, and was damaged. Without a preset it can be the LUT of `no-preset`. A record that can't be read may be that of any LUT, so it counts for each look that has no whole one | as `preset_gone`: run the preset check first, which makes the LUT anew |
 | `original` | the original in `library/` is gone, or its content is not what its checksum says | no |
-| `no_picture` | darktable or the decoder makes no picture of this file | no |
+| `no_picture` | darktable or the decoder makes no picture of this file, or what the catalogue holds for the photo is damaged. The other photos go on | no |
 | `recipe` | this release has another recipe than the one that was approved | no, and only `--with-new-recipe` helps (§17.7) |
 | `in_trash` | the owner put the finished photo in Immich's trash before its stack was made | no |
 
@@ -717,8 +722,10 @@ The pauses are 15 minutes, 1 hour, 4 hours, and then a day each time. Nothing is
 1. **Which originals.** The shot's RAW, JPG and HEIC files. A sidecar is no asset, and a Live Photo's video is a hidden part of its still.
 2. **An original that is not there** (left out, in the trash, deleted, or in Immich's locked folder) stays out of the stack. With none left there is no stack, and the photo is `in_immich` by itself. The event says which were left out.
 3. **An original that changes meanwhile** makes Immich refuse the whole stack. The next try looks again.
-4. **When Immich does not answer,** the run stops there. The photos behind the first one stay `made`, and go with the first run that finds Immich.
-5. **The exit code of `image-roll upload`** is that of its rolls. A finished photo that failed changes nothing in it.
+4. **When Immich does not answer or refuses the key,** the run stops there. The photos behind the first one stay `made`, and go with the first run that finds Immich. One that failed goes after those that did not, so a photo that Immich can't take each time holds up no other.
+5. **A roll goes first.** Before each photo the run looks for a `READY` in the outbox and ends when there is one. systemd then starts the service again, for that roll. So the originals wait for one photo at most, plus the start of the service. Measured on 2026-12-26 on a Mac, with 40 photos of 12 MB and a stand-in for Immich that takes 50 ms for each request: one photo takes 0.6 s, and a roll approved half a second after the start waited 0.05 s. It waited 22 s when all 40 went first. How long a real Immich takes for a photo is not measured.
+6. **No redirect is followed,** so the key never goes to another host. A key with a line break, or another character that no key has, is refused before a request, in words that do not show it.
+7. **The exit code of `image-roll upload`** is that of its rolls. A finished photo that failed changes nothing in it.
 
 ### 17.4 What Immich does with a stack
 
@@ -760,5 +767,5 @@ So the photo is made in strips of 512 rows: the tones in place, and the shape st
 `image-roll finish [<roll>]` says how the photos stand, with the reason of each that failed. It makes and sends nothing.
 
 1. **`image-roll finish <roll> --retry`** puts the failed photos of a roll back, and wakes the render queue. One that is made already goes with the next run of the upload, within 15 minutes. "Try again" in the app does the same ([api.md](api.md) §4.22).
-2. **`--retry --with-new-recipe`** also takes those that failed as `recipe` or `preset_gone`. They get this release's recipe and the LUT that the preset has now, so they can look different from what was approved. The edit and the look stay. The event has both recipes and both LUTs.
+2. **`--retry --with-new-recipe`** also takes those that failed as `recipe`, `preset_gone` or `preset_damaged`. They get this release's recipe and the LUT that the preset has now, so they can look different from what was approved. The edit and the look stay. The event has both recipes and both LUTs.
 3. **Before a release with another recipe** is installed, `image-roll finish` must say that no photo waits for this one ([runbook.md](runbook.md) §3.1).

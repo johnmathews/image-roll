@@ -257,7 +257,6 @@ def _gather(settings: Settings, catalogue: Catalogue, roll: Roll) -> dict[str, _
                 raise _ChangedMeanwhileError  # A preset check replaced it since the look-up.
             else:
                 fault = _preset_damaged(shot, fitted.preset, "its LUT file changed by itself")
-                fitted = None
         lies = NOT_COMPARED
         if edit is not None:
             lies = _lies(settings, roll.name, shot, files[shot.id], found, edit)
