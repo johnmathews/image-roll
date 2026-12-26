@@ -27,6 +27,7 @@ ENV_IMMICH_API_KEY = "IMAGE_ROLL_IMMICH_API_KEY"
 ENV_NTFY_URL = "IMAGE_ROLL_NTFY_URL"
 ENV_QUIET_HOURS = "IMAGE_ROLL_QUIET_HOURS"
 ENV_TIME_ZONE = "IMAGE_ROLL_TIME_ZONE"
+ENV_PREPARE_AHEAD = "IMAGE_ROLL_PREPARE_AHEAD"
 ENV_ALLOWED_HOSTS = "IMAGE_ROLL_ALLOWED_HOSTS"
 ENV_LOGIN_USER = "IMAGE_ROLL_LOGIN_USER"
 ENV_LOGIN_PASSWORD_HASH = "IMAGE_ROLL_LOGIN_PASSWORD_HASH"
@@ -45,19 +46,23 @@ DEFAULT_ANALYSIS_THREADS = 2
 DEFAULT_ALLOWED_HOSTS: tuple[str, ...] = ("localhost", "127.0.0.1", "::1")
 
 _YES = frozenset({"1", "true", "yes", "on"})
-_NO = frozenset({"", "0", "false", "no", "off"})
+_NO = frozenset({"0", "false", "no", "off"})
 
 
-def _flag(source: Mapping[str, str], name: str) -> bool:
-    """A yes-or-no setting. Left out, it is a no."""
+def _flag(source: Mapping[str, str], name: str, *, left_out: bool = False) -> bool:
+    """A yes-or-no setting. Left out or empty, it is ``left_out``."""
     value = source.get(name, "").strip().lower()
+    if not value:
+        return left_out
     if value in _YES:
         return True
     if value in _NO:
         return False
     raise ConfigError(
         f"{name} is set to {value!r}, which is neither a yes nor a no.",
-        hint=f"Set {name}=1 to turn it on, or leave it out to keep it off.",
+        hint=f"Set {name}=0 to turn it off, or leave it out to keep it on."
+        if left_out
+        else f"Set {name}=1 to turn it on, or leave it out to keep it off.",
     )
 
 
@@ -127,6 +132,9 @@ class Settings:
     ntfy_url: str | None = None
     #: When nothing works on the dataset by itself (``image_roll.quiet_hours``).
     quiet_hours: QuietHours = field(default_factory=QuietHours.read)
+    #: Whether the RAW files of kept photos are prepared before anyone opens them in Edit
+    #: (``image_roll.render.ahead``).
+    prepare_ahead: bool = True
     #: The host names the review app answers to, without ports. A request whose ``Host``
     #: header names another host is refused. ``*`` turns the check off.
     allowed_hosts: tuple[str, ...] = DEFAULT_ALLOWED_HOSTS
@@ -179,6 +187,7 @@ class Settings:
             immich_api_key=source.get(ENV_IMMICH_API_KEY, "").strip() or None,
             ntfy_url=source.get(ENV_NTFY_URL, "").strip() or None,
             quiet_hours=_quiet_hours(source),
+            prepare_ahead=_flag(source, ENV_PREPARE_AHEAD, left_out=True),
             allowed_hosts=hosts or DEFAULT_ALLOWED_HOSTS,
             login_user=source.get(ENV_LOGIN_USER, "").strip() or None,
             login_password_hash=source.get(ENV_LOGIN_PASSWORD_HASH, "").strip() or None,

@@ -1,0 +1,310 @@
+"""Which kept photos are prepared before anyone opens them in Edit, and which not again.
+
+``image-roll render-queue`` does this last, when nobody waits for a RAW file and no finished photo
+is due (:mod:`image_roll.render.worker`). What there is to do is read from the catalogue and the
+cache each time: the shots marked keep, with a RAW, on a roll under review, whose reduced picture
+is not there. So a keep that is taken back is skipped, and nothing is left of a roll that goes.
+``docs/render.md`` §10.6.
+
+The one thing that neither of the two knows is what was tried. A note of its own in the queue's
+folder holds it, from before a photo is started until it is ready. It is about one original and
+one recipe: with another of either it counts for nothing.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import shutil
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from time import time
+
+from image_roll.catalogue.db import CatalogueError
+from image_roll.catalogue.models import FileKind, ShotShape
+from image_roll.catalogue.store import Catalogue, KeptRaw, UnknownShotError
+from image_roll.config import Settings
+from image_roll.errors import ImageRollError
+from image_roll.heavy_work import analysis_wants_it
+from image_roll.originals import locate_original
+from image_roll.preview_cache import drop_some
+from image_roll.progress.writer import Progress
+from image_roll.render.camera import camera_picture
+from image_roll.render.errors import FileNotRenderedError, NoRoomError, Why
+from image_roll.render.queue import STARTS_AT_MOST, WAKE_AHEAD, Queue
+from image_roll.render.recipe import RECIPE
+from image_roll.render.reduced import measured_with, reduced_file, size_of
+from image_roll.render.run import AREA, ROOM_BESIDE_THE_COPY, ROOM_FOR_A_RENDER, render_file
+
+#: What this work leaves free where the rolls are: a full card of 64 GB, its previews, and more.
+ROOM_FOR_A_CARD = 100 * 1000**3
+#: What it leaves free beside the catalogue, on top of what a render leaves there.
+ROOM_BESIDE_THE_CATALOGUE = 1024**3
+
+#: Shots of these shapes have no RAW file (``image_roll.catalogue.shots``).
+_WITHOUT_RAW = frozenset({ShotShape.RENDERED, ShotShape.VIDEO, ShotShape.OTHER})
+#: What would have stopped any other photo too, so it is no try of this one.
+_NOT_THE_PHOTO = frozenset({Why.NO_ROOM, Why.PROGRAM})
+
+_logger = logging.getLogger("image_roll.render")
+
+type _Note = dict[str, object]
+
+
+class GaveWayError(Exception):
+    """The photo was stopped for something that goes first. It is as if it was not started."""
+
+
+def wake_for(settings: Settings, catalogue: Catalogue, shot_ids: Iterable[int]) -> None:
+    """Have the kept photos prepared, now that these shots are marked keep.
+
+    For the app, once the keep is saved. It costs one look at a file while the command is at work,
+    and it never raises: the next run of the upload's timer wakes the command too.
+    """
+    if not settings.prepare_ahead or settings.quiet_hours.until() is not None:
+        return
+    queue = Queue(settings)
+    try:
+        # The command takes the file away before it looks for the last time. So with the file
+        # there it has yet to look, and finds this keep.
+        if queue.is_woken(WAKE_AHEAD):
+            return
+        if any(catalogue.get_shot(shot_id).shape not in _WITHOUT_RAW for shot_id in shot_ids):
+            queue.wake(WAKE_AHEAD)
+    except (ImageRollError, OSError) as error:
+        _logger.warning("The kept photos are not prepared yet: %s", error)
+
+
+def wake_if_due(settings: Settings) -> bool:
+    """Start the render queue's unit when a kept photo is to be prepared. For the upload's service,
+    whose timer runs outside the quiet hours: it picks up what a night, a full disk or a lost wake
+    left."""
+    queue = Queue(settings)
+    if queue.is_woken(WAKE_AHEAD) or Ahead(settings, queue).next() is None:
+        return False
+    queue.wake(WAKE_AHEAD)
+    return True
+
+
+@dataclass(frozen=True, slots=True)
+class _Started:
+    """The photo that is being prepared."""
+
+    kept: KeptRaw
+    #: The note that was there, or ``None``.
+    before: _Note | None
+    note: _Note
+
+
+class _Watch(Progress):
+    """Stops darktable for what goes first. Asked about once a second while it runs."""
+
+    def __init__(self, settings: Settings, queue: Queue, name: str) -> None:
+        self._settings, self._queue, self._name = settings, queue, name
+
+    def tick(self) -> None:
+        # Asked for itself, the photo goes on: that is the fastest way to it.
+        if self._queue.someone_waits_for_another(self._name):
+            raise GaveWayError("someone opened another photo")
+        if analysis_wants_it(self._settings):
+            raise GaveWayError("an analysis is waiting")
+        if self._settings.quiet_hours.until(datetime.now(UTC)) is not None:
+            raise GaveWayError("the quiet hours have begun")
+
+
+class Ahead:
+    """The kept photos that one run of the command prepares, one after another."""
+
+    def __init__(self, settings: Settings, queue: Queue) -> None:
+        self._settings, self._queue = settings, queue
+        #: Ready, or not to be tried again. Not looked at again in this run.
+        self._settled: set[str] = set()
+        #: Something is wrong that the next photo would meet too. The next run tries again.
+        self._over = False
+        self._started: _Started | None = None
+
+    def next(self) -> KeptRaw | None:
+        """The photo to prepare now, in the order of the sheet. ``None`` in the quiet hours,
+        whatever waits: the dataset is not looked at then.
+
+        One that was started before and is not ready goes last, so that it holds up no other.
+        """
+        settings = self._settings
+        if (
+            self._over
+            or not settings.prepare_ahead
+            or settings.quiet_hours.until(datetime.now(UTC)) is not None
+            or not settings.catalogue_db.is_file()
+        ):
+            return None
+        notes = self._queue.notes()
+        last: tuple[float, KeptRaw] | None = None
+        with Catalogue.open(settings.catalogue_db) as catalogue:
+            for kept in catalogue.kept_raws():
+                name = _name(kept)
+                if name in self._settled:
+                    continue
+                note = notes.get(name)
+                try:
+                    ready = self._is_ready(catalogue, kept)
+                except UnknownShotError:
+                    continue  # Its roll was removed since the list was read.
+                if ready:
+                    if note is not None:  # Of a run that was killed at its very end.
+                        self._drop_render(kept, note)
+                        self._queue.note(name, None)
+                    self._settled.add(name)
+                elif note is None or not self._is_about(note, catalogue, kept):
+                    return kept
+                elif note.get("given_up") or _number(note.get("starts")) >= STARTS_AT_MOST:
+                    self._settled.add(name)
+                elif last is None or _number(note.get("at")) < last[0]:
+                    last = _number(note.get("at")), kept
+        return None if last is None else last[1]
+
+    def start(self, kept: KeptRaw) -> Progress:
+        """Note that this photo is started. Gives what stops it for something that goes first.
+
+        Raises :class:`~image_roll.render.errors.NoRoomError` when that would take the room of a
+        card, and ``OSError`` when the note can't be written: without it, a photo that takes the
+        command down with it would be started for ever.
+        """
+        settings, name = self._settings, _name(kept)
+        note = self._queue.notes().get(name)
+        with Catalogue.open(settings.catalogue_db) as catalogue:
+            if note is not None and not self._is_about(note, catalogue, kept):
+                note = None
+            fresh: _Note = {
+                "recipe": RECIPE.identity,
+                "original": self._original(catalogue, kept),
+                "render_was_there": render_file(settings, kept.roll, kept.sha256).is_file(),
+                "starts": 0,
+            }
+        now = {**fresh, **(note or {})}
+        now |= {"starts": _number(now["starts"]) + 1, "at": time()}
+        self._started = _Started(kept, note, now)
+        self._check_room()
+        self._queue.note(name, now)
+        self._queue.says_it_is_on(name)
+        return _Watch(settings, self._queue, name)
+
+    def check(self) -> None:
+        """Look at what was made as the app will. Raises
+        :class:`~image_roll.render.errors.FileNotRenderedError` when it is not ready after all:
+        each run would make it again."""
+        if self._started is None:
+            return
+        with Catalogue.open(self._settings.catalogue_db) as catalogue:
+            if not self._is_ready(catalogue, self._started.kept):
+                raise FileNotRenderedError("its reduced picture does not read back")
+        self._settled.add(_name(self._started.kept))
+
+    def clean_up(self) -> None:
+        """Remove the render of the photo that was started, unless it was there before: it takes
+        200 MB, twelve times what the Edit view needs of it."""
+        if self._started is not None:
+            self._drop_render(self._started.kept, self._started.note)
+
+    def gave_way(self) -> None:
+        """The photo was stopped. It was no try, and its turn comes again."""
+        if self._started is not None:
+            self._queue.note(_name(self._started.kept), self._started.before)
+            self._queue.says_it_is_on("")
+
+    def failed(self, error: Exception, why: Why) -> bool:
+        """Keep that the photo failed. Whether it is given up, until its original or the recipe is
+        another one. Otherwise the fault is not the photo's, and nothing else is prepared ahead of
+        time in this run."""
+        started = self._started
+        given_up = False
+        if started is None or why in _NOT_THE_PHOTO:
+            self._over = True
+            with contextlib.suppress(OSError):
+                self.gave_way()
+            return False
+        name = _name(started.kept)
+        if isinstance(error, CatalogueError) or (why is Why.DISK and not self._is_missing()):
+            # The disk, most likely. The note stays, so another photo comes first next time.
+            self._over = True
+        else:
+            given_up = True
+            self._settled.add(name)
+            try:
+                self._queue.note(name, {**started.note, "given_up": True})
+            except OSError:  # It is started again by the next run, three times at most.
+                self._over = True
+        self._queue.says_it_is_on("")
+        return given_up
+
+    # ---------------------------------------------------------------------------------------
+
+    def _is_ready(self, catalogue: Catalogue, kept: KeptRaw) -> bool:
+        picture = reduced_file(self._settings, kept.roll, kept.sha256)
+        if size_of(picture) is None:
+            return False
+        shot, files = catalogue.get_shot(kept.shot_id), catalogue.list_files(shot_id=kept.shot_id)
+        beside = camera_picture(self._settings, kept.roll, shot, files)
+        return measured_with(picture, None if beside is None else beside.preview) is not None
+
+    def _is_about(self, note: _Note, catalogue: Catalogue, kept: KeptRaw) -> bool:
+        """Whether the note is about this recipe and the original as it is now."""
+        return note.get("recipe") == RECIPE.identity and note.get("original") == self._original(
+            catalogue, kept
+        )
+
+    def _original(self, catalogue: Catalogue, kept: KeptRaw) -> list[int] | None:
+        """What tells the original from the one that is put in its place. ``None`` for none."""
+        for record in catalogue.list_files(shot_id=kept.shot_id):
+            if record.kind is FileKind.RAW and record.sha256 == kept.sha256:
+                with contextlib.suppress(OSError):
+                    path = locate_original(self._settings, kept.roll, record).path
+                    if path is not None:
+                        stat = path.stat()
+                        return [stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+        return None
+
+    def _is_missing(self) -> bool:
+        """Whether the original of the photo that was started is not there, on a disk that is."""
+        return (
+            self._started is not None
+            and self._started.note["original"] is None
+            and self._settings.inbox.is_dir()
+        )
+
+    def _check_room(self) -> None:
+        settings = self._settings
+        for folder, needed in (
+            (settings.previews, ROOM_FOR_A_RENDER + ROOM_FOR_A_CARD),
+            (settings.catalogue_db.parent, ROOM_BESIDE_THE_COPY + ROOM_BESIDE_THE_CATALOGUE),
+        ):
+            free = shutil.disk_usage(folder).free
+            if free < needed:
+                raise NoRoomError(
+                    f"No photo is prepared ahead of time: the disk of {folder} has "
+                    f"{free / 1000**3:,.0f} GB free, and this work leaves "
+                    f"{needed / 1000**3:,.0f} GB for the next card. The Edit view works as before.",
+                    hint="Free some room. It goes on by itself.",
+                )
+
+    def _drop_render(self, kept: KeptRaw, note: _Note) -> None:
+        if note.get("render_was_there"):
+            return
+        mine = f"{kept.sha256}.{RECIPE.identity}."
+        drop_some(
+            self._settings,
+            AREA,
+            kept.roll,
+            kept.sha256,
+            lambda name: name.removeprefix(".").startswith(mine),
+            empty_folder=True,
+        )
+
+
+def _name(kept: KeptRaw) -> str:
+    """The name that a request for the photo has in the queue."""
+    return f"{kept.sha256}.{kept.roll}"
+
+
+def _number(value: object) -> float:
+    return value if isinstance(value, (int, float)) else 0

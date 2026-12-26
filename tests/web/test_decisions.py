@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable, Iterator
 from contextlib import closing
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from image_roll.catalogue.models import Decision, RollState
+from image_roll.catalogue.models import Decision, RollState, ShotShape
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
+from image_roll.quiet_hours import QuietHours
+from image_roll.render.queue import WAKE_AHEAD, Queue
 from image_roll.web.app import create_app
 from image_roll.web.review import DECISION_ACTION, DECISION_UNDONE
 from tests.support.decisions import store_old_reject, stored_decisions
@@ -565,3 +570,73 @@ def test_an_undo_back_to_a_reject_of_an_earlier_release_leaves_the_shot_undecide
     assert body["restored"] == [change(shot, "keep", "undecided")]
     key = next(each.key for each in shots_of(dataset) if each.id == shot)
     assert stored_decisions(dataset, roll.id)[key] == "undecided"
+
+
+# --- the RAW files of kept photos (docs/render.md §10.6) -----------------------------------------
+
+
+@pytest.fixture
+def awake(dataset: Settings) -> Iterator[TestClient]:
+    """A client on an app without quiet hours, whatever time it is."""
+    settings = replace(dataset, quiet_hours=QuietHours.read("none"))
+    with logged_in(create_app(settings, static_dir=None)) as client:
+        yield client
+
+
+def one_of(settings: Settings, *shapes: ShotShape) -> int:
+    return next(shot.id for shot in shots_of(settings) if shot.shape in shapes)
+
+
+def put_one(client: TestClient, shot: int, decision: str, roll: str) -> int:
+    answer = client.put(f"/api/shots/{shot}/decision", json={"decision": decision})
+    return int(answer.status_code)
+
+
+def put_many(client: TestClient, shot: int, decision: str, roll: str) -> int:
+    body = {"decision": decision, "shot_ids": [shot]}
+    return int(client.put(f"/api/rolls/{roll}/decisions", json=body).status_code)
+
+
+@pytest.mark.parametrize("put", [put_one, put_many])
+def test_a_keep_has_the_raw_prepared_and_a_cleared_one_does_not(
+    awake: TestClient, dataset: Settings, put: Callable[[TestClient, int, str, str], int]
+) -> None:
+    queue, roll = Queue(dataset), roll_of(dataset).name
+    jpg = one_of(dataset, ShotShape.RENDERED)
+    raw = one_of(dataset, ShotShape.RAW, ShotShape.RAW_RENDERED)
+    assert put(awake, jpg, "keep", roll) == 200
+    assert not queue.is_woken(WAKE_AHEAD)  # Nothing to prepare.
+    assert put(awake, raw, "keep", roll) == 200
+    assert queue.is_woken(WAKE_AHEAD) and not queue.is_woken()
+
+    queue.rest(WAKE_AHEAD)
+    assert put(awake, raw, "undecided", roll) == 200
+    assert not queue.is_woken(WAKE_AHEAD)
+    assert awake.post(f"/api/rolls/{roll}/undo", json={}).status_code == 200  # Kept again.
+    assert queue.is_woken(WAKE_AHEAD)
+
+
+def test_a_keep_is_saved_when_the_queue_cannot_be_written(
+    awake: TestClient, dataset: Settings
+) -> None:
+    Queue(dataset).folder.write_bytes(b"a file in its place")
+    raw = one_of(dataset, ShotShape.RAW, ShotShape.RAW_RENDERED)
+    assert put_one(awake, raw, "keep", "") == 200
+    assert decisions(dataset)[raw] is Decision.KEEP
+
+
+@pytest.mark.parametrize("why", ["the quiet hours", "the switch"])
+def test_a_keep_starts_nothing_in_the_quiet_hours_or_when_it_is_switched_off(
+    dataset: Settings, why: str
+) -> None:
+    now = datetime.now(UTC)
+    hours = f"{now - timedelta(hours=1):%H:%M}-{now + timedelta(hours=1):%H:%M}"
+    settings = (
+        replace(dataset, quiet_hours=QuietHours.read(hours, "UTC"))
+        if why == "the quiet hours"
+        else replace(dataset, quiet_hours=QuietHours.read("none"), prepare_ahead=False)
+    )
+    raw = one_of(dataset, ShotShape.RAW, ShotShape.RAW_RENDERED)
+    with logged_in(create_app(settings, static_dir=None)) as client:
+        assert put_one(client, raw, "keep", "") == 200
+    assert not Queue(dataset).folder.exists()

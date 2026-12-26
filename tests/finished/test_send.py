@@ -27,7 +27,7 @@ from image_roll.finished.immich import PERMISSIONS, Immich, NoAnswerError
 from image_roll.finished.make import PHOTOS, photo_file
 from image_roll.finished.send import follow_up, send_due
 from image_roll.quiet_hours import QuietHours
-from image_roll.render.queue import Queue
+from image_roll.render.queue import WAKE_AHEAD, Queue
 from image_roll.render.recipe import RECIPE
 from image_roll.upload import cli as upload_cli
 from image_roll.upload.immich_check import sha1_of
@@ -42,7 +42,9 @@ from tests.finished.rolls import (
     RAW_ONLY,
     ROLL,
     EditedRoll,
+    build,
     closed,
+    keep,
 )
 from tests.finished.test_make import make_all
 from tests.promote.rolls import Snapshot, snapshot
@@ -831,6 +833,26 @@ def test_the_upload_sends_them_after_its_rolls_and_wakes_the_maker(
     assert Queue(ready.settings).is_woken()
     said = capsys.readouterr().out.splitlines()
     assert said[-2:] == ["No roll is ready for upload.", ready_line(ready)]
+
+
+def test_the_upload_has_the_kept_photos_prepared(
+    ready: Ready, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Its timer is what runs when the quiet hours end. What goes wrong there fails no upload."""
+    queue = Queue(ready.settings)
+    review = build(ready.settings, ready.catalogue, "2026-12-09_test_01")
+    keep(ready.catalogue, review.roll, RAW_ONLY)
+    assert upload(ready.settings, "--all-ready", "--dry-run") == 0
+    assert not queue.is_woken(WAKE_AHEAD)
+    assert upload(ready.settings, "--all-ready") == 0
+    assert queue.is_woken(WAKE_AHEAD)
+
+    def cannot(settings: Settings) -> bool:
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(upload_cli, "wake_if_due", cannot)
+    assert upload(ready.settings, "--all-ready") == 0
+    assert "kept photos are not prepared yet" in capsys.readouterr().err
 
 
 def ready_line(ready: Ready) -> str:

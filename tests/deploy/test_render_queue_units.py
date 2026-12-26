@@ -7,7 +7,7 @@ from pathlib import PurePosixPath
 
 import image_roll.cli
 from image_roll.config import Settings
-from image_roll.render.queue import WAKE, Queue
+from image_roll.render.queue import WAKE, WAKE_AHEAD, Queue
 from tests.deploy.test_render_script import SCRIPT
 from tests.deploy.test_sweep_units import UNITS, unit
 
@@ -26,6 +26,9 @@ def test_the_path_unit_sees_what_the_app_writes(settings: Settings) -> None:
     for path, glob in zip(written, globs, strict=True):
         assert path.exists() and glob.parent.name == queue.folder.name
         assert PurePosixPath(path.name).match(glob.name)
+    # The kept photos need no line of their own, so an installed unit sees them too.
+    queue.wake(WAKE_AHEAD)
+    assert (queue.folder / WAKE_AHEAD).exists() and PurePosixPath(WAKE_AHEAD).match(globs[1].name)
     assert ["Unit", "=", SERVICE.name] in [list(line) for line in lines]
     assert ["WantedBy", "=", "multi-user.target"] in [list(line) for line in lines]
 

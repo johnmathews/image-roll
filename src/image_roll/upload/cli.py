@@ -18,6 +18,7 @@ from image_roll.catalogue.store import Catalogue, UnknownRollError
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.finished.send import follow_up
+from image_roll.render.ahead import wake_if_due
 from image_roll.upload.archive import archive_roll
 from image_roll.upload.close import close_roll
 from image_roll.upload.immich_go import (
@@ -120,8 +121,20 @@ def run_upload(args: argparse.Namespace, settings: Settings) -> int:
     """
     exit_code = _upload(args, settings)
     if not args.dry_run:
+        _wake_ahead(settings)
         _follow_up(settings)
     return exit_code
+
+
+def _wake_ahead(settings: Settings) -> None:
+    """Have the kept photos prepared that wait for it. The timer of this command is the only one
+    that runs when the quiet hours end."""
+    try:
+        wake_if_due(settings)
+    except (ImageRollError, OSError) as error:
+        print(f"warning: The kept photos are not prepared yet: {error}", file=sys.stderr)
+    except Exception:  # The rolls are done: nothing here may count against them.
+        _logger.exception("An unexpected error while looking for kept photos to prepare")
 
 
 def _follow_up(settings: Settings) -> None:

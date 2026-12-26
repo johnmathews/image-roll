@@ -213,10 +213,12 @@ def render_one(
     *,
     turn: int,
     recipe: Recipe = RECIPE,
+    progress: Progress | None = None,
 ) -> Path:
     """The render of one RAW file of a roll, made unless it is there. For the app's queue.
 
-    ``turn`` is the lock of the caller, which holds the turn for heavy work. A render that is
+    ``turn`` is the lock of the caller, which holds the turn for heavy work. What the ``tick`` of
+    ``progress`` raises ends darktable and comes out here, with nothing left. A render that is
     there needs no darktable. Raises :class:`FileNotRenderedError` when this file gives no
     render, and :class:`RenderError` for what would stop any other too.
     """
@@ -225,7 +227,7 @@ def render_one(
         record.sha256,
         lambda: _find(settings, catalogue, roll_name, record),
     )
-    return _render_alone(settings, roll_name, item, recipe, turn)
+    return _render_alone(settings, roll_name, item, recipe, turn, progress)
 
 
 def render_archived(
@@ -243,13 +245,24 @@ def render_archived(
 
 
 def _render_alone(
-    settings: Settings, cache_folder: str, item: _Item, recipe: Recipe, turn: int
+    settings: Settings,
+    cache_folder: str,
+    item: _Item,
+    recipe: Recipe,
+    turn: int,
+    progress: Progress | None = None,
 ) -> Path:
     finished = render_file(settings, cache_folder, item.sha256, recipe)
     if _is_finished(finished):
         return finished
     summary = _render(
-        settings, cache_folder, lambda work: ([item], 0), recipe, None, lambda result: None, turn
+        settings,
+        cache_folder,
+        lambda work: ([item], 0),
+        recipe,
+        progress,
+        lambda result: None,
+        turn,
     )
     for failed in summary.failed:
         raise FileNotRenderedError(failed.reason, why=failed.why)

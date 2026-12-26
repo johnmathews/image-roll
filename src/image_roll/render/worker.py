@@ -1,5 +1,6 @@
 """Work off the queue: prepare the RAW files the app asked for, the last one first. Then make the
-finished photos of closed rolls that can be made now (``image_roll.finished.make``).
+finished photos of closed rolls that can be made now (``image_roll.finished.make``), and last
+prepare the RAW files of kept photos that nobody has opened yet (``image_roll.render.ahead``).
 
 ``image-roll render-queue`` runs this, started by systemd. It ends when there is nothing left to do,
 and leaves no request behind that it did not answer: systemd would start it again at once. Each
@@ -14,15 +15,17 @@ from collections.abc import Callable
 from time import perf_counter, sleep
 
 from image_roll.catalogue.models import REVIEWABLE_ROLL_STATES, FileKind, FileRecord
-from image_roll.catalogue.store import Catalogue, UnknownRollError
+from image_roll.catalogue.store import Catalogue, KeptRaw, UnknownRollError
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.finished.make import make, next_to_make, on
 from image_roll.heavy_work import queue_turn
 from image_roll.lut.errors import ExportError
+from image_roll.progress.writer import Progress
+from image_roll.render.ahead import Ahead, GaveWayError
 from image_roll.render.camera import camera_picture
 from image_roll.render.errors import FileNotRenderedError, RenderError, Why, why_the_disk
-from image_roll.render.queue import Queue, Request
+from image_roll.render.queue import WAKE, WAKE_AHEAD, Queue, Request
 from image_roll.render.reduced import (
     measured_file,
     measured_with,
@@ -44,16 +47,18 @@ class _NotNeededError(Exception):
 
 def work_off(settings: Settings, say: Callable[[str], None] = lambda line: None) -> None:
     """Prepare every RAW file in the queue, and those asked for meanwhile, then make the finished
-    photos that are due. A RAW file that is asked for goes before the next finished photo.
+    photos that are due, then prepare the kept photos. Before each photo it looks again for one
+    that goes first.
 
     ``say`` hears one line about each. A second run waits until the first has ended. Raises
     :class:`RenderError` while the photos dataset is missing. The requests stay then, and
     systemd starts the command again after a pause, until the dataset is back.
     """
     queue = Queue(settings)
+    ahead = Ahead(settings, queue)
     with queue.at_work():
         waited = False
-        while _something_to_do(settings, queue):
+        while _something_to_do(settings, queue, ahead):
             _check_dataset(settings)
             with queue_turn(settings) as turn:
                 # Taken with the turn in hand: a newer request may have come during the wait.
@@ -64,6 +69,8 @@ def work_off(settings: Settings, say: Callable[[str], None] = lambda line: None)
                     queue.says_it_is_on(on(photo))
                     make(settings, photo, turn, say)
                     queue.says_it_is_on("")
+                elif turn is not None and (kept := ahead.next()) is not None:
+                    _prepare_ahead(settings, queue, ahead, kept, turn, say)
             if turn is None:
                 if not waited:
                     say("Waiting: an analysis or a render started by hand is running.")
@@ -76,18 +83,25 @@ def work_off(settings: Settings, say: Callable[[str], None] = lambda line: None)
             )
 
 
-def _something_to_do(settings: Settings, queue: Queue) -> bool:
-    if not queue.is_empty():
-        return True
-    if not queue.is_woken():
+def _something_to_do(settings: Settings, queue: Queue, ahead: Ahead) -> bool:
+    return (
+        not queue.is_empty()
+        or _is_due(queue, WAKE, lambda: next_to_make(settings) is not None)
+        or _is_due(queue, WAKE_AHEAD, lambda: ahead.next() is not None)
+    )
+
+
+def _is_due(queue: Queue, wake: str, due: Callable[[], bool]) -> bool:
+    """Whether there is work of the kind that this wake is for. Without any, the wake goes."""
+    if not queue.is_woken(wake):
         return False
-    if next_to_make(settings) is not None:
+    if due():
         return True
-    queue.rest()
+    queue.rest(wake)
     # A last look, for a photo that came due before the wake was taken away.
-    if next_to_make(settings) is None:
+    if not due():
         return False
-    queue.wake()
+    queue.wake(wake)
     return True
 
 
@@ -132,8 +146,54 @@ def _answer(
         say(f"{name} of roll {request.roll}: ready after {perf_counter() - began:.0f} s.{note}")
 
 
+def _prepare_ahead(
+    settings: Settings,
+    queue: Queue,
+    ahead: Ahead,
+    kept: KeptRaw,
+    turn: int,
+    say: Callable[[str], None],
+) -> None:
+    """Prepare the RAW file of one kept photo that nobody waits for."""
+    began = perf_counter()
+    request = Request(kept.sha256, kept.roll)
+    what = f"{request.sha256[:12]} of roll {request.roll}, ahead of time"
+    try:
+        try:
+            watch = ahead.start(kept)
+            with Catalogue.open(settings.catalogue_db) as catalogue:
+                try:
+                    name, note = _prepare(settings, catalogue, request, turn, watch)
+                    ahead.check()
+                except (ImageRollError, OSError):
+                    _needed(catalogue, request)
+                    raise
+        finally:
+            ahead.clean_up()  # Before the note goes, which a killed run needs to know of it.
+    except _NotNeededError:
+        queue.done(request)
+    except GaveWayError as reason:
+        ahead.gave_way()
+        say(f"{what}: stopped after {perf_counter() - began:.0f} s, because {reason}.")
+    except Exception as error:
+        given_up = ahead.failed(error, _why(error))
+        if isinstance(error, ImageRollError | OSError):
+            left = "It is not tried again" if given_up else "This work goes on later"
+            say(f"error: {what}: {error} {left}.")
+        else:
+            _logger.exception("An unexpected error while preparing %s", what)
+    else:
+        queue.done(request)
+        took = perf_counter() - began
+        say(f"{name} of roll {request.roll}: ready ahead of time after {took:.0f} s.{note}")
+
+
 def _prepare(
-    settings: Settings, catalogue: Catalogue, request: Request, turn: int
+    settings: Settings,
+    catalogue: Catalogue,
+    request: Request,
+    turn: int,
+    watch: Progress | None = None,
 ) -> tuple[str, str]:
     """Make the render and the reduced picture with what was measured, each unless it is there.
     The file's name, and what a person who reads the log should know beside it."""
@@ -143,13 +203,15 @@ def _prepare(
     beside = camera_picture(settings, request.roll, shot, catalogue.list_files(shot_id=shot.id))
     camera = None if beside is None else beside.preview
     if size_of(target) is None or measured_with(target, camera) is None:
-        render = render_one(settings, catalogue, request.roll, record, turn=turn)
+        render = render_one(settings, catalogue, request.roll, record, turn=turn, progress=watch)
         try:
             write_reduced_apart(render, target, camera)
         except ExportError:
             # A render of an earlier day can be damaged. It is made again, once.
             render.unlink(missing_ok=True)
-            render = render_one(settings, catalogue, request.roll, record, turn=turn)
+            render = render_one(
+                settings, catalogue, request.roll, record, turn=turn, progress=watch
+            )
             try:
                 write_reduced_apart(render, target, camera)
             except ExportError as error:

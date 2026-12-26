@@ -107,7 +107,7 @@ def render_turn(settings: Settings) -> Iterator[int]:
     killed and the engine is not, the lock lasts until the engine ends too.
     """
     with _open(settings.heavy_work_lock, "render") as lock:
-        analysing = _analysis_wants_it(settings)
+        analysing = analysis_wants_it(settings)
         if analysing or not _taken(settings.heavy_work_lock, lock, fcntl.LOCK_EX):
             # Only analyses share the lock, so what still leaves room for one is an analysis.
             if not analysing and _queue_has_it(settings, "render"):
@@ -136,7 +136,7 @@ def queue_turn(settings: Settings) -> Iterator[int | None]:
     Gives the lock's descriptor, as :func:`render_turn` does. Never waits: the queue asks
     again a little later, before each photo.
     """
-    if not _analysis_wants_it(settings):
+    if not analysis_wants_it(settings):
         # In this order, and let go in the other one: whoever finds the lock taken by the
         # queue also finds the mark that says so.
         with (
@@ -151,7 +151,7 @@ def queue_turn(settings: Settings) -> Iterator[int | None]:
     yield None
 
 
-def _analysis_wants_it(settings: Settings) -> bool:
+def analysis_wants_it(settings: Settings) -> bool:
     """Whether an analysis runs or waits for its turn."""
     with _open(settings.analysis_waiting_lock, "render") as wanted:
         for _ in range(3):

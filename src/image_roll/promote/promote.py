@@ -74,6 +74,7 @@ from image_roll.errors import ImageRollError
 from image_roll.finished.freeze import approve, check_luts
 from image_roll.presets.errors import LutsNotReadError
 from image_roll.readback import sha256_from_storage
+from image_roll.render.queue import Queue
 
 #: Who the event log names for every change promote makes.
 ACTOR = "promote"
@@ -367,6 +368,8 @@ def _complete(
     Without that it stays approved, which happens when the last keep was cleared
     while the copy ran, and the error says how to confirm.
     """
+    # Nobody edits its photos any more, so nothing in the render queue is about them.
+    Queue(settings).forget(roll.name)
     shots = catalogue.list_shots(roll.id)
     kept = _kept(shots, rule)
     staged = settings.staging / roll.name
