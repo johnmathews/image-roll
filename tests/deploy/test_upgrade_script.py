@@ -691,6 +691,7 @@ def test_a_version_that_does_not_work_is_undone(machine: Machine, step: str) -> 
     assert machine.all_is_up()
     assert machine.tables == {"decisions"}
     assert machine.schema() == 13
+    assert not list(machine.releases.glob("11-*"))  # Each takes a few hundred MB.
     [(title, message)] = machine.messages
     assert title == "Image roll went back to its last version"
     assert "it does not work" in message

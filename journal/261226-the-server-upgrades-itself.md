@@ -7,5 +7,9 @@ A merge that passes every test now reaches the server without anyone's hands ([s
 3. **The server never tested what it ran.** It resolved the libraries anew at each upgrade. It now installs the versions of `uv.lock`, with their checksums.
 4. **Root's files are the line.** A version that changes `deploy/` waits for a person. That also gives every release with a hand step one way to say so.
 5. **The rehearsal on real systemd found what the tests with a stand-in did not:** `systemctl reset-failed` is an error for a unit that systemd has not loaded, which stopped both the upgrade and the way back. And after a person had fetched missing model files, the script asked for the `deploy/` files again.
-6. **Fifteen faults put into the script on purpose** were each caught by a test, after one of them had shown that the stand-in's registry was wrong.
-7. **Not tried:** the guest, a real card during an upgrade, Pushover, and the publishing workflow, which can only run on `main`.
+6. **An independent review found what both had missed.** A run that finished an upgrade after a power cut could put the backup back over a night's decisions. A migration went on after its run was stopped, because systemd owns it and not the script. The packages' start-up files ran as root during the install. A full disk made the script crash without a message. All are fixed, and each has a test and a rehearsal.
+7. **The rule that came out of it:** only the run that made a backup may put it back. A later run goes forward or asks for a person.
+8. **The app now says when a change is still being made** (`writes_in_progress` in its health answer), because it logs a request only when it has answered.
+9. **Thirty-six faults put into the script on purpose** were each caught by a test. One was not at first: the test looked at the exit code, which is the same for "not now".
+10. **The package on ghcr.io is private,** so the server cannot fetch it yet. The owner has to make it public.
+11. **Not tried:** the guest, a real card during an upgrade, Pushover, and the publishing workflow, which can only run on `main`.

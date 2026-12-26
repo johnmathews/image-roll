@@ -789,6 +789,7 @@ class Upgrade:
         self.ban(going.number)
         self.state.told = []
         self.note(None)
+        shutil.rmtree(going.new, ignore_errors=True)  # --retry installs it again.
         return FAILED
 
     def finish_a_killed_run(self) -> None:

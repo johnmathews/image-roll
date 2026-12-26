@@ -12,9 +12,9 @@ The server was upgraded by hand after every merge. It fell behind `main`, and it
 
 1. **CI publishes install files** once every job of `ci.yml` has passed on `main`: the built package, the locked versions with their checksums, and `deploy/`.
 2. **A timer on the server** looks for them every 15 minutes outside the quiet hours. The script installs a version beside the one in use, switches a link, and asks the app for an answer.
-3. **A failure goes back** to the version before, and to the catalogue's backup when the catalogue changed. That version is not tried again by itself.
+3. **A failure goes back** to the version before, and to the catalogue's backup when the catalogue changed. That version is not tried again by itself. Only the run that made the backup puts it back. A later run that finds an upgrade cut off finishes it or asks for a person, because people may have worked in the new version since.
 4. **Nothing that root runs changes without a person.** A version whose `deploy/` differs waits, with a message.
-5. **It waits** for a card, an upload, a sweep, an analysis, a render that a person started, and ten minutes after a change in the app. It stops the render queue, which starts its photo again.
+5. **It waits** for a card, an upload, a sweep, an analysis, a render that a person started, and ten minutes after a change in the app. It also waits for any other process of the service user, and for a change that the app is still making. It stops the render queue, which starts its photo again.
 
 ## 3. Alternatives
 
