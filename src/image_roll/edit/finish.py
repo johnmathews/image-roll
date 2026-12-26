@@ -8,6 +8,7 @@ import numpy as np
 
 from image_roll.catalogue.edit import Edit
 from image_roll.catalogue.look import FURTHEST, NO_LOOK, Look
+from image_roll.edit.shape import RATIOS, WHOLE, Cut, Frame, Rect, Shape, cut, frame_of
 from image_roll.edit.tones import (
     Curve,
     Ends,
@@ -21,6 +22,9 @@ from image_roll.edit.tones import (
 from image_roll.lut.apply import TILE_PIXELS, apply_lut
 from image_roll.lut.cube import Lut
 from image_roll.lut.own_change import NO_CHANGE, Change, Rule, Tones, tones_of
+
+#: A width and a height.
+type Size = tuple[int, int]
 
 #: A person's exposure and contrast at most. They only keep out what makes no picture: over 20
 #: stops up every value but black is white, and 20 down every value is black.
@@ -88,6 +92,42 @@ def look_with(look: Look, edit: Edit) -> Look:
         black_point=look.black_point if edit.black_point is None else edit.black_point,
         white_point=look.white_point if edit.white_point is None else edit.white_point,
     )
+
+
+def shape_of(edit: Edit) -> Shape:
+    """The part of an edit that :mod:`image_roll.edit.shape` works on."""
+    crop = edit.crop
+    ratio = next(each for each in RATIOS if each == edit.ratio)
+    return Shape(
+        straighten=edit.straighten,
+        vertical=edit.vertical,
+        horizontal=edit.horizontal,
+        crop=None if crop is None else Rect(crop.left, crop.top, crop.width, crop.height),
+        ratio=ratio,
+        ratio_turned=edit.ratio_turned,
+        beyond_camera=edit.beyond_camera,
+    )
+
+
+def cut_of_raw(shape: Shape, size: Size, camera: Size | None, place: Rect | None) -> Cut:
+    """What a shape makes of a RAW's picture of this size.
+
+    ``camera`` is the size of the JPG or HEIC beside it, and ``place`` where the RAW was found to
+    lie. **Where that can't be told the whole RAW is the frame,** and the Edit view asks to check
+    the crop (``docs/brand-design.md`` call 146). The owner has not decided this one yet: this is
+    the one place on the server that says so.
+    """
+    if camera is None or place is None:
+        return cut(shape, size, Frame(*size), WHOLE)
+    return cut(shape, size, frame_of(size, camera), place)
+
+
+def cut_of_camera(shape: Shape, size: Size, raw_size: Size | None) -> Cut:
+    """What a shape makes of the JPG or HEIC, which lies in the frame of the RAW beside it."""
+    if raw_size is None:
+        return cut(shape, size)
+    frame = frame_of(raw_size, size)
+    return cut(shape, size, frame, frame.camera)
 
 
 def finished(

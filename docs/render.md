@@ -37,7 +37,7 @@ image-roll render --from <folder> [<name> ...] # RAW files outside the rolls
 4. **Room.** Before each file the command needs 1 GB free where the renders go, and 1 GB plus twice the size of the RAW file where the scratch folder is (item 5), because exiftool writes a second copy beside the first (§3.1). Without it the run stops, says which disk, and keeps what is done.
 5. **The scratch folder** is `render-scratch/` beside the catalogue (`Settings.render_scratch`), so on local disk on a server that moved the catalogue there. Each file gets a work folder of its own in it, `render-<8 characters>/`, with a copy of the RAW file and darktable's own files. exiftool's temporary file is in it too. The clean-up removes only folders with such a name, at the end of each file and at the start of the next run. It follows no link and leaves anything else that is there.
 6. **Clean-up.** The cache's clean-up covers renders ([analysis.md](analysis.md) §2.3 item 8):
-   - the close removes the renders of shots that were not kept, and every reduced picture and request (§10) of the roll;
+   - the close removes the renders of shots that were not kept, and every reduced picture, every picture made from one ([edit.md](edit.md) §2.2) and every request (§10) of the roll;
    - `remove-roll` removes all of the roll's;
    - the sweep removes all of the roll's when it retires the roll ([promote-upload.md](promote-upload.md) §15.1).
 7. **Nothing cleans `outside/`.** Those files belong to no roll. Delete the folder by hand when it is done with.

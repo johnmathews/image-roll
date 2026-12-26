@@ -162,8 +162,26 @@ export interface Shot {
    * it has no score, no rank and no suggestion.
    */
   analysis: ShotAnalysis | null
+  /** The photo without its edit. */
   thumb_url: string | null
   preview_url: string | null
+  /** The photo with its saved edit. Null without one. A server from before them leaves it out. */
+  edited_pictures?: EditedPictures | null
+}
+
+/** Where the photo with its saved edit is (§4.5.1). Use each address as it comes. */
+export interface EditedPictures {
+  /** Another address when the edit, its preset's look or the RAW's state changes. */
+  thumb_url: string
+  preview_url: string
+  /** Both addresses give the plain photo when this is not null, and the page has to say so. */
+  problem: EditedPictureProblem | null
+}
+
+export interface EditedPictureProblem {
+  code: 'raw_not_ready' | 'preset_missing' | 'damaged' | 'not_made'
+  message: string
+  hint: string
 }
 
 export interface Group {
@@ -282,6 +300,11 @@ export interface ShotEdit {
   document: EditDocument
   /** The id of the file in `files` that the edit reads. */
   reads: number
+  /**
+   * The size of the RAW's picture, for a shot with a RAW and a JPG or HEIC: what `frameOf` takes.
+   * Null for a shot with one file or an unknown size, and the picture on show is the frame then.
+   */
+  frame?: { width: number; height: number } | null
   /** The presets that this photo can have, by name. */
   presets: string[]
   /** Why there are none: no RAW, or no preset was fitted to its camera. */
@@ -305,6 +328,8 @@ export interface EditResult {
   /** Identifies the save for undo. Null when nothing changed. */
   action: string | null
   edit: ShotEdit
+  /** As on the shot. */
+  edited_pictures?: EditedPictures | null
   undoable: number
 }
 
@@ -410,7 +435,7 @@ export interface UndoResult {
   /** Empty when the undo took back an edit. */
   restored: DecisionChange[]
   /** The shot whose edit was put back, and whether it has one now. Null for a decision. */
-  edit?: { shot_id: number; edited: boolean } | null
+  edit?: { shot_id: number; edited: boolean; edited_pictures?: EditedPictures | null } | null
   counts: Counts
   undoable: number
 }

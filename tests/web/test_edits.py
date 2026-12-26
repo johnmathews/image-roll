@@ -137,6 +137,7 @@ def test_a_photo_starts_with_an_edit_that_changes_nothing(
     assert edit == {
         "version": None,
         "document": NOTHING,
+        "frame": None,
         "presets": [],
         "presets_off": "no_preset_fits",
         "preset_missing": False,
@@ -151,7 +152,7 @@ def test_a_save_is_there_on_the_next_read_and_marks_the_shot(
     before = sheet(client, dataset)["roll"]
     body = saved(client, both, SHAPE)
 
-    assert set(body) == {"roll", "shot_id", "action", "edit", "undoable"}
+    assert set(body) == {"roll", "shot_id", "action", "edit", "edited_pictures", "undoable"}
     assert (body["roll"], body["shot_id"]) == (roll_of(dataset).name, both)
     assert body["edit"]["document"] == SHAPE
     assert body["edit"]["version"] is not None
@@ -268,7 +269,7 @@ def test_undo_puts_back_the_edit_as_it_was(
         body = response.json()
         assert body["action"] == actions[step]
         assert body["restored"] == []
-        assert body["edit"] == {"shot_id": both, "edited": step > 0}
+        assert (body["edit"]["shot_id"], body["edit"]["edited"]) == (both, step > 0)
         assert body["undoable"] == step
         assert edit_in(client, both) == states[step]
         assert marked(client, dataset) == ({both} if step > 0 else set())
@@ -292,7 +293,10 @@ def test_decisions_and_edits_are_undone_newest_first(
 
     assert [change["to"] for change in first["restored"]] == ["keep"]
     assert first["edit"] is None
-    assert (second["restored"], second["edit"]) == ([], {"shot_id": both, "edited": False})
+    assert (second["restored"], second["edit"]) == (
+        [],
+        {"shot_id": both, "edited": False, "edited_pictures": None},
+    )
     assert [change["to"] for change in third["restored"]] == ["undecided"]
     assert third["undoable"] == 0
 

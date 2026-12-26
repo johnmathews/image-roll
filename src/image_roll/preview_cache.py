@@ -7,9 +7,9 @@ files belong to it. :func:`cache_file` builds such a name, and the close, ``remo
 the sweep remove files by the same rule, whatever area they are in and however deep.
 ``docs/analysis.md`` §2.3 states the rule.
 
-Two things about a roll are needed only while it is under review: the reduced pictures of its
-RAW files (:data:`REDUCED_RAWS`) and what the app asked the render queue for. They go whole
-with every clean-up of the roll, the close included.
+Three things about a roll go whole with every clean-up of it, the close included: the reduced
+pictures of its RAW files (:data:`REDUCED_RAWS`), the pictures made from them (:data:`EDITED`)
+and what the app asked the render queue for.
 
 The clean-up deletes files, so it goes in through folders it holds open, by name, and follows
 no link: it cannot reach anything outside ``10_cull/previews`` (``CLAUDE.md`` §1 rule 1). It
@@ -22,7 +22,7 @@ from __future__ import annotations
 import os
 import re
 import stat
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,6 +39,10 @@ _LINK = "it is a link"
 _OPEN_FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 #: The area of the reduced pictures the browser edits (``image_roll.render.reduced``).
 REDUCED_RAWS = "reduced-raws-v1"
+#: The area of the photos with their saved edit (``image_roll.web.picture``).
+EDITED = "edited-v1"
+#: What goes whole when a roll is closed.
+_GONE_AT_THE_CLOSE = frozenset({REDUCED_RAWS, EDITED})
 #: How many left entries :func:`what_was_left` names before it only counts the rest.
 _NAMES_SHOWN = 5
 
@@ -96,6 +100,57 @@ def cache_file(
     return settings.previews / area / roll_name / f"{source_sha256}.{suffix}"
 
 
+def inside(settings: Settings, path: Path) -> bool:
+    """Whether ``path``, with every link followed, is a file's place under the previews folder."""
+    root = settings.previews.resolve()
+    resolved = path.resolve()
+    return resolved != root and resolved.is_relative_to(root)
+
+
+def through_a_link(settings: Settings, path: Path) -> bool:
+    """Whether ``path``, a place under the previews folder, is a link or is reached through one,
+    the previews folder included. The cache never makes a link."""
+    parts = path.relative_to(settings.previews).parts
+    steps = (settings.previews.joinpath(*parts[:count]) for count in range(len(parts) + 1))
+    return any(step.is_symlink() for step in steps)
+
+
+def drop_some(
+    settings: Settings,
+    area: str,
+    roll_name: str,
+    source_sha256: str,
+    goes: Callable[[str], bool],
+    *,
+    empty_folder: bool = False,
+) -> Dropped:
+    """Remove those files of one original in one area whose name ``goes`` says yes to, and with
+    ``empty_folder`` the roll's folder there when nothing is left in it.
+
+    It goes in as the other clean-ups do: it follows no link, and what it can't remove never
+    raises. ``ValueError`` is for a name that is none, as in :func:`cache_file`.
+    """
+    for each in (area, roll_name):
+        _check_folder_name(each)
+    _check_checksum(source_sha256)
+    dropped, path = Dropped(), settings.previews / area / roll_name
+    try:
+        with _opened(str(settings.previews), None) as cache, _opened(area, cache) as parent:
+            with _opened(roll_name, parent) as folder:
+                for name in _names(folder):
+                    named_for = _NAMED_FOR.match(name)
+                    if named_for is not None and named_for[1] == source_sha256 and goes(name):
+                        dropped += _drop_entry(path / name, folder, None)
+            if empty_folder:
+                with suppress(OSError):
+                    os.rmdir(roll_name, dir_fd=parent)
+    except FileNotFoundError:
+        pass  # nothing was made yet
+    except OSError as error:
+        dropped += _left(path, _why(error))
+    return dropped
+
+
 def drop_files(settings: Settings, roll_name: str, source_sha256s: Collection[str]) -> Dropped:
     """Remove every cached file made from these originals of the roll. Never raises.
 
@@ -106,7 +161,8 @@ def drop_files(settings: Settings, roll_name: str, source_sha256s: Collection[st
     that is no checksum among them, nothing is removed.
 
     This is the close's clean-up. The roll's review is over, so the reduced
-    pictures of all its RAW files go, and so do its requests in the render queue.
+    pictures of all its RAW files go with the pictures made from them, and so do its requests
+    in the render queue.
     """
     return _drop(settings, roll_name, frozenset(source_sha256s))
 
@@ -136,7 +192,7 @@ def _drop(settings: Settings, roll_name: str, wanted: frozenset[str] | None) -> 
             return dropped + _left(root, _LINK if stat.S_ISLNK(mode) else "it is not a folder")
         with _opened(str(root), None) as cache:
             for area in _names(cache):
-                mine = None if area == REDUCED_RAWS else wanted
+                mine = None if area in _GONE_AT_THE_CLOSE else wanted
                 dropped += _drop_area(root / area, cache, roll_name, mine)
     except FileNotFoundError:
         pass  # no cache, so nothing to remove

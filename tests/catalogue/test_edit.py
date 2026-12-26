@@ -391,7 +391,7 @@ def test_an_edit_is_kept_by_the_checksum_it_belongs_to(
     assert catalogue.edit_of(shot.id) == edit
     sha256 = checksum(catalogue, shot, owner)
     assert stored(db_path) == [(sha256, as_json(edit), "web")]
-    assert catalogue.edited_originals(shot.roll_id) == {sha256}
+    assert catalogue.edits_of_roll(shot.roll_id) == {sha256: edit}
     assert catalogue.get_shot(shot.id) == shot
     assert shot.decision is Decision.UNDECIDED
 
@@ -404,7 +404,7 @@ def test_a_change_and_its_events_are_one(catalogue: Catalogue, shots: dict[str, 
     save(catalogue, shot, None, made_on=version_of(second))
 
     assert catalogue.edit_of(shot.id) is None
-    assert catalogue.edited_originals(shot.roll_id) == set()
+    assert catalogue.edits_of_roll(shot.roll_id) == {}
     events = catalogue.events(shot_id=shot.id)
     steps = [(None, first), (first, second), (second, None)]
     (raw,) = [f for f in catalogue.list_files(shot_id=shot.id) if f.kind is FileKind.RAW]
@@ -551,7 +551,7 @@ def test_a_document_that_cannot_be_read_is_said_and_never_replaced(
         with pytest.raises(UnreadableEditError):
             save(catalogue, shot, edit, made_on=version_of(Edit(exposure=5)))
     assert [document for _, document, _ in stored(db_path)] == [json.loads(wrong)]
-    assert catalogue.edited_originals(shot.roll_id) == {checksum(catalogue, shot, "both.RAF")}
+    assert catalogue.edits_of_roll(shot.roll_id) == {checksum(catalogue, shot, "both.RAF"): None}
 
 
 def test_a_document_from_before_a_field_was_added_changes_nothing_in_it(

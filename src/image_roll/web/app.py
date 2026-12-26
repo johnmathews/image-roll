@@ -5,9 +5,10 @@ tests call. Every endpoint that reads the catalogue is a plain ``def``, which
 FastAPI runs on a worker thread, and opens its own :class:`Catalogue` inside the
 function: a ``Catalogue`` belongs to the thread that opened it, and a dependency
 may run on another thread than the endpoint. The two that call the documentation
-server are ``async`` and open no catalogue. With the documentation server set, the
-app checks it at startup, beside the startup (``search/check.py``). ``docs/api.md``
-describes every endpoint.
+server are ``async`` and open no catalogue. So is a preview, because one with an edit may
+have to be waited for: it opens its catalogue on a worker thread. With the documentation
+server set, the app checks it at startup, beside the startup (``search/check.py``).
+``docs/api.md`` describes every endpoint.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import image_roll
@@ -81,6 +83,7 @@ from image_roll.search.docs import (
 from image_roll.web import edits, payloads, review
 from image_roll.web.account import install_account
 from image_roll.web.auth import login_from
+from image_roll.web.edited import EditedPictures
 from image_roll.web.errors import (
     INVALID_REQUEST,
     ApiError,
@@ -255,6 +258,8 @@ class AskBody(_Body):
 
 #: A search query, as the panel sends it.
 type _SearchQuery = Annotated[str, Query(max_length=shots.MAX_QUERY)]
+#: The key in the address of a photo with its edit.
+type _EditKey = Annotated[str, Query(pattern="^[0-9a-f]{16}$")]
 
 
 def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI:
@@ -313,6 +318,8 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
                 "development roll, run: image-roll demo-roll",
             )
         return Catalogue.open(settings.catalogue_db)
+
+    pictures = EditedPictures(settings, open_catalogue=open_catalogue)
 
     # Outermost first: the guard's host and origin checks, the body cap, then the session
     # cookie and the login (auth.py). The middleware added last runs first.
@@ -405,17 +412,26 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     @app.get("/api/rolls/{name}")
     def get_roll(name: str) -> Json:
         with open_catalogue() as catalogue:
-            return payloads.roll_detail(settings, catalogue, catalogue.get_roll(name))
+            return payloads.roll_detail(settings, catalogue, catalogue.get_roll(name), pictures)
 
     @app.get("/api/shots/{shot_id}")
     def get_shot(shot_id: ShotId) -> Json:
         with open_catalogue() as catalogue:
-            return payloads.shot_detail(settings, catalogue, catalogue.get_shot(shot_id))
+            return payloads.shot_detail(settings, catalogue, catalogue.get_shot(shot_id), pictures)
 
     @app.get("/api/shots/{shot_id}/preview", response_class=Response)
-    def get_preview(
-        shot_id: ShotId, request: Request, size: ProxySize = ProxySize.THUMBNAIL
+    async def get_preview(
+        shot_id: ShotId,
+        request: Request,
+        size: ProxySize = ProxySize.THUMBNAIL,
+        edit: _EditKey | None = None,
     ) -> Response:
+        # Not on a worker thread, because an edited picture may have to be waited for.
+        if edit is not None:
+            return await pictures.answer(shot_id, size, request)
+        return await run_in_threadpool(plain_preview, shot_id, size, request)
+
+    def plain_preview(shot_id: int, size: ProxySize, request: Request) -> Response:
         with open_catalogue() as catalogue:
             return preview_response(settings, catalogue, shot_id, size, request)
 
@@ -458,8 +474,12 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     def set_edit(shot_id: ShotId, body: EditBody) -> Json:
         # Checked before anything is opened, as a preference is.
         edit = None if body.document is None else checked_edit(body.document)
-        with writing, open_catalogue() as catalogue:
-            return edits.save(settings, catalogue, catalogue.get_shot(shot_id), edit, body.version)
+        with open_catalogue() as catalogue:
+            shot = catalogue.get_shot(shot_id)
+            with writing:
+                answer = edits.save(settings, catalogue, shot, edit, body.version)
+            # Beside the lock: the next save need not wait for a look at the disk.
+            return {**answer, "edited_pictures": pictures.after_a_change(catalogue, shot)}
 
     @app.put("/api/rolls/{name}/decisions", dependencies=json_only)
     def set_decisions(name: str, body: DecisionsBody) -> Json:
@@ -485,9 +505,13 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
         with writing, open_catalogue() as catalogue:
             roll = catalogue.get_roll(name)
             undone = review.undo(catalogue, roll)
+            answer = undone.as_json()
+            if undone.edit_of is not None:
+                shot = catalogue.get_shot(undone.edit_of)
+                answer["edit"]["edited_pictures"] = pictures.after_a_change(catalogue, shot)
             return {
                 "roll": roll.name,
-                **undone.as_json(),
+                **answer,
                 "counts": payloads.counts(catalogue.list_shots(roll.id)),
                 "undoable": review.undoable(catalogue, roll),
             }
@@ -535,7 +559,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             result: Json = {"tuning": tuning.as_json(), "saved": True}
             if roll is not None:
                 rerank_roll(settings, catalogue, roll.name)
-                result.update(payloads.roll_detail(settings, catalogue, roll))
+                result.update(payloads.roll_detail(settings, catalogue, roll, pictures))
             return result
 
     @app.post("/api/tuning/preview", dependencies=json_only)
@@ -548,7 +572,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             return {
                 "tuning": tuning.as_json(),
                 "saved": False,
-                **payloads.roll_detail(settings, catalogue, roll, rankings),
+                **payloads.roll_detail(settings, catalogue, roll, pictures, rankings),
             }
 
     @app.post("/api/rolls/{name}/approve", dependencies=json_only)

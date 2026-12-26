@@ -9,6 +9,9 @@ record of the camera and the recipe it holds for. They are only read here.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from image_roll.catalogue.edit import (
@@ -23,17 +26,90 @@ from image_roll.catalogue.models import FileRecord, Shot
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.presets.fitted import Fitted, camera_named, fitted_to
+from image_roll.render.camera import camera_picture
+from image_roll.render.reduced import Measured, measured_with, reduced_file, size_of
 from image_roll.web import review
+from image_roll.web.picture import stamp_of
 
 type Json = dict[str, Any]
 
 #: Why a photo can have no preset.
 NO_RAW = "no_raw"
 NO_PRESET_FITS = "no_preset_fits"
+#: The EXIF orientations that swap the width and the height.
+_QUARTER_TURNS = frozenset({5, 6, 7, 8})
+
+
+@dataclass(frozen=True, slots=True)
+class Reduced:
+    """The reduced picture of a shot's RAW, and what was measured with it."""
+
+    picture: Path
+    #: What stands for its content.
+    stamp: tuple[int, int]
+    size: tuple[int, int]
+    measured: Measured
+    #: The preview of the JPG or HEIC beside the RAW. ``None`` for a RAW alone.
+    camera: Path | None
+
+
+def reduced_of(settings: Settings, roll: str, shot: Shot, found: Originals) -> Reduced | None:
+    """The RAW when an edit can be made of it, as ``GET /api/shots/{id}/raw`` counts it ready.
+
+    The shot has to have a RAW. One look at the disk, once it was read.
+    """
+    assert found.raw is not None
+    path = reduced_file(settings, roll, found.raw.sha256)
+    stamp = stamp_of(path)
+    if stamp is None:
+        return None
+    beside = [each for each in (found.rendered, found.raw) if each is not None]
+    camera = camera_picture(settings, roll, shot, beside)
+    preview = None if camera is None else camera.preview
+    read = _read_reduced(path, stamp, preview)
+    if read is None or read[1].unplaced is not None:
+        # A preview that comes later lets the place be measured after all, and the picture is
+        # the same until then.
+        size, measured = size_of(path), measured_with(path, preview)
+        read = None if size is None or measured is None else (size, measured)
+    return None if read is None else Reduced(path, stamp, *read, preview)
+
+
+@lru_cache(maxsize=1024)
+def _read_reduced(
+    path: Path, _stamp: tuple[int, int], camera: Path | None
+) -> tuple[tuple[int, int], Measured] | None:
+    """The file with what was measured is written before each picture, so the picture's stamp
+    stands for both."""
+    size, measured = size_of(path), measured_with(path, camera)
+    return None if size is None or measured is None else (size, measured)
+
+
+def frame_of_shot(
+    settings: Settings, roll: str, shot: Shot, found: Originals
+) -> tuple[int, int] | None:
+    """The size of the frame that the shape of an edit is measured in, for a shot with a RAW and
+    a JPG or HEIC: that of the RAW's picture as it is seen (ADR-0045).
+
+    Once the RAW's reduced picture is there, only its size counts. Until then it is what the
+    catalogue has of the file. ``None`` for a shot with one file, and where nobody knows: the
+    picture on show is the frame then.
+    """
+    if found.raw is None or found.rendered is None:
+        return None
+    reduced = reduced_of(settings, roll, shot, found)
+    if reduced is not None:
+        return reduced.size
+    metadata = found.raw.metadata
+    if not metadata.width or not metadata.height:
+        return None
+    if metadata.extra.get("Orientation") in _QUARTER_TURNS:
+        return metadata.height, metadata.width
+    return metadata.width, metadata.height
 
 
 def edit_json(
-    settings: Settings, shot: Shot, files: Sequence[FileRecord], edit: Edit | None
+    settings: Settings, roll: str, shot: Shot, files: Sequence[FileRecord], edit: Edit | None
 ) -> Json | None:
     """The edit of a shot, or what a new one starts from. ``None`` for a shot that has no photo
     to edit, such as a video."""
@@ -45,10 +121,12 @@ def edit_json(
     off = None
     if not presets:
         off = NO_RAW if found.raw is None else NO_PRESET_FITS
+    frame = frame_of_shot(settings, roll, shot, found)
     return {
         "version": version_of(edit),
         "document": as_json(document),
         "reads": found.read_by(document).id,
+        "frame": None if frame is None else {"width": frame[0], "height": frame[1]},
         "presets": presets,
         "presets_off": off,
         "preset_missing": document.preset is not None and document.preset not in presets,
@@ -68,7 +146,7 @@ def save(
         "roll": roll.name,
         "shot_id": shot.id,
         "action": action,
-        "edit": edit_json(settings, shot, files, catalogue.edit_of(shot.id)),
+        "edit": edit_json(settings, roll.name, shot, files, catalogue.edit_of(shot.id)),
         "undoable": review.undoable(catalogue, roll),
     }
 

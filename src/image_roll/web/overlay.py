@@ -27,7 +27,7 @@ from image_roll.analysis.subject import SUBJECT_MASK
 from image_roll.catalogue.models import ShotShape
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
-from image_roll.web.previews import inside
+from image_roll.preview_cache import inside
 
 type Json = dict[str, Any]
 type Point = tuple[float, float]

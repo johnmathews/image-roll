@@ -331,6 +331,7 @@ def test_a_shot_carries_what_the_contact_sheet_draws(detail: Json, shared: Setti
             "shape",
             "decision",
             "rating",
+            "edited_pictures",
             "edited",
             "outcome",
             "capture_time",

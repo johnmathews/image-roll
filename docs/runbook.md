@@ -149,6 +149,10 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
     2. A card's analysis is no longer refused while the app's photo is prepared: it waits for it ([render.md](render.md) §6). It is still refused beside `image-roll-render`.
     3. The command at the top of this section stops both units too. On this one upgrade it says that they are not loaded, and stops the others all the same. A photo that is stopped half-way is started again afterwards.
     4. To back out, run `sudo systemctl disable --now image-roll-render-queue.path`, stop the service, install the previous release, and delete `render-queue/` beside the catalogue and `<root>/10_cull/previews/reduced-raws-v1/`.
+23. **The release that shows a photo with its edit** ([edit.md](edit.md) §2) has no migration, no new package and no new unit.
+    1. The preview cache gets a folder `edited-v1/` with 0.3 to 0.4 MB for each edited photo, so up to 40 MB for 100. The close, `remove-roll` and the sweep clean it.
+    2. The web app takes 190 to 255 MB more memory (measured on a Mac) while it makes a picture, one at a time.
+    3. To back out, install the previous release and delete `<root>/10_cull/previews/edited-v1/`. The saved edits stay.
 
 ### 3.2 Install darktable
 

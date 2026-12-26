@@ -28,6 +28,7 @@ from concurrent.futures.process import BrokenProcessPool
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import BinaryIO
 
 import numpy as np
 from numpy.typing import NDArray
@@ -95,16 +96,37 @@ def size_of(path: Path) -> tuple[int, int] | None:
     """The width and the height of a whole reduced picture, or ``None`` when it is none."""
     try:
         with path.open("rb") as file:
-            header = file.read(_HEADER.size)
-            length = os.fstat(file.fileno()).st_size
+            return _size_in(file)
     except OSError:
         return None
+
+
+def _size_in(file: BinaryIO) -> tuple[int, int] | None:
+    """:func:`size_of` for an open file, which is then at its first number."""
+    header = file.read(_HEADER.size)
+    length = os.fstat(file.fileno()).st_size
     if len(header) < _HEADER.size:
         return None
     magic, width, height = _HEADER.unpack(header)
     if magic != MAGIC or length != _HEADER.size + width * height * _BYTES_A_PIXEL:
         return None
     return width, height
+
+
+def read_picture(path: Path) -> NDArray[np.uint16] | None:
+    """A reduced picture, or ``None`` when it is no whole one. Raises ``OSError`` when the disk
+    does not give it, which says nothing about the file."""
+    with path.open("rb") as file:
+        size = _size_in(file)
+        if size is None:
+            return None
+        width, height = size
+        # Not numpy's own reading, which takes an error of the disk for the end of the file.
+        content = bytearray(width * height * _BYTES_A_PIXEL)
+        if file.readinto(content) != len(content):
+            return None
+    values = np.frombuffer(content, dtype="<u2")
+    return values.astype(np.uint16, copy=False).reshape(height, width, 3)
 
 
 def measured_file(picture: Path) -> Path:

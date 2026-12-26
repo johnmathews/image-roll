@@ -45,6 +45,7 @@ from image_roll.upload.immich_go import (
     scan_outbox,
 )
 from image_roll.web import edits, review
+from image_roll.web.edited import EditedPictures
 
 type Json = dict[str, Any]
 
@@ -266,6 +267,7 @@ def roll_detail(
     settings: Settings,
     catalogue: Catalogue,
     roll: Roll,
+    pictures: EditedPictures,
     rankings: Mapping[int, ShotRanking] | None = None,
 ) -> Json:
     """A roll arranged for the contact sheet: groups, then the shots analysis did not score.
@@ -286,11 +288,12 @@ def roll_detail(
         files[record.shot_id].append(record)
     overrides = rankings or {}
     became = outcomes(catalogue, roll, shots, records)
-    edited = catalogue.edited_originals(roll.id)
+    edited = catalogue.edits_of_roll(roll.id)
+    pictures_of = pictures.of_roll(catalogue, roll, edited)
 
     def shot_json(shot: Shot, analysis: ShotAnalysis | None) -> Json:
         found = originals(shot.shape, files[shot.id])
-        return shot_summary(
+        body = shot_summary(
             shot,
             files[shot.id],
             frames[shot.id],
@@ -299,6 +302,9 @@ def roll_detail(
             outcome=became[shot.id],
             edited=found is not None and found.owner.sha256 in edited,
         )
+        if body["thumb_url"] is not None:
+            body["edited_pictures"] = pictures_of(shot, files[shot.id])
+        return body
 
     groups = catalogue.list_analysis_groups(roll.id)
     results: dict[int, ShotAnalysis] = {}
@@ -399,6 +405,8 @@ def shot_summary(
         "analysis": None if analysis is None else _analysis_json(analysis, ranking),
         "thumb_url": _preview_url(shot, ProxySize.THUMBNAIL) if has_preview else None,
         "preview_url": _preview_url(shot, ProxySize.PREVIEW) if has_preview else None,
+        # The photo with its edit. Who knows the edit puts it in (``image_roll.web.edited``).
+        "edited_pictures": None,
     }
 
 
@@ -462,7 +470,9 @@ def _short(record: FileRecord) -> str:
     return _SHORT_NAMES.get(record.format, record.format.upper())
 
 
-def shot_detail(settings: Settings, catalogue: Catalogue, shot: Shot) -> Json:
+def shot_detail(
+    settings: Settings, catalogue: Catalogue, shot: Shot, pictures: EditedPictures
+) -> Json:
     """One shot in full: the contact sheet's fields, its files, its edit and every signal."""
     roll = catalogue.get_roll_by_id(shot.roll_id)
     files = catalogue.list_files(shot_id=shot.id)
@@ -475,7 +485,9 @@ def shot_detail(settings: Settings, catalogue: Catalogue, shot: Shot) -> Json:
     body["make"] = shot.make
     body["model"] = shot.model
     body["files"] = [_file_json(record) for record in files]
-    body["edit"] = edits.edit_json(settings, shot, files, edit)
+    body["edit"] = edits.edit_json(settings, roll.name, shot, files, edit)
+    if edit is not None:
+        body["edited_pictures"] = pictures.of_shot(catalogue, shot)
     if analysis is not None:
         body["analysis"]["analysed_at"] = analysis.analysed_at.isoformat()
         body["analysis"]["signals"] = [

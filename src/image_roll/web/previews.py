@@ -9,7 +9,6 @@ byte is read the path is resolved, links included, and must still lie inside
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 
 from fastapi import Request, Response
 from fastapi.responses import FileResponse
@@ -26,6 +25,7 @@ from image_roll.catalogue.models import (
 )
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
+from image_roll.preview_cache import inside
 from image_roll.web.errors import ApiError
 
 NO_PREVIEW = "no_preview"
@@ -33,13 +33,6 @@ NO_PREVIEW = "no_preview"
 CACHE_CONTROL = "private, no-cache"
 _SAFE = "The original is safe in the inbox."
 _DAYS = REJECT_RETENTION.days
-
-
-def inside(settings: Settings, path: Path) -> bool:
-    """Whether ``path``, with every link followed, is a file's place under the previews folder."""
-    root = settings.previews.resolve()
-    resolved = path.resolve()
-    return resolved != root and resolved.is_relative_to(root)
 
 
 def preview_response(
