@@ -2,13 +2,25 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 
-from image_roll.catalogue.look import NO_LOOK, Look
-from image_roll.edit.tones import Ends, Pixels, changes, check_picture, ends_of, look_table, strips
+from image_roll.catalogue.edit import Edit
+from image_roll.catalogue.look import FURTHEST, NO_LOOK, Look
+from image_roll.edit.tones import (
+    Curve,
+    Ends,
+    Pixels,
+    changes,
+    check_picture,
+    ends_of,
+    look_table,
+    strips,
+)
 from image_roll.lut.apply import TILE_PIXELS, apply_lut
 from image_roll.lut.cube import Lut
-from image_roll.lut.own_change import NO_CHANGE, Change, Rule, tones_of
+from image_roll.lut.own_change import NO_CHANGE, Change, Rule, Tones, tones_of
 
 #: A person's exposure and contrast at most. They only keep out what makes no picture: over 20
 #: stops up every value but black is white, and 20 down every value is black.
@@ -16,15 +28,72 @@ FURTHEST_STOPS = 20
 HIGHEST_CONTRAST = 100
 
 
+def edited(
+    render: Pixels,
+    edit: Edit,
+    *,
+    look: Look = NO_LOOK,
+    rule: Rule | None = None,
+    lut: Lut | None = None,
+    tones: Tones | None = None,
+    ends: Ends | None = None,
+) -> Pixels:
+    """The finished picture of an edit, before its shape: a new array of 16 bits a channel.
+
+    ``look``, ``rule`` and ``lut`` are those of the edit's preset. For a RAW without a preset the
+    rule and the LUT are those of ``no-preset``, where one fits. A JPG or HEIC has none of the
+    three. The browser draws the same steps, and ``tests/fixtures/edit-drawing-cases.json`` holds
+    the two together (``docs/presets.md`` §7.6).
+
+    ``tones`` and ``ends`` are as :func:`finished` has them.
+    """
+    return finished(
+        render,
+        rule=rule,
+        tones=tones,
+        stops=edit.exposure / 10,
+        contrast=contrast_factor(edit.contrast),
+        lut=lut,
+        look=look_with(look, edit),
+        ends=ends,
+        curve=(edit.darkest, edit.lightest, edit.points),
+    )
+
+
+def contrast_factor(contrast: int) -> float:
+    """What an edit's contrast, -100 to 100, multiplies the rule's by: a half to twice."""
+    return float(2 ** (contrast / FURTHEST))
+
+
+def look_with(look: Look, edit: Edit) -> Look:
+    """A preset's look with the photo's shadows, highlights and black and white points in it.
+
+    The photo's curve is not in it: it comes on top of the preset's.
+    """
+
+    def added(preset: int, photo: int) -> int:
+        return min(max(preset + photo, -FURTHEST), FURTHEST)
+
+    return replace(
+        look,
+        shadows=added(look.shadows, edit.shadows),
+        highlights=added(look.highlights, edit.highlights),
+        black_point=look.black_point if edit.black_point is None else edit.black_point,
+        white_point=look.white_point if edit.white_point is None else edit.white_point,
+    )
+
+
 def finished(
     render: Pixels,
     *,
     rule: Rule | None = None,
+    tones: Tones | None = None,
     stops: float = 0.0,
     contrast: float = 1.0,
     lut: Lut | None = None,
     look: Look = NO_LOOK,
     ends: Ends | None = None,
+    curve: Curve = NO_LOOK.curve,
     strip_pixels: int = TILE_PIXELS,
 ) -> Pixels:
     """A render of 16 bits a channel, sRGB-encoded, made into a finished picture: a new array.
@@ -34,11 +103,13 @@ def finished(
     1. The photo's own change by ``rule``, with a person's own exposure and contrast. A person's
        ``stops`` are added to the rule's, and their ``contrast`` multiplies the rule's. The bounds
        of the rule (ADR-0038) hold for the rule alone: the two together may go past them. Both are
-       made in one step, for what a first step puts over white is lost to a second one.
+       made in one step, for what a first step puts over white is lost to a second one. The rule
+       goes by ``tones``, or by those of ``render``. Give a reduced picture the full one's.
     2. ``lut``.
     3. ``look``. Its black and white points start from ``ends``, or from the ends of the picture
        as it is after the LUT. To get what a browser showed, give the ends that it had: it reads
        them from a reduced picture, and they can differ by some tones.
+    4. ``curve``, a person's own, laid on what the sliders and the curve of the look give.
 
     The working memory does not grow with the picture, but for the two figures that a rule goes
     by. They are read from the reduced picture, at 28 bytes for each of its pixels. That is most,
@@ -55,7 +126,7 @@ def finished(
             f"a contrast of {contrast:g} makes no picture: it is over 0, "
             f"and {HIGHEST_CONTRAST} at most"
         )
-    own = NO_CHANGE if rule is None else rule.change_for(tones_of(render))
+    own = NO_CHANGE if rule is None else rule.change_for(tones or tones_of(render))
     change = Change(own.stops + stops, own.contrast * contrast).table()
 
     result = np.empty_like(render)
@@ -65,8 +136,8 @@ def finished(
 
     if ends is None and look.end_points != NO_LOOK.end_points:
         ends = ends_of(result, strip_pixels=strip_pixels)
-    if changes(look, ends):
-        table = look_table(look, ends)
+    if changes(look, ends) or curve != NO_LOOK.curve:
+        table = look_table(look, ends, curve)
         for strip in strips(result, strip_pixels):
             result[strip] = table[result[strip]]
     return result

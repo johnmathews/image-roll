@@ -8,11 +8,7 @@ record of the camera and the recipe it holds for. They are only read here.
 
 from __future__ import annotations
 
-import hashlib
-import json
-from collections.abc import Sequence
-from functools import lru_cache
-from pathlib import Path
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from image_roll.catalogue.edit import (
@@ -26,10 +22,7 @@ from image_roll.catalogue.edit import (
 from image_roll.catalogue.models import FileRecord, Shot
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
-from image_roll.lut.matching import _FORMAT, Camera, record_path
-from image_roll.presets.files import lut_path, luts_folder
-from image_roll.presets.record import shown
-from image_roll.render.recipe import RECIPE
+from image_roll.presets.fitted import Fitted, camera_named, fitted_to
 from image_roll.web import review
 
 type Json = dict[str, Any]
@@ -80,51 +73,16 @@ def save(
     }
 
 
+def fits(settings: Settings, shot: Shot, raw: FileRecord) -> dict[str | None, Fitted]:
+    """The LUTs fitted to the camera of the shot's RAW, by preset, and by ``None`` for no preset."""
+    make, model = raw.metadata.make or shot.make, raw.metadata.model or shot.model
+    return fitted_to(settings, camera_named(make or "", model or ""))
+
+
+def names_of(luts: Iterable[str | None]) -> list[str]:
+    """The presets among them, in the order the app has them everywhere."""
+    return sorted(name for name in luts if name is not None)
+
+
 def _presets_for(settings: Settings, shot: Shot, found: Originals) -> list[str]:
-    """The names of the presets fitted to the camera of the shot's RAW, by the present recipe."""
-    if found.raw is None:
-        return []
-    metadata = found.raw.metadata
-    camera = _camera(metadata.make or shot.make or "", metadata.model or shot.model or "")
-    try:
-        keys = [path.name for path in luts_folder(settings).iterdir()]
-    except OSError:
-        # No check was run yet, or its folder can't be reached: no preset can be used either.
-        return []
-    names = set()
-    for key in keys:
-        cube = lut_path(settings, key)
-        try:
-            written = (cube.stat().st_mtime_ns, record_path(cube).stat().st_mtime_ns)
-            preset, fitted_to, recipe = _fitted(cube, written)
-        except (OSError, ValueError, KeyError, TypeError):
-            continue  # a LUT that is being written, or a damaged one, which is no use
-        if preset is not None and (fitted_to, recipe) == (camera, RECIPE.identity):
-            names.add(preset)
-    return sorted(names)
-
-
-@lru_cache(maxsize=512)
-def _fitted(cube: Path, _written: tuple[int, int]) -> tuple[str | None, Camera, str]:
-    """The preset, the camera and the recipe of a LUT, from the record beside it.
-
-    It refuses what ``read_fitted`` refuses, but for a table that was damaged before its record
-    was written. That one also reads the table, which takes 0.24 s for each LUT, and the hash
-    4 ms. Kept in memory until a file is written again, because every photo opened asks for all.
-    """
-    data: Any = json.loads(record_path(cube).read_text(encoding="utf-8"))
-    if data["format"] != _FORMAT or "own_change" not in data:
-        raise ValueError("a record of another version of image-roll")
-    with cube.open("rb") as file:
-        if data["cube_sha256"] != hashlib.file_digest(file, "sha256").hexdigest():
-            raise ValueError("a record of another LUT")
-    preset, camera = data["preset"], data["camera"]
-    # The name as the check and the catalogue's preset tables have it.
-    name = None if preset is None else shown(preset)
-    return name, _camera(camera["make"], camera["model"]), data["recipe"]
-
-
-def _camera(make: str, model: str) -> Camera:
-    """A camera by its names as ``lut.tiff`` cleans those in a render. The catalogue has them
-    from the original, where it only strips them."""
-    return Camera(*(" ".join(name.replace("\0", " ").split()) for name in (make, model)))
+    return [] if found.raw is None else names_of(fits(settings, shot, found.raw))

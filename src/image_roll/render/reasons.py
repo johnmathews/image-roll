@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from image_roll.render.errors import Why
 from image_roll.render.recipe import ENGINE_VERSION
+from image_roll.render.reduced import Unplaced
 
 _AGAIN = "Try again."
 _LOG = "The server's log has the details: journalctl -u image-roll-render-queue."
@@ -69,3 +70,18 @@ def reason(why: Why, name: str) -> Reason:
     """What a person reads about the file called ``name``."""
     message, hint = _WORDS[why]
     return Reason(why, f"Couldn't prepare {name}: {message}", hint)
+
+
+#: What follows "The <format> and the RAW file of <photo> couldn't be lined up".
+_UNPLACED: Mapping[Unplaced, str] = {
+    Unplaced.NO_MATCH: ".",
+    Unplaced.NO_PREVIEW: ", because the {kind} has no preview.",
+    Unplaced.PREVIEW_DAMAGED: ", because the preview of the {kind} can't be read.",
+}
+
+
+def why_unplaced(why: Unplaced, photo: str, kind: str) -> str:
+    """Why nobody can tell where the RAW lies beside the camera's picture. ``kind`` is that
+    file's format as a person says it."""
+    rest = _UNPLACED[why].format(kind=kind)
+    return f"The {kind} and the RAW file of {photo} couldn't be lined up{rest}"

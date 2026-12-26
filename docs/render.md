@@ -1,6 +1,6 @@
 # Rendering RAW files
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-25 ([tests](../tests/render/) on a stand-in for darktable, and real renders with darktable 5.8.0 in a Linux container, §9), 2026-12-23 on the guest, with the recipe before §3.1. The queue (§10) has run only on the stand-in, and its units under no systemd yet. **Supersedes:** none. **Covers:** `src/image_roll/render/`, `src/image_roll/heavy_work.py`, `deploy/bin/image-roll-render`, `deploy/systemd/image-roll-render-queue.*`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §10.3 ([tests](../tests/render/test_reduced.py)), 2026-12-25 for the rest ([tests](../tests/render/) on a stand-in for darktable, and real renders with darktable 5.8.0 in a Linux container, §9), 2026-12-23 on the guest, with the recipe before §3.1. The queue (§10) has run only on the stand-in, and its units under no systemd yet. **Supersedes:** none. **Covers:** `src/image_roll/render/`, `src/image_roll/heavy_work.py`, `deploy/bin/image-roll-render`, `deploy/systemd/image-roll-render-queue.*`.
 
 > Purpose
 >
@@ -255,8 +255,10 @@ A browser cannot work on 200 MB. Right after the render the command makes a pict
    The shader reads it with a `usampler2D` and `texelFetch` and divides by 65535. WebGL2 does not blend between the pixels of such a texture, so a page that shows it at another size does that itself, after the look.
 2. **Checked** on 2026-12-26 in headless Chromium and WebKit on a Mac: all 65,536 values came back from the graphics card unchanged. Not checked on a phone or in Firefox.
 3. **Size.** 16.8 MB for a 3:2 photo. Packing it with gzip saved 1 to 12% on three photos, so it is sent as it is.
-4. **Time and memory,** on a Mac: 0.8 s and 0.46 GB for 40 megapixels, 1.9 s and 0.90 GB for 102. Most of it is the render itself, read whole. It is reduced strip by strip, with the same numbers as in one go. It runs in a process of its own, which gives the memory back before darktable starts on the next photo.
+4. **Time and memory,** on a Mac: 2.8 s and 0.53 GB for 40 megapixels, 4.4 s and 1.03 GB for 102. The figures of item 6 are 0.6 and 1.2 s of that, and the place of item 7 is 1.4 s. Most of it is the render itself, read whole. It is reduced strip by strip, with the same numbers as in one go. It runs in a process of its own, which gives the memory back before darktable starts on the next photo.
 5. **A render without one,** made by hand or before this existed, gets its reduced picture without a new render and without darktable. A render that turns out to be damaged is made again, once.
+6. **What only the full render tells** is in a small file beside the picture, `….json`: the two figures that a preset's rule goes by ([matching.md](matching.md) §4.3). Those of the reduced picture differ a little: on a noisy test picture that moved values of the finished one by up to 53 of 65,535. The file is written first, so a picture that is there has it. A photo without it, or with a damaged one, is not ready: the next request makes both again from the render, or renders again when that has gone.
+7. **Where the RAW lies in the shot's frame** is in that file too ([edit.md](edit.md) §1.7). It is measured on the reduced picture against the shot's cached preview, so no original is opened. A shot with a RAW alone has the whole frame. When nobody can tell, the file holds the reason, the photo is ready all the same, and the log line of the photo says it. A preview that was missing and comes later is measured on the next request.
 
 ### 10.4 What the app can say
 
@@ -266,7 +268,7 @@ A browser cannot work on 200 MB. Right after the render the command makes a pict
 | `waiting` | in the queue, behind another photo or a render that a person started |
 | `waiting_for_analysis` | an analysis runs. Its progress comes along |
 | `preparing` | the command is on it |
-| `ready` | the reduced picture is there |
+| `ready` | the reduced picture is there, with the file beside it (§10.3 item 6) |
 | `failed` | with the reason (§10.5) |
 
 A request that waits for 2 minutes while no command runs counts as failed too, with the reason `not_started`. So does one that waits while the photos dataset is missing, with the reason `disk`. Both stay in the queue, and are prepared when the command runs again.

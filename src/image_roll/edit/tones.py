@@ -18,11 +18,13 @@ from decimal import ROUND_HALF_UP, Decimal
 import numpy as np
 from numpy.typing import NDArray
 
-from image_roll.catalogue.look import NO_LOOK, WHITE, Look
+from image_roll.catalogue.look import NO_LOOK, WHITE, Look, Point
 from image_roll.lut.apply import TILE_PIXELS
 
 type Values = NDArray[np.float64]
 type Pixels = NDArray[np.uint16]
+#: The levels of the darkest and the lightest tone, and the points between: ``Look.curve``.
+type Curve = tuple[int | None, int | None, tuple[Point, ...]]
 
 #: The lightest value of a picture of 16 bits, and how many of its values make one tone of 255.
 _LIGHTEST = 65535
@@ -37,6 +39,7 @@ _WHOLE = 10_000 * _PER_TONE
 #: The sliders' table has this many pieces, and the one the curve is laid on four for each.
 _PIECES = 64
 _STEPS = 4 * _PIECES
+_EVENLY = np.arange(_STEPS + 1) / _STEPS
 #: Where the shadows and the highlights are lifted or lowered, how widely, and by how much.
 _DARK, _LIGHT = 0.24, 0.78
 _WIDTH = 0.12
@@ -110,21 +113,22 @@ def changes(look: Look, ends: Ends | None) -> bool:
     return look != NO_LOOK
 
 
-def look_table(look: Look, ends: Ends | None) -> Pixels:
-    """What each of the 65,536 values of a picture becomes under a look."""
-    after = looked(look, ends, np.arange(_LIGHTEST + 1) / _LIGHTEST)
+def look_table(look: Look, ends: Ends | None, curve: Curve = NO_LOOK.curve) -> Pixels:
+    """What each of the 65,536 values of a picture becomes under a look, and a curve on it."""
+    after = looked(look, ends, np.arange(_LIGHTEST + 1) / _LIGHTEST, curve)
     return np.rint(after * _LIGHTEST).astype(np.uint16)
 
 
-def looked(look: Look, ends: Ends | None, values: Values) -> Values:
+def looked(look: Look, ends: Ends | None, values: Values, curve: Curve = NO_LOOK.curve) -> Values:
     """What a look makes of values from 0 to 1, on a photo with these ends.
 
     ``ends`` is None for a photo whose ends are not known. It gets no black or white point.
+    ``curve`` is the photo's own. It is laid on what the look's sliders and curve give, so where
+    it has no level the photo keeps the look's darkest and lightest tone.
     """
     if ends is not None:
         values = _stretched(look, ends, values)
-    table = _on_curve(look, _slid(look))
-    return np.interp(values, np.arange(_STEPS + 1) / _STEPS, table)
+    return np.interp(values, _EVENLY, _on_curve(curve, _on_curve(look.curve, _slid(look))))
 
 
 def _stretched(look: Look, ends: Ends, values: Values) -> Values:
@@ -151,7 +155,7 @@ def _slid(look: Look) -> Values:
     after -= np.where(middle, look.midtone_contrast * wave, 0) / 100
     after = np.maximum.accumulate(np.clip(after, 0, 1))
     rounded = [_four_places(value) for value in after.tolist()]
-    return np.interp(np.arange(_STEPS + 1) / _STEPS, at, rounded)
+    return np.interp(_EVENLY, at, rounded)
 
 
 def _four_places(value: float) -> float:
@@ -162,10 +166,10 @@ def _four_places(value: float) -> float:
     return float(Decimal(value).quantize(Decimal("0.0001"), ROUND_HALF_UP))
 
 
-def _on_curve(look: Look, under: Values) -> Values:
-    """The look's curve on top of a table, whose ends are the darkest and lightest tone it gives."""
-    darkest, lightest, points = look.curve
-    if darkest is None and lightest is None and not points:
+def _on_curve(curve: Curve, under: Values) -> Values:
+    """A curve on top of a table, whose ends are the darkest and lightest tone it gives."""
+    darkest, lightest, points = curve
+    if curve == NO_LOOK.curve:
         return under
     start, end = float(under[0]), float(under[-1])
     outs = [tone_out / WHITE for _, tone_out in points]
@@ -173,6 +177,9 @@ def _on_curve(look: Look, under: Values) -> Values:
     top = 1.0 if lightest is None else lightest / WHITE
     low = min(start, *outs, top) if darkest is None else darkest / WHITE
     high = max(end, *outs, low) if lightest is None else top
+    if start == end:
+        # One single tone, as from a preset whose two levels are alike. It is the first knot.
+        return np.full_like(under, low)
     inner = [(tone_in / WHITE, tone_out / WHITE) for tone_in, tone_out in points]
     knots = [
         (start, low),

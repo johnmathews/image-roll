@@ -2,30 +2,51 @@
 
 from __future__ import annotations
 
+import json
+import math
 import os
 import signal
 import struct
 import tracemalloc
-from pathlib import Path
+from dataclasses import asdict
+from pathlib import Path, PurePosixPath
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 from PIL import Image
 
+from image_roll.analysis.preview import ProxySize, cache_path
+from image_roll.catalogue.models import (
+    Decision,
+    FileKind,
+    FileRecord,
+    Shot,
+    ShotShape,
+    Stage,
+)
 from image_roll.config import Settings
+from image_roll.edit.shape import WHOLE, Rect
 from image_roll.lut.errors import ExportError
+from image_roll.lut.own_change import tones_of
 from image_roll.preview_cache import drop_files, drop_roll
+from image_roll.render import reduced as reduced_module
+from image_roll.render.camera import camera_picture
 from image_roll.render.errors import FileNotRenderedError, Why
 from image_roll.render.reduced import (
     LONG_SIDE,
+    Unplaced,
     _apart,
+    measured_file,
+    measured_with,
     reduced,
     reduced_file,
     size_of,
     write_reduced,
     write_reduced_apart,
 )
+from tests.edit.test_place import jpg_of, raw_of
+from tests.lut.scenes import scene as made_up
 from tests.render.stub import picture, write_tiff
 
 ROLL = "2026-12-01_test_01"
@@ -42,10 +63,10 @@ def numbers_in(path: Path) -> NDArray[np.uint16]:
     return shown
 
 
-def written(tmp_path: Path, pixels: NDArray[np.uint16]) -> Path:
+def written(tmp_path: Path, pixels: NDArray[np.uint16], camera: Path | None = None) -> Path:
     write_tiff(tmp_path / "render.tif", pixels)
     target = tmp_path / "made" / f"{ONE}.recipe.rgb16"
-    write_reduced(tmp_path / "render.tif", target)
+    write_reduced(tmp_path / "render.tif", target, camera)
     return target
 
 
@@ -124,6 +145,7 @@ def test_a_picture_is_on_the_disk_before_it_gets_its_name(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: list[list[str]] = []
+    measured, whole = f"{ONE}.recipe.json", f"{ONE}.recipe.rgb16"
     real = os.fsync
 
     def fsync(descriptor: int) -> None:
@@ -132,8 +154,56 @@ def test_a_picture_is_on_the_disk_before_it_gets_its_name(
 
     monkeypatch.setattr(os, "fsync", fsync)
     written(tmp_path, picture(40, 60))
-    assert seen == [[f".{ONE}.recipe.rgb16.part"]]
-    assert [path.name for path in (tmp_path / "made").iterdir()] == [f"{ONE}.recipe.rgb16"]
+    # What was measured comes first, so a picture that is there has it.
+    assert seen == [[f".{measured}.part"], [f".{whole}.part", measured]]
+    assert sorted(path.name for path in (tmp_path / "made").iterdir()) == [measured, whole]
+
+
+def test_the_tones_are_those_of_the_full_render(tmp_path: Path) -> None:
+    full = scene(3072, 4096)
+    path = written(tmp_path, full)
+
+    measured = measured_with(path, None)
+
+    assert measured is not None
+    assert measured.tones == tones_of(full)
+    assert measured.tones != tones_of(numbers_in(path))
+
+
+def _whole(**changes: object) -> str:
+    """The file of a RAW alone, but for these."""
+    place = {"left": 0, "top": 0, "width": 1, "height": 1}
+    tones = {"light": -1.5, "spread": 2.0}
+    told = {"format": 1, "tones": tones, "place": place, "unplaced": None, "detail": ""}
+    return json.dumps({**told, **changes})
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "",
+        "[]",
+        '{"format": 1}',
+        '{"format": 0, "tones": {"light": -1.5, "spread": 2.0}}',
+        '{"format": 1, "tones": {"light": -1.5}}',
+        '{"format": 1, "tones": {"light": "dark", "spread": 2.0}}',
+        '{"format": 1, "tones": {"light": NaN, "spread": 2.0}}',
+        '{"format": 1, "tones": {"light": -1.5, "spread": 2.0}',
+        '{"format": 1, "tones": {"light": -1.5, "spread": 2.0}}',
+        _whole(place=None),
+        _whole(place={"left": 0, "top": 0, "width": 1}),
+        _whole(place={"left": 0, "top": 0, "width": 1, "height": math.inf}),
+        _whole(unplaced="no_match"),
+        _whole(place=None, unplaced="another reason"),
+    ],
+)
+def test_a_damaged_file_of_what_was_measured_counts_as_none(tmp_path: Path, content: str) -> None:
+    path = written(tmp_path, picture(40, 60))
+    assert measured_with(path, None) is not None
+    measured_file(path).write_text(content)
+    assert measured_with(path, None) is None
+    measured_file(path).unlink()
+    assert measured_with(path, None) is None
 
 
 def test_a_write_that_fails_leaves_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -149,14 +219,144 @@ def test_a_write_that_fails_leaves_nothing(tmp_path: Path, monkeypatch: pytest.M
 def test_a_render_that_is_none_is_refused(tmp_path: Path) -> None:
     (tmp_path / "render.tif").write_bytes(b"no picture")
     with pytest.raises(ExportError):
-        write_reduced(tmp_path / "render.tif", tmp_path / "out.rgb16")
+        write_reduced(tmp_path / "render.tif", tmp_path / "out.rgb16", None)
     assert not (tmp_path / "out.rgb16").exists()
+
+
+# --- where the RAW lies in the frame ---------------------------------------------------------
+
+
+def preview(tmp_path: Path, pixels: NDArray[np.uint8]) -> Path:
+    path = tmp_path / "preview.jpg"
+    Image.fromarray(pixels).save(path, quality=85)
+    return path
+
+
+def test_a_raw_alone_is_the_whole_frame(tmp_path: Path) -> None:
+    measured = measured_with(written(tmp_path, picture(40, 60)), None)
+    assert measured is not None
+    assert (measured.place, measured.unplaced) == (WHOLE, None)
+
+
+def test_the_place_is_measured_against_the_cameras_picture(tmp_path: Path) -> None:
+    """The camera zoomed by 2, so the RAW shows twice as much on each side."""
+    photo = made_up(1)
+    camera = preview(tmp_path, jpg_of(photo, Rect(0.25, 0.25, 0.5, 0.5), (1200, 800)))
+
+    measured = measured_with(written(tmp_path, raw_of(photo), camera), camera)
+
+    assert measured is not None and measured.place is not None
+    assert measured.unplaced is None
+    assert np.allclose(list(asdict(measured.place).values()), [-0.5, -0.5, 2, 2], atol=0.002)
+
+
+def test_a_crop_in_the_camera_leaves_the_raw_the_whole_frame(tmp_path: Path) -> None:
+    photo = made_up(1)
+    camera = preview(tmp_path, jpg_of(photo, Rect(0, 0.078125, 1, 0.84375), (1200, 675)))
+    measured = measured_with(written(tmp_path, raw_of(photo), camera), camera)
+    assert measured is not None and measured.place is not None
+    assert np.allclose(list(asdict(measured.place).values()), [0, 0, 1, 1], atol=0.002)
+
+
+@pytest.mark.parametrize(
+    ("camera", "why"),
+    [
+        ("another photo", Unplaced.NO_MATCH),
+        ("one grey", Unplaced.NO_MATCH),
+        ("two pixels", Unplaced.NO_MATCH),
+        ("missing", Unplaced.NO_PREVIEW),
+        ("damaged", Unplaced.PREVIEW_DAMAGED),
+    ],
+)
+def test_what_cannot_be_told_is_kept_with_its_reason_and_the_picture_is_made(
+    tmp_path: Path, camera: str, why: Unplaced
+) -> None:
+    match camera:
+        case "another photo":
+            path = preview(tmp_path, jpg_of(made_up(2), WHOLE, (1200, 800)))
+        case "one grey":
+            path = preview(tmp_path, np.full((800, 1200, 3), 118, dtype=np.uint8))
+        case "two pixels":
+            path = preview(tmp_path, np.zeros((1, 2, 3), dtype=np.uint8))
+        case "missing":
+            path = tmp_path / "preview.jpg"
+        case _:
+            path = preview(tmp_path, jpg_of(made_up(1), WHOLE, (1200, 800)))
+            path.write_bytes(path.read_bytes()[:5000])
+
+    made = written(tmp_path, raw_of(made_up(1)), path)
+
+    assert size_of(made) == (1200, 800)
+    measured = measured_with(made, path)
+    assert measured is not None
+    assert (measured.place, measured.unplaced) == (None, why)
+    assert measured.detail
+
+
+def test_a_raw_alone_is_never_left_without_its_place(tmp_path: Path) -> None:
+    camera = tmp_path / "preview.jpg"
+    made = written(tmp_path, picture(40, 60), camera)
+    assert measured_with(made, camera) is not None
+    assert measured_with(made, None) is None
+
+
+def test_a_place_that_is_no_number_is_no_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Nowhere:
+        def raw_in(self, frame: object) -> Rect:
+            return Rect(math.nan, 0, 1, 1)
+
+    monkeypatch.setattr(reduced_module, "find_place", lambda *_: Nowhere())
+    camera = preview(tmp_path, jpg_of(made_up(1), WHOLE, (1200, 800)))
+    measured = measured_with(written(tmp_path, picture(40, 60), camera), camera)
+    assert measured is not None
+    assert (measured.place, measured.unplaced) == (None, Unplaced.NO_MATCH)
+
+
+def test_a_preview_that_comes_later_is_measured_after_all(tmp_path: Path) -> None:
+    camera = tmp_path / "preview.jpg"
+    made = written(tmp_path, raw_of(made_up(1)), camera)
+    assert measured_with(made, camera) is not None
+
+    preview(tmp_path, jpg_of(made_up(1), WHOLE, (1200, 800)))
+
+    assert measured_with(made, camera) is None
+
+
+def test_the_preview_is_the_one_that_the_analysis_makes(settings: Settings) -> None:
+    raw, jpg, sidecar = (
+        FileRecord(
+            id=number,
+            roll_id=1,
+            shot_id=1,
+            rel_path=PurePosixPath(name),
+            size=1,
+            sha256=sha,
+            kind=kind,
+            format=form,
+            stage=Stage.INBOX,
+        )
+        for number, (name, sha, kind, form) in enumerate(
+            (
+                ("A.RAF", ONE, FileKind.RAW, "raf"),
+                ("A.HIF", TWO, FileKind.RENDERED, "heic"),
+                ("A.XMP", "3" * 64, FileKind.SIDECAR, "xmp"),
+            )
+        )
+    )
+    shot = Shot(1, 1, "DCIM/A", ShotShape.RAW_RENDERED, Decision.UNDECIDED)
+    found = camera_picture(settings, ROLL, shot, [raw, jpg, sidecar])
+    assert found is not None
+    assert found.file == jpg
+    assert found.preview == cache_path(settings, ROLL, TWO, ProxySize.PREVIEW)
+    assert camera_picture(settings, ROLL, shot, [raw]) is None
 
 
 def test_a_disk_that_fails_is_no_damaged_render(tmp_path: Path) -> None:
     """A damaged render is made again, and a disk that fails would only cost another one."""
     with pytest.raises(FileNotFoundError):
-        write_reduced(tmp_path / "nothing.tif", tmp_path / "out.rgb16")
+        write_reduced(tmp_path / "nothing.tif", tmp_path / "out.rgb16", None)
 
 
 @pytest.mark.parametrize("shape", [(2300, 3451), (3451, 2300)])
@@ -190,14 +390,14 @@ def test_it_is_made_in_a_process_of_its_own_with_the_same_errors(
 
     monkeypatch.setattr("image_roll.render.reduced.read_rgb16", here)
     write_tiff(tmp_path / "render.tif", picture(40, 60))
-    write_reduced_apart(tmp_path / "render.tif", tmp_path / "out.rgb16")
+    write_reduced_apart(tmp_path / "render.tif", tmp_path / "out.rgb16", None)
     assert np.array_equal(numbers_in(tmp_path / "out.rgb16"), picture(40, 60))
 
     (tmp_path / "render.tif").write_bytes(b"no picture")
     with pytest.raises(ExportError, match="not a TIFF"):
-        write_reduced_apart(tmp_path / "render.tif", tmp_path / "out.rgb16")
+        write_reduced_apart(tmp_path / "render.tif", tmp_path / "out.rgb16", None)
     with pytest.raises(FileNotFoundError):
-        write_reduced_apart(tmp_path / "nothing.tif", tmp_path / "out.rgb16")
+        write_reduced_apart(tmp_path / "nothing.tif", tmp_path / "out.rgb16", None)
 
 
 def test_a_process_the_kernel_ends_is_told_as_a_lack_of_memory() -> None:

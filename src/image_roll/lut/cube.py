@@ -6,6 +6,7 @@ three numbers per node, red moving fastest, then green, then blue.
 
 from __future__ import annotations
 
+import io
 from array import array
 from dataclasses import dataclass
 from itertools import chain
@@ -66,11 +67,22 @@ def read_cube(path: Path) -> Lut:
     """
     try:
         with path.open(encoding="utf-8-sig") as file:
-            return _read(path, file)
+            return _parsed(path, file)
     except OSError as error:
         raise CubeError(
             f"{path} cannot be read: {error.strerror}.", hint="Check the path and try again."
         ) from error
+
+
+def cube_in(content: bytes, path: Path) -> Lut:
+    """:func:`read_cube` for a file whose bytes are read already. ``path`` is for the messages."""
+    with io.TextIOWrapper(io.BytesIO(content), encoding="utf-8-sig") as file:
+        return _parsed(path, file)
+
+
+def _parsed(path: Path, file: TextIO) -> Lut:
+    try:
+        return _read(path, file)
     except UnicodeDecodeError as error:
         raise CubeError(
             f"{path} is not a .cube file: it is not text.", hint=_EXPORT_AGAIN

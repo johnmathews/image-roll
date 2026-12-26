@@ -18,9 +18,16 @@ from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.heavy_work import queue_turn
 from image_roll.lut.errors import ExportError
+from image_roll.render.camera import camera_picture
 from image_roll.render.errors import FileNotRenderedError, RenderError, Why, why_the_disk
 from image_roll.render.queue import Queue, Request
-from image_roll.render.reduced import reduced_file, size_of, write_reduced_apart
+from image_roll.render.reduced import (
+    measured_file,
+    measured_with,
+    reduced_file,
+    size_of,
+    write_reduced_apart,
+)
 from image_roll.render.run import render_one
 
 #: How often the queue asks again for a turn while an analysis, or a render by hand, has it.
@@ -84,7 +91,7 @@ def _answer(
             raise RenderError(f"There is no catalogue at {settings.catalogue_db}.", why=Why.DISK)
         with Catalogue.open(settings.catalogue_db) as catalogue:
             try:
-                name = _prepare(settings, catalogue, request, turn)
+                name, note = _prepare(settings, catalogue, request, turn)
             except (ImageRollError, OSError):
                 # Whatever went wrong, it does not matter when the shot has gone meanwhile.
                 _needed(catalogue, request)
@@ -100,23 +107,29 @@ def _answer(
             _logger.exception("An unexpected error while preparing %s", what)
     else:
         queue.done(request)
-        say(f"{name} of roll {request.roll}: ready after {perf_counter() - began:.0f} s.")
+        say(f"{name} of roll {request.roll}: ready after {perf_counter() - began:.0f} s.{note}")
 
 
-def _prepare(settings: Settings, catalogue: Catalogue, request: Request, turn: int) -> str:
-    """Make the render and the reduced picture, each unless it is there. The file's name."""
+def _prepare(
+    settings: Settings, catalogue: Catalogue, request: Request, turn: int
+) -> tuple[str, str]:
+    """Make the render and the reduced picture with what was measured, each unless it is there.
+    The file's name, and what a person who reads the log should know beside it."""
     record = _needed(catalogue, request)
     target = reduced_file(settings, request.roll, request.sha256)
-    if size_of(target) is None:
+    shot = catalogue.get_shot(record.shot_id)
+    beside = camera_picture(settings, request.roll, shot, catalogue.list_files(shot_id=shot.id))
+    camera = None if beside is None else beside.preview
+    if size_of(target) is None or measured_with(target, camera) is None:
         render = render_one(settings, catalogue, request.roll, record, turn=turn)
         try:
-            write_reduced_apart(render, target)
+            write_reduced_apart(render, target, camera)
         except ExportError:
             # A render of an earlier day can be damaged. It is made again, once.
             render.unlink(missing_ok=True)
             render = render_one(settings, catalogue, request.roll, record, turn=turn)
             try:
-                write_reduced_apart(render, target)
+                write_reduced_apart(render, target, camera)
             except ExportError as error:
                 render.unlink(missing_ok=True)
                 raise FileNotRenderedError(
@@ -127,8 +140,13 @@ def _prepare(settings: Settings, catalogue: Catalogue, request: Request, turn: i
     except _NotNeededError:
         # The roll was closed or removed meanwhile, and its cache cleaned up.
         target.unlink(missing_ok=True)
+        measured_file(target).unlink(missing_ok=True)
         raise
-    return record.rel_path.name
+    measured = measured_with(target, camera)
+    note = ""
+    if measured is not None and measured.unplaced is not None:
+        note = f" Where it lies beside the camera's picture can't be told: {measured.detail}"
+    return record.rel_path.name, note
 
 
 def _needed(catalogue: Catalogue, request: Request) -> FileRecord:
