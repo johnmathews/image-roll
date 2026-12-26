@@ -1014,13 +1014,16 @@ export const edit = {
         presets ? WAIT_FOR_BOTH : WAIT_FOR_TONES,
       ],
     }),
-    failed: (kept: boolean): ListCopy => ({
+    /** `silent`: no answer came, so there is no reason of the server's to show. */
+    failed: (kept: boolean, silent: boolean): ListCopy => ({
       heading: 'The RAW file couldn’t be prepared.',
       items: [
+        ...(silent ? [SERVER_SILENT] : []),
         'The original is safe on the server.',
         ...(kept ? ['The saved edit is kept. It can’t be shown now.'] : []),
         'Crop still works.',
       ],
+      ...(silent ? { closing: CHECK_RUNNING } : {}),
     }),
     retry: 'Retry RAW file',
     ready: 'The RAW file is ready.',
@@ -1804,6 +1807,8 @@ export function shotLabel(parts: {
   /** A kept shot's stars, said after its state: "3 stars". */
   stars?: number | null
   edited?: boolean
+  /** Why its photo lacks the edit, in the server's own sentence, which is said last. */
+  editProblem?: string | null
   score: number | null
   rank: string | null
   suggestion: string | null
@@ -1811,7 +1816,7 @@ export function shotLabel(parts: {
   /** "set aside", "keep wasn’t saved": what the tile says beyond its caption's first lines. */
   notes?: readonly string[]
 }): string {
-  return [
+  const all = [
     `Shot ${parts.number}`,
     parts.name,
     parts.video ? 'video' : null,
@@ -1825,6 +1830,7 @@ export function shotLabel(parts: {
   ]
     .filter((part) => part !== null)
     .join(', ')
+  return parts.editProblem ? `${all}. ${parts.editProblem}` : all
 }
 
 /** A signal's name and what it measures, beside its slider (components/WeightSlider/README.md). */

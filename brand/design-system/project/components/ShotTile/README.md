@@ -46,4 +46,4 @@ The shot's number, file name, preview, formats, state, stars, score, rank, reaso
 
 ## In the app
 
-An `<article>` that can take focus. Its accessible name carries what the eye reads: "Shot 22, DSCF4127, kept, 3 stars, edited, score 91, 1 of 5 in its group, pick". The stars are one `role="img"` named "3 stars" ("1 star" for one).
+An `<article>` that can take focus. Its accessible name carries what the eye reads: "Shot 22, DSCF4127, kept, 3 stars, edited, score 91, 1 of 5 in its group, pick". When the photo can't be shown with its edits, the server's reason ends the name: "… pick. DSCF4127 is shown without its edit: its preset 'Warm evening' doesn't fit this photo any more." The tag stays "Edited". The stars are one `role="img"` named "3 stars" ("1 star" for one).

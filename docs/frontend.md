@@ -618,7 +618,7 @@ One photo over the whole window, with a preset, four sliders, a curve, clipping 
 
 ### 18.3 The photo
 
-1. **The RAW.** The view asks for it as it opens and then every 1.5 seconds. It stops when the RAW is ready, when it failed and when the reader leaves. A failure that can pass is asked again at the same pace: no answer, any 5xx, 408 and 429. The wait ends when the server says that the RAW failed, or that this photo takes none any more, as on an approved roll. A RAW that failed earlier is not tried again until Retry RAW file is pressed.
+1. **The RAW.** The view asks for it as it opens and then every 1.5 seconds. It stops when the RAW is ready, when it failed and when the reader leaves. A failure that can pass is asked again at the same pace: no answer, any 5xx, 408 and 429. The wait ends when the server says that the RAW failed, or that this photo takes none any more, as on an approved roll. A failure that stays is said: after three in a row, or after 10 seconds without an answer, the notice has the server's message and hint, or "The server didn’t answer." The questions go on behind it, and the first answer takes the notice away. A RAW that failed earlier is not tried again until Retry RAW file is pressed.
 2. **Which file** is on show follows from the edit ([ADR-0043](adr/0043-an-edit-reads-the-raw-for-tones-and-the-jpg-for-shape.md)). While the RAW is not ready it is the JPG with its crop, and a saved look waits.
 3. **The camera's own picture** replaces the drawing in two cases: "Show original" while the drawing is of the RAW, and a drawing that failed. It keeps its own proportions, and the canvas is hidden meanwhile. When it does not load either, the stage is empty. While a drawing has failed, a new size of the stage does not draw again: on a phone the notice makes the stage smaller, and that would go on for ever.
 4. **A crop is of the scene.** `place` from the server's answer says where the RAW lies beside the JPG ([edit.md](edit.md) §1), so the crop stays where it was when the file changes.
@@ -636,7 +636,7 @@ The graph shows the preset's curve and the photo's as one line. A photo's point 
 1. **The server makes such a picture when it is asked for,** and answers `503` while it is not there. The page shows the plain photo with its "Edited" tag meanwhile.
 2. **Two at a time,** and only for tiles in view. A browser has six connections to a server, and a decision must not wait behind pictures.
 3. **It asks again** after 3, 6, 10 and then every 15 seconds, for as long as the tile is in view.
-4. **`problem`** says why the picture lacks its edit. The shot detail says it in words.
+4. **`problem`** says why the picture lacks its edit. The shot detail and the large view's bar show its message and hint (`EditProblem.vue`), and a tile says the message at the end of its spoken name.
 5. **The composition overlay** belongs to the plain photo, so while it is on the plain photo shows.
 
 ### 18.6 Speed

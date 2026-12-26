@@ -3,6 +3,8 @@
 // than the JPG, so a picture tells which file it was drawn from. Everything here is done from the
 // keyboard but the tests that say so.
 import type { ChildProcess } from 'node:child_process'
+import { rename } from 'node:fs/promises'
+import { join } from 'node:path'
 
 import type { Locator, Page } from '@playwright/test'
 
@@ -369,6 +371,38 @@ test.describe('at 1280px', () => {
     await showsEdit(page.locator('[data-part="detail-photo"] img'))
   })
 
+  test('a saved preset that is gone is said in the large view and in the tile’s name', async ({
+    page,
+    freshDemo,
+    prepare,
+  }) => {
+    prepare(freshDemo)
+    await openSheet(page, freshDemo)
+    await tile(page, PAIR).click()
+    await press(page, 'Shift+E')
+    await rawReady(page)
+    await press(page, 'ArrowDown', 'Enter')
+    await expect(page).toHaveURL(sheetUrl(freshDemo))
+    const check = join(freshDemo.root, '10_cull', 'preset-check')
+    await rename(check, `${check}-gone`)
+    await page.reload()
+    const why =
+      /DEMO0001 is shown without its edit: its preset .* doesn't fit this photo any more\./
+    await expect(tile(page, PAIR)).toHaveAttribute('aria-label', why)
+    await expect(tile(page, PAIR).locator('[data-tag="edited"]')).toHaveText('Edited')
+    await tile(page, PAIR).click()
+    await press(page, 'e')
+    const bar = page.locator('[data-part="large-bar"]')
+    await expect(bar).toContainText(why)
+    await expect(bar).toContainText('Choose another preset')
+    expect(await violations(page)).toEqual([])
+    await page.setViewportSize({ width: 375, height: 812 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
+    await expect(bar).toContainText(why)
+    await press(page, 'Escape', 'Enter')
+    await expect(page.locator('[data-part="edit-problem"]')).toContainText(why)
+  })
+
   test('a save that fails after Esc says so on another photo, and leads back to its edits', async ({
     page,
     freshDemo,
@@ -516,6 +550,39 @@ test.describe('at 1280px', () => {
     await expect(panel(page)).toContainText('Preparing the RAW file')
     prepare(freshDemo)
     await rawReady(page)
+  })
+
+  test('a server error that stays is said with its reason, and the notice goes by itself', async ({
+    page,
+    freshDemo,
+    prepare,
+  }) => {
+    prepare(freshDemo)
+    let fails: 'error' | 'silent' | null = 'error'
+    let asked = 0
+    await page.route('**/api/shots/1/raw', (route) => {
+      asked += 1
+      if (fails === null) return route.continue()
+      if (fails === 'silent') return route.abort()
+      const error = { code: 'dataset_not_ready', message: 'The disk is gone.', hint: 'Mount it.' }
+      return route.fulfill({ status: 503, json: { error } })
+    })
+    await openEdit(page, freshDemo, PAIR)
+    const notice = panel(page).locator('[data-part="panel-notice"]')
+    await expect(notice).toContainText('Preparing the RAW file')
+    await expect(notice).toContainText('The RAW file couldn’t be prepared.')
+    await expect(notice).toContainText('The disk is gone. Mount it.')
+    expect(asked).toBe(3)
+    await expect.poll(() => asked).toBeGreaterThan(3)
+    await expect(notice).toContainText('The disk is gone. Mount it.')
+
+    fails = 'silent'
+    await expect(notice).toContainText('The server didn’t answer.')
+    await notice.getByRole('button', { name: 'Retry RAW file' }).focus()
+    fails = null
+    await rawReady(page)
+    await expect(notice).toHaveCount(0)
+    await expect(view(page)).toBeFocused()
   })
 
   test('without a graphics card the camera’s JPG is on the stage, and the edits still save', async ({

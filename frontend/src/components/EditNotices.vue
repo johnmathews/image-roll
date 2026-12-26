@@ -77,12 +77,13 @@ const waiting = computed(() => {
 const failed = computed(() => {
   if (props.part === 'crop' || ownReason.value !== null || edit.rawState !== 'failed') return null
   const why = edit.raw?.reason
+  const { rawError } = edit
   const reason = why
     ? [why.message, why.hint].filter(Boolean).join(' ')
-    : edit.rawError
-      ? serverSays(edit.rawError)
+    : rawError
+      ? serverSays(rawError)
       : null
-  return { copy: N.failed(kept.value), reason }
+  return { copy: N.failed(kept.value, rawError !== null && reason === null), reason }
 })
 /** The two files could not be lined up (brand-design.md §10, call 146). */
 const check = computed(() =>

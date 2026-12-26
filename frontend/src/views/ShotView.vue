@@ -21,6 +21,7 @@ import { api, asApiError } from '@/api/client'
 import type { ShotFull } from '@/api/types'
 import AppButton from '@/components/AppButton.vue'
 import FactList from '@/components/FactList.vue'
+import EditProblem from '@/components/EditProblem.vue'
 import InlineError from '@/components/InlineError.vue'
 import KeyCap from '@/components/KeyCap.vue'
 import LargeView from '@/components/LargeView.vue'
@@ -633,10 +634,7 @@ onBeforeUnmount(() => {
             </div>
           </dl>
           <!-- The photo is the plain one then, so the reason stands with what it leaves out. -->
-          <div v-if="editProblem" class="caption mt-1 grid gap-0.5" data-part="edit-problem">
-            <p>{{ editProblem.message }}</p>
-            <p v-if="editProblem.hint" class="text-ink-secondary">{{ editProblem.hint }}</p>
-          </div>
+          <EditProblem v-if="editProblem" :problem="editProblem" class="mt-1" />
         </section>
 
         <InlineError v-if="detailFailure" :copy="detailFailure">

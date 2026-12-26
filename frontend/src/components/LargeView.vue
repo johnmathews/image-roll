@@ -37,6 +37,7 @@ import { useSheetStore } from '@/stores/sheet'
 
 import AppButton from './AppButton.vue'
 import CompositionOverlay from './CompositionOverlay.vue'
+import EditProblem from './EditProblem.vue'
 import InlineError from './InlineError.vue'
 import KeyCap from './KeyCap.vue'
 import RatingControl from './RatingControl.vue'
@@ -270,6 +271,14 @@ const KEY =
           class="border-line bg-canvas flex flex-none flex-wrap items-center gap-x-4 gap-y-1.5 border-t px-3 py-2 max-sm:pb-3 sm:px-5"
           data-part="large-bar"
         >
+          <!-- The photo is the plain one then. Heard as it comes, as the shot's words below are. -->
+          <div role="status" class="contents">
+            <EditProblem
+              v-if="shot.edited_pictures?.problem"
+              :problem="shot.edited_pictures.problem"
+              class="min-w-0 basis-full"
+            />
+          </div>
           <!-- The shot in words: the dialog's description, read again after every move. -->
           <DialogDescription
             as="p"

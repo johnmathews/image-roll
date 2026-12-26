@@ -14,6 +14,7 @@ What a panel waits for, what failed in it, why a part of it is off, or what to c
 | A wait | A `notice` fill with `on-notice` for all of it, the bullets too | Work for this panel is under way on the server, or stands in line | "Preparing the RAW file" · "It takes about 30 seconds, once for each photo." · "Presets and tones wait. Crop works now." |
 | | | An analysis runs first | "The RAW file waits for an analysis" · "The server is analysing another roll: 64 of 112 shots." · "The RAW file comes next, by itself." · "Presets and tones wait. Crop works now." |
 | A failure | `panel` with a 1px `line`, the heading in `error-ink` with the error glyph | A RAW file that could not be prepared | "The RAW file couldn’t be prepared." · "The original is safe on the server." · "Crop still works." Then the server's reason in `caption`, and "Retry RAW file" |
+| | | A server that doesn't answer about it | "The RAW file couldn’t be prepared." · "The server didn’t answer." · "The original is safe on the server." · "Crop still works." / "Check that image-roll is running on the server." Then "Retry RAW file" |
 | | | A save that failed | "The edits on DSCF4112 weren’t saved." · "The server didn’t answer." · "They are still here, as you set them." / "Check that image-roll is running on the server, then save again." |
 | | | Another tab saved first | "The edits on DSCF4112 weren’t saved." · "They were changed in another tab since you opened them." · "They are still here, as you set them." / "Save again to put yours in their place." |
 | | | The browser could not draw the photo | "The edits on DSCF4112 can’t be shown." · "The browser couldn’t draw them." · "The original is safe on the server." · "The edits are still here, as you set them." Then "Try again". When the preset went from the server the first fact is "Its preset is not there any more." |
@@ -31,7 +32,7 @@ What a panel waits for, what failed in it, why a part of it is off, or what to c
 ## States
 
 - **A wait** has no bar and no clock: the server knows no share of a render. It goes when the work is done, and what was off comes on in the same moment.
-- **A failure** stays until it is retried or the save works. "Try again" draws the photo once more, and asks the server first which presets it has. "Retry RAW file" turns it into the wait again.
+- **A failure** stays until it is retried or the save works. "Try again" draws the photo once more, and asks the server first which presets it has. "Retry RAW file" turns it into the wait again. When the server could not say how far the RAW file is, the notice also goes by itself at its next answer.
 - **Off for a reason** never goes: nothing failed, so there is nothing to retry and no glyph.
 - **A thing to check** stays while the RAW file is on show. It has no glyph: nothing failed that the reader can retry.
 - A failed save, a drawing that failed and a wait can stand together, in that order.

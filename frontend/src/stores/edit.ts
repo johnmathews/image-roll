@@ -9,7 +9,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 
-import { type ApiError, api, asApiError, isNotFound, isUnreachable } from '@/api/client'
+import { ApiError, api, asApiError, isNotFound, isUnreachable } from '@/api/client'
 import type { EditDocument, RawFile, ShotFull } from '@/api/types'
 import * as copy from '@/lib/copy'
 import {
@@ -44,6 +44,9 @@ const RUN_MS = 1000
 const MOST_STEPS = 200
 /** How long to wait before the server is asked again how far the RAW file is. */
 export const POLL_MS = 1500
+/** A failure that may pass is said after so many in a row, or after so long without an answer. */
+const FAILURES_UNSAID = 3
+const SILENCE_UNSAID_MS = 10_000
 
 const UNDER_WAY: readonly RawFile['state'][] = ['waiting', 'waiting_for_analysis', 'preparing']
 
@@ -128,6 +131,10 @@ export const useEditStore = defineStore('edit', () => {
   const rawError = shallowRef<ApiError | null>(null)
   let polling: ReturnType<typeof setTimeout> | undefined
   let asking: AbortController | null = null
+  /** The failures in a row, the last of them, and the clock that runs until there is an answer. */
+  let missed = 0
+  let lastMiss: ApiError | null = null
+  let silence: ReturnType<typeof setTimeout> | undefined
 
   /** The part of the panel on screen, and whether the large view was open when ⇧E was pressed. */
   const tab = ref<EditTab>('preset')
@@ -243,6 +250,14 @@ export const useEditStore = defineStore('edit', () => {
     clearTimeout(polling)
     asking?.abort()
     asking = null
+    answered()
+  }
+  /** The server said something of the RAW file, or nobody asks any more. */
+  function answered(): void {
+    clearTimeout(silence)
+    silence = undefined
+    missed = 0
+    lastMiss = null
   }
 
   /**
@@ -253,10 +268,17 @@ export const useEditStore = defineStore('edit', () => {
     const shotId = id.value
     if (shotId === null) return
     stopAsking()
-    const going = new AbortController()
-    asking = going
     rawError.value = null
     if (again) raw.value = null
+    await ask(shotId, again)
+  }
+  /** One question. What was said of a failure stands until an answer comes. */
+  async function ask(shotId: number, again: boolean): Promise<void> {
+    const going = new AbortController()
+    asking = going
+    silence ??= setTimeout(() => {
+      rawError.value = lastMiss ?? new ApiError(0, 'timeout', 'The server did not answer.')
+    }, SILENCE_UNSAID_MS)
     try {
       let answer = again
         ? await api.askRaw(shotId, going.signal)
@@ -265,19 +287,28 @@ export const useEditStore = defineStore('edit', () => {
         answer = await api.askRaw(shotId, going.signal)
       }
       if (going.signal.aborted) return
+      answered()
+      rawError.value = null
       raw.value = answer
-      if (UNDER_WAY.includes(answer.state)) later()
+      if (UNDER_WAY.includes(answer.state)) later(shotId, false)
     } catch (failure) {
       if (going.signal.aborted) return
       const error = asApiError(failure)
-      // The wait goes on, and a Retry that did not get through is sent again.
-      if (passes(error)) later(again)
-      else rawError.value = error
+      if (!passes(error)) {
+        answered()
+        rawError.value = error
+        return
+      }
+      // The questions go on, and a Retry that did not get through is sent again.
+      missed += 1
+      lastMiss = error
+      if (missed >= FAILURES_UNSAID || rawError.value !== null) rawError.value = error
+      later(shotId, again)
     }
   }
-  function later(again = false): void {
+  function later(shotId: number, again: boolean): void {
     clearTimeout(polling)
-    polling = setTimeout(() => void askForRaw(again), POLL_MS)
+    polling = setTimeout(() => void ask(shotId, again), POLL_MS)
   }
 
   // ---- Changes --------------------------------------------------------------------------------

@@ -102,6 +102,7 @@ const label = computed(() =>
     state: state.value.word === copy.tile.video ? copy.STATE_WORDS.undecided : state.value.word,
     stars: stars.value,
     edited: props.shot.edited === true,
+    editProblem: props.shot.edited_pictures?.problem?.message ?? null,
     score: score.value,
     rank: rank.value,
     suggestion: suggestion.value?.text ?? null,

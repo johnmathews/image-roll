@@ -3,6 +3,7 @@
 import { flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { watch } from 'vue'
 
 import { ApiError } from '@/api/client'
 import type { RawFile, ShotFull } from '@/api/types'
@@ -93,11 +94,96 @@ describe('the wait for the RAW file', () => {
   ])('goes on while the server is %s', async (_how, failure) => {
     const store = await opened(photo(), raw({ state: 'preparing' }))
     fake.getRaw.mockRejectedValue(failure)
-    await vi.advanceTimersByTimeAsync(3 * POLL_MS)
+    await vi.advanceTimersByTimeAsync(2 * POLL_MS)
     expect(store.rawState).toBe('waiting')
     fake.getRaw.mockResolvedValue(RAW_READY)
     await vi.advanceTimersByTimeAsync(POLL_MS)
     expect(store.rawState).toBe('ready')
+  })
+
+  it('says a failure that stays after three in a row, and goes on asking until an answer comes', async () => {
+    const store = await opened(photo(), raw({ state: 'preparing' }))
+    const failure = new ApiError(503, 'dataset_not_ready', 'The dataset is not there.', 'Mount it.')
+    fake.getRaw.mockRejectedValue(failure)
+    await vi.advanceTimersByTimeAsync(3 * POLL_MS)
+    expect(store.rawState).toBe('failed')
+    expect(store.rawError).toBe(failure)
+
+    // Quietly: the notice stands still between one question and the next.
+    const states = new Set<string>()
+    const stop = watch(
+      () => store.rawState,
+      (now) => states.add(now),
+      { flush: 'sync' },
+    )
+    const asked = fake.getRaw.mock.calls.length
+    await vi.advanceTimersByTimeAsync(4 * POLL_MS)
+    expect(fake.getRaw).toHaveBeenCalledTimes(asked + 4)
+    expect([...states]).toEqual([])
+
+    fake.getRaw.mockResolvedValue(raw({ state: 'preparing' }))
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(store.rawState).toBe('waiting')
+    expect(store.rawError).toBeNull()
+    stop()
+  })
+
+  it('counts anew after an answer', async () => {
+    const store = await opened(photo(), raw({ state: 'preparing' }))
+    const failure = new ApiError(503, 'catalogue_busy', 'Busy.')
+    for (let round = 0; round < 3; round += 1) {
+      fake.getRaw.mockRejectedValue(failure)
+      await vi.advanceTimersByTimeAsync(2 * POLL_MS)
+      fake.getRaw.mockResolvedValue(raw({ state: 'preparing' }))
+      await vi.advanceTimersByTimeAsync(POLL_MS)
+      expect(store.rawState).toBe('waiting')
+    }
+  })
+
+  it('says after ten seconds that no answer comes, however few questions that was', async () => {
+    const store = await opened(photo(), raw({ state: 'preparing' }))
+    let no: (why: unknown) => void = () => {}
+    fake.getRaw.mockReturnValue(new Promise((_, fail) => (no = fail)))
+    await vi.advanceTimersByTimeAsync(POLL_MS + 9_900)
+    expect(store.rawState).toBe('waiting')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(store.rawState).toBe('failed')
+    expect(store.rawError?.code).toBe('timeout')
+
+    // The question itself is still open, and its end brings the next one.
+    fake.getRaw.mockResolvedValue(RAW_READY)
+    no(new ApiError(0, 'timeout', 'Late.'))
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(store.rawState).toBe('ready')
+  })
+
+  it('turns into the wait again on Retry, which is sent until it gets through', async () => {
+    const store = await opened(photo(), raw({ state: 'preparing' }))
+    const failure = new ApiError(500, 'operation_failed', 'No.')
+    fake.getRaw.mockRejectedValue(failure)
+    fake.askRaw.mockRejectedValue(failure)
+    await vi.advanceTimersByTimeAsync(3 * POLL_MS)
+    void store.askForRaw(true)
+    await flushPromises()
+    expect(store.rawState).toBe('waiting')
+    await vi.advanceTimersByTimeAsync(2 * POLL_MS)
+    expect(store.rawState).toBe('failed')
+    expect(fake.askRaw).toHaveBeenCalledTimes(3)
+    fake.askRaw.mockResolvedValue(raw())
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(store.rawState).toBe('waiting')
+  })
+
+  it('says nothing late in the view of another photo', async () => {
+    const store = await opened(photo(), raw({ state: 'preparing' }))
+    fake.getRaw.mockReturnValue(new Promise(() => {}))
+    await vi.advanceTimersByTimeAsync(POLL_MS + 5_000)
+    fake.getRaw.mockResolvedValue(raw({ state: 'failed' }))
+    fake.getShot.mockResolvedValue(photo({ id: 4, name: 'DEMO0004' }))
+    await store.open(4)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(store.rawError).toBeNull()
   })
 
   it('sends a Retry again that did not get through', async () => {

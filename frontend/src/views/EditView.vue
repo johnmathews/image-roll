@@ -291,7 +291,13 @@ watch(size, (now) => {
 watch(
   () => edit.rawState,
   (now, before) => {
-    if (now === 'ready' && before === 'waiting' && ready.value) sayLater(() => E.notice.ready)
+    if (now === 'ready' && before !== 'none' && ready.value) sayLater(() => E.notice.ready)
+    // The notice can go by itself with the focus on its Retry.
+    if (before === 'failed') {
+      void nextTick(() => {
+        if (document.activeElement === document.body) toHome()
+      })
+    }
   },
 )
 watch([original, clipping], () => (heard.value = ''))

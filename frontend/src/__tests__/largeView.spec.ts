@@ -366,6 +366,36 @@ describe.each(['sheet', 'shot'] as const)(
   },
 )
 
+describe('a photo that can’t be shown with its edits', () => {
+  it('says so and why in the bar and in the tile’s spoken name, and nothing on a photo that can', async () => {
+    const roll = demoRoll()
+    const [first, second] = everyShot(roll)
+    const picture = { thumb_url: '/t', preview_url: '/p' }
+    const message = `${first!.name} is shown without its edit: its preset doesn't fit it any more.`
+    const problem = { code: 'preset_missing' as const, message, hint: 'Choose another preset.' }
+    Object.assign(first!, { edited: true, edited_pictures: { ...picture, problem } })
+    Object.assign(second!, { edited: true, edited_pictures: { ...picture, problem: null } })
+    const { sheet } = await screen('sheet', roll)
+    const tile = document.querySelector(`[data-shot-id="${first!.id}"]`)!
+    expect(tile.getAttribute('aria-label')).toMatch(/, edited, .*\. DEMO.* any more\.$/)
+    expect(tile.querySelector('[data-tag="edited"]')?.textContent?.trim()).toBe('Edited')
+
+    sheet.focus(first!.id)
+    sheet.openLarge()
+    await flushPromises()
+    const said = bar().querySelector('[data-part="edit-problem"]')!
+    expect([...said.querySelectorAll('p')].map((each) => each.textContent)).toEqual([
+      message,
+      'Choose another preset.',
+    ])
+    expect(said.closest('[role="status"]')).not.toBeNull()
+
+    sheet.focus(second!.id)
+    await flushPromises()
+    expect(bar().querySelector('[data-part="edit-problem"]')).toBeNull()
+  })
+})
+
 describe('the shot detail view', () => {
   it('opens the large view on a click on its photo', async () => {
     await screen('shot')

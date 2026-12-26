@@ -60,6 +60,7 @@ The words follow the files that the shot has:
 | Preparing the RAW file | The JPG, with its crop | The PanelNotice of a wait on Preset, Light and Curve. The pictures are empty and the sliders off. "Crop photo" works |
 | Waiting for an analysis | The JPG, with its crop | The same, with the other roll's progress |
 | The RAW file failed | The JPG, with its crop | The PanelNotice of a failure with "Retry RAW file". Presets and tones stay off |
+| The server can't say how far the RAW file is | The JPG, with its crop | The wait at first. After three failures in a row or 10 seconds, the notice of the failure with the server's message and hint, or "The server didn’t answer.", and "Retry RAW file". It goes by itself when the server answers |
 | A saved preset or tone, and the RAW file is not ready | The JPG with the saved crop. Not the saved look: the JPG can't show it | The same notice with one more fact: "The saved edit is kept. It shows once the RAW file is ready." The controls show the saved values and are off, the chosen preset among them. "File" is the JPG, and "Preset" the saved one |
 | A saved preset or tone, and the RAW file failed | The same | The notice of the failure, with "The saved edit is kept. It can’t be shown now." The controls as above |
 | The JPG and the RAW file can't be lined up | The RAW file, with its preset and its tones | The PanelNotice "Check the crop", on every tab and in crop mode, while the RAW file is on show. All controls work. **Open:** the owner has not decided this one |

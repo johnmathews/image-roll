@@ -235,6 +235,39 @@ describe('the Edit view', () => {
   })
 })
 
+describe('a server that has no RAW file to give', () => {
+  /** Every notice, for jsdom draws no photo and there is one about that too. */
+  const notice = (): string =>
+    [...document.querySelectorAll('[data-part="panel-notice"]')]
+      .map((each) => each.textContent)
+      .join(' ')
+
+  it('has its message and its hint in the notice, with Retry', async () => {
+    const { store } = await view(photo(), raw({ state: 'preparing' }))
+    store.rawError = new ApiError(503, 'dataset_not_ready', 'The dataset is gone.', 'Mount it.')
+    await flushPromises()
+    expect(notice()).toContain('The RAW file couldn’t be prepared.')
+    expect(notice()).toContain('The dataset is gone. Mount it.')
+    expect(document.querySelector('[data-act="retry-raw"]')).not.toBeNull()
+
+    // An answer takes it away and the focus stays where the keys work.
+    document.querySelector<HTMLElement>('[data-act="retry-raw"]')!.focus()
+    store.raw = RAW_READY
+    store.rawError = null
+    await flushPromises()
+    expect(notice()).not.toContain('The RAW file couldn’t be prepared.')
+    expect(document.activeElement?.getAttribute('data-part')).toBe('edit-view')
+  })
+
+  it('has the app’s own words when no answer comes', async () => {
+    const { store } = await view(photo(), raw({ state: 'preparing' }))
+    store.rawError = new ApiError(0, 'unreachable', 'No answer.')
+    await flushPromises()
+    expect(notice()).toContain('The server didn’t answer.')
+    expect(notice()).toContain('Check that image-roll is running on the server.')
+  })
+})
+
 describe('a preset that is gone', () => {
   const gone = () =>
     photo({ edit: shotEdit({ document: edit({ preset: 'Gone away' }), preset_missing: true }) })
