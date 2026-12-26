@@ -600,7 +600,7 @@ One row for each kept shot whose edit changes it, written in the transaction tha
 
 A `CHECK` keeps each state with the columns that belong to it. Two triggers refuse the removal of a row, and any change to one that is `in_immich`.
 
-**A damaged row** is read on its own: where `frozen` can't be read, the photo has `damaged` set and no originals, and fails as `no_picture` when its turn comes. A damaged time or `sha1s` is left out. The other photos and the roll's page go on.
+**A damaged row** is read on its own: where `frozen` can't be read, or one field of it is not of its kind, the photo has `damaged` set and no originals, and fails as `no_picture` when its turn comes. A damaged time or `sha1s` is left out. The other photos and the roll's page go on.
 
 ### 17.2 `finished_luts`
 

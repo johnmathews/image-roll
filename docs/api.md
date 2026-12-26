@@ -1038,7 +1038,7 @@ While the disk does not give the LUTs, `presets` is empty, `presets_off` is `nul
 2. **Two tabs.** When the stored edit has another version than the one sent, the answer is `409 edit_conflict`. `version` is `null` for a photo that had no edit. Saving what is stored already answers `200` whatever the version, so a request can be sent again after a lost answer.
 3. **When.** Only while the roll is under review, else `409 roll_not_reviewable`. A video is `422 no_edit_possible`. Saving does not keep the shot.
 4. **Presets.** A preset is one of `presets`, else `422 edit_invalid`. The preset that the edit has already is taken too when it is gone, so the rest of the edit can still change. The roll's state and the version are checked first. Nothing changes the preset of an edit by itself.
-5. **Which presets fit.** Those with a LUT from the last preset check that was fitted to this make and model and by the present recipe ([presets.md](presets.md) §7.5). The verdict does not count. A LUT without its record, or with one of another version, gives no preset. A damaged one gives none either, and `looks_problem` (§4.21) and the picture's `problem` (§4.5.1) say so. After a change of the recipe there are none until the check has run again. While a check runs, a preset can have an old and a new LUT, and the new one counts.
+5. **Which presets fit.** Those with a LUT from the last preset check that was fitted to this make and model and by the present recipe ([presets.md](presets.md) §7.5). The verdict does not count. A LUT with a record of another version gives no preset. A damaged one, or one without its record, gives none either, and `looks_problem` (§4.21) and the picture's `problem` (§4.5.1) say so. After a change of the recipe there are none until the check has run again. While a check runs, a preset can have an old and a new LUT, and the new one counts, also when it is damaged.
 6. **Undo.** `action` identifies the save for the roll's undo (§4.7), and is `null` when nothing changed.
 7. A stored edit that cannot be read is `500 operation_failed`, on the shot and on a save. Nothing overwrites it. The contact sheet still opens and marks the shot.
 
@@ -1088,7 +1088,7 @@ The Edit view works on the shot's RAW file. The server prepares it on request, w
 | `lut` | where the LUT is. `null` only without a preset, when no LUT of `no-preset` fits the camera: the photo then starts from the plain render, with 0 stops and a contrast of 1 |
 | `stops`, `contrast` | the photo's own change before this LUT. A person's own come on top, in the same step |
 | `look` | the preset's look, as in §4.19 |
-| `looks_problem` | `null`, or sentences for a person: which LUTs of this camera are damaged, and that the photo is drawn without the one for no preset when it is that one |
+| `looks_problem` | `null`, or sentences for a person: which LUTs of this camera are damaged, that one whose record is gone can be any preset's, and that the photo is drawn without the one for no preset when it is that one |
 | `place` | where the RAW lies in the shot's frame, in shares of it ([edit.md](edit.md) §1.2 and §1.7). It can reach past the frame. A shot with a RAW alone has the whole frame, from 0 to 1. `null` when nobody can tell |
 | `place_reason` | `null` with a `place`. Else `code`, and `message`: a sentence for a person |
 

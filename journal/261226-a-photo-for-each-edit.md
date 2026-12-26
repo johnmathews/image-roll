@@ -23,6 +23,9 @@ Approving a roll now gives every edited keeper one more photo in Immich, on top 
 3. **An outage made the pauses longer.** After 12 hours without Immich four photos took 18 hours more. What is wrong with Immich as a whole is now no failure of a photo.
 4. **The sending ran on** into the quiet hours, and in front of a roll that had just been approved. It now looks at both before each photo.
 5. **Five breaks went unnoticed by the tests,** among them an approval that freezes its photos in a second transaction. Each has a test now.
+6. **A second look found the same silence one step further:** a LUT without its record still counted as none. The check wrote the LUT first and its record after, so a kill between them left just that. It now writes both beside their places and gives the record its name first.
+7. **The approval read too much.** An edit of a shot that nobody kept stopped the roll when the disk failed. Only the looks of the kept shots are read now.
+8. **A photo that Immich chokes on was sent every 15 minutes for ever.** It now gets its own pauses once another photo has shown that Immich is well.
 
 ## 4. What nobody has checked
 
