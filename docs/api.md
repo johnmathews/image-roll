@@ -1044,7 +1044,7 @@ While the disk does not give the LUTs, `presets` is empty, `presets_off` is `nul
 
 ### 4.21 `GET` and `POST /api/shots/{id}/raw`, its picture and its LUTs
 
-The Edit view works on the shot's RAW file. The server prepares it on request, which takes about half a minute ([render.md](render.md) §10). It prepares the RAW files of kept shots without a request (§10.6 there), so `GET` can say `ready` of a file that nobody asked for.
+The Edit view works on the shot's RAW file. The server prepares it on request, which takes about a minute ([render.md](render.md) §10). It prepares the RAW files of kept shots without a request (§10.6 there), so `GET` can say `ready` of a file that nobody asked for.
 
 `POST` takes `{}`, asks for the file and answers as `GET` does. Asking twice does nothing twice: a file that waits moves to the front, and one that is ready stays as it is. `POST` on a failed one tries again.
 

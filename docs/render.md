@@ -1,6 +1,6 @@
 # Rendering RAW files
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §10.3 ([tests](../tests/render/test_reduced.py)), 2026-12-25 for the rest ([tests](../tests/render/) on a stand-in for darktable, and real renders with darktable 5.8.0 in a Linux container, §9), 2026-12-23 on the guest, with the recipe before §3.1. The queue (§10), with the kept photos of §10.6, has run only on the stand-in, and its units under no systemd yet. **Supersedes:** none. **Covers:** `src/image_roll/render/`, `src/image_roll/heavy_work.py`, `deploy/bin/image-roll-render`, `deploy/systemd/image-roll-render-queue.*`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §10.3 ([tests](../tests/render/test_reduced.py)), 2026-12-25 for the rest ([tests](../tests/render/) on a stand-in for darktable, and real renders with darktable 5.8.0 in a Linux container, §9), 2026-12-23 on the guest, with the recipe before §3.1. 2026-12-26 on the guest for the queue's requests (§10.2) with its units, darktable 5.8.0 and four real photos. The kept photos of §10.6 have run only on the stand-in. **Supersedes:** none. **Covers:** `src/image_roll/render/`, `src/image_roll/heavy_work.py`, `deploy/bin/image-roll-render`, `deploy/systemd/image-roll-render-queue.*`.
 
 > Purpose
 >
@@ -33,7 +33,7 @@ image-roll render --from <folder> [<name> ...] # RAW files outside the rolls
 
 1. **On the photos dataset,** in the cache the previews use ([analysis.md](analysis.md) §2.3). Not on the server's own disk.
 2. **Size.** A 40-megapixel photo gives about 205 MB, so 100 RAW files give about 20 GB, and a roll of 900 about 185 GB. Render the shots that are needed rather than a whole roll.
-3. **Time.** About 30 s on the guest for a 40-megapixel photo: about 50 minutes for 100.
+3. **Time.** About 30 s on the guest for a 40-megapixel photo: about 50 minutes for 100. The queue (§10) also makes the reduced picture and measures its place: 40 to 50 s a photo there, and 96 s for the first one after an install (2026-12-26, four X100VI photos).
 4. **Room.** Before each file the command needs 1 GB free where the renders go, and 1 GB plus twice the size of the RAW file where the scratch folder is (item 5), because exiftool writes a second copy beside the first (§3.1). Without it the run stops, says which disk, and keeps what is done.
 5. **The scratch folder** is `render-scratch/` beside the catalogue (`Settings.render_scratch`), so on local disk on a server that moved the catalogue there. Each file gets a work folder of its own in it, `render-<8 characters>/`, with a copy of the RAW file and darktable's own files. exiftool's temporary file is in it too. The clean-up removes only folders with such a name, at the end of each file and at the start of the next run. It follows no link and leaves anything else that is there.
 6. **Clean-up.** The cache's clean-up covers renders ([analysis.md](analysis.md) §2.3 item 8):
@@ -324,4 +324,4 @@ Once a shot is marked keep, the server prepares its RAW file without being asked
 | a photo opened 1 second into another's render of 8 seconds: until its own render starts, without and with the stop | 7.4 s | 1.1 s |
 | `image-roll render` typed 1 second into a kept photo of 8 seconds: until its own render starts | refused | 1.6 s |
 
-The stop is worth it: with a render of half a minute, waiting would cost up to that half minute. A run over 100 keeps made all 100 in the order of the sheet, served a request in the middle next, and ended with no request, note or wake. One look at 900 keeps that are all ready takes 0.1 s.
+The stop is worth it: with 40 to 50 s a photo, waiting would cost up to that. A run over 100 keeps made all 100 in the order of the sheet, served a request in the middle next, and ended with no request, note or wake. One look at 900 keeps that are all ready takes 0.1 s.

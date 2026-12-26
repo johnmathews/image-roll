@@ -77,7 +77,7 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Done, OK, Apply all | Save edits |
 | Discard unsaved changes? | Discarded 3 changes on DSCF4133. (With an Undo button.) |
 | Unsaved changes | 3 changes not saved |
-| Developing RAW… | Preparing the RAW file · It takes about 30 seconds, once for each photo. · Presets and tones wait. Crop works now. (A heading and two bullets.) |
+| Developing RAW… | Preparing the RAW file · It takes about a minute, once for each photo. · Presets and tones wait. Crop works now. (A heading and two bullets.) |
 | Queued. Position 1 | The RAW file waits for an analysis · The server is analysing another roll: 64 of 112 shots. · The RAW file comes next, by itself. · Presets and tones wait. Crop works now. |
 | RAW conversion failed (exit code 1) | The RAW file couldn't be prepared. · The original is safe on the server. · Crop still works. (With "Retry RAW file", and the server's reason in a caption.) |
 | Unsupported file, Presets unavailable | Presets need a RAW file · IMG_0127 has only a HEIC file. · Tones and crop work on it. |
