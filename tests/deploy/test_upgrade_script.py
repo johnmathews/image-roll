@@ -92,6 +92,7 @@ class Machine(upgrade.Server):  # type: ignore[misc]
         self.up = {WEB, *STARTERS}
         self.commands: list[list[str]] = []
         self.messages: list[tuple[str, str]] = []
+        self.network = True
         self.requests = '"GET /api/health HTTP/1.1" 200 OK'
         self.writes = 0
         #: What fails: the first words of a command, or "answers <version>".
@@ -108,7 +109,9 @@ class Machine(upgrade.Server):  # type: ignore[misc]
         shutil.rmtree(self.registry, ignore_errors=True)
         (self.registry / "deploy" / "bin").mkdir(parents=True)
         (self.registry / "deploy" / "bin" / "script").write_text(deploy)
-        (self.registry / "requirements.txt").write_text("numpy==2.5 --hash=sha256:00\n")
+        (self.registry / "requirements.txt").write_text(
+            f"numpy==2.5 \\\n    --hash=sha256:{0:064x}\n    # via image-roll\n"
+        )
         (self.registry / "image_roll-0.1.0-py3-none-any.whl").write_text(package or str(number))
         changes = [{"number": n, "subject": f"Change {n}"} for n in range(number, 0, -1)]
         facts = {"number": number, "commit": f"{number:040x}", "changes": changes}
@@ -177,7 +180,10 @@ class Machine(upgrade.Server):  # type: ignore[misc]
             case ["runuser", "-u", "image-roll", "--", "rm", "--", path]:
                 Path(path).unlink()
             case ["runuser", "-u", "image-roll", "--", "sqlite3", "-bail", file, asked]:
-                return self._sqlite3(file, asked)
+                try:
+                    return self._sqlite3(file, asked)
+                except sqlite3.OperationalError as error:
+                    raise upgrade.Broken(str(error)) from error
             case ["systemd-run", *_, binary, "init"]:
                 number = self.version
                 assert Path(binary) == self.current / "bin" / "image-roll"
@@ -189,7 +195,7 @@ class Machine(upgrade.Server):  # type: ignore[misc]
 
     @staticmethod
     def _sqlite3(database: str, asked: str) -> str:
-        with closing(sqlite3.connect(database)) as mine:
+        with closing(sqlite3.connect(database, uri=database.startswith("file:"))) as mine:
             verb, _, path = asked.partition(" ")
             if verb in (".backup", ".restore"):
                 with closing(sqlite3.connect(path.strip("'"))) as other:
@@ -211,8 +217,10 @@ class Machine(upgrade.Server):  # type: ignore[misc]
         if error := self.fails.get(f"answers {self.version}"):
             raise error
 
-    def tell(self, title: str, message: str, *, urgent: bool = False) -> None:
-        self.messages.append((f"URGENT {title}" if urgent else title, message))
+    def tell(self, title: str, message: str, *, urgent: bool = False) -> bool:
+        if self.network:
+            self.messages.append((f"URGENT {title}" if urgent else title, message))
+        return self.network
 
     # -- a run, and what it left ------------------------------------------------------------
 
@@ -964,6 +972,180 @@ def test_an_error_that_nobody_foresaw_goes_back_too(machine: Machine) -> None:
     assert "not a number" in machine.messages[0][1]
 
 
+@pytest.mark.parametrize("stuck_on", ["the new version", "the way back"])
+def test_a_newer_version_can_end_what_could_not_end(machine: Machine, stuck_on: str) -> None:
+    no = upgrade.Broken("no answer")
+    if stuck_on == "the new version":
+        cut_off(machine)
+        machine.fails = {"answers 11": no}
+    else:
+        machine.install(10)
+        machine.publish(11)
+        machine.fails = {"answers 11": no, "answers 10": no}
+    assert machine.go() == machine.go() == upgrade.FAILED
+    assert machine.recall("switch.json") is not None
+
+    machine.publish(12)
+    machine.decide("since")
+    assert machine.go() == 0
+
+    assert machine.version == 12
+    assert machine.all_is_up()  # What the first run stopped too.
+    assert machine.decisions == ["keep", "since"]
+    assert machine.recall("switch.json") is None
+
+
+def test_a_stuck_upgrade_is_not_forgotten_when_a_newer_version_has_to_wait(
+    machine: Machine,
+) -> None:
+    cut_off(machine)
+    machine.fails = {"answers 11": upgrade.Broken("no answer")}
+    machine.publish(12)
+
+    def an_upload_begins(words: list[str]) -> None:
+        if words[-2:] == ["models", "check"]:
+            machine.up.add("image-roll-upload.service")
+
+    machine.after = an_upload_begins
+    machine.go()
+
+    kept = machine.recall("switch.json")
+    assert kept is not None and kept["number"] == 11
+    assert set(kept["starters"]) == set(STARTERS)
+    assert machine.version == 11
+
+
+@pytest.mark.parametrize("error", [OSError("disk"), upgrade.Stopped("signal 15")], ids=str)
+def test_a_version_that_was_not_tried_is_not_held_against(
+    machine: Machine, error: BaseException, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    machine.install(10)
+    machine.publish(11)
+    real = machine.remember
+
+    def fails(name: str, value: dict[str, Any] | None) -> None:
+        real(name, value)
+        if name == "state.json" and value and 11 in value["went_back"]:
+            raise error
+
+    monkeypatch.setattr(machine, "remember", fails)
+    if isinstance(error, upgrade.Stopped):
+        with pytest.raises(upgrade.Stopped):
+            machine.go()
+    else:
+        machine.go()
+    monkeypatch.undo()
+    monkeypatch.setattr(upgrade.signal, "signal", lambda *_: None)
+    assert not machine.stopped_anything
+
+    machine.go()
+
+    assert machine.version == 11
+
+
+@pytest.mark.parametrize("command", ["systemctl show", "systemctl list-units"])
+def test_a_failure_before_the_first_stop_is_no_judgement(machine: Machine, command: str) -> None:
+    machine.install(10)
+    machine.publish(11)
+    machine.fails = {command: upgrade.Broken("systemd is away")}
+    machine.go()
+    machine.fails = {}
+
+    machine.go()
+
+    assert machine.version == 11
+
+
+def test_an_app_that_a_person_stopped_is_left_alone(machine: Machine) -> None:
+    """They may be putting a backup of the catalogue back at this moment (runbook §2)."""
+    machine.install(10)
+    machine.publish(11)
+    machine.schemas = {11: 14}
+    machine.up.clear()
+
+    assert machine.go() == 0
+
+    assert (machine.version, machine.schema(), machine.up) == (10, 13, set())
+
+
+def test_an_app_that_crashed_gets_the_version_that_repairs_it(machine: Machine) -> None:
+    machine.install(10)
+    machine.publish(11)
+    machine.up.discard(WEB)
+    real = machine.state
+    machine.state = lambda unit: (
+        "failed" if unit == WEB and WEB not in machine.up else str(real(unit))
+    )
+
+    machine.go()
+
+    assert machine.version == 11
+    assert machine.all_is_up()
+
+
+@pytest.mark.parametrize("backup", ["gone", "empty"])
+def test_a_backup_that_is_not_there_never_takes_the_catalogues_place(
+    machine: Machine, backup: str
+) -> None:
+    """sqlite3 makes an empty database of a missing file, and restores it without an error."""
+    machine.install(10)
+    machine.publish(11)
+    machine.schemas = {11: 14}
+
+    def it_goes(words: list[str]) -> None:
+        if words[-1] == "init":
+            [path] = (machine.root / "10_cull" / "backup").glob("auto-before-11-*.db")
+            path.unlink()
+            if backup == "empty":
+                path.touch()
+            raise upgrade.Broken("the migration broke")
+
+    machine.after = it_goes
+
+    assert machine.go() == upgrade.FAILED
+
+    assert machine.decisions == ["keep"]
+    assert machine.messages[-1][0] == "URGENT Image roll is down"
+
+
+# -- a network that is away ---------------------------------------------------------------------
+
+
+def test_an_urgent_message_is_sent_once_there_is_a_network(machine: Machine) -> None:
+    machine.install(10)
+    machine.publish(11)
+    no = upgrade.Broken("no answer")
+    machine.fails = {"answers 11": no, "answers 10": no}
+    machine.network = False
+    machine.go()
+    machine.go()
+    assert machine.messages == []
+
+    machine.network = True
+    machine.go()
+    machine.go()
+    assert [title for title, _ in machine.messages] == ["URGENT Image roll is down"]
+
+
+def test_how_an_upgrade_ended_is_said_later_when_it_could_not_be(machine: Machine) -> None:
+    machine.install(10)
+    machine.publish(11)
+    machine.fails = {"answers 11": upgrade.Broken("no answer")}
+    machine.network = False
+    machine.go()
+    machine.publish(12)
+    machine.go()
+
+    machine.network = True
+    machine.go()
+    machine.go()
+
+    assert [title for title, _ in machine.messages] == [
+        "Image roll went back to its last version",
+        "Image roll is upgraded to version 12",
+    ]
+
+
 # -- a disk that is full ------------------------------------------------------------------------
 
 
@@ -1109,7 +1291,7 @@ def test_a_message_goes_to_pushover_when_its_keys_are_there(
 ) -> None:
     monkeypatch.setattr(upgrade, "PUSHOVER", web.url)
     real = _real(tmp_path)
-    real.tell("A title", "no keys yet")
+    assert real.tell("A title", "no keys yet") is True
     assert web.posts == []
     assert "A title. no keys yet" in capsys.readouterr().out
 
@@ -1119,14 +1301,67 @@ def test_a_message_goes_to_pushover_when_its_keys_are_there(
     assert (post["token"], post["user"], post["priority"]) == ("a-token", "a-user", "1")
     assert (post["title"], len(post["message"])) == ("A title", 1000)
 
-    web.status = 400  # Never the reason that an upgrade fails.
-    real.tell("A title", "refused")
+    web.status = 400  # Never the reason that an upgrade fails, and no use to try again.
+    assert real.tell("A title", "refused") is True
+    web.status = 503
+    assert real.tell("A title", "not now") is False
+    monkeypatch.setattr(upgrade, "PUSHOVER", "http://127.0.0.1:1/")
+    assert real.tell("A title", "no network") is False
     said = capsys.readouterr()
     assert "was not sent" in said.err
     assert "a-token" not in said.out + said.err
 
 
 # -- an image that is not to be trusted ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "--no-binary numpy",
+        "--no-binary=:all:",
+        "-e /tmp/evil",
+        "-r /etc/other.txt",
+        "--index-url https://example.com/simple",
+        "evil @ https://example.com/evil-1.0.tar.gz \\",
+        "evil @ file:///tmp/evil-1.0.tar.gz \\",
+        "/tmp/evil-1.0.tar.gz",
+        "git+https://example.com/evil.git",
+        "evil",
+        "evil>=1 \\",
+        "evil==1 --no-binary evil \\",
+        "    --hash=sha256:00 --no-binary evil",
+    ],
+)
+def test_a_list_of_packages_with_anything_but_versions_is_refused(
+    machine: Machine, line: str
+) -> None:
+    """An option there can make uv build a package from its source, and a build runs its code."""
+    machine.install(10)
+    machine.publish(11)
+    with (machine.registry / "requirements.txt").open("a") as file:
+        file.write(line + "\n")
+
+    assert machine.go() == 0
+
+    assert machine.version == 10
+    assert not any(words[0] == "uv" for words in machine.commands)
+
+
+def test_the_real_list_of_packages_is_accepted() -> None:
+    """What the Dockerfile's ``package`` stage writes. A new shape of line would stop upgrades."""
+    said = subprocess.run(
+        ["uv", "export", "--frozen", "--no-dev", "--no-emit-project", "--no-header"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    ).stdout.splitlines()
+    assert len(said) > 100
+    assert [line for line in said if not upgrade.PINNED.fullmatch(line)] == []
+    for line in ("a[b,c]==1.0 ; sys_platform == 'win32' \\", "a==1!2.0+cpu \\", ""):
+        assert upgrade.PINNED.fullmatch(line)
 
 
 def test_install_files_with_a_link_are_refused_and_nothing_is_written_through_it(

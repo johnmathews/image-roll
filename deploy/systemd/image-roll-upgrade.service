@@ -21,3 +21,6 @@ TimeoutStartSec=45min
 # commands are not stopped under it.
 KillMode=mixed
 TimeoutStopSec=10min
+# A run that was killed leaves the app stopped, and after the last one of the day that is the whole
+# night. Start it, as a start of the server would. The next run ends the upgrade.
+ExecStopPost=/bin/sh -c 'test ! -e /var/lib/image-roll-upgrade/switch.json || systemctl start --no-block image-roll-web.service'

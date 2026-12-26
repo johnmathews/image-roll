@@ -42,6 +42,7 @@ import subprocess
 import sys
 import time
 import traceback
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Iterator, Sequence
@@ -70,6 +71,17 @@ STARTERS = (
 NOT_WAITED_FOR = frozenset({WEB, QUEUE, "image-roll-upgrade.service"})
 #: The start of the name of each unit in which this script runs a command of a release.
 COMMAND = "image-roll-upgrade-do-"
+
+#: The only lines that ``uv export`` writes: a version from the index, its checksums, a comment.
+#: An option in this file, such as --no-binary, would let uv run a package's own build as root.
+PINNED = re.compile(
+    r"""\s*(\#.*
+        | --hash=sha256:[0-9a-f]{64}(\ \\)?
+        | [A-Za-z0-9._-]+(\[[A-Za-z0-9._,-]+\])?==[A-Za-z0-9.!+_-]+
+          (\ ;\ [A-Za-z0-9_.'"<>=!~(),\ -]+)?\ \\
+    )?""",
+    re.VERBOSE,
+)
 
 BACKUPS_KEPT = 10
 #: A release that cannot be installed for this long is worth a message.
@@ -127,6 +139,8 @@ class State:
     went_back: list[int] = field(default_factory=list)
     #: What was said already about something that is still so, to say it once.
     told: list[str] = field(default_factory=list)
+    #: Messages about the end of an upgrade that could not be sent yet: a title and a text.
+    unsent: list[list[str]] = field(default_factory=list)
     #: Since when a run has not come to an end, in ISO form.
     waiting_since: str = ""
 
@@ -172,6 +186,9 @@ def read_release(folder: Path) -> Release:
             or len(list(folder.glob("*.whl"))) != 1
         ):
             raise ValueError("a file is missing")
+        asked = (folder / "requirements.txt").read_text(encoding="utf-8").splitlines()
+        if wrong := [line for line in asked if not PINNED.fullmatch(line)]:
+            raise ValueError(f"requirements.txt has a line that is no version: {wrong[0][:80]}")
     except (OSError, KeyError, TypeError, ValueError) as error:
         raise Later(f"the published install files cannot be read: {error}") from error
     content = [path for path in files if path != folder / "release.json"]
@@ -446,12 +463,11 @@ class Server:
         )
         return changed_something(log)
 
+    def state(self, unit: str) -> str:
+        return self.run("systemctl", "show", "--property=ActiveState", "--value", unit).strip()
+
     def started(self, units: Sequence[str]) -> list[str]:
-        states = {
-            unit: self.run("systemctl", "show", "--property=ActiveState", "--value", unit).strip()
-            for unit in units
-        }
-        return [unit for unit, state in states.items() if state == "active"]
+        return [unit for unit in units if self.state(unit) == "active"]
 
     @contextlib.contextmanager
     def alone(self) -> Iterator[None]:
@@ -528,9 +544,13 @@ class Server:
         for old in mine[:-BACKUPS_KEPT]:
             self.run("runuser", "-u", SERVICE_USER, "--", "rm", "--", old)
 
-    def restore(self, backup: str) -> str:
+    def restore(self, backup: str, schema: int) -> str:
         """Put ``backup`` back. Gives the path of a copy of what it replaced, or nothing when
         that could not be copied: a broken catalogue must not be in the way of a good one."""
+        # sqlite3 makes an empty database of a file that is not there, and would restore that.
+        found = self._sqlite(f"file:{urllib.parse.quote(backup)}?mode=ro", "PRAGMA user_version")
+        if int(found) != schema:
+            raise Broken(f"the backup {backup} has schema {found.strip()}, not {schema}")
         catalogue, folder = self._catalogue()
         aside = f"{folder}/{Path(backup).name.replace('auto-before-', 'auto-undone-')}"
         try:
@@ -582,8 +602,9 @@ class Server:
             os.fsync(out.fileno())
         part.replace(path)
 
-    def tell(self, title: str, message: str, *, urgent: bool = False) -> None:
-        """Say it in the journal, and by Pushover when its two keys are set."""
+    def tell(self, title: str, message: str, *, urgent: bool = False) -> bool:
+        """Say it in the journal, and by Pushover when its two keys are set. False: it was not
+        sent, and may be later."""
         print(f"image-roll: {title}. {message}")
         try:
             keys = read_settings(self.keys.read_text(encoding="utf-8"))
@@ -591,13 +612,16 @@ class Server:
             keys = {}
         token, user = keys.get("PUSHOVER_TOKEN"), keys.get("PUSHOVER_USER")
         if not token or not user:
-            return
+            return True
         form = {"token": token, "user": user, "title": title, "message": message[:1000]}
         body = urllib.parse.urlencode({**form, "priority": "1" if urgent else "0"}).encode()
         try:
             urllib.request.urlopen(PUSHOVER, data=body, timeout=15).close()
         except (OSError, ValueError) as error:  # Never the reason that an upgrade fails.
             print(f"image-roll: the message was not sent: {error}", file=sys.stderr)
+            # Pushover refused it, for a wrong key: it would refuse the same again.
+            return isinstance(error, urllib.error.HTTPError) and error.code < 500
+        return True
 
 
 class Upgrade:
@@ -617,14 +641,23 @@ class Upgrade:
         )
 
     def tell_once(self, key: str, title: str, message: str, *, urgent: bool = False) -> None:
-        if key not in self.state.told:
-            self.server.tell(title, message, urgent=urgent)
+        if key not in self.state.told and self.server.tell(title, message, urgent=urgent):
             self.state.told.append(key)
+
+    def tell_the_end(self, title: str, message: str) -> None:
+        """How an upgrade ended. It is not said again, so it is kept until it could be sent."""
+        if not self.server.tell(title, message):
+            self.state.unsent = [*self.state.unsent, [title, message]][-5:]
+
+    def send_what_is_left(self) -> None:
+        while self.state.unsent and self.server.tell(*self.state.unsent[0]):
+            self.state.unsent.pop(0)
 
     def run(self, *, files_done: str = "", retry: bool = False) -> int:
         try:
-            self.finish_a_killed_run()
-            done = self.look(files_done, retry)
+            self.send_what_is_left()
+            unfinished = self.finish_a_killed_run()
+            done = self.look(files_done, retry, unfinished)
         except Exception as reason:
             if not isinstance(reason, (Later, Broken, OSError)):
                 traceback.print_exc()
@@ -643,16 +676,20 @@ class Upgrade:
         self.save()
         return done
 
-    def look(self, files_done: str, retry: bool) -> int:
-        """See whether there is something to install, and install it."""
+    def look(self, files_done: str, retry: bool, unfinished: Switch | None) -> int:
+        """See whether there is something to install, and install it. After an upgrade that could
+        not end, that is the way out: a newer version can hold the repair."""
         server, state = self.server, self.state
         new, old = server.fetch(), server.installed()
-        since = old.number if old else 0
+        since, nothing = old.number if old else 0, ""
         if old and (new.number <= old.number or new.content == old.content):
-            print(f"image-roll: version {old.name} is the newest.")
-            return 0
-        if new.number in state.went_back and not retry:
-            print(f"image-roll: version {new.name} went back before. Waiting for a newer one.")
+            nothing = f"version {old.name} is the newest"
+        elif new.number in state.went_back and not retry:
+            nothing = f"version {new.name} went back before. Waiting for a newer one"
+        if nothing and unfinished:
+            raise Broken(f"the upgrade to version {unfinished.number} has not ended, and {nothing}")
+        if nothing:
+            print(f"image-roll: {nothing}.")
             return 0
         if new.deploy != state.deploy and new.deploy_name != files_done:
             if files_done:
@@ -666,6 +703,8 @@ class Upgrade:
             )
             return NEEDS_A_PERSON
         state.deploy = new.deploy  # They are installed, whatever comes of this version.
+        if not unfinished and server.state(WEB) == "inactive":  # One that crashed is "failed".
+            raise Later("someone has stopped the app")
         self.is_free()
         try:
             place = server.stage(new)
@@ -676,7 +715,7 @@ class Upgrade:
                 f"Version {new.name} is not installed. {reason}",
             )
             return NEEDS_A_PERSON
-        return self.switch(new, place, since)
+        return self.switch(new, place, since, unfinished)
 
     def is_free(self) -> None:
         if busy := self.server.busy():
@@ -684,29 +723,38 @@ class Upgrade:
         if self.server.in_use():
             raise Later("someone changed something in the app in the last ten minutes")
 
-    def switch(self, new: Release, place: Path, since: int) -> int:
-        server, state = self.server, self.state
+    def switch(self, new: Release, place: Path, since: int, unfinished: Switch | None) -> int:
+        server = self.server
         with server.alone():
             self.is_free()
-            # It counts as a version that went back until it has arrived. Written down later, a
-            # full disk could lose that, and the same version would be tried every 15 minutes.
-            self.ban(new.number)
-            self.save()
+            started = server.started(STARTERS)
+            before = unfinished.starters if unfinished else []
             going = Switch(
                 number=new.number,
                 new=str(place),
                 old=str(server.in_place()),
-                starters=server.started(STARTERS),
+                starters=[unit for unit in STARTERS if unit in started or unit in before],
             )
             self.note(going)
+            # It counts as a version that went back until it has arrived. Written down later, a
+            # full disk could lose that, and the same version would be tried every 15 minutes.
             try:
-                server.stop(going.starters)
+                self.ban(new.number)
+                self.save()
+            except BaseException:  # Nothing was tried yet, so nothing is held against it.
+                self.unban(new.number)
+                self.note(unfinished)
+                with contextlib.suppress(OSError):
+                    self.save()
+                raise
+            try:
+                server.stop(started)
                 try:
                     self.is_free()  # Something began before its starter was stopped.
                 except Later:
-                    server.start(going.starters)
-                    self.note(None)
-                    state.went_back.remove(new.number)
+                    server.start(started)
+                    self.note(unfinished)
+                    self.unban(new.number)
                     raise
                 server.stop([QUEUE, WEB])
                 going.schema = server.schema()
@@ -723,13 +771,17 @@ class Upgrade:
         self.arrived(going)
         news = new.news(since) if since else ["It upgrades itself from now on."]
         more = [f"and {len(news) - 8} more"] if len(news) > 8 else []
-        server.tell(
+        self.tell_the_end(
             f"Image roll is upgraded to version {new.number}", "\n".join([*news[:8], *more])
         )
         return 0
 
     def ban(self, number: int) -> None:
-        self.state.went_back = [*(n for n in self.state.went_back if n != number), number]
+        self.unban(number)
+        self.state.went_back.append(number)
+
+    def unban(self, number: int) -> None:
+        self.state.went_back = [n for n in self.state.went_back if n != number]
 
     def note(self, going: Switch | None) -> None:
         value = None
@@ -741,7 +793,7 @@ class Upgrade:
         """The new version answers: let everything start again."""
         self.server.start(going.starters)
         self.note(None)
-        self.state.went_back = [n for n in self.state.went_back if n != going.number]
+        self.unban(going.number)
         self.state.told = []
         self.server.tidy([Path(going.new), Path(going.old)])
 
@@ -758,7 +810,7 @@ class Upgrade:
             server.stop([*STARTERS, QUEUE, WEB])
             server.point(Path(going.old))
             if going.backup and server.schema() != going.schema:
-                aside = server.restore(going.backup)
+                aside = server.restore(going.backup, going.schema)
                 if (schema := server.schema()) != going.schema:
                     raise Broken(f"the catalogue has schema {schema}, not {going.schema}")
             server.start([WEB])
@@ -781,7 +833,7 @@ class Upgrade:
                 "with the catalogue of just before the upgrade. What was changed in the minute "
                 f"after it is in {aside}"
             )
-        server.tell(
+        self.tell_the_end(
             "Image roll went back to its last version",
             f"Version {going.number} did not work here: {why}. The version before runs again, "
             f"{kept}. This one is not tried again by itself.",
@@ -792,17 +844,18 @@ class Upgrade:
         shutil.rmtree(going.new, ignore_errors=True)  # --retry installs it again.
         return FAILED
 
-    def finish_a_killed_run(self) -> None:
-        """A run was killed, or the server went down, between the first stop and the last start."""
+    def finish_a_killed_run(self) -> Switch | None:
+        """A run was killed, or the server went down, between the first stop and the last start.
+        Gives that upgrade when it could not be ended."""
         kept = self.server.recall("switch.json")
         if kept is None:
-            return
+            return None
         going, server = Switch(**kept), self.server
         in_use = server.current.resolve()
         if in_use not in (Path(going.new).resolve(), Path(going.old).resolve()):
             print(f"image-roll: a person put {in_use} in use, so the interrupted upgrade is over.")
             self.note(None)
-            return
+            return None
         try:
             with server.alone():
                 server.end_commands()
@@ -821,8 +874,7 @@ class Upgrade:
                     urgent=True,
                 )
             raise
-        if server.recall("switch.json"):
-            raise Broken("the interrupted upgrade could not be undone")
+        return going if server.recall("switch.json") else None
 
     def go_on(self, going: Switch) -> None:
         """End an interrupted upgrade on the new version.
@@ -847,12 +899,12 @@ class Upgrade:
                 "Image roll needs you: an upgrade cannot end",
                 f"The upgrade to version {going.number} was interrupted and does not work: "
                 f"{in_words(error)}. The catalogue may hold work that the backup does not, so "
-                "nothing was put back. It tries again every 15 minutes. See "
-                "docs/self-upgrade.md §5.",
+                "nothing was put back. It tries again every 15 minutes, and a newer version can "
+                "repair it. See docs/self-upgrade.md §5.",
                 urgent=True,
             )
-            raise
-        server.tell(
+            return
+        self.tell_the_end(
             f"Image roll is upgraded to version {going.number}",
             "The upgrade was interrupted, and this run finished it.",
         )
@@ -870,12 +922,11 @@ def one_run(server: Server, *, files_done: str = "", retry: bool = False) -> int
         done = Upgrade(server).run(files_done=files_done, retry=retry)
     except Exception as error:
         traceback.print_exc()
-        if not said.exists():
-            server.tell(
-                "Image roll's upgrades do not run",
-                f"{in_words(error)}. See docs/self-upgrade.md §5.",
-                urgent=True,
-            )
+        if not said.exists() and server.tell(
+            "Image roll's upgrades do not run",
+            f"{in_words(error)}. See docs/self-upgrade.md §5.",
+            urgent=True,
+        ):
             said.parent.mkdir(mode=0o755, exist_ok=True)
             said.touch()
         return FAILED

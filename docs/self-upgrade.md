@@ -11,7 +11,7 @@
 
 1. A merge to `main` runs CI. When every job has passed, `image.yml` publishes the version (§2).
 2. `image-roll-upgrade.timer` looks for one every 15 minutes, from 09:07 to 22:52. Nothing runs in the quiet hours.
-3. The script waits while something of image-roll is running, a command that a person started by hand too. It also waits for a change that the app is still making, and for ten minutes after the last one.
+3. The script waits while something of image-roll is running, a command that a person started by hand too. It also waits for a change that the app is still making, and for ten minutes after the last one. It leaves an app alone that someone has stopped, and upgrades one that has crashed.
 4. It installs the version in a folder of its own under `/opt/image-roll-releases/`, tries it there, and checks the model files. The app runs all this time.
 5. It stops the units, backs up the catalogue to `<root>/10_cull/backup/auto-before-<version>.db`, points `/opt/image-roll` at the new folder, runs `image-roll init` and starts the app. In the rehearsal the app was away for under 5 seconds.
 6. When the app has answered three times and lacks nothing, the other units start again and a message lists what changed.
@@ -25,7 +25,7 @@ A card that is inserted during step 5 waits, and is then copied by the new versi
 | File | What it is |
 | --- | --- |
 | `image_roll-*.whl` | the package, with the built review app in it |
-| `requirements.txt` | the versions of `uv.lock`, each with its checksums |
+| `requirements.txt` | the versions of `uv.lock`, each with its checksums. A file with any other line in it is refused |
 | `deploy/` | a copy of this repository's `deploy/` |
 | `release.json` | the version's number, its commit and the last merges |
 
@@ -94,7 +94,7 @@ The install made by hand moves to `/opt/image-roll-releases/by-hand`, and is the
 | "has not been able to upgrade for a day" | the last reason is in the message: a run that does not end, no network, a full disk | clear the reason |
 | "is down" (urgent) | the way back failed too. The next run tries it again | `journalctl -u image-roll-upgrade -e`, then the steps below |
 | "is down for now" (urgent) | an upgrade was cut off, and a card or a run is in the way of ending it | wait for that run, or do the steps below |
-| "an upgrade cannot end" (urgent) | an upgrade was cut off after it changed the catalogue, and the new version does not work. Nothing was put back, because people may have worked in it since | the journal, then a merge that fixes it, or the steps below |
+| "an upgrade cannot end" (urgent) | an upgrade was cut off after it changed the catalogue, and the new version does not work. Nothing was put back, because people may have worked in it since | the journal, then a merge that fixes it: a newer version is installed over it. Or the steps below |
 | "upgrades do not run" (urgent) | the script cannot write its notes, mostly because the disk is full. The app is not touched | clear the reason |
 
 To go back by hand, with no card in the reader:
@@ -116,7 +116,8 @@ sudo systemctl start image-roll-web.service image-roll-upload.path image-roll-up
 
 Leave the upgrade timer off until a newer version is out, or it installs the same one again. A restored catalogue is older than the dataset: read [runbook](runbook.md) §2 item 6 first.
 
-- **A run that is killed half-way** leaves the app stopped until the next run. That run finishes the upgrade, or goes back when the catalogue has not changed. After a power cut systemd starts the app at once, so a catalogue that did change is never put back later.
+- **A run that is killed half-way** leaves the uploads and the sweep stopped until the next run. systemd starts the app at once, on the version that `/opt/image-roll` leads to. The next run finishes the upgrade, or goes back when the catalogue has not changed. People may have worked in the app by then, so a catalogue that did change is never put back.
+- **A message that cannot be sent** is sent by a later run. The journal has every message.
 - **To pause:** `sudo systemctl disable --now image-roll-upgrade.timer`. A run by hand still works.
 - **To see what it did:** `journalctl -u image-roll-upgrade`.
 
@@ -128,9 +129,10 @@ In the container of the stamp, on 2026-12-26, with versions made for it:
 2. A version that migrates and does not start, and one whose migration stops half-way: both went back, with the catalogue's old schema and tables.
 3. Waiting for a card that holds the lock, a command started by hand, and a request that the app had not answered.
 4. A run that systemd stopped during the migration: it went back, and the migration did not go on.
-5. A run killed with `SIGKILL` during the migration. The app was then started and written to, as after a power cut. The next run kept that work while the version did not start, and finished the upgrade once it did.
+5. A run killed with `SIGKILL` during the migration: systemd started the app again. Then work was done in it, and the version stopped working. The next run kept that work, and finished the upgrade once the version worked. In a second trial a newer version repaired it.
 6. An image whose folder is a link, one that is a file and one with a link in it: nothing was written outside.
 7. A full disk under the script's notes: one message, and the app ran on.
-8. A change in `deploy/`, which waited.
+8. A change in `deploy/`, which waited, and an app that a person had stopped, which stayed stopped.
+9. A list of packages with an option in it that makes `uv` build one from its source: refused.
 
 Not tried: the guest itself, a real card during an upgrade, Pushover, and the publishing workflow, which runs only on `main`.
