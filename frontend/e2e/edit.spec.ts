@@ -394,7 +394,7 @@ test.describe('at 1280px', () => {
     await showsEdit(page.locator('[data-part="detail-photo"] img'))
   })
 
-  test('a saved preset that is gone is said in the large view and in the tile’s name', async ({
+  test('a saved preset that is gone is said on the tile, in a search and in the large view', async ({
     page,
     freshDemo,
     prepare,
@@ -412,12 +412,55 @@ test.describe('at 1280px', () => {
     const why =
       /DEMO0001 is shown without its edit: its preset .* doesn't fit this photo any more\./
     await expect(tile(page, PAIR)).toHaveAttribute('aria-label', why)
-    await expect(tile(page, PAIR).locator('[data-tag="edited"]')).toHaveText('Edited')
+    const tag = tile(page, PAIR).locator('[data-tag="edited"]')
+    await expect(tag).toHaveText('Edit not shown')
+    // While a picture has no address yet, the browser would draw a white frame in its place.
+    await expect(tile(page, PAIR).locator('img')).toHaveAttribute('src', /preview/)
+    const waiting = await tile(page, PAIR)
+      .locator('img')
+      .evaluate((it: HTMLImageElement) => {
+        const copy = it.cloneNode() as HTMLImageElement
+        copy.removeAttribute('src')
+        it.after(copy)
+        const seen = [it, copy].map((each) => getComputedStyle(each).visibility)
+        copy.remove()
+        return seen
+      })
+    expect(waiting).toEqual(['visible', 'hidden'])
+    // On the narrowest tiles both tags stay on the photo, one above the other.
+    for (const width of [1000, 320, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      const photo = (await tile(page, PAIR).locator('img').boundingBox())!
+      const edit = (await tag.boundingBox())!
+      const formats = (await tile(page, PAIR).getByText('RAW+JPG').boundingBox())!
+      expect(edit.x + edit.width, `${width}`).toBeLessThanOrEqual(photo.x + photo.width)
+      expect(formats.y + formats.height, `${width}`).toBeLessThanOrEqual(photo.y + photo.height)
+      const apart = edit.y + edit.height <= formats.y || formats.x + formats.width <= edit.x
+      expect(apart, `${width}`).toBe(true)
+    }
+    // A preview that fails keeps its button free, on the narrowest tiles of a computer too.
+    const failing = '**/api/shots/*/preview?size=thumb*'
+    await page.route(failing, (route) => route.abort())
+    await page.setViewportSize({ width: 1000, height: 800 })
+    await page.reload()
+    const retry = tile(page, PAIR).getByRole('button', { name: 'Retry preview' })
+    await expect(retry).toBeVisible()
+    await page.unroute(failing)
+    await retry.click()
+    await expect(tile(page, PAIR).locator('img')).toBeVisible()
+    await expect(tag).toHaveText('Edit not shown')
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await press(page, '/')
+    await page.keyboard.type('DEMO0001')
+    const row = page.locator('#search-panel').getByRole('option').first()
+    await expect(row).toContainText(' · Edit not shown')
+    await press(page, 'Escape')
     await tile(page, PAIR).click()
     await press(page, 'e')
     const bar = page.locator('[data-part="large-bar"]')
     await expect(bar).toContainText(why)
     await expect(bar).toContainText('Choose another preset')
+    await expect(bar.locator('[data-part="edited"]')).toHaveText('Edit not shown')
     expect(await violations(page)).toEqual([])
     await page.setViewportSize({ width: 375, height: 812 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)

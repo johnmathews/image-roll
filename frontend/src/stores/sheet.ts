@@ -36,6 +36,7 @@ import type {
   RollHead,
   RollSummary,
   Shot,
+  ShotFull,
 } from '@/api/types'
 import * as copy from '@/lib/copy'
 import {
@@ -370,6 +371,14 @@ export const useSheetStore = defineStore('sheet', () => {
     if (answer.roll !== name.value) return
     if (roll.value !== null) roll.value.undoable = answer.undoable
     drawEdit(id, edited, answer.edited_pictures)
+  }
+  /**
+   * A shot read by itself is newer than the roll. Its RAW file can have got ready while Edit was
+   * open, and then its photo can be shown with its edit after all.
+   */
+  function takePictures(read: Pick<ShotFull, 'id' | 'edited' | 'edited_pictures'>): void {
+    const drawn = byId.value.get(read.id)
+    if (drawn?.edited && read.edited) drawn.edited_pictures = read.edited_pictures ?? null
   }
   function drawEdit(id: number, edited: boolean, pictures?: EditedPictures | null): void {
     const drawn = byId.value.get(id)
@@ -1115,6 +1124,7 @@ export const useSheetStore = defineStore('sheet', () => {
     large,
     toast,
     editsChanged,
+    takePictures,
     say,
     takeEdit,
     takeProgress,

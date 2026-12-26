@@ -367,7 +367,7 @@ describe.each(['sheet', 'shot'] as const)(
 )
 
 describe('a photo that can’t be shown with its edits', () => {
-  it('says so and why in the bar and in the tile’s spoken name, and nothing on a photo that can', async () => {
+  it('says so on the tile and in the bar, with why in the bar and in the tile’s spoken name', async () => {
     const roll = demoRoll()
     const [first, second] = everyShot(roll)
     const picture = { thumb_url: '/t', preview_url: '/p' }
@@ -377,12 +377,17 @@ describe('a photo that can’t be shown with its edits', () => {
     Object.assign(second!, { edited: true, edited_pictures: { ...picture, problem: null } })
     const { sheet } = await screen('sheet', roll)
     const tile = document.querySelector(`[data-shot-id="${first!.id}"]`)!
-    expect(tile.getAttribute('aria-label')).toMatch(/, edited, .*\. DEMO.* any more\.$/)
-    expect(tile.querySelector('[data-tag="edited"]')?.textContent?.trim()).toBe('Edited')
+    expect(tile.getAttribute('aria-label')).toMatch(/, edit not shown, .*\. DEMO.* any more\.$/)
+    const tag = (id: number) =>
+      document.querySelector(`[data-shot-id="${id}"] [data-tag="edited"]`)?.textContent?.trim()
+    expect(tag(first!.id)).toBe('Edit not shown')
+    expect(tag(second!.id)).toBe('Edited')
 
     sheet.focus(first!.id)
     sheet.openLarge()
     await flushPromises()
+    const word = () => bar().querySelector('[data-part="edited"]')!.textContent
+    expect(word()).toBe('Edit not shown')
     const said = bar().querySelector('[data-part="edit-problem"]')!
     expect([...said.querySelectorAll('p')].map((each) => each.textContent)).toEqual([
       message,
@@ -393,6 +398,57 @@ describe('a photo that can’t be shown with its edits', () => {
     sheet.focus(second!.id)
     await flushPromises()
     expect(bar().querySelector('[data-part="edit-problem"]')).toBeNull()
+    expect(word()).toBe('Edited')
+  })
+
+  it('says "Edited" where no photo is shown at all, so that Retry preview has its room', async () => {
+    const roll = demoRoll()
+    const first = everyShot(roll)[0]!
+    const problem = { code: 'raw_not_ready' as const, message: 'Not ready.', hint: '' }
+    Object.assign(first, {
+      edited: true,
+      edited_pictures: { thumb_url: '/t', preview_url: '/p', problem },
+    })
+    await screen('sheet', roll)
+    const tile = document.querySelector(`[data-shot-id="${first.id}"]`)!
+    const tag = () => tile.querySelector('[data-tag="edited"]')!.textContent!.trim()
+    expect(tag()).toBe('Edit not shown')
+    tile.querySelector('img')!.dispatchEvent(new Event('error'))
+    await flushPromises()
+    // The edited address failed first, so the plain photo had its try.
+    tile.querySelector('img')?.dispatchEvent(new Event('error'))
+    await flushPromises()
+    expect(tile.textContent).toContain('Retry preview')
+    expect(tag()).toBe('Edited')
+  })
+
+  it('says so on the shot, until the shot’s own answer says that it can be shown', async () => {
+    const roll = demoRoll()
+    const third = everyShot(roll).find((each) => each.id === 3)!
+    const pictures = { thumb_url: '/t', preview_url: '/p' }
+    const problem = { code: 'raw_not_ready' as const, message: 'Not ready yet.', hint: '' }
+    Object.assign(third, { edited: true, edited_pictures: { ...pictures, problem } })
+    const { sheet, wrapper } = await screen('shot', roll)
+    const tag = () => wrapper.get('[data-tag="edited"]').text()
+    expect(tag()).toBe('Edit not shown')
+
+    // The RAW file got ready while Edit was open, and the roll on screen is from before that.
+    const ready = { ...full(third), edited_pictures: { ...pictures, problem: null } }
+    let answer: (shot: ShotFull) => void = () => {}
+    fake.getShot.mockImplementation(() => new Promise<ShotFull>((done) => (answer = done)))
+    sheet.editsChanged += 1
+    await flushPromises()
+    const late = answer
+    // An answer from before another change of the edit is not taken.
+    sheet.editsChanged += 1
+    await flushPromises()
+    late(ready)
+    await flushPromises()
+    expect(tag()).toBe('Edit not shown')
+    answer(ready)
+    await flushPromises()
+    expect(tag()).toBe('Edited')
+    expect(sheet.shot(3)!.edited_pictures!.problem).toBeNull()
   })
 })
 

@@ -441,7 +441,7 @@ A shot with a saved edit that changes the photo (§4.20 item 8) has `edited_pict
 1. **It is `null`** when the shot has no saved edit that changes the photo, and when `thumb_url` is `null`: the photo then has no picture at all.
 2. **Use an address as it comes, and build none.** `edit` stands for all that the picture depends on: the saved edit, the look and the LUT of its preset, and whether the RAW is ready. It is not the edit's `version`. As long as answers give the same address, the picture is the same. When something changes, the next answer has another one, so an `<img>` loads the new picture by itself.
 3. **The sizes** are those of the plain picture: 640 and 2048 px at most on the longest edge. A crop gives other proportions, and can give a smaller picture. The composition overlay (§4.17) belongs to the plain picture.
-4. **`problem`** is `null`, or says why the photo can't be shown with its edit: `code`, `message` and `hint`, for a person to read. Both addresses then give the **plain** picture, so a page that shows it has to say so. A search row is the exception to the eye: its photo is 48 by 32 px, so it says it to a screen reader, and the shot says it once it is opened.
+4. **`problem`** is `null`, or says why the photo can't be shown with its edit: `code`, `message` and `hint`, for a person to read. Both addresses then give the **plain** picture, so a page that shows it has to say so. The app says "Edit not shown" on the sheet and in a search, and the message once the shot is open.
 
    | `code` | Means |
    | --- | --- |

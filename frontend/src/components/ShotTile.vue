@@ -18,6 +18,7 @@ import * as copy from '@/lib/copy'
 import type { RefusedKind } from '@/lib/copy'
 import { isVideo } from '@/lib/navigation'
 import {
+  editTagOf,
   formatTagOf,
   isKept,
   lengthOf,
@@ -86,6 +87,7 @@ const kept = computed(() => isKept(props.shot))
 const stars = computed(() => starsOf(props.shot))
 const suggestion = computed(() => suggestionOf(props.shot))
 const score = computed(() => scoreOf(props.shot))
+const editTag = computed(() => editTagOf(props.shot, failed.value))
 const rank = computed(() => rankOf(props.shot, props.ranked))
 const reasons = computed(() => reasonsOf(props.shot).join(' · '))
 const length = computed(() => lengthOf(props.shot))
@@ -183,9 +185,10 @@ const label = computed(() =>
       <PhotoTag v-if="suggestion" :pick="suggestion.pick" class="absolute top-2 left-2">
         {{ suggestion.text }}
       </PhotoTag>
-      <span class="absolute bottom-2 left-2 flex gap-1">
+      <!-- Where a narrow tile has no room for both, the edit's tag goes above the formats. -->
+      <span class="absolute right-2 bottom-2 left-2 flex flex-wrap-reverse gap-1">
         <PhotoTag>{{ formatTagOf(shot) }}</PhotoTag>
-        <PhotoTag v-if="shot.edited" data-tag="edited">{{ copy.edit.tag }}</PhotoTag>
+        <PhotoTag v-if="editTag" data-tag="edited">{{ editTag }}</PhotoTag>
       </span>
       <!-- The play disc of a video with a poster: in the middle, over the picture. -->
       <span

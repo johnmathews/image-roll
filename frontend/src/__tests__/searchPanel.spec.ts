@@ -302,22 +302,31 @@ describe('the search panel', () => {
     expect(wrapper.emitted('update:open')).toEqual([[false]])
   })
 
-  it('says to a screen reader why a photo is shown without its edit', async () => {
-    const message = "DEMO0005 is shown without its edit: its preset doesn't fit this photo."
+  it('says when a photo is shown without its edit, before the reasons, and leaves why to the shot', async () => {
     const at = (size: string) => `/api/shots/5/preview?size=${size}&edit=0123456789abcdef`
-    const problem = { code: 'preset_missing' as const, message, hint: 'Choose another.' }
-    const edited_pictures = { thumb_url: at('thumb'), preview_url: at('preview'), problem }
+    const pictures = { thumb_url: at('thumb'), preview_url: at('preview') }
+    const problem = { code: 'preset_missing' as const, message: 'Its preset is gone.', hint: 'Do.' }
     fake.searchShots.mockResolvedValue(
-      found({ shots: [shot({ edited_pictures }), shot({ id: 6 })] }),
+      found({
+        shots: [
+          shot({ edited_pictures: { ...pictures, problem } }),
+          shot({ id: 6, edited_pictures: { ...pictures, problem: null } }),
+          shot({ id: 7 }),
+        ],
+      }),
     )
     await openPanel()
     await type('blurry')
     await pause()
     await flushPromises()
-    const [first, second] = options()
-    expect(first!.textContent).toContain(message)
-    expect(first!.querySelector('.sr-only')!.textContent).toBe(message)
-    expect(second!.querySelector('.sr-only')).toBeNull()
+    const [not, edited, plain] = options()
+    // Before the reasons: a long line is cut at its end.
+    expect(not!.textContent).toMatch(/:35 · Edit not shown · Soft · Blurry/)
+    const said = not!.querySelector('[data-part="edit-not-shown"]')!
+    expect(said.textContent).toBe('Edit not shown')
+    expect(said.classList).toContain('text-ink')
+    expect(not!.textContent).not.toContain('Its preset is gone.')
+    for (const each of [edited, plain]) expect(each!.textContent).not.toContain('Edit')
   })
 
   it('reads the prefix: the label follows, and file: asks for no passage', async () => {

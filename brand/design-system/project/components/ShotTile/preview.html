@@ -72,7 +72,7 @@
   .photo-error { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--error-ink); }
   .photo-note .btn { height: 26px; padding: 0 var(--space-2); }
   @media (max-width: 639px) { .band { padding: var(--space-4) var(--space-1-5); } }
-  .tags-bottom { position: absolute; left: var(--space-2); bottom: var(--space-2); display: flex; gap: var(--space-1); }
+  .tags-bottom { position: absolute; left: var(--space-2); bottom: var(--space-2); right: var(--space-2); display: flex; flex-wrap: wrap-reverse; gap: var(--space-1); }
   .shot-photo .tags-bottom .tag { position: static; }
   .look-warm { filter: sepia(0.28) saturate(0.95) contrast(0.86) brightness(1.04); }
 </style>
@@ -133,6 +133,15 @@
 <div class="eg-block"><p class="eg caption">With edits</p>
 <article class="shot" data-state="undecided">
   <div class="shot-photo"><div class="photo"><svg class="look-warm" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-p1"/></svg></div><span class="tags-bottom"><span class="tag code-small">RAW+JPG</span><span class="tag code-small">Edited</span></span></div>
+  <div class="cap">
+    <div class="cap-row"><span class="shot-id code"><span class="shot-no">23</span><span class="shot-file">DSCF4128</span></span><span class="score code"><span class="caption">Score</span>88</span></div>
+    <div class="cap-row is-state"><span class="state caption" data-state="undecided"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Undecided</span><span class="rank caption">2 of 5</span></div>
+  </div>
+</article>
+</div>
+<div class="eg-block narrow"><p class="eg caption">With edits that can’t be shown: the plain photo</p>
+<article class="shot" data-state="undecided">
+  <div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-p1"/></svg></div><span class="tags-bottom"><span class="tag code-small">RAW+JPG</span><span class="tag code-small">Edit not shown</span></span></div>
   <div class="cap">
     <div class="cap-row"><span class="shot-id code"><span class="shot-no">23</span><span class="shot-file">DSCF4128</span></span><span class="score code"><span class="caption">Score</span>88</span></div>
     <div class="cap-row is-state"><span class="state caption" data-state="undecided"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Undecided</span><span class="rank caption">2 of 5</span></div>
