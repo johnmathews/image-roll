@@ -92,5 +92,4 @@ CI runs the checks among these on every push and pull request (`.github/workflow
 - **Environments:**
   - homelab guest: a Proxmox VM that upgrades itself within about 15 minutes of a green CI run on `main`, from 09:07 to 22:52 ([docs/self-upgrade.md](docs/self-upgrade.md)). It makes the catalogue's backup and runs the migration. The NAS disks under the dataset sleep from midnight to 09:00: test outside those hours.
     **A merge that changes anything in `deploy/` waits for a person** (§4 there). One that needs a new package, a new setting or a new RAW recipe and changes no file there adds a line to `deploy/by-hand.md`, so that the server stops and asks.
-    Until its first upgrade by the script (#122), it is upgraded by hand ([docs/runbook.md](docs/runbook.md) §3.1).
     Check: `readlink /opt/image-roll` on the guest names the commit, `GET /api/health` answers `"status": "ok"`, and `systemctl list-timers 'image-roll-*'` lists three timers.

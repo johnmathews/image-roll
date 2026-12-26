@@ -12,5 +12,6 @@ A merge that passes every test now reaches the server without anyone's hands ([s
 8. **`/api/health` never opens the catalogue,** so it says `ok` for a version that cannot read it. On the way back the script now makes the old version open it.
 9. **The app now says when a change is still being made** (`writes_in_progress` in its health answer), because it logs a request only when it has answered.
 10. **Fifty-eight faults put into the script on purpose** were each caught by a test. One was not at first: the test looked at the exit code, which is the same for "not now". An earlier count was wrong: two tests failed in every copy, changed or not, and seven faults were counted as caught because of them. Two of the seven were not caught, and have a test now. The run now begins with an unchanged copy, which has to pass.
-11. **The package on ghcr.io is private,** so the server cannot fetch it yet. The owner has to make it public.
-12. **Not tried:** the guest, a real card during an upgrade, Pushover, and the publishing workflow, which can only run on `main`.
+11. **The package on ghcr.io was private,** so the server could not fetch it. The owner made it public.
+12. **The first upgrade on the guest worked,** in 19 seconds with the app away for 3. A look at the result found 2,597 files of the libraries that belonged to the service user. `uv` links what it installs to root's store, and a trial that morning had given its own environment to the service user with `chown -R`, which changed the same files everywhere. The files matched their packages' checksums. They were given back to root, and a version now shares no file with any other install.
+13. **Not tried:** a real card during an upgrade, and going back on the guest.

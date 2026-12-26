@@ -394,11 +394,17 @@ class Server:
             # Root must not start this folder's Python once a package is in it: Python runs the
             # start-up files (.pth) of what is installed. uv starts it once, to look at it, so
             # there is one call, while the folder is empty. It unpacks wheels and runs nothing.
+            # uv links what it installs to its store. In root's own store, every other install on
+            # the server would share those files, and one that is given to the service user takes
+            # them along: the app could then change its own code. So the store is new and goes.
+            store = place / "store"
             self.run(
                 *("uv", "--no-config", "pip", "install", "--quiet", "--no-deps"),
+                *("--cache-dir", store),
                 *("--python", place / "bin" / "python", "--only-binary", ":all:"),
                 *("--require-hashes", "-r", wanted),
             )
+            shutil.rmtree(store)
             # The service user cannot write here, so Python could not keep what it compiles. The
             # system's own Python reads the files for it, without their start-up files (-S). A
             # file that does not compile is one that nothing imports.

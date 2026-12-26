@@ -77,6 +77,8 @@ The container image (`ghcr.io/johnmathews/image-roll`, [api.md](api.md) §8) hol
 
 A server that is set up for it upgrades itself, and sends a message when a release needs a person: [self-upgrade.md](self-upgrade.md). There, `/opt/image-roll` is a link to the version in use: never install into it. Upgrade by hand with `sudo image-roll-upgrade`, and read the numbered items below for what a release brings.
 
+To try something in an environment of its own on a server, install it with `uv pip install --link-mode copy`. Without that, `uv` links its files to root's store, and a `chown` of the trial changes the owner of the same files in every other install.
+
 On any other server:
 
 ```bash
