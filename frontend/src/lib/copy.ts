@@ -17,10 +17,11 @@ import type {
   FinishedPhotos,
   GroupKind,
   Preset,
-  PresetLimits,
   PresetEndPoints,
+  PresetLimits,
   PresetSliders,
   PresetState,
+  ReadyToEdit,
   RollState,
   RollSummary,
 } from '@/api/types'
@@ -353,6 +354,25 @@ export const header = {
     /** The same count once the roll is approved: what the approval did not keep. */
     rejected: 'rejected',
     videos: (n: number): string => (n === 1 ? 'video' : 'videos'),
+  },
+  /**
+   * What follows the figure of the kept photos that Edit opens at once: "of 17 ready to edit". At
+   * most one reason why the rest stands still, then the photos that failed. What a person has to put
+   * right goes first: the end of the quiet hours alone would change nothing then.
+   */
+  ready: ({ of, given_up: failed, waits_until: until, held_up_by: why }: ReadyToEdit): string => {
+    const still =
+      why !== null
+        ? ({
+            no_room: ', no room on the server for more',
+            program: ', a program on the server is missing or wrong',
+            not_started: ', the server hasn’t started on the rest',
+          }[why] ?? '')
+        : until !== null
+          ? `, more from ${clock(until)}`
+          : ''
+    const lost = failed > 0 ? `, ${thousands(failed)} couldn’t be prepared` : ''
+    return `of ${thousands(of)} ready to edit${still}${lost}`
   },
 } as const
 
@@ -819,23 +839,23 @@ export const finished = {
         ...(there === 0 || toCome(photos) > 0
           ? []
           : [`${there} other finished ${there === 1 ? 'photo is' : 'photos are'} in Immich.`]),
-        ...byItself(failures),
+        ...byItself(photos),
       ],
       ...(stuck.length === 0 ? {} : { closing: noHelp(stuck, n) }),
     }
   },
   /** The service that makes them does not come. The server's sentences, and what is safe. */
-  notStarted: (
-    { message, hint }: { message: string; hint: string },
-    originalsInImmich: boolean,
-  ): ErrorCopy => ({
-    failed: message,
-    items: [
-      `The originals are ${originalsInImmich ? 'in Immich and ' : ''}in the library.`,
-      'The edits are kept.',
-    ],
-    hint,
-  }),
+  notStarted: ({ message, hint }: { message: string; hint: string }, on: FailedOn): ErrorCopy => {
+    const originals = whereOriginalsAre(on, new Set())
+    return {
+      failed: message,
+      items: [
+        ...(originals === null ? [] : [`The originals ${originals}.`]),
+        'The edits are kept.',
+      ],
+      hint,
+    }
+  },
   retry: 'Try again',
   retrying: 'Trying again…',
   /** The toast after the press. It is one sentence. */
@@ -880,14 +900,17 @@ function whereOriginalsAre(
   return places.length === 0 ? null : `are ${places.join(' and ')}`
 }
 
-/** Which ones the server tries again with nobody's help, and from when. */
-function byItself(failures: readonly FinishedPhotoFailure[]): string[] {
+/** Which ones the server tries again with nobody's help, and from when: not in the quiet hours. */
+function byItself({ failures, waits_until: until }: FinishedPhotos): string[] {
   const times = failures.flatMap(({ next_try_at: at }) => (at === null ? [] : [Date.parse(at)]))
   if (times.length === 0) return []
   const n = times.length
   const which =
     failures.length === 1 ? 'it' : n === failures.length ? 'them' : `${thousands(n)} of them`
   const next = Math.min(...times)
+  if (until !== null && Date.parse(until) >= next) {
+    return [`The server tries ${which} again by itself, after ${clock(until)}.`]
+  }
   if (next <= Date.now()) return [`The server tries ${which} again by itself, with its next run.`]
   const at = new Date(next).toISOString()
   const day = localDay(at)
@@ -898,10 +921,8 @@ function byItself(failures: readonly FinishedPhotoFailure[]): string[] {
 /** For those that Try again leaves as they are: their reasons say what helps. */
 function noHelp(stuck: readonly FinishedPhotoFailure[], all: number): string {
   const one = stuck.length === 1
-  const reason = `${one ? 'Its reason says' : 'Their reasons say'} what does.`
-  return stuck.length === all
-    ? `Another try doesn’t help. ${reason}`
-    : `Another try doesn’t help ${named(stuck.map((each) => each.name))}. ${reason}`
+  const which = stuck.length === all ? '' : ` ${named(stuck.map((each) => each.name))}`
+  return `Trying again won’t help${which}. The ${one ? 'reason below says' : 'reasons below say'} what will.`
 }
 
 /**
@@ -1427,6 +1448,9 @@ export const edit = {
 
   toast: {
     saved: (name: string): string => `Saved the edits on ${name}.`,
+    /** The server had it so already: another tab saved the same, say. */
+    alreadySaved: (name: string, edited: boolean): string =>
+      `${name} already had ${edited ? 'these' : 'no'} edits.`,
     undone: (name: string, edited: boolean): string =>
       `Undone. ${name} has ${edited ? 'its earlier edits' : 'no edits'} again.`,
     discarded: (n: number, name: string): string => `Discarded ${count(n, 'change')} on ${name}.`,

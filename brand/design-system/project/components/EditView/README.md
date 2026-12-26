@@ -11,7 +11,7 @@ The Edit view: one photo with its preset, its tones and its crop, on a screen of
 
 - At the left "Cancel" with Esc, a quiet Button. At the right what is not saved, in `caption`, and "Save edits" with ⏎, the one primary Button.
 - **What is not saved:** "No changes" in `ink-secondary`, "1 change not saved" or "3 changes not saved" in `ink`. The preset is one change, each slider one, the black point one, the white point one, the whole curve with its points and ends one, and the crop with Straighten, Vertical and Horizontal one.
-- "Save edits" stays on with nothing changed. Then it goes back, as Cancel does, with no toast.
+- "Save edits" stays on with nothing changed. Then it goes back, as Cancel does, with no toast. A crop of the whole photo on a shot with one file is no change. When the server had the edits already, the Toast says "DSCF4133 already had these edits." and has no Undo.
 
 ### The stage
 

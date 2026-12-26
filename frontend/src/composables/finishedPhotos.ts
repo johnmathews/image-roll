@@ -3,11 +3,10 @@
  * the failed ones again (docs/frontend.md §12.1, docs/api.md §4.22).
  *
  * It asks only while the server can get further with nobody's help: while a photo is being made or
- * waits. In the quiet hours it does not ask at all, for a question wakes the disks: `waits_until`
- * says when they end, and the next question is after that. A failed photo starts no questions of its
- * own. The server tries some of them again, after a quarter of an hour or after a day, and says of
- * none whether the quiet hours are on. A tab in the background asks nothing either. The roll is read
- * again when the reader comes back to it.
+ * waits, and, slowly, once a failed one is to be tried again. In the quiet hours it does not ask at
+ * all, for a question wakes the disks: `waits_until` says when they end, and the next question is
+ * after that. A tab in the background asks nothing either. The roll is read again when the reader
+ * comes back to it.
  */
 import { type Ref, computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
@@ -16,22 +15,32 @@ import type { FinishedPhotos } from '@/api/types'
 import * as copy from '@/lib/copy'
 import type { ErrorCopy } from '@/lib/copy'
 import { serverSays } from '@/lib/failures'
+import { awakeFrom } from '@/lib/quietHours'
 import { useRollsStore } from '@/stores/rolls'
 import { useSheetStore } from '@/stores/sheet'
 
-/** How long to wait between two questions, in milliseconds. One photo takes a minute or more. */
-export const POLL_MS = { making: 5_000, waiting: 20_000 } as const
-/** After the quiet hours, so that the server's clock has passed them too, and its work has begun. */
-export const AFTER_QUIET_MS = 60_000
+/** A timer holds no more than 24 days. */
+const LONGEST_MS = 24 * 3_600_000
 
-/** How long until the server is asked again. Null when nothing changes by itself. */
+/** How long to wait between two questions, in milliseconds. One photo takes a minute or more. */
+export const POLL_MS = { making: 5_000, waiting: 20_000, failed: 60_000 } as const
+
+/**
+ * When the server is asked again, after an answer that came at `now`. Null when nothing changes by
+ * itself. A failed photo is asked about a minute after the server tries it, and each minute from
+ * then on.
+ */
 export function nextQuestion(photos: FinishedPhotos | null, now: number): number | null {
-  if (photos === null || copy.toCome(photos) === 0) return null
-  if (photos.waits_until !== null) {
-    const from = Date.parse(photos.waits_until) + AFTER_QUIET_MS
-    if (from > now) return from - now
+  if (photos === null) return null
+  const awake = awakeFrom(photos.waits_until, now) ?? now
+  if (copy.toCome(photos) > 0) {
+    return Math.max(awake, now + (photos.making > 0 ? POLL_MS.making : POLL_MS.waiting))
   }
-  return photos.making > 0 ? POLL_MS.making : POLL_MS.waiting
+  const again = photos.failures.flatMap(({ next_try_at: at }) =>
+    at === null ? [] : [Date.parse(at)],
+  )
+  if (again.length === 0) return null
+  return Math.max(awake, now + POLL_MS.failed, Math.min(...again) + POLL_MS.failed)
 }
 
 export interface FollowedPhotos {
@@ -61,17 +70,22 @@ export function useFinishedPhotos(): FollowedPhotos {
   let visit = 0
   let gone = false
   let asking = false
+  /** When to ask next, by the clock on the wall. */
+  let due: number | null = null
 
+  /** The server answered, or did not: sets the next question. */
   function schedule(): void {
+    due = nextQuestion(photos.value, Date.now())
+    start()
+  }
+  function start(): void {
     clearTimeout(timer)
-    if (gone || left.value || asking || retrying.value || document.hidden) return
-    const wait = nextQuestion(photos.value, Date.now())
-    if (wait !== null) timer = setTimeout(onTime, wait)
+    if (gone || left.value || asking || retrying.value || document.hidden || due === null) return
+    timer = setTimeout(onTime, Math.min(due - Date.now(), LONGEST_MS))
   }
   /** A timer runs early or late when the computer slept, so the clock on the wall decides. */
   function onTime(): void {
-    const wait = nextQuestion(photos.value, Date.now())
-    if (wait !== null && wait > POLL_MS.waiting) schedule()
+    if (due !== null && Date.now() < due) start()
     else void ask()
   }
 
@@ -144,7 +158,6 @@ export function useFinishedPhotos(): FollowedPhotos {
       visit += 1
       left.value = false
       said.value = ''
-      failure.value = null
       retrying.value = false
     },
   )
@@ -152,10 +165,9 @@ export function useFinishedPhotos(): FollowedPhotos {
   /** Back in this tab: a failed photo may have been tried again since, and others made. */
   function onVisible(): void {
     if (document.hidden) return clearTimeout(timer)
-    const now = photos.value
-    if (now === null || left.value) return
-    if (copy.toCome(now) > 0) onTime()
-    else if (now.failures.some((each) => each.next_try_at !== null)) void ask()
+    if (due === null || left.value) return
+    if (photos.value?.waits_until) onTime()
+    else void ask()
   }
 
   onMounted(() => {

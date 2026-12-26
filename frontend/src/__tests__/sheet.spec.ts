@@ -1428,6 +1428,63 @@ describe('the edits of the kept shots', () => {
     expect(sheet.approval.failed).toEqual(copy.errors.approvalEditsChanged)
   })
 
+  describe('that waited for the disk', () => {
+    const DISK = { shot_id: 4, name: 'DEMO0004', kind: 'disk', reason: 'No disk.' } as const
+    const approved = () => {
+      const { roll } = edited([4], [4])
+      return { roll: { ...roll, state: 'approved', reviewable: false } }
+    }
+
+    it('are approved with the same press once the disk works, for nothing else changed', async () => {
+      const sheet = await loaded(without(edited([4], [4]), DISK))
+      sheet.beginApprove()
+      fake.getRoll.mockResolvedValue(edited([4], [4]))
+      fake.approve.mockResolvedValue(approved())
+      await sheet.confirmApprove()
+      expect(sheet.approval.failed).toBeNull()
+      expect(fake.approve).toHaveBeenCalledTimes(1)
+    })
+
+    it('keep the confirm step open when the roll is read again meanwhile', async () => {
+      const sheet = await loaded(without(edited([4], [4]), DISK))
+      sheet.beginApprove()
+      fake.getRoll.mockResolvedValue(edited([4], [4]))
+      await sheet.refresh()
+      expect(sheet.approval.step).toBe('confirming')
+    })
+
+    it.each<[string, RollDetail]>([
+      ['its preset turns out to be gone', without(edited([3, 4], [3, 4]), GONE)],
+      ['another photo waits for it', without(edited([3, 4], [3, 4]), { ...DISK, shot_id: 3 })],
+      ['its edits are gone', edited([3, 4], [3])],
+    ])('are not when %s, for nobody has read that', async (_, now) => {
+      const sheet = await loaded(without(edited([3, 4], [3, 4]), DISK))
+      sheet.beginApprove()
+      fake.getRoll.mockResolvedValue(now)
+      fake.getShot.mockResolvedValue({ edit: null })
+      await sheet.confirmApprove()
+      expect(fake.approve).not.toHaveBeenCalled()
+      expect(sheet.approval.failed).toEqual(copy.errors.approvalEditsChanged)
+    })
+  })
+
+  it.each<[string, Partial<UndoResult>]>([
+    [
+      'brings back the keep of an edited shot',
+      { restored: [{ shot_id: 4, from: 'undecided', to: 'keep' }] },
+    ],
+    ['puts a kept shot’s edit back', { restored: [], edit: { shot_id: 7, edited: true } }],
+  ])('reads the roll again when Undo %s', async (_, its) => {
+    const roll = edited([7], [4])
+    roll.roll.undoable = 1
+    const sheet = await loaded(roll)
+    fake.undo.mockResolvedValue(undone({ ...its, counts: roll.roll.counts }))
+    fake.getRoll.mockClear()
+    await sheet.undo()
+    await flush()
+    expect(fake.getRoll).toHaveBeenCalledTimes(1)
+  })
+
   it('cancels the step when the edits changed, and not when a preset’s name comes', async () => {
     fake.getShot.mockResolvedValue({ edit: { document: { preset: 'Warm evening' } } })
     const sheet = await loaded(without(edited([4], [4]), GONE))

@@ -5,14 +5,17 @@ import { type VueWrapper, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { ApiError } from '@/api/client'
 import type { FinishedPhotoFailure, FinishedPhotos, RollHead } from '@/api/types'
 import ApproveRoll from '@/components/ApproveRoll.vue'
 import FinishedPhotosMessages from '@/components/FinishedPhotosMessages.vue'
-import { AFTER_QUIET_MS, POLL_MS, useFinishedPhotos } from '@/composables/finishedPhotos'
+import { POLL_MS, useFinishedPhotos } from '@/composables/finishedPhotos'
 import * as copy from '@/lib/copy'
+import { AFTER_QUIET_MS } from '@/lib/quietHours'
 import { useSheetStore } from '@/stores/sheet'
+import SheetView from '@/views/SheetView.vue'
 
 import { demoRoll, rollHead } from './fixtures'
 
@@ -270,6 +273,16 @@ describe('the message for failed photos', () => {
     else expect(items.at(-1)).toMatch(/after .*27.*14:15\.$/)
   })
 
+  it('names the end of the quiet hours, before which nothing is tried', () => {
+    const past = failure({ next_try_at: '2026-12-26T11:00:00Z' })
+    expect(says({ failures: [past], waits_until: QUIET }).items.at(-1)).toBe(
+      'The server tries it again by itself, after 09:00.',
+    )
+    // One whose time comes later waits for that.
+    const later = failure({ next_try_at: '2026-12-27T11:00:00Z' })
+    expect(says({ failures: [later], waits_until: QUIET }).items.at(-1)).toMatch(/12:00\.$/)
+  })
+
   it('says of two of three when the first is tried again', () => {
     const failures = [
       failure({ id: 1, next_try_at: '2026-12-26T16:15:00Z' }),
@@ -284,10 +297,10 @@ describe('the message for failed photos', () => {
   it('says when another try doesn’t help', () => {
     const stuck = failure({ kind: 'preset_gone', can_retry: false })
     expect(says({ failures: [stuck] }).closing).toBe(
-      'Another try doesn’t help. Its reason says what does.',
+      'Trying again won’t help. The reason below says what will.',
     )
     expect(says({ failures: [stuck, failure({ id: 2 })] }).closing).toBe(
-      'Another try doesn’t help DEMO0003. Its reason says what does.',
+      'Trying again won’t help DEMO0003. The reason below says what will.',
     )
   })
 
@@ -317,7 +330,7 @@ describe('the message for failed photos', () => {
   it('has no button when it can’t help any of them', () => {
     const its = message({ failures: [failure({ kind: 'recipe', can_retry: false })] })
     expect(its.find('#finished-photos-retry').exists()).toBe(false)
-    expect(its.text()).toContain('Another try doesn’t help. Its reason says what does.')
+    expect(its.text()).toContain('Trying again won’t help. The reason below says what will.')
   })
 
   it('shows 10, counts the rest and puts focus on the first new one', async () => {
@@ -338,6 +351,48 @@ describe('the message for failed photos', () => {
     )
     expect(button.text()).toBe('Trying again…')
     expect(button.attributes('aria-busy')).toBe('true')
+  })
+
+  const LEFT_OUT = (path: string): Partial<RollHead> => ({
+    not_in_immich: { count: 1, files: [{ path, library_path: null, reason: 'discarded' }] },
+  })
+  it.each<[string, string, string]>([
+    ['the shot’s own file', 'DCIM/100DEMO/DEMO0003', 'DCIM/100DEMO/DEMO0003.JPG'],
+    [
+      'a file of a shot whose name another one has too',
+      'DCIM/100DEMO/DEMO0003~2',
+      'DCIM/100DEMO/DEMO0003.JPG',
+    ],
+    ['its sidecar', 'DCIM/100DEMO/DEMO0003', 'DCIM/100DEMO/DEMO0003.RAF.xmp'],
+    [
+      'a Live Photo’s video with a name of its own',
+      'DCIM/100DEMO/DEMO0003',
+      'DCIM/101DEMO/CLIP0001.MOV',
+    ],
+  ])('claims no originals in Immich when it left out %s', (_, shot_key, path) => {
+    const failures = [failure({ shot_key })]
+    expect(message({ failures }).text()).toContain(
+      'Its originals are in Immich and in the library.',
+    )
+    const text = message({ failures }, { roll: closed(null, LEFT_OUT(path)) }).text()
+    expect(text).toContain('Its originals are in the library.')
+  })
+
+  it.each<[string, Partial<RollHead>, string | null]>([
+    ['closed', {}, 'The originals are in Immich and in the library.'],
+    ['closed with a file left out', LEFT_OUT('DEMO0009.MOV'), 'The originals are in the library.'],
+    ['uploaded', { state: 'uploaded', closed: false }, 'The originals are in Immich.'],
+    ['approved', { state: 'approved', closed: false }, 'The originals go to Immich all the same.'],
+    [
+      'uploaded with a file left out',
+      { state: 'uploaded', closed: false, ...LEFT_OUT('DEMO0009.MOV') },
+      null,
+    ],
+  ])('says where the originals are when nobody makes them and the roll is %s', (_, its, says) => {
+    const items = message({ waiting: 4, not_started: NOT_STARTED }, { roll: closed(null, its) })
+      .findAll('#finished-photos-not-started :is(li, [data-part="fact"])')
+      .map((each) => each.text())
+    expect(items).toEqual([...(says === null ? [] : [says]), 'The edits are kept.'])
   })
 
   it('says it when the service does not come, in the server’s words', () => {
@@ -404,7 +459,7 @@ describe('following them', () => {
   it.each<[string, FinishedPhotos | null]>([
     ['no finished photo', null],
     ['all in Immich', photos({ in_immich: 4 })],
-    ['only failed ones', photos({ failures: [failure({ next_try_at: '2026-12-26T12:01:00Z' })] })],
+    ['only failed ones that stay', photos({ failures: [failure()] })],
   ])('asks nothing with %s', async (_, its) => {
     await open(its)
     await wait(24 * HOUR)
@@ -425,6 +480,142 @@ describe('following them', () => {
 
     await wait(AFTER_QUIET_MS)
     expect(fake.listRolls).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks a minute after a failed one is tried again, and slowly from then on', async () => {
+    const failures = [
+      failure({ id: 1, next_try_at: '2026-12-26T16:00:00Z' }),
+      failure({ id: 2, next_try_at: '2026-12-26T12:15:00Z' }),
+      failure({ id: 3 }),
+    ]
+    const { sheet } = await open(photos({ failures }))
+    answers(photos({ failures }))
+    await wait(16 * 60_000 - 1)
+    expect(fake.listRolls).not.toHaveBeenCalled()
+    await wait(1)
+    expect(fake.listRolls).toHaveBeenCalledTimes(1)
+    await wait(POLL_MS.failed - 1)
+    expect(fake.listRolls).toHaveBeenCalledTimes(1)
+    answers(photos({ in_immich: 1, failures: [failure()] }))
+    await wait(1)
+    expect(sheet.roll?.finished_photos?.in_immich).toBe(1)
+    await wait(24 * HOUR)
+    expect(fake.listRolls).toHaveBeenCalledTimes(2)
+  })
+
+  it('waits for the end of the quiet hours with a failed one too, on the way back as well', async () => {
+    vi.setSystemTime(new Date('2026-12-27T01:00:00+01:00'))
+    const failures = [failure({ next_try_at: '2026-12-26T23:30:00Z' })]
+    await open(photos({ failures, waits_until: QUIET }))
+    answers(photos({ in_immich: 1 }))
+    await wait(4 * HOUR)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await wait(4 * HOUR + AFTER_QUIET_MS - 1)
+    expect(fake.listRolls).not.toHaveBeenCalled()
+    await wait(1)
+    expect(fake.listRolls).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks four times an hour when the browser’s clock is ahead of the server’s', async () => {
+    vi.setSystemTime(new Date('2026-12-27T09:30:00+01:00'))
+    const its = photos({ waiting: 1, waits_until: QUIET })
+    await open(its)
+    // Each answer is a new object, as from the server.
+    fake.listRolls.mockImplementation(async () => [closed({ ...its })])
+    await wait(HOUR)
+    expect(fake.listRolls).toHaveBeenCalledTimes(4)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(fake.listRolls).toHaveBeenCalledTimes(4)
+  })
+
+  /** The next question to the server stays out until `answer` is called. */
+  const slowly = (): ((its: FinishedPhotos) => Promise<void>) => {
+    let done!: (value: unknown) => void
+    fake.listRolls.mockReturnValueOnce(new Promise((resolve) => (done = resolve)))
+    return async (its) => {
+      done([closed(its)])
+      await flushPromises()
+    }
+  }
+
+  it('drops an answer that is older than what is on screen', async () => {
+    const { sheet } = await open(photos({ in_immich: 1, making: 1, waiting: 1 }))
+    const answer = slowly()
+    await wait(POLL_MS.making)
+    const newer = demoRoll()
+    newer.roll = closed(photos({ in_immich: 2, making: 1 }))
+    fake.getRoll.mockResolvedValue(newer)
+    await sheet.refresh()
+    await answer(photos({ in_immich: 1, making: 1, waiting: 1 }))
+    expect(sheet.roll?.finished_photos?.in_immich).toBe(2)
+  })
+
+  it('has one question out at a time', async () => {
+    await open(photos({ making: 1 }))
+    const answer = slowly()
+    await wait(POLL_MS.making)
+    hidden = true
+    document.dispatchEvent(new Event('visibilitychange'))
+    hidden = false
+    document.dispatchEvent(new Event('visibilitychange'))
+    await wait(HOUR)
+    expect(fake.listRolls).toHaveBeenCalledTimes(1)
+    answers(photos({ making: 1 }))
+    await answer(photos({ making: 1 }))
+    await wait(POLL_MS.making)
+    expect(fake.listRolls).toHaveBeenCalledTimes(2)
+  })
+
+  describe('another roll', () => {
+    const OTHER = '2026-12-12_demo_02'
+    async function goTo(sheet: ReturnType<typeof useSheetStore>, its: FinishedPhotos) {
+      const detail = demoRoll()
+      detail.roll = closed(its, { name: OTHER })
+      fake.getRoll.mockResolvedValue(detail)
+      await sheet.load(OTHER)
+      await flushPromises()
+    }
+
+    it('starts anew: nothing of the one before is said of it', async () => {
+      const { sheet, followed } = await open(photos({ in_immich: 3, making: 1 }))
+      answers(photos({ in_immich: 4 }))
+      await wait(POLL_MS.making)
+      expect(followed.said.value).not.toBe('')
+      fake.retryFinishedPhotos.mockRejectedValue(new ApiError(0, 'unreachable', 'No answer.'))
+      sheet.takeProgress({ finished_photos: photos({ failures: [failure()] }) })
+      await followed.retry()
+      expect(followed.failure.value).not.toBeNull()
+
+      await goTo(sheet, photos({ failures: [failure()] }))
+      expect(followed.said.value).toBe('')
+      expect(followed.failure.value).toBeNull()
+    })
+
+    it('is followed, also after one that left the list', async () => {
+      const { sheet, followed } = await open(photos({ making: 1 }))
+      fake.listRolls.mockResolvedValue([])
+      await wait(POLL_MS.making)
+      expect(followed.left.value).toBe(true)
+      await goTo(sheet, photos({ making: 1 }))
+      expect(followed.left.value).toBe(false)
+      fake.listRolls.mockResolvedValue([closed(photos({ in_immich: 1 }), { name: OTHER })])
+      await wait(POLL_MS.making)
+      expect(sheet.roll?.finished_photos?.in_immich).toBe(1)
+    })
+
+    it('is not told what a press on the one before did', async () => {
+      const { sheet, followed } = await open(photos({ failures: [failure()] }))
+      let done!: (value: unknown) => void
+      fake.retryFinishedPhotos.mockReturnValue(new Promise((resolve) => (done = resolve)))
+      const pressed = followed.retry()
+      await goTo(sheet, photos({ in_immich: 7 }))
+      expect(followed.retrying.value).toBe(false)
+      done({ roll: ROLL, retried: 1, finished_photos: photos({ waiting: 1 }) })
+      await pressed
+      expect(sheet.roll?.finished_photos?.in_immich).toBe(7)
+      expect(sheet.toast).toBeNull()
+    })
   })
 
   it('goes by the clock when the computer slept and the timer comes early', async () => {
@@ -513,6 +704,31 @@ describe('following them', () => {
     expect(fake.listRolls).toHaveBeenCalledTimes(1)
   })
 
+  it('tells the header that the roll left the list, so its line stops promising', async () => {
+    const detail = demoRoll()
+    detail.roll = closed(photos({ in_immich: 3, making: 1 }))
+    fake.getRoll.mockResolvedValue(detail)
+    fake.listRolls.mockResolvedValue([detail.roll])
+    const Blank = defineComponent({ template: '<div />' })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/rolls', name: 'rolls', component: Blank },
+        { path: '/rolls/:name', name: 'sheet', component: Blank },
+        { path: '/rolls/:name/shots/:id', name: 'shot', component: Blank },
+      ],
+    })
+    await router.push(`/rolls/${ROLL}`)
+    const page = mount(SheetView, { props: { name: ROLL }, global: { plugins: [router] } })
+    mounted.push(page)
+    await flushPromises()
+    fake.listRolls.mockResolvedValue([])
+    await wait(POLL_MS.making)
+    expect(page.get('#finished-photos-line').text()).toContain(
+      'when the server took this roll off its list',
+    )
+  })
+
   describe('try again', () => {
     const FAILED = photos({ in_immich: 3, failures: [failure()] })
 
@@ -536,7 +752,7 @@ describe('following them', () => {
       expect(fake.listRolls).toHaveBeenCalledTimes(1)
     })
 
-    it.each<[string, ApiError, Partial<copy.ErrorCopy>]>([
+    it.each<[string, ApiError, Partial<copy.ErrorCopy>, number]>([
       [
         'is away',
         new ApiError(0, 'unreachable', 'No answer.'),
@@ -544,24 +760,29 @@ describe('following them', () => {
           failed: 'No photo was tried again.',
           closing: 'Check that image-roll is running on the server, then try again.',
         },
+        0,
       ],
       [
         'refuses',
         new ApiError(503, 'catalogue_busy', 'The catalogue is in use.'),
         { failed: 'No photo was tried again.', reason: 'The catalogue is in use.' },
+        0,
       ],
       [
         'answers too late',
         new ApiError(0, 'timeout', 'Too late.'),
         { failed: 'It isn’t known whether the server tries again.' },
+        1, // The roll says whether it does.
       ],
-    ])('says it when the server %s', async (_, error, says) => {
+    ])('says it when the server %s', async (_, error, says, asked) => {
       const { followed, sheet } = await open(FAILED)
       fake.listRolls.mockResolvedValue([closed(FAILED)])
       fake.retryFinishedPhotos.mockRejectedValue(error)
       await followed.retry()
       expect(followed.failure.value).toMatchObject(says)
       expect(followed.retrying.value).toBe(false)
+      await flushPromises()
+      expect(fake.listRolls).toHaveBeenCalledTimes(asked)
       expect(sheet.roll?.finished_photos?.failed).toBe(1)
     })
   })

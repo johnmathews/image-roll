@@ -29,20 +29,17 @@ const emit = defineEmits<{ retry: [] }>()
 const F = copy.finished
 const failures = computed(() => props.photos.failures)
 
-/** Whether Immich has the originals of every failed photo, as far as immich-go's log says. */
-const originalsInImmich = computed(() => {
-  const leftOut = new Set(
-    (props.roll.not_in_immich?.files ?? []).map(({ path }) => path.replace(/\.[^./]*$/, '')),
-  )
-  return failures.value.every(({ shot_key: key }) => !leftOut.has(key))
-})
+/**
+ * Where the originals are, as far as it is sure. The roll says which files immich-go left out of
+ * Immich, and not of which shots: two shots can have the same name, and the video of a Live Photo
+ * can have one of its own. So Immich has a photo's originals for sure when it has every file.
+ */
+const on = computed(() => ({
+  state: props.roll.state,
+  originalsInImmich: !props.roll.not_in_immich?.files.length,
+}))
 const failed = computed(() =>
-  failures.value.length === 0
-    ? null
-    : F.failed(props.photos, {
-        state: props.roll.state,
-        originalsInImmich: originalsInImmich.value,
-      }),
+  failures.value.length === 0 ? null : F.failed(props.photos, on.value),
 )
 const canRetry = computed(() => failures.value.some((each) => each.can_retry))
 
@@ -63,7 +60,7 @@ async function showAll(): Promise<void> {
   <InlineError
     v-if="photos.not_started"
     id="finished-photos-not-started"
-    :copy="F.notStarted(photos.not_started, !roll.not_in_immich?.files.length)"
+    :copy="F.notStarted(photos.not_started, on)"
   />
   <InlineError v-if="failed" id="finished-photos-failed" :copy="failed">
     <ul ref="list" class="grid w-full gap-1" data-part="finished-photos-failures">

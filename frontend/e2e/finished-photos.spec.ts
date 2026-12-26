@@ -1,8 +1,7 @@
 // W30: what becomes of the kept shots' edits, before and after the approval (docs/frontend.md §12.1),
 // from option A of brand/design-system/mockups/261226-finished-photos/. `image-roll demo-finished`
 // brings the demo roll to each state with a real approval, upload and close: only the photo that a
-// real server would make is made up. A server in its quiet hours says so of a photo that waits, so a
-// test that sees one wait takes both sentences.
+// real server would make is made up.
 import type { ChildProcess } from 'node:child_process'
 
 import type { Locator, Page } from '@playwright/test'
@@ -125,7 +124,7 @@ test('the line follows the photos while they are made, and moves neither focus n
   freshDemo,
   run,
 }) => {
-  run(freshDemo, 'demo-finished', 'making', '--seconds', '9')
+  run(freshDemo, 'demo-finished', 'making', '--seconds', '12')
   await expect.poll(async () => (await finished(freshDemo))?.making, { timeout: 15_000 }).toBe(1)
   await openSheet(page, freshDemo)
   await expect(line(page)).toHaveText(
@@ -134,6 +133,8 @@ test('the line follows the photos while they are made, and moves neither focus n
   await page.keyboard.press('l')
   const focused = await focusedId(page)
   const scrolled = await page.evaluate(() => window.scrollY)
+
+  await sound(page)
 
   await expect(line(page)).toHaveText('4 finished photos are in Immich.', { timeout: 15_000 })
   await expect(page.locator('[data-part="finished-photos-said"]')).toHaveText(
@@ -164,7 +165,7 @@ test('a failed photo says why, and Try again puts it back', async ({ page, fresh
   )
   await expect(failed(page)).toHaveCount(0)
   await expect(line(page)).toHaveText(
-    /^3 of 4 finished photos are in Immich\. The last one (is on its way|waits until 09:00, while the server’s disks sleep)\.$/,
+    '3 of 4 finished photos are in Immich. The last one is on its way.',
   )
   // The button went with its message, so focus is on the photo it was on.
   await expect(page.locator('[data-shot-id]:focus, [data-shot-id] :focus')).toHaveCount(1)
@@ -212,7 +213,7 @@ test('a photo that another try can’t help has no button, and says what does', 
   await imageRoll(freshDemo.root, ['demo-finished', 'stuck'])
   await openSheet(page, freshDemo)
   await expect(lines(failed(page)).last()).toHaveText(
-    'Another try doesn’t help. Its reason says what does.',
+    'Trying again won’t help. The reason below says what will.',
   )
   await expect(failed(page).locator('[data-part="finished-photo-reason"]')).toContainText('--retry')
   await expect(again(page)).toHaveCount(0)

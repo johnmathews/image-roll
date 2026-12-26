@@ -144,6 +144,20 @@ const sameEdits = (one: ApproveFigures, other: ApproveFigures): boolean => {
 }
 
 /**
+ * Whether the edits are as the reviewer read them. An edit that waited for the disk and does so no
+ * more is: the line gave it a finished photo all along. When it has another fault instead, or the
+ * edit is gone, they are not.
+ */
+const editsAsRead = (read: ApproveFigures, now: ApproveFigures): boolean => {
+  if (!read.edits) return sameEdits(read, now)
+  const still = new Set((now.edits?.unfinished ?? []).map(({ shotId }) => shotId))
+  const unfinished = read.edits.unfinished.filter(
+    ({ kind, shotId }) => kind !== 'disk' || still.has(shotId),
+  )
+  return sameEdits({ ...read, edits: { ...read.edits, unfinished } }, now)
+}
+
+/**
  * What becomes of the edits on the shots marked keep. `edited` on a shot says that an edit of it is
  * stored, and the server lists those that can't become a finished photo as things are. That list is
  * of the last read, so a shot that is no longer kept leaves it here.
@@ -936,7 +950,7 @@ export const useSheetStore = defineStore('sheet', () => {
     ([now, unsaved]) => {
       if (approval.step !== 'confirming' && approval.step !== 'confirmingNothing') return
       const same = noted !== null && sameFigures(now, noted) && unsaved === 0
-      if (same && sameEdits(now, noted!)) return
+      if (same && editsAsRead(noted!, now)) return
       leaveConfirm()
       approval.failed = same ? copy.errors.approvalEditsCancelled : copy.errors.approvalCancelled
     },
@@ -1000,7 +1014,7 @@ export const useSheetStore = defineStore('sheet', () => {
       detail.roll.retention_days,
       editsOf(serverShots, detail.roll.cannot_be_finished ?? [], presetOf.value),
     )
-    if (!sameEdits(confirmedFigures, nowFigures)) {
+    if (!editsAsRead(confirmedFigures, nowFigures)) {
       approval.failed = copy.errors.approvalEditsChanged
       return false
     }

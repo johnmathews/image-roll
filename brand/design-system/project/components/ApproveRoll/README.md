@@ -51,9 +51,9 @@ After the approval one more item follows the uploaded shots, and it changes in p
 
 **A failed photo** has an InlineError under the header, with what is safe as its facts, then a row for each photo: its name in `code-small`, and the server's reason in `caption` and `ink-secondary` beside it, or under it below 640px. Ten rows show, then "and 3 more" and "Show all 13 photos". Then the secondary Button "Try again".
 
-- "1 finished photo couldn’t be made." / "Its originals are in Immich and in the library." · "Its edits are kept." · "3 other finished photos are in Immich." The heading reads "isn’t in Immich" when sending it failed, and "is in Immich’s trash" when it was put there.
-- **The server tries again by itself:** one fact more, "The server tries it again by itself, after 14:15."
-- **Another try can't help:** no button for a press that would do nothing. The line after the list reads "Another try doesn’t help. Its reason says what does."
+- "1 finished photo couldn’t be made." / "Its originals are in Immich and in the library." · "Its edits are kept." · "3 other finished photos are in Immich." The heading reads "isn’t in Immich" when sending it failed, and "is in Immich’s trash" when it was put there. "In Immich" is said of the originals only when no file of the roll was left out, and before the upload they "go to Immich all the same".
+- **The server tries again by itself:** one fact more, "The server tries it again by itself, after 14:15." In the quiet hours it names their end when that is later: "after 09:00".
+- **Another try can't help:** no button for a press that would do nothing. The line after the list reads "Trying again won’t help. The reason below says what will."
 - **Try again** reads "Trying again…" with `aria-busy="true"` while it runs. Then the message goes and a Toast says "Put 1 finished photo back in the queue." A press that failed adds an InlineError: "No photo was tried again." / "The server didn’t answer." · "Nothing is lost."
 - **The server hasn't started on them:** an InlineError in the server's words, with what is safe and what to check. It has no button.
 
