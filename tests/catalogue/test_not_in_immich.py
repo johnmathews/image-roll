@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from image_roll.catalogue.models import Roll, RollState, Stage
+from image_roll.catalogue import store
+from image_roll.catalogue.models import REJECT_RETENTION, Roll, RollState, Stage
 from image_roll.catalogue.store import (
     ROLL_STATE_CHANGED,
     Catalogue,
@@ -21,7 +22,15 @@ from image_roll.catalogue.store import (
     UnknownFileError,
 )
 from image_roll.config import Settings
-from tests.catalogue.test_retention import NOT_KEPT, file_named, library_path, new_roll
+from tests.catalogue.test_retention import (
+    NOT_KEPT,
+    Clock,
+    archive,
+    file_named,
+    library_path,
+    new_roll,
+    sweep,
+)
 from tests.catalogue.test_store import snapshot
 
 ACTION = "upload_succeeded"
@@ -31,6 +40,13 @@ REASON = "discovered unknown file: useless file"
 @pytest.fixture
 def db_path(settings: Settings) -> Path:
     return settings.catalogue_db
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    clock = Clock()
+    monkeypatch.setattr(store, "_now", clock)
+    return clock
 
 
 @pytest.fixture
@@ -157,6 +173,32 @@ def test_the_mark_stays_through_the_archive_and_the_close(catalogue: Catalogue, 
     after = catalogue.get_file(also.id)
     assert (after.stage, after.not_in_immich) == (Stage.ARCHIVED, REASON)
     assert catalogue.get_roll_by_id(roll.id).state is RollState.CLOSED
+
+
+def test_a_retired_roll_still_says_which_file_immich_did_not_take_and_why(
+    clock: Clock, catalogue: Catalogue, roll: Roll
+) -> None:
+    """ADR-0049. The roll's rows go, and with them the only other place that says it."""
+    sent(catalogue, roll)
+    also = file_named(catalogue, roll, "also.jpg")
+    catalogue.record_upload(roll.id, {also.id: REASON}, actor="upload", action=ACTION)
+    archive(catalogue, roll)
+    catalogue.close_roll(roll.id, actor="close")
+    sweep(catalogue, clock.advance(REJECT_RETENTION))
+    files = catalogue.list_files(roll_id=roll.id)
+
+    catalogue.retire_roll(roll.id, actor="sweep")
+
+    found = catalogue.retired_copies(record.sha256 for record in files)
+    copies = {copy.rel_path: copy for each in found.values() for copy in each}
+    assert len(copies) == len(files) == 5
+    assert {str(path) for path, copy in copies.items() if copy.not_in_immich} == {
+        str(also.rel_path)
+    }
+    assert copies[also.rel_path].not_in_immich == REASON
+    assert copies[also.rel_path].library_path == library_path(also)
+    # Of the others it says that nothing was recorded against them, not that it is unknown.
+    assert all(copy.immich_recorded for copy in copies.values())
 
 
 # --- what it refuses ------------------------------------------------------------------------

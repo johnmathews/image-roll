@@ -1419,8 +1419,9 @@ class Catalogue:
         deleted (migration 0004).
 
         Kept: the roll's name, source, dates and counts, and for each file its
-        checksum, size, kind, format, path, fate and times. Lost: decisions, the
-        undo history, analysis results, file metadata and every other event.
+        checksum, size, kind, format, path, fate and times, and why Immich does
+        not hold it (ADR-0049). Lost: decisions, the undo history, analysis
+        results, file metadata and every other event.
         """
         _require_actor(actor)
         with self._transaction():
@@ -1580,8 +1581,8 @@ class Catalogue:
                 fate, fate_at = FileFate.REMOVED, moment
             self._connection.execute(
                 "INSERT INTO retired_files (retired_roll_id, rel_path, size, sha256, kind, "
-                "format, fate, library_path, set_aside_at, fate_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "format, fate, library_path, set_aside_at, fate_at, immich_recorded, "
+                "not_in_immich) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
                 (
                     roll.id,
                     str(record.rel_path),
@@ -1593,6 +1594,7 @@ class Catalogue:
                     None if record.library_path is None else str(record.library_path),
                     _optional_timestamp(record.set_aside_at),
                     _timestamp(fate_at),
+                    record.not_in_immich,
                 ),
             )
         # Children before parents: foreign keys are checked at each statement.
@@ -1627,10 +1629,11 @@ class Catalogue:
 
         A checksum no retired file has gets no entry. Each ``RetiredFile`` says
         whether the file was archived (and where under ``library/``) or deleted,
-        and when. With :meth:`catalogued_copies` this answers, for a card
-        inserted again, whether a checksum is known and what became of it. A
-        file with fate ``removed`` is here too, and it is not known: its roll
-        was backed out before anything was decided, so ingest imports it again.
+        and when, and which of the archived ones Immich does not hold (ADR-0049).
+        With :meth:`catalogued_copies` this answers, for a card inserted again,
+        whether a checksum is known and what became of it. A file with fate
+        ``removed`` is here too, and it is not known: its roll was backed out
+        before anything was decided, so ingest imports it again.
         """
         wanted = sorted(set(checksums))
         found: dict[str, list[RetiredFile]] = {}
@@ -3089,6 +3092,8 @@ def _retired_file(row: sqlite3.Row) -> RetiredFile:
         fate_at=datetime.fromisoformat(row["fate_at"]),
         library_path=_optional_path(row["library_path"]),
         set_aside_at=_optional_datetime(row["set_aside_at"]),
+        immich_recorded=row["immich_recorded"] is not None,
+        not_in_immich=row["not_in_immich"],
     )
 
 

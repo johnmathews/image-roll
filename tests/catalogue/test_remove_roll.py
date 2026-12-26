@@ -34,7 +34,7 @@ from image_roll.catalogue.store import (
     UnknownRollError,
 )
 from tests.catalogue.test_db import MOMENT, insert_file, insert_roll, insert_shot
-from tests.catalogue.test_migration_0004 import RETIRE_FILES, RETIRE_ROLL, finished_roll
+from tests.catalogue.test_migration_0004 import RETIRE_ROLL, finished_roll, retire_files
 from tests.catalogue.test_retention import (
     ROLL,
     START,
@@ -144,6 +144,7 @@ def test_remove_roll_takes_a_roll_under_review_out_of_the_live_tables(
                 format=record.format,
                 fate=FileFate.REMOVED,
                 fate_at=removed.retired_at,
+                immich_recorded=True,
             ),
         )
     assert catalogue.catalogued_copies(record.sha256 for record in files) == {}
@@ -350,7 +351,8 @@ REMOVE_ROLL = (
 )
 REMOVE_FILES = (
     "INSERT INTO retired_files (retired_roll_id, rel_path, size, sha256, kind, format, fate, "
-    f"fate_at) SELECT roll_id, rel_path, size, sha256, kind, format, 'removed', '{MOMENT}' "
+    "fate_at, immich_recorded) "
+    f"SELECT roll_id, rel_path, size, sha256, kind, format, 'removed', '{MOMENT}', 1 "
     "FROM files WHERE roll_id = ?"
 )
 
@@ -473,8 +475,9 @@ def test_a_removed_file_is_the_copy_of_an_inbox_file_row(
     connection.execute(f"UPDATE draft SET {change}")
     copy = (
         "INSERT INTO retired_files (retired_roll_id, rel_path, size, sha256, kind, format, "
-        "fate, library_path, set_aside_at, fate_at) SELECT retired_roll_id, rel_path, size, "
-        "sha256, kind, format, fate, library_path, set_aside_at, fate_at FROM draft"
+        "fate, library_path, set_aside_at, fate_at, immich_recorded, not_in_immich) "
+        "SELECT retired_roll_id, rel_path, size, sha256, kind, format, fate, library_path, "
+        "set_aside_at, fate_at, immich_recorded, not_in_immich FROM draft"
     )
 
     with pytest.raises(sqlite3.IntegrityError, match=r"copy of a file row|CHECK"):
@@ -491,7 +494,7 @@ def test_a_finished_rolls_file_is_never_recorded_as_removed(
 
     with pytest.raises(sqlite3.IntegrityError, match=r"copy of a file row|CHECK"):
         connection.execute(REMOVE_FILES, (roll,))
-    connection.execute(RETIRE_FILES, (roll,))
+    connection.execute(retire_files(connection), (roll,))
 
 
 @pytest.mark.parametrize(

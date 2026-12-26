@@ -566,7 +566,7 @@ The rules above every other:
 | 7 | Report what `_rejected/` holds that the catalogue does not list (§15.4), print the report and send the notification (§15.6) |
 
 1. A roll closed in phase 2 has its files set aside at that moment, so they are due 14 days later, never in the same run.
-2. A roll with nothing set aside (promoted with "keep everything", or with every shot marked keep) is closed in phase 2 and retired in phase 6 of the same run.
+2. A roll with nothing set aside (promoted with "keep everything", or with every shot marked keep) is closed in phase 2 and retired in phase 6 of the same run. The catalogue still says afterwards which of its files Immich did not take, and why ([catalogue.md](catalogue.md) §11.5).
 3. The close takes the library lock itself, one roll at a time. The sweep holds the lock from phase 3 to phase 6, so no archive, close or second sweep runs beside a deletion.
 4. If files are due and `_rejected/` itself is missing, the sweep stops and records nothing: a missing folder means an unmounted dataset.
 5. A cached file that cannot be removed in phase 6 does not stop the retirement. The report names it and the run exits 1. No later run tries again, so remove it by hand. A crash between the retirement and the clean-up leaves the roll's cache in place, and no later run removes it either.
