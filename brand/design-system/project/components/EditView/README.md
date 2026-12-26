@@ -60,17 +60,20 @@ The words follow the files that the shot has:
 | Preparing the RAW file | The JPG, with its crop | The PanelNotice of a wait on Preset, Light and Curve. The pictures are empty and the sliders off. "Crop photo" works |
 | Waiting for an analysis | The JPG, with its crop | The same, with the other roll's progress |
 | The RAW file failed | The JPG, with its crop | The PanelNotice of a failure with "Retry RAW file". Presets and tones stay off |
+| The server can't say how far the RAW file is | The JPG, with its crop | The wait at first. After three failures in a row or 10 seconds, the notice of the failure with the server's message and hint, or "The server didn’t answer.", and "Retry RAW file". It goes by itself when the server answers |
 | A saved preset or tone, and the RAW file is not ready | The JPG with the saved crop. Not the saved look: the JPG can't show it | The same notice with one more fact: "The saved edit is kept. It shows once the RAW file is ready." The controls show the saved values and are off, the chosen preset among them. "File" is the JPG, and "Preset" the saved one |
 | A saved preset or tone, and the RAW file failed | The same | The notice of the failure, with "The saved edit is kept. It can’t be shown now." The controls as above |
 | The JPG and the RAW file can't be lined up | The RAW file, with its preset and its tones | The PanelNotice "Check the crop", on every tab and in crop mode, while the RAW file is on show. All controls work. **Open:** the owner has not decided this one |
 | No RAW file | The JPG or the HEIC | "Preset" is "Off: no RAW file" and its tab says why. Tones and crop work |
 | A RAW file from another camera | The JPG, then the RAW file's plain render | "Preset" is "Off: another camera" and its tab says why, before the RAW file is ready too. The notice on Light and Curve then says "Tones wait. Crop works now.", for no preset waits |
 | A RAW file alone | The preview inside the RAW file, with its crop, until the RAW file is prepared | As preparing, then "None". "File" is the RAW file all along |
-| Showing the original | The camera's JPG, whole, with the line above it | "Show original" is pressed. The sliders keep the edits' values |
+| Showing the original | The camera's JPG, whole and in its own proportions, with the line above it. Nothing of the RAW file is under it | "Show original" is pressed. The sliders keep the edits' values |
 | Showing what is clipped | The grey picture of the ClippingControls | "Show clipping" is pressed |
 | Changes not saved | As edited | The head counts them |
-| Saving | As edited | "Saving…" with `aria-busy="true"` in the primary's place, at full colour. The controls rest until the server answers |
+| Saving | As edited | "Saving…" with `aria-busy="true"` in the primary's place, at full colour. The controls rest until the server answers. Cancel and Esc leave the view, from crop mode too, and the save goes on |
 | A save that failed | As edited | The PanelNotice of a failure at the top of every tab, crop mode included. Every change is still set, and "Save edits" tries again |
+| Another tab saved first | As edited | The same notice, with what happened. Nothing is written over in silence: a second "Save edits" puts these changes in the place of the other tab's |
+| A photo that the browser can't draw | The camera's JPG, whole, with "Showing the original, the camera’s JPG" above it, in crop mode too. The crop's frame is absent, for it would lie on a photo without the edits | The PanelNotice of a failure at the top of every tab, crop mode included, with "Try again". The controls keep their values and work, and "Save edits" saves them |
 
 - **While a saved edit can't be shown,** a crop can still change, and Save edits saves it with the saved preset and tones as they were. "Reset edits" works, and takes them off.
 - **Show original and Show clipping** are never on together: the one takes the other's place. Any change of the edits ends "Show original".
@@ -80,7 +83,8 @@ The words follow the files that the shot has:
 
 - **Save edits** goes back to where ⇧E was pressed, with the shot focused, and the Toast says "Saved the edits on DSCF4133." with Undo. Saving does not keep the shot.
 - **Cancel** goes back at once with nothing saved (mockup `261216-edit-view`, option 4A). The Toast says "Discarded 3 changes on DSCF4133.", and its Undo opens this view again with the changes. No dialog asks first.
-- **Reset edits** takes every edit off and stays in the view, with Undo. It is saved like any other change.
+- **A save that fails after the reader left** says so in the Toast, on whatever page they are on, with "Open edits". The edits are there again.
+- **Reset edits** takes every edit off and stays in the view, with Undo. In crop mode it stays in crop mode, and so does its Undo. It is saved like any other change.
 
 ## Keys
 
@@ -93,7 +97,7 @@ The words follow the files that the shot has:
 | A, O | | The next ratio, swap portrait and landscape |
 | ⌫ | The chosen slider back to 0, or to the preset's point | Reset the crop |
 | C, R, `\` | Show clipping, crop, show the original | |
-| Z, ⇧R | Undo, reset the edits | |
+| Z, ⇧R | Undo, reset the edits | Z takes back "Reset edits" while its Toast shows |
 | ⏎, Esc | Save, cancel | Apply, back |
 
 - The review's keys rest here: no shot is kept, rated or moved to. `?`, `/`, ⌘K and ⇧T work as everywhere.

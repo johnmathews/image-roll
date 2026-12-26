@@ -1,0 +1,192 @@
+// The picture of a photo with a saved edit (docs/api.md §4.5.1): on the tile, in the detail and in
+// the large view, and what stands in for it while the server makes it.
+import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { EditedPictures } from '@/api/types'
+import ShotTile from '@/components/ShotTile.vue'
+import { PATIENCE_MS, WAITS_MS } from '@/composables/shotPicture'
+import { editFiles } from '@/lib/edit'
+import { editRows } from '@/lib/editRows'
+
+import { edit, file, shotEdit } from './editFixtures'
+import { shot } from './fixtures'
+
+const EDITED: EditedPictures = {
+  thumb_url: '/api/shots/3/preview?size=thumb&edit=abc',
+  preview_url: '/api/shots/3/preview?size=preview&edit=abc',
+  problem: null,
+}
+const PLAIN = '/api/shots/3/preview?size=thumb'
+
+/** The pictures that the page asks for beside itself, and how each ends. */
+const asked: { src: string; onload: () => void; onerror: () => void }[] = []
+class FakeImage {
+  onload: () => void = () => {}
+  onerror: () => void = () => {}
+  #src = ''
+  get src(): string {
+    return this.#src
+  }
+  set src(to: string) {
+    this.#src = to
+    if (to !== '') asked.push(this)
+  }
+}
+
+const tile = (its = {}) =>
+  mount(ShotTile, { props: { shot: shot(3, its), focused: false, ranked: 3 } })
+const src = (wrapper: ReturnType<typeof tile>) => wrapper.get('img').attributes('src')
+
+enableAutoUnmount(afterEach)
+beforeEach(() => {
+  setActivePinia(createPinia())
+  vi.useFakeTimers()
+  vi.stubGlobal('Image', FakeImage)
+  asked.length = 0
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('a tile of a photo with an edit', () => {
+  /** Each test has an address of its own: one that came once is known to be there. */
+  let made = 0
+  const edited = () => {
+    made += 1
+    return { ...EDITED, thumb_url: `${EDITED.thumb_url}${made}` }
+  }
+
+  it('shows the edited picture with its tag, and says so in its name', async () => {
+    const pictures = edited()
+    const wrapper = tile({ edited: true, edited_pictures: pictures })
+    expect(wrapper.get('[data-tag="edited"]').text()).toBe('Edited')
+    expect(wrapper.get('article').attributes('aria-label')).toMatch(/, edited/)
+    // One that is there comes at once, so no plain photo flashes before it.
+    expect(src(wrapper)).toBeUndefined()
+    asked[0]!.onload()
+    await wrapper.vm.$nextTick()
+    expect(src(wrapper)).toBe(pictures.thumb_url)
+    // Drawn anew, it asks no more.
+    expect(src(tile({ edited: true, edited_pictures: pictures }))).toBe(pictures.thumb_url)
+    expect(asked).toHaveLength(1)
+  })
+
+  it('shows the photo as it is without one, and from a server that says nothing of it', () => {
+    const wrapper = tile()
+    expect(src(wrapper)).toBe(PLAIN)
+    expect(asked).toHaveLength(0)
+    expect(wrapper.find('[data-tag="edited"]').exists()).toBe(false)
+    expect(wrapper.get('article').attributes('aria-label')).not.toMatch(/edited/)
+  })
+
+  it('shows the photo as it is while the server makes it, and asks on with longer waits', async () => {
+    const pictures = edited()
+    const wrapper = tile({ edited: true, edited_pictures: pictures })
+    vi.advanceTimersByTime(PATIENCE_MS)
+    await wrapper.vm.$nextTick()
+    expect(src(wrapper)).toBe(PLAIN)
+    expect(wrapper.find('[data-tag="edited"]').exists()).toBe(true)
+
+    for (const wait of [...WAITS_MS, WAITS_MS.at(-1)!, WAITS_MS.at(-1)!]) {
+      const before = asked.length
+      asked.at(-1)!.onerror()
+      vi.advanceTimersByTime(wait - 1)
+      expect(asked).toHaveLength(before)
+      vi.advanceTimersByTime(1)
+      expect(asked).toHaveLength(before + 1)
+    }
+    asked.at(-1)!.onload()
+    await wrapper.vm.$nextTick()
+    expect(src(wrapper)).toBe(pictures.thumb_url)
+  })
+
+  it('starts afresh with another edit', async () => {
+    const wrapper = tile({ edited: true, edited_pictures: edited() })
+    asked[0]!.onerror()
+    const other = edited()
+    await wrapper.setProps({ shot: shot(3, { edited: true, edited_pictures: other }) })
+    expect(asked.at(-1)!.src).toBe(other.thumb_url)
+    vi.advanceTimersByTime(60_000)
+    expect(asked).toHaveLength(2)
+  })
+
+  it('asks for two at a time, so the other requests have their connections', () => {
+    const tiles = [1, 2, 3, 4].map(() => tile({ edited: true, edited_pictures: edited() }))
+    expect(asked).toHaveLength(2)
+    asked[0]!.onload()
+    expect(asked).toHaveLength(3)
+    asked[1]!.onerror()
+    expect(asked).toHaveLength(4)
+    for (const each of tiles) each.unmount()
+  })
+
+  it('asks no more once it is gone', () => {
+    const wrapper = tile({ edited: true, edited_pictures: edited() })
+    asked[0]!.onerror()
+    wrapper.unmount()
+    vi.advanceTimersByTime(60_000)
+    expect(asked).toHaveLength(1)
+  })
+
+  it('asks only while the photo is in view', () => {
+    let see: (now: boolean) => void = () => {}
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(tell: (seen: { isIntersecting: boolean }[]) => void) {
+          see = (now) => tell([{ isIntersecting: now }])
+        }
+        observe = (): void => {}
+        disconnect = (): void => {}
+      },
+    )
+    const wrapper = tile({ edited: true, edited_pictures: edited() })
+    expect(asked).toHaveLength(0)
+    see(true)
+    expect(asked).toHaveLength(1)
+    asked[0]!.onerror()
+    see(false)
+    vi.advanceTimersByTime(60_000)
+    expect(asked).toHaveLength(1)
+    see(true)
+    expect(asked).toHaveLength(2)
+    wrapper.unmount()
+  })
+})
+
+describe('the list of edits in the shot detail', () => {
+  const FILES = editFiles([file(1, 'rendered', 'jpeg', 'a.JPG'), file(2, 'raw', 'dng', 'a.DNG')])
+  const rows = (some: Parameters<typeof edit>[0]) =>
+    editRows(shotEdit({ document: edit(some) }), FILES).map((row) => [row.name, row.value])
+
+  it('has only what is set', () => {
+    expect(rows({})).toEqual([])
+    expect(rows({ exposure: 7, shadows: -12 })).toEqual([
+      ['Exposure', '+0.7 EV'],
+      ['Shadows', '−12'],
+    ])
+  })
+
+  it('has the preset, the points of the curve, the black point and the crop', () => {
+    expect(
+      rows({
+        preset: 'Warm evening',
+        points: [
+          [60, 50],
+          [180, 200],
+        ],
+        black_point: 45,
+        crop: { left: 0, top: 0, width: 0.5, height: 0.5 },
+        ratio: '3:2',
+      }),
+    ).toEqual([
+      ['Preset', 'Warm evening'],
+      ['Curve', '2 points'],
+      ['Black point', '45'],
+      ['Crop', '3:2 · 3000 × 2000'],
+    ])
+  })
+})

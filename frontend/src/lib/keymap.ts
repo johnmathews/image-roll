@@ -23,7 +23,16 @@ export interface Keycap {
 /** One way to press a shortcut: one keycap, or a sequence read with "then" between its steps. */
 export type KeyWay = readonly Keycap[]
 
-export type GroupId = 'moving' | 'deciding' | 'viewing' | 'going' | 'presets' | 'define' | 'app'
+export type GroupId =
+  | 'moving'
+  | 'deciding'
+  | 'viewing'
+  | 'going'
+  | 'editing'
+  | 'cropping'
+  | 'presets'
+  | 'define'
+  | 'app'
 
 export type ShortcutId =
   | 'nextShot'
@@ -49,6 +58,27 @@ export type ShortcutId =
   | 'nextRoll'
   | 'previousRoll'
   | 'search'
+  | 'editSlide'
+  | 'editChoose'
+  | 'editPreset'
+  | 'editNextTab'
+  | 'editPutBack'
+  | 'editClipping'
+  | 'editCrop'
+  | 'editOriginal'
+  | 'editUndo'
+  | 'editReset'
+  | 'editSave'
+  | 'editCancel'
+  | 'cropMove'
+  | 'cropStraighten'
+  | 'cropVertical'
+  | 'cropHorizontal'
+  | 'cropRatio'
+  | 'cropSwap'
+  | 'cropReset'
+  | 'cropApply'
+  | 'cropCancel'
   | 'presetPhotoNext'
   | 'presetPhotoPrevious'
   | 'presetMove'
@@ -82,8 +112,6 @@ export interface Shortcut {
    * 5" stands for every key from 1 to 5 (components/Keycap/README.md).
    */
   readonly range?: boolean
-  /** True for a key that is not built yet: faded, `aria-disabled`. */
-  readonly soon?: boolean
 }
 
 export interface ShortcutGroup {
@@ -141,6 +169,11 @@ export const CAPS = {
   slash: { k: '/', name: 'Slash', words: 'slash' },
   shiftA: { k: '⇧A', name: 'Shift A' },
   shiftE: copy.edit.keycap,
+  shiftR: { k: '⇧R', name: 'Shift R' },
+  shift: { k: '⇧', name: 'Shift' },
+  t: { k: 'T' },
+  v: { k: 'V' },
+  backslash: { k: '\\', name: 'Backslash', words: 'backslash' },
   shiftJ: { k: '⇧J', name: 'Shift J' },
   shiftK: { k: '⇧K', name: 'Shift K' },
   shiftT: { k: '⇧T', name: 'Shift T' },
@@ -157,6 +190,8 @@ const GROUPS: readonly GroupId[] = [
   'deciding',
   'viewing',
   'going',
+  'editing',
+  'cropping',
   'presets',
   'define',
   'app',
@@ -165,6 +200,7 @@ const GROUPS: readonly GroupId[] = [
 /** Every row of the map, in the sheet's order. */
 export function shortcutList(context: KeymapContext): Shortcut[] {
   const { notes } = copy.shortcuts
+  const E = copy.edit
   const rows: Shortcut[] = [
     {
       id: 'nextShot',
@@ -227,9 +263,7 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
       id: 'edit',
       group: 'deciding',
       label: copy.edit.shot,
-      note: notes.coming,
       ways: [[CAPS.shiftE]],
-      soon: true,
     },
     {
       id: 'open',
@@ -299,6 +333,63 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
       label: copy.search.title,
       note: copy.search.note,
       ways: [[CAPS.slash]],
+    },
+    // The Edit view, and its crop mode, where some of these keys do other things.
+    {
+      id: 'editSlide',
+      group: 'editing',
+      label: E.actions.slide,
+      note: E.notes.slide,
+      ways: [[CAPS.left], [CAPS.right], [CAPS.h], [CAPS.l]],
+    },
+    {
+      id: 'editChoose',
+      group: 'editing',
+      label: E.actions.choose,
+      ways: [[CAPS.up], [CAPS.down], [CAPS.k], [CAPS.j]],
+    },
+    { id: 'editPreset', group: 'editing', label: E.actions.preset, ways: [[CAPS.p]] },
+    { id: 'editNextTab', group: 'editing', label: E.actions.nextTab, ways: [[CAPS.t]] },
+    {
+      id: 'editPutBack',
+      group: 'editing',
+      label: E.actions.putBack,
+      note: E.notes.putBack,
+      ways: [[CAPS.backspace]],
+    },
+    { id: 'editClipping', group: 'editing', label: E.actions.clipping, ways: [[CAPS.c]] },
+    { id: 'editCrop', group: 'editing', label: E.cropPhoto, ways: [[CAPS.r]] },
+    { id: 'editOriginal', group: 'editing', label: E.actions.original, ways: [[CAPS.backslash]] },
+    { id: 'editUndo', group: 'editing', label: E.actions.undo, ways: [[CAPS.z]] },
+    { id: 'editReset', group: 'editing', label: E.reset, ways: [[CAPS.shiftR]] },
+    { id: 'editSave', group: 'editing', label: E.save, ways: [[CAPS.enter]] },
+    {
+      id: 'editCancel',
+      group: 'editing',
+      label: E.cancel,
+      note: E.notes.cancel,
+      ways: [[CAPS.esc]],
+    },
+    {
+      id: 'cropMove',
+      group: 'cropping',
+      label: E.actions.moveCrop,
+      note: E.notes.moveCrop,
+      ways: [[CAPS.left], [CAPS.right], [CAPS.up], [CAPS.down]],
+    },
+    { id: 'cropStraighten', group: 'cropping', label: E.names.straighten, ways: [[CAPS.s]] },
+    { id: 'cropVertical', group: 'cropping', label: E.names.vertical, ways: [[CAPS.v]] },
+    { id: 'cropHorizontal', group: 'cropping', label: E.names.horizontal, ways: [[CAPS.h]] },
+    { id: 'cropRatio', group: 'cropping', label: E.actions.nextRatio, ways: [[CAPS.a]] },
+    { id: 'cropSwap', group: 'cropping', label: E.actions.swap, ways: [[CAPS.o]] },
+    { id: 'cropReset', group: 'cropping', label: E.resetCrop, ways: [[CAPS.backspace]] },
+    { id: 'cropApply', group: 'cropping', label: E.applyCrop, ways: [[CAPS.enter]] },
+    {
+      id: 'cropCancel',
+      group: 'cropping',
+      label: E.actions.leaveCrop,
+      note: E.notes.leaveCrop,
+      ways: [[CAPS.esc]],
     },
     // The Presets page (mockup 261223-preset-comparison, C). Some of these keys do other things
     // on a roll: the two never show together (brand-design.md §10, call 100).

@@ -528,7 +528,7 @@ Where a photo's tones end is in no table: the browser reads it from the picture.
 
 ## 16. The edit of a photo
 
-[ADR-0046](adr/0046-an-edit-is-one-document-in-the-catalogue.md): a shot has at most one edit, and the catalogue holds it as one document. It belongs to the SHA-256 of the shot's RAW, or of its JPG or HEIC when it has no RAW ([ADR-0043](adr/0043-an-edit-reads-the-raw-for-tones-and-the-jpg-for-shape.md)). No render uses it yet: that comes with the Edit view (#14). The review API serves it ([api.md](api.md) §4.20).
+[ADR-0046](adr/0046-an-edit-is-one-document-in-the-catalogue.md): a shot has at most one edit, and the catalogue holds it as one document. It belongs to the SHA-256 of the shot's RAW, or of its JPG or HEIC when it has no RAW ([ADR-0043](adr/0043-an-edit-reads-the-raw-for-tones-and-the-jpg-for-shape.md)). The app shows the photo with it ([edit.md](edit.md) §2). A full render does not use it yet (#14). The review API serves it ([api.md](api.md) §4.20).
 
 ### 16.1 `edits`
 
@@ -568,10 +568,10 @@ One row per edited original. A photo with no row has no edit.
 
 ### 16.3 Methods
 
-1. `edit_of(shot_id)` returns the shot's `Edit`, or `None`. It answers in every state of the roll. `edited_originals(roll_id)` returns the checksums of the roll's files that have an edit, for the marks on the contact sheet.
+1. `edit_of(shot_id)` returns the shot's `Edit`, or `None`. It answers in every state of the roll. `edits_of_roll(roll_id)` returns the edits of the roll's photos by the checksum each belongs to, for the contact sheet.
 2. `set_edit(shot_id, edit, made_on=..., actor=..., action=..., detail=...)` saves the edit, or removes it when `edit` is `None` or changes nothing. It returns whether anything changed. The shot's decision and stars stay as they are.
 3. **When.** Only while the roll is `ingested` or `analysed`, else `RollNotReviewableError`. A video, and a shot with no RAW, JPG or HEIC, raises `NoEditPossibleError`. A preset for a shot with no RAW raises `InvalidEditError`. `presets` names the presets that the photo can have, which only the caller knows. Another one raises `InvalidEditError` too, unless the stored edit has it already. That is asked last, after the roll's state and the version.
 4. **`made_on`** is the version of the edit that the change was made on, or `None` for no edit. `version_of(edit)` gives it: the first 16 digits of a SHA-256 of the document. When another version is stored, `EditConflictError` is raised and nothing changes. An edit that is stored already is no change, whatever `made_on` says, so a save that is sent twice succeeds twice.
 5. **The log.** One transaction writes the row, one `edit_changed` event, and one event named `action` whose detail is `detail` plus `shot_id`, `old` and `new`. The last two are documents, or null for no edit. With no change nothing is logged, unless `always_record=True` asks for the `action` event, as in `set_decisions` (§4).
 6. **What keeps an edit.** Closing, retiring and removing a roll leave the row alone, and so does the deletion of its original. The same photo in a new roll has its edit again. The event log of a retired or removed roll goes, so an undo does not reach back past it.
-7. A document that this release does not take, which only another tool can write, raises `UnreadableEditError` on a read and on a save. Nothing replaces it. `edited_originals` still counts it.
+7. A document that this release does not take, which only another tool can write, raises `UnreadableEditError` on a read and on a save. Nothing replaces it. `edits_of_roll` has it as `None`, so the contact sheet still opens.

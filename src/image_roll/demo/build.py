@@ -233,7 +233,7 @@ def write_demo_card(folder: Path, seed: int = DEFAULT_SEED) -> DemoCard:
                 picture = (
                     pictures[shot.copy_of]
                     if shot.copy_of is not None
-                    else _picture(shot, np.random.default_rng([seed, index]))
+                    else draw_picture(shot, np.random.default_rng([seed, index]))
                 )
                 pictures[shot.stem] = picture
                 target.write_bytes(_encode(picture, extension, shot, when, make, model))
@@ -324,7 +324,7 @@ def _is_live(shot: DemoShot) -> bool:
     return "MOV" in shot.files and len(shot.files) > 1
 
 
-def _picture(shot: DemoShot, rng: np.random.Generator) -> Image.Image:
+def draw_picture(shot: DemoShot, rng: np.random.Generator) -> Image.Image:
     """Draw the shot's scene, then spoil it the way the plan says."""
     drawn = np.asarray(SCENES[shot.scene](shot.shift), dtype=np.float32)
     # Fine detail, the same in all three channels, so a sharp frame measures as sharp.

@@ -125,15 +125,15 @@ describe('a shot’s mark and its place for a photo', () => {
 })
 
 describe('the phone’s bar', () => {
-  // Edit shot carries its hidden description ("Edit is coming."): only its label is read here.
-  const labels = (props: { deciding: boolean; kept?: boolean; canOpen?: boolean }): string[] =>
-    mount(PhoneActionBar, { props })
+  const labels = (props: {
+    deciding: boolean
+    kept?: boolean
+    canOpen?: boolean
+    canEdit?: boolean
+  }): string[] =>
+    mount(PhoneActionBar, { props: { canEdit: true, ...props } })
       .findAll('button')
-      .map((button) => {
-        const copyOf = button.element.cloneNode(true) as HTMLElement
-        copyOf.querySelector('.sr-only')?.remove()
-        return (copyOf.textContent ?? '').trim()
-      })
+      .map((button) => button.text())
 
   it('has Keep shot, Open shot and Edit shot under the contact sheet', () => {
     expect(labels({ deciding: true, canOpen: true })).toEqual([
@@ -145,6 +145,10 @@ describe('the phone’s bar', () => {
 
   it('has Keep shot and Edit shot under the shot detail view', () => {
     expect(labels({ deciding: true })).toEqual(['Keep shot', 'Edit shot'])
+  })
+
+  it('has no Edit shot on a video', () => {
+    expect(labels({ deciding: true, canEdit: false })).toEqual(['Keep shot'])
   })
 
   it('reads Clear keep in place of Keep shot when the focused shot is kept', () => {
@@ -172,13 +176,14 @@ describe('the phone’s bar', () => {
   })
 
   it('says which button was pressed', async () => {
-    const wrapper = mount(PhoneActionBar, { props: { deciding: true, canOpen: true } })
-    // Edit shot is left out: its press goes to the toast, which needs the store.
-    const real = wrapper.findAll('button').filter((b) => b.attributes('aria-disabled') !== 'true')
-    for (const button of real) await button.trigger('click')
+    const wrapper = mount(PhoneActionBar, {
+      props: { deciding: true, canOpen: true, canEdit: true },
+    })
+    for (const button of wrapper.findAll('button')) await button.trigger('click')
     expect(Object.keys(wrapper.emitted()).filter((name) => name !== 'click')).toEqual([
       'keep',
       'open',
+      'edit',
     ])
     expect(wrapper.emitted('open')).toHaveLength(1)
   })

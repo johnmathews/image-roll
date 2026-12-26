@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Keep, open and edit (shown as coming) as buttons, where a phone has no keyboard
+ * Keep, open and edit as buttons, where a phone has no keyboard
  * (components/PhoneActionBar/README.md). The buttons act on the focused shot. A tap on a shot
  * moves focus to it.
  *
@@ -14,15 +14,14 @@
  */
 import * as copy from '@/lib/copy'
 
-import { sayEditComing } from '@/composables/editComing'
-
 import AppButton from './AppButton.vue'
-import ComingButton from './ComingButton.vue'
 import RatingControl from './RatingControl.vue'
 
 defineProps<{
-  /** True while the roll takes decisions: Keep shot (or Clear keep) and Edit shot show. */
+  /** True while the roll takes decisions: Keep shot (or Clear keep) shows. */
   deciding: boolean
+  /** True when the focused shot can be edited: it is no video. */
+  canEdit?: boolean
   /** True when the focused shot is kept: the first button clears the keep. */
   kept?: boolean
   /** True under the contact sheet: Open shot shows. */
@@ -32,7 +31,7 @@ defineProps<{
   /** The focused shot's stars, or null. */
   rating?: number | null
 }>()
-const emit = defineEmits<{ keep: []; clear: []; open: []; rate: [stars: number] }>()
+const emit = defineEmits<{ keep: []; clear: []; open: []; edit: []; rate: [stars: number] }>()
 </script>
 
 <template>
@@ -58,9 +57,9 @@ const emit = defineEmits<{ keep: []; clear: []; open: []; rate: [stars: number] 
       <AppButton v-if="canOpen" size="phone" @click="emit('open')">
         {{ copy.actions.openShot }}
       </AppButton>
-      <ComingButton v-if="deciding" size="phone" @press="sayEditComing">
+      <AppButton v-if="deciding && canEdit" size="phone" @click="emit('edit')">
         {{ copy.edit.shot }}
-      </ComingButton>
+      </AppButton>
     </div>
   </div>
 </template>

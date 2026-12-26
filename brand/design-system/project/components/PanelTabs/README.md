@@ -19,7 +19,7 @@ A part that is out of sight still counts. When it changes what the shown part me
 
 ## By keyboard and by ear
 
-Tab reaches the chosen tab, and Tab again goes into its part. The left and right arrows go to the next tab and show its part at once. In the EditView P goes to "Preset" and T to the next one, from anywhere in the view, and a click or a tap on a tab gives the focus back to the view (EditView, Where the keys go). A screen reader hears a list of tabs with a name, "Look" or "Edits", and which one is chosen.
+Tab reaches the chosen tab, and Tab again goes into its part. A part whose controls are all off takes the focus itself, so the arrows can scroll it. The left and right arrows go to the next tab and show its part at once. In the EditView P goes to "Preset" and T to the next one, from anywhere in the view, and a click or a tap on a tab gives the focus back to the view (EditView, Where the keys go). A screen reader hears a list of tabs with a name, "Look" or "Edits", and which one is chosen.
 
 ## Never
 

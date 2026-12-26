@@ -15,6 +15,8 @@ import * as copy from '@/lib/copy'
 import { signed } from '@/lib/tone'
 import { type Range, fraction, onStep } from '@/lib/tuning'
 
+import KeyCap from './KeyCap.vue'
+
 const props = defineProps<{
   /** The input's id: the label and the hint hang off it. */
   id: string
@@ -33,11 +35,28 @@ const props = defineProps<{
   centred?: boolean
   /** How a value reads, in place of a weight's two decimals. The screen's keys work here too. */
   words?: (value: number) => string
+  /**
+   * One of the Edit view's sliders. It has no "was", for the head of that view counts what is not
+   * saved. `beside` stands after the value: "· from Warm evening", "· Warm evening 20", of which the
+   * name alone is cut when it is too long.
+   */
+  photo?: { beside?: readonly [before: string, name: string, after: string] | null }
+  /** The key that chooses it, after its name. */
+  keycap?: string
+  /** The one of a set that the arrows move. */
+  chosen?: boolean
+  /** Off, with a reason above it. The name and the value stay at full colour. */
+  off?: boolean
+  /** True where the names say enough: the hint is for screen readers then. */
+  quietHint?: boolean
 }>()
 
 const emit = defineEmits<{ change: [value: number] }>()
 
-const moved = computed(() => Math.abs(props.value - props.saved) > 1e-9)
+const moved = computed(
+  () => props.photo === undefined && Math.abs(props.value - props.saved) > 1e-9,
+)
+const beside = computed(() => props.photo?.beside ?? null)
 const fill = computed(() => fraction(props.value, props.range))
 /** The two ends of a centred slider's fill. */
 const ends = computed(() => {
@@ -50,6 +69,7 @@ const says = computed(() => words.value?.(props.value) ?? W.value(props.value))
 const before = computed(() => words.value?.(props.saved).toLowerCase() ?? null)
 const was = computed(() => (before.value === null ? W.was(props.saved) : W.wasText(before.value)))
 const heard = computed(() => {
+  if (beside.value !== null) return `${says.value}, ${beside.value.filter(Boolean).join(' ')}`
   if (before.value === null) return W.valueText(props.value, moved.value ? props.saved : null)
   return moved.value ? `${says.value}, ${W.wasHeard(before.value)}` : says.value
 })
@@ -62,11 +82,23 @@ function input(event: Event): void {
 </script>
 
 <template>
-  <div class="wslider" :class="{ 'is-centred': centred }" data-part="weight" :data-weight="id">
+  <div
+    class="wslider"
+    :class="{ 'is-centred': centred, 'is-chosen': chosen, 'is-off': off }"
+    data-part="weight"
+    :data-weight="id"
+  >
     <div class="wslider-top">
-      <label class="body wslider-name" :for="id">{{ label }}</label>
+      <!-- The key stands beside the label, so the slider's name is the word alone. -->
+      <span class="wslider-name"
+        ><label class="body" :for="id">{{ label }}</label
+        ><KeyCap v-if="keycap" class="ml-1.5 max-sm:hidden" :k="keycap"
+      /></span>
       <span class="wslider-value" data-part="weight-value"
-        >{{ says }}<span v-if="moved" class="wslider-was ml-1">{{ was }}</span></span
+        >{{ says }}<span v-if="moved" class="wslider-was ml-1">{{ was }}</span
+        ><span v-if="beside" class="wslider-was"
+          >· {{ beside[0] }} <span class="wslider-of">{{ beside[1] }}</span> {{ beside[2] }}</span
+        ></span
       >
     </div>
     <span class="wslider-track" :style="{ '--d': tick }">
@@ -77,6 +109,7 @@ function input(event: Event): void {
         :max="range.max"
         :step="range.step"
         :value="value"
+        :disabled="off"
         :style="centred ? ends : { '--f': fill }"
         :aria-describedby="`${id}-hint`"
         :aria-valuetext="heard"
@@ -85,6 +118,8 @@ function input(event: Event): void {
       />
       <i v-if="defaultValue !== undefined" class="wslider-default" aria-hidden="true"></i>
     </span>
-    <p :id="`${id}-hint`" class="caption wslider-hint">{{ hint }}</p>
+    <p :id="`${id}-hint`" class="caption wslider-hint" :class="{ 'sr-only': quietHint }">
+      {{ hint }}
+    </p>
   </div>
 </template>

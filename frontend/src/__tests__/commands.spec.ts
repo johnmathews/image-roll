@@ -26,6 +26,8 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
     large: false,
     keyboard: true,
     page: null,
+    canEdit: true,
+    editing: null,
     actions: {
       keep: noop,
       clear: noop,
@@ -93,24 +95,50 @@ describe('the command palette’s list', () => {
     ])
   })
 
-  it('lists Edit shot as coming, after the decisions, and runs the action that says so', () => {
+  it('lists Edit shot after the decisions, and leaves it out where nothing can be edited', () => {
     const edit = vi.fn()
     const sections = buildCommands(context({ actions: { ...context().actions, edit } }))
     const command = sections[0]!.commands.find((each) => each.id === 'edit')
     expect(command).toMatchObject({
       label: 'Edit shot',
       keys: [{ k: '⇧E', name: 'Shift E' }],
-      soon: true,
     })
     command!.run()
     expect(edit).toHaveBeenCalledOnce()
+    expect(labels(context({ canEdit: false }))).not.toContain('Edit shot')
   })
 
-  it('marks no other command as coming', () => {
-    const soon = buildCommands(context()).flatMap((section) =>
-      section.commands.filter((command) => command.soon).map((command) => command.id),
+  it('lists what the open Edit view does first, with its keys', () => {
+    const save = vi.fn()
+    const editing = {
+      save,
+      crop: noop,
+      original: noop,
+      clipping: noop,
+      undo: noop,
+      reset: noop,
+      cancel: noop,
+    }
+    const inView = (over: Partial<typeof editing> | object = {}) =>
+      buildCommands(context({ screen: 'other', editing: { ...editing, ...over } }))
+    const [first] = inView()
+    expect(first!.title).toBe('Edit')
+    expect(first!.commands.map((command) => [command.label, capOf(command)])).toEqual([
+      ['Save edits', '⏎'],
+      ['Crop photo', 'R'],
+      ['Show original', '\\'],
+      ['Show clipping', 'C'],
+      ['Undo last change', 'Z'],
+      ['Reset edits', '⇧R'],
+      ['Cancel', 'Esc'],
+    ])
+    first!.commands[0]!.run()
+    expect(save).toHaveBeenCalledOnce()
+    // Nothing to reset or to undo, and the crop is open already.
+    const rows = inView({ undo: null, reset: null, crop: null })[0]!.commands.map(
+      (command) => command.label,
     )
-    expect(soon).toEqual(['edit'])
+    expect(rows).toEqual(['Save edits', 'Show original', 'Show clipping', 'Cancel'])
   })
 
   it('offers Clear keep with U only when the focused shot is kept, after Keep shot', () => {
@@ -206,7 +234,7 @@ describe('the command palette’s list', () => {
   })
 
   it('leaves out keep, clear, undo and approve on an approved roll', () => {
-    expect(labels(context({ reviewable: false, focusedKept: true }))).toEqual([
+    expect(labels(context({ canEdit: false, reviewable: false, focusedKept: true }))).toEqual([
       'View full screen',
       'Open shot',
       'Roll list',

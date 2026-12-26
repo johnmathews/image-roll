@@ -44,7 +44,7 @@ function done(): void {
   <label class="text-ink-secondary inline-flex items-center gap-1 whitespace-nowrap">
     {{ label }}
     <input
-      class="code border-control-border text-ink h-7 w-10 [appearance:textfield] rounded-sm border bg-transparent px-1 text-right disabled:opacity-40 max-sm:h-11 max-sm:w-13 max-sm:text-[16px] [&::-webkit-inner-spin-button]:hidden"
+      class="code border-control-border font-normal! text-ink h-7 w-10 [appearance:textfield] rounded-sm border bg-transparent px-1 text-right disabled:opacity-40 max-sm:h-11 max-sm:w-13 max-sm:text-[16px]! [&::-webkit-inner-spin-button]:hidden"
       type="number"
       inputmode="numeric"
       step="1"

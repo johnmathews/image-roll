@@ -15,10 +15,12 @@ One sentence about what just changed, with Undo beside it.
 | --- | --- | --- |
 | Save edits | "Saved the edits on DSCF4133." | Puts the edits back as they were before: "Undone. DSCF4133 has its earlier edits again.", or "Undone. DSCF4133 has no edits again." |
 | Cancel, with changes | "Discarded 3 changes on DSCF4133." | Opens the EditView again with the changes |
-| Reset edits | "Reset the edits on DSCF4133." | Brings them back |
+| Reset edits | "Reset the edits on DSCF4133." | Brings them back, in crop mode too |
+| A save that failed after the reader left the view | "The edits on DSCF4133 weren’t saved. The server didn’t answer." The second sentence is the reason: the server's own words, "They were changed in another tab." or "You were logged out." | "Open edits" in its place, without a key. It opens the EditView with the edits as they were |
 | The first change of a tone | "DSCF4116 now uses its RAW file, without the camera’s look." | Takes that change back |
 | Every tone back at 0 | "DSCF4116 shows the camera’s JPG again." | None: the reader's own change did it |
 
+- **Without a key:** a button that Z does not press has no keycap. That is "Open edits" everywhere, and in the EditView the Undo of another photo's Cancel, for Z there is the photo's own step back.
 - **Near a panel** it stands clear of it: at its left, or above a panel at the foot. It never covers a button that the reader may press next.
 - A press that changes nothing has no toast: P on a kept shot, U on an undecided one, a star key on a shot that already has that rating, 0 on a shot with no stars. Focus still moves on.
 - It stays for 8 seconds. Z still undoes the last decision after the toast has gone.
@@ -31,7 +33,7 @@ One sentence about what just changed, with Undo beside it.
 
 ## Never
 
-An error in a toast. An error stays on screen in an InlineError until it is dealt with. A toast as the only place a fact appears: the caption under the photo already holds it. Changes left unsaved are the one exception, because nothing on the screen after them can say it.
+An error in a toast. An error stays on screen in an InlineError until it is dealt with. A toast as the only place a fact appears: the caption under the photo already holds it. Changes left unsaved are the one exception to both, because nothing on the screen after them can say it: the reader left them, or their save failed after the reader left. That last Toast comes before any other, on every page, and after a login too.
 
 ## You provide
 

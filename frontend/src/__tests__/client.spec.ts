@@ -315,6 +315,9 @@ describe('the API client', () => {
       'GET /api/shots/{shot_id}/preview',
       'GET /api/shots/{shot_id}/overlay',
       'PUT /api/shots/{shot_id}/decision',
+      'PUT /api/shots/{shot_id}/edit',
+      'GET /api/shots/{shot_id}/raw',
+      'POST /api/shots/{shot_id}/raw',
       'PUT /api/rolls/{name}/decisions',
       'POST /api/rolls/{name}/undo',
       'POST /api/rolls/{name}/approve',
@@ -658,6 +661,21 @@ describe('the account and settings calls (docs/api.md §4.12, §4.13)', () => {
     expect(path).toBe('/api/presets/0123456789abcdef/look')
     expect(init?.method).toBe('PUT')
     expect(JSON.parse(String(init?.body))).toEqual(look)
+  })
+
+  it('saves an edit with the version it was made on, and asks for a RAW with an empty body', async () => {
+    const fetcher = vi.fn<Fetcher>(async () => answer(200, { state: 'waiting' }))
+    const client = createClient(fetcher)
+    await client.saveEdit(4, { version: 'a1', document: null })
+    await client.askRaw(4)
+    await client.getRaw(4)
+    expect(
+      fetcher.mock.calls.map(([path, init]) => [init?.method, path, init?.body ?? null]),
+    ).toEqual([
+      ['PUT', '/api/shots/4/edit', '{"version":"a1","document":null}'],
+      ['POST', '/api/shots/4/raw', '{}'],
+      ['GET', '/api/shots/4/raw', null],
+    ])
   })
 
   it('fails with the server’s code when it turns a preference down', async () => {

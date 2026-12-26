@@ -55,7 +55,7 @@ const rows = (): string[] =>
   )
 
 describe('the shortcut sheet', () => {
-  it('opens on its filter, named by its title, with six groups as named sections', async () => {
+  it('opens on its filter, named by its title, with its groups as named sections', async () => {
     await openSheet()
     expect(dialog().getAttribute('role')).toBe('dialog')
     expect(document.getElementById(dialog().getAttribute('aria-labelledby')!)?.textContent).toBe(
@@ -70,8 +70,18 @@ describe('the shortcut sheet', () => {
       sections.map(
         (section) => document.getElementById(section.getAttribute('aria-labelledby')!)?.textContent,
       ),
-    ).toEqual(['Moving', 'Deciding', 'Viewing', 'Going to', 'Presets', 'Define preset', 'App'])
-    expect(rows()).toHaveLength(42)
+    ).toEqual([
+      'Moving',
+      'Deciding',
+      'Viewing',
+      'Going to',
+      'Editing',
+      'Cropping',
+      'Presets',
+      'Define preset',
+      'App',
+    ])
+    expect(rows()).toHaveLength(63)
   })
 
   it('is a list, not a menu: rows are list items, and no row is a button', async () => {
@@ -85,7 +95,7 @@ describe('the shortcut sheet', () => {
     ])
   })
 
-  it('shows a row’s note, its keys with “or” and “then”, and fades Edit', async () => {
+  it('shows a row’s note, its keys with “or” and “then”', async () => {
     await openSheet()
     const row = (name: string) =>
       [...dialog().querySelectorAll('[data-part="shortcut-row"]')].find(
@@ -100,8 +110,6 @@ describe('the shortcut sheet', () => {
     expect(row('Keep shot').querySelector('[data-part="note"]')?.textContent).toBe(
       'Then moves to the next shot',
     )
-    expect(row('Edit shot').getAttribute('aria-disabled')).toBe('true')
-    expect(row('Keep shot').getAttribute('aria-disabled')).toBeNull()
   })
 
   it('narrows to the rows that hold the words, marks the words and says how many', async () => {

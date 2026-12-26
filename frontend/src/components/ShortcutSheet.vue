@@ -131,8 +131,6 @@ function onCloseAutoFocus(event: Event): void {
                   v-for="row in group.rows"
                   :key="row.id"
                   class="grid min-h-7 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-2 py-0.5"
-                  :class="{ 'opacity-40': row.soon }"
-                  :aria-disabled="row.soon ? 'true' : undefined"
                   data-part="shortcut-row"
                 >
                   <span class="grid min-w-0">

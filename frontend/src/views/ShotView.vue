@@ -21,10 +21,10 @@ import { api, asApiError } from '@/api/client'
 import type { ShotFull } from '@/api/types'
 import AppButton from '@/components/AppButton.vue'
 import FactList from '@/components/FactList.vue'
+import EditProblem from '@/components/EditProblem.vue'
 import InlineError from '@/components/InlineError.vue'
 import KeyCap from '@/components/KeyCap.vue'
 import LargeView from '@/components/LargeView.vue'
-import ComingButton from '@/components/ComingButton.vue'
 import CompositionOverlay from '@/components/CompositionOverlay.vue'
 import OverlayBar from '@/components/OverlayBar.vue'
 import PhoneActionBar from '@/components/PhoneActionBar.vue'
@@ -36,11 +36,14 @@ import ShotStars from '@/components/ShotStars.vue'
 import StateGlyph from '@/components/StateGlyph.vue'
 import SlidersToast from '@/components/SlidersToast.vue'
 import UndoToast from '@/components/UndoToast.vue'
-import { sayEditComing, useEditShortcut } from '@/composables/editComing'
+import { useEditShortcut } from '@/composables/openEdit'
 import { paletteKeycap, starKeys, useShortcuts } from '@/composables/shortcuts'
+import { useShotPicture } from '@/composables/shotPicture'
 import * as copy from '@/lib/copy'
 import { CAPS, keycap } from '@/lib/keymap'
 import { rollFailure, serverSays } from '@/lib/failures'
+import { editFiles } from '@/lib/edit'
+import { editRows } from '@/lib/editRows'
 import { fileLabel, fileSize, sentenceCase, signalScore } from '@/lib/format'
 import { isVideo } from '@/lib/navigation'
 import { LAYER_KEYS, type LayerId, layerOf } from '@/lib/overlay'
@@ -56,6 +59,7 @@ import {
 } from '@/lib/shot'
 import { backToSheet } from '@/router/backToSheet'
 import { useOverlayStore } from '@/stores/overlay'
+import { useEditStore } from '@/stores/edit'
 import { useSheetStore } from '@/stores/sheet'
 
 const props = defineProps<{ name: string; id: string }>()
@@ -64,6 +68,7 @@ const props = defineProps<{ name: string; id: string }>()
 const WIDE = '(min-width: 640px)'
 
 const sheet = useSheetStore()
+const edit = useEditStore()
 const overlays = useOverlayStore()
 const router = useRouter()
 const title = useTemplateRef<HTMLElement>('title')
@@ -144,6 +149,12 @@ watch(
   { immediate: true },
 )
 
+// An edit that was saved, or undone from here, changes the list of edits.
+watch(
+  () => sheet.editsChanged,
+  () => void loadDetails(),
+)
+
 function retryPreview(): void {
   previewFailed.value = false
   previewAttempt.value += 1
@@ -168,6 +179,20 @@ const overlay = computed(() =>
 )
 /** The layer a reason leads to, when this shot has an overlay to show it on. */
 const reasonLayer = (reason: string): LayerId | null => (overlay.value ? layerOf(reason) : null)
+/** The photo with its edits. The overlay lies on the plain one, so that shows while a layer is on. */
+const picture = useShotPicture(() => shot.value, 'preview_url', {
+  plain: () => overlay.value !== null && overlays.layer !== null,
+})
+const pictureSrc = picture.src
+function pictureMissed(): void {
+  if (!picture.missed()) previewFailed.value = true
+}
+/** What the saved edit sets, and why its picture is not the edited one, if so. */
+const edits = computed(() => {
+  const edit = full.value?.edit
+  return edit && full.value ? editRows(edit, editFiles(full.value.files)) : []
+})
+const editProblem = computed(() => shot.value?.edited_pictures?.problem ?? null)
 const stars = computed(() => (shot.value ? starsOf(shot.value) : null))
 const length = computed(() => (shot.value ? lengthOf(shot.value) : null))
 const where = computed(() => {
@@ -237,6 +262,7 @@ function back(): void {
   void backToSheet(router, props.name)
 }
 
+const { canEdit, openEdit } = useEditShortcut()
 const key = paletteKeycap()
 /** The keys come from the keyboard map (lib/keymap.ts), in the ShortcutBar's order. */
 const hints = computed<KeyHint[]>(() => [
@@ -250,7 +276,7 @@ const hints = computed<KeyHint[]>(() => [
     : []),
   { keys: [keycap('fullScreen')], does: copy.keys.fullScreen },
   { keys: [keycap('back')], does: copy.keys.back },
-  ...(deciding.value ? [{ keys: [keycap('edit')], does: copy.edit.key, soon: true }] : []),
+  ...(canEdit.value ? [{ keys: [keycap('edit')], does: copy.edit.key }] : []),
   { keys: [keycap('shortcuts')], does: copy.keys.shortcuts },
   { keys: [key], does: copy.keys.commands },
 ])
@@ -279,7 +305,6 @@ const showing =
     overlays.toggle(layer)
   }
 
-useEditShortcut()
 // The moves are vim's beside the arrows (brand-design.md §10, call 87). This view has no rows, so
 // J and K do nothing, as ↓ and ↑ do nothing. X is U's second key.
 useShortcuts({
@@ -374,13 +399,13 @@ onBeforeUnmount(() => {
             <img
               v-if="shot.preview_url"
               :key="`${shot.id}-${previewAttempt}`"
-              :src="shot.preview_url"
+              :src="pictureSrc ?? undefined"
               :alt="`${shot.name}`"
               decoding="async"
               draggable="false"
               class="block size-full object-contain"
               @load="photoLoaded"
-              @error="previewFailed = true"
+              @error="pictureMissed"
             />
             <CompositionOverlay
               v-if="overlay && overlays.layer"
@@ -427,7 +452,10 @@ onBeforeUnmount(() => {
               </template>
             </div>
           </div>
-          <PhotoTag class="absolute bottom-2 left-2">{{ shot.format_label }}</PhotoTag>
+          <span class="absolute bottom-2 left-2 flex gap-1">
+            <PhotoTag>{{ shot.format_label }}</PhotoTag>
+            <PhotoTag v-if="shot.edited" data-tag="edited">{{ copy.edit.tag }}</PhotoTag>
+          </span>
           <span
             v-if="video && shot.preview_url"
             class="bg-canvas text-ink absolute top-1/2 left-1/2 -mt-3.75 -ml-3.75 inline-flex size-7.5 items-center justify-center rounded-full"
@@ -593,6 +621,22 @@ onBeforeUnmount(() => {
           <p v-else-if="!detailFailure" class="text-ink-secondary">{{ copy.detail.loading }}</p>
         </section>
 
+        <section v-if="edits.length > 0" data-part="detail-edits">
+          <h2 class="caption text-ink-secondary mb-1">{{ copy.detail.edits }}</h2>
+          <dl class="grid gap-0.5">
+            <div
+              v-for="row in edits"
+              :key="row.name"
+              class="flex flex-wrap items-baseline justify-between gap-x-3"
+            >
+              <dt>{{ row.name }}</dt>
+              <dd class="wrap-anywhere" :class="row.words ? '' : 'code'">{{ row.value }}</dd>
+            </div>
+          </dl>
+          <!-- The photo is the plain one then, so the reason stands with what it leaves out. -->
+          <EditProblem v-if="editProblem" :problem="editProblem" class="mt-1" />
+        </section>
+
         <InlineError v-if="detailFailure" :copy="detailFailure">
           <AppButton @click="loadDetails">{{ copy.errors.retryShot }}</AppButton>
         </InlineError>
@@ -616,9 +660,9 @@ onBeforeUnmount(() => {
           >
             {{ copy.actions.clearStars }}<KeyCap :k="CAPS.zero.k" />
           </AppButton>
-          <ComingButton class="justify-between!" @press="sayEditComing">
+          <AppButton v-if="canEdit" id="detail-edit" class="justify-between!" @click="openEdit">
             {{ copy.edit.shot }}<KeyCap :k="copy.edit.keycap.k" :name="copy.edit.keycap.name" />
-          </ComingButton>
+          </AppButton>
         </div>
       </aside>
     </div>
@@ -628,7 +672,13 @@ onBeforeUnmount(() => {
   </div>
 
   <!-- While the large view is open this one toast moves into it, above its bar. -->
-  <UndoToast :toast="sheet.toast" @undo="sheet.undo()" @dismiss="sheet.dismissToast($event)" />
+  <!-- One toast at a time: a save of an edit that failed comes first, in SlidersToast. -->
+  <UndoToast
+    v-if="!edit.notSaved"
+    :toast="sheet.toast"
+    @undo="sheet.undo()"
+    @dismiss="sheet.dismissToast($event)"
+  />
   <SlidersToast />
   <ShortcutBar class="hidden sm:flex" :hints="hints" />
   <LargeView @closed="title?.focus({ preventScroll: true })" />
@@ -636,11 +686,13 @@ onBeforeUnmount(() => {
     v-if="shot && deciding"
     class="sm:hidden"
     deciding
+    :can-edit="canEdit"
     :kept="shot.decision === 'keep'"
     :stars="shot.name"
     :rating="stars"
     @keep="sheet.decideAndMove('keep')"
     @clear="sheet.decideAndMove('undecided')"
     @rate="rate"
+    @edit="openEdit"
   />
 </template>

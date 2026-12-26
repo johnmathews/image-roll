@@ -31,7 +31,7 @@ from image_roll.config import Settings
 from image_roll.edit.drawing import packed
 from image_roll.lut.errors import LutError
 from image_roll.lut.own_change import NO_CHANGE
-from image_roll.preview_cache import REDUCED_RAWS
+from image_roll.preview_cache import REDUCED_RAWS, inside
 from image_roll.progress.reader import read_progress
 from image_roll.progress.record import RunKind
 from image_roll.render.camera import CameraPicture, camera_picture
@@ -44,7 +44,7 @@ from image_roll.web.edits import fits, names_of
 from image_roll.web.errors import ApiError
 from image_roll.web.guard import require_json
 from image_roll.web.payloads import format_label
-from image_roll.web.previews import CACHE_CONTROL, etags, inside
+from image_roll.web.previews import CACHE_CONTROL, etags
 
 type Json = dict[str, Any]
 #: SQLite's largest row id. A larger number cannot be a shot's id.

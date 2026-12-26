@@ -14,7 +14,8 @@ export const toastHome = shallowRef<HTMLElement | null>(null)
  * One sentence about what just changed, with Undo beside it (components/Toast/README.md).
  * One toast at a time, for 8 seconds. It sits at the bottom right of the sheet, above the bar
  * at its foot, and spans the width below 640px. A screen with a panel there moves it clear of the
- * panel with `--toast-up` and `--toast-in`. An error is never a toast.
+ * panel with `--toast-up` and `--toast-in`. An error is a toast in one case: a save of a photo's
+ * edits that failed after the reader left them. Its button has words of its own and no key.
  *
  * Reka UI's toast gives the sentence `role="status"`, pauses the 8 seconds while the pointer or
  * focus is on it, and reads it to a screen reader. `type="background"` makes that reading
@@ -32,7 +33,14 @@ import type { Toast } from '@/stores/sheet'
 import AppButton from './AppButton.vue'
 import KeyCap from './KeyCap.vue'
 
-defineProps<{ toast: Toast | null }>()
+withDefaults(
+  defineProps<{
+    toast: Toast | null
+    /** Whether Z does what the button does. It does not where Z is the photo's own step back. */
+    byKey?: boolean
+  }>(),
+  { byKey: true },
+)
 const emit = defineEmits<{ undo: []; dismiss: [id: number] }>()
 
 const SECONDS = 8
@@ -51,9 +59,9 @@ const SECONDS = 8
         @update:open="(open) => !open && emit('dismiss', toast!.id)"
       >
         <ToastDescription as="span" class="min-w-0 flex-1">{{ toast.text }}</ToastDescription>
-        <ToastAction v-if="toast.undo" as-child :alt-text="copy.toast.undoAlt">
+        <ToastAction v-if="toast.undo" as-child :alt-text="toast.label ?? copy.toast.undoAlt">
           <AppButton size="small" @click="emit('undo')">
-            {{ copy.keys.undo }}<KeyCap k="Z" />
+            {{ toast.label ?? copy.keys.undo }}<KeyCap v-if="byKey && !toast.label" k="Z" />
           </AppButton>
         </ToastAction>
       </ToastRoot>

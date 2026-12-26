@@ -15,8 +15,8 @@ from image_roll.catalogue.analysis_models import AnalysisGroupDraft, ShotAnalysi
 from image_roll.catalogue.models import Shot, ShotShape
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
+from image_roll.preview_cache import inside
 from image_roll.web.app import create_app
-from image_roll.web.previews import inside
 from tests.web.support import add_plain_roll, error_of, logged_in, roll_of, shots_of
 
 

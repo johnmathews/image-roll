@@ -10,9 +10,10 @@
  * The tile holds no watcher. Everything it shows is computed from its props, and the sheet moves
  * focus. Its one piece of state is whether the thumbnail failed to load.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 
 import type { Shot } from '@/api/types'
+import { useShotPicture } from '@/composables/shotPicture'
 import * as copy from '@/lib/copy'
 import type { RefusedKind } from '@/lib/copy'
 import { isVideo } from '@/lib/navigation'
@@ -66,6 +67,13 @@ function press(): void {
   else emit('pick', props.shot.id)
 }
 
+const tile = useTemplateRef<HTMLElement>('tile')
+const picture = useShotPicture(() => props.shot, 'thumb_url', { among: () => tile.value })
+const pictureSrc = picture.src
+function pictureMissed(): void {
+  if (!picture.missed()) failed.value = true
+}
+
 function retryPreview(): void {
   failed.value = false
   attempt.value += 1
@@ -93,6 +101,8 @@ const label = computed(() =>
     name: props.shot.name,
     state: state.value.word === copy.tile.video ? copy.STATE_WORDS.undecided : state.value.word,
     stars: stars.value,
+    edited: props.shot.edited === true,
+    editProblem: props.shot.edited_pictures?.problem?.message ?? null,
     score: score.value,
     rank: rank.value,
     suggestion: suggestion.value?.text ?? null,
@@ -110,6 +120,7 @@ const label = computed(() =>
   <!-- While a toast shows (data-toast on the sheet), a tile brought into view stops clear of it. -->
   <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/no-static-element-interactions -->
   <article
+    ref="tile"
     class="grid min-w-0 cursor-default content-start gap-2 rounded-md outline-offset-2 in-data-toast:scroll-mb-18"
     :class="focused ? 'outline-focus outline-4' : 'outline-none'"
     :data-shot-id="shot.id"
@@ -124,13 +135,13 @@ const label = computed(() =>
         <img
           v-if="shot.thumb_url && !failed"
           :key="attempt"
-          :src="shot.thumb_url"
+          :src="pictureSrc ?? undefined"
           alt=""
           loading="lazy"
           decoding="async"
           draggable="false"
           class="block size-full object-contain"
-          @error="failed = true"
+          @error="pictureMissed"
         />
         <div
           v-else-if="failed"
@@ -172,7 +183,10 @@ const label = computed(() =>
       <PhotoTag v-if="suggestion" :pick="suggestion.pick" class="absolute top-2 left-2">
         {{ suggestion.text }}
       </PhotoTag>
-      <PhotoTag class="absolute bottom-2 left-2">{{ formatTagOf(shot) }}</PhotoTag>
+      <span class="absolute bottom-2 left-2 flex gap-1">
+        <PhotoTag>{{ formatTagOf(shot) }}</PhotoTag>
+        <PhotoTag v-if="shot.edited" data-tag="edited">{{ copy.edit.tag }}</PhotoTag>
+      </span>
       <!-- The play disc of a video with a poster: in the middle, over the picture. -->
       <span
         v-if="video && shot.thumb_url && !failed"

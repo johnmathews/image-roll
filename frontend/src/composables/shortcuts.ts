@@ -203,6 +203,8 @@ export function appKeydown(
   places: KeyMap,
   active: () => boolean = () => true,
   leave: () => Promise<void> | void = () => {},
+  /** The keys that rest on this screen, which has another use for them or none. */
+  rests: (key: string) => boolean = () => false,
 ): (event: KeyboardEvent) => void {
   let leaving: Promise<void> | null = null
   const begin = (): void => {
@@ -244,7 +246,7 @@ export function appKeydown(
       return
     }
     const run = resolve({ ...keys, g: begin }, event)
-    if (!run) return
+    if (!run || rests(keyName(event))) return
     event.preventDefault()
     run(event)
   }
@@ -259,8 +261,9 @@ export function useAppShortcuts(
   places: KeyMap,
   active: () => boolean,
   leave?: () => Promise<void> | void,
+  rests?: (key: string) => boolean,
 ): void {
-  const onKeydown = appKeydown(keys, places, active, leave)
+  const onKeydown = appKeydown(keys, places, active, leave, rests)
   onMounted(() => window.addEventListener('keydown', onKeydown, { capture: true }))
   onBeforeUnmount(() => {
     window.removeEventListener('keydown', onKeydown, { capture: true })

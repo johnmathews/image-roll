@@ -466,7 +466,7 @@ The rule above every other: a kept file's inbox copy is removed only after its `
 | 4 | Give the folders of `<inbox>` their owner's write bit, then remove the inbox copy of each kept file. Files keep their modes | `<inbox>` lacks some or all kept files. Every one of them is whole in `library/` | step 2 reads every kept file back again, then removes the copies that are left |
 | 5 | Remove the folders of `<inbox>` that are now empty, `<inbox>` itself included | as step 4, with fewer folders | removes the rest |
 | 6 | When `<inbox>` still exists, rename it to `<aside>` in one step | `<aside>` holds the files not kept. The catalogue still says `rejected` and `uploaded` or `nothing_kept` | recognises `<aside>` as its own (§14.4) and carries on at step 7 |
-| 7 | Remove every cached file made from the files not kept from `10_cull/previews/`, subfolders included ([analysis.md](analysis.md) §2.3 item 8). What cannot be read or removed never stops the close: it is left, and a warning in the result names it | as step 6, with fewer previews | removes the rest |
+| 7 | Remove every cached file made from the files not kept from `10_cull/previews/`, subfolders included ([analysis.md](analysis.md) §2.3 item 8). The reduced RAW files and the photos with their edits go for the whole roll ([edit.md](edit.md) §2.2). What cannot be read or removed never stops the close: it is left, and a warning in the result names it | as step 6, with fewer previews | removes the rest |
 | 8 | `Catalogue.close_roll`: every `rejected` file becomes `set_aside` with the time, and the roll becomes `closed`, in one transaction | the roll is `closed` | says the roll is closed and changes nothing |
 | 9 | Log a `roll_closed` event (§10) | | |
 

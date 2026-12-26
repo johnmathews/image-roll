@@ -27,6 +27,11 @@ import { countOf, type Step } from './presets'
 
 const shots = (n: number): string => count(n, 'shot')
 
+/** What still works while a RAW file is prepared, and what becomes of an edit saved earlier. */
+const WAIT_FOR_BOTH = 'Presets and tones wait. Crop works now.'
+const WAIT_FOR_TONES = 'Tones wait. Crop works now.'
+const KEPT_WAITS = 'The saved edit is kept. It shows once the RAW file is ready.'
+
 /**
  * One fact of a list. A folder or a command in it is set in IBM Plex Mono: `code`, between
  * `before` and `after`.
@@ -777,6 +782,8 @@ export const shortcuts = {
     deciding: 'Deciding',
     viewing: 'Viewing',
     going: 'Going to',
+    editing: 'Editing',
+    cropping: 'Cropping',
     presets: 'Presets',
     define: 'Define preset',
     app: 'App',
@@ -789,7 +796,6 @@ export const shortcuts = {
     clearStars: 'The shot stays kept. Then moves to the next shot',
     clearKeep: 'Its stars go too. Then moves to the next shot',
     approve: '⏎ approves, Esc cancels',
-    coming: 'Coming',
     leaveLarge: 'E or Esc to leave',
     /** Back to contact sheet: Esc in the shot view, G there and in full screen (call 88). */
     backToSheet: 'Shot view and full screen. G also starts Going to',
@@ -876,7 +882,7 @@ export const toast = {
   undoAlt: 'Press Z to undo',
 } as const
 
-/** Edit, shown as coming until the edit view exists (issue #14). */
+/** The edits of one photo: the way in, and the Edit view (components/EditView/README.md). */
 export const edit = {
   /** The button and the palette row. */
   shot: 'Edit shot',
@@ -884,10 +890,251 @@ export const edit = {
   key: 'Edit',
   /** Its key, ⇧E, as a keycap with its name for a screen reader (call 66). */
   keycap: { k: '⇧E', name: 'Shift E' },
-  /** What a press says, in the toast. */
-  message: 'Edit is coming. Nothing changed.',
-  /** What a screen reader reads as the control's description. */
-  description: 'Edit is coming.',
+  /** ⇧E on a video. */
+  noVideos: 'Videos aren’t edited.',
+  /** The tag on a photo that is drawn with its edits, and the word in a tile's name. */
+  tag: 'Edited',
+  heard: 'edited',
+  /** The panel, its tabs and the palette's heading. */
+  label: 'Edits',
+  heading: 'Edit',
+  tabs: { preset: 'Preset', light: 'Light', curve: 'Curve' },
+  phoneTabs: {
+    preset: 'Preset',
+    light: 'Light',
+    curve: 'Curve',
+    clipping: 'Clipping',
+    crop: 'Crop',
+  },
+
+  cancel: 'Cancel',
+  save: 'Save edits',
+  saving: 'Saving…',
+  /** The count of what is not saved, in the head. */
+  unsaved: (n: number): string => (n === 0 ? 'No changes' : `${count(n, 'change')} not saved`),
+
+  file: 'File',
+  preset: 'Preset',
+  none: 'None',
+  off: { no_raw: 'Off: no RAW file', no_preset_fits: 'Off: another camera' },
+  noPreset: 'No preset',
+
+  crop: 'Crop',
+  notCropped: 'Not cropped',
+  cropPhoto: 'Crop photo',
+  original: 'Show original',
+  reset: 'Reset edits',
+  /** The line above the photo when it is not the edited one. */
+  showing: {
+    original: (format: string | null): string =>
+      format === null ? 'Showing the original' : `Showing the original, the camera’s ${format}`,
+    clipped: 'Showing what is clipped',
+  },
+  /** Before the first change of a tone, while the photo is on its JPG. */
+  firstChange: 'The first change switches to the RAW file, and the camera’s look goes.',
+
+  names: {
+    exposure: 'Exposure',
+    contrast: 'Contrast',
+    shadows: 'Shadows',
+    highlights: 'Highlights',
+    straighten: 'Straighten',
+    vertical: 'Vertical',
+    horizontal: 'Horizontal',
+  },
+  hints: {
+    exposure: 'Right makes the whole photo lighter.',
+    contrast: 'Right spreads all tones further apart.',
+    shadows: 'Right makes the dark parts lighter.',
+    highlights: 'Left makes the bright parts darker.',
+    straighten: 'Right turns the photo clockwise.',
+    vertical: 'Right makes the top wider: for a building that leans back.',
+    horizontal: 'Right makes the right side taller.',
+  },
+
+  /** Crop mode. */
+  ratio: 'Ratio',
+  size: 'Size',
+  swap: { portrait: 'Swap to portrait', landscape: 'Swap to landscape' },
+  resetCrop: 'Reset crop',
+  applyCrop: 'Apply crop',
+  /** The crop's own name: "Crop, 5410 × 4057". */
+  cropBox: (size: string | null): string => (size === null ? 'Crop' : `Crop, ${size}`),
+  handles: {
+    nw: 'Top left corner of the crop',
+    n: 'Top edge of the crop',
+    ne: 'Top right corner of the crop',
+    e: 'Right edge of the crop',
+    se: 'Bottom right corner of the crop',
+    s: 'Bottom edge of the crop',
+    sw: 'Bottom left corner of the crop',
+    w: 'Left edge of the crop',
+  },
+
+  /** One photo's curve and points (components/ToneCurve and ClippingControls, "one photo"). */
+  curve: {
+    photo: 'This photo',
+    /** What the preset makes of the tone under "In". */
+    alone: (preset: string, tone: number | null): string =>
+      tone === null ? `${preset} gives no tone here.` : `${preset} alone gives ${tone} here.`,
+    /** A curve's row in the detail's list: "2 points". */
+    points: (n: number): string => (n === 0 ? 'Changed' : count(n, 'point')),
+  },
+  /** After a point's value: "20 · from Warm evening", "45 · Warm evening 20". */
+  point: {
+    /** `own` is null where the value is the preset's. */
+    beside: (
+      preset: string,
+      itsPoint: number,
+      own: number | null,
+    ): [before: string, name: string, after: string] | null => {
+      if (own === null) return itsPoint === 0 ? null : ['from', preset, '']
+      if (own === 0 && itsPoint === 0) return null
+      return ['', preset, itsPoint === 0 ? 'off' : String(itsPoint)]
+    },
+  },
+
+  /** The notices at the top of the panel (components/PanelNotice/README.md). */
+  notice: {
+    /** `presets` is false for a camera that no preset fits: only tones wait then. */
+    preparing: (presets: boolean, kept: boolean): ListCopy => ({
+      heading: 'Preparing the RAW file',
+      items: [
+        'It takes about 30 seconds, once for each photo.',
+        ...(kept ? [KEPT_WAITS] : []),
+        presets ? WAIT_FOR_BOTH : WAIT_FOR_TONES,
+      ],
+    }),
+    analysis: (done: number, total: number, presets: boolean, kept: boolean): ListCopy => ({
+      heading: 'The RAW file waits for an analysis',
+      items: [
+        `The server is analysing another roll: ${done} of ${shots(total)}.`,
+        'The RAW file comes next, by itself.',
+        ...(kept ? [KEPT_WAITS] : []),
+        presets ? WAIT_FOR_BOTH : WAIT_FOR_TONES,
+      ],
+    }),
+    /** `silent`: no answer came, so there is no reason of the server's to show. */
+    failed: (kept: boolean, silent: boolean): ListCopy => ({
+      heading: 'The RAW file couldn’t be prepared.',
+      items: [
+        ...(silent ? [SERVER_SILENT] : []),
+        'The original is safe on the server.',
+        ...(kept ? ['The saved edit is kept. It can’t be shown now.'] : []),
+        'Crop still works.',
+      ],
+      ...(silent ? { closing: CHECK_RUNNING } : {}),
+    }),
+    retry: 'Retry RAW file',
+    ready: 'The RAW file is ready.',
+    noRaw: (name: string, format: string): ListCopy => ({
+      heading: 'Presets need a RAW file',
+      items: [`${name} has only a ${format} file.`, 'Tones and crop work on it.'],
+    }),
+    otherCamera: (name: string, camera: string | null, ready: boolean): ListCopy => ({
+      heading: 'No preset fits this camera',
+      items: [
+        'The presets are made for another camera.',
+        ...(camera === null ? [] : [`${name} is from a ${camera}.`]),
+        ready ? 'Tones and crop work on it.' : 'Crop works now. Tones need the RAW file first.',
+      ],
+    }),
+    check: (name: string, format: string): ListCopy => ({
+      heading: 'Check the crop',
+      items: [
+        `The ${format} and the RAW file of ${name} couldn’t be lined up.`,
+        'The RAW file may show a little more or less of the scene.',
+        'Presets and tones work.',
+      ],
+    }),
+    /** `why`: no answer came, another tab saved first, or the server said no and gives its reason. */
+    notSaved: (name: string, why: 'silent' | 'elsewhere' | 'refused'): ListCopy => ({
+      heading: `The edits on ${name} weren’t saved.`,
+      items: [
+        ...(why === 'silent' ? [SERVER_SILENT] : []),
+        ...(why === 'elsewhere' ? ['They were changed in another tab since you opened them.'] : []),
+        'They are still here, as you set them.',
+      ],
+      ...(why === 'silent'
+        ? { closing: 'Check that image-roll is running on the server, then save again.' }
+        : {}),
+      ...(why === 'elsewhere' ? { closing: 'Save again to put yours in their place.' } : {}),
+    }),
+  },
+
+  /** The browser could not draw the photo. */
+  notDrawn: (name: string, why: 'preset' | 'browser'): ListCopy => ({
+    heading: `The edits on ${name} can’t be shown.`,
+    items: [
+      why === 'preset' ? 'Its preset is not there any more.' : 'The browser couldn’t draw them.',
+      'The original is safe on the server.',
+      'The edits are still here, as you set them.',
+    ],
+  }),
+  drawAgain: 'Try again',
+
+  toast: {
+    saved: (name: string): string => `Saved the edits on ${name}.`,
+    undone: (name: string, edited: boolean): string =>
+      `Undone. ${name} has ${edited ? 'its earlier edits' : 'no edits'} again.`,
+    discarded: (n: number, name: string): string => `Discarded ${count(n, 'change')} on ${name}.`,
+    /** A save that failed after its view was left. `why` is a whole sentence. */
+    notSaved: (name: string, why: string): string => `The edits on ${name} weren’t saved. ${why}`,
+    why: {
+      silent: 'The server didn’t answer.',
+      elsewhere: 'They were changed in another tab.',
+      loggedOut: 'You were logged out.',
+    },
+    open: 'Open edits',
+    reset: (name: string): string => `Reset the edits on ${name}.`,
+    usesRaw: (name: string): string => `${name} now uses its RAW file, without the camera’s look.`,
+    usesCamera: (name: string, format: string): string =>
+      `${name} shows the camera’s ${format} again.`,
+  },
+
+  /** The ShortcutBar's words. */
+  keys: {
+    preset: 'Preset',
+    nextTab: 'Next tab',
+    choose: 'Choose',
+    adjust: 'Adjust',
+    clipping: 'Clipping',
+    crop: 'Crop',
+    original: 'Original',
+    undo: 'Undo',
+    save: 'Save',
+    cancel: 'Cancel',
+    move: 'Move',
+    further: 'Move further',
+    sliders: 'Straighten, Vertical, Horizontal',
+    ratio: 'Ratio',
+    swap: 'Swap',
+    resetCrop: 'Reset crop',
+    apply: 'Apply',
+    back: 'Back',
+  },
+  /** The shortcut sheet's rows. */
+  actions: {
+    slide: 'Move the slider',
+    choose: 'Choose a slider or preset',
+    preset: 'Preset tab',
+    nextTab: 'Next tab',
+    putBack: 'Put the slider back',
+    clipping: 'Show or hide the clipped tones',
+    original: 'Show the original',
+    undo: 'Undo last change',
+    moveCrop: 'Move the crop',
+    nextRatio: 'Next ratio',
+    swap: 'Swap portrait and landscape',
+    leaveCrop: 'Back to the edits',
+  },
+  notes: {
+    slide: 'With ⇧ by 5 steps',
+    putBack: 'To 0, or to the preset’s point',
+    cancel: 'Undo brings the changes back',
+    moveCrop: 'With ⇧ further. Or the slider in focus',
+    leaveCrop: 'Puts the crop back',
+  },
 } as const
 
 export const detail = {
@@ -898,6 +1145,7 @@ export const detail = {
   noReasons: 'No problems found.',
   signals: 'Signals',
   files: 'Files',
+  edits: 'Edits',
   videosNotScored: 'Videos are not scored.',
   notScored: 'Not scored',
   notScoredYet: 'Not scored yet',
@@ -1558,6 +1806,9 @@ export function shotLabel(parts: {
   state: string
   /** A kept shot's stars, said after its state: "3 stars". */
   stars?: number | null
+  edited?: boolean
+  /** Why its photo lacks the edit, in the server's own sentence, which is said last. */
+  editProblem?: string | null
   score: number | null
   rank: string | null
   suggestion: string | null
@@ -1565,12 +1816,13 @@ export function shotLabel(parts: {
   /** "set aside", "keep wasn’t saved": what the tile says beyond its caption's first lines. */
   notes?: readonly string[]
 }): string {
-  return [
+  const all = [
     `Shot ${parts.number}`,
     parts.name,
     parts.video ? 'video' : null,
     parts.state.toLowerCase(),
     parts.stars == null ? null : stars.count(parts.stars),
+    parts.edited ? edit.heard : null,
     parts.score === null ? 'not scored' : `score ${parts.score}`,
     parts.rank === null ? null : `${parts.rank} in its group`,
     parts.suggestion?.toLowerCase() ?? null,
@@ -1578,6 +1830,7 @@ export function shotLabel(parts: {
   ]
     .filter((part) => part !== null)
     .join(', ')
+  return parts.editProblem ? `${all}. ${parts.editProblem}` : all
 }
 
 /** A signal's name and what it measures, beside its slider (components/WeightSlider/README.md). */
@@ -1782,10 +2035,18 @@ const waitingWord = (running: boolean): string => (running ? 'Rendering' : 'Not 
 const photos = (n: number): string => `${n} ${n === 1 ? 'photo' : 'photos'}`
 
 /** "Each photo’s darkest tones move towards black, and reach it at 100." */
-const clippingSays = (which: 'darkest' | 'lightest', point: number, end: string): string => {
-  if (point === 0) return `Off. Each photo keeps its own ${which} tones.`
-  if (point === 100) return `Each photo’s ${which} tones become ${end}.`
-  return `Each photo’s ${which} tones move towards ${end}, and reach it at 100.`
+/** Whose tones a point moves: those of every photo with a preset, or of the one that is edited. */
+type Whose = 'Each photo' | 'This photo'
+
+const clippingSays = (
+  whose: Whose,
+  which: 'darkest' | 'lightest',
+  point: number,
+  end: string,
+): string => {
+  if (point === 0) return `Off. ${whose} keeps its own ${which} tones.`
+  if (point === 100) return `${whose}’s ${which} tones become ${end}.`
+  return `${whose}’s ${which} tones move towards ${end}, and reach it at 100.`
 }
 
 /**
@@ -2115,10 +2376,10 @@ export const presets = {
     value: (point: number): string => (point === 0 ? 'Off' : String(point)),
     /** What a point does now. `end` is the tone the curve gives its darkest or lightest tones. */
     says: {
-      black_point: (point: number, end: number): string =>
-        clippingSays('darkest', point, end <= 5 ? 'black' : `tone ${end}`),
-      white_point: (point: number, end: number): string =>
-        clippingSays('lightest', point, end >= 250 ? 'white' : `tone ${end}`),
+      black_point: (point: number, end: number, whose: Whose = 'Each photo'): string =>
+        clippingSays(whose, 'darkest', point, end <= 5 ? 'black' : `tone ${end}`),
+      white_point: (point: number, end: number, whose: Whose = 'Each photo'): string =>
+        clippingSays(whose, 'lightest', point, end >= 250 ? 'white' : `tone ${end}`),
     },
     /** Pictures that did not load: a point does nothing to those photos. */
     unread: (n: number): string =>

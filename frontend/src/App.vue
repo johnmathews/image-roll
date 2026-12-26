@@ -2,7 +2,8 @@
 /**
  * The whole app: the shell, the screen the address names, the command palette, the search
  * panel, the shortcut sheet, the app's own keys, and the one SVG filter every pencil mark shares. The login screen
- * stands alone: no shell, no palette and no sheet (components/LoginScreen/README.md).
+ * stands alone: no shell, no palette and no sheet (components/LoginScreen/README.md). The Edit view
+ * has no shell either, and keeps the rest.
  *
  * The app's keys (`?`, `/`, G then R, C, S or P, ⇧A, ⇧J, ⇧K, ⇧T) work on every screen of the shell
  * and are heard before the screen's own (docs/frontend.md §5).
@@ -20,7 +21,8 @@ import PencilFilter from '@/components/PencilFilter.vue'
 import SearchPanel from '@/components/SearchPanel.vue'
 import ShortcutSheet from '@/components/ShortcutSheet.vue'
 import SlidersToast from '@/components/SlidersToast.vue'
-import { sayEditComing } from '@/composables/editComing'
+import { useCloseQuestion } from '@/composables/closeQuestion'
+import { editCommands, useOpenEdit } from '@/composables/openEdit'
 import {
   approveByKey,
   onPaletteKey,
@@ -60,6 +62,8 @@ const { other, toggle } = useTheme()
 const started = ref(false)
 void router.isReady().then(() => (started.value = true))
 const onLogin = computed(() => route.name === 'login')
+/** The Edit view has the whole window, without the shell (components/EditView/README.md). */
+const onEdit = computed(() => route.name === 'edit')
 /** True while the shell and its roll list are on screen. */
 const inApp = computed(() => started.value && !onLogin.value)
 
@@ -216,6 +220,7 @@ function backToGrid(): Promise<void> | void {
   }
 }
 
+const EDIT_KEYS: ReadonlySet<string> = new Set(['?', '/', 'shift+t'])
 useAppShortcuts(
   {
     '?': () => (sheetOpen.value = true),
@@ -228,6 +233,9 @@ useAppShortcuts(
   places,
   () => inApp.value,
   backToGrid,
+  // The Edit view keeps the app's help, search and theme. Its edits belong to one photo, so no key
+  // there leads to another place of the roll.
+  (key) => onEdit.value && !EDIT_KEYS.has(key),
 )
 
 /** Ends the session and shows the login screen. A logout that fails is said above the screen. */
@@ -235,6 +243,9 @@ const logOut = (): Promise<void> => endSession(router)
 const logoutFailure = computed(() =>
   session.logoutError ? copy.errors.logOut(serverSays(session.logoutError)) : null,
 )
+
+const { canEdit, openEdit } = useOpenEdit(router)
+useCloseQuestion()
 
 const sections = computed(() =>
   buildCommands({
@@ -245,6 +256,8 @@ const sections = computed(() =>
     canNext: place.value !== -1 && place.value < sheet.order.length - 1,
     canPrevious: place.value > 0,
     reviewable: onRoll.value && sheet.reviewable,
+    canEdit: onRoll.value && canEdit.value,
+    editing: onEdit.value ? editCommands.value : null,
     picksToKeep: picksToKeep.value.length,
     rolls: rolls.rolls,
     currentRoll: currentRoll.value,
@@ -260,7 +273,7 @@ const sections = computed(() =>
       clear: () => sheet.decideAndMove('undecided'),
       // As 1 to 5 and 0: rate, then focus the next shot (mockup 261216-star-ratings).
       rate: (stars) => sheet.rateAndMove(stars),
-      edit: sayEditComing,
+      edit: openEdit,
       open: () => {
         if (sheet.name !== null && sheet.focusedId !== null) {
           void router.push({ name: 'shot', params: { name: sheet.name, id: sheet.focusedId } })
@@ -407,7 +420,9 @@ onBeforeUnmount(() => {
   </p>
   <RouterView v-else-if="onLogin" />
   <template v-else>
+    <RouterView v-if="onEdit" :key="route.path" />
     <AppShell
+      v-else
       :rolls="rolls.rolls"
       :current="currentRoll"
       :status="rolls.status"

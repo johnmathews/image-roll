@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §4.21, 2026-12-19 for the rest ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §4.5.1 and §4.21, 2026-12-19 for the rest ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -129,6 +129,20 @@ Search lists passages of image-roll's own docs and asks the documentation server
 1. The roll ends `closed`, its kept files in `library/2026/12/11/` and the others set aside.
 2. Only the demo roll is touched, and only while it is under review. On a dataset with no demo roll, or one already approved, the command changes nothing and says what to do.
 
+### 2.3 The demo's RAW files
+
+`image-roll demo-raws HOW [--watch] [--seconds N]` answers the requests for a RAW file that the Edit view made (§4.21), without darktable. The demo's RAW files are stand-ins, so `image-roll render-queue` prepares none of them.
+
+| `HOW` | What each request ends as |
+| --- | --- |
+| `ready` | `ready`, with a flatter and paler picture than the JPG. The place is really measured |
+| `unplaced` | `ready` with no `place`: `no_match` |
+| `failed` | `failed`: `no_picture` |
+
+1. It answers what is in the queue and exits. With `--watch` it goes on until Ctrl+C. `--seconds` is how long each takes, so the wait can be seen.
+2. A request that nobody answers stays `waiting`. While `image-roll demo-card removable` holds its analysis, the state is `waiting_for_analysis`.
+3. It runs only on a dataset that holds the demo roll alone, so no stand-in ever passes for a real photo.
+
 ## 3. Errors
 
 Every error has one shape, FastAPI's own validation errors included.
@@ -184,6 +198,7 @@ Every error has one shape, FastAPI's own validation errors included.
 | 500 | `internal_error` | anything unexpected. The body carries a reference and no detail. The server log holds the traceback under the same reference |
 | 503 | `dataset_not_ready` | the dataset has no catalogue yet. Run `image-roll init` |
 | 503 | `preset_check_unreadable` | the record of the last preset check is damaged. Run the check again (§4.19) |
+| 503 | `edited_picture_waiting` | the photo with its edit is not made yet, and others are made before it. Ask again after some seconds (§4.5.1) |
 | 503 | `catalogue_busy` | another process held the catalogue's lock for five seconds. Try again |
 
 ## 4. Endpoints
@@ -200,6 +215,7 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `GET /api/rolls/{name}` | one roll arranged for the contact sheet |
 | `GET /api/shots/{id}` | one shot in full |
 | `GET /api/shots/{id}/preview?size=thumb\|preview` | the shot's cached JPEG |
+| `GET /api/shots/{id}/preview?size=thumb\|preview&edit=…` | the photo with its saved edit, as a JPEG (§4.5.1) |
 | `GET /api/shots/{id}/overlay` | what the shot's composition overlay draws, or `null` |
 | `GET /api/shots/{id}/raw` | how the shot's RAW file stands: not asked for, waiting, ready or failed |
 | `POST /api/shots/{id}/raw` | asks the server to prepare it |
@@ -330,7 +346,8 @@ It is `null` until the roll's upload is recorded: under review, `approved` and `
         "has_preview": true, "no_preview_reason": null
       },
       "thumb_url": "/api/shots/3/preview?size=thumb",
-      "preview_url": "/api/shots/3/preview?size=preview"
+      "preview_url": "/api/shots/3/preview?size=preview",
+      "edited_pictures": null
     }]
   }],
   "not_scored": []
@@ -348,7 +365,7 @@ It is `null` until the roll's upload is recorded: under review, `approved` and `
 9. `roll.undoable` is the number of actions an undo can still reverse, decisions and edits together.
 10. `decision` is `keep` or `undecided`. Every shot starts `undecided`. A `reject` that an earlier release stored reads as `undecided`, and no read rewrites the row.
 11. `rating` is the shot's stars, 1 to 5, or `null` for none. Only a kept shot has stars, so it is `null` for every other shot. A roll past review shows its keepers' stars as they were when it was approved ([ADR-0022](adr/0022-star-ratings-ride-on-keep.md)).
-12. `edited` is true for a shot with a saved edit, in every state of the roll (§4.20).
+12. `edited` is true for a shot with a saved edit, in every state of the roll (§4.20). `edited_pictures` then has the addresses of the photo with that edit (§4.5.1). `thumb_url` and `preview_url` always give the photo without it.
 13. `outcome` says what became of the shot once its roll is past review. It is `null` while the roll is under review.
 
 | `outcome` | Meaning |
@@ -389,6 +406,43 @@ The fields of 4.3, plus `roll`, `make`, `model`, `files`, `edit` (§4.20) and, i
 2. The `ETag` is built from the cache version, the checksum of the source file, the size name, and the cached file's modification time and length. A new analysis that rebuilds the file or sees the shot through another file changes the tag, so a stale image is never shown.
 3. With no proxy to serve, the answer is `404` with code `no_preview`. The message gives the reason: the roll is not analysed (for a video, not since videos had posters), no file of the shot could be decoded, the cache file is missing (which includes a set-aside shot of a closed roll), or the cache entry is a link that leads outside the cache. While the roll is under review the hint names the command that makes the preview on the server, `sudo image-roll-analyse <roll>` ([runbook.md](runbook.md) §6). The hint also says where the shot's original is: in the inbox, in `library/`, or set aside in `_rejected/<roll>`. For a shot whose files were deleted the message says so.
 4. The endpoint reads only inside `10_cull/previews/`. The path comes from the shot's catalogue rows, never from the request. The server resolves it and refuses a file that lies outside the cache, a symbolic link included. Any `size` other than the two names is a `422`.
+
+#### 4.5.1 The photo with its saved edit
+
+A shot with a saved edit has `edited_pictures`, on the contact sheet (§4.3) and in full (§4.4). So has the answer to a save (§4.20), beside `edit`, and the answer to an undo (§4.7), inside its `edit`.
+
+```json
+"edited_pictures": {
+  "thumb_url": "/api/shots/3/preview?size=thumb&edit=9c41d07be2a85f36",
+  "preview_url": "/api/shots/3/preview?size=preview&edit=9c41d07be2a85f36",
+  "problem": null
+}
+```
+
+1. **It is `null`** when the shot has no saved edit, and when `thumb_url` is `null`: the photo then has no picture at all.
+2. **Use an address as it comes, and build none.** `edit` stands for all that the picture depends on: the saved edit, the look and the LUT of its preset, and whether the RAW is ready. It is not the edit's `version`. As long as answers give the same address, the picture is the same. When something changes, the next answer has another one, so an `<img>` loads the new picture by itself.
+3. **The sizes** are those of the plain picture: 640 and 2048 px at most on the longest edge. A crop gives other proportions, and can give a smaller picture. The composition overlay (§4.17) belongs to the plain picture.
+4. **`problem`** is `null`, or says why the photo can't be shown with its edit: `code`, `message` and `hint`, for a person to read. Both addresses then give the **plain** picture, so a page that shows it has to say so.
+
+   | `code` | Means |
+   | --- | --- |
+   | `raw_not_ready` | the edit reads the RAW, and its reduced picture is not there. Under review, `POST /api/shots/{id}/raw` prepares it (§4.21). Read the shot again after that |
+   | `preset_missing` | the edit's preset has no LUT that fits the photo any more |
+   | `damaged` | what is in a file that the picture is made from is no good, or there is no preview to make it from, or the stored edit can't be read. It holds until the file changes, and is noticed then |
+   | `not_made` | a disk or the server itself failed while the picture was made: a file that didn't open, a full disk, a link in the cache. The log says why. It says nothing about the photo's files, and the server tries again after a minute |
+
+5. **The mark on the picture itself.** An answer with the plain picture in place of the edited one has the header `X-Edit-Problem` with the code. `damaged` and `not_made` can be found only while the picture is made. The header says it at once, and `problem` from the next answer on. An `<img>` can't read a header.
+6. **A picture that is not made yet.** The server makes one at a time, in seconds. A request waits for it for 2.5 seconds at most, and one for a thumbnail that will not be there by then does not wait. It then gets `503 edited_picture_waiting`, never the plain picture. An `<img>` reports that as an error. So a page:
+   - asks the same address again, for as long as the photo is in view. `Retry-After` says when the picture may be there, by what is made before it: 1 to 15 seconds. An `<img>` can't read it;
+   - asks at least once a minute. What was asked for last is made first, and a large picture before the thumbnails. A picture that nobody has asked for in 60 seconds goes behind the rest, and is still made;
+   - has two of these requests on their way at a time. A browser has six connections to one server, and each request that waits takes one.
+
+   A save has its picture made at once, so mostly it is there. One that is there took 2 ms longer than a plain one on a Mac.
+7. **An old address** gives the photo as it is now, under the same rules. So a tab that is behind shows no removed edit. When the shot has no edit any more, that is the plain picture, with nothing to mark. An `edit` that is not 16 hexadecimal digits is `422 invalid_request`.
+8. **Where the RAW can't be lined up with the JPG** (`place_reason`, §4.21), the picture is the RAW's own with the whole of it as the frame, as in the Edit view. That is no `problem`.
+9. **After the approval** the picture still follows its preset: a new look of the preset changes the photos of an approved roll here too. After the close an edit that reads the RAW has the problem `raw_not_ready`, because the reduced picture went. One of the shape alone is still shown.
+10. The cache rules are those of items 1 and 4 above. The server makes the picture from files of the cache alone, and opens no original. How it does is in [edit.md](edit.md) §2.
+11. Search results (§4.14) have the plain thumbnail.
 
 ### 4.6 `PUT /api/shots/{id}/decision` and `PUT /api/rolls/{name}/decisions`
 
@@ -444,7 +498,7 @@ The body is `{}`, sent as JSON. Any key in it is a `422`. It reverses the most r
 }
 ```
 
-`edit` is `null` for a decision. For an edit it is `{"shot_id": 4, "edited": true}`, with `edited` false when the shot has no edit now, and `restored` is empty. Read the shot again for the edit itself.
+`edit` is `null` for a decision. For an edit it is `{"shot_id": 4, "edited": true, "edited_pictures": {"…": "§4.5.1"}}`, with `edited` false and `edited_pictures` `null` when the shot has no edit now, and `restored` is empty. Read the shot again for the edit itself.
 
 An undo restores the decision and the stars together: each `restored` entry carries `from_rating` and `to_rating` as in §4.6. An action recorded before stars existed restores no stars. An action that an earlier release recorded can have `reject` as its old value. Undoing it sets the shot to `undecided`. Where the row itself still held an old `reject`, `restored` shows that change as `undecided` to `undecided`.
 
@@ -946,6 +1000,7 @@ A shot has at most one edit ([catalogue.md](catalogue.md) §16, [ADR-0046](adr/0
     "ratio": "original", "ratio_turned": false, "beyond_camera": false
   },
   "reads": 7,
+  "frame": {"width": 7728, "height": 5152},
   "presets": ["Faded green", "Warm evening"],
   "presets_off": null,
   "preset_missing": false
@@ -959,6 +1014,7 @@ A shot has at most one edit ([catalogue.md](catalogue.md) §16, [ADR-0046](adr/0
 | `version` | stands for the stored edit. `null` when there is none |
 | `document` | every field, with what it takes in [catalogue.md](catalogue.md) §16.2. With no edit stored, a document that changes nothing |
 | `reads` | the `id` of the file in `files` that the edit reads: the RAW with a preset or a change of a tone, otherwise the JPG or HEIC. A shot with one of the two uses what it has |
+| `frame` | for a shot with a RAW and a JPG or HEIC: the size of the RAW's picture as it is seen, which the shape is measured in. Only its proportions count ([edit.md](edit.md) §1.2). `null` for a shot with one file, and where nobody knows the size: the picture on show is the frame then |
 | `presets` | the presets that can be chosen for this photo, by name |
 | `presets_off` | why there are none: `no_raw`, or `no_preset_fits` when no preset was fitted to the photo's camera. Else `null` |
 | `preset_missing` | true when the edit has a preset that is not in `presets` any more |
@@ -970,7 +1026,8 @@ A shot has at most one edit ([catalogue.md](catalogue.md) §16, [ADR-0046](adr/0
 ```
 
 ```json
-{"roll": "2026-12-11_demo_01", "shot_id": 4, "action": "3f9c1a2b4d5e", "edit": {"…": "as above"}, "undoable": 2}
+{"roll": "2026-12-11_demo_01", "shot_id": 4, "action": "3f9c1a2b4d5e", "edit": {"…": "as above"},
+ "edited_pictures": {"…": "§4.5.1"}, "undoable": 2}
 ```
 
 1. **All or none.** A field too few, another name, `2.5`, `"20"` or `true` for a number, or a value out of its range is `422 edit_invalid`. The message names the field.
@@ -1074,7 +1131,7 @@ How a page draws with them, step by step, is in [presets.md](presets.md) §7.6 i
 
 ## 6. Requests and the catalogue
 
-1. Each request opens its own `Catalogue` inside the endpoint function and closes it before the response is built. A `Catalogue` belongs to the thread that opened it, so no dependency or middleware opens one. Endpoints are plain `def` functions, which FastAPI runs on worker threads. The two that call the documentation server, `GET /api/search/docs` and `POST /api/search/ask`, are `async`: they open no catalogue and wait on the network without holding a thread.
+1. Each request opens its own `Catalogue` inside the endpoint function and closes it before the response is built. A `Catalogue` belongs to the thread that opened it, so no dependency or middleware opens one. Endpoints are plain `def` functions, which FastAPI runs on worker threads. The two that call the documentation server, `GET /api/search/docs` and `POST /api/search/ask`, are `async`: they open no catalogue and wait on the network without holding a thread. `GET /api/shots/{id}/preview` is `async` too, because one with an edit can wait for its picture. It opens its catalogue on a worker thread.
 2. No request creates the catalogue. On a dataset with none, every endpoint that reads the catalogue answers `503 dataset_not_ready` and creates no file, so nothing lands under a mount point whose share is down. `GET /api/health`, `GET /api/progress` and the two documentation server endpoints read none.
 3. `GET /api/tuning` on a dataset with no tuning file writes the file of defaults, as `load_tuning` does everywhere.
 

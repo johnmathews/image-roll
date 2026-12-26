@@ -1925,13 +1925,24 @@ class Catalogue:
         found = self._originals(shot)
         return None if found is None else self._stored_edit(shot, found)
 
-    def edited_originals(self, roll_id: int) -> set[str]:
-        """The checksums of the roll's files that have an edit. No document is read."""
+    def edits_of_roll(self, roll_id: int) -> dict[str, Edit | None]:
+        """The edits of the roll's photos, by the checksum of the file each belongs to.
+
+        ``None`` for a stored document that this release does not take, so that one of them does
+        not keep a whole roll from being shown.
+        """
         rows = self._select(
-            "SELECT edits.sha256 FROM edits JOIN files USING (sha256) WHERE files.roll_id = ?",
+            "SELECT DISTINCT edits.sha256, edits.document FROM edits JOIN files USING (sha256) "
+            "WHERE files.roll_id = ?",
             (roll_id,),
         )
-        return {row["sha256"] for row in rows}
+        found: dict[str, Edit | None] = {}
+        for row in rows:
+            try:
+                found[row["sha256"]] = stored_edit(json.loads(row["document"]))
+            except InvalidEditError:
+                found[row["sha256"]] = None
+        return found
 
     def set_edit(
         self,

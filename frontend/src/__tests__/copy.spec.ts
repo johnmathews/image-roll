@@ -825,6 +825,21 @@ describe('the sentences the design system gives', () => {
         video: false,
       }),
     ).toBe('Shot 23, DSCF4128, kept, 3 stars, score 88, 2 of 5 in its group')
+    expect(
+      copy.shotLabel({
+        number: 23,
+        name: 'DSCF4128',
+        state: 'Undecided',
+        edited: true,
+        editProblem: 'DSCF4128 is shown without its edit: its preset is gone.',
+        score: 88,
+        rank: null,
+        suggestion: 'Pick',
+        video: false,
+      }),
+    ).toBe(
+      'Shot 23, DSCF4128, undecided, edited, score 88, pick. DSCF4128 is shown without its edit: its preset is gone.',
+    )
   })
 })
 

@@ -33,7 +33,9 @@ def presets(shoot: Shoot, model: str) -> object:
         draft = ShotDraft(name, ShotShape.RAW, (raw,))
         roll = catalogue.create_roll(f"2026-12-26_{model}", "test", [draft], actor="test")
         (shot,) = catalogue.list_shots(roll.id)
-        edit = edit_json(shoot.settings, shot, catalogue.list_files(shot_id=shot.id), None)
+        edit = edit_json(
+            shoot.settings, "a roll", shot, catalogue.list_files(shot_id=shot.id), None
+        )
     assert edit is not None
     return edit["presets"], edit["presets_off"]
 

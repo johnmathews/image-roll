@@ -55,7 +55,8 @@ class ProxySize(StrEnum):
 
 #: The longest edge of each proxy, in pixels. A proxy is never larger than its source.
 EDGES: dict[ProxySize, int] = {ProxySize.THUMBNAIL: 640, ProxySize.PREVIEW: 2048}
-_QUALITY: dict[ProxySize, int] = {ProxySize.THUMBNAIL: 80, ProxySize.PREVIEW: 85}
+#: The JPEG quality of each.
+QUALITY: dict[ProxySize, int] = {ProxySize.THUMBNAIL: 80, ProxySize.PREVIEW: 85}
 
 #: The previews' area of the cache (``preview_cache``). Raise it when the way proxies are made
 #: changes.
@@ -265,7 +266,7 @@ def ensure_proxies(
             (large, preview, ProxySize.PREVIEW),
             (small, thumbnail, ProxySize.THUMBNAIL),
         ):
-            _write_jpeg(image, path, _QUALITY[size], profile, f"{roll.name}/{record.rel_path}")
+            _write_jpeg(image, path, QUALITY[size], profile, f"{roll.name}/{record.rel_path}")
         return Proxies(record, preview, thumbnail, reused=False)
     return NoPreview(" ".join(failures))
 

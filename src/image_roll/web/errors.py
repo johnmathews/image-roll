@@ -63,6 +63,7 @@ class ApiError(ImageRollError):
         hint: str | None = None,
         details: Mapping[str, Any] | None = None,
         headers: Mapping[str, str] | None = None,
+        logged: bool = True,
     ) -> None:
         super().__init__(message, hint=hint)
         self.status = status
@@ -71,6 +72,8 @@ class ApiError(ImageRollError):
         self.details: Mapping[str, Any] = details or {}
         #: Headers for the answer.
         self.headers: Mapping[str, str] = headers or {}
+        #: Whether a 500 or a 503 goes into the log. Not for one that is no failure.
+        self.logged = logged
 
 
 #: The status and code of each named error. The first class that matches wins.
@@ -115,7 +118,7 @@ def expected_error(request: Request, error: Exception) -> JSONResponse:
     """
     assert isinstance(error, ImageRollError)
     status, code = _status_of(error)
-    if status >= 500:
+    if status >= 500 and not (isinstance(error, ApiError) and not error.logged):
         what = f"{request.method} {request.url.path}"
         logger.warning("%s answered %d %s: %s", what, status, code, error)
     paths = getattr(request.app.state, "paths", None)

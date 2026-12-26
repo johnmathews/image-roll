@@ -71,6 +71,7 @@ async function screen(view: 'sheet' | 'shot', roll: RollDetail = demoRoll(), sho
       { path: '/rolls', name: 'rolls', component: Blank },
       { path: '/rolls/:name', name: 'sheet', component: Blank },
       { path: '/rolls/:name/shots/:id', name: 'shot', component: Blank },
+      { path: '/rolls/:name/shots/:id/edit', name: 'edit', component: Blank },
     ],
   })
   await router.push(view === 'sheet' ? `/rolls/${ROLL}` : `/rolls/${ROLL}/shots/${shotId}`)
@@ -105,7 +106,6 @@ const dialog = (): HTMLElement | null => document.querySelector('[data-part="lar
 const bar = (): HTMLElement => document.querySelector<HTMLElement>('[data-part="large-bar"]')!
 const button = (id: string): HTMLButtonElement =>
   document.querySelector<HTMLButtonElement>(`#${id}`)!
-const toast = (): string => document.querySelector('[data-part="toast"]')?.textContent ?? ''
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -228,11 +228,13 @@ describe.each(['sheet', 'shot'] as const)('the large view from the %s screen', (
     expect(dialog()).toBeNull()
   })
 
-  it('says Edit is coming on ⇧E, and opens nothing', async () => {
-    const { sheet } = await screen(view)
+  it('opens the Edit view on ⇧E, from full screen and from its own button too', async () => {
+    const { sheet, router } = await screen(view)
+    const id = sheet.focusedId
+    await press('e')
+    expect(button('large-edit').textContent).toMatch(/Edit$/)
     await press('E', { shiftKey: true })
-    expect(dialog()).toBeNull()
-    expect(toast()).toContain('Edit is coming. Nothing changed.')
+    expect(router.currentRoute.value).toMatchObject({ name: 'edit', params: { id: String(id) } })
     expect(sheet.order.every((shot) => shot.decision === 'undecided')).toBe(true)
   })
 
@@ -363,6 +365,36 @@ describe.each(['sheet', 'shot'] as const)(
     })
   },
 )
+
+describe('a photo that can’t be shown with its edits', () => {
+  it('says so and why in the bar and in the tile’s spoken name, and nothing on a photo that can', async () => {
+    const roll = demoRoll()
+    const [first, second] = everyShot(roll)
+    const picture = { thumb_url: '/t', preview_url: '/p' }
+    const message = `${first!.name} is shown without its edit: its preset doesn't fit it any more.`
+    const problem = { code: 'preset_missing' as const, message, hint: 'Choose another preset.' }
+    Object.assign(first!, { edited: true, edited_pictures: { ...picture, problem } })
+    Object.assign(second!, { edited: true, edited_pictures: { ...picture, problem: null } })
+    const { sheet } = await screen('sheet', roll)
+    const tile = document.querySelector(`[data-shot-id="${first!.id}"]`)!
+    expect(tile.getAttribute('aria-label')).toMatch(/, edited, .*\. DEMO.* any more\.$/)
+    expect(tile.querySelector('[data-tag="edited"]')?.textContent?.trim()).toBe('Edited')
+
+    sheet.focus(first!.id)
+    sheet.openLarge()
+    await flushPromises()
+    const said = bar().querySelector('[data-part="edit-problem"]')!
+    expect([...said.querySelectorAll('p')].map((each) => each.textContent)).toEqual([
+      message,
+      'Choose another preset.',
+    ])
+    expect(said.closest('[role="status"]')).not.toBeNull()
+
+    sheet.focus(second!.id)
+    await flushPromises()
+    expect(bar().querySelector('[data-part="edit-problem"]')).toBeNull()
+  })
+})
 
 describe('the shot detail view', () => {
   it('opens the large view on a click on its photo', async () => {

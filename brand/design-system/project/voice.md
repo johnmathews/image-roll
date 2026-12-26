@@ -81,7 +81,7 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Queued. Position 1 | The RAW file waits for an analysis · The server is analysing another roll: 64 of 112 shots. · The RAW file comes next, by itself. · Presets and tones wait. Crop works now. |
 | RAW conversion failed (exit code 1) | The RAW file couldn't be prepared. · The original is safe on the server. · Crop still works. (With "Retry RAW file", and the server's reason in a caption.) |
 | Unsupported file, Presets unavailable | Presets need a RAW file · IMG_0127 has only a HEIC file. · Tones and crop work on it. |
-| Camera not supported | No preset fits this camera · The presets are made for the X100VI. · DSC_0412 is from a NIKON D3500. · Tones and crop work on it. (Before its RAW file is ready: "Crop works now. Tones need the RAW file first.") |
+| Camera not supported | No preset fits this camera · The presets are made for another camera. · DSC_0412 is from a NIKON D3500. · Tones and crop work on it. (Before its RAW file is ready: "Crop works now. Tones need the RAW file first.") |
 | Switched source from JPEG to RAW | DSCF4116 now uses its RAW file, without the camera's look. (With an Undo button.) |
 | Before, Before and after | Showing the original, the camera's JPG ("the camera's HEIC" for a HEIC, and "Showing the original" for a shot with one file) |
 | Edits unavailable, Pending edits | The saved edit is kept. It shows once the RAW file is ready. (One more bullet in the wait. After a failure: "The saved edit is kept. It can't be shown now.") |
