@@ -616,7 +616,8 @@ def test_a_damaged_row_fails_alone(
     assert (failed.fault, failed.next_try_at) == (Fault.NO_PICTURE, None)
     assert failed.why is not None and "backup" in failed.why
     # It would be in Immich without its originals under it.
-    assert [kept.name for kept in made.finished()] == [made.now(RAW_ONLY).name]
+    sent = [kept.name for kept in immich.assets.values() if kept.name.startswith("edited-")]
+    assert sent == [made.now(RAW_ONLY).name]
     assert made.now(RAW_ONLY).state is PhotoState.IN_IMMICH
 
 
