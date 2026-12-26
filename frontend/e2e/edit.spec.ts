@@ -438,6 +438,18 @@ test.describe('at 1280px', () => {
       const apart = edit.y + edit.height <= formats.y || formats.x + formats.width <= edit.x
       expect(apart, `${width}`).toBe(true)
     }
+    // A preview that fails keeps its button free, on the narrowest tiles of a computer too.
+    const failing = '**/api/shots/*/preview?size=thumb*'
+    await page.route(failing, (route) => route.abort())
+    await page.setViewportSize({ width: 1000, height: 800 })
+    await page.reload()
+    const retry = tile(page, PAIR).getByRole('button', { name: 'Retry preview' })
+    await expect(retry).toBeVisible()
+    await page.unroute(failing)
+    await retry.click()
+    await expect(tile(page, PAIR).locator('img')).toBeVisible()
+    await expect(tag).toHaveText('Edit not shown')
+    await page.setViewportSize({ width: 1280, height: 800 })
     await press(page, '/')
     await page.keyboard.type('DEMO0001')
     const row = page.locator('#search-panel').getByRole('option').first()

@@ -667,7 +667,7 @@ The graph shows the preset's curve and the photo's as one line. A photo's point 
 1. **The server makes such a picture when it is asked for,** and answers `503` while it is not there. For the first 300 ms the photo's place is empty, so that no plain photo flashes before a picture that is there. After that the page shows the plain photo, on a tile with its "Edited" tag. A search row has no such tag.
 2. **Two at a time,** and only for tiles in view. A browser has six connections to a server, and a decision must not wait behind pictures.
 3. **It asks again** after 3, 6, 10 and then every 15 seconds, for as long as the tile is in view.
-4. **`problem`** says why the picture lacks its edit. The tag then says "Edit not shown" in the place of "Edited" (`editTagOf` in `lib/shot.ts`), and so does a search row. The shot detail and the large view's bar show its message and hint (`EditProblem.vue`), and a tile says the message at the end of its spoken name. A problem found while the picture is made (`damaged`, `not_made`) shows from the next answer of the roll or the search on.
+4. **`problem`** says why the picture lacks its edit. The tag then says "Edit not shown" in the place of "Edited" (`editTagOf` in `lib/shot.ts`), and so does a search row. The shot detail and the large view's bar show its message and hint (`EditProblem.vue`), and a tile says the message at the end of its spoken name. The shot's page takes `edited_pictures` from its own answer too, for its RAW file can have got ready while Edit was open. A problem found while the picture is made (`damaged`, `not_made`) shows from the next answer of the roll or the search on.
 5. **The composition overlay** belongs to the plain photo, so while it is on the plain photo shows.
 
 ### 18.6 Speed

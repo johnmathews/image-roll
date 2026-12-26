@@ -124,9 +124,12 @@ async function loadDetails(): Promise<void> {
   const name = shot.value?.name
   if (id === null || name === undefined) return
   detailFailure.value = null
+  const edits = sheet.editsChanged
   try {
     const answer = await api.getShot(id)
     if (shotId.value === id) full.value = answer
+    // One that was asked for before the last change of an edit may be older than the sheet.
+    if (sheet.editsChanged === edits) sheet.takePictures(answer)
   } catch (failure) {
     if (shotId.value === id) {
       detailFailure.value = copy.errors.shotDetails(name, serverSays(asApiError(failure)))
@@ -455,7 +458,9 @@ onBeforeUnmount(() => {
           </div>
           <span class="absolute bottom-2 left-2 flex gap-1">
             <PhotoTag>{{ shot.format_label }}</PhotoTag>
-            <PhotoTag v-if="editTagOf(shot)" data-tag="edited">{{ editTagOf(shot) }}</PhotoTag>
+            <PhotoTag v-if="editTagOf(shot, previewFailed)" data-tag="edited">{{
+              editTagOf(shot, previewFailed)
+            }}</PhotoTag>
           </span>
           <span
             v-if="video && shot.preview_url"

@@ -322,7 +322,9 @@ describe('the search panel', () => {
     const [not, edited, plain] = options()
     // Before the reasons: a long line is cut at its end.
     expect(not!.textContent).toMatch(/:35 · Edit not shown · Soft · Blurry/)
-    expect(not!.querySelector('[data-part="edit-not-shown"]')!.textContent).toBe('Edit not shown')
+    const said = not!.querySelector('[data-part="edit-not-shown"]')!
+    expect(said.textContent).toBe('Edit not shown')
+    expect(said.classList).toContain('text-ink')
     expect(not!.textContent).not.toContain('Its preset is gone.')
     for (const each of [edited, plain]) expect(each!.textContent).not.toContain('Edit')
   })

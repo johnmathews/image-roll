@@ -55,11 +55,15 @@ export function formatTagOf(shot: Pick<Shot, 'shape' | 'format_label' | 'resolut
 
 /**
  * What the photo says of its edit, or null without one: "Edited", or "Edit not shown" when the
- * plain photo is there for a reason (docs/api.md §4.5.1 item 4). One that is on its way is "Edited".
+ * plain photo is there for a reason (docs/api.md §4.5.1 item 4). One that is on its way is "Edited",
+ * and so is a shot with no photo on show, `missing`: the tag then says only that it has edits.
  */
-export function editTagOf(shot: Pick<Shot, 'edited' | 'edited_pictures'>): string | null {
+export function editTagOf(
+  shot: Pick<Shot, 'edited' | 'edited_pictures'>,
+  missing = false,
+): string | null {
   if (!shot.edited) return null
-  return shot.edited_pictures?.problem ? copy.edit.notShown : copy.edit.tag
+  return shot.edited_pictures?.problem && !missing ? copy.edit.notShown : copy.edit.tag
 }
 
 /** "0:42" for a video, or null. A Live Photo's clip is part of a photo and shows no length. */

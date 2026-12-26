@@ -284,7 +284,7 @@ const KEY =
             as="p"
             aria-live="polite"
             aria-atomic="true"
-            class="mr-auto inline-flex min-w-0 items-baseline gap-3 whitespace-nowrap"
+            class="mr-auto inline-flex min-w-0 items-baseline gap-3 whitespace-nowrap max-sm:flex-wrap max-sm:gap-y-0.5"
             data-part="large-id"
           >
             <span class="code min-w-0 truncate">
