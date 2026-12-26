@@ -1,6 +1,7 @@
 """``image-roll render``: the RAW files of a roll, or of a folder outside the pipeline.
 
-``image-roll render-queue``: those the app asked for. systemd starts it (``deploy/systemd``).
+``image-roll render-queue``: those the app asked for, and the finished photos of closed rolls.
+systemd starts it (``deploy/systemd``).
 """
 
 from __future__ import annotations
@@ -34,10 +35,13 @@ def register(subparsers: Subparsers) -> None:
     _register_render(subparsers)
     queue = subparsers.add_parser(
         "render-queue",
-        help="Prepare the RAW files the app asked for, the last one first. systemd starts it.",
+        help="Prepare the RAW files the app asked for, the last one first, then make the finished "
+        "photos. systemd starts it.",
         description="Render each RAW file the app asked for and make the reduced picture its "
-        "Edit view works on, until the queue is empty. Gives way to an analysis between two "
-        "photos. A file that could not be prepared is told in the app and is no error here.",
+        "Edit view works on, until the queue is empty. Then make the finished photos of closed "
+        "rolls, outside the quiet hours. Gives way to an analysis between two photos. A file that "
+        "could not be prepared is told in the app and is no error here, nor is a finished photo "
+        "that could not be made: image-roll finish.",
     )
     queue.set_defaults(handler=run_queue)
 

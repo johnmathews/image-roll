@@ -2272,9 +2272,10 @@ class Catalogue:
             sha1=None,
         )
 
-    def retry_photos(self, roll: str, *, actor: str) -> list[FinishedPhoto]:
+    def retry_photos(self, roll: str, *, recipe: str, actor: str) -> list[FinishedPhoto]:
         """Put the roll's failed photos back to where they failed, and return them. Those that
-        nothing was frozen for stay failed: :meth:`refreeze_photo`."""
+        another try can't help stay failed, for :meth:`refreeze_photo`. ``recipe`` is the identity
+        of the one that this release has."""
         with self._transaction():
             return [
                 self._photo_moved(
@@ -2284,7 +2285,7 @@ class Catalogue:
                     detail={"retry": True, "fault": photo.fault},
                 )
                 for photo in self.finished_photos(roll, states={PhotoState.FAILED})
-                if photo.fault is not Fault.PRESET_GONE
+                if photo.helped_by_a_retry(recipe)
             ]
 
     def refreeze_photo(

@@ -235,3 +235,10 @@ class FinishedPhoto:
     asset_id: str | None
     approved_at: datetime
     changed_at: datetime
+
+    def helped_by_a_retry(self, recipe: str) -> bool:
+        """Whether a failed photo can come out with what was frozen for it. ``recipe`` is the one
+        that this release has. For the others there is ``--with-new-recipe``."""
+        if self.fault is Fault.RECIPE:
+            return self.frozen.recipe == recipe
+        return self.state is PhotoState.FAILED and self.fault is not Fault.PRESET_GONE

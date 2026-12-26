@@ -80,6 +80,68 @@ export interface RollSummary {
    * or the checksum check after it did not find them (§4.2.2, ADR-0014, ADR-0019). Null until the upload is recorded: under review, approved, nothing kept.
    */
   not_in_immich: NotInImmich | null
+  /**
+   * The finished photos of the roll's edits (§4.22). Null under review, and for a roll without any.
+   * A server from before them leaves it out.
+   */
+  finished_photos?: FinishedPhotos | null
+}
+
+/** How the finished photos of a roll stand (§4.22). Each is counted once. */
+export interface FinishedPhotos {
+  in_immich: number
+  /** 1 while the server makes one of this roll's, else 0. */
+  making: number
+  /** To be made, or made and to be sent. */
+  waiting: number
+  failed: number
+  /** When the quiet hours end, ISO 8601 with the owner's offset, while they keep photos waiting. */
+  waits_until: string | null
+  failures: FinishedPhotoFailure[]
+}
+
+export type FinishedPhotoFault =
+  | 'program'
+  | 'no_room'
+  | 'disk'
+  | 'memory'
+  | 'no_answer'
+  | 'refused'
+  | 'unknown'
+  | 'preset_gone'
+  | 'original'
+  | 'no_picture'
+  | 'recipe'
+  | 'in_trash'
+
+export interface FinishedPhotoFailure {
+  id: number
+  shot_key: string
+  /** The shot's name, for example `DSCF0074`. */
+  name: string
+  kind: FinishedPhotoFault
+  /** What happened and what to do, in whole sentences. */
+  reason: string
+  /** When the server tries it again by itself, or null when it does not. */
+  next_try_at: string | null
+  /** Whether `POST …/finished-photos/retry` puts this one back. */
+  can_retry: boolean
+}
+
+/** `POST /api/rolls/{name}/finished-photos/retry` (§4.22). */
+export interface FinishedPhotosRetried {
+  roll: string
+  /** How many failed photos were put back. */
+  retried: number
+  finished_photos: FinishedPhotos | null
+}
+
+/** A keeper whose finished photo would fail, were the roll approved now (§4.22). */
+export interface CannotBeFinished {
+  shot_id: number
+  name: string
+  kind: FinishedPhotoFault
+  reason: string
 }
 
 /** The files of an uploaded or closed roll that immich-go left out of the upload (§4.2.2). */
@@ -114,6 +176,8 @@ export interface SetAside {
 export interface RollHead extends RollSummary {
   /** The number of actions, decisions and edits together, that an undo can still reverse. */
   undoable: number
+  /** The keepers whose edit can't become a finished photo as things are. Null past review. */
+  cannot_be_finished?: CannotBeFinished[] | null
 }
 
 export interface ShotAnalysis {

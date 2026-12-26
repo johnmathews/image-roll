@@ -24,6 +24,7 @@ from image_roll.finished.make import PHOTOS, photo_file
 from image_roll.finished.send import follow_up, send_due
 from image_roll.quiet_hours import QuietHours
 from image_roll.render.queue import Queue
+from image_roll.render.recipe import RECIPE
 from image_roll.upload import cli as upload_cli
 from image_roll.upload.immich_check import sha1_of
 from tests.finished.immich import KEY, FakeImmich, Kept, running
@@ -212,7 +213,7 @@ def test_the_originals_are_read_for_their_checksum_once(
 ) -> None:
     ready.immich.answers[STACK] = (400, {"message": "no"})
     ready.send()
-    ready.catalogue.retry_photos(ROLL, actor="test")
+    ready.catalogue.retry_photos(ROLL, recipe=RECIPE.identity, actor="test")
     del ready.immich.answers[STACK]
     read: list[str] = []
 
@@ -284,7 +285,7 @@ def test_a_kill_or_a_break_after_immich_did_it_is_mended_too(ready: Ready, call:
     ready.send()
     failed = ready.now()
     assert (failed.state, failed.fault) == (PhotoState.FAILED, Fault.NO_ANSWER)
-    ready.catalogue.retry_photos(ROLL, actor="test")
+    ready.catalogue.retry_photos(ROLL, recipe=RECIPE.identity, actor="test")
     ready.send()
     ready.check_done("DSCF0074.JPG", "DSCF0074.RAF")
 
@@ -334,7 +335,7 @@ def test_an_original_that_is_locked_meanwhile_is_left_out_of_the_next_try(ready:
     ready.immich.meanwhile = meanwhile
     ready.send()
     assert ready.now().fault is Fault.REFUSED
-    ready.catalogue.retry_photos(ROLL, actor="test")
+    ready.catalogue.retry_photos(ROLL, recipe=RECIPE.identity, actor="test")
     ready.send()
     assert ready.now().state is PhotoState.IN_IMMICH
     assert ready.immich.calls.count(UPLOAD) == 1
@@ -375,7 +376,7 @@ def test_what_immich_says_is_kept_and_tried_again(
     ready.immich.calls.clear()
     ready.send()
     assert ready.immich.calls == []
-    ready.catalogue.retry_photos(ROLL, actor="test")
+    ready.catalogue.retry_photos(ROLL, recipe=RECIPE.identity, actor="test")
     ready.send()
     ready.check_done("DSCF0074.JPG", "DSCF0074.RAF")
 
@@ -402,7 +403,7 @@ def test_when_immich_is_away_the_others_do_not_wait_for_it_one_by_one(
     assert immich.calls == [CHECK]
     # One that Immich refuses holds up no other.
     immich.answers = {CHECK: (400, {"message": "no"})}
-    catalogue.retry_photos(ROLL, actor="test")
+    catalogue.retry_photos(ROLL, recipe=RECIPE.identity, actor="test")
     made.send()
     assert [made.now(key).fault for key in (PAIR, RAW_ONLY)] == [Fault.REFUSED] * 2
 
@@ -431,7 +432,7 @@ def test_a_dataset_that_is_away_and_a_fault_of_our_own_are_told(
     ready.send()
     assert ready.now().fault is Fault.DISK
     away.rename(ready.settings.library)
-    ready.catalogue.retry_photos(ROLL, actor="test")
+    ready.catalogue.retry_photos(ROLL, recipe=RECIPE.identity, actor="test")
 
     def odd(*args: object) -> None:
         raise ZeroDivisionError

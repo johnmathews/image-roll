@@ -92,6 +92,7 @@ from image_roll.web.errors import (
     invalid_request,
     unexpected_error,
 )
+from image_roll.web.finished import install_finished
 from image_roll.web.guard import RequestGuard, require_json
 from image_roll.web.limits import BodyLimit
 from image_roll.web.overlay import overlay_response
@@ -328,6 +329,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     install_preferences(app, open_catalogue=open_catalogue)
     install_presets(app, settings, open_catalogue=open_catalogue)
     install_raws(app, settings, open_catalogue=open_catalogue)
+    install_finished(app, settings, open_catalogue=open_catalogue)
     app.add_middleware(BodyLimit)
     app.add_middleware(RequestGuard, allowed_hosts=settings.allowed_hosts)
     json_only = [Depends(require_json)]

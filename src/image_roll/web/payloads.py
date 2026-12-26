@@ -46,6 +46,7 @@ from image_roll.upload.immich_go import (
 )
 from image_roll.web import edits, review
 from image_roll.web.edited import EditedPictures
+from image_roll.web.finished import cannot_be_finished, finished_photos
 
 type Json = dict[str, Any]
 
@@ -198,6 +199,9 @@ def roll_summary(
         "not_in_immich": _not_in_immich(settings, files)
         if roll.state in _UPLOAD_RECORDED
         else None,
+        "finished_photos": None
+        if roll.state in REVIEWABLE_ROLL_STATES
+        else finished_photos(settings, catalogue, roll.name),
     }
 
 
@@ -320,6 +324,11 @@ def roll_detail(
         group_list.append(_group_json(group, listed, by_id))
     summary = roll_summary(settings, catalogue, roll, shots, files=records)
     summary["undoable"] = review.undoable(catalogue, roll)
+    summary["cannot_be_finished"] = (
+        cannot_be_finished(settings, roll, shots, files, edited)
+        if roll.state in REVIEWABLE_ROLL_STATES
+        else None
+    )
     return {
         "roll": summary,
         "groups": group_list,
