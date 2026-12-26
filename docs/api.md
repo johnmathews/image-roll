@@ -942,7 +942,7 @@ A shot has at most one edit ([catalogue.md](catalogue.md) §16, [ADR-0046](adr/0
     "black_point": 45, "white_point": null,
     "straighten": -12, "vertical": 0, "horizontal": 0,
     "crop": {"left": 0.1, "top": 0.05, "width": 0.8, "height": 0.8},
-    "ratio": "original", "ratio_turned": false
+    "ratio": "original", "ratio_turned": false, "beyond_camera": false
   },
   "reads": 7,
   "presets": ["Faded green", "Warm evening"],

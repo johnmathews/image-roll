@@ -557,9 +557,10 @@ One row per edited original. A photo with no row has no edit.
 | `vertical`, `horizontal` | -100 to 100 | 0 |
 | `crop` | null, or `left`, `top`, `width` and `height` as shares of the straightened frame. Each goes from 0 to 1 with 6 decimals at most. The width and the height are over 0, and the crop ends inside the frame | null |
 | `ratio` | `free`, `original`, `3:2`, `4:3`, `1:1` or `16:9` | `original` |
-| `ratio_turned` | true when the sides of the ratio are swapped, as for a portrait crop of a landscape photo | false |
+| `ratio_turned` | true when the sides of the ratio are swapped, as for a portrait crop of a landscape photo. With `free`, when the crop's own sides are swapped | false |
+| `beyond_camera` | true when a hand drew the crop past the edge of the camera's own picture, which only the RAW has room for. Never true without a crop | false |
 
-1. `straighten`, `vertical`, `horizontal`, `crop`, `ratio` and `ratio_turned` are the **shape**. The others but `preset` are the **tones**.
+1. `straighten`, `vertical`, `horizontal`, `crop`, `ratio`, `ratio_turned` and `beyond_camera` are the **shape**. The others but `preset` are the **tones**.
 2. **No crop is not a crop of the whole frame.** Null is the camera's own edge. Where the camera cropped its JPG, a crop of 0, 0, 1, 1 is the whole RAW, which is larger. It is stored as it is, and it is an edit.
 3. The check does not compare the crop with the ratio, because that takes the size of the frame.
 4. **Which file an edit reads:** the RAW when it has a preset or changes a tone, otherwise the JPG or HEIC. A shot with one of the two uses what it has. When a shot has two files of a kind, the first catalogued counts. `Originals.read_by()` in `edit.py` says which.

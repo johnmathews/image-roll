@@ -55,6 +55,7 @@ NOTHING: dict[str, Any] = {
     "crop": None,
     "ratio": "original",
     "ratio_turned": False,
+    "beyond_camera": False,
 }
 CROP: dict[str, Any] = {"left": 0.1, "top": 0.05, "width": 0.8, "height": 0.912345}
 FULL: dict[str, Any] = {
@@ -74,6 +75,7 @@ FULL: dict[str, Any] = {
     "crop": CROP,
     "ratio": "3:2",
     "ratio_turned": True,
+    "beyond_camera": True,
 }
 ACTION = "edit_action"
 
@@ -184,6 +186,9 @@ def test_a_crop_of_the_whole_frame_stays_what_it_is() -> None:
         ({"ratio": ["3:2"]}, "ratio was given ['3:2']"),
         ({"ratio_turned": 1}, "ratio_turned was given 1"),
         ({"ratio_turned": None}, "ratio_turned was given None"),
+        ({"beyond_camera": 1, "crop": CROP}, "beyond_camera was given 1"),
+        ({"beyond_camera": None}, "beyond_camera was given None"),
+        ({"beyond_camera": True}, "beyond_camera is true, and there is no crop"),
         ({"crop": [0, 0, 1, 1]}, "crop was given [0, 0, 1, 1]"),
         ({"crop": {"left": 0, "top": 0, "width": 1}}, "crop was given"),
         ({"crop": {**CROP, "right": 1}}, "crop was given"),
@@ -229,13 +234,17 @@ def test_a_version_stands_for_a_document() -> None:
     # JSON writes a zero as 0 or as 0.0, and JavaScript also as -0.
     zero = [{**NOTHING, "crop": {**CROP, "left": left}} for left in (0, 0.0, -0.0)]
     assert len({version_of(checked(each)) for each in zero}) == 1
-    others = [{**FULL, name: value} for name, value in NOTHING.items()]
+    others = [{**FULL, name: value} for name, value in NOTHING.items() if name != "crop"]
+    others.append({**FULL, "crop": None, "beyond_camera": False})
     assert len({version, *(version_of(checked(each)) for each in others)}) == 1 + len(FULL)
 
 
 # --- which file it reads ----------------------------------------------------------------------
 
-SHAPE = ("straighten", "vertical", "horizontal", "crop", "ratio", "ratio_turned")
+SHAPE = (
+    *("straighten", "vertical", "horizontal", "crop", "ratio", "ratio_turned"),
+    "beyond_camera",
+)
 
 
 def heic(key: str) -> ShotDraft:
@@ -308,7 +317,8 @@ def test_each_field_alone_picks_the_file(
     catalogue: Catalogue, shots: dict[str, Shot], name: str
 ) -> None:
     """ADR-0043 §2, with a RAW and a JPG: the shape reads the JPG, all else the RAW."""
-    changed = checked({**NOTHING, name: {**FULL, "ratio": "free"}[name]})
+    crop = {"crop": CROP} if name == "beyond_camera" else {}  # It takes one with it.
+    changed = checked({**NOTHING, **crop, name: {**FULL, "ratio": "free"}[name]})
     if name == "white_point":
         # 0 is a change too: it switches the preset's own point off.
         assert changed.white_point == 0

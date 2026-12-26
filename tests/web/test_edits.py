@@ -34,7 +34,7 @@ NOTHING: Json = {
     **{"preset": None, "exposure": 0, "contrast": 0, "shadows": 0, "highlights": 0},
     **{"darkest": None, "lightest": None, "points": [], "black_point": None, "white_point": None},
     **{"straighten": 0, "vertical": 0, "horizontal": 0, "crop": None},
-    **{"ratio": "original", "ratio_turned": False},
+    **{"ratio": "original", "ratio_turned": False, "beyond_camera": False},
 }
 CROP: Json = {"left": 0.1, "top": 0.05, "width": 0.8, "height": 0.9}
 SHAPE: Json = {**NOTHING, "straighten": -12, "crop": CROP}

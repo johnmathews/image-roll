@@ -270,6 +270,8 @@ export interface EditDocument {
   ratio: EditRatio
   /** Whether the sides of the ratio are swapped. */
   ratio_turned: boolean
+  /** Whether a hand drew the crop past the camera's own edge, on the RAW. False without a crop. */
+  beyond_camera: boolean
 }
 
 /** The edit in `GET /api/shots/{id}` (§4.20). */

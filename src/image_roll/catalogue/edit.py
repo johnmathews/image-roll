@@ -78,6 +78,9 @@ class Edit:
     ratio: str = "original"
     #: Whether the sides of the ratio are swapped, as for a portrait crop of a landscape photo.
     ratio_turned: bool = False
+    #: Whether a hand drew the crop past the edge of the camera's own picture, which only the
+    #: RAW has room for (ADR-0045). Never without a crop.
+    beyond_camera: bool = False
 
     @property
     def needs_raw(self) -> bool:
@@ -89,7 +92,9 @@ class Edit:
         )
 
 
-_SHAPE = frozenset({"straighten", "vertical", "horizontal", "crop", "ratio", "ratio_turned"})
+_SHAPE = frozenset(
+    {"straighten", "vertical", "horizontal", "crop", "ratio", "ratio_turned", "beyond_camera"}
+)
 _NAMES = tuple(field.name for field in fields(Edit))
 _SIDES = tuple(field.name for field in fields(Crop))
 
@@ -128,13 +133,21 @@ def _edit(values: Mapping[str, object]) -> Edit:
     def end_point(name: str) -> int | None:
         return whole_number_or_null(name, values[name], 0, FURTHEST)
 
-    preset, ratio, turned = values["preset"], values["ratio"], values["ratio_turned"]
+    def yes_or_no(name: str) -> bool:
+        value = values[name]
+        if not isinstance(value, bool):
+            raise ValueError(f"{name} was given {quoted(value)}, and takes true or false")
+        return value
+
+    preset, ratio = values["preset"], values["ratio"]
     if preset is not None and not (isinstance(preset, str) and preset.strip()):
         raise ValueError(f"preset was given {quoted(preset)}, and takes a preset's name, or null")
     if not isinstance(ratio, str) or ratio not in RATIOS:
         raise ValueError(f"ratio was given {quoted(ratio)}, and takes one of {', '.join(RATIOS)}")
-    if not isinstance(turned, bool):
-        raise ValueError(f"ratio_turned was given {quoted(turned)}, and takes true or false")
+    turned, beyond = yes_or_no("ratio_turned"), yes_or_no("beyond_camera")
+    crop = _crop(values["crop"])
+    if beyond and crop is None:
+        raise ValueError("beyond_camera is true, and there is no crop to go past the camera's edge")
     darkest, lightest, points = curve_in(values)
     return Edit(
         preset=preset,
@@ -150,9 +163,10 @@ def _edit(values: Mapping[str, object]) -> Edit:
         straighten=number("straighten", MOST_STRAIGHTEN),
         vertical=number("vertical"),
         horizontal=number("horizontal"),
-        crop=_crop(values["crop"]),
+        crop=crop,
         ratio=ratio,
         ratio_turned=turned,
+        beyond_camera=beyond,
     )
 
 
