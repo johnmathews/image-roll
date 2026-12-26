@@ -712,7 +712,7 @@ const DOWN = 'body text-error-ink flex items-start gap-1.5 px-2 pt-1 pb-1.5'
                   </span>
                 </span>
                 <span
-                  class="inline-flex flex-none items-center gap-1 self-start pt-px whitespace-nowrap"
+                  class="relative inline-flex flex-none items-center gap-1 self-start pt-px whitespace-nowrap"
                   :class="
                     entry.row.shot.state === 'kept'
                       ? 'caption-strong text-keep'
@@ -724,6 +724,10 @@ const DOWN = 'body text-error-ink flex items-start gap-1.5 px-2 pt-1 pb-1.5'
                     v-if="stateOf(entry.row.shot).glyph"
                     :name="stateOf(entry.row.shot).glyph!"
                   />{{ stateOf(entry.row.shot).word }}
+                  <!-- As the tile's name has it. Who opens the shot sees it there in full. -->
+                  <span v-if="entry.row.shot.edited_pictures?.problem" class="sr-only">{{
+                    entry.row.shot.edited_pictures.problem.message
+                  }}</span>
                 </span>
               </template>
               <span v-else-if="entry.row.kind === 'doc'" class="grid min-w-0 gap-0.5">

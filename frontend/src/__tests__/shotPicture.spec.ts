@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { EditedPictures } from '@/api/types'
+import SearchThumb from '@/components/SearchThumb.vue'
 import ShotTile from '@/components/ShotTile.vue'
 import { PATIENCE_MS, WAITS_MS } from '@/composables/shotPicture'
 import { editFiles } from '@/lib/edit'
@@ -154,6 +155,66 @@ describe('a tile of a photo with an edit', () => {
     see(true)
     expect(asked).toHaveLength(2)
     wrapper.unmount()
+  })
+})
+
+describe('the photo of a search row', () => {
+  const row = (edited_pictures: EditedPictures | null, thumb_url: string | null = PLAIN) =>
+    mount(SearchThumb, { props: { shot: { thumb_url, edited_pictures }, none: 'No preview' } })
+  const shown = (wrapper: ReturnType<typeof row>) => wrapper.get('img').attributes('src')
+  const edited = (name: string) => ({ ...EDITED, thumb_url: `${EDITED.thumb_url}-${name}` })
+
+  it('has its edit, and one that the sheet has shown is there at once', async () => {
+    const pictures = edited('sheet')
+    tile({ edited: true, edited_pictures: pictures })
+    asked[0]!.onload()
+    expect(shown(row(pictures))).toBe(pictures.thumb_url)
+    expect(asked).toHaveLength(1)
+
+    const other = edited('search')
+    const wrapper = row(other)
+    expect(asked.at(-1)!.src).toBe(other.thumb_url)
+    expect(shown(wrapper)).toBeUndefined()
+    asked.at(-1)!.onload()
+    await wrapper.vm.$nextTick()
+    expect(shown(wrapper)).toBe(other.thumb_url)
+  })
+
+  it('is the plain one while the server makes it, and is asked for again', async () => {
+    const pictures = edited('later')
+    const wrapper = row(pictures)
+    vi.advanceTimersByTime(PATIENCE_MS)
+    await wrapper.vm.$nextTick()
+    expect(shown(wrapper)).toBe(PLAIN)
+    asked[0]!.onerror()
+    vi.advanceTimersByTime(WAITS_MS[0]!)
+    expect(asked).toHaveLength(2)
+    asked[1]!.onload()
+    await wrapper.vm.$nextTick()
+    expect(shown(wrapper)).toBe(pictures.thumb_url)
+  })
+
+  it('takes its turn with the tiles, and gives it up when other words are searched', () => {
+    tile({ edited: true, edited_pictures: edited('a') })
+    const rows = ['b', 'c', 'd'].map((name) => row(edited(name)))
+    expect(asked).toHaveLength(2)
+    for (const each of rows) each.unmount()
+    // What is still on its way: the rows' are ended, and their turns are over.
+    const going = () => asked.map((each) => each.src).filter((src) => src !== '')
+    expect(going()).toEqual([edited('a').thumb_url])
+    tile({ edited: true, edited_pictures: edited('e') })
+    expect(going()).toEqual([edited('a').thumb_url, edited('e').thumb_url])
+  })
+
+  it('is the plain one without an edit, and never from another address', () => {
+    expect(shown(row(null))).toBe(PLAIN)
+    const elsewhere = { ...EDITED, thumb_url: 'https://example.com/a.jpg' }
+    expect(shown(row(elsewhere))).toBe(PLAIN)
+    const none = row(elsewhere, 'https://example.com/b.jpg')
+    expect(none.find('img').exists()).toBe(false)
+    expect(none.text()).toBe('No preview')
+    expect(row(edited('gone'), null).text()).toBe('No preview')
+    expect(asked).toHaveLength(0)
   })
 })
 

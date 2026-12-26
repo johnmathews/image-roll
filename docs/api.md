@@ -441,7 +441,7 @@ A shot with a saved edit that changes the photo (§4.20 item 8) has `edited_pict
 1. **It is `null`** when the shot has no saved edit that changes the photo, and when `thumb_url` is `null`: the photo then has no picture at all.
 2. **Use an address as it comes, and build none.** `edit` stands for all that the picture depends on: the saved edit, the look and the LUT of its preset, and whether the RAW is ready. It is not the edit's `version`. As long as answers give the same address, the picture is the same. When something changes, the next answer has another one, so an `<img>` loads the new picture by itself.
 3. **The sizes** are those of the plain picture: 640 and 2048 px at most on the longest edge. A crop gives other proportions, and can give a smaller picture. The composition overlay (§4.17) belongs to the plain picture.
-4. **`problem`** is `null`, or says why the photo can't be shown with its edit: `code`, `message` and `hint`, for a person to read. Both addresses then give the **plain** picture, so a page that shows it has to say so.
+4. **`problem`** is `null`, or says why the photo can't be shown with its edit: `code`, `message` and `hint`, for a person to read. Both addresses then give the **plain** picture, so a page that shows it has to say so. A search row is the exception to the eye: its photo is 48 by 32 px, so it says it to a screen reader, and the shot says it once it is opened.
 
    | `code` | Means |
    | --- | --- |
@@ -461,7 +461,7 @@ A shot with a saved edit that changes the photo (§4.20 item 8) has `edited_pict
 8. **Where the RAW can't be lined up with the JPG** (`place_reason`, §4.21), the picture is the RAW's own with the whole of it as the frame, as in the Edit view. That is no `problem`.
 9. **After the approval** the picture still follows its preset: a new look of the preset changes the photos of an approved roll here too. After the close an edit that reads the RAW has the problem `raw_not_ready`, because the reduced picture went. One of the shape alone is still shown.
 10. The cache rules are those of items 1 and 4 above. The server makes the picture from files of the cache alone, and opens no original. How it does is in [edit.md](edit.md) §2.
-11. Search results (§4.14) have the plain thumbnail.
+11. Search results (§4.14) have the same `edited_pictures`, with the same addresses.
 
 ### 4.6 `PUT /api/shots/{id}/decision` and `PUT /api/rolls/{name}/decisions`
 
@@ -736,7 +736,7 @@ Finds shots by what the catalogue knows about them. The search panel calls it as
    "make": "Demo", "model": "Demo Camera", "group": {"id": 2, "position": 1},
    "reasons": ["Blurry"], "suggestion": "skip",
    "decision": "undecided", "outcome": null, "state": "undecided",
-   "thumb_url": "/api/shots/5/preview?size=thumb"
+   "thumb_url": "/api/shots/5/preview?size=thumb", "edited_pictures": null
  }]}
 ```
 
@@ -759,9 +759,10 @@ Finds shots by what the catalogue knows about them. The search panel calls it as
 4. **Scope.** With `roll`, `shots` and `count` are that roll's matches and `other_rolls` counts the matches in every other roll. Without it every roll is searched and `other_rolls` is `null`. An unknown roll is `404 unknown_roll`.
 5. **Order.** Newest roll first. Inside a roll the contact sheet's order: groups in order, best rank first, then the shots with no score in capture order (§4.3).
 6. `shots` holds the first 200 matches. `count` counts them all.
-7. **A shot.** `frame`, `name`, `shape`, `capture_time`, `decision`, `outcome` and `thumb_url` are as in §4.3, and `make` and `model` as in §4.4. `group` is the shot's analysis group, or `null` for a video and a roll not analysed. `reasons` are what its tile shows: each signal's reason, then why it is a suggested skip, with "Soft" left out for a "Blurry" shot ([analysis.md](analysis.md) §5.1). `suggestion` is `pick`, `skip`, `none`, or `null` for a video and without analysis. A video's `thumb_url` is its poster's, as in §4.3.
+7. **A shot.** `frame`, `name`, `shape`, `capture_time`, `decision`, `outcome`, `thumb_url` and `edited_pictures` (§4.5.1) are as in §4.3, and `make` and `model` as in §4.4. `group` is the shot's analysis group, or `null` for a video and a roll not analysed. `reasons` are what its tile shows: each signal's reason, then why it is a suggested skip, with "Soft" left out for a "Blurry" shot ([analysis.md](analysis.md) §5.1). `suggestion` is `pick`, `skip`, `none`, or `null` for a video and without analysis. A video's `thumb_url` is its poster's, as in §4.3.
 8. **`state`** is `kept` or `undecided` while the roll is under review, from `decision`. Past the approval it is `kept` or `rejected`, from `outcome`: a shot whose `outcome` is `not_kept`, `set_aside` or `deleted` is `rejected`.
 9. `Catalogue.search_shots` finds the candidates in one query. A reason is always a parameter of that query, never part of its text. For "Eyes closed" it also matches a reason that starts with "Eyes closed (", compared with `substr`, so nothing in a reason acts as a wildcard. The state and the reasons are then worked out as for the contact sheet, and a query for a reason or a state keeps the shots that show it.
+10. **What the edits cost.** One query asks which of the listed shots have an edit, and only those have their files read. The looks and the LUTs are read once. On a Mac, in a roll of 2,000 shots, 100 rows with no edit took 12 ms, as before the edits were looked up, and each edited row added 0.2 ms: 200 edited rows took 75 ms and not 33.
 
 ### 4.15 `GET /api/search/docs`
 

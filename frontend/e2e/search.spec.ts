@@ -6,7 +6,7 @@ import AxeBuilder from '@axe-core/playwright'
 import type { Page, Route } from '@playwright/test'
 
 import type { Demo } from './support/demo.ts'
-import { DEMO_ROLL, expect, openSheet, settled, test } from './support/fixtures.ts'
+import { apiRoll, DEMO_ROLL, expect, openSheet, settled, test } from './support/fixtures.ts'
 
 const LINK_BASE = 'https://docs.example.test'
 
@@ -373,4 +373,50 @@ test.describe('with a documentation server (route mocks of the image-roll API)',
     await page.keyboard.press('Enter')
     await expect.poll(() => asked).toBe(2)
   })
+})
+
+test('a found shot with an edit shows the photo with its edit, and one without the plain photo', async ({
+  page,
+  freshDemo,
+}) => {
+  const { groups } = await apiRoll(freshDemo)
+  const both = groups.flatMap((group) => group.shots).filter((it) => it.shape === 'raw+rendered')
+  const { id, name } = both[0]!
+  const saved = await freshDemo.fetch(`/api/shots/${id}/edit`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      version: null,
+      document: {
+        ...{ preset: null, exposure: 0, contrast: 0, shadows: 0, highlights: 0 },
+        ...{ darkest: null, lightest: null, points: [], black_point: null, white_point: null },
+        ...{ straighten: 0, vertical: 0, horizontal: 0, ratio_turned: false, beyond_camera: false },
+        ...{ crop: { left: 0, top: 0, width: 0.4, height: 0.9 }, ratio: 'free' },
+      },
+    }),
+  })
+  expect(saved.status, await saved.clone().text()).toBe(200)
+
+  await openSheet(page, freshDemo)
+  await openSearch(page)
+  await page.keyboard.type(name)
+  await expect(options(page)).toHaveCount(1)
+  const photo = options(page).first().locator('img')
+  // The server makes it when it is first asked for. The plain photo stands in until then.
+  await expect(photo).toHaveAttribute(
+    'src',
+    new RegExp(`/shots/${id}/preview\\?size=thumb&edit=`),
+    {
+      timeout: 15_000,
+    },
+  )
+  // 40% of the width and 90% of the height: a landscape photo became a portrait one.
+  await expect
+    .poll(() => photo.evaluate((it: HTMLImageElement) => it.naturalWidth < it.naturalHeight))
+    .toBe(true)
+  await cleanInBothThemes(page)
+
+  await field(page).fill(both[1]!.name)
+  await expect(options(page).first()).toContainText(both[1]!.name)
+  await expect(photo).toHaveAttribute('src', `/api/shots/${both[1]!.id}/preview?size=thumb`)
 })
