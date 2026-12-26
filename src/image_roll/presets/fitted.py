@@ -20,9 +20,9 @@ from image_roll.lut.cube import Lut, cube_in
 from image_roll.lut.errors import CubeError, LutError, MatchError
 from image_roll.lut.matching import _FORMAT, Camera, record_path
 from image_roll.lut.own_change import NO_CHANGE, Change, Rule, Tones
-from image_roll.presets.errors import LutsNotReadError
+from image_roll.presets.errors import LutsNotReadError, PresetCheckError
 from image_roll.presets.files import lut_keys, lut_path, luts_folder
-from image_roll.presets.record import shown
+from image_roll.presets.record import read_check, shown
 from image_roll.render.recipe import RECIPE
 
 
@@ -98,6 +98,7 @@ class _Damaged:
 
 _NO_RECORD = "there is no record beside its LUT, so nobody knows what the LUT is for"
 _ODD_RECORD = "the record beside its LUT can't be read"
+_NEWER = "a newer LUT has no record that can be read, so it may be the one for this look"
 _NO_CUBE = "its LUT file is missing beside the record"
 _OTHER_CUBE = "its LUT file is not the one that the preset check wrote"
 _NO_RULE = "the record beside its LUT has a rule that is none"
@@ -108,8 +109,10 @@ def look_up(settings: Settings, camera: Camera) -> Luts:
     no preset. While a check runs, a preset can have its old LUT and the new one. The new one
     counts, also when it is damaged: the old one has another look.
 
-    A LUT whose record names no preset can be the one of any preset that has no whole one. Only
-    what is really absent counts as absent: a folder that no check has made, or that has no LUT.
+    A LUT whose record names no preset can be the one of any preset that has no whole one. It can
+    also be the new one of a preset that has an older one, but not once a check has ended: that
+    leaves one for each preset. Only what is really absent counts as absent: a folder that no
+    check has made, or that has no LUT.
     Raises :class:`~image_roll.presets.errors.LutsNotReadError` when the disk does not say.
     """
     folder = luts_folder(settings)
@@ -120,7 +123,7 @@ def look_up(settings: Settings, camera: Camera) -> Luts:
     except OSError as error:
         raise LutsNotReadError(error, folder) from error
     found: list[tuple[int, str, str | None, Fitted | str]] = []
-    unnamed: str | None = None
+    unnamed: tuple[int, str] | None = None
     for key in keys:
         cube = lut_path(settings, key)
         if not cube.resolve().is_relative_to(inside):
@@ -136,15 +139,32 @@ def look_up(settings: Settings, camera: Camera) -> Luts:
             if (one.camera, one.recipe) == (camera, RECIPE.identity):
                 found.append((written, key, one.preset, one))
         elif one.named is None:
-            unnamed = one.why
+            unnamed = max(unnamed or (0, ""), (written, one.why))
         elif one.named[1:] == (camera, RECIPE.identity):
             found.append((written, key, one.named[0], one.why))
-    newest = {preset: one for _, _, preset, one in sorted(found, key=lambda each: each[:2])}
+    since, why = unnamed or (0, None)
+    if any(written < since for written, *_ in found) and _ended_after(settings, since):
+        since = 0
+    newest = {
+        preset: _NEWER if isinstance(one, Fitted) and written < since else one
+        for written, _, preset, one in sorted(found, key=lambda each: each[:2])
+    }
     return Luts(
         {preset: one for preset, one in newest.items() if isinstance(one, Fitted)},
         {preset: one for preset, one in newest.items() if isinstance(one, str)},
-        unnamed,
+        why,
     )
+
+
+def _ended_after(settings: Settings, written: int) -> bool:
+    """Whether the last check ended after this time, in nanoseconds. ``False`` when nobody knows."""
+    try:
+        check = read_check(settings)
+    except PresetCheckError:
+        return False
+    if check is None or check.finished is None:
+        return False
+    return check.finished.timestamp() * 1e9 > written
 
 
 def problem_in(fitted: Fitted) -> str | None:
@@ -170,8 +190,9 @@ def _problem_in(cube: Path, _written: tuple[int, int]) -> str | None:
 
 
 def _entry(cube: Path) -> tuple[int, Fitted | _Damaged] | None:
-    """When the record of this LUT was written, and what it says. ``None`` without a LUT, and for
-    one of another version. ``OSError`` when the disk does not say."""
+    """When the record of this LUT was written, and what it says. For a record that names no
+    preset, when the LUT was. ``None`` without a LUT, and for one of another version. ``OSError``
+    when the disk does not say."""
     while True:
         written = _written(cube)
         if written is None:
@@ -182,7 +203,10 @@ def _entry(cube: Path) -> tuple[int, Fitted | _Damaged] | None:
             continue  # The record went after the look: a check writes it anew or clears it away.
         if isinstance(one, _Damaged) and _written(cube) != written:
             continue  # The two were read while a check was between them.
-        return None if one is None else (written[1], one)
+        if one is None:
+            return None
+        nameless = isinstance(one, _Damaged) and one.named is None
+        return ((written[0] or written[1]) if nameless else written[1]), one
 
 
 def _written(cube: Path) -> tuple[int, int] | None:

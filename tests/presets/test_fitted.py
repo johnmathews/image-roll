@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +16,7 @@ from image_roll.lut.matching import record_path
 from image_roll.lut.own_change import NO_CHANGE, Change, Part, Rule, Tones
 from image_roll.presets.files import drop_unused, luts_folder, results_folder
 from image_roll.presets.fitted import camera_named, look_up
+from image_roll.presets.record import Check, write_check
 from tests.lut.colours import lut_of
 from tests.presets.luts import leave_lut, sha256_of
 
@@ -68,15 +70,51 @@ def test_a_damaged_lut_counts_as_its_preset_only_while_it_is_the_new_one(
         assert "not the one" in (found.problem("Warm") or "")
 
 
-def test_a_lut_alone_can_be_that_of_any_preset(settings: Settings) -> None:
-    whole = leave_lut(settings, "Warm", lut_of(3))
+def test_a_lut_alone_can_be_that_of_any_preset_without_a_newer_one(settings: Settings) -> None:
     record_path(leave_lut(settings, "Lost", lut_of(3))).unlink()
+    whole = leave_lut(settings, "Warm", lut_of(3))
     (luts_folder(settings) / ("e" * 64)).mkdir()  # a check makes it before the LUT
     found = look_up(settings, CAMERA)
     for preset in ("Lost", None):
         assert "no record" in (found.problem(preset) or "")
     assert found.fitted["Warm"].sha256 == sha256_of(whole)
     assert found.problem("Warm") is None
+
+
+@pytest.mark.parametrize("record", ["lost", "odd"])
+@pytest.mark.parametrize("preset", ["Warm", None])
+def test_a_newer_lut_alone_can_be_that_of_a_preset_with_an_older_one(
+    settings: Settings, preset: str | None, record: str
+) -> None:
+    """The older one has another look, so it is not taken in silence."""
+    old, nameless = (leave_lut(settings, preset, lut_of(3)) for _ in range(2))
+    green = leave_lut(settings, "Green", lut_of(3))
+    if record == "lost":
+        record_path(nameless).unlink()
+    else:
+        record_path(nameless).write_text("[]")
+    for time, cube in enumerate((old, nameless, green), 1):
+        for path in (cube, record_path(cube)):
+            if path.exists():
+                os.utime(path, (time, time))
+
+    found = look_up(settings, CAMERA)
+
+    assert set(found.fitted) == {"Green"}
+    assert "a newer LUT" in (found.problem(preset) or "")
+    assert found.problem("Green") is None
+    # A check that has ended left one for each preset, so the lost one is another's.
+    ended = datetime.fromtimestamp(2.5, UTC)
+    write_check(settings, Check(ended, finished=ended))
+    found = look_up(settings, CAMERA)
+    assert found.fitted[preset].cube == old
+    assert "record" in (found.problem("Lost") or "")
+    # Not so for one that a later check has made since.
+    for check in (Check(ended), Check(ended, finished=datetime.fromtimestamp(1.5, UTC))):
+        write_check(settings, check)
+        assert "a newer LUT" in (look_up(settings, CAMERA).problem(preset) or "")
+    (settings.preset_check / "check.json").write_text("{")
+    assert "a newer LUT" in (look_up(settings, CAMERA).problem(preset) or "")
 
 
 def test_a_damaged_lut_is_told_by_its_preset_when_its_record_says_it(settings: Settings) -> None:
@@ -91,7 +129,9 @@ def test_a_damaged_lut_is_told_by_its_preset_when_its_record_says_it(settings: S
     assert [found.problem(name) for name in ("Phone", "Old", None)] == [None] * 3
 
     # Nobody knows which preset this one was for, so no other can be called gone.
-    record_path(leave_lut(settings, "Lost", lut_of(3))).write_text("[]")
+    lost = leave_lut(settings, "Lost", lut_of(3))
+    record_path(lost).write_text("[]")
+    os.utime(lost, (1, 1))
     found = look_up(settings, CAMERA)
     assert "record" in (found.problem("Lost") or "") and "record" in (found.problem(None) or "")
     assert found.problem("Warm") is None
