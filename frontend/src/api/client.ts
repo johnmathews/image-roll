@@ -30,6 +30,7 @@ import type {
   EditResult,
   EditSave,
   ErrorBody,
+  FinishedPhotosRetried,
   Overlay,
   PasswordChange,
   Preferences,
@@ -37,6 +38,7 @@ import type {
   PresetLook,
   ProgressRun,
   RawFile,
+  ReadyToEdit,
   RollDetail,
   RollSummary,
   ServerSettings,
@@ -63,6 +65,8 @@ export const ENDPOINTS = [
   { method: 'PUT', path: '/api/rolls/{name}/decisions' },
   { method: 'POST', path: '/api/rolls/{name}/undo' },
   { method: 'POST', path: '/api/rolls/{name}/approve' },
+  { method: 'POST', path: '/api/rolls/{name}/finished-photos/retry' },
+  { method: 'GET', path: '/api/rolls/{name}/ready-to-edit' },
   { method: 'GET', path: '/api/session' },
   { method: 'POST', path: '/api/session' },
   { method: 'DELETE', path: '/api/session' },
@@ -243,6 +247,10 @@ export interface Client {
   /** Asks the server to prepare it, also again after a failure. One that is ready stays as it is. */
   askRaw(id: number, signal?: AbortSignal): Promise<RawFile>
   undo(roll: string): Promise<UndoResult>
+  /** Puts the roll's failed finished photos back, but for those it can't help. Safe to send twice (§4.22). */
+  retryFinishedPhotos(roll: string): Promise<FinishedPhotosRetried>
+  /** How many kept photos Edit opens at once. Null when there is nothing to say (§4.23). */
+  getReadyToEdit(roll: string): Promise<ReadyToEdit | null>
   /** `keepNothing` confirms that no shot of the roll is kept (docs/api.md §4.9). */
   approve(roll: string, options?: { keepNothing?: boolean }): Promise<ApproveResult>
   /** Who is logged in. Fails with `login_required` when nobody is, on a server with a login. */
@@ -671,6 +679,9 @@ export function createClient(
     askRaw: (id, signal) =>
       request<RawFile>('POST', `/api/shots/${id}/raw`, {}, TIMEOUTS_MS.write, signal),
     undo: (name) => request<UndoResult>('POST', `${roll(name)}/undo`, {}),
+    getReadyToEdit: (name) => request<ReadyToEdit | null>('GET', `${roll(name)}/ready-to-edit`),
+    retryFinishedPhotos: (name) =>
+      request<FinishedPhotosRetried>('POST', `${roll(name)}/finished-photos/retry`, {}),
     approve: (name, options) =>
       request<ApproveResult>(
         'POST',

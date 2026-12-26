@@ -19,18 +19,28 @@ import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
 
-from image_roll.catalogue.models import FileRecord
-from image_roll.catalogue.store import Catalogue
+from image_roll.catalogue.models import FileKind, FileRecord
+from image_roll.catalogue.store import Catalogue, KeptRaw
 from image_roll.config import Settings
 from image_roll.demo.build import DEMO_SHOTS, DEMO_SOURCE, DemoError, draw_picture
 from image_roll.lut.tiff import write_rgb16
+from image_roll.originals import locate_original
 from image_roll.render.camera import CameraPicture, camera_picture
 from image_roll.render.errors import Why
-from image_roll.render.queue import Queue, Request
-from image_roll.render.reduced import Unplaced, measured_file, reduced_file, write_reduced
+from image_roll.render.queue import WAKE_AHEAD, Queue, Request
+from image_roll.render.recipe import RECIPE
+from image_roll.render.reduced import (
+    Unplaced,
+    measured_file,
+    ready_picture,
+    reduced_file,
+    write_reduced,
+)
 
 #: How each RAW file that is asked for ends.
-HOW = ("ready", "unplaced", "failed")
+HOW = ("ready", "unplaced", "failed", "program")
+
+_FAULTS = {"failed": Why.NO_PICTURE, "program": Why.PROGRAM}
 
 #: How often a watch looks for a new request.
 _LOOK_SECONDS = 0.2
@@ -52,8 +62,8 @@ def prepare_demo_raws(
     with queue.at_work():
         while (request := queue.take()) is not None:
             sleep(seconds)
-            if how == "failed":
-                queue.fail(request, Why.NO_PICTURE)
+            if how in _FAULTS:
+                queue.fail(request, _FAULTS[how])
             else:
                 _prepare(settings, request, placed=how == "ready")
                 queue.done(request)
@@ -62,12 +72,84 @@ def prepare_demo_raws(
     return answered
 
 
+def prepare_demo_kept(
+    settings: Settings,
+    how: str,
+    *,
+    seconds: float = 0.0,
+    say: Callable[[str], None] = lambda line: None,
+) -> int:
+    """Prepare one kept photo that nobody opened, as :mod:`image_roll.render.ahead` does: the first
+    that is not ready. Returns how many were left, that one included.
+
+    Unlike the real work it needs no 100 GB free and goes on in the quiet hours.
+    """
+    _refuse_other_rolls(settings)
+    queue = Queue(settings)
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        left = [kept for kept in catalogue.kept_raws() if _waits(settings, queue, catalogue, kept)]
+    queue.rest(WAKE_AHEAD)
+    if not left:
+        return 0
+    if how == "program":
+        queue.pause(Why.PROGRAM)
+        return len(left)
+    queue.resume()
+    request = Request(left[0].sha256, left[0].roll)
+    with queue.at_work():
+        queue.says_it_is_on(request.name)
+        sleep(seconds)
+        if how == "failed":
+            queue.note(request.name, _given_up(settings, left[0]))
+        else:
+            _prepare(settings, request, placed=how == "ready")
+        queue.says_it_is_on("")
+    say(f"{request.sha256[:12]} of roll {request.roll}, kept: {how}")
+    return len(left)
+
+
+def _waits(settings: Settings, queue: Queue, catalogue: Catalogue, kept: KeptRaw) -> bool:
+    if f"{kept.sha256}.{kept.roll}" in queue.notes():
+        return False  # Only one that was given up has a note here.
+    shot, files = catalogue.get_shot(kept.shot_id), catalogue.list_files(shot_id=kept.shot_id)
+    beside = camera_picture(settings, kept.roll, shot, files)
+    camera = None if beside is None else beside.preview
+    return ready_picture(settings, kept.roll, kept.sha256, camera) is None
+
+
+def _given_up(settings: Settings, kept: KeptRaw) -> dict[str, object]:
+    """What the real work notes of a photo that it does not try again."""
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        record = next(
+            each
+            for each in catalogue.list_files(shot_id=kept.shot_id)
+            if each.kind is FileKind.RAW and each.sha256 == kept.sha256
+        )
+    path = locate_original(settings, kept.roll, record).path
+    assert path is not None  # The demo roll has all of its files.
+    stat = path.stat()
+    return {
+        "recipe": RECIPE.identity,
+        "original": [stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns],
+        "starts": 1,
+        "given_up": True,
+    }
+
+
 def watch_demo_raws(
-    settings: Settings, how: str, *, seconds: float, say: Callable[[str], None]
+    settings: Settings,
+    how: str,
+    *,
+    seconds: float,
+    say: Callable[[str], None],
+    kept: bool = False,
 ) -> None:
-    """Answer the requests as they come, until Ctrl+C."""
+    """Answer the requests as they come, until Ctrl+C. With ``kept``, prepare the kept photos in
+    between."""
     while True:
         prepare_demo_raws(settings, how, seconds=seconds, say=say)
+        if kept:
+            prepare_demo_kept(settings, how, seconds=seconds, say=say)
         sleep(_LOOK_SECONDS)
 
 

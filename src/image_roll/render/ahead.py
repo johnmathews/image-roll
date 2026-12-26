@@ -14,11 +14,15 @@ one recipe: with another of either it counts for nothing.
 from __future__ import annotations
 
 import contextlib
+import errno
 import logging
+import os
 import shutil
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import Enum, auto
 from time import time
 
 from image_roll.catalogue.db import CatalogueError
@@ -41,7 +45,7 @@ from image_roll.render.errors import (
 )
 from image_roll.render.queue import STARTS_AT_MOST, WAKE_AHEAD, Queue
 from image_roll.render.recipe import RECIPE
-from image_roll.render.reduced import measured_with, reduced_file, size_of
+from image_roll.render.reduced import ready_picture
 from image_roll.render.run import AHEAD
 
 #: With less than this free where the rolls are, no photo is started: a full card of 64 GB, its
@@ -93,12 +97,43 @@ def wake_if_due(settings: Settings) -> bool:
     left."""
     queue = Queue(settings)
     ahead = Ahead(settings, queue)
-    if queue.is_woken(WAKE_AHEAD) or ahead.next() is None:
+    if queue.is_woken(WAKE_AHEAD):
+        return False
+    if ahead.next() is None:
+        if settings.quiet_hours.until() is None:
+            queue.resume()  # What held up photos that are gone must not be said of the next ones.
         return False
     if queue.is_paused() and not ahead.has_room():
         return False
     queue.wake(WAKE_AHEAD)
     return True
+
+
+class _Stands(Enum):
+    """How a kept photo stands."""
+
+    READY = auto()
+    #: Never started, or with another file or recipe than now.
+    NOT_STARTED = auto()
+    #: Started before, and not ready. It is started again.
+    STARTED = auto()
+    #: Not ready, and not started again by itself.
+    GIVEN_UP = auto()
+
+
+@dataclass(frozen=True, slots=True)
+class Count:
+    """How the kept photos of a roll stand that have a RAW file."""
+
+    ready: int
+    of: int
+    #: Those of the rest that are not started again by themselves, and not prepared right now.
+    given_up: int
+    #: When the quiet hours end, while they keep a photo waiting.
+    waits_until: datetime | None
+    #: What keeps all that wait from being prepared, until a person does something about it:
+    #: ``NO_ROOM``, ``PROGRAM`` or ``NOT_STARTED``.
+    held_up_by: Why | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,20 +219,58 @@ class Ahead:
                     continue
                 note = notes.get(name)
                 try:
-                    ready = self._is_ready(catalogue, kept)
+                    stands = self._stands(catalogue, kept, note)
                 except UnknownShotError:
                     continue  # Its roll was removed since the list was read.
-                if ready:
-                    if note is not None:  # Of a run that was killed at its very end.
-                        self._queue.note(name, None)
-                    self._settled.add(name)
-                elif note is None or not self._is_about(note, catalogue, kept):
+                if stands is _Stands.NOT_STARTED:
                     return kept
-                elif note.get("given_up") or _number(note.get("starts")) >= STARTS_AT_MOST:
-                    self._settled.add(name)
-                elif last is None or _number(note.get("at")) < last[0]:
-                    last = _number(note.get("at")), kept
+                if stands is _Stands.STARTED:
+                    at = _number((note or {}).get("at"))
+                    if last is None or at < last[0]:
+                        last = at, kept
+                    continue
+                if stands is _Stands.READY and note is not None:
+                    self._queue.note(name, None)  # Of a run that was killed at its very end.
+                self._settled.add(name)
         return None if last is None else last[1]
+
+    def count(self, catalogue: Catalogue, roll: str) -> Count | None:
+        """How the kept photos of a roll stand, for the app. ``None`` when none has a RAW file, for
+        a roll past review, and with the work switched off.
+
+        It changes nothing. Raises ``OSError`` when the dataset does not say how they stand, and
+        :class:`~image_roll.errors.ImageRollError` when the queue can't be read.
+        """
+        settings = self._settings
+        if not settings.prepare_ahead:
+            return None
+        # What the command is on is asked before the notes, for a last try that ends or gives way
+        # meanwhile, and after them for one that begins: :meth:`start` says so before its note.
+        before = self._queue.working_on()
+        notes = self._queue.notes()
+        under_way = {before, self._queue.working_on()}
+        found: Counter[_Stands] = Counter()
+        for kept in catalogue.kept_raws():
+            if kept.roll == roll:
+                with contextlib.suppress(UnknownShotError):  # Its roll was removed meanwhile.
+                    name = _name(kept)
+                    stands = self._stands(catalogue, kept, notes.get(name), certain=True)
+                    if stands is _Stands.GIVEN_UP and name in under_way:
+                        stands = _Stands.STARTED  # Its last try, or a person asked for it.
+                    found[stands] += 1
+        if not found:
+            return None
+        if not settings.previews.is_dir():  # No picture is there then, and that says nothing.
+            missing = errno.ENOENT
+            raise FileNotFoundError(missing, os.strerror(missing), str(settings.previews))
+        waits = found[_Stands.NOT_STARTED] + found[_Stands.STARTED] > 0
+        return Count(
+            ready=found[_Stands.READY],
+            of=found.total(),
+            given_up=found[_Stands.GIVEN_UP],
+            waits_until=settings.quiet_hours.until(datetime.now(UTC)) if waits else None,
+            held_up_by=self._held_up_by() if waits else None,
+        )
 
     def start(self, kept: KeptRaw) -> Progress:
         """Note that this photo is started. Gives what stops it for something that goes first.
@@ -221,6 +294,8 @@ class Ahead:
         now |= {"starts": _number(now["starts"]) + 1, "at": time()}
         self._started = _Started(kept, note, now)
         self._check_room()
+        # Before the note, or the app would take a last try that begins for one that is over.
+        self._queue.says_it_is_on(name)
         try:
             self._queue.note(name, now)
         except ImageRollError as error:
@@ -231,7 +306,6 @@ class Ahead:
                 f"{self._queue.folder} ({error.strerror or error}).",
                 why=why_the_disk(error),
             ) from error
-        self._queue.says_it_is_on(name)
         return _Watch(settings, self._queue, name)
 
     def check(self) -> None:
@@ -299,29 +373,68 @@ class Ahead:
 
     # ---------------------------------------------------------------------------------------
 
-    def _is_ready(self, catalogue: Catalogue, kept: KeptRaw) -> bool:
-        picture = reduced_file(self._settings, kept.roll, kept.sha256)
-        if size_of(picture) is None:
-            return False
+    def _stands(
+        self, catalogue: Catalogue, kept: KeptRaw, note: _Note | None, *, certain: bool = False
+    ) -> _Stands:
+        """The one rule for what is prepared and for what the app says of it. Only :meth:`count`
+        looks beside it at the photo under way.
+
+        A disk that does not answer counts as nothing there, and the photo is tried. With
+        ``certain`` that raises ``OSError``.
+        """
+        if self._is_ready(catalogue, kept, certain=certain):
+            return _Stands.READY
+        if note is None or not self._is_about(note, catalogue, kept, certain=certain):
+            return _Stands.NOT_STARTED
+        if note.get("given_up") or _number(note.get("starts")) >= STARTS_AT_MOST:
+            return _Stands.GIVEN_UP
+        return _Stands.STARTED
+
+    def _held_up_by(self) -> Why | None:
+        """What the last run could not go on for, unless that is over, or that no run comes."""
+        why = self._queue.why_paused()
+        if why is not None:
+            try:
+                self._check_room()
+            except NoRoomError:
+                return Why.NO_ROOM  # Whatever it was then, no run starts before there is room.
+            if why is Why.PROGRAM:
+                return why
+        return Why.NOT_STARTED if self._queue.nobody_comes(WAKE_AHEAD) else None
+
+    def _is_ready(self, catalogue: Catalogue, kept: KeptRaw, *, certain: bool = False) -> bool:
         shot, files = catalogue.get_shot(kept.shot_id), catalogue.list_files(shot_id=kept.shot_id)
         beside = camera_picture(self._settings, kept.roll, shot, files)
-        return measured_with(picture, None if beside is None else beside.preview) is not None
+        camera = None if beside is None else beside.preview
+        try:
+            return ready_picture(self._settings, kept.roll, kept.sha256, camera) is not None
+        except OSError:
+            if certain:
+                raise
+            return False
 
-    def _is_about(self, note: _Note, catalogue: Catalogue, kept: KeptRaw) -> bool:
+    def _is_about(
+        self, note: _Note, catalogue: Catalogue, kept: KeptRaw, *, certain: bool = False
+    ) -> bool:
         """Whether the note is about this recipe and the original as it is now."""
         return note.get("recipe") == RECIPE.identity and note.get("original") == self._original(
-            catalogue, kept
+            catalogue, kept, certain=certain
         )
 
-    def _original(self, catalogue: Catalogue, kept: KeptRaw) -> list[int] | None:
+    def _original(
+        self, catalogue: Catalogue, kept: KeptRaw, *, certain: bool = False
+    ) -> list[int] | None:
         """What tells the original from the one that is put in its place. ``None`` for none."""
         for record in catalogue.list_files(shot_id=kept.shot_id):
             if record.kind is FileKind.RAW and record.sha256 == kept.sha256:
-                with contextlib.suppress(OSError):
+                try:
                     path = locate_original(self._settings, kept.roll, record).path
                     if path is not None:
                         stat = path.stat()
                         return [stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+                except OSError as error:
+                    if certain and not isinstance(error, FileNotFoundError):
+                        raise
         return None
 
     def _is_missing(self) -> bool:

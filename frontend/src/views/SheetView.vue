@@ -17,6 +17,7 @@ import AppButton from '@/components/AppButton.vue'
 import ApproveRoll from '@/components/ApproveRoll.vue'
 import ContactSheet from '@/components/ContactSheet.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import FinishedPhotosMessages from '@/components/FinishedPhotosMessages.vue'
 import InlineError from '@/components/InlineError.vue'
 import LargeView from '@/components/LargeView.vue'
 import NotInImmich from '@/components/NotInImmich.vue'
@@ -27,7 +28,9 @@ import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
 import SlidersToast from '@/components/SlidersToast.vue'
 import UndoToast from '@/components/UndoToast.vue'
 import WeightsPanel from '@/components/WeightsPanel.vue'
+import { useFinishedPhotos } from '@/composables/finishedPhotos'
 import { useEditShortcut } from '@/composables/openEdit'
+import { useReadyToEdit } from '@/composables/readyToEdit'
 import {
   approveByKey,
   onControl,
@@ -43,6 +46,7 @@ import { analysisById, blurryCount, overlaySections, pickChanges, rankedCount } 
 import { useRollsStore } from '@/stores/rolls'
 import { useOverlayStore } from '@/stores/overlay'
 import { useEditStore } from '@/stores/edit'
+import { useReadyStore } from '@/stores/readyToEdit'
 import { useSheetStore } from '@/stores/sheet'
 import { useTuningStore } from '@/stores/tuning'
 
@@ -83,6 +87,31 @@ const pastReview = computed(() => {
 
 /** The files immich-go left out of an uploaded or closed roll's upload. None before that. */
 const notInImmich = computed(() => (ready.value ? (sheet.roll?.not_in_immich?.files ?? []) : []))
+
+/** How many kept photos Edit opens at once, while the roll is in review (§12.2). */
+useReadyToEdit()
+const readyStore = useReadyStore()
+const readyCount = computed(() =>
+  ready.value && sheet.reviewable && readyStore.of?.roll === props.name ? readyStore.shown : null,
+)
+
+/** The finished photos of the roll's edits, followed while the server makes them (§12.1). */
+const finished = useFinishedPhotos()
+const finishedProblem = computed(() => {
+  const photos = ready.value ? finished.photos.value : null
+  if (photos === null) return null
+  return photos.failures.length > 0 ||
+    photos.not_started !== null ||
+    finished.failure.value !== null
+    ? photos
+    : null
+})
+/** After the press the button can be gone with its message. Focus goes back to the shot then. */
+async function retryFinished(): Promise<void> {
+  await finished.retry()
+  await nextTick()
+  if (document.activeElement === document.body) grid.value?.focusCurrent('stay')
+}
 
 /** What an approved roll's upload needs, when it needs anything. */
 const uploadProblem = computed(() => {
@@ -292,7 +321,7 @@ watch(
     class="flex min-h-0 flex-1 flex-col overflow-y-auto sm:overflow-hidden"
     data-part="sheet-scroll"
   >
-    <SheetHeader :name="name" :counts="counts" :past-review="pastReview">
+    <SheetHeader :name="name" :counts="counts" :past-review="pastReview" :ready="readyCount">
       <AppButton
         v-if="weighable"
         id="weights-toggle"
@@ -312,6 +341,7 @@ watch(
         :blocked="sheet.blocked"
         :just-approved="sheet.approval.justApproved"
         :focus-confirm="approveByKey"
+        :left="finished.left.value"
         @begin="beginByPointer()"
         @cancel="sheet.cancelApprove()"
         @confirm="sheet.confirmApprove()"
@@ -401,6 +431,7 @@ watch(
             loadFailure ||
             sheet.approval.failed ||
             uploadProblem ||
+            finishedProblem ||
             (ready && sheet.roll?.state === 'ingested')
           "
           class="grid gap-3 px-3 pt-3 sm:px-6 sm:pt-4"
@@ -413,6 +444,15 @@ watch(
           </InlineError>
           <InlineError v-if="sheet.approval.failed" :copy="sheet.approval.failed" />
           <InlineError v-if="uploadProblem" :copy="uploadProblem" />
+          <FinishedPhotosMessages
+            v-if="finishedProblem && sheet.roll"
+            :key="name"
+            :photos="finishedProblem"
+            :roll="sheet.roll"
+            :retrying="finished.retrying.value"
+            :failure="finished.failure.value"
+            @retry="retryFinished()"
+          />
           <EmptyState v-if="ready && sheet.roll?.state === 'ingested'">
             {{ copy.empty.notAnalysed }} {{ copy.empty.notAnalysedCommand }}
             <code class="font-mono text-xs wrap-anywhere">{{
@@ -421,6 +461,10 @@ watch(
           </EmptyState>
         </div>
 
+        <!-- Said once, when the last finished photo arrives. The line in the header is silent. -->
+        <p class="sr-only" role="status" data-part="finished-photos-said">
+          {{ finished.said.value }}
+        </p>
         <p
           v-if="ready && sheet.approval.showing === 'notKept'"
           class="caption text-ink-secondary px-3 pt-3 sm:px-6 sm:pt-4"

@@ -300,7 +300,7 @@ Once a shot is marked keep, the server prepares its RAW file without being asked
 3. **What goes first:** an analysis, an ingest, a render that a person starts, a photo that someone opens in Edit, and the finished photos. All but the last also stop a kept photo that is under way, and so does the start of the quiet hours. The command looks about once a second while darktable runs. The stopped photo starts again later, and that is no try. Once somebody opens the photo that is under way, nothing stops it any more: they would wait twice as long.
    - An ingest is seen by its progress record ([ingest.md](ingest.md) §9). One whose record stands still for a minute was killed, and holds nothing up.
 4. **What starts it.** `ahead.wake` in `render-queue/`, a second file beside `finished.wake`, which the same line of the path unit matches. The app writes it when a keep is saved, and each run of the upload's service writes it when a photo is left to prepare. The timer of that service runs every 15 minutes from 09:00, so it picks up what was kept at night. The command removes the wake when nothing is left.
-5. **Room.** No kept photo is started with less than 100 GB free where the rolls are, so that a card still fits, or less than 2 GB beside the catalogue. The log says so once, and `ahead.paused` in `render-queue/` keeps that. A keep starts nothing then. The upload's service looks every 15 minutes whether there is room again. A photo that someone opens is prepared as before.
+5. **Room.** No kept photo is started with less than 100 GB free where the rolls are, so that a card still fits, or less than 2 GB beside the catalogue. The log says so once, and `ahead.paused` in `render-queue/` keeps that. A keep starts nothing then. The upload's service looks every 15 minutes whether there is room again, and removes `ahead.paused` when no kept photo is left to prepare. A photo that someone opens is prepared as before.
 6. **What stays.** The reduced picture, 17 MB, until its roll is closed or removed. The render of about 205 MB goes right away: 900 of them would take 185 GB. It is made in a folder of its own, `renders-v1/ahead/`, which every run empties at its end. A render in the roll's own folder is used and never removed, because a person may have made it. When the place of such a photo has to be measured again (§10.3 item 7), darktable runs again.
 7. **The switch.** `IMAGE_ROLL_PREPARE_AHEAD=0` turns the work off ([runbook.md](runbook.md) §5.2).
 
@@ -309,12 +309,14 @@ Once a shot is marked keep, the server prepares its RAW file without being asked
 | What happens | What the work does |
 | --- | --- |
 | the photo fails: darktable makes no picture of it, its content changed, its original is missing, or memory runs out | gives the photo up until its file or the recipe changes. The Edit view can still ask for it |
-| darktable or exiftool is missing, or a disk is too full | ends for this run and counts no try. The upload's service starts it again |
+| darktable or exiftool is missing, or a disk is too full | ends for this run and counts no try. The upload's service starts it again. `ahead.paused` keeps the reason. A missing program is forgotten once any RAW file gets ready, also one that someone opened |
 | the disk or the catalogue fails for a moment | ends for this run. The next one starts with another photo, and tries this one last, three times in all |
 | the command is killed, or the server restarts | the wake is still there, so the command starts again. The photo that was under way goes last, three times in all |
 | the photos dataset is away | the run fails and starts again every 30 seconds, as for a request (§10.2 item 6) |
 
-**The app shows nothing of this.** The state of a photo that nobody asked for is `not_asked` until it is `ready`.
+**What the app can say of this.** `GET /api/rolls/{name}/ready-to-edit` ([api.md](api.md) §4.23) counts a roll's kept photos that are ready and those that are given up, and says what holds up the rest: the quiet hours, too little room, a missing program, or a service that does not start. It goes by the same code as the command (`Ahead.count` and `Ahead.next`), and changes no note. In one thing it differs: the photo that the command is on now is not given up, also when its last try has begun. The state of one photo that nobody asked for (§10.4) is `not_asked` until it is `ready`.
+
+The reduced pictures are on the photos dataset, and each count looks at them. So a page must not ask again and again in the quiet hours: that can keep the disks awake.
 
 **Measured** on 2026-12-26 on a Mac, with a stand-in for darktable that uses next to no processor. The real darktable uses all of it, so on the server the figures can differ.
 
@@ -324,4 +326,4 @@ Once a shot is marked keep, the server prepares its RAW file without being asked
 | a photo opened 1 second into another's render of 8 seconds: until its own render starts, without and with the stop | 7.4 s | 1.1 s |
 | `image-roll render` typed 1 second into a kept photo of 8 seconds: until its own render starts | refused | 1.6 s |
 
-The stop is worth it: with 40 to 50 s a photo, waiting would cost up to that. A run over 100 keeps made all 100 in the order of the sheet, served a request in the middle next, and ended with no request, note or wake. One look at 900 keeps that are all ready takes 0.1 s.
+The stop is worth it: with 40 to 50 s a photo, waiting would cost up to that. A run over 100 keeps made all 100 in the order of the sheet, served a request in the middle next, and ended with no request, note or wake. One look at 900 keeps that are all ready takes 0.15 s, 0.05 s of it to see that no link leads out of the cache. One request for the count of 900 took 0.13 s with none ready, and 0.22 s with all ready or all given up. Neither was measured on the server, where the dataset is a network share.

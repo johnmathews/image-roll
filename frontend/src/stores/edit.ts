@@ -142,7 +142,13 @@ export const useEditStore = defineStore('edit', () => {
 
   const files = computed<EditFiles>(() => (shot.value ? editFiles(shot.value.files) : NO_FILES))
   const name = computed(() => shot.value?.name ?? '')
-  const changes = computed(() => changesBetween(document.value, saved.value))
+  const oneFile = computed(() => files.value.raw === null || files.value.camera === null)
+  /** What Save sends: without a trace of what changes nothing, so that is no change either. */
+  const tidied = computed(() => tidy(document.value, oneFile.value))
+  // An edit as it is stored has no changes, also one that was stored before it was tidied.
+  const changes = computed(() =>
+    sameEdit(document.value, saved.value) ? 0 : changesBetween(tidied.value, saved.value),
+  )
   const edited = computed(() => isEdited(document.value))
   const cropping = computed(() => beforeCrop.value !== null)
   /** In crop mode a step back is what its toast offers, and there is none without one. */
@@ -177,7 +183,7 @@ export const useEditStore = defineStore('edit', () => {
   // For a reload of the page, and for a login.
   function keep(): void {
     if (id.value === null || status.value !== 'ready') return
-    if (sameEdit(document.value, saved.value)) dropEdit(id.value)
+    if (changes.value === 0) dropEdit(id.value)
     else keepEdit(id.value, { document: document.value, from: saved.value, version })
   }
   watch([document, saved], keep, { flush: 'sync' })
@@ -443,7 +449,7 @@ export const useEditStore = defineStore('edit', () => {
     const shotId = id.value
     if (shotId === null || saving.value || status.value !== 'ready') return false
     if (changes.value === 0) return true
-    const sent = tidy(document.value)
+    const sent = tidied.value
     let end = (): void => {}
     const going: Send = {
       ...unsavedNow(shotId),
@@ -470,9 +476,11 @@ export const useEditStore = defineStore('edit', () => {
       dropEdit(shotId)
       sheet.takeEdit(shotId, isEdited(answer.edit.document), answer)
       // Who opened the photo again sees it as it is saved. Undo is the roll's on the sheet, so in
-      // another one it would take back something else.
+      // another one it would take back something else, and so it would when this save was none.
       if (stays || id.value !== shotId) {
-        sheet.say(copy.edit.toast.saved(going.name), answer.roll === sheet.name)
+        const { toast: T } = copy.edit
+        if (answer.action !== null) sheet.say(T.saved(going.name), answer.roll === sheet.name)
+        else sheet.say(T.alreadySaved(going.name, isEdited(answer.edit.document)), false)
       }
       return stays
     } catch (failure) {

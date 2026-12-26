@@ -288,6 +288,41 @@ def test_the_api_says_until_when_they_wait(
     assert datetime.fromisoformat(until) == quiet.quiet_hours.until()
 
 
+def test_the_api_says_until_when_a_failed_photo_is_not_tried_again(
+    settings: Settings, catalogue: Catalogue, client: TestClient
+) -> None:
+    """One that is tried again by itself waits for the end of the quiet hours too. One that is not
+    waits for a person, at any hour."""
+    _, photos = closed(settings, catalogue, {PAIR: BRIGHTER, JPG_ONLY: CROPPED})
+    quiet = quiet_now(settings)
+
+    def at_night() -> Any:
+        with logged_in(create_app(with_login(quiet), static_dir=None)) as other:
+            return head(other)["finished_photos"]
+
+    for photo in photos.values():
+        failed(catalogue, photo, Fault.ORIGINAL)
+    stays = at_night()
+    assert (stays["waiting"], stays["failed"], stays["waits_until"]) == (0, 2, None)
+
+    failed(catalogue, photos[PAIR], Fault.NO_ROOM)
+    again = at_night()
+    assert (again["waiting"], again["failed"]) == (0, 2)
+    assert datetime.fromisoformat(again["waits_until"]) == quiet.quiet_hours.until()
+    assert head(client)["finished_photos"]["waits_until"] is None  # not at night
+
+
+def test_the_command_says_until_when_a_failed_photo_is_not_tried_again(
+    settings: Settings, catalogue: Catalogue, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, photos = closed(settings, catalogue, {PAIR: BRIGHTER})
+    failed(catalogue, photos[PAIR], Fault.NO_ROOM)
+    assert finish(quiet_now(settings), ROLL) == 0
+    told = capsys.readouterr().out.splitlines()
+    assert "Tried again by itself after " in told[1]
+    assert told[-1].startswith("Nothing is made or sent before ")
+
+
 def test_a_photo_that_no_service_makes_says_so_after_a_while(
     settings: Settings,
     catalogue: Catalogue,

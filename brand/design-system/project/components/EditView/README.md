@@ -11,7 +11,7 @@ The Edit view: one photo with its preset, its tones and its crop, on a screen of
 
 - At the left "Cancel" with Esc, a quiet Button. At the right what is not saved, in `caption`, and "Save edits" with ⏎, the one primary Button.
 - **What is not saved:** "No changes" in `ink-secondary`, "1 change not saved" or "3 changes not saved" in `ink`. The preset is one change, each slider one, the black point one, the white point one, the whole curve with its points and ends one, and the crop with Straighten, Vertical and Horizontal one.
-- "Save edits" stays on with nothing changed. Then it goes back, as Cancel does, with no toast.
+- "Save edits" stays on with nothing changed. Then it goes back, as Cancel does, with no toast. A crop of the whole photo on a shot with one file is no change. When the server had the edits already, the Toast says "DSCF4133 already had these edits." and has no Undo.
 
 ### The stage
 
@@ -63,7 +63,8 @@ The words follow the files that the shot has:
 | The server can't say how far the RAW file is | The JPG, with its crop | The wait at first. After three failures in a row or 10 seconds, the notice of the failure with the server's message and hint, or "The server didn’t answer.", and "Retry RAW file". It goes by itself when the server answers |
 | A saved preset or tone, and the RAW file is not ready | The JPG with the saved crop. Not the saved look: the JPG can't show it | The same notice with one more fact: "The saved edit is kept. It shows once the RAW file is ready." The controls show the saved values and are off, the chosen preset among them. "File" is the JPG, and "Preset" the saved one |
 | A saved preset or tone, and the RAW file failed | The same | The notice of the failure, with "The saved edit is kept. It can’t be shown now." The controls as above |
-| The JPG and the RAW file can't be lined up | The RAW file, with its preset and its tones | The PanelNotice "Check the crop", on every tab and in crop mode, while the RAW file is on show. All controls work. **Open:** the owner has not decided this one |
+| The JPG and the RAW file can't be lined up | The RAW file, with its preset and its tones | The PanelNotice "Check the crop", on every tab and in crop mode, while the RAW file is on show. All controls work. |
+| Some LUTs of this camera are damaged | The same as without: the presets that are whole can be chosen | The PanelNotice "Check the presets" on the Preset tab, above the pictures. With every one damaged the line "Preset" reads "Off: damaged on the server" |
 | No RAW file | The JPG or the HEIC | "Preset" is "Off: no RAW file" and its tab says why. Tones and crop work |
 | A RAW file from another camera | The JPG, then the RAW file's plain render | "Preset" is "Off: another camera" and its tab says why, before the RAW file is ready too. The notice on Light and Curve then says "Tones wait. Crop works now.", for no preset waits |
 | A RAW file alone | The preview inside the RAW file, with its crop, until the RAW file is prepared | As preparing, then "None". "File" is the RAW file all along |

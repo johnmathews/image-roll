@@ -66,6 +66,8 @@ export interface DemoOptions {
   port?: number
   /** False starts the server with no login: it answers every request without one. */
   login?: boolean
+  /** When the server's disks sleep, such as "00:00-09:00". Never, by default. */
+  quietHours?: string
 }
 
 function freePort(): Promise<number> {
@@ -118,15 +120,24 @@ async function answers(url: string, server: ChildProcess, log: () => string): Pr
  * `IMAGE_ROLL_DEBUG` is set: a server with a login serves `/api/openapi.json` only with it, and
  * api-contract.spec.ts reads that document. It also serves `/api/docs`, which is acceptable on
  * a server that answers to this machine's own names only.
+ *
+ * `IMAGE_ROLL_QUIET_HOURS` is `none`, or a test that sees a photo wait would depend on the time of
+ * day. A demo that shows the quiet hours names its own.
  */
 export function demoEnv(
   root: string,
   parent: Record<string, string | undefined> = process.env,
+  quietHours = 'none',
 ): Record<string, string | undefined> {
   const inherited = Object.fromEntries(
     Object.entries(parent).filter(([name]) => !name.startsWith('IMAGE_ROLL_')),
   )
-  return { ...inherited, IMAGE_ROLL_PHOTOS_ROOT: root, IMAGE_ROLL_DEBUG: '1' }
+  return {
+    ...inherited,
+    IMAGE_ROLL_PHOTOS_ROOT: root,
+    IMAGE_ROLL_DEBUG: '1',
+    IMAGE_ROLL_QUIET_HOURS: quietHours,
+  }
 }
 
 /** A command of the project's own environment, the one `uv sync` installs into `.venv`. */
@@ -276,7 +287,7 @@ export async function startDemo(options: DemoOptions = {}): Promise<Demo> {
   const serve = ['serve', '--host', '127.0.0.1', '--port', String(port)]
   const server = spawn(command, withLogin ? [...serve, '--demo-login'] : serve, {
     cwd: REPO,
-    env: demoEnv(root),
+    env: demoEnv(root, process.env, options.quietHours),
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   const keep = (chunk: Buffer): void => {

@@ -95,7 +95,8 @@ export interface FinishedPhotos {
   /** To be made, or made and to be sent. */
   waiting: number
   failed: number
-  /** When the quiet hours end, ISO 8601 with the owner's offset, while they keep photos waiting. */
+  /** When the quiet hours end, ISO 8601 with the owner's offset, while they keep photos waiting or
+   *  keep failed ones from being tried again. */
   waits_until: string | null
   /** A photo waits to be made and its service has not come for two minutes. Sentences to show. */
   not_started: { message: string; hint: string } | null
@@ -138,6 +139,19 @@ export interface FinishedPhotosRetried {
   /** How many failed photos were put back. */
   retried: number
   finished_photos: FinishedPhotos | null
+}
+
+/** `GET /api/rolls/{name}/ready-to-edit` (§4.23): the kept shots with a RAW file. */
+export interface ReadyToEdit {
+  /** Those that Edit opens at once. */
+  ready: number
+  of: number
+  /** Not ready, and not tried again by the server itself. */
+  given_up: number
+  /** The end of the quiet hours, with the offset of their zone, while they hold up the rest. */
+  waits_until: string | null
+  /** Why the rest waits until a person does something. */
+  held_up_by: 'no_room' | 'program' | 'not_started' | null
 }
 
 /** A keeper whose finished photo would fail, were the roll approved now (§4.22). With the kind

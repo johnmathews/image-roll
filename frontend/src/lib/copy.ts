@@ -12,17 +12,21 @@
 import type {
   Counts,
   Decision,
+  FinishedPhotoFailure,
+  FinishedPhotoFault,
+  FinishedPhotos,
   GroupKind,
   Preset,
-  PresetLimits,
   PresetEndPoints,
+  PresetLimits,
   PresetSliders,
   PresetState,
+  ReadyToEdit,
   RollState,
   RollSummary,
 } from '@/api/types'
 
-import { count, localDay } from './format'
+import { clock, count, localClock, localDay } from './format'
 import { countOf, type Step } from './presets'
 
 const shots = (n: number): string => count(n, 'shot')
@@ -37,6 +41,8 @@ const KEPT_WAITS = 'The saved edit is kept. It shows once the RAW file is ready.
  * `before` and `after`.
  */
 export type Fact = string | { before: string; code: string; after: string }
+/** A fact that changes while it is on screen: its `id` is the one to find it by. */
+export type NamedFact = { id: string; text: string }
 
 /** The facts of a message, then what to do as one line, with a command at its end. */
 export interface Facts {
@@ -349,6 +355,25 @@ export const header = {
     rejected: 'rejected',
     videos: (n: number): string => (n === 1 ? 'video' : 'videos'),
   },
+  /**
+   * What follows the figure of the kept photos that Edit opens at once: "of 17 ready to edit". At
+   * most one reason why the rest stands still, then the photos that failed. What a person has to put
+   * right goes first: the end of the quiet hours alone would change nothing then.
+   */
+  ready: ({ of, given_up: failed, waits_until: until, held_up_by: why }: ReadyToEdit): string => {
+    const still =
+      why !== null
+        ? ({
+            no_room: ', no room on the server for more',
+            program: ', a program on the server is missing or wrong',
+            not_started: ', the server hasn’t started on the rest',
+          }[why] ?? '')
+        : until !== null
+          ? `, more from ${clock(until)}`
+          : ''
+    const lost = failed > 0 ? `, ${thousands(failed)} couldn’t be prepared` : ''
+    return `of ${thousands(of)} ready to edit${still}${lost}`
+  },
 } as const
 
 /**
@@ -363,6 +388,24 @@ export interface ApproveFigures {
   notKept: number
   /** How many days a rejected shot stays set aside before it is deleted. */
   days: number
+  /** What becomes of the kept shots' edits. Absent when no kept shot is edited. */
+  edits?: EditFigures
+}
+
+/** The kept shots with edits: how many get a finished photo, and which can't. */
+export interface EditFigures {
+  /** Kept shots whose edits become a finished photo. One that waits for the disk counts too. */
+  finishing: number
+  /** Kept shots whose edits can't become one as things are. */
+  unfinished: readonly Unfinished[]
+}
+
+export interface Unfinished {
+  shotId: number
+  name: string
+  kind: FinishedPhotoFault
+  /** The preset of its edits. Null without one, and absent while nobody has asked. */
+  preset?: string | null
 }
 
 /**
@@ -373,12 +416,17 @@ export interface ApproveFigures {
  * aside and deleted (ADR-0013). A change to that rule changes these two and their tests in
  * `copy.spec.ts`, and nothing else.
  */
-export function approveFigures(counts: Counts, retentionDays: number): ApproveFigures {
+export function approveFigures(
+  counts: Counts,
+  retentionDays: number,
+  edits: EditFigures | null = null,
+): ApproveFigures {
   return {
     total: counts.shots,
     kept: counts.kept,
     notKept: counts.not_kept,
     days: retentionDays,
+    ...(edits === null ? {} : { edits }),
   }
 }
 
@@ -400,6 +448,94 @@ function going({ kept }: ApproveFigures): string {
 /** "31 discarded shots are deleted 14 days after the upload finishes." */
 function discarded({ notKept: n, days: d }: ApproveFigures): string {
   return `${many(n, 'discarded shot')} ${are(n)} deleted ${days(d)} ${AFTER_UPLOAD}.`
+}
+
+/** How many shots or photos a line names before it counts the rest. */
+const NAMED = 3
+/** "DSCF4127", "DSCF4127 and DSCF4130", "DSCF4127, DSCF4130, DSCF4133 and 5 more". */
+export function named(names: readonly string[]): string {
+  const said = names.slice(0, NAMED)
+  if (names.length > NAMED) return `${said.join(', ')} and ${thousands(names.length - NAMED)} more`
+  return said.length < 2 ? said.join('') : `${said.slice(0, -1).join(', ')} and ${said.at(-1)}`
+}
+
+/** With `disk` the approval itself is refused (docs/api.md §4.22). */
+const stopsApproval = ({ kind }: Unfinished): boolean => kind === 'disk'
+const namesOf = (photos: readonly Unfinished[]): string => named(photos.map((each) => each.name))
+
+/** "DSCF4127 goes without its edits: its preset, Warm evening, is gone." One line for each cause. */
+function without(photos: readonly Unfinished[]): string[] {
+  const lines: string[] = []
+  const say = (which: readonly Unfinished[], one: string, more: string): void => {
+    if (which.length === 0) return
+    const goes = which.length === 1 ? 'goes without its edits' : 'go without their edits'
+    lines.push(`${namesOf(which)} ${goes}: ${which.length === 1 ? one : more}.`)
+  }
+  const gone = photos.filter(({ kind }) => kind === 'preset_gone')
+  const damaged = photos.filter(({ kind }) => kind === 'preset_damaged')
+  const rest = photos.filter((each) => !gone.includes(each) && !damaged.includes(each))
+  const called = ([first]: readonly Unfinished[]): string => first?.preset ?? ''
+  say(
+    gone,
+    called(gone) ? `its preset, ${called(gone)}, is gone` : 'its preset is gone',
+    'their presets are gone',
+  )
+  say(
+    damaged,
+    called(damaged)
+      ? `its preset, ${called(damaged)}, is damaged on the server`
+      : 'the LUT they need is damaged on the server',
+    'the LUTs they need are damaged on the server',
+  )
+  say(rest, 'they can’t be read', 'they can’t be read')
+  return lines
+}
+
+/** What becomes of the kept shots' edits, one fact per item. Nothing without edits. */
+function edited({ kept, edits }: ApproveFigures): string[] {
+  if (edits === undefined) return []
+  const { finishing: n, unfinished } = edits
+  const refused = unfinished.filter(stopsApproval)
+  return [
+    ...(refused.length === 0
+      ? []
+      : [
+          `The server can’t approve the roll now: its disk doesn’t give what the edits of ${namesOf(refused)} need.`,
+        ]),
+    ...(n === 0
+      ? []
+      : n === 1
+        ? [
+            `${kept === 1 ? 'It' : '1 of them'} is edited. It gets a finished photo on top of its originals.`,
+          ]
+        : [
+            `${thousands(n)} of them are edited. Each gets a finished photo on top of its originals.`,
+          ]),
+    ...without(unfinished.filter((each) => !stopsApproval(each))),
+  ]
+}
+
+/** What to do about edits that can't become a finished photo. */
+function aboutEdits({ edits }: ApproveFigures, confirming: boolean): { closing?: string } {
+  const unfinished = edits?.unfinished ?? []
+  if (unfinished.some(stopsApproval)) {
+    return { closing: 'Check that the photos dataset is mounted on the server, then approve.' }
+  }
+  const [first] = unfinished
+  if (!confirming || first === undefined) return {}
+  const one = unfinished.length === 1
+  const another = unfinished.every(
+    ({ kind, preset }) =>
+      kind === 'preset_gone' || (kind === 'preset_damaged' && typeof preset === 'string'),
+  )
+  if (another) {
+    return {
+      closing: one
+        ? `To give ${first.name} another preset, cancel and open Edit.`
+        : 'To give them other presets, cancel and open Edit.',
+    }
+  }
+  return { closing: `To change ${one ? 'its' : 'their'} edits, cancel and open Edit.` }
 }
 
 /** A roll with no shot kept, before the approval: what goes, what is discarded, and when. */
@@ -430,20 +566,27 @@ const allRejected = (total: number): string =>
   total === 1 ? 'The 1 shot is rejected.' : `All ${thousands(total)} shots are rejected.`
 
 /** What the header says once a roll is past review: a heading and the facts of the roll. */
-export type ResultCopy = ListCopy
+export interface ResultCopy extends Omit<ListCopy, 'items'> {
+  items: readonly (Fact | NamedFact)[]
+}
 
 export const approve = {
   /**
    * The line under the button, before any press. It always gives the count that is deleted.
-   * With every shot kept it holds one fact, so it is one sentence.
+   * With every shot kept and none edited it holds one fact, so it is one sentence.
    */
   note(figures: ApproveFigures): string | ListCopy {
     const { kept, notKept } = figures
     const heading = 'Approving this roll'
     if (kept === 0) return { heading, items: nothingDiscarded(figures) }
-    if (notKept === 0)
+    const edits = edited(figures)
+    if (notKept === 0 && edits.length === 0)
       return `Approving sends ${many(kept, 'kept shot')} to Immich and the library.`
-    return { heading, items: [going(figures), discarded(figures)] }
+    return {
+      heading,
+      items: [going(figures), ...edits, ...(notKept === 0 ? [] : [discarded(figures)])],
+      ...aboutEdits(figures, false),
+    }
   },
   /** The line of the second step. Approving is the one action Undo cannot reverse. */
   confirmNote(figures: ApproveFigures): ListCopy {
@@ -451,7 +594,12 @@ export const approve = {
     if (figures.kept === 0) return { heading, items: nothingDiscarded(figures) }
     return {
       heading,
-      items: figures.notKept === 0 ? [going(figures)] : [going(figures), discarded(figures)],
+      items: [
+        going(figures),
+        ...edited(figures),
+        ...(figures.notKept === 0 ? [] : [discarded(figures)]),
+      ],
+      ...aboutEdits(figures, true),
     }
   },
   confirm: ({ kept }: ApproveFigures): string =>
@@ -478,8 +626,11 @@ export const approve = {
    * What became of a roll that is past review, or null while it is in review. One case for
    * each state: a new state does not compile until it has its words here. The counts of a
    * roll past review are what the approval did, read from the files' stages (docs/api.md §4.2).
+   * `left` is true once the server took the roll off its list while it was on screen.
    */
-  result(roll: RollSummary): ResultCopy | null {
+  result(roll: RollSummary, left = false): ResultCopy | null {
+    const line = finished.line(roll.finished_photos ?? null, roll.state === 'closed', left)
+    const photos: NamedFact[] = line === null ? [] : [{ id: 'finished-photos-line', text: line }]
     const figures = approveFigures(roll.counts, roll.retention_days)
     const { total, kept, notKept, days: d } = figures
     switch (roll.state) {
@@ -494,6 +645,7 @@ export const approve = {
           heading: 'Approved.',
           items: [
             `${many(kept, 'shot')} ${are(kept)} ${where}.`,
+            ...photos,
             ...rejected(notKept, d, AFTER_UPLOAD),
             FINAL,
           ],
@@ -516,7 +668,8 @@ export const approve = {
           heading: 'Uploaded.',
           items: [
             `${many(kept, 'shot')} ${are(kept)} in Immich.`,
-            'The roll isn’t closed yet.',
+            ...photos,
+            ...(left ? [] : ['The roll isn’t closed yet.']),
             ...rejected(notKept, d, AFTER_CLOSE),
           ],
         }
@@ -532,6 +685,7 @@ export const approve = {
             heading: 'Closed.',
             items: [
               uploaded,
+              ...photos,
               gone === 0
                 ? 'No shot is rejected.'
                 : gone === 1
@@ -552,6 +706,7 @@ export const approve = {
           heading: 'Closed.',
           items: [
             uploaded,
+            ...photos,
             which,
             {
               before: `${one ? 'Its' : 'Their'} ${many(aside.files, 'file')} ${are(aside.files)} in `,
@@ -568,6 +723,207 @@ export const approve = {
     }
   },
 } as const
+
+/** The kinds that stop a photo before there is a file of it. The others can come later too. */
+const NOT_MADE: ReadonlySet<FinishedPhotoFault> = new Set<FinishedPhotoFault>([
+  'program',
+  'no_room',
+  'memory',
+  'preset_gone',
+  'preset_damaged',
+  'original',
+  'no_picture',
+  'recipe',
+])
+const finishedPhotos = (n: number): string => many(n, 'finished photo')
+
+/** How many finished photos are still to come: being made, or waiting. */
+export const toCome = ({ making, waiting }: FinishedPhotos): number => making + waiting
+
+/** What the message about the failed photos says of the roll they are from. */
+export interface FailedOn {
+  state: RollState
+  /** False when immich-go left an original of one of them out of the upload. */
+  originalsInImmich: boolean
+}
+
+/**
+ * The finished photos of a roll's edits, once it is approved (components/ApproveRoll/README.md, "The
+ * finished photos"): one line in the result while they are made, and a message with "Try again" when
+ * some could not be made. Everything here is from `finished_photos` (docs/api.md §4.22).
+ */
+export const finished = {
+  /**
+   * The line in the result. Null when there is nothing to say in it: no finished photo, or only
+   * failed ones left, which have the message.
+   */
+  line(photos: FinishedPhotos | null, closed: boolean, left = false): string | null {
+    if (photos === null) return null
+    const { in_immich: there, making, waiting, failed } = photos
+    const total = there + making + waiting + failed
+    const rest = toCome(photos)
+    if (total === 0 || (rest === 0 && failed > 0)) return null
+    const alone = total === 1
+    if (rest === 0) {
+      return alone ? 'The finished photo is in Immich.' : `${finishedPhotos(total)} are in Immich.`
+    }
+    if (left) {
+      const were = alone
+        ? 'The finished photo wasn’t in Immich yet'
+        : there === 0
+          ? `None of the ${finishedPhotos(total)} was in Immich yet`
+          : `${thousands(there)} of ${finishedPhotos(total)} ${there === 1 ? 'was' : 'were'} in Immich`
+      return `${were} when the server took this roll off its list. The server goes on with ${rest === 1 ? 'it' : 'them'}.`
+    }
+    if (!closed) {
+      return `${finishedPhotos(rest)} ${rest === 1 ? 'is' : 'are'} made once the roll is closed.`
+    }
+    const until = photos.waits_until === null ? null : clock(photos.waits_until)
+    /** What the waiting ones do. */
+    const wait = (verb: 'wait' | 'waits'): string =>
+      until === null ? verb : `${verb} until ${until}, while the server’s disks sleep`
+    // Its service does not come, so nothing is on its way.
+    const stands = until !== null || photos.not_started !== null
+    if (alone) {
+      if (making > 0) return 'The finished photo is being made.'
+      if (until !== null) return `The finished photo ${wait('waits')}.`
+      return stands
+        ? 'The finished photo waits to be made.'
+        : 'The finished photo is on its way to Immich.'
+    }
+    const so =
+      there === 0
+        ? `None of the ${finishedPhotos(total)} is in Immich yet.`
+        : `${thousands(there)} of ${finishedPhotos(total)} ${are(there)} in Immich.`
+    if (making > 0 && waiting > 0) {
+      return `${so} ${making} ${are(making)} being made, and ${thousands(waiting)} ${wait(waiting === 1 ? 'waits' : 'wait')}.`
+    }
+    const which =
+      failed > 0
+        ? thousands(rest)
+        : rest === 1
+          ? 'The last one'
+          : there === 0
+            ? 'They'
+            : `The other ${thousands(rest)}`
+    if (making > 0) return `${so} ${which} ${are(making)} being made.`
+    return `${so} ${which} ${stands ? wait(rest === 1 ? 'waits' : 'wait') : `${are(rest)} on ${rest === 1 ? 'its' : 'their'} way`}.`
+  },
+  /** What a screen reader hears when the last one arrives while the page is open. */
+  allThere: (n: number): string =>
+    n === 1 ? 'The finished photo is in Immich.' : `All ${finishedPhotos(n)} are in Immich.`,
+
+  /** The message for the ones that failed. Each has its name and the server's reason under it. */
+  failed(photos: FinishedPhotos, on: FailedOn): ErrorCopy {
+    const failures = photos.failures
+    const n = failures.length
+    const one = n === 1
+    const kinds = new Set(failures.map(({ kind }) => kind))
+    const all = (which: (kind: FinishedPhotoFault) => boolean): boolean => [...kinds].every(which)
+    const what = all((kind) => NOT_MADE.has(kind))
+      ? 'couldn’t be made'
+      : all((kind) => kind === 'in_trash')
+        ? `${are(n)} in Immich’s trash`
+        : `${one ? 'isn’t' : 'aren’t'} in Immich`
+    const their = one ? 'Its' : 'Their'
+    const originals = whereOriginalsAre(on, kinds)
+    const there = photos.in_immich
+    const stuck = failures.filter((each) => !each.can_retry)
+    return {
+      failed: `${finishedPhotos(n)} ${what}.`,
+      items: [
+        ...(originals === null ? [] : [`${their} originals ${originals}.`]),
+        // A damaged row in the catalogue has this kind, and nobody knows its edits then.
+        ...(kinds.has('no_picture') ? [] : [`${their} edits are kept.`]),
+        // While others are to come, the result's line counts these.
+        ...(there === 0 || toCome(photos) > 0
+          ? []
+          : [`${there} other finished ${there === 1 ? 'photo is' : 'photos are'} in Immich.`]),
+        ...byItself(photos),
+      ],
+      ...(stuck.length === 0 ? {} : { closing: noHelp(stuck, n) }),
+    }
+  },
+  /** The service that makes them does not come. The server's sentences, and what is safe. */
+  notStarted: ({ message, hint }: { message: string; hint: string }, on: FailedOn): ErrorCopy => {
+    const originals = whereOriginalsAre(on, new Set())
+    return {
+      failed: message,
+      items: [
+        ...(originals === null ? [] : [`The originals ${originals}.`]),
+        'The edits are kept.',
+      ],
+      hint,
+    }
+  },
+  retry: 'Try again',
+  retrying: 'Trying again…',
+  /** The toast after the press. It is one sentence. */
+  retried: (n: number): string =>
+    n === 0
+      ? 'No finished photo was left to try again.'
+      : `Put ${finishedPhotos(n)} back in the queue.`,
+  /** The press that did not get through, or that the server refused. */
+  notRetried: (why: 'silent' | 'late' | { serverSays: string }): ErrorCopy => {
+    if (why === 'late') {
+      return {
+        failed: 'It isn’t known whether the server tries again.',
+        items: [SERVER_LATE, 'A second press does no harm.'],
+      }
+    }
+    const failed = 'No photo was tried again.'
+    return why === 'silent'
+      ? {
+          failed,
+          items: [SERVER_SILENT, 'Nothing is lost.'],
+          closing: 'Check that image-roll is running on the server, then try again.',
+        }
+      : { failed, items: ['Nothing is lost.'], reason: why.serverSays }
+  },
+  more: (n: number): string => `and ${n} more`,
+  showAll: (n: number): string => `Show all ${n} photos`,
+  /** How many failed ones show before "Show all". */
+  shown: 10,
+} as const
+
+/** "are in Immich and in the library". Only what is true of every failed one, or null. */
+function whereOriginalsAre(
+  { state, originalsInImmich }: FailedOn,
+  kinds: ReadonlySet<FinishedPhotoFault>,
+): string | null {
+  if (state === 'approved') return 'go to Immich all the same'
+  // The kind `original`: the library's copy is gone, or is not what it was.
+  const places = [
+    ...(originalsInImmich ? ['in Immich'] : []),
+    ...(state === 'closed' && !kinds.has('original') ? ['in the library'] : []),
+  ]
+  return places.length === 0 ? null : `are ${places.join(' and ')}`
+}
+
+/** Which ones the server tries again with nobody's help, and from when: not in the quiet hours. */
+function byItself({ failures, waits_until: until }: FinishedPhotos): string[] {
+  const times = failures.flatMap(({ next_try_at: at }) => (at === null ? [] : [Date.parse(at)]))
+  if (times.length === 0) return []
+  const n = times.length
+  const which =
+    failures.length === 1 ? 'it' : n === failures.length ? 'them' : `${thousands(n)} of them`
+  const next = Math.min(...times)
+  if (until !== null && Date.parse(until) >= next) {
+    return [`The server tries ${which} again by itself, after ${clock(until)}.`]
+  }
+  if (next <= Date.now()) return [`The server tries ${which} again by itself, with its next run.`]
+  const at = new Date(next).toISOString()
+  const day = localDay(at)
+  const when = `${day === localDay(new Date().toISOString()) ? '' : `${day}, `}${localClock(at)}`
+  return [`The server tries ${which} again by itself, after ${when}.`]
+}
+
+/** For those that Try again leaves as they are: their reasons say what helps. */
+function noHelp(stuck: readonly FinishedPhotoFailure[], all: number): string {
+  const one = stuck.length === 1
+  const which = stuck.length === all ? '' : ` ${named(stuck.map((each) => each.name))}`
+  return `Trying again won’t help${which}. The ${one ? 'reason below says' : 'reasons below say'} what will.`
+}
 
 /**
  * The note of an uploaded or closed roll's files that immich-go left out of the upload
@@ -916,7 +1272,11 @@ export const edit = {
   file: 'File',
   preset: 'Preset',
   none: 'None',
-  off: { no_raw: 'Off: no RAW file', no_preset_fits: 'Off: another camera' },
+  off: {
+    no_raw: 'Off: no RAW file',
+    no_preset_fits: 'Off: another camera',
+    damaged: 'Off: damaged on the server',
+  },
   noPreset: 'No preset',
 
   crop: 'Crop',
@@ -1047,6 +1407,15 @@ export const edit = {
         'Presets and tones work.',
       ],
     }),
+    /** Some LUTs of this camera are damaged. The server's reason under it names their presets. */
+    damaged: {
+      heading: 'Check the presets',
+      items: [
+        'The server has damaged LUTs for this camera.',
+        'A preset with a damaged LUT isn’t in the list.',
+        'Tones and crop work.',
+      ],
+    } satisfies ListCopy,
     /** `why`: no answer came, another tab saved first, or the server said no and gives its reason. */
     notSaved: (name: string, why: 'silent' | 'elsewhere' | 'refused'): ListCopy => ({
       heading: `The edits on ${name} weren’t saved.`,
@@ -1063,10 +1432,14 @@ export const edit = {
   },
 
   /** The browser could not draw the photo. */
-  notDrawn: (name: string, why: 'preset' | 'browser'): ListCopy => ({
+  notDrawn: (name: string, why: 'preset' | 'damaged' | 'browser'): ListCopy => ({
     heading: `The edits on ${name} can’t be shown.`,
     items: [
-      why === 'preset' ? 'Its preset is not there any more.' : 'The browser couldn’t draw them.',
+      why === 'preset'
+        ? 'Its preset is not there any more.'
+        : why === 'damaged'
+          ? 'Its preset can’t be used now.'
+          : 'The browser couldn’t draw them.',
       'The original is safe on the server.',
       'The edits are still here, as you set them.',
     ],
@@ -1075,6 +1448,9 @@ export const edit = {
 
   toast: {
     saved: (name: string): string => `Saved the edits on ${name}.`,
+    /** The server had it so already: another tab saved the same, say. */
+    alreadySaved: (name: string, edited: boolean): string =>
+      `${name} already had ${edited ? 'these' : 'no'} edits.`,
     undone: (name: string, edited: boolean): string =>
       `Undone. ${name} has ${edited ? 'its earlier edits' : 'no edits'} again.`,
     discarded: (n: number, name: string): string => `Discarded ${count(n, 'change')} on ${name}.`,
@@ -1547,6 +1923,22 @@ export const errors = {
       'The counts now show the server’s.',
     ],
     closing: 'Check them, then approve again.',
+  } satisfies ErrorCopy,
+  /** The same for the edits: another photo can't be finished now than the line said. */
+  approvalEditsChanged: {
+    failed: 'The roll wasn’t approved.',
+    items: [
+      'The edits or their presets are not as they were when Approve was pressed.',
+      'The line under Approve roll now says what the server has.',
+    ],
+    closing: 'Check it, then approve again.',
+  } satisfies ErrorCopy,
+  /** The confirm step closed by itself for the edits. */
+  approvalEditsCancelled: {
+    failed: 'Approve roll was cancelled.',
+    items: [
+      'The edits changed while it waited for the second press. Check the line, then approve again.',
+    ],
   } satisfies ErrorCopy,
   /** The confirm step closed by itself: a decision changed between the two presses. */
   approvalCancelled: {

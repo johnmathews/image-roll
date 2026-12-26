@@ -1,5 +1,6 @@
-"""``image-roll demo-roll``, ``demo-card``, ``demo-raws`` and ``demo-upload``: a roll, a card
-copy, prepared RAW files and an upload with files not in Immich, for development.
+"""``image-roll demo-roll``, ``demo-card``, ``demo-raws``, ``demo-upload`` and ``demo-finished``: a
+roll, a card copy, prepared RAW files, an upload with files not in Immich and the finished photos of
+edits, for development.
 
 They write only into the dataset the settings name.
 """
@@ -12,9 +13,11 @@ from typing import TYPE_CHECKING
 from image_roll.config import Settings
 from image_roll.demo import card
 from image_roll.demo.build import DEFAULT_SEED, build_demo_roll
+from image_roll.demo.finished import HOW as FINISHED
+from image_roll.demo.finished import show_demo_finished
 from image_roll.demo.login import DEMO_PASSWORD, DEMO_USER
 from image_roll.demo.presets import build_demo_presets
-from image_roll.demo.raws import HOW, prepare_demo_raws, watch_demo_raws
+from image_roll.demo.raws import HOW, prepare_demo_kept, prepare_demo_raws, watch_demo_raws
 from image_roll.demo.upload import LEFT_OUT, upload_demo_roll
 from image_roll.progress.writer import utc_now
 
@@ -75,7 +78,13 @@ def register(subparsers: Subparsers) -> None:
         "how",
         choices=HOW,
         help="ready prepares each. unplaced does too, and nobody can tell where it lies beside "
-        "its JPG. failed says that no picture could be made.",
+        "its JPG. failed says that no picture could be made. program says that darktable is "
+        "missing.",
+    )
+    raws_parser.add_argument(
+        "--kept",
+        action="store_true",
+        help="Prepare the kept photos too, one after another, before anyone opens them.",
     )
     raws_parser.add_argument(
         "--watch", action="store_true", help="Go on with each new request until Ctrl+C."
@@ -102,6 +111,27 @@ def register(subparsers: Subparsers) -> None:
         "an unknown type) or many (every kept file that is not a JPEG or a HEIC).",
     )
     upload_parser.set_defaults(handler=run_demo_upload)
+
+    finished_parser = subparsers.add_parser(
+        "demo-finished",
+        help="Edit four kept photos of the demo roll and bring their finished photos to a state, "
+        "so the app shows it with no darktable and no Immich (docs/frontend.md section 12.1).",
+    )
+    finished_parser.add_argument(
+        "how",
+        choices=FINISHED,
+        help="preset-gone and preset-damaged leave the roll under review, with a preset that can't "
+        "be used. The others approve, upload and close it. Then the last photo is being made, "
+        "failed, is stuck without its preset, or is done, in Immich.",
+    )
+    finished_parser.add_argument(
+        "--seconds",
+        type=_seconds,
+        metavar="N",
+        help="With making: be on the last photo this long, and then it is done. Without it, "
+        "until Ctrl+C.",
+    )
+    finished_parser.set_defaults(handler=run_demo_finished)
 
 
 def _seed(text: str) -> int:
@@ -184,9 +214,13 @@ def run_demo_raws(args: argparse.Namespace, settings: Settings) -> int:
     if not args.watch:
         answered = prepare_demo_raws(settings, args.how, seconds=args.seconds, say=print)
         print(f"Answered {answered} request{'' if answered == 1 else 's'} for a RAW file.")
+        if args.kept:
+            while prepare_demo_kept(settings, args.how, seconds=args.seconds, say=print) > 1:
+                if args.how == "program":  # It stops all of them.
+                    break
         return 0
     try:
-        watch_demo_raws(settings, args.how, seconds=args.seconds, say=print)
+        watch_demo_raws(settings, args.how, seconds=args.seconds, say=print, kept=args.kept)
     except KeyboardInterrupt:
         print("Stopped.")
     return 0
@@ -200,4 +234,13 @@ def run_demo_upload(args: argparse.Namespace, settings: Settings) -> int:
         "approved it and uploaded it with a stand-in for immich-go that contacts no server."
     )
     print(result.message)
+    return 0
+
+
+def run_demo_finished(args: argparse.Namespace, settings: Settings) -> int:
+    """Bring the finished photos of the demo roll to one state."""
+    try:
+        show_demo_finished(settings, args.how, seconds=args.seconds, say=print)
+    except KeyboardInterrupt:
+        print("Stopped.")
     return 0

@@ -1,4 +1,4 @@
-<!-- @dsCard group="Sheet" height=360 subtitle="The roll's name, its counts and Approve roll" -->
+<!-- @dsCard group="Sheet" height=760 subtitle="The roll's name, its counts and Approve roll" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -24,9 +24,10 @@
   .head-title { display: grid; min-width: 0; margin-right: auto; }
   .crumb { color: var(--ink-secondary); }
   .head-name { overflow-wrap: anywhere; }
-  .counts { display: flex; flex-wrap: wrap; gap: var(--space-0-5) var(--space-4); color: var(--ink-secondary); }
+  .counts { display: flex; flex: 1 1 16rem; min-width: 0; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-0-5) var(--space-4); color: var(--ink-secondary); }
   .counts li { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
   .counts b { color: var(--ink); }
+  .counts .is-ready { align-items: baseline; white-space: normal; }
   .counts .is-kept .glyph { color: var(--keep); }
   .head-note { width: 100%; color: var(--ink-secondary); text-align: right; }
   .head-result { width: 100%; display: block; }
@@ -39,7 +40,7 @@
   .m-items li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
   @media (max-width: 639px) {
     .head { padding: var(--space-3); gap: var(--space-2) var(--space-3); }
-    .counts { order: 3; width: 100%; gap: var(--space-0-5) var(--space-3); }
+    .counts { order: 3; flex: none; justify-content: flex-start; width: 100%; gap: var(--space-0-5) var(--space-3); }
     .head-note { order: 4; text-align: left; justify-content: flex-start; }
     .head-result { order: 4; }
   }
@@ -63,6 +64,45 @@
 </ul>
 <button class="btn btn-primary label" type="button">Approve roll</button>
 <div class="head-note caption"><div class="m"><p class="caption-strong">Approving this roll</p><ul class="m-items"><li>17 kept shots go to Immich and the library.</li><li>31 discarded shots are deleted 14 days after the upload finishes.</li></ul></div></div>
+</header></div>
+</div>
+<div class="eg-block"><p class="eg caption">Kept photos being prepared for Edit</p>
+<div class="boxed"><header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
+<li class="is-ready"><b class="title-3">12</b>of 17 ready to edit</li>
+<li><b class="title-3">31</b>undecided</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+<button class="btn btn-primary label" type="button">Approve roll</button>
+</header></div>
+</div>
+<div class="eg-block"><p class="eg caption">The quiet hours</p>
+<div class="boxed"><header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
+<li class="is-ready"><b class="title-3">12</b>of 17 ready to edit, more from 09:00</li>
+<li><b class="title-3">31</b>undecided</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+<button class="btn btn-primary label" type="button">Approve roll</button>
+</header></div>
+</div>
+<div class="eg-block"><p class="eg caption">A reason and a photo that failed: the longest it gets</p>
+<div class="boxed"><header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
+<li class="is-ready"><b class="title-3">12</b>of 17 ready to edit, a program on the server is missing or wrong, 1 couldn’t be prepared</li>
+<li><b class="title-3">31</b>undecided</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+<button class="btn btn-primary label" type="button">Approve roll</button>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">Approved: the roll is read-only</p>

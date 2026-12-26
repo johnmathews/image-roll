@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
-import { type Counts, ROLL_STATES, type RollHead } from '@/api/types'
+import { type Counts, type FinishedPhotos, ROLL_STATES, type RollHead } from '@/api/types'
 import * as copy from '@/lib/copy'
 import {
   clock,
@@ -22,6 +22,32 @@ import { rollHead } from './fixtures'
 
 /** The one place the word may show: the folder's path, which the API sends (`set_aside.path`). */
 const SET_ASIDE_PATH = '_rejected/2026-12-11_x100vi_01'
+
+const unfinished = (n: number, kind: copy.Unfinished['kind'], preset?: string) =>
+  Array.from({ length: n }, (_, at) => ({
+    shotId: at,
+    name: `DSCF${4127 + at}`,
+    kind,
+    ...(preset === undefined ? {} : { preset }),
+  }))
+const PHOTOS: FinishedPhotos = {
+  in_immich: 0,
+  making: 0,
+  waiting: 0,
+  failed: 0,
+  waits_until: null,
+  not_started: null,
+  failures: [],
+}
+const failed = (kind: copy.Unfinished['kind'], again: boolean) => ({
+  id: 1,
+  shot_key: 'DCIM/100DEMO/DEMO0001',
+  name: 'DSCF4127',
+  kind,
+  reason: 'The server said so.',
+  next_try_at: again ? '2026-12-27T09:30:00+00:00' : null,
+  can_retry: again,
+})
 
 /** Every string the copy module can say, with each function called on sample figures. */
 function everySentence(): string[] {
@@ -68,6 +94,32 @@ function everySentence(): string[] {
     ['2026-12-11_x100vi_01', 39, 'Its last upload failed.'],
     ['Group 8', 'Similar', 1, 4],
     ['light'],
+    // The edits of the kept shots, and their finished photos (W30).
+    ...(['preset_gone', 'preset_damaged', 'no_picture', 'disk'] as const).flatMap((kind) =>
+      [1, 2, 5].map((n) => [
+        {
+          total: 48,
+          kept: 17,
+          notKept: 31,
+          days: 14,
+          edits: { finishing: n, unfinished: unfinished(n, kind) },
+        },
+      ]),
+    ),
+    ...[true, false].flatMap((closed) => [
+      [{ ...PHOTOS, in_immich: 3, making: 1, waiting: 2 }, closed],
+      [{ ...PHOTOS, waiting: 2 }, closed, true],
+      [{ ...PHOTOS, waiting: 2, waits_until: '2026-12-27T09:00:00+01:00' }, closed],
+    ]),
+    ...(['no_room', 'in_trash', 'refused', 'original'] as const).map((kind) => [
+      { ...PHOTOS, in_immich: 2, failures: [failed(kind, true), failed(kind, false)] },
+      { state: 'closed', originalsInImmich: true },
+    ]),
+    [{ message: 'The server said so.', hint: 'The server said so.' }, true],
+    ['late'],
+    ...([null, 'no_room', 'program', 'not_started'] as const).map((why) => [
+      { ready: 1, of: 17, given_up: 1, waits_until: '2026-12-27T09:00:00+01:00', held_up_by: why },
+    ]),
     [rollHead()],
     [rollHead({ state: 'approved', upload: { status: 'failed', reason: 'x' } })],
     // Every state past review, with some kept, none kept and all kept, and for a closed roll
@@ -295,6 +347,98 @@ describe('the sentences the design system gives', () => {
     expect(copy.approve.confirmNote(of(3, 0))).toEqual({
       heading: 'This can’t be undone.',
       items: ['3 kept shots go to Immich and the library.'],
+    })
+  })
+
+  // W30, option A of brand/design-system/mockups/261226-finished-photos/.
+  describe('the edits of the kept shots', () => {
+    const with_ = (
+      finishing: number,
+      cannot: copy.Unfinished[] = [],
+      kept = 17,
+      notKept = 31,
+    ): copy.ApproveFigures => ({
+      ...of(kept, notKept),
+      edits: { finishing, unfinished: cannot },
+    })
+    const items = (each: copy.ApproveFigures) =>
+      (copy.approve.confirmNote(each) as copy.ListCopy).items.slice(1, -1)
+
+    it('says before the press what becomes of them', () => {
+      expect(copy.approve.note(with_(4))).toEqual({
+        heading: 'Approving this roll',
+        items: [
+          '17 kept shots go to Immich and the library.',
+          '4 of them are edited. Each gets a finished photo on top of its originals.',
+          '31 discarded shots are deleted 14 days after the upload finishes.',
+        ],
+      })
+      expect(items(with_(1))).toEqual([
+        '1 of them is edited. It gets a finished photo on top of its originals.',
+      ])
+      expect(items(with_(1, [], 1))).toEqual([
+        'It is edited. It gets a finished photo on top of its originals.',
+      ])
+    })
+
+    it('is a list too when every shot is kept, for it has two facts then', () => {
+      expect(copy.approve.note(with_(2, [], 17, 0))).toEqual({
+        heading: 'Approving this roll',
+        items: [
+          '17 kept shots go to Immich and the library.',
+          '2 of them are edited. Each gets a finished photo on top of its originals.',
+        ],
+      })
+    })
+
+    it('says in the second step which photo goes without its edits, and what to do', () => {
+      expect(
+        copy.approve.confirmNote(with_(3, unfinished(1, 'preset_gone', 'Warm evening'))),
+      ).toEqual({
+        heading: 'This can’t be undone.',
+        items: [
+          '17 kept shots go to Immich and the library.',
+          '3 of them are edited. Each gets a finished photo on top of its originals.',
+          'DSCF4127 goes without its edits: its preset, Warm evening, is gone.',
+          '31 discarded shots are deleted 14 days after the upload finishes.',
+        ],
+        closing: 'To give DSCF4127 another preset, cancel and open Edit.',
+      })
+    })
+
+    it('has true words for every kind, and names a few of many', () => {
+      const line = (n: number, kind: copy.Unfinished['kind'], preset?: string) =>
+        items(with_(0, unfinished(n, kind, preset)))
+      expect(line(1, 'preset_gone')).toEqual([
+        'DSCF4127 goes without its edits: its preset is gone.',
+      ])
+      expect(line(5, 'preset_gone')).toEqual([
+        'DSCF4127, DSCF4128, DSCF4129 and 2 more go without their edits: their presets are gone.',
+      ])
+      expect(line(1, 'preset_damaged', 'Warm evening')).toEqual([
+        'DSCF4127 goes without its edits: its preset, Warm evening, is damaged on the server.',
+      ])
+      expect(line(1, 'preset_damaged')).toEqual([
+        'DSCF4127 goes without its edits: the LUT they need is damaged on the server.',
+      ])
+      expect(line(2, 'preset_damaged')).toEqual([
+        'DSCF4127 and DSCF4128 go without their edits: the LUTs they need are damaged on the server.',
+      ])
+      expect(line(1, 'no_picture')).toEqual([
+        'DSCF4127 goes without its edits: they can’t be read.',
+      ])
+    })
+
+    // The approval answers 503 then: no photo goes anywhere, with or without its edits.
+    it('doesn’t promise that photos go without their edits when the disk is away', () => {
+      const said = copy.approve.confirmNote(with_(4, unfinished(1, 'disk'))) as copy.ListCopy
+      expect(said.items[1]).toBe(
+        'The server can’t approve the roll now: its disk doesn’t give what the edits of DSCF4127 need.',
+      )
+      expect(JSON.stringify(said)).not.toContain('without')
+      expect(said.closing).toBe(
+        'Check that the photos dataset is mounted on the server, then approve.',
+      )
     })
   })
 

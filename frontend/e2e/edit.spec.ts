@@ -11,6 +11,7 @@ import type { Locator, Page } from '@playwright/test'
 import { violations } from './support/axe.ts'
 import { DEMO_LOGIN, type Demo, imageRoll, startImageRoll } from './support/demo.ts'
 import {
+  apiRoll,
   test as base,
   expect,
   focusedId,
@@ -229,6 +230,28 @@ test.describe('at 1280px', () => {
     // The browser's own Back is Cancel, too.
     await page.goBack()
     await expect(toast(page)).toContainText('Discarded 2 changes on DEMO0009.')
+  })
+
+  test('a crop dragged back to the whole photo is no change, and saving it leaves an earlier keep alone', async ({
+    page,
+    freshDemo: demo,
+  }) => {
+    await decide(demo, [JPG], 'keep')
+    await openEdit(page, demo, JPG)
+    await press(page, 'r')
+    const corner = page.locator('[data-part="crop-handle"][data-handle="se"]')
+    await corner.focus()
+    await press(page, 'Shift+ArrowLeft')
+    await expect(unsaved(page).first()).toHaveText('1 change not saved')
+    await press(page, 'Shift+ArrowRight', 'Shift+ArrowRight')
+    await expect(unsaved(page).first()).toHaveText('No changes')
+
+    await press(page, 'Enter', 'Enter')
+    await expect(view(page)).toHaveCount(0)
+    await expect(toast(page)).toHaveCount(0)
+    const { groups } = await apiRoll(demo)
+    const shot = groups.flatMap((group) => group.shots).find(({ id }) => id === JPG)
+    expect(shot).toMatchObject({ decision: 'keep', edited: false })
   })
 
   test('another tab’s save is not written over in silence', async ({

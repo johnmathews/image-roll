@@ -171,7 +171,7 @@ It has not run on the guest.
 | a picture that shows more than the RAW | 2% past an edge |
 | two that bend differently | a point 0.4% of the long side off |
 
-**Without a place the whole RAW is the frame,** on the server as in the Edit view (call 146 in [brand-design.md](brand-design.md)). The owner has not decided this one. On the server `cut_of_raw` in `finish.py` is the one place that says so.
+**Without a place the whole RAW is the frame,** on the server as in the Edit view (call 146 in [brand-design.md](brand-design.md)). The owner decided it on 2026-12-26. On the server `cut_of_raw` in `finish.py` is the one place that says so.
 
 **A wrong place is never used.** It would show another part of the scene, and the sizes don't tell a zoom made in the camera. The render queue measures it on the RAW's reduced picture and the shot's preview ([render.md](render.md) §10.3 item 7), and the API gives the place, or the reason that there is none ([api.md](api.md) §4.21). A photo with no crop and no turn needs no place.
 

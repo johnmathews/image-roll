@@ -366,6 +366,67 @@ describe('Save edits', () => {
     expect(fake.saveEdit).toHaveBeenCalledWith(3, { version: 'v1', document: null })
   })
 
+  describe('that changes nothing', () => {
+    const WHOLE = { left: 0, top: 0, width: 1, height: 1 }
+    const JPG = file(1, 'rendered', 'jpeg', 'DEMO0003.JPG')
+
+    it('counts no crop of the whole photo on a shot with one file, and sends nothing', async () => {
+      const store = await opened(photo({ files: [JPG] }))
+      store.change({ crop: CROP }, 'press')
+      expect(store.changes).toBe(1)
+      store.change({ crop: WHOLE }, 'press')
+      expect(store.changes).toBe(0)
+      expect(store.unsaved).toBe(false)
+      expect(keptEdit(3)).toBeNull()
+      expect(await store.save()).toBe(true)
+      expect(fake.saveEdit).not.toHaveBeenCalled()
+      expect(useSheetStore().toast).toBeNull()
+    })
+
+    it('stores no trace of that crop beside another change', async () => {
+      const store = await opened(photo({ files: [JPG] }))
+      store.change({ crop: WHOLE, exposure: 3 }, 'press')
+      expect(store.changes).toBe(1)
+      fake.saveEdit.mockResolvedValue(answer(edit({ exposure: 3 }), 'v2'))
+      await store.save()
+      expect(fake.saveEdit).toHaveBeenCalledWith(3, {
+        version: null,
+        document: edit({ exposure: 3 }),
+      })
+    })
+
+    it('counts it with two files, for the RAW can be larger than the camera’s picture', async () => {
+      const store = await opened()
+      store.change({ crop: WHOLE }, 'press')
+      expect(store.changes).toBe(1)
+    })
+
+    it('leaves a crop of the whole photo that is stored alone, and takes it away on Reset', async () => {
+      const stored = shotEdit({ version: 'v1', document: edit({ crop: WHOLE }) })
+      const store = await opened(photo({ files: [JPG], edit: stored }))
+      expect(store.changes).toBe(0)
+      store.reset()
+      expect(store.changes).toBe(1)
+      fake.saveEdit.mockResolvedValue(answer(edit(), null))
+      await store.save()
+      expect(fake.saveEdit).toHaveBeenCalledWith(3, { version: 'v1', document: null })
+    })
+
+    it.each([
+      ['has these edits', edit({ exposure: 3 }), 'DEMO0003 already had these edits.'],
+      ['has none', edit(), 'DEMO0003 already had no edits.'],
+    ])(
+      'offers no Undo when the server %s, for that is of an earlier action',
+      async (_, its, text) => {
+        const store = await opened()
+        store.change({ exposure: 3 }, 'press')
+        fake.saveEdit.mockResolvedValue({ ...answer(its, 'v2'), action: null })
+        await store.save()
+        expect(useSheetStore().toast).toMatchObject({ text, undo: false })
+      },
+    )
+  })
+
   it('keeps the changes when another tab saved first, and the next save is made on that one', async () => {
     const store = await opened()
     store.change({ exposure: 3 }, 'press')
