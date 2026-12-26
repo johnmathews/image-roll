@@ -1,4 +1,4 @@
-/** How figures are written on screen (voice.md: always figures, times as the pipeline writes them). */
+/** How figures are written on screen (voice.md: always figures, and days as "26 Dec"). */
 
 /** "1 shot", "3 shots". */
 export function count(n: number, one: string, many = `${one}s`): string {
@@ -17,14 +17,18 @@ export function clock(captureTime: string | null): string | null {
   return match?.[1] ?? null
 }
 
+/** Written out, because a browser's own short months differ: en-GB says "Sept". */
+const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')
+
 /**
- * The day of an instant the server gave in UTC, in the reader's own zone and as the pipeline
- * writes a day: "2026-12-26".
+ * The day of an instant the server gave in UTC, in the reader's own zone: "26 Dec", and
+ * "26 Dec 2025" when it is not in this year.
  */
 export function localDay(iso: string): string {
   const at = new Date(iso)
-  const two = (n: number): string => String(n).padStart(2, '0')
-  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`
+  const day = `${at.getDate()} ${MONTHS[at.getMonth()]}`
+  const year = at.getFullYear()
+  return year === new Date().getFullYear() ? day : `${day} ${year}`
 }
 
 /** The time of day of an instant the server gave in UTC, in the reader's own zone: "14:02". */

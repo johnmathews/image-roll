@@ -277,6 +277,12 @@ def one_kind(photos: Sequence[Photo]) -> tuple[Camera, str]:
     return first.camera, first.recipe
 
 
+def _said(moment: datetime) -> str:
+    """A moment as the Presets page shows it: "20 Dec 2026 at 10:31:05". The text is kept and read
+    later, so it always has the year."""
+    return f"{moment.day} {moment:%b %Y} at {moment.timetz()}"
+
+
 def check_same_photo(photo: Photo, export: Path) -> None:
     """Refuse an export whose EXIF names another camera or capture time than the render's."""
     facts, render = read_facts(export), photo.render
@@ -288,8 +294,8 @@ def check_same_photo(photo: Photo, export: Path) -> None:
         )
     if facts.taken and render.taken and facts.taken != render.taken:
         raise PairError(
-            f"{photo.name}: the export was taken at {facts.taken}, and the RAW file at "
-            f"{render.taken}, so they are two photos.",
+            f"{photo.name}: the export was taken on {_said(facts.taken)}, and the RAW file on "
+            f"{_said(render.taken)}, so they are two photos.",
             hint="Check that the export has the name of its own RAW file.",
         )
 

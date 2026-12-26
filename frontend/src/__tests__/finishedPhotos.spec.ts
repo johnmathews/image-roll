@@ -284,7 +284,7 @@ describe('the message for failed photos', () => {
       expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(process.env.TZ)
     }
     const items = says({ failures: [failure({ next_try_at: here(27, 0, 15) })] }).items
-    expect(items.at(-1)).toBe('The server tries it again by itself, after 2026-12-27, 00:15.')
+    expect(items.at(-1)).toBe('The server tries it again by itself, after 27 Dec, 00:15.')
   })
 
   it('names the end of the quiet hours, before which nothing is tried', () => {

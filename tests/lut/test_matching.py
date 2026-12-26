@@ -359,8 +359,13 @@ def test_an_export_of_another_photo_is_refused_by_its_exif(tmp_path: Path) -> No
 
     check_same_photo(ours, write_tiff(tmp_path / "same.tif", SMALL, taken="2026:12:01 12:00:00"))
     check_same_photo(ours, write_tiff(tmp_path / "silent.tif", SMALL, make=None, taken=None))
-    with pytest.raises(PairError, match="two photos"):
-        check_same_photo(ours, write_tiff(tmp_path / "later.tif", SMALL))
+    with pytest.raises(PairError, match="two photos") as two:
+        check_same_photo(
+            ours, write_tiff(tmp_path / "later.tif", SMALL, taken="2026:12:03 09:05:07")
+        )
+    assert "taken on 3 Dec 2026 at 09:05:07, and the RAW file on 1 Dec 2026 at 12:00:00," in str(
+        two.value
+    )
     with pytest.raises(PairError, match="ACME Two"):
         check_same_photo(ours, write_tiff(tmp_path / "other.tif", SMALL, model="Two"))
 

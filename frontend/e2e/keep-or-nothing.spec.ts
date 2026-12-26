@@ -9,6 +9,7 @@ import type { Page } from '@playwright/test'
 import { DEMO_ROLL, REPO } from './support/demo.ts'
 import {
   apiRoll,
+  day,
   errorBanners,
   expect,
   focusedShot,
@@ -24,15 +25,6 @@ import {
   type ApiRoll,
 } from './support/fixtures.ts'
 import { approve, close, keepAllBut, setAsidePath, uploadedNotClosed } from './support/pipeline.ts'
-
-/** A day as the app writes it, in the browser's own zone (playwright.config.ts sets it). */
-const day = (iso: string): string =>
-  new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Europe/Amsterdam',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date(iso))
 
 const toast = (page: Page) => page.locator('[data-part="toast"]')
 const count = (page: Page, name: string) => page.locator(`[data-count="${name}"] b`)

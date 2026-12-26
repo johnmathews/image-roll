@@ -10,7 +10,7 @@ Every line with two or more facts is a heading and a list (Foundations, Lists). 
 4. **Second press:** "Approve 17 shots" gives way to one primary Button that reads "Approving…", carries `aria-busy="true"` and keeps full colour. The other buttons are gone. A further press does nothing.
 5. **Approved:** the button and its line give way to the result, with `role="status"` on the whole block: the heading in `label`, the items in `body`, all in `ink`. "Approved." / "17 shots are queued for upload to Immich." · "31 shots are rejected." · "Rejected shots are deleted 14 days after the upload finishes." · "Decisions on this roll can no longer change." Once the upload has failed, the first item reads "17 shots are in the outbox."
 6. **Uploaded, not closed yet:** "Uploaded." / "17 shots are in Immich." · "The roll isn’t closed yet." · "31 shots are rejected." · "Rejected shots are deleted 14 days after the roll is closed."
-7. **Closed:** "Closed." / "17 shots are in Immich." · "31 shots are rejected." · "Their 52 files are in `_rejected/2026-12-11_x100vi_01/` on the server." · "They are deleted on 2026-12-26." Then the line after the list: "To rescue one, copy it out of that folder before then." The folder is in `code-small`. The app has no Restore: the line is the whole of the rescue.
+7. **Closed:** "Closed." / "17 shots are in Immich." · "31 shots are rejected." · "Their 52 files are in `_rejected/2026-12-11_x100vi_01/` on the server." · "They are deleted on 26 Dec." Then the line after the list: "To rescue one, copy it out of that folder before then." The folder is in `code-small`. The app has no Restore: the line is the whole of the rescue.
 
 The days count from the end of the upload, or from the close of a roll that uploads nothing, so the items say which. Before the close they give a number of days, after it a date.
 
@@ -69,7 +69,7 @@ A roll with no shot kept takes one press more. Forgetting to mark a roll would o
 
 1. The line reads "Approving this roll" / "Nothing goes to Immich." · "All 48 shots are discarded." · "They are deleted 14 days after the roll is closed." The second step's button reads "Approve and upload nothing", and its line "This can’t be undone." with the same three items.
 2. That press sends the approval. The server refuses it and asks for an explicit confirmation, so the buttons become "Approve and keep nothing" and "Cancel", with focus on Cancel, and the line reads "No shot on this roll is kept." / "Nothing goes to Immich." · "All 48 shots are deleted 14 days after the roll is closed." Then "Press again to approve."
-3. The result reads "Approved." / "Nothing goes to Immich." · "All 48 shots are rejected." · "Rejected shots are deleted 14 days after the roll is closed." · "Decisions on this roll can no longer change." Once closed: "Closed." / "Nothing was uploaded." · "All 48 shots are rejected." · "Their 80 files are in `_rejected/2026-12-11_x100vi_01/` on the server." · "They are deleted on 2026-12-26." Then "To rescue one, copy it out of that folder before then."
+3. The result reads "Approved." / "Nothing goes to Immich." · "All 48 shots are rejected." · "Rejected shots are deleted 14 days after the roll is closed." · "Decisions on this roll can no longer change." Once closed: "Closed." / "Nothing was uploaded." · "All 48 shots are rejected." · "Their 80 files are in `_rejected/2026-12-11_x100vi_01/` on the server." · "They are deleted on 26 Dec." Then "To rescue one, copy it out of that folder before then."
 
 ## Why a second step, and why no dialog
 

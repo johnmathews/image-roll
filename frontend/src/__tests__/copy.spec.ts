@@ -688,8 +688,8 @@ describe('the sentences the design system gives', () => {
       ],
       closing: 'To rescue one, copy it out of that folder before then.',
     })
-    // The day is the API's delete_after, in the reader's zone, as the pipeline writes a day.
-    expect(day).toMatch(/^2026-12-2[67]$/)
+    // The day is the API's delete_after, in the reader's zone. The year shows once it is over.
+    expect(day).toMatch(/^2[56] Dec( 2026)?$/)
     // What was set aside comes from the files' stages (`set_aside`), not from the decisions.
     const with_ = (counts: Counts, shots: number, many: number) =>
       copy.approve.result({ ...closed, counts, set_aside: { ...setAside, shots, files: many } })

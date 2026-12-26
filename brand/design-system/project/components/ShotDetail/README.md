@@ -32,7 +32,7 @@ L and H, or → and ←, move to the next and the previous shot. J and K, like �
 - **A video:** the poster, and in place of Signals one line: "Videos are not scored."
 - **Not scored yet:** Score, Rank and Signals give way to one line: "Not scored yet".
 - **No preview:** the photo's place says "No preview" and, under it, the reason the analysis gave. Score, Rank and Signals give way to "Not scored".
-- **Set aside:** on a closed roll, the photo of a shot that was not kept is gone from the server's cache with its files. The photo's place says "Set aside" and, under it, a list in `caption`: "The files are in `_rejected/2026-12-11_x100vi_01/` on the server." · "They are deleted on 2026-12-26." The folder is in IBM Plex Mono.
+- **Set aside:** on a closed roll, the photo of a shot that was not kept is gone from the server's cache with its files. The photo's place says "Set aside" and, under it, a list in `caption`: "The files are in `_rejected/2026-12-11_x100vi_01/` on the server." · "They are deleted on 26 Dec." The folder is in IBM Plex Mono.
 - **The preview failed:** an InlineError takes the photo's place.
 - **A decision that wasn't saved:** its InlineError sits above the photo, as on the ContactSheet.
 - **Between the two presses of ApproveRoll:** the Stars section and the buttons are absent, as on an approved roll.
