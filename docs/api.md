@@ -1193,7 +1193,7 @@ What is left to prepare is `of` less `ready` and `given_up`.
 | `held_up_by` | Means |
 | --- | --- |
 | `no_room` | the work stopped for lack of room, or for a missing program, and there is too little room now. It goes on by itself once there is enough |
-| `program` | darktable or exiftool was missing, did not run or was another version when the server last tried. Once that is put right, this stays until the next photo is done: the server tries again within 15 minutes, outside the quiet hours |
+| `program` | darktable or exiftool was missing, did not run or was another version when the server last tried to prepare a kept photo. Once that is put right, this goes with the next RAW file that gets ready, a kept photo's or one that someone opened. The server tries again by itself within 15 minutes, outside the quiet hours. When no kept photo is left to prepare in any roll, it forgets the reason in the same time |
 | `not_started` | the server asked for the work, and for two minutes no command has come to do it. The service is not installed, or does not start ([runbook.md](runbook.md) §7.9) |
 
 1. **The answer is `null`** when there is nothing to say: no kept shot has a RAW file, the roll is past review, or `IMAGE_ROLL_PREPARE_AHEAD=0` turned the work off. A name that no roll has is `404 unknown_roll`.
@@ -1201,7 +1201,7 @@ What is left to prepare is `of` less `ready` and `given_up`.
 3. **`waits_until` and `held_up_by` can both be set.** Then the end of the quiet hours alone changes nothing.
 4. **A photo that is being prepared now is left to prepare,** also on its third and last try, or when someone opened one that was given up. It counts in `given_up` only once that try has failed or its command was killed.
 5. **When to ask again.** The count goes up by itself while a photo is left to prepare, one under way included, and both `waits_until` and `held_up_by` are `null`. A photo takes about a minute. In the quiet hours, ask once and then not before `waits_until`: each answer reads two small pieces of the dataset for every photo that is ready, and that can keep its disks awake.
-6. **A disk that does not answer** gives `503 dataset_not_ready`, never a count that is too low. A queue that can't be read is `500 operation_failed`.
+6. **A disk that does not answer** gives `503 dataset_not_ready`, never a count that is too low. So does a folder that the server may not enter. One file that it may not read is a photo that is not ready. A queue that can't be read is `500 operation_failed`.
 
 ## 5. How undo works
 

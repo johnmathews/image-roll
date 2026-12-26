@@ -97,7 +97,11 @@ def wake_if_due(settings: Settings) -> bool:
     left."""
     queue = Queue(settings)
     ahead = Ahead(settings, queue)
-    if queue.is_woken(WAKE_AHEAD) or ahead.next() is None:
+    if queue.is_woken(WAKE_AHEAD):
+        return False
+    if ahead.next() is None:
+        if settings.quiet_hours.until() is None:
+            queue.resume()  # What held up photos that are gone must not be said of the next ones.
         return False
     if queue.is_paused() and not ahead.has_room():
         return False
@@ -240,17 +244,18 @@ class Ahead:
         settings = self._settings
         if not settings.prepare_ahead:
             return None
-        # In this order, for a last try that begins or ends meanwhile: :meth:`start` says what the
-        # command is on before it writes the note, and a picture is there before that is over.
+        # What the command is on is asked before the notes, for a last try that ends or gives way
+        # meanwhile, and after them for one that begins: :meth:`start` says so before its note.
+        before = self._queue.working_on()
         notes = self._queue.notes()
-        under_way = self._queue.working_on()
+        under_way = {before, self._queue.working_on()}
         found: Counter[_Stands] = Counter()
         for kept in catalogue.kept_raws():
             if kept.roll == roll:
                 with contextlib.suppress(UnknownShotError):  # Its roll was removed meanwhile.
                     name = _name(kept)
                     stands = self._stands(catalogue, kept, notes.get(name), certain=True)
-                    if stands is _Stands.GIVEN_UP and name == under_way:
+                    if stands is _Stands.GIVEN_UP and name in under_way:
                         stands = _Stands.STARTED  # Its last try, or a person asked for it.
                     found[stands] += 1
         if not found:

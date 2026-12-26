@@ -34,6 +34,7 @@ from image_roll.cli import build_parser
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.heavy_work import analysis_turn, render_turn
+from image_roll.originals import locate_original
 from image_roll.progress.record import Phase, RunKind
 from image_roll.progress.writer import ProgressWriter
 from image_roll.promote.promote import promote_roll
@@ -1477,6 +1478,38 @@ def test_a_last_try_that_ends_during_the_count_is_not_given_up(
         assert counted(settings, catalogue) == Count(0, 1, 0, None, None)
 
 
+@pytest.mark.parametrize("what", ["begins", "gives way"])
+def test_a_last_try_that_begins_or_gives_way_during_the_count_is_not_given_up(
+    settings: Settings,
+    catalogue: Catalogue,
+    queue: Queue,
+    monkeypatch: pytest.MonkeyPatch,
+    what: str,
+) -> None:
+    """Just before the notes are read, or just after."""
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    noted(settings, catalogue, roll, 0, starts=STARTS_AT_MOST - 1)
+    ahead, real = Ahead(settings, queue), Queue.notes
+    with queue.at_work():
+        kept = ahead.next()
+        assert kept is not None
+        if what == "gives way":
+            ahead.start(kept)
+
+        def notes(queue: Queue) -> dict[str, dict[str, object]]:
+            monkeypatch.setattr(Queue, "notes", real)
+            if what == "begins":
+                ahead.start(kept)
+            found = real(queue)
+            if what == "gives way":
+                ahead.gave_way()
+            return found
+
+        monkeypatch.setattr(Queue, "notes", notes)
+        assert counted(settings, catalogue) == Count(0, 1, 0, None, None)
+
+
 def test_the_count_is_of_one_roll(settings: Settings, catalogue: Catalogue) -> None:
     roll = raws(settings, catalogue, 3)
     other = raws(settings, catalogue, 2, "2026-12-02_test_01")
@@ -1544,6 +1577,57 @@ def test_the_count_says_that_the_engine_is_missing(
     assert wake_if_due(settings)
     run(settings)
     assert not queue.is_paused() and held_up_by(settings, catalogue) is None
+
+
+@pytest.mark.parametrize("why", [Why.PROGRAM, Why.NO_ROOM])
+def test_a_photo_made_for_a_person_shows_that_the_engine_is_back_and_not_that_there_is_room(
+    settings: Settings,
+    catalogue: Catalogue,
+    queue: Queue,
+    monkeypatch: pytest.MonkeyPatch,
+    why: Why,
+) -> None:
+    roll = raws(settings, catalogue, 2)
+    keep(settings, catalogue, roll, 0)
+    if why is Why.NO_ROOM:
+        monkeypatch.setattr(ahead_module, "ROOM_FOR_A_CARD", 10**18)
+    queue.rest(WAKE_AHEAD)
+    queue.pause(why)
+    queue.ask(ROLL, roll.sha256s[1])
+    run(settings)
+    assert roll.ready(settings) == [1]
+    assert held_up_by(settings, catalogue) is (None if why is Why.PROGRAM else why)
+
+
+def test_a_photo_that_fails_for_a_person_shows_nothing_of_the_engine(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine, queue: Queue
+) -> None:
+    roll = raws(settings, catalogue, 2)
+    keep(settings, catalogue, roll, 0)
+    queue.rest(WAKE_AHEAD)
+    queue.pause(Why.PROGRAM)
+    queue.ask(ROLL, roll.sha256s[1])
+    run(replace(settings, darktable_cli="/nowhere/darktable-cli"))
+    assert held_up_by(settings, catalogue) is Why.PROGRAM
+
+
+@pytest.mark.parametrize("why", [Why.PROGRAM, Why.NO_ROOM])
+def test_what_held_up_a_roll_that_went_is_not_said_of_the_next_one(
+    settings: Settings, catalogue: Catalogue, queue: Queue, why: Why
+) -> None:
+    keep(settings, catalogue, raws(settings, catalogue, 1))
+    queue.rest(WAKE_AHEAD)
+    queue.pause(why)
+    assert wake_if_due(settings) and queue.is_paused()  # One is left to prepare.
+    queue.rest(WAKE_AHEAD)
+    promote_roll(catalogue, settings, ROLL)
+    assert not wake_if_due(quiet_now(settings)) and queue.is_paused()  # Nobody looked.
+    assert not wake_if_due(settings) and not queue.is_paused()
+
+    other = "2026-12-02_test_01"
+    keep(settings, catalogue, raws(settings, catalogue, 1, other))
+    assert queue.is_woken(WAKE_AHEAD)
+    assert counted(settings, catalogue, other) == Count(0, 1, 0, None, None)
 
 
 def test_nothing_is_held_up_when_no_photo_waits(
@@ -1660,6 +1744,56 @@ def test_an_original_that_is_missing_is_no_fault_of_the_disk(
     path.unlink()
     run(settings)
     assert counted(settings, catalogue) == Count(0, 1, 1, None, None)
+
+
+def test_an_original_that_goes_as_it_is_looked_at_is_no_fault_of_the_disk(
+    settings: Settings, catalogue: Catalogue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    noted(settings, catalogue, roll, 0, given_up=True)
+    path, real = roll.path(settings, 0), locate_original
+    path.parent.chmod(0o755)
+
+    def then_it_goes(*args: Any) -> Any:
+        found = real(*args)
+        path.unlink()
+        return found
+
+    monkeypatch.setattr(ahead_module, "locate_original", then_it_goes)
+    # The note is about the file that was there.
+    assert counted(settings, catalogue) == Count(0, 1, 0, None, None)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file whatever its mode")
+@pytest.mark.parametrize("which", ["the picture", "the file beside it"])
+def test_a_picture_that_may_not_be_read_is_not_ready_and_the_others_are_counted(
+    settings: Settings, catalogue: Catalogue, which: str
+) -> None:
+    roll = raws(settings, catalogue, 2)
+    keep(settings, catalogue, roll)
+    run(settings)
+    picture = reduced_file(settings, ROLL, roll.sha256s[0])
+    (picture if which == "the picture" else measured_file(picture)).chmod(0)
+    assert counted(settings, catalogue) == Count(1, 2, 0, None, None)
+    assert Ahead(settings, Queue(settings)).next() is not None
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a folder whatever its mode")
+def test_a_cache_that_may_not_be_entered_gives_no_count(
+    settings: Settings, catalogue: Catalogue
+) -> None:
+    """Nobody knows then which pictures are there."""
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    run(settings)
+    area = reduced_file(settings, ROLL, roll.sha256s[0]).parent.parent
+    area.chmod(0)
+    try:
+        with pytest.raises(PermissionError):
+            counted(settings, catalogue)
+    finally:
+        area.chmod(0o755)
 
 
 def test_a_queue_that_cannot_be_read_gives_no_count(
