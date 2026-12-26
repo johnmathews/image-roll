@@ -170,6 +170,8 @@ def test_with_debug_on_the_api_documents_itself_under_api(shared: Settings) -> N
         "/api/shots/{shot_id}/overlay",
         "/api/shots/{shot_id}/decision",
         "/api/shots/{shot_id}/edit",
+        "/api/shots/{shot_id}/raw",
+        "/api/shots/{shot_id}/raw/picture",
         "/api/tuning",
         "/api/tuning/preview",
         "/api/progress",

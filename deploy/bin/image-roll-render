@@ -6,6 +6,7 @@
 #        (any arguments of image-roll render)
 #
 # Runs as root, by hand (docs/runbook.md §6.1). Nothing starts it: no timer, no other unit.
+# What the app asks for has a unit of its own, with the same limits. Change them in both.
 #
 # A render takes most of the server's memory for about 30 seconds a photo, so it runs in a
 # transient systemd unit of its own:

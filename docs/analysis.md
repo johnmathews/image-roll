@@ -1,6 +1,6 @@
 # Analysis
 
-**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-18 ([tests](../tests/analysis/), on generated images and clips, with no real camera file in the tests; closed eyes, subject sharpness and look-alikes also on a real roll's previews and, opt-in, on public-domain photos with the real models, §3.1, §4.2 and §4.3; §4.1's shared results on fakes only; composition, detection and depth, §4.4, §4.6 and §4.7, on generated masks and maps, the last two also opt-in; the aesthetic score, §4.5, on a stand-in graph, its input checked against the conversion's 20 scores outside the tests). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-18 ([tests](../tests/analysis/), on generated images and clips, with no real camera file in the tests; closed eyes, subject sharpness and look-alikes also on a real roll's previews and, opt-in, on public-domain photos with the real models, §3.1, §4.2 and §4.3; §4.1's shared results on fakes only; composition, detection and depth, §4.4, §4.6 and §4.7, on generated masks and maps, the last two also opt-in; the aesthetic score, §4.5, on a stand-in graph, its input checked against the conversion's 20 scores outside the tests). **Supersedes:** none. **Covers:** `src/image_roll/analysis/`.
 
 > Purpose
 >
@@ -18,7 +18,7 @@
 
 `analyse_roll(settings, catalogue, roll_name)` in `run.py` works through one roll in one process, one image at a time. No worker processes exist, because rawpy can deadlock in a forked worker.
 
-Before step 1 the run takes the shared side of a lock. While a render runs it is refused, and the roll stays as it was ([render.md](render.md) §6).
+Before step 1 the run takes the shared side of a lock. While the app's queue renders a photo it waits for that photo, 15 minutes at most. While a render that a person started runs, and after those 15 minutes, it is refused, and the roll stays as it was ([render.md](render.md) §6).
 
 1. Refuse a roll that is past review (`approved`, `uploaded`, `nothing_kept` or `closed`), and a roll whose inbox folder is missing. For a roll that is `uploaded`, `nothing_kept` or `closed` the hint says where its files went: the close empties the inbox folder ([promote-upload.md](promote-upload.md) §14).
 2. Check the size of every model file the model signals and the look-alike pass need (§4.1). A file that is missing or the wrong size refuses the roll before any image is opened or the tuning file is written. A roll with no photo shot, only videos, is not checked: no pass would open a model for it.

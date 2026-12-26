@@ -1,0 +1,300 @@
+"""The RAW files the app asked for: one small file each, in a folder beside the catalogue.
+
+``<sha256 of the RAW>.<roll>.request`` asks for one, and a systemd path unit starts
+``image-roll render-queue`` when such a file appears. ``….failed`` in its place says why one
+could not be prepared. A request goes when its RAW is ready, so an empty folder is an empty
+queue, and there is no other record of it. ``docs/render.md`` §10 and ADR-0044.
+
+A file is written under a name that starts with a dot, flushed, and renamed. Every change is
+made under one lock, held for as long as the change takes. So a kill or a power cut at any
+moment leaves a whole request or none. What a request is for is in its name, which is why one
+with damaged content still counts.
+
+The catalogue and the cache are not read here: whoever asks and whoever works off the queue
+checks that the shot is there and under review.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import json
+import os
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+from time import time
+
+from image_roll.config import Settings
+from image_roll.errors import ImageRollError
+from image_roll.heavy_work import open_lock
+from image_roll.render.errors import Why
+
+REQUEST = ".request"
+FAILED = ".failed"
+_ENTRY = re.compile(r"(?P<sha256>[0-9a-f]{64})\.(?P<roll>.+)(?P<kind>\.request|\.failed)")
+
+#: How often a request is started. A run that is killed starts it again, and a photo that takes
+#: the whole command down with it must not do so for ever.
+STARTS_AT_MOST = 3
+#: After so many seconds without anybody at work, a request is told as one that nobody starts.
+#: systemd starts the command within seconds, and 30 seconds after one that failed.
+NOBODY_AT_WORK_SECONDS = 120.0
+
+
+@dataclass(frozen=True, slots=True)
+class Request:
+    """One RAW file somebody asked for."""
+
+    sha256: str
+    roll: str
+    #: The higher, the later it was asked for.
+    asked: int = 0
+    #: How often a run has started on it.
+    starts: int = 0
+
+    @property
+    def name(self) -> str:
+        return f"{self.sha256}.{self.roll}"
+
+
+class Standing(StrEnum):
+    """How a RAW file stands in the queue."""
+
+    WAITING = "waiting"
+    PREPARING = "preparing"
+    FAILED = "failed"
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+    """What the queue says about one RAW file."""
+
+    standing: Standing
+    #: Only for one that failed.
+    why: Why | None = None
+
+
+class Queue:
+    """The queue of one dataset. Any process may open it, and any thread."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.folder: Path = settings.render_queue
+
+    # --- for the app -----------------------------------------------------------------------
+
+    def ask(self, roll: str, sha256: str) -> None:
+        """Ask for a RAW file, before every other one. One that is asked for already moves up."""
+        try:
+            self.folder.mkdir(exist_ok=True)
+            with self._locked():
+                requests = self._requests()
+                mine = next((each for each in requests if each.name == f"{sha256}.{roll}"), None)
+                last = max((each.asked for each in requests), default=0)
+                starts = 0 if mine is None else mine.starts
+                request = Request(sha256, roll, last + 1, starts)
+                self._write(request.name + REQUEST, {"asked": request.asked, "starts": starts})
+                (self.folder / (request.name + FAILED)).unlink(missing_ok=True)
+        except OSError as error:
+            raise ImageRollError(
+                "Couldn't ask for the RAW file: the server could not write to its queue "
+                f"{self.folder} ({error.strerror or error}). Nothing was changed.",
+                hint=f"Check that the disk of {self.folder.parent} has room and that image-roll's "
+                "user can write to it.",
+            ) from error
+
+    def look(self, roll: str, sha256: str) -> Entry | None:
+        """How this RAW file stands, or ``None`` when nobody has asked for it."""
+        name = f"{sha256}.{roll}"
+        try:
+            if not self.folder.is_dir():
+                return None
+            with self._locked():
+                try:
+                    changed = (self.folder / (name + REQUEST)).stat().st_mtime
+                except FileNotFoundError:
+                    return self._failure(name)
+                return self._waiting(name, changed)
+        except OSError as error:
+            raise ImageRollError(
+                f"Couldn't see how the RAW file stands: the server could not read its queue "
+                f"{self.folder} ({error.strerror or error}).",
+                hint="Check that image-roll's user can read that folder.",
+            ) from error
+
+    def _waiting(self, name: str, changed: float) -> Entry:
+        with contextlib.suppress(FileNotFoundError), self._worker_file.open("rb") as worker:
+            try:
+                fcntl.flock(worker, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                on = worker.read().decode(errors="replace")
+                return Entry(Standing.PREPARING if on == name else Standing.WAITING)
+            changed = max(changed, os.fstat(worker.fileno()).st_mtime)
+        if time() - changed > NOBODY_AT_WORK_SECONDS:
+            return Entry(Standing.FAILED, Why.NOT_STARTED)
+        return Entry(Standing.WAITING)
+
+    def _failure(self, name: str) -> Entry | None:
+        try:
+            content = self._read(self.folder / (name + FAILED))
+        except FileNotFoundError:
+            return None
+        found = content.get("why")
+        if isinstance(found, str) and found in Why:
+            return Entry(Standing.FAILED, Why(found))
+        return Entry(Standing.FAILED, Why.UNKNOWN)
+
+    # --- for the command that works it off -------------------------------------------------
+
+    @contextmanager
+    def at_work(self) -> Iterator[None]:
+        """Be the one that works off the queue. Waits while another run is."""
+        self.folder.mkdir(exist_ok=True)
+        descriptor = open_lock(self._worker_file, "work off the queue")
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            self._says_it_is_on("")
+            yield
+        finally:
+            os.close(descriptor)
+
+    def is_empty(self) -> bool:
+        with self._locked():
+            return not self._requests()
+
+    def strangers(self) -> list[Path]:
+        """What looks like a request to systemd and is none. A person put it there."""
+        requests = {request.name + REQUEST for request in self._requests()}
+        return [path for path in self.folder.glob(f"*{REQUEST}") if path.name not in requests]
+
+    def take(self) -> Request | None:
+        """Start on the RAW file asked for last. ``None`` when there is none.
+
+        It stays in the queue until :meth:`done` or :meth:`fail`, so a run that is killed
+        loses nothing.
+        """
+        with self._locked():
+            for request in sorted(self._requests(), key=lambda each: each.asked, reverse=True):
+                if request.starts >= STARTS_AT_MOST:
+                    self._failed(request, Why.UNKNOWN)
+                    continue
+                with contextlib.suppress(OSError):  # A full disk. It is prepared all the same.
+                    self._write(
+                        request.name + REQUEST,
+                        {"asked": request.asked, "starts": request.starts + 1},
+                    )
+                self._says_it_is_on(request.name)
+                return request
+        return None
+
+    def done(self, request: Request) -> None:
+        """The RAW file is ready, or nobody needs it any more."""
+        with self._locked():
+            (self.folder / (request.name + REQUEST)).unlink(missing_ok=True)
+            (self.folder / (request.name + FAILED)).unlink(missing_ok=True)
+            self._says_it_is_on("")
+
+    def fail(self, request: Request, why: Why) -> None:
+        """Keep why the RAW file could not be prepared, until somebody asks again."""
+        with self._locked():
+            # A request that has gone was taken away with its roll. Nothing is left of it.
+            if (self.folder / (request.name + REQUEST)).exists():
+                self._failed(request, why)
+            self._says_it_is_on("")
+
+    def _failed(self, request: Request, why: Why) -> None:
+        asked = self.folder / (request.name + REQUEST)
+        try:
+            self._write(request.name + FAILED, {"why": why.value})
+        except OSError:
+            # A full disk still renames. The reason is lost, and the request does not come back.
+            asked.replace(self.folder / (request.name + FAILED))
+        else:
+            asked.unlink()
+
+    # --- for the clean-up ------------------------------------------------------------------
+
+    def forget(self, roll: str) -> list[tuple[Path, str]]:
+        """Take away everything about a roll. What could not go is named, with the reason."""
+        left: list[tuple[Path, str]] = []
+        try:
+            if not self.folder.is_dir():
+                return left
+            with self._locked():
+                for path in sorted(self.folder.iterdir()):
+                    entry = _ENTRY.fullmatch(path.name.removeprefix(".").removesuffix(".tmp"))
+                    if entry is not None and entry["roll"] == roll:
+                        try:
+                            path.unlink()
+                        except OSError as error:
+                            left.append((path, error.strerror or str(error)))
+        except OSError as error:
+            left.append((self.folder, error.strerror or str(error)))
+        except ImageRollError as error:
+            left.append((self.folder, error.message))
+        return left
+
+    # --- files -----------------------------------------------------------------------------
+
+    @property
+    def _worker_file(self) -> Path:
+        """Locked by the run that works off the queue. It holds the name of what it is on."""
+        return self.folder / ".worker"
+
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        descriptor = open_lock(self.folder / ".lock", "use the queue of RAW files")
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(descriptor)
+
+    def _requests(self) -> list[Request]:
+        found: list[Request] = []
+        for path in self.folder.glob(f"*{REQUEST}"):
+            entry = _ENTRY.fullmatch(path.name)
+            if entry is not None and path.is_file():
+                content: dict[str, object] = {}
+                with contextlib.suppress(OSError):  # One bad file does not stop the others.
+                    content = self._read(path)
+                asked, starts = (_whole(content.get(key)) for key in ("asked", "starts"))
+                found.append(Request(entry["sha256"], entry["roll"], asked, starts))
+        return found
+
+    def _says_it_is_on(self, name: str) -> None:
+        with contextlib.suppress(OSError):  # A full disk. The app then says that it waits.
+            self._worker_file.write_text(name, encoding="utf-8")
+
+    def _read(self, path: Path) -> dict[str, object]:
+        """A file's content, or nothing when a power cut or a hand damaged it."""
+        try:
+            content = json.loads(path.read_bytes())
+        except ValueError:
+            return {}
+        return content if isinstance(content, dict) else {}
+
+    def _write(self, name: str, content: dict[str, object]) -> None:
+        temporary = self.folder / f".{name}.tmp"
+        try:
+            with temporary.open("w", encoding="utf-8") as file:
+                json.dump(content, file)
+                file.flush()
+                os.fsync(file.fileno())
+            temporary.replace(self.folder / name)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                temporary.unlink()
+            raise
+        folder = os.open(self.folder, os.O_RDONLY)
+        try:
+            os.fsync(folder)
+        finally:
+            os.close(folder)
+
+
+def _whole(value: object) -> int:
+    return value if isinstance(value, int) and value >= 0 else 0

@@ -23,7 +23,7 @@ from types import FrameType
 from typing import Any, Self
 
 from image_roll.config import ENV_DARKTABLE_CLI, Settings
-from image_roll.render.errors import EngineError, FileNotRenderedError
+from image_roll.render.errors import EngineError, FileNotRenderedError, Why
 from image_roll.render.recipe import ENGINE_VERSION, Recipe
 
 #: A render takes about 30 s on the server. One that takes this long hangs.
@@ -92,11 +92,13 @@ class Engine:
         if code < 0:
             raise FileNotRenderedError(
                 f"darktable was ended by signal {-code}"
-                + (", most likely because it ran out of memory" if code == -9 else "")
+                + (", most likely because it ran out of memory" if code == -9 else ""),
+                why=Why.MEMORY if code == -9 else Why.UNKNOWN,
             )
         if not output.is_file():
             raise FileNotRenderedError(
-                f"darktable wrote no picture (exit code {code}){_last_words(log)}"
+                f"darktable wrote no picture (exit code {code}){_last_words(log)}",
+                why=Why.NO_PICTURE,
             )
 
     def _run(

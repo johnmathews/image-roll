@@ -239,6 +239,25 @@ class Settings:
         return self.catalogue_db.parent / ".heavy-work.lock"
 
     @property
+    def analysis_waiting_lock(self) -> Path:
+        """The file an analysis locks while it waits for its turn and while it runs."""
+        return self.catalogue_db.parent / ".analysis-waiting.lock"
+
+    @property
+    def queue_turn_lock(self) -> Path:
+        """The file that says that the render under way is the queue's and not a person's."""
+        return self.catalogue_db.parent / ".queue-turn.lock"
+
+    @property
+    def render_queue(self) -> Path:
+        """The RAW files the app asked for, one small file each (``image_roll.render.queue``).
+
+        Beside the catalogue, so on local disk when the catalogue is moved there: a request
+        then wakes no disk of the dataset. The app and the queue's command make it.
+        """
+        return self.catalogue_db.parent / "render-queue"
+
+    @property
     def weights_file(self) -> Path:
         return self.cull / "weights.json"
 

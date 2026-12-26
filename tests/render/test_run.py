@@ -35,7 +35,7 @@ from image_roll.progress.writer import ProgressWriter
 from image_roll.promote.promote import promote_roll
 from image_roll.render import run as run_module
 from image_roll.render.check import tiff_fault
-from image_roll.render.errors import EngineError, NoRoomError, RenderError
+from image_roll.render.errors import EngineError, NoRoomError, RenderError, Why
 from image_roll.render.recipe import RECIPE
 from image_roll.render.run import (
     AREA,
@@ -857,7 +857,7 @@ def test_a_file_of_a_folder_that_cannot_be_read_costs_that_file(
 
     monkeypatch.setattr(run_module, "_copied", failing)
     summary = render_folder(settings, folder)
-    assert summary.files[0] == NotRendered("a.raf", os.strerror(errno.EIO))
+    assert summary.files[0] == NotRendered("a.raf", os.strerror(errno.EIO), Why.DISK)
     assert summary.made == 2
 
 

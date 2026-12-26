@@ -7,6 +7,7 @@ roll, another file, and anything outside ``10_cull/previews`` whatever links sta
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ from image_roll.preview_cache import (
     drop_roll,
     what_was_left,
 )
+from image_roll.render.queue import Queue
 from tests.promote.rolls import snapshot
 
 ROLL = "2026-12-01_test_01"
@@ -301,3 +303,40 @@ def test_what_was_left_is_said_in_one_sentence_that_names_five(settings: Setting
 
     assert said is not None and ROLL in said
     assert "/cache/4 (it is a link) and 2 more" in said and "/cache/5" not in said
+
+
+# --- the render queue ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "drop", [drop_roll, lambda settings, roll: drop_files(settings, roll, {GONE})]
+)
+def test_what_was_asked_of_the_render_queue_goes_with_the_roll(
+    settings: Settings, drop: Callable[[Settings, str], Dropped]
+) -> None:
+    """The close's clean-up too: a roll past review has no photo that waits to be edited."""
+    for roll in (ROLL, OTHER_ROLL):
+        Queue(settings).ask(roll, KEPT)
+    assert drop(settings, ROLL).left == ()
+    assert [path.name for path in settings.render_queue.glob("*.request")] == [
+        f"{KEPT}.{OTHER_ROLL}.request"
+    ]
+
+
+def test_a_request_that_cannot_go_is_named_and_the_cache_still_goes(settings: Settings) -> None:
+    stuck = settings.render_queue / f"{GONE}.{ROLL}.request"
+    stuck.mkdir(parents=True)
+    path = put(cache_file(settings, "v1", ROLL, GONE, "screen.jpg"))
+    dropped = drop_roll(settings, ROLL)
+    assert [left.path for left in dropped.left] == [stuck]
+    assert dropped.removed == 1 and not path.exists()
+
+
+def test_a_request_that_cannot_go_is_named_beside_a_cache_that_is_a_link(
+    settings: Settings, tmp_path: Path
+) -> None:
+    stuck = settings.render_queue / f"{GONE}.{ROLL}.request"
+    stuck.mkdir(parents=True)
+    settings.previews.rmdir()
+    settings.previews.symlink_to(tmp_path)
+    assert [left.path for left in drop_roll(settings, ROLL).left] == [stuck, settings.previews]

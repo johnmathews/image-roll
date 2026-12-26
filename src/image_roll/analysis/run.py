@@ -174,9 +174,10 @@ def analyse_roll(
     a model pass needs and is missing or the wrong size, an unusable tuning file
     or a preview cache that cannot be written. All but the last are raised before
     any image is opened. So is the ``ValueError`` for passes whose names clash, or
-    a pass that reads a shared result no pass before it gives. While a render runs, a
-    :class:`~image_roll.heavy_work.BusyError` is raised before anything is read: the server
-    has the memory for one of the two.
+    a pass that reads a shared result no pass before it gives. The server has the memory for
+    an analysis or a render. While the app's queue renders a photo, this waits for that photo
+    before anything is read. While a render that a person started runs, or when that photo
+    takes too long, a :class:`~image_roll.heavy_work.BusyError` is raised.
 
     The cheap ``signals`` are measured in one pass over the roll. Each of
     ``model_signals``, model signals and signal passes, then takes a pass of its
@@ -194,7 +195,7 @@ def analyse_roll(
     report = Progress() if progress is None else progress
     report.start(Phase.ANALYSING)
     try:
-        with analysis_turn(settings):
+        with analysis_turn(settings, alive=report.tick):
             summary = _analyse(
                 settings,
                 catalogue,

@@ -205,6 +205,19 @@ def test_the_promote_lock_sits_beside_the_catalogue(tmp_path: Path) -> None:
     assert moved.promote_lock("2026-12-01_x_01").parent == tmp_path / "db"
 
 
+def test_what_the_render_queue_needs_sits_beside_the_catalogue(tmp_path: Path) -> None:
+    """On the server's own disk, where a lock holds and no disk of the dataset wakes."""
+    inside = Settings(photos_root=tmp_path / "photos")
+    moved = Settings(
+        photos_root=tmp_path / "photos", catalogue_db_override=tmp_path / "db" / "c.db"
+    )
+
+    for name in ("analysis_waiting_lock", "queue_turn_lock", "render_queue"):
+        assert getattr(inside, name).parent == inside.cull
+        assert getattr(moved, name).parent == tmp_path / "db"
+    assert moved.render_queue.name == "render-queue"
+
+
 def test_the_login_settings_are_read_and_default_to_none(tmp_path: Path) -> None:
     plain = Settings.from_env({ENV_PHOTOS_ROOT: str(tmp_path)})
     settings = Settings.from_env(

@@ -7,6 +7,10 @@ files belong to it. :func:`cache_file` builds such a name, and the close, ``remo
 the sweep remove files by the same rule, whatever area they are in and however deep.
 ``docs/analysis.md`` §2.3 states the rule.
 
+Two things about a roll are needed only while it is under review: the reduced pictures of its
+RAW files (:data:`REDUCED_RAWS`) and what the app asked the render queue for. They go whole
+with every clean-up of the roll, the close included.
+
 The clean-up deletes files, so it goes in through folders it holds open, by name, and follows
 no link: it cannot reach anything outside ``10_cull/previews`` (``CLAUDE.md`` §1 rule 1). It
 never raises either. A cached file is no record of anything, so one that cannot be removed must
@@ -24,6 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from image_roll.config import Settings
+from image_roll.render.queue import Queue
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 #: A name that starts with a checksum, alone or followed by something that cannot be more of
@@ -32,6 +37,8 @@ _NAMED_FOR = re.compile(r"\.?([0-9a-f]{64})(?![0-9A-Za-z])")
 #: Why a link was left. The cache never makes one, so what it leads to is not known.
 _LINK = "it is a link"
 _OPEN_FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+#: The area of the reduced pictures the browser edits (``image_roll.render.reduced``).
+REDUCED_RAWS = "reduced-raws-v1"
 #: How many left entries :func:`what_was_left` names before it only counts the rest.
 _NAMES_SHOWN = 5
 
@@ -97,6 +104,9 @@ def drop_files(settings: Settings, roll_name: str, source_sha256s: Collection[st
     A name is a checksum's when it starts with it and goes on with anything
     but a letter or a digit. Folders left empty go too. Links stay. With a key
     that is no checksum among them, nothing is removed.
+
+    This is the close's clean-up. The roll's review is over, so the reduced
+    pictures of all its RAW files go, and so do its requests in the render queue.
     """
     return _drop(settings, roll_name, frozenset(source_sha256s))
 
@@ -104,7 +114,7 @@ def drop_files(settings: Settings, roll_name: str, source_sha256s: Collection[st
 def drop_roll(settings: Settings, roll_name: str) -> Dropped:
     """Remove every cached file of the roll, whatever its name, and its folders. Links stay.
 
-    Never raises.
+    Its requests in the render queue go too. Never raises.
     """
     return _drop(settings, roll_name, None)
 
@@ -118,14 +128,16 @@ def _drop(settings: Settings, roll_name: str, wanted: frozenset[str] | None) -> 
             _check_checksum(sha256)
     except ValueError as error:
         return _left(root, str(error))
-    dropped = Dropped()
+    # First, so that the queue starts on none of them while the files go.
+    dropped = Dropped(left=tuple(Left(*each) for each in Queue(settings).forget(roll_name)))
     try:
         mode = os.lstat(root).st_mode
         if not stat.S_ISDIR(mode):
-            return _left(root, _LINK if stat.S_ISLNK(mode) else "it is not a folder")
+            return dropped + _left(root, _LINK if stat.S_ISLNK(mode) else "it is not a folder")
         with _opened(str(root), None) as cache:
             for area in _names(cache):
-                dropped += _drop_area(root / area, cache, roll_name, wanted)
+                mine = None if area == REDUCED_RAWS else wanted
+                dropped += _drop_area(root / area, cache, roll_name, mine)
     except FileNotFoundError:
         pass  # no cache, so nothing to remove
     except OSError as error:

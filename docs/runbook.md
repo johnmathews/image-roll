@@ -1,11 +1,11 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-26. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. The dot-file nudge passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) has not run on the guest. The analysis with no network (§5) ran on the guest on 2026-12-17 (§8); §3.1 item 11 was timed there on 2026-12-18. §3.1 items 12 to 17 are installed there (2026-12-25). §6.1 ran there on 2026-12-23 and §6.2 on 2026-12-24, from separate folders (§8). **Supersedes:** none. **Covers:** `deploy/`.
+**Status:** draft. **Last updated:** 2026-12-26. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. The dot-file nudge passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) has not run on the guest. The analysis with no network (§5) ran on the guest on 2026-12-17 (§8); §3.1 item 11 was timed there on 2026-12-18. §3.1 items 12 to 17 are installed there (2026-12-25). §6.1 ran there on 2026-12-23 and §6.2 on 2026-12-24, from separate folders (§8). The render queue (§3.1 item 22, §7.9) has not run there. **Supersedes:** none. **Covers:** `deploy/`.
 
 > Purpose
 >
 > How to install and upgrade image-roll on the homelab, and how to handle a failed ingest, upload
-> or sweep, a shot you did not keep and want back, a roll that should not exist, and a forgotten password. Written for the operator. Every step
+> or sweep, a shot you did not keep and want back, a roll that should not exist, a forgotten password, and an Edit view that keeps waiting. Written for the operator. Every step
 > is a command. §8 lists what has not been tested on real hardware.
 
 ## 1. Where it runs
@@ -43,7 +43,7 @@
    sudo -u image-roll sqlite3 <root>/10_cull/backup/catalogue.db "PRAGMA integrity_check"    # expect: ok
    ```
 
-   `<catalogue.db>` is the value of `IMAGE_ROLL_CATALOGUE_DB` in the settings file (§4). `.backup` is safe while the app runs. Put the third line in the service user's crontab (`sudo crontab -u image-roll -e`) to run it daily. To restore, stop the units with `sudo systemctl stop image-roll-web.service image-roll-upload.path image-roll-upload.timer image-roll-sweep.timer`, copy the backup over `<catalogue.db>` and start them again. A restored catalogue is older than the dataset: a roll closed or swept since the backup is `uploaded` or `closed` again in it. Run `image-roll sweep --dry-run` before either timer starts again and read what it would do: files the sweep deleted since the backup show as "already gone", and a roll the sweep finished since the backup shows as a roll whose folder does not exist (§7.5 item 8). No test covers a restore, so tell the developer when the dry run lists anything else that was not expected.
+   `<catalogue.db>` is the value of `IMAGE_ROLL_CATALOGUE_DB` in the settings file (§4). `.backup` is safe while the app runs. Put the third line in the service user's crontab (`sudo crontab -u image-roll -e`) to run it daily. To restore, stop the units with `sudo systemctl stop image-roll-web.service image-roll-upload.path image-roll-upload.timer image-roll-sweep.timer image-roll-render-queue.path image-roll-render-queue.service`, copy the backup over `<catalogue.db>` and start them again. A restored catalogue is older than the dataset: a roll closed or swept since the backup is `uploaded` or `closed` again in it. Run `image-roll sweep --dry-run` before either timer starts again and read what it would do: files the sweep deleted since the backup show as "already gone", and a roll the sweep finished since the backup shows as a roll whose folder does not exist (§7.5 item 8). No test covers a restore, so tell the developer when the dry run lists anything else that was not expected.
 
 image-roll creates the folders inside the dataset (§4). `00_inbox/<roll>/` is read-only once a roll is complete, and is removed when the roll is closed: its kept files are then in `library/`, read-only, and the files it did not keep in `_rejected/<roll>/` for 14 days ([promote-upload.md](promote-upload.md) §14 and §15).
 
@@ -76,7 +76,7 @@ The container image (`ghcr.io/johnmathews/image-roll`, [api.md](api.md) §8) hol
 ### 3.1 Upgrade
 
 ```bash
-sudo systemctl stop image-roll-web.service image-roll-upload.path image-roll-upload.timer image-roll-upload.service image-roll-sweep.timer
+sudo systemctl stop image-roll-web.service image-roll-upload.path image-roll-upload.timer image-roll-upload.service image-roll-sweep.timer image-roll-render-queue.path image-roll-render-queue.service
 systemctl list-units 'image-roll-ingest@*'           # wait for a running ingest to end
 # back up the catalogue (§2 item 6), then:
 (cd /opt/image-roll-src && git pull && cd frontend && npm ci && npm run build-only)
@@ -144,6 +144,11 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
     1. Run `image-roll init` (safe to run again) as the service user after the install to migrate at once, as in item 8.1, and read `PRAGMA user_version` back as 12.
     2. Decisions, stars and saved looks stay as they are, and so do the results of the last check.
     3. To back out, stop the units, copy the backup over the catalogue and install the previous release. Edits saved since the upgrade go with it.
+22. **The release with the render queue** ([ADR-0044](adr/0044-the-app-asks-for-renders-through-a-queue-of-files.md)) lets the app ask for a RAW file. No migration and no new package. It needs darktable (§3.2) and brings two units, `image-roll-render-queue.path` and `image-roll-render-queue.service`.
+    1. Install both as §5 does, point them at the real paths, and enable the path unit. Until then the app says "the server has not started on it" 2 minutes after someone opens Edit.
+    2. A card's analysis is no longer refused while the app's photo is prepared: it waits for it ([render.md](render.md) §6). It is still refused beside `image-roll-render`.
+    3. The command at the top of this section stops both units too. On this one upgrade it says that they are not loaded, and stops the others all the same. A photo that is stopped half-way is started again afterwards.
+    4. To back out, run `sudo systemctl disable --now image-roll-render-queue.path`, stop the service, install the previous release, and delete `render-queue/` beside the catalogue and `<root>/10_cull/previews/reduced-raws-v1/`.
 
 ### 3.2 Install darktable
 
@@ -257,17 +262,21 @@ sudo install -m 644 deploy/systemd/image-roll-upload.timer /etc/systemd/system/
 sudo install -m 644 deploy/systemd/image-roll-web.service /etc/systemd/system/
 sudo install -m 644 deploy/systemd/image-roll-sweep.service /etc/systemd/system/
 sudo install -m 644 deploy/systemd/image-roll-sweep.timer /etc/systemd/system/
+sudo install -m 644 deploy/systemd/image-roll-render-queue.service /etc/systemd/system/
+sudo install -m 644 deploy/systemd/image-roll-render-queue.path /etc/systemd/system/
 sudo install -m 644 deploy/udev/99-image-roll.rules /etc/udev/rules.d/
 
-# Point the path unit at the real outbox, then check the units
+# Point the units at the real paths, then check them
 sudoedit /etc/systemd/system/image-roll-upload.path       # PathExistsGlob=<root>/20_outbox/*/READY
 sudoedit /etc/systemd/system/image-roll-sweep.service     # RequiresMountsFor=<root>
 sudoedit /etc/systemd/system/image-roll-upload.service    # RequiresMountsFor=<root>
-sudo systemd-analyze verify /etc/systemd/system/image-roll-*.service /etc/systemd/system/image-roll-upload.path /etc/systemd/system/image-roll-*.timer
+sudoedit /etc/systemd/system/image-roll-render-queue.service   # WantsMountsFor=<root>
+sudoedit /etc/systemd/system/image-roll-render-queue.path      # PathExistsGlob=<folder of the catalogue>/render-queue/*.request
+sudo systemd-analyze verify /etc/systemd/system/image-roll-*.service /etc/systemd/system/image-roll-*.path /etc/systemd/system/image-roll-*.timer
 
 sudo systemctl daemon-reload
 sudo udevadm control --reload
-sudo systemctl enable --now image-roll-upload.path image-roll-upload.timer image-roll-web.service image-roll-sweep.timer
+sudo systemctl enable --now image-roll-upload.path image-roll-upload.timer image-roll-web.service image-roll-sweep.timer image-roll-render-queue.path
 ```
 
 The web app listens on `127.0.0.1:8420` and has its own login (§4). Put Traefik or Tailscale in front of it for HTTPS, and name the proxy's host in `IMAGE_ROLL_ALLOWED_HOSTS` (§4). The proxy must pass the browser's `Host` header on. When every change in the app answers `403 cross_site_request`, the proxy replaces that header.
@@ -298,6 +307,10 @@ The path unit starts one upload run when any roll in the outbox has a `READY` fi
 
    With chrony in place of systemd-timesyncd, enable `chrony-wait.service` instead. A VM restored from a snapshot or resumed from suspend starts with an old clock: check the first line before the next sweep.
 5. To pause the deletion, stop the timer: `sudo systemctl disable --now image-roll-sweep.timer`. Nothing else deletes a set-aside file. That pauses deletion only: every run of the upload service still closes the rolls that are ready, `nothing_kept` rolls included, and `image-roll-upload.timer` starts one every 15 minutes from 09:00 to 23:45 (§5). To pause closes as well, also run `sudo systemctl disable --now image-roll-upload.timer`, and approve no roll meanwhile, because the path unit starts the same run.
+
+### 5.2 The render queue
+
+`image-roll-render-queue.path` starts `image-roll render-queue` when the app asks for a RAW file ([render.md](render.md) §10). It needs darktable (§3.2). The folder `render-queue/` is on the server's own disk, beside the catalogue, and the first request makes it. No timer starts the service, and it runs at any hour, because a person waits for it: opening Edit between midnight and 09:00 wakes the dataset's disks. To try it, open a photo with a RAW file in Edit and follow `journalctl -fu image-roll-render-queue`. §7.9 is for when it stands still.
 
 ## 6. Pass the card reader to the VM (Proxmox)
 
@@ -334,12 +347,12 @@ sudo image-roll-render <roll> DSCF0074 DSCF0075        # only these
 sudo image-roll-render --from /full/path/to/folder     # RAW files outside the rolls
 ```
 
-1. **Only a person starts a render.** No timer, unit or button does. A 40-megapixel photo takes about 30 s, so 100 take about 50 minutes. The dataset's disks sleep from midnight to 09:00: start a long render early enough to end before.
+1. **Only a person starts this command.** No timer or unit does. What the app asks for has a service of its own (§5.2). A 40-megapixel photo takes about 30 s, so 100 take about 50 minutes. The dataset's disks sleep from midnight to 09:00: start a long render early enough to end before.
 2. **The limits.** The wrapper runs the command in a unit of its own as the service user: 2200 MB of memory and no swap, a low share of the CPU and the disk, and no network. If darktable needs more memory, the kernel ends darktable, that photo is reported as failed, and the next one starts.
 3. **The renders** go to `<root>/10_cull/previews/renders-v1/` on the dataset, about 205 MB each. `<root>/10_cull/previews/renders-v1/outside/` holds those of `--from`, and nothing cleans that folder: delete it by hand when it is done with.
 4. **To stop it,** press Ctrl-C. **An SSH session that ends stops it too.** Run the same command to go on where it was. For a long render, start it inside `tmux`, which keeps it running when the session ends.
-5. **A render and an analysis never run together.** The second one stops with a message. When a card was inserted during a render, its roll is copied and stays `ingested`. Run `sudo image-roll-analyse --pending` after the render. This is decided for now, while only people start renders ([render.md](render.md) §6).
-   - What runs now: `systemctl list-units 'image-roll-render-*' 'image-roll-analyse-*' 'image-roll-check-presets-*'`.
+5. **A render and an analysis never run together.** The second one stops with a message. When a card was inserted during a render, its roll is copied and stays `ingested`. Run `sudo image-roll-analyse --pending` after the render. The app's queue is no such render: an analysis waits for the photo it is on, and the queue waits for a render of yours ([render.md](render.md) §6).
+   - What runs now: `systemctl list-units 'image-roll-render-*' 'image-roll-analyse-*' 'image-roll-check-presets-*'`. `image-roll-render-queue.service` is the app's.
    - When no unit runs and the message stays, a darktable was left behind: `pgrep -l darktable-cli`, then `sudo kill <its number>`.
 6. [render.md](render.md) §7 lists the messages and what to do.
 
@@ -509,6 +522,28 @@ Every upload tags each asset it adds `image-roll/<roll>` ([ADR-0018](adr/0018-ev
 
 Only what the upload added carries the tag. An asset Immich held before the upload has no tag and stays. Nothing in image-roll changes: the roll stays closed, its keepers stay in `library/YYYY/MM/DD/`, and the files not kept stay in `_rejected/<roll>/` until the sweep. To send the keepers to Immich again, empty the trash first, then upload them by hand from `library/` with `immich-go upload from-folder` and the flags in [promote-upload.md](promote-upload.md) §6.
 
+### 7.9 The Edit view keeps waiting, or says the server has not started
+
+The app asks for a RAW file with a small file in `render-queue/` beside the catalogue, and `image-roll-render-queue.path` starts the service that prepares it ([render.md](render.md) §10).
+
+```bash
+systemctl status image-roll-render-queue.path image-roll-render-queue.service
+journalctl -u image-roll-render-queue -e
+sudo ls -l /var/lib/image-roll/render-queue/          # beside the catalogue
+```
+
+1. **The path unit is not `active`.** Run `sudo systemctl enable --now image-roll-render-queue.path`. It starts on the requests that are there.
+2. **The path unit is `failed`, with "Trigger limit hit".** It started the service 200 times in 2 seconds. That happens when each start ends before the command runs, for example with `RequiresMountsFor` in the service in place of `WantsMountsFor`. Compare the installed service with `deploy/systemd/`, then run `sudo systemctl reset-failed image-roll-render-queue.path` and `sudo systemctl start image-roll-render-queue.path`.
+3. **It is active, there are `.request` files, and the service does not run.** Compare `PathExistsGlob` in the installed path unit with the folder of the catalogue (§5).
+4. **The service runs and says "Waiting".** An analysis or a render started by hand has the turn. §6.1 item 5 shows which. When neither runs, a darktable was left behind: `pgrep -l darktable-cli`, then `sudo kill <its number>`.
+5. **The service starts again every 30 seconds.** The journal has the error:
+   - "the cache folder … is missing": the photos dataset is not mounted. Each start asks for the mount again, and the queue goes on by itself once `mountpoint <root>` says yes;
+   - "looks like a request for a RAW file and is none": delete what it names;
+   - anything else: most often the settings file, or a folder the user `image-roll` cannot write to.
+6. **One photo hangs.** darktable is stopped after 10 minutes. To end it sooner, run `sudo systemctl restart image-roll-render-queue.service`. It starts on the same photo again, three times at most.
+7. **An analysis stopped after a wait of 15 minutes.** Stop the queue as in item 8, run `sudo image-roll-analyse --pending`, and start the path unit again: `sudo systemctl start image-roll-render-queue.path`.
+8. **To stop or empty the queue,** stop the path unit first, because it starts the service again while a request is there: `sudo systemctl stop image-roll-render-queue.path image-roll-render-queue.service`. To empty it, then delete the `.request` files. Start the path unit again afterwards. Nothing is lost: each photo is asked for again when someone opens it in Edit.
+
 ## 8. Checks on real hardware
 
 The first run was on 2026-12-13, on a Proxmox VM guest (Debian 13) with the card reader passed through, the dataset on a NAS over NFS 4.2, the catalogue on the guest's disk and a test Immich 3.4.2. A second run the same evening took a full card through review, upload, archive and close. The Result column says what they showed. A check that has not run says why.
@@ -524,6 +559,7 @@ The first run was on 2026-12-13, on a Proxmox VM guest (Debian 13) with the card
 | The card script under systemd | insert a card and read `journalctl -u 'image-roll-ingest@*'` and `findmnt /run/image-roll/card-<name>` during the analysis | that `runuser` drops to the service user, that the settings reach image-roll, and that the card is unmounted before the analysis starts | Passed: the card mounts read-only, `runuser` runs the ingest as the service user with the settings, the card is unmounted before the analysis starts, and stopping the unit unmounts the card and makes no roll. Each run logs a stray `umount` line ([#37](https://github.com/johnmathews/image-roll/issues/37)) |
 | Analysis with no network | run `image-roll-analyse`'s block (`IPAddressDeny=any`, resolver hidden) as the service user under `tcpdump`: read a dataset file, connect out, connect to localhost, look up a name; then ingest and analyse a 150-shot copy of a real roll under it | that the block stops every connection and lookup and leaves the dataset readable | Passed on 2026-12-17: the dataset file hashed as root read it, every connection timed out, the lookup failed and the capture saw no DNS query. With the block alone, a lookup still left through systemd-resolved, and with its socket hidden, a lookup over D-Bus still resolved, hence both are hidden. The copy ingested in 29 s and analysed in 258 s. Stopping the helper stopped its unit |
 | A render under its limits | install darktable (§3.2), then `sudo image-roll-render <roll> <one shot>`. Look at the TIFF beside the camera's JPG, and at the app meanwhile | that the recipe fits in 2200 MB on this CPU, that darktable reads and writes the dataset with no network, and that the app stays quick | Passed on 2026-12-23 for three X100VI samples in a separate folder on local disk: 30 to 32 s each, 182 health checks with none failed, nothing left after a stop, and a clear message at a limit of 1300 MB. A unit with no network read a RAW file from the dataset and wrote 50 MB to the cache there ([render.md](render.md) §9). Passed the same day, installed, on two photos of a real roll with the cache on the dataset: 31 and 32 s, originals unchanged. Not run: a render beside a card ingest |
+| The render queue under systemd | install its units (§5), open a photo with a RAW file in Edit, then insert a card meanwhile | that the path unit starts the service within seconds, that the render and the reduced picture fit in 2200 MB, and that the analysis waits for the photo | Not run: the units are new |
 | A preset check under its limits | copy a round of exports, then `sudo image-roll-check-presets` (§6.2), and use the app meanwhile | that the fit and the comparison fit in 2200 MB after the renders, how long it takes, and that the app stays quick | Passed on 2026-12-24 with made-up exports of 15 real RAW copies and 3 made-up presets, in a separate folder on local disk: 483 s with 3 of the 15 photos rendered in it and the others done before. The check took 1.66 GB of its own and reached 2306 MB with the file cache, which is the limit, and nothing was killed. 471 health checks, none failed. **Passed on 2026-12-25 with real exports on the dataset:** 15 photos, 5 presets and no preset in 2116 s, a peak of 2.1 GB with the file cache, nothing killed, and 421 health checks, none failed, the slowest in 0.06 s. All 90 pairs of scores equal those of a Mac. **With each photo's own change (§3.1 item 17), the same day:** 1401 s with the renders there, 2.1 GB again, 280 health checks, none failed, and again all 90 pairs equal |
 | The settings file's owner and mode | `sudo -u image-roll test -w /etc/image-roll/image-roll.env` must fail and `test -r` must pass | that the service user reads the file and cannot change it | Passed |
 | Write speed to the dataset | `dd if=/dev/urandom of=<root>/speed bs=1M count=1024 conv=fsync`, then delete the file | that the dataset takes a card in reasonable time: aim for 60 MB/s or more | Passed after a fix on the NAS: 167 MB/s for 4 GiB. The first run measured 2 to 8 MB/s: the NAS's sync-write log devices were slow. The dataset now needs `logbias=throughput`, which the homelab's NAS configuration keeps. Run this check before the first card and after any change to the NAS |

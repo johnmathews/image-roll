@@ -150,9 +150,11 @@ Every error has one shape, FastAPI's own validation errors included.
 | 404 | `unknown_preset` | `PUT /api/presets/{id}/look` for an id that is not in the last preset check (§4.19) |
 | 404 | `no_preview` | the shot has no cached preview. The message gives the reason |
 | 404 | `no_picture` | the picture of the preset check was replaced by a newer check's (§4.19) |
+| 404 | `raw_not_ready` | the picture of a shot's RAW file was asked for before it was ready (§4.21) |
 | 404 | `not_found` | no such path |
 | 405 | `method_not_allowed` | the path exists and does not take that method |
-| 409 | `roll_not_reviewable` | a decision, an edit, an undo or a re-rank on a roll that is no longer under review: `approved`, `uploaded`, `nothing_kept` or `closed` |
+| 409 | `no_raw_file` | a shot's RAW file was asked for, and the shot has none (§4.21) |
+| 409 | `roll_not_reviewable` | a decision, an edit, an undo, a re-rank or a request for a RAW file (§4.21) on a roll that is no longer under review: `approved`, `uploaded`, `nothing_kept` or `closed` |
 | 409 | `already_approved` | approve on a roll that is `approved`, `uploaded`, `nothing_kept` or `closed` |
 | 409 | `no_shot_kept` | approve on a roll with no shot marked keep, without `keep_nothing`. Nothing changed. Send it again with `{"keep_nothing": true}` to confirm (§4.9) |
 | 409 | `shots_kept` | approve with `keep_nothing` on a roll under review that has a shot marked keep. Nothing changed. Read the roll again (§4.9) |
@@ -198,6 +200,9 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `GET /api/shots/{id}` | one shot in full |
 | `GET /api/shots/{id}/preview?size=thumb\|preview` | the shot's cached JPEG |
 | `GET /api/shots/{id}/overlay` | what the shot's composition overlay draws, or `null` |
+| `GET /api/shots/{id}/raw` | how the shot's RAW file stands: not asked for, waiting, ready or failed |
+| `POST /api/shots/{id}/raw` | asks the server to prepare it |
+| `GET /api/shots/{id}/raw/picture` | the reduced picture of it, for the Edit view |
 | `PUT /api/shots/{id}/decision` | sets one shot's decision |
 | `PUT /api/shots/{id}/edit` | saves or removes one shot's edit |
 | `PUT /api/rolls/{name}/decisions` | sets the decision of several shots in one action |
@@ -974,6 +979,36 @@ A shot has at most one edit ([catalogue.md](catalogue.md) §16, [ADR-0046](adr/0
 5. **Which presets fit.** Those with a LUT from the last preset check that was fitted to this make and model and by the present recipe ([presets.md](presets.md) §7.5). The verdict does not count. A LUT without its record, or with one of another version or another LUT, gives no preset. After a change of the recipe there are none until the check has run again.
 6. **Undo.** `action` identifies the save for the roll's undo (§4.7), and is `null` when nothing changed.
 7. A stored edit that cannot be read is `500 operation_failed`, on the shot and on a save. Nothing overwrites it. The contact sheet still opens and marks the shot.
+
+### 4.21 `GET` and `POST /api/shots/{id}/raw`, and its picture
+
+The Edit view works on the shot's RAW file. The server prepares it on request, which takes about half a minute ([render.md](render.md) §10).
+
+`POST` takes `{}`, asks for the file and answers as `GET` does. Asking twice does nothing twice: a file that waits moves to the front, and one that is ready stays as it is. `POST` on a failed one tries again.
+
+```json
+{
+  "state": "waiting_for_analysis",
+  "file": "DSCF0074.RAF",
+  "analysis": {"roll": "2026-12-26_x_01", "done": 120, "total": 900, "eta_seconds": 840},
+  "reason": null,
+  "picture": null
+}
+```
+
+| Field | Holds |
+| --- | --- |
+| `state` | `not_asked`, `waiting`, `waiting_for_analysis`, `preparing`, `ready` or `failed` ([render.md](render.md) §10.4) |
+| `file` | the name of the RAW file |
+| `analysis` | in `waiting_for_analysis`: the roll it analyses, how many of how many files are done, and the seconds left, or `null` while they are unknown. Else `null` |
+| `reason` | in `failed`: `code`, `message` and `hint`, for a person to read. The codes are in [render.md](render.md) §10.5. Else `null` |
+| `picture` | in `ready`: `url`, `width` and `height`. Else `null` |
+
+1. **Only a shot with a RAW file, of a roll under review.** Else all three answer `409 no_raw_file` or `409 roll_not_reviewable`.
+2. **Nothing tells the page of a change.** Ask again every second or two while the state is `waiting`, `waiting_for_analysis` or `preparing`.
+3. **A state is read from the disk each time.** Restarting the web app or the server loses no request.
+4. **The picture** is `application/octet-stream`: a header of 16 bytes, then plain 16-bit numbers ([render.md](render.md) §10.3). Its cache rules are those of §4.5 items 1 and 4: an `ETag`, `private, no-cache`, `304` while it is unchanged, and only from inside the cache. Before it is ready the answer is `404 raw_not_ready`.
+5. When the request cannot be written, for example on a full disk, `POST` answers `500 operation_failed` and nothing changed.
 
 ## 5. How undo works
 
