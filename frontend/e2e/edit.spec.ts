@@ -353,7 +353,7 @@ test.describe('at 1280px', () => {
     prepare(freshDemo)
     await openSheet(page, freshDemo)
     const small = tile(page, PAIR).locator('img')
-    expect(await spread(page, small)).toBeGreaterThan(10)
+    await expect.poll(() => spread(page, small)).toBeGreaterThan(10)
     await tile(page, PAIR).click()
     await press(page, 'Shift+E')
     await rawReady(page)
