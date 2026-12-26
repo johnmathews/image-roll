@@ -14,12 +14,18 @@ export const GREYS = { dark: 100, light: 140 } as const
 /** How much of the brightness each colour has. */
 export const BRIGHTNESS = [0.2126, 0.7152, 0.0722] as const
 
-/** For each of the 256 tones of a channel, whether it ends at the lowest or the highest one. */
-export function clippedTones(
-  look: PresetLook,
-  ends: Ends | null,
-): { black: boolean[]; white: boolean[] } {
-  const tones = painted(look, ends)
+/** Which of the 256 tones of a channel are clipped, in their order. */
+export interface Clipped {
+  black: boolean[]
+  white: boolean[]
+}
+
+/** Whether each tone ends at the lowest or at the highest one that a look gives. */
+export const clippedTones = (look: PresetLook, ends: Ends | null): Clipped =>
+  clippedIn(painted(look, ends))
+
+/** The same from what each of the 256 tones becomes, in whole tones that never fall. */
+export function clippedIn(tones: readonly number[]): Clipped {
   const low = tones[0]!
   const high = tones[WHITE]!
   return {

@@ -2,6 +2,8 @@
   "extends": "@tsconfig/node24/tsconfig.json",
   "include": ["./**/*.ts", "../playwright.config.ts"],
   "compilerOptions": {
+    // The code of the app that a test runs in a page (support/drawing-page.ts) names itself so.
+    "paths": { "@/*": ["../src/*"] },
     "module": "preserve",
     "moduleResolution": "bundler",
     "noEmit": true,

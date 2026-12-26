@@ -38,7 +38,10 @@ export const NO_LOOK: PresetLook = Object.freeze({
   white_point: 0,
 })
 
-export const hasCurve = ({ darkest, lightest, points }: PresetLook): boolean =>
+/** The part of a look, or of an edit, that is its curve. */
+export type Curve = Pick<PresetLook, 'darkest' | 'lightest' | 'points'>
+
+export const hasCurve = ({ darkest, lightest, points }: Curve): boolean =>
   darkest !== null || lightest !== null || points.length > 0
 
 export const hasEndPoints = ({ black_point, white_point }: PresetLook): boolean =>
@@ -141,8 +144,8 @@ export function through(knots: readonly Knot[]): (x: number) => number {
   }
 }
 
-/** The look's curve on top of a table, whose ends are the darkest and the lightest tone it gives. */
-function lay(under: readonly number[], look: PresetLook): number[] {
+/** A curve on top of a table, whose ends are the darkest and the lightest tone it gives. */
+export function lay(under: readonly number[], look: Curve): number[] {
   if (!hasCurve(look)) return [...under]
   const from = under[0]!
   const to = under.at(-1)!
@@ -152,6 +155,8 @@ function lay(under: readonly number[], look: PresetLook): number[] {
   const lightest = look.lightest === null ? 1 : look.lightest / WHITE
   const low = look.darkest === null ? Math.min(from, ...outs, lightest) : look.darkest / WHITE
   const high = look.lightest === null ? Math.max(to, ...outs, low) : lightest
+  // One single tone, as from a preset whose two levels are alike. It is the first knot.
+  if (from === to) return under.map(() => clip(low))
   const curve = through([
     [from, low],
     ...points.filter(([x]) => x > from + EDGE && x < to - EDGE),

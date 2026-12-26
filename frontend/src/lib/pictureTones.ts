@@ -27,7 +27,7 @@ const WIDE = 96
  * Where the tones end: the lowest whole tone with 0.1% of the pixels at it or under it, and the
  * highest with 0.1% at it or over it. `count` has the pixels of each tone of brightness.
  */
-function endsOf(count: Uint32Array, all: number): Ends {
+export function endsOf(count: Uint32Array, all: number): Ends {
   const least = all * SHARE
   let dark = 0
   for (let sum = count[0]!; sum < least; sum += count[dark]!) dark += 1
@@ -36,28 +36,50 @@ function endsOf(count: Uint32Array, all: number): Ends {
   return { dark, light }
 }
 
-export function read(pixels: Pixels, width: number): PictureTones {
-  const all = pixels.length / 4
+/** Counts the tones of a picture that comes in one piece, or in strips of whole rows from the top. */
+export interface ToneCounter {
+  /** With `lit` the fourth number of each pixel is its tone of brightness, worked out before. */
+  add(pixels: Pixels | Uint8Array, lit?: boolean): void
+  done(): PictureTones
+}
+
+export function toneCounter(width: number): ToneCounter {
   const brightness = new Uint32Array(WHITE + 1)
   const highest = new Uint32Array(WHITE + 1)
   const [ofRed, ofGreen, ofBlue] = BRIGHTNESS
-  for (let i = 0; i < pixels.length; i += 4) {
-    const r = pixels[i]!
-    const g = pixels[i + 1]!
-    const b = pixels[i + 2]!
-    const light = Math.floor(ofRed * r + ofGreen * g + ofBlue * b + 0.5)
-    brightness[light] = brightness[light]! + 1
-    const high = r > g ? (r > b ? r : b) : g > b ? g : b
-    highest[high] = highest[high]! + 1
-  }
   // Every pixel of the sample is one of the picture's own. A mean of several would hide a tone.
   const step = Math.max(1, Math.round(width / WIDE))
   const sample: number[] = []
-  for (let y = 0; y * width < all; y += step) {
-    for (let x = 0; x < width; x += step) {
-      const i = (y * width + x) * 4
-      sample.push(pixels[i]!, pixels[i + 1]!, pixels[i + 2]!)
-    }
+  let rows = 0
+  return {
+    add(pixels, lit = false) {
+      for (let i = 0; i < pixels.length; i += 4) {
+        const r = pixels[i]!
+        const g = pixels[i + 1]!
+        const b = pixels[i + 2]!
+        const light = lit ? pixels[i + 3]! : Math.floor(ofRed * r + ofGreen * g + ofBlue * b + 0.5)
+        brightness[light] = brightness[light]! + 1
+        const high = r > g ? (r > b ? r : b) : g > b ? g : b
+        highest[high] = highest[high]! + 1
+      }
+      const added = pixels.length / 4 / width
+      for (let y = Math.ceil(rows / step) * step; y < rows + added; y += step) {
+        for (let x = 0; x < width; x += step) {
+          const i = ((y - rows) * width + x) * 4
+          sample.push(pixels[i]!, pixels[i + 1]!, pixels[i + 2]!)
+        }
+      }
+      rows += added
+    },
+    done() {
+      const all = rows * width
+      return { ends: endsOf(brightness, all), sample: Uint8Array.from(sample), all, highest }
+    },
   }
-  return { ends: endsOf(brightness, all), sample: Uint8Array.from(sample), all, highest }
+}
+
+export function read(pixels: Pixels, width: number): PictureTones {
+  const counter = toneCounter(width)
+  counter.add(pixels)
+  return counter.done()
 }
