@@ -1093,6 +1093,50 @@ def test_all_is_never_said_to_be_well_with_a_catalogue_that_cannot_be_opened(
     assert machine.version == 13
 
 
+def test_the_old_version_has_to_open_the_catalogue_before_all_is_said_to_be_well(
+    machine: Machine,
+) -> None:
+    """Its schema is right and the app would answer, and still the old version cannot read it."""
+    machine.install(10)
+    machine.publish(11)
+    machine.fails = {"answers 11": upgrade.Broken("no answer")}
+
+    def not_by_the_old_one(words: list[str]) -> None:
+        if words[-1] == "init" and machine.version == 10:
+            raise upgrade.Broken("the file is damaged")
+
+    machine.after = not_by_the_old_one
+
+    assert machine.go() == upgrade.FAILED
+
+    assert [title for title, _ in machine.messages] == ["URGENT Image roll is down"]
+    assert machine.recall("switch.json") is not None
+    assert upgrade.WEB not in machine.up
+
+
+def test_an_attempt_that_has_to_wait_does_not_forget_the_way_back_that_failed(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    the_way_back_failed(machine)
+    machine.publish(12)
+    machine.restore = _away
+    remember = machine.remember
+
+    def and_a_card_begins(name: str, what: Any) -> None:
+        remember(name, what)
+        if name == "switch.json" and what and what["number"] == 12:
+            machine.up.add("image-roll-ingest@sdb1.service")
+
+    monkeypatch.setattr(machine, "remember", and_a_card_begins)
+
+    assert machine.go() == 0  # Not now.
+
+    kept = machine.recall("switch.json")
+    assert kept is not None
+    assert kept["number"] == 11
+    assert kept["backup"]
+
+
 def test_what_was_done_in_the_old_version_since_is_in_the_next_backup(machine: Machine) -> None:
     """The way back failed, but the catalogue is as it was: the old backup is not the one."""
     machine.install(10)

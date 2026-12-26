@@ -11,6 +11,6 @@ A merge that passes every test now reaches the server without anyone's hands ([s
 7. **The rule that came out of it:** only the run that made a backup may put it back. A later run goes forward or asks for a person.
 8. **`/api/health` never opens the catalogue,** so it says `ok` for a version that cannot read it. On the way back the script now makes the old version open it.
 9. **The app now says when a change is still being made** (`writes_in_progress` in its health answer), because it logs a request only when it has answered.
-10. **Fifty-five faults put into the script on purpose** were each caught by a test. One was not at first: the test looked at the exit code, which is the same for "not now".
+10. **Fifty-eight faults put into the script on purpose** were each caught by a test. One was not at first: the test looked at the exit code, which is the same for "not now". An earlier count was wrong: two tests failed in every copy, changed or not, and seven faults were counted as caught because of them. Two of the seven were not caught, and have a test now. The run now begins with an unchanged copy, which has to pass.
 11. **The package on ghcr.io is private,** so the server cannot fetch it yet. The owner has to make it public.
 12. **Not tried:** the guest, a real card during an upgrade, Pushover, and the publishing workflow, which can only run on `main`.
