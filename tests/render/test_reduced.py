@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import math
 import os
@@ -10,6 +11,7 @@ import struct
 import tracemalloc
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 import numpy as np
 import pytest
@@ -174,7 +176,14 @@ def _whole(**changes: object) -> str:
     """The file of a RAW alone, but for these."""
     place = {"left": 0, "top": 0, "width": 1, "height": 1}
     tones = {"light": -1.5, "spread": 2.0}
-    told = {"format": 1, "tones": tones, "place": place, "unplaced": None, "detail": ""}
+    told = {
+        "format": 1,
+        "tones": tones,
+        "place": place,
+        "unplaced": None,
+        "detail": "",
+        "preview": None,
+    }
     return json.dumps({**told, **changes})
 
 
@@ -193,6 +202,8 @@ def _whole(**changes: object) -> str:
         _whole(place=None),
         _whole(place={"left": 0, "top": 0, "width": 1}),
         _whole(place={"left": 0, "top": 0, "width": 1, "height": math.inf}),
+        _whole(place={"left": 10**400, "top": 0, "width": 1, "height": 1}),
+        _whole(preview=[10]),
         _whole(unplaced="no_match"),
         _whole(place=None, unplaced="another reason"),
     ],
@@ -266,6 +277,8 @@ def test_a_crop_in_the_camera_leaves_the_raw_the_whole_frame(tmp_path: Path) -> 
         ("two pixels", Unplaced.NO_MATCH),
         ("missing", Unplaced.NO_PREVIEW),
         ("damaged", Unplaced.PREVIEW_DAMAGED),
+        ("empty", Unplaced.PREVIEW_DAMAGED),
+        ("huge by its header", Unplaced.PREVIEW_DAMAGED),
     ],
 )
 def test_what_cannot_be_told_is_kept_with_its_reason_and_the_picture_is_made(
@@ -280,6 +293,14 @@ def test_what_cannot_be_told_is_kept_with_its_reason_and_the_picture_is_made(
             path = preview(tmp_path, np.zeros((1, 2, 3), dtype=np.uint8))
         case "missing":
             path = tmp_path / "preview.jpg"
+        case "empty":
+            path = tmp_path / "preview.jpg"
+            path.touch()
+        case "huge by its header":
+            path = preview(tmp_path, jpg_of(made_up(1), WHOLE, (1200, 800)))
+            content = path.read_bytes()
+            at = content.index(b"\xff\xc0") + 5
+            path.write_bytes(content[:at] + b"\xff\xff" * 2 + content[at + 4 :])
         case _:
             path = preview(tmp_path, jpg_of(made_up(1), WHOLE, (1200, 800)))
             path.write_bytes(path.read_bytes()[:5000])
@@ -322,6 +343,70 @@ def test_a_preview_that_comes_later_is_measured_after_all(tmp_path: Path) -> Non
     preview(tmp_path, jpg_of(made_up(1), WHOLE, (1200, 800)))
 
     assert measured_with(made, camera) is None
+
+
+@pytest.mark.parametrize("before", ["damaged", "of another photo"])
+def test_a_preview_that_is_written_again_is_measured_again(tmp_path: Path, before: str) -> None:
+    camera = preview(tmp_path, jpg_of(made_up(2), WHOLE, (1200, 800)))
+    if before == "damaged":
+        camera.write_bytes(b"no picture")
+    made = written(tmp_path, raw_of(made_up(1)), camera)
+    first = measured_with(made, camera)
+    assert first is not None and first.place is None
+    assert measured_with(made, camera) == first
+
+    preview(tmp_path, jpg_of(made_up(1), WHOLE, (1200, 800)))
+
+    assert measured_with(made, camera) is None
+    again = measured_with(written(tmp_path, raw_of(made_up(1)), camera), camera)
+    assert again is not None and again.place is not None
+
+
+def test_a_place_that_was_found_stays_when_the_preview_is_written_again(tmp_path: Path) -> None:
+    """So an analysis run again sets no RAW back."""
+    camera = preview(tmp_path, jpg_of(made_up(1), WHOLE, (1200, 800)))
+    made = written(tmp_path, raw_of(made_up(1)), camera)
+    os.utime(camera, ns=(1, 1))
+    assert measured_with(made, camera) is not None
+    camera.unlink()
+    assert measured_with(made, camera) is not None
+
+
+def test_a_disk_that_fails_under_the_preview_is_not_kept_as_damage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    camera = preview(tmp_path, jpg_of(made_up(1), WHOLE, (1200, 800)))
+    real = Path.open
+
+    def fails(path: Path, *given: Any, **named: Any) -> Any:
+        if path == camera:
+            raise OSError(errno.EIO, "Input/output error", str(path))
+        return real(path, *given, **named)
+
+    with monkeypatch.context() as broken:
+        broken.setattr(Path, "open", fails)
+        with pytest.raises(OSError, match="Input/output"):
+            written(tmp_path, raw_of(made_up(1)), camera)
+    assert list(tmp_path.glob("**/*.json")) == []
+
+    measured = measured_with(written(tmp_path, raw_of(made_up(1)), camera), camera)
+    assert measured is not None and measured.place is not None
+
+
+def test_a_disk_that_does_not_answer_leaves_what_was_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    camera = tmp_path / "preview.jpg"
+    made = written(tmp_path, raw_of(made_up(1)), camera)
+    real = Path.stat
+
+    def fails(path: Path, **named: Any) -> os.stat_result:
+        if path == camera:
+            raise OSError(errno.ESTALE, "Stale file handle", str(path))
+        return real(path, **named)
+
+    monkeypatch.setattr(Path, "stat", fails)
+    assert measured_with(made, camera) is not None
 
 
 def test_the_preview_is_the_one_that_the_analysis_makes(settings: Settings) -> None:

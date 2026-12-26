@@ -212,6 +212,28 @@ def test_the_place_is_measured_against_the_shots_preview(
     assert len(stub.calls) == 1
 
 
+def test_a_disk_that_fails_under_the_preview_fails_the_request_and_the_next_one_measures(
+    settings: Settings, built: BuiltRoll, stub: StubEngine, queue: Queue
+) -> None:
+    """A folder in its place, which can't be read as a file."""
+    photo = made_up(1)
+    stub.makes(np.repeat(np.repeat(raw_of(photo), 2, axis=0), 2, axis=1))
+    preview = cache_path(settings, ROLL, sha256_of(built, JPG), ProxySize.PREVIEW)
+    preview.mkdir(parents=True)
+    ask(queue, built, RAF)
+    work_off(settings)
+    assert standing(queue, built, RAF) == Entry(Standing.FAILED, Why.DISK)
+
+    preview.rmdir()
+    Image.fromarray(jpg_of(photo, WHOLE, (1200, 800))).save(preview)
+    ask(queue, built, RAF)
+    work_off(settings)
+
+    after = measured_with(reduced_file(settings, ROLL, sha256_of(built, RAF)), preview)
+    assert after is not None and after.place is not None
+    assert len(stub.calls) == 1
+
+
 def test_a_raw_alone_is_the_whole_frame(settings: Settings, built: BuiltRoll, queue: Queue) -> None:
     ask(queue, built, DNG)
     work_off(settings)

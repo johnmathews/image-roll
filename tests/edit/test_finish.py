@@ -11,7 +11,7 @@ import pytest
 from numpy.typing import NDArray
 
 from image_roll.catalogue.edit import NO_EDIT, Edit
-from image_roll.catalogue.look import Look
+from image_roll.catalogue.look import NO_LOOK, Look
 from image_roll.edit.finish import contrast_factor, edited, finished, look_with
 from image_roll.edit.tones import Ends, ends_of, look_table
 from image_roll.lut.apply import apply_lut
@@ -115,6 +115,18 @@ def test_an_edit_goes_by_the_same_steps() -> None:
     )
     assert np.array_equal(ours, wanted)
     assert not np.array_equal(ours, finished(render, rule=rule, lut=lut, look=LOOK))
+
+
+def test_an_edit_with_a_preset_is_refused_without_what_makes_the_preset() -> None:
+    """The finished photo comes from here, and it would come out without its preset."""
+    render, edit, lut = develop(scene(1)), Edit(preset="Warm evening"), lut_of(17)
+    with pytest.raises(ValueError, match="'Warm evening' came without its LUT and its look"):
+        edited(render, edit)
+    with pytest.raises(ValueError, match=r"came without its LUT$"):
+        edited(render, edit, look=LOOK)
+    with pytest.raises(ValueError, match=r"came without its look$"):
+        edited(render, edit, lut=lut)
+    assert np.array_equal(edited(render, edit, look=NO_LOOK, lut=lut), finished(render, lut=lut))
 
 
 def test_contrast_goes_from_a_half_to_twice() -> None:

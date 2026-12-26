@@ -1033,7 +1033,9 @@ The Edit view works on the shot's RAW file. The server prepares it on request, w
 | --- | --- |
 | `no_match` | the two pictures could not be laid on one another: two photos, too little detail, or another lens correction |
 | `no_preview` | the JPG or HEIC has no preview. When it gets one, by an analysis, the RAW's state goes back to `not_asked`, and the next request measures the place without a new render |
-| `preview_damaged` | that preview can't be read |
+| `preview_damaged` | the content of that preview makes no picture |
+
+With `no_match` and `preview_damaged` too, a preview that is written again, seen by its size and its time, sets the state back to `not_asked`, and the next request measures again. A disk that fails under the preview for a moment is no damage: the request fails with the reason `disk`, and *Try again* measures.
 
 Without a place the RAW is `ready` all the same: presets and tones work, and only the shape can't be laid on it. `message` is, for example, "The JPG and the RAW file of DSCF4116 couldn't be lined up."
 
@@ -1054,9 +1056,8 @@ How a page draws with them, step by step, is in [presets.md](presets.md) §7.6 i
 
    The key is the checksum of the LUT's file, so a browser keeps the answer for good (`immutable`). One of 33 nodes is 216 KB.
 6. **A LUT is served only while the photo can have it.** One that was replaced, or whose preset went, or whose file is damaged, is `404 no_lut`, and never another LUT. Ask for the shot's RAW again to get the presets as they are now.
-7. **The server keeps the last 16 packed LUTs in memory.** Reading one from its text takes 0.24 s, and each browser asks once. A file in the cache would belong to no roll, and the clean-up goes by roll.
-8. **A poll reads no LUT.** They are listed only when the state is `ready`, and a page that has its `drawing` asks no more.
-9. When the request cannot be written, for example on a full disk, `POST` answers `500 operation_failed` and nothing changed.
+7. **A poll reads no LUT.** They are listed only when the state is `ready`, and a page that has its `drawing` asks no more.
+8. When the request cannot be written, for example on a full disk, `POST` answers `500 operation_failed` and nothing changed.
 
 ## 5. How undo works
 

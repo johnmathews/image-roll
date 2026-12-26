@@ -366,13 +366,13 @@ The curve is for the one tone that no slider reaches. It has up to 5 points, eac
 
    A person's stops are added to the rule's, and their contrast multiplies the rule's. Both are made in one step. Made one after the other, what the first puts over white is lost to the second: with +0.6 stops from the rule and -0.6 from a person, a sixth of all tones came out as one. The bounds of the rule hold for the rule alone.
 8. **Which ends the server takes.** `finished()` takes the photo's ends from its caller, and otherwise reads them from the full picture. The browser reads them from the reduced one, so with a black or a white point the two can differ by the tones in item 4 of the first list. To get what the screen showed, a caller gives the ends that the browser had.
-9. **From an edit to a picture** is `edited()` in the same module. It takes the edit, and the look, the rule and the LUT of its preset, and gives the picture before the shape:
+9. **From an edit to a picture** is `edited()` in the same module. It takes the edit, and the look, the rule and the LUT of its preset, and gives the picture before the shape. An edit with a preset is refused without the preset's LUT and look, so no photo is finished without its preset:
    - Exposure is in tenths of a stop. Contrast `c` multiplies the rule's by `2^(c / 100)`, so from a half to twice.
    - The photo's shadows and highlights are added to the preset's, and the sum stops at -100 and 100.
    - The photo's black and white points take the place of the preset's, unless they are null.
    - The photo's curve is laid on the table that the preset's sliders and curve give, as ADR-0041 §2 item 5 lays a curve on the sliders. So without a level of its own it keeps the preset's faded black.
 
-   [tests/fixtures/edit-drawing-cases.json](../tests/fixtures/edit-drawing-cases.json) holds the browser's drawing to this: pictures, LUTs, edits, and the result in 16 bits. The server rounds to 16 bits after the exposure and after the LUT. A drawing that does not round there comes within 3 of 65,535 in every case. After a wanted change, write the file again with `uv run python -m scripts.edit_drawing_cases`.
+   [tests/fixtures/edit-drawing-cases.json](../tests/fixtures/edit-drawing-cases.json) holds the browser's drawing to this: pictures, LUTs, edits, and the result in 16 bits. The server rounds to 16 bits after the exposure and after the LUT. A drawing that does not round there comes within 3 of 65,535 in every case of the file. After a wanted change, write the file again with `uv run python -m scripts.edit_drawing_cases`.
 10. **What the browser gets** for a photo is in [api.md](api.md) §4.21: the photo's own change, the look and the LUT of each preset. The LUT comes as half floats, which hold 11 bits. The server's finished picture uses the LUT's own numbers, so the two differ a little. Measured with a made-up LUT of 33 nodes on a million pixels, the largest difference in tones of 255:
 
    | Black and white point | The photo's tones, after the LUT | Difference at most |

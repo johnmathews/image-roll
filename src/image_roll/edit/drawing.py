@@ -18,6 +18,7 @@ def packed(lut: Lut) -> bytes:
 
     Half floats, the low byte first, with red fastest, then green, then blue. Values outside 0 to
     1 stay in it: a drawing clamps once it has mixed, as :func:`~image_roll.lut.apply.apply_lut`
-    does. A half float is up to 16 of 65,535 from the number of the LUT.
+    does. For a number up to 1 a half float is up to 16 of 65,535 from the LUT's own. For each
+    doubling over that it is twice as much: 32 up to 2.
     """
     return _HEADER.pack(MAGIC, lut.size) + lut.table.astype("<f2").tobytes()

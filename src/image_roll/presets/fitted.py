@@ -44,7 +44,7 @@ class Fitted:
         return NO_CHANGE if self.rule is None else self.rule.change_for(tones)
 
     def lut(self) -> Lut:
-        """The LUT itself, which takes 0.24 s to read. Raises
+        """The LUT itself, read from its text. Raises
         :class:`~image_roll.lut.errors.LutError` when it is not this one any more or is damaged."""
         try:
             content = self.cube.read_bytes()
@@ -96,8 +96,9 @@ def _read(cube: Path, _written: tuple[int, int]) -> Fitted:
     """A LUT by the record beside it.
 
     It refuses what ``read_fitted`` refuses, but for a table that was damaged before its record
-    was written. That one also reads the table, which takes 0.24 s for each LUT, and the hash
-    4 ms. Kept in memory until a file is written again, because every photo opened asks for all.
+    was written. That one also reads the table, which takes 0.03 s for the 33 nodes a fitted LUT
+    has, on a Mac. Kept in memory until a file is written again, because every photo opened asks
+    for all.
     """
     data: Any = json.loads(record_path(cube).read_text(encoding="utf-8"))
     if data["format"] != _FORMAT:

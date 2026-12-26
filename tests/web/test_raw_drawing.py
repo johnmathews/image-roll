@@ -203,6 +203,20 @@ def test_a_preview_that_comes_later_lets_the_page_ask_again(
     assert client.post(raw.url, json={}).json()["state"] == "waiting"
 
 
+def test_a_damaged_preview_that_is_made_again_lets_the_page_ask_again(
+    client: TestClient, dataset: Settings, raw: Raw, tmp_path: Path
+) -> None:
+    preview = laid_beside(dataset, raw, tmp_path, jpg_of(scene(1), WHOLE, (1200, 800)))
+    good = preview.read_bytes()
+    preview.write_bytes(good[:5000])
+    write_reduced(tmp_path / "render.tif", reduced_file(dataset, raw.roll, raw.sha256), preview)
+    assert drawing_of(client, raw)["place_reason"]["code"] == "preview_damaged"
+
+    preview.write_bytes(good)
+
+    assert state_of(client, raw)["state"] == "not_asked"
+
+
 @pytest.mark.parametrize("why", list(Unplaced))
 def test_every_reason_is_one_sentence_without_a_path(why: Unplaced) -> None:
     said = why_unplaced(why, "DSCF4116", "HEIC")
@@ -273,11 +287,7 @@ def test_half_floats_stay_within_half_a_tone_also_with_strong_points() -> None:
 
 
 def test_a_lut_comes_packed_and_may_be_kept_for_good(
-    client: TestClient,
-    dataset: Settings,
-    raw: Raw,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    client: TestClient, dataset: Settings, raw: Raw, tmp_path: Path
 ) -> None:
     make_ready(dataset, raw, tmp_path)
     past = Lut(lut_of(9).table * 1.5 - 0.25)
@@ -295,8 +305,6 @@ def test_a_lut_comes_packed_and_may_be_kept_for_good(
     assert table.min() < 0 and table.max() > 1
     assert np.abs(table - past.table).max() < 2**-10
 
-    # A second browser costs no second reading of the table.
-    monkeypatch.setattr("image_roll.presets.fitted.Fitted.lut", None)
     assert client.get(url).content == response.content
 
 

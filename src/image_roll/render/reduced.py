@@ -16,6 +16,7 @@ so a change from the JPG to the RAW changes the look and not the sharpness.
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import math
 import multiprocessing
@@ -54,6 +55,9 @@ _AT_ONCE = 256
 _MEASURED_FORMAT = 1
 _SIDES = ("left", "top", "width", "height")
 
+#: What tells a file from the one that was there before: its bytes, and its time in ns.
+type Stamp = tuple[int, int]
+
 
 class Unplaced(StrEnum):
     """Why nobody can tell where a RAW lies beside the camera's own picture."""
@@ -63,7 +67,7 @@ class Unplaced(StrEnum):
     #: The camera's picture has no preview: the roll is not analysed yet, or no preview could be
     #: made of the file.
     NO_PREVIEW = "no_preview"
-    #: It has one that can't be read.
+    #: It has one whose content makes no picture.
     PREVIEW_DAMAGED = "preview_damaged"
 
 
@@ -78,6 +82,8 @@ class Measured:
     place: Rect | None
     unplaced: Unplaced | None = None
     detail: str = ""
+    #: The size and the time of the preview that this was measured on, or ``None`` without one.
+    preview: Stamp | None = None
 
 
 def reduced_file(settings: Settings, roll: str, sha256: str, recipe: Recipe = RECIPE) -> Path:
@@ -109,33 +115,49 @@ def measured_file(picture: Path) -> Path:
 def measured_with(picture: Path, camera: Path | None) -> Measured | None:
     """What was measured for a reduced picture, or ``None`` when it is not there or damaged.
 
-    ``camera`` is the preview of the camera's own picture, as for :func:`write_reduced`. When it
-    was missing then and is there now, this is ``None`` too: the place can be measured after all.
-    So it is for a RAW alone without a place, for it always has the whole frame.
+    ``camera`` is the preview of the camera's own picture, as for :func:`write_reduced`. This is
+    ``None`` too when there was no place to tell and the preview is another one now, or there at
+    last: the place may be measured after all. A place that was found stays. A RAW alone without
+    a place gets ``None`` as well, for it always has the whole frame.
     """
     try:
         data = json.loads(measured_file(picture).read_bytes())
         if data["format"] != _MEASURED_FORMAT:
             return None
         tones = Tones(float(data["tones"]["light"]), float(data["tones"]["spread"]))
-        place, unplaced = data["place"], data["unplaced"]
+        place, unplaced, preview = data["place"], data["unplaced"], data["preview"]
         measured = Measured(
             tones,
             None if place is None else Rect(*(float(place[side]) for side in _SIDES)),
             None if unplaced is None else Unplaced(unplaced),
             str(data["detail"]),
+            None if preview is None else (int(preview[0]), int(preview[1])),
         )
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, LookupError, TypeError, OverflowError):
+        # The last one for a number of hundreds of digits, which a damaged file can hold.
         return None
     if (measured.place is None) != (measured.unplaced is not None) or not all(
         math.isfinite(number) for number in _numbers_of(measured)
     ):
         return None
-    if measured.unplaced is not None and camera is None:
-        return None
-    if measured.unplaced is Unplaced.NO_PREVIEW and camera is not None and camera.is_file():
+    if measured.unplaced is not None and (camera is None or _is_another(camera, measured.preview)):
         return None
     return measured
+
+
+def _is_another(preview: Path, before: Stamp | None) -> bool:
+    """Whether this is not the preview that had this stamp. ``None`` stands for none at all."""
+    try:
+        now = _stamp(preview.stat())
+    except FileNotFoundError:
+        now = None
+    except OSError:
+        return False  # The disk does not answer. What was measured is as good as it was.
+    return now != before
+
+
+def _stamp(stat: os.stat_result) -> Stamp:
+    return stat.st_size, stat.st_mtime_ns
 
 
 def _numbers_of(measured: Measured) -> list[float]:
@@ -174,7 +196,8 @@ def write_reduced(render: Path, target: Path, camera: Path | None) -> None:
     ``None`` for a shot with a RAW alone. No place to tell stops nothing: the reason is kept.
 
     Raises :class:`~image_roll.lut.errors.ExportError` for a render that is damaged, and
-    ``OSError`` when a disk fails.
+    ``OSError`` when a disk fails, also under the preview: nothing is written then, so the next
+    try measures again. A passing failure is never kept as a damaged preview.
     """
     try:
         pixels = read_rgb16(render)
@@ -199,21 +222,31 @@ def _measured(
     if camera is None:
         return Measured(tones, WHOLE)
     try:
-        with Image.open(camera) as image:
-            seen = np.asarray(image.convert("RGB"))
+        with camera.open("rb") as file:
+            stamp, content = _stamp(os.fstat(file.fileno())), file.read()
     except FileNotFoundError:
         return Measured(tones, None, Unplaced.NO_PREVIEW, f"{camera} is not there.")
-    except OSError as error:
-        return Measured(tones, None, Unplaced.PREVIEW_DAMAGED, f"{camera}: {error}")
+
+    def without(why: Unplaced, detail: str) -> Measured:
+        return Measured(tones, None, why, detail, stamp)
+
+    try:
+        with Image.open(io.BytesIO(content)) as image:
+            seen = np.asarray(image.convert("RGB"))
+    except MemoryError:
+        raise
+    except Exception as error:
+        # The bytes are in memory, so it is their content. Pillow raises many kinds for it.
+        return without(Unplaced.PREVIEW_DAMAGED, f"{camera}: {error}")
     try:
         found = find_place(small, seen, camera.name)
         place = found.raw_in(frame_of(size, (seen.shape[1], seen.shape[0])))
     except (PlaceError, ArithmeticError, ValueError) as error:
         # Also what a picture of a few pixels, or of nothing at all, runs into.
-        return Measured(tones, None, Unplaced.NO_MATCH, str(error))
-    measured = Measured(tones, place)
+        return without(Unplaced.NO_MATCH, str(error))
+    measured = Measured(tones, place, preview=stamp)
     if not all(math.isfinite(number) for number in _numbers_of(measured)):
-        return Measured(tones, None, Unplaced.NO_MATCH, "The measuring gave no numbers.")
+        return without(Unplaced.NO_MATCH, "The measuring gave no numbers.")
     return measured
 
 

@@ -17,7 +17,6 @@ import os
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
-from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, NamedTuple
 
@@ -32,7 +31,6 @@ from image_roll.config import Settings
 from image_roll.edit.drawing import packed
 from image_roll.lut.errors import LutError
 from image_roll.lut.own_change import NO_CHANGE
-from image_roll.presets.fitted import Fitted
 from image_roll.preview_cache import REDUCED_RAWS
 from image_roll.progress.reader import read_progress
 from image_roll.progress.record import RunKind
@@ -62,8 +60,6 @@ NO_LUT = "no_lut"
 MEDIA_TYPE = "application/octet-stream"
 #: A LUT's address has its checksum in it, so what is behind it never changes.
 FOR_GOOD = "private, max-age=31536000, immutable"
-#: So many LUTs stay in memory, at 216 KB each.
-_LUTS_KEPT = 16
 
 
 class _Raw(NamedTuple):
@@ -256,7 +252,7 @@ def _lut(settings: Settings, raw: _Raw, key: str) -> bytes:
     for fitted in fits(settings, raw.shot, raw.record).values():
         if fitted.sha256 == key:
             try:
-                return _packed(fitted)
+                return packed(fitted.lut())
             except LutError as error:
                 raise ApiError(
                     404,
@@ -273,13 +269,6 @@ def _lut(settings: Settings, raw: _Raw, key: str) -> bytes:
         "removed them.",
         hint="Open the photo again to get the presets as they are now.",
     )
-
-
-@lru_cache(maxsize=_LUTS_KEPT)
-def _packed(fitted: Fitted) -> bytes:
-    """In memory, and not as a file: a browser keeps a LUT for good, so each asks once, and making
-    one again costs 0.24 s. A file would be in no roll's folder, which the clean-up goes by."""
-    return packed(fitted.lut())
 
 
 def _served(settings: Settings, raw: _Raw, request: Request) -> Response:

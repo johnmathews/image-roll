@@ -32,7 +32,7 @@ def edited(
     render: Pixels,
     edit: Edit,
     *,
-    look: Look = NO_LOOK,
+    look: Look | None = None,
     rule: Rule | None = None,
     lut: Lut | None = None,
     tones: Tones | None = None,
@@ -42,11 +42,18 @@ def edited(
 
     ``look``, ``rule`` and ``lut`` are those of the edit's preset. For a RAW without a preset the
     rule and the LUT are those of ``no-preset``, where one fits. A JPG or HEIC has none of the
-    three. The browser draws the same steps, and ``tests/fixtures/edit-drawing-cases.json`` holds
-    the two together (``docs/presets.md`` §7.6).
+    three. An edit with a preset is refused with ``ValueError`` without its LUT and its look, so
+    that no photo is finished without the preset it was given. For a preset that has no look of
+    its own, give :data:`~image_roll.catalogue.look.NO_LOOK`. No rule is right for a preset
+    whose photos go to the LUT as they are. The browser draws the same steps, and
+    ``tests/fixtures/edit-drawing-cases.json`` holds the two together (``docs/presets.md`` §7.6).
 
     ``tones`` and ``ends`` are as :func:`finished` has them.
     """
+    if edit.preset is not None and (look is None or lut is None):
+        given = {"its LUT": lut, "its look": look}
+        missing = " and ".join(name for name, value in given.items() if value is None)
+        raise ValueError(f"the edit with the preset {edit.preset!r} came without {missing}")
     return finished(
         render,
         rule=rule,
@@ -54,7 +61,7 @@ def edited(
         stops=edit.exposure / 10,
         contrast=contrast_factor(edit.contrast),
         lut=lut,
-        look=look_with(look, edit),
+        look=look_with(look or NO_LOOK, edit),
         ends=ends,
         curve=(edit.darkest, edit.lightest, edit.points),
     )

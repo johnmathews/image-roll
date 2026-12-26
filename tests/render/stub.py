@@ -17,8 +17,10 @@ import json
 import os
 import signal
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from time import monotonic, sleep
 from typing import Any
 
 import numpy as np
@@ -28,7 +30,7 @@ from numpy.typing import NDArray
 from image_roll.lut.colour import srgb_profile
 
 _SCRIPT = """#!{python} -IS
-import hashlib, json, os, signal, sys
+import hashlib, json, os, signal, sys, time
 
 here = {here!r}
 if sys.argv[1:] == ["--version"]:
@@ -79,17 +81,23 @@ if how in ("held", "waits"):
     with open(here + "/pid", "w") as file:
         file.write(str(os.getpid()))
     os.rename(here + "/pid", here + "/held")
-    with open(here + "/pipe", "w") as pipe:
-        pipe.write("held\\n")
     if how == "held":
         signal.pause()
-    with open(here + "/go") as go:
-        go.read()
+    while not os.path.exists(here + "/go"):
+        time.sleep(0.01)
+    os.unlink(here + "/go")
     os.unlink(here + "/held")
 with open(output, "wb") as file:
     file.write(picture)
 sys.exit(1 if how == "exit 1" else 0)
 """
+
+
+def _until(true: Callable[[], bool], seconds: float = 60) -> None:
+    deadline = monotonic() + seconds
+    while not true():
+        assert monotonic() < deadline, "the stand-in for darktable did not come that far"
+        sleep(0.01)
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,15 +147,18 @@ class StubEngine:
         write_tiff(self.folder / name, pixels, **options)
 
     def wait_until_held(self) -> int:
-        """Block until the script hangs. Its process id."""
-        with (self.folder / "pipe").open() as pipe:
-            assert pipe.readline() == "held\n"
+        """Wait until the script hangs. Its process id.
+
+        Files, and no named pipes. Under load macOS leaves whoever waits to open one asleep when
+        the other side opens and closes it at once: 24 times in 2,100. The script then hung on.
+        """
+        _until(self.held.exists)
         return int(self.held.read_text())
 
     def let_go(self) -> None:
-        """Let a script that ``waits`` make its picture."""
-        with (self.folder / "go").open("w"):
-            pass
+        """Let a script that ``waits`` make its picture. Returns once it goes on."""
+        (self.folder / "go").touch()
+        _until(lambda: not self.held.exists())
 
     def end(self) -> None:
         """Kill a script that hangs, if there is one."""
@@ -270,8 +281,6 @@ def make_stub(folder: Path) -> StubEngine:
     stub = StubEngine(folder)
     stub.program.write_text(_SCRIPT.format(python=sys.executable, here=str(folder)))
     stub.program.chmod(0o755)
-    os.mkfifo(folder / "pipe")
-    os.mkfifo(folder / "go")
     stub.says_version("darktable 5.8.0\ncopyright")
     stub.goes("well")
     stub.makes(picture())
