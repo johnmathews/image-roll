@@ -1,9 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { localDay } from '@/lib/format'
 
-// A zone that is not UTC, wherever the tests run, or a day read in UTC would pass.
-process.env.TZ = 'Europe/Amsterdam'
-
 /** Noon in the zone of the test, so the day is the same in every zone. */
 const noon = (year: number, month: number, day: number): string =>
   new Date(year, month - 1, day, 12).toISOString()
@@ -33,8 +30,9 @@ describe('a day on screen', () => {
   })
 
   it('is the day in the reader’s own zone', () => {
-    expect(localDay('2026-12-23T22:59:00Z')).toBe('23 Dec')
-    expect(localDay('2026-12-23T23:00:00Z')).toBe('24 Dec')
-    expect(localDay('2026-12-31T23:30:00Z')).toBe('1 Jan 2027')
+    // vitest.config.ts runs this file a second time, in a zone that is far from UTC.
+    expect(localDay(new Date(2026, 11, 24, 0, 5).toISOString())).toBe('24 Dec')
+    expect(localDay(new Date(2026, 11, 24, 23, 55).toISOString())).toBe('24 Dec')
+    expect(localDay(new Date(2027, 0, 1, 0, 5).toISOString())).toBe('1 Jan 2027')
   })
 })

@@ -10,7 +10,7 @@ export default mergeConfig(
     test: {
       environment: 'jsdom',
       exclude: [...configDefaults.exclude, 'e2e/**'],
-      // The second project runs one spec again on a clock that is far from UTC, also where the
+      // The second project runs two specs again on a clock that is far from UTC, also where the
       // machine's own is UTC, as in CI: there a local time read as UTC would pass every test.
       projects: [
         { extends: true, test: { name: 'unit' } },
@@ -18,7 +18,7 @@ export default mergeConfig(
           extends: true,
           test: {
             name: 'far-from-utc',
-            include: ['src/__tests__/finishedPhotos.spec.ts'],
+            include: ['src/__tests__/finishedPhotos.spec.ts', 'src/__tests__/format.spec.ts'],
             env: { TZ: 'Pacific/Chatham' },
           },
         },
