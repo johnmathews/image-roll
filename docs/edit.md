@@ -6,7 +6,7 @@
 >
 > How an edit changes a photo. §1 is its shape: crop, straightening and perspective. The tones
 > are in [presets.md](presets.md) §7.6. §2 is the picture with its edit that the contact sheet,
-> the shot view and the large view show. This document is for an engineer who draws the shape in
+> the search, the shot view and the large view show. This document is for an engineer who draws the shape in
 > the browser, makes the picture on the server or changes the maths.
 
 ## 1. The shape
@@ -200,7 +200,7 @@ npx vitest run src/__tests__/shapeCases.spec.ts --update
 
 ## 2. The photo with its edit, in the app
 
-A shot with a saved edit is shown with it on the contact sheet, in the shot view and in the large view. The addresses and what a page is told are in [api.md](api.md) §4.5.1.
+A shot with a saved edit is shown with it on the contact sheet, in a search, in the shot view and in the large view. The addresses and what a page is told are in [api.md](api.md) §4.5.1.
 
 ### 2.1 What it is made from
 
@@ -227,7 +227,7 @@ The black and white points start from the ends of the reduced picture, as in the
 ### 2.3 When it is made
 
 1. **Right after a save or an undo,** and else when a page first asks: after a new look of a preset, a new LUT, or a RAW that got ready.
-2. **One at a time,** on one thread of the web app. The large size that somebody asked for comes first, then the thumbnails, then the pictures nobody has asked for yet. Of each kind, what was asked for last comes first, so the tiles in view come before those that were scrolled past. After 60 seconds without a new request a picture goes behind them all. Both sizes are made together. A second edit of a photo takes the place of one that still waits.
+2. **One at a time,** on one thread of the web app. The large size that somebody asked for comes first, then the thumbnails of the contact sheet, then those of a search, then the pictures nobody has asked for yet. Of each kind, what was asked for last comes first, so the tiles in view come before those that were scrolled past. After 60 seconds without a new request a picture goes behind them all. Both sizes are made together. A second edit of a photo takes the place of one that still waits.
 3. **A request waits for 2.5 seconds at most,** and holds no worker thread meanwhile, so saves, decisions and the other pictures go on. One for a thumbnail that will not be there by then, by what the last pictures took, is told so at once. It would keep one of the browser's six connections in vain, and the page would come round later to the tiles that are there. The page asks again ([api.md](api.md) §4.5.1 item 6).
 4. **Damage** is remembered until the file changes. The time and size of each source file are in the key, those of the JPG's preview beside a RAW included. The LUT's are compared apart, because the key has the checksum it should have.
 5. **An error of a disk is never taken for damage.** It can pass, so the picture is tried again after a minute.

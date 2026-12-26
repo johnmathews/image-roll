@@ -610,10 +610,43 @@ def test_a_tile_that_will_not_be_there_in_time_is_told_at_once(
     monkeypatch.setattr(Maker, "seconds_until", lambda self, photo: 1.1)
     with held_up(monkeypatch):
         pictures = saved(client, jpg, SHAPE)["edited_pictures"]
-        for url, shortest, longest in (("thumb_url", 0, 0.8), ("preview_url", 0.9, SOON)):
+        for url, more, shortest, longest in (
+            ("thumb_url", "", 0, 0.8),
+            ("thumb_url", "&behind=true", 0, 0.8),
+            ("preview_url", "", 0.9, SOON),
+        ):
             begun = monotonic()
-            error_of(get(client, pictures[url]), 503, "edited_picture_waiting")
+            error_of(get(client, pictures[url] + more), 503, "edited_picture_waiting")
             assert shortest <= monotonic() - begun < longest
+
+
+def test_the_rows_of_a_search_come_behind_the_tiles_of_the_sheet(
+    client: TestClient, dataset: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each word that is typed finds other shots, and the sheet waits behind the panel."""
+    made = list[Wanted]()
+    held, tile, row, both = [
+        shot["id"] for shot in all_shots(sheet(client, dataset)) if shot["thumb_url"] is not None
+    ][:4]
+    monkeypatch.setattr(edited, "LONGEST_WAIT", 0.05)
+    with held_up(monkeypatch, made) as begun:
+        saved(client, held, SHAPE)
+        assert begun.wait(SOON)
+        urls = {
+            each: saved(client, each, SHAPE)["edited_pictures"]["thumb_url"]
+            for each in (row, tile, both)
+        }
+        for shot, more in ((both, ""), (tile, ""), (both, "&behind=true"), (row, "&behind=true")):
+            error_of(get(client, urls[shot] + more), 503, "edited_picture_waiting")
+    until("the pictures", lambda: len(made) == 4)
+    owners = {file.sha256: shot for shot in urls for file in files_of(dataset, shot).values()}
+    # The one that a tile shows too stays a tile's, and the row alone is the last.
+    assert [owners[each.owner] for each in made[1:]] == [both, tile, row]
+    # Once it is there, the address gives the same with and without.
+    monkeypatch.setattr(edited, "LONGEST_WAIT", SOON)
+    plain, behind = (get(client, urls[row] + more) for more in ("", "&behind=true"))
+    assert plain.status_code == 200
+    assert (plain.content, plain.headers["etag"]) == (behind.content, behind.headers["etag"])
 
 
 def test_the_large_view_comes_before_the_tiles(

@@ -162,15 +162,38 @@ class EditedPictures:
         ``edits`` are the roll's, as the store has them.
         """
         reads = _Reads(self._settings, catalogue)
+        return lambda shot, files: self._listed(reads, roll, shot, files, edits)
 
-        def of_shot(shot: Shot, files: Sequence[FileRecord]) -> Json | None:
-            found = originals(shot.shape, files)
-            if found is None or not is_edited(found, edits):
-                return None
-            edit = edits[found.owner.sha256]
-            return _json(shot, _told(shot, lambda: self._find(reads, roll, shot, found, edit)))
+    def of_found(self, catalogue: Catalogue, shots: Sequence[tuple[Roll, Shot]]) -> dict[int, Json]:
+        """``edited_pictures`` of shots of any rolls, by shot. One without them gets no entry.
 
-        return of_shot
+        Each shot has a picture to show. Only the files of those with an edit are read: a search
+        runs while its words are typed.
+        """
+        edits = catalogue.edits_of_shots(shot.id for _, shot in shots)
+        reads = _Reads(self._settings, catalogue)
+        found: dict[int, Json] = {}
+        for roll, shot in shots:
+            if shot.id in edits:
+                files = catalogue.list_files(shot_id=shot.id)
+                pictures = self._listed(reads, roll, shot, files, edits[shot.id])
+                if pictures is not None:
+                    found[shot.id] = pictures
+        return found
+
+    def _listed(
+        self,
+        reads: _Reads,
+        roll: Roll,
+        shot: Shot,
+        files: Sequence[FileRecord],
+        edits: Mapping[str, Edit | None],
+    ) -> Json | None:
+        found = originals(shot.shape, files)
+        if found is None or not is_edited(found, edits):
+            return None
+        edit = edits[found.owner.sha256]
+        return _json(shot, _told(shot, lambda: self._find(reads, roll, shot, found, edit)))
 
     def of_shot(self, catalogue: Catalogue, shot: Shot) -> Json | None:
         """The shot's ``edited_pictures``, or ``None`` without an edit or without a picture."""
@@ -197,23 +220,27 @@ class EditedPictures:
 
     # --- the picture -------------------------------------------------------------------------
 
-    async def answer(self, shot_id: int, size: ProxySize, request: Request) -> Response:
+    async def answer(
+        self, shot_id: int, size: ProxySize, request: Request, *, behind: bool = False
+    ) -> Response:
         """The photo as it is now: with its edit, or plain with the reason.
 
-        Which edit the address was made for does not count. It may be an old one.
+        Which edit the address was made for does not count. It may be an old one. ``behind``
+        has a thumbnail made after those of the contact sheet.
         """
         ends = monotonic() + LONGEST_WAIT
         while True:
             found = await run_in_threadpool(self._look, shot_id, size, request)
             if isinstance(found, Response):
                 return found
-            hurry = Hurry.OPENED if size is ProxySize.PREVIEW else Hurry.ON_THE_SHEET
+            if size is ProxySize.PREVIEW:
+                hurry = Hurry.OPENED
+            else:
+                hurry = Hurry.IN_A_SEARCH if behind else Hurry.ON_THE_SHEET
             work, left = self._ask(shot_id, found, hurry), ends - monotonic()
-            # A tile that will not be there in time gives its connection back at once, so that the
-            # page comes round sooner to one that is.
-            in_vain = (
-                hurry is Hurry.ON_THE_SHEET and self._maker.seconds_until(_photo(found)) > left
-            )
+            # A small one that will not be there in time gives its connection back at once, so
+            # that the page comes round sooner to one that is.
+            in_vain = hurry is not Hurry.OPENED and self._maker.seconds_until(_photo(found)) > left
             if in_vain or not await _ended(work, left):
                 raise ApiError(
                     503,

@@ -39,6 +39,7 @@ import {
 import AppButton from './AppButton.vue'
 import KeyCap from './KeyCap.vue'
 import SearchAnswer from './SearchAnswer.vue'
+import SearchThumb from './SearchThumb.vue'
 import StateGlyph from './StateGlyph.vue'
 
 const props = defineProps<{
@@ -432,10 +433,6 @@ function stateOf(shot: FoundShot): { word: string; glyph: 'kept' | 'undecided' |
   return { word: copy.STATE_WORDS.undecided, glyph: 'undecided' }
 }
 
-/** The photo, from the API's own preview address only. */
-const thumbOf = (shot: FoundShot): string | null =>
-  shot.thumb_url?.startsWith('/api/shots/') ? shot.thumb_url : null
-
 function noPhoto(shot: FoundShot): string {
   if (shot.outcome === 'set_aside') return copy.tile.setAside
   if (shot.outcome === 'deleted') return copy.tile.deleted
@@ -692,20 +689,7 @@ const DOWN = 'body text-error-ink flex items-start gap-1.5 px-2 pt-1 pb-1.5'
               @keydown.enter.prevent="choose(entry.choice)"
             >
               <template v-if="entry.row.kind === 'shot'">
-                <span class="bg-canvas relative h-8 w-12 flex-none overflow-hidden rounded-xs">
-                  <img
-                    v-if="thumbOf(entry.row.shot)"
-                    :src="thumbOf(entry.row.shot)!"
-                    alt=""
-                    class="block h-full w-full object-cover"
-                    loading="lazy"
-                  />
-                  <span
-                    v-else
-                    class="text-ink-secondary absolute inset-0 grid place-items-center text-center text-[10px] leading-3"
-                    >{{ noPhoto(entry.row.shot) }}</span
-                  >
-                </span>
+                <SearchThumb :shot="entry.row.shot" :none="noPhoto(entry.row.shot)" />
                 <span class="grid min-w-0 flex-1">
                   <span class="code truncate">
                     <span class="mr-1.5">{{ entry.row.shot.frame }}</span>{{ entry.row.shot.name }}
@@ -728,7 +712,7 @@ const DOWN = 'body text-error-ink flex items-start gap-1.5 px-2 pt-1 pb-1.5'
                   </span>
                 </span>
                 <span
-                  class="inline-flex flex-none items-center gap-1 self-start pt-px whitespace-nowrap"
+                  class="relative inline-flex flex-none items-center gap-1 self-start pt-px whitespace-nowrap"
                   :class="
                     entry.row.shot.state === 'kept'
                       ? 'caption-strong text-keep'
@@ -740,6 +724,10 @@ const DOWN = 'body text-error-ink flex items-start gap-1.5 px-2 pt-1 pb-1.5'
                     v-if="stateOf(entry.row.shot).glyph"
                     :name="stateOf(entry.row.shot).glyph!"
                   />{{ stateOf(entry.row.shot).word }}
+                  <!-- As the tile's name has it. Who opens the shot sees it there in full. -->
+                  <span v-if="entry.row.shot.edited_pictures?.problem" class="sr-only">{{
+                    entry.row.shot.edited_pictures.problem.message
+                  }}</span>
                 </span>
               </template>
               <span v-else-if="entry.row.kind === 'doc'" class="grid min-w-0 gap-0.5">

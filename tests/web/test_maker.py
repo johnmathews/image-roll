@@ -40,12 +40,13 @@ def test_what_somebody_waits_for_comes_first_and_then_what_was_asked_for_last() 
             ("tile 1", Hurry.ON_THE_SHEET),
             ("tile 2", Hurry.ON_THE_SHEET),
             ("opened", Hurry.OPENED),
+            ("found", Hurry.IN_A_SEARCH),
         )
     ]
     bench.go.set()
     for each in asked:
         each.result(SOON)
-    assert bench.made == ["first", "opened", "tile 2", "tile 1", "saved"]
+    assert bench.made == ["first", "opened", "tile 2", "tile 1", "found", "saved"]
 
 
 def test_one_asked_for_twice_is_made_once_and_as_soon_as_the_more_urgent_wants() -> None:
@@ -105,6 +106,7 @@ def test_what_nobody_asks_for_any_more_sinks_behind_the_rest_and_is_made(
         bench.maker.ask("left open", "o", bench.work("left open"), Hurry.OPENED),
         bench.maker.ask("scrolled away", "s", bench.work("scrolled away"), Hurry.ON_THE_SHEET),
         bench.maker.ask("in view", "v", bench.work("in view"), Hurry.ON_THE_SHEET),
+        bench.maker.ask("found", "f", bench.work("found"), Hurry.IN_A_SEARCH),
         bench.maker.ask("saved", "a", bench.work("saved"), Hurry.AHEAD),
     ]
     clock[0] = WANTED_FOR + 1
@@ -112,7 +114,7 @@ def test_what_nobody_asks_for_any_more_sinks_behind_the_rest_and_is_made(
     bench.go.set()
     for each in asked:
         each.result(SOON)
-    assert bench.made == ["first", "in view", "saved", "scrolled away", "left open"]
+    assert bench.made == ["first", "in view", "saved", "found", "scrolled away", "left open"]
 
 
 def test_an_opened_photo_that_was_closed_is_one_of_the_sheet_again(

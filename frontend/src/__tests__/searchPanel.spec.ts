@@ -302,6 +302,24 @@ describe('the search panel', () => {
     expect(wrapper.emitted('update:open')).toEqual([[false]])
   })
 
+  it('says to a screen reader why a photo is shown without its edit', async () => {
+    const message = "DEMO0005 is shown without its edit: its preset doesn't fit this photo."
+    const at = (size: string) => `/api/shots/5/preview?size=${size}&edit=0123456789abcdef`
+    const problem = { code: 'preset_missing' as const, message, hint: 'Choose another.' }
+    const edited_pictures = { thumb_url: at('thumb'), preview_url: at('preview'), problem }
+    fake.searchShots.mockResolvedValue(
+      found({ shots: [shot({ edited_pictures }), shot({ id: 6 })] }),
+    )
+    await openPanel()
+    await type('blurry')
+    await pause()
+    await flushPromises()
+    const [first, second] = options()
+    expect(first!.textContent).toContain(message)
+    expect(first!.querySelector('.sr-only')!.textContent).toBe(message)
+    expect(second!.querySelector('.sr-only')).toBeNull()
+  })
+
   it('reads the prefix: the label follows, and file: asks for no passage', async () => {
     await openPanel()
     await type('file: blurry')
