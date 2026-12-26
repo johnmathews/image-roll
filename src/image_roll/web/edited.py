@@ -45,7 +45,8 @@ from image_roll.catalogue.models import (
 )
 from image_roll.catalogue.store import Catalogue, UnknownShotError
 from image_roll.config import Settings
-from image_roll.presets.fitted import Fitted
+from image_roll.presets.errors import LutsNotReadError
+from image_roll.presets.fitted import Luts
 from image_roll.preview_cache import through_a_link
 from image_roll.web.edits import fits, frame_of_shot, reduced_of
 from image_roll.web.errors import ApiError
@@ -119,7 +120,7 @@ class _Reads:
     def __init__(self, settings: Settings, catalogue: Catalogue) -> None:
         self._settings, self._catalogue = settings, catalogue
         self._looks: Mapping[str, Look] | None = None
-        self._luts: dict[tuple[str | None, ...], dict[str | None, Fitted]] = {}
+        self._luts: dict[tuple[str | None, ...], Luts | LutsNotReadError] = {}
 
     def look(self, preset: str | None) -> Look:
         if preset is None:
@@ -128,11 +129,17 @@ class _Reads:
             self._looks = self._catalogue.preset_looks()
         return self._looks.get(preset, NO_LOOK)
 
-    def luts(self, shot: Shot, raw: FileRecord) -> dict[str | None, Fitted]:
+    def luts(self, shot: Shot, raw: FileRecord) -> Luts:
         camera = (raw.metadata.make, raw.metadata.model, shot.make, shot.model)
         if camera not in self._luts:
-            self._luts[camera] = fits(self._settings, shot, raw)
-        return self._luts[camera]
+            try:
+                self._luts[camera] = fits(self._settings, shot, raw)
+            except LutsNotReadError as error:
+                self._luts[camera] = error
+        found = self._luts[camera]
+        if isinstance(found, LutsNotReadError):
+            raise found
+        return found
 
 
 class EditedPictures:
@@ -159,14 +166,15 @@ class EditedPictures:
             found = originals(shot.shape, files)
             if found is None or found.owner.sha256 not in edits:
                 return None
-            return _json(shot, self._find(reads, roll, shot, found, edits[found.owner.sha256]))
+            edit = edits[found.owner.sha256]
+            return _json(shot, _told(shot, lambda: self._find(reads, roll, shot, found, edit)))
 
         return of_shot
 
     def of_shot(self, catalogue: Catalogue, shot: Shot) -> Json | None:
         """The shot's ``edited_pictures``, or ``None`` without an edit or without a picture."""
         roll = catalogue.get_roll_by_id(shot.roll_id)
-        found = self._current(catalogue, roll, shot)
+        found = _told(shot, lambda: self._current(catalogue, roll, shot))
         return None if found is None else _json(shot, found)
 
     def after_a_change(self, catalogue: Catalogue, shot: Shot) -> Json | None:
@@ -176,7 +184,7 @@ class EditedPictures:
         pictures of the old one go.
         """
         roll = catalogue.get_roll_by_id(shot.roll_id)
-        found = self._current(catalogue, roll, shot)
+        found = _told(shot, lambda: self._current(catalogue, roll, shot))
         if isinstance(found, Wanted):
             if not found.file(self._settings, ProxySize.THUMBNAIL).is_file():
                 self._ask(shot.id, found, Hurry.AHEAD)
@@ -248,7 +256,10 @@ class EditedPictures:
     # --- which picture -----------------------------------------------------------------------
 
     def _current(self, catalogue: Catalogue, roll: Roll, shot: Shot) -> Wanted | Problem | None:
-        """What the shot has now. ``None`` without an edit, and without any picture to show."""
+        """What the shot has now. ``None`` without an edit, and without any picture to show.
+
+        Raises ``LutsNotReadError`` when the disk does not give the LUTs. Whoever asks for the
+        picture asks again then: the plain look would pass for the photo's own."""
         files = catalogue.list_files(shot_id=shot.id)
         found = originals(shot.shape, files)
         if found is None or all(each.stage in _DISCARDED for each in files):
@@ -310,7 +321,16 @@ class EditedPictures:
                     version,
                 )
             luts = reads.luts(shot, read)
-            if edit.preset is not None and edit.preset not in luts:
+            damaged = luts.problem(edit.preset)
+            if damaged is not None:
+                which = "without a preset" if edit.preset is None else f"of {edit.preset!r}"
+                return Problem(
+                    Code.DAMAGED,
+                    f"{shown}: the LUT for the look {which} is damaged on the server ({damaged}).",
+                    f"{_KEPT} Run the preset check again on the server.",
+                    f"{version} {damaged}",
+                )
+            if edit.preset is not None and edit.preset not in luts.fitted:
                 return Problem(
                     Code.PRESET_MISSING,
                     f"{shown}: its preset {edit.preset!r} doesn't fit this photo any more.",
@@ -325,7 +345,7 @@ class EditedPictures:
                 reduced.measured,
                 reduced.camera,
                 None if reduced.camera is None else stamp_of(reduced.camera),
-                luts.get(edit.preset),
+                luts.fitted.get(edit.preset),
                 reads.look(edit.preset),
             )
             if source.lined_up is not None and source.camera_stamp is None:
@@ -377,6 +397,8 @@ class EditedPictures:
                 now = self._current(catalogue, catalogue.get_roll_by_id(shot.roll_id), shot)
             except UnknownShotError:
                 now = None
+            except LutsNotReadError:
+                return  # Nobody knows whether it is still wanted. The next change drops it if not.
         if not isinstance(now, Wanted) or now.key != wanted.key:
             drop(self._settings, wanted)
 
@@ -388,6 +410,21 @@ class EditedPictures:
             return failure.code
         self._failed.pop(wanted.key, None)
         return None
+
+
+def _told[Found](shot: Shot, find: Callable[[], Found]) -> Found | Problem:
+    """What a page is told, also while the disk does not give the LUTs: the page has more to show
+    than this photo."""
+    try:
+        return find()
+    except LutsNotReadError as error:
+        return Problem(
+            Code.NOT_MADE,
+            f"{shot.key.rsplit('/', 1)[-1]} is shown without its edit: the server's disk did not "
+            f"give the LUTs of the presets ({error.why}).",
+            f"{_KEPT} Check that the photos dataset is mounted, then load the page again. {_LOG}",
+            f"{shot.id} luts",
+        )
 
 
 def _photo(wanted: Wanted) -> str:

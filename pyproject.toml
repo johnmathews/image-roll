@@ -15,6 +15,7 @@ dependencies = [
     "pillow-heif>=1.9",
     "rawpy>=0.28",
     "tifffile>=2026.12.12",
+    "tzdata>=2026.6",
     "uvicorn>=0.56",
 ]
 

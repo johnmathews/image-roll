@@ -7,7 +7,7 @@ from pathlib import PurePosixPath
 
 import image_roll.cli
 from image_roll.config import Settings
-from image_roll.render.queue import Queue
+from image_roll.render.queue import WAKE, Queue
 from tests.deploy.test_render_script import SCRIPT
 from tests.deploy.test_sweep_units import UNITS, unit
 
@@ -18,13 +18,16 @@ PATH = UNITS / "image-roll-render-queue.path"
 def test_the_path_unit_sees_what_the_app_writes(settings: Settings) -> None:
     queue = Queue(settings)
     queue.ask("2026-12-01_test_01", "1" * 64)
-    [written] = queue.folder.glob("*.request")
+    queue.wake()
+    written = [*queue.folder.glob("*.request"), queue.folder / WAKE]
 
-    glob = PurePosixPath(unit(PATH)["Path"]["PathExistsGlob"])
-    assert glob.parent.name == queue.folder.name
-    assert PurePosixPath(written.name).match(glob.name)
-    assert unit(PATH)["Path"]["Unit"] == SERVICE.name
-    assert unit(PATH)["Install"]["WantedBy"] == "multi-user.target"
+    lines = [line.partition("=") for line in PATH.read_text(encoding="utf-8").splitlines()]
+    globs = [PurePosixPath(value) for name, _, value in lines if name == "PathExistsGlob"]
+    for path, glob in zip(written, globs, strict=True):
+        assert path.exists() and glob.parent.name == queue.folder.name
+        assert PurePosixPath(path.name).match(glob.name)
+    assert ["Unit", "=", SERVICE.name] in [list(line) for line in lines]
+    assert ["WantedBy", "=", "multi-user.target"] in [list(line) for line in lines]
 
 
 def test_the_service_works_off_the_queue_and_nothing_else() -> None:

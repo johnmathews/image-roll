@@ -28,8 +28,8 @@ from image_roll.catalogue.look import Look
 from image_roll.catalogue.models import FileKind, FileMetadata, FileRecord, ShotShape
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
-from image_roll.lut.matching import Camera
-from image_roll.presets.fitted import Fitted, fitted_to
+from image_roll.lut.matching import Camera, record_path
+from image_roll.presets.fitted import Luts, look_up
 from image_roll.preview_cache import EDITED, drop_files
 from image_roll.promote.promote import promote_roll
 from image_roll.render.reduced import measured_file, reduced_file, write_reduced
@@ -229,9 +229,9 @@ def test_a_roll_reads_the_looks_and_the_luts_once(
     # A picture that is made looks too, once it is there.
     until("the pictures", lambda: len(pictures_in(dataset)) == 6)
     asked = list[str]()
-    luts, looks = fitted_to, Catalogue.preset_looks
+    luts, looks = look_up, Catalogue.preset_looks
 
-    def counted_luts(settings: Settings, camera: Camera) -> dict[str | None, Fitted]:
+    def counted_luts(settings: Settings, camera: Camera) -> Luts:
         asked.append("luts")
         return luts(settings, camera)
 
@@ -240,7 +240,7 @@ def test_a_roll_reads_the_looks_and_the_luts_once(
         return looks(self)
 
     sleep(0.2)
-    monkeypatch.setattr(edits, "fitted_to", counted_luts)
+    monkeypatch.setattr(edits, "look_up", counted_luts)
     monkeypatch.setattr(Catalogue, "preset_looks", counted_looks)
     told_of = [
         shot["edited_pictures"]["problem"]
@@ -357,6 +357,40 @@ def test_a_preset_that_is_gone(
     shutil.rmtree(dataset.previews.parent / "preset-check" / "luts")
     problem = problem_of(client, both, "preset_missing")
     assert "'Warm' doesn't fit this photo any more" in problem["message"]
+
+
+def test_a_disk_that_does_not_give_the_luts_is_asked_again(
+    client: TestClient, dataset: Settings, both: int, tmp_path: Path
+) -> None:
+    """Never the plain look without a word, and no page goes down."""
+    raw_ready(dataset, both, tmp_path)
+    leave_lut(dataset, None, lut_of(3))
+    folder = dataset.previews.parent / "preset-check" / "luts"
+    mode = folder.stat().st_mode
+    folder.chmod(0)
+    try:
+        pictures = saved(client, both, BRIGHT)["edited_pictures"]
+        assert pictures["problem"]["code"] == "not_made"
+        assert told(client, both) == pictures
+        sheet(client, dataset)
+        error_of(get(client, pictures["thumb_url"]), 503, "luts_not_read")
+    finally:
+        folder.chmod(mode)
+    assert "x-edit-problem" not in get(client, pictures["thumb_url"]).headers
+    assert told(client, both)["problem"] is None
+
+
+@pytest.mark.parametrize("gone", [False, True])
+@pytest.mark.parametrize("preset", [None, "Warm"])
+def test_a_damaged_lut_is_told_and_not_left_out(
+    client: TestClient, dataset: Settings, both: int, tmp_path: Path, preset: str | None, gone: bool
+) -> None:
+    raw_ready(dataset, both, tmp_path)
+    cube = leave_lut(dataset, preset, lut_of(3))
+    saved(client, both, {**BRIGHT, "preset": preset})
+    record_path(cube).unlink() if gone else cube.write_bytes(b"another")
+    problem = problem_of(client, both, "damaged")
+    assert "LUT" in problem["message"] and "preset check" in problem["hint"]
 
 
 def test_a_damaged_file_is_found_while_the_picture_is_made(

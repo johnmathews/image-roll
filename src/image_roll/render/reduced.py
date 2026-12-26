@@ -197,14 +197,20 @@ def write_reduced_apart(render: Path, target: Path, camera: Path | None) -> None
 
 
 def _apart(work: Callable[..., None], *arguments: object) -> None:
+    in_own_process(work, *arguments)
+
+
+def in_own_process[T](work: Callable[..., T], *arguments: object) -> T:
+    """What ``work`` gives, or raises, in a process of its own. Raises
+    :class:`~image_roll.render.errors.FileNotRenderedError` when that process is ended."""
     # Started afresh: a copy of this process would hold its locks too.
     fresh = multiprocessing.get_context("spawn")
     with ProcessPoolExecutor(max_workers=1, mp_context=fresh) as apart:
         try:
-            apart.submit(work, *arguments).result()
+            return apart.submit(work, *arguments).result()
         except BrokenProcessPool as error:
             raise FileNotRenderedError(
-                "the reduced picture was not made: the process that makes it was ended, most "
+                "the picture was not made: the process that makes it was ended, most "
                 "likely because it ran out of memory",
                 why=Why.MEMORY,
             ) from error

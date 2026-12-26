@@ -1,6 +1,6 @@
 # Promote, upload and retention
 
-**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-16 ([promote](../tests/promote/), [upload](../tests/upload/) and [retention](../tests/retention/) tests, against a fake immich-go, a fake Immich over local HTTP and one local disk; the checksum check has not met a real Immich, and the sweep has deleted no real photo yet). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`, `src/image_roll/retention/`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-16 ([promote](../tests/promote/), [upload](../tests/upload/) and [retention](../tests/retention/) tests, against a fake immich-go, a fake Immich over local HTTP and one local disk; the checksum check has not met a real Immich, and the sweep has deleted no real photo yet). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`, `src/image_roll/retention/`, `src/image_roll/finished/`.
 
 > Purpose
 >
@@ -8,7 +8,8 @@
 > is closed, and loses the files it did not keep 14 days later: what `image-roll promote`,
 > `image-roll upload`, `image-roll archive`, `image-roll close` and `image-roll sweep` do step by
 > step, the marker files they leave, how each recovers from a crash, and what no test has shown
-> yet. §16 covers `image-roll remove-roll`, which backs a roll out before approval. Written for the operator and for an engineer changing
+> yet. §16 covers `image-roll remove-roll`, which backs a roll out before approval, and §17 the finished
+> photos of edits. Written for the operator and for an engineer changing
 > either command. The reasons are in [ADR-0003](adr/0003-stage-changes-go-through-the-catalogue.md),
 > [ADR-0006](adr/0006-an-upload-succeeds-only-with-a-clean-log.md), which
 > [ADR-0009](adr/0009-the-uploaded-marker-proves-an-upload.md) and
@@ -39,7 +40,7 @@ Promote runs on a roll in state `ingested` or `analysed`. The review app's appro
 3. It sorts the shots. A shot marked keep is kept. Every other shot is not kept: an undecided shot, and a shot that holds a `reject` from a release before [ADR-0013](adr/0013-keep-or-nothing.md). `--keep-all` keeps every shot whatever its decision. A roll with no kept shot stops here unless `--keep-nothing` confirms it (§2.2).
 4. It copies every file of every kept shot, sidecars and unknown file types included, from `00_inbox/<roll>/` to `20_outbox/.staging/<roll>/`, keeping relative paths and modification times. The copies are writable.
 5. It checks each source file against the catalogue's SHA-256 while copying, then reads each copy back and checks it again. A source file that is missing or no longer matches stops the promote with an error that names the file. The staging folder is removed, nothing reaches the outbox and the roll stays under review.
-6. It logs a `promote_approving` event that holds `keep_all`, `keep_nothing` and the rule for an undecided shot (`"undecided": "not_kept"`), then sets the roll to `approved`. From here decisions are frozen: the catalogue refuses a decision on an approved roll.
+6. It logs a `promote_approving` event that holds `keep_all`, `keep_nothing` and the rule for an undecided shot (`"undecided": "not_kept"`), and sets the roll to `approved`, both in one transaction. From here decisions are frozen: the catalogue refuses a decision on an approved roll.
 7. It reads the decisions again. The review app stays in use while the copy runs, so a decision can change after step 3. When the kept shots are not the ones it copied, it removes the staging folder and copies again from the frozen decisions. Then it writes the stars of the rated keepers into the staging folder as XMP sidecars (§2.3). The stars are frozen with the decisions.
 8. It renames the staging folder to `20_outbox/<roll>/` in one step.
 9. It checks the outbox folder against the frozen decisions. Every file of every kept shot must be there, and every sidecar of §2.3 with the bytes promote writes, and no file of a shot that is not kept may be. Otherwise it stops and writes no `READY` (§4).
@@ -270,7 +271,7 @@ Every stage and roll-state change is a `stage_changed` or `roll_state_changed` e
 | Action | Actor | Detail |
 | --- | --- | --- |
 | `promote_restarted` | `promote` | which leftover folders were cleared: `staging`, `outbox` or both |
-| `promote_approving` | `promote` | `keep_all`, `keep_nothing` and `"undecided": "not_kept"`. An event of a release before ADR-0013 holds `keep_all` and `reject_all` and no `undecided` (§4). Logged just before the roll is set to `approved`. A run that finishes the promote reads it |
+| `promote_approving` | `promote` | `keep_all`, `keep_nothing` and `"undecided": "not_kept"`. An event of a release before ADR-0013 holds `keep_all` and `reject_all` and no `undecided` (§4). Logged in the transaction that sets the roll to `approved`, so an approval that stopped leaves none. A run that finishes the promote reads it |
 | `roll_promoted` | `promote` | `shots_promoted`, `shots_not_kept`, `files`, `keep_all`, the outbox path, `sidecars_written` (how many sidecars of §2.3 the folder holds) and `stars_not_sent` (the keys of the rated keepers that hold an XMP of their own, §2.3 item 4) |
 | `nothing_to_upload` | `promote` | `shots_not_kept`, and `keep_nothing`, which is always true: the roll was closed on a confirmation (§2.2) |
 | `upload_started` | `upload` | the log path, whether it is a retry |
@@ -666,3 +667,105 @@ report(result), summary(result)  # the lines the command prints, and its last li
    2. discard them: `chmod -R u+w <root>/00_inbox/<roll> && rm -r <root>/00_inbox/<roll>`.
 6. The card can be ingested again too: a removed roll's files are not known to ingest. The new roll gets the next free name of its day. After either ingest the old folder is a second copy, to be discarded by hand.
 7. A roll whose folder is already gone is removed all the same, and the command says no folder is left.
+
+## 17. The finished photos
+
+[ADR-0048](adr/0048-a-finished-photo-is-frozen-at-approval.md) has the reasons. The tests are in `tests/finished/`, on a stand-in for darktable and a fake Immich that keeps what it is sent. It has not met a real Immich or run on the guest. A kept shot with an edit that changes something gets one more photo in Immich: a JPEG at full size, on top of the stack with its originals. The originals go as in §2 to §14 and never wait for it.
+
+### 17.1 The states
+
+Each photo is one row in the catalogue, written in the transaction that approves its roll. Each change of state is an event in the same transaction.
+
+**When the approval stops.** The approval reads the LUTs for the edits of the shots it keeps, and nothing for any other shot. When the disk does not give them, nobody knows what the photos look like: nothing is approved, and the error says which file or folder failed. The roll's page says it before (`cannot_be_finished`, [api.md](api.md) §4.22). Approve the roll again once the disk works. A LUT that is absent or damaged stops nothing: its photos are frozen as `failed` (§17.2), and the originals go to Immich.
+
+| State | Means | On disk | What comes next |
+| --- | --- | --- | --- |
+| `waiting` | frozen, and not made. Until the roll is closed nothing starts on it | nothing that counts. A file without a recorded SHA-1 is made again | the render queue's unit makes it: `made` or `failed` |
+| `made` | the JPEG is whole, and its SHA-1 is recorded. Immich may have it already | `10_cull/previews/finished-v1/<photo id>.jpg` | the upload's service sends it: `in_immich` or `failed`. When the file has gone and Immich lacks it: `waiting` |
+| `in_immich` | Immich holds these bytes, with the roll's tag, on top of the stack | nothing. The next run removes a file that a kill left | nothing. This is the end |
+| `failed` | with a kind (§17.2), a sentence and the number of tries | the JPEG, when only the sending failed | a kind that may pass is tried again by itself. For the others: `image-roll finish <roll> --retry` |
+
+A retry goes back to `made` when a SHA-1 is recorded, and to `waiting` otherwise. Retiring a roll (§15) changes no row and removes no file of this section.
+
+### 17.2 Why one failed
+
+The pauses are 15 minutes, 1 hour, 4 hours, and then a day each time. **Immich as a whole** is another matter: it is away, or refuses the key or lacks a permission (HTTP 401 and 403). That counts as no try of the photo and starts no pause. The first run that finds Immich again sends every photo, however long it was away. **An error of Immich's own (HTTP 5xx)** can be either. It is about the photo, and starts its pauses, when Immich answered the photo's earlier requests of that run and one of these holds: another photo went in before it in the run, no other photo is due, or the photo has had a pause before. Otherwise it is about Immich. Only the first failure of the same kind and words is an event.
+
+Nothing is made or sent in the quiet hours, from midnight to 09:00 by the clock of `IMAGE_ROLL_TIME_ZONE` ([development.md](development.md) §3). The clock is looked at before each photo, so one that has started is the last.
+
+| Kind | Is | Tried again by itself |
+| --- | --- | --- |
+| `program` | darktable or exiftool is missing, does not run, or is another version | yes |
+| `no_room` | the disk is too full | yes |
+| `disk` | a file or folder cannot be used: most often the dataset is not mounted | yes |
+| `memory` | the process was ended for lack of memory | yes |
+| `no_answer` | Immich did not answer, or with an error of its own | yes, with the next run. After its pause when it is about this photo |
+| `refused` | Immich refused: the key lacks a permission, or the quota is full | yes. For the key, with the next run |
+| `unknown` | anything else, a photo whose run was killed three times included | yes |
+| `preset_gone` | the preset's LUT was not there at approval | no, and `--retry` does not help: nothing was frozen to make it from. `--with-new-recipe` does, once the preset has a LUT |
+| `preset_damaged` | the LUT or its record was there at approval, and was damaged. Without a preset it can be the LUT of `no-preset`. One of the two files alone is damage too. A LUT whose record is gone or can't be read may be any preset's, so it counts for each look that has no whole one. An older whole LUT of the preset does not stand in, for it has another look | as `preset_gone`: run the preset check first, which makes the LUT anew |
+| `original` | the original in `library/` is gone, or its content is not what its checksum says | no |
+| `no_picture` | darktable or the decoder makes no picture of this file, or what the catalogue holds for the photo is damaged. The other photos go on | no |
+| `recipe` | this release has another recipe than the one that was approved | no, and only `--with-new-recipe` helps (§17.7) |
+| `in_trash` | the owner put the finished photo in Immich's trash before its stack was made | no |
+
+### 17.3 Sending one, and a kill at each step
+
+| Step | A kill after it leaves | The next run |
+| --- | --- | --- |
+| 1. ask Immich by SHA-1 for the finished photo and the shot's originals | nothing new | asks again |
+| 2. upload, unless Immich has it. The request names the SHA-1 | the photo in Immich, alone | finds it by its SHA-1 and sends nothing |
+| 3. put the tag on it | the photo with its tag | Immich answers `duplicate`, which counts as done |
+| 4. look at each original, then make the stack, unless it is right already | the whole stack | finds the finished photo as the cover of all of them |
+| 5. ask by SHA-1 again, then record `in_immich` | the file on disk | removes the file |
+
+1. **Which originals.** The shot's RAW, JPG and HEIC files. A sidecar is no asset, and a Live Photo's video is a hidden part of its still.
+2. **An original that is not there** (left out, in the trash, deleted, or in Immich's locked folder) stays out of the stack. With none left there is no stack, and the photo is `in_immich` by itself. The event says which were left out.
+3. **An original that changes meanwhile** makes Immich refuse the whole stack. The next try looks again.
+4. **When Immich does not answer or refuses the key,** the run stops there. The photos behind the first one stay `made`, and go with the first run that finds Immich. One that failed goes after those that did not, so a photo that Immich can't take each time holds up no other. That one gets pauses of its own (§17.2).
+5. **A roll goes first.** Before each photo the run looks for a `READY` in the outbox and ends when there is one. systemd then starts the service again, for that roll. So the originals wait for one photo at most, plus the start of the service. Measured on 2026-12-26 on a Mac, with 40 photos of 12 MB and a stand-in for Immich that takes 50 ms for each request: one photo takes 0.6 s, and a roll approved half a second after the start waited 0.05 s. It waited 22 s when all 40 went first. How long a real Immich takes for a photo is not measured.
+6. **No redirect is followed,** so the key never goes to another host. A key with a line break, or another character that no key has, is refused before a request, in words that do not show it.
+7. **The exit code of `image-roll upload`** is that of its rolls. A finished photo that failed changes nothing in it.
+
+### 17.4 What Immich does with a stack
+
+Read in the server's source at the tag v3.4.3, not tried on a server.
+
+1. **The first asset of the request is the cover** ([`stack.repository.ts`](https://github.com/immich-app/immich/blob/v3.4.3/server/src/repositories/stack.repository.ts#L104-L108), lines 104 to 108).
+2. **A stack whose cover is in the request is merged whole:** its other assets join, and the old stack is deleted (lines 66 to 102 and 110 to 117).
+3. **A stack whose cover is not in the request stays,** and loses the assets that are (lines 110 to 117). It can be left with one photo. So the request names that cover too.
+4. **One asset that the key's user may not change refuses the request** ([`stack.service.ts`](https://github.com/immich-app/immich/blob/v3.4.3/server/src/services/stack.service.ts#L21-L24), line 22). That is a deleted one, or one in the locked folder.
+
+5. **A finished photo in the trash hides its originals** from the timeline until the trash is emptied, for the timeline shows only the cover of a stack ([`asset.repository.ts`](https://github.com/immich-app/immich/blob/v3.4.3/server/src/repositories/asset.repository.ts#L783-L788), lines 783 to 788). Emptying it gives the stack another cover. To see them sooner, restore the finished photo. To be rid of it, take the stack apart first, then delete it.
+
+The key needs `asset.upload`, `asset.read`, `tag.create`, `tag.asset` and `stack.create`. immich-go asks for these five too.
+
+### 17.5 Memory and time
+
+Measured on 2026-12-26 on a Mac with 2 threads, on made-up pictures, after darktable has ended. The limit of the unit is 2200 MB.
+
+| Picture | The most memory, whole | In strips | Time, a crop alone | Time, a turn |
+| --- | --- | --- | --- | --- |
+| 40 megapixels | 1017 MB | 906 MB | 4 s | 12 s |
+| 102 megapixels | 2170 MB | 1725 MB | 11 s | 32 s |
+
+So the photo is made in strips of 512 rows: the tones in place, and the shape straight to 8 bits. The tests compare it with one go, on a picture whose strips end inside the crop, turned and not: every pixel is the same. It has not run on the guest.
+
+**Links and disks.** The cache never makes a link, so a finished photo is neither written nor removed through one: it fails as `disk`. An error of a disk is not taken for a file that is gone or damaged, so it is tried again after its pause.
+
+### 17.6 The file
+
+1. **The picture** is the Edit view's, at full size: the same steps in the same order ([edit.md](edit.md)), held to the cases that the browser's drawing is held to. The darkest and the lightest tones, for the black and the white point, are those of the reduced picture, as the Edit view had them.
+2. **The form:** JPEG, quality 95, whole colours, sRGB with its profile, upright.
+3. **Its name** is `edited-` and the original's, with `.jpg`. The word comes first, because immich-go and ingest pair files by how a name starts. On the server's disk it has its number as its name, so two shots called alike do not meet.
+4. **The tags come from a fixed list:** the time, camera, lens, exposure, place, artist and copyright of the original, and the shot's stars. No preview, no thumbnail and no maker notes.
+5. **The capture time is the original's as Immich reads it.** Immich takes the first tag there is of `SubSecDateTimeOriginal`, `SubSecCreateDate`, `DateTimeOriginal`, `CreationDate`, `CreateDate` and six more ([`metadata.service.ts`](https://github.com/immich-app/immich/blob/v3.4.3/server/src/services/metadata.service.ts#L44-L57), lines 44 to 57). A test reads both files in that order with exiftool. With another day, the stack would stand elsewhere in the timeline.
+6. **The time zone** is the original's own. When only the camera's notes have it, it comes from the catalogue, which has read it from one of the shot's files. When the catalogue has none either, the file has none. It is never guessed.
+
+### 17.7 The command
+
+`image-roll finish [<roll>]` says how the photos stand, with the reason of each that failed. It makes and sends nothing.
+
+1. **`image-roll finish <roll> --retry`** puts the failed photos of a roll back, and wakes the render queue. One that is made already goes with the next run of the upload, within 15 minutes. "Try again" in the app does the same ([api.md](api.md) §4.22).
+2. **`--retry --with-new-recipe`** also takes those that failed as `recipe`, `preset_gone` or `preset_damaged`. They get this release's recipe and the LUT that the preset has now, so they can look different from what was approved. The edit and the look stay. The event has both recipes and both LUTs.
+3. **Before a release with another recipe** is installed, `image-roll finish` must say that no photo waits for this one ([runbook.md](runbook.md) §3.1).

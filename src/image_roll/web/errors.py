@@ -34,6 +34,7 @@ from image_roll.catalogue.store import (
     UnknownShotError,
 )
 from image_roll.errors import ImageRollError
+from image_roll.presets.errors import LutsNotReadError
 from image_roll.promote.promote import OutboxConflictError, PromoteRunningError
 
 logger = logging.getLogger("image_roll.web")
@@ -91,6 +92,7 @@ _MAPPED: tuple[tuple[type[ImageRollError], int, str], ...] = (
     (InvalidEditError, 422, "edit_invalid"),
     (NoEditPossibleError, 422, "no_edit_possible"),
     (EditConflictError, 409, "edit_conflict"),
+    (LutsNotReadError, 503, "luts_not_read"),
 )
 
 

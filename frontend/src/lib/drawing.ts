@@ -24,6 +24,8 @@ export interface Drawing {
   /** How light the full render is and how far its tones spread, in stops. */
   tones: { light: number; spread: number }
   looks: DrawingLook[]
+  /** Which LUTs of this camera are damaged, in sentences to show. Null when none is. */
+  looks_problem: string | null
   /** Where the RAW lies in the shot's frame, or null with the reason when that can't be told. */
   place: { left: number; top: number; width: number; height: number } | null
   place_reason: { code: string; message: string } | null

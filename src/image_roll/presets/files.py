@@ -36,6 +36,8 @@ from image_roll.presets.errors import PresetCheckError
 from image_roll.presets.record import KindOff, Result, SpotOff
 
 _KEY = re.compile(r"[0-9a-f]{64}")
+#: The folder of a LUT that is being removed. The name keeps it from counting as one.
+_GOING = re.compile(rf"\.{_KEY.pattern}\.going")
 _OURS = re.compile(r"\.?([0-9a-f]{64})\.[a-z.0-9]+")
 #: The typical loss at the size that is judged is 0.3 to 0.5 (CIEDE2000), against 0.8 at quality
 #: 92 for a noisy photo. No channel is averaged. ``docs/presets.md`` §7.4 has the measurements.
@@ -227,6 +229,11 @@ def _write(path: Path, content: bytes) -> None:
         ) from error
 
 
+def lut_keys(settings: Settings) -> list[str]:
+    """The keys that a LUT's folder is there for. ``OSError`` when the disk does not say."""
+    return [path.name for path in luts_folder(settings).iterdir() if _KEY.fullmatch(path.name)]
+
+
 def drop_unused(settings: Settings, results: Collection[str], luts: Collection[str]) -> None:
     """Remove the results and LUTs with other keys. Anything else in there stays."""
     with suppress(OSError):
@@ -235,5 +242,12 @@ def drop_unused(settings: Settings, results: Collection[str], luts: Collection[s
             if named and named[1] not in results and not path.is_dir():
                 path.unlink(missing_ok=True)
         for path in list(luts_folder(settings).iterdir()):
-            if _KEY.fullmatch(path.name) and path.name not in luts and not path.is_symlink():
+            if path.is_symlink():
+                continue
+            if _GOING.fullmatch(path.name):  # of a run that was killed here
                 shutil.rmtree(path, ignore_errors=True)
+            elif _KEY.fullmatch(path.name) and path.name not in luts:
+                # Under another name first: half a LUT would count as a damaged one.
+                going = path.with_name(f".{path.name}.going")
+                with suppress(OSError):
+                    shutil.rmtree(path.rename(going), ignore_errors=True)

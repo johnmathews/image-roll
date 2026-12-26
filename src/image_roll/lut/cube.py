@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 from array import array
+from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
@@ -139,12 +140,17 @@ def write_cube(path: Path, lut: Lut, *, note: str = "") -> None:
     It is written beside its place and renamed, so no reader finds half a table. ``note`` is for
     whoever opens the file: a program passes over it.
     """
+    write_whole(path, cube_text(lut, note=note), failure=CubeError)
+
+
+def cube_text(lut: Lut, *, note: str = "") -> Iterable[str]:
+    """What :func:`write_cube` writes, in pieces."""
     remark = f"# {' '.join(note.split())}\n" if note else ""
     title = " ".join(lut.title.replace('"', "'").split())
     rows = lut.table.reshape(-1, 3).tolist()
     head = f'TITLE "{title}"\nLUT_3D_SIZE {lut.size}\n'
     nodes = (f"{red:.8f} {green:.8f} {blue:.8f}\n" for red, green, blue in rows)
-    write_whole(path, chain([remark, head], nodes), failure=CubeError)
+    return chain([remark, head], nodes)
 
 
 def _malformed(path: Path, problem: str) -> CubeError:

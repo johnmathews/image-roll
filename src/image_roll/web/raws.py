@@ -31,6 +31,8 @@ from image_roll.config import Settings
 from image_roll.edit.drawing import packed
 from image_roll.lut.errors import LutError
 from image_roll.lut.own_change import NO_CHANGE
+from image_roll.presets.errors import LutsNotReadError
+from image_roll.presets.fitted import Luts
 from image_roll.preview_cache import REDUCED_RAWS, inside
 from image_roll.progress.reader import read_progress
 from image_roll.progress.record import RunKind
@@ -210,9 +212,12 @@ def _drawing(settings: Settings, catalogue: Catalogue, raw: _Raw, measured: Meas
     """What a page needs to draw any edit of the photo by itself.
 
     Only for a RAW that is ready, for the LUTs are listed on the dataset. A page that waits asks
-    every second or two, and a page that has this asks no more.
+    every second or two, and a page that has this asks no more. When the disk does not give the
+    LUTs there is no answer (``LutsNotReadError``): the page would draw the plain look as if that
+    were the photo's own.
     """
-    luts, looks = fits(settings, raw.shot, raw.record), catalogue.preset_looks()
+    found, looks = fits(settings, raw.shot, raw.record), catalogue.preset_looks()
+    luts = found.fitted
 
     def entry(preset: str | None) -> Json:
         fitted = luts.get(preset)
@@ -231,9 +236,26 @@ def _drawing(settings: Settings, catalogue: Catalogue, raw: _Raw, measured: Meas
     return {
         "tones": asdict(measured.tones),
         "looks": [entry(preset) for preset in (None, *names_of(luts))],
+        "looks_problem": _looks_problem(found),
         "place": None if measured.place is None else asdict(measured.place),
         "place_reason": _place_reason(raw, measured),
     }
+
+
+def _looks_problem(luts: Luts) -> str | None:
+    """What a page can't draw because a LUT is damaged, in sentences it can show."""
+    said = []
+    plain = luts.problem(None)
+    if plain is not None:
+        said.append(f"The photo is drawn without the LUT for no preset, which is damaged: {plain}.")
+    left_out = names_of(luts.damaged)
+    if left_out:
+        said.append(f"The LUT of these presets is damaged: {', '.join(left_out)}.")
+    if luts.unnamed is not None and plain != luts.unnamed:
+        said.append(f"A LUT that can be any preset's is damaged: {luts.unnamed}.")
+    if not said:
+        return None
+    return " ".join([*said, "Run the preset check again on the server."])
 
 
 def _place_reason(raw: _Raw, measured: Measured) -> Json | None:
@@ -249,11 +271,14 @@ def _place_reason(raw: _Raw, measured: Measured) -> Json | None:
 
 def _lut(settings: Settings, raw: _Raw, key: str) -> bytes:
     """The LUT with this checksum, when the photo can still have it. Never another one."""
-    for fitted in fits(settings, raw.shot, raw.record).values():
+    for fitted in fits(settings, raw.shot, raw.record).fitted.values():
         if fitted.sha256 == key:
             try:
                 return packed(fitted.lut())
             except LutError as error:
+                cause = error.__cause__
+                if isinstance(cause, OSError) and not isinstance(cause, FileNotFoundError):
+                    raise LutsNotReadError(cause, fitted.cube) from error
                 raise ApiError(
                     404,
                     NO_LUT,

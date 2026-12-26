@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
 from image_roll.lut.cube import Lut, write_cube
-from image_roll.lut.errors import MatchError, PairError
+from image_roll.lut.errors import LutError, MatchError, PairError
 from image_roll.lut.fit import NODES, Coverage
 from image_roll.lut.matching import (
     Camera,
@@ -178,6 +180,59 @@ def test_a_lut_without_its_own_record_is_refused(
 
     with pytest.raises(MatchError, match=words):
         read_fitted(path)
+
+
+@pytest.mark.parametrize("before", [True, False])
+def test_a_lut_whose_writing_was_cut_short_is_the_old_the_new_or_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: bool
+) -> None:
+    """Wherever a kill comes, no LUT is left without a record that says what it is for."""
+    path = tmp_path / "a.cube"
+    steps, stop = 0, 1
+    real = {name: getattr(os, name) for name in ("replace", "unlink", "fsync")}
+
+    def counted(name: str) -> Callable[..., Any]:
+        def step(*args: Any, **kwargs: Any) -> Any:
+            nonlocal steps
+            steps += 1
+            if steps >= stop:  # Nothing cleans up behind a kill.
+                raise KeyboardInterrupt
+            return real[name](*args, **kwargs)
+
+        return step
+
+    left: list[str] = []
+    while True:
+        for each in tmp_path.iterdir():
+            each.unlink()
+        if before:
+            write_fitted(path, fitted_for(model="Old"))
+        steps = 0
+        with monkeypatch.context() as patch:
+            for name in real:
+                patch.setattr(os, name, counted(name))
+            try:
+                write_fitted(path, fitted_for(model="New", rule=None))
+                whole = True
+            except KeyboardInterrupt:
+                whole = False
+        if record_path(path).exists():
+            named = json.loads(record_path(path).read_text())["camera"]["model"]
+            try:
+                left.append(f"{read_fitted(path).camera.model}, whole")
+            except LutError:
+                left.append(f"{named}, damaged")
+        else:
+            left.append("a LUT alone" if path.exists() else "nothing")
+        if whole:
+            break
+        stop += 1
+    assert left[0] == ("Old, whole" if before else "nothing")
+    assert left[-1] == "New, whole"
+    assert set(left[1:-1]) <= {left[0], left[-1], "New, damaged"}
+    assert len(left) > 4
+    # The next one that is written whole leaves nothing else beside it.
+    assert sorted(each.name for each in tmp_path.iterdir()) == ["a.cube", "a.cube.json"]
 
 
 # --- finding the pairs ---------------------------------------------------------------------

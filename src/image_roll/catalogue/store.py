@@ -33,6 +33,9 @@ ADR-0042).
 The edit of a photo is a row by the checksum of the original it belongs to, so it outlives the
 roll: :meth:`Catalogue.edit_of` and :meth:`Catalogue.set_edit` (ADR-0046).
 
+The finished photos of those edits are frozen by :meth:`Catalogue.approve_roll`, in the transaction
+that approves the roll. Their rows outlive it too (ADR-0048).
+
 ``docs/catalogue.md`` describes the tables and the event log.
 """
 
@@ -42,10 +45,10 @@ import json
 import logging
 import math
 import sqlite3
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Container, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from types import TracebackType
 from typing import Any, Self
@@ -75,6 +78,17 @@ from image_roll.catalogue.edit import as_json as edit_as_json
 from image_roll.catalogue.edit import as_text as edit_as_text
 from image_roll.catalogue.edit import checked as checked_edit
 from image_roll.catalogue.edit import stored as stored_edit
+from image_roll.catalogue.finished import (
+    NEEDS_NEW_RECIPE,
+    NOT_READABLE,
+    PAUSES,
+    Fault,
+    FinishedPhoto,
+    Frozen,
+    PackedLut,
+    PhotoDraft,
+    PhotoState,
+)
 from image_roll.catalogue.look import (
     LEVELS,
     NO_LOOK,
@@ -132,6 +146,9 @@ PREFERENCE_CHANGED = "preference_changed"
 #: keeps one name for one thing.
 PRESET_LOOK_CHANGED = "preset_sliders_changed"
 EDIT_CHANGED = "edit_changed"
+#: A finished photo was frozen, or came to another state. It names its roll in the detail alone, for
+#: the roll's own events go when it retires.
+FINISHED_PHOTO_CHANGED = "finished_photo_changed"
 
 #: Actions only the store's own methods write. ``record_event`` refuses them, so an
 #: event with one of these names always stands for a change that really happened.
@@ -149,6 +166,7 @@ STATE_CHANGE_ACTIONS: frozenset[str] = frozenset(
         PREFERENCE_CHANGED,
         PRESET_LOOK_CHANGED,
         EDIT_CHANGED,
+        FINISHED_PHOTO_CHANGED,
     }
 )
 
@@ -236,6 +254,10 @@ class RollNotRemovableError(CatalogueError):
 
 class NoEditPossibleError(CatalogueError):
     """A shot that is a video, or has no RAW, JPG or HEIC."""
+
+
+class PhotoMovedOnError(CatalogueError):
+    """A finished photo is not in a state from which it can make this move."""
 
 
 class EditConflictError(CatalogueError):
@@ -633,7 +655,8 @@ class Catalogue:
         is returned unchanged and nothing is logged.
 
         ``CLOSED`` is refused here too: :meth:`close_roll` closes a roll, because
-        closing sets the roll's rejects aside in the same transaction.
+        closing sets the roll's rejects aside in the same transaction. Promote approves a
+        roll with :meth:`approve_roll`, which freezes its finished photos too.
         """
         _require_actor(actor)
         with self._transaction():
@@ -649,21 +672,39 @@ class Catalogue:
                     hint="This is a fault in the calling code: it should call "
                     "Catalogue.close_roll.",
                 )
-            if (roll.state, state) not in LEGAL_ROLL_MOVES:
-                onward = [
-                    new
-                    for new in RollState
-                    if new is not roll.state and (roll.state, new) in LEGAL_ROLL_MOVES
-                ]
-                raise IllegalRollMoveError(
-                    f"Couldn't move roll {roll.name!r} from '{roll.state}' to '{state}': the "
-                    "catalogue does not allow that move. Nothing was changed.",
-                    hint=f"From '{roll.state}' a roll can move to: {', '.join(onward)}."
-                    if onward
-                    else f"A roll that is '{roll.state}' has finished the pipeline.",
-                )
+            _check_roll_move(roll, state)
             self._set_roll_state(roll, state, actor)
         return replace(roll, state=state)
+
+    def approve_roll(
+        self,
+        roll_id: int,
+        photos: Callable[[Roll], Sequence[PhotoDraft]],
+        *,
+        actor: str,
+        event: tuple[str, Mapping[str, Any]] | None = None,
+    ) -> Roll:
+        """Approve a roll and freeze its finished photos, in one transaction (ADR-0048).
+
+        ``photos`` is called inside the transaction, so what it reads of this catalogue is what the
+        roll is approved with. It reads no file, for everybody else waits meanwhile. An exception
+        of it changes nothing. ``event`` is an action and its detail, logged before the approval as
+        :meth:`record_event` does it. A roll that is approved already is returned as it is.
+        """
+        _require_actor(actor)
+        if event is not None:
+            _require_recordable(event[0])
+        with self._transaction():
+            roll = self.get_roll_by_id(roll_id)
+            if roll.state is RollState.APPROVED:
+                return roll
+            _check_roll_move(roll, RollState.APPROVED)
+            if event is not None:
+                self._log(event[0], actor, roll_id=roll.id, detail=event[1])
+            for draft in photos(roll):
+                self._freeze(roll, draft, actor)
+            self._set_roll_state(roll, RollState.APPROVED, actor)
+        return replace(roll, state=RollState.APPROVED)
 
     def _set_roll_state(
         self, roll: Roll, state: RollState, actor: str, *, at: datetime | None = None
@@ -1953,7 +1994,7 @@ class Catalogue:
         actor: str,
         action: str,
         detail: Mapping[str, Any] | None = None,
-        presets: Collection[str] | None = None,
+        presets: Container[str] | None = None,
         always_record: bool = False,
     ) -> bool:
         """Save the shot's edit, or remove it with ``None``. Returns whether anything changed.
@@ -2018,7 +2059,7 @@ class Catalogue:
                 # A preset that is gone since stays with the edit that has it (ADR-0046).
                 kept = None if before is None else before.preset
                 chosen = None if wanted is None else wanted.preset
-                if presets is not None and chosen not in (None, kept, *presets):
+                if presets is not None and chosen not in (None, kept) and (chosen not in presets):
                     raise InvalidEditError(
                         f"Couldn't save the edit of shot {shot.id} ({shot.key}): there is no "
                         f"preset {quoted(chosen)} for the camera of this photo. Nothing was "
@@ -2081,6 +2122,291 @@ class Catalogue:
                 f"wrote the edit. It is the row {found.owner.sha256} of the table edits. "
                 "Restore the catalogue from its backup, or remove that row to start the edit anew.",
             ) from error
+
+    # --- the finished photos --------------------------------------------------------------------
+    #
+    # One row for each edited photo of an approved roll, by the names of its roll and its shot
+    # (ADR-0048, ``docs/catalogue.md`` §17). The row is the queue of the two halves that make the
+    # photo and send it. ``finished.py`` names the states.
+
+    def _freeze(self, roll: Roll, draft: PhotoDraft, actor: str) -> None:
+        """Write one photo and its event. The caller holds the transaction."""
+        if draft.lut is not None:
+            self._connection.execute(
+                "INSERT OR IGNORE INTO finished_luts (sha256, packed) VALUES (?, ?)",
+                (draft.lut.sha256, draft.lut.packed),
+            )
+        now = _now()
+        state = PhotoState.WAITING if draft.fault is None else PhotoState.FAILED
+        photo = self._insert(
+            "INSERT INTO finished_photos (roll, shot, name, frozen, lut_sha256, state, fault, "
+            "why, approved_at, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                roll.name,
+                draft.shot,
+                draft.name,
+                draft.frozen.as_text(),
+                None if draft.lut is None else draft.lut.sha256,
+                state.value,
+                None if draft.fault is None else draft.fault.value,
+                draft.why,
+                _timestamp(now),
+                _timestamp(now),
+            ),
+        )
+        detail = {"photo": photo, "roll": roll.name, "shot": draft.shot, "name": draft.name}
+        if draft.fault is not None:
+            detail |= {"fault": draft.fault.value, "why": draft.why}
+        self._log(FINISHED_PHOTO_CHANGED, actor, new=state.value, detail=detail, at=now)
+
+    def finished_photos(
+        self, roll: str | None = None, *, states: Collection[PhotoState] = frozenset(PhotoState)
+    ) -> list[FinishedPhoto]:
+        """The finished photos in these states, of the roll with this name or of all, in the order
+        of their approval. The roll need not be in the catalogue any more."""
+        marks = ", ".join("?" * len(states))
+        only, names = ("", []) if roll is None else (" AND roll = ?", [roll])
+        rows = self._select(
+            f"SELECT * FROM finished_photos WHERE state IN ({marks}){only} ORDER BY id",
+            [*states, *names],
+        )
+        return [_finished_photo(row) for row in rows]
+
+    def finished_photo(self, photo_id: int) -> FinishedPhoto:
+        """The finished photo with this id, which came from one of the other calls."""
+        [row] = self._select("SELECT * FROM finished_photos WHERE id = ?", (photo_id,))
+        return _finished_photo(row)
+
+    def finished_lut(self, sha256: str) -> PackedLut:
+        """A LUT that a finished photo names."""
+        [row] = self._select("SELECT * FROM finished_luts WHERE sha256 = ?", (sha256,))
+        return PackedLut(row["sha256"], row["packed"])
+
+    def due_photos(self, now: datetime, *, made: bool) -> list[FinishedPhoto]:
+        """The photos to make now, or with ``made`` those to send, the first approved first and
+        then those that failed, the last to fail last: one that fails each time holds up no other.
+
+        That is each one that waits for it, and each that failed at it and is to be tried again
+        by now. A photo of a roll that is not closed yet is not due: its originals go first.
+        """
+        rows = self._select(
+            "SELECT * FROM finished_photos WHERE (state = ? OR (state = 'failed' AND "
+            "next_try_at <= ? AND (sha1 IS NOT NULL) = ?)) AND roll NOT IN "
+            "(SELECT name FROM rolls WHERE state <> 'closed') ORDER BY next_try_at, id",
+            (
+                (PhotoState.MADE if made else PhotoState.WAITING).value,
+                _timestamp(_aware_utc(now)),
+                int(made),
+            ),
+        )
+        return [_finished_photo(row) for row in rows]
+
+    def library_copies(self, checksums: Iterable[str]) -> dict[str, PurePosixPath]:
+        """Where under ``library/`` the archived files with these ``sha256`` values are, those of
+        retired rolls included. One that is not archived gets no entry."""
+        wanted = sorted(set(checksums))
+        found: dict[str, PurePosixPath] = {}
+        for start in range(0, len(wanted), _CHUNK):
+            chunk = wanted[start : start + _CHUNK]
+            marks = ", ".join("?" * len(chunk))
+            rows = self._select(
+                "SELECT sha256, library_path FROM retired_files WHERE fate = 'archived' "
+                f"AND sha256 IN ({marks}) UNION ALL "
+                f"SELECT sha256, library_path FROM files WHERE stage = 'archived' "
+                f"AND sha256 IN ({marks})",
+                [*chunk, *chunk],
+            )
+            found.update((row["sha256"], PurePosixPath(row["library_path"])) for row in rows)
+        return found
+
+    def photo_started(self, photo_id: int) -> None:
+        """Note that the making of a photo starts, before it does, so that one that takes the whole
+        run down with it is found out. This is no change of its state."""
+        with self._transaction():
+            self._connection.execute(
+                "UPDATE finished_photos SET starts = starts + 1 WHERE id = ?", (photo_id,)
+            )
+
+    def note_sha1s(self, photo_id: int, sha1s: Mapping[str, str]) -> None:
+        """Keep the SHA-1 of originals, by their SHA-256, so that each is read once for it."""
+        with self._transaction():
+            known = {**self.finished_photo(photo_id).sha1s, **sha1s}
+            self._connection.execute(
+                "UPDATE finished_photos SET sha1s = ? WHERE id = ?", (json.dumps(known), photo_id)
+            )
+
+    def photo_made(self, photo_id: int, sha1: str, *, actor: str) -> FinishedPhoto:
+        """The photo's file is whole on the disk, with this SHA-1."""
+        return self._move_photo(
+            photo_id, PhotoState.MADE, actor, from_file=False, detail={"sha1": sha1}, sha1=sha1
+        )
+
+    def photo_in_immich(
+        self, photo_id: int, asset_id: str, *, actor: str, detail: Mapping[str, Any] | None = None
+    ) -> FinishedPhoto:
+        """Immich has the photo, on top of its stack. This is the last change of a photo."""
+        return self._move_photo(
+            photo_id,
+            PhotoState.IN_IMMICH,
+            actor,
+            from_file=True,
+            detail={"asset_id": asset_id, **(detail or {})},
+            asset_id=asset_id,
+        )
+
+    def photo_failed(
+        self,
+        photo_id: int,
+        fault: Fault,
+        why: str,
+        *,
+        now: datetime,
+        actor: str,
+        its_own: bool = True,
+    ) -> FinishedPhoto:
+        """Keep why a photo could not be made or sent, and when it is tried again.
+
+        A failure that is not ``its_own`` would have met any other photo: Immich is away, say. It
+        makes no pause of the photo longer, and the photo is due again with the next run. The same
+        one twice is no change, so an outage of a day writes one event.
+        """
+        with self._transaction():
+            photo = self.finished_photo(photo_id)
+            tries = photo.tries + 1 if its_own else photo.tries
+            pause = PAUSES[min(tries, len(PAUSES)) - 1] if its_own else timedelta()
+            again = _timestamp(_aware_utc(now) + pause) if fault.passes else None
+            if not its_own and (photo.fault, photo.why) == (fault, why):
+                self._connection.execute(
+                    "UPDATE finished_photos SET next_try_at = ? WHERE id = ?", (again, photo_id)
+                )
+                return self.finished_photo(photo_id)
+            return self._photo_moved(
+                photo_id,
+                PhotoState.FAILED,
+                actor,
+                detail={"fault": fault.value, "why": why, "next_try_at": again},
+                fault=fault.value,
+                why=why,
+                tries=tries,
+                next_try_at=again,
+            )
+
+    def photo_file_gone(self, photo_id: int, *, actor: str) -> FinishedPhoto:
+        """The photo's file has gone from the disk, and Immich lacks it: it is made again."""
+        return self._move_photo(
+            photo_id,
+            PhotoState.WAITING,
+            actor,
+            from_file=True,
+            detail={"why": "its file has gone from the disk"},
+            sha1=None,
+        )
+
+    def retry_photos(self, roll: str, *, recipe: str, actor: str) -> list[FinishedPhoto]:
+        """Put the roll's failed photos back to where they failed, and return them. Those that
+        another try can't help stay failed, for :meth:`refreeze_photo`. ``recipe`` is the identity
+        of the one that this release has."""
+        with self._transaction():
+            return [
+                self._photo_moved(
+                    photo.id,
+                    PhotoState.WAITING if photo.sha1 is None else PhotoState.MADE,
+                    actor,
+                    detail={"retry": True, "fault": photo.fault},
+                )
+                for photo in self.finished_photos(roll, states={PhotoState.FAILED})
+                if photo.helped_by_a_retry(recipe)
+            ]
+
+    def refreeze_photo(
+        self, photo_id: int, frozen: Frozen, lut: PackedLut | None, *, actor: str
+    ) -> FinishedPhoto:
+        """Let a person have a photo made that failed for its recipe or its preset, from another
+        recipe and LUT than it was approved with. The event has both."""
+        with self._transaction():
+            photo = self.finished_photo(photo_id)
+            if photo.fault not in NEEDS_NEW_RECIPE:
+                raise _moved_on(photo, "frozen anew")
+            if lut is not None:
+                self._connection.execute(
+                    "INSERT OR IGNORE INTO finished_luts (sha256, packed) VALUES (?, ?)",
+                    (lut.sha256, lut.packed),
+                )
+            given = None if lut is None else lut.sha256
+            return self._photo_moved(
+                photo_id,
+                PhotoState.WAITING,
+                actor,
+                detail={
+                    "retry": True,
+                    "fault": photo.fault,
+                    "recipe": [photo.frozen.recipe, frozen.recipe],
+                    "lut": [photo.lut_sha256, given],
+                },
+                frozen=frozen.as_text(),
+                lut_sha256=given,
+            )
+
+    def _move_photo(
+        self,
+        photo_id: int,
+        to: PhotoState,
+        actor: str,
+        *,
+        from_file: bool,
+        detail: Mapping[str, Any],
+        **columns: object,
+    ) -> FinishedPhoto:
+        """One change of state on its own. ``from_file`` says whether the photo has to have a file
+        with a SHA-1 before it, or has to have none."""
+        with self._transaction():
+            photo = self.finished_photo(photo_id)
+            if photo.state is PhotoState.IN_IMMICH or (photo.sha1 is not None) != from_file:
+                raise _moved_on(photo, f"set to '{to}'")
+            return self._photo_moved(photo_id, to, actor, detail=detail, **columns)
+
+    def _photo_moved(
+        self,
+        photo_id: int,
+        to: PhotoState,
+        actor: str,
+        *,
+        detail: Mapping[str, Any],
+        **columns: object,
+    ) -> FinishedPhoto:
+        """Write a photo's new state and its event. The caller holds the transaction."""
+        _require_actor(actor)
+        photo, now = self.finished_photo(photo_id), _now()
+        written: dict[str, object] = {
+            "state": to.value,
+            "fault": None,
+            "why": None,
+            "starts": 0,
+            "tries": 0,
+            "next_try_at": None,
+            "changed_at": _timestamp(now),
+            **columns,
+        }
+        self._connection.execute(
+            f"UPDATE finished_photos SET {', '.join(f'{name} = ?' for name in written)} "
+            "WHERE id = ?",
+            (*written.values(), photo_id),
+        )
+        self._log(
+            FINISHED_PHOTO_CHANGED,
+            actor,
+            old=photo.state.value,
+            new=to.value,
+            detail={
+                "photo": photo.id,
+                "roll": photo.roll,
+                "shot": photo.shot,
+                "name": photo.name,
+                **detail,
+            },
+            at=now,
+        )
+        return self.finished_photo(photo_id)
 
     # --- analysis --------------------------------------------------------------------------
     #
@@ -2353,6 +2679,22 @@ class Catalogue:
             hint=f"The newest rolls are: {', '.join(newest)}."
             if newest
             else "The catalogue has no rolls yet. Ingest a card or folder first.",
+        )
+
+
+def _check_roll_move(roll: Roll, state: RollState) -> None:
+    if (roll.state, state) not in LEGAL_ROLL_MOVES:
+        onward = [
+            new
+            for new in RollState
+            if new is not roll.state and (roll.state, new) in LEGAL_ROLL_MOVES
+        ]
+        raise IllegalRollMoveError(
+            f"Couldn't move roll {roll.name!r} from '{roll.state}' to '{state}': the "
+            "catalogue does not allow that move. Nothing was changed.",
+            hint=f"From '{roll.state}' a roll can move to: {', '.join(onward)}."
+            if onward
+            else f"A roll that is '{roll.state}' has finished the pipeline.",
         )
 
 
@@ -2716,6 +3058,64 @@ def _retired_file(row: sqlite3.Row) -> RetiredFile:
         fate_at=datetime.fromisoformat(row["fate_at"]),
         library_path=_optional_path(row["library_path"]),
         set_aside_at=_optional_datetime(row["set_aside_at"]),
+    )
+
+
+def _finished_photo(row: sqlite3.Row) -> FinishedPhoto:
+    """One row, also when it is damaged: it may keep no other photo waiting."""
+
+    def read[Value](name: str, reader: Callable[[Any], Value], instead: Value) -> Value:
+        try:
+            return reader(row[name])
+        except NOT_READABLE:
+            return instead
+
+    frozen = read("frozen", Frozen.from_text, None)
+    return FinishedPhoto(
+        id=row["id"],
+        roll=row["roll"],
+        shot=row["shot"],
+        name=row["name"],
+        frozen=frozen or Frozen.unreadable(),
+        lut_sha256=row["lut_sha256"],
+        state=PhotoState(row["state"]),
+        fault=_fault(row["fault"]),
+        why=row["why"],
+        starts=row["starts"],
+        tries=row["tries"],
+        next_try_at=read("next_try_at", _optional_datetime, None),
+        sha1=row["sha1"],
+        sha1s=read("sha1s", _checksums, {}),  # They are taken anew.
+        asset_id=row["asset_id"],
+        approved_at=read("approved_at", datetime.fromisoformat, _NO_TIME),
+        changed_at=read("changed_at", datetime.fromisoformat, _NO_TIME),
+        damaged=frozen is None,
+    )
+
+
+#: What stands for a time that can't be read.
+_NO_TIME = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def _fault(value: str | None) -> Fault | None:
+    """A fault that a later release named is one that this release does not know."""
+    if value is None:
+        return None
+    return Fault(value) if value in Fault else Fault.UNKNOWN
+
+
+def _checksums(text: str) -> dict[str, str]:
+    found: Any = json.loads(text)
+    if not all(isinstance(each, str) for each in found.values()):
+        raise ValueError("a checksum is no text")
+    return dict(found)
+
+
+def _moved_on(photo: FinishedPhoto, what: str) -> PhotoMovedOnError:
+    return PhotoMovedOnError(
+        f"Finished photo {photo.id} ({photo.name}) can't be {what}: it is '{photo.state}'. "
+        "Nothing was changed.",
+        hint="Another run got there first. See how it stands: image-roll finish",
     )
 
 

@@ -1,7 +1,8 @@
-"""Work off the queue: prepare the RAW files the app asked for, the last one first.
+"""Work off the queue: prepare the RAW files the app asked for, the last one first. Then make the
+finished photos of closed rolls that can be made now (``image_roll.finished.make``).
 
-``image-roll render-queue`` runs this, started by systemd. It ends when the queue is empty, and
-leaves no request behind that it did not answer: systemd would start it again at once. Each
+``image-roll render-queue`` runs this, started by systemd. It ends when there is nothing left to do,
+and leaves no request behind that it did not answer: systemd would start it again at once. Each
 photo has a turn of its own (``image_roll.heavy_work.queue_turn``), so an analysis gets in
 between two photos. ``docs/render.md`` §10 and ADR-0044.
 """
@@ -16,6 +17,7 @@ from image_roll.catalogue.models import REVIEWABLE_ROLL_STATES, FileKind, FileRe
 from image_roll.catalogue.store import Catalogue, UnknownRollError
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
+from image_roll.finished.make import make, next_to_make, on
 from image_roll.heavy_work import queue_turn
 from image_roll.lut.errors import ExportError
 from image_roll.render.camera import camera_picture
@@ -41,7 +43,8 @@ class _NotNeededError(Exception):
 
 
 def work_off(settings: Settings, say: Callable[[str], None] = lambda line: None) -> None:
-    """Prepare every RAW file in the queue, and those asked for meanwhile. Then return.
+    """Prepare every RAW file in the queue, and those asked for meanwhile, then make the finished
+    photos that are due. A RAW file that is asked for goes before the next finished photo.
 
     ``say`` hears one line about each. A second run waits until the first has ended. Raises
     :class:`RenderError` while the photos dataset is missing. The requests stay then, and
@@ -50,13 +53,17 @@ def work_off(settings: Settings, say: Callable[[str], None] = lambda line: None)
     queue = Queue(settings)
     with queue.at_work():
         waited = False
-        while not queue.is_empty():
+        while _something_to_do(settings, queue):
             _check_dataset(settings)
             with queue_turn(settings) as turn:
                 # Taken with the turn in hand: a newer request may have come during the wait.
                 request = None if turn is None else queue.take()
                 if turn is not None and request is not None:
                     _answer(settings, queue, request, turn, say)
+                elif turn is not None and (photo := next_to_make(settings)) is not None:
+                    queue.says_it_is_on(on(photo))
+                    make(settings, photo, turn, say)
+                    queue.says_it_is_on("")
             if turn is None:
                 if not waited:
                     say("Waiting: an analysis or a render started by hand is running.")
@@ -67,6 +74,21 @@ def work_off(settings: Settings, say: Callable[[str], None] = lambda line: None)
                 f"{path} looks like a request for a RAW file and is none.",
                 hint="Delete it. systemd starts this command again for as long as it is there.",
             )
+
+
+def _something_to_do(settings: Settings, queue: Queue) -> bool:
+    if not queue.is_empty():
+        return True
+    if not queue.is_woken():
+        return False
+    if next_to_make(settings) is not None:
+        return True
+    queue.rest()
+    # A last look, for a photo that came due before the wake was taken away.
+    if next_to_make(settings) is None:
+        return False
+    queue.wake()
+    return True
 
 
 def _check_dataset(settings: Settings) -> None:

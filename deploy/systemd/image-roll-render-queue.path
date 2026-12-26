@@ -1,19 +1,22 @@
-# image-roll: start on the RAW files the app asks for.
+# image-roll: start on the RAW files the app asks for, and on the finished photos.
 #
-# The app writes one small file for each into render-queue/, beside the catalogue. Edit the
-# path below when IMAGE_ROLL_CATALOGUE_DB puts the catalogue elsewhere: a path unit cannot
+# The app writes one small file for each RAW into render-queue/, beside the catalogue. The
+# upload's service and the app write finished.wake there when finished photos can be made. Edit
+# both paths below when IMAGE_ROLL_CATALOGUE_DB puts the catalogue elsewhere: a path unit cannot
 # read an environment file. The folder need not exist yet, and it is on the server's own
 # disk, so this wakes no disk of the dataset.
 #
 # systemd looks when this unit starts, when a file is moved into the folder and when the
 # service goes inactive. A request leaves the folder once it is answered, so a finished run
-# starts no other. One left by a crash or a restart starts the service again.
+# starts no other. One left by a crash or a restart starts the service again. So it is with the
+# wake.
 [Unit]
-Description=image-roll: watch for RAW files the app asks for
+Description=image-roll: watch for RAW files the app asks for and finished photos
 Documentation=https://github.com/johnmathews/image-roll/blob/main/docs/runbook.md
 
 [Path]
 PathExistsGlob=/var/lib/image-roll/render-queue/*.request
+PathExistsGlob=/var/lib/image-roll/render-queue/*.wake
 Unit=image-roll-render-queue.service
 
 [Install]

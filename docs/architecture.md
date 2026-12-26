@@ -49,6 +49,7 @@ Beside that line, `image-roll render` turns a roll's RAW files into 16-bit TIFFs
 | `image_roll.retention` | the daily sweep, which deletes set-aside files after 14 days and retires finished rolls, and `remove-roll` | [promote-upload.md](promote-upload.md) §15 and §16 |
 | `image_roll.progress` | the progress files of running ingests, analyses and renders, and reading them for the app | [ingest.md](ingest.md) §9 |
 | `image_roll.render` | the recipe, running darktable on one RAW file, checking its TIFF, `image-roll render`, and the app's queue: the requests, the reduced picture and `image-roll render-queue` | [render.md](render.md) |
+| `image_roll.finished` | the finished photos of edits: what an approval freezes, making them in the render queue, sending them after the upload, and `image-roll finish` | [promote-upload.md](promote-upload.md) §17 |
 | `image_roll.heavy_work` | the locks that keep a render or a preset check, and an analysis apart, and let the app's queue give way | [render.md](render.md) §6 |
 | `image_roll.search` | reading a search query for shots, and the calls to the documentation server: its settings, passages and the relayed answer | [api.md](api.md) §1.4, §4.14 to §4.16 |
 | `image_roll.web` | the review API, and serving the built front end | [api.md](api.md) |

@@ -1,6 +1,6 @@
 # Catalogue
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [preference tests](../tests/catalogue/test_preferences.py), [look tests](../tests/catalogue/test_look.py), [edit tests](../tests/catalogue/test_edit.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [preference tests](../tests/catalogue/test_preferences.py), [look tests](../tests/catalogue/test_look.py), [edit tests](../tests/catalogue/test_edit.py), [finished photo tests](../tests/catalogue/test_finished.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
 
 > Purpose
 >
@@ -24,7 +24,7 @@
 
 ## 2. Tables
 
-Every table is `STRICT`: the four of migration 0001, the three analysis tables of 0002 (§10), the two retired tables of 0004 (§11.5), the `account` table of 0006 (§13), the `preferences` table of 0008 (§14), the `preset_sliders` table of 0009, the `preset_curves` table of 0010 and the `preset_points` table of 0011 (§15), and the `edits` table of 0012 (§16). Times are ISO 8601 text in UTC with microseconds, for example `2026-12-12T09:15:49.123456+00:00`, so text order is time order. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3), `0004_retention` made `rolls` and `files` again for the retention stages (§11), `0005_not_in_immich` added one column to `files` (§12), `0006_account` added the `account` table (§13), `0007_rating` added one column to `shots` (§4), `0008_preferences` added the `preferences` table (§14), `0009_preset_sliders` added the `preset_sliders` table, `0010_preset_curves` the `preset_curves` table and `0011_preset_points` the `preset_points` table (§15), and `0012_edits` the `edits` table (§16).
+Every table is `STRICT`: the four of migration 0001, the three analysis tables of 0002 (§10), the two retired tables of 0004 (§11.5), the `account` table of 0006 (§13), the `preferences` table of 0008 (§14), the `preset_sliders` table of 0009, the `preset_curves` table of 0010 and the `preset_points` table of 0011 (§15), the `edits` table of 0012 (§16), and the two tables of 0013 (§17). Times are ISO 8601 text in UTC with microseconds, for example `2026-12-12T09:15:49.123456+00:00`, so text order is time order. Migration `0003_sidecars_share_content` made the `files` table again to change the index on `sha256` (§2.3), `0004_retention` made `rolls` and `files` again for the retention stages (§11), `0005_not_in_immich` added one column to `files` (§12), `0006_account` added the `account` table (§13), `0007_rating` added one column to `shots` (§4), `0008_preferences` added the `preferences` table (§14), `0009_preset_sliders` added the `preset_sliders` table, `0010_preset_curves` the `preset_curves` table and `0011_preset_points` the `preset_points` table (§15), `0012_edits` the `edits` table (§16), and `0013_finished_photos` the tables `finished_photos` and `finished_luts` (§17).
 
 ### 2.1 `rolls`
 
@@ -231,6 +231,7 @@ with Catalogue.open(settings.catalogue_db) as catalogue:
 | `0010_preset_curves` | adds the table `preset_curves`, empty, for the curve of a preset (§15.2). No other table changes, and saved sliders stay as they are. One-way: older code refuses a catalogue at version 10 |
 | `0011_preset_points` | adds the table `preset_points`, empty, for the black and the white point of a preset (§15.3). No other table changes, and saved sliders and curves stay as they are. One-way: older code refuses a catalogue at version 11 |
 | `0012_edits` | adds the table `edits`, empty, for the edit of a photo (§16). No other table changes. One-way: older code refuses a catalogue at version 12 |
+| `0013_finished_photos` | adds the tables `finished_luts` and `finished_photos`, empty, for the photos made of edits (§17). No other table changes, and a roll approved before it gets none. One-way: older code refuses a catalogue at version 13 |
 
 ## 9. Errors
 
@@ -575,3 +576,39 @@ One row per edited original. A photo with no row has no edit.
 5. **The log.** One transaction writes the row, one `edit_changed` event, and one event named `action` whose detail is `detail` plus `shot_id`, `old` and `new`. The last two are documents, or null for no edit. With no change nothing is logged, unless `always_record=True` asks for the `action` event, as in `set_decisions` (§4).
 6. **What keeps an edit.** Closing, retiring and removing a roll leave the row alone, and so does the deletion of its original. The same photo in a new roll has its edit again. The event log of a retired or removed roll goes, so an undo does not reach back past it.
 7. A document that this release does not take, which only another tool can write, raises `UnreadableEditError` on a read and on a save. Nothing replaces it. `edits_of_roll` has it as `None`, so the contact sheet still opens.
+
+## 17. The finished photos
+
+What each finished photo is made from, and how far it is ([ADR-0048](adr/0048-a-finished-photo-is-frozen-at-approval.md)). The states and what moves a photo between them are in [promote-upload.md](promote-upload.md) §17.
+
+### 17.1 `finished_photos`
+
+One row for each kept shot whose edit changes it, written in the transaction that approves the roll. It names its roll and shot by text and refers to no other row, so it outlives both.
+
+| Column | Holds |
+| --- | --- |
+| `id` | the photo's number, and the name of its file in the cache |
+| `roll`, `shot`, `name` | the roll's name, the shot's key, and the name the photo gets in Immich. One row for each `roll` and `shot` |
+| `frozen` | JSON: the edit, the look, the LUT's rule, the recipe, the originals with their checksums, where the two files lie, the stars, the capture time and its offset, the camera |
+| `lut_sha256` | the LUT in `finished_luts`, or null |
+| `state` | `waiting`, `made`, `in_immich` or `failed` |
+| `fault`, `why` | the kind of the failure and its sentence. Set exactly while `state` is `failed` |
+| `starts`, `tries`, `next_try_at` | how often its making started without an outcome, how often it failed in a row, and when it is tried again by itself |
+| `sha1`, `sha1s` | the SHA-1 of the made file, and those of the originals, by their SHA-256 |
+| `asset_id` | its id in Immich |
+| `approved_at`, `changed_at` | when it was frozen, and when its state last changed |
+
+A `CHECK` keeps each state with the columns that belong to it. Two triggers refuse the removal of a row, and any change to one that is `in_immich`.
+
+**A damaged row** is read on its own: where `frozen` can't be read, or one field of it is not of its kind, the photo has `damaged` set and no originals, and fails as `no_picture` when its turn comes. A damaged time or `sha1s` is left out. The other photos and the roll's page go on.
+
+### 17.2 `finished_luts`
+
+`sha256` and `packed`, the `.cube` file's bytes behind zlib: about 0.5 MB each. A LUT that many photos use is there once. No code removes one.
+
+### 17.3 Methods
+
+1. `approve_roll(roll_id, photos, actor=)` approves a roll and writes the photos that `photos` returns inside the same transaction. Promote uses it, by way of `image_roll.finished.freeze.approve`.
+2. `finished_photos(roll, states=)`, `finished_photo(id)` and `finished_lut(sha256)` read. `due_photos(now, made=)` gives those to make, or to send, now. A photo of a roll that is not closed is never due. Those that never failed come first, then the one that is due the longest.
+3. `photo_made`, `photo_in_immich`, `photo_failed`, `photo_file_gone`, `retry_photos` and `refreeze_photo` change the state. Each writes the event `finished_photo_changed` with it. The event names the roll in its detail, for the roll can retire. A photo that is not where the change starts from raises `PhotoMovedOnError`. `photo_failed(…, its_own=False)` is for a failure that any other photo would have met: `tries` stays, `next_try_at` is now, and the same failure again writes no event.
+4. `photo_started` and `note_sha1s` change no state and write no event.

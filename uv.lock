@@ -572,6 +572,7 @@ dependencies = [
     { name = "pillow-heif" },
     { name = "rawpy" },
     { name = "tifffile" },
+    { name = "tzdata" },
     { name = "uvicorn" },
 ]
 
@@ -602,6 +603,7 @@ requires-dist = [
     { name = "pillow-heif", specifier = ">=1.9" },
     { name = "rawpy", specifier = ">=0.28" },
     { name = "tifffile", specifier = ">=2026.12.12" },
+    { name = "tzdata", specifier = ">=2026.6" },
     { name = "uvicorn", specifier = ">=0.56" },
 ]
 

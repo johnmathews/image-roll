@@ -25,6 +25,8 @@ from image_roll.edit.tones import Ends
 from image_roll.lut.cube import Lut
 from image_roll.lut.matching import record_path
 from image_roll.lut.own_change import Part, Rule, tones_of
+from image_roll.presets.files import luts_folder
+from image_roll.presets.fitted import Luts
 from image_roll.promote.promote import promote_roll
 from image_roll.render.camera import camera_picture
 from image_roll.render.reasons import why_unplaced
@@ -82,7 +84,7 @@ def test_with_no_lut_there_is_the_plain_render(
     drawing = drawing_of(client, raw)
     assert drawing["looks"] == [PLAIN]
     assert set(drawing["tones"]) == {"light", "spread"}
-    assert set(drawing) == {"tones", "looks", "place", "place_reason"}
+    assert set(drawing) == {"tones", "looks", "place", "place_reason", "looks_problem"}
 
 
 def test_its_presets_are_those_that_an_edit_can_have(
@@ -118,7 +120,7 @@ def test_the_two_lists_come_from_one_choice(
 ) -> None:
     make_ready(dataset, raw, tmp_path)
     leave_lut(dataset, "Warm", lut_of(3))
-    monkeypatch.setattr("image_roll.web.edits.fitted_to", lambda settings, camera: {})
+    monkeypatch.setattr("image_roll.web.edits.look_up", lambda settings, camera: Luts({}, {}))
     assert client.get(f"/api/shots/{raw.shot_id}").json()["shot"]["edit"]["presets"] == []
     assert drawing_of(client, raw)["looks"] == [PLAIN]
 
@@ -367,6 +369,58 @@ def test_a_table_damaged_before_its_record_was_written_is_said_to_be_damaged(
 
     error = error_of(client.get(entry_of(client, raw, "Warm")["lut"]), 404, "no_lut")
     assert "damaged" in error["message"]
+
+
+@pytest.mark.parametrize("what", ["the folder", "the record", "the LUT"])
+def test_a_disk_that_does_not_give_the_luts_is_never_the_plain_look(
+    client: TestClient, dataset: Settings, raw: Raw, tmp_path: Path, what: str
+) -> None:
+    make_ready(dataset, raw, tmp_path)
+    cube = leave_lut(dataset, None, lut_of(3))
+    broken = {"the folder": luts_folder(dataset), "the record": record_path(cube)}.get(what, cube)
+    mode = broken.stat().st_mode
+    broken.chmod(0)
+    try:
+        error = error_of(client.get(raw.url), 503, "luts_not_read")
+    finally:
+        broken.chmod(mode)
+    assert "Permission denied" in error["message"]
+    url = entry_of(client, raw, None)["lut"]
+    assert url is not None
+    # The same of one whose record was read before.
+    cube.chmod(0)
+    try:
+        error_of(client.get(url), 503, "luts_not_read")
+    finally:
+        cube.chmod(mode)
+    assert client.get(url).status_code == 200
+
+
+def test_a_damaged_lut_for_no_preset_is_said(
+    client: TestClient, dataset: Settings, raw: Raw, tmp_path: Path
+) -> None:
+    make_ready(dataset, raw, tmp_path)
+    assert drawing_of(client, raw)["looks_problem"] is None
+    cube = leave_lut(dataset, None, lut_of(3))
+    assert drawing_of(client, raw)["looks_problem"] is None
+    cube.write_bytes(b"another")
+    drawing = drawing_of(client, raw)
+    assert entry_of(client, raw, None)["lut"] is None
+    assert "damaged" in drawing["looks_problem"]
+
+
+def test_a_lut_without_its_record_is_said(
+    client: TestClient, dataset: Settings, raw: Raw, tmp_path: Path
+) -> None:
+    """It can be the one of any preset, also when the one for no preset is whole."""
+    make_ready(dataset, raw, tmp_path)
+    plain = leave_lut(dataset, None, lut_of(3))
+    record_path(leave_lut(dataset, "Warm", lut_of(3))).unlink()
+    said = drawing_of(client, raw)["looks_problem"]
+    assert "drawn without" not in said and "no record" in said and "preset check" in said
+    record_path(plain).unlink()
+    said = drawing_of(client, raw)["looks_problem"]
+    assert "drawn without the LUT for no preset" in said and said.count("no record") == 1
 
 
 def test_only_a_lut_that_the_photo_can_have_is_served(

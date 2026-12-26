@@ -86,6 +86,7 @@ const DRAWING: Drawing = {
   ],
   place: { left: 0, top: 0, width: 1, height: 1 },
   place_reason: null,
+  looks_problem: null,
 }
 
 const openView = (page: Page): Promise<void> =>

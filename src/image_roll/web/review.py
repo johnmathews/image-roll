@@ -26,7 +26,7 @@ so two requests in one server process never interleave.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Container, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -121,7 +121,7 @@ def set_edit(
     edit: Edit | None,
     *,
     made_on: str | None,
-    presets: Collection[str] | None = None,
+    presets: Container[str] | None = None,
 ) -> str | None:
     """Save or remove the shot's edit as one action that one undo takes back.
 

@@ -9,6 +9,7 @@ for a roll whose archive is finished or that has nothing kept.
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 from typing import TYPE_CHECKING
 
@@ -16,6 +17,7 @@ from image_roll.catalogue.models import CLOSABLE_ROLL_STATES, RollState, Stage
 from image_roll.catalogue.store import Catalogue, UnknownRollError
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
+from image_roll.finished.send import follow_up
 from image_roll.upload.archive import archive_roll
 from image_roll.upload.close import close_roll
 from image_roll.upload.immich_go import (
@@ -30,6 +32,8 @@ from image_roll.upload.immich_go import (
 
 if TYPE_CHECKING:
     from image_roll.cli import Subparsers
+
+_logger = logging.getLogger("image_roll.upload")
 
 _USAGE = (
     "Use: image-roll upload <roll> [--retry] [--dry-run], "
@@ -109,6 +113,27 @@ def _said(result: UploadResult) -> None:
 
 
 def run_upload(args: argparse.Namespace, settings: Settings) -> int:
+    """Upload one roll, or every ready roll, and then send the finished photos that are made.
+
+    A finished photo that fails is no failed upload: its reason is in the catalogue
+    (``docs/promote-upload.md`` §17), and the exit code is that of the rolls.
+    """
+    exit_code = _upload(args, settings)
+    if not args.dry_run:
+        _follow_up(settings)
+    return exit_code
+
+
+def _follow_up(settings: Settings) -> None:
+    try:
+        follow_up(settings, lambda line: print(line, flush=True))
+    except ImageRollError as error:
+        print(f"error: {error}", file=sys.stderr, flush=True)
+    except Exception:  # The rolls are done: nothing here may count against them.
+        _logger.exception("An unexpected error while sending the finished photos")
+
+
+def _upload(args: argparse.Namespace, settings: Settings) -> int:
     """Upload one roll, or every ready roll. Exits non-zero when any upload failed.
 
     A real run that stops before it has dealt with every roll it was due to

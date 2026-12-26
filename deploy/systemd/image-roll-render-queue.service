@@ -1,6 +1,7 @@
 # image-roll: prepare the RAW files the app asked for, the last one first, until there are none.
-# Started by image-roll-render-queue.path. No timer starts it, so nothing runs unless a person
-# opened a photo in the app (docs/render.md, section 10).
+# Then make the finished photos of closed rolls (docs/promote-upload.md, section 17), but not from
+# midnight to 09:00. Started by image-roll-render-queue.path. No timer starts it, so nothing runs
+# unless a person opened a photo in the app (docs/render.md, section 10) or a finished photo waits.
 #
 # The limits are those of deploy/bin/image-roll-render, which says why. Change them in both.
 #
@@ -10,7 +11,7 @@
 # 200 starts in 2 seconds systemd gives the path unit up. This way the command runs, sees that
 # the dataset is missing and fails, and each try after RestartSec asks for the mount again.
 [Unit]
-Description=image-roll: prepare the RAW files the app asked for
+Description=image-roll: prepare the RAW files the app asked for and make the finished photos
 Documentation=https://github.com/johnmathews/image-roll/blob/main/docs/runbook.md
 WantsMountsFor=/mnt/photos
 # Each photo a person opens may be a start of its own, so starts are not counted.

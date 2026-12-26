@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §4.5.1 and §4.21, 2026-12-19 for the rest ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §4.5.1, §4.21 and §4.22, 2026-12-19 for the rest ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -199,6 +199,7 @@ Every error has one shape, FastAPI's own validation errors included.
 | 503 | `dataset_not_ready` | the dataset has no catalogue yet. Run `image-roll init` |
 | 503 | `preset_check_unreadable` | the record of the last preset check is damaged. Run the check again (§4.19) |
 | 503 | `edited_picture_waiting` | the photo with its edit is not made yet, and others are made before it. Ask again after some seconds (§4.5.1) |
+| 503 | `luts_not_read` | the disk did not give the LUTs of the last preset check. Nothing was changed. Ask again: it is never taken for "no LUT" (§4.5.1, §4.20 to §4.22) |
 | 503 | `catalogue_busy` | another process held the catalogue's lock for five seconds. Try again |
 
 ## 4. Endpoints
@@ -228,6 +229,7 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `PUT /api/tuning` | writes them and re-ranks one roll |
 | `POST /api/tuning/preview` | ranks one roll with unsaved values and writes nothing |
 | `POST /api/rolls/{name}/approve` | promotes the roll to the outbox |
+| `POST /api/rolls/{name}/finished-photos/retry` | has the roll's failed finished photos tried again |
 | `GET /api/progress` | the ingests and analyses running now or ended in the last 10 minutes |
 | `GET /api/account` | the user, where the password came from and when it was changed |
 | `POST /api/account/password` | changes the password and ends every other session |
@@ -258,7 +260,7 @@ It opens no file and creates none. `dataset_ready` is false until the catalogue 
   "counts": {"shots": 43, "kept": 0, "not_kept": 43, "deleted": 0, "videos": 2},
   "upload": {"status": "none", "reason": null},
   "closed": false, "retention_days": 14, "set_aside": null,
-  "not_in_immich": null
+  "not_in_immich": null, "finished_photos": null
 }]}
 ```
 
@@ -328,7 +330,7 @@ It is `null` until the roll's upload is recorded: under review, `approved` and `
 
 ```json
 {
-  "roll": {"name": "…", "state": "analysed", "…": "as in 4.2", "undoable": 0},
+  "roll": {"name": "…", "state": "analysed", "…": "as in 4.2", "undoable": 0, "cannot_be_finished": []},
   "groups": [{
     "id": 2, "position": 1, "kind": "burst", "capture_time": "2026-12-11T13:35:00",
     "pick_shot_id": 3,
@@ -428,8 +430,8 @@ A shot with a saved edit has `edited_pictures`, on the contact sheet (§4.3) and
    | --- | --- |
    | `raw_not_ready` | the edit reads the RAW, and its reduced picture is not there. Under review, `POST /api/shots/{id}/raw` prepares it (§4.21). Read the shot again after that |
    | `preset_missing` | the edit's preset has no LUT that fits the photo any more |
-   | `damaged` | what is in a file that the picture is made from is no good, or there is no preview to make it from, or the stored edit can't be read. It holds until the file changes, and is noticed then |
-   | `not_made` | a disk or the server itself failed while the picture was made: a file that didn't open, a full disk, a link in the cache. The log says why. It says nothing about the photo's files, and the server tries again after a minute |
+   | `damaged` | what is in a file that the picture is made from is no good, the LUT for the edit's look or the record beside it among them, or there is no preview to make it from, or the stored edit can't be read. It holds until the file changes, and is noticed then |
+   | `not_made` | a disk or the server itself failed while the picture was made: a file that didn't open, a full disk, a link in the cache, LUTs that the disk does not give. With the last one the addresses answer `503 luts_not_read` and not the plain picture: ask again. The log says why. It says nothing about the photo's files, and the server tries again after a minute |
 
 5. **The mark on the picture itself.** An answer with the plain picture in place of the edited one has the header `X-Edit-Problem` with the code. `damaged` and `not_made` can be found only while the picture is made. The header says it at once, and `problem` from the next answer on. An `<img>` can't read a header.
 6. **A picture that is not made yet.** The server makes one at a time, in seconds. A request waits for it for 2.5 seconds at most, and one for a thumbnail that will not be there by then does not wait. It then gets `503 edited_picture_waiting`, never the plain picture. An `<img>` reports that as an error. So a page:
@@ -1019,6 +1021,8 @@ A shot has at most one edit ([catalogue.md](catalogue.md) §16, [ADR-0046](adr/0
 | `presets_off` | why there are none: `no_raw`, or `no_preset_fits` when no preset was fitted to the photo's camera. Else `null` |
 | `preset_missing` | true when the edit has a preset that is not in `presets` any more |
 
+While the disk does not give the LUTs, `presets` is empty, `presets_off` is `null` and `preset_missing` is false: nobody knows. The rest of the edit still opens and saves. A save that needs to know whether the photo can have its preset is `503 luts_not_read`, and nothing is changed.
+
 `PUT /api/shots/{id}/edit` takes the version that the change was made on, and the whole document. `"document": null` removes the edit, and so does a document that changes nothing.
 
 ```json
@@ -1034,7 +1038,7 @@ A shot has at most one edit ([catalogue.md](catalogue.md) §16, [ADR-0046](adr/0
 2. **Two tabs.** When the stored edit has another version than the one sent, the answer is `409 edit_conflict`. `version` is `null` for a photo that had no edit. Saving what is stored already answers `200` whatever the version, so a request can be sent again after a lost answer.
 3. **When.** Only while the roll is under review, else `409 roll_not_reviewable`. A video is `422 no_edit_possible`. Saving does not keep the shot.
 4. **Presets.** A preset is one of `presets`, else `422 edit_invalid`. The preset that the edit has already is taken too when it is gone, so the rest of the edit can still change. The roll's state and the version are checked first. Nothing changes the preset of an edit by itself.
-5. **Which presets fit.** Those with a LUT from the last preset check that was fitted to this make and model and by the present recipe ([presets.md](presets.md) §7.5). The verdict does not count. A LUT without its record, or with one of another version or another LUT, gives no preset. After a change of the recipe there are none until the check has run again. While a check runs, a preset can have an old and a new LUT, and the new one counts.
+5. **Which presets fit.** Those with a LUT from the last preset check that was fitted to this make and model and by the present recipe ([presets.md](presets.md) §7.5). The verdict does not count. A LUT with a record of another version gives no preset. A damaged one, or one without its record, gives none either, and `looks_problem` (§4.21) and the picture's `problem` (§4.5.1) say so. After a change of the recipe there are none until the check has run again. While a check runs, a preset can have an old and a new LUT, and the new one counts, also when it is damaged.
 6. **Undo.** `action` identifies the save for the roll's undo (§4.7), and is `null` when nothing changed.
 7. A stored edit that cannot be read is `500 operation_failed`, on the shot and on a save. Nothing overwrites it. The contact sheet still opens and marks the shot.
 
@@ -1071,6 +1075,7 @@ The Edit view works on the shot's RAW file. The server prepares it on request, w
     {"preset": null, "lut": "/api/shots/4/raw/luts/3b7e…", "stops": 0.12, "contrast": 1.05, "look": {"shadows": 0, "…": "all eight parts"}},
     {"preset": "Warm evening", "lut": "/api/shots/4/raw/luts/90c1…", "stops": -0.2, "contrast": 0.97, "look": {"…": "as above"}}
   ],
+  "looks_problem": null,
   "place": {"left": 0.0004, "top": -0.0011, "width": 0.9991, "height": 1.0008},
   "place_reason": null
 }
@@ -1083,6 +1088,7 @@ The Edit view works on the shot's RAW file. The server prepares it on request, w
 | `lut` | where the LUT is. `null` only without a preset, when no LUT of `no-preset` fits the camera: the photo then starts from the plain render, with 0 stops and a contrast of 1 |
 | `stops`, `contrast` | the photo's own change before this LUT. A person's own come on top, in the same step |
 | `look` | the preset's look, as in §4.19 |
+| `looks_problem` | `null`, or sentences for a person: which LUTs of this camera are damaged, that one whose record is gone can be any preset's, and that the photo is drawn without the one for no preset when it is that one |
 | `place` | where the RAW lies in the shot's frame, in shares of it ([edit.md](edit.md) §1.2 and §1.7). It can reach past the frame. A shot with a RAW alone has the whole frame, from 0 to 1. `null` when nobody can tell |
 | `place_reason` | `null` with a `place`. Else `code`, and `message`: a sentence for a person |
 
@@ -1112,9 +1118,42 @@ How a page draws with them, step by step, is in [presets.md](presets.md) §7.6 i
    | from 16 | red, green and blue of each node, half floats of 16 bits (IEEE 754), low byte first. Red goes fastest, then green, then blue. Values can lie outside 0 to 1: clamp after mixing |
 
    The key is the checksum of the LUT's file, so a browser keeps the answer for good (`immutable`). One of 33 nodes is 216 KB.
+   While the disk does not give the LUTs, a request for a RAW that is ready, and for a LUT, is `503 luts_not_read`, never a drawing without them. Ask again.
 6. **A LUT is served only while the photo can have it.** One that was replaced, or whose preset went, or whose file is damaged, is `404 no_lut`, and never another LUT. Ask for the shot's RAW again to get the presets as they are now.
 7. **A poll reads no LUT.** They are listed only when the state is `ready`, and a page that has its `drawing` asks no more.
 8. When the request cannot be written, for example on a full disk, `POST` answers `500 operation_failed` and nothing changed.
+
+### 4.22 The finished photos of a roll
+
+An edited keeper gets one more photo in Immich after its roll is closed ([promote-upload.md](promote-upload.md) §17). Services of their own make and send it. The API says how that stands, and can ask for another try.
+
+**`finished_photos`** is part of every roll object, here as in 4.2. It is `null` under review, and for a roll without any.
+
+```json
+{"in_immich": 3, "making": 1, "waiting": 8, "failed": 1, "waits_until": null, "not_started": null,
+ "failures": [{"id": 12, "shot_key": "DCIM/100DEMO/DEMO0003", "name": "DEMO0003",
+   "kind": "no_room", "reason": "A disk of the server is too full. Free some room on it.",
+   "next_try_at": "2026-12-26T10:15:00.123456+00:00", "can_retry": true}]}
+```
+
+1. **Each photo is counted once** in the four numbers. `waiting` holds those to be made and those that are made and to be sent, also before the roll is closed.
+2. **`waits_until`** is set while the quiet hours keep a photo waiting: when they end, with the owner's offset, for example `2026-12-27T09:00:00+01:00`.
+3. **`failures`** has every failed one. `kind` is one of [promote-upload.md](promote-upload.md) §17.2, and `reason` is whole sentences: what happened and what to do. `next_try_at` is when the server tries again by itself, or `null` when it does not. A time that is past means with the next run: Immich was away, say.
+4. **`can_retry`** is false when another try cannot help: the preset's LUT was gone or damaged at the approval, the recipe has changed, or what the catalogue holds for the photo is damaged. The command in `reason`, or `image-roll finish <roll> --retry --with-new-recipe`, is for the first three.
+5. **`not_started`** is `null`, or `message` and `hint` for a person: a photo waits to be made, and for two minutes nobody has worked off the queue it was put in. Its service is not installed, or does not start. As long as it holds, `waiting` does not go down by itself.
+
+**`cannot_be_finished`** is in the roll of 4.3 alone, while it is under review: the keepers whose finished photo would fail, were the roll approved now. It is `[]` when there are none, and `null` past review. The approval goes through all the same, and their originals go to Immich. With the kind `disk` it does not: the disk does not give the LUTs, and `POST …/approve` answers `503 luts_not_read` with nothing approved, until it does.
+
+```json
+[{"shot_id": 3, "name": "DEMO0003", "kind": "preset_gone",
+  "reason": "The preset 'Demo' can't be used for DEMO0003: there is no LUT of it for this camera. Run the preset check on the server: image-roll presets check."}]
+```
+
+**`POST /api/rolls/{name}/finished-photos/retry`** with `{}` puts the roll's failed photos back, but for those with `can_retry` false. It answers `{"roll": "…", "retried": 1, "finished_photos": {…}}`.
+
+1. Each photo's event has the actor `web`. A second press finds nothing failed, changes nothing and answers `retried` 0.
+2. The app starts no render. It wakes the render queue's service, as opening Edit does. In the quiet hours it wakes nothing: the photos wait for their end. A photo that failed on its way to Immich goes with the next run of the upload, within 15 minutes.
+3. It works for a retired roll too. A name that no roll and no photo has is a 404, `unknown_roll`.
 
 ## 5. How undo works
 

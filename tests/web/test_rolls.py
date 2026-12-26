@@ -141,6 +141,7 @@ def test_rolls_lists_the_demo_roll_with_its_state_and_counts(
         "retention_days": REJECT_RETENTION.days,
         "set_aside": None,
         "not_in_immich": None,
+        "finished_photos": None,
     }
     assert videos >= 2
 
@@ -252,7 +253,7 @@ def test_a_roll_carries_its_summary_and_how_much_can_be_undone(
     (listed,) = reader.get("/api/rolls").json()["rolls"]
 
     assert set(detail) == {"roll", "groups", "not_scored"}
-    assert detail["roll"] == {**listed, "undoable": 0}
+    assert detail["roll"] == {**listed, "undoable": 0, "cannot_be_finished": []}
 
 
 def test_groups_come_in_display_order_with_kind_time_and_pick(

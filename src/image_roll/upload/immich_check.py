@@ -67,7 +67,7 @@ class ImmichCheckError(ImageRollError):
         self.reason = reason
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
+class NoRedirect(urllib.request.HTTPRedirectHandler):
     """A redirect is not Immich's answer: a login page in front of it, say."""
 
     def redirect_request(self, *args: Any, **kwargs: Any) -> None:
@@ -97,8 +97,8 @@ def check_in_immich(
     if not server or not key:
         missing = "the Immich server address" if not server else "the API key"
         raise ImmichCheckError(f"{missing} is not set")
-    url = _check_url(server)
-    shown = _without_userinfo(server.strip())
+    url, key = address_of(server) + CHECK_PATH, key_for_a_header(key)
+    shown = without_userinfo(server.strip())
     found: dict[str, str] = {}
     for start in range(0, len(files), BATCH):
         batch = files[start : start + BATCH]
@@ -108,7 +108,20 @@ def check_in_immich(
     return found
 
 
-def _check_url(server: str) -> str:
+def key_for_a_header(key: str) -> str:
+    """The API key, for a header. Raises :class:`ImmichCheckError` for one that can be none: the
+    errors of the HTTP library quote it whole."""
+    if not key.isascii() or not key.isprintable():
+        raise ImmichCheckError(
+            f"the API key in {ENV_IMMICH_API_KEY} has a line break or another character that no "
+            "key has. Copy it from Immich again"
+        )
+    return key
+
+
+def address_of(server: str) -> str:
+    """The server's address, for a path to follow. Raises :class:`ImmichCheckError` for one that
+    can't be used."""
     try:
         parts = urllib.parse.urlsplit(server.strip())
         usable = parts.scheme in ("http", "https") and bool(parts.hostname)
@@ -116,7 +129,7 @@ def _check_url(server: str) -> str:
         usable = False
     if not usable:
         raise ImmichCheckError(
-            f"the Immich server address {_without_userinfo(server.strip())!r} is not an http "
+            f"the Immich server address {without_userinfo(server.strip())!r} is not an http "
             "or https address"
         )
     if "@" in parts.netloc:
@@ -126,7 +139,7 @@ def _check_url(server: str) -> str:
             f"send; the API key is what logs in. Take the user name or password out of "
             f"{ENV_IMMICH_SERVER}"
         )
-    return server.strip().rstrip("/") + CHECK_PATH
+    return server.strip().rstrip("/")
 
 
 def _checksum(path: Path) -> str:
@@ -152,7 +165,7 @@ def _ask(url: str, shown: str, key: str, body: dict[str, Any]) -> Any:
             "x-api-key": key,
         },
     )
-    opener = urllib.request.build_opener(_NoRedirect())
+    opener = urllib.request.build_opener(NoRedirect())
     try:
         with opener.open(request, timeout=TIMEOUT) as response:
             raw = response.read(_ANSWER_LIMIT + 1)
@@ -164,11 +177,11 @@ def _ask(url: str, shown: str, key: str, body: dict[str, Any]) -> Any:
         if isinstance(error.reason, TimeoutError):
             raise ImmichCheckError(_silent(shown)) from error
         raise ImmichCheckError(
-            f"Immich at {shown} could not be reached ({_redact(str(error.reason), key)})"
+            f"Immich at {shown} could not be reached ({redact(str(error.reason), key)})"
         ) from error
     except (OSError, http.client.HTTPException) as error:
         raise ImmichCheckError(
-            f"the connection to Immich at {shown} broke off ({_redact(str(error), key)})"
+            f"the connection to Immich at {shown} broke off ({redact(str(error), key)})"
         ) from error
     if len(raw) > _ANSWER_LIMIT:
         raise _malformed(f"it is longer than {_ANSWER_LIMIT} bytes")
@@ -186,7 +199,7 @@ def _refusal(error: urllib.error.HTTPError, shown: str, key: str) -> str:
     except (OSError, ValueError, http.client.HTTPException):
         body = None
     if isinstance(body, dict) and isinstance(body.get("message"), str):
-        said = f": {_redact(body['message'], key).strip()[:_QUOTED]}"
+        said = f": {redact(body['message'], key).strip()[:_QUOTED]}"
     status = f"HTTP {error.code}{said or f' ({error.reason})'}"
     if 300 <= error.code < 400:
         return f"Immich at {shown} answered with a redirect ({status}), and the check follows none"
@@ -211,7 +224,7 @@ def _verdicts(answer: Any, ids: list[str], key: str) -> dict[str, str]:
             raise _malformed("a result is not an object")
         file_id, action = result.get("id"), result.get("action")
         if not isinstance(file_id, str) or file_id not in asked or file_id in answered:
-            raise _malformed(f"a result names {_redact(str(file_id), key)[:_QUOTED]!r}")
+            raise _malformed(f"a result names {redact(str(file_id), key)[:_QUOTED]!r}")
         answered.add(file_id)
         if action == "reject" and result.get("reason") == "duplicate":
             if result.get("isTrashed") is True:
@@ -219,7 +232,7 @@ def _verdicts(answer: Any, ids: list[str], key: str) -> dict[str, str]:
         elif action in ("accept", "reject"):
             found[file_id] = NOT_FOUND
         else:
-            raise _malformed(f"a result's action is {_redact(str(action), key)[:_QUOTED]!r}")
+            raise _malformed(f"a result's action is {redact(str(action), key)[:_QUOTED]!r}")
     if answered != asked:
         raise _malformed(f"it answers {len(answered)} of the {len(asked)} files asked about")
     return found
@@ -233,7 +246,7 @@ def _malformed(why: str) -> ImmichCheckError:
     return ImmichCheckError(f"Immich's answer is not the answer the check expects: {why}")
 
 
-def _without_userinfo(address: str) -> str:
+def without_userinfo(address: str) -> str:
     """The address with any ``user:password@`` taken out."""
     try:
         parts = urllib.parse.urlsplit(address)
@@ -248,5 +261,5 @@ def _without_userinfo(address: str) -> str:
     return urllib.parse.urlunsplit(parts._replace(netloc=netloc))
 
 
-def _redact(text: str, key: str) -> str:
+def redact(text: str, key: str) -> str:
     return text.replace(key, _REDACTED) if key else text

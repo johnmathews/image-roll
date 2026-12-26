@@ -162,8 +162,8 @@ def run_fit(args: argparse.Namespace) -> int:
             path = paths[folder.id]
             if fitted is None:
                 # One from an earlier run is of other files.
-                record_path(path).unlink(missing_ok=True)
                 path.unlink(missing_ok=True)
+                record_path(path).unlink(missing_ok=True)
             else:
                 write_fitted(path, fitted)
                 has_rule.append(fitted.rule is not None)

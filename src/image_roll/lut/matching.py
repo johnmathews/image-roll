@@ -26,9 +26,9 @@ import numpy as np
 
 from image_roll.catalogue.formats import classify
 from image_roll.catalogue.models import FileKind
-from image_roll.lut.cube import Lut, read_cube, write_cube
-from image_roll.lut.errors import MatchError, PairError
-from image_roll.lut.files import write_whole
+from image_roll.lut.cube import Lut, cube_text, read_cube
+from image_roll.lut.errors import CubeError, MatchError, PairError
+from image_roll.lut.files import written_beside
 from image_roll.lut.fit import Coverage
 from image_roll.lut.own_change import Rule
 from image_roll.lut.tiff import read_facts
@@ -360,22 +360,34 @@ def record_path(cube: Path) -> Path:
 
 
 def write_fitted(path: Path, fitted: FittedLut) -> None:
-    """Write the ``.cube`` file and its record. The record goes last and names the LUT's bytes,
-    so a run that was cut short leaves nothing that is taken for a whole one."""
-    record_path(path).unlink(missing_ok=True)
+    """Write the ``.cube`` file and its record, which names the LUT's bytes.
+
+    Both are on the disk before either takes its place. The record goes first: a run that is cut
+    short between the two leaves a damaged LUT whose record says which one it is, and never a LUT
+    that nobody can name.
+    """
+    record_file = record_path(path)
     # Another program reads only the table.
     note = (
         "This is not the whole preset. image-roll first changes the exposure and the contrast of "
-        f"each photo, by the rule in {record_path(path).name}."
+        f"each photo, by the rule in {record_file.name}."
     )
-    write_cube(path, fitted.lut, note="" if fitted.rule is None else note)
-    record = {
+    text = cube_text(fitted.lut, note="" if fitted.rule is None else note)
+    with written_beside(path, text, failure=CubeError) as cube:
+        record = json.dumps(_record_of(fitted, _sha256(cube)), indent=2, ensure_ascii=False)
+        with written_beside(record_file, [record, "\n"]) as written:
+            written.replace(record_file)
+            cube.replace(path)
+
+
+def _record_of(fitted: FittedLut, cube_sha256: str) -> dict[str, Any]:
+    return {
         "format": _FORMAT,
         "preset": fitted.preset,
         "camera": {"make": fitted.camera.make, "model": fitted.camera.model},
         "recipe": fitted.recipe,
         "engine_version": fitted.engine_version,
-        "cube_sha256": _sha256(path),
+        "cube_sha256": cube_sha256,
         "groups": [[_seen_out(each) for each in group] for group in fitted.groups],
         "left_out": list(fitted.left_out),
         "remarks": list(fitted.remarks),
@@ -383,7 +395,6 @@ def write_fitted(path: Path, fitted: FittedLut) -> None:
         "colours_covered": round(fitted.coverage.share, 4),
         "covered": base64.b64encode(np.packbits(fitted.coverage.cells).tobytes()).decode(),
     }
-    write_whole(record_path(path), [json.dumps(record, indent=2, ensure_ascii=False), "\n"])
 
 
 def read_fitted(path: Path) -> FittedLut:

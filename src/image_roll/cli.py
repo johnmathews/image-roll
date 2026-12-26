@@ -43,6 +43,7 @@ COMMAND_MODULES: tuple[str, ...] = (
     "image_roll.lut.cli",
     "image_roll.render.cli",
     "image_roll.presets.cli",
+    "image_roll.finished.cli",
 )
 
 

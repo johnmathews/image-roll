@@ -325,8 +325,8 @@ Everything is in `<root>/10_cull/preset-check/`, and all of it can be made again
 | `luts/<key>/` | the LUT of one preset, fitted to all its photos, and its record with the rule for each photo's own change. Copy both, or a photo's own change is lost |
 | `reduced/` | the pictures reduced to what is compared, while a run needs them: 45 MB a photo, for one preset at a time. A finished run leaves it empty |
 
-1. Every file is written beside its place and renamed, and a result's figures go last. A page that is open during a run sees the last whole result.
-2. A finished run removes results that neither it nor the run before it names, and LUTs that it does not name. It removes only files with a name of its own form, and never follows a link.
+1. Every file is written beside its place and renamed, and a result's figures go last. A page that is open during a run sees the last whole result. A LUT and its record are both on the disk before either gets its name, the record first. A run that is killed leaves the old pair, the new pair, or a record that names a damaged LUT, which the next run makes anew.
+2. A finished run removes results that neither it nor the run before it names, and LUTs that it does not name. It removes only files with a name of its own form, and never follows a link. A LUT's folder is renamed first, so half of one never counts as damaged.
 3. The renders are in `<root>/10_cull/previews/renders-v1/outside/`, about 205 MB each. Nothing cleans that folder.
 4. **A result counts only when it is whole,** with all five of its pictures. One from a version without the small picture lacks it, so the next run judges that photo once more: until then its preset has no verdict. The renders and the LUTs for use are kept. What it costs is the fits and the comparisons (§7.2). Results from before the limits of 2026-12-25, or from before each photo's own change ([matching.md](matching.md) §4.3), are not used either. An upgrade past all of these judges once more, and until then the page shows no verdict of the older kind.
 5. A folder `matching/` is from a version before 2026-12-25. Nothing reads it, and it may be deleted.
