@@ -163,6 +163,7 @@ class Machine(upgrade.Server):  # type: ignore[misc]
                     r"^image-roll @ file://(\S+) \\\n +--hash=sha256:", asked, re.M
                 )
                 (python.parent / "image-roll").write_text(Path(wheel).read_text())
+                (Path(words[words.index("--cache-dir") + 1]) / "archive-v0").mkdir(parents=True)
             case ["systemctl", "list-units", *_]:
                 rows = [f"{name} loaded active running x" for name in self.up if "service" in name]
                 rows.append("image-roll-web-firewall.service loaded active exited Admit two hosts")
@@ -351,6 +352,19 @@ def test_root_runs_no_code_of_the_release(machine: Machine) -> None:
     assert "--compile-bytecode" not in install
     assert not any("bin/python" in words[0] and "/opt/" in words[0] for words in machine.commands)
     assert not any(words[:2] == ["docker", "run"] for words in machine.commands)
+
+
+def test_a_version_shares_no_file_with_another_install(machine: Machine) -> None:
+    """uv links what it installs to its store. Given to the service user in one place, such a file
+    is theirs in every place, and the app could change its own code."""
+    machine.install(10)
+    machine.publish(11)
+    machine.go()
+
+    [install] = [words for words in machine.commands if words[0] == "uv" and "pip" in words]
+    store = Path(install[install.index("--cache-dir") + 1])
+    assert store.parent == machine.current.resolve()
+    assert not store.exists()
 
 
 def test_only_what_ran_before_is_started_again(machine: Machine) -> None:

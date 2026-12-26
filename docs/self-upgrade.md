@@ -1,6 +1,6 @@
 # The server upgrades itself
 
-**Status:** draft. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26, in a Debian 13 container with real systemd, the real units and a registry of its own (§6). It has not run on the homelab guest. **Supersedes:** none. **Covers:** `deploy/bin/image-roll-upgrade`, `deploy/systemd/image-roll-upgrade.*`, `scripts/release_json.py`.
+**Status:** draft. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26, in a Debian 13 container with real systemd, the real units and a registry of its own (§6). The first upgrade on the homelab guest was the same day. **Supersedes:** none. **Covers:** `deploy/bin/image-roll-upgrade`, `deploy/systemd/image-roll-upgrade.*`, `scripts/release_json.py`.
 
 > Purpose
 >
@@ -12,7 +12,7 @@
 1. A merge to `main` runs CI. When every job has passed, `image.yml` publishes the version (§2).
 2. `image-roll-upgrade.timer` looks for one every 15 minutes, from 09:07 to 22:52. Nothing runs in the quiet hours.
 3. The script waits while something of image-roll is running, a command that a person started by hand too. It also waits for a change that the app is still making, and for ten minutes after the last one. It leaves an app alone that someone has stopped, and upgrades one that has crashed. It also waits while the photos dataset is away.
-4. It installs the version in a folder of its own under `/opt/image-roll-releases/`, tries it there, and checks the model files. The app runs all this time.
+4. It installs the version in a folder of its own under `/opt/image-roll-releases/`, sharing no file with any other install, tries it there, and checks the model files. The app runs all this time.
 5. It stops the units, backs up the catalogue to `<root>/10_cull/backup/auto-before-<version>.db`, points `/opt/image-roll` at the new folder, runs `image-roll init` and starts the app. In the rehearsal the app was away for under 5 seconds.
 6. When the app has answered three times and lacks nothing, the other units start again and a message lists what changed.
 
@@ -136,5 +136,8 @@ In the container of the stamp, on 2026-12-26, with versions made for it:
 8. A change in `deploy/`, which waited, and an app that a person had stopped, which stayed stopped.
 9. The photos dataset away, which waited, and the two stop commands of §5 in the middle of an upgrade: everything stayed stopped.
 10. A list of packages with an option in it that makes `uv` build one from its source: refused.
+11. A package in root's own `uv` store that belongs to the service user: every file of the new version still belonged to root.
 
-Not tried: the guest itself, a real card during an upgrade, Pushover, and the publishing workflow, which runs only on `main`.
+On the homelab guest, on 2026-12-26, the first upgrade (version 72) took 19 seconds, and the app did not answer for 3 of them. The catalogue and the photos were the same before and after, the message for a person came, and the timer runs.
+
+Not tried: a real card during an upgrade, and going back on the guest.
