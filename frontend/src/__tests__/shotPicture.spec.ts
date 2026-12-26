@@ -179,6 +179,29 @@ describe('the photo of a search row', () => {
     asked.at(-1)!.onload()
     await wrapper.vm.$nextTick()
     expect(shown(wrapper)).toBe(other.thumb_url)
+    // The next search finds it again, and the sheet has it too. Neither asks for it.
+    const now = asked.length
+    expect(shown(row(other))).toBe(other.thumb_url)
+    expect(src(tile({ edited: true, edited_pictures: other }))).toBe(other.thumb_url)
+    expect(asked).toHaveLength(now)
+  })
+
+  it('is asked for shortly before it scrolls into view, in the panel’s own list too', () => {
+    const watched = vi.fn<(options?: IntersectionObserverInit) => void>()
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(_seen: unknown, options?: IntersectionObserverInit) {
+          watched(options)
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
+    )
+    row(edited('below'))
+    // `rootMargin` alone stops at the edge of a list that scrolls by itself.
+    expect(watched).toHaveBeenCalledWith({ rootMargin: '200px', scrollMargin: '200px' })
+    expect(asked).toHaveLength(0)
   })
 
   it('is the plain one while the server makes it, and is asked for again', async () => {
