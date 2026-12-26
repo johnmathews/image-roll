@@ -117,7 +117,7 @@ The log line `corrupt: rawspeed` is no failure. Lossy Fujifilm files give it, an
 The server has the memory for a render or an analysis, not for both.
 
 1. One lock file, `.heavy-work.lock` beside the catalogue, keeps them apart (`image_roll.heavy_work`). An analysis holds it shared, so two analyses can still run together. A render holds it alone.
-2. A render that a person started neither waits nor is waited for. The one that comes second stops with a message that says what is running:
+2. A render that a person started neither waits nor is waited for, but for a kept photo that nobody opened (item 6). The one that comes second stops with a message that says what is running:
    - **a render while an analysis or another render runs,** or while an analysis waits, renders nothing. Run it again later. Beside the app's queue the message says so, and how to stop the queue;
    - **an analysis while a render runs** changes nothing. After a card ingest the roll stays `ingested`, and the app's card band shows the message. Run `sudo image-roll-analyse --pending` when the render has ended.
 3. `image-roll analyse --rerank` takes no lock: it opens no photo and no model.
@@ -127,8 +127,8 @@ The server has the memory for a render or an analysis, not for both.
    - an analysis that comes while the queue is on a photo waits for that photo, and then runs. The queue starts no other photo while an analysis waits or runs, and goes on by itself afterwards;
    - the wait ends after 15 minutes. darktable is stopped after 10, so a longer wait means that something hangs. The analysis then stops with a message, and the roll stays `ingested` as in item 2;
    - the queue waits for as long as it takes, for an analysis and for a render that a person started;
-   - an analysis does not wait for a kept photo that nobody opened. The queue stops that one within about a second (§10.6).
-7. Two more lock files beside the catalogue make that work: `.analysis-waiting.lock`, which an analysis holds from the moment it asks, and `.queue-turn.lock`, which says that the render under way is the queue's.
+   - neither an analysis nor a render that a person starts waits for a kept photo that nobody opened. The queue stops that one within about a second, or once its reduced picture is made (§10.6). `image-roll render`, `presets check` and `lut` then start by themselves. When somebody opens the photo in Edit at that moment, it goes on, and the render waits for it, 90 seconds at most.
+7. Four more lock files beside the catalogue make that work: `.analysis-waiting.lock` and `.render-waiting.lock`, which an analysis and a person's render hold from the moment they ask, `.queue-turn.lock`, which says that the render under way is the queue's, and `.ahead-turn.lock`, which says that nobody waits for it.
 
 ## 7. When something fails
 
@@ -297,18 +297,19 @@ Once a shot is marked keep, the server prepares its RAW file without being asked
 
 1. **Which photos.** Shots marked keep, with a RAW file, on a roll under review, whose reduced picture is not ready. The command reads them from the catalogue and the cache before each photo. A keep that is taken back in time is skipped, and there is no list that could be left behind.
 2. **The order.** The newest roll first, and in a roll the order of the sheet.
-3. **What goes first:** an analysis, a photo that someone opens in Edit, and the finished photos. The first two also stop a kept photo that is under way, and so does the start of the quiet hours. The command looks about once a second while darktable runs. The stopped photo starts again later, and that is no try. A photo opened while it is itself under way is not stopped.
+3. **What goes first:** an analysis, an ingest, a render that a person starts, a photo that someone opens in Edit, and the finished photos. All but the last also stop a kept photo that is under way, and so does the start of the quiet hours. The command looks about once a second while darktable runs. The stopped photo starts again later, and that is no try. Once somebody opens the photo that is under way, nothing stops it any more: they would wait twice as long.
+   - An ingest is seen by its progress record ([ingest.md](ingest.md) §9). One whose record stands still for a minute was killed, and holds nothing up.
 4. **What starts it.** `ahead.wake` in `render-queue/`, a second file beside `finished.wake`, which the same line of the path unit matches. The app writes it when a keep is saved, and each run of the upload's service writes it when a photo is left to prepare. The timer of that service runs every 15 minutes from 09:00, so it picks up what was kept at night. The command removes the wake when nothing is left.
-5. **Room.** The work leaves 100 GB free where the rolls are, on top of the 1 GB of §2 item 4, so that a card still fits. Beside the catalogue it leaves 2 GB. Below that it stops, the log says so, and a photo that someone opens is prepared as before.
-6. **What stays.** The reduced picture, 17 MB, until its roll is closed or removed. The render of about 205 MB goes right away, unless it was there before: 900 of them would take 185 GB. When the place of such a photo has to be measured again (§10.3 item 7), darktable runs again.
+5. **Room.** No kept photo is started with less than 100 GB free where the rolls are, so that a card still fits, or less than 2 GB beside the catalogue. The log says so once, and `ahead.paused` in `render-queue/` keeps that. A keep starts nothing then. The upload's service looks every 15 minutes whether there is room again. A photo that someone opens is prepared as before.
+6. **What stays.** The reduced picture, 17 MB, until its roll is closed or removed. The render of about 205 MB goes right away: 900 of them would take 185 GB. It is made in a folder of its own, `renders-v1/ahead/`, which every run empties at its end. A render in the roll's own folder is used and never removed, because a person may have made it. When the place of such a photo has to be measured again (§10.3 item 7), darktable runs again.
 7. **The switch.** `IMAGE_ROLL_PREPARE_AHEAD=0` turns the work off ([runbook.md](runbook.md) §5.2).
 
-**The note.** Before a photo is started, the command writes `<sha256 of the RAW>.<roll>.ahead` in `render-queue/`. It takes the note away when the photo is ready. The note holds how often the photo was started, for which recipe and on which file: its size and its times. With another recipe or file it counts for nothing. Approving, closing or removing the roll removes it.
+**The note.** Before a photo is started, the command writes `<sha256 of the RAW>.<roll>.ahead` in `render-queue/`. It takes the note away when the photo is ready. The note holds how often the photo was started, for which recipe and on which file: its size and its times. With another recipe or file it counts for nothing. Approving, closing or removing the roll removes it, and it is not written again after that.
 
 | What happens | What the work does |
 | --- | --- |
 | the photo fails: darktable makes no picture of it, its content changed, its original is missing, or memory runs out | gives the photo up until its file or the recipe changes. The Edit view can still ask for it |
-| darktable or exiftool is missing, or a disk is too full | ends for this run, counts no try, and goes on with the next wake |
+| darktable or exiftool is missing, or a disk is too full | ends for this run and counts no try. The upload's service starts it again |
 | the disk or the catalogue fails for a moment | ends for this run. The next one starts with another photo, and tries this one last, three times in all |
 | the command is killed, or the server restarts | the wake is still there, so the command starts again. The photo that was under way goes last, three times in all |
 | the photos dataset is away | the run fails and starts again every 30 seconds, as for a request (§10.2 item 6) |
@@ -321,5 +322,6 @@ Once a shot is marked keep, the server prepares its RAW file without being asked
 | --- | --- | --- |
 | 900 single keeps in a row, the switch off and on, the command running beside them | 6.8 s, median 7.5 ms, longest 24 ms | 7.1 s, median 7.7 ms, longest 23 ms |
 | a photo opened 1 second into another's render of 8 seconds: until its own render starts, without and with the stop | 7.4 s | 1.1 s |
+| `image-roll render` typed 1 second into a kept photo of 8 seconds: until its own render starts | refused | 1.6 s |
 
 The stop is worth it: with a render of half a minute, waiting would cost up to that half minute. A run over 100 keeps made all 100 in the order of the sheet, served a request in the middle next, and ended with no request, note or wake. One look at 900 keeps that are all ready takes 0.1 s.

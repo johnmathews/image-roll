@@ -9,4 +9,10 @@ Opening Edit meant half a minute of waiting. The server now prepares the RAW fil
 5. **100 GB stays free** for the next card. That figure is a choice, not a measurement, and the free room on the server was not looked up. With less than that nothing is prepared.
 6. **The upload's timer starts it too.** No keep is pressed at 09:00, and that timer runs then.
 7. **The code came before its tests.** To make up for it, 32 deliberate breaks were run, among them each part taken out. A test failed or hung on every one.
-8. **Not run yet:** the real darktable, a real systemd, the guest, and a dataset over NFS.
+8. **What the review found:**
+   - a render made by hand after a kill was deleted, because an old note was believed. The renders of this work now have a folder of their own;
+   - a note was written back after its roll had gone;
+   - `image-roll render` and `presets check` were refused while a backlog was worked off. They now stop the kept photo, as an analysis does. So does an ingest, which nothing had looked for;
+   - an unknown `*.wake`, or a link that leads nowhere, started the service without end. It is set aside now;
+   - five breaks that no test noticed. Each has a test now, and 26 breaks of the new code were all noticed, two of them after a better test.
+9. **Not run yet:** the real darktable, a real systemd, the guest, and a dataset over NFS.

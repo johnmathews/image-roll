@@ -1,6 +1,6 @@
 # The app asks for renders through a queue of files
 
-**Status:** accepted (2026-12-26). Settles [ADR-0043](0043-an-edit-reads-the-raw-for-tones-and-the-jpg-for-shape.md) §4 item 3.
+**Status:** accepted (2026-12-26). Amended 2026-12-26 (section 5). Settles [ADR-0043](0043-an-edit-reads-the-raw-for-tones-and-the-jpg-for-shape.md) §4 item 3.
 
 This is a point-in-time decision record. It is not kept in step with the code.
 
@@ -31,3 +31,7 @@ Opening Edit asks for a render of the shot's RAW (John, 2026-12-26). A render ta
 1. A card's analysis can start one photo later, and a request waits for a whole analysis.
 2. A reduced picture takes 17 MB. It goes when its roll is closed.
 3. Renders made ahead of time will need a lower rank: one more field in a request. That is not built.
+
+## 5. Amended 2026-12-26
+
+Kept photos are prepared without a request. A render started by hand stops them (§2.4).
