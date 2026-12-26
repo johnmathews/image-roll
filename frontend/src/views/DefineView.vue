@@ -99,6 +99,11 @@ const held = ref(false)
 const shown = computed(() => (held.value ? NO_LOOK : sliders.values))
 /** True while image-roll's pictures show their clipped tones. It stays through the photos. */
 const clipping = ref(false)
+/** The panel's button. It says its own state, and what C said goes, so the next C is heard again. */
+function setClipping(shows: boolean): void {
+  clipping.value = shows
+  came.value = ''
+}
 /**
  * Where the tones of the photos on screen end. A black or white point starts from there, so they
  * are read before the first move of one: with the tab that has them.
@@ -387,11 +392,12 @@ onBeforeUnmount(() => {
         <SlidersPanel
           ref="panel"
           v-model:held="held"
-          v-model:clipping="clipping"
+          :clipping="clipping"
           :preset="preset"
           :shown="shown"
           :photo="photoAt"
           :phone="phone"
+          @update:clipping="setClipping"
           @saved="toHead"
         />
       </div>

@@ -193,7 +193,8 @@ def _key(*parts: str | Path) -> str:
 def _load(path: Path, fields: Collection[str]) -> Mapping[str, Any] | None:
     """What an earlier read left, or ``None`` when it is not there or not whole."""
     try:
-        with np.load(path, allow_pickle=False) as file:
+        # Given a path, numpy leaves the file open when it is not whole.
+        with path.open("rb") as opened, np.load(opened, allow_pickle=False) as file:
             return {name: file[name] for name in fields}
     except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
         return None

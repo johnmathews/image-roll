@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import socket
+import urllib.error
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -159,6 +160,14 @@ def test_a_500_is_a_check_that_failed(tmp_path: Path, immich: Path) -> None:
     said = reason(tmp_path, fake_immich.url())
     assert "HTTP 500" in said
     assert "Internal server error" in said
+
+
+def test_an_answer_that_is_an_error_is_closed(tmp_path: Path, immich: Path) -> None:
+    answers(immich, "500")
+    with pytest.raises(ImmichCheckError) as caught:
+        check_in_immich(fake_immich.url(), KEY, files(tmp_path, 1))
+    answer = caught.value.__cause__
+    assert isinstance(answer, urllib.error.HTTPError) and answer.closed
 
 
 def test_a_refused_key_says_so_and_names_the_permission(tmp_path: Path, immich: Path) -> None:

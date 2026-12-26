@@ -657,6 +657,23 @@ describe('the black and the white point', () => {
     expect(said(one('open-said'))).toBe('')
   })
 
+  it('is heard at each press of C, also when the button was pressed in between', async () => {
+    await open('/presets/warm/define')
+    await toTab('Curve')
+    for (const [by, words] of [
+      ['C', 'Clipping shown'],
+      // The button says its own state, and the next C has to be a change of the text.
+      ['the button', ''],
+      ['C', 'Clipping shown'],
+      ['C', 'Clipping hidden'],
+      ['the button', ''],
+      ['C', 'Clipping hidden'],
+    ]) {
+      await (by === 'C' ? press('c') : click(button('Show clipping')))
+      expect(said(one('open-said'))).toBe(words)
+    }
+  })
+
   it('marks the preset adjusted on the Presets page, on every picture and in the facts', async () => {
     await open('/presets', check({ ...NO_LOOK, black_point: 40 }))
     usePresetsStore().toPreset(1)

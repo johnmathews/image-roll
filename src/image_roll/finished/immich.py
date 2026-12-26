@@ -202,7 +202,8 @@ class Immich:
             with opener.open(request, timeout=TIMEOUT) as response:
                 raw = response.read(_ANSWER_LIMIT)
         except urllib.error.HTTPError as error:
-            raise self._refusal(error) from error
+            with error:  # It holds the connection.
+                raise self._refusal(error) from error
         except (OSError, http.client.HTTPException) as error:
             # URLError and TimeoutError are kinds of OSError.
             why = redact(str(getattr(error, "reason", None) or error), self._key)

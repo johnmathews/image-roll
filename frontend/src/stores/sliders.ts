@@ -132,12 +132,16 @@ export const useSlidersStore = defineStore('sliders', () => {
     draft,
     (now, was) => {
       if (was !== null && was.id !== now?.id) drop(was.id)
-      if (now === null) return
-      if (sameLook(now.look, now.from)) drop(now.id)
-      else keep(now.id, now)
+      if (now !== null) remember(now)
     },
     { flush: 'sync' },
   )
+  /** With what is on its way: a slider put back to where it was is a change once that is saved. */
+  function remember({ id, look, from }: Draft): void {
+    const sent = sending.get(id)
+    if (sameLook(look, from) && (sent === undefined || sameLook(look, sent))) drop(id)
+    else keep(id, { look, from, sent })
+  }
 
   function forgetSteps(): void {
     past.value = []
@@ -157,8 +161,11 @@ export const useSlidersStore = defineStore('sliders', () => {
     // A login kept them, and the reader came back to another preset.
     if (draft.value !== null) setAside({ ...draft.value, photo: null })
     const now = preset.look ?? NO_LOOK
-    const { look, from } = waiting.get(preset.id) ?? kept(preset.id) ?? { look: now, from: now }
+    const was: Kept = waiting.get(preset.id) ?? kept(preset.id) ?? { look: now, from: now }
     waiting.delete(preset.id)
+    const { look, sent } = was
+    // A save that was on its way at a reload got there: what differs from it was moved since.
+    const from = sent !== undefined && sameLook(sent, now) ? sent : was.from
     draft.value = settle({ id: preset.id, name: preset.name ?? '', look, from }, now)
   }
 
@@ -224,6 +231,7 @@ export const useSlidersStore = defineStore('sliders', () => {
       }
     } finally {
       sending.delete(sent.id)
+      if (draft.value?.id === sent.id) remember(draft.value)
     }
     const gone = waiting.get(sent.id)
     waiting.delete(sent.id)

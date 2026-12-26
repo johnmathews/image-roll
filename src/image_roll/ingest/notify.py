@@ -59,7 +59,8 @@ def send(url: str, message: str, *, timeout: float = DEFAULT_TIMEOUT) -> None:
         with urllib.request.build_opener().open(request, timeout=timeout):
             pass
     except urllib.error.HTTPError as error:
-        raise _not_sent(host, f"the server answered {error.code} {error.reason}") from error
+        with error:  # It holds the connection.
+            raise _not_sent(host, f"the server answered {error.code} {error.reason}") from error
     except (OSError, http.client.HTTPException) as error:
         cause = getattr(error, "reason", error)
         if isinstance(cause, TimeoutError):

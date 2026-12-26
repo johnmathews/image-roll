@@ -242,7 +242,8 @@ def test_the_stand_in_immich_refuses_another_key_and_answers_nothing_else(
         request.add_header("x-api-key", "the-key")
         with pytest.raises(urllib.error.HTTPError) as raised:
             urllib.request.urlopen(request, timeout=5)
-        assert raised.value.code == 404
+        with raised.value as answer:
+            assert answer.code == 404
 
 
 def test_the_stand_in_immich_stops_with_its_block(tmp_path: Path) -> None:

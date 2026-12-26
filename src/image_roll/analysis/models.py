@@ -325,7 +325,9 @@ def _download(file: ModelFile, out: IO[bytes], timeout: float) -> tuple[int, str
                 digest.update(chunk)
                 out.write(chunk)
     except urllib.error.HTTPError as error:
-        raise _unreachable(file, f"the server answered HTTP {error.code} {error.reason}") from error
+        with error:  # It holds the connection.
+            why = f"the server answered HTTP {error.code} {error.reason}"
+            raise _unreachable(file, why) from error
     except urllib.error.URLError as error:
         raise _unreachable(file, str(error.reason)) from error
     except (TimeoutError, ConnectionError, http.client.HTTPException) as error:

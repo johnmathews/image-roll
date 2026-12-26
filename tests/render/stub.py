@@ -16,6 +16,7 @@ import contextlib
 import json
 import os
 import signal
+import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -146,13 +147,25 @@ class StubEngine:
         name = "picture.tif" if of is None else f"picture-{of}.tif"
         write_tiff(self.folder / name, pixels, **options)
 
-    def wait_until_held(self) -> int:
-        """Wait until the script hangs. Its process id.
+    def wait_until_held(self, command: subprocess.Popen[Any] | None = None) -> int:
+        """Wait until the script hangs. Its process id. It fails at once when the ``command`` that
+        is to start the script ends before that.
 
         Files, and no named pipes. Under load macOS leaves whoever waits to open one asleep when
         the other side opens and closes it at once: 24 times in 2,100. The script then hung on.
         """
-        _until(self.held.exists)
+
+        def held_or_ended() -> bool:
+            ended = command is not None and command.poll() is not None
+            return ended or self.held.exists()
+
+        _until(held_or_ended)
+        if command is not None and not self.held.exists():
+            _, said = command.communicate()
+            raise AssertionError(
+                f"the command ended with {command.returncode} before the stand-in for darktable "
+                f"hung: {said}"
+            )
         return int(self.held.read_text())
 
     def let_go(self) -> None:

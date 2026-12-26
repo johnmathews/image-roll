@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+import urllib.error
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -47,6 +48,8 @@ def test_a_server_error_is_a_notification_error_that_hides_the_topic(ntfy: FakeN
     assert "500" in caught.value.message
     assert "secret-topic" not in str(caught.value)
     assert caught.value.hint
+    answer = caught.value.__cause__
+    assert isinstance(answer, urllib.error.HTTPError) and answer.closed
 
 
 def test_a_server_that_is_not_there_is_a_notification_error(

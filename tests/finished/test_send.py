@@ -6,6 +6,7 @@ import fcntl
 import hashlib
 import shutil
 import sqlite3
+import urllib.error
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass, replace
@@ -811,6 +812,14 @@ def test_the_client_never_sends_a_name_that_breaks_the_request(
     immich.answers[TAG] = None
     with pytest.raises(NoAnswerError):
         client.tag("x", "y")
+
+
+def test_an_answer_that_is_an_error_is_closed(immich: FakeImmich) -> None:
+    immich.answers[CHECK] = (502, b"x" * 100_000)  # more than is read of it
+    with pytest.raises(NoAnswerError) as caught:
+        Immich(immich.url, KEY).find({"it": "0" * 40})
+    answer = caught.value.__cause__
+    assert isinstance(answer, urllib.error.HTTPError) and answer.closed
 
 
 # --- the upload command --------------------------------------------------------------------------

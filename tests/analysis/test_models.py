@@ -15,6 +15,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
@@ -346,6 +347,8 @@ def test_fetch_names_the_file_and_the_address_when_the_server_says_no(
 
     assert "tiny.onnx" in caught.value.message
     assert "404" in caught.value.message
+    answer = caught.value.__cause__
+    assert isinstance(answer, urllib.error.HTTPError) and answer.closed
     assert entry.url in caught.value.message
     assert caught.value.hint is not None
     assert LOOPBACK in caught.value.hint

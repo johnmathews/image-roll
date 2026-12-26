@@ -598,6 +598,60 @@ describe('a reload', () => {
     expect((await reload()).sliders.values).toEqual(LOOK)
   })
 
+  describe('while a save was on its way', () => {
+    /** A save that this page never hears of, and what was moved after it. */
+    const cutShort = async (after: PresetLook, saved = NO_LOOK) => {
+      const { sliders } = await opened(saved)
+      move(sliders)
+      fake.savePresetLook.mockReturnValueOnce(new Promise(() => {}))
+      void sliders.save()
+      move(sliders, after)
+    }
+
+    it('has a slider that was put back, and the rest as the save left it', async () => {
+      await cutShort({ ...LOOK, shadows: 0 })
+      const { sliders } = await reload(LOOK)
+      expect(sliders.values).toEqual({ ...LOOK, shadows: 0 })
+      expect(sliders.saved).toEqual(LOOK)
+      expect(sliders.changed).toBe(true)
+    })
+
+    it('has all of them when all were put back', async () => {
+      await cutShort(NO_LOOK)
+      const { sliders } = await reload(LOOK)
+      expect(sliders.values).toEqual(NO_LOOK)
+      expect(sliders.changed).toBe(true)
+    })
+
+    it('has the changes of a save that did not get there', async () => {
+      await cutShort({ ...LOOK, highlights: 60 })
+      const { sliders } = await reload()
+      expect(sliders.values).toEqual({ ...LOOK, highlights: 60 })
+      expect(sliders.changed).toBe(true)
+    })
+
+    it('keeps nothing of a save that failed once all is put back', async () => {
+      const { sliders } = await opened()
+      move(sliders)
+      const sent = later<PresetLook>()
+      fake.savePresetLook.mockReturnValueOnce(sent.promise)
+      const saving = sliders.save()
+      move(sliders, NO_LOOK)
+      expect(sessionStorage).toHaveLength(1)
+      sent.fail(REFUSED)
+      await saving
+      expect(sessionStorage).toHaveLength(0)
+    })
+
+    it('takes no sent look that is nothing this app wrote', async () => {
+      await cutShort(NO_LOOK)
+      const [at] = Object.keys(sessionStorage)
+      const draft = JSON.parse(sessionStorage.getItem(at!)!)
+      sessionStorage.setItem(at!, JSON.stringify({ ...draft, sent: { shadows: 900 } }))
+      expect((await reload(LOOK)).sliders.values).toEqual(LOOK)
+    })
+  })
+
   it('compares them with what is saved now', async () => {
     move((await opened()).sliders)
     const now = { ...NO_LOOK, shadows: 9 }

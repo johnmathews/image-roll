@@ -452,7 +452,8 @@ def read_overlay(path: Path) -> dict[str, NDArray[Any]] | None:
     derived, and the next ``analyse`` writes it again.
     """
     try:
-        with np.load(path, allow_pickle=False) as archive:
+        # Given a path, numpy leaves the file open when it is not whole.
+        with path.open("rb") as file, np.load(file, allow_pickle=False) as archive:
             stored = {name: np.asarray(archive[name]) for name in archive.files}
     except FileNotFoundError:
         return None

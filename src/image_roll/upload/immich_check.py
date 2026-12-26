@@ -170,7 +170,8 @@ def _ask(url: str, shown: str, key: str, body: dict[str, Any]) -> Any:
         with opener.open(request, timeout=TIMEOUT) as response:
             raw = response.read(_ANSWER_LIMIT + 1)
     except urllib.error.HTTPError as error:
-        raise ImmichCheckError(_refusal(error, shown, key)) from error
+        with error:  # It holds the connection.
+            raise ImmichCheckError(_refusal(error, shown, key)) from error
     except TimeoutError as error:
         raise ImmichCheckError(_silent(shown)) from error
     except urllib.error.URLError as error:
