@@ -86,15 +86,34 @@ describe('the wait for the RAW file', () => {
     expect(fake.getRaw).toHaveBeenCalledOnce()
   })
 
-  it('goes on while the server is silent, and stops when it says no', async () => {
-    fake.getShot.mockResolvedValue(photo())
-    fake.getRaw.mockRejectedValue(new ApiError(0, 'unreachable', 'No answer.'))
-    const store = useEditStore()
-    await store.open(3)
-    await flushPromises()
-    expect(store.rawState).toBe('waiting')
-    fake.getRaw.mockRejectedValue(new ApiError(500, 'operation_failed', 'No.'))
+  it.each([
+    ['silent', new ApiError(0, 'unreachable', 'No answer.')],
+    ['busy', new ApiError(503, 'catalogue_busy', 'Another process held the catalogue.')],
+    ['broken for a moment', new ApiError(500, 'operation_failed', 'No.')],
+  ])('goes on while the server is %s', async (_how, failure) => {
+    const store = await opened(photo(), raw({ state: 'preparing' }))
+    fake.getRaw.mockRejectedValue(failure)
     await vi.advanceTimersByTimeAsync(3 * POLL_MS)
+    expect(store.rawState).toBe('waiting')
+    fake.getRaw.mockResolvedValue(RAW_READY)
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(store.rawState).toBe('ready')
+  })
+
+  it('sends a Retry again that did not get through', async () => {
+    const store = await opened(photo(), raw({ state: 'failed' }))
+    fake.askRaw.mockRejectedValueOnce(new ApiError(503, 'catalogue_busy', 'Busy.'))
+    fake.askRaw.mockResolvedValue(raw())
+    await store.askForRaw(true)
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(fake.askRaw).toHaveBeenCalledTimes(2)
+    expect(store.rawState).toBe('waiting')
+  })
+
+  it('stops when the photo takes no RAW file any more', async () => {
+    const store = await opened(photo(), raw())
+    fake.getRaw.mockRejectedValue(new ApiError(409, 'roll_not_reviewable', 'Approved.'))
+    await vi.advanceTimersByTimeAsync(5 * POLL_MS)
     expect(store.rawState).toBe('failed')
     expect(fake.getRaw).toHaveBeenCalledTimes(2)
   })
@@ -170,6 +189,54 @@ describe('steps back', () => {
     expect(store.toast).toMatchObject({ text: expect.stringContaining('DEMO0003'), undo: true })
     store.stepBack()
     expect(store.document.preset).toBe('Clean sky')
+  })
+})
+
+describe('Reset edits in crop mode', () => {
+  it('is undone there, and Esc takes back the visit as before', async () => {
+    const store = await opened()
+    store.change({ exposure: 3 }, 'press')
+    store.beginCrop()
+    store.change({ crop: CROP }, 'press')
+    store.reset()
+    expect(store.edited).toBe(false)
+    expect(store.cropping).toBe(true)
+
+    store.stepBack()
+    expect(store.document).toEqual(edit({ exposure: 3, crop: CROP }))
+    expect(store.cropping).toBe(true)
+    // Without a toast that offers it, Z does nothing in crop mode.
+    store.stepBack()
+    expect(store.document).toEqual(edit({ exposure: 3, crop: CROP }))
+    store.cancelCrop()
+    expect(store.document).toEqual(edit({ exposure: 3 }))
+  })
+
+  it('is undone after crop mode too, one step at a time', async () => {
+    const store = await opened()
+    store.change({ exposure: 3 }, 'press')
+    store.beginCrop()
+    store.change({ crop: CROP }, 'press')
+    store.reset()
+    store.applyCrop()
+    expect(store.document).toEqual(edit())
+    store.stepBack()
+    expect(store.document).toEqual(edit({ exposure: 3, crop: CROP }))
+    store.stepBack()
+    expect(store.document).toEqual(edit({ exposure: 3 }))
+    store.stepBack()
+    expect(store.document).toEqual(edit())
+  })
+
+  it('stays when Esc leaves crop mode after it', async () => {
+    const store = await opened()
+    store.change({ exposure: 3 }, 'press')
+    store.beginCrop()
+    store.reset()
+    store.cancelCrop()
+    expect(store.edited).toBe(false)
+    store.stepBack()
+    expect(store.document.exposure).toBe(3)
   })
 })
 
@@ -292,16 +359,239 @@ describe('what is not saved', () => {
     expect(store.changes).toBe(0)
   })
 
-  it('is offered back when a save fails after the view was left', async () => {
+  it('does not come back when the photo is opened again without Undo', async () => {
     const store = await opened()
     store.change({ exposure: 3 }, 'press')
-    let fail: (why: unknown) => void = () => {}
-    fake.saveEdit.mockReturnValue(new Promise((_, no) => (fail = no)))
-    const saving = store.save()
     store.leave('page', () => {})
+    await store.open(3)
+    expect(store.changes).toBe(0)
+    // The toast about this photo went: its Undo would open what is open.
     expect(useSheetStore().toast).toBeNull()
-    fail(new ApiError(500, 'operation_failed', 'No.'))
+  })
+
+  it('is not offered back after a logout', async () => {
+    const store = await opened()
+    store.change({ exposure: 3 }, 'press')
+    store.leave('page', () => {})
+    expect(useSheetStore().toast).not.toBeNull()
+    store.forgetAll()
+    expect(useSheetStore().toast).toBeNull()
+  })
+
+  it('is asked about by the browser only while there is some', async () => {
+    const store = await opened()
+    expect(store.unsaved).toBe(false)
+    store.change({ exposure: 3 }, 'press')
+    expect(store.unsaved).toBe(true)
+    store.leave('page', () => {})
+    expect(store.unsaved).toBe(false)
+  })
+})
+
+/** A save that is answered when the test says so. */
+function held() {
+  let yes: (answer: unknown) => void = () => {}
+  let no: (why: unknown) => void = () => {}
+  fake.saveEdit.mockReturnValueOnce(
+    new Promise((done, fail) => {
+      yes = done
+      no = fail
+    }),
+  )
+  return {
+    yes: async (answer: unknown) => {
+      yes(answer)
+      await flushPromises()
+    },
+    no: async (why: unknown) => {
+      no(why)
+      await flushPromises()
+    },
+  }
+}
+const REFUSED = new ApiError(500, 'operation_failed', 'The disk is full.')
+
+describe('a save that is still on its way when the reader leaves', () => {
+  const other = () => photo({ id: 4, name: 'DEMO0004' })
+
+  /** Photo 3 with a change on its way to the server, and the reader gone. */
+  async function leftBehind(reopen: () => void = () => {}) {
+    const store = await opened()
+    fake.getShot.mockImplementation(async (id: number) => (id === 4 ? other() : photo()))
+    store.change({ exposure: 3 }, 'press')
+    const answers = held()
+    const saving = store.save()
+    store.leave('page', reopen)
+    return { store, saving, ...answers }
+  }
+
+  it('says nothing yet, and leaves the next photo alone', async () => {
+    const { store } = await leftBehind()
+    expect(useSheetStore().toast).toBeNull()
+    expect(store.unsaved).toBe(true)
+    await store.open(4)
+    expect(store.saving).toBe(false)
+    store.change({ contrast: 5 }, 'press')
+    expect(store.document).toEqual(edit({ contrast: 5 }))
+  })
+
+  it('says on whatever page that it failed and why, and the edits are there again', async () => {
+    const reopen = vi.fn()
+    const { store, no } = await leftBehind(reopen)
+    await store.open(4)
+    store.change({ contrast: 5 }, 'press')
+    await no(REFUSED)
+    // Photo 4 keeps its own.
+    expect(store.document).toEqual(edit({ contrast: 5 }))
+    expect(store.saveError).toBeNull()
+    expect(store.notSaved?.text).toBe('The edits on DEMO0003 weren’t saved. The disk is full.')
+    expect(store.notSaved?.label).toBe('Open edits')
+
+    store.notSaved?.act?.()
+    expect(reopen).toHaveBeenCalledOnce()
+    store.leave('page', () => {})
+    await store.open(3)
+    expect(store.document).toEqual(edit({ exposure: 3 }))
+    expect(store.changes).toBe(1)
+    expect(store.saveError).toBe(REFUSED)
+    expect(store.notSaved).toBeNull()
+  })
+
+  it('has the edits there again without the toast, and after a reload', async () => {
+    const { store, no } = await leftBehind()
+    await no(REFUSED)
+    store.dismissNotSaved(store.notSaved!.id)
+    expect(store.notSaved).toBeNull()
+    expect(keptEdit(3)?.document).toEqual(edit({ exposure: 3 }))
+    await store.open(3)
+    expect(store.changes).toBe(1)
+  })
+
+  it('says one failure after the other', async () => {
+    const { store, no } = await leftBehind()
+    await store.open(4)
+    store.change({ contrast: 5 }, 'press')
+    const second = held()
+    void store.save()
+    store.leave('page', () => {})
+    await second.no(new ApiError(0, 'unreachable', 'No answer.'))
+    await no(REFUSED)
+    expect(store.notSaved?.text).toContain('DEMO0004 weren’t saved. The server didn’t answer.')
+    store.dismissNotSaved(store.notSaved!.id)
+    expect(store.notSaved?.text).toContain('DEMO0003')
+  })
+
+  it.each([
+    [new ApiError(401, 'login_required', 'No login.'), 'You were logged out.'],
+    [new ApiError(409, 'edit_conflict', 'Changed.'), 'They were changed in another tab.'],
+  ])('says in the app’s own words what ended it', async (why, words) => {
+    const { store, no } = await leftBehind()
+    await no(why)
+    expect(store.notSaved?.text).toBe(`The edits on DEMO0003 weren’t saved. ${words}`)
+  })
+
+  it('goes on from the other tab’s edit once the reader has seen the conflict', async () => {
+    const { store, no } = await leftBehind()
+    await no(new ApiError(409, 'edit_conflict', 'Changed.'))
+    fake.getShot.mockResolvedValue(
+      photo({ edit: shotEdit({ version: 'theirs', document: edit({ contrast: 9 }) }) }),
+    )
+    await store.open(3)
+    expect(store.saveError?.code).toBe('edit_conflict')
+    fake.saveEdit.mockResolvedValue(answer(edit({ exposure: 3 }), 'v3'))
+    await store.save()
+    expect(fake.saveEdit).toHaveBeenLastCalledWith(3, {
+      version: 'theirs',
+      document: edit({ exposure: 3 }),
+    })
+  })
+
+  it('is waited for when its photo is opened again, and then shows what is saved', async () => {
+    const { store, saving, yes } = await leftBehind()
+    const reads = fake.getShot.mock.calls.length
+    const opening = store.open(3)
+    await flushPromises()
+    expect(store.status).toBe('loading')
+    expect(fake.getShot).toHaveBeenCalledTimes(reads)
+
+    const now = edit({ exposure: 3 })
+    fake.getShot.mockResolvedValue(photo({ edit: shotEdit({ version: 'v2', document: now }) }))
+    await yes(answer(now, 'v2'))
+    await opening
+    // The view that sent it is gone, so nothing tells this one to close.
     expect(await saving).toBe(false)
-    expect(useSheetStore().toast).toMatchObject({ undo: true })
+    expect(store.status).toBe('ready')
+    expect(store.document).toEqual(now)
+    expect(store.changes).toBe(0)
+  })
+
+  it('says in the view that waits for it that it failed, and needs no toast', async () => {
+    const { store, no } = await leftBehind()
+    const opening = store.open(3)
+    await no(REFUSED)
+    await opening
+    expect(store.saveError).toBe(REFUSED)
+    expect(store.changes).toBe(1)
+    expect(store.notSaved).toBeNull()
+  })
+
+  it('does not bring its edits back after they were saved and undone', async () => {
+    const { store, yes } = await leftBehind()
+    await yes(answer(edit({ exposure: 3 }), 'v2'))
+    expect(useSheetStore().toast?.text).toBe('Saved the edits on DEMO0003.')
+    // Undone on the sheet: the server has none again.
+    await store.open(3)
+    expect(store.document).toEqual(edit())
+    expect(store.changes).toBe(0)
+  })
+
+  it('offers no Undo in another roll, where that would take back something else', async () => {
+    const { yes } = await leftBehind()
+    useSheetStore().name = 'another-roll'
+    await yes(answer(edit({ exposure: 3 }), 'v2'))
+    expect(useSheetStore().toast).toMatchObject({ undo: false })
+  })
+
+  it('says and keeps nothing after a logout', async () => {
+    const { store, no } = await leftBehind()
+    store.forgetAll()
+    await no(REFUSED)
+    expect(store.notSaved).toBeNull()
+    expect(keptEdit(3)).toBeNull()
+    expect(store.unsaved).toBe(false)
+  })
+
+  it('takes a crop with it, and nothing of a visit to crop mode is lost', async () => {
+    const store = await opened()
+    store.beginCrop()
+    store.change({ crop: CROP }, 'press')
+    const { no } = held()
+    void store.save()
+    store.cancelCrop()
+    store.applyCrop()
+    expect(store.document.crop).toEqual(CROP)
+    expect(store.cropping).toBe(true)
+    store.leave('page', () => {})
+    await no(REFUSED)
+    await store.open(3)
+    expect(store.document.crop).toEqual(CROP)
+  })
+})
+
+describe('an answer that comes late', () => {
+  it('is dropped when another photo is open by then', async () => {
+    let late: (shot: ShotFull) => void = () => {}
+    const store = await opened()
+    fake.getShot.mockImplementation((id: number) =>
+      id === 5
+        ? new Promise((done) => (late = done))
+        : Promise.resolve(photo({ id: 4, name: 'DEMO0004' })),
+    )
+    const slow = store.open(5)
+    await store.open(4)
+    late(photo({ id: 5, name: 'DEMO0005', edit: shotEdit({ document: edit({ exposure: 9 }) }) }))
+    await slow
+    expect(store.name).toBe('DEMO0004')
+    expect(store.document).toEqual(edit())
   })
 })

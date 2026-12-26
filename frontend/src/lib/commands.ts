@@ -31,10 +31,11 @@ export interface CommandSection {
 /** The Edit view's own actions, as its buttons and keys do them. */
 export interface EditCommands {
   save: () => void
-  /** Null while it can't be done: crop mode is on already, or no edit is set. */
+  /** Null while it can't be done: crop mode is on already, no change was made, or no edit is set. */
   crop: (() => void) | null
   original: () => void
   clipping: () => void
+  undo: (() => void) | null
   reset: (() => void) | null
   cancel: () => void
 }
@@ -200,7 +201,7 @@ export function buildCommands(context: CommandContext): CommandSection[] {
 
   const edit: Command[] = []
   if (context.editing !== null) {
-    const { save, crop, original, clipping, reset, cancel } = context.editing
+    const { save, crop, original, clipping, undo, reset, cancel } = context.editing
     edit.push({ id: 'edit-save', label: copy.edit.save, keys: keyOf('editSave'), run: save })
     if (crop !== null) {
       edit.push({ id: 'edit-crop', label: copy.edit.cropPhoto, keys: keyOf('editCrop'), run: crop })
@@ -219,6 +220,10 @@ export function buildCommands(context: CommandContext): CommandSection[] {
         run: clipping,
       },
     )
+    if (undo !== null) {
+      const label = copy.edit.actions.undo
+      edit.push({ id: 'edit-undo', label, keys: keyOf('editUndo'), run: undo })
+    }
     if (reset !== null) {
       edit.push({ id: 'edit-reset', label: copy.edit.reset, keys: keyOf('editReset'), run: reset })
     }

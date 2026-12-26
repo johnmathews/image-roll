@@ -1075,6 +1075,14 @@ export const edit = {
     undone: (name: string, edited: boolean): string =>
       `Undone. ${name} has ${edited ? 'its earlier edits' : 'no edits'} again.`,
     discarded: (n: number, name: string): string => `Discarded ${count(n, 'change')} on ${name}.`,
+    /** A save that failed after its view was left. `why` is a whole sentence. */
+    notSaved: (name: string, why: string): string => `The edits on ${name} weren’t saved. ${why}`,
+    why: {
+      silent: 'The server didn’t answer.',
+      elsewhere: 'They were changed in another tab.',
+      loggedOut: 'You were logged out.',
+    },
+    open: 'Open edits',
     reset: (name: string): string => `Reset the edits on ${name}.`,
     usesRaw: (name: string): string => `${name} now uses its RAW file, without the camera’s look.`,
     usesCamera: (name: string, format: string): string =>

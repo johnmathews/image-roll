@@ -42,12 +42,14 @@ import { rollFailure } from '@/lib/failures'
 import { analysisById, blurryCount, overlaySections, pickChanges, rankedCount } from '@/lib/tuning'
 import { useRollsStore } from '@/stores/rolls'
 import { useOverlayStore } from '@/stores/overlay'
+import { useEditStore } from '@/stores/edit'
 import { useSheetStore } from '@/stores/sheet'
 import { useTuningStore } from '@/stores/tuning'
 
 const props = defineProps<{ name: string }>()
 
 const sheet = useSheetStore()
+const edit = useEditStore()
 const rolls = useRollsStore()
 const tuning = useTuningStore()
 const router = useRouter()
@@ -449,7 +451,13 @@ watch(
   </div>
 
   <!-- While the large view is open this one toast moves into it, above its bar. -->
-  <UndoToast :toast="sheet.toast" @undo="sheet.undo()" @dismiss="sheet.dismissToast($event)" />
+  <!-- One toast at a time: a save of an edit that failed comes first, in SlidersToast. -->
+  <UndoToast
+    v-if="!edit.notSaved"
+    :toast="sheet.toast"
+    @undo="sheet.undo()"
+    @dismiss="sheet.dismissToast($event)"
+  />
   <SlidersToast />
   <ShortcutBar class="hidden sm:flex" :hints="hints" />
   <LargeView @closed="grid?.focusCurrent()" />

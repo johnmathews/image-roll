@@ -11,5 +11,7 @@ export function radioStep(event: KeyboardEvent, at: number, of: number): number 
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return null
   const by = STEPS[event.key]
   if (by === undefined) return null
+  // With none chosen the first key goes to the end that it comes from.
+  if (at === -1) return by === 1 ? 0 : of - 1
   return (at + by + of) % of
 }

@@ -2,20 +2,14 @@
  * The edit of one photo while the Edit view is open (docs/frontend.md §18): the photo with its
  * files, the edit as it stands and as it is saved, the steps back, and how far the RAW file is.
  *
- * It stands here and not in the view for two reasons: Undo in the toast after Cancel opens the view
- * again with the changes, and a session that ends keeps them for the login that follows.
+ * It stands here and not in the view, for changes outlive the view: Undo in the toast after Cancel
+ * opens it again with them, a login keeps them, and a save ends when its reader may be elsewhere. So
+ * a save belongs to its photo (`Send`), and its answer goes there, whatever is open by then.
  */
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef, watch } from 'vue'
 
-import {
-  type ApiError,
-  api,
-  asApiError,
-  isLoginRequired,
-  isNotFound,
-  isUnreachable,
-} from '@/api/client'
+import { type ApiError, api, asApiError, isNotFound, isUnreachable } from '@/api/client'
 import type { EditDocument, RawFile, ShotFull } from '@/api/types'
 import * as copy from '@/lib/copy'
 import {
@@ -30,6 +24,7 @@ import {
   sourceOf,
   tidy,
 } from '@/lib/edit'
+import { whyNotSaved } from '@/lib/failures'
 import { dropAllEdits, dropEdit, keepEdit, keptEdit } from '@/lib/keptEdit'
 import type { Typed } from '@/lib/photoCurve'
 
@@ -53,18 +48,43 @@ export const POLL_MS = 1500
 const UNDER_WAY: readonly RawFile['state'][] = ['waiting', 'waiting_for_analysis', 'preparing']
 
 /** What stands where: the edit, and the tones that a hand gave its points in the graph. */
-interface Step {
+interface Standing {
   document: EditDocument
   typed: Typed
 }
-/** What was left unsaved, for Undo. */
-interface Left extends Step {
+interface Step extends Standing {
+  /** The edit as crop mode began, for a step that was made in it. */
+  crop: EditDocument | null
+}
+/** The changes of a photo, whether it is open or not. */
+interface Unsaved extends Standing {
   id: number
+  name: string
   from: EditDocument
   version: string | null
 }
+/** A save on its way to the server. */
+interface Send extends Unsaved {
+  /** The way back to its photo, once the view that sent it was left. Null while it is open. */
+  reopen: (() => void) | null
+  /** Settles when the save has its answer, whatever that is. */
+  ended: Promise<void>
+}
+/** Changes that come back when their photo is opened, with why they were not saved. */
+interface Waiting extends Unsaved {
+  error: ApiError | null
+}
+
+/** A failure that may be over in a moment: no answer came, or the server was too busy for one. */
+const passes = (error: ApiError): boolean =>
+  isUnreachable(error) || error.status >= 500 || error.status === 408 || error.status === 429
 
 const NO_TYPED: Typed = new Map()
+function without<Value>(from: ReadonlyMap<number, Value>, key: number): ReadonlyMap<number, Value> {
+  const rest = new Map(from)
+  rest.delete(key)
+  return rest
+}
 const NO_FILES: EditFiles = { raw: null, camera: null }
 
 export const useEditStore = defineStore('edit', () => {
@@ -83,13 +103,22 @@ export const useEditStore = defineStore('edit', () => {
   let last: { kind: ChangeKind | 'preset'; at: number } | null = null
   /** What a change did, said in the view. */
   const toast = shallowRef<Toast | null>(null)
+  /** Counts down, for the view shows these toasts and the sheet's in one place, by their ids. */
   let toasts = 0
 
-  const saving = ref(false)
+  /** The saves on their way, one for a photo at most. */
+  const sends = shallowRef<ReadonlyMap<number, Send>>(new Map())
+  const saving = computed(() => id.value !== null && sends.value.has(id.value))
+  /** Why the last save of the photo on screen failed. */
   const saveError = shallowRef<ApiError | null>(null)
-  /** The view was left while its save was on its way: how that ended is said where the reader is. */
-  let leftBehind: { reopen: () => void } | null = null
-  let left: Left | null = null
+  const waiting = shallowRef<ReadonlyMap<number, Waiting>>(new Map())
+  /** The saves that failed after their view was left, for a toast on whatever page the reader is. */
+  const failures = shallowRef<readonly (Toast & { shot: number })[]>([])
+  const notSaved = computed<Toast | null>(() => failures.value[0] ?? null)
+  /** The sheet's toast that offers discarded changes back. */
+  let offered: { shot: number; toast: number } | null = null
+  /** Counts the visits: an answer that was asked for in an earlier one is dropped. */
+  let visit = 0
   /** The edit as crop mode began, or null outside it. */
   const beforeCrop = shallowRef<EditDocument | null>(null)
 
@@ -108,8 +137,15 @@ export const useEditStore = defineStore('edit', () => {
   const name = computed(() => shot.value?.name ?? '')
   const changes = computed(() => changesBetween(document.value, saved.value))
   const edited = computed(() => isEdited(document.value))
-  const canStepBack = computed(() => past.value.length > 0)
   const cropping = computed(() => beforeCrop.value !== null)
+  /** In crop mode a step back is what its toast offers, and there is none without one. */
+  const canStepBack = computed(
+    () => past.value.length > 0 && (!cropping.value || toast.value?.undo === true),
+  )
+  /** Something would be lost if the tab closed now, here or on its way from another photo. */
+  const unsaved = computed(
+    () => changes.value > 0 || sends.value.size > 0 || waiting.value.size > 0,
+  )
 
   const rawState = computed<'none' | 'waiting' | 'ready' | 'failed'>(() => {
     if (files.value.raw === null) return 'none'
@@ -141,10 +177,15 @@ export const useEditStore = defineStore('edit', () => {
 
   // ---- The photo ------------------------------------------------------------------------------
 
-  /** The view shows this photo. Undo, a login and a reload come back to the changes as they stood. */
+  /**
+   * The view shows this photo. Undo, a failed save, a login and a reload come back to the changes as
+   * they stood. A save of it that is still on its way is waited for: until then nobody knows what is
+   * saved.
+   */
   async function open(shotId: number): Promise<void> {
     stopAsking()
-    leftBehind = null
+    visit += 1
+    const mine = visit
     id.value = shotId
     status.value = 'loading'
     loadError.value = null
@@ -154,29 +195,39 @@ export const useEditStore = defineStore('edit', () => {
     saveError.value = null
     beforeCrop.value = null
     forgetSteps()
+    // Its Undo would open what is open.
+    if (offered?.shot === shotId) withdraw()
+    const going = sends.value.get(shotId)
+    if (going !== undefined) await going.ended
+    if (mine !== visit) return
     let found: ShotFull
     try {
       found = await api.getShot(shotId)
     } catch (failure) {
-      if (id.value !== shotId) return
+      if (mine !== visit) return
       loadError.value = asApiError(failure)
       status.value = 'failed'
       return
     }
-    if (id.value !== shotId) return
+    if (mine !== visit) return
     const now = found.edit?.document ?? NO_EDIT
-    const before = left?.id === shotId ? left : keptEdit(shotId)
-    typed.value = left?.id === shotId ? left.typed : NO_TYPED
-    left = null
-    saved.value = now
+    const itsVersion = found.edit?.version ?? null
+    const left = waiting.value.get(shotId)
+    const before = left ?? keptEdit(shotId)
+    waiting.value = without(waiting.value, shotId)
+    failures.value = failures.value.filter((each) => each.shot !== shotId)
+    typed.value = left?.typed ?? NO_TYPED
+    saved.value = before?.from ?? now
     // A save on it says so when another tab saved since: the version is the one it was made on.
-    version = before === null ? (found.edit?.version ?? null) : before.version
+    version = before === null ? itsVersion : before.version
     document.value = before?.document ?? now
-    if (before !== null) saved.value = before.from
     shot.value = found
     status.value = 'ready'
     // An edit that is stored as it stands here has nothing to save, whatever it was made on.
-    if (before !== null && sameEdit(before.document, now)) take(now, found.edit?.version ?? null)
+    const stored = before !== null && sameEdit(before.document, now)
+    if (!stored) saveError.value = left?.error ?? null
+    // The reader is told of the other tab's edit, so the next save is made on that one.
+    if (stored || saveError.value?.code === 'edit_conflict') take(now, itsVersion)
     keep()
     if (files.value.raw !== null) void askForRaw()
   }
@@ -218,14 +269,15 @@ export const useEditStore = defineStore('edit', () => {
       if (UNDER_WAY.includes(answer.state)) later()
     } catch (failure) {
       if (going.signal.aborted) return
-      // A server that does not answer may be back in a moment. The wait goes on.
-      if (isUnreachable(failure)) later()
-      else rawError.value = asApiError(failure)
+      const error = asApiError(failure)
+      // The wait goes on, and a Retry that did not get through is sent again.
+      if (passes(error)) later(again)
+      else rawError.value = error
     }
   }
-  function later(): void {
+  function later(again = false): void {
     clearTimeout(polling)
-    polling = setTimeout(() => void askForRaw(), POLL_MS)
+    polling = setTimeout(() => void askForRaw(again), POLL_MS)
   }
 
   // ---- Changes --------------------------------------------------------------------------------
@@ -235,11 +287,18 @@ export const useEditStore = defineStore('edit', () => {
     last = null
     toast.value = null
   }
+  const nextToast = (): number => (toasts -= 1)
   function say(text: string, undo: boolean): void {
-    toasts += 1
-    toast.value = { id: toasts, text, undo }
+    toast.value = { id: nextToast(), text, undo }
   }
-  const step = (): Step => ({ document: document.value, typed: typed.value })
+  const step = (): Step => ({
+    document: document.value,
+    typed: typed.value,
+    crop: beforeCrop.value,
+  })
+  function addStep(one: Step): void {
+    past.value = [...past.value, one].slice(-MOST_STEPS)
+  }
 
   /**
    * Something moved. In crop mode the whole visit is one step back, which `applyCrop` makes. A
@@ -268,7 +327,7 @@ export const useEditStore = defineStore('edit', () => {
         kind !== 'press' &&
         kind !== 'preset' &&
         (kind === 'drag' || at - last.at < RUN_MS)
-      if (!goesOn) past.value = [...past.value, step()].slice(-MOST_STEPS)
+      if (!goesOn) addStep(step())
       last = { kind, at }
     }
     document.value = next
@@ -293,16 +352,30 @@ export const useEditStore = defineStore('edit', () => {
     change(now, 'press')
     if (!sameEdit(before, document.value)) say(text, true)
   }
-  const reset = (): void => takeAway(NO_EDIT, copy.edit.toast.reset(name.value))
+  /**
+   * Takes everything away. In crop mode it is a step of its own, ahead of the visit's: Esc there goes
+   * back to no edits, and Undo to the visit as it stood.
+   */
+  function reset(): void {
+    if (shot.value === null || saving.value || !edited.value) return
+    addStep(step())
+    last = null
+    document.value = NO_EDIT
+    if (cropping.value) beforeCrop.value = NO_EDIT
+    say(copy.edit.toast.reset(name.value), true)
+  }
 
   function stepBack(): void {
     const before = past.value.at(-1)
-    if (before === undefined || saving.value || cropping.value) return
+    if (before === undefined || saving.value || !canStepBack.value) return
     past.value = past.value.slice(0, -1)
     last = null
     toast.value = null
     document.value = before.document
     typed.value = before.typed
+    if (cropping.value) beforeCrop.value = before.crop
+    // Crop mode has ended since: what was done in it is the step before, as if it was applied.
+    else if (before.crop !== null) addCropStep(before.crop)
   }
 
   function beginCrop(): void {
@@ -311,85 +384,126 @@ export const useEditStore = defineStore('edit', () => {
     last = null
     beforeCrop.value = document.value
   }
+  /** A whole visit to crop mode is one step. */
+  function addCropStep(before: EditDocument): void {
+    if (sameEdit(before, document.value)) return
+    addStep({ document: before, typed: typed.value, crop: null })
+  }
+  // A crop that is on its way to the server stays as it was sent, so neither end works then.
   function applyCrop(): void {
     const before = beforeCrop.value
-    if (before === null) return
+    if (before === null || saving.value) return
     beforeCrop.value = null
-    if (!sameEdit(before, document.value)) {
-      past.value = [...past.value, { document: before, typed: typed.value }].slice(-MOST_STEPS)
-    }
+    addCropStep(before)
   }
   function cancelCrop(): void {
-    if (beforeCrop.value === null) return
+    if (beforeCrop.value === null || saving.value) return
     document.value = beforeCrop.value
     beforeCrop.value = null
   }
 
   // ---- Save and leave -------------------------------------------------------------------------
 
-  /** Keeps the edit. True when the view can close. */
+  /**
+   * Keeps the edit. True when the view that sent it can close, and false when it was left meanwhile:
+   * whatever is open by then is not this save's to close or to change.
+   */
   async function save(): Promise<boolean> {
     const shotId = id.value
     if (shotId === null || saving.value || status.value !== 'ready') return false
     if (changes.value === 0) return true
     const sent = tidy(document.value)
-    const itsName = name.value
-    const madeOn = version
-    saving.value = true
+    let end = (): void => {}
+    const going: Send = {
+      ...unsavedNow(shotId),
+      reopen: null,
+      ended: new Promise((done) => (end = done)),
+    }
+    sends.value = new Map(sends.value).set(shotId, going)
     saveError.value = null
     toast.value = null
+    /** False after a logout, which forgets every save. */
+    const counts = (): boolean => sends.value.get(shotId) === going
     try {
       const answer = await api.saveEdit(shotId, {
-        version: madeOn,
+        version: going.version,
         document: isEdited(sent) ? sent : null,
       })
-      dropEdit(shotId)
-      if (id.value === shotId) {
+      if (!counts()) return false
+      const stays = going.reopen === null
+      if (stays) {
         beforeCrop.value = null
         take(answer.edit.document, answer.edit.version)
         document.value = answer.edit.document
       }
+      dropEdit(shotId)
       sheet.takeEdit(shotId, isEdited(answer.edit.document), answer)
-      sheet.say(copy.edit.toast.saved(itsName), true)
-      leftBehind = null
-      return true
+      // Who opened the photo again sees it as it is saved. Undo is the roll's on the sheet, so in
+      // another one it would take back something else.
+      if (stays || id.value !== shotId) {
+        sheet.say(copy.edit.toast.saved(going.name), answer.roll === sheet.name)
+      }
+      return stays
     } catch (failure) {
       const error = asApiError(failure)
-      const reopen = leftBehind?.reopen
-      leftBehind = null
-      if (reopen !== undefined) {
-        // The reader is elsewhere, and the changes are not saved: they can still have them.
-        if (!isLoginRequired(error)) discarded(shotId, itsName, reopen)
-        return false
-      }
-      if (id.value === shotId) {
+      if (counts() && going.reopen === null) {
         saveError.value = error
         if (error.code === 'edit_conflict') await readAgain(shotId)
       }
+      if (counts() && going.reopen !== null) comeBack(going, error, going.reopen)
       return false
     } finally {
-      saving.value = false
+      if (counts()) sends.value = without(sends.value, shotId)
+      end()
     }
   }
+  const unsavedNow = (shotId: number): Unsaved => ({
+    id: shotId,
+    name: name.value,
+    document: document.value,
+    typed: typed.value,
+    from: saved.value,
+    version,
+  })
 
   /** Another tab saved first: what is saved now is what the next save is made on. */
   async function readAgain(shotId: number): Promise<void> {
+    const mine = visit
     try {
       const found = await api.getShot(shotId)
-      if (id.value !== shotId || !found.edit) return
+      if (mine !== visit || !found.edit) return
       take(found.edit.document, found.edit.version)
     } catch {
       // The next save says the same again.
     }
   }
 
-  /** The toast after Cancel. Its Undo opens the view again with the changes. */
-  function discarded(shotId: number, itsName: string, reopen: () => void): void {
-    if (left === null || left.id !== shotId) return
-    const many = changesBetween(left.document, left.from)
-    sheet.say(copy.edit.toast.discarded(many, itsName), true, () => {
-      if (left?.id === shotId) reopen()
+  /** The changes are there when their photo is opened again, after a reload of the page too. */
+  function setAside(what: Unsaved, error: ApiError | null): void {
+    const { document: itsDocument, from, version: itsVersion } = what
+    waiting.value = new Map(waiting.value).set(what.id, { ...what, error })
+    keepEdit(what.id, { document: itsDocument, from, version: itsVersion })
+  }
+  /** A save failed after its view was left. The reader hears it wherever they are. */
+  function comeBack(what: Unsaved, error: ApiError, reopen: () => void): void {
+    setAside(what, error)
+    const text = copy.edit.toast.notSaved(what.name, whyNotSaved(error))
+    const said = { id: nextToast(), text, undo: true, label: copy.edit.toast.open, act: reopen }
+    failures.value = [...failures.value, { ...said, shot: what.id }]
+  }
+  /** The toast after Cancel. Its Undo opens the view again with the changes, and nothing else does. */
+  function discard(what: Unsaved, reopen: () => void): void {
+    dropEdit(what.id)
+    const many = changesBetween(what.document, what.from)
+    sheet.say(copy.edit.toast.discarded(many, what.name), true, () => {
+      setAside(what, null)
+      reopen()
     })
+    offered = sheet.toast === null ? null : { shot: what.id, toast: sheet.toast.id }
+  }
+  function withdraw(): void {
+    if (offered !== null) sheet.dismissToast(offered.toast)
+    offered = null
   }
 
   /**
@@ -398,14 +512,13 @@ export const useEditStore = defineStore('edit', () => {
    */
   function leave(how: EditLeaving, reopen: () => void): void {
     stopAsking()
+    visit += 1
     const shotId = id.value
     if (shotId === null) return
-    const itsName = name.value
-    if (status.value === 'ready' && how === 'page' && changes.value > 0) {
-      left = { id: shotId, ...step(), from: saved.value, version }
-      if (saving.value) leftBehind = { reopen }
-      else discarded(shotId, itsName, reopen)
-      dropEdit(shotId)
+    const going = sends.value.get(shotId)
+    if (going !== undefined) going.reopen = reopen
+    else if (status.value === 'ready' && how === 'page' && changes.value > 0) {
+      discard(unsavedNow(shotId), reopen)
     }
     id.value = null
     shot.value = null
@@ -421,13 +534,21 @@ export const useEditStore = defineStore('edit', () => {
   /** The reader logged out: nothing stays, in the page or in the tab. */
   function forgetAll(): void {
     stopAsking()
-    left = null
-    leftBehind = null
+    visit += 1
+    sends.value = new Map()
+    waiting.value = new Map()
+    failures.value = []
+    withdraw()
     id.value = null
+    document.value = NO_EDIT
+    saved.value = NO_EDIT
     tab.value = 'preset'
     dropAllEdits()
   }
 
+  function dismissNotSaved(which: number): void {
+    failures.value = failures.value.filter((each) => each.id !== which)
+  }
   function dismissToast(which: number): void {
     if (toast.value?.id === which) toast.value = null
   }
@@ -459,7 +580,9 @@ export const useEditStore = defineStore('edit', () => {
     hidden,
     saving,
     saveError,
+    unsaved,
     toast,
+    notSaved,
     tab,
     fromLarge,
     open,
@@ -476,5 +599,6 @@ export const useEditStore = defineStore('edit', () => {
     leave,
     forgetAll,
     dismissToast,
+    dismissNotSaved,
   }
 })

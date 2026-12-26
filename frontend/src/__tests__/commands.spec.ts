@@ -115,6 +115,7 @@ describe('the command palette’s list', () => {
       crop: noop,
       original: noop,
       clipping: noop,
+      undo: noop,
       reset: noop,
       cancel: noop,
     }
@@ -127,13 +128,16 @@ describe('the command palette’s list', () => {
       ['Crop photo', 'R'],
       ['Show original', '\\'],
       ['Show clipping', 'C'],
+      ['Undo last change', 'Z'],
       ['Reset edits', '⇧R'],
       ['Cancel', 'Esc'],
     ])
     first!.commands[0]!.run()
     expect(save).toHaveBeenCalledOnce()
-    // Nothing to reset, and the crop is open already.
-    const rows = inView({ reset: null, crop: null })[0]!.commands.map((command) => command.label)
+    // Nothing to reset or to undo, and the crop is open already.
+    const rows = inView({ undo: null, reset: null, crop: null })[0]!.commands.map(
+      (command) => command.label,
+    )
     expect(rows).toEqual(['Save edits', 'Show original', 'Show clipping', 'Cancel'])
   })
 

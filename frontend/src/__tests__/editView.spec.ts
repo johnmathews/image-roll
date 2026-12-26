@@ -9,6 +9,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { ApiError } from '@/api/client'
 import type { RawFile, ShotFull } from '@/api/types'
+import { editCommands } from '@/composables/openEdit'
 import * as copy from '@/lib/copy'
 import { useEditStore } from '@/stores/edit'
 import { useSheetStore } from '@/stores/sheet'
@@ -61,6 +62,11 @@ async function press(key: string, init: KeyboardEventInit = {}): Promise<Keyboar
   target.dispatchEvent(event)
   await flushPromises()
   return event
+}
+/** jsdom draws nothing, so the camera's picture stands in for the drawing until it fails as well. */
+async function withoutStandIn(): Promise<void> {
+  document.querySelector('[data-part="camera-picture"]')!.dispatchEvent(new Event('error'))
+  await flushPromises()
 }
 const chosenTab = (): string =>
   document.querySelector('[data-part="edit-panel"] [aria-selected="true"]')?.textContent?.trim() ??
@@ -160,6 +166,8 @@ describe('the Edit view', () => {
 
   it('shows the original or what is clipped, never both, and a change ends the original', async () => {
     const { store } = await view()
+    expect(text('edit-showing')).toBe('Showing the original, the camera’s JPG')
+    await withoutStandIn()
     await press('c')
     expect(text('edit-showing')).toBe('Showing what is clipped')
     await press('\\')
@@ -167,6 +175,36 @@ describe('the Edit view', () => {
     await press('t')
     await press('ArrowRight')
     expect(store.document.exposure).toBe(1)
+    expect(text('edit-showing')).toBe('')
+  })
+
+  it('undoes Reset edits in crop mode, with the toast’s button and with Z', async () => {
+    const { store } = await view()
+    store.change({ exposure: 3 }, 'press')
+    for (const undo of [
+      () => press('z'),
+      async () => {
+        document.querySelector<HTMLElement>('[data-part="toast"] button')!.click()
+        await flushPromises()
+      },
+    ]) {
+      await press('r')
+      editCommands.value?.reset?.()
+      await flushPromises()
+      expect(store.edited).toBe(false)
+      await undo()
+      expect(store.document.exposure).toBe(3)
+      expect(store.cropping).toBe(true)
+      await press('Escape')
+    }
+  })
+
+  it('ends Show clipping with crop mode', async () => {
+    await view()
+    await withoutStandIn()
+    await press('c')
+    await press('r')
+    await press('Enter')
     expect(text('edit-showing')).toBe('')
   })
 
@@ -197,6 +235,34 @@ describe('the Edit view', () => {
   })
 })
 
+describe('a preset that is gone', () => {
+  const gone = () =>
+    photo({ edit: shotEdit({ document: edit({ preset: 'Gone away' }), preset_missing: true }) })
+  const stops = (): (string | undefined)[] =>
+    [...document.querySelectorAll<HTMLElement>('[data-part="preset"][tabindex="0"]')].map(
+      (each) => each.dataset.preset,
+    )
+
+  it('leaves the row reachable with Tab, at its first choice', async () => {
+    await view(gone())
+    expect(stops()).toEqual([''])
+  })
+
+  it.each([
+    ['ArrowUp', 'Warm evening'],
+    ['ArrowDown', null],
+  ])('%s in the view and in the row chooses from the end it comes from', async (key, preset) => {
+    const { store } = await view(gone())
+    await press(key)
+    expect(store.document.preset).toBe(preset)
+    store.stepBack()
+    await flushPromises()
+    document.querySelector<HTMLElement>('[data-part="preset"]')!.focus()
+    await press(key)
+    expect(store.document.preset).toBe(preset)
+  })
+})
+
 describe('leaving it', () => {
   it('saves on ⏎ and goes to the sheet for who came by the address', async () => {
     const { store, router } = await view()
@@ -216,6 +282,95 @@ describe('leaving it', () => {
     expect(router.currentRoute.value.name).toBe('edit')
     expect(document.body.textContent).toContain('The edits on DEMO0003 weren’t saved.')
     expect(store.changes).toBe(1)
+  })
+
+  /** A save that is answered when the test says so. */
+  function held() {
+    let yes: (now: unknown) => void = () => {}
+    fake.saveEdit.mockReturnValueOnce(new Promise((done) => (yes = done)))
+    return async () => {
+      yes(answer(edit({ exposure: 3 }), 'v1'))
+      await flushPromises()
+    }
+  }
+
+  it('goes nowhere when the answer finds the reader somewhere else', async () => {
+    const { wrapper, store, router } = await view()
+    store.change({ exposure: 3 }, 'press')
+    const come = held()
+    await press('Enter')
+    wrapper.unmount()
+    await router.push(`/rolls/${ROLL}/shots/7`)
+    await come()
+    expect(router.currentRoute.value.fullPath).toBe(`/rolls/${ROLL}/shots/7`)
+  })
+
+  it('leaves the view open that was opened again meanwhile', async () => {
+    const { wrapper, store, router } = await view()
+    store.change({ exposure: 3 }, 'press')
+    const come = held()
+    await press('Enter')
+    wrapper.unmount()
+    const again = mount(EditView, {
+      props: { name: ROLL, id: '3' },
+      global: { plugins: [router] },
+      attachTo: document.body,
+    })
+    mounted.push(again)
+    await flushPromises()
+    await come()
+    expect(router.currentRoute.value.name).toBe('edit')
+    expect(store.status).toBe('ready')
+  })
+
+  it('leaves on Esc during a save, from crop mode too, and the crop goes with the save', async () => {
+    const { store, router } = await view()
+    await press('r')
+    await press('s')
+    await press('ArrowRight')
+    held()
+    document.querySelector<HTMLElement>('[data-act="save"]')!.click()
+    await press('Escape')
+    expect(router.currentRoute.value.name).toBe('sheet')
+    expect(store.document.straighten).toBe(1)
+    expect(fake.saveEdit).toHaveBeenCalledWith(
+      3,
+      expect.objectContaining({ document: edit({ straighten: 1 }) }),
+    )
+  })
+
+  it('says here that another photo’s save failed, and Z stays this photo’s', async () => {
+    const { store } = await view()
+    store.change({ exposure: 3 }, 'press')
+    let no: (why: unknown) => void = () => {}
+    fake.saveEdit.mockReturnValueOnce(new Promise((_, fail) => (no = fail)))
+    void store.save()
+    const reopen = vi.fn()
+    store.leave('page', reopen)
+    fake.getShot.mockResolvedValue(photo({ id: 4, name: 'DEMO0004' }))
+    await store.open(4)
+    store.change({ contrast: 5 }, 'press')
+    store.change({ contrast: 9 }, 'press')
+    no(new ApiError(500, 'operation_failed', 'The disk is full.'))
+    await flushPromises()
+    expect(text('toast')).toBe('The edits on DEMO0003 weren’t saved. The disk is full.Open edits')
+    await press('z')
+    expect(store.document.contrast).toBe(5)
+    expect(reopen).not.toHaveBeenCalled()
+    document.querySelector<HTMLElement>('[data-part="toast"] button')!.click()
+    expect(reopen).toHaveBeenCalledOnce()
+  })
+
+  it('still offers what another photo’s Cancel left, as it opens', async () => {
+    const act = vi.fn()
+    fake.getRoll.mockResolvedValue(demoRoll())
+    await useSheetStore().load(ROLL)
+    useSheetStore().say('Discarded 1 change on DEMO0007.', true, act)
+    await view()
+    // Z is not on the button: here it is this photo's own step back.
+    expect(text('toast')).toBe('Discarded 1 change on DEMO0007.Undo')
+    document.querySelector<HTMLElement>('[data-part="toast"] button')!.click()
+    expect(act).toHaveBeenCalledOnce()
   })
 
   it('cancels on Esc, and Undo there opens it again', async () => {

@@ -58,6 +58,7 @@ import {
 } from '@/lib/shot'
 import { backToSheet } from '@/router/backToSheet'
 import { useOverlayStore } from '@/stores/overlay'
+import { useEditStore } from '@/stores/edit'
 import { useSheetStore } from '@/stores/sheet'
 
 const props = defineProps<{ name: string; id: string }>()
@@ -66,6 +67,7 @@ const props = defineProps<{ name: string; id: string }>()
 const WIDE = '(min-width: 640px)'
 
 const sheet = useSheetStore()
+const edit = useEditStore()
 const overlays = useOverlayStore()
 const router = useRouter()
 const title = useTemplateRef<HTMLElement>('title')
@@ -672,7 +674,13 @@ onBeforeUnmount(() => {
   </div>
 
   <!-- While the large view is open this one toast moves into it, above its bar. -->
-  <UndoToast :toast="sheet.toast" @undo="sheet.undo()" @dismiss="sheet.dismissToast($event)" />
+  <!-- One toast at a time: a save of an edit that failed comes first, in SlidersToast. -->
+  <UndoToast
+    v-if="!edit.notSaved"
+    :toast="sheet.toast"
+    @undo="sheet.undo()"
+    @dismiss="sheet.dismissToast($event)"
+  />
   <SlidersToast />
   <ShortcutBar class="hidden sm:flex" :hints="hints" />
   <LargeView @closed="title?.focus({ preventScroll: true })" />

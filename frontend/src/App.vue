@@ -21,6 +21,7 @@ import PencilFilter from '@/components/PencilFilter.vue'
 import SearchPanel from '@/components/SearchPanel.vue'
 import ShortcutSheet from '@/components/ShortcutSheet.vue'
 import SlidersToast from '@/components/SlidersToast.vue'
+import { useCloseQuestion } from '@/composables/closeQuestion'
 import { editCommands, useOpenEdit } from '@/composables/openEdit'
 import {
   approveByKey,
@@ -244,6 +245,7 @@ const logoutFailure = computed(() =>
 )
 
 const { canEdit, openEdit } = useOpenEdit(router)
+useCloseQuestion()
 
 const sections = computed(() =>
   buildCommands({

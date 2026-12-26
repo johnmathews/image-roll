@@ -102,9 +102,11 @@ const chosen = computed<EditSlider | null>(() => {
 
 /** The line above the photo when it is not the edited one. */
 const showing = computed(() => {
-  if (original.value) {
+  if (original.value || photo.standsIn.value) {
     const { raw, camera } = edit.files
-    return E.showing.original(raw !== null && camera !== null ? formatWord(camera) : null)
+    // A JPG alone needs no name while it is drawn. In place of a drawing it says what it is.
+    const named = camera !== null && (raw !== null || photo.standsIn.value)
+    return E.showing.original(named ? formatWord(camera) : null)
   }
   return clipping.value ? E.showing.clipped : ''
 })
@@ -149,16 +151,20 @@ const drawn = computed(
 )
 const drawingError = computed(() => (state.value.name === 'failed' ? state.value.error : null))
 
-/** The camera's own picture lies over the drawing while the original is on show. */
-const cameraPicture = computed(() =>
-  original.value && edit.files.camera !== null && photo.onRaw.value ? photo.preview.value : null,
-)
+const cameraPicture = photo.camera
 
-/** The file on show, for a phone's row: the camera's own while the original is. */
+/** The file on show: the camera's own while the original is, and while nothing is drawn. */
 const fileName = computed(() => {
   const { raw, camera } = edit.files
-  return ((edit.source === 'raw' && !original.value ? raw : camera) ?? raw)?.name ?? ''
+  const onRaw = edit.source === 'raw' && !original.value && !photo.standsIn.value
+  return ((onRaw ? raw : camera) ?? raw)?.name ?? ''
 })
+
+const onCameraLoad = ({ target }: Event): void => {
+  if (!(target instanceof HTMLImageElement) || target.naturalWidth === 0) return
+  const { naturalWidth: width, naturalHeight: height } = target
+  photo.cameraLoaded(target.getAttribute('src') ?? '', { width, height })
+}
 
 const size = computed(() => {
   if (lies.value === null || photo.full.value === null) return null
@@ -205,7 +211,9 @@ function step(by: 1 | -1): void {
   if (tab.value === 'preset') {
     if (!edit.tonesWork || edit.shot?.edit?.presets_off != null) return
     const all = photo.presets.value
-    const next = all[all.indexOf(edit.document.preset) + by]
+    const at = all.indexOf(edit.document.preset)
+    // A preset that is gone has no place: ↓ starts at the first, and ↑ at the last.
+    const next = at === -1 ? all.at(by === 1 ? 0 : -1) : all[at + by]
     if (next !== undefined) choosePreset(next)
     return
   }
@@ -344,16 +352,16 @@ function goBack(): void {
 async function save(): Promise<void> {
   if (edit.saving) return
   toHome()
-  // A slow answer finds a reader who left with Esc where they went.
-  const saved = await edit.save()
-  if (edit.id !== shotId.value) return
-  if (saved) goBack()
+  // True only for a reader who is still here: whoever left stays where they went.
+  if (await edit.save()) goBack()
   else toHome()
 }
-function cancel(): void {
-  if (edit.cropping && !phone.value) leaveCrop()
+/** Out of crop mode, or out of the view. What a save has sent is its own, so then it is the view. */
+function escape(): void {
+  if (edit.cropping && !edit.saving) leaveCrop()
   else goBack()
 }
+const cancel = (): void => (phone.value ? goBack() : escape())
 
 // Another photo's address is another view (App.vue), so this one has its photo for good.
 void sheet.load(props.name, shotId.value ?? undefined)
@@ -386,6 +394,23 @@ const failure = computed(() => {
 const again = (): void => {
   if (shotId.value !== null) void edit.open(shotId.value).then(toHome)
 }
+
+/**
+ * The one toast on the stage: first a save of another photo that failed, then what a change did here,
+ * then the changes that Cancel left on another photo. Z is this photo's own step back, so it does
+ * what the button does only for the second.
+ */
+const toast = computed(() => {
+  if (edit.notSaved !== null) {
+    const { act } = edit.notSaved
+    return { what: edit.notSaved, byKey: false, act: () => act?.(), dismiss: edit.dismissNotSaved }
+  }
+  if (edit.toast !== null || sheet.toast?.act === undefined) {
+    return { what: edit.toast, byKey: true, act: edit.stepBack, dismiss: edit.dismissToast }
+  }
+  const undo = (): void => void sheet.undo()
+  return { what: sheet.toast, byKey: false, act: undo, dismiss: sheet.dismissToast }
+})
 
 // ---- Keys ---------------------------------------------------------------------------------------
 
@@ -442,7 +467,7 @@ useShortcuts({
   }, null),
   r: either(beginCrop, null),
   '\\': either(toggleOriginal, null),
-  z: either(edit.stepBack, null),
+  z: either(edit.stepBack, edit.stepBack),
   'shift+r': either(reset, null),
   s: either(null, () => toSlider('straighten')),
   v: either(null, () => toSlider('vertical')),
@@ -452,8 +477,7 @@ useShortcuts({
   Enter: enter,
   Escape: (event) => {
     event.preventDefault()
-    if (edit.cropping) leaveCrop()
-    else goBack()
+    escape()
   },
 })
 
@@ -486,7 +510,7 @@ const hints = computed<KeyHint[]>(() =>
 
 /** The palette's rows do what the buttons do. */
 watch(
-  () => ready.value && [edit.cropping, edit.edited],
+  () => ready.value && [edit.cropping, edit.edited, edit.canStepBack],
   (now) => {
     editCommands.value = now
       ? {
@@ -494,6 +518,7 @@ watch(
           crop: edit.cropping ? null : beginCrop,
           original: toggleOriginal,
           clipping: () => setClipping(!clipping.value),
+          undo: edit.canStepBack ? edit.stepBack : null,
           reset: edit.edited ? reset : null,
           cancel,
         }
@@ -502,7 +527,10 @@ watch(
   { immediate: true },
 )
 
-onMounted(() => sheet.dismissToast())
+// One that leads back to another photo's edits stays: nothing else brings them back.
+onMounted(() => {
+  if (sheet.toast?.act === undefined) sheet.dismissToast()
+})
 onBeforeUnmount(() => {
   watching?.disconnect()
   clearTimeout(saying)
@@ -632,7 +660,7 @@ onBeforeUnmount(() => {
             :key="canvasKey"
             ref="canvas"
             class="absolute origin-top-left"
-            :class="drawn ? '' : 'invisible'"
+            :class="drawn && !cameraPicture ? '' : 'invisible'"
             :style="
               placing
                 ? {
@@ -647,16 +675,8 @@ onBeforeUnmount(() => {
             role="img"
             :aria-label="edit.name"
           ></canvas>
-          <img
-            v-if="cameraPicture"
-            :src="cameraPicture"
-            alt=""
-            draggable="false"
-            class="absolute inset-0 block size-full"
-            data-part="camera-picture"
-          />
           <CropOverlay
-            v-if="cropPlacing && lies"
+            v-if="cropPlacing && lies && !drawingError"
             ref="overlay"
             :shape="shapeOf(edit.document)"
             :lies="lies"
@@ -667,11 +687,26 @@ onBeforeUnmount(() => {
             @rest="edit.rest()"
           />
         </div>
+        <img
+          v-if="cameraPicture"
+          :src="cameraPicture.url"
+          :alt="edit.name"
+          draggable="false"
+          class="absolute inset-0 m-auto block rounded-xs object-contain"
+          :style="{
+            width: `${cameraPicture.box.width}px`,
+            height: `${cameraPicture.box.height}px`,
+          }"
+          data-part="camera-picture"
+          @load="onCameraLoad"
+          @error="photo.cameraFailed(cameraPicture.url)"
+        />
         <div class="absolute inset-x-0 bottom-0 max-sm:[&_kbd]:hidden sm:[--toast-up:--spacing(2)]">
           <UndoToast
-            :toast="edit.toast"
-            @undo="edit.stepBack"
-            @dismiss="edit.dismissToast($event)"
+            :toast="toast.what"
+            :by-key="toast.byKey"
+            @undo="toast.act"
+            @dismiss="toast.dismiss"
           />
         </div>
       </div>
@@ -688,6 +723,7 @@ onBeforeUnmount(() => {
         :presets="photo.presets.value"
         :pictures="photo.pictures.value"
         :drawing="drawingError"
+        :file="fileName"
         :original="original"
         :look="look"
         @update:tab="toTab"

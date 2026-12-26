@@ -8,6 +8,9 @@
  * An edit that Cancel left unsaved is the sheet's toast (`stores/edit.ts`). Its own two screens show
  * that, and this one does on every other.
  *
+ * A save of an edit that failed after its view was left comes first, on every screen. The reader may
+ * be anywhere by then, so no key opens the edits: Z stays what it is on that screen.
+ *
  * In the view that defines a preset the toast also says what a press took away. Z does what the
  * toast on screen offers, and with none it takes back the last change, one at a time.
  */
@@ -15,6 +18,7 @@ import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { goPending, resolve } from '@/composables/shortcuts'
+import { useEditStore } from '@/stores/edit'
 import { useSheetStore } from '@/stores/sheet'
 import { useSlidersStore } from '@/stores/sliders'
 
@@ -26,6 +30,7 @@ const emit = defineEmits<{ stepped: [] }>()
 
 const sliders = useSlidersStore()
 const sheet = useSheetStore()
+const edit = useEditStore()
 const router = useRouter()
 const route = useRoute()
 
@@ -76,7 +81,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
 
 <template>
   <UndoToast
-    v-if="editLeft"
+    v-if="edit.notSaved"
+    :toast="edit.notSaved"
+    @undo="edit.notSaved.act?.()"
+    @dismiss="edit.dismissNotSaved($event)"
+  />
+  <UndoToast
+    v-else-if="editLeft"
     :toast="editLeft"
     @undo="run(true)"
     @dismiss="sheet.dismissToast($event)"

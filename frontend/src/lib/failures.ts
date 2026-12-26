@@ -1,5 +1,5 @@
 /** A failed request, in the words the screen shows for it. */
-import { type ApiError, isUnreachable } from '@/api/client'
+import { type ApiError, isLoginRequired, isUnreachable } from '@/api/client'
 
 import * as copy from './copy'
 import type { ErrorCopy } from './copy'
@@ -7,6 +7,14 @@ import type { ErrorCopy } from './copy'
 /** The server's own words for a failure: its message, then its hint. Null when it was silent. */
 export const serverSays = (error: ApiError): string | null =>
   isUnreachable(error) ? null : [error.message, error.hint].filter(Boolean).join(' ')
+
+/** Why the edits on a photo were not saved, in the one sentence that a toast has room for. */
+export function whyNotSaved(error: ApiError): string {
+  const { why } = copy.edit.toast
+  if (isUnreachable(error)) return why.silent
+  if (isLoginRequired(error)) return why.loggedOut
+  return error.code === 'edit_conflict' ? why.elsewhere : error.message
+}
 
 /** Why the roll list did not load. */
 export function rollsFailure(error: ApiError): ErrorCopy {

@@ -4,7 +4,7 @@
  * pictures come from the view, which draws them. An empty place stands for one that is not there
  * yet, and while the RAW file is not ready every choice is off.
  */
-import { nextTick, onMounted, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, useTemplateRef, watch } from 'vue'
 
 import * as copy from '@/lib/copy'
 import { radioStep } from '@/lib/radio'
@@ -18,6 +18,11 @@ const props = defineProps<{
   off: boolean
 }>()
 const emit = defineEmits<{ choose: [preset: string | null] }>()
+
+/** The one that Tab reaches: the chosen one, or the first when the chosen one is gone. */
+const stop = computed(() =>
+  props.presets.includes(props.chosen) ? props.chosen : (props.presets[0] ?? null),
+)
 
 const group = useTemplateRef<HTMLElement>('group')
 const chosenOne = (): HTMLElement | null =>
@@ -72,7 +77,7 @@ watch(() => props.chosen, show, { flush: 'post' })
       role="radio"
       class="group aria-checked:border-ink aria-checked:bg-tile enabled:hover:bg-tile text-ink grid min-w-0 cursor-pointer gap-0.5 rounded-sm border border-transparent bg-transparent p-1 text-left disabled:cursor-not-allowed"
       :aria-checked="preset === chosen ? 'true' : 'false'"
-      :tabindex="preset === chosen ? 0 : -1"
+      :tabindex="preset === stop ? 0 : -1"
       :disabled="off"
       data-part="preset"
       :data-preset="preset ?? ''"

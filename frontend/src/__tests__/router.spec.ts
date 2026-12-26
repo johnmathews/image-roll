@@ -2,7 +2,9 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/client'
-import { afterLogin, backToWork, lastRoll, router, safeNext } from '@/router'
+import { NO_EDIT } from '@/lib/edit'
+import { keepEdit, keptEdit } from '@/lib/keptEdit'
+import { afterLogin, backToWork, lastRoll, logOut, router, safeNext } from '@/router'
 import { useSessionStore } from '@/stores/session'
 
 const fake = vi.hoisted(() => ({
@@ -158,5 +160,20 @@ describe('Profile and Settings (mockup 261213-account-settings-profile, 2A)', ()
     expect(router.currentRoute.value.name).toBe('profile')
     expect(lastRoll.value).toBe('2026-12-11_demo_01')
     expect(document.title).toBe('Profile · image-roll')
+  })
+})
+
+describe('Log out', () => {
+  it('leaves nothing of an edit that was not saved, and a logout that failed leaves it', async () => {
+    fake.getSession.mockResolvedValue({ username: 'demo', login_required: true })
+    await go(ROLL)
+    const kept = { document: { ...NO_EDIT, exposure: 3 }, from: NO_EDIT, version: null }
+    keepEdit(3, kept)
+    fake.logOut.mockRejectedValueOnce(new ApiError(0, 'unreachable', 'No answer.'))
+    await logOut()
+    expect(keptEdit(3)).toEqual(kept)
+    fake.logOut.mockResolvedValue({ username: null, login_required: true })
+    await logOut()
+    expect(keptEdit(3)).toBeNull()
   })
 })

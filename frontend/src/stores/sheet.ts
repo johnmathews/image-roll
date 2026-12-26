@@ -51,6 +51,8 @@ export interface Toast {
   undo: boolean
   /** What its Undo and Z do in place of the roll's undo: the way back to an edit. */
   act?: () => void
+  /** The button's words when it is not Undo. No key does what such a button does. */
+  label?: string
 }
 
 /** A failure shown above the sheet until it is dealt with. */

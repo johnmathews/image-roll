@@ -580,17 +580,21 @@ One photo over the whole window, with a preset, four sliders, a curve, clipping 
 | `components/PresetChoice.vue`, `RatioChoice.vue`, `CropOverlay.vue`, `PanelNotice.vue`, `PanelTabs.vue`, `ToneCurve.vue` | the design system's components, with no knowledge of the edit |
 | `stores/edit.ts` | the edit as it stands and as it is saved, the steps back, the save, and how far the RAW is |
 | `composables/editPhoto.ts` | the photo on the stage (§18.3) |
-| `composables/openEdit.ts` | the way in (§18.1) |
+| `composables/openEdit.ts`, `composables/closeQuestion.ts` | the way in, and the browser's question before the tab closes (§18.1) |
 | `lib/edit.ts` | the count of changes, the words of a crop, and which file an edit reads |
 | `lib/photoCurve.ts`, `lib/curveRules.ts` | one photo's curve on top of its preset's (§18.4) |
 | `lib/keptEdit.ts` | an edit that is not saved, in the tab's storage |
 
-### 18.1 In and out
+### 18.1 In, out and what is not saved
 
 1. **In.** `useOpenEdit` serves ⇧E, the buttons and the palette. The address is `/rolls/<name>/shots/<id>/edit`, so a reload stays in the view.
 2. **Out.** Save edits and Cancel go back to where ⇧E was pressed, the large view included. The toast there has Undo. After Cancel it opens the view again with the changes, and after a save it is the roll's own undo.
-3. **Another tab.** A save names the version that it started from. When another tab saved since, the server refuses it and the view says so. A second Save edits writes over the other one.
-4. **A reload or a login that ended** keeps the changes, in `sessionStorage`, one entry a photo. A save, or no difference from the saved edit, removes it. The steps back are not kept.
+3. **A save belongs to its photo.** The store holds what was sent, from which version, and whether its view is still open. So the reader can leave with Esc while it is on its way, from crop mode too, and open another photo. The answer changes and closes only the view that sent it. When the same photo is opened again, the view waits for the answer and then shows what is saved.
+4. **A save that fails after the reader left** is said by a toast on whatever page they are on, before any other toast, with "Open edits" (`edit.notSaved`, shown by `SlidersToast`). The edits come back when the photo is opened, by that button or in another way. When the session had ended, the toast shows after the login.
+5. **Discarded edits come back through Undo alone.** The next visit to the photo starts from what is saved, and the toast goes then.
+6. **Another tab.** A save names the version that it started from. When another tab saved since, the server refuses it and the view says so. A second Save edits writes over the other one.
+7. **A reload or a login that ended** keeps the changes, in `sessionStorage`, one entry a photo. A save, or no difference from the saved edit, removes it. The steps back are not kept.
+8. **Closing the tab** loses them, so the browser asks first with its own question (`beforeunload`). The app listens for it only while something is not saved: a change in the view, a save on its way, or one that failed and waits. The browser cannot tell a reload from a close, so it asks before a reload too.
 
 ### 18.2 Its keys
 
@@ -605,7 +609,7 @@ One photo over the whole window, with a preset, four sliders, a curve, clipping 
 | A, O | | the next ratio, portrait or landscape |
 | ⌫ | the chosen slider back to 0 or to the preset's point | reset the crop |
 | C, R, `\` | show clipping, crop, show the original | |
-| Z, ⇧R | undo, reset the edits | |
+| Z, ⇧R | undo, reset the edits | Z takes back Reset edits while its toast shows |
 | ⏎, Esc | save, cancel | apply, back |
 
 1. **The view itself has the focus,** and gets it back after a press with a mouse or a finger. A control that Tab reached keeps it, and so does what a hand types in or drags.
@@ -614,11 +618,12 @@ One photo over the whole window, with a preset, four sliders, a curve, clipping 
 
 ### 18.3 The photo
 
-1. **The RAW.** The view asks for it as it opens and then every 1.5 seconds. It stops when the RAW is ready, when it failed and when the reader leaves. A server that does not answer is asked again. A RAW that failed earlier is not tried again until Retry RAW file is pressed.
+1. **The RAW.** The view asks for it as it opens and then every 1.5 seconds. It stops when the RAW is ready, when it failed and when the reader leaves. A failure that can pass is asked again at the same pace: no answer, any 5xx, 408 and 429. The wait ends when the server says that the RAW failed, or that this photo takes none any more, as on an approved roll. A RAW that failed earlier is not tried again until Retry RAW file is pressed.
 2. **Which file** is on show follows from the edit ([ADR-0043](adr/0043-an-edit-reads-the-raw-for-tones-and-the-jpg-for-shape.md)). While the RAW is not ready it is the JPG with its crop, and a saved look waits.
-3. **A crop is of the scene.** `place` from the server's answer says where the RAW lies beside the JPG ([edit.md](edit.md) §1), so the crop stays where it was when the file changes.
-4. **A crop's size in words** comes from the file's own metadata. The size in the server's `frame` can be that of the reduced picture, so only its proportions count. A file with no known size shows none.
-5. **The presets' pictures** are drawn only while the Preset tab is on show. Behind another tab they once made a slider's step wait for 224 ms.
+3. **The camera's own picture** replaces the drawing in two cases: "Show original" while the drawing is of the RAW, and a drawing that failed. It keeps its own proportions, and the canvas is hidden meanwhile. When it does not load either, the stage is empty.
+4. **A crop is of the scene.** `place` from the server's answer says where the RAW lies beside the JPG ([edit.md](edit.md) §1), so the crop stays where it was when the file changes.
+5. **A crop's size in words** comes from the file's own metadata. The size in the server's `frame` can be that of the reduced picture, so only its proportions count. A file with no known size shows none.
+6. **The presets' pictures** are drawn only while the Preset tab is on show. Behind another tab they once made a slider's step wait for 224 ms.
 
 ### 18.4 One photo's curve
 

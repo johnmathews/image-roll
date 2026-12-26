@@ -80,6 +80,10 @@ export function useEditPhoto(
     return fullSize(edit.files.raw, seen) ?? seen
   })
 
+  /** A preview that did not load as a picture either, and the size of one that did. */
+  const broken = ref<string | null>(null)
+  const loaded = shallowRef<{ url: string; size: Size } | null>(null)
+
   /** Where the file on show lies in the shot's frame. `drawn` is the picture that it is drawn from. */
   function liesWith(drawn: Size | null): Lying | null {
     const { raw, camera } = edit.files
@@ -166,6 +170,30 @@ export function useEditPhoto(
     },
     shows.counting,
   )
+
+  /** The camera's own picture is on the stage, for the browser can't draw the photo. */
+  const standsIn = computed(
+    () =>
+      drawing.state.value.name === 'failed' &&
+      preview.value !== null &&
+      preview.value !== broken.value,
+  )
+  /**
+   * The camera's own picture in place of the drawing: while the original is on show and the drawing
+   * is of the RAW, and when there is no drawing. It has its own proportions, which the RAW's need
+   * not be, and its whole scene, so nothing of the drawing is under it.
+   */
+  const camera = computed<{ url: string; box: Size } | null>(() => {
+    const url = preview.value
+    const original = shows.original() && onRaw.value && edit.files.camera !== null
+    if (url === null || !(standsIn.value || original)) return null
+    const into = room()
+    const seen = loaded.value?.url === url ? loaded.value.size : null
+    const size = seen ?? fullSize(edit.files.camera, rawSize.value) ?? rawSize.value
+    return { url, box: size === null ? into : fit(into, size.width / size.height) }
+  })
+  const cameraLoaded = (url: string, size: Size): void => void (loaded.value = { url, size })
+  const cameraFailed = (url: string): void => void (broken.value = url)
 
   const placing: ComputedRef<Placing | null> = computed(() =>
     drawing.size.value === null ? null : place(drawing.size.value),
@@ -306,6 +334,7 @@ export function useEditPhoto(
   function retry(): void {
     const now = drawing.state.value
     const file = now.name === 'failed' && ['not_loaded', 'preset_gone'].includes(now.error.kind)
+    broken.value = null
     if (file && onRaw.value) void edit.askForRaw().then(drawing.retry)
     else drawing.retry()
   }
@@ -316,6 +345,10 @@ export function useEditPhoto(
     state: drawing.state,
     canvasKey: drawing.canvasKey,
     retry,
+    standsIn,
+    camera,
+    cameraLoaded,
+    cameraFailed,
     placing,
     lies,
     cropPlacing,

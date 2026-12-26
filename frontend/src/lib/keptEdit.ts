@@ -1,6 +1,6 @@
 /**
  * The edit of a photo that is not saved yet, kept for a reload of the page and for a login in
- * between (docs/frontend.md §18.4). It is in the tab's own storage, one entry per photo, as
+ * between (docs/frontend.md §18.1). It is in the tab's own storage, one entry per photo, as
  * `lib/keptSliders.ts` keeps a preset's look. A browser that keeps nothing loses it in a reload.
  */
 import type { EditDocument } from '@/api/types'

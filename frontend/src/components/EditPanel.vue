@@ -57,6 +57,8 @@ const props = defineProps<{
   presets: readonly (string | null)[]
   pictures: ReadonlyMap<string | null, ImageData | string>
   drawing: DrawingError | null
+  /** The name of the file on show. */
+  file: string
   original: boolean
   /** Whether the preset's points are known: with the RAW file. */
   look: PresetLook | null
@@ -78,12 +80,6 @@ const emit = defineEmits<{
 const edit = useEditStore()
 const E = copy.edit
 
-/** The file on show: the camera's own while the original is. */
-const fileName = computed(() => {
-  const { raw, camera } = edit.files
-  const now = edit.source === 'raw' && !props.original ? raw : camera
-  return (now ?? raw)?.name ?? ''
-})
 const presetWord = computed(() => {
   const off = edit.shot?.edit?.presets_off ?? null
   return edit.document.preset ?? (off === null ? E.none : E.off[off])
@@ -189,7 +185,7 @@ const PART =
       <dl class="grid gap-0.5" data-part="edit-facts">
         <div class="flex items-baseline justify-between gap-3">
           <dt class="caption text-ink-secondary">{{ E.file }}</dt>
-          <dd class="code min-w-0 truncate" data-part="edit-file">{{ fileName }}</dd>
+          <dd class="code min-w-0 truncate" data-part="edit-file">{{ file }}</dd>
         </div>
         <div class="flex items-baseline justify-between gap-3">
           <dt class="caption text-ink-secondary">{{ E.preset }}</dt>
