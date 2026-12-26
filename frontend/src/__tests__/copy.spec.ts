@@ -117,6 +117,9 @@ function everySentence(): string[] {
     ]),
     [{ message: 'The server said so.', hint: 'The server said so.' }, true],
     ['late'],
+    ...([null, 'no_room', 'program', 'not_started'] as const).map((why) => [
+      { ready: 1, of: 17, given_up: 1, waits_until: '2026-12-27T09:00:00+01:00', held_up_by: why },
+    ]),
     [rollHead()],
     [rollHead({ state: 'approved', upload: { status: 'failed', reason: 'x' } })],
     // Every state past review, with some kept, none kept and all kept, and for a closed roll

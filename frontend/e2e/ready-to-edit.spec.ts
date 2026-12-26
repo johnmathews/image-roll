@@ -1,0 +1,128 @@
+// W31: how many kept photos are ready to edit, in the sheet's header (docs/frontend.md §12.2), from
+// option A of brand/design-system/mockups/261226-ready-to-edit/. `image-roll demo-raws --kept`
+// prepares the demo's kept photos as the render queue would. A disk without room and a server in
+// its quiet hours can't be had on every machine, so those two answers are made up.
+import type { Locator, Page } from '@playwright/test'
+
+import { violations } from './support/axe.ts'
+import { type Demo, imageRoll } from './support/demo.ts'
+import {
+  DEMO_ROLL,
+  apiRoll,
+  expect,
+  focusedId,
+  openSheet,
+  readingOrder,
+  settled,
+  test,
+} from './support/fixtures.ts'
+import { decide } from './support/pipeline.ts'
+
+const READY = `**/api/rolls/${DEMO_ROLL}/ready-to-edit`
+const count = (page: Page): Locator => page.locator('#ready-to-edit')
+const prepare = (demo: Demo, how: string): Promise<string> =>
+  imageRoll(demo.root, ['demo-raws', how, '--kept'])
+
+const isPair = (shot: { shape: string }): boolean => shot.shape === 'raw+rendered'
+
+test('the count follows the keeps and the server, and goes when all are ready', async ({
+  page,
+  freshDemo,
+}) => {
+  const [first, ...others] = readingOrder(await apiRoll(freshDemo))
+    .filter(isPair)
+    .slice(0, 3)
+  await decide(
+    freshDemo,
+    others.map((shot) => shot.id),
+    'keep',
+  )
+  await prepare(freshDemo, 'ready')
+  await openSheet(page, freshDemo)
+  await expect(page.locator('[data-count="kept"] b')).toHaveText('2')
+  await expect(count(page)).toHaveCount(0)
+
+  // By keyboard. The count comes by itself, and focus stays where the keep took it.
+  expect(await focusedId(page)).toBe(first!.id)
+  await page.keyboard.press('p')
+  await expect(page.locator('[data-count="kept"] b')).toHaveText('3')
+  const focused = await focusedId(page)
+  const scrolled = await page.evaluate(() => window.scrollY)
+  await expect(count(page)).toHaveText('2of 3 ready to edit')
+  expect(await focusedId(page)).toBe(focused)
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrolled)
+
+  await prepare(freshDemo, 'failed')
+  await page.reload()
+  await expect(count(page)).toHaveText('2of 3 ready to edit, 1 couldn’t be prepared')
+
+  // Undo: every kept photo is ready again.
+  await page.keyboard.press('z')
+  await expect(page.locator('[data-count="kept"] b')).toHaveText('2')
+  await expect(count(page)).toHaveCount(0)
+})
+
+test('a roll with no kept RAW file shows no count, and a failed question no error', async ({
+  page,
+  freshDemo,
+}) => {
+  const answered = page.waitForResponse(READY)
+  await openSheet(page, freshDemo)
+  expect(await (await answered).json()).toBeNull()
+  await expect(count(page)).toHaveCount(0)
+
+  const pair = readingOrder(await apiRoll(freshDemo)).find(isPair)!
+  await decide(freshDemo, [pair.id], 'keep')
+  await page.route(READY, (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: { code: 'dataset_not_ready', message: 'No disk.', hint: '' } },
+    }),
+  )
+  const failed = page.waitForResponse(READY)
+  await page.reload()
+  await failed
+  await expect(page.locator('[data-count="kept"] b')).toHaveText('1')
+  await expect(count(page)).toHaveCount(0)
+  await expect(page.locator('[data-part="error"]')).toHaveCount(0)
+})
+
+const SAYS = [
+  [{ held_up_by: null, waits_until: null }, ''],
+  [{ held_up_by: null, waits_until: '2099-12-27T09:00:00+01:00' }, ', more from 09:00'],
+  [{ held_up_by: 'no_room', waits_until: null }, ', no room on the server for more'],
+  [{ held_up_by: 'not_started', waits_until: null }, ', the server hasn’t started on the rest'],
+  [
+    { held_up_by: 'program', waits_until: '2099-12-27T09:00:00+01:00', given_up: 1 },
+    ', a program on the server is missing or wrong, 1 couldn’t be prepared',
+  ],
+] as const
+test('each reason fits the header at 1280 and 375 px, and axe finds nothing', async ({
+  page,
+  demo,
+}) => {
+  let its: object = {}
+  await page.route(READY, (route) =>
+    route.fulfill({ json: { ready: 12, of: 17, given_up: 0, ...its } }),
+  )
+  for (const [answer, words] of SAYS) {
+    its = answer
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await openSheet(page, demo)
+    await expect(count(page)).toHaveText(`12of 17 ready to edit${words}`)
+    await page.setViewportSize({ width: 375, height: 812 })
+    await settled(page)
+    const over = await page.evaluate(() => {
+      const screen = document.documentElement
+      const box = document.querySelector('#ready-to-edit')!.getBoundingClientRect()
+      return Math.max(screen.scrollWidth, box.right) - screen.clientWidth
+    })
+    expect(over, words).toBeLessThanOrEqual(0)
+    await expect(page.getByRole('button', { name: 'Approve roll' })).toBeInViewport({ ratio: 1 })
+  }
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((to) => document.documentElement.setAttribute('data-theme', to), theme)
+    await settled(page)
+    expect(await violations(page), theme).toEqual([])
+  }
+})

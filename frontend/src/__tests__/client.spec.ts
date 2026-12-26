@@ -322,6 +322,7 @@ describe('the API client', () => {
       'POST /api/rolls/{name}/undo',
       'POST /api/rolls/{name}/approve',
       'POST /api/rolls/{name}/finished-photos/retry',
+      'GET /api/rolls/{name}/ready-to-edit',
       'GET /api/session',
       'POST /api/session',
       'DELETE /api/session',

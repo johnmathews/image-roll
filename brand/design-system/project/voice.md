@@ -90,6 +90,7 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Warning: 1 edit will be lost | DSCF4127 goes without its edits: its preset, Warm evening, is gone. / To give DSCF4127 another preset, cancel and open Edit. |
 | Rendering 3/4 (75%) | 3 of 4 finished photos are in Immich. The last one is being made. |
 | Render error. Retry? | 1 finished photo couldn't be made. · Its originals are in Immich and in the library. · Its edits are kept. · 3 other finished photos are in Immich. (With "Try again".) |
+| Preprocessing 12/17, Queue stalled | 12 of 17 ready to edit, no room on the server for more |
 | Couldn't save. Try again. | The edits on DSCF4133 weren't saved. · The server didn't answer. · They are still here, as you set them. / Check that image-roll is running on the server, then save again. |
 | Rotate, Tilt, Keystone, Transform | Straighten, Vertical, Horizontal |
 | Aspect ratio: As shot | Original |
@@ -114,6 +115,7 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Closed | A roll whose kept files are in the library and whose other files are set aside. |
 | Outbox | Where approved shots wait for upload. |
 | Finished photo | The photo with its edits, made from a kept shot after the approval. It lies on top of its originals in Immich. |
+| Ready to edit | A kept photo whose RAW file is prepared, so that Edit opens it at once. Any other opens too, and takes about a minute. |
 | Define preset | Set how a preset looks, for all of its photos, with sliders, a curve and a black and a white point. |
 | Sliders | Shadows, Midtone contrast and Highlights: a quick change to a part of the tones. |
 | Curve | What each tone becomes, drawn as a line. It acts after the sliders. |

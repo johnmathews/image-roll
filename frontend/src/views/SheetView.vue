@@ -30,6 +30,7 @@ import UndoToast from '@/components/UndoToast.vue'
 import WeightsPanel from '@/components/WeightsPanel.vue'
 import { useFinishedPhotos } from '@/composables/finishedPhotos'
 import { useEditShortcut } from '@/composables/openEdit'
+import { useReadyToEdit } from '@/composables/readyToEdit'
 import {
   approveByKey,
   onControl,
@@ -45,6 +46,7 @@ import { analysisById, blurryCount, overlaySections, pickChanges, rankedCount } 
 import { useRollsStore } from '@/stores/rolls'
 import { useOverlayStore } from '@/stores/overlay'
 import { useEditStore } from '@/stores/edit'
+import { useReadyStore } from '@/stores/readyToEdit'
 import { useSheetStore } from '@/stores/sheet'
 import { useTuningStore } from '@/stores/tuning'
 
@@ -85,6 +87,13 @@ const pastReview = computed(() => {
 
 /** The files immich-go left out of an uploaded or closed roll's upload. None before that. */
 const notInImmich = computed(() => (ready.value ? (sheet.roll?.not_in_immich?.files ?? []) : []))
+
+/** How many kept photos Edit opens at once, while the roll is in review (§12.2). */
+useReadyToEdit()
+const readyStore = useReadyStore()
+const readyCount = computed(() =>
+  ready.value && sheet.reviewable && readyStore.of?.roll === props.name ? readyStore.count : null,
+)
 
 /** The finished photos of the roll's edits, followed while the server makes them (§12.1). */
 const finished = useFinishedPhotos()
@@ -312,7 +321,7 @@ watch(
     class="flex min-h-0 flex-1 flex-col overflow-y-auto sm:overflow-hidden"
     data-part="sheet-scroll"
   >
-    <SheetHeader :name="name" :counts="counts" :past-review="pastReview">
+    <SheetHeader :name="name" :counts="counts" :past-review="pastReview" :ready="readyCount">
       <AppButton
         v-if="weighable"
         id="weights-toggle"

@@ -334,6 +334,9 @@ Each row is a call for the owner to confirm or correct.
 | 152 | **The line before the first press names those photos too.** The mockup drew them in the second step alone | "4 of them are edited. Each gets a finished photo" would be false for one of the four |
 | 153 | **"Try again" shows only when it helps a photo.** Without it the message says that the reason tells what does | A button that does nothing teaches the reader to ignore the message |
 | 154 | **Damaged presets are a thing to check in the Edit view, never "another camera".** The notice stands above the presets that are whole | A missing preset without a reason sends the reader to look in the wrong place |
+| 155 | **How many kept photos are ready to edit is a count in the header,** after "kept", and it goes when all are ready. The owner's pick of 2026-12-26, option A of the mockup 261226-ready-to-edit | One glance, and nothing left to read once there is nothing to wait for. A line under each photo would stand under most of them during a review |
+| 156 | **The count says at most one reason why it stands still, and then the photos that failed.** What a person has to put right goes before the quiet hours | "More from 09:00" is false when the disk is full too. Two reasons in one count is a message, and the header has no room for one |
+| 157 | **A server that doesn't say leaves the count out, with no error** | The count is a help and no part of the review. The roll's own errors say what is wrong |
 
 ## 11. Mockup values changed
 
