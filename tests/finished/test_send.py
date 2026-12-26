@@ -422,7 +422,7 @@ def test_what_immich_says_is_kept_and_tried_again(
     ready.immich.calls.clear()
     if failed.next_try_at > datetime.now(UTC):
         # About this photo alone, so not before its pause.
-        assert fault is Fault.REFUSED
+        assert fault is Fault.REFUSED or words == "HTTP 500"
         ready.send()
         assert ready.immich.calls == []
         ready.catalogue.retry_photos(ROLL, recipe=RECIPE.identity, actor="test")
@@ -540,6 +540,8 @@ def test_a_run_that_reaches_the_quiet_hours_stops_there(
         (CHECK, (502, b"Bad gateway")),
         (CHECK, (401, {"message": "Invalid API key"})),
         (TAG, (403, {"message": "Missing required permission: tag.create"})),
+        # It takes no photo at all: its disk is full, say.
+        (UPLOAD, (500, {"message": "Internal server error"})),
     ],
 )
 def test_after_any_time_without_immich_the_first_run_that_finds_it_sends_them_all(
@@ -568,27 +570,97 @@ def test_after_any_time_without_immich_the_first_run_that_finds_it_sends_them_al
     assert {photo.state for photo in catalogue.finished_photos()} == {PhotoState.IN_IMMICH}
 
 
+def choke(monkeypatch: pytest.MonkeyPatch, *sha1s: str | None, status: int = 500) -> None:
+    """Have Immich answer each upload of these with an error."""
+    real = FakeImmich.answer
+
+    def answer(
+        immich: FakeImmich, call: str, ids: list[str], body: bytes, headers: Any
+    ) -> tuple[int, Any]:
+        if call == UPLOAD and headers.get("x-immich-checksum") in sha1s:
+            return status, {"message": "Internal server error"}
+        return real(immich, call, ids, body, headers)
+
+    monkeypatch.setattr(FakeImmich, "answer", answer)
+
+
 def test_a_photo_that_immich_chokes_on_holds_up_no_other(
-    settings: Settings, catalogue: Catalogue, immich: FakeImmich
+    settings: Settings, catalogue: Catalogue, immich: FakeImmich, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """One that makes Immich fail each time comes last in every later run."""
     made = ready_with(settings, catalogue, immich, FOUR)
-    sha1 = made.now().sha1
-    real = immich.answer
-
-    def answer(call: str, ids: list[str], body: bytes, headers: Any) -> tuple[int, Any]:
-        if call == UPLOAD and headers.get("x-immich-checksum") == sha1:
-            return 500, {"message": "Internal server error"}
-        return real(call, ids, body, headers)
-
-    monkey = pytest.MonkeyPatch()
-    with monkey.context() as patch:
-        patch.setattr(FakeImmich, "answer", lambda self, *args: answer(*args))
-        made.send()
-        made.send()
+    choke(monkeypatch, made.now().sha1)
+    made.send()
+    made.send()
     states = {photo.shot: photo.state for photo in catalogue.finished_photos()}
     assert states.pop(PAIR) is PhotoState.FAILED
     assert set(states.values()) == {PhotoState.IN_IMMICH}
+
+
+@pytest.mark.parametrize("bad", [(PAIR,), (PAIR, NAMESAKE)])
+def test_a_photo_that_immich_chokes_on_is_tried_less_and_less(
+    settings: Settings,
+    catalogue: Catalogue,
+    immich: FakeImmich,
+    monkeypatch: pytest.MonkeyPatch,
+    bad: tuple[str, ...],
+) -> None:
+    """After an outage too. Each upload is a whole photo."""
+    made = ready_with(settings, catalogue, immich, FOUR)
+    for module in (send_module, make_module):
+        monkeypatch.setattr(module, "datetime", Clock)
+    monkeypatch.setattr(Clock, "at", datetime.now(UTC))
+    choke(monkeypatch, *(made.now(key).sha1 for key in bad))
+    immich.answers[CHECK] = None
+    for _ in range(5):
+        made.send()
+        Clock.at += timedelta(minutes=15)
+    immich.answers.clear()
+    immich.calls.clear()
+    for _ in range(4 * 24 * 4):  # four days
+        made.send()
+        Clock.at += timedelta(minutes=15)
+    states = {photo.shot: photo.state for photo in catalogue.finished_photos()}
+    assert {states.pop(key) for key in bad} == {PhotoState.FAILED}
+    assert set(states.values()) == {PhotoState.IN_IMMICH}
+    assert all(made.now(key).fault is Fault.NO_ANSWER for key in bad)
+    # The first few find out whose fault it is. Then after 15 min, 1 h, 4 h and each day.
+    assert immich.calls.count(UPLOAD) - len(states) <= 9 * len(bad)
+
+
+def test_a_photo_that_is_refused_does_not_show_that_immich_is_well(
+    settings: Settings, catalogue: Catalogue, immich: FakeImmich, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = ready_with(settings, catalogue, immich, {PAIR: BRIGHTER, RAW_ONLY: FOUR[RAW_ONLY]})
+    choke(monkeypatch, made.now().sha1, status=400)
+    choke(monkeypatch, made.now(RAW_ONLY).sha1)
+    made.send()
+    first, second = made.now(), made.now(RAW_ONLY)
+    assert (first.fault, first.tries) == (Fault.REFUSED, 1)
+    assert (second.fault, second.tries) == (Fault.NO_ANSWER, 0)
+
+
+def test_one_photo_alone_that_immich_chokes_on_is_tried_less_and_less(
+    ready: Ready, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for module in (send_module, make_module):
+        monkeypatch.setattr(module, "datetime", Clock)
+    monkeypatch.setattr(Clock, "at", datetime.now(UTC))
+    choke(monkeypatch, ready.now().sha1)
+    for _ in range(4 * 24):
+        ready.send()
+        Clock.at += timedelta(minutes=15)
+    assert ready.immich.calls.count(UPLOAD) == 4
+    # Without any answer it is Immich's, and it is due again at once.
+    tries = ready.now().tries
+    ready.catalogue.retry_photos(ROLL, recipe=RECIPE.identity, actor="test")
+    ready.immich.answers[CHECK] = (502, b"Bad gateway")
+    ready.send()
+    ready.immich.answers.clear()
+    ready.immich.calls.clear()
+    ready.send()
+    assert ready.immich.calls.count(UPLOAD) == 1
+    assert ready.now().tries <= tries + 1
 
 
 def test_a_queue_that_cannot_be_woken_does_not_stop_the_sending(ready: Ready) -> None:

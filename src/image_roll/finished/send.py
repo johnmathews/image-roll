@@ -68,9 +68,16 @@ def send_due(settings: Settings, say: Callable[[str], None]) -> None:
         if not alone:
             return
         _drop_sent(settings, catalogue)
-        for photo in catalogue.due_photos(datetime.now(UTC), made=True):
-            if not _goes_on(settings, say) or not _send(settings, catalogue, photo, say):
+        due = catalogue.due_photos(datetime.now(UTC), made=True)
+        # One photo that goes in shows that Immich is well. Of one alone nobody can tell.
+        well = len(due) == 1
+        for photo in due:
+            if not _goes_on(settings, say):
                 break
+            went_in = _send(settings, catalogue, photo, say, well=well)
+            if went_in is None:
+                break
+            well = well or went_in
     # A photo whose file has gone is made again.
     wake_if_due(settings)
 
@@ -88,19 +95,29 @@ def _goes_on(settings: Settings, say: Callable[[str], None]) -> bool:
 
 
 def _send(
-    settings: Settings, catalogue: Catalogue, photo: FinishedPhoto, say: Callable[[str], None]
-) -> bool:
-    """Send one photo, or keep why that did not work. False when that would meet the others too:
-    they need not wait for it one by one, and stay as they are for the next run."""
+    settings: Settings,
+    catalogue: Catalogue,
+    photo: FinishedPhoto,
+    say: Callable[[str], None],
+    *,
+    well: bool,
+) -> bool | None:
+    """Send one photo, or keep why that did not work. Whether it went in, and ``None`` when what
+    stopped it would meet the others too: they need not wait for it one by one, and stay as they
+    are for the next run.
+
+    ``well`` says that Immich as a whole is not ill, so an error of Immich is about this photo.
+    """
     what = f"finished photo {photo.id}, {photo.name} of roll {photo.roll}"
     try:
         asset_id, detail = _sent(settings, catalogue, photo)
     except _FileGoneError:
         catalogue.photo_file_gone(photo.id, actor=ACTOR)
         say(f"{what}: its file has gone from the disk, so it is made again.")
-        return True
+        return False
     except Exception as error:
-        failed = _why_failed(error)
+        # One that was found out before is no new sign that Immich is ill.
+        failed = _why_failed(error, well=well or photo.tries > 0)
         if failed.fault is Fault.UNKNOWN:
             _logger.exception("An unexpected error while sending %s", what)
         catalogue.photo_failed(
@@ -112,19 +129,20 @@ def _send(
             its_own=failed.its_own,
         )
         say(f"error: {what}: {failed.why}")
-        return failed.its_own
+        return False if failed.its_own else None
     catalogue.photo_in_immich(photo.id, asset_id, actor=ACTOR, detail=detail)
     _drop(settings, photo.id)
     say(f"{what}: in Immich.")
     return True
 
 
-def _why_failed(error: Exception) -> _FailedError:
+def _why_failed(error: Exception, *, well: bool) -> _FailedError:
     match error:
         case _FailedError():
             return error
         case NoAnswerError():
-            return _FailedError(Fault.NO_ANSWER, str(error), its_own=False)
+            its_own = error.choked and well
+            return _FailedError(Fault.NO_ANSWER, str(error), its_own=its_own)
         case RefusedError():
             # The key itself is refused, or lacks a permission.
             its_own = error.status not in (401, 403)

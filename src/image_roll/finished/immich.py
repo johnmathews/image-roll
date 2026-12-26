@@ -38,6 +38,12 @@ _QUOTED = 200
 class NoAnswerError(Exception):
     """Immich gave no answer, or none that is Immich's. The text says why, in a sentence."""
 
+    def __init__(self, why: str, *, choked: bool = False) -> None:
+        super().__init__(why)
+        #: It answered this photo's requests until this one, and to this one with an error of its
+        #: own (HTTP 5xx). So it is there, and can be ill or have trouble with this photo.
+        self.choked = choked
+
 
 class RefusedError(Exception):
     """Immich said no. The text says why, in a sentence."""
@@ -78,6 +84,7 @@ class Immich:
         except ImmichCheckError as error:
             raise NoAnswerError(f"Immich can't be asked: {error.reason}.") from error
         self._shown = without_userinfo(self._address)
+        self._answered = False
 
     def find(self, checksums: Mapping[str, str]) -> dict[str, Held]:
         """The files that Immich has, by the caller's id. ``checksums`` are their SHA-1."""
@@ -202,9 +209,11 @@ class Immich:
             said = why or type(error).__name__
             raise NoAnswerError(f"Immich at {self._shown} did not answer: {said}.") from error
         try:
-            return json.loads(raw)
+            answer = json.loads(raw)
         except ValueError as error:
             raise self._odd("a request") from error
+        self._answered = True
+        return answer
 
     def _refusal(self, error: urllib.error.HTTPError) -> NoAnswerError | RefusedError:
         try:
@@ -215,7 +224,8 @@ class Immich:
         said = redact(str(message or error.reason), self._key).strip()[:_QUOTED].rstrip(".")
         if error.code >= 500 or 300 <= error.code < 400:
             return NoAnswerError(
-                f"Immich at {self._shown} can't answer now: HTTP {error.code}, {said}."
+                f"Immich at {self._shown} can't answer now: HTTP {error.code}, {said}.",
+                choked=self._answered and error.code >= 500,
             )
         hint = ""
         if error.code in (401, 403):
