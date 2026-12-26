@@ -339,6 +339,7 @@ Each row is a call for the owner to confirm or correct.
 | 157 | **A server that doesn't say leaves the count out, with no error** | The count is a help and no part of the review. The roll's own errors say what is wrong |
 | 158 | **Below 640px the ready count has a line of its own under the other counts, kept free while the roll is in review.** The owner's yes of 2026-12-26. The free line is an unseen line of `title-3`, the type of the count's figure, so it is as tall as the count at any root font size. A roll past review keeps none | The photos moved 20px each time the count came or went. A roll without a count shows a small empty line instead. Between "kept" and "undecided" the free line would have cut the counts in two, so it stands last, and a screen reader still hears the count after "kept" |
 | 159 | **At 640px and wider two rows of counts have no gap between them** | With the gap they stood 2px taller than the title beside them, so the header grew by 2px as the count came |
+| 160 | **A photo that can't be shown with its edit says "Edit not shown" in the place of "Edited",** on the sheet, in the shot view, in the large view's bar and after the time in a search row. The owner's pick of 2026-12-26, option A of the mockup 261226-edit-not-shown. No error colour. Why stands on the opened shot | "Edited" on a plain photo was false. Some of these pass by themselves, when the RAW file is ready for one. In a search row the words come before the reasons, because a long line is cut at its end |
 
 ## 11. Mockup values changed
 

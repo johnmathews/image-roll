@@ -367,7 +367,7 @@ describe.each(['sheet', 'shot'] as const)(
 )
 
 describe('a photo that can’t be shown with its edits', () => {
-  it('says so and why in the bar and in the tile’s spoken name, and nothing on a photo that can', async () => {
+  it('says so on the tile and in the bar, with why in the bar and in the tile’s spoken name', async () => {
     const roll = demoRoll()
     const [first, second] = everyShot(roll)
     const picture = { thumb_url: '/t', preview_url: '/p' }
@@ -377,12 +377,17 @@ describe('a photo that can’t be shown with its edits', () => {
     Object.assign(second!, { edited: true, edited_pictures: { ...picture, problem: null } })
     const { sheet } = await screen('sheet', roll)
     const tile = document.querySelector(`[data-shot-id="${first!.id}"]`)!
-    expect(tile.getAttribute('aria-label')).toMatch(/, edited, .*\. DEMO.* any more\.$/)
-    expect(tile.querySelector('[data-tag="edited"]')?.textContent?.trim()).toBe('Edited')
+    expect(tile.getAttribute('aria-label')).toMatch(/, edit not shown, .*\. DEMO.* any more\.$/)
+    const tag = (id: number) =>
+      document.querySelector(`[data-shot-id="${id}"] [data-tag="edited"]`)?.textContent?.trim()
+    expect(tag(first!.id)).toBe('Edit not shown')
+    expect(tag(second!.id)).toBe('Edited')
 
     sheet.focus(first!.id)
     sheet.openLarge()
     await flushPromises()
+    const word = () => bar().querySelector('[data-part="edited"]')!.textContent
+    expect(word()).toBe('Edit not shown')
     const said = bar().querySelector('[data-part="edit-problem"]')!
     expect([...said.querySelectorAll('p')].map((each) => each.textContent)).toEqual([
       message,
@@ -393,6 +398,7 @@ describe('a photo that can’t be shown with its edits', () => {
     sheet.focus(second!.id)
     await flushPromises()
     expect(bar().querySelector('[data-part="edit-problem"]')).toBeNull()
+    expect(word()).toBe('Edited')
   })
 })
 

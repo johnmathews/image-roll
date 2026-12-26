@@ -413,6 +413,8 @@ interface Piece {
   why?: boolean
   /** A roll's name, in `code`. */
   code?: boolean
+  /** The plain photo stands in for one with its edit. In `ink`, so that it is seen. */
+  notShown?: boolean
 }
 
 function shotWhere(shot: FoundShot, matched: string | null, allRolls: boolean): Piece[] {
@@ -421,6 +423,8 @@ function shotWhere(shot: FoundShot, matched: string | null, allRolls: boolean): 
   if (shot.group) pieces.push({ text: copy.group.name(shot.group.position) })
   const time = clock(shot.capture_time)
   if (time) pieces.push({ text: time })
+  // Before the reasons, for a long line is cut at its end. The shot says why once it is open.
+  if (shot.edited_pictures?.problem) pieces.push({ text: copy.edit.notShown, notShown: true })
   for (const reason of shot.reasons) pieces.push({ text: reason, why: reason === matched })
   if (shot.suggestion === 'pick' && shot.state !== 'kept') pieces.push({ text: copy.search.pick })
   return pieces
@@ -706,13 +710,18 @@ const DOWN = 'body text-error-ink flex items-start gap-1.5 px-2 pt-1 pb-1.5'
                       ><span v-if="piece.why" class="text-ink" data-part="why">{{
                         piece.text
                       }}</span
+                      ><span
+                        v-else-if="piece.notShown"
+                        class="text-ink"
+                        data-part="edit-not-shown"
+                        >{{ piece.text }}</span
                       ><span v-else-if="piece.code" class="code">{{ piece.text }}</span
                       ><template v-else>{{ piece.text }}</template></template
                     >
                   </span>
                 </span>
                 <span
-                  class="relative inline-flex flex-none items-center gap-1 self-start pt-px whitespace-nowrap"
+                  class="inline-flex flex-none items-center gap-1 self-start pt-px whitespace-nowrap"
                   :class="
                     entry.row.shot.state === 'kept'
                       ? 'caption-strong text-keep'
@@ -724,10 +733,6 @@ const DOWN = 'body text-error-ink flex items-start gap-1.5 px-2 pt-1 pb-1.5'
                     v-if="stateOf(entry.row.shot).glyph"
                     :name="stateOf(entry.row.shot).glyph!"
                   />{{ stateOf(entry.row.shot).word }}
-                  <!-- As the tile's name has it. Who opens the shot sees it there in full. -->
-                  <span v-if="entry.row.shot.edited_pictures?.problem" class="sr-only">{{
-                    entry.row.shot.edited_pictures.problem.message
-                  }}</span>
                 </span>
               </template>
               <span v-else-if="entry.row.kind === 'doc'" class="grid min-w-0 gap-0.5">

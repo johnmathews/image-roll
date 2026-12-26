@@ -1253,7 +1253,8 @@ export const edit = {
   noVideos: 'Videos aren’t edited.',
   /** The tag on a photo that is drawn with its edits, and the word in a tile's name. */
   tag: 'Edited',
-  heard: 'edited',
+  /** In its place, and on a search row, while the plain photo stands in for a reason. */
+  notShown: 'Edit not shown',
   /** The panel, its tabs and the palette's heading. */
   label: 'Edits',
   heading: 'Edit',
@@ -2217,7 +2218,7 @@ export function shotLabel(parts: {
     parts.video ? 'video' : null,
     parts.state.toLowerCase(),
     parts.stars == null ? null : stars.count(parts.stars),
-    parts.edited ? edit.heard : null,
+    parts.edited ? (parts.editProblem ? edit.notShown : edit.tag).toLowerCase() : null,
     parts.score === null ? 'not scored' : `score ${parts.score}`,
     parts.rank === null ? null : `${parts.rank} in its group`,
     parts.suggestion?.toLowerCase() ?? null,

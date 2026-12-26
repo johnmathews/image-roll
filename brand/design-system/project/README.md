@@ -47,7 +47,7 @@ Every screen uses the same tokens and components. Density is what changes.
 - A second accent, or amber on anything but the primary button, the marker and the focus ring. The pale `notice` of work under way is the one exception.
 - `keep` on anything but a kept shot. A green success message is wrong, and so is a red delete button.
 - A faded caption or a dimmed photo. A shot that is not kept looks as it did before the review. Crop mode alone shades a part of a photo: the part that goes.
-- A photo that looks other than it is without a word beside it: "Edited", "Showing the original", "Showing what is clipped".
+- A photo that looks other than it is without a word beside it: "Edited", "Edit not shown", "Showing the original", "Showing what is clipped".
 - A state shown by a mark or a colour alone. The caption always says it in words.
 - The words strip, frame (for a shot), develop or darkroom in anything the screen says. They are drawn. They are never written.
 - A confirm dialog for something Undo can reverse.

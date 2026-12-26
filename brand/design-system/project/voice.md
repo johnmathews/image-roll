@@ -127,6 +127,7 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Adjusted | A preset with a saved slider, curve or black or white point. It follows the count: "13 of 15 · adjusted". It says nothing about a verdict. |
 | Edit, edits | "Edit shot" opens the Edit view. "Edits" is all that is set for one photo: its preset, its tones and its crop. The file of the photo never changes. |
 | Edited | The tag on a photo that is drawn with its edits. |
+| Edit not shown | The photo has edits, and this is the plain one: its preset is gone, a file is damaged, or its RAW file is not ready. The opened shot says which. |
 | Original | The photo with no edit: "Show original", "Showing the original, the camera's JPG". As a ratio: the shape of the camera's own picture. |
 | RAW file, JPG | The two files of one shot. A HEIC is named as one, never as a JPG. A crop alone keeps the JPG. A preset or a tone uses the RAW file, and "File" in the panel names the one on show. |
 | Prepare | What the server does with a RAW file before presets and tones work on it, once for each photo. "Preparing the RAW file", "Retry RAW file". |

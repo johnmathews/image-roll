@@ -31,7 +31,7 @@ import { useShotPicture } from '@/composables/shotPicture'
 import * as copy from '@/lib/copy'
 import { CAPS, keycap } from '@/lib/keymap'
 import { isVideo } from '@/lib/navigation'
-import { isKept, reasonsOf, starsOf, stateOf } from '@/lib/shot'
+import { editTagOf, isKept, reasonsOf, starsOf, stateOf } from '@/lib/shot'
 import { useOverlayStore } from '@/stores/overlay'
 import { useSheetStore } from '@/stores/sheet'
 
@@ -303,8 +303,8 @@ const KEY =
               <StateGlyph v-if="state.glyph" :name="state.glyph" />{{ state.word
               }}<ShotStars v-if="stars !== null" :stars="stars" class="ml-0.5" />
             </span>
-            <span v-if="shot.edited" class="caption text-ink-secondary" data-part="edited">{{
-              copy.edit.tag
+            <span v-if="editTagOf(shot)" class="caption text-ink-secondary" data-part="edited">{{
+              editTagOf(shot)
             }}</span>
             <span v-if="place" class="caption text-ink-secondary">{{ place }}</span>
           </DialogDescription>

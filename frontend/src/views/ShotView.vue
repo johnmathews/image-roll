@@ -48,6 +48,7 @@ import { fileLabel, fileSize, sentenceCase, signalScore } from '@/lib/format'
 import { isVideo } from '@/lib/navigation'
 import { LAYER_KEYS, type LayerId, layerOf } from '@/lib/overlay'
 import {
+  editTagOf,
   isKept,
   lengthOf,
   rankOf,
@@ -454,7 +455,7 @@ onBeforeUnmount(() => {
           </div>
           <span class="absolute bottom-2 left-2 flex gap-1">
             <PhotoTag>{{ shot.format_label }}</PhotoTag>
-            <PhotoTag v-if="shot.edited" data-tag="edited">{{ copy.edit.tag }}</PhotoTag>
+            <PhotoTag v-if="editTagOf(shot)" data-tag="edited">{{ editTagOf(shot) }}</PhotoTag>
           </span>
           <span
             v-if="video && shot.preview_url"

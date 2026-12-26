@@ -89,7 +89,8 @@ describe('a tile of a photo with an edit', () => {
     vi.advanceTimersByTime(PATIENCE_MS)
     await wrapper.vm.$nextTick()
     expect(src(wrapper)).toBe(PLAIN)
-    expect(wrapper.find('[data-tag="edited"]').exists()).toBe(true)
+    // It is on its way, so the tag stands.
+    expect(wrapper.get('[data-tag="edited"]').text()).toBe('Edited')
 
     for (const wait of [...WAITS_MS, WAITS_MS.at(-1)!, WAITS_MS.at(-1)!]) {
       const before = asked.length

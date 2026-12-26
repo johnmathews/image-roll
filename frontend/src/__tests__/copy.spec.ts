@@ -982,7 +982,7 @@ describe('the sentences the design system gives', () => {
         video: false,
       }),
     ).toBe(
-      'Shot 23, DSCF4128, undecided, edited, score 88, pick. DSCF4128 is shown without its edit: its preset is gone.',
+      'Shot 23, DSCF4128, undecided, edit not shown, score 88, pick. DSCF4128 is shown without its edit: its preset is gone.',
     )
   })
 })

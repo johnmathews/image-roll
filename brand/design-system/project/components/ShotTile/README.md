@@ -18,6 +18,7 @@ One shot on the contact sheet: its photo with the marks and tags over it, and a 
 | Kept | A pencil loop round it | The tick and "Kept" in `caption-strong` and `keep` |
 | Kept, with stars | A pencil loop round it, and nothing more: the photo carries no star | The tick, "Kept" and as many filled stars as the rating, all in `keep` |
 | Edited | As the edits make it, with the "Edited" tag beside the formats. The mark goes round the photo as always | Unchanged: the score and the reasons are about the photo as it was taken |
+| Edit not shown | The plain photo, with the "Edit not shown" tag in the place of "Edited". On a tile too narrow for both tags it sits above the formats | Unchanged. The opened shot says why |
 | Suggested pick | The Pick tag | Unchanged. A pick that is then kept shows the loop under the tag |
 | Suggested skip | The Suggested skip tag | Still "Undecided". The reasons say why |
 | Focused | A 4px `focus` ring at a 2px offset round the whole tile, `radius-md`: the keep ring's weight, so the current shot is the heaviest line on the sheet | Unchanged |
@@ -46,4 +47,4 @@ The shot's number, file name, preview, formats, state, stars, score, rank, reaso
 
 ## In the app
 
-An `<article>` that can take focus. Its accessible name carries what the eye reads: "Shot 22, DSCF4127, kept, 3 stars, edited, score 91, 1 of 5 in its group, pick". When the photo can't be shown with its edits, the server's reason ends the name: "… pick. DSCF4127 is shown without its edit: its preset 'Warm evening' doesn't fit this photo any more." The tag stays "Edited". The stars are one `role="img"` named "3 stars" ("1 star" for one).
+An `<article>` that can take focus. Its accessible name carries what the eye reads: "Shot 22, DSCF4127, kept, 3 stars, edited, score 91, 1 of 5 in its group, pick". When the photo can't be shown with its edits, the server's reason ends the name: "… pick. DSCF4127 is shown without its edit: its preset 'Warm evening' doesn't fit this photo any more." "edit not shown" stands in the place of "edited" then. The stars are one `role="img"` named "3 stars" ("1 star" for one).
