@@ -52,7 +52,7 @@ import logging
 import os
 import shutil
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -71,6 +71,7 @@ from image_roll.catalogue.store import Catalogue
 from image_roll.catalogue.xmp import StarPlan, generated_sidecars, plan_sidecars
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
+from image_roll.finished.freeze import approve
 from image_roll.readback import sha256_from_storage
 
 #: Who the event log names for every change promote makes.
@@ -251,13 +252,15 @@ def _promote_reviewable(
             "undecided": UNDECIDED_NOT_KEPT,
         },
     )
-    # From here the roll's decisions are frozen, so what reaches the outbox stays true.
-    roll = catalogue.set_roll_state(roll.id, RollState.APPROVED, actor=ACTOR)
+    # From here the roll's decisions are frozen, so what reaches the outbox stays true. The
+    # finished photos of its edits are frozen in the same transaction (ADR-0048).
+    rule = Rule(keep_all=keep_all)
+    roll = approve(settings, catalogue, roll, lambda shots: _kept(shots, rule), actor=ACTOR)
     return _complete(
         catalogue,
         settings,
         roll,
-        rule=Rule(keep_all=keep_all),
+        rule=rule,
         keep_nothing=keep_nothing,
         staged_for=staged_for,
     )
@@ -715,7 +718,7 @@ class Rule:
         return self.undecided_kept and shot.decision is Decision.UNDECIDED
 
 
-def _kept(shots: list[Shot], rule: Rule) -> frozenset[int]:
+def _kept(shots: Sequence[Shot], rule: Rule) -> frozenset[int]:
     """The ids of the shots a promote keeps under ``rule``."""
     return frozenset(shot.id for shot in shots if rule.keeps(shot))
 

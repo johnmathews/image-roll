@@ -723,7 +723,7 @@ def test_a_crash_before_the_approval_leaves_the_roll_in_review_and_a_rerun_uses_
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with monkeypatch.context() as patch:
-        crash_in(patch, Catalogue, "set_roll_state")
+        crash_in(patch, Catalogue, "approve_roll")
         with pytest.raises(Crash):
             promote_roll(catalogue, settings, ROLL, keep_all=True)
     assert outbox_entries(settings) == [".staging"]  # nothing reaches the outbox before approval
@@ -1645,7 +1645,7 @@ def test_a_nothing_kept_rerun_clears_the_staging_folder_an_earlier_crash_left(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with monkeypatch.context() as patch:
-        crash_in(patch, Catalogue, "set_roll_state")
+        crash_in(patch, Catalogue, "approve_roll")
         with pytest.raises(Crash):
             promote_roll(catalogue, settings, ROLL)
     assert (settings.staging / ROLL).is_dir()

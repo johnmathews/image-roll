@@ -610,9 +610,13 @@ def test_a_failure_inside_0004_leaves_the_catalogue_at_schema_3_untouched(
 
 def test_the_schema_holds_every_trigger_and_index(connection: sqlite3.Connection) -> None:
     """A later migration that makes a table again drops its triggers: this fails until
-    that migration creates them again. 0005 adds one of its own."""
-    assert names(connection, "trigger") == TRIGGERS | {"files_not_in_immich_kept"}
-    assert names(connection, "index") == INDEXES
+    that migration creates them again. 0005 adds one of its own, and 0013 two."""
+    assert names(connection, "trigger") == TRIGGERS | {
+        "files_not_in_immich_kept",
+        "finished_photos_no_delete",
+        "finished_photos_stay_in_immich",
+    }
+    assert names(connection, "index") == INDEXES | {"finished_photos_state"}
 
 
 def test_the_fates_are_the_two_final_stages_and_removed() -> None:
