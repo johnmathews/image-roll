@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import replace
 from time import perf_counter
@@ -54,12 +54,6 @@ from tests.presets.luts import leave_lut, sha256_of
 
 WARM = Edit(preset="Warm", exposure=3)
 LOOK = Look(shadows=20, darkest=10)
-
-
-@pytest.fixture
-def catalogue(settings: Settings) -> Iterator[Catalogue]:
-    with Catalogue.open(settings.catalogue_db) as opened:
-        yield opened
 
 
 @pytest.fixture

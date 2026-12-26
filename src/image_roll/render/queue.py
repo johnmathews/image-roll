@@ -10,6 +10,10 @@ made under one lock, held for as long as the change takes. So a kill or a power 
 moment leaves a whole request or none. What a request is for is in its name, which is why one
 with damaged content still counts.
 
+``finished.wake`` starts the same command for another kind of work: the finished photos of closed
+rolls (:mod:`image_roll.finished`). Which they are is in the catalogue, so the file says only that
+there are some to make now.
+
 The catalogue and the cache are not read here: whoever asks and whoever works off the queue
 checks that the shot is there and under review.
 """
@@ -35,6 +39,8 @@ from image_roll.render.errors import Why
 
 REQUEST = ".request"
 FAILED = ".failed"
+#: The file that says that finished photos can be made. The path unit looks for it too.
+WAKE = "finished.wake"
 _ENTRY = re.compile(r"(?P<sha256>[0-9a-f]{64})\.(?P<roll>.+)(?P<kind>\.request|\.failed)")
 
 #: How often a request is started. A run that is killed starts it again, and a photo that takes
@@ -147,6 +153,32 @@ class Queue:
             return Entry(Standing.FAILED, Why(found))
         return Entry(Standing.FAILED, Why.UNKNOWN)
 
+    def wake(self) -> None:
+        """Have the command started for the finished photos. Twice is as good as once."""
+        try:
+            self.folder.mkdir(exist_ok=True)
+            with self._locked():
+                self._write(WAKE, {})
+        except OSError as error:
+            raise ImageRollError(
+                "Couldn't ask for the finished photos to be made: the server could not write to "
+                f"its queue {self.folder} ({error.strerror or error}).",
+                hint=f"Check that the disk of {self.folder.parent} has room and that image-roll's "
+                "user can write to it.",
+            ) from error
+
+    def working_on(self) -> str | None:
+        """What the run that works off the queue is on now, or ``None`` when there is no run."""
+        try:
+            with self._worker_file.open("rb") as worker:
+                try:
+                    fcntl.flock(worker, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return worker.read().decode(errors="replace")
+        except OSError:  # Nobody has worked it off yet, most often.
+            pass
+        return None
+
     # --- for the command that works it off -------------------------------------------------
 
     @contextmanager
@@ -160,6 +192,17 @@ class Queue:
             yield
         finally:
             os.close(descriptor)
+
+    def is_woken(self) -> bool:
+        return (self.folder / WAKE).exists()
+
+    def rest(self) -> None:
+        """Take the wake away. With it there, systemd would start the command again at once."""
+        (self.folder / WAKE).unlink(missing_ok=True)
+
+    def says_it_is_on(self, name: str) -> None:
+        """Tell what the run is on, for :meth:`working_on`. Empty for nothing."""
+        self._says_it_is_on(name)
 
     def is_empty(self) -> bool:
         with self._locked():

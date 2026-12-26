@@ -52,6 +52,8 @@ AREA = "renders-v1"
 #: Where in the area the renders of files outside the pipeline are. No roll has this name:
 #: a roll's starts with its date.
 OUTSIDE = "outside"
+#: Where the renders for the finished photos of closed rolls are, each until its photo is made.
+FINISHED = "finished"
 
 #: What must be free for a render: the TIFF of a 170-megapixel photo.
 ROOM_FOR_A_RENDER = 1024**3
@@ -144,7 +146,7 @@ def render_file(
 ) -> Path:
     """Where the render of the original with this checksum is, or will be.
 
-    ``cache_folder`` is the roll's name, or :data:`OUTSIDE`.
+    ``cache_folder`` is the roll's name, :data:`OUTSIDE` or :data:`FINISHED`.
     """
     return cache_file(settings, AREA, cache_folder, sha256, f"{recipe.identity}.tif")
 
@@ -218,16 +220,36 @@ def render_one(
     there needs no darktable. Raises :class:`FileNotRenderedError` when this file gives no
     render, and :class:`RenderError` for what would stop any other too.
     """
-    finished = render_file(settings, roll_name, record.sha256, recipe)
-    if _is_finished(finished):
-        return finished
     item = _Item(
         str(record.rel_path),
         record.sha256,
         lambda: _find(settings, catalogue, roll_name, record),
     )
+    return _render_alone(settings, roll_name, item, recipe, turn)
+
+
+def render_archived(
+    settings: Settings, original: Path, sha256: str, *, turn: int, recipe: Recipe = RECIPE
+) -> Path:
+    """The render of a RAW file in the library, as :func:`render_one` makes it. The caller
+    removes it: no clean-up empties the cache's folder :data:`FINISHED`."""
+
+    def find() -> Path:
+        if not original.is_file():
+            raise FileNotRenderedError(f"there is no file at {original}", why=Why.DISK)
+        return original
+
+    return _render_alone(settings, FINISHED, _Item(original.name, sha256, find), recipe, turn)
+
+
+def _render_alone(
+    settings: Settings, cache_folder: str, item: _Item, recipe: Recipe, turn: int
+) -> Path:
+    finished = render_file(settings, cache_folder, item.sha256, recipe)
+    if _is_finished(finished):
+        return finished
     summary = _render(
-        settings, roll_name, lambda work: ([item], 0), recipe, None, lambda result: None, turn
+        settings, cache_folder, lambda work: ([item], 0), recipe, None, lambda result: None, turn
     )
     for failed in summary.failed:
         raise FileNotRenderedError(failed.reason, why=failed.why)
