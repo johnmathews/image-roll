@@ -263,10 +263,10 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 ### 4.1 `GET /api/health`
 
 ```json
-{"status": "ok", "version": "0.1.0", "dataset_ready": true, "models_not_ready": []}
+{"status": "ok", "version": "0.1.0", "dataset_ready": true, "models_not_ready": [], "writes_in_progress": 0}
 ```
 
-It opens no file and creates none. `dataset_ready` is false until the catalogue exists. `models_not_ready` lists by name each model file that is missing or the wrong size in the models folder, in the order `image-roll models check` prints them, and is empty when every one is there ([analysis.md](analysis.md) §11). It reads each file's size and hashes nothing, so a file of the right size with the wrong bytes is not listed: `image-roll models check` finds that. `status` stays `ok` either way.
+It opens no file and creates none. `dataset_ready` is false until the catalogue exists. `models_not_ready` lists by name each model file that is missing or the wrong size in the models folder, in the order `image-roll models check` prints them, and is empty when every one is there ([analysis.md](analysis.md) §11). It reads each file's size and hashes nothing, so a file of the right size with the wrong bytes is not listed: `image-roll models check` finds that. `status` stays `ok` either way. `writes_in_progress` counts the requests that may change something and are not answered yet, such as an approve that is copying: an upgrade of the server waits for them ([self-upgrade.md](self-upgrade.md) §1).
 
 ### 4.2 `GET /api/rolls`
 
@@ -1263,8 +1263,8 @@ docker exec <container> image-roll demo-roll
 1. Inside a container the server listens on every interface, and the published port decides who can reach it. With no login it refuses to start there unless `IMAGE_ROLL_LOCAL_PORT_ONLY=1` says the port is published on this machine only (§1.2, item 9). The image does not set it: the `docker run` above passes it beside `-p 127.0.0.1:8420:8420`, and so does the image workflow. A container that anything else reaches needs the login instead: pass the three settings of §1.2 with `-e` or `--env-file`, and leave `IMAGE_ROLL_LOCAL_PORT_ONLY` out. The host-name check of §1.1 applies inside the container too: opened as `http://127.0.0.1:8420` or `http://localhost:8420` the app answers, and any other name needs `-e IMAGE_ROLL_ALLOWED_HOSTS=<names>`. The image's health check asks `127.0.0.1`. A list that leaves that name out makes the container report unhealthy, so keep `127.0.0.1` in it.
 2. The mounted dataset must be writable by uid 10001.
 3. Every `IMAGE_ROLL_*` variable in [development.md](development.md) §3 applies. Set `IMAGE_ROLL_CATALOGUE_DB` to a path on local disk when `/photos` is a network share.
-4. `.github/workflows/image.yml` builds the image on every pull request, starts it with `-e IMAGE_ROLL_LOCAL_PORT_ONLY=1` on `127.0.0.1` and asks `/api/health`. On a push to `main` it pushes `ghcr.io/johnmathews/image-roll` with the tags `latest` and the commit SHA.
-5. `.dockerignore` lets only `pyproject.toml`, `uv.lock`, `README.md`, `src/` and `frontend/` reach the builder. It keeps `node_modules` and any local build of the app out.
+4. `.github/workflows/image.yml` builds the image on every pull request, starts it with `-e IMAGE_ROLL_LOCAL_PORT_ONLY=1` on `127.0.0.1` and asks `/api/health`. Once every job of `ci.yml` has passed on `main` it pushes `ghcr.io/johnmathews/image-roll` with the tags `latest` and the commit SHA, and beside them the files a server installs, tagged `install` ([self-upgrade.md](self-upgrade.md) §2).
+5. `.dockerignore` lets only `pyproject.toml`, `uv.lock`, `README.md`, `src/` and `frontend/` reach the builder, and `deploy/` and `release.json` for the install files. It keeps `node_modules` and any local build of the app out.
 6. A `web` stage builds `frontend/` with Node, and the build stops if the result has no `index.html`. The final image holds the built files and no Node.
 
 ## 9. What is unverified

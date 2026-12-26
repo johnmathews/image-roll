@@ -105,6 +105,7 @@ from image_roll.web.raws import install_raws
 from image_roll.web.ready import install_ready
 from image_roll.web.session import install_login
 from image_roll.web.static import page_response
+from image_roll.web.writes import CountWrites, WritesInProgress
 
 #: Where the front end's build goes when ``create_app`` is given no folder.
 DEFAULT_STATIC_DIR = Path(__file__).with_name("static")
@@ -335,6 +336,8 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     install_ready(app, settings, open_catalogue=open_catalogue)
     app.add_middleware(BodyLimit)
     app.add_middleware(RequestGuard, allowed_hosts=settings.allowed_hosts)
+    writes = WritesInProgress()
+    app.add_middleware(CountWrites, writes=writes)
     json_only = [Depends(require_json)]
 
     app.add_exception_handler(ImageRollError, expected_error)
@@ -359,6 +362,8 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             "dataset_ready": settings.catalogue_db.is_file(),
             # Each file's size alone: no model file is opened or hashed (docs/api.md §4.1).
             "models_not_ready": not_ready(settings.models_dir),
+            # An upgrade of the server waits for them (docs/self-upgrade.md §1).
+            "writes_in_progress": writes.count,
         }
 
     @app.get("/api/progress")

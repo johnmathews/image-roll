@@ -40,6 +40,7 @@ def test_health_says_the_server_is_up(reader: TestClient) -> None:
         "dataset_ready": True,
         # The demo dataset has no model files: each is listed, and the server is still ok.
         "models_not_ready": [entry.name for entry in MODEL_FILES],
+        "writes_in_progress": 0,
     }
 
 

@@ -1,0 +1,26 @@
+# image-roll: install the newest version whose tests passed (docs/self-upgrade.md).
+#
+# Runs as root: it installs into /opt and stops and starts the other units. Everything it runs
+# of a release, it runs as the service user. The script waits by itself for a card, an upload,
+# a sweep or an analysis, so this unit names none of them.
+#
+# Exit code 3 means that a release waits for a person. The script has said so in a message, and
+# the unit has not failed.
+[Unit]
+Description=image-roll: install the newest version whose tests passed
+Documentation=https://github.com/johnmathews/image-roll/blob/main/docs/self-upgrade.md
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/image-roll-upgrade
+SuccessExitStatus=3
+TimeoutStartSec=45min
+# Stopped half-way, the script puts the version before back. It gets the time, and its own
+# commands are not stopped under it.
+KillMode=mixed
+TimeoutStopSec=10min
+# A run that was killed leaves the app stopped, and after the last one of the day that is the whole
+# night. Start it, as a start of the server would. The next run ends the upgrade.
+ExecStopPost=/bin/sh -c 'test ! -e /var/lib/image-roll-upgrade/switch.json || systemctl start --no-block image-roll-web.service'

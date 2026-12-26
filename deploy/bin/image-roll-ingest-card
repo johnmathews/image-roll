@@ -25,6 +25,7 @@ run_as="image-roll"
 image_roll="/opt/image-roll/bin/image-roll"
 analyse="/usr/local/sbin/image-roll-analyse"
 settings_file="/etc/image-roll/image-roll.env"
+upgrade_lock="/run/image-roll/upgrade.lock"
 PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 export PATH
 
@@ -35,6 +36,17 @@ mount_point="/run/image-roll/card-${device_name}"
 if [ ! -b "$device" ]; then
     echo "image-roll: $device is not a block device, so there is nothing to ingest." >&2
     exit 1
+fi
+
+# Held until this run ends, together with any other run. image-roll-upgrade changes the version
+# only while it has this file alone, and a run that starts meanwhile waits here for a minute or so.
+# Only root can open it, and what runs as the service user does not get it (9>&-).
+mkdir -p "${upgrade_lock%/*}"
+(umask 077 && : >>"$upgrade_lock")
+exec 9>>"$upgrade_lock"
+if ! flock --shared --timeout 900 9; then
+    echo "image-roll: an upgrade has been running for 15 minutes, so nothing was started. See: journalctl -u image-roll-upgrade" >&2
+    exit 75
 fi
 
 mkdir -p "$mount_point"
@@ -94,7 +106,7 @@ exec "$@"
 # that reads the file has already dropped to that user.
 as_service_user() {
     runuser -u "$run_as" -- /bin/sh -c "$with_settings" image-roll-settings \
-        "$settings_file" "$image_roll" "$@"
+        "$settings_file" "$image_roll" "$@" 9>&-
 }
 
 mount -o ro,nosuid,nodev,noexec "$device" "$mount_point"

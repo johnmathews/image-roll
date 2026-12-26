@@ -23,6 +23,7 @@ CHECK_SCRIPT = DEPLOY / "bin" / "image-roll-check-presets"
 SHELLS = [shell for shell in ("/bin/sh", "/bin/dash") if Path(shell).exists()]
 
 _SYSTEMD_RUN = """#!/bin/sh
+if ( : >&9 ) 2> /dev/null; then echo "the run holds the lock" >> "{folder}/leaked"; fi
 printf '%s\\n' "$@" > "{folder}/asked"
 if [ -e "{folder}/hold" ]; then
     echo $$ > "{folder}/pid.part"
@@ -34,6 +35,11 @@ exit "$(cat "{folder}/status")"
 _SYSTEMCTL = """#!/bin/sh
 echo "$@" > "{folder}/stopped"
 kill "$(cat "{folder}/pid")"
+"""
+# macOS has no flock. The file "upgrading" plays an upgrade that does not end.
+_FLOCK = """#!/bin/sh
+echo "$@" > "{folder}/locked"
+[ ! -e "{folder}/upgrading" ]
 """
 
 
@@ -74,8 +80,12 @@ def wrapper(tmp_path: Path, heavy: Heavy, request: pytest.FixtureRequest) -> Wra
     fixed = 'PATH="/usr/local/sbin'
     assert text.count(fixed) == 1
     script = tmp_path / "wrapper"
-    script.write_text(text.replace(fixed, f'PATH="{tmp_path}:/usr/local/sbin'))
-    for name, stub in (("systemd-run", _SYSTEMD_RUN), ("systemctl", _SYSTEMCTL)):
+    text = text.replace(fixed, f'PATH="{tmp_path}:/usr/local/sbin')
+    lock = 'upgrade_lock="/run/image-roll/'
+    assert text.count(lock) == 1
+    script.write_text(text.replace(lock, f'upgrade_lock="{tmp_path}/run/'))
+    stubs = {"systemd-run": _SYSTEMD_RUN, "systemctl": _SYSTEMCTL, "flock": _FLOCK}
+    for name, stub in stubs.items():
         (tmp_path / name).write_text(stub.format(folder=tmp_path))
         (tmp_path / name).chmod(0o755)
     (tmp_path / "status").write_text("0")
@@ -113,6 +123,23 @@ def test_it_runs_with_the_limits_and_without_a_network(wrapper: Wrapper, heavy: 
     } <= options
 
 
+def test_it_waits_for_an_upgrade_and_starts_nothing_during_one(wrapper: Wrapper) -> None:
+    subprocess.run([*wrapper.command, "roll"], check=True, timeout=60)
+    assert (wrapper.folder / "locked").read_text() == "--shared --timeout 900 9\n"
+    lock = wrapper.folder / "run" / "upgrade.lock"
+    assert lock.stat().st_mode & 0o777 == 0o600
+
+    (wrapper.folder / "asked").unlink()
+    (wrapper.folder / "upgrading").touch()
+    done = subprocess.run(
+        [*wrapper.command, "roll"], check=False, timeout=60, capture_output=True, text=True
+    )
+    assert done.returncode == 75
+    assert "an upgrade has been running" in done.stderr
+    assert not (wrapper.folder / "leaked").exists()
+    assert not (wrapper.folder / "asked").exists()
+
+
 def test_the_commands_exit_code_is_the_wrappers(wrapper: Wrapper) -> None:
     (wrapper.folder / "status").write_text("1")
     assert subprocess.run([*wrapper.command, "roll"], check=False, timeout=60).returncode == 1
@@ -148,6 +175,9 @@ def test_only_the_queues_path_unit_starts_a_render_by_itself() -> None:
     for path in DEPLOY.rglob("*"):
         if path.is_file() and not path.name.endswith(".example"):
             text = path.read_text(encoding="utf-8")
+            if path.name == "image-roll-upgrade":
+                # It stops the queue's two units, and starts the path unit if that ran before.
+                text = text.replace(f"{queue}.service", "").replace(f"{queue}.path", "")
             if not path.name.startswith(queue):
                 assert queue not in text and "image-roll render-queue" not in text, path
                 if path != SCRIPT:

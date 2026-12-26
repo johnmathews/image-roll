@@ -6,6 +6,9 @@
 !README.md
 !src/
 !frontend/
+# For the install files only (the `install` target).
+!deploy/
+!release.json
 # The front end is built inside the image. Nothing built or installed on the host goes in.
 src/image_roll/web/static/
 frontend/node_modules/

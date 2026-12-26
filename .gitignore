@@ -30,6 +30,9 @@ node_modules/
 # The built app. `npm run build` in frontend/ writes it, and `image-roll serve` serves it.
 /src/image_roll/web/static/
 
+# What the image workflow writes for the install files
+/release.json
+
 # OS
 .DS_Store
 

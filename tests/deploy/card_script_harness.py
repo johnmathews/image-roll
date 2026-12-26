@@ -34,6 +34,8 @@ STUBS = {
     "mount": '#!/bin/sh\necho "mount $*" >> "$LOG"\nfor last; do :; done\n'
     '[ -n "${NO_DCIM:-}" ] || mkdir -p "$last/DCIM"\ntouch "$last/.mounted"\n',
     "mountpoint": '#!/bin/sh\n[ -e "$2/.mounted" ]\n',
+    # macOS has no flock. FLOCK_FAIL plays an upgrade that never ends.
+    "flock": '#!/bin/sh\n[ -z "${FLOCK_FAIL:-}" ] || { echo "flock $*" >> "$LOG"; exit 1; }\n',
     # A folder that is gone gets the answer of util-linux 2.41.
     "umount": '#!/bin/sh\necho "umount $*" >> "$LOG"\n'
     '[ -e "$1" ] || { echo "umount: $1: no mount point specified." >&2; exit 32; }\n'
@@ -154,6 +156,7 @@ def build(shell: str, settings: str = SETTINGS) -> dict[str, Path]:
         "mount",
         "umount",
         "mountpoint",
+        "flock",
         "runuser",
         "rmdir",
         "mkdir",
@@ -181,6 +184,7 @@ def build(shell: str, settings: str = SETTINGS) -> dict[str, Path]:
         'image_roll="/opt/image-roll/bin/image-roll"': f'image_roll="{paths["opt"]}/image-roll"',
         'settings_file="/etc/image-roll/image-roll.env"': f'settings_file="{paths["settings"]}"',
         f'PATH="{FIXED_PATH}"': f'PATH="{paths["bin"]}:{FIXED_PATH}"',
+        'upgrade_lock="/run/image-roll/upgrade.lock"': f'upgrade_lock="{paths["run"]}/upgrade.lock"',
     }
     card_edits = {
         **common,
@@ -431,6 +435,16 @@ def scenarios(shell: str) -> None:
     code, said, log = run(shell, paths, device="nope")
     show(code, said, log)
     check("exit 1 and nothing was mounted", code == 1 and log == [])
+
+    print("\n  5b. an upgrade that does not end")
+    paths = build(shell)
+    code, said, log = run(shell, paths, FLOCK_FAIL="1")
+    show(code, said, log)
+    check(
+        "exit 75 after a wait, and nothing was mounted",
+        code == 75 and log == ["flock --shared --timeout 900 9"],
+    )
+    check("the output says why", "an upgrade has been running for 15 minutes" in said)
 
     print("\n  6. umount fails after the ingest")
     paths = build(shell)

@@ -61,7 +61,7 @@ Outside the package:
 | --- | --- | --- |
 | `frontend/` | the review app (Vue 3, Vite, Tailwind v4). Its build lands in `src/image_roll/web/static/` | [frontend.md](frontend.md) |
 | `brand/design-system/` | the brand, its tokens and components | [brand.md](brand.md) |
-| `deploy/` | the udev rule, the card-ingest script, the wrappers that analyse, render and check presets with no network, and the systemd units: the upload's path unit with its fallback timer ([promote-upload.md](promote-upload.md) §3.1), the sweep's timer, and the render queue's path unit ([render.md](render.md) §10.2) | [runbook.md](runbook.md) |
+| `deploy/` | the udev rule, the card-ingest script, the wrappers that analyse, render and check presets with no network, and the systemd units: the upload's path unit with its fallback timer ([promote-upload.md](promote-upload.md) §3.1), the sweep's timer, the render queue's path unit ([render.md](render.md) §10.2), and the script and timer that upgrade the server | [runbook.md](runbook.md), [self-upgrade.md](self-upgrade.md) |
 
 ## 3. The catalogue is the record
 
