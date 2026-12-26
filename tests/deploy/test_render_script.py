@@ -23,6 +23,7 @@ CHECK_SCRIPT = DEPLOY / "bin" / "image-roll-check-presets"
 SHELLS = [shell for shell in ("/bin/sh", "/bin/dash") if Path(shell).exists()]
 
 _SYSTEMD_RUN = """#!/bin/sh
+if ( : >&9 ) 2> /dev/null; then echo "the run holds the lock" >> "{folder}/leaked"; fi
 printf '%s\\n' "$@" > "{folder}/asked"
 if [ -e "{folder}/hold" ]; then
     echo $$ > "{folder}/pid.part"
@@ -125,7 +126,8 @@ def test_it_runs_with_the_limits_and_without_a_network(wrapper: Wrapper, heavy: 
 def test_it_waits_for_an_upgrade_and_starts_nothing_during_one(wrapper: Wrapper) -> None:
     subprocess.run([*wrapper.command, "roll"], check=True, timeout=60)
     assert (wrapper.folder / "locked").read_text() == "--shared --timeout 900 9\n"
-    assert (wrapper.folder / "run" / "upgrade.lock").exists()
+    lock = wrapper.folder / "run" / "upgrade.lock"
+    assert lock.stat().st_mode & 0o777 == 0o600
 
     (wrapper.folder / "asked").unlink()
     (wrapper.folder / "upgrading").touch()
@@ -134,6 +136,7 @@ def test_it_waits_for_an_upgrade_and_starts_nothing_during_one(wrapper: Wrapper)
     )
     assert done.returncode == 75
     assert "an upgrade has been running" in done.stderr
+    assert not (wrapper.folder / "leaked").exists()
     assert not (wrapper.folder / "asked").exists()
 
 

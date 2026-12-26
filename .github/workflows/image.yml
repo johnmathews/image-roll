@@ -36,7 +36,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: image-${{ github.ref }}
+  # One publish at a time. A run of CI that failed, was cancelled or belongs to a pull request
+  # publishes nothing, so it gets a group of its own: here it would push out one that waits.
+  group: >-
+    image-${{ github.event_name != 'workflow_run' && github.ref
+    || github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    && 'publish' || github.run_id }}
   # A newer pull request commit replaces the older build. A publish from main always finishes.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -105,10 +110,13 @@ jobs:
           test -f "$RUNNER_TEMP/release/deploy/bin/image-roll-upgrade"
           uv --no-config venv --python 3.13 "$RUNNER_TEMP/installed"
           python="$RUNNER_TEMP/installed/bin/python"
-          uv --no-config pip install --python "$python" --only-binary :all: --require-hashes \
-            -r "$RUNNER_TEMP/release/requirements.txt"
-          uv --no-config pip install --python "$python" --only-binary :all: --no-deps \
-            "$RUNNER_TEMP"/release/*.whl
+          wheel=$(echo "$RUNNER_TEMP"/release/*.whl)
+          {
+            cat "$RUNNER_TEMP/release/requirements.txt"
+            echo "image-roll @ file://$wheel --hash=sha256:$(sha256sum "$wheel" | cut -d ' ' -f 1)"
+          } > "$RUNNER_TEMP/wanted.txt"
+          uv --no-config pip install --python "$python" --no-deps --only-binary :all: \
+            --require-hashes -r "$RUNNER_TEMP/wanted.txt"
           "$RUNNER_TEMP/installed/bin/image-roll" --version
 
   publish:
@@ -185,25 +193,47 @@ jobs:
           test -f "$RUNNER_TEMP/release/deploy/bin/image-roll-upgrade"
           uv --no-config venv --python 3.13 "$RUNNER_TEMP/installed"
           python="$RUNNER_TEMP/installed/bin/python"
-          uv --no-config pip install --python "$python" --only-binary :all: --require-hashes \
-            -r "$RUNNER_TEMP/release/requirements.txt"
-          uv --no-config pip install --python "$python" --only-binary :all: --no-deps \
-            "$RUNNER_TEMP"/release/*.whl
+          wheel=$(echo "$RUNNER_TEMP"/release/*.whl)
+          {
+            cat "$RUNNER_TEMP/release/requirements.txt"
+            echo "image-roll @ file://$wheel --hash=sha256:$(sha256sum "$wheel" | cut -d ' ' -f 1)"
+          } > "$RUNNER_TEMP/wanted.txt"
+          uv --no-config pip install --python "$python" --no-deps --only-binary :all: \
+            --require-hashes -r "$RUNNER_TEMP/wanted.txt"
           "$RUNNER_TEMP/installed/bin/image-roll" --version
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # The image that answered, byte for byte: pushed from the runner's Docker, not built again.
-      - name: Push the image that passed
-        env:
-          TAG: ${{ env.TESTED }}
+      # An old run that is started again must not move the tags that others follow back.
+      - name: See whether a newer version is published
+        id: published
         run: |
-          docker push "$IMAGE:$TAG"
-          docker push "$IMAGE:latest"
-      # Last, and the tag that servers follow after the one that names the commit.
-      - name: Push the install files
+          mine=$(jq .number release.json)
+          theirs=0
+          if said=$(docker buildx imagetools inspect "$IMAGE:install" 2>&1); then
+            docker pull --quiet "$IMAGE:install"
+            box=$(docker create "$IMAGE:install" none)
+            docker cp "$box:/release/release.json" "$RUNNER_TEMP/published.json"
+            docker rm "$box"
+            theirs=$(jq .number "$RUNNER_TEMP/published.json")
+            # The pull took the tag from the files built above.
+            docker tag "$IMAGE:install-$TESTED" "$IMAGE:install"
+          elif ! grep -q 'not found' <<< "$said"; then
+            echo "$said"
+            exit 1
+          fi
+          echo "This is version $mine. Published is $theirs."
+          echo "newest=$([ "$mine" -ge "$theirs" ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+      # The images that answered, byte for byte: pushed from the runner's Docker, not built again.
+      - name: Push the tags that name the commit
         run: |
+          docker push "$IMAGE:$TESTED"
           docker push "$IMAGE:install-$TESTED"
+      # Last, the tag that servers follow.
+      - name: Push the tags that name the newest version
+        if: steps.published.outputs.newest == 'yes'
+        run: |
+          docker push "$IMAGE:latest"
           docker push "$IMAGE:install"

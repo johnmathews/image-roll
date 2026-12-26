@@ -263,10 +263,10 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 ### 4.1 `GET /api/health`
 
 ```json
-{"status": "ok", "version": "0.1.0", "dataset_ready": true, "models_not_ready": []}
+{"status": "ok", "version": "0.1.0", "dataset_ready": true, "models_not_ready": [], "writes_in_progress": 0}
 ```
 
-It opens no file and creates none. `dataset_ready` is false until the catalogue exists. `models_not_ready` lists by name each model file that is missing or the wrong size in the models folder, in the order `image-roll models check` prints them, and is empty when every one is there ([analysis.md](analysis.md) §11). It reads each file's size and hashes nothing, so a file of the right size with the wrong bytes is not listed: `image-roll models check` finds that. `status` stays `ok` either way.
+It opens no file and creates none. `dataset_ready` is false until the catalogue exists. `models_not_ready` lists by name each model file that is missing or the wrong size in the models folder, in the order `image-roll models check` prints them, and is empty when every one is there ([analysis.md](analysis.md) §11). It reads each file's size and hashes nothing, so a file of the right size with the wrong bytes is not listed: `image-roll models check` finds that. `status` stays `ok` either way. `writes_in_progress` counts the requests that may change something and are not answered yet, such as an approve that is copying: an upgrade of the server waits for them ([self-upgrade.md](self-upgrade.md) §1).
 
 ### 4.2 `GET /api/rolls`
 

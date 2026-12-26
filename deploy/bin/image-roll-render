@@ -32,8 +32,10 @@ export PATH
 
 # Held until this run ends, together with any other run. image-roll-upgrade changes the version
 # only while it has this file alone, and a run that starts meanwhile waits here for a minute or so.
+# Only root can open it, and what runs as the service user does not get it (9>&-).
 mkdir -p "${upgrade_lock%/*}"
-exec 9>"$upgrade_lock"
+(umask 077 && : >>"$upgrade_lock")
+exec 9>>"$upgrade_lock"
 if ! flock --shared --timeout 900 9; then
     echo "image-roll: an upgrade has been running for 15 minutes, so nothing was started. See: journalctl -u image-roll-upgrade" >&2
     exit 75
@@ -70,7 +72,7 @@ systemd-run --quiet --wait --pipe --collect --expand-environment=no \
     --property=IPAddressDeny=any \
     --property=InaccessiblePaths=-/run/systemd/resolve \
     --property=InaccessiblePaths=-/run/dbus/system_bus_socket \
-    -- "$image_roll" render "$@" &
+    -- "$image_roll" render "$@" 9>&- &
 render=$!
 
 status=0

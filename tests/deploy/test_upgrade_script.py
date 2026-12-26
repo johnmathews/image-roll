@@ -8,23 +8,33 @@ used here: docs/self-upgrade.md §6 says where they were.
 
 from __future__ import annotations
 
+import errno
 import fcntl
+import http.server
 import importlib.machinery
 import importlib.util
 import json
+import os
+import re
 import shutil
 import sqlite3
 import subprocess
 import sys
-from collections.abc import Callable, Sequence
+import threading
+import urllib.parse
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from fnmatch import fnmatch
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
+from image_roll.web.app import create_app
+from tests.demo.support import new_settings
 from tests.deploy.test_sweep_units import UNITS, unit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -61,7 +71,9 @@ class Machine(upgrade.Server):  # type: ignore[misc]
             lock=folder / "run" / "upgrade.lock",
             settings=folder / "image-roll.env",
             keys=folder / "upgrade.env",
+            proc=folder / "proc",
         )
+        self.proc.mkdir()
         self.root = folder / "photos"
         self.catalogue = folder / "catalogue.db"
         self.registry = folder / "registry"
@@ -81,6 +93,7 @@ class Machine(upgrade.Server):  # type: ignore[misc]
         self.commands: list[list[str]] = []
         self.messages: list[tuple[str, str]] = []
         self.requests = '"GET /api/health HTTP/1.1" 200 OK'
+        self.writes = 0
         #: What fails: the first words of a command, or "answers <version>".
         self.fails: dict[str, BaseException] = {}
         #: The schema each version brings, by number.
@@ -133,13 +146,17 @@ class Machine(upgrade.Server):  # type: ignore[misc]
                 return str(upgrade.digest_of(files, self.registry)) + "\n"
             case ["docker", "create", *_]:
                 return "box\n"
-            case ["docker", "cp", "box:/release", folder]:
-                shutil.copytree(self.registry, folder)
+            case ["docker", "cp", "box:/release/.", folder]:
+                shutil.copytree(self.registry, folder, dirs_exist_ok=True, symlinks=True)
             case ["uv", "--no-config", "venv", *_, place]:
                 (Path(place) / "bin").mkdir(parents=True)
-            case ["uv", "--no-config", "pip", "install", *_, package] if package.endswith(".whl"):
+            case ["uv", "--no-config", "pip", "install", *_, "-r", wanted]:
                 python = Path(words[words.index("--python") + 1])
-                (python.parent / "image-roll").write_text(Path(package).read_text())
+                asked = Path(wanted).read_text()
+                [wheel] = re.findall(
+                    r"^image-roll @ file://(\S+) \\\n +--hash=sha256:", asked, re.M
+                )
+                (python.parent / "image-roll").write_text(Path(wheel).read_text())
             case ["systemctl", "list-units", *_]:
                 rows = [f"{name} loaded active running x" for name in self.up if "service" in name]
                 rows.append("image-roll-web-firewall.service loaded active exited Admit two hosts")
@@ -149,7 +166,8 @@ class Machine(upgrade.Server):  # type: ignore[misc]
             case ["systemctl", "reset-failed", *names] if not set(names) <= self.up:
                 raise upgrade.Broken("Unit not loaded")  # What systemd 257 says.
             case ["systemctl", "stop", *names]:
-                self.up -= set(names)
+                stopped = {n for n in self.up if any(fnmatch(n, name) for name in names)}
+                self.up -= stopped
             case ["systemctl", "start", *names]:
                 self.up |= set(names)
             case ["journalctl", *_]:
@@ -179,6 +197,14 @@ class Machine(upgrade.Server):  # type: ignore[misc]
                 return ""
             return "\n".join(str(row[0]) for row in mine.execute(asked)) + "\n"
 
+    def service_uid(self) -> int:
+        return os.getuid()
+
+    def health(self) -> dict[str, Any]:
+        if WEB not in self.up:
+            raise ConnectionRefusedError
+        return {"status": "ok", "writes_in_progress": self.writes}
+
     def answers(self, *, fully: bool, seconds: float = 45) -> None:
         self.commands.append(["answers", str(self.version)])
         assert WEB in self.up
@@ -191,7 +217,23 @@ class Machine(upgrade.Server):  # type: ignore[misc]
     # -- a run, and what it left ------------------------------------------------------------
 
     def go(self, **asked: Any) -> int:
-        return int(upgrade.Upgrade(self).run(**asked))
+        return int(upgrade.one_run(self, **asked))
+
+    def process(self, number: int, unit: str, name: str = "image-roll") -> None:
+        """A process of the service user, as /proc shows it."""
+        folder = self.proc / str(number)
+        folder.mkdir()
+        (folder / "cgroup").write_text(f"0::/system.slice/{unit}\n")
+        (folder / "comm").write_text(f"{name}\n")
+
+    def decide(self, what: str) -> None:
+        with closing(sqlite3.connect(self.catalogue)) as database, database:
+            database.execute("INSERT INTO decisions VALUES (?)", (what,))
+
+    @property
+    def decisions(self) -> list[str]:
+        with closing(sqlite3.connect(self.catalogue)) as database:
+            return [str(row[0]) for row in database.execute("SELECT what FROM decisions")]
 
     @property
     def stopped_anything(self) -> bool:
@@ -274,8 +316,9 @@ def test_the_steps_come_in_the_safe_order(machine: Machine) -> None:
 
 
 def test_root_runs_no_code_of_the_release(machine: Machine) -> None:
-    """Every command of image-roll goes to the service user, and only wheels with the checksums
-    CI tested are installed, so nothing of a package runs while root installs it."""
+    """Every command of image-roll goes to the service user. Root unpacks wheels with the
+    checksums CI tested, in one call: a second one would start a Python that runs the start-up
+    files of what the first one installed."""
     machine.install(10)
     machine.publish(11)
     machine.go()
@@ -285,11 +328,11 @@ def test_root_runs_no_code_of_the_release(machine: Machine) -> None:
     for words in mine:
         assert words[0] == "systemd-run"
         assert {"--uid=image-roll", "--gid=image-roll", "--expand-environment=no"} <= set(words)
-    installs = [words for words in machine.commands if words[2:4] == ["pip", "install"]]
-    assert len(installs) == 2
-    for words in installs:
-        assert words[words.index("--only-binary") + 1] == ":all:"
-        assert "--require-hashes" in words or "--no-deps" in words
+    [install] = [words for words in machine.commands if words[0] == "uv" and "pip" in words]
+    assert install[install.index("--only-binary") + 1] == ":all:"
+    assert "--require-hashes" in install
+    assert "--compile-bytecode" not in install
+    assert not any("bin/python" in words[0] and "/opt/" in words[0] for words in machine.commands)
     assert not any(words[:2] == ["docker", "run"] for words in machine.commands)
 
 
@@ -395,6 +438,65 @@ def test_it_waits_while_someone_works_in_the_app(machine: Machine) -> None:
     assert not machine.stopped_anything
 
 
+def test_it_waits_for_a_change_that_the_app_is_still_making(machine: Machine) -> None:
+    """The app's log has a request only once it is answered, and an approve can take minutes."""
+    machine.install(10)
+    machine.publish(11)
+    machine.writes = 1
+
+    assert machine.go() == 0
+    assert machine.version == 10
+    assert not machine.stopped_anything
+
+
+def test_a_change_that_began_at_the_last_moment_is_not_cut_off(machine: Machine) -> None:
+    machine.install(10)
+    machine.publish(11)
+
+    def an_approve_begins(words: list[str]) -> None:
+        if words[:2] == ["systemctl", "stop"]:
+            machine.writes = 1
+
+    machine.after = an_approve_begins
+
+    assert machine.go() == 0
+    assert machine.version == 10
+    assert machine.all_is_up()
+
+    machine.after, machine.writes = lambda words: None, 0
+    machine.go()
+    assert machine.version == 11
+
+
+@pytest.mark.parametrize(
+    ("unit", "waits"),
+    [
+        ("session-5.scope", True),
+        ("run-u71.service", True),
+        (WEB, False),
+        (QUEUE, False),
+        ("image-roll-upgrade.service", False),
+        ("docker-0a1b.scope", False),
+    ],
+)
+def test_it_waits_for_a_command_that_a_person_started_by_hand(
+    machine: Machine, unit: str, waits: bool
+) -> None:
+    machine.install(10)
+    machine.publish(11)
+    machine.process(4711, unit)
+
+    assert machine.go() == 0
+
+    assert (machine.version == 10) is waits
+
+
+def test_a_process_that_ends_while_it_is_looked_at_is_no_error(machine: Machine) -> None:
+    (machine.proc / "4711").mkdir()
+    (machine.proc / "self").mkdir()
+    assert upgrade.strays(machine.proc, os.getuid()) == []
+
+
 def test_it_waits_for_a_card_that_holds_the_lock(machine: Machine) -> None:
     machine.install(10)
     machine.publish(11)
@@ -406,6 +508,11 @@ def test_it_waits_for_a_card_that_holds_the_lock(machine: Machine) -> None:
 
     machine.go()
     assert machine.version == 11
+
+
+def test_only_root_can_hold_the_lock(machine: Machine) -> None:
+    with machine.alone():
+        assert machine.lock.stat().st_mode & 0o777 == 0o600
 
 
 def test_a_run_that_began_at_the_last_moment_is_left_alone(machine: Machine) -> None:
@@ -507,11 +614,19 @@ def test_a_release_that_changes_what_root_runs_waits_for_a_person(machine: Machi
     assert machine.go(files_done=asked) == upgrade.NEEDS_A_PERSON
     assert machine.version == 10
 
+    # What the first message named is still there as it was, beside the new files.
+    first, second = (
+        Path(text.split("They are in ")[1].split(",")[0]) for _, text in machine.messages
+    )
+    assert (first / "bin" / "script").read_text() == "a new unit"
+    assert (second / "bin" / "script").read_text() == "another unit"
+
     # The same files in a later version are.
     later = machine.messages[-1][1].split()[-1]
     machine.publish(13, deploy="another unit")
     assert machine.go(files_done=later) == 0
     assert machine.version == 13
+    assert not first.exists() and not second.exists()
 
     machine.publish(14, deploy="another unit")
     assert machine.go() == 0
@@ -550,8 +665,7 @@ def test_missing_model_files_wait_for_a_person_with_the_app_running(machine: Mac
     "step",
     [
         "runuser -u image-roll -- mkdir",
-        "systemd-run --quiet --wait --pipe --collect --expand-environment=no --uid=image-roll "
-        "--gid=image-roll INIT",
+        "INIT",
         "answers 11",
     ],
     ids=["the backup", "the migration", "the answer"],
@@ -657,23 +771,8 @@ def test_a_failed_way_back_is_urgent_and_the_next_run_tries_again(machine: Machi
 def test_the_next_run_ends_what_a_killed_one_began(
     machine: Machine, killed_after: str, left_with: int
 ) -> None:
-    class PowerCut(BaseException):
-        pass
-
-    machine.install(10)
-    machine.publish(11)
-    machine.schemas = {11: 14}
-
-    def cut(words: list[str]) -> None:
-        if words[-1].startswith(f".{killed_after}") or words[-1] == killed_after:
-            raise PowerCut
-
-    machine.after = cut
-    with pytest.raises(PowerCut):
-        machine.go()
+    cut_off(machine, after=killed_after)
     assert not machine.all_is_up()
-    machine.after = lambda words: None
-    machine.schemas = {}
 
     machine.go()
 
@@ -681,6 +780,388 @@ def test_the_next_run_ends_what_a_killed_one_began(
     assert machine.all_is_up()
     assert machine.recall("switch.json") is None
     assert len(machine.messages) == 1
+
+
+class PowerCut(BaseException):
+    """The run ends here, and nothing of it gets to tidy up."""
+
+
+def cut_off(machine: Machine, after: str = "init", *, schema: int | None = 14) -> None:
+    """Upgrade 10 to 11, which may change the schema, and kill the run after one command."""
+    machine.install(10)
+    machine.publish(11)
+    machine.schemas = {} if schema is None else {11: schema}
+
+    def cut(words: list[str]) -> None:
+        if words[-1].startswith(f".{after}") or words[-1] == after:
+            raise PowerCut
+
+    machine.after = cut
+    with pytest.raises(PowerCut):
+        machine.go()
+    machine.after = lambda words: None
+    machine.schemas = {}
+
+
+def the_server_starts_again(machine: Machine) -> None:
+    machine.up |= {WEB, *STARTERS}
+
+
+def test_what_was_decided_after_a_power_cut_is_never_put_back(machine: Machine) -> None:
+    """systemd starts the app on the new version, and hours can pass before the next run."""
+    cut_off(machine)
+    the_server_starts_again(machine)
+    machine.decide("after the power cut")
+    machine.fails = {"answers 11": upgrade.Broken("no answer")}
+
+    assert machine.go() == machine.go() == upgrade.FAILED
+
+    assert machine.decisions == ["keep", "after the power cut"]
+    assert machine.version == 11
+    assert machine.up >= {WEB, *STARTERS}
+    [(title, message)] = machine.messages  # Once, and not every 15 minutes.
+    assert title == "URGENT Image roll needs you: an upgrade cannot end"
+    assert "no answer" in message
+
+    machine.fails = {}
+    machine.go()
+    assert machine.recall("switch.json") is None
+    assert machine.messages[-1][0] == "Image roll is upgraded to version 11"
+    assert machine.decisions == ["keep", "after the power cut"]
+
+
+def test_an_interrupted_upgrade_waits_for_what_runs_since(machine: Machine) -> None:
+    cut_off(machine)
+    the_server_starts_again(machine)
+    machine.up.add("image-roll-upload.service")
+    machine.commands.clear()
+
+    assert machine.go() == 0
+    assert not [words for words in machine.commands if words[:2] == ["systemctl", "start"]]
+    assert machine.messages == []  # The app is up.
+    assert machine.recall("switch.json") is not None
+
+    machine.up.discard("image-roll-upload.service")
+    machine.go()
+    assert machine.recall("switch.json") is None
+    assert machine.version == 11
+
+
+def test_a_card_that_keeps_the_app_down_is_told(machine: Machine) -> None:
+    cut_off(machine)
+    with machine.lock.open("w") as card:
+        fcntl.flock(card, fcntl.LOCK_SH)
+        machine.go()
+        machine.go()
+    [(title, _)] = machine.messages
+    assert title == "URGENT Image roll is down for now"
+
+    machine.go()
+    assert machine.all_is_up()
+    assert machine.version == 11
+
+
+def test_an_interrupted_version_that_changed_nothing_can_go_back(machine: Machine) -> None:
+    cut_off(machine, schema=None)
+    machine.decide("since")
+    machine.fails = {"answers 11": upgrade.Broken("no answer")}
+
+    machine.go()
+
+    assert machine.version == 10
+    assert machine.all_is_up()
+    assert machine.decisions == ["keep", "since"]
+
+
+def test_what_a_person_put_in_use_after_an_interruption_stays(machine: Machine) -> None:
+    cut_off(machine)
+    theirs = machine.releases / "theirs"
+    [old] = machine.releases.glob("10-*")
+    shutil.copytree(old, theirs)
+    machine.point(theirs)
+    machine.publish(10)
+
+    machine.go()
+
+    assert machine.current.resolve() == theirs.resolve()
+    assert machine.recall("switch.json") is None
+    assert not any(".restore" in word for words in machine.commands for word in words)
+
+
+@pytest.mark.parametrize("ends", ["stopped", "killed"])
+def test_a_migration_does_not_go_on_behind_the_way_back(machine: Machine, ends: str) -> None:
+    """systemd-run's unit is not this script's child: it outlives a run that ends."""
+    machine.install(10)
+    machine.publish(11)
+    unit_name = f"{upgrade.COMMAND}1-2.service"
+    error = upgrade.Stopped("the run was stopped by signal 15") if ends == "stopped" else PowerCut()
+
+    def in_the_migration(words: list[str]) -> None:
+        if words[-1] == "init":
+            machine.up.add(unit_name)
+            raise error
+
+    machine.after = in_the_migration
+    if ends == "killed":
+        with pytest.raises(PowerCut):
+            machine.go()
+        machine.after = lambda words: None
+        machine.commands.clear()
+
+    machine.go()
+
+    assert unit_name not in machine.up
+    ended = machine.commands.index(["systemctl", "stop", f"{upgrade.COMMAND}*"])
+    later = [n for n, words in enumerate(machine.commands) if words[-1] == "PRAGMA user_version"]
+    assert not later or ended < later[-1]
+    assert machine.all_is_up()
+
+
+def test_a_migration_that_cannot_be_ended_is_not_put_back(machine: Machine) -> None:
+    cut_off(machine, after="backup")
+    machine.up.add(f"{upgrade.COMMAND}1-2.service")
+    machine.fails = {"systemctl stop image-roll-upgrade-do": upgrade.Broken("timed out")}
+    machine.commands.clear()
+
+    assert machine.go() == upgrade.FAILED
+
+    assert not any(".restore" in word for words in machine.commands for word in words)
+
+
+def test_the_catalogue_is_kept_aside_before_a_backup_takes_its_place(machine: Machine) -> None:
+    machine.install(10)
+    machine.publish(11)
+    machine.schemas = {11: 14}
+    machine.fails = {"answers 11": upgrade.Broken("no answer")}
+
+    def someone_is_quick(words: list[str]) -> None:
+        if words == ["systemctl", "start", WEB] and machine.version == 11:
+            machine.decide("in the minute after")
+
+    machine.after = someone_is_quick
+
+    assert machine.go() == upgrade.FAILED
+
+    assert machine.decisions == ["keep"]
+    [(_, message)] = machine.messages
+    [aside] = (machine.root / "10_cull" / "backup").glob("auto-undone-11-*.db")
+    assert str(aside) in message
+    with closing(sqlite3.connect(aside)) as database:
+        kept = [row[0] for row in database.execute("SELECT what FROM decisions")]
+    assert kept == ["keep", "in the minute after"]
+
+
+def test_an_error_that_nobody_foresaw_goes_back_too(machine: Machine) -> None:
+    machine.install(10)
+    machine.publish(11)
+    machine.fails = {"answers 11": ValueError("not a number")}
+
+    assert machine.go() == upgrade.FAILED
+
+    assert machine.version == 10
+    assert machine.all_is_up()
+    assert "not a number" in machine.messages[0][1]
+
+
+# -- a disk that is full ------------------------------------------------------------------------
+
+
+def _full(machine: Machine) -> Callable[[], None]:
+    """Nothing can be written to the script's folder any more. Gives what ends that."""
+    real = machine.remember
+
+    def remember(name: str, value: dict[str, Any] | None) -> None:
+        if value is not None:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        real(name, value)
+
+    machine.remember = remember
+
+    def space() -> None:
+        machine.remember = real
+
+    return space
+
+
+def test_a_full_disk_is_told_once_and_stops_nothing(machine: Machine) -> None:
+    machine.install(10)
+    machine.publish(11)
+    space = _full(machine)
+
+    assert machine.go() == machine.go() == upgrade.FAILED
+
+    assert machine.version == 10
+    assert not machine.stopped_anything
+    [(title, message)] = machine.messages
+    assert title == "URGENT Image roll's upgrades do not run"
+    assert "No space left on device" in message
+
+    space()
+    assert machine.go() == 0
+    assert machine.version == 11
+    _full(machine)
+    machine.publish(12)
+    machine.go()
+    assert machine.messages[-1][0] == "URGENT Image roll's upgrades do not run"
+
+
+def test_a_version_that_fails_as_the_disk_fills_is_not_tried_every_15_minutes(
+    machine: Machine,
+) -> None:
+    machine.install(10)
+    machine.publish(11)
+    machine.fails = {"answers 11": upgrade.Broken("no answer")}
+
+    def fills(words: list[str]) -> None:
+        if words[-1] == "init":
+            _full(machine)
+
+    machine.after = fills
+    machine.go()
+    assert machine.version == 10
+    assert machine.all_is_up()
+    machine.after = lambda words: None
+    machine.commands.clear()
+
+    machine.go()
+
+    assert not machine.stopped_anything
+
+
+def test_a_version_that_could_not_be_prepared_leaves_nothing(machine: Machine) -> None:
+    machine.install(10)
+    machine.publish(11)
+    machine.fails = {"uv --no-config pip": upgrade.Broken("No space left on device")}
+
+    machine.go()
+
+    assert {path.name[:2] for path in machine.releases.iterdir()} == {"10", "by"}
+
+
+# -- the app's own answer, and Pushover ----------------------------------------------------------
+
+
+@pytest.fixture
+def web() -> Iterator[Any]:
+    """A small web server: it gives ``web.says`` to a GET, and keeps the body of a POST."""
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(server.says).encode())
+
+        def do_POST(self) -> None:
+            body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+            server.posts.append(dict(urllib.parse.parse_qsl(body)))
+            self.send_response(server.status)
+            self.end_headers()
+
+        def log_message(self, *_: Any) -> None:
+            pass
+
+    server: Any = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.says, server.posts, server.status = {}, [], 200
+    server.url = f"http://127.0.0.1:{server.server_address[1]}/"
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def _real(tmp_path: Path) -> Any:
+    return upgrade.Server(keys=tmp_path / "upgrade.env", memory=tmp_path)
+
+
+def test_the_real_apps_health_is_what_the_script_reads(
+    tmp_path: Path, web: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A field that gets another name in the app would make every upgrade go back."""
+    photos = tmp_path / "photos"
+    photos.mkdir()
+    with TestClient(create_app(new_settings(photos)), base_url="http://localhost") as app:
+        web.says = app.get("/api/health").json()
+    assert {"status", "dataset_ready", "models_not_ready", "writes_in_progress"} <= set(web.says)
+    monkeypatch.setattr(upgrade, "HEALTH", web.url)
+    monkeypatch.setattr(upgrade.time, "sleep", lambda _: None)
+    real = _real(tmp_path)
+
+    real.answers(fully=False, seconds=5)
+    with pytest.raises(upgrade.Broken, match="dataset_ready"):
+        real.answers(fully=True, seconds=0.3)  # No catalogue, and no model files.
+    web.says |= {"dataset_ready": True, "models_not_ready": []}
+    real.answers(fully=True, seconds=5)
+
+
+def test_an_app_that_does_not_answer_is_said(
+    tmp_path: Path, web: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(upgrade, "HEALTH", web.url.replace("http://", "http://user@"))
+    monkeypatch.setattr(upgrade.time, "sleep", lambda _: None)
+    with pytest.raises(upgrade.Broken, match="did not answer"):
+        _real(tmp_path).answers(fully=False, seconds=0.3)
+
+
+def test_a_message_goes_to_pushover_when_its_keys_are_there(
+    tmp_path: Path, web: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(upgrade, "PUSHOVER", web.url)
+    real = _real(tmp_path)
+    real.tell("A title", "no keys yet")
+    assert web.posts == []
+    assert "A title. no keys yet" in capsys.readouterr().out
+
+    (tmp_path / "upgrade.env").write_text("PUSHOVER_TOKEN=a-token\nPUSHOVER_USER=a-user\n")
+    real.tell("A title", "x" * 2000, urgent=True)
+    [post] = web.posts
+    assert (post["token"], post["user"], post["priority"]) == ("a-token", "a-user", "1")
+    assert (post["title"], len(post["message"])) == ("A title", 1000)
+
+    web.status = 400  # Never the reason that an upgrade fails.
+    real.tell("A title", "refused")
+    said = capsys.readouterr()
+    assert "was not sent" in said.err
+    assert "a-token" not in said.out + said.err
+
+
+# -- an image that is not to be trusted ----------------------------------------------------------
+
+
+def test_install_files_with_a_link_are_refused_and_nothing_is_written_through_it(
+    machine: Machine, tmp_path: Path
+) -> None:
+    machine.install(10)
+    outside = tmp_path / "cron.d"
+    outside.mkdir()
+    machine.publish(11)
+    (machine.registry / "deploy" / "link").symlink_to(outside)
+    assert machine.go() == 0
+    assert machine.version == 10
+
+    # What an earlier image or run left in the way is taken away, and not what it leads to.
+    machine.publish(12)
+    shutil.rmtree(machine.memory / "fresh", ignore_errors=True)
+    (machine.memory / "fresh").symlink_to(outside)
+    shutil.rmtree(machine.memory / "newest")
+    (machine.memory / "newest").symlink_to(outside)
+    machine.go()
+
+    assert machine.version == 12
+    assert outside.is_dir() and list(outside.iterdir()) == []
+
+
+def test_a_copied_file_never_runs_as_its_owner(machine: Machine) -> None:
+    """Root copies the files, so a set-user-ID bit would make a program that runs as root."""
+    machine.install(10)
+    machine.publish(11)
+    (machine.registry / "deploy" / "bin" / "script").chmod(0o6755)
+
+    machine.go()
+
+    assert machine.version == 11
+    kept = machine.current / "release" / "deploy" / "bin" / "script"
+    assert kept.stat().st_mode & 0o7777 == 0o755
 
 
 # -- the small readers --------------------------------------------------------------------------
