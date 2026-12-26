@@ -13,10 +13,12 @@ import fcntl
 import http.server
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -97,7 +99,7 @@ class Machine(upgrade.Server):  # type: ignore[misc]
         self.writes = 0
         #: What fails: the first words of a command, or "answers <version>".
         self.fails: dict[str, BaseException] = {}
-        #: The schema each version brings, by number.
+        #: The schema that a version and every later one bring, by number. Before: 13.
         self.schemas: dict[int, int] = {}
         #: Called after a command ran, with its words.
         self.after: Callable[[list[str]], None] = lambda words: None
@@ -185,11 +187,14 @@ class Machine(upgrade.Server):  # type: ignore[misc]
                 except sqlite3.OperationalError as error:
                     raise upgrade.Broken(str(error)) from error
             case ["systemd-run", *_, binary, "init"]:
-                number = self.version
                 assert Path(binary) == self.current / "bin" / "image-roll"
-                if number in self.schemas:
+                brings = [s for n, s in self.schemas.items() if n <= (self.version or 0)]
+                has, knows = self.schema(), max([13, *brings])
+                if has > knows:
+                    raise upgrade.Broken(f"the catalogue has schema {has}, I know {knows}")
+                if has < knows:
                     with closing(sqlite3.connect(self.catalogue)) as database, database:
-                        database.execute(f"PRAGMA user_version = {self.schemas[number]}")
+                        database.execute(f"PRAGMA user_version = {knows}")
                         database.execute("CREATE TABLE of_the_new_version (x)")
         return ""
 
@@ -686,7 +691,7 @@ def test_a_version_that_does_not_work_is_undone(machine: Machine, step: str) -> 
     if step.endswith("INIT"):
 
         def half_a_migration(words: list[str]) -> None:
-            if words[-1] == "init":
+            if words[-1] == "init" and machine.version == 11:
                 raise broken
 
         machine.after = half_a_migration
@@ -755,7 +760,9 @@ def test_a_stop_half_way_goes_back(machine: Machine) -> None:
     assert machine.all_is_up()
 
 
-def test_a_failed_way_back_is_urgent_and_the_next_run_tries_again(machine: Machine) -> None:
+def test_a_failed_way_back_is_urgent_and_the_next_run_tries_again(
+    machine: Machine, capsys: pytest.CaptureFixture[str]
+) -> None:
     machine.install(10)
     machine.publish(11)
     no = upgrade.Broken("no answer")
@@ -764,6 +771,10 @@ def test_a_failed_way_back_is_urgent_and_the_next_run_tries_again(machine: Machi
     assert machine.go() == upgrade.FAILED
     [(title, _)] = machine.messages
     assert title == "URGENT Image roll is down"
+    capsys.readouterr()
+    machine.go()
+    assert len(machine.messages) == 1
+    assert "Image roll is down" in capsys.readouterr().out  # A person who looks is told.
 
     machine.fails = {}
     machine.go()
@@ -809,7 +820,6 @@ def cut_off(machine: Machine, after: str = "init", *, schema: int | None = 14) -
     with pytest.raises(PowerCut):
         machine.go()
     machine.after = lambda words: None
-    machine.schemas = {}
 
 
 def the_server_starts_again(machine: Machine) -> None:
@@ -906,7 +916,7 @@ def test_a_migration_does_not_go_on_behind_the_way_back(machine: Machine, ends: 
     error = upgrade.Stopped("the run was stopped by signal 15") if ends == "stopped" else PowerCut()
 
     def in_the_migration(words: list[str]) -> None:
-        if words[-1] == "init":
+        if words[-1] == "init" and machine.version == 11:
             machine.up.add(unit_name)
             raise error
 
@@ -1015,6 +1025,88 @@ def test_a_stuck_upgrade_is_not_forgotten_when_a_newer_version_has_to_wait(
     assert machine.version == 11
 
 
+def _away(backup: str, schema: int) -> str:
+    raise upgrade.Broken("the dataset is away")
+
+
+def the_way_back_failed(machine: Machine) -> None:
+    """11 changed the catalogue and did not work, and its backup could not be put back: 10 is in
+    use again, with a catalogue that it cannot open."""
+    machine.install(10)
+    machine.publish(11)
+    machine.schemas = {11: 14}
+    machine.fails = {"answers 11": upgrade.Broken("no answer")}
+    works, machine.restore = machine.restore, _away
+    assert machine.go() == upgrade.FAILED
+    machine.restore = works
+    assert (machine.version, machine.schema()) == (10, 14)
+    assert machine.messages[-1][0] == "URGENT Image roll is down"
+    machine.messages.clear()
+
+
+@pytest.mark.parametrize("attempt", ["a newer version", "--retry"])
+def test_a_second_attempt_keeps_the_backup_that_the_old_version_can_open(
+    machine: Machine, attempt: str
+) -> None:
+    the_way_back_failed(machine)
+    machine.fails["answers 12"] = upgrade.Broken("no answer")
+    if attempt == "a newer version":
+        machine.publish(12)
+    # The way back fails once more before the new attempt, and then the dataset is there again.
+    works, machine.restore = machine.restore, _away
+
+    def it_is_there_again(words: list[str]) -> None:
+        if words[:2] == ["docker", "pull"]:
+            machine.restore = works
+
+    machine.after = it_is_there_again
+    machine.go(retry=attempt == "--retry")
+
+    assert (machine.version, machine.schema()) == (10, 13)
+    assert machine.decisions == ["keep"]
+    assert machine.all_is_up()
+    assert machine.messages[-1][0] == "Image roll went back to its last version"
+
+
+def test_all_is_never_said_to_be_well_with_a_catalogue_that_cannot_be_opened(
+    machine: Machine,
+) -> None:
+    """The app's health does not open the catalogue, so the old version is made to."""
+    the_way_back_failed(machine)
+    [backup] = (machine.root / "10_cull" / "backup").glob("auto-before-11-*.db")
+    backup.unlink()
+    machine.publish(12)
+    machine.fails = {"answers 12": upgrade.Broken("no answer")}
+
+    assert machine.go() == machine.go() == upgrade.FAILED
+
+    assert machine.recall("switch.json") is not None
+    assert {title for title, _ in machine.messages} == {"URGENT Image roll is down"}
+
+    machine.publish(13)  # And the way forward stays open.
+    machine.fails = {}
+    assert machine.go() == 0
+    assert machine.version == 13
+
+
+def test_what_was_done_in_the_old_version_since_is_in_the_next_backup(machine: Machine) -> None:
+    """The way back failed, but the catalogue is as it was: the old backup is not the one."""
+    machine.install(10)
+    machine.publish(11)
+    no = upgrade.Broken("no answer")
+    machine.fails = {"answers 11": no, "answers 10": no}
+    machine.go()
+    machine.decide("since")
+    machine.publish(12)
+    machine.schemas = {12: 14}
+    machine.fails["answers 12"] = no
+
+    machine.go()
+
+    assert machine.version == 10
+    assert machine.decisions == ["keep", "since"]
+
+
 @pytest.mark.parametrize("error", [OSError("disk"), upgrade.Stopped("signal 15")], ids=str)
 def test_a_version_that_was_not_tried_is_not_held_against(
     machine: Machine, error: BaseException, monkeypatch: pytest.MonkeyPatch
@@ -1068,6 +1160,22 @@ def test_an_app_that_a_person_stopped_is_left_alone(machine: Machine) -> None:
     assert (machine.version, machine.schema(), machine.up) == (10, 13, set())
 
 
+def test_an_app_that_a_person_stops_during_the_install_is_left_alone(machine: Machine) -> None:
+    machine.install(10)
+    machine.publish(11)
+    machine.schemas = {11: 14}
+
+    def they_stop_it(words: list[str]) -> None:
+        if words[-2:] == ["models", "check"]:
+            machine.up.clear()
+
+    machine.after = they_stop_it
+
+    assert machine.go() == 0
+
+    assert (machine.version, machine.schema(), machine.up) == (10, 13, set())
+
+
 def test_an_app_that_crashed_gets_the_version_that_repairs_it(machine: Machine) -> None:
     machine.install(10)
     machine.publish(11)
@@ -1093,7 +1201,7 @@ def test_a_backup_that_is_not_there_never_takes_the_catalogues_place(
     machine.schemas = {11: 14}
 
     def it_goes(words: list[str]) -> None:
-        if words[-1] == "init":
+        if words[-1] == "init" and machine.version == 11:
             [path] = (machine.root / "10_cull" / "backup").glob("auto-before-11-*.db")
             path.unlink()
             if backup == "empty":
@@ -1308,7 +1416,7 @@ def test_a_message_goes_to_pushover_when_its_keys_are_there(
     monkeypatch.setattr(upgrade, "PUSHOVER", "http://127.0.0.1:1/")
     assert real.tell("A title", "no network") is False
     said = capsys.readouterr()
-    assert "was not sent" in said.err
+    assert "was not sent" in said.out
     assert "a-token" not in said.out + said.err
 
 
@@ -1329,6 +1437,7 @@ def test_a_message_goes_to_pushover_when_its_keys_are_there(
         "git+https://example.com/evil.git",
         "evil",
         "evil>=1 \\",
+        "-r==x \\",
         "evil==1 --no-binary evil \\",
         "    --hash=sha256:00 --no-binary evil",
     ],
@@ -1453,6 +1562,19 @@ def test_the_timer_keeps_the_quiet_hours() -> None:
     assert timer["Timer"]["Unit"] == "image-roll-upgrade.service"
     assert timer["Timer"].get("Persistent", "false") == "false"
     assert not {key for key in timer["Timer"] if key.startswith("On")} - {"OnCalendar"}
+
+
+def test_a_terminal_that_is_closed_ends_a_run_like_a_stop_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert set(upgrade.STOPS) == {signal.SIGTERM, signal.SIGINT, signal.SIGHUP}
+    monkeypatch.setattr(sys, "stdout", ClosedTerminal())
+    upgrade.log("nobody reads this")
+
+
+class ClosedTerminal(io.StringIO):
+    def write(self, _: str) -> int:
+        raise OSError(errno.EIO, "Input/output error")
 
 
 def test_a_release_that_waits_for_a_person_is_no_failed_unit() -> None:

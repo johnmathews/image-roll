@@ -90,7 +90,7 @@ The install made by hand moves to `/opt/image-roll-releases/by-hand`, and is the
 
 | Message | What it means | What to do |
 | --- | --- | --- |
-| "went back to its last version" | the new one did not start, migrate or answer. The one before runs. If the catalogue had changed, its backup is back, and the message names a copy of what it replaced | fix it in a merge: a newer version is tried by itself. To try the same one again: `sudo image-roll-upgrade --retry` |
+| "went back to its last version" | the new one did not start, migrate or answer. The one before runs and has opened the catalogue. If the catalogue had changed, its backup is back, and the message names a copy of what it replaced | fix it in a merge: a newer version is tried by itself. To try the same one again: `sudo image-roll-upgrade --retry` |
 | "has not been able to upgrade for a day" | the last reason is in the message: a run that does not end, no network, a full disk | clear the reason |
 | "is down" (urgent) | the way back failed too. The next run tries it again | `journalctl -u image-roll-upgrade -e`, then the steps below |
 | "is down for now" (urgent) | an upgrade was cut off, and a card or a run is in the way of ending it | wait for that run, or do the steps below |
@@ -126,9 +126,9 @@ Leave the upgrade timer off until a newer version is out, or it installs the sam
 In the container of the stamp, on 2026-12-26, with versions made for it:
 
 1. The first run on an install made by hand, missing model files, and a good version. A start-up file in the package ran as the service user only.
-2. A version that migrates and does not start, and one whose migration stops half-way: both went back, with the catalogue's old schema and tables.
+2. A version that migrates and does not start, and one whose migration stops half-way: both went back, with the catalogue's old schema and tables. With the backup folder away the way back failed, `--retry` failed too, and the first run with the folder there put all of it right.
 3. Waiting for a card that holds the lock, a command started by hand, and a request that the app had not answered.
-4. A run that systemd stopped during the migration: it went back, and the migration did not go on.
+4. A run that systemd stopped during the migration, and a run by hand whose terminal was closed then: both went back, and the migration did not go on.
 5. A run killed with `SIGKILL` during the migration: systemd started the app again. Then work was done in it, and the version stopped working. The next run kept that work, and finished the upgrade once the version worked. In a second trial a newer version repaired it.
 6. An image whose folder is a link, one that is a file and one with a link in it: nothing was written outside.
 7. A full disk under the script's notes: one message, and the app ran on.
