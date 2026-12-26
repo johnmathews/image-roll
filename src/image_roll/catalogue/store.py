@@ -677,20 +677,30 @@ class Catalogue:
         return replace(roll, state=state)
 
     def approve_roll(
-        self, roll_id: int, photos: Callable[[Roll], Sequence[PhotoDraft]], *, actor: str
+        self,
+        roll_id: int,
+        photos: Callable[[Roll], Sequence[PhotoDraft]],
+        *,
+        actor: str,
+        event: tuple[str, Mapping[str, Any]] | None = None,
     ) -> Roll:
         """Approve a roll and freeze its finished photos, in one transaction (ADR-0048).
 
         ``photos`` is called inside the transaction, so what it reads of this catalogue is what the
         roll is approved with. It reads no file, for everybody else waits meanwhile. An exception
-        of it changes nothing. A roll that is approved already is returned as it is.
+        of it changes nothing. ``event`` is an action and its detail, logged before the approval as
+        :meth:`record_event` does it. A roll that is approved already is returned as it is.
         """
         _require_actor(actor)
+        if event is not None:
+            _require_recordable(event[0])
         with self._transaction():
             roll = self.get_roll_by_id(roll_id)
             if roll.state is RollState.APPROVED:
                 return roll
             _check_roll_move(roll, RollState.APPROVED)
+            if event is not None:
+                self._log(event[0], actor, roll_id=roll.id, detail=event[1])
             for draft in photos(roll):
                 self._freeze(roll, draft, actor)
             self._set_roll_state(roll, RollState.APPROVED, actor)

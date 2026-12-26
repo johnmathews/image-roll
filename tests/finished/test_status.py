@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import sqlite3
 import time
@@ -332,6 +333,35 @@ def test_a_damaged_row_takes_no_page_down(
     assert (failure["name"], failure["can_retry"]) == ("DSCF0074", False)
     assert client.post(RETRY, json={}).json()["retried"] == 0
     assert finish(settings) == 0
+
+
+#: What no release writes in most places.
+ODD: list[Any] = [None, 5, -1.5, "x", "", [], {}, [1], ["a", "b"], {"a": 1}, True, 10**30]
+
+
+def test_no_damage_of_a_row_takes_a_page_down(
+    settings: Settings, catalogue: Catalogue, client: TestClient
+) -> None:
+    """Each field in turn gone, or something else than it is."""
+    closed(settings, catalogue, {PAIR: BRIGHTER, JPG_ONLY: CROPPED})
+    with closing(sqlite3.connect(settings.catalogue_db, autocommit=True)) as plain:
+        [text] = plain.execute("SELECT frozen FROM finished_photos WHERE id = 1").fetchone()
+        good = json.loads(text)
+        first, *others = good["originals"]
+        variants = [{key: good[key] for key in good if key != gone} for gone in good]
+        for odd in ODD:
+            variants += [{**good, key: odd} for key in good]
+            variants += [{**good, "lies": {**good["lies"], key: odd}} for key in good["lies"]]
+            variants += [
+                {**good, "originals": [{**first, key: odd}, *others]} for key in [*first, "more"]
+            ]
+        for variant in variants:
+            plain.execute(
+                "UPDATE finished_photos SET frozen = ? WHERE id = 1", (json.dumps(variant),)
+            )
+            for path in ("/api/rolls", f"/api/rolls/{ROLL}"):
+                assert client.get(path).status_code == 200, variant
+            assert not catalogue.finished_photo(2).damaged
 
 
 def test_a_disk_that_fails_leaves_the_rolls_page_up_and_the_roll_under_review(

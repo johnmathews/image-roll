@@ -1071,7 +1071,7 @@ CRASH_POINTS: tuple[tuple[str, str, str, int], ...] = (
     ("after the rename, before any stage change", "catalogue", "move_roll_files", 1),
     ("among the stage changes of kept shots", "catalogue", "_move_shot", 3),
     ("between the kept shots and the others", "catalogue", "_move_shot", 5),
-    ("before the roll_promoted event", "catalogue", "record_event", 2),
+    ("before the roll_promoted event", "catalogue", "record_event", 1),
     ("before READY", "promote", "_write_ready", 1),
 )
 

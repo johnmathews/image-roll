@@ -102,6 +102,18 @@ def test_a_second_approval_freezes_nothing_more(catalogue: Catalogue, photo: Fin
     assert again.state is RollState.APPROVED
 
 
+def test_the_event_of_an_approval_is_none_that_the_store_writes_itself(
+    catalogue: Catalogue,
+) -> None:
+    """The log would hold a change that nobody made."""
+    roll = catalogue.create_roll("r", "test", [draft("r")], actor="test")
+    with pytest.raises(ValueError, match="cannot be recorded"):
+        catalogue.approve_roll(
+            roll.id, lambda _: [], actor="promote", event=(FINISHED_PHOTO_CHANGED, {})
+        )
+    assert catalogue.get_roll("r").state is not RollState.APPROVED
+
+
 def test_a_photo_is_due_once_its_roll_is_closed_or_has_left(
     catalogue: Catalogue, photo: FinishedPhoto
 ) -> None:
@@ -193,6 +205,30 @@ def test_every_change_of_state_is_one_event(catalogue: Catalogue, photo: Finishe
         ("frozen = json_set(frozen, '$.reads', 'x')", True),
         ("frozen = json_set(frozen, '$.originals', 5)", True),
         ("frozen = json_set(frozen, '$.capture_time', 'soon')", True),
+        ("frozen = json_set(frozen, '$.capture_time', 5)", True),
+        ("frozen = json_set(frozen, '$.originals[0].name', 5)", True),
+        ("frozen = json_set(frozen, '$.originals[0].name', '')", True),
+        ("frozen = json_set(frozen, '$.originals[0].kind', 'video')", True),
+        ("frozen = json_set(frozen, '$.originals[0].more', 1)", True),
+        ("frozen = json_set(frozen, '$.rule', 5)", True),
+        ("frozen = json_set(frozen, '$.rule', json('{\"light\": 5}'))", True),
+        ('frozen = json_set(frozen, \'$.rule\', json(\'{"light": {"middle": "x"}}\'))', True),
+        ("frozen = json_set(frozen, '$.recipe', 5)", True),
+        ("frozen = json_set(frozen, '$.lies', json('[1]'))", True),
+        ("frozen = json_set(frozen, '$.lies.measured', 1)", True),
+        ("frozen = json_set(frozen, '$.lies.raw_size', json('[1]'))", True),
+        ("frozen = json_set(frozen, '$.lies.raw_size', 'xy')", True),
+        ("frozen = json_set(frozen, '$.lies.raw_size', json('[1, 0]'))", True),
+        ("frozen = json_set(frozen, '$.lies.camera_size', json('[1, 2, 3]'))", True),
+        ("frozen = json_set(frozen, '$.lies.place', json('[0, 0, 1]'))", True),
+        ("frozen = json_set(frozen, '$.lies.place', json('[0, 0, 1, true]'))", True),
+        ("frozen = json_set(frozen, '$.lies.place', json('[0, 0, 1, 1e999]'))", True),
+        (f"frozen = json_set(frozen, '$.lies.place', json('[0, 0, 1, {'9' * 400}]'))", True),
+        ("frozen = json_set(frozen, '$.rating', 'x')", True),
+        ("frozen = json_set(frozen, '$.rating', 6)", True),
+        ("frozen = json_set(frozen, '$.utc_offset', 1440)", True),
+        ("frozen = json_set(frozen, '$.make', 5)", True),
+        ("frozen = json_set(frozen, '$.model', json('[]'))", True),
         ("sha1s = '{\"a\": 5}'", False),
         ("approved_at = 'x'", False),
         ("changed_at = ''", False),

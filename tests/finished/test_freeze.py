@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sqlite3
 from collections.abc import Callable
@@ -198,7 +199,12 @@ def test_what_cannot_be_finished_is_known_before_the_approval(
 @pytest.mark.parametrize("what", ["the folder", "the record", "the LUT"])
 @pytest.mark.parametrize("preset", [None, "Warm"])
 def test_a_disk_that_fails_stops_the_approval_and_changes_nothing(
-    settings: Settings, catalogue: Catalogue, built: EditedRoll, what: str, preset: str | None
+    settings: Settings,
+    catalogue: Catalogue,
+    built: EditedRoll,
+    monkeypatch: pytest.MonkeyPatch,
+    what: str,
+    preset: str | None,
 ) -> None:
     """Else the photo would be made without its LUT, or count as one that can't be made."""
     cube = leave_lut(settings, preset, Lut.identity(3))
@@ -208,7 +214,8 @@ def test_a_disk_that_fails_stops_the_approval_and_changes_nothing(
     mode, events = broken.stat().st_mode, len(catalogue.events())
     broken.chmod(0)
     try:
-        with pytest.raises(ImageRollError) as caught:
+        with monkeypatch.context() as patch, pytest.raises(ImageRollError) as caught:
+            patch.setattr(promote_module, "_stage", None)  # no roll is copied for nothing
             promote_roll(catalogue, settings, ROLL)
         [listed] = unfinishable_now(settings, catalogue, built.roll)
     finally:
@@ -224,6 +231,64 @@ def test_a_disk_that_fails_stops_the_approval_and_changes_nothing(
     promote_roll(catalogue, settings, ROLL)
     [photo] = catalogue.finished_photos()
     assert (photo.state, photo.lut_sha256) == (PhotoState.WAITING, sha256_of(cube))
+
+
+@pytest.mark.parametrize("keepers", [(PAIR, JPG_ONLY), ()])
+def test_a_look_that_no_kept_photo_needs_is_not_read(
+    settings: Settings, catalogue: Catalogue, built: EditedRoll, keepers: tuple[str, ...]
+) -> None:
+    """An edited RAW that is not kept, and a kept one whose edit changes nothing."""
+    leave_lut(settings, None, Lut.identity(3))
+    crop = Edit(crop=Crop(0, 0, 1, 1), ratio="free")
+    edit(catalogue, built.roll, {PAIR: CROPPED, RAW_ONLY: BRIGHTER, NAMESAKE: WARM, JPG_ONLY: crop})
+    if keepers:
+        keep(catalogue, built.roll, *keepers)
+    folder = luts_folder(settings)
+    mode = folder.stat().st_mode
+    folder.chmod(0)
+    try:
+        assert unfinishable_now(settings, catalogue, built.roll) == []
+        promote_roll(catalogue, settings, ROLL, keep_nothing=not keepers)
+    finally:
+        folder.chmod(mode)
+    assert set(photos_of(catalogue)) == ({PAIR} if keepers else set())
+
+
+def test_with_keep_all_the_looks_of_the_undecided_photos_are_read(
+    settings: Settings, catalogue: Catalogue, built: EditedRoll
+) -> None:
+    cube = leave_lut(settings, "Warm", Lut.identity(3))
+    edit(catalogue, built.roll, {PAIR: WARM})
+    mode = cube.stat().st_mode
+    cube.chmod(0)
+    try:
+        with pytest.raises(ImageRollError, match="Nothing was approved"):
+            promote_roll(catalogue, settings, ROLL, keep_all=True)
+    finally:
+        cube.chmod(mode)
+    assert not (settings.staging / ROLL).exists()
+    promote_roll(catalogue, settings, ROLL, keep_all=True)
+    assert photos_of(catalogue)[PAIR].lut_sha256 == sha256_of(cube)
+
+
+def test_a_photo_that_is_kept_while_the_disk_is_read_gets_its_look(
+    settings: Settings, catalogue: Catalogue, built: EditedRoll, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cube = leave_lut(settings, "Warm", Lut.identity(3))
+    edit(catalogue, built.roll, {PAIR: WARM, JPG_ONLY: CROPPED})
+    keep(catalogue, built.roll, JPG_ONLY)
+    real: Callable[..., Any] = freeze_module._gather
+
+    def gather(*args: Any) -> Any:
+        found = real(*args)
+        keep(catalogue, built.roll, PAIR)
+        return found
+
+    monkeypatch.setattr(freeze_module, "_gather", gather)
+    promote_roll(catalogue, settings, ROLL)
+    photos = photos_of(catalogue)
+    assert set(photos) == {PAIR, JPG_ONLY}
+    assert photos[PAIR].lut_sha256 == sha256_of(cube)
 
 
 def test_a_disk_that_fails_after_the_copy_leaves_nothing_behind(
@@ -244,6 +309,8 @@ def test_a_disk_that_fails_after_the_copy_leaves_nothing_behind(
     cube.chmod(mode)
     assert catalogue.get_roll(ROLL).state is RollState.INGESTED
     assert not (settings.staging / ROLL).exists()
+    # Nobody approved it, so no rule of an approval is written down.
+    assert promote_module.APPROVING not in {event.action for event in catalogue.events()}
 
 
 def damage(cube: Path, how: str) -> None:
@@ -251,6 +318,8 @@ def damage(cube: Path, how: str) -> None:
     match how:
         case "the record is no record":
             record.write_text("{")
+        case "the record is gone":
+            record.unlink()
         case "the LUT is another":
             cube.write_bytes(b"another")
         case "the LUT is gone":
@@ -263,7 +332,13 @@ def damage(cube: Path, how: str) -> None:
 
 @pytest.mark.parametrize(
     "how",
-    ["the record is no record", "the LUT is another", "the LUT is gone", "the table is torn"],
+    [
+        "the record is no record",
+        "the record is gone",
+        "the LUT is another",
+        "the LUT is gone",
+        "the table is torn",
+    ],
 )
 @pytest.mark.parametrize("preset", [None, "Warm"])
 def test_a_damaged_lut_is_a_fault_that_names_itself(
@@ -294,12 +369,29 @@ def test_a_damaged_lut_is_a_fault_that_names_itself(
     assert again.lut_sha256 == sha256_of(cube)
 
 
-def test_a_lut_of_another_version_or_of_no_record_is_none(
+@pytest.mark.parametrize("preset", [None, "Warm"])
+def test_the_older_lut_does_not_stand_in_for_a_damaged_one(
+    settings: Settings, catalogue: Catalogue, built: EditedRoll, preset: str | None
+) -> None:
+    """It has another look than the preset has now."""
+    old = leave_lut(settings, preset, Lut.identity(3))
+    os.utime(record_path(old), (1, 1))
+    damage(leave_lut(settings, preset, Lut.identity(5)), "the LUT is another")
+    edit(catalogue, built.roll, {PAIR: Edit(exposure=5, preset=preset)})
+    keep(catalogue, built.roll)
+    [listed] = unfinishable_now(settings, catalogue, built.roll)
+    promote_roll(catalogue, settings, ROLL)
+    [failed] = catalogue.finished_photos()
+    assert (listed.fault, failed.fault) == (Fault.PRESET_DAMAGED,) * 2
+    assert failed.lut_sha256 is None
+
+
+def test_a_lut_of_another_version_is_none(
     settings: Settings, catalogue: Catalogue, built: EditedRoll
 ) -> None:
-    """A check that runs writes the record last, and a new version checks the presets anew."""
+    """A new version checks the presets anew. A check makes the folder before the LUT."""
     leave_lut(settings, None, Lut.identity(3), format=2)
-    record_path(leave_lut(settings, None, Lut.identity(3))).unlink()
+    (luts_folder(settings) / ("f" * 64)).mkdir()
     (luts_folder(settings) / "note.txt").write_text("not ours")
     edit(catalogue, built.roll, {PAIR: BRIGHTER})
     keep(catalogue, built.roll)

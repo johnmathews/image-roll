@@ -7,9 +7,10 @@ between, the approval starts over.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
+from typing import Any
 
 from PIL import Image
 
@@ -50,7 +51,8 @@ type Kept = Callable[[Sequence[Shot]], Collection[int]]
 
 
 class _ChangedMeanwhileError(Exception):
-    """An edit is not the one that was gathered, or a LUT not the one that was looked up."""
+    """An edit or a decision is not the one that was gathered for, or a LUT not the one that was
+    looked up."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,37 +78,45 @@ class _OnDisk:
 
 
 def approve(
-    settings: Settings, catalogue: Catalogue, roll: Roll, kept: Kept, *, actor: str
+    settings: Settings,
+    catalogue: Catalogue,
+    roll: Roll,
+    kept: Kept,
+    *,
+    actor: str,
+    event: tuple[str, Mapping[str, Any]] | None = None,
 ) -> Roll:
     """Approve the roll, and freeze a finished photo for each kept shot whose edit changes it.
 
     ``kept`` gives the ids of the shots that the approval keeps. A photo that can't be made is
     frozen as one that failed. Two things keep a roll from being approved: an edit that is changed
-    again and again meanwhile, and a disk that does not give the LUTs (``LutsNotReadError``).
-    Which photo looks how is not known then.
+    again and again meanwhile, and a disk that does not give the LUTs of the kept photos
+    (``LutsNotReadError``). Which photo looks how is not known then. ``event`` is written down with
+    the approval, and not without it.
     """
     for _ in range(_AT_MOST):
         try:
-            gathered = _gather(settings, catalogue, roll)
+            gathered = _gather(settings, catalogue, roll, kept)
 
             def photos(
                 approved: Roll, gathered: Mapping[str, _OnDisk] = gathered
             ) -> list[PhotoDraft]:
                 return _drafts(catalogue, approved, gathered, kept)
 
-            return catalogue.approve_roll(roll.id, photos, actor=actor)
+            return catalogue.approve_roll(roll.id, photos, actor=actor, event=event)
         except _ChangedMeanwhileError:
             continue
         except LutsNotReadError as error:
             raise _not_approved(roll, error) from error
     raise ImageRollError(
         f"Couldn't approve roll {roll.name!r}: its edits were changed while they were read, "
-        f"or the LUTs of their presets, {_AT_MOST} times in a row. Nothing was approved.",
+        f"or its decisions, or the LUTs of their presets, {_AT_MOST} times in a row. Nothing was "
+        "approved.",
         hint="Finish editing its photos, in every tab and on every device, then approve it again.",
     )
 
 
-def check_luts(settings: Settings, catalogue: Catalogue, roll: Roll) -> None:
+def check_luts(settings: Settings, catalogue: Catalogue, roll: Roll, kept: Kept) -> None:
     """Raise what :func:`approve` would raise now for a disk that does not give the LUTs, before
     the caller copies a whole roll for nothing."""
     edits = catalogue.edits_of_roll(roll.id)
@@ -114,10 +124,8 @@ def check_luts(settings: Settings, catalogue: Catalogue, roll: Roll) -> None:
         return
     files, cameras = _by_shot(catalogue.list_files(roll_id=roll.id)), _Cameras(settings)
     try:
-        for shot in catalogue.list_shots(roll.id):
-            found = originals(shot.shape, files.get(shot.id, ()))
-            if found is not None and found.owner.sha256 in edits:
-                cameras.luts_for(shot, found, edits[found.owner.sha256])
+        for shot, found, edit in _to_finish(catalogue.list_shots(roll.id), files, edits, kept):
+            cameras.luts_for(shot, found, edit)
     except LutsNotReadError as error:
         raise _not_approved(roll, error) from error
 
@@ -147,23 +155,43 @@ def unfinishable(
     """
     cameras = _Cameras(settings)
     listed: list[Unfinishable] = []
-    for shot in shots if edits else ():
-        found = originals(shot.shape, files.get(shot.id, ()))
-        if shot.decision is Decision.KEEP and found is not None and found.owner.sha256 in edits:
-            edit = edits[found.owner.sha256]
-            if edit is None or changes_the_photo(edit, found):
-                try:
-                    _, fault = _choice(shot, edit, cameras.luts_for(shot, found, edit))
-                except LutsNotReadError as error:
-                    fault = (
-                        Fault.DISK,
-                        f"The roll can't be approved now with the edit of {name_of(shot)}: the "
-                        f"server's disk did not give the LUTs of the presets ({error.why}). Check "
-                        "that the photos dataset is mounted and that its disk works.",
-                    )
-                if fault is not None:
-                    listed.append(Unfinishable(shot.id, name_of(shot), *fault))
+    for shot, found, edit in _to_finish(shots, files, edits, _marked_keep):
+        try:
+            _, fault = _choice(shot, edit, cameras.luts_for(shot, found, edit))
+        except LutsNotReadError as error:
+            fault = (
+                Fault.DISK,
+                f"The roll can't be approved now with the edit of {name_of(shot)}: the "
+                f"server's disk did not give the LUTs of the presets ({error.why}). Check "
+                "that the photos dataset is mounted and that its disk works.",
+            )
+        if fault is not None:
+            listed.append(Unfinishable(shot.id, name_of(shot), *fault))
     return listed
+
+
+def _marked_keep(shots: Sequence[Shot]) -> set[int]:
+    return {shot.id for shot in shots if shot.decision is Decision.KEEP}
+
+
+def _to_finish(
+    shots: Sequence[Shot],
+    files: Mapping[int, Sequence[FileRecord]],
+    edits: Mapping[str, Edit | None],
+    kept: Kept,
+) -> Iterator[tuple[Shot, Originals, Edit | None]]:
+    """The kept shots whose edit gives a finished photo. ``None`` for an edit that can't be read:
+    its photo is one that fails. Nothing is asked of the disk for any other shot."""
+    if not edits:
+        return
+    keeps = kept(shots)
+    for shot in shots:
+        found = originals(shot.shape, files.get(shot.id, ()))
+        if shot.id not in keeps or found is None or found.owner.sha256 not in edits:
+            continue
+        edit = edits[found.owner.sha256]
+        if edit is None or changes_the_photo(edit, found):
+            yield shot, found, edit
 
 
 def changes_the_photo(edit: Edit, found: Originals) -> bool:
@@ -228,12 +256,12 @@ class _Cameras:
         return luts
 
 
-def _gather(settings: Settings, catalogue: Catalogue, roll: Roll) -> dict[str, _OnDisk]:
-    """What the disk has for each edit of the roll, by the checksum of the edit's original. A roll
+def _gather(settings: Settings, catalogue: Catalogue, roll: Roll, kept: Kept) -> dict[str, _OnDisk]:
+    """What the disk has for each photo to finish, by the checksum of its edit's original. A roll
     without edits costs one question to the catalogue.
 
     Raises ``LutsNotReadError`` when the disk does not give the LUTs: without them nobody knows
-    what the photos of the roll look like.
+    what these photos look like.
     """
     edits = catalogue.edits_of_roll(roll.id)
     if not edits:
@@ -242,11 +270,7 @@ def _gather(settings: Settings, catalogue: Catalogue, roll: Roll) -> dict[str, _
     cameras = _Cameras(settings)
     packed: dict[str, PackedLut] = {}
     gathered: dict[str, _OnDisk] = {}
-    for shot in catalogue.list_shots(roll.id):
-        found = originals(shot.shape, files.get(shot.id, ()))
-        if found is None or found.owner.sha256 not in edits:
-            continue
-        edit = edits[found.owner.sha256]
+    for shot, found, edit in _to_finish(catalogue.list_shots(roll.id), files, edits, kept):
         fitted, fault = _choice(shot, edit, cameras.luts_for(shot, found, edit))
         lut = None
         if fitted is not None:
@@ -370,18 +394,14 @@ def _drafts(
     if not edits:
         return []
     shots = catalogue.list_shots(roll.id)
-    looks, keeps = catalogue.preset_looks(), kept(shots)
+    looks = catalogue.preset_looks()
     files = _by_shot(catalogue.list_files(roll_id=roll.id))
     drafts: list[PhotoDraft] = []
-    for shot in shots:
-        found = originals(shot.shape, files.get(shot.id, ()))
-        if shot.id not in keeps or found is None or found.owner.sha256 not in edits:
-            continue
-        on_disk, edit = gathered.get(found.owner.sha256), edits[found.owner.sha256]
-        if on_disk is None or on_disk.edit != edit:
+    for shot, found, edit in _to_finish(shots, files, edits, kept):
+        on_disk = gathered.get(found.owner.sha256)
+        if on_disk is None or on_disk.edit != edit:  # the edit or the decision is a new one
             raise _ChangedMeanwhileError
-        if edit is None or changes_the_photo(edit, found):
-            drafts.append(_draft(roll, shot, files[shot.id], found, on_disk, looks))
+        drafts.append(_draft(roll, shot, files[shot.id], found, on_disk, looks))
     return drafts
 
 

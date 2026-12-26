@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import zlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -20,7 +21,13 @@ from typing import Any
 from image_roll.catalogue.edit import Edit, InvalidEditError
 from image_roll.catalogue.edit import as_json as edit_as_json
 from image_roll.catalogue.edit import stored as stored_edit
-from image_roll.catalogue.look import NO_LOOK, InvalidLookError, Look
+from image_roll.catalogue.look import (
+    NO_LOOK,
+    InvalidLookError,
+    Look,
+    whole_number,
+    whole_number_or_null,
+)
 from image_roll.catalogue.look import as_json as look_as_json
 from image_roll.catalogue.look import checked as checked_look
 from image_roll.catalogue.models import FileKind
@@ -89,8 +96,8 @@ class Lies:
     place: tuple[float, float, float, float] | None = None
 
 
-#: What reading a damaged row raises.
-NOT_READABLE = (ValueError, KeyError, TypeError, AttributeError)
+#: What reading a damaged row raises. Every field is checked, so nearly all of it is ``ValueError``.
+NOT_READABLE = (ValueError, TypeError, AttributeError, LookupError, ArithmeticError)
 #: Nobody has compared the files yet, or there is one alone.
 NOT_COMPARED = Lies()
 
@@ -143,7 +150,8 @@ class Frozen:
 
     @classmethod
     def from_text(cls, text: str) -> Frozen:
-        """Raises :data:`NOT_READABLE` for what no release wrote."""
+        """Raises :data:`NOT_READABLE` for what no release wrote. Each field is checked here, for
+        the photo is read long before it is made, and by pages that show other photos too."""
         data = json.loads(text)
         try:
             edit = None if data["edit"] is None else stored_edit(data["edit"])
@@ -151,36 +159,100 @@ class Frozen:
         except (InvalidEditError, InvalidLookError):
             # Of another release. The photo fails and says so, and the others go on.
             edit, look = None, NO_LOOK
-        taken, lies = data["capture_time"], data["lies"]
+        taken, lies = _text_or_null(data, "capture_time"), data["lies"]
         frozen = cls(
             edit=edit,
-            reads=data["reads"],
-            originals=tuple(
-                FrozenOriginal(**{**each, "kind": FileKind(each["kind"])})
-                for each in data["originals"]
-            ),
+            reads=_text(data, "reads"),
+            originals=tuple(_original(each) for each in _list(data["originals"], "originals")),
             look=look,
-            rule=data["rule"],
-            recipe=data["recipe"],
+            rule=_rule(data["rule"]),
+            recipe=_text_or_null(data, "recipe"),
             lies=Lies(
-                raw_size=_pair(lies["raw_size"]),
-                measured=lies["measured"],
-                camera_size=_pair(lies["camera_size"]),
-                place=None if lies["place"] is None else tuple(lies["place"]),
+                raw_size=_size(lies, "raw_size"),
+                measured=_yes_or_no(lies, "measured"),
+                camera_size=_size(lies, "camera_size"),
+                place=_place(lies["place"]),
             ),
-            rating=data["rating"],
+            rating=whole_number_or_null("rating", data["rating"], 0, 5),
             capture_time=None if taken is None else datetime.fromisoformat(taken),
-            utc_offset=data["utc_offset"],
-            make=data["make"],
-            model=data["model"],
+            utc_offset=whole_number_or_null("utc_offset", data["utc_offset"], -_DAY, _DAY),
+            make=_text_or_null(data, "make"),
+            model=_text_or_null(data, "model"),
         )
         if frozen.reads not in {each.sha256 for each in frozen.originals}:
             raise ValueError("the original that the edit reads is none of the photo's")
         return frozen
 
 
-def _pair(value: Sequence[int] | None) -> tuple[int, int] | None:
-    return None if value is None else (value[0], value[1])
+#: The most that a time zone can be off UTC, in minutes.
+_DAY = 24 * 60 - 1
+#: No picture has a longer side.
+_LONGEST = 1_000_000
+
+
+def _text(values: Mapping[str, Any], name: str) -> str:
+    value = values[name]
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"{name} is no text")
+    return value
+
+
+def _text_or_null(values: Mapping[str, Any], name: str) -> str | None:
+    return None if values[name] is None else _text(values, name)
+
+
+def _yes_or_no(values: Mapping[str, Any], name: str) -> bool:
+    value = values[name]
+    if not isinstance(value, bool):
+        raise ValueError(f"{name} is neither true nor false")
+    return value
+
+
+def _list(value: object, name: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise ValueError(f"{name} is no list")
+    return value
+
+
+def _number(value: object, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        raise ValueError(f"{name} is no number")
+    return value
+
+
+def _original(value: Mapping[str, Any]) -> FrozenOriginal:
+    if value.keys() != {"sha256", "name", "kind"}:
+        raise ValueError("an original has other fields")
+    kind = FileKind(value["kind"])
+    if kind not in (FileKind.RAW, FileKind.RENDERED):
+        raise ValueError("an original is no photo")
+    return FrozenOriginal(_text(value, "sha256"), _text(value, "name"), kind)
+
+
+def _rule(value: object) -> dict[str, dict[str, float]] | None:
+    """The parts of a rule by their names. Which there are is for ``Rule.from_json``."""
+    if value is None:
+        return None
+    if not isinstance(value, dict) or not all(isinstance(part, dict) for part in value.values()):
+        raise ValueError("the rule is none")
+    return {
+        name: {each: _number(number, each) for each, number in part.items()}
+        for name, part in value.items()
+    }
+
+
+def _size(values: Mapping[str, Any], name: str) -> tuple[int, int] | None:
+    if values[name] is None:
+        return None
+    width, height = (whole_number(name, side, 1, _LONGEST) for side in _list(values[name], name))
+    return width, height
+
+
+def _place(value: object) -> tuple[float, float, float, float] | None:
+    if value is None:
+        return None
+    left, top, width, height = (_number(each, "place") for each in _list(value, "place"))
+    return left, top, width, height
 
 
 @dataclass(frozen=True, slots=True)

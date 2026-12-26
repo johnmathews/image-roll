@@ -235,30 +235,33 @@ def _promote_reviewable(
     _check_untouched(roll, records, folder)
     # Asked before anything is copied or approved, so a refusal leaves the roll under review.
     _check_confirmation(roll, catalogue.list_shots(roll.id), keep_all, keep_nothing)
-    check_luts(settings, catalogue, roll)
+    rule = Rule(keep_all=keep_all)
+    check_luts(settings, catalogue, roll, lambda shots: _kept(shots, rule))
     with _staging(settings, roll, approved=False):
         cleared = _clear_leftovers(roll, records, settings.staging / roll.name, folder)
         if cleared:
             catalogue.record_event(
                 "promote_restarted", actor=ACTOR, roll_id=roll.id, detail={"cleared": cleared}
             )
-        staged_for = _kept(catalogue.list_shots(roll.id), Rule(keep_all=keep_all))
+        staged_for = _kept(catalogue.list_shots(roll.id), rule)
         _stage(settings, roll, records, staged_for)
-    catalogue.record_event(
-        APPROVING,
-        actor=ACTOR,
-        roll_id=roll.id,
-        detail={
-            "keep_all": keep_all,
-            "keep_nothing": keep_nothing,
-            "undecided": UNDECIDED_NOT_KEPT,
-        },
-    )
     # From here the roll's decisions are frozen, so what reaches the outbox stays true. The
-    # finished photos of its edits are frozen in the same transaction (ADR-0048).
-    rule = Rule(keep_all=keep_all)
+    # finished photos of its edits are frozen in the same transaction (ADR-0048), and the rule it
+    # is approved by is written down in it.
+    approving = {
+        "keep_all": keep_all,
+        "keep_nothing": keep_nothing,
+        "undecided": UNDECIDED_NOT_KEPT,
+    }
     try:
-        roll = approve(settings, catalogue, roll, lambda shots: _kept(shots, rule), actor=ACTOR)
+        roll = approve(
+            settings,
+            catalogue,
+            roll,
+            lambda shots: _kept(shots, rule),
+            actor=ACTOR,
+            event=(APPROVING, approving),
+        )
     except LutsNotReadError:
         shutil.rmtree(settings.staging / roll.name, ignore_errors=True)
         raise
