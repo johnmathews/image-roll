@@ -786,6 +786,33 @@ test.describe('on a phone', () => {
     await expect(unsaved(page)).toHaveText('1 change not saved')
   })
 
+  test('a drawing that fails stays failed, though its notice makes the stage smaller', async ({
+    page,
+    freshDemo,
+    prepare,
+  }) => {
+    prepare(freshDemo)
+    let asked = 0
+    await page.route(/\/lut/, (route) => {
+      asked += 1
+      const error = { code: 'no_lut', message: 'The LUT is gone.', hint: '' }
+      return route.fulfill({ status: 404, json: { error } })
+    })
+    await openEdit(page, freshDemo, PAIR)
+    await rawReady(page)
+    await page.getByRole('radio', { name: 'Soft mono' }).tap()
+    await expect(panel(page)).toContainText('The edits on DEMO0001 can’t be shown.')
+    // The view's own answer to the failure is on the page after a few frames.
+    for (let frame = 0; frame < 20; frame += 1) await painted(page)
+    const before = asked
+    for (let frame = 0; frame < 20; frame += 1) await painted(page)
+    expect(asked).toBe(before)
+    await expect(panel(page)).toContainText('The edits on DEMO0001 can’t be shown.')
+    const camera = (await page.locator('[data-part="camera-picture"]').boundingBox())!
+    const stage = (await page.locator('[data-part="edit-stage"]').boundingBox())!
+    expect(camera.y + camera.height).toBeLessThanOrEqual(stage.y + stage.height)
+  })
+
   test('Reset in the Crop tab is undone by touch', async ({ page, demo }) => {
     await openEdit(page, demo, JPG)
     await page.getByRole('tab', { name: 'Crop', exact: true }).tap()

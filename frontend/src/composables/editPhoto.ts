@@ -113,11 +113,21 @@ export function useEditPhoto(
   window.addEventListener('resize', readRatio)
   onScopeDispose(() => window.removeEventListener('resize', readRatio))
 
+  /**
+   * The room that the drawing is made for. It stands still while a drawing has failed: the notice
+   * about that takes a part of the stage, a new size draws again, and that would go on for ever.
+   */
+  const drawingRoom = computed<Size>((before) => {
+    if (before !== undefined && drawing.state.value.name === 'failed') return before
+    const now = room()
+    return before?.width === now.width && before.height === now.height ? before : now
+  })
+
   const whole = computed(() => edit.cropping && !shows.original())
 
   function place(size: Size): (Placing & { laid: Laid }) | null {
     const lies = liesWith(size)
-    const into = room()
+    const into = drawingRoom.value
     if (lies === null || into.width <= 0 || into.height <= 0) return null
     const shape = shapeOf(drawable.value)
     if (!whole.value) {

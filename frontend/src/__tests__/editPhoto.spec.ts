@@ -48,6 +48,7 @@ vi.mock('@/composables/drawing', () => ({
 const CROP = { left: 0.25, top: 0.25, width: 0.5, height: 0.5 }
 const LOOK = edit({ preset: 'Clean sky', exposure: 9, crop: CROP, straighten: 5 })
 const ROOM = { width: 900, height: 600 }
+const room = shallowRef<Size>(ROOM)
 
 const sized = (of: ShotFile, width: number, height: number): ShotFile => ({
   ...of,
@@ -70,7 +71,7 @@ async function drawn(shot: ShotFull, how: RawFile) {
   const its = scope.run(() =>
     useEditPhoto(
       () => null,
-      () => ROOM,
+      () => room.value,
       {
         original: () => shows.original.value,
         clipping: () => shows.clipping.value,
@@ -87,6 +88,7 @@ beforeEach(() => {
   setActivePinia(createPinia())
   sessionStorage.clear()
   drawings.length = 0
+  room.value = ROOM
   scope = effectScope()
   for (const each of Object.values(shows)) each.value = false
 })
@@ -172,6 +174,20 @@ describe('the camera’s own picture', () => {
     expect(its.camera.value).not.toBeNull()
     main.state.value = { name: 'ready' }
     expect(its.camera.value).toBeNull()
+  })
+
+  it('leaves the size of a failed drawing alone, for another one would draw it again', async () => {
+    const { its, main } = await drawn(wide('Clean sky'), RAW_READY)
+    main.size.value = { width: 2048, height: 1365 }
+    const wanted = (): number => main.wanted({ width: 2048, height: 1365 })!.height
+    const before = wanted()
+    main.state.value = { name: 'failed', error: new DrawingError('not_loaded', 'No.') }
+    // The notice in the panel takes a part of the stage.
+    room.value = { width: 900, height: 300 }
+    expect(wanted()).toBe(before)
+    expect(its.camera.value!.box.height).toBeLessThanOrEqual(300)
+    main.state.value = { name: 'loading', what: 'preset' }
+    expect(wanted()).toBe(300)
   })
 
   it('is none for a photo without a preview', async () => {

@@ -8,4 +8,5 @@ An independent review of the Edit view found that edits could be lost in silence
 4. **Discarded edits come back through Undo alone.** Before, any next visit to the photo brought them back, even after a save and its undo.
 5. **The wait for the RAW goes on after a 5xx.** One busy moment of the server used to end it with "The RAW file couldn’t be prepared." An answer such as "this roll is approved" still ends it, for asking again changes nothing.
 6. **Without a graphics card** the stage was empty beside a panel that worked. The camera's JPG is there now, with a line that says so. The crop's frame is absent then: it would lie on a photo that shows none of the edits.
-7. **What the first tests missed.** The reviewer broke the code in ways that no test noticed, such as a late answer for another photo. `editPhoto.ts` had no test of its own. Each of those breaks now fails a test.
+7. **A screenshot found a loop.** On a phone the notice of a failed drawing makes the stage smaller, a new size drew again, and the notice went and came for ever, with a request each time. A failed drawing keeps its size now.
+8. **What the first tests missed.** The reviewer broke the code in ways that no test noticed, such as a late answer for another photo. `editPhoto.ts` had no test of its own. Each of those breaks now fails a test.
