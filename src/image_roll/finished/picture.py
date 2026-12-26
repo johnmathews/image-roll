@@ -44,6 +44,7 @@ from image_roll.render.reduced import LONG_SIDE, reduced
 QUALITY = 95
 #: The rows worked on at once.
 STRIP = 512
+_CHUNK = 1024 * 1024
 
 
 class NoPictureError(Exception):
@@ -109,6 +110,10 @@ def _rendered(path: Path) -> Pixels:
     except ExportError as error:
         if isinstance(error.__cause__, OSError):
             raise error.__cause__ from None  # the disk, and not the render
+        # numpy takes an error of the disk for the end of the file. This raises it.
+        with path.open("rb", buffering=0) as file:
+            while file.read(_CHUNK):
+                pass
         raise
 
 

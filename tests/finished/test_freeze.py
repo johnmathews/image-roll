@@ -7,6 +7,7 @@ import sqlite3
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import replace
+from pathlib import Path
 from time import perf_counter
 from typing import Any
 
@@ -216,6 +217,29 @@ def test_a_lut_that_goes_meanwhile_and_a_photo_without_an_edit_are_not_frozen_an
     monkeypatch.setattr(freeze_module, "fitted_to", lambda *_: fitted)
     cube.unlink()
     assert freeze_anew(settings, photo) is None
+
+
+def test_a_lut_that_the_disk_does_not_give_is_not_called_gone(
+    settings: Settings, catalogue: Catalogue, built: EditedRoll, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    leave_lut(settings, "Warm", Lut.identity(3))
+    edit(catalogue, built.roll, {PAIR: WARM})
+    keep(catalogue, built.roll)
+    fitted = fitted_to(settings, camera_named("Demo", "Demo Camera"))
+    monkeypatch.setattr(freeze_module, "fitted_to", lambda *_: fitted)
+
+    def fails(self: Path) -> bytes:
+        raise OSError(5, "Input/output error")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "read_bytes", fails)
+        promote_roll(catalogue, settings, ROLL)
+        [photo] = catalogue.finished_photos()
+        assert photo.why is not None
+        assert "the server's disk did not give its LUT (Input/output error)" in photo.why
+        with pytest.raises(ImageRollError, match="It stays as it was"):
+            freeze_anew(settings, photo)
+    assert freeze_anew(settings, photo) is not None
 
 
 def test_an_edit_of_another_release_fails_alone(

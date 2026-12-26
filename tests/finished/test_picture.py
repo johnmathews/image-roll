@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 from collections.abc import Callable
 from dataclasses import replace
@@ -33,7 +34,7 @@ from image_roll.lut.own_change import Part, Rule, tones_of
 from image_roll.presets.fitted import Fitted
 from image_roll.preview_cache import REDUCED_RAWS, cache_file
 from image_roll.render.reduced import MAGIC, Measured, reduced
-from image_roll.web.picture import FromPreview, FromRaw, Wanted, drawn
+from image_roll.web.picture import FromPreview, FromRaw, Wanted, drawn, stamp_of
 from scripts import edit_drawing_cases as script
 from tests.edit.test_place import jpg_of, raw_of
 from tests.lut.scenes import scene as made_up
@@ -130,6 +131,7 @@ def test_it_is_the_picture_that_the_app_shows_of_the_same_size(
         (1, 1),
         Measured(tones_of(pixels), place),
         camera,
+        stamp_of(camera),
         Fitted("Warm", Camera("a", "b"), "r", RULE, warm, sha256_of(warm)),
         LOOK,
     )
@@ -254,6 +256,29 @@ def test_a_disk_that_fails_is_no_damaged_photo(tmp_path: Path, read: str) -> Non
     source = Source(tmp_path / "gone", is_render=read == "render")
     with pytest.raises(FileNotFoundError):
         in_eight_bits(source, frozen(Edit(exposure=1)))
+
+
+def test_a_disk_that_stops_in_the_middle_of_a_render_is_no_damaged_render(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """numpy takes the error for the end of the file, so what comes out first is a short render."""
+    path = rendered(tmp_path, waves(40, 60))
+    path.write_bytes(path.read_bytes()[:500])
+    opened = Path.open
+
+    class Failing(io.RawIOBase):
+        def readinto(self, buffer: object) -> int:
+            raise OSError(5, "Input/output error")
+
+        def readable(self) -> bool:
+            return True
+
+    def fails(self: Path, *args: Any, **kwargs: Any) -> Any:
+        return Failing() if self == path else opened(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", fails)
+    with pytest.raises(OSError, match="Input/output error"):
+        in_eight_bits(Source(path, True), frozen(Edit(exposure=1)))
 
 
 def test_a_damaged_render_or_lut_is_told(tmp_path: Path) -> None:

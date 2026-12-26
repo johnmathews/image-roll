@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
+import os
 import shutil
 import sqlite3
 from collections import namedtuple
@@ -385,6 +387,42 @@ def test_a_library_that_is_away_is_tried_again(settings: Settings, catalogue: Ca
     assert failed_with(catalogue, photos[PAIR])[::2] == (Fault.DISK, True)
     away.rename(settings.library)
     assert not wake_if_due(settings)  # not before its pause
+
+
+def test_an_original_that_the_disk_does_not_give_is_not_taken_for_gone(
+    settings: Settings, catalogue: Catalogue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, photos = closed(settings, catalogue, {JPG_ONLY: CROPPED})
+    path = in_library(settings, catalogue, photos[JPG_ONLY])
+    stat = Path.stat
+
+    def fails(self: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        if self == path:
+            raise OSError(errno.EIO, "Input/output error")
+        return stat(self, follow_symlinks=follow_symlinks)
+
+    monkeypatch.setattr(Path, "stat", fails)
+    make_all(settings)
+    assert failed_with(catalogue, photos[JPG_ONLY])[::2] == (Fault.DISK, True)
+
+
+def test_a_cache_that_is_a_link_is_never_followed(
+    settings: Settings, catalogue: Catalogue, tmp_path: Path
+) -> None:
+    _, photos = closed(settings, catalogue, {PAIR: BRIGHTER})
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "photos").mkdir(parents=True)
+    (elsewhere / "renders").mkdir()
+    (elsewhere / "photos" / ".hidden").write_text("not ours")
+    sha256 = photos[PAIR].frozen.original.sha256
+    (elsewhere / "renders" / f"{sha256}.older.tif").write_text("not ours")
+    before = snapshot(elsewhere)
+    (settings.previews / PHOTOS).symlink_to(elsewhere / "photos")
+    (settings.previews / AREA).mkdir(exist_ok=True)
+    (settings.previews / AREA / FINISHED).symlink_to(elsewhere / "renders")
+    make_all(settings)
+    assert failed_with(catalogue, photos[PAIR])[::2] == (Fault.DISK, True)
+    assert snapshot(elsewhere) == before
 
 
 def test_another_recipe_is_never_used_in_silence(

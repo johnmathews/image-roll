@@ -142,7 +142,14 @@ def freeze_anew(settings: Settings, photo: FinishedPhoto) -> tuple[Frozen, Packe
         return None
     camera = camera_named(photo.frozen.make or "", photo.frozen.model or "")
     fitted = fitted_to(settings, camera).get(edit.preset)
-    lut = None if fitted is None else _packed(fitted)
+    try:
+        lut = None if fitted is None else _packed(fitted)
+    except OSError as error:
+        raise ImageRollError(
+            f"Couldn't have {photo.name} made anew: the server's disk did not give its LUT "
+            f"({error.strerror or error}). It stays as it was.",
+            hint="Check that the disk works, then run the same command again.",
+        ) from error
     if lut is None and (fitted is not None or edit.preset is not None):
         return None
     rule = None if fitted is None or fitted.rule is None else fitted.rule.to_json()
@@ -162,7 +169,7 @@ def _gather(settings: Settings, catalogue: Catalogue, roll: Roll) -> dict[str, _
         return {}
     files = _by_shot(catalogue.list_files(roll_id=roll.id))
     cameras: _Cameras = {}
-    luts: dict[str, PackedLut | None] = {}
+    luts: dict[str, PackedLut | str] = {}
     gathered: dict[str, _OnDisk] = {}
     for shot in catalogue.list_shots(roll.id):
         found = originals(shot.shape, files.get(shot.id, ()))
@@ -174,10 +181,12 @@ def _gather(settings: Settings, catalogue: Catalogue, roll: Roll) -> dict[str, _
         lut = None
         if fitted is not None:
             if fitted.sha256 not in luts:
-                luts[fitted.sha256] = _packed(fitted)
-            lut = luts[fitted.sha256]
-            if lut is None:
-                fault = _preset_gone(shot, fitted.preset, "its LUT on the server can't be read")
+                luts[fitted.sha256] = _packed_or_why(fitted)
+            packed = luts[fitted.sha256]
+            if isinstance(packed, str):
+                fault = _preset_gone(shot, fitted.preset, packed)
+            else:
+                lut = packed
         lies = NOT_COMPARED
         if edit is not None:
             lies = _lies(settings, roll.name, shot, files[shot.id], found, edit)
@@ -222,11 +231,20 @@ def _preset_gone(shot: Shot, preset: str | None, what: str) -> tuple[Fault, str]
 
 
 def _packed(fitted: Fitted) -> PackedLut | None:
+    """The LUT, or ``None`` when it is gone or another one. ``OSError`` when the disk fails."""
     try:
         lut = PackedLut.of(fitted.cube.read_bytes())
-    except OSError:
+    except FileNotFoundError:
         return None
     return lut if lut.sha256 == fitted.sha256 else None
+
+
+def _packed_or_why(fitted: Fitted) -> PackedLut | str:
+    """The LUT, or what a person reads when there is none to freeze."""
+    try:
+        return _packed(fitted) or "its LUT on the server is gone or damaged"
+    except OSError as error:
+        return f"the server's disk did not give its LUT ({error.strerror or error})"
 
 
 def _lies(

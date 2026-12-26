@@ -13,10 +13,13 @@ lacks is made again.
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import logging
 import os
+import re
 import shutil
+import stat
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -30,6 +33,7 @@ from image_roll.errors import ImageRollError
 from image_roll.finished.picture import NoPictureError, Source, write_picture
 from image_roll.finished.tags import write_tags
 from image_roll.lut.errors import LutError
+from image_roll.preview_cache import drop_some, through_a_link
 from image_roll.render.errors import FileNotRenderedError, RenderError, Why, why_the_disk
 from image_roll.render.queue import Queue
 from image_roll.render.recipe import ENGINE_VERSION, RECIPE
@@ -45,7 +49,8 @@ PHOTOS = "finished-v1"
 STARTS_AT_MOST = 3
 #: What must be free for a photo: the JPEG of 170 megapixels, twice, for exiftool writes a copy.
 ROOM_FOR_A_PHOTO = 512 * 1024**2
-_CHUNK = 1024 * 1024
+#: The original that a file of the renders is named for.
+_NAMED_FOR = re.compile(r"\.?([0-9a-f]{64})")
 _LOG = "See the server's log: journalctl -u image-roll-render-queue."
 
 _logger = logging.getLogger("image_roll.finished")
@@ -60,6 +65,15 @@ class _FailedError(Exception):
 def photo_file(settings: Settings, photo_id: int) -> Path:
     """Where the finished photo with this number is, or will be, until Immich has it."""
     return settings.previews / PHOTOS / f"{photo_id}.jpg"
+
+
+def photos_folder(settings: Settings) -> Path:
+    """The folder of the finished photos, for a caller that writes or removes in it. ``OSError``
+    when it is reached through a link: nothing outside the cache may be changed by that."""
+    folder = settings.previews / PHOTOS
+    if through_a_link(settings, folder):
+        raise OSError(errno.ELOOP, "is reached through a link", str(folder))
+    return folder
 
 
 def next_to_make(settings: Settings) -> FinishedPhoto | None:
@@ -134,7 +148,7 @@ def _made(settings: Settings, catalogue: Catalogue, photo: FinishedPhoto, turn: 
         )
     target = photo_file(settings, photo.id)
     part = target.with_name(f".{photo.id}.part.jpg")
-    target.parent.mkdir(exist_ok=True)
+    photos_folder(settings).mkdir(exist_ok=True)
     _drop_parts(target.parent)
     _check_room(target.parent)
     path = _in_library(settings, catalogue, original)
@@ -175,7 +189,7 @@ def _in_library(settings: Settings, catalogue: Catalogue, original: FrozenOrigin
         )
     copy = catalogue.library_copies([original.sha256]).get(original.sha256)
     path = None if copy is None else settings.library / copy
-    if path is None or not path.is_file():
+    if path is None or not _is_there(path):
         raise _FailedError(
             Fault.ORIGINAL,
             f"The original {original.name} is not in the library any more. Put it back from a "
@@ -245,6 +259,14 @@ def _check_room(folder: Path) -> None:
         raise _FailedError(*_RENDER[Why.NO_ROOM])
 
 
+def _is_there(path: Path) -> bool:
+    """Whether it is a file. ``OSError`` when the disk does not say, which is not the same as no."""
+    try:
+        return stat.S_ISREG(path.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
 def _sha256_of(path: Path) -> str:
     with path.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()
@@ -273,9 +295,11 @@ def _drop_parts(folder: Path) -> None:
 
 def _drop_renders(settings: Settings) -> None:
     """Remove the render, and those that a killed run left: one can take 600 MB."""
-    folder = settings.previews / AREA / FINISHED
-    with contextlib.suppress(OSError):
-        for path in list(folder.iterdir()):
-            with contextlib.suppress(OSError):
-                path.unlink()
-        folder.rmdir()
+    try:
+        names = [each.name for each in (settings.previews / AREA / FINISHED).iterdir()]
+    except OSError:
+        return
+    for sha256 in {named[1] for name in names if (named := _NAMED_FOR.match(name))}:
+        dropped = drop_some(settings, AREA, FINISHED, sha256, lambda _: True, empty_folder=True)
+        for left in dropped.left:
+            _logger.warning("a render stays: %s: %s", left.path, left.reason)

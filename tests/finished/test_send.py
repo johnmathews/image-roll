@@ -322,6 +322,34 @@ def test_a_photo_whose_file_is_gone_or_damaged_is_made_again(ready: Ready) -> No
     ready.check_done("DSCF0074.JPG", "DSCF0074.RAF")
 
 
+def test_a_photo_that_the_disk_does_not_give_is_not_made_again(
+    ready: Ready, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = photo_file(ready.settings, ready.now().id)
+
+    def fails(asked: Path) -> str:
+        if asked == path:
+            raise OSError(5, "Input/output error")
+        return sha1_of(asked)
+
+    monkeypatch.setattr(send_module, "sha1_of", fails)
+    monkeypatch.setattr(Path, "is_file", lambda self: self != path and self.exists())
+    ready.send()
+    failed = ready.now()
+    assert (failed.fault, failed.sha1 is None, path.exists()) == (Fault.DISK, False, True)
+
+
+def test_a_sent_photo_is_not_removed_through_a_link(ready: Ready, tmp_path: Path) -> None:
+    folder, elsewhere = ready.settings.previews / PHOTOS, tmp_path / "elsewhere"
+    folder.rename(elsewhere)
+    folder.symlink_to(elsewhere)
+    before = snapshot(elsewhere)
+    ready.send()
+    ready.send()
+    assert ready.now().state is PhotoState.IN_IMMICH
+    assert snapshot(elsewhere) == before
+
+
 @pytest.mark.parametrize("when", ["before", "while its stack is made", "after its stack"])
 def test_a_finished_photo_in_the_trash_is_the_owners_choice(ready: Ready, when: str) -> None:
     sha1 = ready.now().sha1

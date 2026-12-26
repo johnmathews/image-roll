@@ -17,7 +17,7 @@ from image_roll.catalogue.finished import Fault, FinishedPhoto, PhotoState
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.finished.immich import Held, Immich, NoAnswerError, RefusedError
-from image_roll.finished.make import PHOTOS, photo_file, wake_if_due
+from image_roll.finished.make import photo_file, photos_folder, wake_if_due
 from image_roll.upload.immich_check import sha1_of
 
 #: Who the event log names.
@@ -158,7 +158,11 @@ def _in_immich(settings: Settings, immich: Immich, photo: FinishedPhoto, held: H
         return held.asset_id
     assert photo.sha1 is not None
     path = photo_file(settings, photo.id)
-    if not path.is_file() or sha1_of(path) != photo.sha1:
+    try:
+        whole = sha1_of(path) == photo.sha1
+    except FileNotFoundError:  # Any other error is the disk's, and the file may be as it was.
+        whole = False
+    if not whole:
         raise _FileGoneError
     return immich.upload(path, photo.name, photo.sha1, _taken(photo))
 
@@ -223,13 +227,16 @@ def _confirm(immich: Immich, photo: FinishedPhoto) -> None:
 def _drop(settings: Settings, photo_id: int) -> None:
     # One that can't be removed now goes with the next run.
     with contextlib.suppress(OSError):
+        photos_folder(settings)
         photo_file(settings, photo_id).unlink(missing_ok=True)
 
 
 def _drop_sent(settings: Settings, catalogue: Catalogue) -> None:
     """Remove the files of photos that Immich has, which a killed run left."""
-    folder = settings.previews / PHOTOS
-    there = {path.stem for path in folder.glob("*.jpg")} if folder.is_dir() else set()
+    try:
+        there = {path.stem for path in photos_folder(settings).glob("*.jpg")}
+    except OSError:
+        return
     if there:
         for photo in catalogue.finished_photos(states={PhotoState.IN_IMMICH}):
             if str(photo.id) in there:

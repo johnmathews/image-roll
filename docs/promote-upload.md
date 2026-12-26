@@ -744,6 +744,8 @@ Measured on 2026-12-26 on a Mac with 2 threads, on made-up pictures, after darkt
 
 So the photo is made in strips of 512 rows: the tones in place, and the shape straight to 8 bits. The tests compare it with one go, on a picture whose strips end inside the crop, turned and not: every pixel is the same. It has not run on the guest.
 
+**Links and disks.** The cache never makes a link, so a finished photo is neither written nor removed through one: it fails as `disk`. An error of a disk is not taken for a file that is gone or damaged, so it is tried again after its pause.
+
 ### 17.6 The file
 
 1. **The picture** is the Edit view's, at full size: the same steps in the same order ([edit.md](edit.md)), held to the cases that the browser's drawing is held to. The darkest and the lightest tones, for the black and the white point, are those of the reduced picture, as the Edit view had them.
