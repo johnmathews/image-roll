@@ -27,7 +27,7 @@ The server prepares the RAW files of kept photos ahead of time, one a minute. Th
 | All are ready, no kept photo has a RAW file, the roll is past review, or the server doesn't say | Nothing |
 
 - **One reason at most, then the photos that failed:** "12 of 17 ready to edit, no room on the server for more, 1 couldn’t be prepared". Something that a person has to put right goes before the quiet hours, because "more from 09:00" would then be false.
-- It wraps between words when the row is too narrow. The other counts stay whole.
+- It wraps between words when the row is too narrow. The other counts stay whole. The counts take the room between the title and the buttons and wrap inside it, so Approve roll keeps its place whatever the count says.
 - It changes in silence, and it is no `status`: a screen reader finds it in the list of counts.
 
 ## States

@@ -110,6 +110,11 @@ test('each reason fits the header at 1280 and 375 px, and axe finds nothing', as
     await page.setViewportSize({ width: 1280, height: 800 })
     await openSheet(page, demo)
     await expect(count(page)).toHaveText(`12of 17 ready to edit${words}`)
+    // The counts wrap in their own room: the button stands at the right whatever they say.
+    const button = await page.getByRole('button', { name: 'Approve roll' }).boundingBox()
+    const title = await page.getByRole('heading', { level: 1 }).boundingBox()
+    expect(button!.x + button!.width, words).toBeGreaterThan(1200)
+    expect(button!.y, words).toBeLessThan(title!.y + title!.height)
     await page.setViewportSize({ width: 375, height: 812 })
     await settled(page)
     const over = await page.evaluate(() => {

@@ -29,7 +29,7 @@ defineProps<{
     </div>
     <ul
       v-if="counts"
-      class="caption text-ink-secondary order-3 flex w-full flex-wrap gap-x-3 gap-y-0.5 sm:order-none sm:w-auto sm:gap-x-4"
+      class="caption text-ink-secondary order-3 flex w-full flex-wrap gap-x-3 gap-y-0.5 sm:order-none sm:w-auto sm:min-w-0 sm:flex-1 sm:basis-64 sm:justify-end sm:gap-x-4"
       data-part="counts"
     >
       <li class="inline-flex items-center gap-1 whitespace-nowrap" data-count="shots">

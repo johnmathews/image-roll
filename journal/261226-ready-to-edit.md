@@ -9,3 +9,5 @@ The roll's header now counts the kept photos that Edit opens at once: "12 of 17 
 5. **With only failed photos left the server gives no `waits_until`,** so the page can't know the quiet hours. A return to the page asks once then, at night too.
 6. **End-to-end tests ran in the machine's own quiet hours.** A photo that waits reads otherwise between 00:00 and 09:00, so one test took two sentences. The demo server has no quiet hours now unless a test or `QUIET=` names them.
 7. **P acts on the current shot,** which is not always the one with DOM focus. A first version of the end-to-end test focused a tile by hand and kept nothing.
+8. **The longest words pushed Approve roll to a row of its own.** The counts now wrap inside the room between the title and the buttons, so the button keeps its place.
+9. **The review of the finished-photo screens** came in while this was built. Its finding on a browser clock that is ahead held here too. Its eight fixes are in the entry of those screens.
