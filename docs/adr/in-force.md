@@ -78,8 +78,9 @@
 ## 6. Versions
 
 - image-roll follows the latest stable release of Immich, immich-go and every library and tool. A new major version of Immich is adopted only after a test upload passes on a test instance. Pins stay and are moved forward by a reviewed change. (0012)
+- The server upgrades itself to the newest version that has passed every CI job, outside the quiet hours and while nothing runs. A version that does not work there is undone. Nothing that root runs changes without a person: a version whose `deploy/` differs waits. ([self-upgrade.md](../self-upgrade.md).) (0050)
 
-- **In force:** 0012
+- **In force:** 0012, 0050
 
 ## 7. Analysis
 

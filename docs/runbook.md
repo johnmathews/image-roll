@@ -1,6 +1,6 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-26. **Last verified:** 2026-12-13, §3 to §5 on a VM guest with an NFS dataset and a real card. §3.1 items 12 to 26 are installed there (2026-12-26), and the render queue and kept photos ahead of time ran. Item 27 is not installed yet. Finished photos ran only as a trial against a test Immich. Not run there: the password in the catalogue (§3.1 item 6). §8 gives each check and its date. **Supersedes:** none. **Covers:** `deploy/`.
+**Status:** draft. **Last updated:** 2026-12-26. **Last verified:** 2026-12-13, §3 to §5 on a VM guest with an NFS dataset and a real card. §3.1 items 12 to 26 are installed there (2026-12-26), and the render queue and kept photos ahead of time ran. Item 27 is not installed yet. Finished photos ran only as a trial against a test Immich. Not run there: the password in the catalogue (§3.1 item 6). §8 gives each check and its date. **Supersedes:** none. **Covers:** `deploy/`, but for the upgrade script and its units ([self-upgrade.md](self-upgrade.md)).
 
 > Purpose
 >
@@ -74,6 +74,10 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
 The container image (`ghcr.io/johnmathews/image-roll`, [api.md](api.md) §8) holds the same install with the review app already built. It suits the web app alone. The card-ingest units need the install above, because udev and systemd start it on the host.
 
 ### 3.1 Upgrade
+
+A server that is set up for it upgrades itself, and sends a message when a release needs a person: [self-upgrade.md](self-upgrade.md). There, `/opt/image-roll` is a link to the version in use: never install into it. Upgrade by hand with `sudo image-roll-upgrade`, and read the numbered items below for what a release brings.
+
+On any other server:
 
 ```bash
 sudo systemctl stop image-roll-web.service image-roll-upload.path image-roll-upload.timer image-roll-upload.service image-roll-sweep.timer image-roll-render-queue.path image-roll-render-queue.service
@@ -211,7 +215,7 @@ sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-r
 ```
 
 1. The Immich API key belongs to the Immich user whose library receives the photos. It needs the permissions `asset.upload`, `asset.read`, `tag.create`, `tag.asset` and `stack.create` ([ADR-0018](adr/0018-every-upload-is-tagged-with-its-roll.md), [promote-upload.md](promote-upload.md) §17.4). Only a key with all permissions has been tried.
-2. **Root owns the settings file and the service user only reads it**, through the group `image-roll` (mode 640). The same holds for the folder `/etc/image-roll`, for `image-roll-ingest-card`, `image-roll-analyse`, `image-roll-render` and `image-roll-check-presets` in `/usr/local/sbin`, and for `/opt/image-roll` and `/opt/darktable-5.8.0`. The service user reads card files nobody has checked and serves the web app. The card ingest runs as root, so a file that user could change must never decide what root runs.
+2. **Root owns the settings file and the service user only reads it**, through the group `image-roll` (mode 640). The same holds for the folder `/etc/image-roll`, for `image-roll-ingest-card`, `image-roll-analyse`, `image-roll-render`, `image-roll-check-presets` and `image-roll-upgrade` in `/usr/local/sbin`, and for `/opt/image-roll`, `/opt/image-roll-releases` and `/opt/darktable-5.8.0`. The service user reads card files nobody has checked and serves the web app. The card ingest runs as root, so a file that user could change must never decide what root runs.
 3. The card ingest unit loads no environment file. Its script takes the user (`image-roll`), the binary (`/opt/image-roll/bin/image-roll`) and `PATH` from its own first lines, and so do `image-roll-analyse`, `image-roll-render` and `image-roll-check-presets`. For another install path, edit those lines in all four installed scripts. The three wrappers need systemd 254 or later, for `--expand-environment`.
 4. systemd and the card script read the settings file as plain `NAME=value` lines and run nothing in it. The two `sh -c` lines above read it with the shell, so they need values with no spaces and no shell characters. For a value that has them, give the variables on the command line instead.
 5. Set `IMAGE_ROLL_ALLOWED_HOSTS` to every host name a browser uses to open the app, comma-separated and without ports: the name Traefik serves, the Tailscale name. Keep `localhost` and `127.0.0.1` in the list for use on the host itself. The app answers `400 host_not_allowed` to any other name, and the answer names the host it refused ([api.md](api.md) §1.1).
@@ -271,6 +275,7 @@ sudo install -o root -g root -m 755 deploy/bin/image-roll-ingest-card /usr/local
 sudo install -o root -g root -m 755 deploy/bin/image-roll-analyse /usr/local/sbin/
 sudo install -o root -g root -m 755 deploy/bin/image-roll-render /usr/local/sbin/
 sudo install -o root -g root -m 755 deploy/bin/image-roll-check-presets /usr/local/sbin/
+# image-roll-upgrade and its two units: self-upgrade.md §3
 sudo install -m 644 deploy/systemd/image-roll-ingest@.service /etc/systemd/system/
 sudo install -m 644 deploy/systemd/image-roll-upload.service /etc/systemd/system/
 sudo install -m 644 deploy/systemd/image-roll-upload.path /etc/systemd/system/

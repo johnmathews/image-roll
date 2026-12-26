@@ -1,0 +1,712 @@
+#!/usr/bin/python3 -I
+"""image-roll: install the newest version whose tests passed, or leave everything as it was.
+
+Usage: image-roll-upgrade                         what image-roll-upgrade.timer runs
+       image-roll-upgrade --deploy-files-done X   go on: a person has installed the deploy/
+                                                  files that the message called X
+       image-roll-upgrade --retry                 try a release again that went back
+
+Runs as root (docs/self-upgrade.md). CI publishes the install files of a commit on main once
+every test of that commit has passed: the package with the review app in it, the exact versions
+it was tested with, and a copy of deploy/. This script fetches them and
+
+  1. does nothing when the server has that release, when something is running, or when someone
+     changed something in the app in the last ten minutes. The timer asks again;
+  2. stops for a person when deploy/ changed. Everything root runs is in there, this script
+     too, so an upgrade without a person changes only what the service user runs;
+  3. installs the release beside the one in use, and tries it there;
+  4. stops the units, backs up the catalogue, switches, migrates, starts and asks for an answer;
+  5. goes back to the version before, and to the backup if the catalogue changed, when any of
+     step 4 fails.
+
+It never touches a photo: under the dataset it writes only its catalogue backups. Root runs none
+of the release's code. Every command of image-roll runs as the service user.
+
+Only the standard library, and the system's own Python: it must work when a release does not.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+IMAGE = "ghcr.io/johnmathews/image-roll:install"
+SERVICE_USER = "image-roll"
+HEALTH = "http://127.0.0.1:8420/api/health"
+PUSHOVER = "https://api.pushover.net/1/messages.json"
+PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+WEB = "image-roll-web.service"
+QUEUE = "image-roll-render-queue.service"
+#: What starts a run by itself. Stopped first, and started last.
+STARTERS = (
+    "image-roll-upload.path",
+    "image-roll-upload.timer",
+    "image-roll-sweep.timer",
+    "image-roll-render-queue.path",
+)
+#: Services that may run when an upgrade begins. The queue is stopped: it makes the photo it
+#: was on again. Every other service of image-roll is waited for.
+NOT_WAITED_FOR = frozenset({WEB, QUEUE, "image-roll-upgrade.service"})
+
+BACKUPS_KEPT = 10
+#: A release that cannot be installed for this long is worth a message.
+TOO_LONG = timedelta(days=1)
+
+BACK_LATER, FAILED, NEEDS_A_PERSON = 0, 1, 3
+
+
+class Later(Exception):
+    """Not now. Nothing was changed, and the timer asks again."""
+
+
+class NeedsAPerson(Exception):
+    """This release has a step that only a person does. Nothing was changed."""
+
+
+class Broken(Exception):
+    """A step failed."""
+
+
+class Stopped(BaseException):
+    """systemd or Ctrl-C ended the run."""
+
+
+@dataclass(frozen=True, slots=True)
+class Release:
+    """The install files of one commit, unpacked in ``folder``."""
+
+    folder: Path
+    number: int
+    commit: str
+    changes: tuple[tuple[int, str], ...]
+    deploy: str
+    content: str
+
+    @property
+    def name(self) -> str:
+        return f"{self.number}-{self.commit[:7]}"
+
+    @property
+    def deploy_name(self) -> str:
+        return self.deploy[:8]
+
+    def news(self, since: int) -> list[str]:
+        return [subject for number, subject in self.changes if number > since]
+
+
+@dataclass(slots=True)
+class State:
+    """What the script remembers between runs, in ``state.json``."""
+
+    #: The digest of the deploy/ folder that a person installed last.
+    deploy: str = ""
+    #: Releases that went back. They are not tried again without --retry.
+    went_back: list[int] = field(default_factory=list)
+    #: The last message about something that is still so, to send it once.
+    told: str = ""
+    #: Since when a run has not come to an end, in ISO form.
+    waiting_since: str = ""
+
+
+@dataclass(slots=True)
+class Switch:
+    """An upgrade under way, in ``switch.json``: how to go back when this run is killed."""
+
+    number: int
+    new: str
+    old: str
+    starters: list[str]
+    backup: str = ""
+    schema: int = 0
+
+
+def digest_of(paths: Sequence[Path], root: Path) -> str:
+    """One digest over the names and the bytes of ``paths``."""
+    whole = hashlib.sha256()
+    for path in sorted(paths):
+        whole.update(f"{path.relative_to(root)}\0".encode())
+        whole.update(hashlib.sha256(path.read_bytes()).digest())
+    return whole.hexdigest()
+
+
+def read_release(folder: Path) -> Release:
+    try:
+        facts = json.loads((folder / "release.json").read_text(encoding="utf-8"))
+        number, commit = facts["number"], facts["commit"]
+        changes = tuple(
+            (int(change["number"]), str(change["subject"])) for change in facts["changes"]
+        )
+        if not isinstance(number, int) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+            raise ValueError("its number or its commit is not one")
+        files = [path for path in folder.rglob("*") if path.is_file()]
+        deploy = [path for path in files if path.is_relative_to(folder / "deploy")]
+        if (
+            not deploy
+            or not (folder / "requirements.txt").is_file()
+            or len(list(folder.glob("*.whl"))) != 1
+        ):
+            raise ValueError("a file is missing")
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        raise Later(f"the published install files cannot be read: {error}") from error
+    content = [path for path in files if path != folder / "release.json"]
+    return Release(
+        folder, number, commit, changes, digest_of(deploy, folder), digest_of(content, folder)
+    )
+
+
+def read_settings(text: str) -> dict[str, str]:
+    """``NAME=value`` lines, read as systemd and the card script read them."""
+    settings: dict[str, str] = {}
+    for line in text.splitlines():
+        name, equals, value = line.partition("=")
+        if equals and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+            settings[name] = value
+    return settings
+
+
+def running(units: str) -> list[str]:
+    """The services that are at work, from ``systemctl list-units``. One that is done and only
+    counts as active (``exited``, such as a firewall unit) is not."""
+    rows = (line.split(maxsplit=4) for line in units.splitlines())
+    return sorted(row[0] for row in rows if len(row) >= 4 and row[3] != "exited")
+
+
+def changed_something(journal: str) -> bool:
+    """Whether the web app's log holds a request that is not a plain read."""
+    return re.search(r'"(POST|PUT|PATCH|DELETE) /', journal) is not None
+
+
+class Server:
+    """Everything that touches the machine. The tests put their own in its place."""
+
+    def __init__(
+        self,
+        *,
+        current: Path = Path("/opt/image-roll"),
+        releases: Path = Path("/opt/image-roll-releases"),
+        memory: Path = Path("/var/lib/image-roll-upgrade"),
+        lock: Path = Path("/run/image-roll/upgrade.lock"),
+        settings: Path = Path("/etc/image-roll/image-roll.env"),
+        keys: Path = Path("/etc/image-roll/upgrade.env"),
+    ) -> None:
+        self.current, self.releases, self.memory = current, releases, memory
+        self.lock, self.settings, self.keys = lock, settings, keys
+
+    # -- commands ---------------------------------------------------------------------------
+
+    def run(self, *command: str | Path, timeout: float = 600) -> str:
+        words = [str(word) for word in command]
+        try:
+            done = subprocess.run(
+                words,
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                stdin=subprocess.DEVNULL,
+                env={"PATH": PATH, "HOME": "/root", "LANG": "C.UTF-8"},
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise Broken(f"{words[0]} did not run to its end: {error}") from error
+        if done.returncode != 0:
+            said = (done.stderr.strip() or done.stdout.strip()).splitlines()[-3:]
+            raise Broken(f"`{' '.join(words[:4])} …` failed: {' '.join(said)}")
+        return done.stdout
+
+    def as_service_user(self, *command: str | Path, timeout: float = 600) -> str:
+        """Run one command of a release as the service user, with the settings file's variables,
+        which systemd puts into that process only."""
+        return self.run(
+            "systemd-run",
+            "--quiet",
+            "--wait",
+            "--pipe",
+            "--collect",
+            "--expand-environment=no",
+            f"--uid={SERVICE_USER}",
+            f"--gid={SERVICE_USER}",
+            f"--property=EnvironmentFile={self.settings}",
+            f"--property=RuntimeMaxSec={timeout:.0f}",
+            "--",
+            *command,
+            timeout=timeout + 30,
+        )
+
+    # -- the release ------------------------------------------------------------------------
+
+    def fetch(self) -> Release:
+        """The newest tested install files, unpacked. Raises :class:`Later` without them."""
+        folder = self.memory / "newest"
+        try:
+            self.run("docker", "pull", "--quiet", IMAGE)
+            image = self.run("docker", "image", "inspect", "--format", "{{.Id}}", IMAGE).strip()
+            mark = self.memory / "newest.id"
+            if not (folder.is_dir() and mark.is_file() and mark.read_text() == image):
+                shutil.rmtree(folder, ignore_errors=True)
+                mark.unlink(missing_ok=True)
+                # Nothing in the image runs: the container is made and never started.
+                box = self.run("docker", "create", IMAGE, "none").strip()
+                try:
+                    self.run("docker", "cp", f"{box}:/release", folder)
+                finally:
+                    self.run("docker", "rm", box)
+                mark.write_text(image)
+                self.run(
+                    "docker", "image", "prune", "--force", "--filter", "label=image-roll.install"
+                )
+        except Broken as error:
+            raise Later(f"the newest version could not be fetched: {error}") from error
+        return read_release(folder)
+
+    def installed(self) -> Release | None:
+        """The release in use, or None for an install made by hand."""
+        kept = self.current / "release"
+        return read_release(kept) if kept.is_dir() else None
+
+    def stage(self, release: Release) -> Path:
+        """Install ``release`` in a folder of its own and try it there. Nothing uses it yet."""
+        place = self.releases / release.name
+        if not (place / "release").is_dir():  # Its last step: an earlier run got this far.
+            self._install(release, place)
+        try:
+            self.as_service_user(place / "bin" / "image-roll", "models", "check")
+        except Broken as error:
+            raise NeedsAPerson(
+                f"Its model files are not all there. Fetch them with {place}/bin/image-roll "
+                f"models fetch (runbook §4), and it goes on by itself. {error}"
+            ) from error
+        return place
+
+    def _install(self, release: Release, place: Path) -> None:
+        self.releases.mkdir(mode=0o755, exist_ok=True)
+        try:
+            shutil.rmtree(place, ignore_errors=True)
+            self.run("uv", "--no-config", "venv", "--quiet", "--python", "/usr/bin/python3", place)
+            # Wheels only, each with the checksum it was tested with: no package's code runs here.
+            install = [
+                *("uv", "--no-config", "pip", "install", "--quiet", "--compile-bytecode"),
+                *("--python", str(place / "bin" / "python"), "--only-binary", ":all:"),
+            ]
+            self.run(*install, "--require-hashes", "-r", release.folder / "requirements.txt")
+            self.run(*install, "--no-deps", next(release.folder.glob("*.whl")))
+            self.as_service_user(place / "bin" / "image-roll", "--version")
+            shutil.copytree(release.folder, place / "release.part")
+            (place / "release.part").rename(place / "release")
+        except (Broken, OSError) as error:
+            raise Later(f"version {release.name} could not be prepared: {error}") from error
+
+    def tidy(self, keep: Sequence[Path]) -> None:
+        """Delete releases that are neither in use nor the one before."""
+        names = {path.name for path in keep}
+        for place in self.releases.iterdir():
+            if place.name not in names:
+                shutil.rmtree(place, ignore_errors=True)
+
+    # -- what is going on -------------------------------------------------------------------
+
+    def busy(self) -> list[str]:
+        units = self.run(
+            "systemctl",
+            "list-units",
+            "--type=service",
+            "--state=active,activating,deactivating,reloading",
+            "--plain",
+            "--no-legend",
+            "--no-pager",
+            "image-roll-*",
+        )
+        return [name for name in running(units) if name not in NOT_WAITED_FOR]
+
+    def in_use(self) -> bool:
+        log = self.run(
+            "journalctl", f"--unit={WEB}", "--since=-10min", "--output=cat", "--no-pager"
+        )
+        return changed_something(log)
+
+    def started(self, units: Sequence[str]) -> list[str]:
+        states = {
+            unit: self.run("systemctl", "show", "--property=ActiveState", "--value", unit).strip()
+            for unit in units
+        }
+        return [unit for unit, state in states.items() if state == "active"]
+
+    @contextlib.contextmanager
+    def alone(self) -> Iterator[None]:
+        """Hold off a card and every run that a person starts. They wait for this lock."""
+        self.lock.parent.mkdir(mode=0o755, exist_ok=True)
+        with self.lock.open("w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise Later("a card or another run of image-roll is at work") from error
+            yield
+
+    # -- the switch -------------------------------------------------------------------------
+
+    def stop(self, units: Sequence[str]) -> None:
+        if units:
+            self.run("systemctl", "stop", *units)
+
+    def start(self, units: Sequence[str]) -> None:
+        if units:
+            # systemd refuses to start a unit that has just failed several times in a row. For one
+            # that it has not loaded there is nothing to reset, and it calls that an error.
+            for unit in units:
+                with contextlib.suppress(Broken):
+                    self.run("systemctl", "reset-failed", unit)
+            self.run("systemctl", "start", *units)
+
+    def in_place(self) -> Path:
+        """The folder of the version in use. The first time, an install made by hand moves in
+        with the releases. Its scripts name the old path, which then leads to it."""
+        by_hand = self.releases / "by-hand"
+        if self.current.is_dir() and not self.current.is_symlink():
+            self.current.rename(by_hand)
+        if not self.current.exists() and by_hand.is_dir():
+            self.point(by_hand)
+        return self.current.resolve(strict=True)
+
+    def point(self, place: Path) -> None:
+        """Make ``place`` the version in use, in one step."""
+        link = self.current.with_name(f".{self.current.name}.new")
+        link.unlink(missing_ok=True)
+        link.symlink_to(place)
+        link.replace(self.current)
+
+    def _catalogue(self) -> tuple[str, str]:
+        """The catalogue, and the folder on the dataset for its backups."""
+        settings = read_settings(self.settings.read_text(encoding="utf-8"))
+        root = settings["IMAGE_ROLL_PHOTOS_ROOT"]
+        catalogue = settings.get("IMAGE_ROLL_CATALOGUE_DB") or f"{root}/10_cull/catalogue.db"
+        return catalogue, f"{root}/10_cull/backup"
+
+    def _sqlite(self, database: str, *commands: str) -> str:
+        return self.run(
+            *("runuser", "-u", SERVICE_USER, "--", "sqlite3", "-bail", database, *commands)
+        )
+
+    def schema(self) -> int:
+        return int(self._sqlite(self._catalogue()[0], "PRAGMA user_version"))
+
+    def back_up(self, name: str) -> str:
+        """Copy the catalogue onto the dataset and read the copy back. Gives its path."""
+        catalogue, folder = self._catalogue()
+        self.run("runuser", "-u", SERVICE_USER, "--", "mkdir", "-p", folder)
+        backup = f"{folder}/{name}"
+        self._sqlite(catalogue, f".backup '{backup}'")
+        if self._sqlite(backup, "PRAGMA integrity_check").strip() != "ok":
+            raise Broken(f"the backup {backup} does not read back")
+        mine = sorted(Path(folder).glob("auto-before-*.db"), key=lambda path: path.stat().st_mtime)
+        for old in mine[:-BACKUPS_KEPT]:
+            self.run("runuser", "-u", SERVICE_USER, "--", "rm", "--", old)
+        return backup
+
+    def restore(self, backup: str) -> None:
+        self._sqlite(self._catalogue()[0], f".restore '{backup}'")
+
+    def migrate(self) -> None:
+        self.as_service_user(self.current / "bin" / "image-roll", "init")
+
+    def answers(self, *, fully: bool, seconds: float = 45) -> None:
+        """Wait until the app has answered three times in a row. ``fully``: and lacks nothing."""
+        deadline, good, last = time.monotonic() + seconds, 0, "no answer"
+        while good < 3:
+            if time.monotonic() >= deadline:
+                raise Broken(f"the app did not answer as it should within {seconds:.0f} s: {last}")
+            time.sleep(1)
+            try:
+                with urllib.request.urlopen(HEALTH, timeout=5) as answer:
+                    health = json.load(answer)
+            except (OSError, ValueError) as error:
+                good, last = 0, str(error)
+                continue
+            last = json.dumps(health)
+            lacks = not health.get("dataset_ready") or health.get("models_not_ready")
+            good = good + 1 if health.get("status") == "ok" and not (fully and lacks) else 0
+
+    # -- memory and messages ----------------------------------------------------------------
+
+    def recall(self, name: str) -> dict[str, Any] | None:
+        try:
+            found: dict[str, Any] = json.loads((self.memory / name).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None
+        return found
+
+    def remember(self, name: str, value: dict[str, Any] | None) -> None:
+        path = self.memory / name
+        if value is None:
+            path.unlink(missing_ok=True)
+            return
+        part = path.with_suffix(".part")
+        with part.open("w", encoding="utf-8") as out:
+            json.dump(value, out, indent=1)
+            out.flush()
+            os.fsync(out.fileno())
+        part.replace(path)
+
+    def tell(self, title: str, message: str, *, urgent: bool = False) -> None:
+        """Say it in the journal, and by Pushover when its two keys are set."""
+        print(f"image-roll: {title}. {message}")
+        try:
+            keys = read_settings(self.keys.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            keys = {}
+        token, user = keys.get("PUSHOVER_TOKEN"), keys.get("PUSHOVER_USER")
+        if not token or not user:
+            return
+        form = {"token": token, "user": user, "title": title, "message": message[:1000]}
+        body = urllib.parse.urlencode({**form, "priority": "1" if urgent else "0"}).encode()
+        try:
+            urllib.request.urlopen(PUSHOVER, data=body, timeout=15).close()
+        except OSError as error:  # Never the reason that an upgrade fails.
+            print(f"image-roll: the message was not sent: {error}", file=sys.stderr)
+
+
+class Upgrade:
+    """The steps, in order."""
+
+    def __init__(self, server: Server) -> None:
+        self.server = server
+        kept = server.recall("state.json") or {}
+        self.state = State(
+            **{name: kept[name] for name in State.__dataclass_fields__ if name in kept}
+        )
+
+    def save(self) -> None:
+        self.server.remember(
+            "state.json",
+            {name: getattr(self.state, name) for name in State.__dataclass_fields__},
+        )
+
+    def tell_once(self, key: str, title: str, message: str) -> None:
+        if self.state.told != key:
+            self.server.tell(title, message)
+            self.state.told = key
+
+    def run(self, *, files_done: str = "", retry: bool = False) -> int:
+        try:
+            self.finish_a_killed_run()
+            done = self.look(files_done, retry)
+        except (Later, Broken, OSError) as reason:
+            print(f"image-roll: not upgraded: {reason}.")
+            now = datetime.now(UTC)
+            self.state.waiting_since = self.state.waiting_since or now.isoformat()
+            if now - datetime.fromisoformat(self.state.waiting_since) >= TOO_LONG:
+                self.tell_once(
+                    f"waiting since {self.state.waiting_since}",
+                    "Image roll has not been able to upgrade for a day",
+                    f"The last reason: {reason}. It keeps trying.",
+                )
+            self.save()
+            return BACK_LATER if isinstance(reason, Later) else FAILED
+        self.state.waiting_since = ""
+        self.save()
+        return done
+
+    def look(self, files_done: str, retry: bool) -> int:
+        """See whether there is something to install, and install it."""
+        server, state = self.server, self.state
+        new, old = server.fetch(), server.installed()
+        since = old.number if old else 0
+        if old and (new.number <= old.number or new.content == old.content):
+            print(f"image-roll: version {old.name} is the newest.")
+            return 0
+        if new.number in state.went_back and not retry:
+            print(f"image-roll: version {new.name} went back before. Waiting for a newer one.")
+            return 0
+        if new.deploy != state.deploy and new.deploy_name != files_done:
+            if files_done:
+                print(f"image-roll: the newest files are {new.deploy_name}, not {files_done}.")
+            self.tell_once(
+                f"deploy files {new.deploy}",
+                "Image roll needs you for its next version",
+                f"Version {new.name} changes files that only a person installs. They are in "
+                f"{new.folder}/deploy, and docs/self-upgrade.md §4 says how. Then run: sudo "
+                f"image-roll-upgrade --deploy-files-done {new.deploy_name}",
+            )
+            return NEEDS_A_PERSON
+        state.deploy = new.deploy  # They are installed, whatever comes of this version.
+        self.is_free()
+        try:
+            place = server.stage(new)
+        except NeedsAPerson as reason:
+            self.tell_once(
+                f"step of {new.number}: {reason}",
+                "Image roll needs you for its next version",
+                f"Version {new.name} is not installed. {reason}",
+            )
+            return NEEDS_A_PERSON
+        return self.switch(new, place, since)
+
+    def is_free(self) -> None:
+        if busy := self.server.busy():
+            raise Later(f"{', '.join(busy)} is running")
+        if self.server.in_use():
+            raise Later("someone changed something in the app in the last ten minutes")
+
+    def switch(self, new: Release, place: Path, since: int) -> int:
+        server, state = self.server, self.state
+        self.save()
+        with server.alone():
+            self.is_free()
+            going = Switch(
+                number=new.number,
+                new=str(place),
+                old=str(server.in_place()),
+                starters=server.started(STARTERS),
+            )
+            self.note(going)
+            try:
+                server.stop(going.starters)
+                if busy := server.busy():  # One began before its starter was stopped.
+                    server.start(going.starters)
+                    self.note(None)
+                    raise Later(f"{', '.join(busy)} is running")
+                server.stop([QUEUE, WEB])
+                going.schema = server.schema()
+                going.backup = server.back_up(f"auto-before-{new.name}.db")
+                self.note(going)
+                server.point(place)
+                server.migrate()
+                server.start([WEB])
+                server.answers(fully=True)
+            except (Broken, OSError, Stopped) as error:
+                return self.go_back(going, str(error) or "the run was stopped")
+        self.arrived(going)
+        news = new.news(since) if since else ["It upgrades itself from now on."]
+        more = [f"and {len(news) - 8} more"] if len(news) > 8 else []
+        server.tell(
+            f"Image roll is upgraded to version {new.number}", "\n".join([*news[:8], *more])
+        )
+        state.told = ""
+        return 0
+
+    def note(self, going: Switch | None) -> None:
+        value = None
+        if going:
+            value = {name: getattr(going, name) for name in Switch.__dataclass_fields__}
+        self.server.remember("switch.json", value)
+
+    def arrived(self, going: Switch) -> None:
+        """The new version answers: let everything start again."""
+        self.server.start(going.starters)
+        self.note(None)
+        self.server.tidy([Path(going.new), Path(going.old)])
+
+    def go_back(self, going: Switch, why: str) -> int:
+        """Put the version before back, and the catalogue if it changed."""
+        server = self.server
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        try:
+            server.stop([*STARTERS, QUEUE, WEB])
+            server.point(Path(going.old))
+            if going.backup and server.schema() != going.schema:
+                server.restore(going.backup)
+            server.start([WEB])
+            server.answers(fully=False)
+            server.start(going.starters)
+        except (Broken, OSError) as error:
+            # switch.json stays, so the next run tries to go back again.
+            server.tell(
+                "Image roll is down",
+                f"The upgrade to version {going.number} failed ({why}), and so did going back: "
+                f"{error}. The photos are not touched. See docs/self-upgrade.md §5.",
+                urgent=True,
+            )
+            return FAILED
+        self.state.went_back.append(going.number)
+        self.save()
+        self.note(None)
+        server.tell(
+            "Image roll went back to its last version",
+            f"Version {going.number} did not work here: {why}. The version before runs again, "
+            "with everything in it. This one is not tried again by itself.",
+        )
+        return FAILED
+
+    def finish_a_killed_run(self) -> None:
+        """A run was killed, or the server went down, between the first stop and the last start."""
+        kept = self.server.recall("switch.json")
+        if kept is None:
+            return
+        going = Switch(**kept)
+        with self.server.alone():
+            if self.server.current.resolve() == Path(going.new):
+                with contextlib.suppress(Broken, OSError):
+                    self.server.migrate()
+                    self.server.start([WEB])
+                    self.server.answers(fully=True)
+                    self.arrived(going)
+                    self.server.tell(
+                        f"Image roll is upgraded to version {going.number}",
+                        "The upgrade was interrupted, and this run finished it.",
+                    )
+                    return
+            self.go_back(going, "the upgrade was interrupted")
+            if self.server.recall("switch.json"):
+                raise Broken("the interrupted upgrade could not be undone")
+
+
+def _stopped(number: int, _frame: object) -> None:
+    raise Stopped(f"the run was stopped by signal {number}")
+
+
+def main(arguments: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="image-roll-upgrade",
+        description="Install the newest version whose tests passed, or leave all as it was.",
+    )
+    parser.add_argument(
+        "--deploy-files-done",
+        default="",
+        metavar="FILES",
+        help="a person has installed the deploy/ files that the message called FILES: go on",
+    )
+    parser.add_argument(
+        "--retry", action="store_true", help="try the newest release again although it went back"
+    )
+    asked = parser.parse_args(arguments)
+    if os.geteuid() != 0:
+        print("image-roll: run this as root: sudo image-roll-upgrade", file=sys.stderr)
+        return FAILED
+    os.umask(0o022)
+    signal.signal(signal.SIGTERM, _stopped)
+    signal.signal(signal.SIGINT, _stopped)
+    server = Server()
+    server.memory.mkdir(mode=0o700, exist_ok=True)
+    with (server.memory / "one-at-a-time.lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("image-roll: another upgrade is running.", file=sys.stderr)
+            return BACK_LATER
+        return Upgrade(server).run(files_done=asked.deploy_files_done, retry=asked.retry)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Stopped as stopped:
+        sys.exit(f"image-roll: {stopped}. The next run goes on from here.")

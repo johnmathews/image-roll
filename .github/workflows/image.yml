@@ -1,13 +1,20 @@
 name: Image
 
 # Builds the container image on a pull request that changes what the image is built from, which
-# proves the Dockerfile still builds. A push to main also publishes it to
-# ghcr.io/johnmathews/image-roll. Both start the image and ask its health endpoint, and a push
-# publishes only an image that answered. The container has no login, so each run says its port
+# proves the Dockerfile still builds. Once CI has passed on main, the same build is published to
+# ghcr.io/johnmathews/image-roll. Both start the image and ask its health endpoint, and only an
+# image that answered is published. The container has no login, so each run says its port
 # is published on this machine only (IMAGE_ROLL_LOCAL_PORT_ONLY=1, ADR-0020).
+#
+# Beside the app's image goes a small one with the install files, tagged `install`. A server
+# upgrades itself to it (docs/self-upgrade.md, ADR-0050), so nothing may be published here that
+# has not passed every job of ci.yml.
 
 on:
-  push:
+  # Runs on every end of CI. The job below picks the ones that passed, of a push to main.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
   pull_request:
     # What .dockerignore lets into the build, and this file. README.md goes in too, but only so
@@ -20,6 +27,8 @@ on:
       - uv.lock
       - src/**
       - frontend/**
+      - deploy/**
+      - scripts/release_json.py
       - .github/workflows/image.yml
   workflow_dispatch:
 
@@ -37,7 +46,7 @@ env:
 jobs:
   build:
     name: Build
-    if: github.event_name != 'push'
+    if: github.event_name != 'workflow_run'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -45,6 +54,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # The layer cache is the one the last publish from main saved. A pull request reads it
       # and saves nothing, so its build cannot change what main builds from.
@@ -70,11 +80,49 @@ jobs:
           done
           docker logs image-roll-ci
           exit 1
+      - name: Describe the version
+        run: python3 scripts/release_json.py > release.json
+      - name: Build the install files
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: install
+          push: false
+          load: true
+          tags: |
+            ${{ env.IMAGE }}:install
+            ${{ env.IMAGE }}:install-ci
+          cache-from: type=gha
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      # As deploy/bin/image-roll-upgrade does it on a server.
+      - name: The install files install
+        run: |
+          box=$(docker create "$IMAGE:install" none)
+          docker cp "$box:/release" "$RUNNER_TEMP/release"
+          docker rm "$box"
+          test -f "$RUNNER_TEMP/release/deploy/bin/image-roll-upgrade"
+          uv --no-config venv --python 3.13 "$RUNNER_TEMP/installed"
+          python="$RUNNER_TEMP/installed/bin/python"
+          uv --no-config pip install --python "$python" --only-binary :all: --require-hashes \
+            -r "$RUNNER_TEMP/release/requirements.txt"
+          uv --no-config pip install --python "$python" --only-binary :all: --no-deps \
+            "$RUNNER_TEMP"/release/*.whl
+          "$RUNNER_TEMP/installed/bin/image-roll" --version
 
   publish:
     name: Build and publish
-    if: github.event_name == 'push'
+    # A pull request from a fork can name its branch main too, so the event is checked.
+    if: >-
+      github.event_name == 'workflow_run'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-latest
+    env:
+      # The commit CI tested. github.sha is the newest one on main, which can be another.
+      TESTED: ${{ github.event.workflow_run.head_sha }}
     permissions:
       contents: read
       packages: write
@@ -82,6 +130,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ env.TESTED }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Built into the runner's own Docker first, not pushed: nothing reaches the registry
       # until the container has answered.
@@ -93,12 +143,12 @@ jobs:
           load: true
           tags: |
             ${{ env.IMAGE }}:latest
-            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:${{ env.TESTED }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: The container answers its health check
         env:
-          TAG: ${{ github.sha }}
+          TAG: ${{ env.TESTED }}
         run: |
           docker run --detach --name image-roll-ci --env IMAGE_ROLL_LOCAL_PORT_ONLY=1 \
             --publish 127.0.0.1:8420:8420 "$IMAGE:$TAG"
@@ -110,6 +160,36 @@ jobs:
           done
           docker logs image-roll-ci
           exit 1
+      - name: Describe the version
+        run: python3 scripts/release_json.py > release.json
+      - name: Build the install files
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: install
+          push: false
+          load: true
+          tags: |
+            ${{ env.IMAGE }}:install
+            ${{ env.IMAGE }}:install-${{ env.TESTED }}
+          cache-from: type=gha
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      # As deploy/bin/image-roll-upgrade does it on a server.
+      - name: The install files install
+        run: |
+          box=$(docker create "$IMAGE:install" none)
+          docker cp "$box:/release" "$RUNNER_TEMP/release"
+          docker rm "$box"
+          test -f "$RUNNER_TEMP/release/deploy/bin/image-roll-upgrade"
+          uv --no-config venv --python 3.13 "$RUNNER_TEMP/installed"
+          python="$RUNNER_TEMP/installed/bin/python"
+          uv --no-config pip install --python "$python" --only-binary :all: --require-hashes \
+            -r "$RUNNER_TEMP/release/requirements.txt"
+          uv --no-config pip install --python "$python" --only-binary :all: --no-deps \
+            "$RUNNER_TEMP"/release/*.whl
+          "$RUNNER_TEMP/installed/bin/image-roll" --version
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -118,7 +198,12 @@ jobs:
       # The image that answered, byte for byte: pushed from the runner's Docker, not built again.
       - name: Push the image that passed
         env:
-          TAG: ${{ github.sha }}
+          TAG: ${{ env.TESTED }}
         run: |
           docker push "$IMAGE:$TAG"
           docker push "$IMAGE:latest"
+      # Last, and the tag that servers follow after the one that names the commit.
+      - name: Push the install files
+        run: |
+          docker push "$IMAGE:install-$TESTED"
+          docker push "$IMAGE:install"

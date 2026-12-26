@@ -78,6 +78,21 @@ COPY --from=web /app/src/image_roll/web/static/ ./src/image_roll/web/static/
 RUN uv sync --locked --no-dev --no-editable \
     && test -f /opt/venv/lib/python3.13/site-packages/image_roll/web/static/index.html
 
+# What a server installs without a build of its own (docs/self-upgrade.md §2): the package with the
+# review app in it, and the locked versions with their checksums.
+FROM build AS package
+RUN uv build --wheel --out-dir /release \
+    && uv export --locked --no-dev --no-emit-project --no-header --output-file /release/requirements.txt \
+        > /dev/null
+
+# Files only: `docker build --target install`. A server copies /release out and never runs this.
+# release.json comes from scripts/release_json.py, and the build stops without it.
+FROM scratch AS install
+LABEL image-roll.install=1
+COPY --from=package /release /release
+COPY deploy/ /release/deploy/
+COPY release.json /release/release.json
+
 # exiftool is a Perl script: cloned at the pinned tag, and the build stops unless the tag is the
 # pinned commit. Debian's package is older than the 12.88 the code needs (ADR-0005).
 FROM ${PYTHON_IMAGE} AS exiftool

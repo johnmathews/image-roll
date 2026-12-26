@@ -54,8 +54,8 @@ CI runs them in these jobs:
 | `ci.yml` | `frontend` | the tokens and raw-colour checks, ESLint, Prettier, `vue-tsc`, Vitest and the build |
 | `ci.yml` | `e2e-shard` | a third of the Playwright suite against `image-roll serve` with a demo roll, three times over, in Playwright's container image ([frontend.md](frontend.md) §8) |
 | `ci.yml` | `e2e` | passes only when every shard passed. It is the check named `End-to-end` |
-| `image.yml` | `build` | on a pull request that changes what the image is built from: builds the container image and asks its health endpoint |
-| `image.yml` | `publish` | on a push to `main`: builds the image, asks its health endpoint, and only then pushes it to `ghcr.io/johnmathews/image-roll` |
+| `image.yml` | `build` | on a pull request that changes what the image is built from: builds the container image and asks its health endpoint, then builds the install files and installs them |
+| `image.yml` | `publish` | when every job of `ci.yml` has passed on `main`: does the same for that commit, and only then pushes both to `ghcr.io/johnmathews/image-roll`. The server installs what it finds there ([self-upgrade.md](self-upgrade.md)) |
 
 1. Coverage must stay at or above the floor in `pyproject.toml` (`fail_under`). `pytest --cov` and `coverage report` both fail under it.
 2. Tests marked `requires_exiftool` skip when exiftool is absent. Set `IMAGE_ROLL_REQUIRE_TOOLS=1` to make them fail instead, as CI does. The two tests marked `requires_darktable` skip when darktable is absent, whatever that variable says: CI does not install it. To run them, set `IMAGE_ROLL_DARKTABLE_CLI` to the `darktable-cli` of darktable 5.8.0 ([runbook.md](runbook.md) §3.2).

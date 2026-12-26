@@ -1,0 +1,18 @@
+# image-roll: look for a tested version every 15 minutes from 09:07 to 22:52.
+#
+# Seven minutes past the quarter, so that the upload of image-roll-upload.timer has had time to
+# end. A run with nothing new asks the registry one question and ends.
+#
+# Quiet hours: nothing runs from midnight to 09:00, so the dataset's disks can spin down, and the
+# last run has an hour to end. No OnBootSec and no Persistent=: a boot in those hours starts no
+# run. The times are the host's local time.
+[Unit]
+Description=image-roll: look for a tested version every 15 minutes from 09:07 to 22:52
+Documentation=https://github.com/johnmathews/image-roll/blob/main/docs/self-upgrade.md
+
+[Timer]
+OnCalendar=*-*-* 09..22:07/15:00
+Unit=image-roll-upgrade.service
+
+[Install]
+WantedBy=timers.target
