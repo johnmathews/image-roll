@@ -1,6 +1,6 @@
 # A finished photo is frozen at approval, made offline and sent after the originals
 
-**Status:** proposed (2026-12-26). Nothing is built yet. Carries out [ADR-0023](0023-an-edit-stacks-on-its-original.md) and answers its §3.
+**Status:** accepted (2026-12-26). Nothing is built yet. Carries out [ADR-0023](0023-an-edit-stacks-on-its-original.md) and answers its §3.
 
 This is a point-in-time decision record. It is not kept in step with the code.
 

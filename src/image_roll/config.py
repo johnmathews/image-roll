@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from image_roll.errors import ConfigError
+from image_roll.quiet_hours import DEFAULT_HOURS, DEFAULT_ZONE, NO_HOURS, QuietHours
 
 ENV_PHOTOS_ROOT = "IMAGE_ROLL_PHOTOS_ROOT"
 ENV_CATALOGUE_DB = "IMAGE_ROLL_CATALOGUE_DB"
@@ -24,6 +25,8 @@ ENV_DARKTABLE_CLI = "IMAGE_ROLL_DARKTABLE_CLI"
 ENV_IMMICH_SERVER = "IMAGE_ROLL_IMMICH_SERVER"
 ENV_IMMICH_API_KEY = "IMAGE_ROLL_IMMICH_API_KEY"
 ENV_NTFY_URL = "IMAGE_ROLL_NTFY_URL"
+ENV_QUIET_HOURS = "IMAGE_ROLL_QUIET_HOURS"
+ENV_TIME_ZONE = "IMAGE_ROLL_TIME_ZONE"
 ENV_ALLOWED_HOSTS = "IMAGE_ROLL_ALLOWED_HOSTS"
 ENV_LOGIN_USER = "IMAGE_ROLL_LOGIN_USER"
 ENV_LOGIN_PASSWORD_HASH = "IMAGE_ROLL_LOGIN_PASSWORD_HASH"
@@ -73,6 +76,20 @@ def _analysis_threads(source: Mapping[str, str]) -> int:
     )
 
 
+def _quiet_hours(source: Mapping[str, str]) -> QuietHours:
+    """The hours in which nothing starts by itself. Midnight to 09:00 when left out."""
+    hours = source.get(ENV_QUIET_HOURS, "").strip() or DEFAULT_HOURS
+    zone = source.get(ENV_TIME_ZONE, "").strip() or DEFAULT_ZONE
+    try:
+        return QuietHours.read(hours, zone)
+    except ValueError as error:
+        raise ConfigError(
+            f"The quiet hours can't be read: {error}.",
+            hint=f"Set {ENV_QUIET_HOURS} to a start and an end such as {DEFAULT_HOURS}, or to "
+            f"{NO_HOURS}, and {ENV_TIME_ZONE} to a time zone such as {DEFAULT_ZONE}.",
+        ) from error
+
+
 def _local_port_only(source: Mapping[str, str]) -> bool:
     """Whether the server's port is reachable from this machine only. ``1`` or nothing (ADR-0020).
 
@@ -108,6 +125,8 @@ class Settings:
     # Never shown in a repr, a log line or an error message.
     immich_api_key: str | None = field(default=None, repr=False)
     ntfy_url: str | None = None
+    #: When nothing works on the dataset by itself (``image_roll.quiet_hours``).
+    quiet_hours: QuietHours = field(default_factory=QuietHours.read)
     #: The host names the review app answers to, without ports. A request whose ``Host``
     #: header names another host is refused. ``*`` turns the check off.
     allowed_hosts: tuple[str, ...] = DEFAULT_ALLOWED_HOSTS
@@ -159,6 +178,7 @@ class Settings:
             immich_server=source.get(ENV_IMMICH_SERVER, "").strip() or None,
             immich_api_key=source.get(ENV_IMMICH_API_KEY, "").strip() or None,
             ntfy_url=source.get(ENV_NTFY_URL, "").strip() or None,
+            quiet_hours=_quiet_hours(source),
             allowed_hosts=hosts or DEFAULT_ALLOWED_HOSTS,
             login_user=source.get(ENV_LOGIN_USER, "").strip() or None,
             login_password_hash=source.get(ENV_LOGIN_PASSWORD_HASH, "").strip() or None,
@@ -256,6 +276,11 @@ class Settings:
         then wakes no disk of the dataset. The app and the queue's command make it.
         """
         return self.catalogue_db.parent / "render-queue"
+
+    @property
+    def finished_send_lock(self) -> Path:
+        """The file that the one run that sends finished photos to Immich holds."""
+        return self.catalogue_db.parent / ".finished-send.lock"
 
     @property
     def weights_file(self) -> Path:
