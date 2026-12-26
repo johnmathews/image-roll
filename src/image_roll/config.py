@@ -278,6 +278,16 @@ class Settings:
         return self.catalogue_db.parent / ".queue-turn.lock"
 
     @property
+    def render_waiting_lock(self) -> Path:
+        """The file that a render a person started locks while it waits and while it runs."""
+        return self.catalogue_db.parent / ".render-waiting.lock"
+
+    @property
+    def ahead_turn_lock(self) -> Path:
+        """The file that says that the queue's render is one that nobody waits for."""
+        return self.catalogue_db.parent / ".ahead-turn.lock"
+
+    @property
     def render_queue(self) -> Path:
         """The RAW files the app asked for, one small file each (``image_roll.render.queue``).
 

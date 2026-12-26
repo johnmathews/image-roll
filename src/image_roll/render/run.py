@@ -54,6 +54,9 @@ AREA = "renders-v1"
 OUTSIDE = "outside"
 #: Where the renders for the finished photos of closed rolls are, each until its photo is made.
 FINISHED = "finished"
+#: Where the renders of the kept photos that nobody opened are, each until its reduced picture is
+#: made. Only the queue's command writes here, so what it removes is never a person's.
+AHEAD = "ahead"
 
 #: What must be free for a render: the TIFF of a 170-megapixel photo.
 ROOM_FOR_A_RENDER = 1024**3
@@ -146,7 +149,8 @@ def render_file(
 ) -> Path:
     """Where the render of the original with this checksum is, or will be.
 
-    ``cache_folder`` is the roll's name, :data:`OUTSIDE` or :data:`FINISHED`.
+    ``cache_folder`` is the roll's name, :data:`OUTSIDE`, :data:`FINISHED` or
+    :data:`AHEAD`.
     """
     return cache_file(settings, AREA, cache_folder, sha256, f"{recipe.identity}.tif")
 
@@ -214,8 +218,11 @@ def render_one(
     turn: int,
     recipe: Recipe = RECIPE,
     progress: Progress | None = None,
+    cache_folder: str | None = None,
 ) -> Path:
     """The render of one RAW file of a roll, made unless it is there. For the app's queue.
+
+    It goes into the roll's folder of the cache, or into ``cache_folder``.
 
     ``turn`` is the lock of the caller, which holds the turn for heavy work. What the ``tick`` of
     ``progress`` raises ends darktable and comes out here, with nothing left. A render that is
@@ -227,7 +234,13 @@ def render_one(
         record.sha256,
         lambda: _find(settings, catalogue, roll_name, record),
     )
-    return _render_alone(settings, roll_name, item, recipe, turn, progress)
+    return _render_alone(settings, cache_folder or roll_name, item, recipe, turn, progress)
+
+
+def finished_render(settings: Settings, roll_name: str, sha256: str) -> Path | None:
+    """The render that is in the roll's folder of the cache, when there is one."""
+    path = render_file(settings, roll_name, sha256)
+    return path if _is_finished(path) else None
 
 
 def render_archived(
@@ -345,7 +358,8 @@ def _render(
     report = Progress() if progress is None else progress
     report.start(Phase.RENDERING)
     try:
-        with render_turn(settings) if turn is None else contextlib.nullcontext(turn) as lock:
+        mine = render_turn(settings, alive=report.tick)
+        with mine if turn is None else contextlib.nullcontext(turn) as lock:
             engine = find_engine(settings)
             if recipe.zeroed_tags:
                 check_exiftool(settings.exiftool)

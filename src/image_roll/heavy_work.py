@@ -7,12 +7,15 @@ ends, so a run that died keeps nobody out.
 
 Between an analysis and a render that a person started nobody waits: whoever comes second gets
 a :class:`BusyError` that says what is running. The queue of the renders the app asked for
-gives way instead (ADR-0044). Two more lock files say who is who:
+gives way instead (ADR-0044). Four more lock files say who is who:
 
 - an analysis holds ``analysis_waiting_lock`` from the moment it wants its turn, so the queue
   starts no other photo;
 - the queue holds ``queue_turn_lock`` around its turn, so an analysis knows that waiting for
-  it takes one photo and not hours.
+  it takes one photo and not hours;
+- a render that a person started holds ``render_waiting_lock`` in the same way as an analysis;
+- the queue holds ``ahead_turn_lock`` while it is on a kept photo that nobody opened
+  (``image_roll.render.ahead``). It stops that one, so such a render waits a moment for it.
 """
 
 from __future__ import annotations
@@ -47,6 +50,11 @@ class BusyError(ImageRollError):
 #: How long an analysis waits for the queue's photo. One takes half a minute, and darktable is
 #: stopped after 10 minutes, so whoever waits longer waits for something that hangs.
 LONGEST_WAIT_SECONDS = 900.0
+#: How long a render that a person started waits for a kept photo that nobody opened. The photo
+#: stops within seconds. When somebody opens it at that moment, it goes on to its end.
+LONGEST_WAIT_FOR_A_KEPT_PHOTO_SECONDS = 90.0
+#: How long it waits to see which kind of photo the queue is on.
+_WHICH_PHOTO_SECONDS = 2.0
 #: How often a wait looks again.
 _LOOK_SECONDS = 0.5
 #: A look at a lock holds it for an instant. Whoever finds it taken looks again after so long.
@@ -99,18 +107,32 @@ def analysis_turn(
 
 
 @contextmanager
-def render_turn(settings: Settings) -> Iterator[int]:
+def render_turn(settings: Settings, *, alive: Callable[[], None] = lambda: None) -> Iterator[int]:
     """Hold the turn for a render that a person started. Raises :class:`BusyError` while
-    anything else holds it, or an analysis waits for it.
+    anything else holds it, or an analysis waits for it. Only a kept photo that the queue
+    prepares ahead of time gives way: this waits until it has, and calls ``alive`` meanwhile.
 
     Gives the lock's descriptor. The engine's process inherits it, so when the command is
     killed and the engine is not, the lock lasts until the engine ends too.
     """
-    with _open(settings.heavy_work_lock, "render") as lock:
-        analysing = analysis_wants_it(settings)
-        if analysing or not _taken(settings.heavy_work_lock, lock, fcntl.LOCK_EX):
-            # Only analyses share the lock, so what still leaves room for one is an analysis.
-            if not analysing and _queue_has_it(settings, "render"):
+    with (
+        _open(settings.render_waiting_lock, "render") as wanted,
+        _open(settings.heavy_work_lock, "render") as lock,
+    ):
+        while not _taken(settings.render_waiting_lock, wanted, fcntl.LOCK_SH):
+            sleep(_INSTANT_SECONDS)  # The queue is looking whether a render waits.
+        began, longest_wait = monotonic(), _WHICH_PHOTO_SECONDS
+        while (analysing := analysis_wants_it(settings)) or not _taken(
+            settings.heavy_work_lock, lock, fcntl.LOCK_EX
+        ):
+            queues = not analysing and _queue_has_it(settings, "render")
+            if queues and not _is_free(settings.ahead_turn_lock, "render"):
+                longest_wait = LONGEST_WAIT_FOR_A_KEPT_PHOTO_SECONDS
+            if queues and monotonic() < began + longest_wait:
+                alive()
+                sleep(_LOOK_SECONDS)
+                continue
+            if queues:
                 raise BusyError(
                     "Couldn't start the render: the server is preparing a RAW file for the app, "
                     "and it does not have the memory for both. Nothing was rendered.",
@@ -118,6 +140,9 @@ def render_turn(settings: Settings) -> Iterator[int]:
                     f"stop its queue first: {_STOP_THE_QUEUE}. Start it again afterwards: "
                     f"{_START_THE_QUEUE}.",
                 )
+            if not analysing and _taken(settings.heavy_work_lock, lock, fcntl.LOCK_EX):
+                break  # The queue has ended its photo since the look above.
+            # Only analyses share the lock, so what still leaves room for one is an analysis.
             analysing = analysing or _taken(settings.heavy_work_lock, lock, fcntl.LOCK_SH)
             other = "an analysis" if analysing else "another render"
             raise BusyError(
@@ -136,7 +161,7 @@ def queue_turn(settings: Settings) -> Iterator[int | None]:
     Gives the lock's descriptor, as :func:`render_turn` does. Never waits: the queue asks
     again a little later, before each photo.
     """
-    if not analysis_wants_it(settings):
+    if not analysis_wants_it(settings) and not render_wants_it(settings):
         # In this order, and let go in the other one: whoever finds the lock taken by the
         # queue also finds the mark that says so.
         with (
@@ -151,11 +176,29 @@ def queue_turn(settings: Settings) -> Iterator[int | None]:
     yield None
 
 
+@contextmanager
+def ahead_turn(settings: Settings) -> Iterator[None]:
+    """Say, inside :func:`queue_turn`, that the photo is one that nobody waits for."""
+    with _open(settings.ahead_turn_lock, "render") as mark:
+        while not _taken(settings.ahead_turn_lock, mark, fcntl.LOCK_EX):
+            sleep(_INSTANT_SECONDS)  # A render is looking which kind it is.
+        yield
+
+
 def analysis_wants_it(settings: Settings) -> bool:
     """Whether an analysis runs or waits for its turn."""
-    with _open(settings.analysis_waiting_lock, "render") as wanted:
+    return _is_wanted(settings.analysis_waiting_lock)
+
+
+def render_wants_it(settings: Settings) -> bool:
+    """Whether a render that a person started runs or waits for its turn."""
+    return _is_wanted(settings.render_waiting_lock)
+
+
+def _is_wanted(path: Path) -> bool:
+    with _open(path, "render") as wanted:
         for _ in range(3):
-            if _taken(settings.analysis_waiting_lock, wanted, fcntl.LOCK_EX):
+            if _taken(path, wanted, fcntl.LOCK_EX):
                 return False
             sleep(_INSTANT_SECONDS)  # Another one may be looking, as this one is.
     return True
@@ -163,8 +206,12 @@ def analysis_wants_it(settings: Settings) -> bool:
 
 def _queue_has_it(settings: Settings, doing: str) -> bool:
     """Whether the render under way is the queue's."""
-    with _open(settings.queue_turn_lock, doing) as mark:
-        return not _taken(settings.queue_turn_lock, mark, fcntl.LOCK_SH)
+    return not _is_free(settings.queue_turn_lock, doing)
+
+
+def _is_free(path: Path, doing: str) -> bool:
+    with _open(path, doing) as mark:
+        return _taken(path, mark, fcntl.LOCK_SH)
 
 
 @contextmanager

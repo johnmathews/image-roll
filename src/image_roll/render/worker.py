@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from functools import partial
 from time import perf_counter, sleep
 
 from image_roll.catalogue.models import REVIEWABLE_ROLL_STATES, FileKind, FileRecord
@@ -19,10 +20,10 @@ from image_roll.catalogue.store import Catalogue, KeptRaw, UnknownRollError
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.finished.make import make, next_to_make, on
-from image_roll.heavy_work import queue_turn
+from image_roll.heavy_work import ahead_turn, queue_turn
 from image_roll.lut.errors import ExportError
 from image_roll.progress.writer import Progress
-from image_roll.render.ahead import Ahead, GaveWayError
+from image_roll.render.ahead import Ahead, GaveWayError, ingest_is_on
 from image_roll.render.camera import camera_picture
 from image_roll.render.errors import FileNotRenderedError, RenderError, Why, why_the_disk
 from image_roll.render.queue import WAKE, WAKE_AHEAD, Queue, Request
@@ -33,7 +34,7 @@ from image_roll.render.reduced import (
     size_of,
     write_reduced_apart,
 )
-from image_roll.render.run import render_one
+from image_roll.render.run import AHEAD, finished_render, render_one
 
 #: How often the queue asks again for a turn while an analysis, or a render by hand, has it.
 _AGAIN_SECONDS = 1.0
@@ -57,30 +58,56 @@ def work_off(settings: Settings, say: Callable[[str], None] = lambda line: None)
     queue = Queue(settings)
     ahead = Ahead(settings, queue)
     with queue.at_work():
-        waited = False
+        _set_aside_strange_wakes(queue, say)
+        waited = ""
         while _something_to_do(settings, queue, ahead):
             _check_dataset(settings)
+            waits = ""
             with queue_turn(settings) as turn:
                 # Taken with the turn in hand: a newer request may have come during the wait.
                 request = None if turn is None else queue.take()
-                if turn is not None and request is not None:
+                if turn is None:
+                    waits = "an analysis or a render started by hand"
+                elif request is not None:
                     _answer(settings, queue, request, turn, say)
-                elif turn is not None and (photo := next_to_make(settings)) is not None:
+                elif (photo := next_to_make(settings)) is not None:
                     queue.says_it_is_on(on(photo))
                     make(settings, photo, turn, say)
                     queue.says_it_is_on("")
-                elif turn is not None and (kept := ahead.next()) is not None:
-                    _prepare_ahead(settings, queue, ahead, kept, turn, say)
-            if turn is None:
-                if not waited:
-                    say("Waiting: an analysis or a render started by hand is running.")
+                elif ingest_is_on(settings):
+                    waits = "an ingest"
+                else:
+                    with ahead_turn(settings):
+                        if (kept := ahead.next()) is not None:
+                            _prepare_ahead(settings, queue, ahead, kept, turn, say)
+            if waits:
+                if waits != waited:
+                    say(f"Waiting: {waits} is running.")
                 sleep(_AGAIN_SECONDS)
-            waited = turn is None
+            waited = waits
+        if settings.quiet_hours.until() is None:
+            ahead.clean_up()  # What a killed run left, of a photo that is not prepared any more.
         for path in queue.strangers():
             raise RenderError(
                 f"{path} looks like a request for a RAW file and is none.",
                 hint="Delete it. systemd starts this command again for as long as it is there.",
             )
+
+
+def _set_aside_strange_wakes(queue: Queue, say: Callable[[str], None]) -> None:
+    try:
+        for path, target in queue.set_aside_strange_wakes():
+            say(
+                f"{path} was set aside as {target.name}: this release does not know it, and "
+                "systemd starts this command for as long as it is there."
+            )
+    except OSError as error:
+        raise RenderError(
+            f"Couldn't set aside a file that this release does not know "
+            f"({error.filename or queue.folder}: {error.strerror or error}).",
+            hint=f"Delete every .wake file in {queue.folder}. systemd starts this command again "
+            "for as long as an unknown one is there.",
+        ) from error
 
 
 def _something_to_do(settings: Settings, queue: Queue, ahead: Ahead) -> bool:
@@ -169,17 +196,17 @@ def _prepare_ahead(
                     _needed(catalogue, request)
                     raise
         finally:
-            ahead.clean_up()  # Before the note goes, which a killed run needs to know of it.
+            ahead.clean_up()
     except _NotNeededError:
         queue.done(request)
     except GaveWayError as reason:
         ahead.gave_way()
         say(f"{what}: stopped after {perf_counter() - began:.0f} s, because {reason}.")
     except Exception as error:
-        given_up = ahead.failed(error, _why(error))
+        left = ahead.failed(error, _why(error))
         if isinstance(error, ImageRollError | OSError):
-            left = "It is not tried again" if given_up else "This work goes on later"
-            say(f"error: {what}: {error} {left}.")
+            if left is not None:
+                say(f"error: {what}: {error} {left}")
         else:
             _logger.exception("An unexpected error while preparing %s", what)
     else:
@@ -196,22 +223,36 @@ def _prepare(
     watch: Progress | None = None,
 ) -> tuple[str, str]:
     """Make the render and the reduced picture with what was measured, each unless it is there.
-    The file's name, and what a person who reads the log should know beside it."""
+    The file's name, and what a person who reads the log should know beside it.
+
+    ``watch`` is for a photo that nobody waits for. Its render goes into a folder of its own, and
+    one that is in the roll's folder is only read: a person may have made it.
+    """
     record = _needed(catalogue, request)
     target = reduced_file(settings, request.roll, request.sha256)
     shot = catalogue.get_shot(record.shot_id)
     beside = camera_picture(settings, request.roll, shot, catalogue.list_files(shot_id=shot.id))
     camera = None if beside is None else beside.preview
     if size_of(target) is None or measured_with(target, camera) is None:
-        render = render_one(settings, catalogue, request.roll, record, turn=turn, progress=watch)
+        make = partial(
+            render_one,
+            settings,
+            catalogue,
+            request.roll,
+            record,
+            turn=turn,
+            progress=watch,
+            cache_folder=None if watch is None else AHEAD,
+        )
+        there = None if watch is None else finished_render(settings, request.roll, request.sha256)
+        render = there or make()
         try:
             write_reduced_apart(render, target, camera)
         except ExportError:
             # A render of an earlier day can be damaged. It is made again, once.
-            render.unlink(missing_ok=True)
-            render = render_one(
-                settings, catalogue, request.roll, record, turn=turn, progress=watch
-            )
+            if render != there:
+                render.unlink(missing_ok=True)
+            render = make()
             try:
                 write_reduced_apart(render, target, camera)
             except ExportError as error:

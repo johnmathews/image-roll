@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
+import signal
+import subprocess
+import sys
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -25,8 +29,12 @@ from image_roll.catalogue.models import (
     ShotShape,
 )
 from image_roll.catalogue.store import Catalogue
+from image_roll.cli import build_parser
 from image_roll.config import Settings
+from image_roll.errors import ImageRollError
 from image_roll.heavy_work import analysis_turn
+from image_roll.progress.record import Phase, RunKind
+from image_roll.progress.writer import ProgressWriter
 from image_roll.promote.promote import promote_roll
 from image_roll.quiet_hours import QuietHours
 from image_roll.render import ahead as ahead_module
@@ -49,6 +57,7 @@ from tests.render.stub import StubEngine
 ROLL = "2026-12-01_test_01"
 #: Read before a fixture sets it to 0 for the tests.
 MARGIN = ahead_module.ROOM_FOR_A_CARD
+MARGIN_BESIDE = ahead_module.ROOM_BESIDE_THE_CATALOGUE
 
 
 @pytest.fixture(autouse=True)
@@ -135,7 +144,15 @@ def left(queue: Queue) -> set[str]:
 
 
 def renders(settings: Settings) -> list[str]:
+    """Those that are half made too."""
     return [path.name for path in settings.previews.rglob("*.tif")]
+
+
+def command(settings: Settings, *arguments: str) -> int:
+    """What a person types."""
+    args = build_parser().parse_args(list(arguments))
+    code: int = args.handler(args, settings)
+    return code
 
 
 class Working:
@@ -495,7 +512,7 @@ def test_an_original_that_is_missing_holds_up_no_other_and_is_tried_once_it_is_b
 
 
 @pytest.mark.parametrize("what", ["darktable", "room", "room beside the catalogue"])
-def test_what_would_stop_any_photo_gives_up_none(
+def test_what_would_stop_any_photo_gives_up_none_and_is_said_once(
     settings: Settings,
     catalogue: Catalogue,
     stub: StubEngine,
@@ -504,24 +521,31 @@ def test_what_would_stop_any_photo_gives_up_none(
     what: str,
 ) -> None:
     roll = raws(settings, catalogue, 2)
-    for _ in range(STARTS_AT_MOST + 1):
-        keep(settings, catalogue, roll)
-        with monkeypatch.context() as patched:
-            broken = settings
-            if what == "darktable":
-                broken = replace(settings, darktable_cli="/nowhere/darktable-cli")
-            else:
-                usage = shutil.disk_usage("/")._replace(free=50 * 1000**3)
-                patched.setattr(shutil, "disk_usage", lambda path, usage=usage: usage)
-                margin = "ROOM_FOR_A_CARD" if what == "room" else "ROOM_BESIDE_THE_CATALOGUE"
-                patched.setattr(ahead_module, margin, 60 * 1000**3)
-            said = run(broken)
-            # One look and one line, not one for each photo.
-            assert len(said) == 1 and "goes on later" in said[0]
-        assert left(queue) == set() and stub.calls == []
+    broken = settings
+    with monkeypatch.context() as patched:
+        if what == "darktable":
+            broken = replace(settings, darktable_cli="/nowhere/darktable-cli")
+        else:
+            usage = shutil.disk_usage("/")._replace(free=50 * 1000**3)
+            patched.setattr(shutil, "disk_usage", lambda path, usage=usage: usage)
+            margin = "ROOM_FOR_A_CARD" if what == "room" else "ROOM_BESIDE_THE_CATALOGUE"
+            patched.setattr(ahead_module, margin, 60 * 1000**3)
+        keep(broken, catalogue, roll)
+        said = run(broken)
+        # One look and one line, not one for each photo.
+        assert len(said) == 1 and "goes on later" in said[0]
+        for _ in range(STARTS_AT_MOST + 1):
+            keep(broken, catalogue, roll)
+            assert not queue.is_woken(WAKE_AHEAD)  # The next keep starts no service.
+            # The upload's timer looks again, and starts it when there is room.
+            assert wake_if_due(broken) is (what == "darktable")
+            assert run(broken) == []
+        assert notes(queue) == [] and stub.calls == []
     assert wake_if_due(settings)
     run(settings)
-    assert roll.ready(settings) == [0, 1]
+    assert roll.ready(settings) == [0, 1] and left(queue) == set()
+    keep(settings, catalogue, raws(settings, catalogue, 1, "2026-12-02_test_01"))
+    assert queue.is_woken(WAKE_AHEAD)
 
 
 def test_the_room_for_a_card_keeps_no_person_waiting(
@@ -538,8 +562,37 @@ def test_the_room_for_a_card_keeps_no_person_waiting(
     assert roll.ready(settings) == [1] and "for the next card" in said[1]
 
 
-def test_the_margin_holds_a_card() -> None:
-    assert MARGIN > 64 * 1000**3
+@pytest.mark.parametrize(
+    ("dataset", "catalogues", "prepared"),
+    [(99, 500, False), (101, 3, True), (500, 1, False)],
+)
+def test_100_gb_stay_free_where_the_rolls_are_and_2_beside_the_catalogue(
+    settings: Settings,
+    catalogue: Catalogue,
+    monkeypatch: pytest.MonkeyPatch,
+    dataset: int,
+    catalogues: int,
+    prepared: bool,
+) -> None:
+    """Two disks. The message has the same figures."""
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    monkeypatch.setattr(ahead_module, "ROOM_FOR_A_CARD", MARGIN)
+    monkeypatch.setattr(ahead_module, "ROOM_BESIDE_THE_CATALOGUE", MARGIN_BESIDE)
+    usage = shutil.disk_usage("/")
+
+    def disk_usage(path: Path) -> Any:
+        free = dataset if Path(path).is_relative_to(settings.previews) else catalogues
+        return usage._replace(free=free * 1000**3)
+
+    monkeypatch.setattr(shutil, "disk_usage", disk_usage)
+    said = run(settings)
+    assert (roll.ready(settings) == [0]) is prepared
+    if dataset < 100:
+        assert "99 GB free" in said[0] and "leaves 100 GB for the next card" in said[0]
+    if catalogues < 2:
+        assert "1 GB free" in said[0] and "leaves 2 GB for the catalogue" in said[0]
+        assert "card" not in said[0]
 
 
 @pytest.mark.parametrize(
@@ -638,7 +691,8 @@ def test_without_a_note_no_photo_is_started(
 
     monkeypatch.setattr(Queue, "_write", full)
     assert len(run(settings)) == 1
-    assert stub.calls == [] and left(queue) == set()
+    # It says once that the disk is full.
+    assert stub.calls == [] and left(queue) == {"ahead.paused"}
 
 
 # --- a kill, a restart, a mount that is away ------------------------------------------------------
@@ -868,11 +922,361 @@ def test_a_photo_that_cannot_be_given_up_ends_the_run(
     stub.goes("nothing")
     real = Queue.note
 
-    def note(queue: Queue, name: str, content: dict[str, object] | None) -> None:
+    def note(queue: Queue, name: str, content: dict[str, object] | None, **more: Any) -> None:
         if content is not None and content.get("given_up"):
             raise OSError(28, "No space left on device")
-        real(queue, name, content)
+        real(queue, name, content, **more)
 
     monkeypatch.setattr(Queue, "note", note)
     run(settings)
     assert rendered(stub, roll) == [0]
+
+
+# --- the review's findings ------------------------------------------------------------------------
+
+
+def test_a_render_that_a_person_made_after_a_kill_stays(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine, queue: Queue
+) -> None:
+    """The note of the killed run is older than the render."""
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    kill_at(settings, "ahead", f"after {AHEAD}:Ahead.start")
+    render_roll(settings, catalogue, ROLL)
+    run(settings)
+    assert roll.ready(settings) == [0] and len(stub.calls) == 1
+    assert renders(settings) == [render_file(settings, ROLL, roll.sha256s[0]).name]
+    assert left(queue) == set()
+
+
+def test_a_render_that_a_person_made_stays_when_it_is_damaged(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """This work makes one of its own, and leaves the other to them."""
+    roll = raws(settings, catalogue, 1)
+    render_roll(settings, catalogue, ROLL)
+    theirs = render_file(settings, ROLL, roll.sha256s[0])
+    content = bytearray(theirs.read_bytes())
+    middle = len(content) // 2  # Its header and its length are right.
+    content[middle : middle + 2000] = b"\xff" * 2000
+    theirs.write_bytes(content)
+    keep(settings, catalogue, roll)
+    run(settings)
+    assert roll.ready(settings) == [0] and len(stub.calls) == 2
+    assert theirs.read_bytes() == content and renders(settings) == [theirs.name]
+
+
+@pytest.mark.parametrize("how", ["approved", "removed"])
+def test_no_note_outlives_a_roll_that_goes_before_its_photo_gives_way(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine, queue: Queue, how: str
+) -> None:
+    """The photo had a note already, of a run that was killed."""
+    roll = raws(settings, catalogue, 1)
+    other = raws(settings, catalogue, 1, "2026-11-02_test_01")
+    keep(settings, catalogue, roll)
+    kill_at(settings, "ahead", f"after {AHEAD}:Ahead.start")
+    stub.goes("held", roll.sha256s[0])
+    working = Working(settings)
+    stub.wait_until_held()
+    if how == "approved":
+        promote_roll(catalogue, settings, ROLL)
+    else:
+        remove_roll(catalogue, settings, ROLL)
+    queue.ask(other.roll.name, other.sha256s[0])
+    assert "stopped" in working.ends()[0]
+    assert left(queue) == set() and other.ready(settings) == [0]
+
+
+def test_no_note_outlives_a_roll_that_goes_as_its_photo_fails(
+    settings: Settings,
+    catalogue: Catalogue,
+    stub: StubEngine,
+    queue: Queue,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    stub.goes("nothing")
+    real = Ahead.failed
+
+    def failed(ahead: Ahead, *args: Any) -> Any:
+        remove_roll(catalogue, settings, ROLL)
+        return real(ahead, *args)
+
+    monkeypatch.setattr(Ahead, "failed", failed)
+    run(settings)
+    assert left(queue) == set()
+
+
+def test_a_render_that_a_person_starts_stops_the_kept_photo_and_runs(
+    settings: Settings,
+    catalogue: Catalogue,
+    stub: StubEngine,
+    queue: Queue,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    roll = raws(settings, catalogue, 2)
+    by_hand = raws(settings, catalogue, 1, "2026-11-02_test_01")
+    keep(settings, catalogue, roll)
+    stub.goes("held", roll.sha256s[0])  # For ever: only a stop ends it.
+    working = Working(settings)
+    stub.wait_until_held()
+    stub.goes("well", roll.sha256s[0])
+    began = monotonic()
+    assert command(settings, "render", by_hand.roll.name) == 0
+    assert monotonic() - began < 10
+    assert stub.calls[1]["raw_sha256"] == by_hand.sha256s[0]
+    said = working.ends()
+    assert "a person started a render" in said[0]
+    assert roll.ready(settings) == [0, 1] and left(queue) == set()
+
+
+def test_a_render_that_a_person_starts_waits_for_a_kept_photo_that_is_opened(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine, queue: Queue
+) -> None:
+    roll = raws(settings, catalogue, 1)
+    by_hand = raws(settings, catalogue, 1, "2026-11-02_test_01")
+    keep(settings, catalogue, roll)
+    stub.goes("waits", roll.sha256s[0])
+    working = Working(settings)
+    stub.wait_until_held()
+    queue.ask(ROLL, roll.sha256s[0])
+    later = threading.Timer(4, stub.let_go)  # Longer than it takes to stop a photo.
+    later.start()
+    assert command(settings, "render", by_hand.roll.name) == 0
+    working.ends()
+    calls = [call["raw_sha256"] for call in stub.calls]
+    assert calls == [*roll.sha256s, *by_hand.sha256s]
+
+
+def test_the_preset_check_stops_the_kept_photo_too(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine
+) -> None:
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    stub.goes("held")
+    working = Working(settings)
+    stub.wait_until_held()
+    stub.goes("well")
+    with pytest.raises(ImageRollError) as caught:
+        command(settings, "presets", "check")
+    # It had its turn: what it misses is a folder of presets.
+    assert "Couldn't start" not in caught.value.message and "presets" in caught.value.message
+    assert "a person started a render" in working.ends()[0]
+
+
+def ingest_of(settings: Settings) -> ProgressWriter:
+    return ProgressWriter(settings.progress_dir, RunKind.INGEST, source_path=Path("/card"))
+
+
+def test_an_ingest_stops_the_photo_under_way_and_the_rest_waits_for_it(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine, queue: Queue
+) -> None:
+    roll = raws(settings, catalogue, 3)
+    keep(settings, catalogue, roll, 0, 1)
+    stub.goes("held", roll.sha256s[0])
+    working = Working(settings)
+    stub.wait_until_held()
+    stub.goes("well", roll.sha256s[0])
+    ingest = ingest_of(settings)
+    ingest.start(Phase.COPYING)
+    until(lambda: len(working.said) == 2)
+    assert "a card is copied" in working.said[0]
+    assert working.said[1] == "Waiting: an ingest is running."
+    assert notes(queue) == []
+    # Whoever opens a photo waits for no card.
+    queue.ask(ROLL, roll.sha256s[2])
+    until(lambda: roll.ready(settings) == [2])
+    ingest.finish()
+    working.ends()
+    assert rendered(stub, roll) == [0, 2, 0, 1] and left(queue) == set()
+
+
+def test_an_ingest_that_was_killed_holds_nothing_up(
+    settings: Settings, catalogue: Catalogue
+) -> None:
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    then = datetime.now(UTC) - timedelta(minutes=2)
+    ProgressWriter(settings.progress_dir, RunKind.RENDER).start(Phase.RENDERING)
+    ProgressWriter(settings.progress_dir, RunKind.INGEST, clock=lambda: then).start(Phase.COPYING)
+    assert len(list(settings.progress_dir.iterdir())) == 2
+    (settings.progress_dir / "damaged.json").write_bytes(b"{")
+    run(settings)
+    assert roll.ready(settings) == [0]
+
+
+def test_a_changed_file_of_the_same_size_is_tried_again(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine, queue: Queue
+) -> None:
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    path = roll.path(settings, 0)
+    good = path.read_bytes()
+    path.chmod(0o644)
+    path.write_bytes(bytes(len(good)))
+    run(settings)
+    assert len(notes(queue)) == 1 and stub.calls == [] and not wake_if_due(settings)
+    path.write_bytes(good)
+    assert wake_if_due(settings)
+    run(settings)
+    assert roll.ready(settings) == [0]
+
+
+@pytest.mark.parametrize("odd", ["old.wake", "ahead.wake", "finished.wake", "dangling", "unknown"])
+def test_no_wake_that_is_none_starts_the_service_for_ever(
+    settings: Settings, catalogue: Catalogue, queue: Queue, odd: str
+) -> None:
+    """The path unit starts the service while there is a ``*.wake`` of any kind."""
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    said = run(settings)
+    if odd == "dangling":
+        (queue.folder / WAKE_AHEAD).symlink_to("/nowhere/at-all")
+    elif odd == "unknown":
+        (queue.folder / "gone.wake").symlink_to("/nowhere/at-all")
+    elif odd == "old.wake":
+        (queue.folder / odd).write_text("of a release")
+        (queue.folder / "old.wake.set-aside").write_text("of another day")
+    else:
+        (queue.folder / odd).mkdir()
+        (queue.folder / odd / "inside").touch()
+    said = run(settings)
+    assert not [name for name in left(queue) if name.endswith(".wake")]
+    if odd != "dangling":  # That one is a wake for all it says, and it is taken away.
+        assert len(said) == 1 and "set aside" in said[0]
+        assert [name for name in left(queue) if ".wake.set-aside" in name]
+    assert run(settings) == []
+
+
+def test_a_wake_that_cannot_be_set_aside_fails_the_run(
+    settings: Settings, catalogue: Catalogue, queue: Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """systemd starts it again after a pause then, and not at once."""
+    queue.wake(WAKE_AHEAD)
+    (queue.folder / "old.wake").touch()
+
+    def refused(path: Path, target: Path) -> None:
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(Path, "rename", refused)
+    with pytest.raises(RenderError, match=r"old\.wake"):
+        run(settings)
+
+
+def test_one_look_that_fails_stops_no_photo_and_gives_none_up(
+    settings: Settings,
+    catalogue: Catalogue,
+    stub: StubEngine,
+    queue: Queue,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    real, looks = Queue.someone_waits_for_another, []
+
+    def look(queue: Queue, name: str) -> bool:
+        looks.append(name)
+        if len(looks) == 1:
+            raise ImageRollError("Couldn't use the queue: too many open files")
+        return real(queue, name)
+
+    monkeypatch.setattr(Queue, "someone_waits_for_another", look)
+    run(settings)
+    assert looks and roll.ready(settings) == [0] and len(stub.calls) == 1
+    assert left(queue) == set()
+
+
+def test_a_note_that_cannot_be_locked_gives_no_photo_up(
+    settings: Settings, catalogue: Catalogue, queue: Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+
+    def cannot(queue: Queue, *args: Any, **more: Any) -> None:
+        raise ImageRollError("Couldn't use the queue: too many open files")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Queue, "note", cannot)
+        assert "goes on later" in run(settings)[0]
+    assert wake_if_due(settings)
+    run(settings)
+    assert roll.ready(settings) == [0]
+
+
+@pytest.mark.parametrize("what", ["the quiet hours", "an analysis", "another photo"])
+def test_once_a_person_waits_for_it_nothing_stops_the_photo_under_way(
+    settings: Settings,
+    catalogue: Catalogue,
+    stub: StubEngine,
+    queue: Queue,
+    monkeypatch: pytest.MonkeyPatch,
+    what: str,
+) -> None:
+    """It would start over, and they would wait twice as long."""
+    roll = raws(settings, catalogue, 2)
+    keep(settings, catalogue, roll, 0)
+    clock = [datetime(2026, 12, 26, 22, 59, 50, tzinfo=UTC)]
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> Any:
+            return clock[0]
+
+    monkeypatch.setattr(ahead_module, "datetime", Clock)
+    stub.goes("waits", roll.sha256s[0])
+    hours = QuietHours.read("00:00-09:00", "Europe/Amsterdam")
+    working = Working(replace(settings, quiet_hours=hours))
+    stub.wait_until_held()
+    queue.ask(ROLL, roll.sha256s[0])
+    analysis = threading.Thread(target=lambda: _analyse(settings), daemon=True)
+    if what == "the quiet hours":
+        clock[0] += timedelta(seconds=10)
+    elif what == "an analysis":
+        analysis.start()
+    else:
+        queue.ask(ROLL, roll.sha256s[1])
+    sleep(2.5)
+    stub.let_go()
+    working.ends()
+    if what == "an analysis":
+        analysis.join(30)
+    assert rendered(stub, roll) == ([0, 1] if what == "another photo" else [0])
+    assert 0 in roll.ready(settings) and left(queue) == set()
+
+
+def _analyse(settings: Settings) -> None:
+    with analysis_turn(settings, longest_wait=30):
+        pass
+
+
+def test_a_render_that_is_half_made_goes_with_the_next_run(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine, queue: Queue
+) -> None:
+    """As ``systemctl stop`` leaves it: SIGTERM ends Python where it is."""
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    stub.goes("held")
+    program = (
+        "from image_roll.config import Settings\n"
+        "from image_roll.render import ahead\n"
+        "from image_roll.render.worker import work_off\n"
+        "ahead.ROOM_FOR_A_CARD = ahead.ROOM_BESIDE_THE_CATALOGUE = 0\n"
+        "work_off(Settings.from_env())"
+    )
+    environment = {
+        "IMAGE_ROLL_PHOTOS_ROOT": str(settings.photos_root),
+        "IMAGE_ROLL_CATALOGUE_DB": str(settings.catalogue_db),
+        "IMAGE_ROLL_DARKTABLE_CLI": settings.darktable_cli,
+        "IMAGE_ROLL_EXIFTOOL": settings.exiftool,
+        "IMAGE_ROLL_QUIET_HOURS": "none",
+    }
+    child = subprocess.Popen([sys.executable, "-c", program], env={**os.environ, **environment})
+    stub.wait_until_held()
+    child.send_signal(signal.SIGTERM)
+    assert child.wait(30) == -signal.SIGTERM
+    # The keep is taken back meanwhile, so no render of the same photo clears it.
+    catalogue.set_decision(roll.shots[0], Decision.UNDECIDED, actor="test")
+    assert queue.is_woken(WAKE_AHEAD)
+    run(settings)
+    assert renders(settings) == []

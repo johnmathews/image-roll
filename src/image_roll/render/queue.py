@@ -47,6 +47,13 @@ STARTED_AHEAD = ".ahead"
 WAKE = "finished.wake"
 #: The file that says the same of the kept photos to prepare ahead of time.
 WAKE_AHEAD = "ahead.wake"
+#: Both, and what every such file ends in for the path unit.
+_WAKES = (WAKE, WAKE_AHEAD)
+_WAKE = ".wake"
+#: What is put behind the name of a ``*.wake`` that this command does not know.
+SET_ASIDE = ".set-aside"
+#: The file that says that the kept photos wait for room or for a program, and for which.
+PAUSED = "ahead.paused"
 _ENTRY = re.compile(r"(?P<sha256>[0-9a-f]{64})\.(?P<roll>.+)(?P<kind>\.request|\.failed|\.ahead)")
 
 #: How often a request is started. A run that is killed starts it again, and a photo that takes
@@ -228,11 +235,28 @@ class Queue:
             os.close(descriptor)
 
     def is_woken(self, which: str = WAKE) -> bool:
-        return (self.folder / which).exists()
+        # A link that leads nowhere starts the service too.
+        return os.path.lexists(self.folder / which)
 
     def rest(self, which: str = WAKE) -> None:
         """Take the wake away. With it there, systemd would start the command again at once."""
         (self.folder / which).unlink(missing_ok=True)
+
+    def set_aside_strange_wakes(self) -> list[tuple[Path, Path]]:
+        """Rename each ``*.wake`` that is no file of :meth:`wake`: of another release, or a hand's.
+        With it there, systemd would start the command again at once, for ever. From where to
+        where. Raises ``OSError`` when one can't be renamed."""
+        moved: list[tuple[Path, Path]] = []
+        for path in sorted(self.folder.glob(f"*{_WAKE}")):
+            if path.name in _WAKES and (path.is_symlink() or not path.is_dir()):
+                continue
+            target, number = path.with_name(path.name + SET_ASIDE), 1
+            while os.path.lexists(target):
+                number += 1
+                target = path.with_name(f"{path.name}{SET_ASIDE}-{number}")
+            path.rename(target)
+            moved.append((path, target))
+        return moved
 
     def says_it_is_on(self, name: str) -> None:
         """Tell what the run is on, for :meth:`working_on`. Empty for nothing."""
@@ -246,6 +270,10 @@ class Queue:
         """Whether a RAW file is asked for that is not the one with this name."""
         with self._locked():
             return any(request.name != name for request in self._requests())
+
+    def is_asked_for(self, name: str) -> bool:
+        """Whether somebody waits for the RAW file with this name."""
+        return (self.folder / (name + REQUEST)).exists()
 
     def strangers(self) -> list[Path]:
         """What looks like a request to systemd and is none. A person put it there."""
@@ -291,13 +319,34 @@ class Queue:
                 found[path.name.removesuffix(STARTED_AHEAD)] = self._read(path)
         return found
 
-    def note(self, name: str, content: dict[str, object] | None) -> None:
-        """Keep the note of a photo in place of the one before, or take it away."""
+    def note(
+        self, name: str, content: dict[str, object] | None, *, only_in_place: bool = False
+    ) -> None:
+        """Keep the note of a photo in place of the one before, or take it away.
+
+        With ``only_in_place`` nothing is written when there is none any more: :meth:`forget`
+        took it away with its roll, and nothing would take this one."""
+        path = self.folder / (name + STARTED_AHEAD)
         with self._locked():
             if content is None:
-                (self.folder / (name + STARTED_AHEAD)).unlink(missing_ok=True)
-            else:
-                self._write(name + STARTED_AHEAD, content)
+                path.unlink(missing_ok=True)
+            elif not only_in_place or path.exists():
+                self._write(path.name, content)
+
+    def pause(self, why: Why) -> bool:
+        """Keep that nothing can be prepared ahead of time. Whether that is news."""
+        with contextlib.suppress(OSError):
+            if self._read(self.folder / PAUSED).get("why") == why.value:
+                return False
+        with contextlib.suppress(OSError):  # A full disk. It is told again then.
+            self._write(PAUSED, {"why": why.value})
+        return True
+
+    def is_paused(self) -> bool:
+        return (self.folder / PAUSED).exists()
+
+    def resume(self) -> None:
+        (self.folder / PAUSED).unlink(missing_ok=True)
 
     def fail(self, request: Request, why: Why) -> None:
         """Keep why the RAW file could not be prepared, until somebody asks again."""

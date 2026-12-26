@@ -16,7 +16,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import shutil
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from time import time
@@ -26,26 +26,36 @@ from image_roll.catalogue.models import FileKind, ShotShape
 from image_roll.catalogue.store import Catalogue, KeptRaw, UnknownShotError
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
-from image_roll.heavy_work import analysis_wants_it
+from image_roll.heavy_work import analysis_wants_it, render_wants_it
 from image_roll.originals import locate_original
-from image_roll.preview_cache import drop_some
+from image_roll.preview_cache import drop_roll
+from image_roll.progress.reader import ingest_under_way
 from image_roll.progress.writer import Progress
 from image_roll.render.camera import camera_picture
-from image_roll.render.errors import FileNotRenderedError, NoRoomError, Why
+from image_roll.render.errors import (
+    FileNotRenderedError,
+    NoRoomError,
+    RenderError,
+    Why,
+    why_the_disk,
+)
 from image_roll.render.queue import STARTS_AT_MOST, WAKE_AHEAD, Queue
 from image_roll.render.recipe import RECIPE
 from image_roll.render.reduced import measured_with, reduced_file, size_of
-from image_roll.render.run import AREA, ROOM_BESIDE_THE_COPY, ROOM_FOR_A_RENDER, render_file
+from image_roll.render.run import AHEAD
 
-#: What this work leaves free where the rolls are: a full card of 64 GB, its previews, and more.
+#: With less than this free where the rolls are, no photo is started: a full card of 64 GB, its
+#: previews, and more.
 ROOM_FOR_A_CARD = 100 * 1000**3
-#: What it leaves free beside the catalogue, on top of what a render leaves there.
-ROOM_BESIDE_THE_CATALOGUE = 1024**3
+#: The same for the disk of the catalogue. A render that a person waits for needs 1 GB there.
+ROOM_BESIDE_THE_CATALOGUE = 2 * 1000**3
 
 #: Shots of these shapes have no RAW file (``image_roll.catalogue.shots``).
 _WITHOUT_RAW = frozenset({ShotShape.RENDERED, ShotShape.VIDEO, ShotShape.OTHER})
 #: What would have stopped any other photo too, so it is no try of this one.
 _NOT_THE_PHOTO = frozenset({Why.NO_ROOM, Why.PROGRAM})
+
+_LATER = "This work goes on later."
 
 _logger = logging.getLogger("image_roll.render")
 
@@ -67,8 +77,9 @@ def wake_for(settings: Settings, catalogue: Catalogue, shot_ids: Iterable[int]) 
     queue = Queue(settings)
     try:
         # The command takes the file away before it looks for the last time. So with the file
-        # there it has yet to look, and finds this keep.
-        if queue.is_woken(WAKE_AHEAD):
+        # there it has yet to look, and finds this keep. While the work is paused, the upload's
+        # timer looks whether it can go on: a run for each keep would find what the last one did.
+        if queue.is_woken(WAKE_AHEAD) or queue.is_paused():
             return
         if any(catalogue.get_shot(shot_id).shape not in _WITHOUT_RAW for shot_id in shot_ids):
             queue.wake(WAKE_AHEAD)
@@ -81,7 +92,10 @@ def wake_if_due(settings: Settings) -> bool:
     whose timer runs outside the quiet hours: it picks up what a night, a full disk or a lost wake
     left."""
     queue = Queue(settings)
-    if queue.is_woken(WAKE_AHEAD) or Ahead(settings, queue).next() is None:
+    ahead = Ahead(settings, queue)
+    if queue.is_woken(WAKE_AHEAD) or ahead.next() is None:
+        return False
+    if queue.is_paused() and not ahead.has_room():
         return False
     queue.wake(WAKE_AHEAD)
     return True
@@ -104,13 +118,36 @@ class _Watch(Progress):
         self._settings, self._queue, self._name = settings, queue, name
 
     def tick(self) -> None:
-        # Asked for itself, the photo goes on: that is the fastest way to it.
-        if self._queue.someone_waits_for_another(self._name):
-            raise GaveWayError("someone opened another photo")
-        if analysis_wants_it(self._settings):
-            raise GaveWayError("an analysis is waiting")
-        if self._settings.quiet_hours.until(datetime.now(UTC)) is not None:
-            raise GaveWayError("the quiet hours have begun")
+        settings, queue = self._settings, self._queue
+        # Once somebody waits for this one, it is as good as asked for, and those are not stopped.
+        if self._holds(lambda: queue.is_asked_for(self._name)):
+            return
+        first: tuple[tuple[str, Callable[[], bool]], ...] = (
+            ("someone opened another photo", lambda: queue.someone_waits_for_another(self._name)),
+            ("an analysis is waiting", lambda: analysis_wants_it(settings)),
+            ("a person started a render", lambda: render_wants_it(settings)),
+            ("a card is copied", lambda: ingest_is_on(settings)),
+            (
+                "the quiet hours have begun",
+                lambda: settings.quiet_hours.until(datetime.now(UTC)) is not None,
+            ),
+        )
+        for reason, goes_first in first:
+            if self._holds(goes_first):
+                raise GaveWayError(reason)
+
+    @staticmethod
+    def _holds(question: Callable[[], bool]) -> bool:
+        """The answer. A look that fails is no fault of the photo, and the next one is near."""
+        try:
+            return question()
+        except (ImageRollError, OSError):
+            return False
+
+
+def ingest_is_on(settings: Settings) -> bool:
+    """Whether a card is copied. It wants the disk of the dataset for itself."""
+    return ingest_under_way(settings.progress_dir, datetime.now(UTC))
 
 
 class Ahead:
@@ -152,7 +189,6 @@ class Ahead:
                     continue  # Its roll was removed since the list was read.
                 if ready:
                     if note is not None:  # Of a run that was killed at its very end.
-                        self._drop_render(kept, note)
                         self._queue.note(name, None)
                     self._settled.add(name)
                 elif note is None or not self._is_about(note, catalogue, kept):
@@ -167,7 +203,8 @@ class Ahead:
         """Note that this photo is started. Gives what stops it for something that goes first.
 
         Raises :class:`~image_roll.render.errors.NoRoomError` when that would take the room of a
-        card, and ``OSError`` when the note can't be written: without it, a photo that takes the
+        card, and :class:`~image_roll.render.errors.RenderError` when the note can't be written.
+        Without it, a photo that takes the
         command down with it would be started for ever.
         """
         settings, name = self._settings, _name(kept)
@@ -178,14 +215,22 @@ class Ahead:
             fresh: _Note = {
                 "recipe": RECIPE.identity,
                 "original": self._original(catalogue, kept),
-                "render_was_there": render_file(settings, kept.roll, kept.sha256).is_file(),
                 "starts": 0,
             }
         now = {**fresh, **(note or {})}
         now |= {"starts": _number(now["starts"]) + 1, "at": time()}
         self._started = _Started(kept, note, now)
         self._check_room()
-        self._queue.note(name, now)
+        try:
+            self._queue.note(name, now)
+        except ImageRollError as error:
+            raise RenderError(error.message, hint=error.hint, why=Why.DISK) from error
+        except OSError as error:
+            raise RenderError(
+                f"No photo is prepared ahead of time: the server could not write to its queue "
+                f"{self._queue.folder} ({error.strerror or error}).",
+                why=why_the_disk(error),
+            ) from error
         self._queue.says_it_is_on(name)
         return _Watch(settings, self._queue, name)
 
@@ -199,43 +244,57 @@ class Ahead:
             if not self._is_ready(catalogue, self._started.kept):
                 raise FileNotRenderedError("its reduced picture does not read back")
         self._settled.add(_name(self._started.kept))
+        self._queue.resume()
 
     def clean_up(self) -> None:
-        """Remove the render of the photo that was started, unless it was there before: it takes
-        200 MB, twelve times what the Edit view needs of it."""
-        if self._started is not None:
-            self._drop_render(self._started.kept, self._started.note)
+        """Remove the renders of this work, also one that a killed run left whole or half made. One
+        takes 200 MB, twelve times what the Edit view needs of it."""
+        for left in drop_roll(self._settings, AHEAD).left:
+            _logger.warning("a render stays: %s: %s", left.path, left.reason)
 
     def gave_way(self) -> None:
         """The photo was stopped. It was no try, and its turn comes again."""
         if self._started is not None:
-            self._queue.note(_name(self._started.kept), self._started.before)
+            name, before = _name(self._started.kept), self._started.before
+            self._queue.note(name, before, only_in_place=True)
             self._queue.says_it_is_on("")
 
-    def failed(self, error: Exception, why: Why) -> bool:
-        """Keep that the photo failed. Whether it is given up, until its original or the recipe is
-        another one. Otherwise the fault is not the photo's, and nothing else is prepared ahead of
-        time in this run."""
+    def failed(self, error: Exception, why: Why) -> str | None:
+        """Keep that the photo failed. What becomes of it, for the log, or ``None`` when an earlier
+        run has told the same.
+
+        A photo is given up until its original or the recipe is another one. When the fault is not
+        the photo's, nothing else is prepared ahead of time in this run."""
         started = self._started
-        given_up = False
         if started is None or why in _NOT_THE_PHOTO:
             self._over = True
-            with contextlib.suppress(OSError):
+            with contextlib.suppress(ImageRollError, OSError):
                 self.gave_way()
-            return False
+            return _LATER if self._queue.pause(why) else None
+        left = _LATER
         name = _name(started.kept)
         if isinstance(error, CatalogueError) or (why is Why.DISK and not self._is_missing()):
             # The disk, most likely. The note stays, so another photo comes first next time.
             self._over = True
         else:
-            given_up = True
+            left = "It is not tried again."
             self._settled.add(name)
             try:
-                self._queue.note(name, {**started.note, "given_up": True})
-            except OSError:  # It is started again by the next run, three times at most.
+                self._queue.note(name, {**started.note, "given_up": True}, only_in_place=True)
+            except (
+                ImageRollError,
+                OSError,
+            ):  # It is started again by the next run, three times at most.
                 self._over = True
         self._queue.says_it_is_on("")
-        return given_up
+        return left
+
+    def has_room(self) -> bool:
+        try:
+            self._check_room()
+        except (NoRoomError, OSError):
+            return False
+        return True
 
     # ---------------------------------------------------------------------------------------
 
@@ -274,31 +333,18 @@ class Ahead:
 
     def _check_room(self) -> None:
         settings = self._settings
-        for folder, needed in (
-            (settings.previews, ROOM_FOR_A_RENDER + ROOM_FOR_A_CARD),
-            (settings.catalogue_db.parent, ROOM_BESIDE_THE_COPY + ROOM_BESIDE_THE_CATALOGUE),
+        for folder, needed, whom in (
+            (settings.previews, ROOM_FOR_A_CARD, "the next card"),
+            (settings.catalogue_db.parent, ROOM_BESIDE_THE_CATALOGUE, "the catalogue"),
         ):
             free = shutil.disk_usage(folder).free
             if free < needed:
                 raise NoRoomError(
                     f"No photo is prepared ahead of time: the disk of {folder} has "
                     f"{free / 1000**3:,.0f} GB free, and this work leaves "
-                    f"{needed / 1000**3:,.0f} GB for the next card. The Edit view works as before.",
+                    f"{needed / 1000**3:,.0f} GB for {whom}. The Edit view works as before.",
                     hint="Free some room. It goes on by itself.",
                 )
-
-    def _drop_render(self, kept: KeptRaw, note: _Note) -> None:
-        if note.get("render_was_there"):
-            return
-        mine = f"{kept.sha256}.{RECIPE.identity}."
-        drop_some(
-            self._settings,
-            AREA,
-            kept.roll,
-            kept.sha256,
-            lambda name: name.removeprefix(".").startswith(mine),
-            empty_folder=True,
-        )
 
 
 def _name(kept: KeptRaw) -> str:

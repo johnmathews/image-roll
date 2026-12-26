@@ -269,3 +269,44 @@ def test_a_look_at_the_lock_does_not_refuse_a_render_by_hand(settings: Settings)
         threading.Timer(0.02, lambda: fcntl.flock(looking, fcntl.LOCK_UN)).start()
         with render_turn(settings):
             pass
+
+
+def test_a_render_by_hand_waits_only_for_a_kept_photo_that_nobody_opened(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran, alive = threading.Event(), threading.Event()
+
+    def render() -> None:
+        with render_turn(settings, alive=alive.set):
+            ran.set()
+
+    monkeypatch.setattr(heavy_work, "_WHICH_PHOTO_SECONDS", 0.5)
+    with queue_turn(settings) as turn:
+        assert turn is not None and not heavy_work.render_wants_it(settings)
+        with heavy_work.ahead_turn(settings):
+            by_hand = started(render)
+            assert alive.wait(30)
+            sleep(1.2)
+            assert heavy_work.render_wants_it(settings) and not ran.is_set()
+        # The mark goes a moment before the turn does.
+        sleep(0.7)
+    with queue_turn(settings) as turn:
+        assert turn is None or ran.is_set()  # The queue does not slip in.
+    by_hand.join(30)
+    assert ran.is_set() and not heavy_work.render_wants_it(settings)
+
+
+def test_a_render_by_hand_does_not_wait_for_ever(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(heavy_work, "_WHICH_PHOTO_SECONDS", 0.1)
+    monkeypatch.setattr(heavy_work, "LONGEST_WAIT_FOR_A_KEPT_PHOTO_SECONDS", 0.6)
+    with (
+        queue_turn(settings),
+        heavy_work.ahead_turn(settings),
+        pytest.raises(BusyError, match="preparing a RAW file for the app"),
+        render_turn(settings),
+    ):
+        pass
+    with queue_turn(settings) as turn:
+        assert turn is not None

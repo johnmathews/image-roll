@@ -6,7 +6,7 @@ import fcntl
 import hashlib
 import shutil
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -836,7 +836,10 @@ def test_the_upload_sends_them_after_its_rolls_and_wakes_the_maker(
 
 
 def test_the_upload_has_the_kept_photos_prepared(
-    ready: Ready, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ready: Ready,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Its timer is what runs when the quiet hours end. What goes wrong there fails no upload."""
     queue = Queue(ready.settings)
@@ -847,12 +850,18 @@ def test_the_upload_has_the_kept_photos_prepared(
     assert upload(ready.settings, "--all-ready") == 0
     assert queue.is_woken(WAKE_AHEAD)
 
-    def cannot(settings: Settings) -> bool:
-        raise OSError(5, "Input/output error")
+    def cannot(error: Exception) -> Callable[[Settings], bool]:
+        def wake(settings: Settings) -> bool:
+            raise error
 
-    monkeypatch.setattr(upload_cli, "wake_if_due", cannot)
+        return wake
+
+    monkeypatch.setattr(upload_cli, "wake_if_due", cannot(OSError(5, "Input/output error")))
     assert upload(ready.settings, "--all-ready") == 0
     assert "kept photos are not prepared yet" in capsys.readouterr().err
+    monkeypatch.setattr(upload_cli, "wake_if_due", cannot(ZeroDivisionError("a mistake")))
+    assert upload(ready.settings, "--all-ready") == 0
+    assert "ZeroDivisionError" in caplog.text
 
 
 def ready_line(ready: Ready) -> str:
