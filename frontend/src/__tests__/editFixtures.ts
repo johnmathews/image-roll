@@ -87,6 +87,7 @@ export const RAW_READY = raw({
     place: { left: 0, top: 0, width: 1, height: 1 },
     looks: [look(null), look('Clean sky'), look('Warm evening', 20)],
     place_reason: null,
+    looks_problem: null,
   },
 })
 
