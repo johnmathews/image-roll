@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §4.5.1, §4.21 and §4.22, 2026-12-19 for the rest ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §4.5.1 and §4.21 to §4.23, 2026-12-19 for the rest ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -196,7 +196,7 @@ Every error has one shape, FastAPI's own validation errors included.
 | 429 | `login_busy` | eight logins or password changes already wait for the one being checked (§1.2) |
 | 500 | `operation_failed` | an expected failure with its own message and hint, for example a file missing from the inbox |
 | 500 | `internal_error` | anything unexpected. The body carries a reference and no detail. The server log holds the traceback under the same reference |
-| 503 | `dataset_not_ready` | the dataset has no catalogue yet. Run `image-roll init` |
+| 503 | `dataset_not_ready` | the dataset has no catalogue yet. Run `image-roll init`. Also when the disk does not say which photos are ready to edit (§4.23): the message names what it did not give |
 | 503 | `preset_check_unreadable` | the record of the last preset check is damaged. Run the check again (§4.19) |
 | 503 | `edited_picture_waiting` | the photo with its edit is not made yet, and others are made before it. Ask again after some seconds (§4.5.1) |
 | 503 | `luts_not_read` | the disk did not give the LUTs of the last preset check. Nothing was changed. Ask again: it is never taken for "no LUT" (§4.5.1, §4.20 to §4.22) |
@@ -230,6 +230,7 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `POST /api/tuning/preview` | ranks one roll with unsaved values and writes nothing |
 | `POST /api/rolls/{name}/approve` | promotes the roll to the outbox |
 | `POST /api/rolls/{name}/finished-photos/retry` | has the roll's failed finished photos tried again |
+| `GET /api/rolls/{name}/ready-to-edit` | how many of the roll's kept photos the Edit view opens at once |
 | `GET /api/progress` | the ingests and analyses running now or ended in the last 10 minutes |
 | `GET /api/account` | the user, where the password came from and when it was changed |
 | `POST /api/account/password` | changes the password and ends every other session |
@@ -1154,6 +1155,37 @@ An edited keeper gets one more photo in Immich after its roll is closed ([promot
 1. Each photo's event has the actor `web`. A second press finds nothing failed, changes nothing and answers `retried` 0.
 2. The app starts no render. It wakes the render queue's service, as opening Edit does. In the quiet hours it wakes nothing: the photos wait for their end. A photo that failed on its way to Immich goes with the next run of the upload, within 15 minutes.
 3. It works for a retired roll too. A name that no roll and no photo has is a 404, `unknown_roll`.
+
+### 4.23 `GET /api/rolls/{name}/ready-to-edit`
+
+The server prepares the RAW files of kept shots before anyone opens them ([render.md](render.md) §10.6). This says how far it is with a roll. It reads only: it starts nothing.
+
+```json
+{"ready": 12, "of": 17, "given_up": 1, "waits_until": null, "held_up_by": null}
+```
+
+| Field | Holds |
+| --- | --- |
+| `of` | how many shots marked keep have a RAW file |
+| `ready` | how many of those Edit opens at once: `GET /api/shots/{id}/raw` says `ready` (§4.21) |
+| `given_up` | how many are not ready, and are not tried again by the server itself. Opening one in Edit still asks for it. Once that made it ready, it counts in `ready` alone |
+| `waits_until` | when the quiet hours end, in the form of §4.22, while they last and a photo is left to prepare. Else `null` |
+| `held_up_by` | why no photo is prepared until a person does something, while one is left to prepare. Else `null` |
+
+What is left to prepare is `of` less `ready` and `given_up`.
+
+| `held_up_by` | Means |
+| --- | --- |
+| `no_room` | the work stopped for lack of room, or for a missing program, and there is too little room now. It goes on by itself once there is enough |
+| `program` | darktable or exiftool was missing, did not run or was another version when the server last tried. Once that is put right, this stays until the next photo is done: the server tries again within 15 minutes, outside the quiet hours |
+| `not_started` | the server asked for the work, and for two minutes no command has come to do it. The service is not installed, or does not start ([runbook.md](runbook.md) §7.9) |
+
+1. **The answer is `null`** when there is nothing to say: no kept shot has a RAW file, the roll is past review, or `IMAGE_ROLL_PREPARE_AHEAD=0` turned the work off. A name that no roll has is `404 unknown_roll`.
+2. **Ordinary waiting has no value of its own.** An analysis, a card or a photo that someone opens goes first for a while, and `held_up_by` stays `null`.
+3. **`waits_until` and `held_up_by` can both be set.** Then the end of the quiet hours alone changes nothing.
+4. **A photo on its third and last try counts in `given_up`** while it is prepared, and in `ready` if that works.
+5. **When to ask again.** The count goes up by itself only while a photo is left to prepare and both `waits_until` and `held_up_by` are `null`. A photo takes about a minute. In the quiet hours, ask once and then not before `waits_until`: each answer reads two small pieces of the dataset for every photo that is ready, and that can keep its disks awake.
+6. **A disk that does not answer** gives `503 dataset_not_ready`, never a count that is too low. A queue that can't be read is `500 operation_failed`.
 
 ## 5. How undo works
 

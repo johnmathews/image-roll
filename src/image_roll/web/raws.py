@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -33,7 +34,7 @@ from image_roll.lut.errors import LutError
 from image_roll.lut.own_change import NO_CHANGE
 from image_roll.presets.errors import LutsNotReadError
 from image_roll.presets.fitted import Luts
-from image_roll.preview_cache import REDUCED_RAWS, inside
+from image_roll.preview_cache import REDUCED_RAWS
 from image_roll.progress.reader import read_progress
 from image_roll.progress.record import RunKind
 from image_roll.render.camera import CameraPicture, camera_picture
@@ -41,7 +42,7 @@ from image_roll.render.errors import Why
 from image_roll.render.queue import Entry, Queue, Standing
 from image_roll.render.reasons import reason, why_unplaced
 from image_roll.render.recipe import RECIPE
-from image_roll.render.reduced import Measured, measured_file, measured_with, reduced_file, size_of
+from image_roll.render.reduced import Measured, Ready, ready_picture, reduced_file
 from image_roll.web.edits import fits, names_of
 from image_roll.web.errors import ApiError
 from image_roll.web.guard import require_json
@@ -72,14 +73,6 @@ class _Raw(NamedTuple):
     record: FileRecord
     #: The JPG or HEIC beside it.
     camera: CameraPicture | None
-
-
-class _Ready(NamedTuple):
-    """A RAW file that a page can work on."""
-
-    width: int
-    height: int
-    measured: Measured
 
 
 class _Nothing(BaseModel):
@@ -197,15 +190,12 @@ def _analysis(settings: Settings) -> Json | None:
     return None
 
 
-def _ready(settings: Settings, raw: _Raw) -> _Ready | None:
-    """The reduced picture's size and what was measured, when both are there and whole."""
-    path = reduced_file(settings, raw.roll.name, raw.record.sha256)
-    if not (inside(settings, path) and inside(settings, measured_file(path))):
-        return None
+def _ready(settings: Settings, raw: _Raw) -> Ready | None:
+    """What a page can work on. ``None`` too when the disk does not say: it is asked for then."""
     camera = None if raw.camera is None else raw.camera.preview
-    size = size_of(path)
-    measured = None if size is None else measured_with(path, camera)
-    return None if size is None or measured is None else _Ready(*size, measured)
+    with suppress(OSError):
+        return ready_picture(settings, raw.roll.name, raw.record.sha256, camera)
+    return None
 
 
 def _drawing(settings: Settings, catalogue: Catalogue, raw: _Raw, measured: Measured) -> Json:

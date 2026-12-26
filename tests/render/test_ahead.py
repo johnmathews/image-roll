@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import shutil
@@ -13,7 +14,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
-from time import monotonic, sleep
+from time import monotonic, sleep, time
 from typing import Any
 
 import pytest
@@ -32,7 +33,7 @@ from image_roll.catalogue.store import Catalogue
 from image_roll.cli import build_parser
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
-from image_roll.heavy_work import analysis_turn
+from image_roll.heavy_work import analysis_turn, render_turn
 from image_roll.progress.record import Phase, RunKind
 from image_roll.progress.writer import ProgressWriter
 from image_roll.promote.promote import promote_roll
@@ -41,9 +42,17 @@ from image_roll.render import ahead as ahead_module
 from image_roll.render import reduced as reduced_module
 from image_roll.render import run as run_module
 from image_roll.render import worker as worker_module
-from image_roll.render.ahead import Ahead, wake_for, wake_if_due
+from image_roll.render.ahead import Ahead, Count, wake_for, wake_if_due
 from image_roll.render.errors import FileNotRenderedError, RenderError, Why
-from image_roll.render.queue import STARTS_AT_MOST, WAKE_AHEAD, Entry, Queue, Standing
+from image_roll.render.queue import (
+    NOBODY_AT_WORK_SECONDS,
+    STARTS_AT_MOST,
+    WAKE,
+    WAKE_AHEAD,
+    Entry,
+    Queue,
+    Standing,
+)
 from image_roll.render.recipe import RECIPE
 from image_roll.render.reduced import measured_file, reduced_file, size_of
 from image_roll.render.run import render_file, render_roll
@@ -687,7 +696,7 @@ def test_a_picture_that_never_reads_back_is_not_made_for_ever(
 ) -> None:
     roll = raws(settings, catalogue, 1)
     keep(settings, catalogue, roll)
-    monkeypatch.setattr(ahead_module, "measured_with", lambda picture, camera: None)
+    monkeypatch.setattr(ahead_module, "ready_picture", lambda *args: None)
     run(settings)
     assert len(stub.calls) == 1 and left(queue) == {notes(queue)[0]}
     assert not wake_if_due(settings)
@@ -1322,3 +1331,274 @@ def test_a_render_that_is_half_made_goes_with_the_next_run(
     assert queue.is_woken(WAKE_AHEAD)
     run(settings)
     assert renders(settings) == []
+
+
+# --- the count for the app ------------------------------------------------------------------------
+
+
+def counted(settings: Settings, catalogue: Catalogue, name: str = ROLL) -> Count | None:
+    return Ahead(settings, Queue(settings)).count(catalogue, name)
+
+
+def held_up_by(settings: Settings, catalogue: Catalogue) -> Why | None:
+    count = counted(settings, catalogue)
+    assert count is not None
+    return count.held_up_by
+
+
+def noted(settings: Settings, catalogue: Catalogue, roll: Raws, number: int, **more: Any) -> None:
+    """A note about this photo as it is now, but for what is given."""
+    stat = roll.path(settings, number).stat()
+    note: dict[str, object] = {
+        "recipe": RECIPE.identity,
+        "original": [stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns],
+        "starts": 1,
+        "at": float(number),
+    }
+    Queue(settings).note(f"{roll.sha256s[number]}.{roll.roll.name}", {**note, **more})
+
+
+def test_the_count_says_what_the_work_does(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine, queue: Queue
+) -> None:
+    roll = raws(settings, catalogue, 11)
+    keep(settings, catalogue, roll, 0, 1)
+    run(settings)
+    keep(settings, catalogue, roll, *range(2, 10))  # And 10 is not kept.
+    noted(settings, catalogue, roll, 1, given_up=True)  # Somebody made it ready after that.
+    noted(settings, catalogue, roll, 3, given_up=True)
+    noted(settings, catalogue, roll, 4, starts=STARTS_AT_MOST)
+    noted(settings, catalogue, roll, 5, given_up=True, recipe="darktable-5.7.0-0123456789")
+    noted(settings, catalogue, roll, 6, given_up=True, original=[1, 2, 3])
+    noted(settings, catalogue, roll, 7, starts=STARTS_AT_MOST - 1)
+    (queue.folder / f"{roll.sha256s[8]}.{ROLL}.ahead").write_bytes(b"damaged")
+    noted(settings, catalogue, roll, 9)
+    noted(settings, catalogue, roll, 10, given_up=True)
+
+    assert counted(settings, catalogue) == Count(
+        ready=2, of=10, given_up=2, waits_until=None, held_up_by=None
+    )
+    assert roll.ready(settings) == [0, 1]
+    ahead, to_prepare = Ahead(settings, queue), []
+    while (kept := ahead.next()) is not None:
+        to_prepare.append(roll.sha256s.index(kept.sha256))
+        ahead._settled.add(f"{kept.sha256}.{kept.roll}")
+    assert to_prepare == [2, 5, 6, 8, 7, 9]  # 10 less the 2 ready and the 2 given up.
+
+
+def test_the_count_is_of_one_roll(settings: Settings, catalogue: Catalogue) -> None:
+    roll = raws(settings, catalogue, 3)
+    other = raws(settings, catalogue, 2, "2026-12-02_test_01")
+    keep(settings, catalogue, roll, 0, 1)
+    keep(settings, catalogue, other)
+    count = counted(settings, catalogue)
+    assert count is not None and (count.ready, count.of) == (0, 2)
+    run(settings)
+    assert counted(settings, catalogue) == Count(2, 2, 0, None, None)
+
+
+def test_there_is_no_count_where_there_is_nothing_to_say(
+    settings: Settings, catalogue: Catalogue
+) -> None:
+    roll = raws(settings, catalogue, 2)
+    assert counted(settings, catalogue) is None  # Nothing is kept.
+    keep(settings, catalogue, roll, 0)
+    assert counted(settings, catalogue) is not None
+    assert counted(replace(settings, prepare_ahead=False), catalogue) is None
+    promote_roll(catalogue, settings, ROLL)
+    assert counted(settings, catalogue) is None
+
+
+def test_the_count_says_until_when_the_quiet_hours_keep_a_photo_waiting(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine
+) -> None:
+    roll = raws(settings, catalogue, 2)
+    keep(settings, catalogue, roll)
+    quiet = quiet_now(settings)
+    count = counted(quiet, catalogue)
+    assert count is not None and count.waits_until is not None
+    assert count.waits_until == quiet.quiet_hours.until()
+    stub.goes("nothing", roll.sha256s[1])
+    run(settings)
+    # One is ready and one is given up, so nothing waits.
+    assert counted(quiet, catalogue) == Count(1, 2, 1, None, None)
+
+
+def test_the_count_says_that_there_is_no_room_while_there_is_none(
+    settings: Settings, catalogue: Catalogue, queue: Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keep(settings, catalogue, raws(settings, catalogue, 2))
+    with monkeypatch.context() as patched:
+        patched.setattr(ahead_module, "ROOM_FOR_A_CARD", 10**18)
+        assert held_up_by(settings, catalogue) is None  # The work has yet to come to that.
+        run(settings)
+        assert queue.is_paused() and held_up_by(settings, catalogue) is Why.NO_ROOM
+    # There is room again, and the work goes on by itself.
+    assert queue.is_paused() and held_up_by(settings, catalogue) is None
+    assert wake_if_due(settings)
+    run(settings)
+    assert counted(settings, catalogue) == Count(2, 2, 0, None, None)
+
+
+def test_the_count_says_that_the_engine_is_missing(
+    settings: Settings, catalogue: Catalogue, queue: Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keep(settings, catalogue, raws(settings, catalogue, 2))
+    run(replace(settings, darktable_cli="/nowhere/darktable-cli"))
+    assert held_up_by(settings, catalogue) is Why.PROGRAM
+    with monkeypatch.context() as patched:
+        # No run starts without room, whether the engine is back or not.
+        patched.setattr(ahead_module, "ROOM_FOR_A_CARD", 10**18)
+        assert held_up_by(settings, catalogue) is Why.NO_ROOM
+    assert wake_if_due(settings)
+    run(settings)
+    assert not queue.is_paused() and held_up_by(settings, catalogue) is None
+
+
+def test_nothing_is_held_up_when_no_photo_waits(
+    settings: Settings, catalogue: Catalogue, queue: Queue
+) -> None:
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    run(replace(settings, darktable_cli="/nowhere/darktable-cli"))
+    noted(settings, catalogue, roll, 0, given_up=True)
+    assert queue.is_paused() and counted(settings, catalogue) == Count(0, 1, 1, None, None)
+
+
+def test_the_count_says_when_nobody_comes_to_prepare_them(
+    settings: Settings, catalogue: Catalogue, queue: Queue
+) -> None:
+    keep(settings, catalogue, raws(settings, catalogue, 1))
+    assert held_up_by(settings, catalogue) is None  # systemd takes some seconds.
+
+    def woken_long_ago(which: str) -> None:
+        queue._write(which, {"since": time() - NOBODY_AT_WORK_SECONDS - 5})
+
+    queue.rest(WAKE_AHEAD)
+    woken_long_ago(WAKE)  # That is for the finished photos.
+    assert held_up_by(settings, catalogue) is None
+    woken_long_ago(WAKE_AHEAD)
+    assert held_up_by(settings, catalogue) is Why.NOT_STARTED
+    with queue.at_work():
+        assert held_up_by(settings, catalogue) is None
+    assert held_up_by(settings, catalogue) is None  # It was at work just now.
+
+
+@pytest.mark.parametrize("first", ["an analysis", "a card", "a person's render"])
+def test_what_goes_first_for_a_while_holds_nothing_up(
+    settings: Settings, catalogue: Catalogue, first: str
+) -> None:
+    keep(settings, catalogue, raws(settings, catalogue, 1))
+    waiting = Count(0, 1, 0, None, None)
+    if first == "a card":
+        ingest_of(settings).start(Phase.COPYING)
+        assert counted(settings, catalogue) == waiting
+        return
+    with analysis_turn(settings) if first == "an analysis" else render_turn(settings):
+        assert counted(settings, catalogue) == waiting
+
+
+def test_counting_changes_nothing(settings: Settings, catalogue: Catalogue, queue: Queue) -> None:
+    roll = raws(settings, catalogue, 3)
+    for shot in roll.shots:
+        catalogue.set_decision(shot, Decision.KEEP, actor="test")
+    assert counted(settings, catalogue) == Count(0, 3, 0, None, None)
+    assert not queue.folder.exists()  # It wakes nothing.
+
+    keep(settings, catalogue, roll, 0)
+    run(settings)
+    for number in range(3):  # All are ready. A run would take these notes away.
+        noted(settings, catalogue, roll, number, given_up=True)
+    queue.pause(Why.NO_ROOM)
+    events = catalogue.events(roll_id=roll.roll.id)
+
+    def there() -> dict[str, tuple[int, bytes]]:
+        files = [*queue.folder.iterdir(), *settings.previews.rglob("*")]
+        return {str(f): (f.stat().st_mtime_ns, f.read_bytes()) for f in files if f.is_file()}
+
+    before = there()
+    assert counted(settings, catalogue) == Count(3, 3, 0, None, None)
+    assert there() == before and catalogue.events(roll_id=roll.roll.id) == events
+
+
+def failing(*_: Any, **__: Any) -> Any:
+    raise OSError(errno.EIO, "Input/output error")
+
+
+@pytest.mark.parametrize("what", ["the picture", "the original", "the free room"])
+def test_a_disk_that_does_not_answer_gives_no_count(
+    settings: Settings,
+    catalogue: Catalogue,
+    queue: Queue,
+    monkeypatch: pytest.MonkeyPatch,
+    what: str,
+) -> None:
+    """Zero ready, or none given up, would be made up. The work itself tries the photo."""
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    if what == "the picture":
+        run(settings)
+        monkeypatch.setattr(reduced_module, "_size_in", failing)
+    elif what == "the original":
+        noted(settings, catalogue, roll, 0, given_up=True)
+        monkeypatch.setattr(ahead_module, "locate_original", failing)
+    else:
+        queue.pause(Why.NO_ROOM)
+        monkeypatch.setattr(shutil, "disk_usage", failing)
+    with pytest.raises(OSError, match="Input/output error"):
+        counted(settings, catalogue)
+    assert Ahead(settings, queue).next() is not None
+
+
+def test_a_dataset_that_is_away_gives_no_count(settings: Settings, catalogue: Catalogue) -> None:
+    keep(settings, catalogue, raws(settings, catalogue, 1))
+    away = settings.previews.rename(settings.photos_root / "away")
+    with pytest.raises(FileNotFoundError, match=str(settings.previews)):
+        counted(settings, catalogue)
+    away.rename(settings.previews)
+    assert counted(settings, catalogue) == Count(0, 1, 0, None, None)
+
+
+def test_an_original_that_is_missing_is_no_fault_of_the_disk(
+    settings: Settings, catalogue: Catalogue
+) -> None:
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    path = roll.path(settings, 0)
+    path.parent.chmod(0o755)
+    path.unlink()
+    run(settings)
+    assert counted(settings, catalogue) == Count(0, 1, 1, None, None)
+
+
+def test_a_queue_that_cannot_be_read_gives_no_count(
+    settings: Settings, catalogue: Catalogue, queue: Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keep(settings, catalogue, raws(settings, catalogue, 1))
+    monkeypatch.setattr(Queue, "_read", failing)
+    with pytest.raises(ImageRollError, match="could not read its queue"):
+        counted(settings, catalogue)
+
+
+def test_a_roll_that_is_removed_during_the_count_has_none(
+    settings: Settings, catalogue: Catalogue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keep(settings, catalogue, raws(settings, catalogue, 1))
+    read = catalogue.kept_raws()
+    remove_roll(catalogue, settings, ROLL)
+    monkeypatch.setattr(Catalogue, "kept_raws", lambda self: read)
+    assert counted(settings, catalogue) is None
+
+
+def test_a_picture_through_a_link_out_of_the_cache_is_not_ready(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine
+) -> None:
+    """The Edit view does not serve it, so neither the work nor the count takes it as ready."""
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    run(settings)
+    folder = reduced_file(settings, ROLL, roll.sha256s[0]).parent
+    folder.rename(settings.photos_root / "elsewhere")
+    folder.symlink_to(settings.photos_root / "elsewhere")
+    assert counted(settings, catalogue) == Count(0, 1, 0, None, None)
+    assert Ahead(settings, Queue(settings)).next() is not None

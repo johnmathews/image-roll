@@ -40,7 +40,7 @@ from image_roll.edit.shape import WHOLE, Rect, frame_of
 from image_roll.lut.errors import ExportError
 from image_roll.lut.own_change import Tones, tones_of
 from image_roll.lut.tiff import read_rgb16
-from image_roll.preview_cache import REDUCED_RAWS, cache_file
+from image_roll.preview_cache import REDUCED_RAWS, cache_file, inside
 from image_roll.render.errors import FileNotRenderedError, Why
 from image_roll.render.recipe import RECIPE, Recipe
 
@@ -85,6 +85,39 @@ class Measured:
     detail: str = ""
     #: The size and the time of the preview that this was measured on, or ``None`` without one.
     preview: Stamp | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Ready:
+    """A RAW file that the Edit view opens at once."""
+
+    width: int
+    height: int
+    measured: Measured
+
+
+def ready_picture(settings: Settings, roll: str, sha256: str, camera: Path | None) -> Ready | None:
+    """The reduced picture's size and what was measured, when both are whole and in the cache.
+
+    This is what ready means, for the Edit view, for the work ahead of time and for the count of
+    both. ``camera`` is as for :func:`measured_with`. Raises ``OSError`` when the disk does not
+    say, which is no answer about the photo.
+    """
+    picture = reduced_file(settings, roll, sha256)
+    beside = measured_file(picture)
+    # The folder once for both, and a file by itself only when it is a link: following every link
+    # of 900 photos takes longer than all the rest.
+    if not inside(settings, picture.parent) or any(
+        file.is_symlink() and not inside(settings, file) for file in (picture, beside)
+    ):
+        return None
+    try:
+        with picture.open("rb") as file:
+            size = _size_in(file)
+        measured = None if size is None else _measured_in(beside.read_bytes(), camera)
+    except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+        return None
+    return None if size is None or measured is None else Ready(*size, measured)
 
 
 def reduced_file(settings: Settings, roll: str, sha256: str, recipe: Recipe = RECIPE) -> Path:
@@ -143,7 +176,16 @@ def measured_with(picture: Path, camera: Path | None) -> Measured | None:
     a place gets ``None`` as well, for it always has the whole frame.
     """
     try:
-        data = json.loads(measured_file(picture).read_bytes())
+        content = measured_file(picture).read_bytes()
+    except OSError:
+        return None
+    return _measured_in(content, camera)
+
+
+def _measured_in(content: bytes, camera: Path | None) -> Measured | None:
+    """:func:`measured_with` for the content of the file."""
+    try:
+        data = json.loads(content)
         if data["format"] != _MEASURED_FORMAT:
             return None
         tones = Tones(float(data["tones"]["light"]), float(data["tones"]["spread"]))
@@ -155,7 +197,7 @@ def measured_with(picture: Path, camera: Path | None) -> Measured | None:
             str(data["detail"]),
             None if preview is None else (int(preview[0]), int(preview[1])),
         )
-    except (OSError, ValueError, LookupError, TypeError, OverflowError):
+    except (ValueError, LookupError, TypeError, OverflowError):
         # The last one for a number of hundreds of digits, which a damaged file can hold.
         return None
     if (measured.place is None) != (measured.unplaced is not None) or not all(

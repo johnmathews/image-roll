@@ -161,10 +161,7 @@ class Queue:
             content = self._read(self.folder / (name + FAILED))
         except FileNotFoundError:
             return None
-        found = content.get("why")
-        if isinstance(found, str) and found in Why:
-            return Entry(Standing.FAILED, Why(found))
-        return Entry(Standing.FAILED, Why.UNKNOWN)
+        return Entry(Standing.FAILED, _why_in(content))
 
     def wake(self, which: str = WAKE) -> None:
         """Have the command started for the finished photos, or with :data:`WAKE_AHEAD` for the
@@ -183,9 +180,10 @@ class Queue:
                 "user can write to it.",
             ) from error
 
-    def nobody_comes(self) -> bool:
-        """Whether the command was to be started for the finished photos, and nobody was at work
-        for so long that something is wrong with its service."""
+    def nobody_comes(self, which: str = WAKE) -> bool:
+        """Whether the command was to be started for the finished photos, or with
+        :data:`WAKE_AHEAD` for the kept ones, and nobody was at work for so long that something is
+        wrong with its service."""
         try:
             with self._worker_file.open("rb") as worker:
                 try:
@@ -195,7 +193,7 @@ class Queue:
                 worked = os.fstat(worker.fileno()).st_mtime
         except OSError:  # Nobody has worked it off yet, most often.
             worked = 0.0
-        since = self._woken_since()
+        since = self._woken_since(which)
         return since is not None and time() - max(since, worked) > NOBODY_AT_WORK_SECONDS
 
     def _woken_since(self, which: str = WAKE) -> float | None:
@@ -345,6 +343,20 @@ class Queue:
     def is_paused(self) -> bool:
         return (self.folder / PAUSED).exists()
 
+    def why_paused(self) -> Why | None:
+        """For which reason nothing could be prepared ahead of time, or ``None`` when that is not
+        so. Raises when the queue can't be read."""
+        try:
+            return _why_in(self._read(self.folder / PAUSED))
+        except FileNotFoundError:
+            return None
+        except OSError as error:
+            raise ImageRollError(
+                "Couldn't see how the kept photos stand: the server could not read its queue "
+                f"{self.folder} ({error.strerror or error}).",
+                hint="Check that image-roll's user can read that folder.",
+            ) from error
+
     def resume(self) -> None:
         (self.folder / PAUSED).unlink(missing_ok=True)
 
@@ -445,6 +457,11 @@ class Queue:
             os.fsync(folder)
         finally:
             os.close(folder)
+
+
+def _why_in(content: dict[str, object]) -> Why:
+    found = content.get("why")
+    return Why(found) if isinstance(found, str) and found in Why else Why.UNKNOWN
 
 
 def _whole(value: object) -> int:
