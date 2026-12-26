@@ -279,6 +279,7 @@ class Ahead:
         else:
             left = "It is not tried again."
             self._settled.add(name)
+            self._queue.resume()  # It had room and an engine, so what stopped all is over.
             try:
                 self._queue.note(name, {**started.note, "given_up": True}, only_in_place=True)
             except (

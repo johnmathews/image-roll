@@ -163,7 +163,7 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
 26. **The release that prepares kept photos ahead of time** ([render.md](render.md) §10.6) brings no migration, no new unit and no new package. The second `PathExistsGlob` line of item 24 is enough.
     1. The first run of `image-roll-upload.timer` after 09:00 starts on the photos that are kept already. Each takes 40 to 50 s and 17 MB, so 900 keeps take about 12 hours and 15 GB.
     2. To do without it, set `IMAGE_ROLL_PREPARE_AHEAD=0` before the start (§5.2).
-    3. To back out, install the previous release and delete `ahead.wake`, `ahead.paused` and the `.ahead` files in `render-queue/`: the previous release does not know them, and the path unit would start its service for the wake without end.
+    3. To back out, install the previous release and delete `ahead.wake`, `ahead.paused` and the `.ahead` files in `render-queue/`: the previous release does not know them, and the path unit would start its service for the wake without end. Delete `<root>/10_cull/previews/renders-v1/ahead/` too: a killed run can leave a render of 205 MB in it.
 
 ### 3.2 Install darktable
 

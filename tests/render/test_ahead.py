@@ -398,6 +398,22 @@ def test_nothing_is_prepared_in_the_quiet_hours_but_what_someone_opens(
     assert not wake_if_due(settings)
 
 
+def test_the_render_of_a_killed_run_goes_after_the_quiet_hours_and_not_in_them(
+    settings: Settings, catalogue: Catalogue, queue: Queue
+) -> None:
+    """A restart at night starts the command, and a clean-up would wake the dataset's disks."""
+    raws(settings, catalogue, 1)
+    render = settings.previews / "renders-v1" / "ahead" / f"{'a' * 64}.recipe.tif"
+    render.parent.mkdir(parents=True)
+    render.write_bytes(b"a render")
+    queue.wake(WAKE_AHEAD)
+    run(quiet_now(settings))
+    assert render.exists() and left(queue) == set()
+    queue.wake(WAKE_AHEAD)
+    run(settings)
+    assert not render.exists()
+
+
 def test_the_photo_under_way_stops_when_the_quiet_hours_begin(
     settings: Settings,
     catalogue: Catalogue,
@@ -546,6 +562,32 @@ def test_what_would_stop_any_photo_gives_up_none_and_is_said_once(
     assert roll.ready(settings) == [0, 1] and left(queue) == set()
     keep(settings, catalogue, raws(settings, catalogue, 1, "2026-12-02_test_01"))
     assert queue.is_woken(WAKE_AHEAD)
+
+
+def test_too_little_room_is_said_again_after_a_photo_that_had_it_failed(
+    settings: Settings,
+    catalogue: Catalogue,
+    stub: StubEngine,
+    queue: Queue,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    roll = raws(settings, catalogue, 2)
+    keep(settings, catalogue, roll)
+
+    def without_room() -> list[str]:
+        with monkeypatch.context() as patched:
+            patched.setattr(ahead_module, "ROOM_FOR_A_CARD", 10**18)
+            queue.wake(WAKE_AHEAD)
+            return run(settings)
+
+    assert "goes on later" in without_room()[0]
+    assert without_room() == []
+    stub.goes("nothing", roll.sha256s[0])
+    stub.goes("nothing", roll.sha256s[1])
+    queue.wake(WAKE_AHEAD)
+    assert all("not tried again" in line for line in run(settings))
+    keep(settings, catalogue, raws(settings, catalogue, 1, "2026-12-02_test_01"))
+    assert "goes on later" in without_room()[0]
 
 
 def test_the_room_for_a_card_keeps_no_person_waiting(
