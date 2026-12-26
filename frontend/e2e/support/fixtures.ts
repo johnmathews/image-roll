@@ -116,6 +116,22 @@ export async function settled(page: Page): Promise<void> {
   })
 }
 
+/** A day as the app writes it, in the browser's own zone (playwright.config.ts sets it). */
+export function day(iso: string): string {
+  const parts = (at: Date): string[] =>
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Europe/Amsterdam',
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    })
+      .format(at)
+      .split(/,? /)
+  const [month, date, year] = parts(new Date(iso))
+  const thisYear = parts(new Date())[2]
+  return year === thisYear ? `${date} ${month}` : `${date} ${month} ${year}`
+}
+
 /** The shot that has focus on the sheet, by the id the API gives it. */
 export const focusedShot = (page: Page) => page.locator('[data-shot-id][aria-current="true"]')
 

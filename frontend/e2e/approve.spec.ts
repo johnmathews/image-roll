@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { DEMO_ROLL } from './support/demo.ts'
 import {
   apiRoll,
+  day,
   errorBanners,
   expect,
   focusedId,
@@ -25,15 +26,6 @@ import {
   setAsidePath,
   uploadedNotClosed,
 } from './support/pipeline.ts'
-
-/** A day as the app writes it, in the browser's own zone (playwright.config.ts sets it). */
-const day = (iso: string): string =>
-  new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Europe/Amsterdam',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date(iso))
 
 test('approving takes two presses, promotes the roll and shows the result', async ({
   page,

@@ -182,7 +182,7 @@ test.describe('at 1280px, by keyboard alone', () => {
     })
     await page.goto(`${demo.url}/presets`)
     await expect(page.locator('[data-part="checked"]')).toHaveText(
-      /^Checked on \d{4}-\d{2}-\d{2} at \d{2}:\d{2}$/,
+      /^Checked on \d{1,2} [A-Z][a-z]{2} at \d{2}:\d{2}$/,
     )
     await expect(title(page)).toHaveText('Clean sky Not judged')
     await expect(page.locator('[data-part="preset"]')).toHaveCount(5)

@@ -11,6 +11,7 @@ import type { Counts, DecisionResult, RollDetail, RollHead, Shot, ShotFull } fro
 import ApproveRoll from '@/components/ApproveRoll.vue'
 import SheetHeader from '@/components/SheetHeader.vue'
 import * as copy from '@/lib/copy'
+import { localDay } from '@/lib/format'
 import type { ApprovalStep } from '@/stores/sheet'
 import { useSheetStore } from '@/stores/sheet'
 import SheetView from '@/views/SheetView.vue'
@@ -450,7 +451,7 @@ describe('the shot detail of a rejected shot on a closed roll', () => {
     const place = wrapper.get('[data-part="set-aside"]')
     expect(lines(place)).toEqual([
       'The files are in _rejected/2026-12-11_demo_01/ on the server.',
-      'They are deleted on 2026-12-26.',
+      `They are deleted on ${localDay('2026-12-26T09:30:00.123456+00:00')}.`,
     ])
     expect(place.get('[data-part="facts"] code').text()).toBe('_rejected/2026-12-11_demo_01/')
   })

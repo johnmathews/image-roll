@@ -10,6 +10,7 @@ import { ApiError } from '@/api/client'
 import type { Account, ServerSettings } from '@/api/types'
 import AccountRows from '@/components/AccountRows.vue'
 import { setTheme } from '@/composables/theme'
+import { localDay } from '@/lib/format'
 import { lastRoll } from '@/router'
 import { usePreferencesStore } from '@/stores/preferences'
 import { useSessionStore } from '@/stores/session'
@@ -269,7 +270,7 @@ describe('the Profile page', () => {
       expect(byId<HTMLInputElement>(id).value).toBe('')
     }
     expect(text(byId('profile-facts'))).toContain(
-      `Changed here on 2026-12-13 at ${clockAt(CHECKED_AT)}`,
+      `Changed here on ${localDay(CHECKED_AT)} at ${clockAt(CHECKED_AT)}`,
     )
     expect(text(byId('profile-facts'))).toContain(
       'The catalogue holds it now. The settings file’s password no longer logs in.',
