@@ -59,18 +59,18 @@ const kept = computed(() => edit.hidden)
 /** The LUTs of this camera that are damaged, in the server's words. Known with the RAW file. */
 const damage = computed(() => edit.raw?.drawing?.looks_problem ?? null)
 /** The Preset part has a reason of its own in place of the wait, when no preset can come. */
+const noPreset = computed(() => props.part === 'preset' && presetsOff.value !== null)
 const ownReason = computed(() => {
-  if (props.part !== 'preset' || presetsOff.value === null) return null
-  // With every LUT damaged no preset is left to fit, which says nothing of the camera.
-  if (presetsOff.value === 'no_preset_fits' && damage.value !== null) return null
   const { shot } = edit
-  if (shot === null) return null
+  // With a damaged LUT, `damaged` says what to do. Two notices on one matter would disagree.
+  if (!noPreset.value || presetsOff.value === 'damaged' || shot === null) return null
+  if (presetsOff.value === 'no_preset_fits' && damage.value !== null) return null
   return presetsOff.value === 'no_raw'
     ? N.noRaw(shot.name, format.value)
     : N.otherCamera(shot.name, shot.model, edit.tonesWork)
 })
 const waiting = computed(() => {
-  if (props.part === 'crop' || ownReason.value !== null || edit.rawState !== 'waiting') return null
+  if (props.part === 'crop' || noPreset.value || edit.rawState !== 'waiting') return null
   if (edit.raw === null && !patient.value) return null
   const presets = presetsOff.value === null
   const analysis = edit.raw?.state === 'waiting_for_analysis' ? edit.raw.analysis : null
@@ -79,7 +79,7 @@ const waiting = computed(() => {
     : N.analysis(analysis.done, analysis.total, presets, kept.value)
 })
 const failed = computed(() => {
-  if (props.part === 'crop' || ownReason.value !== null || edit.rawState !== 'failed') return null
+  if (props.part === 'crop' || noPreset.value || edit.rawState !== 'failed') return null
   const why = edit.raw?.reason
   const { rawError } = edit
   const reason = why
@@ -105,11 +105,14 @@ const notDrawn = computed(() => {
   if (error.kind !== 'preset_gone') return copy.edit.notDrawn(edit.name, 'browser')
   return copy.edit.notDrawn(edit.name, damage.value === null ? 'preset' : 'damaged')
 })
-/** On the Preset part, and beside the edits that can't be shown for it. */
-const damaged = computed(() =>
-  damage.value !== null && (props.part === 'preset' || props.drawing?.kind === 'preset_gone')
-    ? damage.value
-    : null,
+/**
+ * On the Preset part, and beside the edits that can't be shown for it. Before the RAW file is there
+ * the server says only that no preset is left, and the notice has no reason under it yet.
+ */
+const damaged = computed(
+  () =>
+    (noPreset.value && presetsOff.value === 'damaged') ||
+    (damage.value !== null && (props.part === 'preset' || props.drawing?.kind === 'preset_gone')),
 )
 </script>
 
@@ -125,8 +128,8 @@ const damaged = computed(() =>
     v-if="damaged"
     id="edit-presets-damaged"
     kind="check"
-    :copy="N.damaged"
-    :reason="damaged"
+    :copy="N.damaged(edit.tonesWork)"
+    :reason="damage"
   />
   <PanelNotice v-if="waiting" kind="wait" :copy="waiting" />
   <PanelNotice v-if="failed" kind="failure" :copy="failed.copy" :reason="failed.reason">

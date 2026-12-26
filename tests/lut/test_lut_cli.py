@@ -9,10 +9,12 @@ import numpy as np
 import pytest
 
 import image_roll.lut
+import image_roll.lut.cli as cli
 from image_roll.cli import main
 from image_roll.config import ENV_PHOTOS_ROOT
 from image_roll.lut.cube import read_cube
 from image_roll.lut.matching import CHART_NAME
+from image_roll.lut.profile import read_profile
 from tests.lut.colours import lut_of
 from tests.lut.profiles import binary, write_profile
 
@@ -50,6 +52,23 @@ def test_a_profile_becomes_a_cube_file_and_what_it_lacks_is_said(
     said = capsys.readouterr().out
     assert "Saturation" in said
     assert "not been compared" in said
+
+
+def test_a_name_that_is_no_text_is_printed_and_stops_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Linux allows such a name and macOS does not, so nothing is written under it here."""
+    monkeypatch.setattr(cli, "write_chart", lambda path: None)
+    monkeypatch.setattr(cli, "write_cube", lambda path, lut: None)
+    profile = read_profile(write_profile(tmp_path / "x.xmp", binary(lut_of(4))))
+    monkeypatch.setattr(cli, "read_profile", lambda path: profile)
+
+    assert main(["lut", "chart", f"{tmp_path}/bad\udcff"]) == 0
+    assert main(["lut", "profile", "bad\udcff.xmp", "--out", str(tmp_path)]) == 0
+
+    said = capsys.readouterr().out
+    assert f"bad\ufffd/{CHART_NAME}.\nNext: develop" in said
+    assert "bad\ufffd.cube." in said
 
 
 def test_a_preset_without_a_table_is_refused_by_name(

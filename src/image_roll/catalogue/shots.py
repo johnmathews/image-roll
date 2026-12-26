@@ -5,15 +5,17 @@ single still, a Live Photo (still and short video), or a video, each with any
 sidecars. ``group_into_shots`` is pure: no I/O, and the same files in any order
 give the same shots. Every input file lands in exactly one shot.
 
-Nothing here looks at a device's make or model, or at a format name. The rules
-use only a file's kind, folder, stem, capture time and content identifier.
+Nothing here looks at a device's make or model. The rules use only a file's kind,
+folder, stem, capture time and content identifier, and one reads a format name:
+an ``.aae`` sidecar with the letter O (:data:`_LETTER_O`).
 ``docs/shots.md`` §1 states them in full.
 """
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Container, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import PurePosixPath
@@ -32,6 +34,10 @@ _PRIMARY_ORDER: dict[FileKind, int] = {
     FileKind.OTHER: 3,
     FileKind.SIDECAR: 4,
 }
+
+#: The stem of the ``.aae`` that a photo library's export can write for an edited original:
+#: ``IMG_O0901.aae``, with the letter O, beside ``IMG_0901.HEIC``.
+_LETTER_O = re.compile(r"(IMG_)O([0-9]+)")
 
 #: A folder and a stem. Two files in the same place may be the same capture.
 type _Place = tuple[PurePosixPath, str]
@@ -73,7 +79,7 @@ def group_into_shots(files: Sequence[ScannedFile]) -> list[ShotDraft]:
     unclaimed_videos = _join_live_photos(groups, videos)
     # Rules 3 and 4: every other video and every unknown file is its own shot.
     groups.extend(_Group([file]) for file in (*unclaimed_videos, *others))
-    # Rule 5: sidecars follow their companion.
+    # Rules 5 and 6: sidecars follow their companion.
     groups.extend(_attach_sidecars(groups, sidecars))
 
     return _to_drafts(groups)
@@ -90,6 +96,17 @@ def place_of(rel_path: PurePosixPath) -> _Place:
     name = rel_path.name
     bare = name.lstrip(".")
     return (rel_path.parent, name[: len(name) - len(bare)] + bare.split(".", 1)[0])
+
+
+def sidecar_place(rel_path: PurePosixPath, places: Container[_Place]) -> _Place:
+    """The place whose shot a sidecar belongs to, given the ``places`` that hold another file.
+
+    That is the sidecar's own place. An ``IMG_O0901.aae`` whose own place holds nothing else
+    belongs to the photo ``IMG_0901`` in its folder.
+    """
+    own = place_of(rel_path)
+    named = _LETTER_O.fullmatch(own[1]) if rel_path.suffix.lower() == ".aae" else None
+    return own if named is None or own in places else (own[0], named[1] + named[2])
 
 
 def _stem(file: ScannedFile) -> str:
@@ -189,7 +206,8 @@ def _attach_sidecars(groups: Sequence[_Group], sidecars: Iterable[ScannedFile]) 
 
     ``IMG.RAF.xmp`` belongs to the file named ``IMG.RAF`` in its folder. Failing
     that, a sidecar belongs to a group with its stem in its folder, which covers
-    ``IMG.xmp`` and ``IMG.AAE``.
+    ``IMG.xmp`` and ``IMG.AAE``. Failing that too, ``IMG_O0901.aae`` belongs to the
+    group of ``IMG_0901`` in its folder.
     """
     by_name: dict[tuple[PurePosixPath, str], _Group] = {}
     by_place: defaultdict[_Place, list[_Group]] = defaultdict(list)
@@ -204,7 +222,7 @@ def _attach_sidecars(groups: Sequence[_Group], sidecars: Iterable[ScannedFile]) 
         folder, name = sidecar.rel_path.parent, sidecar.rel_path.name
         companion = by_name.get((folder, name.rsplit(".", 1)[0]))
         if companion is None:
-            candidates = by_place.get(_place(sidecar))
+            candidates = by_place.get(sidecar_place(sidecar.rel_path, by_place))
             if candidates:
                 companion = min(candidates, key=_sidecar_preference)
         if companion is None:

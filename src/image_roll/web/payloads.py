@@ -33,6 +33,7 @@ from image_roll.catalogue.models import (
 )
 from image_roll.catalogue.store import Catalogue, FoundShot
 from image_roll.config import Settings
+from image_roll.finished.freeze import changes_the_photo
 from image_roll.promote.promote import kept_shots
 from image_roll.search import shots as shot_query
 from image_roll.upload.immich_go import (
@@ -304,7 +305,7 @@ def roll_detail(
             analysis,
             overrides.get(shot.id),
             outcome=became[shot.id],
-            edited=found is not None and found.owner.sha256 in edited,
+            edited=edits.is_edited(found, edited),
         )
         if body["thumb_url"] is not None:
             body["edited_pictures"] = pictures_of(shot, files[shot.id])
@@ -396,7 +397,7 @@ def shot_summary(
         "decision": shot.decision.shown.value,
         # A kept shot's stars, 1 to 5, or None. Only a kept shot holds any (ADR-0022).
         "rating": shot.rating,
-        # Whether it has a saved edit (ADR-0046).
+        # Whether it has a saved edit that changes the photo (ADR-0046).
         "edited": edited,
         "outcome": outcome,
         "capture_time": None if shot.capture_time is None else shot.capture_time.isoformat(),
@@ -489,13 +490,15 @@ def shot_detail(
     analysis = catalogue.get_shot_analysis(shot.id)
     outcome = outcomes(catalogue, roll, [shot], files)[shot.id]
     edit = catalogue.edit_of(shot.id)
-    body = shot_summary(shot, files, frame, analysis, outcome=outcome, edited=edit is not None)
+    found = originals(shot.shape, files)
+    edited = found is not None and edit is not None and changes_the_photo(edit, found)
+    body = shot_summary(shot, files, frame, analysis, outcome=outcome, edited=edited)
     body["roll"] = roll.name
     body["make"] = shot.make
     body["model"] = shot.model
     body["files"] = [_file_json(record) for record in files]
     body["edit"] = edits.edit_json(settings, roll.name, shot, files, edit)
-    if edit is not None:
+    if edited:
         body["edited_pictures"] = pictures.of_shot(catalogue, shot)
     if analysis is not None:
         body["analysis"]["analysed_at"] = analysis.analysed_at.isoformat()

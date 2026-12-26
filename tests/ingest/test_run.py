@@ -406,6 +406,55 @@ def test_a_sidecar_the_catalogue_holds_still_comes_along_with_a_new_photo(
     assert len(files_of(dataset)) == rows
 
 
+@pytest.mark.parametrize("new_photo", [b"another photo", b"a photograph"])
+def test_an_aae_with_the_letter_o_the_catalogue_holds_comes_along_with_a_new_photo(
+    tmp_path: Path, dataset: Settings, new_photo: bytes
+) -> None:
+    """One rule decides whose sidecar it is, here and in the grouping (``docs/shots.md`` §1).
+
+    The second photo has the path and the size of the first, or its path alone, so it is
+    judged by the check before the copy and by the one after it.
+    """
+    names = "DCIM/100MEDIA/IMG_0009.HEIC", "DCIM/100MEDIA/IMG_O0009.aae"
+    sources = [
+        plain_folder(tmp_path / name, dict(zip(names, (photo, SAME_SIDECAR), strict=True)))
+        for name, photo in (("first", b"a first shot"), ("second", new_photo))
+    ]
+    ingest(sources[0], dataset, reader=FakeMetadataReader())
+
+    result = ingest(sources[1], dataset, reader=FakeMetadataReader())
+
+    assert result.roll is not None
+    assert result.duplicates == ()
+    assert sidecars_by_shot(dataset, result.roll) == {"DCIM/100MEDIA/IMG_0009": ["IMG_O0009.aae"]}
+
+    again = ingest(sources[1], dataset, reader=FakeMetadataReader())
+
+    assert again.roll is None
+    assert len(again.duplicates) == 2
+
+
+@pytest.mark.parametrize("new_photo", [b"another photo", b"a photograph"])
+def test_an_aae_of_a_known_photo_named_with_the_letter_o_stays_skipped_beside_a_new_photo(
+    tmp_path: Path, dataset: Settings, new_photo: bytes
+) -> None:
+    """``IMG_O0009.aae`` belongs to ``IMG_O0009.HEIC`` where that is on the source."""
+    folder = "DCIM/100MEDIA"
+    known = {f"{folder}/IMG_O0009.HEIC": b"the O photo", f"{folder}/IMG_O0009.aae": SAME_SIDECAR}
+    first = plain_folder(tmp_path / "first", {**known, f"{folder}/IMG_0009.HEIC": b"a first shot"})
+    second = plain_folder(tmp_path / "second", {**known, f"{folder}/IMG_0009.HEIC": new_photo})
+    ingest(first, dataset, reader=FakeMetadataReader())
+
+    result = ingest(second, dataset, reader=FakeMetadataReader())
+
+    assert result.roll is not None
+    assert {duplicate.rel_path.name for duplicate in result.duplicates} == {
+        "IMG_O0009.HEIC",
+        "IMG_O0009.aae",
+    }
+    assert sidecars_by_shot(dataset, result.roll) == {f"{folder}/IMG_0009": []}
+
+
 def test_an_empty_folder_makes_no_roll(tmp_path: Path, dataset: Settings) -> None:
     empty = plain_folder(tmp_path / "empty", {})
 

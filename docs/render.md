@@ -1,6 +1,6 @@
 # Rendering RAW files
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §10.3 ([tests](../tests/render/test_reduced.py)), 2026-12-25 for the rest ([tests](../tests/render/) on a stand-in for darktable, and real renders with darktable 5.8.0 in a Linux container, §9), 2026-12-23 on the guest, with the recipe before §3.1. 2026-12-26 on the guest for the queue's requests (§10.2) with its units, darktable 5.8.0 and four real photos. The kept photos of §10.6 have run only on the stand-in. **Supersedes:** none. **Covers:** `src/image_roll/render/`, `src/image_roll/heavy_work.py`, `deploy/bin/image-roll-render`, `deploy/systemd/image-roll-render-queue.*`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §10.3 ([tests](../tests/render/test_reduced.py)), 2026-12-25 for the rest ([tests](../tests/render/) on a stand-in for darktable, and real renders with darktable 5.8.0 in a Linux container, §9), 2026-12-23 and 2026-12-25 on the guest. 2026-12-26 on the guest for the queue's requests (§10.2) with its units, darktable 5.8.0 and four real photos. Of the kept photos of §10.6, one ran on the guest (2026-12-26, [runbook.md](runbook.md) §8). **Supersedes:** none. **Covers:** `src/image_roll/render/`, `src/image_roll/heavy_work.py`, `deploy/bin/image-roll-render`, `deploy/systemd/image-roll-render-queue.*`.
 
 > Purpose
 >
@@ -154,7 +154,7 @@ Progress is recorded as for an ingest ([ingest.md](ingest.md) §9): kind `render
 2. **A camera or lens darktable does not know** gets no lens correction. Nothing in the output says so.
 3. **`--from` reads each RAW file twice,** once for its checksum and once for the copy.
 4. **A RAW file exiftool cannot write** gets no render when it has exposure compensation (§3.1). None of the nine kinds in §9 is one.
-5. **No LUT is applied.** That comes later in Phase 3 ([presets.md](presets.md) §6).
+5. **No LUT is applied.** The Edit view and the finished photos do that ([edit.md](edit.md), [promote-upload.md](promote-upload.md) §17).
 
 ## 9. What was checked with the real engine
 
@@ -202,7 +202,7 @@ Not measured on the guest: a render beside a card ingest with this recipe.
 | A synthetic DNG with a `BaselineExposure` of +1 | darktable adds it. Fixed settings came out 1.03 stops darker |
 | exiftool on RAW files of 88 and 98 MB | under a second, and at most 68 MB of memory |
 
-Not run on the guest yet.
+On the guest one photo with exposure compensation was rendered on 2026-12-25: 27 s in all, and the original was unchanged. exiftool alone was not timed there.
 
 1. darktable's own peak was 1.86 GB with this recipe. The Python process beside it takes about 0.1 GB.
 2. The first test on the guest (22 s, [journal](../journal/261223-one-render-fits-on-the-guest.md)) used darktable's default steps, without lens correction. This recipe takes about 30 s there.

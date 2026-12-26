@@ -278,6 +278,15 @@ describe('the message for failed photos', () => {
     else expect(items.at(-1)).toMatch(/after .*27.*14:15\.$/)
   })
 
+  it('takes the day and the time from the reader’s own clock, just after midnight too', () => {
+    // vitest.config.ts runs this file a second time in a zone of its own. It has to be in force.
+    if (process.env.TZ) {
+      expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(process.env.TZ)
+    }
+    const items = says({ failures: [failure({ next_try_at: here(27, 0, 15) })] }).items
+    expect(items.at(-1)).toBe('The server tries it again by itself, after 2026-12-27, 00:15.')
+  })
+
   it('names the end of the quiet hours, before which nothing is tried', () => {
     const past = failure({ next_try_at: here(26, 12) })
     expect(says({ failures: [past], waits_until: QUIET }).items.at(-1)).toBe(

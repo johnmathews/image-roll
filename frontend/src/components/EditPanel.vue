@@ -82,9 +82,7 @@ const E = copy.edit
 
 const presetWord = computed(() => {
   const off = edit.shot?.edit?.presets_off ?? null
-  if (edit.document.preset !== null || off === null) return edit.document.preset ?? E.none
-  const damaged = off === 'no_preset_fits' && edit.raw?.drawing?.looks_problem != null
-  return E.off[damaged ? 'damaged' : off]
+  return edit.document.preset ?? (off === null ? E.none : E.off[off])
 })
 const cropWords = computed(() =>
   hasShape(shapeOf(edit.document))

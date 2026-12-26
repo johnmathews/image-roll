@@ -781,6 +781,7 @@ def test_an_uploaded_marker_with_no_list_and_no_log_says_the_files_left_out_are_
     assert "Which files immich-go left out of the upload is not known" in result.message
     assert "Every kept file but the sidecars was checked in Immich by checksum" in result.message
     assert upload_succeeded(catalogue)["files_not_accepted"] is None
+    assert result.files_not_accepted is None  # not known, which is not the same as none
     assert catalogue.get_roll(ROLL).state is RollState.CLOSED
 
 
@@ -2741,6 +2742,199 @@ def test_a_kill_between_the_archive_and_the_close_is_finished_by_the_next_upload
     assert len(fake.calls) == 1
     assert catalogue.get_roll(ROLL).state is RollState.CLOSED
     assert_closed_on_disk(settings, ready)
+
+
+def left_out_and_not_found(fake: FakeImmichGo) -> None:
+    """An upload that leaves ``MISC/notes.bin`` out, and whose check misses two photos."""
+    fake.behave(file_events=[SKIPPED], not_uploaded=[DNG], trashed=[HEIC])
+
+
+#: What a run that only reads the record says: true also once a person has uploaded them.
+WERE_NOT_SAID = (
+    f"3 files were not in Immich when the upload was recorded: {DNG} ({immich_check.NOT_FOUND}), "
+    f"{HEIC} ({immich_check.TRASHED}), MISC/notes.bin ({SKIP_REASON}). They are in the library "
+    "with the roll's other kept files. If one is still not in Immich and belongs there, upload "
+    "it from there by hand."
+)
+
+
+@pytest.mark.parametrize("step", ["archive_roll", "close_roll"])
+def test_a_run_after_a_stopped_archive_or_close_names_the_files_not_in_immich(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+    step: str,
+) -> None:
+    """The run that recorded them stopped before its message, so the next one says it (#36)."""
+    left_out_and_not_found(fake)
+
+    def dying(*args: Any, **kwargs: Any) -> Any:
+        raise Crash(step)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(immich_go, step, dying)
+        with pytest.raises(Crash):
+            upload_roll(catalogue, settings, ROLL)
+    assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.status is UploadStatus.ALREADY_UPLOADED
+    assert WERE_NOT_SAID in result.message
+    assert " not in Immich:" not in result.message  # what the run that recorded them says
+    assert sorted(result.not_in_immich) == sorted([DNG, HEIC, "MISC/notes.bin"])
+    assert len(fake.calls) == 1
+
+
+def test_uploading_a_closed_roll_again_names_the_files_not_in_immich(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    """The timer's run may have closed it, and its output goes to the journal."""
+    left_out_and_not_found(fake)
+    first = upload_roll(catalogue, settings, ROLL)
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert "already uploaded and closed. Nothing was changed." in result.message
+    assert WERE_NOT_SAID in result.message
+    assert " not in Immich:" in first.message
+    assert " not in Immich:" not in result.message
+    assert result.not_in_immich == first.not_in_immich
+
+
+def test_one_file_that_was_not_in_immich_is_said_in_the_singular(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    fake.behave(not_uploaded=[DNG])
+    upload_roll(catalogue, settings, ROLL)
+
+    result = upload_roll(catalogue, settings, ROLL)
+
+    assert result.message.endswith(
+        f"1 file was not in Immich when the upload was recorded: {DNG} "
+        f"({immich_check.NOT_FOUND}). It is in the library with the roll's other kept files. If "
+        "it is still not in Immich and belongs there, upload it from there by hand."
+    )
+
+
+def assert_names_where_each_is(
+    error: ImageRollError, places: dict[str, tuple[str, Path]], ready: BuiltRoll
+) -> None:
+    """The error ends with the files that were not in Immich, each at a path that holds it."""
+    reasons = {
+        DNG: immich_check.NOT_FOUND,
+        HEIC: immich_check.TRASHED,
+        "MISC/notes.bin": SKIP_REASON,
+    }
+    named = ", ".join(
+        f"{path} ({reason}; {places[path][0]} {places[path][1]})"
+        for path, reason in reasons.items()
+    )
+    assert error.hint is not None
+    assert error.hint.endswith(
+        "immich-go does not run again for this roll. 3 files were not in Immich when the upload "
+        f"was recorded: {named}. If one is still not in Immich and belongs there, upload it from "
+        "there by hand."
+    )
+    for path, (_, place) in places.items():
+        assert place.read_bytes() == ready.contents[path]
+
+
+def test_an_archive_that_keeps_failing_names_the_files_not_in_immich_and_where_each_is(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In the run that records the upload and in the next (#36). Part of the roll is archived."""
+    left_out_and_not_found(fake)
+    real = archive._place
+
+    def full(source: Path, target: Path, record: Any) -> None:
+        if str(record.rel_path) == HEIC:
+            raise OSError(28, "No space left on device")
+        real(source, target, record)
+
+    monkeypatch.setattr(archive, "_place", full)
+
+    for _ in range(2):
+        with pytest.raises(archive.ArchiveError) as caught:
+            upload_roll(catalogue, settings, ROLL)
+
+        assert catalogue.get_roll(ROLL).state is RollState.UPLOADED
+        now = stages(catalogue, ready)
+        assert (now[DNG], now[HEIC]) == (Stage.ARCHIVED, Stage.UPLOADED)
+        assert caught.value.message.startswith(f"Roll '{ROLL}' is uploaded and the catalogue")
+        assert "No space left on device" in caught.value.message
+        places = {
+            path: ("in the inbox at", settings.inbox / ROLL / path)
+            if now[path] is Stage.UPLOADED
+            else ("recorded in the library as", settings.library / DAY / Path(path).name)
+            for path in (DNG, HEIC, "MISC/notes.bin")
+        }
+        assert_names_where_each_is(caught.value, places, ready)
+    assert len(fake.calls) == 1
+
+
+def test_a_close_that_keeps_failing_names_the_files_not_in_immich_and_where_each_is(
+    settings: Settings, catalogue: Catalogue, ready: BuiltRoll, fake: FakeImmichGo
+) -> None:
+    left_out_and_not_found(fake)
+    (settings.rejected / ROLL).mkdir(parents=True)  # a folder the close did not make
+
+    for _ in range(2):
+        with pytest.raises(close.CloseError) as caught:
+            upload_roll(catalogue, settings, ROLL)
+
+        assert "the roll is not closed yet" in caught.value.message
+        assert "already exists" in caught.value.message
+        places = {
+            path: ("recorded in the library as", settings.library / DAY / Path(path).name)
+            for path in (DNG, HEIC, "MISC/notes.bin")
+        }
+        assert_names_where_each_is(caught.value, places, ready)
+    assert len(fake.calls) == 1
+
+
+def test_a_catalogue_that_cannot_be_read_then_does_not_hide_why_the_archive_stopped(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def failing(catalogue: Catalogue, settings: Settings, roll_name: str) -> archive.ArchiveResult:
+        def busy(*args: Any, **kwargs: Any) -> Any:
+            raise busy_error(settings.catalogue_db)
+
+        monkeypatch.setattr(catalogue, "list_files", busy)
+        raise archive.ArchiveError("The archive stopped.", hint="Put it right.")
+
+    monkeypatch.setattr(immich_go, "archive_roll", failing)
+
+    with pytest.raises(archive.ArchiveError) as caught:
+        upload_roll(catalogue, settings, ROLL)
+
+    assert caught.value.hint == "Put it right. immich-go does not run again for this roll."
+
+
+def test_a_dry_run_of_a_roll_that_is_not_closed_yet_says_nothing_of_the_library(
+    settings: Settings,
+    catalogue: Catalogue,
+    ready: BuiltRoll,
+    fake: FakeImmichGo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its files may not be in the library yet. The run that finishes the roll names them."""
+    left_out_and_not_found(fake)
+    uploaded_and_not_archived(settings, catalogue, monkeypatch)
+
+    result = upload_roll(catalogue, settings, ROLL, dry_run=True)
+
+    assert result.message == f"Roll '{ROLL}' is already uploaded. Nothing was changed."
 
 
 def test_uploading_a_closed_roll_changes_nothing(

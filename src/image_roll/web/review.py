@@ -34,11 +34,13 @@ from image_roll.catalogue.edit import (
     Edit,
     InvalidEditError,
     UnreadableEditError,
+    originals,
     stored,
     version_of,
 )
 from image_roll.catalogue.models import REVIEWABLE_ROLL_STATES, Decision, Roll, RollState, Shot
 from image_roll.catalogue.store import Catalogue, DecisionChange, Event
+from image_roll.finished.freeze import changes_the_photo
 from image_roll.web.errors import ApiError
 
 #: Who the event log names for every change the review API makes.
@@ -154,7 +156,7 @@ class Undone:
     restored: tuple[Change, ...] = ()
     #: The shot whose edit was put back. ``None`` for a decision action.
     edit_of: int | None = None
-    #: Whether that shot has an edit now.
+    #: Whether that shot has an edit now that changes its photo.
     edited: bool = False
 
     def as_json(self) -> dict[str, Any]:
@@ -248,7 +250,9 @@ def _undo_edit(catalogue: Catalogue, roll: Roll, action: str, detail: Mapping[st
             "read. It was left as it is.",
             hint="Undo again to take back the action before this one.",
         ) from error
-    return Undone(action, edit_of=shot_id, edited=edit is not None)
+    found = originals(catalogue.get_shot(shot_id).shape, catalogue.list_files(shot_id=shot_id))
+    edited = found is not None and edit is not None and changes_the_photo(edit, found)
+    return Undone(action, edit_of=shot_id, edited=edited)
 
 
 def undoable(catalogue: Catalogue, roll: Roll) -> int:

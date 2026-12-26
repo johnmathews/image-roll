@@ -189,4 +189,21 @@ describe('the list of edits in the shot detail', () => {
       ['Crop', '3:2 · 3000 × 2000'],
     ])
   })
+
+  // The app stored such a crop before PR 115, and the document stays as it is (docs/edit.md §1.1).
+  it('leaves out a crop of the whole photo with one file, and has it beside a RAW', () => {
+    const [jpg, dng] = [FILES.camera!, FILES.raw!]
+    const whole = { crop: { left: 0, top: 0, width: 1, height: 1 }, ratio: 'free' as const }
+    const listed = (some: Parameters<typeof edit>[0], files = [jpg]) =>
+      editRows(shotEdit({ document: edit(some), frame: null }), editFiles(files)).map(
+        ({ name, value }) => [name, value],
+      )
+    expect(listed(whole)).toEqual([])
+    expect(listed(whole, [dng])).toEqual([])
+    expect(listed({ ...whole, exposure: 7 })).toEqual([['Exposure', '+0.7 EV']])
+    // A turn is one, and it is listed as it is without that crop.
+    expect(listed({ ...whole, straighten: 20 })).toHaveLength(1)
+    expect(listed({ ...whole, straighten: 20 })).toEqual(listed({ ratio: 'free', straighten: 20 }))
+    expect(listed(whole, [jpg, dng])).toEqual([['Crop', 'Free · 6000 × 4000']])
+  })
 })

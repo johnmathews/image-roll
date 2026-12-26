@@ -72,7 +72,9 @@ def test_a_render_never_says_anything_about_a_card(folder: Path, phase: Phase) -
 
     assert render.record.kind == "render"
     assert render.card_removable is None
+    assert render.card_unmounts is None
     assert analysis.card_removable is None
+    assert analysis.card_unmounts is None
 
 
 def test_a_render_after_an_ingest_does_not_free_its_card(folder: Path) -> None:

@@ -28,6 +28,7 @@ The server cuts the pictures of §2 with it, and the Edit view ([frontend.md](fr
 1. **`crop` is the crop as a hand drew it.** The crop on screen can be smaller (§1.4), and can have another ratio (§1.5).
 2. **A null crop is the camera's whole picture,** in the ratio. On a RAW that holds more than its JPG, a crop of 0, 0, 1, 1 is larger, so the two must not be exchanged. `beyond_camera` is always false with it, and Python refuses true.
 3. **A ratio lies as the photo does.** `3:2` on an upright photo is 2:3 until it is turned. `original` is the camera's picture.
+4. **With one file, a crop of 0, 0, 1, 1 alone is no edit.** It shows what a null crop does. The app no longer stores it, but it can be there from before 2026-12-26. That document stays as it is, and Edit opens it. The photo has no mark, no picture with its edit and no finished photo. `changes_the_photo` in `src/image_roll/finished/freeze.py` is the one rule for the server, and `tidy` in `frontend/src/lib/edit.ts` is the same for the browser. Beside a JPG or HEIC the crop of a whole RAW is an edit.
 
 ### 1.2 The frame
 
@@ -151,7 +152,7 @@ A picture of 7728 by 5152 pixels, on an Apple laptop with 2 threads:
 | a turn of 0.1° | 8.4 s | 553 MB |
 | Vertical 100 | 6.5 s | 466 MB |
 
-It has not run on the guest.
+On the guest it ran in the trial of 2026-12-26 ([runbook.md](runbook.md) §8), on one straightened portrait. This step alone was not timed there.
 
 ### 1.7 Where the RAW lies beside the JPG
 

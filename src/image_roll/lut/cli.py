@@ -11,7 +11,7 @@ import sys
 import tempfile
 import unicodedata
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TextIO
 
 from image_roll.lut.chart import write_chart
 from image_roll.lut.charts import ChartChange, Charts
@@ -33,6 +33,7 @@ from image_roll.lut.matching import (
 from image_roll.lut.pairs import Pairs
 from image_roll.lut.profile import read_profile
 from image_roll.lut.validate import BADLY, ONE_IN, PASS_MARK
+from image_roll.presets.record import shown
 from image_roll.render.recipe import RECIPE
 
 if TYPE_CHECKING:
@@ -103,6 +104,14 @@ def add_chart_change(parser: argparse.ArgumentParser) -> None:
         )
 
 
+def _print(text: str, *, to: TextIO | None = None) -> None:
+    """Print lines that may hold a file's or folder's name.
+
+    Linux allows a name that is no text, and printing one as it is stops the command.
+    """
+    print("\n".join(shown(line) for line in text.split("\n")), file=to, flush=True)
+
+
 def _add_replace(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--replace", action="store_true", help="write over a .cube file that is already there"
@@ -112,7 +121,7 @@ def _add_replace(parser: argparse.ArgumentParser) -> None:
 def run_chart(args: argparse.Namespace) -> int:
     path = args.folder / CHART_NAME
     write_chart(path)
-    print(f"Wrote {path}.\nNext: develop and export it as docs/presets.md §2 says.")
+    _print(f"Wrote {path}.\nNext: develop and export it as docs/presets.md §2 says.")
     return 0
 
 
@@ -145,17 +154,17 @@ def run_fit(args: argparse.Namespace) -> int:
     for path in (*paths.values(), out / REPORT_NAME):
         _check_free(path, args)
 
-    print("Each group of photos is judged by LUTs fitted to the other groups:")
+    _print("Each group of photos is judged by LUTs fitted to the other groups:")
     for group in groups:
-        print(f"  {', '.join(photo.name for photo in group.photos)}")
+        _print(f"  {', '.join(photo.name for photo in group.photos)}")
     charts = Charts(folders[0].folder, args.chart_change)
     reports, has_rule = [], []
     with tempfile.TemporaryDirectory(prefix=".image-roll-", dir=out) as scratch:
         pairs = Pairs(Path(scratch))
         for folder in folders:
-            print(f"\n{folder.label}")
+            _print(f"\n{folder.label}")
             report, fitted = judge_folder(
-                folder, groups, charts, pairs, say=lambda text: print(f"  {text}", flush=True)
+                folder, groups, charts, pairs, say=lambda text: _print(f"  {text}")
             )
             pairs.forget()
             reports.append(report)
@@ -167,11 +176,11 @@ def run_fit(args: argparse.Namespace) -> int:
             else:
                 write_fitted(path, fitted)
                 has_rule.append(fitted.rule is not None)
-                print(f"  Wrote {path}, from {sum(map(len, fitted.groups))} photos.")
+                _print(f"  Wrote {path}, from {sum(map(len, fitted.groups))} photos.")
     strays = [f"{path}: it is in no preset's folder." for path in find_strays(exports, ())]
     write_report(out / REPORT_NAME, make_report(photos, groups, reports, strays))
 
-    print(
+    _print(
         f"\nThe difference from the editor (dE00): typical, then what 1 pixel in 20 exceeds. A "
         f"photo passes at {PASS_MARK.median:g} and {PASS_MARK.p95:g}, and fails badly over "
         f"{BADLY.median:g} or {BADLY.p95:g}.\nA preset passes when at most one photo in {ONE_IN} "
@@ -180,35 +189,35 @@ def run_fit(args: argparse.Namespace) -> int:
     for report in reports:
         _print_preset(report)
     for stray in strays:
-        print(f"error: not judged: {stray}", file=sys.stderr)
+        _print(f"error: not judged: {stray}", to=sys.stderr)
     if any(has_rule):
-        print(
+        _print(
             "\nA .cube file here holds only a part of the preset: image-roll first changes the "
             "exposure and the contrast of each photo, by the rule in the record beside it."
         )
-    print(f"\nWrote {out / REPORT_NAME}.")
+    _print(f"\nWrote {out / REPORT_NAME}.")
     return 1 if strays or any(report.unjudged for report in reports) else 0
 
 
 def _print_preset(preset: PresetReport) -> None:
     verdict = "not judged" if preset.verdict is None else preset.verdict.value
-    print(
+    _print(
         f"\n{preset.preset or 'No preset'}: {verdict}. {preset.not_passing} of {preset.count} "
         f"photos do not pass, and {preset.may_fail} may."
     )
     for remark in preset.remarks:
-        print(f"  Remark: {remark}")
+        _print(f"  Remark: {remark}")
     for photo in preset.photos:
         score, before = photo.score, photo.chart_alone
         does = "fails badly" if photo.badly else "passes" if photo.passes else "fails"
-        print(
+        _print(
             f"  {photo.name}: {does}, {score.median:.1f} and {score.p95:.1f}. Before the fit "
             f"{before.median:.1f} and {before.p95:.1f}. Its own change first: {photo.change}."
         )
         for reason in photo.reasons:
-            print(f"    - {reason}")
+            _print(f"    - {reason}")
     for each in preset.unjudged:
-        print(f"  {each.name}: not judged. {each.reason}")
+        _print(f"  {each.name}: not judged. {each.reason}")
 
 
 def run_profile(args: argparse.Namespace) -> int:
@@ -219,15 +228,15 @@ def run_profile(args: argparse.Namespace) -> int:
             profile = read_profile(path)
             _write(args, path.stem, profile.to_lut())
         except LutError as error:
-            print(f"error: {error}", file=sys.stderr)
+            _print(f"error: {error}", to=sys.stderr)
             failed += 1
             continue
-        print(
+        _print(
             f"  From a table of {profile.table.size} steps a side in {profile.primaries}. It has "
             "not been compared with the editor's own result."
         )
         if profile.left_out:
-            print(f"  Not in the LUT: {', '.join(profile.left_out)}. Use the chart for those.")
+            _print(f"  Not in the LUT: {', '.join(profile.left_out)}. Use the chart for those.")
     return 1 if failed else 0
 
 
@@ -237,7 +246,7 @@ def _write(args: argparse.Namespace, name: str, lut: Lut) -> None:
     _check_free(path, args)
     _folder(out)
     write_cube(path, lut)
-    print(f"Wrote {path}.")
+    _print(f"Wrote {path}.")
 
 
 def _check_outside(out: Path, *inputs: Path) -> None:

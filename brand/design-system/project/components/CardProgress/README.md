@@ -1,4 +1,4 @@
-A plain band at the top of every screen while a camera card is copied: the step, one bar, the figures and when the card can be removed.
+A plain band at the top of every screen while a camera card is copied: the step, one bar, the figures and the time left.
 
 ## Use
 
@@ -26,7 +26,8 @@ The server's phases, and the band's words for each.
 | `finished` | "`<roll>` is ready for review." with "Open roll" and "Dismiss message" on its row, then the list "It holds 936 shots." · "The card can be removed.", then "Don’t format it until the roll is in Immich." | None |
 | `finished`, no new file | "The card holds no new files." with "Dismiss message" on its row, then the list "No roll was made." · "The card can be removed." | None |
 
-- **The time left is words, not a clock**: "about 22 minutes", down to "about 2 minutes", "about 1 minute", "under a minute"; over an hour, "about 1 hour 5 minutes", to the nearest 5 minutes. Until the server has a speed it reads "Measuring the speed". It counts down each second between the server's updates, and each update replaces it. For the copy it is the time until the card can be removed. The analysis has its own.
+- **The time left is words, not a clock**: "about 22 minutes", down to "about 2 minutes", "about 1 minute", "under a minute"; over an hour, "about 1 hour 5 minutes", to the nearest 5 minutes. Until the server has a speed it reads "Measuring the speed". It counts down each second between the server's updates, and each update replaces it. The analysis has its own.
+- **During the copy** the words depend on who unmounts the card. When the server unmounts it as the copy ends (`card_unmounts`), the time left is the time until the card can be removed: "The card can be removed in about 22 minutes", as in the table. A card that a person mounted by hand stays mounted after the copy, so the band promises nothing about it and says how long the copy still takes: "About 22 minutes left", as the analysis does. An answer without `card_unmounts` counts as mounted by hand.
 - **The card can be removed** is said only when the server says so (`card_removable`).
 - **A stall** is no error and keeps the `notice` fill. The time left becomes "No progress for 3 minutes" in `label`, the bar and the figures stay where they stopped, and a list says what is safe, then the command that shows why: "The card reader may have stopped answering." · "Nothing on the card changed." / "To see why, on the server run:" `journalctl -u 'image-roll-ingest@*' -n 20`. An analysis that stalls says "The analysis may have stopped." · "The roll’s files are safe." and the same command.
 - **A list on the band** (Foundations, Lists) takes `body` for its items and `on-notice` for its bullets, as for everything else on it. The heading keeps its row with the buttons.
