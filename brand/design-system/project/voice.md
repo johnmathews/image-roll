@@ -13,7 +13,7 @@ The owner chose this voice on 2026-12-12 from three options ("plain words (b)").
 | Language | English only. |
 | Numbers | Always figures: "Kept 3 shots.", "1 of 5", "Score 91". |
 | Exclamation marks | None. |
-| Times and dates | A time is "14:02". A day is "24 Dec", in the reader's own zone, and "24 Dec 2025" when it is not in this year. A roll's name, a search and the commands on the server keep the pipeline's "2026-12-11". A video's length is "0:42". A time left is words, never a clock: "about 22 minutes", "under a minute". |
+| Times and dates | A time is "14:02". A day is "24 Dec", in the reader's own zone, and "24 Dec 2025" when it is not in this year. A reason that the server keeps always has the year. A roll's name, a search and the commands on the server keep the pipeline's "2026-12-11". A video's length is "0:42". A time left is words, never a clock: "about 22 minutes", "under a minute". |
 | The product as a subject | "image-roll" for the app. "The server" for the machine it runs on. |
 
 ## Rules

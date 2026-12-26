@@ -121,12 +121,12 @@ export const account = {
   password: 'Password',
   fromSettingsFile: 'The one set in the settings file',
   fromSettingsFileWhere: 'Change it below. The catalogue then holds it.',
-  /** "Changed here on 2026-12-13 at 14:02" */
+  /** "Changed here on 13 Dec at 14:02" */
   changedHere: (when: string): string => `Changed here on ${when}`,
   /** A password set with `image-roll reset-password`. */
   resetOnServer: (when: string): string => `Reset on the server on ${when}`,
   inCatalogueWhere: 'The catalogue holds it now. The settings file’s password no longer logs in.',
-  /** "2026-12-13 at 14:02" */
+  /** "13 Dec at 14:02" */
   when: (day: string, time: string): string => `${day} at ${time}`,
   changePassword: 'Change password',
   changing: 'Changing…',
@@ -2485,7 +2485,7 @@ export const presets = {
   },
   /** The mark of a preset with a saved look, after its count: "13 of 15 · adjusted". */
   adjusted: (count: string): string => (count === '' ? 'adjusted' : `${count} · adjusted`),
-  /** "Checked on 2026-12-24 at 14:02" */
+  /** "Checked on 24 Dec at 14:02" */
   checked: (when: string): string => `Checked on ${when}`,
   look: 'Check for new results',
   looking: 'Checking…',

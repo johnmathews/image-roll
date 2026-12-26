@@ -84,7 +84,7 @@ const loadFailure = computed(() =>
   loadError.value ? copy.errors.profile(serverSays(loadError.value)) : null,
 )
 
-/** "Changed here on 2026-12-13 at 14:02", or where the settings file's password applies. */
+/** "Changed here on 13 Dec at 14:02", or where the settings file's password applies. */
 const passwordFact = computed(() => {
   const password = account.value?.password
   if (!password || password.source !== 'catalogue' || password.changed_at === null) {

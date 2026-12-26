@@ -974,7 +974,8 @@ describe('the questions to the server', () => {
   it('says when the check was done, in the reader’s time, and nothing for one that is not', async () => {
     const wrapper = await open()
     const at = new Date('2026-12-23T13:00:00+00:00')
-    const clock = `${String(at.getHours()).padStart(2, '0')}:00`
+    const two = (n: number): string => String(n).padStart(2, '0')
+    const clock = `${two(at.getHours())}:${two(at.getMinutes())}`
     expect(said(part('checked'))).toBe(`Checked on ${localDay(at.toISOString())} at ${clock}`)
     wrapper.unmount()
     mounted.pop()
