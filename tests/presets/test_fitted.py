@@ -51,14 +51,40 @@ def test_of_two_luts_of_a_preset_the_new_one_counts(settings: Settings, newer: s
     assert look_up(settings, CAMERA).fitted["Warm"].lut().size == (5 if newer == "first" else 3)
 
 
+@pytest.mark.parametrize("damaged", ["first", "last"])
+def test_a_damaged_lut_counts_as_its_preset_only_while_it_is_the_new_one(
+    settings: Settings, damaged: str
+) -> None:
+    first = leave_lut(settings, "Warm", lut_of(5))
+    last = leave_lut(settings, "Warm", lut_of(3))
+    for time, cube in enumerate((first, last), 1):
+        os.utime(record_path(cube), (time, time))
+    (first if damaged == "first" else last).write_bytes(b"another")
+    found = look_up(settings, CAMERA)
+    if damaged == "first":
+        assert (set(found.fitted), found.problem("Warm")) == ({"Warm"}, None)
+    else:
+        assert found.fitted == {}
+        assert "not the one" in (found.problem("Warm") or "")
+
+
+def test_a_lut_alone_can_be_that_of_any_preset(settings: Settings) -> None:
+    whole = leave_lut(settings, "Warm", lut_of(3))
+    record_path(leave_lut(settings, "Lost", lut_of(3))).unlink()
+    (luts_folder(settings) / ("e" * 64)).mkdir()  # a check makes it before the LUT
+    found = look_up(settings, CAMERA)
+    for preset in ("Lost", None):
+        assert "no record" in (found.problem(preset) or "")
+    assert found.fitted["Warm"].sha256 == sha256_of(whole)
+    assert found.problem("Warm") is None
+
+
 def test_a_damaged_lut_is_told_by_its_preset_when_its_record_says_it(settings: Settings) -> None:
     whole = leave_lut(settings, "Warm", lut_of(3))
-    leave_lut(settings, "Warm", lut_of(5)).write_bytes(b"another")
     leave_lut(settings, "Green", lut_of(3)).write_bytes(b"another")
     leave_lut(settings, "Phone", lut_of(3), model="Demo Phone").write_bytes(b"another")
     leave_lut(settings, "Old", lut_of(3), recipe="older").write_bytes(b"another")
     found = look_up(settings, CAMERA)
-    # One that is whole is used, as everywhere.
     assert found.fitted["Warm"].sha256 == sha256_of(whole)
     assert found.problem("Warm") is None
     assert "not the one" in (found.problem("Green") or "")
@@ -71,16 +97,30 @@ def test_a_damaged_lut_is_told_by_its_preset_when_its_record_says_it(settings: S
     assert found.problem("Warm") is None
 
 
-def test_a_check_that_clears_up_leaves_no_lut_without_its_record_behind(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("gone", ["nothing", "the record", "the LUT"])
+def test_a_lut_that_is_half_cleared_away_is_gone_and_not_damaged(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, gone: str
 ) -> None:
-    """The record goes first, so what is half gone counts as gone and not as damaged."""
     cube = leave_lut(settings, "Warm", lut_of(3))
+    kept = leave_lut(settings, "Green", lut_of(3))
     results_folder(settings).mkdir(parents=True)
-    seen: list[bool] = []
-    monkeypatch.setattr(shutil, "rmtree", lambda *_, **__: seen.append(record_path(cube).exists()))
-    drop_unused(settings, [], [])
-    assert seen == [False]
+
+    def killed(folder: Path, **_: object) -> None:
+        if gone != "nothing":
+            lut = folder / cube.name
+            (lut if gone == "the LUT" else record_path(lut)).unlink()
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(shutil, "rmtree", killed)
+        with pytest.raises(KeyboardInterrupt):
+            drop_unused(settings, [], [kept.parent.name])
+    found = look_up(settings, CAMERA)
+    assert set(found.fitted) == {"Green"}
+    assert (found.problem("Warm"), found.problem(None)) == (None, None)
+    # The next check takes the rest away.
+    drop_unused(settings, [], [kept.parent.name])
+    assert [path.name for path in luts_folder(settings).iterdir()] == [kept.parent.name]
 
 
 def test_a_rule_that_is_none_leaves_the_lut_out(settings: Settings) -> None:
@@ -95,7 +135,9 @@ def test_a_link_out_of_the_folder_is_not_followed(settings: Settings, tmp_path: 
     cube.parent.rename(tmp_path / "outside")
     cube.parent.symlink_to(tmp_path / "outside")
     assert look_up(settings, CAMERA).fitted == {}
-    assert record_path(cube).is_file()
+    results_folder(settings).mkdir(parents=True)
+    drop_unused(settings, [], [])
+    assert cube.parent.is_symlink() and record_path(cube).is_file()
 
 
 def test_a_lut_that_changed_since_it_was_chosen_is_not_read(settings: Settings) -> None:

@@ -248,9 +248,11 @@ def _looks_problem(luts: Luts) -> str | None:
     plain = luts.problem(None)
     if plain is not None:
         said.append(f"The photo is drawn without the LUT for no preset, which is damaged: {plain}.")
-    left_out = names_of(name for name in luts.damaged if name not in luts.fitted)
+    left_out = names_of(luts.damaged)
     if left_out:
         said.append(f"The LUT of these presets is damaged: {', '.join(left_out)}.")
+    if luts.unnamed is not None and plain != luts.unnamed:
+        said.append(f"A LUT that can be any preset's is damaged: {luts.unnamed}.")
     if not said:
         return None
     return " ".join([*said, "Run the preset check again on the server."])

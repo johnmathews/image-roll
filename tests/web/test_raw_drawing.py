@@ -409,6 +409,20 @@ def test_a_damaged_lut_for_no_preset_is_said(
     assert "damaged" in drawing["looks_problem"]
 
 
+def test_a_lut_without_its_record_is_said(
+    client: TestClient, dataset: Settings, raw: Raw, tmp_path: Path
+) -> None:
+    """It can be the one of any preset, also when the one for no preset is whole."""
+    make_ready(dataset, raw, tmp_path)
+    plain = leave_lut(dataset, None, lut_of(3))
+    record_path(leave_lut(dataset, "Warm", lut_of(3))).unlink()
+    said = drawing_of(client, raw)["looks_problem"]
+    assert "drawn without" not in said and "no record" in said and "preset check" in said
+    record_path(plain).unlink()
+    said = drawing_of(client, raw)["looks_problem"]
+    assert "drawn without the LUT for no preset" in said and said.count("no record") == 1
+
+
 def test_only_a_lut_that_the_photo_can_have_is_served(
     client: TestClient, dataset: Settings, raw: Raw, tmp_path: Path
 ) -> None:

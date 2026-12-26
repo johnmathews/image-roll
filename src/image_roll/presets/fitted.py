@@ -21,7 +21,7 @@ from image_roll.lut.errors import CubeError, LutError, MatchError
 from image_roll.lut.matching import _FORMAT, Camera, record_path
 from image_roll.lut.own_change import NO_CHANGE, Change, Rule, Tones
 from image_roll.presets.errors import LutsNotReadError
-from image_roll.presets.files import lut_path, luts_folder
+from image_roll.presets.files import lut_keys, lut_path, luts_folder
 from image_roll.presets.record import shown
 from image_roll.render.recipe import RECIPE
 
@@ -81,7 +81,7 @@ class Luts:
 
     def problem(self, preset: str | None) -> str | None:
         """What is wrong with the LUT of this preset, in a clause. ``None`` when it is whole, and
-        when there is none."""
+        when there is none and none that can be it."""
         if preset in self.fitted:
             return None
         return self.damaged.get(preset, self.unnamed)
@@ -96,7 +96,8 @@ class _Damaged:
     named: tuple[str | None, Camera, str] | None = None
 
 
-_NO_RECORD = "the record beside its LUT can't be read"
+_NO_RECORD = "there is no record beside its LUT, so nobody knows what the LUT is for"
+_ODD_RECORD = "the record beside its LUT can't be read"
 _NO_CUBE = "its LUT file is missing beside the record"
 _OTHER_CUBE = "its LUT file is not the one that the preset check wrote"
 _NO_RULE = "the record beside its LUT has a rule that is none"
@@ -105,21 +106,20 @@ _NO_RULE = "the record beside its LUT has a rule that is none"
 def look_up(settings: Settings, camera: Camera) -> Luts:
     """The LUTs fitted to this camera by the present recipe, by preset. ``None`` is the one of
     no preset. While a check runs, a preset can have its old LUT and the new one. The new one
-    counts.
+    counts, also when it is damaged: the old one has another look.
 
-    Only what is really absent counts as absent: a LUT whose record is not there yet, or a folder
-    that no check has made. Raises :class:`~image_roll.presets.errors.LutsNotReadError` when the
-    disk does not say.
+    A LUT whose record names no preset can be the one of any preset that has no whole one. Only
+    what is really absent counts as absent: a folder that no check has made, or that has no LUT.
+    Raises :class:`~image_roll.presets.errors.LutsNotReadError` when the disk does not say.
     """
     folder = luts_folder(settings)
     try:
-        inside, keys = folder.resolve(), [path.name for path in folder.iterdir()]
+        inside, keys = folder.resolve(), lut_keys(settings)
     except (FileNotFoundError, NotADirectoryError):
         return Luts({}, {})  # no check was run yet
     except OSError as error:
         raise LutsNotReadError(error, folder) from error
-    found: list[tuple[int, str, Fitted]] = []
-    damaged: dict[str | None, str] = {}
+    found: list[tuple[int, str, str | None, Fitted | str]] = []
     unnamed: str | None = None
     for key in keys:
         cube = lut_path(settings, key)
@@ -134,13 +134,17 @@ def look_up(settings: Settings, camera: Camera) -> Luts:
         written, one = entry
         if isinstance(one, Fitted):
             if (one.camera, one.recipe) == (camera, RECIPE.identity):
-                found.append((written, key, one))
+                found.append((written, key, one.preset, one))
         elif one.named is None:
             unnamed = one.why
         elif one.named[1:] == (camera, RECIPE.identity):
-            damaged[one.named[0]] = one.why
-    whole = {one.preset: one for _, _, one in sorted(found, key=lambda each: each[:2])}
-    return Luts(whole, damaged, unnamed)
+            found.append((written, key, one.named[0], one.why))
+    newest = {preset: one for _, _, preset, one in sorted(found, key=lambda each: each[:2])}
+    return Luts(
+        {preset: one for preset, one in newest.items() if isinstance(one, Fitted)},
+        {preset: one for preset, one in newest.items() if isinstance(one, str)},
+        unnamed,
+    )
 
 
 def problem_in(fitted: Fitted) -> str | None:
@@ -166,8 +170,8 @@ def _problem_in(cube: Path, _written: tuple[int, int]) -> str | None:
 
 
 def _entry(cube: Path) -> tuple[int, Fitted | _Damaged] | None:
-    """When the record of this LUT was written, and what it says. ``None`` without a record that
-    this version reads. ``OSError`` when the disk does not say."""
+    """When the record of this LUT was written, and what it says. ``None`` without a LUT, and for
+    one of another version. ``OSError`` when the disk does not say."""
     while True:
         written = _written(cube)
         if written is None:
@@ -182,16 +186,17 @@ def _entry(cube: Path) -> tuple[int, Fitted | _Damaged] | None:
 
 
 def _written(cube: Path) -> tuple[int, int] | None:
-    """When the LUT and its record were written, 0 for a LUT that is not there. ``None`` without a
-    record."""
+    """When the LUT and its record were written, 0 for one that is not there. ``None`` without
+    both."""
+    record, lut = _time_of(record_path(cube)), _time_of(cube)
+    return (lut, record) if lut or record else None
+
+
+def _time_of(path: Path) -> int:
     try:
-        record = record_path(cube).stat().st_mtime_ns
+        return path.stat().st_mtime_ns
     except (FileNotFoundError, NotADirectoryError):
-        return None
-    try:
-        return cube.stat().st_mtime_ns, record
-    except FileNotFoundError:
-        return 0, record
+        return 0
 
 
 @lru_cache(maxsize=512)
@@ -202,6 +207,8 @@ def _read(cube: Path, written: tuple[int, int]) -> Fitted | _Damaged | None:
     record was written, which is for :func:`problem_in`. Kept in memory until a file is written
     again, because every photo opened asks for all. An error of the disk is not kept.
     """
+    if not written[1]:
+        return _Damaged(_NO_RECORD)
     content = record_path(cube).read_bytes()
     try:
         data: Any = json.loads(content)
@@ -215,7 +222,7 @@ def _read(cube: Path, written: tuple[int, int]) -> Fitted | _Damaged | None:
         )
         says, own_change = data["cube_sha256"], data["own_change"]
     except (AttributeError, ValueError, KeyError, TypeError):
-        return _Damaged(_NO_RECORD)
+        return _Damaged(_ODD_RECORD)
     if not written[0]:
         return _Damaged(_NO_CUBE, named)
     with cube.open("rb") as file:

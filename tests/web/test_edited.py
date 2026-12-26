@@ -28,7 +28,7 @@ from image_roll.catalogue.look import Look
 from image_roll.catalogue.models import FileKind, FileMetadata, FileRecord, ShotShape
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
-from image_roll.lut.matching import Camera
+from image_roll.lut.matching import Camera, record_path
 from image_roll.presets.fitted import Luts, look_up
 from image_roll.preview_cache import EDITED, drop_files
 from image_roll.promote.promote import promote_roll
@@ -380,14 +380,15 @@ def test_a_disk_that_does_not_give_the_luts_is_asked_again(
     assert told(client, both)["problem"] is None
 
 
+@pytest.mark.parametrize("gone", [False, True])
 @pytest.mark.parametrize("preset", [None, "Warm"])
 def test_a_damaged_lut_is_told_and_not_left_out(
-    client: TestClient, dataset: Settings, both: int, tmp_path: Path, preset: str | None
+    client: TestClient, dataset: Settings, both: int, tmp_path: Path, preset: str | None, gone: bool
 ) -> None:
     raw_ready(dataset, both, tmp_path)
     cube = leave_lut(dataset, preset, lut_of(3))
     saved(client, both, {**BRIGHT, "preset": preset})
-    cube.write_bytes(b"another")
+    record_path(cube).unlink() if gone else cube.write_bytes(b"another")
     problem = problem_of(client, both, "damaged")
     assert "LUT" in problem["message"] and "preset check" in problem["hint"]
 
