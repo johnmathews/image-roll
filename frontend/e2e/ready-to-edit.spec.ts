@@ -87,13 +87,29 @@ test('a roll with no kept RAW file shows no count, and a failed question no erro
   await expect(page.locator('[data-part="error"]')).toHaveCount(0)
 })
 
+// Not years away: a timer holds no more than 24 days.
+const QUIET = `${new Date(Date.now() + 24 * 3_600_000).toISOString().slice(0, 10)}T09:00:00+01:00`
+
+test('in the quiet hours a keep takes the count away until the server has a new one', async ({
+  page,
+  freshDemo,
+}) => {
+  const its = { ready: 1, of: 2, given_up: 0, held_up_by: null, waits_until: QUIET }
+  await page.route(READY, (route) => route.fulfill({ json: its }))
+  await openSheet(page, freshDemo)
+  await expect(count(page)).toHaveText('1of 2 ready to edit, more from 09:00')
+  await page.keyboard.press('p')
+  await expect(page.locator('[data-count="kept"] b')).toHaveText('1')
+  await expect(count(page)).toHaveCount(0)
+})
+
 const SAYS = [
   [{ held_up_by: null, waits_until: null }, ''],
-  [{ held_up_by: null, waits_until: '2099-12-27T09:00:00+01:00' }, ', more from 09:00'],
+  [{ held_up_by: null, waits_until: QUIET }, ', more from 09:00'],
   [{ held_up_by: 'no_room', waits_until: null }, ', no room on the server for more'],
   [{ held_up_by: 'not_started', waits_until: null }, ', the server hasn’t started on the rest'],
   [
-    { held_up_by: 'program', waits_until: '2099-12-27T09:00:00+01:00', given_up: 1 },
+    { held_up_by: 'program', waits_until: QUIET, given_up: 1 },
     ', a program on the server is missing or wrong, 1 couldn’t be prepared',
   ],
 ] as const

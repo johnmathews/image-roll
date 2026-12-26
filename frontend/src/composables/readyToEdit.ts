@@ -21,6 +21,8 @@ import { useSheetStore } from '@/stores/sheet'
 export const READY_POLL_MS = 30_000
 /** After the last of several saves, so that a run of keeps asks once. */
 export const AFTER_SAVE_MS = { awake: 1_500, quiet: 30_000 } as const
+/** By day a run of saves that goes on is asked about all the same, this long after its first one. */
+export const LATEST_MS = 10_000
 
 /** Whether the count can be another one with nobody's help. */
 const goesOn = (count: ReadyToEdit | null): boolean =>
@@ -42,8 +44,8 @@ export function useReadyToEdit(): void {
   let timer: ReturnType<typeof setTimeout> | undefined
   /** Bumped by each question, by a save and as the page goes: an answer from before is dropped. */
   let turn = 0
-  /** A shot was kept or cleared since the last question. */
-  let saved = false
+  /** When the first shot was kept or cleared since the last question. */
+  let firstSave: number | null = null
 
   async function ask(): Promise<void> {
     clearTimeout(timer)
@@ -51,7 +53,7 @@ export function useReadyToEdit(): void {
     if (roll === null) return
     const mine = ++turn
     const keptThen = kept.value
-    saved = false
+    firstSave = null
     let count: ReadyToEdit | null = null
     try {
       count = await api.getReadyToEdit(roll)
@@ -63,19 +65,25 @@ export function useReadyToEdit(): void {
     schedule()
   }
 
+  /** How long after a save the server is asked. In the quiet hours the count is hidden meanwhile. */
+  function afterSave(): number {
+    if (sleeps()) return AFTER_SAVE_MS.quiet
+    const now = Date.now()
+    return Math.max(0, Math.min(AFTER_SAVE_MS.awake, (firstSave ?? now) + LATEST_MS - now))
+  }
   /** Sets the next question. */
   function schedule(): void {
     clearTimeout(timer)
     if (open.value === null || document.hidden) return
-    if (!saved && !goesOn(ready.count)) return
-    const wait = saved
-      ? AFTER_SAVE_MS[sleeps() ? 'quiet' : 'awake']
+    if (!ready.stale && !goesOn(ready.count)) return
+    const wait = ready.stale
+      ? afterSave()
       : sleeps()
         ? ready.holdsUntil! - Date.now()
         : READY_POLL_MS
     timer = setTimeout(() => {
       // A timer can come early after the computer slept, so the clock on the wall decides.
-      if (!saved && sleeps()) schedule()
+      if (!ready.stale && sleeps()) schedule()
       else void ask()
     }, wait)
   }
@@ -84,9 +92,9 @@ export function useReadyToEdit(): void {
   function look(): void {
     const { of, count } = ready
     const known = of !== null && of.roll === open.value && of.kept === kept.value
-    if (!known && of?.roll === open.value) saved = true
+    if (!known && of?.roll === open.value) ready.stale = true
     if (sleeps()) return schedule()
-    if (known && !saved && count !== null && count.ready >= count.of) return
+    if (known && !ready.stale && count !== null && count.ready >= count.of) return
     void ask()
   }
   function onVisible(): void {
@@ -97,14 +105,15 @@ export function useReadyToEdit(): void {
   watch(open, () => {
     turn += 1
     clearTimeout(timer)
-    saved = false
+    firstSave = null
     if (ready.of?.roll !== open.value) ready.forget()
     look()
   })
   watch(kept, () => {
     if (open.value === null) return
     turn += 1
-    saved = true
+    ready.stale = true
+    firstSave ??= Date.now()
     schedule()
   })
 
@@ -116,7 +125,6 @@ export function useReadyToEdit(): void {
   onBeforeUnmount(() => {
     turn += 1
     clearTimeout(timer)
-    if (saved) ready.outdated()
     document.removeEventListener('visibilitychange', onVisible)
   })
 }

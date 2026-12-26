@@ -92,7 +92,7 @@ const notInImmich = computed(() => (ready.value ? (sheet.roll?.not_in_immich?.fi
 useReadyToEdit()
 const readyStore = useReadyStore()
 const readyCount = computed(() =>
-  ready.value && sheet.reviewable && readyStore.of?.roll === props.name ? readyStore.count : null,
+  ready.value && sheet.reviewable && readyStore.of?.roll === props.name ? readyStore.shown : null,
 )
 
 /** The finished photos of the roll's edits, followed while the server makes them (§12.1). */

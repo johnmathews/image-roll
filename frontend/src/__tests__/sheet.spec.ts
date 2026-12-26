@@ -1445,6 +1445,16 @@ describe('the edits of the kept shots', () => {
       expect(fake.approve).toHaveBeenCalledTimes(1)
     })
 
+    it('reach the server with the second press while the disk is still away, for it says why', async () => {
+      const sheet = await loaded(without(edited([4], [4]), DISK))
+      sheet.beginApprove()
+      const why = 'The disk does not give the LUTs.'
+      fake.approve.mockRejectedValue(new ApiError(503, 'luts_not_read', why))
+      await sheet.confirmApprove()
+      expect(fake.approve).toHaveBeenCalledTimes(1)
+      expect(sheet.approval.failed).toEqual(copy.errors.approval(why))
+    })
+
     it('keep the confirm step open when the roll is read again meanwhile', async () => {
       const sheet = await loaded(without(edited([4], [4]), DISK))
       sheet.beginApprove()

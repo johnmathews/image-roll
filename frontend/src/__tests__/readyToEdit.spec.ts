@@ -9,7 +9,7 @@ import { defineComponent } from 'vue'
 import { ApiError } from '@/api/client'
 import type { ReadyToEdit } from '@/api/types'
 import SheetHeader from '@/components/SheetHeader.vue'
-import { AFTER_SAVE_MS, READY_POLL_MS, useReadyToEdit } from '@/composables/readyToEdit'
+import { AFTER_SAVE_MS, LATEST_MS, READY_POLL_MS, useReadyToEdit } from '@/composables/readyToEdit'
 import * as copy from '@/lib/copy'
 import { AFTER_QUIET_MS } from '@/lib/quietHours'
 import { useReadyStore } from '@/stores/readyToEdit'
@@ -204,6 +204,30 @@ describe('when it asks', () => {
     expect(asked()).toBe(3)
   })
 
+  it('asks once about a save with all photos ready, and no more in the hour after', async () => {
+    const { sheet } = await open(count({ ready: 17 }))
+    await save(sheet, 10)
+    await wait(HOUR)
+    expect(asked()).toBe(2)
+  })
+
+  it('asks by day during a run of saves too, and shows the old count until the answer', async () => {
+    const { sheet, ready } = await open()
+    const saves = async (n: number): Promise<void> => {
+      for (let i = 0; i < n; i += 1) {
+        await save(sheet, sheet.roll!.counts.kept + 1)
+        expect(ready.shown).not.toBeNull()
+        await wait(1_000)
+      }
+    }
+    await saves(LATEST_MS / 1_000 - 1)
+    expect(asked()).toBe(1)
+    await saves(1)
+    expect(asked()).toBe(2)
+    await saves(LATEST_MS / 1_000)
+    expect(asked()).toBe(3)
+  })
+
   it('drops an answer from before a save', async () => {
     const { sheet, ready } = await open(null)
     let late!: (value: unknown) => void
@@ -255,6 +279,32 @@ describe('when it asks', () => {
       show()
       await flushPromises()
       expect(asked()).toBe(1 + 4)
+    })
+
+    it('shows no count from before a save, and the new one once the run of keeps is over', async () => {
+      const { sheet, ready } = await open(SLEEPS)
+      expect(ready.shown).toEqual(SLEEPS)
+      const now = count({ of: 100, waits_until: QUIET })
+      fake.getReadyToEdit.mockResolvedValue(now)
+      for (let kept = 10; kept < 110; kept += 1) {
+        await save(sheet, kept)
+        expect(ready.shown).toBeNull()
+        await wait(20_000)
+      }
+      expect(asked()).toBe(1)
+      await wait(10_000)
+      expect(asked()).toBe(2)
+      expect(ready.shown).toEqual(now)
+      await wait(HOUR)
+      expect(asked()).toBe(2)
+    })
+
+    it('goes by the clock when the computer slept and the timer comes early', async () => {
+      vi.setSystemTime(new Date('2026-12-27T08:30:00+01:00'))
+      await open(SLEEPS)
+      vi.setSystemTime(new Date('2026-12-27T03:00:00+01:00'))
+      await wait(HOUR)
+      expect(asked()).toBe(1)
     })
 
     it('asks after a keep once nobody has kept a shot for a while', async () => {

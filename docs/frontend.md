@@ -351,9 +351,9 @@ The header counts the kept photos whose RAW file is ready, so that Edit opens th
 1. **When it shows.** While the roll is in review and some kept photo with a RAW file is not ready. A question that fails leaves it out, with no error.
 2. **One reason at most,** then the photos that couldn't be prepared. `held_up_by` goes before `waits_until`, because the end of the quiet hours alone changes nothing then.
 3. **When it asks** (`composables/readyToEdit.ts`). As the roll opens, and every 30 seconds while the count goes up by itself. With `held_up_by` set, with only failed photos left or after a failed question, it asks nothing by itself.
-4. **After a keep or an undo** it asks 1.5 seconds after the last save, so a run of keeps asks once. An answer from before a save is dropped.
+4. **After a keep or an undo** it asks 1.5 seconds after the last save, so a short run of keeps asks once. By day a longer run is asked about at the latest 10 seconds after its first save, and the old count stands until the answer. An answer from before a save is dropped.
 5. **When the page or the tab is shown again** it asks once, unless all are ready. A photo that failed may have been opened in Edit.
-6. **In the quiet hours** the answer holds until a minute after `waits_until`, whatever the reader does. The answer is in a store of its own (`stores/readyToEdit.ts`), so it also holds on the way to a photo and back. With a browser's clock ahead of the server's it holds for 15 minutes at a time, as in §12.1. A keep asks for another one 30 seconds after the last save, while the disks are awake from that save. A page that is loaded again knows nothing yet and asks once.
+6. **In the quiet hours** the answer holds until a minute after `waits_until`, whatever the reader does. The answer is in a store of its own (`stores/readyToEdit.ts`), so it also holds on the way to a photo and back. With a browser's clock ahead of the server's it holds for 15 minutes at a time, as in §12.1. A keep asks for another one 30 seconds after the last save, while the disks are awake from that save. The header shows no count from the first save until that answer (`shown` in the store). A page that is loaded again knows nothing yet and asks once.
 7. The count changes in silence: it is no `status`, and focus and scroll stay.
 
 ## 13. Profile and Settings

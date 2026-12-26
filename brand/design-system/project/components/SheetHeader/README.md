@@ -28,6 +28,7 @@ The server prepares the RAW files of kept photos ahead of time, one a minute. Th
 
 - **One reason at most, then the photos that failed:** "12 of 17 ready to edit, no room on the server for more, 1 couldn’t be prepared". Something that a person has to put right goes before the quiet hours, because "more from 09:00" would then be false.
 - It wraps between words when the row is too narrow. The other counts stay whole. The counts take the room between the title and the buttons and wrap inside it, so Approve roll keeps its place whatever the count says.
+- **After a keep or an undo by day** the old count stands until the new one comes, within seconds, so the header keeps still. **In the quiet hours** the count goes with the first keep and comes back 30 seconds after the last one: until then nobody has asked the server, and an old count beside the new number of kept shots would be false.
 - It changes in silence, and it is no `status`: a screen reader finds it in the list of counts.
 
 ## States
