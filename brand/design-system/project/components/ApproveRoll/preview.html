@@ -1,4 +1,4 @@
-<!-- @dsCard group="Sheet" height=2300 subtitle="Two presses, no dialog: what it will do, then what it did" -->
+<!-- @dsCard group="Sheet" height=4000 subtitle="Two presses, no dialog: what it will do, then what it did" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -56,6 +56,10 @@
   .msg p { max-width: 60ch; }
   .msg-error { display: flex; align-items: flex-start; gap: var(--space-1-5); color: var(--error-ink); }
   .msg-error .glyph-error { margin-top: 2px; }
+  .msg-files { display: grid; gap: var(--space-1); width: 100%; }
+  .msg-files li { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 60ch); gap: var(--space-0-5) var(--space-4); align-items: baseline; }
+  .msg-files span { color: var(--ink-secondary); overflow-wrap: anywhere; }
+  @media (max-width: 480px) { .msg-files li { grid-template-columns: minmax(0, 1fr); } }
   .msg code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
   .stack { display: grid; gap: var(--space-4); }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
@@ -216,6 +220,83 @@
 </ul>
 <div class="head-result"><div class="m body"><p class="label">Closed.</p><ul class="m-items"><li>Nothing was uploaded.</li><li>All 48 shots are rejected.</li><li>Their 80 files are in <code>_rejected/2026-12-11_x100vi_01/</code> on the server.</li><li>They are deleted on 2026-12-26.</li></ul><p class="m-todo">To rescue one, copy it out of that folder before then.</p></div></div>
 </header></div>
+</div>
+<div class="eg-block"><p class="eg caption">Kept shots with edits: what becomes of them</p>
+<div class="boxed"><header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
+<li><b class="title-3">31</b>undecided</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+<button class="btn btn-primary label" type="button">Approve roll</button>
+<div class="head-note caption"><div class="m"><p class="caption-strong">Approving this roll</p><ul class="m-items"><li>17 kept shots go to Immich and the library.</li><li>4 of them are edited. Each gets a finished photo on top of its originals.</li><li>31 discarded shots are deleted 14 days after the upload finishes.</li></ul></div></div>
+</header></div>
+</div>
+<div class="eg-block"><p class="eg caption">One of them can’t be finished: Approve stays on, and the line says what to do</p>
+<div class="boxed"><header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
+<li><b class="title-3">31</b>undecided</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+<div class="head-confirm"><button class="btn btn-primary label" type="button">Approve 17 shots</button><button class="btn btn-secondary label" type="button">Show discarded</button><button class="btn btn-secondary label is-focus" type="button">Cancel</button></div>
+<div class="head-note is-confirm caption"><div class="m"><p class="caption-strong">This can’t be undone.</p><ul class="m-items"><li>17 kept shots go to Immich and the library.</li><li>3 of them are edited. Each gets a finished photo on top of its originals.</li><li>DSCF4127 goes without its edits: its preset, Warm evening, is gone.</li><li>31 discarded shots are deleted 14 days after the upload finishes.</li></ul><p class="m-todo">To give DSCF4127 another preset, cancel and open Edit.</p></div></div>
+</header></div>
+</div>
+<div class="eg-block"><p class="eg caption">Finished photos being made: one more item, which changes in place</p>
+<div class="boxed"><header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
+<li><b class="title-3">31</b>rejected</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+<div class="head-result"><div class="m body"><p class="label">Closed.</p><ul class="m-items"><li>17 shots are in Immich.</li><li>3 of 4 finished photos are in Immich. The last one is being made.</li><li>31 shots are rejected.</li><li>Their 52 files are in <code>_rejected/2026-12-11_x100vi_01/</code> on the server.</li><li>They are deleted on 2026-12-26.</li></ul><p class="m-todo">To rescue one, copy it out of that folder before then.</p></div></div>
+</header></div>
+</div>
+<div class="eg-block"><p class="eg caption">Finished photos in the quiet hours</p>
+<div class="boxed"><header class="head">
+<div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
+<ul class="counts caption">
+<li><b class="title-3">48</b>shots</li>
+<li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
+<li><b class="title-3">31</b>rejected</li>
+<li><b class="title-3">2</b>videos</li>
+</ul>
+<div class="head-result"><div class="m body"><p class="label">Closed.</p><ul class="m-items"><li>17 shots are in Immich.</li><li>1 of 4 finished photos is in Immich. The other 3 wait until 09:00, while the server’s disks sleep.</li><li>31 shots are rejected.</li><li>Their 52 files are in <code>_rejected/2026-12-11_x100vi_01/</code> on the server.</li><li>They are deleted on 2026-12-26.</li></ul><p class="m-todo">To rescue one, copy it out of that folder before then.</p></div></div>
+</header></div>
+</div>
+<div class="eg-block"><p class="eg caption">A finished photo failed</p>
+<div class="msg" role="alert">
+<p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>1 finished photo couldn’t be made.</span></p>
+<div class="m"><ul class="m-items"><li>Its originals are in Immich and in the library.</li><li>Its edits are kept.</li><li>3 other finished photos are in Immich.</li><li>The server tries it again by itself, after 14:15.</li></ul></div>
+<ul class="msg-files"><li><code>DSCF4127</code><span class="caption">A disk of the server is too full. Free some room on it.</span></li></ul>
+<button class="btn btn-secondary label" type="button">Try again</button>
+</div>
+</div>
+<div class="eg-block"><p class="eg caption">Another try can’t help: no button</p>
+<div class="msg" role="alert">
+<p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>1 finished photo couldn’t be made.</span></p>
+<div class="m"><ul class="m-items"><li>Its originals are in Immich and in the library.</li><li>Its edits are kept.</li><li>3 other finished photos are in Immich.</li></ul><p class="m-todo">Another try doesn’t help. Its reason says what does.</p></div>
+<ul class="msg-files"><li><code>DSCF4127</code><span class="caption">There is no LUT of the preset Warm evening. Run the preset check on the server. Then: image-roll finish 2026-12-11_x100vi_01 --retry --with-new-recipe</span></li></ul>
+</div>
+</div>
+<div class="eg-block"><p class="eg caption">The press that did nothing</p>
+<div class="msg" role="alert">
+<p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>No photo was tried again.</span></p>
+<div class="m"><ul class="m-items"><li>The server didn’t answer.</li><li>Nothing is lost.</li></ul><p class="m-todo">Check that image-roll is running on the server, then try again.</p></div>
+</div>
+</div>
+<div class="eg-block"><p class="eg caption">Nobody makes them</p>
+<div class="msg" role="alert">
+<p class="msg-error label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7 3.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="10" r="1" fill="currentColor"/></svg><span>The server has not started on the finished photos.</span></p>
+<div class="m"><ul class="m-items"><li>The originals are in Immich and in the library.</li><li>The edits are kept.</li></ul><p class="m-todo">Check the service that makes them, image-roll-render-queue, as docs/runbook.md §7.10 says.</p></div>
+</div>
 </div>
 <div class="eg-block"><p class="eg caption">The approval failed</p>
 <div class="msg" role="alert">

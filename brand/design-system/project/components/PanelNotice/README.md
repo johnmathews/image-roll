@@ -17,10 +17,11 @@ What a panel waits for, what failed in it, why a part of it is off, or what to c
 | | | A server that doesn't answer about it | "The RAW file couldn’t be prepared." · "The server didn’t answer." · "The original is safe on the server." · "Crop still works." / "Check that image-roll is running on the server." Then "Retry RAW file" |
 | | | A save that failed | "The edits on DSCF4112 weren’t saved." · "The server didn’t answer." · "They are still here, as you set them." / "Check that image-roll is running on the server, then save again." |
 | | | Another tab saved first | "The edits on DSCF4112 weren’t saved." · "They were changed in another tab since you opened them." · "They are still here, as you set them." / "Save again to put yours in their place." |
-| | | The browser could not draw the photo | "The edits on DSCF4112 can’t be shown." · "The browser couldn’t draw them." · "The original is safe on the server." · "The edits are still here, as you set them." Then "Try again". When the preset went from the server the first fact is "Its preset is not there any more." |
+| | | The browser could not draw the photo | "The edits on DSCF4112 can’t be shown." · "The browser couldn’t draw them." · "The original is safe on the server." · "The edits are still here, as you set them." Then "Try again". When the preset went from the server the first fact is "Its preset is not there any more." With damaged LUTs it is "Its preset can’t be used now.", with "Check the presets" under it. |
 | Off for a reason | `panel` with a 1px `line`, the heading in `ink` | The photo has no RAW file | "Presets need a RAW file" · "IMG_0127 has only a HEIC file." · "Tones and crop work on it." |
 | | | Its RAW file is from a camera that no preset was made for | "No preset fits this camera" · "The presets are made for another camera." · "DSC_0412 is from a NIKON D3500." · "Tones and crop work on it." Before its RAW file is ready the last fact is "Crop works now. Tones need the RAW file first." |
-| A thing to check | As off for a reason | The JPG and the RAW file could not be lined up, and the RAW file is on show. **Open:** the owner has not decided this one | "Check the crop" · "The JPG and the RAW file of DSCF4116 couldn’t be lined up." · "The RAW file may show a little more or less of the scene." · "Presets and tones work." |
+| A thing to check | As off for a reason | The JPG and the RAW file could not be lined up, and the RAW file is on show. | "Check the crop" · "The JPG and the RAW file of DSCF4116 couldn’t be lined up." · "The RAW file may show a little more or less of the scene." · "Presets and tones work." |
+| | | Some LUTs of this camera are damaged on the server, on the Preset tab | "Check the presets" · "The server has damaged LUTs for this camera." · "A preset with a damaged LUT isn’t in the list." · "Tones and crop work." Then the server's reason in `caption`, which names the presets. It takes the place of "No preset fits this camera" when every LUT is damaged |
 
 ## What changes in the words
 
@@ -34,7 +35,7 @@ What a panel waits for, what failed in it, why a part of it is off, or what to c
 - **A wait** has no bar and no clock: the server knows no share of a render. It goes when the work is done, and what was off comes on in the same moment.
 - **A failure** stays until it is retried or the save works. "Try again" draws the photo once more, and asks the server first which presets it has. "Retry RAW file" turns it into the wait again. When the server could not say how far the RAW file is, the notice also goes by itself at its next answer.
 - **Off for a reason** never goes: nothing failed, so there is nothing to retry and no glyph.
-- **A thing to check** stays while the RAW file is on show. It has no glyph: nothing failed that the reader can retry.
+- **A thing to check** stays while it is true: while the RAW file is on show, or until the preset check has run again. It has no glyph: nothing failed that the reader can retry.
 - A failed save, a drawing that failed and a wait can stand together, in that order.
 
 ## By keyboard and by ear

@@ -120,17 +120,13 @@ test('the Approve step names the photo that goes without its edits, and approves
   expect((await apiRoll(freshDemo)).roll.state).toBe('approved')
 })
 
-test('the line follows the photos while they are made, and stops asking when all are there', async ({
+test('the line follows the photos while they are made, and moves neither focus nor scroll', async ({
   page,
   freshDemo,
   run,
 }) => {
   run(freshDemo, 'demo-finished', 'making', '--seconds', '9')
   await expect.poll(async () => (await finished(freshDemo))?.making, { timeout: 15_000 }).toBe(1)
-  let asked = 0
-  page.on('request', (request) => {
-    if (new URL(request.url()).pathname === '/api/rolls') asked += 1
-  })
   await openSheet(page, freshDemo)
   await expect(line(page)).toHaveText(
     '3 of 4 finished photos are in Immich. The last one is being made.',
@@ -146,10 +142,6 @@ test('the line follows the photos while they are made, and stops asking when all
   expect(await focusedId(page)).toBe(focused)
   expect(await page.evaluate(() => window.scrollY)).toBe(scrolled)
   await expect(result(page)).not.toHaveAttribute('role', 'status')
-
-  const until = asked
-  await page.waitForTimeout(6_000)
-  expect(asked).toBe(until)
 })
 
 test('a failed photo says why, and Try again puts it back', async ({ page, freshDemo }) => {

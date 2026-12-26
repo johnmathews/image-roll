@@ -885,7 +885,8 @@ function byItself(failures: readonly FinishedPhotoFailure[]): string[] {
   const times = failures.flatMap(({ next_try_at: at }) => (at === null ? [] : [Date.parse(at)]))
   if (times.length === 0) return []
   const n = times.length
-  const which = failures.length === 1 ? 'it' : n === failures.length ? 'them' : `${thousands(n)}`
+  const which =
+    failures.length === 1 ? 'it' : n === failures.length ? 'them' : `${thousands(n)} of them`
   const next = Math.min(...times)
   if (next <= Date.now()) return [`The server tries ${which} again by itself, with its next run.`]
   const at = new Date(next).toISOString()

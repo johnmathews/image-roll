@@ -121,7 +121,13 @@ const damaged = computed(() =>
     }}</AppButton>
   </PanelNotice>
   <PanelNotice v-if="ownReason" kind="off" :copy="ownReason" />
-  <PanelNotice v-if="damaged" id="edit-presets-damaged" kind="check" :copy="N.damaged" :reason="damaged" />
+  <PanelNotice
+    v-if="damaged"
+    id="edit-presets-damaged"
+    kind="check"
+    :copy="N.damaged"
+    :reason="damaged"
+  />
   <PanelNotice v-if="waiting" kind="wait" :copy="waiting" />
   <PanelNotice v-if="failed" kind="failure" :copy="failed.copy" :reason="failed.reason">
     <AppButton class="px-3!" size="tool" data-act="retry-raw" @click="edit.askForRaw(true)">{{

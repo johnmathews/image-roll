@@ -1,4 +1,4 @@
-<!-- @dsCard group="Messages" height=1624 subtitle="What a panel waits for, what failed in it, or why a part is off" -->
+<!-- @dsCard group="Messages" height=1800 subtitle="What a panel waits for, what failed in it, or why a part is off" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -63,6 +63,7 @@
 <div class="eg-block"><p class="eg caption">A saved edit, while its RAW file is prepared</p><div class="on-panel is-side"><section class="pnote is-wait" role="status"><p class="label"><span>Preparing the RAW file</span></p><ul class="m-items"><li>It takes about a minute, once for each photo.</li><li>The saved edit is kept. It shows once the RAW file is ready.</li><li>Presets and tones wait. Crop works now.</li></ul></section></div></div>
 <div class="eg-block"><p class="eg caption">A saved edit whose RAW file failed</p><div class="on-panel is-side"><section class="pnote is-error" role="alert"><p class="label"><svg class="glyph-error" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 3.9v3.9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="7" cy="9.9" r=".9" fill="currentColor"/></svg><span>The RAW file couldn’t be prepared.</span></p><ul class="m-items"><li>The original is safe on the server.</li><li>The saved edit is kept. It can’t be shown now.</li><li>Crop still works.</li></ul><p class="caption dim">darktable wrote no picture.</p><button class="btn btn-secondary label" type="button">Retry RAW file</button></section></div></div>
 <div class="eg-block"><p class="eg caption">Something to check: the two files can’t be lined up</p><div class="on-panel is-side"><section class="pnote" role="status"><p class="label"><span>Check the crop</span></p><ul class="m-items"><li>The JPG and the RAW file of DSCF4116 couldn’t be lined up.</li><li>The RAW file may show a little more or less of the scene.</li><li>Presets and tones work.</li></ul></section></div></div>
+<div class="eg-block"><p class="eg caption">Something to check: damaged presets</p><div class="on-panel is-side"><section class="pnote" role="status"><p class="label"><span>Check the presets</span></p><ul class="m-items"><li>The server has damaged LUTs for this camera.</li><li>A preset with a damaged LUT isn’t in the list.</li><li>Tones and crop work.</li></ul><p class="caption" style="color: var(--ink-secondary)">The LUT of these presets is damaged: Warm evening. Run the preset check again on the server.</p></section></div></div>
 </div>
 <script></script>
 </body>

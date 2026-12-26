@@ -276,7 +276,9 @@ describe('the message for failed photos', () => {
       failure({ id: 2, next_try_at: '2026-12-26T13:15:00Z' }),
       failure({ id: 3 }),
     ]
-    expect(says({ failures }).items.at(-1)).toBe('The server tries 2 again by itself, after 14:15.')
+    expect(says({ failures }).items.at(-1)).toBe(
+      'The server tries 2 of them again by itself, after 14:15.',
+    )
   })
 
   it('says when another try doesn’t help', () => {

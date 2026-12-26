@@ -24,6 +24,39 @@ The second step's button names what the press sends.
 - Before the approval the line gives a number of days and never a date, because the days count from the end of the upload, which has not happened. A closed roll gives the date.
 - Every figure, the days included, is the server's.
 
+## Edited shots
+
+A kept shot with edits gets a finished photo, which goes to Immich on top of its originals. The line, the result and one message under the header say so. A roll with no edited shot kept has none of this and looks as it did.
+
+- **The line, in both steps:** one fact straight after the kept shots. "4 of them are edited. Each gets a finished photo on top of its originals." For one: "1 of them is edited. It gets a finished photo on top of its originals." Only shots marked keep count.
+- **An edit that can't become a finished photo:** a fact of its own, for each cause. "DSCF4127 goes without its edits: its preset, Warm evening, is gone." Several share one fact, which names three and counts the rest: "DSCF4127, DSCF4128, DSCF4129 and 2 more go without their edits: their presets are gone." The other causes are "its preset, Warm evening, is damaged on the server" and "they can’t be read". The first fact then counts the others alone: "3 of them are edited."
+- **What to do** stands after the list in the second step: "To give DSCF4127 another preset, cancel and open Edit." Approve roll stays on.
+- **A disk that the server can't read** is another matter, for the server then refuses the approval. The line says that: "The server can’t approve the roll now: its disk doesn’t give what the edits of DSCF4127 need." / "Check that the photos dataset is mounted on the server, then approve."
+- When the edits change between the two presses, the step closes by itself as it does for a decision.
+
+### The finished photos
+
+After the approval one more item follows the uploaded shots, and it changes in place. Nothing else moves, and a screen reader hears only the last change.
+
+| State | The item |
+| --- | --- |
+| The roll isn't closed yet | "4 finished photos are made once the roll is closed." |
+| Being made | "3 of 4 finished photos are in Immich. The last one is being made." With more to come: "1 is being made, and 3 wait." |
+| Waiting | "The last one is on its way." |
+| The quiet hours | "The other 3 wait until 09:00, while the server’s disks sleep." |
+| Nobody makes them | "The other 3 wait." and the message below |
+| All there | "4 finished photos are in Immich." |
+| Only failed ones left | No item: the message has it |
+| The server took the roll off its list | "3 of 4 finished photos were in Immich when the server took this roll off its list. The server goes on with it." |
+
+**A failed photo** has an InlineError under the header, with what is safe as its facts, then a row for each photo: its name in `code-small`, and the server's reason in `caption` and `ink-secondary` beside it, or under it below 640px. Ten rows show, then "and 3 more" and "Show all 13 photos". Then the secondary Button "Try again".
+
+- "1 finished photo couldn’t be made." / "Its originals are in Immich and in the library." · "Its edits are kept." · "3 other finished photos are in Immich." The heading reads "isn’t in Immich" when sending it failed, and "is in Immich’s trash" when it was put there.
+- **The server tries again by itself:** one fact more, "The server tries it again by itself, after 14:15."
+- **Another try can't help:** no button for a press that would do nothing. The line after the list reads "Another try doesn’t help. Its reason says what does."
+- **Try again** reads "Trying again…" with `aria-busy="true"` while it runs. Then the message goes and a Toast says "Put 1 finished photo back in the queue." A press that failed adds an InlineError: "No photo was tried again." / "The server didn’t answer." · "Nothing is lost."
+- **The server hasn't started on them:** an InlineError in the server's words, with what is safe and what to check. It has no button.
+
 ## While the second step shows
 
 Nothing changes a decision: P, U and Z, the buttons of the PhoneActionBar and the ShotDetail, and the CommandPalette's commands do nothing, and a Toast says why: "Approve roll is waiting for its second press. Cancel it to change a decision." The ShortcutBar drops Keep and Clear, and the PhoneActionBar keeps "Open shot" alone. The line and the figure on the button stay as they were read.
@@ -53,4 +86,4 @@ The step stays in the header. No dialog opens and no scrim covers the sheet, so 
 
 ## You provide
 
-The roll's counts, its state, its number of days, what was set aside and until when, and the reason when a step fails.
+How many kept shots are edited and which can't be finished, how far the finished photos are, and which failed with the server's reasons. The roll's counts, its state, its number of days, what was set aside and until when, and the reason when a step fails.

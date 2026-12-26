@@ -86,6 +86,10 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Before, Before and after | Showing the original, the camera's JPG ("the camera's HEIC" for a HEIC, and "Showing the original" for a shot with one file) |
 | Edits unavailable, Pending edits | The saved edit is kept. It shows once the RAW file is ready. (One more bullet in the wait. After a failure: "The saved edit is kept. It can't be shown now.") |
 | Alignment failed, Low confidence | Check the crop · The JPG and the RAW file of DSCF4116 couldn't be lined up. · The RAW file may show a little more or less of the scene. · Presets and tones work. |
+| No preset available | Check the presets · The server has damaged LUTs for this camera. · A preset with a damaged LUT isn't in the list. · Tones and crop work. |
+| Warning: 1 edit will be lost | DSCF4127 goes without its edits: its preset, Warm evening, is gone. / To give DSCF4127 another preset, cancel and open Edit. |
+| Rendering 3/4 (75%) | 3 of 4 finished photos are in Immich. The last one is being made. |
+| Render error. Retry? | 1 finished photo couldn't be made. · Its originals are in Immich and in the library. · Its edits are kept. · 3 other finished photos are in Immich. (With "Try again".) |
 | Couldn't save. Try again. | The edits on DSCF4133 weren't saved. · The server didn't answer. · They are still here, as you set them. / Check that image-roll is running on the server, then save again. |
 | Rotate, Tilt, Keystone, Transform | Straighten, Vertical, Horizontal |
 | Aspect ratio: As shot | Original |
@@ -109,6 +113,7 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Set aside | What happens to the files of a rejected shot once the roll's upload has finished: they move to `_rejected/<roll>/` on the server and are deleted a set number of days later. The app never says a file "stays" anywhere. |
 | Closed | A roll whose kept files are in the library and whose other files are set aside. |
 | Outbox | Where approved shots wait for upload. |
+| Finished photo | The photo with its edits, made from a kept shot after the approval. It lies on top of its originals in Immich. |
 | Define preset | Set how a preset looks, for all of its photos, with sliders, a curve and a black and a white point. |
 | Sliders | Shadows, Midtone contrast and Highlights: a quick change to a part of the tones. |
 | Curve | What each tone becomes, drawn as a line. It acts after the sliders. |
