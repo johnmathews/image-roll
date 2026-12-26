@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import io
 import json
 import math
 import os
@@ -41,6 +42,7 @@ from image_roll.render.reduced import (
     _apart,
     measured_file,
     measured_with,
+    ready_picture,
     reduced,
     reduced_file,
     size_of,
@@ -483,6 +485,39 @@ def test_it_is_made_in_a_process_of_its_own_with_the_same_errors(
         write_reduced_apart(tmp_path / "render.tif", tmp_path / "out.rgb16", None)
     with pytest.raises(FileNotFoundError):
         write_reduced_apart(tmp_path / "nothing.tif", tmp_path / "out.rgb16", None)
+
+
+@pytest.mark.parametrize("at_once", [16, 5], ids=["whole", "in short reads"])
+def test_a_look_at_a_picture_reads_its_header_and_no_more(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, at_once: int
+) -> None:
+    """The dataset is a network share, and a count looks at 900 of them. Python reads as much as a
+    block of the file system in one go, which is up to 1 MiB there."""
+    path = reduced_file(settings, ROLL, ONE)
+    write_tiff(tmp_path / "render.tif", picture(40, 60))
+    write_reduced(tmp_path / "render.tif", path, None)
+    real, taken = Path.open, []
+
+    class Watched(io.FileIO):
+        def read(self, size: int | None = -1, /) -> bytes:
+            return super().read(min(size or 0, at_once)) or b""
+
+        def close(self) -> None:
+            if not self.closed:
+                taken.append(os.lseek(self.fileno(), 0, os.SEEK_CUR))
+            super().close()
+
+    def opened(file: Path, mode: str = "r", buffering: int = -1, **more: Any) -> Any:
+        if file != path:
+            return real(file, mode, buffering, **more)
+        raw = Watched(file)
+        return raw if buffering == 0 else io.BufferedReader(raw)
+
+    monkeypatch.setattr(Path, "open", opened)
+    assert size_of(path) == (60, 40)
+    ready = ready_picture(settings, ROLL, ONE, None)
+    assert ready is not None and (ready.width, ready.height) == (60, 40)
+    assert taken == [16, 16]
 
 
 def test_a_process_the_kernel_ends_is_told_as_a_lack_of_memory() -> None:

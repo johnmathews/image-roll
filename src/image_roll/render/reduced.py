@@ -27,6 +27,7 @@ from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import asdict, dataclass
 from enum import StrEnum
+from io import FileIO
 from pathlib import Path
 from typing import BinaryIO
 
@@ -101,21 +102,22 @@ def ready_picture(settings: Settings, roll: str, sha256: str, camera: Path | Non
 
     This is what ready means, for the Edit view, for the work ahead of time and for the count of
     both. ``camera`` is as for :func:`measured_with`. Raises ``OSError`` when the disk does not
-    say, which is no answer about the photo.
+    say, which is no answer about the photo. A file that may not be read is one: it isn't ready.
     """
     picture = reduced_file(settings, roll, sha256)
     beside = measured_file(picture)
     # The folder once for both, and a file by itself only when it is a link: following every link
-    # of 900 photos takes longer than all the rest.
+    # of 900 photos takes longer than all the rest. A folder that may not be entered raises here,
+    # so below it is the file itself that may not be read.
     if not inside(settings, picture.parent) or any(
         file.is_symlink() and not inside(settings, file) for file in (picture, beside)
     ):
         return None
     try:
-        with picture.open("rb") as file:
+        with picture.open("rb", buffering=0) as file:
             size = _size_in(file)
         measured = None if size is None else _measured_in(beside.read_bytes(), camera)
-    except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+    except (FileNotFoundError, NotADirectoryError, IsADirectoryError, PermissionError):
         return None
     return None if size is None or measured is None else Ready(*size, measured)
 
@@ -128,15 +130,21 @@ def reduced_file(settings: Settings, roll: str, sha256: str, recipe: Recipe = RE
 def size_of(path: Path) -> tuple[int, int] | None:
     """The width and the height of a whole reduced picture, or ``None`` when it is none."""
     try:
-        with path.open("rb") as file:
+        with path.open("rb", buffering=0) as file:
             return _size_in(file)
     except OSError:
         return None
 
 
-def _size_in(file: BinaryIO) -> tuple[int, int] | None:
-    """:func:`size_of` for an open file, which is then at its first number."""
-    header = file.read(_HEADER.size)
+def _size_in(file: BinaryIO | FileIO) -> tuple[int, int] | None:
+    """:func:`size_of` for an open file, which is then at its first number.
+
+    For the size alone it is opened without a buffer: that would read a whole block of the file
+    system, up to 1 MiB on a network share. Such a file can give less than it is asked for.
+    """
+    header = b""
+    while len(header) < _HEADER.size and (more := file.read(_HEADER.size - len(header))):
+        header += more
     length = os.fstat(file.fileno()).st_size
     if len(header) < _HEADER.size:
         return None

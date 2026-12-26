@@ -10,6 +10,7 @@ between two photos. ``docs/render.md`` §10 and ADR-0044.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from collections.abc import Callable
 from functools import partial
@@ -170,6 +171,10 @@ def _answer(
             _logger.exception("An unexpected error while preparing %s", what)
     else:
         queue.done(request)
+        with contextlib.suppress(ImageRollError, OSError):
+            # The engine is there again. Whether a card has room is another question.
+            if queue.why_paused() is Why.PROGRAM:
+                queue.resume()
         say(f"{name} of roll {request.roll}: ready after {perf_counter() - began:.0f} s.{note}")
 
 
