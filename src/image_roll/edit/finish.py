@@ -114,8 +114,7 @@ def cut_of_raw(shape: Shape, size: Size, camera: Size | None, place: Rect | None
 
     ``camera`` is the size of the JPG or HEIC beside it, and ``place`` where the RAW was found to
     lie. **Where that can't be told the whole RAW is the frame,** and the Edit view asks to check
-    the crop (``docs/brand-design.md`` call 146). The owner has not decided this one yet: this is
-    the one place on the server that says so.
+    the crop (``docs/brand-design.md`` call 146). This is the one place on the server that says so.
     """
     if camera is None or place is None:
         return cut(shape, size, Frame(*size), WHOLE)
