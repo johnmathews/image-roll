@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
+import time
 from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import replace
@@ -22,10 +23,12 @@ from image_roll.errors import ImageRollError
 from image_roll.finished import make as make_module
 from image_roll.finished.cli import run_finish
 from image_roll.finished.make import on, photo_file
+from image_roll.finished.send import follow_up
 from image_roll.finished.status import retry
 from image_roll.lut.cube import Lut
 from image_roll.presets.files import luts_folder
 from image_roll.quiet_hours import QuietHours
+from image_roll.render import queue as queue_module
 from image_roll.render.queue import Queue
 from image_roll.render.recipe import RECIPE
 from image_roll.web.app import create_app
@@ -254,6 +257,7 @@ def test_the_api_says_how_the_photos_stand(
     assert {name: state[name] for name in state if name != "failures"} == {
         **{"in_immich": 0, "making": 1, "waiting": 1, "failed": 1},
         "waits_until": None,
+        "not_started": None,
     }
     assert state["failures"] == [
         {
@@ -281,6 +285,75 @@ def test_the_api_says_until_when_they_wait(
     with logged_in(create_app(with_login(quiet), static_dir=None)) as other:
         until = head(other)["finished_photos"]["waits_until"]
     assert datetime.fromisoformat(until) == quiet.quiet_hours.until()
+
+
+def test_a_photo_that_no_service_makes_says_so_after_a_while(
+    settings: Settings,
+    catalogue: Catalogue,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The path unit is not installed, or lacks its second line."""
+    closed(settings, catalogue, {PAIR: BRIGHTER})
+    clock = [time.time()]
+    monkeypatch.setattr(queue_module, "time", lambda: clock[0])
+
+    def told() -> Any:
+        return head(client)["finished_photos"]["not_started"]
+
+    assert told() is None  # the upload has not asked for them yet
+    follow_up(settings, print)
+    assert told() is None
+    for _ in range(3):  # each run of the upload asks again, and the wait goes on
+        clock[0] += 100
+        follow_up(settings, print)
+    said = told()
+    assert "has not started" in said["message"] and "§7.10" in said["hint"]
+    assert finish(settings, ROLL) == 0
+    assert "has not started" in capsys.readouterr().out
+    with Queue(settings).at_work():
+        assert told() is None  # it waits for its turn
+    make_all(settings)
+    assert told() is None
+
+
+def test_a_damaged_row_takes_no_page_down(
+    settings: Settings, catalogue: Catalogue, client: TestClient
+) -> None:
+    closed(settings, catalogue, {PAIR: BRIGHTER, JPG_ONLY: CROPPED})
+    with closing(sqlite3.connect(settings.catalogue_db, autocommit=True)) as plain:
+        plain.execute("UPDATE finished_photos SET frozen = '{}' WHERE shot = ?", (PAIR,))
+    assert head(client)["finished_photos"]["waiting"] == 2
+    make_all(settings)
+    state = head(client)["finished_photos"]
+    assert (state["waiting"], state["failed"]) == (1, 1)
+    [failure] = state["failures"]
+    assert (failure["name"], failure["can_retry"]) == ("DSCF0074", False)
+    assert client.post(RETRY, json={}).json()["retried"] == 0
+    assert finish(settings) == 0
+
+
+def test_a_disk_that_fails_leaves_the_rolls_page_up_and_the_roll_under_review(
+    settings: Settings, catalogue: Catalogue, client: TestClient
+) -> None:
+    built = build(settings, catalogue)
+    leave_lut(settings, "Warm", Lut.identity(3))
+    edit(catalogue, built.roll, {PAIR: Edit(preset="Warm")})
+    keep(catalogue, built.roll)
+    folder = luts_folder(settings)
+    mode = folder.stat().st_mode
+    folder.chmod(0)
+    try:
+        [problem] = head(client)["cannot_be_finished"]
+        answer = client.post(f"/api/rolls/{ROLL}/approve", json={})
+    finally:
+        folder.chmod(mode)
+    assert (problem["kind"], "can't be approved now" in problem["reason"]) == ("disk", True)
+    error = error_of(answer, 503, "luts_not_read")
+    assert str(settings.photos_root) not in error["message"]
+    assert head(client)["state"] == "ingested"
+    assert client.post(f"/api/rolls/{ROLL}/approve", json={}).status_code == 200
 
 
 def test_a_roll_without_edits_has_none(

@@ -49,6 +49,8 @@ class FakeImmich:
     calls: list[str] = field(default_factory=list)
     #: Answers of a test's own, by the same text: a status and a body, or ``None`` to hang up.
     answers: dict[str, tuple[int, Any] | None] = field(default_factory=dict)
+    #: Where a test sends a request on to, by the same text.
+    redirects: dict[str, str] = field(default_factory=dict)
     #: Do this request once, and hang up instead of saying so.
     deaf_after: str | None = None
     #: Runs before a request is answered.
@@ -194,6 +196,12 @@ def running() -> Iterator[FakeImmich]:
             call = f"{self.command} {'/'.join(path)}"
             immich.calls.append(call)
             immich.meanwhile(call)
+            if call in immich.redirects:
+                self.send_response(302)
+                self.send_header("Location", immich.redirects[call])
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if self.headers.get("x-api-key") != KEY:
                 answer: tuple[int, Any] | None = (401, {"message": "Invalid API key"})
             elif call in immich.answers:

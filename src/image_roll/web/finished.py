@@ -21,7 +21,13 @@ from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.finished.freeze import unfinishable
 from image_roll.finished.make import wake_if_due
-from image_roll.finished.status import can_be_retried, retry, standing
+from image_roll.finished.status import (
+    NOT_STARTED,
+    NOT_STARTED_HINT,
+    can_be_retried,
+    retry,
+    standing,
+)
 from image_roll.web.guard import require_json
 from image_roll.web.review import ACTOR
 
@@ -73,6 +79,9 @@ def finished_photos(settings: Settings, catalogue: Catalogue, roll: str) -> Json
         "waiting": found.waiting,
         "failed": len(found.failed),
         "waits_until": None if found.waits_until is None else found.waits_until.isoformat(),
+        "not_started": {"message": NOT_STARTED, "hint": NOT_STARTED_HINT}
+        if found.not_started
+        else None,
         "failures": [_failure(photo) for photo in found.failed],
     }
 

@@ -15,6 +15,7 @@ from PIL import Image
 
 from image_roll.catalogue.edit import NO_EDIT, Crop, Edit, Originals, originals
 from image_roll.catalogue.finished import (
+    NEEDS_NEW_RECIPE,
     NOT_COMPARED,
     Fault,
     FinishedPhoto,
@@ -29,7 +30,9 @@ from image_roll.catalogue.models import Decision, FileKind, FileRecord, Roll, Sh
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
-from image_roll.presets.fitted import Fitted, camera_named, fitted_to
+from image_roll.lut.matching import Camera
+from image_roll.presets.errors import LutsNotReadError
+from image_roll.presets.fitted import Fitted, Luts, camera_named, look_up, problem_in
 from image_roll.render.camera import camera_picture
 from image_roll.render.recipe import RECIPE
 from image_roll.render.reduced import measured_with, reduced_file, size_of
@@ -47,7 +50,7 @@ type Kept = Callable[[Sequence[Shot]], Collection[int]]
 
 
 class _ChangedMeanwhileError(Exception):
-    """An edit is not the one that was gathered."""
+    """An edit is not the one that was gathered, or a LUT not the one that was looked up."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,23 +81,55 @@ def approve(
     """Approve the roll, and freeze a finished photo for each kept shot whose edit changes it.
 
     ``kept`` gives the ids of the shots that the approval keeps. A photo that can't be made is
-    frozen as one that failed: nothing here keeps a roll from being approved but an edit that is
-    changed again and again meanwhile.
+    frozen as one that failed. Two things keep a roll from being approved: an edit that is changed
+    again and again meanwhile, and a disk that does not give the LUTs (``LutsNotReadError``).
+    Which photo looks how is not known then.
     """
     for _ in range(_AT_MOST):
-        gathered = _gather(settings, catalogue, roll)
-
-        def photos(approved: Roll, gathered: Mapping[str, _OnDisk] = gathered) -> list[PhotoDraft]:
-            return _drafts(catalogue, approved, gathered, kept)
-
         try:
+            gathered = _gather(settings, catalogue, roll)
+
+            def photos(
+                approved: Roll, gathered: Mapping[str, _OnDisk] = gathered
+            ) -> list[PhotoDraft]:
+                return _drafts(catalogue, approved, gathered, kept)
+
             return catalogue.approve_roll(roll.id, photos, actor=actor)
         except _ChangedMeanwhileError:
             continue
+        except LutsNotReadError as error:
+            raise _not_approved(roll, error) from error
     raise ImageRollError(
         f"Couldn't approve roll {roll.name!r}: its edits were changed while they were read, "
-        f"{_AT_MOST} times in a row. Nothing was approved.",
+        f"or the LUTs of their presets, {_AT_MOST} times in a row. Nothing was approved.",
         hint="Finish editing its photos, in every tab and on every device, then approve it again.",
+    )
+
+
+def check_luts(settings: Settings, catalogue: Catalogue, roll: Roll) -> None:
+    """Raise what :func:`approve` would raise now for a disk that does not give the LUTs, before
+    the caller copies a whole roll for nothing."""
+    edits = catalogue.edits_of_roll(roll.id)
+    if not edits:
+        return
+    files, cameras = _by_shot(catalogue.list_files(roll_id=roll.id)), _Cameras(settings)
+    try:
+        for shot in catalogue.list_shots(roll.id):
+            found = originals(shot.shape, files.get(shot.id, ()))
+            if found is not None and found.owner.sha256 in edits:
+                cameras.luts_for(shot, found, edits[found.owner.sha256])
+    except LutsNotReadError as error:
+        raise _not_approved(roll, error) from error
+
+
+def _not_approved(roll: Roll, error: LutsNotReadError) -> LutsNotReadError:
+    return LutsNotReadError(
+        error.error,
+        error.path,
+        said=f"Couldn't approve roll {roll.name!r}: {error.reason}, which has the colours of its "
+        "edited photos. Nothing was approved.",
+        hint="Check that the photos dataset is mounted, that its disk works and that image-roll's "
+        "user can read it. Then approve the roll again.",
     )
 
 
@@ -105,18 +140,27 @@ def unfinishable(
     files: Mapping[int, Sequence[FileRecord]],
     edits: Mapping[str, Edit | None],
 ) -> list[Unfinishable]:
-    """The shots marked keep whose finished photo would fail if the roll were approved now.
+    """The shots marked keep whose finished photo would fail if the roll were approved now, and
+    those that keep it from being approved, with ``Fault.DISK``.
 
     ``files`` are the roll's by shot, and ``edits`` as the store has them for the roll.
     """
-    cameras: _Cameras = {}
+    cameras = _Cameras(settings)
     listed: list[Unfinishable] = []
     for shot in shots if edits else ():
         found = originals(shot.shape, files.get(shot.id, ()))
         if shot.decision is Decision.KEEP and found is not None and found.owner.sha256 in edits:
             edit = edits[found.owner.sha256]
             if edit is None or changes_the_photo(edit, found):
-                fault = _fault_of(shot, edit, _fitted(settings, cameras, shot, found, edit))
+                try:
+                    _, fault = _choice(shot, edit, cameras.luts_for(shot, found, edit))
+                except LutsNotReadError as error:
+                    fault = (
+                        Fault.DISK,
+                        f"The roll can't be approved now with the edit of {name_of(shot)}: the "
+                        f"server's disk did not give the LUTs of the presets ({error.why}). Check "
+                        "that the photos dataset is mounted and that its disk works.",
+                    )
                 if fault is not None:
                     listed.append(Unfinishable(shot.id, name_of(shot), *fault))
     return listed
@@ -136,21 +180,23 @@ def changes_the_photo(edit: Edit, found: Originals) -> bool:
 
 def freeze_anew(settings: Settings, photo: FinishedPhoto) -> tuple[Frozen, PackedLut | None] | None:
     """The photo with the recipe of this release and the LUT that its preset has now. ``None`` when
-    the preset has none. The edit and the look stay those of the approval."""
+    the preset has none that is whole. The edit and the look stay those of the approval."""
     edit = photo.frozen.edit
     if edit is None:
         return None
     camera = camera_named(photo.frozen.make or "", photo.frozen.model or "")
-    fitted = fitted_to(settings, camera).get(edit.preset)
     try:
-        lut = None if fitted is None else _packed(fitted)
-    except OSError as error:
+        luts = look_up(settings, camera)
+        fitted = luts.fitted.get(edit.preset)
+        lut = None if fitted is None or problem_in(fitted) else _packed(fitted)
+    except LutsNotReadError as error:
         raise ImageRollError(
-            f"Couldn't have {photo.name} made anew: the server's disk did not give its LUT "
-            f"({error.strerror or error}). It stays as it was.",
+            f"Couldn't have {photo.name} made anew: {error.reason}. It stays as it was.",
             hint="Check that the disk works, then run the same command again.",
         ) from error
-    if lut is None and (fitted is not None or edit.preset is not None):
+    # Without a preset, and without a LUT for that, the photo starts from the plain render.
+    plain = fitted is None and edit.preset is None and luts.problem(None) is None
+    if lut is None and not plain:
         return None
     rule = None if fitted is None or fitted.rule is None else fitted.rule.to_json()
     return replace(photo.frozen, recipe=RECIPE.identity, rule=rule), lut
@@ -158,35 +204,60 @@ def freeze_anew(settings: Settings, photo: FinishedPhoto) -> tuple[Frozen, Packe
 
 # --- before the transaction ------------------------------------------------------------------
 
-type _Cameras = dict[tuple[str, str], dict[str | None, Fitted]]
+
+class _Cameras:
+    """The LUTs of each camera, looked up once."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+        self._found: dict[Camera, Luts | LutsNotReadError] = {}
+
+    def luts_for(self, shot: Shot, found: Originals, edit: Edit | None) -> Luts | None:
+        """The LUTs that the Edit view draws this edit with. ``None`` for a JPG or HEIC."""
+        if edit is None or found.raw is None or found.read_by(edit) != found.raw:
+            return None
+        camera = camera_named(*_camera_of(shot, found.raw))
+        if camera not in self._found:
+            try:
+                self._found[camera] = look_up(self._settings, camera)
+            except LutsNotReadError as error:
+                self._found[camera] = error
+        luts = self._found[camera]
+        if isinstance(luts, LutsNotReadError):
+            raise luts
+        return luts
 
 
 def _gather(settings: Settings, catalogue: Catalogue, roll: Roll) -> dict[str, _OnDisk]:
     """What the disk has for each edit of the roll, by the checksum of the edit's original. A roll
-    without edits costs one question to the catalogue."""
+    without edits costs one question to the catalogue.
+
+    Raises ``LutsNotReadError`` when the disk does not give the LUTs: without them nobody knows
+    what the photos of the roll look like.
+    """
     edits = catalogue.edits_of_roll(roll.id)
     if not edits:
         return {}
     files = _by_shot(catalogue.list_files(roll_id=roll.id))
-    cameras: _Cameras = {}
-    luts: dict[str, PackedLut | str] = {}
+    cameras = _Cameras(settings)
+    packed: dict[str, PackedLut] = {}
     gathered: dict[str, _OnDisk] = {}
     for shot in catalogue.list_shots(roll.id):
         found = originals(shot.shape, files.get(shot.id, ()))
         if found is None or found.owner.sha256 not in edits:
             continue
         edit = edits[found.owner.sha256]
-        fitted = _fitted(settings, cameras, shot, found, edit)
-        fault = _fault_of(shot, edit, fitted)
+        fitted, fault = _choice(shot, edit, cameras.luts_for(shot, found, edit))
         lut = None
         if fitted is not None:
-            if fitted.sha256 not in luts:
-                luts[fitted.sha256] = _packed_or_why(fitted)
-            packed = luts[fitted.sha256]
-            if isinstance(packed, str):
-                fault = _preset_gone(shot, fitted.preset, packed)
+            lut = packed.get(fitted.sha256) or _packed(fitted)
+            if lut is not None:
+                packed[fitted.sha256] = lut
+            elif look_up(settings, fitted.camera).fitted.get(fitted.preset) != fitted:
+                raise _ChangedMeanwhileError  # A preset check replaced it since the look-up.
             else:
-                lut = packed
+                fault = _preset_damaged(shot, fitted.preset, "its LUT file changed by itself")
+                fitted = None
         lies = NOT_COMPARED
         if edit is not None:
             lies = _lies(settings, roll.name, shot, files[shot.id], found, edit)
@@ -194,57 +265,56 @@ def _gather(settings: Settings, catalogue: Catalogue, roll: Roll) -> dict[str, _
     return gathered
 
 
-def _fitted(
-    settings: Settings, cameras: _Cameras, shot: Shot, found: Originals, edit: Edit | None
-) -> Fitted | None:
-    """The LUT that the Edit view draws this edit with. ``None`` for a JPG or HEIC."""
-    if edit is None or found.raw is None or found.read_by(edit) != found.raw:
-        return None
-    camera = _camera_of(shot, found.raw)
-    if camera not in cameras:
-        cameras[camera] = fitted_to(settings, camera_named(*camera))
-    return cameras[camera].get(edit.preset)
-
-
 def _camera_of(shot: Shot, raw: FileRecord) -> tuple[str, str]:
     return raw.metadata.make or shot.make or "", raw.metadata.model or shot.model or ""
 
 
-def _fault_of(shot: Shot, edit: Edit | None, fitted: Fitted | None) -> tuple[Fault, str] | None:
+def _choice(
+    shot: Shot, edit: Edit | None, luts: Luts | None
+) -> tuple[Fitted | None, tuple[Fault, str] | None]:
+    """The LUT for this edit, or why the photo can't be made. Neither for one that has none."""
     if edit is None:
-        return Fault.NO_PICTURE, (
+        return None, (
+            Fault.NO_PICTURE,
             f"The edit of {name_of(shot)} is none that this version of image-roll can read. "
             "Restore the catalogue from its backup, or edit the photo again while its roll is "
-            "under review."
+            "under review.",
         )
+    fitted = None if luts is None else luts.fitted.get(edit.preset)
+    damaged = None if luts is None else luts.problem(edit.preset)
+    if fitted is not None:
+        damaged = problem_in(fitted)
+    if damaged is not None:
+        return None, _preset_damaged(shot, edit.preset, damaged)
     if edit.preset is not None and fitted is None:
-        return _preset_gone(shot, edit.preset, "there is no LUT of it for this camera")
-    return None
+        return None, _unusable(
+            Fault.PRESET_GONE, shot, edit.preset, "there is no LUT of it for this camera"
+        )
+    return fitted, None
 
 
-def _preset_gone(shot: Shot, preset: str | None, what: str) -> tuple[Fault, str]:
-    said = "The colours without a preset" if preset is None else f"The preset {preset!r}"
-    return Fault.PRESET_GONE, (
+def _preset_damaged(shot: Shot, preset: str | None, what: str) -> tuple[Fault, str]:
+    said = f"its LUT on the server is damaged ({what})"
+    return _unusable(Fault.PRESET_DAMAGED, shot, preset, said)
+
+
+def _unusable(fault: Fault, shot: Shot, preset: str | None, what: str) -> tuple[Fault, str]:
+    said = "The look without a preset" if preset is None else f"The preset {preset!r}"
+    return fault, (
         f"{said} can't be used for {name_of(shot)}: {what}. Run the preset check on the server: "
         "image-roll presets check."
     )
 
 
 def _packed(fitted: Fitted) -> PackedLut | None:
-    """The LUT, or ``None`` when it is gone or another one. ``OSError`` when the disk fails."""
+    """The LUT, or ``None`` when it is gone or another one."""
     try:
         lut = PackedLut.of(fitted.cube.read_bytes())
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return None
-    return lut if lut.sha256 == fitted.sha256 else None
-
-
-def _packed_or_why(fitted: Fitted) -> PackedLut | str:
-    """The LUT, or what a person reads when there is none to freeze."""
-    try:
-        return _packed(fitted) or "its LUT on the server is gone or damaged"
     except OSError as error:
-        return f"the server's disk did not give its LUT ({error.strerror or error})"
+        raise LutsNotReadError(error, fitted.cube) from error
+    return lut if lut.sha256 == fitted.sha256 else None
 
 
 def _lies(
@@ -351,7 +421,7 @@ def _draft(
     )
     name = f"{PREFIX}{PurePosixPath(read.rel_path.name).stem}.jpg"
     why = on_disk.why
-    if on_disk.fault is Fault.PRESET_GONE:
+    if on_disk.fault in NEEDS_NEW_RECIPE:
         why = f"{why} Then: image-roll finish {roll.name} --retry --with-new-recipe"
     return PhotoDraft(shot.key, name, frozen, on_disk.lut, on_disk.fault, why)
 

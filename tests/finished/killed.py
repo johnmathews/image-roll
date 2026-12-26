@@ -1,8 +1,9 @@
 """Run one half of the finished photos and kill the process outright at one step of it.
 
 ``python -m tests.finished.killed <what> <before|after> <module> <name>``: ``what`` is ``make`` or
-``send``, and the process ends by SIGKILL before or after the first call of ``name``. No ``finally``
-runs then, as with a power cut. The settings come from the environment.
+``send``, or ``approve`` for the roll of the tests, and the process ends by SIGKILL before or after
+the first call of ``name``. No ``finally`` runs then, as with a power cut. The settings come from
+the environment.
 """
 
 from __future__ import annotations
@@ -72,6 +73,13 @@ def main(what: str, when: str, module: str, name: str) -> None:
         from image_roll.render.worker import work_off
 
         work_off(settings, print)
+    elif what == "approve":
+        from image_roll.catalogue.store import Catalogue
+        from image_roll.promote.promote import promote_roll
+        from tests.finished.rolls import ROLL
+
+        with Catalogue.open(settings.catalogue_db) as catalogue:
+            promote_roll(catalogue, settings, ROLL)
     else:
         from image_roll.finished.send import send_due
 

@@ -45,10 +45,10 @@ import json
 import logging
 import math
 import sqlite3
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Container, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from types import TracebackType
 from typing import Any, Self
@@ -80,6 +80,7 @@ from image_roll.catalogue.edit import checked as checked_edit
 from image_roll.catalogue.edit import stored as stored_edit
 from image_roll.catalogue.finished import (
     NEEDS_NEW_RECIPE,
+    NOT_READABLE,
     PAUSES,
     Fault,
     FinishedPhoto,
@@ -1983,7 +1984,7 @@ class Catalogue:
         actor: str,
         action: str,
         detail: Mapping[str, Any] | None = None,
-        presets: Collection[str] | None = None,
+        presets: Container[str] | None = None,
         always_record: bool = False,
     ) -> bool:
         """Save the shot's edit, or remove it with ``None``. Returns whether anything changed.
@@ -2048,7 +2049,7 @@ class Catalogue:
                 # A preset that is gone since stays with the edit that has it (ADR-0046).
                 kept = None if before is None else before.preset
                 chosen = None if wanted is None else wanted.preset
-                if presets is not None and chosen not in (None, kept, *presets):
+                if presets is not None and chosen not in (None, kept) and (chosen not in presets):
                     raise InvalidEditError(
                         f"Couldn't save the edit of shot {shot.id} ({shot.key}): there is no "
                         f"preset {quoted(chosen)} for the camera of this photo. Nothing was "
@@ -2172,7 +2173,8 @@ class Catalogue:
         return PackedLut(row["sha256"], row["packed"])
 
     def due_photos(self, now: datetime, *, made: bool) -> list[FinishedPhoto]:
-        """The photos to make now, or with ``made`` those to send, the first approved first.
+        """The photos to make now, or with ``made`` those to send, the first approved first and
+        then those that failed, the last to fail last: one that fails each time holds up no other.
 
         That is each one that waits for it, and each that failed at it and is to be tried again
         by now. A photo of a roll that is not closed yet is not due: its originals go first.
@@ -2180,7 +2182,7 @@ class Catalogue:
         rows = self._select(
             "SELECT * FROM finished_photos WHERE (state = ? OR (state = 'failed' AND "
             "next_try_at <= ? AND (sha1 IS NOT NULL) = ?)) AND roll NOT IN "
-            "(SELECT name FROM rolls WHERE state <> 'closed') ORDER BY state DESC, id",
+            "(SELECT name FROM rolls WHERE state <> 'closed') ORDER BY next_try_at, id",
             (
                 (PhotoState.MADE if made else PhotoState.WAITING).value,
                 _timestamp(_aware_utc(now)),
@@ -2243,13 +2245,31 @@ class Catalogue:
         )
 
     def photo_failed(
-        self, photo_id: int, fault: Fault, why: str, *, now: datetime, actor: str
+        self,
+        photo_id: int,
+        fault: Fault,
+        why: str,
+        *,
+        now: datetime,
+        actor: str,
+        its_own: bool = True,
     ) -> FinishedPhoto:
-        """Keep why a photo could not be made or sent, and when it is tried again."""
+        """Keep why a photo could not be made or sent, and when it is tried again.
+
+        A failure that is not ``its_own`` would have met any other photo: Immich is away, say. It
+        makes no pause of the photo longer, and the photo is due again with the next run. The same
+        one twice is no change, so an outage of a day writes one event.
+        """
         with self._transaction():
-            tries = self.finished_photo(photo_id).tries + 1
-            pause = PAUSES[min(tries, len(PAUSES)) - 1]
+            photo = self.finished_photo(photo_id)
+            tries = photo.tries + 1 if its_own else photo.tries
+            pause = PAUSES[min(tries, len(PAUSES)) - 1] if its_own else timedelta()
             again = _timestamp(_aware_utc(now) + pause) if fault.passes else None
+            if not its_own and (photo.fault, photo.why) == (fault, why):
+                self._connection.execute(
+                    "UPDATE finished_photos SET next_try_at = ? WHERE id = ?", (again, photo_id)
+                )
+                return self.finished_photo(photo_id)
             return self._photo_moved(
                 photo_id,
                 PhotoState.FAILED,
@@ -3032,26 +3052,53 @@ def _retired_file(row: sqlite3.Row) -> RetiredFile:
 
 
 def _finished_photo(row: sqlite3.Row) -> FinishedPhoto:
-    fault = row["fault"]
+    """One row, also when it is damaged: it may keep no other photo waiting."""
+
+    def read[Value](name: str, reader: Callable[[Any], Value], instead: Value) -> Value:
+        try:
+            return reader(row[name])
+        except NOT_READABLE:
+            return instead
+
+    frozen = read("frozen", Frozen.from_text, None)
     return FinishedPhoto(
         id=row["id"],
         roll=row["roll"],
         shot=row["shot"],
         name=row["name"],
-        frozen=Frozen.from_text(row["frozen"]),
+        frozen=frozen or Frozen.unreadable(),
         lut_sha256=row["lut_sha256"],
         state=PhotoState(row["state"]),
-        fault=None if fault is None else Fault(fault),
+        fault=_fault(row["fault"]),
         why=row["why"],
         starts=row["starts"],
         tries=row["tries"],
-        next_try_at=_optional_datetime(row["next_try_at"]),
+        next_try_at=read("next_try_at", _optional_datetime, None),
         sha1=row["sha1"],
-        sha1s=json.loads(row["sha1s"]),
+        sha1s=read("sha1s", _checksums, {}),  # They are taken anew.
         asset_id=row["asset_id"],
-        approved_at=datetime.fromisoformat(row["approved_at"]),
-        changed_at=datetime.fromisoformat(row["changed_at"]),
+        approved_at=read("approved_at", datetime.fromisoformat, _NO_TIME),
+        changed_at=read("changed_at", datetime.fromisoformat, _NO_TIME),
+        damaged=frozen is None,
     )
+
+
+#: What stands for a time that can't be read.
+_NO_TIME = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def _fault(value: str | None) -> Fault | None:
+    """A fault that a later release named is one that this release does not know."""
+    if value is None:
+        return None
+    return Fault(value) if value in Fault else Fault.UNKNOWN
+
+
+def _checksums(text: str) -> dict[str, str]:
+    found: Any = json.loads(text)
+    if not all(isinstance(each, str) for each in found.values()):
+        raise ValueError("a checksum is no text")
+    return dict(found)
 
 
 def _moved_on(photo: FinishedPhoto, what: str) -> PhotoMovedOnError:

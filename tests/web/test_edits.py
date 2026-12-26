@@ -510,6 +510,26 @@ def test_the_presets_of_a_photo_are_those_fitted_to_its_camera(
     assert events(dataset) == before
 
 
+def test_a_disk_that_does_not_give_the_luts_refuses_only_a_preset(
+    client: TestClient, dataset: Settings, both: int
+) -> None:
+    fitted(dataset, "Warm")
+    folder = luts_folder(dataset)
+    mode = folder.stat().st_mode
+    folder.chmod(0)
+    try:
+        edit = edit_in(client, both)
+        # Not "off": the photo may well have presets.
+        assert (edit["presets"], edit["presets_off"], edit["preset_missing"]) == ([], None, False)
+        error_of(put(client, both, None, WARM), 503, "luts_not_read")
+        kept = saved(client, both, TONES)["edit"]
+        assert saved(client, both, None)["edit"]["version"] is None
+        assert kept["preset_missing"] is False
+    finally:
+        folder.chmod(mode)
+    assert saved(client, both, WARM)["edit"]["presets"] == ["Warm"]
+
+
 def test_a_photo_without_a_raw_takes_no_preset(client: TestClient, dataset: Settings) -> None:
     fitted(dataset, "Warm", model="Demo Phone")
     shot = shot_with(dataset, ShotShape.RENDERED, "heic")

@@ -5,7 +5,9 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import shutil
+import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -18,6 +20,8 @@ from image_roll.catalogue.edit import Edit
 from image_roll.catalogue.finished import Fault, FinishedPhoto, PhotoState
 from image_roll.catalogue.store import FINISHED_PHOTO_CHANGED, Catalogue
 from image_roll.config import Settings
+from image_roll.errors import ImageRollError
+from image_roll.finished import make as make_module
 from image_roll.finished import send as send_module
 from image_roll.finished.immich import PERMISSIONS, Immich, NoAnswerError
 from image_roll.finished.make import PHOTOS, photo_file
@@ -33,6 +37,7 @@ from tests.finished.rolls import (
     BRIGHTER,
     CROPPED,
     JPG_ONLY,
+    NAMESAKE,
     PAIR,
     RAW_ONLY,
     ROLL,
@@ -413,12 +418,14 @@ def test_what_immich_says_is_kept_and_tried_again(
     assert failed.why is not None and words in failed.why and KEY not in failed.why
     assert failed.next_try_at is not None
     assert photo_file(ready.settings, failed.id).exists()
-    # Not before its pause.
     ready.immich.answers.clear()
     ready.immich.calls.clear()
-    ready.send()
-    assert ready.immich.calls == []
-    ready.catalogue.retry_photos(ROLL, recipe=RECIPE.identity, actor="test")
+    if failed.next_try_at > datetime.now(UTC):
+        # About this photo alone, so not before its pause.
+        assert fault is Fault.REFUSED
+        ready.send()
+        assert ready.immich.calls == []
+        ready.catalogue.retry_photos(ROLL, recipe=RECIPE.identity, actor="test")
     ready.send()
     ready.check_done("DSCF0074.JPG", "DSCF0074.RAF")
 
@@ -496,6 +503,145 @@ def test_nothing_is_sent_in_the_quiet_hours(ready: Ready) -> None:
     assert (ready.immich.calls, ready.now().state) == ([], PhotoState.MADE)
 
 
+class Clock(datetime):
+    at = datetime(2026, 12, 26, 12, tzinfo=UTC)
+
+    @classmethod
+    def now(cls, tz: Any = None) -> Any:
+        return cls.at
+
+
+#: Each comes out as another photo.
+FOUR = {PAIR: BRIGHTER, NAMESAKE: Edit(exposure=2), RAW_ONLY: Edit(exposure=4), JPG_ONLY: CROPPED}
+
+
+def test_a_run_that_reaches_the_quiet_hours_stops_there(
+    settings: Settings, catalogue: Catalogue, immich: FakeImmich, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = ready_with(settings, catalogue, immich, FOUR)
+    for module in (send_module, make_module):
+        monkeypatch.setattr(module, "datetime", Clock)
+    monkeypatch.setattr(Clock, "at", datetime(2026, 12, 26, 22, 55, tzinfo=UTC))
+    hours = QuietHours.read("00:00-09:00", "Europe/Amsterdam")
+
+    def said(line: str) -> None:
+        made.said.append(line)
+        Clock.at += timedelta(minutes=4)
+
+    send_due(replace(made.settings, quiet_hours=hours), said)
+    states = [photo.state for photo in catalogue.finished_photos()]
+    assert states == [PhotoState.IN_IMMICH] * 2 + [PhotoState.MADE] * 2
+
+
+@pytest.mark.parametrize(
+    ("call", "answer"),
+    [
+        (CHECK, None),
+        (CHECK, (502, b"Bad gateway")),
+        (CHECK, (401, {"message": "Invalid API key"})),
+        (TAG, (403, {"message": "Missing required permission: tag.create"})),
+    ],
+)
+def test_after_any_time_without_immich_the_first_run_that_finds_it_sends_them_all(
+    settings: Settings,
+    catalogue: Catalogue,
+    immich: FakeImmich,
+    monkeypatch: pytest.MonkeyPatch,
+    call: str,
+    answer: tuple[int, Any] | None,
+) -> None:
+    made = ready_with(settings, catalogue, immich, FOUR)
+    for module in (send_module, make_module):
+        monkeypatch.setattr(module, "datetime", Clock)
+    monkeypatch.setattr(Clock, "at", datetime.now(UTC))
+    immich.answers[call] = answer
+    for _ in range(48):  # 12 hours
+        immich.calls.clear()
+        made.send()
+        assert immich.calls.count(call) == 1  # and not once for each photo
+        Clock.at += timedelta(minutes=15)
+    changes = [event for event in catalogue.events() if event.action == FINISHED_PHOTO_CHANGED]
+    assert len([event for event in changes if event.new == "failed"]) == 4
+
+    immich.answers.clear()
+    made.send()
+    assert {photo.state for photo in catalogue.finished_photos()} == {PhotoState.IN_IMMICH}
+
+
+def test_a_photo_that_immich_chokes_on_holds_up_no_other(
+    settings: Settings, catalogue: Catalogue, immich: FakeImmich
+) -> None:
+    """One that makes Immich fail each time comes last in every later run."""
+    made = ready_with(settings, catalogue, immich, FOUR)
+    sha1 = made.now().sha1
+    real = immich.answer
+
+    def answer(call: str, ids: list[str], body: bytes, headers: Any) -> tuple[int, Any]:
+        if call == UPLOAD and headers.get("x-immich-checksum") == sha1:
+            return 500, {"message": "Internal server error"}
+        return real(call, ids, body, headers)
+
+    monkey = pytest.MonkeyPatch()
+    with monkey.context() as patch:
+        patch.setattr(FakeImmich, "answer", lambda self, *args: answer(*args))
+        made.send()
+        made.send()
+    states = {photo.shot: photo.state for photo in catalogue.finished_photos()}
+    assert states.pop(PAIR) is PhotoState.FAILED
+    assert set(states.values()) == {PhotoState.IN_IMMICH}
+
+
+def test_a_queue_that_cannot_be_woken_does_not_stop_the_sending(ready: Ready) -> None:
+    closed(ready.settings, ready.catalogue, {RAW_ONLY: BRIGHTER}, "2026-12-09_test_01")
+    ready.library = snapshot(ready.settings.library)
+    folder = ready.settings.render_queue
+    mode = folder.stat().st_mode
+    folder.chmod(0o500)
+    try:
+        with pytest.raises(ImageRollError, match="Couldn't ask for the finished photos"):
+            follow_up(ready.settings, ready.said.append)
+    finally:
+        folder.chmod(mode)
+    ready.check_done("DSCF0074.JPG", "DSCF0074.RAF")
+
+
+def test_a_damaged_row_fails_alone(
+    settings: Settings, catalogue: Catalogue, immich: FakeImmich
+) -> None:
+    made = ready_with(settings, catalogue, immich, {PAIR: BRIGHTER, RAW_ONLY: BRIGHTER})
+    with closing(sqlite3.connect(settings.catalogue_db, autocommit=True)) as plain:
+        plain.execute("UPDATE finished_photos SET frozen = '{}' WHERE shot = ?", (PAIR,))
+    made.send()
+    failed = made.now()
+    assert (failed.fault, failed.next_try_at) == (Fault.NO_PICTURE, None)
+    assert failed.why is not None and "backup" in failed.why
+    # It would be in Immich without its originals under it.
+    assert [kept.name for kept in made.finished()] == [made.now(RAW_ONLY).name]
+    assert made.now(RAW_ONLY).state is PhotoState.IN_IMMICH
+
+
+def test_a_roll_that_is_approved_meanwhile_goes_first(
+    settings: Settings, catalogue: Catalogue, immich: FakeImmich
+) -> None:
+    """The service ends, and systemd starts it again for the roll that is READY."""
+    made = ready_with(settings, catalogue, immich, FOUR)
+    ready = settings.outbox / "2026-12-10_test_01" / "READY"
+
+    def said(line: str) -> None:
+        made.said.append(line)
+        if len(made.said) == 2:
+            ready.parent.mkdir(parents=True)
+            ready.touch()
+
+    send_due(settings, said)
+    states = [photo.state for photo in catalogue.finished_photos()]
+    assert states == [PhotoState.IN_IMMICH] * 2 + [PhotoState.MADE] * 2
+    assert "2026-12-10_test_01" in made.said[-1]
+    ready.unlink()
+    made.send()
+    assert {photo.state for photo in catalogue.finished_photos()} == {PhotoState.IN_IMMICH}
+
+
 def test_two_runs_at_once_send_it_once(ready: Ready) -> None:
     with ready.settings.finished_send_lock.open("ab") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -526,6 +672,53 @@ def test_a_file_whose_folder_went_is_no_reason_to_stop(ready: Ready) -> None:
     shutil.rmtree(ready.settings.previews / PHOTOS)
     ready.send()
     assert ready.now().state is PhotoState.IN_IMMICH
+
+
+def test_no_redirect_is_followed_and_the_key_goes_nowhere_else(ready: Ready) -> None:
+    with running() as elsewhere:
+        for call in (CHECK, UPLOAD, TAG, TAGGED, LOOK, STACK):
+            ready.immich.redirects = {call: f"{elsewhere.url}/api/elsewhere"}
+            ready.send()
+            failed = ready.now()
+            assert failed.fault is Fault.NO_ANSWER, call
+            assert failed.why is not None and "HTTP 302" in failed.why
+        assert elsewhere.calls == []
+    ready.immich.redirects = {}
+    ready.send()
+    ready.check_done("DSCF0074.JPG", "DSCF0074.RAF")
+
+
+@pytest.mark.parametrize("key", [KEY + "\nx", KEY + "\r", KEY + "\u2019", "\t" + KEY])
+def test_a_key_that_is_none_is_told_and_never_shown(
+    ready: Ready, caplog: pytest.LogCaptureFixture, key: str
+) -> None:
+    ready.settings = replace(ready.settings, immich_api_key=key)
+    ready.send()
+    failed = ready.now()
+    assert failed.fault is Fault.NO_ANSWER
+    assert failed.why is not None and "line break" in failed.why
+    assert KEY not in failed.why + caplog.text + "".join(ready.said)
+    assert ready.immich.calls == []
+
+
+@pytest.mark.parametrize("seen_by", ["the check", "the look"])
+def test_an_original_in_the_trash_by_either_answer_is_left_out(ready: Ready, seen_by: str) -> None:
+    """The owner puts it there, or takes it back, between the two questions."""
+
+    def meanwhile(call: str) -> None:
+        if call == LOOK:
+            ready.raw.trashed = seen_by == "the look"
+
+    ready.raw.trashed = seen_by == "the check"
+    ready.immich.stacks.clear()
+    ready.immich.make_stack([ready.jpg.asset_id])
+    ready.raw.stack_id = None
+    ready.immich.meanwhile = meanwhile
+    ready.send()
+    assert ready.now().state is PhotoState.IN_IMMICH
+    assert ready.raw.stack_id is None
+    event = [e for e in ready.catalogue.events() if e.action == FINISHED_PHOTO_CHANGED][-1]
+    assert event.detail["left_out"] == ["DSCF0074.RAF"]
 
 
 def test_the_client_never_sends_a_name_that_breaks_the_request(

@@ -97,7 +97,7 @@ def check_in_immich(
     if not server or not key:
         missing = "the Immich server address" if not server else "the API key"
         raise ImmichCheckError(f"{missing} is not set")
-    url = address_of(server) + CHECK_PATH
+    url, key = address_of(server) + CHECK_PATH, key_for_a_header(key)
     shown = without_userinfo(server.strip())
     found: dict[str, str] = {}
     for start in range(0, len(files), BATCH):
@@ -106,6 +106,17 @@ def check_in_immich(
         answer = _ask(url, shown, key, {"assets": assets})
         found.update(_verdicts(answer, [file_id for file_id, _ in batch], key))
     return found
+
+
+def key_for_a_header(key: str) -> str:
+    """The API key, for a header. Raises :class:`ImmichCheckError` for one that can be none: the
+    errors of the HTTP library quote it whole."""
+    if not key.isascii() or not key.isprintable():
+        raise ImmichCheckError(
+            f"the API key in {ENV_IMMICH_API_KEY} has a line break or another character that no "
+            "key has. Copy it from Immich again"
+        )
+    return key
 
 
 def address_of(server: str) -> str:

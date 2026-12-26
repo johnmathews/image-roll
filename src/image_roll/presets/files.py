@@ -31,6 +31,7 @@ from PIL import Image
 from image_roll.config import Settings
 from image_roll.lut.colour import srgb_profile
 from image_roll.lut.files import write_whole
+from image_roll.lut.matching import record_path
 from image_roll.lut.validate import PASS_MARK, Compared
 from image_roll.presets.errors import PresetCheckError
 from image_roll.presets.record import KindOff, Result, SpotOff
@@ -236,4 +237,7 @@ def drop_unused(settings: Settings, results: Collection[str], luts: Collection[s
                 path.unlink(missing_ok=True)
         for path in list(luts_folder(settings).iterdir()):
             if _KEY.fullmatch(path.name) and path.name not in luts and not path.is_symlink():
+                # The record first: a LUT without one is none, and one without its LUT is damaged.
+                with suppress(OSError):
+                    record_path(lut_path(settings, path.name)).unlink(missing_ok=True)
                 shutil.rmtree(path, ignore_errors=True)

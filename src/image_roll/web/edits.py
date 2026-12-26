@@ -8,7 +8,8 @@ record of the camera and the recipe it holds for. They are only read here.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+import logging
+from collections.abc import Container, Iterable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -25,7 +26,8 @@ from image_roll.catalogue.edit import (
 from image_roll.catalogue.models import FileRecord, Shot
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
-from image_roll.presets.fitted import Fitted, camera_named, fitted_to
+from image_roll.presets.errors import LutsNotReadError
+from image_roll.presets.fitted import Luts, camera_named, look_up
 from image_roll.render.camera import camera_picture
 from image_roll.render.reduced import Measured, measured_with, reduced_file, size_of
 from image_roll.web import review
@@ -38,6 +40,8 @@ NO_RAW = "no_raw"
 NO_PRESET_FITS = "no_preset_fits"
 #: The EXIF orientations that swap the width and the height.
 _QUARTER_TURNS = frozenset({5, 6, 7, 8})
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,14 +116,23 @@ def edit_json(
     settings: Settings, roll: str, shot: Shot, files: Sequence[FileRecord], edit: Edit | None
 ) -> Json | None:
     """The edit of a shot, or what a new one starts from. ``None`` for a shot that has no photo
-    to edit, such as a video."""
+    to edit, such as a video.
+
+    A disk that does not give the LUTs keeps nobody from the rest: no preset is listed then, and
+    none is told as missing or as one that doesn't fit.
+    """
     found = originals(shot.shape, files)
     if found is None:
         return None
     document = edit or NO_EDIT
-    presets = _presets_for(settings, shot, found)
-    off = None
-    if not presets:
+    presets: list[str] = []
+    known, off = True, None
+    try:
+        presets = _presets_for(settings, shot, found)
+    except LutsNotReadError as error:
+        logger.warning("the presets of shot %d are not known: %s", shot.id, error)
+        known = False
+    if known and not presets:
         off = NO_RAW if found.raw is None else NO_PRESET_FITS
     frame = frame_of_shot(settings, roll, shot, found)
     return {
@@ -129,7 +142,7 @@ def edit_json(
         "frame": None if frame is None else {"width": frame[0], "height": frame[1]},
         "presets": presets,
         "presets_off": off,
-        "preset_missing": document.preset is not None and document.preset not in presets,
+        "preset_missing": known and document.preset is not None and document.preset not in presets,
     }
 
 
@@ -139,7 +152,11 @@ def save(
     """Save the shot's edit, or remove it. The caller holds the review lock."""
     files = catalogue.list_files(shot_id=shot.id)
     found = originals(shot.shape, files)
-    presets = None if found is None else _presets_for(settings, shot, found)
+    presets: Container[str] | None = None
+    try:
+        presets = None if found is None else _presets_for(settings, shot, found)
+    except LutsNotReadError as error:
+        presets = _NotKnown(error)
     action = review.set_edit(catalogue, shot, edit, made_on=made_on, presets=presets)
     roll = catalogue.get_roll_by_id(shot.roll_id)
     return {
@@ -151,10 +168,26 @@ def save(
     }
 
 
-def fits(settings: Settings, shot: Shot, raw: FileRecord) -> dict[str | None, Fitted]:
-    """The LUTs fitted to the camera of the shot's RAW, by preset, and by ``None`` for no preset."""
+class _NotKnown(Container[str]):
+    """The presets, when the disk does not give them. Only an edit that needs one is refused."""
+
+    def __init__(self, error: LutsNotReadError) -> None:
+        self._error = error
+
+    def __contains__(self, preset: object) -> bool:
+        raise LutsNotReadError(
+            self._error.error,
+            self._error.path,
+            said=f"Couldn't save the edit: {self._error.reason}, so nobody knows whether the photo "
+            f"can have the preset {preset!r}. Nothing was changed.",
+        )
+
+
+def fits(settings: Settings, shot: Shot, raw: FileRecord) -> Luts:
+    """The LUTs fitted to the camera of the shot's RAW, by preset, and by ``None`` for no preset.
+    Raises ``LutsNotReadError`` when the disk does not say which there are."""
     make, model = raw.metadata.make or shot.make, raw.metadata.model or shot.model
-    return fitted_to(settings, camera_named(make or "", model or ""))
+    return look_up(settings, camera_named(make or "", model or ""))
 
 
 def names_of(luts: Iterable[str | None]) -> list[str]:
@@ -163,4 +196,4 @@ def names_of(luts: Iterable[str | None]) -> list[str]:
 
 
 def _presets_for(settings: Settings, shot: Shot, found: Originals) -> list[str]:
-    return [] if found.raw is None else names_of(fits(settings, shot, found.raw))
+    return [] if found.raw is None else names_of(fits(settings, shot, found.raw).fitted)

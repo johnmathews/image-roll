@@ -9,7 +9,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from image_roll.catalogue.finished import NEEDS_NEW_RECIPE, Fault, FinishedPhoto, PhotoState
+from image_roll.catalogue.finished import (
+    NEEDS_NEW_RECIPE,
+    WITHOUT_ITS_LUT,
+    FinishedPhoto,
+    PhotoState,
+)
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.finished.freeze import freeze_anew
@@ -29,11 +34,15 @@ class Standing:
     failed: list[FinishedPhoto] = field(default_factory=list)
     #: When the quiet hours end, while they keep a photo waiting.
     waits_until: datetime | None = None
+    #: A photo is to be made, and the service that makes them has not come for a while.
+    not_started: bool = False
 
 
 def standing(settings: Settings, photos: Sequence[FinishedPhoto]) -> Standing:
     """How these photos stand now."""
-    making = Queue(settings).working_on() if photos else None
+    queue = Queue(settings)
+    making = queue.working_on() if photos else None
+    to_make = False
     counts = {"in_immich": 0, "making": 0, "waiting": 0}
     failed: list[FinishedPhoto] = []
     for photo in photos:
@@ -46,8 +55,17 @@ def standing(settings: Settings, photos: Sequence[FinishedPhoto]) -> Standing:
             failed.append(photo)
         else:
             counts["waiting"] += 1
+            to_make = to_make or photo.state is PhotoState.WAITING
     waits_until = settings.quiet_hours.until() if counts["waiting"] else None
-    return Standing(**counts, failed=failed, waits_until=waits_until)
+    not_started = to_make and waits_until is None and queue.nobody_comes()
+    return Standing(**counts, failed=failed, waits_until=waits_until, not_started=not_started)
+
+
+#: What a person reads for ``not_started``, and what to do.
+NOT_STARTED = "The server has not started on the finished photos."
+NOT_STARTED_HINT = (
+    "Check the service that makes them, image-roll-render-queue, as docs/runbook.md §7.10 says."
+)
 
 
 def can_be_retried(photo: FinishedPhoto) -> bool:
@@ -62,7 +80,7 @@ def needs_this_recipe(photo: FinishedPhoto) -> bool:
         photo.state is not PhotoState.IN_IMMICH
         and photo.sha1 is None
         and photo.frozen.recipe == RECIPE.identity
-        and photo.fault is not Fault.PRESET_GONE
+        and photo.fault not in WITHOUT_ITS_LUT
     )
 
 

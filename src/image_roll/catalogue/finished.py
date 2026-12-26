@@ -45,6 +45,7 @@ class Fault(StrEnum):
     REFUSED = "refused"
     UNKNOWN = "unknown"
     PRESET_GONE = "preset_gone"
+    PRESET_DAMAGED = "preset_damaged"
     ORIGINAL = "original"
     NO_PICTURE = "no_picture"
     RECIPE = "recipe"
@@ -56,11 +57,11 @@ class Fault(StrEnum):
         return self not in _STAYS
 
 
-_STAYS = frozenset(
-    {Fault.PRESET_GONE, Fault.ORIGINAL, Fault.NO_PICTURE, Fault.RECIPE, Fault.IN_TRASH}
-)
+#: The approval found no LUT to freeze, so the photo has none.
+WITHOUT_ITS_LUT = frozenset({Fault.PRESET_GONE, Fault.PRESET_DAMAGED})
 #: The faults that only another recipe or LUT helps against (``--with-new-recipe``).
-NEEDS_NEW_RECIPE = frozenset({Fault.PRESET_GONE, Fault.RECIPE})
+NEEDS_NEW_RECIPE = WITHOUT_ITS_LUT | {Fault.RECIPE}
+_STAYS = NEEDS_NEW_RECIPE | {Fault.ORIGINAL, Fault.NO_PICTURE, Fault.IN_TRASH}
 #: How long after the first failure, the second and so on the next try is. The last one repeats.
 PAUSES = (timedelta(minutes=15), timedelta(hours=1), timedelta(hours=4), timedelta(days=1))
 
@@ -88,6 +89,8 @@ class Lies:
     place: tuple[float, float, float, float] | None = None
 
 
+#: What reading a damaged row raises.
+NOT_READABLE = (ValueError, KeyError, TypeError, AttributeError)
 #: Nobody has compared the files yet, or there is one alone.
 NOT_COMPARED = Lies()
 
@@ -120,6 +123,11 @@ class Frozen:
         """The file the edit reads."""
         return next(each for each in self.originals if each.sha256 == self.reads)
 
+    @classmethod
+    def unreadable(cls) -> Frozen:
+        """What stands in for a damaged one. It has nothing to make a photo from."""
+        return cls(edit=None, reads="", originals=())
+
     def as_text(self) -> str:
         return json.dumps(
             {
@@ -135,6 +143,7 @@ class Frozen:
 
     @classmethod
     def from_text(cls, text: str) -> Frozen:
+        """Raises :data:`NOT_READABLE` for what no release wrote."""
         data = json.loads(text)
         try:
             edit = None if data["edit"] is None else stored_edit(data["edit"])
@@ -143,7 +152,7 @@ class Frozen:
             # Of another release. The photo fails and says so, and the others go on.
             edit, look = None, NO_LOOK
         taken, lies = data["capture_time"], data["lies"]
-        return cls(
+        frozen = cls(
             edit=edit,
             reads=data["reads"],
             originals=tuple(
@@ -165,6 +174,9 @@ class Frozen:
             make=data["make"],
             model=data["model"],
         )
+        if frozen.reads not in {each.sha256 for each in frozen.originals}:
+            raise ValueError("the original that the edit reads is none of the photo's")
+        return frozen
 
 
 def _pair(value: Sequence[int] | None) -> tuple[int, int] | None:
@@ -235,10 +247,15 @@ class FinishedPhoto:
     asset_id: str | None
     approved_at: datetime
     changed_at: datetime
+    #: What was frozen can't be read, and ``frozen`` is empty. Such a photo is neither made nor
+    #: sent, and the others go on.
+    damaged: bool = False
 
     def helped_by_a_retry(self, recipe: str) -> bool:
         """Whether a failed photo can come out with what was frozen for it. ``recipe`` is the one
         that this release has. For the others there is ``--with-new-recipe``."""
+        if self.damaged:
+            return False
         if self.fault is Fault.RECIPE:
             return self.frozen.recipe == recipe
-        return self.state is PhotoState.FAILED and self.fault is not Fault.PRESET_GONE
+        return self.state is PhotoState.FAILED and self.fault not in WITHOUT_ITS_LUT

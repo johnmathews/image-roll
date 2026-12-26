@@ -186,6 +186,56 @@ def test_every_change_of_state_is_one_event(catalogue: Catalogue, photo: Finishe
     assert (done.frozen.recipe, done.lut_sha256, done.starts) == ("new", None, 0)
 
 
+@pytest.mark.parametrize(
+    ("damage", "is_lost"),
+    [
+        ("frozen = '{}'", True),
+        ("frozen = json_set(frozen, '$.reads', 'x')", True),
+        ("frozen = json_set(frozen, '$.originals', 5)", True),
+        ("frozen = json_set(frozen, '$.capture_time', 'soon')", True),
+        ("sha1s = '{\"a\": 5}'", False),
+        ("approved_at = 'x'", False),
+        ("changed_at = ''", False),
+    ],
+)
+def test_a_damaged_row_is_told_and_the_others_are_as_they_were(
+    catalogue: Catalogue, damage: str, is_lost: bool
+) -> None:
+    approved(catalogue, "r", photo_draft("A"), photo_draft("B"))
+    set_state(catalogue, "r", "closed")
+    whole = catalogue.finished_photos()[1]
+    with closing(sqlite3.connect(catalogue.path, autocommit=True)) as plain:
+        plain.execute(f"UPDATE finished_photos SET {damage} WHERE shot = 'A'")
+    [damaged, other] = catalogue.finished_photos()
+    # Without a time or a checksum of an original a photo can still be made as it was approved.
+    assert (damaged.damaged, other.damaged, other) == (is_lost, False, whole)
+    assert (damaged.roll, damaged.shot, damaged.name) == ("r", "A", "edited-A.jpg")
+    assert catalogue.due_photos(NOW, made=False) == [damaged, other]
+    failed = catalogue.photo_failed(damaged.id, Fault.NO_PICTURE, "No.", now=NOW, actor="test")
+    assert (failed.state, failed.damaged) == (PhotoState.FAILED, is_lost)
+    again = catalogue.retry_photos("r", recipe="a recipe", actor="test")
+    assert [photo.shot for photo in again] == ([] if is_lost else ["A"])
+
+
+def test_a_failure_of_immich_as_a_whole_is_no_failure_of_the_photo(
+    catalogue: Catalogue, photo: FinishedPhoto
+) -> None:
+    set_state(catalogue, "r", "closed")
+    catalogue.photo_made(photo.id, SHA1, actor="test")
+    catalogue.photo_failed(photo.id, Fault.DISK, "No.", now=NOW, actor="test")
+    events = len(catalogue.events())
+    for hour in range(5):
+        now = NOW + timedelta(hours=hour)
+        failed = catalogue.photo_failed(
+            photo.id, Fault.NO_ANSWER, "Away.", now=now, actor="test", its_own=False
+        )
+        # Due with the next run, and no longer pause than before.
+        assert (failed.tries, failed.next_try_at) == (1, now)
+        assert catalogue.due_photos(now, made=True) == [failed]
+    # The same thing again is no change.
+    assert len(catalogue.events()) == events + 1
+
+
 def test_a_change_needs_an_actor(catalogue: Catalogue, photo: FinishedPhoto) -> None:
     with pytest.raises(ValueError, match="actor"):
         catalogue.photo_made(photo.id, SHA1, actor=" ")

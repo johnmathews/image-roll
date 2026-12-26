@@ -154,11 +154,13 @@ class Queue:
         return Entry(Standing.FAILED, Why.UNKNOWN)
 
     def wake(self) -> None:
-        """Have the command started for the finished photos. Twice is as good as once."""
+        """Have the command started for the finished photos. Twice is as good as once, and the
+        file keeps the time of the first."""
         try:
             self.folder.mkdir(exist_ok=True)
             with self._locked():
-                self._write(WAKE, {})
+                since = self._woken_since()
+                self._write(WAKE, {"since": time() if since is None else since})
         except OSError as error:
             raise ImageRollError(
                 "Couldn't ask for the finished photos to be made: the server could not write to "
@@ -166,6 +168,30 @@ class Queue:
                 hint=f"Check that the disk of {self.folder.parent} has room and that image-roll's "
                 "user can write to it.",
             ) from error
+
+    def nobody_comes(self) -> bool:
+        """Whether the command was to be started for the finished photos, and nobody was at work
+        for so long that something is wrong with its service."""
+        try:
+            with self._worker_file.open("rb") as worker:
+                try:
+                    fcntl.flock(worker, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return False
+                worked = os.fstat(worker.fileno()).st_mtime
+        except OSError:  # Nobody has worked it off yet, most often.
+            worked = 0.0
+        since = self._woken_since()
+        return since is not None and time() - max(since, worked) > NOBODY_AT_WORK_SECONDS
+
+    def _woken_since(self) -> float | None:
+        try:
+            since = self._read(self.folder / WAKE).get("since")
+            # A wake that a hand made, or an earlier release, has the time of its file.
+            written = (self.folder / WAKE).stat().st_mtime
+        except OSError:
+            return None
+        return min(since, written) if isinstance(since, (int, float)) else written
 
     def working_on(self) -> str | None:
         """What the run that works off the queue is on now, or ``None`` when there is no run."""

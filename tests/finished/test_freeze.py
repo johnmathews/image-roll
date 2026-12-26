@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import sqlite3
 from collections.abc import Callable
@@ -17,22 +18,26 @@ from PIL import Image
 from image_roll.catalogue.edit import NO_EDIT, Crop, Edit, originals
 from image_roll.catalogue.finished import NOT_COMPARED, Fault, FinishedPhoto, PhotoState
 from image_roll.catalogue.look import Look
-from image_roll.catalogue.models import Decision, RollState, Stage
+from image_roll.catalogue.models import Decision, Roll, RollState, Stage
 from image_roll.catalogue.store import FINISHED_PHOTO_CHANGED, Catalogue
 from image_roll.config import Settings
 from image_roll.edit.shape import Rect
 from image_roll.errors import ImageRollError
 from image_roll.finished import freeze as freeze_module
-from image_roll.finished.freeze import approve, freeze_anew, unfinishable
+from image_roll.finished.freeze import Unfinishable, approve, freeze_anew, unfinishable
+from image_roll.finished.status import retry
 from image_roll.lut.cube import Lut
+from image_roll.lut.matching import record_path
 from image_roll.lut.own_change import Part, Rule, Tones
 from image_roll.presets.files import luts_folder
-from image_roll.presets.fitted import camera_named, fitted_to
+from image_roll.presets.fitted import Fitted, camera_named, look_up
+from image_roll.promote import promote as promote_module
 from image_roll.promote.promote import promote_roll
 from image_roll.render.camera import camera_picture
 from image_roll.render.recipe import RECIPE
 from image_roll.render.reduced import Measured, Unplaced, reduced_file
 from image_roll.web.edits import frame_of_shot
+from tests.finished.killed import kill_at
 from tests.finished.rolls import (
     BRIGHTER,
     CROPPED,
@@ -167,6 +172,12 @@ def test_a_preset_that_is_gone_fails_at_once_and_holds_up_nothing(
     assert failed.why.endswith(f"image-roll finish {ROLL} --retry --with-new-recipe")
 
 
+def unfinishable_now(settings: Settings, catalogue: Catalogue, roll: Roll) -> list[Unfinishable]:
+    shots = catalogue.list_shots(roll.id)
+    files = {shot.id: catalogue.list_files(shot_id=shot.id) for shot in shots}
+    return unfinishable(settings, roll, shots, files, catalogue.edits_of_roll(roll.id))
+
+
 def test_what_cannot_be_finished_is_known_before_the_approval(
     settings: Settings, catalogue: Catalogue, built: EditedRoll
 ) -> None:
@@ -174,10 +185,7 @@ def test_what_cannot_be_finished_is_known_before_the_approval(
     keep(catalogue, built.roll, PAIR, RAW_ONLY, JPG_ONLY)
 
     def listed() -> list[tuple[int, str, Fault]]:
-        shots = catalogue.list_shots(built.roll.id)
-        files = {shot.id: catalogue.list_files(shot_id=shot.id) for shot in shots}
-        edits = catalogue.edits_of_roll(built.roll.id)
-        found = unfinishable(settings, built.roll, shots, files, edits)
+        found = unfinishable_now(settings, catalogue, built.roll)
         return [(each.shot_id, each.name, each.fault) for each in found]
 
     pair = shot_of(catalogue, built.roll, PAIR)
@@ -187,58 +195,171 @@ def test_what_cannot_be_finished_is_known_before_the_approval(
     assert listed() == []
 
 
-def test_a_lut_whose_file_is_not_what_its_record_says_counts_as_gone(
+@pytest.mark.parametrize("what", ["the folder", "the record", "the LUT"])
+@pytest.mark.parametrize("preset", [None, "Warm"])
+def test_a_disk_that_fails_stops_the_approval_and_changes_nothing(
+    settings: Settings, catalogue: Catalogue, built: EditedRoll, what: str, preset: str | None
+) -> None:
+    """Else the photo would be made without its LUT, or count as one that can't be made."""
+    cube = leave_lut(settings, preset, Lut.identity(3))
+    edit(catalogue, built.roll, {PAIR: Edit(exposure=5, preset=preset)})
+    keep(catalogue, built.roll)
+    broken = {"the folder": luts_folder(settings), "the record": record_path(cube)}.get(what, cube)
+    mode, events = broken.stat().st_mode, len(catalogue.events())
+    broken.chmod(0)
+    try:
+        with pytest.raises(ImageRollError) as caught:
+            promote_roll(catalogue, settings, ROLL)
+        [listed] = unfinishable_now(settings, catalogue, built.roll)
+    finally:
+        broken.chmod(mode)
+    assert "Permission denied" in caught.value.message and str(broken) in caught.value.message
+    assert "Nothing was approved" in caught.value.message
+    assert caught.value.hint is not None and "approve the roll again" in caught.value.hint
+    assert (listed.name, listed.fault) == ("DSCF0074", Fault.DISK)
+    assert catalogue.get_roll(ROLL).state is RollState.INGESTED
+    assert (catalogue.finished_photos(), len(catalogue.events())) == ([], events)
+    assert not (settings.staging / ROLL).exists()
+
+    promote_roll(catalogue, settings, ROLL)
+    [photo] = catalogue.finished_photos()
+    assert (photo.state, photo.lut_sha256) == (PhotoState.WAITING, sha256_of(cube))
+
+
+def test_a_disk_that_fails_after_the_copy_leaves_nothing_behind(
+    settings: Settings, catalogue: Catalogue, built: EditedRoll, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cube = leave_lut(settings, "Warm", Lut.identity(3))
+    edit(catalogue, built.roll, {PAIR: WARM})
+    keep(catalogue, built.roll)
+    mode, real = cube.stat().st_mode, promote_module._stage
+
+    def stage(*args: Any) -> None:
+        real(*args)
+        cube.chmod(0)
+
+    monkeypatch.setattr(promote_module, "_stage", stage)
+    with pytest.raises(ImageRollError, match="Nothing was approved"):
+        promote_roll(catalogue, settings, ROLL)
+    cube.chmod(mode)
+    assert catalogue.get_roll(ROLL).state is RollState.INGESTED
+    assert not (settings.staging / ROLL).exists()
+
+
+def damage(cube: Path, how: str) -> None:
+    record = record_path(cube)
+    match how:
+        case "the record is no record":
+            record.write_text("{")
+        case "the LUT is another":
+            cube.write_bytes(b"another")
+        case "the LUT is gone":
+            cube.unlink()
+        case "the table is torn":
+            cube.write_bytes(cube.read_bytes()[:-20])
+            said = json.loads(record.read_text())
+            record.write_text(json.dumps({**said, "cube_sha256": sha256_of(cube)}))
+
+
+@pytest.mark.parametrize(
+    "how",
+    ["the record is no record", "the LUT is another", "the LUT is gone", "the table is torn"],
+)
+@pytest.mark.parametrize("preset", [None, "Warm"])
+def test_a_damaged_lut_is_a_fault_that_names_itself(
+    settings: Settings, catalogue: Catalogue, built: EditedRoll, how: str, preset: str | None
+) -> None:
+    cube = leave_lut(settings, preset, Lut.identity(3))
+    whole, record = cube.read_bytes(), record_path(cube).read_bytes()
+    damage(cube, how)
+    edit(catalogue, built.roll, {PAIR: Edit(exposure=5, preset=preset), JPG_ONLY: CROPPED})
+    keep(catalogue, built.roll)
+    [listed] = unfinishable_now(settings, catalogue, built.roll)
+    promote_roll(catalogue, settings, ROLL)
+
+    photos = photos_of(catalogue)
+    failed = photos[PAIR]
+    assert (failed.fault, failed.lut_sha256) == (Fault.PRESET_DAMAGED, None)
+    assert failed.why is not None and "damaged" in failed.why and "presets check" in failed.why
+    assert (listed.name, listed.fault) == ("DSCF0074", Fault.PRESET_DAMAGED)
+    assert failed.why.startswith(listed.why)
+    assert photos[JPG_ONLY].state is PhotoState.WAITING
+
+    # It is not made with less. Once the LUT is whole again a person has it frozen anew.
+    assert retry(settings, catalogue, ROLL, actor="test").again == []
+    assert retry(settings, catalogue, ROLL, actor="test", with_new_recipe=True).again == []
+    cube.write_bytes(whole)
+    record_path(cube).write_bytes(record)
+    [again] = retry(settings, catalogue, ROLL, actor="test", with_new_recipe=True).again
+    assert again.lut_sha256 == sha256_of(cube)
+
+
+def test_a_lut_of_another_version_or_of_no_record_is_none(
+    settings: Settings, catalogue: Catalogue, built: EditedRoll
+) -> None:
+    """A check that runs writes the record last, and a new version checks the presets anew."""
+    leave_lut(settings, None, Lut.identity(3), format=2)
+    record_path(leave_lut(settings, None, Lut.identity(3))).unlink()
+    (luts_folder(settings) / "note.txt").write_text("not ours")
+    edit(catalogue, built.roll, {PAIR: BRIGHTER})
+    keep(catalogue, built.roll)
+    promote_roll(catalogue, settings, ROLL)
+    [photo] = catalogue.finished_photos()
+    assert (photo.state, photo.lut_sha256) == (PhotoState.WAITING, None)
+
+
+def test_a_lut_whose_bytes_changed_with_the_same_time_is_damaged(
     settings: Settings,
     catalogue: Catalogue,
     built: EditedRoll,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     cube = leave_lut(settings, None, Lut.identity(3))
-    fitted = fitted_to(settings, camera_named("Demo", "Demo Camera"))
-    monkeypatch.setattr(freeze_module, "fitted_to", lambda *_: fitted)
+    found = look_up(settings, camera_named("Demo", "Demo Camera"))
+    monkeypatch.setattr(freeze_module, "look_up", lambda *_: found)
     cube.write_bytes(b"another")
     edit(catalogue, built.roll, {PAIR: BRIGHTER})
     keep(catalogue, built.roll)
     promote_roll(catalogue, settings, ROLL)
     failed = photos_of(catalogue)[PAIR]
-    assert (failed.fault, failed.lut_sha256) == (Fault.PRESET_GONE, None)
+    assert (failed.fault, failed.lut_sha256) == (Fault.PRESET_DAMAGED, None)
 
 
-def test_a_lut_that_goes_meanwhile_and_a_photo_without_an_edit_are_not_frozen_anew(
+def test_a_lut_that_a_check_replaces_meanwhile_is_looked_up_again(
     settings: Settings, catalogue: Catalogue, built: EditedRoll, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    cube = leave_lut(settings, "Warm", Lut.identity(3))
+    old = leave_lut(settings, "Warm", Lut.identity(3))
+    edit(catalogue, built.roll, {PAIR: WARM})
+    keep(catalogue, built.roll)
+    real, new = freeze_module._packed, list[Path]()
+
+    def packed(fitted: Fitted) -> Any:
+        if not new:
+            new.append(leave_lut(settings, "Warm", Lut.identity(5)))
+            shutil.rmtree(old.parent)
+        return real(fitted)
+
+    monkeypatch.setattr(freeze_module, "_packed", packed)
+    promote_roll(catalogue, settings, ROLL)
+    [photo] = catalogue.finished_photos()
+    assert (photo.state, photo.lut_sha256) == (PhotoState.WAITING, sha256_of(new[0]))
+
+
+def test_what_cannot_be_frozen_anew_stays_as_it_is(
+    settings: Settings, catalogue: Catalogue, built: EditedRoll
+) -> None:
     edit(catalogue, built.roll, {PAIR: WARM})
     keep(catalogue, built.roll)
     promote_roll(catalogue, settings, ROLL)
     [photo] = catalogue.finished_photos()
     assert freeze_anew(settings, replace(photo, frozen=replace(photo.frozen, edit=None))) is None
-    fitted = fitted_to(settings, camera_named("Demo", "Demo Camera"))
-    monkeypatch.setattr(freeze_module, "fitted_to", lambda *_: fitted)
-    cube.unlink()
     assert freeze_anew(settings, photo) is None
-
-
-def test_a_lut_that_the_disk_does_not_give_is_not_called_gone(
-    settings: Settings, catalogue: Catalogue, built: EditedRoll, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    leave_lut(settings, "Warm", Lut.identity(3))
-    edit(catalogue, built.roll, {PAIR: WARM})
-    keep(catalogue, built.roll)
-    fitted = fitted_to(settings, camera_named("Demo", "Demo Camera"))
-    monkeypatch.setattr(freeze_module, "fitted_to", lambda *_: fitted)
-
-    def fails(self: Path) -> bytes:
-        raise OSError(5, "Input/output error")
-
-    with monkeypatch.context() as patched:
-        patched.setattr(Path, "read_bytes", fails)
-        promote_roll(catalogue, settings, ROLL)
-        [photo] = catalogue.finished_photos()
-        assert photo.why is not None
-        assert "the server's disk did not give its LUT (Input/output error)" in photo.why
-        with pytest.raises(ImageRollError, match="It stays as it was"):
-            freeze_anew(settings, photo)
+    cube = leave_lut(settings, "Warm", Lut.identity(3))
+    mode = cube.stat().st_mode
+    cube.chmod(0)
+    with pytest.raises(ImageRollError, match="Permission denied"):
+        freeze_anew(settings, photo)
+    cube.chmod(mode)
     assert freeze_anew(settings, photo) is not None
 
 
@@ -412,6 +533,21 @@ def test_the_approval_and_its_photos_are_one_change(
     assert len(catalogue.finished_photos()) == 2
 
 
+@pytest.mark.parametrize("step", ["before _freeze", "after _freeze", "before _set_roll_state"])
+def test_a_kill_in_the_approval_leaves_both_or_neither(
+    settings: Settings, catalogue: Catalogue, built: EditedRoll, step: str
+) -> None:
+    """A roll that is approved without its photos would never get them."""
+    edit(catalogue, built.roll, {PAIR: BRIGHTER, RAW_ONLY: BRIGHTER})
+    keep(catalogue, built.roll)
+    when, name = step.split()
+    kill_at(settings, "approve", f"{when} image_roll.catalogue.store:Catalogue.{name}")
+    assert catalogue.get_roll(ROLL).state is RollState.INGESTED
+    assert catalogue.finished_photos() == []
+    promote_roll(catalogue, settings, ROLL)
+    assert len(catalogue.finished_photos()) == 2
+
+
 def test_a_photo_and_its_events_outlive_their_roll(
     settings: Settings, catalogue: Catalogue
 ) -> None:
@@ -454,7 +590,7 @@ def test_a_roll_without_edits_costs_one_look_at_the_edits(
 
     for name in ("list_shots", "list_files", "preset_looks", "edits_of_roll"):
         told(name)
-    monkeypatch.setattr(freeze_module, "fitted_to", None)
+    monkeypatch.setattr(freeze_module, "look_up", None)
     approve(settings, catalogue, built.roll, lambda shots: {s.id for s in shots}, actor="test")
     # Before the transaction, and once more inside it.
     assert asked == ["edits_of_roll", "edits_of_roll"]

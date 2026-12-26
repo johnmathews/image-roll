@@ -75,6 +75,15 @@ def photos_folder(settings: Settings) -> Path:
     return folder
 
 
+def damaged(photo: FinishedPhoto) -> str:
+    """What a person reads of a photo whose row is damaged."""
+    return (
+        f"What the catalogue holds for {photo.name} is damaged, so nobody knows what was approved "
+        "or which originals belong to it. Its originals are in the library and in Immich as they "
+        "were. To have it made, restore the catalogue from its backup (docs/runbook.md)."
+    )
+
+
 def next_to_make(settings: Settings) -> FinishedPhoto | None:
     """The photo that is to be made now. ``None`` in the quiet hours, whatever waits: the dataset
     is not looked at then."""
@@ -112,6 +121,8 @@ def make(settings: Settings, photo: FinishedPhoto, turn: int, say: Callable[[str
                     f"The server was stopped {photo.starts} times while it made {photo.name}. "
                     f"{_LOG}",
                 )
+            if photo.damaged:
+                raise _FailedError(Fault.NO_PICTURE, damaged(photo))
             catalogue.photo_started(photo.id)
             sha1 = _made(settings, catalogue, photo, turn)
         except Exception as error:

@@ -71,7 +71,8 @@ from image_roll.catalogue.store import Catalogue
 from image_roll.catalogue.xmp import StarPlan, generated_sidecars, plan_sidecars
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
-from image_roll.finished.freeze import approve
+from image_roll.finished.freeze import approve, check_luts
+from image_roll.presets.errors import LutsNotReadError
 from image_roll.readback import sha256_from_storage
 
 #: Who the event log names for every change promote makes.
@@ -234,6 +235,7 @@ def _promote_reviewable(
     _check_untouched(roll, records, folder)
     # Asked before anything is copied or approved, so a refusal leaves the roll under review.
     _check_confirmation(roll, catalogue.list_shots(roll.id), keep_all, keep_nothing)
+    check_luts(settings, catalogue, roll)
     with _staging(settings, roll, approved=False):
         cleared = _clear_leftovers(roll, records, settings.staging / roll.name, folder)
         if cleared:
@@ -255,7 +257,11 @@ def _promote_reviewable(
     # From here the roll's decisions are frozen, so what reaches the outbox stays true. The
     # finished photos of its edits are frozen in the same transaction (ADR-0048).
     rule = Rule(keep_all=keep_all)
-    roll = approve(settings, catalogue, roll, lambda shots: _kept(shots, rule), actor=ACTOR)
+    try:
+        roll = approve(settings, catalogue, roll, lambda shots: _kept(shots, rule), actor=ACTOR)
+    except LutsNotReadError:
+        shutil.rmtree(settings.staging / roll.name, ignore_errors=True)
+        raise
     return _complete(
         catalogue,
         settings,

@@ -22,6 +22,7 @@ from image_roll.upload.immich_check import (
     ImmichCheckError,
     NoRedirect,
     address_of,
+    key_for_a_header,
     redact,
     without_userinfo,
 )
@@ -73,11 +74,10 @@ class Immich:
             missing = "server address" if not server else "API key"
             raise NoAnswerError(f"The settings of image-roll have no Immich {missing}.")
         try:
-            self._address = address_of(server)
+            self._address, self._key = address_of(server), key_for_a_header(key)
         except ImmichCheckError as error:
             raise NoAnswerError(f"Immich can't be asked: {error.reason}.") from error
         self._shown = without_userinfo(self._address)
-        self._key = key
 
     def find(self, checksums: Mapping[str, str]) -> dict[str, Held]:
         """The files that Immich has, by the caller's id. ``checksums`` are their SHA-1."""

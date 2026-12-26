@@ -217,6 +217,37 @@ def test_nothing_is_made_in_the_quiet_hours(
     assert (stub.calls, now_of(catalogue, photos[PAIR]).state) == ([], PhotoState.WAITING)
 
 
+def test_a_run_that_reaches_the_quiet_hours_makes_no_other(
+    settings: Settings, catalogue: Catalogue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed(settings, catalogue, {PAIR: BRIGHTER, RAW_ONLY: BRIGHTER})
+    clock = [datetime(2026, 12, 26, 22, 55, tzinfo=UTC)]
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> Any:
+            return clock[0]
+
+    monkeypatch.setattr(make_module, "datetime", Clock)
+    hours = QuietHours.read("00:00-09:00", "Europe/Amsterdam")
+    quiet = replace(settings, quiet_hours=hours)
+    assert wake_if_due(quiet)
+    work_off(quiet, lambda line: clock.append(clock.pop() + timedelta(minutes=6)))
+    states = [photo.state for photo in catalogue.finished_photos()]
+    assert states == [PhotoState.MADE, PhotoState.WAITING]
+    assert not Queue(settings).is_woken()
+
+
+def test_a_damaged_row_fails_alone(settings: Settings, catalogue: Catalogue) -> None:
+    _, photos = closed(settings, catalogue, {PAIR: BRIGHTER, RAW_ONLY: BRIGHTER})
+    with closing(sqlite3.connect(settings.catalogue_db, autocommit=True)) as plain:
+        plain.execute("UPDATE finished_photos SET frozen = '{}' WHERE shot = ?", (PAIR,))
+    make_all(settings)
+    fault, why, again = failed_with(catalogue, photos[PAIR])
+    assert (fault, "backup" in why, again) == (Fault.NO_PICTURE, True, False)
+    assert whole(settings, catalogue, photos[RAW_ONLY])
+
+
 def test_a_photo_that_comes_due_as_the_run_ends_is_made_too(
     settings: Settings, catalogue: Catalogue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -438,16 +469,22 @@ def test_another_recipe_is_never_used_in_silence(
     assert whole(settings, catalogue, photos[JPG_ONLY])
 
 
+@pytest.mark.parametrize(("key", "made"), [(PAIR, BRIGHTER), (JPG_ONLY, CROPPED)])
 def test_room_is_checked_before_anything_is_written(
-    settings: Settings, catalogue: Catalogue, stub: StubEngine, monkeypatch: pytest.MonkeyPatch
+    settings: Settings,
+    catalogue: Catalogue,
+    stub: StubEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    key: str,
+    made: Edit,
 ) -> None:
-    _, photos = closed(settings, catalogue, {PAIR: BRIGHTER})
+    _, photos = closed(settings, catalogue, {key: made})
     usage = namedtuple("usage", "total used free")
     monkeypatch.setattr(
         shutil, "disk_usage", lambda _: usage(10**12, 0, make_module.ROOM_FOR_A_PHOTO - 1)
     )
     make_all(settings)
-    assert failed_with(catalogue, photos[PAIR])[::2] == (Fault.NO_ROOM, True)
+    assert failed_with(catalogue, photos[key])[::2] == (Fault.NO_ROOM, True)
     assert (stub.calls, left_in_cache(settings)) == ([], set())
 
 

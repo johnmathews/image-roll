@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from image_roll.catalogue.finished import FinishedPhoto, PhotoState
@@ -12,7 +12,14 @@ from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
 from image_roll.finished.make import wake_if_due
-from image_roll.finished.status import Standing, needs_this_recipe, retry, standing
+from image_roll.finished.status import (
+    NOT_STARTED,
+    NOT_STARTED_HINT,
+    Standing,
+    needs_this_recipe,
+    retry,
+    standing,
+)
 
 if TYPE_CHECKING:
     from image_roll.cli import Subparsers
@@ -80,18 +87,21 @@ def _print_all(settings: Settings, photos: Sequence[FinishedPhoto], *, every_rol
     for photo in photos:
         by_roll.setdefault(photo.roll, []).append(photo)
     waits_until: datetime | None = None
-    listed = 0
+    listed, not_started = 0, False
     for roll, theirs in by_roll.items():
         if every_roll and all(photo.state is PhotoState.IN_IMMICH for photo in theirs):
             continue
         listed += 1
         found = standing(settings, theirs)
         waits_until = waits_until or found.waits_until
+        not_started = not_started or found.not_started
         _print_roll(settings, roll, found)
     if not listed:
         print("Every finished photo is in Immich.")
     if waits_until is not None:
         print(f"Nothing is made or sent before {_clock(settings, waits_until)}.")
+    if not_started:
+        print(f"{NOT_STARTED} {NOT_STARTED_HINT}")
     if every_roll:
         bound = sum(needs_this_recipe(photo) for photo in photos)
         print(
@@ -111,6 +121,8 @@ def _print_roll(settings: Settings, roll: str, found: Standing) -> None:
         again = "Not tried again by itself."
         if photo.next_try_at is not None:
             again = f"Tried again by itself after {_clock(settings, photo.next_try_at)}."
+            if photo.next_try_at <= datetime.now(UTC):
+                again = "Tried again with the next run of the upload or the render queue."
         print(f"  {photo.name}: failed ({photo.fault}). {photo.why} {again}")
 
 
