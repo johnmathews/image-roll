@@ -1168,7 +1168,7 @@ The server prepares the RAW files of kept shots before anyone opens them ([rende
 | --- | --- |
 | `of` | how many shots marked keep have a RAW file |
 | `ready` | how many of those Edit opens at once: `GET /api/shots/{id}/raw` says `ready` (§4.21) |
-| `given_up` | how many are not ready, and are not tried again by the server itself. Opening one in Edit still asks for it. Once that made it ready, it counts in `ready` alone |
+| `given_up` | how many are not ready, are not being prepared now, and are not tried again by the server itself. Opening one in Edit still asks for it. Once that made it ready, it counts in `ready` alone |
 | `waits_until` | when the quiet hours end, in the form of §4.22, while they last and a photo is left to prepare. Else `null` |
 | `held_up_by` | why no photo is prepared until a person does something, while one is left to prepare. Else `null` |
 
@@ -1183,8 +1183,8 @@ What is left to prepare is `of` less `ready` and `given_up`.
 1. **The answer is `null`** when there is nothing to say: no kept shot has a RAW file, the roll is past review, or `IMAGE_ROLL_PREPARE_AHEAD=0` turned the work off. A name that no roll has is `404 unknown_roll`.
 2. **Ordinary waiting has no value of its own.** An analysis, a card or a photo that someone opens goes first for a while, and `held_up_by` stays `null`.
 3. **`waits_until` and `held_up_by` can both be set.** Then the end of the quiet hours alone changes nothing.
-4. **A photo on its third and last try counts in `given_up`** while it is prepared, and in `ready` if that works.
-5. **When to ask again.** The count goes up by itself only while a photo is left to prepare and both `waits_until` and `held_up_by` are `null`. A photo takes about a minute. In the quiet hours, ask once and then not before `waits_until`: each answer reads two small pieces of the dataset for every photo that is ready, and that can keep its disks awake.
+4. **A photo that is being prepared now is left to prepare,** also on its third and last try, or when someone opened one that was given up. It counts in `given_up` only once that try has failed or its command was killed.
+5. **When to ask again.** The count goes up by itself while a photo is left to prepare, one under way included, and both `waits_until` and `held_up_by` are `null`. A photo takes about a minute. In the quiet hours, ask once and then not before `waits_until`: each answer reads two small pieces of the dataset for every photo that is ready, and that can keep its disks awake.
 6. **A disk that does not answer** gives `503 dataset_not_ready`, never a count that is too low. A queue that can't be read is `500 operation_failed`.
 
 ## 5. How undo works

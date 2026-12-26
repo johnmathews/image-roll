@@ -123,7 +123,7 @@ class Count:
 
     ready: int
     of: int
-    #: Those of the rest that are not started again by themselves.
+    #: Those of the rest that are not started again by themselves, and not prepared right now.
     given_up: int
     #: When the quiet hours end, while they keep a photo waiting.
     waits_until: datetime | None
@@ -240,14 +240,19 @@ class Ahead:
         settings = self._settings
         if not settings.prepare_ahead:
             return None
-        # Before the pictures, so one that gets ready meanwhile counts as ready.
+        # In this order, for a last try that begins or ends meanwhile: :meth:`start` says what the
+        # command is on before it writes the note, and a picture is there before that is over.
         notes = self._queue.notes()
+        under_way = self._queue.working_on()
         found: Counter[_Stands] = Counter()
         for kept in catalogue.kept_raws():
             if kept.roll == roll:
                 with contextlib.suppress(UnknownShotError):  # Its roll was removed meanwhile.
-                    note = notes.get(_name(kept))
-                    found[self._stands(catalogue, kept, note, certain=True)] += 1
+                    name = _name(kept)
+                    stands = self._stands(catalogue, kept, notes.get(name), certain=True)
+                    if stands is _Stands.GIVEN_UP and name == under_way:
+                        stands = _Stands.STARTED  # Its last try, or a person asked for it.
+                    found[stands] += 1
         if not found:
             return None
         if not settings.previews.is_dir():  # No picture is there then, and that says nothing.
@@ -284,6 +289,8 @@ class Ahead:
         now |= {"starts": _number(now["starts"]) + 1, "at": time()}
         self._started = _Started(kept, note, now)
         self._check_room()
+        # Before the note, or the app would take a last try that begins for one that is over.
+        self._queue.says_it_is_on(name)
         try:
             self._queue.note(name, now)
         except ImageRollError as error:
@@ -294,7 +301,6 @@ class Ahead:
                 f"{self._queue.folder} ({error.strerror or error}).",
                 why=why_the_disk(error),
             ) from error
-        self._queue.says_it_is_on(name)
         return _Watch(settings, self._queue, name)
 
     def check(self) -> None:
@@ -365,7 +371,8 @@ class Ahead:
     def _stands(
         self, catalogue: Catalogue, kept: KeptRaw, note: _Note | None, *, certain: bool = False
     ) -> _Stands:
-        """The one rule for what is prepared and for what the app says of it.
+        """The one rule for what is prepared and for what the app says of it. Only :meth:`count`
+        looks beside it at the photo under way.
 
         A disk that does not answer counts as nothing there, and the photo is tried. With
         ``certain`` that raises ``OSError``.

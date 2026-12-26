@@ -1386,6 +1386,97 @@ def test_the_count_says_what_the_work_does(
     assert to_prepare == [2, 5, 6, 8, 7, 9]  # 10 less the 2 ready and the 2 given up.
 
 
+def test_a_photo_on_its_last_try_is_not_given_up_while_it_is_prepared(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine
+) -> None:
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    noted(settings, catalogue, roll, 0, starts=STARTS_AT_MOST - 1)
+    stub.goes("waits")
+    working = Working(settings)
+    stub.wait_until_held()
+    assert counted(settings, catalogue) == Count(0, 1, 0, None, None)
+    stub.let_go()
+    working.ends()
+    assert counted(settings, catalogue) == Count(1, 1, 0, None, None)
+
+
+def test_a_last_try_that_was_killed_is_given_up(
+    settings: Settings, catalogue: Catalogue, queue: Queue
+) -> None:
+    """The command had no time to say that it is on nothing any more."""
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    noted(settings, catalogue, roll, 0, starts=STARTS_AT_MOST - 1)
+    kill_at(settings, "ahead", f"after {AHEAD}:Ahead.start")
+    assert (queue.folder / ".worker").read_text() == f"{roll.sha256s[0]}.{ROLL}"
+    assert counted(settings, catalogue) == Count(0, 1, 1, None, None)
+
+
+def test_a_last_try_that_failed_is_given_up_while_the_command_goes_on(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine
+) -> None:
+    roll = raws(settings, catalogue, 3)
+    keep(settings, catalogue, roll)
+    for number in range(3):  # The one that waited longest goes first.
+        noted(settings, catalogue, roll, number, starts=STARTS_AT_MOST - 1)
+    stub.goes("nothing", roll.sha256s[0])
+    stub.goes("waits", roll.sha256s[1])
+    working = Working(settings)
+    stub.wait_until_held()
+    assert counted(settings, catalogue) == Count(0, 3, 1, None, None)
+    stub.let_go()
+    working.ends()
+    assert counted(settings, catalogue) == Count(2, 3, 1, None, None)
+
+
+def test_a_last_try_is_given_up_at_no_moment_of_its_start(
+    settings: Settings, catalogue: Catalogue, queue: Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    noted(settings, catalogue, roll, 0, starts=STARTS_AT_MOST - 1)
+    seen: list[Count | None] = []
+
+    def seen_after(name: str) -> None:
+        real = getattr(Queue, name)
+
+        def step(queue: Queue, *args: Any, **more: Any) -> None:
+            real(queue, *args, **more)
+            seen.append(counted(settings, catalogue))
+
+        monkeypatch.setattr(Queue, name, step)
+
+    ahead = Ahead(settings, queue)
+    with queue.at_work():
+        kept = ahead.next()
+        assert kept is not None
+        seen_after("note")
+        seen_after("says_it_is_on")
+        ahead.start(kept)
+    assert seen == [Count(0, 1, 0, None, None)] * 2
+
+
+def test_a_last_try_that_ends_during_the_count_is_not_given_up(
+    settings: Settings, catalogue: Catalogue, queue: Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its picture comes just after the count looked for it."""
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    noted(settings, catalogue, roll, 0, starts=STARTS_AT_MOST)
+    real = Ahead._is_ready
+
+    def then_it_ends(ahead: Ahead, *args: Any, **more: Any) -> bool:
+        ready = real(ahead, *args, **more)
+        queue.says_it_is_on("")
+        return ready
+
+    monkeypatch.setattr(Ahead, "_is_ready", then_it_ends)
+    with queue.at_work():
+        queue.says_it_is_on(f"{roll.sha256s[0]}.{ROLL}")
+        assert counted(settings, catalogue) == Count(0, 1, 0, None, None)
+
+
 def test_the_count_is_of_one_roll(settings: Settings, catalogue: Catalogue) -> None:
     roll = raws(settings, catalogue, 3)
     other = raws(settings, catalogue, 2, "2026-12-02_test_01")
