@@ -7,7 +7,7 @@ import type { ChildProcess } from 'node:child_process'
 import type { Locator, Page } from '@playwright/test'
 
 import { violations } from './support/axe.ts'
-import { type Demo, imageRoll, startImageRoll } from './support/demo.ts'
+import { DEMO_LOGIN, type Demo, imageRoll, startImageRoll } from './support/demo.ts'
 import {
   test as base,
   expect,
@@ -16,6 +16,7 @@ import {
   settled,
   sheetUrl,
   signIn,
+  signOut,
   tile,
 } from './support/fixtures.ts'
 import { approve, decide } from './support/pipeline.ts'
@@ -92,6 +93,27 @@ async function colour(page: Page, of: Locator): Promise<[number, number, number]
 const light = async (page: Page, of: Locator): Promise<number> => {
   const [red, green, blue] = await colour(page, of)
   return (red + green + blue) / 3
+}
+const spread = async (page: Page, of: Locator): Promise<number> => {
+  const channels = await colour(page, of)
+  return Math.max(...channels) - Math.min(...channels)
+}
+/** Holds the saves of a photo's edit back until the test lets them go, to the server or to a failure. */
+async function holdSave(page: Page, id: number, fails?: { status: number; code: string }) {
+  let go = (): void => {}
+  const held = new Promise<void>((done) => (go = done))
+  await page.route(`**/api/shots/${id}/edit`, async (route) => {
+    await held
+    if (fails === undefined) return route.continue()
+    const error = { code: fails.code, message: 'The disk is full.', hint: '' }
+    return route.fulfill({ status: fails.status, json: { error } })
+  })
+  return async (): Promise<void> => {
+    const answered = page.waitForResponse(`**/api/shots/${id}/edit`)
+    go()
+    await answered
+    await page.unroute(`**/api/shots/${id}/edit`)
+  }
 }
 /** Pictures of one photo are compared once a change has been painted. */
 const painted = (page: Page): Promise<unknown> =>
@@ -321,10 +343,255 @@ test.describe('at 1280px', () => {
     await expect(slider(page, 'Shadows')).toHaveValue('-5')
   })
 
+  test('a saved edit is on the sheet, the photo page and the large view as the server drew it', async ({
+    page,
+    freshDemo,
+    prepare,
+  }) => {
+    prepare(freshDemo)
+    await openSheet(page, freshDemo)
+    const small = tile(page, PAIR).locator('img')
+    expect(await spread(page, small)).toBeGreaterThan(10)
+    await tile(page, PAIR).click()
+    await press(page, 'Shift+E')
+    await rawReady(page)
+    await press(page, 'ArrowDown', 'ArrowDown', 'ArrowDown', 'Enter')
+    await expect(page).toHaveURL(sheetUrl(freshDemo))
+    /** "Soft mono" has no colour, so a picture tells whether it has the edit. */
+    const showsEdit = async (picture: Locator): Promise<void> => {
+      await expect(picture).toHaveAttribute('src', /edit=/, { timeout: 15_000 })
+      await expect.poll(() => spread(page, picture)).toBeLessThan(2)
+    }
+    await showsEdit(small)
+    await press(page, 'e')
+    await showsEdit(page.locator('[data-part="large-photo"] img'))
+    await press(page, 'Escape', 'Enter')
+    await showsEdit(page.locator('[data-part="detail-photo"] img'))
+  })
+
+  test('a save that fails after Esc says so on another photo, and leads back to its edits', async ({
+    page,
+    freshDemo,
+  }) => {
+    await openSheet(page, freshDemo)
+    const answer = await holdSave(page, JPG, { status: 500, code: 'operation_failed' })
+    await tile(page, JPG).click()
+    await press(page, 'Shift+E')
+    await expect(view(page)).toHaveAttribute('data-drawn', 'ready')
+    await press(page, 't', 'Shift+ArrowRight', 'Enter')
+    await expect(page.locator('[data-act="save"]')).toHaveText('Saving…')
+    await press(page, 'Escape')
+    await expect(page).toHaveURL(sheetUrl(freshDemo))
+
+    // The next photo has nothing to do with it.
+    await tile(page, PAIR).click()
+    await press(page, 'Shift+E')
+    await expect(page).toHaveURL(editUrl(freshDemo, PAIR))
+    await expect(page.locator('[data-act="save"]')).toContainText('Save edits')
+    await press(page, 'r', 's', 'Shift+ArrowRight', 'Enter')
+    await expect(unsaved(page)).toHaveText('1 change not saved')
+
+    await answer()
+    await expect(toast(page)).toContainText(
+      'The edits on DEMO0009 weren’t saved. The disk is full.',
+    )
+    await expect(unsaved(page)).toHaveText('1 change not saved')
+    await toast(page).getByRole('button', { name: 'Open edits' }).press('Enter')
+    await expect(page).toHaveURL(editUrl(freshDemo, JPG))
+    await expect(unsaved(page)).toHaveText('1 change not saved')
+    await expect(slider(page, 'Exposure')).toHaveValue('5')
+    await expect(panel(page)).toContainText('The edits on DEMO0009 weren’t saved.')
+    // What the other photo had is offered back, as after any other way out.
+    await expect(toast(page)).toContainText('Discarded 1 change on DEMO0001.')
+
+    await view(page).focus()
+    await press(page, 'Enter')
+    await expect(page.locator('[data-tag="edited"]')).toHaveCount(1)
+  })
+
+  test('a save that ends in a login says so after it, and keeps the edits', async ({
+    page,
+    freshDemo,
+  }) => {
+    await openSheet(page, freshDemo)
+    const answer = await holdSave(page, JPG)
+    await tile(page, JPG).click()
+    await press(page, 'Shift+E')
+    await expect(view(page)).toHaveAttribute('data-drawn', 'ready')
+    await press(page, 't', 'Shift+ArrowRight', 'Enter', 'Escape')
+    await expect(page).toHaveURL(sheetUrl(freshDemo))
+    await signOut(page.context())
+    await answer()
+    await expect(page).toHaveURL(/\/login\?next=/)
+    await page.getByLabel('User name').fill(DEMO_LOGIN.username)
+    await page.getByLabel('Password').fill(DEMO_LOGIN.password)
+    await page.getByRole('button', { name: 'Log in' }).click()
+    await expect(page).toHaveURL(sheetUrl(freshDemo))
+    await expect(toast(page)).toContainText(
+      'The edits on DEMO0009 weren’t saved. You were logged out.',
+    )
+    await toast(page).getByRole('button', { name: 'Open edits' }).click()
+    await expect(unsaved(page)).toHaveText('1 change not saved')
+  })
+
+  test('an old save ends while its photo is open again: the view stays, with what is saved', async ({
+    page,
+    freshDemo,
+  }) => {
+    await openSheet(page, freshDemo)
+    const answer = await holdSave(page, JPG)
+    await tile(page, JPG).click()
+    await press(page, 'Shift+E')
+    await expect(view(page)).toHaveAttribute('data-drawn', 'ready')
+    // From crop mode: Esc leaves the view then, and the crop is the save's.
+    await press(page, 'r', 's', 'Shift+ArrowRight')
+    await page.locator('[data-act="save"]').press('Enter')
+    await press(page, 'Escape')
+    await expect(page).toHaveURL(sheetUrl(freshDemo))
+    await press(page, 'Shift+E')
+    await expect(page).toHaveURL(editUrl(freshDemo, JPG))
+    await expect(view(page)).toContainText('Loading')
+    await answer()
+    await expect(view(page)).toHaveAttribute('data-drawn', 'ready')
+    await expect(unsaved(page)).toHaveText('No changes')
+    await expect(panel(page)).toContainText('+0.5°')
+    await expect(page).toHaveURL(editUrl(freshDemo, JPG))
+  })
+
+  test('the browser asks before the tab closes, while there are changes and only then', async ({
+    page,
+    demo,
+  }) => {
+    await openEdit(page, demo, JPG)
+    const asked: string[] = []
+    page.on('dialog', async (dialog) => {
+      asked.push(dialog.type())
+      await dialog.dismiss()
+    })
+    await press(page, 't', 'ArrowRight')
+    await expect(unsaved(page)).toHaveText('1 change not saved')
+    await page.close({ runBeforeUnload: true })
+    await expect.poll(() => asked).toEqual(['beforeunload'])
+    await press(page, 'z')
+    await expect(unsaved(page)).toHaveText('No changes')
+    const closed = page.waitForEvent('close')
+    await page.close({ runBeforeUnload: true })
+    await closed
+    expect(asked).toHaveLength(1)
+  })
+
+  test('Reset edits from the palette in crop mode is undone there', async ({ page, demo }) => {
+    await openEdit(page, demo, JPG)
+    await press(page, 't', 'Shift+ArrowRight', 'r', 's', 'Shift+ArrowRight')
+    const palette = async (row: string): Promise<void> => {
+      await press(page, 'ControlOrMeta+k')
+      await page.getByRole('option', { name: row }).click()
+      await expect(page.locator('[data-part="palette"]')).toHaveCount(0)
+    }
+    await palette('Reset edits')
+    await expect(unsaved(page)).toHaveText('No changes')
+    await toast(page).getByRole('button', { name: 'Undo' }).press('Enter')
+    await expect(unsaved(page)).toHaveText('2 changes not saved')
+    await expect(page.getByRole('group', { name: /^Crop/ })).toBeVisible()
+
+    await palette('Reset edits')
+    await palette('Undo last change')
+    await expect(unsaved(page)).toHaveText('2 changes not saved')
+  })
+
+  test('a server that is busy for a moment does not end the wait for the RAW file', async ({
+    page,
+    freshDemo,
+    prepare,
+  }) => {
+    let busy = 0
+    await page.route('**/api/shots/1/raw', (route) => {
+      busy += 1
+      if (busy !== 2) return route.continue()
+      const error = { code: 'catalogue_busy', message: 'Busy.', hint: '' }
+      return route.fulfill({ status: 503, json: { error } })
+    })
+    await openEdit(page, freshDemo, PAIR)
+    await expect.poll(() => busy).toBeGreaterThan(2)
+    await expect(panel(page)).toContainText('Preparing the RAW file')
+    prepare(freshDemo)
+    await rawReady(page)
+  })
+
+  test('without a graphics card the camera’s JPG is on the stage, and the edits still save', async ({
+    page,
+    freshDemo,
+  }) => {
+    await page.addInitScript(() => {
+      const real = HTMLCanvasElement.prototype.getContext
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string) {
+        return kind === 'webgl2' ? null : Reflect.apply(real, this, [kind])
+      } as typeof real
+    })
+    await openSheet(page, freshDemo)
+    await tile(page, JPG).click()
+    await press(page, 'Shift+E')
+    await expect(panel(page)).toContainText('The edits on DEMO0009 can’t be shown.')
+    const camera = page.getByRole('img', { name: 'DEMO0009' })
+    await expect(camera).toBeVisible()
+    expect(await spread(page, camera)).toBeGreaterThan(5)
+    await expect(page.locator('[data-part="edit-showing"]')).toHaveText(
+      'Showing the original, the camera’s JPG',
+    )
+    expect(await violations(page)).toEqual([])
+    await press(page, 'r', 'a', 'a', 'Enter')
+    await expect(camera).toBeVisible()
+    await expect(unsaved(page)).toHaveText('1 change not saved')
+    await press(page, 'Enter')
+    await expect(toast(page)).toContainText('Saved the edits on DEMO0009.')
+  })
+
+  test('the original keeps its proportions when they are not the RAW file’s', async ({
+    page,
+    freshDemo,
+    prepare,
+  }) => {
+    prepare(freshDemo, 'unplaced')
+    await openSheet(page, freshDemo)
+    // A camera set to 16:9 cuts its JPG out of the middle of what the RAW file has.
+    const wide = await page.evaluate(async () => {
+      const whole = await createImageBitmap(await (await fetch('/api/shots/1/preview')).blob())
+      const height = Math.round((whole.width * 9) / 16)
+      const cut = new OffscreenCanvas(whole.width, height)
+      cut.getContext('2d')!.drawImage(whole, 0, (height - whole.height) / 2)
+      const bytes = new Uint8Array(await (await cut.convertToBlob()).arrayBuffer())
+      return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))
+    })
+    await page.route('**/api/shots/1/preview*', (route) =>
+      route.fulfill({ contentType: 'image/png', body: Buffer.from(wide, 'base64') }),
+    )
+    await tile(page, PAIR).click()
+    await press(page, 'Shift+E')
+    await rawReady(page)
+    await press(page, 'ArrowDown')
+    await expect(panel(page)).toContainText('Check the crop')
+    await expect(panel(page)).toContainText('DEMO0001.DNG')
+    await press(page, '\\')
+    const camera = page.locator('[data-part="camera-picture"]')
+    await expect(camera).toBeVisible()
+    await expect
+      .poll(async () => {
+        const { width, height } = (await camera.boundingBox())!
+        return width / height
+      })
+      .toBeCloseTo(16 / 9, 1)
+    // Nothing of the RAW file shows above and below it.
+    await expect(canvas(page)).toBeHidden()
+    await press(page, '\\')
+    await expect(camera).toHaveCount(0)
+    await expect(canvas(page)).toBeVisible()
+  })
+
   test('a RAW file that fails says so, crops all the same and is asked for again', async ({
     page,
     freshDemo,
   }) => {
+    await page.clock.install()
     await openEdit(page, freshDemo, PAIR)
     const notice = panel(page).locator('[data-part="panel-notice"]')
     await expect(notice).toContainText('Preparing the RAW file')
@@ -334,7 +601,7 @@ test.describe('at 1280px', () => {
     // The wait is over: nothing asks the server any more.
     let asked = 0
     page.on('request', (request) => (asked += request.url().endsWith('/raw') ? 1 : 0))
-    await page.waitForTimeout(3500)
+    await page.clock.runFor(10_000)
     expect(asked).toBe(0)
 
     await notice.getByRole('button', { name: 'Retry RAW file' }).press('Enter')
@@ -517,6 +784,17 @@ test.describe('on a phone', () => {
     await expect(page).toHaveURL(sheetUrl(demo))
     await toast(page).getByRole('button', { name: 'Undo' }).tap()
     await expect(unsaved(page)).toHaveText('1 change not saved')
+  })
+
+  test('Reset in the Crop tab is undone by touch', async ({ page, demo }) => {
+    await openEdit(page, demo, JPG)
+    await page.getByRole('tab', { name: 'Crop', exact: true }).tap()
+    await page.getByRole('radio', { name: '1:1' }).tap()
+    await page.locator('[data-act="reset"]').tap()
+    await expect(unsaved(page)).toHaveText('No changes')
+    await toast(page).getByRole('button', { name: 'Undo' }).tap()
+    await expect(unsaved(page)).toHaveText('1 change not saved')
+    await expect(page.getByRole('radio', { name: '1:1' })).toBeChecked()
   })
 
   test('a mouse on a tab gives the view its keys back, though the tabs move under it', async ({
