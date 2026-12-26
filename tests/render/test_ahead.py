@@ -812,3 +812,67 @@ def test_a_look_wakes_only_for_what_can_be_prepared(
     assert not wake_if_due(settings)  # It is woken already.
     (queue.folder / WAKE_AHEAD).unlink()
     assert wake_if_due(settings)
+
+
+def test_of_two_photos_that_were_cut_short_the_one_that_waited_longest_goes_first(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine, queue: Queue
+) -> None:
+    roll = raws(settings, catalogue, 3)
+    keep(settings, catalogue, roll)
+    for number in (1, 0):  # Two runs that a kill ended.
+        at_work = Ahead(settings, queue)
+        kept = next(k for k in catalogue.kept_raws() if k.sha256 == roll.sha256s[number])
+        at_work.start(kept)
+        sleep(0.01)
+    run(settings)
+    assert rendered(stub, roll) == [2, 1, 0]
+
+
+@pytest.mark.parametrize("its_picture_is_there_still", [True, False])
+def test_a_roll_that_is_removed_during_the_look_is_passed_over(
+    settings: Settings,
+    catalogue: Catalogue,
+    stub: StubEngine,
+    queue: Queue,
+    monkeypatch: pytest.MonkeyPatch,
+    its_picture_is_there_still: bool,
+) -> None:
+    roll = raws(settings, catalogue, 1)
+    keep(settings, catalogue, roll)
+    run(settings)
+    picture = reduced_file(settings, ROLL, roll.sha256s[0])
+    content, calls = picture.read_bytes(), len(stub.calls)
+    read = [catalogue.kept_raws()]
+    remove_roll(catalogue, settings, ROLL)
+    assert not picture.exists()
+    queue.wake(WAKE_AHEAD)
+    if its_picture_is_there_still:
+        picture.parent.mkdir(parents=True, exist_ok=True)
+        picture.write_bytes(content)
+    # The list was read just before the roll went.
+    real = Catalogue.kept_raws
+    monkeypatch.setattr(Catalogue, "kept_raws", lambda self: read.pop() if read else real(self))
+    assert run(settings) == []
+    assert not read and len(stub.calls) == calls and left(queue) == set()
+
+
+def test_a_photo_that_cannot_be_given_up_ends_the_run(
+    settings: Settings,
+    catalogue: Catalogue,
+    stub: StubEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without its note the next photo could fail in the same way, and none would be counted."""
+    roll = raws(settings, catalogue, 2)
+    keep(settings, catalogue, roll)
+    stub.goes("nothing")
+    real = Queue.note
+
+    def note(queue: Queue, name: str, content: dict[str, object] | None) -> None:
+        if content is not None and content.get("given_up"):
+            raise OSError(28, "No space left on device")
+        real(queue, name, content)
+
+    monkeypatch.setattr(Queue, "note", note)
+    run(settings)
+    assert rendered(stub, roll) == [0]
