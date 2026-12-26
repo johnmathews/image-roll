@@ -82,7 +82,7 @@ The maths works in a plane with the frame's centre at 0 and its corners at a dis
 | `beyond_camera` | On the JPG | On the RAW |
 | --- | --- | --- |
 | false | inside the JPG's picture, turned with it | the same part |
-| true | a free crop is cut at the JPG's edge. One in a ratio gets smaller. One with less than half of a side on the JPG moves in | inside the RAW's picture |
+| true | a free crop is cut at the JPG's edge. One in a ratio moves in and gets smaller, so it can show a strip that the RAW's crop leaves out. One with less than half of a side on the JPG moves in | inside the RAW's picture |
 
 A crop beyond the JPG returns when the RAW does. A shot with one file has nothing beyond, so there the field stays false.
 
