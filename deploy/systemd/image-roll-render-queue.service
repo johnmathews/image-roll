@@ -1,7 +1,8 @@
 # image-roll: prepare the RAW files the app asked for, the last one first, until there are none.
-# Then make the finished photos of closed rolls (docs/promote-upload.md, section 17), but not from
-# midnight to 09:00. Started by image-roll-render-queue.path. No timer starts it, so nothing runs
-# unless a person opened a photo in the app (docs/render.md, section 10) or a finished photo waits.
+# Then make the finished photos of closed rolls (docs/promote-upload.md, section 17), and last
+# prepare the kept photos that nobody has opened yet (docs/render.md, section 10.6), neither of them
+# from midnight to 09:00. Started by image-roll-render-queue.path, for a file that the app or the
+# upload's service wrote. No timer starts it.
 #
 # The limits are those of deploy/bin/image-roll-render, which says why. Change them in both.
 #

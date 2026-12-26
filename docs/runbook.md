@@ -160,6 +160,10 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
     4. The cache gets a folder `finished-v1/`, with a photo in it from when it is made until Immich has it. The catalogue grows by about 0.5 MB for each LUT that an approval used.
     5. To back out, stop the units, copy the backup over the catalogue, install the previous release and delete `<root>/10_cull/previews/finished-v1/` and `finished.wake` in `render-queue/`. Photos that are in Immich stay there.
 25. **Every later release that changes the recipe** ([render.md](render.md) §3) is installed when no finished photo waits for the old one. Run `image-roll finish` first: its last line says so. A photo that waits all the same fails, and is made only when a person takes the new recipe for it: `image-roll finish <roll> --retry --with-new-recipe`.
+26. **The release that prepares kept photos ahead of time** ([render.md](render.md) §10.6) brings no migration, no new unit and no new package. The second `PathExistsGlob` line of item 24 is enough.
+    1. The first run of `image-roll-upload.timer` after 09:00 starts on the photos that are kept already. Each takes about half a minute and 17 MB, so 900 keeps take about 8 hours and 15 GB.
+    2. To do without it, set `IMAGE_ROLL_PREPARE_AHEAD=0` before the start (§5.2).
+    3. To back out, install the previous release and delete `ahead.wake` and the `.ahead` files in `render-queue/`: the previous release does not know them, and the path unit would start its service for the wake without end.
 
 ### 3.2 Install darktable
 
@@ -322,6 +326,8 @@ The path unit starts one upload run when any roll in the outbox has a `READY` fi
 ### 5.2 The render queue
 
 `image-roll-render-queue.path` starts `image-roll render-queue` when the app asks for a RAW file ([render.md](render.md) §10). It needs darktable (§3.2). The folder `render-queue/` is on the server's own disk, beside the catalogue, and the first request makes it. No timer starts the service, and it runs at any hour, because a person waits for it: opening Edit between midnight and 09:00 wakes the dataset's disks. The same service makes the finished photos of closed rolls ([promote-upload.md](promote-upload.md) §17), and those wait for the end of the quiet hours. `IMAGE_ROLL_QUIET_HOURS` in the settings file moves them, and `image-roll-upload.timer` has its own times. To try it, open a photo with a RAW file in Edit and follow `journalctl -fu image-roll-render-queue`. §7.9 is for when it stands still.
+
+**The kept photos.** The service also prepares the RAW file of each kept photo before anyone opens it ([render.md](render.md) §10.6), outside the quiet hours, after everything else, and only while the dataset has more than 100 GB free. The journal says "ready ahead of time" for each. To turn that off, set `IMAGE_ROLL_PREPARE_AHEAD=0` in the settings file and restart the app: `sudo systemctl restart image-roll-web.service`. A run that is under way reads the setting when it starts, so restart that too: `sudo systemctl restart image-roll-render-queue.service`.
 
 ## 6. Pass the card reader to the VM (Proxmox)
 
@@ -553,7 +559,10 @@ sudo ls -l /var/lib/image-roll/render-queue/          # beside the catalogue
    - anything else: most often the settings file, or a folder the user `image-roll` cannot write to.
 6. **One photo hangs.** darktable is stopped after 10 minutes. To end it sooner, run `sudo systemctl restart image-roll-render-queue.service`. It starts on the same photo again, three times at most.
 7. **An analysis stopped after a wait of 15 minutes.** Stop the queue as in item 8, run `sudo image-roll-analyse --pending`, and start the path unit again: `sudo systemctl start image-roll-render-queue.path`.
-8. **To stop or empty the queue,** stop the path unit first, because it starts the service again while a request is there: `sudo systemctl stop image-roll-render-queue.path image-roll-render-queue.service`. To empty it, then delete the `.request` files. Start the path unit again afterwards. Nothing is lost: each photo is asked for again when someone opens it in Edit.
+8. **To stop or empty the queue,** stop the path unit first, because it starts the service again while a request is there: `sudo systemctl stop image-roll-render-queue.path image-roll-render-queue.service`. To empty it, then delete the `.request` files. Start the path unit again afterwards. Nothing is lost: each photo is asked for again when someone opens it in Edit. The kept photos have no `.request` files: turn them off as in §5.2.
+9. **A kept photo is not ready although the service has been through.** `sudo journalctl -u image-roll-render-queue | grep "ahead of time"` has the reason.
+   - "It is not tried again": the photo failed, and a `.ahead` file in `render-queue/` keeps that. Open the photo in Edit to try once more. After a fault of the server, such as a memory limit that was too low, delete the `.ahead` files, and the next run tries those photos again.
+   - "This work goes on later": a disk is too full, a program is missing or the dataset failed. The next run of `image-roll-upload.timer` starts it again, within 15 minutes.
 
 ### 7.10 A finished photo is missing in Immich
 

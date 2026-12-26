@@ -1,6 +1,6 @@
 # Rendering RAW files
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §10.3 ([tests](../tests/render/test_reduced.py)), 2026-12-25 for the rest ([tests](../tests/render/) on a stand-in for darktable, and real renders with darktable 5.8.0 in a Linux container, §9), 2026-12-23 on the guest, with the recipe before §3.1. The queue (§10) has run only on the stand-in, and its units under no systemd yet. **Supersedes:** none. **Covers:** `src/image_roll/render/`, `src/image_roll/heavy_work.py`, `deploy/bin/image-roll-render`, `deploy/systemd/image-roll-render-queue.*`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §10.3 ([tests](../tests/render/test_reduced.py)), 2026-12-25 for the rest ([tests](../tests/render/) on a stand-in for darktable, and real renders with darktable 5.8.0 in a Linux container, §9), 2026-12-23 on the guest, with the recipe before §3.1. The queue (§10), with the kept photos of §10.6, has run only on the stand-in, and its units under no systemd yet. **Supersedes:** none. **Covers:** `src/image_roll/render/`, `src/image_roll/heavy_work.py`, `deploy/bin/image-roll-render`, `deploy/systemd/image-roll-render-queue.*`.
 
 > Purpose
 >
@@ -126,7 +126,8 @@ The server has the memory for a render or an analysis, not for both.
 6. **The app's queue gives way** ([ADR-0044](adr/0044-the-app-asks-for-renders-through-a-queue-of-files.md)):
    - an analysis that comes while the queue is on a photo waits for that photo, and then runs. The queue starts no other photo while an analysis waits or runs, and goes on by itself afterwards;
    - the wait ends after 15 minutes. darktable is stopped after 10, so a longer wait means that something hangs. The analysis then stops with a message, and the roll stays `ingested` as in item 2;
-   - the queue waits for as long as it takes, for an analysis and for a render that a person started.
+   - the queue waits for as long as it takes, for an analysis and for a render that a person started;
+   - an analysis does not wait for a kept photo that nobody opened. The queue stops that one within about a second (§10.6).
 7. Two more lock files beside the catalogue make that work: `.analysis-waiting.lock`, which an analysis holds from the moment it asks, and `.queue-turn.lock`, which says that the render under way is the queue's.
 
 ## 7. When something fails
@@ -222,13 +223,13 @@ the app ──request──▶ render-queue/ ──path unit──▶ image-roll
 3. **A request stays until it is answered.** A restart or a kill at any step loses none: the next run starts on it again, and what was finished before is not made twice. A photo whose run was killed three times is given up, also when someone asked again meanwhile, so that it cannot keep the others out.
 4. **A failed one** becomes `….failed`, with the kind of failure in it. It stays until someone asks again or the roll goes.
 5. **Damage.** What a request is for is in its name, so one with damaged content still counts. For a file or folder that ends in `.request` and is none, the command fails with its path once the other photos are done: delete it.
-6. **Room for more.** Renders made ahead of time are to come after the ones a person waits for, and outside the hours from midnight to 09:00. A request would then hold a rank too. That is not built.
+6. **The kept photos** that the server prepares ahead of time have no request (§10.6).
 
 ### 10.2 The command
 
-`image-roll render-queue` prepares every photo in the queue, those asked for meanwhile included. Then it makes the finished photos of closed rolls that are due ([promote-upload.md](promote-upload.md) §17), and ends.
+`image-roll render-queue` prepares every photo in the queue, those asked for meanwhile included. Then it makes the finished photos of closed rolls that are due ([promote-upload.md](promote-upload.md) §17), then prepares the kept photos (§10.6), and ends.
 
-1. **`image-roll-render-queue.path`** starts it as soon as a request appears, and again when one is left after a crash or a restart of the server. No timer does. It runs at any hour, because a person waits for it. The finished photos do not: in the quiet hours none is made.
+1. **`image-roll-render-queue.path`** starts it as soon as a request appears, and again when one is left after a crash or a restart of the server. No timer does. It runs at any hour, because a person waits for it. The finished and the kept photos do not: in the quiet hours the command starts none.
 2. **The limits** are those of `image-roll-render` ([runbook.md](runbook.md) §6.1), written in `image-roll-render-queue.service`.
 3. **Each photo has a turn of its own,** so an analysis gets in between two photos (§6 item 6).
 4. **Only what is still wanted.** Before each photo the command looks whether the shot is there and its roll under review. A request for a removed or an approved roll is dropped without a word in the app. It looks again when the photo is ready, and removes the reduced picture of a roll that went meanwhile.
@@ -289,3 +290,36 @@ The app shows a sentence for each kind, from `image_roll.render.reasons`. The jo
 | `no_picture` | darktable made no whole picture (§8) |
 | `not_started` | no command started on it (§10.4) |
 | `unknown` | anything else: darktable stopped after 10 minutes, exiftool could not write the copy (§3.1), or the command was killed three times on this photo |
+
+### 10.6 The kept photos, ahead of time
+
+Once a shot is marked keep, the server prepares its RAW file without being asked, so Edit mostly opens at once. The tests are in [test_ahead.py](../tests/render/test_ahead.py), on the stand-in for darktable.
+
+1. **Which photos.** Shots marked keep, with a RAW file, on a roll under review, whose reduced picture is not ready. The command reads them from the catalogue and the cache before each photo. A keep that is taken back in time is skipped, and there is no list that could be left behind.
+2. **The order.** The newest roll first, and in a roll the order of the sheet.
+3. **What goes first:** an analysis, a photo that someone opens in Edit, and the finished photos. The first two also stop a kept photo that is under way, and so does the start of the quiet hours. The command looks about once a second while darktable runs. The stopped photo starts again later, and that is no try. A photo opened while it is itself under way is not stopped.
+4. **What starts it.** `ahead.wake` in `render-queue/`, a second file beside `finished.wake`, which the same line of the path unit matches. The app writes it when a keep is saved, and each run of the upload's service writes it when a photo is left to prepare. The timer of that service runs every 15 minutes from 09:00, so it picks up what was kept at night. The command removes the wake when nothing is left.
+5. **Room.** The work leaves 100 GB free where the rolls are, on top of the 1 GB of §2 item 4, so that a card still fits. Beside the catalogue it leaves 2 GB. Below that it stops, the log says so, and a photo that someone opens is prepared as before.
+6. **What stays.** The reduced picture, 17 MB, until its roll is closed or removed. The render of about 205 MB goes right away, unless it was there before: 900 of them would take 185 GB. When the place of such a photo has to be measured again (§10.3 item 7), darktable runs again.
+7. **The switch.** `IMAGE_ROLL_PREPARE_AHEAD=0` turns the work off ([runbook.md](runbook.md) §5.2).
+
+**The note.** Before a photo is started, the command writes `<sha256 of the RAW>.<roll>.ahead` in `render-queue/`. It takes the note away when the photo is ready. The note holds how often the photo was started, for which recipe and on which file: its size and its times. With another recipe or file it counts for nothing. Approving, closing or removing the roll removes it.
+
+| What happens | What the work does |
+| --- | --- |
+| the photo fails: darktable makes no picture of it, its content changed, its original is missing, or memory runs out | gives the photo up until its file or the recipe changes. The Edit view can still ask for it |
+| darktable or exiftool is missing, or a disk is too full | ends for this run, counts no try, and goes on with the next wake |
+| the disk or the catalogue fails for a moment | ends for this run. The next one starts with another photo, and tries this one last, three times in all |
+| the command is killed, or the server restarts | the wake is still there, so the command starts again. The photo that was under way goes last, three times in all |
+| the photos dataset is away | the run fails and starts again every 30 seconds, as for a request (§10.2 item 6) |
+
+**The app shows nothing of this.** The state of a photo that nobody asked for is `not_asked` until it is `ready`.
+
+**Measured** on 2026-12-26 on a Mac, with a stand-in for darktable that uses next to no processor. The real darktable uses all of it, so on the server the figures can differ.
+
+| What | Without | With |
+| --- | --- | --- |
+| 900 single keeps in a row, the switch off and on, the command running beside them | 6.8 s, median 7.5 ms, longest 24 ms | 7.1 s, median 7.7 ms, longest 23 ms |
+| a photo opened 1 second into another's render of 8 seconds: until its own render starts, without and with the stop | 7.4 s | 1.1 s |
+
+The stop is worth it: with a render of half a minute, waiting would cost up to that half minute. A run over 100 keeps made all 100 in the order of the sheet, served a request in the middle next, and ended with no request, note or wake. One look at 900 keeps that are all ready takes 0.1 s.

@@ -1044,7 +1044,7 @@ While the disk does not give the LUTs, `presets` is empty, `presets_off` is `nul
 
 ### 4.21 `GET` and `POST /api/shots/{id}/raw`, its picture and its LUTs
 
-The Edit view works on the shot's RAW file. The server prepares it on request, which takes about half a minute ([render.md](render.md) §10).
+The Edit view works on the shot's RAW file. The server prepares it on request, which takes about half a minute ([render.md](render.md) §10). It prepares the RAW files of kept shots without a request (§10.6 there), so `GET` can say `ready` of a file that nobody asked for.
 
 `POST` takes `{}`, asks for the file and answers as `GET` does. Asking twice does nothing twice: a file that waits moves to the front, and one that is ready stays as it is. `POST` on a failed one tries again.
 
@@ -1095,7 +1095,7 @@ The Edit view works on the shot's RAW file. The server prepares it on request, w
 | `code` in `place_reason` | Means |
 | --- | --- |
 | `no_match` | the two pictures could not be laid on one another: two photos, too little detail, or another lens correction |
-| `no_preview` | the JPG or HEIC has no preview. When it gets one, by an analysis, the RAW's state goes back to `not_asked`, and the next request measures the place without a new render |
+| `no_preview` | the JPG or HEIC has no preview. When it gets one, by an analysis, the RAW's state goes back to `not_asked`, and the next request measures the place, without a new render when the first one is still there |
 | `preview_damaged` | the content of that preview makes no picture |
 
 With `no_match` and `preview_damaged` too, a preview that is written again, seen by its size and its time, sets the state back to `not_asked`, and the next request measures again. A disk that fails under the preview for a moment is no damage: the request fails with the reason `disk`, and *Try again* measures.
